@@ -33,7 +33,7 @@ export function startNativeCodexHistoryRelocation(home: ResolvedAgentHome | null
       import('@main/core/acp/transport/local-agent-cli'), import('./agent-spawn-env'),
     ]);
     await ensureAgentDependenciesProbed(localDependencyManager);
-    const [cli, env] = await Promise.all([resolveLocalAgentCli('codex', 'primary'), resolveLocalAgentSpawnEnv('codex', 'version-probe')]);
+    const [cli, env] = await Promise.all([resolveLocalAgentCli('codex'), resolveLocalAgentSpawnEnv('codex', 'version-probe')]);
     const version = await promisify(execFile)(env.GUGU_CODEX_BIN?.trim() || cli, ['--version'], { env: { ...env, CODEX_HOME: home.configRoot }, signal, timeout: 30_000, encoding: 'utf8' });
     const ownedIds = new Set(db.select({ id: sessions.providerSessionId }).from(sessions).where(eq(sessions.provider, 'codex')).all()
       .flatMap(row => row.id ? [row.id] : []));

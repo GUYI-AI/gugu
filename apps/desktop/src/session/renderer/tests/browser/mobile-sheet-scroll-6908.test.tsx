@@ -16,7 +16,7 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import { Sheet } from '@/components/ui/Sheet';
 import { MemberProfilePopover } from '@/components/MemberProfilePopover';
 import { RequestDetailSheet } from '@/components/requests/RequestDetailSheet';
-import { ShareIntakeContent } from '@/mobile/share-intake/ShareIntakeSheet';
+import { ShareIntakeSheet } from '@/mobile/share-intake/ShareIntakeSheet';
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 import type { ChatItem } from '@gugu/core/shared/types/chat';
 import '@/i18n';
@@ -94,10 +94,10 @@ it('request detail: a 60-line note keeps who sent it and the footer in the sheet
 
 it('share intake: 30 shared files leave the chat list on screen', async () => {
   const files = Array.from({ length: 30 }, (_, i) => new File(['x'], `weekly-${String(i + 1).padStart(2, '0')}.txt`, { type: 'text/plain' }));
-  mount(<Sheet open onClose={() => {}} fullScreenMobile testId="share-intake-sheet"><ShareIntakeContent share={{ text: null, files, failures: [] }} onDone={() => {}} /></Sheet>);
-  await until('the chat row is rendered', () => sheet('share-intake-sheet')?.querySelector('[data-share-target]') != null);
+  mount(<ShareIntakeSheet share={{ text: null, files, failures: [] }} open onDone={() => {}} onClosed={() => {}} />);
+  await until('the chat row is rendered', () => sheet('share-intake-sheet')?.querySelector('[data-pick-row]') != null);
   const box = sheet('share-intake-sheet')!;
-  await until('the first chat to send to is on screen', () => inside(box.querySelector('[data-share-target]')!, box));
+  await until('the first chat to send to is on screen', () => inside(box.querySelector('[data-pick-row]')!, box));
 });
 
 // L11 复核:预览封顶以后它是 flex 列,放不下时先压里面最小高度为 0 的滚动容器(三行文字、横滑的缩略图) —— 同摘要组被压 53 px 那一条。
@@ -105,8 +105,8 @@ it('share intake, mixed: text + 3 images + 25 files keep the text and the thumbn
   const text = '周末出游的路线和预算，大家看一下有没有问题。'.repeat(8);
   const images = Array.from({ length: 3 }, (_, i) => new File(['x'], `photo-${i + 1}.png`, { type: 'image/png' }));
   const files = Array.from({ length: 25 }, (_, i) => new File(['x'], `weekly-${String(i + 1).padStart(2, '0')}.txt`, { type: 'text/plain' }));
-  mount(<Sheet open onClose={() => {}} fullScreenMobile testId="share-intake-sheet"><ShareIntakeContent share={{ text, files: [...images, ...files], failures: [] }} onDone={() => {}} /></Sheet>);
-  await until('the chat row is rendered', () => sheet('share-intake-sheet')?.querySelector('[data-share-target]') != null);
+  mount(<ShareIntakeSheet share={{ text, files: [...images, ...files], failures: [] }} open onDone={() => {}} onClosed={() => {}} />);
+  await until('the chat row is rendered', () => sheet('share-intake-sheet')?.querySelector('[data-pick-row]') != null);
   const box = sheet('share-intake-sheet')!;
   // A translating entrance can round a 56px DOMRect to 55.99993896484375.
   // Measure the settled surface; keep the exact minimum-size assertions below.
@@ -115,5 +115,5 @@ it('share intake, mixed: text + 3 images + 25 files keep the text and the thumbn
   const thumbs = box.querySelector<HTMLElement>('.gg-si-thumbs')!;
   expect.soft(textBox.getBoundingClientRect().height, 'the text keeps its three lines').toBeGreaterThanOrEqual(3 * parseFloat(getComputedStyle(textBox).fontSize));
   expect.soft(thumbs.getBoundingClientRect().height, 'the thumbnails keep their 56 px').toBeGreaterThanOrEqual(56);
-  await until('the first chat to send to is on screen', () => inside(box.querySelector('[data-share-target]')!, box));
+  await until('the first chat to send to is on screen', () => inside(box.querySelector('[data-pick-row]')!, box));
 });

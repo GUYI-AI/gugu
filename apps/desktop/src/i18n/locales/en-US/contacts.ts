@@ -213,8 +213,6 @@ export default {
   },
   "inviteAgent": {
     "alreadyInGroup": "Already in a group with this Agent: {{names}}.",
-    "clearSearch": "Clear contact search",
-    "dialogLabel": "Invite people to use Agent",
     "empty": "No contacts available to invite",
     "failedFor": "Could not invite {{names}}.",
     "invitationNote": "{{owner}} shared {{agent}} with you.",
@@ -223,7 +221,6 @@ export default {
     "processing": "Working…",
     "rejected": "Declined this Agent’s invitation before: {{names}}.",
     "searchPlaceholder": "Search contacts",
-    "selectAtLeastOne": "Select at least one contact",
     "selectedCount": "{{count}} selected",
     "selectedCount_one": "{{count}} selected",
     "selectedCount_other": "{{count}} selected",

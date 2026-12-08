@@ -56,7 +56,7 @@ function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'],
     delivery_status: null,
     local_send_state: 'sending',
     ...(dimensions ? { image_dimensions: dimensions } : {}),
-    ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size } : {}),
+    ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size, local_send_index: sendGroup.index } : {}),
     ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
   }
   // The row reads its file from this device until it is delivered (then under its committed address) or discarded.
@@ -83,15 +83,15 @@ type BatchArgs = {
 }
 type StagedRow = ReturnType<typeof placeholderRow>
 /** #2581 Files sent at once are one message: their rows share one id and say how many files the send holds. */
-type SendGroup = { id: string; size: number }
+type SendGroup = { id: string; size: number; index: number }
 
 /** Each file's send: every SEND_GROUP_MAX_FILES files in a row are one send; a file left on its own is no send of several. */
 function sendGroupsOf(count: number): (SendGroup | undefined)[] {
   const groups: (SendGroup | undefined)[] = []
   for (let start = 0; start < count; start += SEND_GROUP_MAX_FILES) {
     const size = Math.min(SEND_GROUP_MAX_FILES, count - start)
-    const group = size > 1 ? { id: crypto.randomUUID(), size } : undefined
-    groups.push(...Array<SendGroup | undefined>(size).fill(group))
+    const id = crypto.randomUUID()
+    for (let index = 0; index < size; index++) groups.push(size > 1 ? { id, size, index } : undefined)
   }
   return groups
 }
@@ -135,13 +135,24 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
   endpoint.catch(() => undefined) // each row reports it through its own upload
   const timings = rows.map(row => attachmentSendTiming(row.message.id, args.chatId))
   const prepared = prepareAll(args.files, endpoint, { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, timings)
+  // The words go with the files that are sent: a file the server refuses fails on its own row and goes later on its own,
+  // so the words ride on the last file of the last send that the server took (its own row, if it took none).
+  const lastSend = args.files.length - (sendGroups.at(-1)?.size ?? 1)
   void (async () => {
+    let captioned = captionIndex
     // Commits keep the files' order; the outbox writes a send's files together once none of them is still being prepared.
     for (const [index, row] of rows.entries()) {
-      await commitWhenPrepared(args, args.files[index], row, prepared[index], timings[index], index === captionIndex ? words : undefined, sendGroups[index])
+      if (index === lastSend) captioned = await lastTaken(prepared, lastSend) ?? captionIndex
+      await commitWhenPrepared(args, args.files[index], row, prepared[index], timings[index], index === captioned ? words : undefined, sendGroups[index])
     }
   })().catch((error: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(error) }, 'attachment failure not recorded'))
   return rows.at(-1)?.message.id
+}
+
+/** The last of the files from `from` on whose declaring the server took, if any. */
+async function lastTaken(prepared: Promise<PreparedChatAttachment>[], from: number): Promise<number | undefined> {
+  const index = (await Promise.allSettled(prepared.slice(from))).findLastIndex(result => result.status === 'fulfilled')
+  return index === -1 ? undefined : from + index
 }
 
 async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, preparing: Promise<PreparedChatAttachment>, timing: AttachmentSendTiming, words: Words | undefined, sendGroup: SendGroup | undefined): Promise<void> {

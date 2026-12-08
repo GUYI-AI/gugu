@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
-const { attachConversationChannel, attachMyCopies, conversationOpened, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+const { SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationOpened, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 type Ports = Parameters<typeof attachConversationChannel>[3]
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001'
@@ -73,6 +73,45 @@ describe('a conversation\'s channel', () => {
     expect(r.landed).toEqual([{ from: 5, to: 7, evs: [6, 7] }])
     expect(r.ports.eventsSince).not.toHaveBeenCalled()
     expect(r.ports.failed).not.toHaveBeenCalled()
+  })
+
+  // gugu#4903 A send's rows are one transaction but one event each: landed one by one, the reader drew the first file
+  // alone and redrew the album as the rest came. Its members wait for the rest of the send, briefly.
+  it('lands a send of several files as one span, its first members waiting for the rest', async () => {
+    const r = rig()
+    r.bus.subscribed(); await settle()
+    const ofSend = { content_type: 'attachment', send_group_id: 'send-1', send_group_size: 3 }
+    r.emit('message', message(6, 6))
+    r.emit('message', message(7, 7, ofSend))
+    await settle()
+    // What came before the send lands; the send's first file waits.
+    expect(r.landed).toEqual([{ from: 5, to: 6, evs: [6] }])
+    expect(heldConversationEv(B, CHAT)).toBe(6)
+    r.emit('message', message(8, 8, ofSend))
+    await settle()
+    expect(r.landed).toHaveLength(1)
+    r.emit('message', message(9, 9, ofSend))
+    await settle()
+    expect(r.landed).toEqual([{ from: 5, to: 6, evs: [6] }, { from: 6, to: 9, evs: [7, 8, 9] }])
+    r.stop()
+  })
+
+  it('a send written in parts, or a change to one of its rows, waits no longer than the hold', async () => {
+    vi.useFakeTimers()
+    try {
+      const r = rig()
+      r.bus.subscribed(); await vi.advanceTimersByTimeAsync(0)
+      r.emit('message', message(6, 6, { content_type: 'attachment', send_group_id: 'send-1', send_group_size: 3 }))
+      await vi.advanceTimersByTimeAsync(SEND_HOLD_MS - 1)
+      expect(r.landed).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(r.landed).toEqual([{ from: 5, to: 6, evs: [6] }])
+      // A message of no send lands at once again.
+      r.emit('message', message(7, 7))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(r.landed.at(-1)).toEqual({ from: 6, to: 7, evs: [7] })
+      r.stop()
+    } finally { vi.useRealTimers() }
   })
 
   it('fills a gap in the numbers with events_since, then lands them in order', async () => {

@@ -122,7 +122,7 @@ export type SessionSettingsContext = {
 
 function RoutedConnectors(context: SessionSettingsContext) {
   const owner = (route: ConnectionRoute) => <OwnerConnectorsSettings route={route} panelNavigation={context.panelNavigation} initialConnectorId={context.initialConnectorId}
-    deviceId={context.connectionDeviceId} phoneCatalog={context.phoneConnectorCatalog} connectOnly={context.connectOnly} />;
+    deviceId={context.connectionDeviceId ?? null} phoneCatalog={context.phoneConnectorCatalog} connectOnly={context.connectOnly} />;
   if (context.connectionRoute) return owner(context.connectionRoute);
   return <ConnectionRouteBoundary owner={owner} legacy={null} />;
 }

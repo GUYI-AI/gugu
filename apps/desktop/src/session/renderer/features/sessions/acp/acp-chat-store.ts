@@ -11,6 +11,7 @@ import type {
   TranscriptTurn,
 } from '@gugu/session-chat-ui';
 import { connectSession, createChatState, pendingPromptLanded, pinTopMode, runningBackgroundTaskIds, turnDiscardedId } from '@gugu/session-chat-ui';
+import { inputSendLook } from '@session-chat/state/pending-prompt';
 import {
   permissionTitle,
   permissionDescription,
@@ -113,10 +114,12 @@ type LiveSettingOutcome =
   | null;
 
 interface AgentAffordances {
+  /** Occupied: a turn runs, or an input is still on its way. A new input queues behind it. */
   isWorking: boolean;
   isBusy: boolean;
   hasPendingPermission: boolean;
   canSubmit: boolean;
+  /** A turn runs that a stop reaches: what the stop button, "cancel and send now" and a reload's interruption read. */
   canCancel: boolean;
 }
 
@@ -737,14 +740,23 @@ export class AcpChatStore {
     // park 不是 —— owner 定 park 照收投递,❌ 用 `isGenerating`(它把后台子代理也算进去,打的字会被压到后台跑完)。
     // 后台任务各自在后台面板里停;`isBusy` 保留「这条会话还有东西在跑」的宽口径。
     const agentWorking = agentIsWorking(state);
-    const deliveryState = this.chatState.session.state.pendingPrompt?.delivery?.state;
-    const startingDrawn = this._isStartDrawn(state, deliveryState);
+    // `pendingPrompt` is solid-js state: a mobx computed reading only it caches against a dependency that never
+    // invalidates (see `promptHistory`). Its writers here bump `transcriptRevision` (`_syncMessageCount`), the
+    // dependency the store's other solid readers take too (background-task-rosters, session-edited-files).
+    void this.transcriptRevision;
+    const delivery = this.chatState.session.state.pendingPrompt?.delivery;
+    const startingDrawn = this._isStartDrawn(state, delivery?.state);
+    // The input's delivery reads as the bubble draws it (`inputSendLook`, one source). Taken by its host, its turn is the
+    // agent's: a stop reaches it. Still on its way ('sending'), nothing runs yet: a stop has nothing to reach (it would only
+    // fail against a machine that may not even answer), but a new input still queues behind it.
+    const look = inputSendLook(delivery);
+    const canCancel = agentWorking || startingDrawn || look === 'delivered';
     return {
-      isWorking: agentWorking || startingDrawn || deliveryState === 'sending' || deliveryState === 'receiving' || deliveryState === 'accepted',
+      isWorking: canCancel || look === 'sending',
       isBusy: state?.isGenerating ?? false,
       hasPendingPermission: (state?.pendingPermissions.length ?? 0) > 0,
       canSubmit: !this.reverting && !this.messageEdit && (state?.canSubmit ?? true),
-      canCancel: state?.canCancel ?? startingDrawn,
+      canCancel,
     };
   }
 

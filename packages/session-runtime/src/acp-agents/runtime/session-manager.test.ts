@@ -288,53 +288,11 @@ describe('session startup boundaries', () => {
     }
   });
 
-  it.each([
-    { missing: false, mayStartFresh: true, outcome: 'initialize_failed' },
-    { missing: true, mayStartFresh: false, outcome: 'provider_session_missing' },
-    { missing: true, mayStartFresh: true, outcome: 'fresh' },
-  ])('handles a provider program lookup failure as $outcome', async ({ missing, mayStartFresh, outcome }) => {
-    const h = makeAcpHarness();
-    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
-    if (!behavior) throw new Error('test provider missing');
-    const lookup = vi.fn(() => {
-      if (missing) throw { code: -32002, message: 'Resource not found' };
-      throw new Error('program config unreadable');
-    });
-    behavior.sessionProgram = lookup;
-    const rt = new AcpRuntime(h.deps);
-    const sessionId = 'missing-program';
-
-    try {
-      const result = await rt.startSession(makeStartInput({
-        sessionId,
-        providerSessionId: 'saved-session',
-        freshIfProviderSessionMissing: mayStartFresh,
-      }));
-      expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ providerSessionId: 'saved-session' }));
-      expect(h.agent.loadSession).not.toHaveBeenCalled();
-      if (outcome === 'fresh') {
-        expect(result).toEqual({ success: true, data: { providerSessionId: 'session-1' } });
-        expect(h.agent.newSession).toHaveBeenCalledOnce();
-        expect(JSON.stringify(rt.getChatHistory(sessionId)))
-          .toContain('The saved provider conversation could not be found.');
-      } else {
-        expect(result).toMatchObject({ success: false, error: { type: outcome } });
-        expect(h.children).toEqual([]);
-      }
-    } finally {
-      await rt.dispose();
-    }
-  });
-
-  it('continues after preparation rejection and registers metadata observation before opening', async () => {
+  it('registers metadata observation before opening', async () => {
     const h = makeAcpHarness();
     const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
     if (!behavior) throw new Error('test provider missing');
     const order: string[] = [];
-    behavior.prepareSession = async () => {
-      order.push('prepare');
-      throw new Error('preparation rejected');
-    };
     const observer = vi.fn(async () => { order.push('observe'); });
     behavior.observeSessionMetadata = async () => {
       order.push('register');
@@ -349,7 +307,7 @@ describe('session startup boundaries', () => {
     try {
       await expect(rt.startSession(makeStartInput({ sessionId: 'metadata-order' })))
         .resolves.toEqual({ success: true, data: { providerSessionId: 'observed-session' } });
-      expect(order).toEqual(['prepare', 'register', 'open', 'observe']);
+      expect(order).toEqual(['register', 'open', 'observe']);
       expect(observer).toHaveBeenCalledWith({ sessionId: 'observed-session' });
     } finally {
       await rt.dispose();
@@ -362,9 +320,10 @@ describe('session startup boundaries', () => {
     if (!behavior) throw new Error('test provider missing');
     const entered = Promise.withResolvers<void>();
     const prepared = Promise.withResolvers<void>();
-    behavior.prepareSession = async () => {
+    behavior.readRules = async () => {
       entered.resolve();
       await prepared.promise;
+      return null;
     };
     const rt = new AcpRuntime(h.deps);
     const sessionId = 'stop-during-preparation';
@@ -403,7 +362,7 @@ describe('session startup boundaries', () => {
         forkFromProviderSessionId: 'stored-parent',
       }))).resolves.toEqual({ success: true, data: { providerSessionId: 'stored-child' } });
       expect(fork).toHaveBeenCalledWith(expect.objectContaining({
-        sourceProviderSessionId: 'stored-parent', sessionProgram: null, cwd: '/tmp/workspace',
+        sourceProviderSessionId: 'stored-parent', cwd: '/tmp/workspace',
       }));
       expect(h.agent.loadSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'stored-child' }));
       expect(fork.mock.invocationCallOrder[0]).toBeLessThan(h.agent.loadSession.mock.invocationCallOrder[0]);

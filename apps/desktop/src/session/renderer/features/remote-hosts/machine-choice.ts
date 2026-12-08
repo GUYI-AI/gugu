@@ -6,6 +6,7 @@ import { isSshAttention, type SshAttentionState, type HostConnectionState, type 
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { orderMachineList } from '@gugu/core/shared/deviceMachines';
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer';
+import type { Device } from '@gugu/core/shared/types/chat';
 
 export interface MachineChoice {
   id: string;
@@ -27,7 +28,7 @@ export interface MachineChoice {
   /** 最后一次心跳(ISO);离线的那几台据此写「离线 · X 前」。 */
   lastSeenAt?: string | null;
   /** 电脑(本机、另一台咕咕桌面)、服务器(咕咕 server)还是云电脑(#7199,平台托管的咕咕 server)。缺席 = 电脑。 */
-  kind?: 'computer' | 'server' | 'cloudComputer';
+  kind?: 'computer' | 'server' | 'cloudComputer' | 'phone';
   /**
    * #7199 云电脑此刻没醒着:休眠中 / 正在唤醒 / 叫醒没成。❌ 按离线处理 —— 照常可选,选了先叫醒它。醒着 = 缺席(照在线说)。
    */
@@ -105,6 +106,14 @@ export function machineChoiceFromHost(
       ? null
       : (device.directTerminal && !device.viaTunnel) || device.connectVia === 'ssh' ? 'ssh' : device.hostKind === 'server' ? 'tunnel' : null,
     hint: hint ?? null,
+  };
+}
+
+/** One device row of the account's roster: the phone has no remote-host bridge and lists machines from the roster. */
+export function machineChoiceFromDevice(device: Device): MachineChoice {
+  return {
+    id: device.device_id, label: device.label || device.hostname, isLocal: false, isOnline: device.is_online,
+    platform: device.platform, lastSeenAt: device.last_seen_at,
   };
 }
 

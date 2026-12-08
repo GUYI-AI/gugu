@@ -40,14 +40,16 @@ export function composerSubmitState(input: {
   phoneSubmitting: boolean;
   submitsWhileWorking: boolean;
   isWorking: boolean | undefined;
+  /** The host gave a stop action: no stop is offered without one (Send stays). */
+  stoppable: boolean;
 }): { hasContent: boolean; canSubmit: boolean; showStop: boolean | undefined } {
-  const { hasText, attachmentCount, hostCanSubmit, phoneActions, phoneSubmitting, submitsWhileWorking, isWorking } = input;
+  const { hasText, attachmentCount, hostCanSubmit, phoneActions, phoneSubmitting, submitsWhileWorking, isWorking, stoppable } = input;
   const hasContent = hasText || attachmentCount > 0;
   const canSubmit = (hostCanSubmit ?? true) && (!phoneActions || (hasContent && !phoneSubmitting));
   // A host that can queue while the agent runs (phone, or desktop's onSubmitWhileWorking) swaps Stop for Send once there is
   // something to send; a host that cannot queue keeps Stop for the whole run.
   const queuesWhileWorking = !!phoneActions || submitsWhileWorking;
-  const showStop = isWorking && (!queuesWhileWorking || (!hasContent && !phoneSubmitting));
+  const showStop = isWorking && stoppable && (!queuesWhileWorking || (!hasContent && !phoneSubmitting));
   return { hasContent, canSubmit, showStop };
 }
 

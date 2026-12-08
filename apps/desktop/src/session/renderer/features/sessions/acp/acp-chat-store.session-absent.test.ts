@@ -333,4 +333,17 @@ describe('#6448 park: only background agents running', () => {
     expect(storeWithState({ lifecycle: 'working', isGenerating: true }).affordances.isWorking).toBe(true);
     expect(storeWithState({ lifecycle: 'cancelling', isGenerating: true }).affordances.isWorking).toBe(true);
   });
+
+  it('an input still on its way occupies the session but offers no stop; taken by its host, a stop reaches its turn', () => {
+    for (const state of ['sending', 'receiving', 'waiting'] as const) {
+      const store = storeWithState({ lifecycle: 'ready', isGenerating: false });
+      store.chatState.session.setPendingPrompt({ id: `p-${state}`, text: 'hi', sentAt: 1, delivery: { state } });
+      expect(store.affordances.isWorking, `${state}: a new input queues behind it`).toBe(true);
+      expect(store.affordances.canCancel, `${state}: nothing runs for a stop to reach`).toBe(false);
+    }
+    const taken = storeWithState({ lifecycle: 'ready', isGenerating: false });
+    taken.chatState.session.setPendingPrompt({ id: 'p-accepted', text: 'hi', sentAt: 1, delivery: { state: 'accepted' } });
+    expect(taken.affordances).toMatchObject({ isWorking: true, canCancel: true });
+    expect(storeWithState({ lifecycle: 'working', isGenerating: true }).affordances.canCancel).toBe(true);
+  });
 });

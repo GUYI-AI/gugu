@@ -12,8 +12,7 @@ import { ANTIGRAVITY_INVOCATION_CONTEXT_ENV } from './session-bundle';
  * 咕咕托管那份 `.gemini` 里的全局 hooks 文件 —— 相对**影子 home**(这一家的 `PluginFs` 锚在那里,
  * 见 `capabilities/config-root.ts`)。官方 https://antigravity.google/docs/hooks「Managing hooks in
  * Antigravity CLI」:「**Global level**: `~/.gemini/config/hooks.json`」。
- * ⚠️ 两条腿读的是**同一份**:聊天面板腿的 `agy_acp_server` 也读它(`./stop-hooks.ts` 抬头),
- *    所以咕咕的条目必须认得出来、在那边被跳过(`isGuguHookText`)。
+ * ⚠️ 用户自己的组与咕咕的组在同一个文件里,咕咕的条目必须认得出来(`isGuguHookText`)。
  */
 export const ANTIGRAVITY_HOOKS_PATH = '.gemini/config/hooks.json';
 
@@ -29,7 +28,7 @@ export const ANTIGRAVITY_GUGU_HOOK_GROUP = 'gugu-task-status';
  *
  * 两条腿读同一份 hooks.json,却用两种方式执行 `command`(实测,2026-09-24):
  *  · 终端腿 `agy` 1.2.9 交给 shell 跑 —— 裸脚本 `if [ … ]; then …` 能跑;
- *  · 聊天面板腿 `agy_acp_server` 走 `asyncio.create_subprocess_exec`(hooks.py:48),把命令**按词拆开直接 exec**,
+ *  · 当时的聊天面板腿(已退役的 `agy_acp_server`)走 `asyncio.create_subprocess_exec`(hooks.py:48),把命令**按词拆开直接 exec**,
  *    裸脚本的第一个词 `if` 被当成可执行文件 → `FileNotFoundError: 'if'`,每一回合在 stderr 打一段 traceback
  *    加「External hook 'gugu-task-status' failed to execute」。
  * 包一层之后两边都是「exec /bin/sh,脚本是它的一个参数」,实测都干净:ACP 两回合 end_turn、零 traceback;

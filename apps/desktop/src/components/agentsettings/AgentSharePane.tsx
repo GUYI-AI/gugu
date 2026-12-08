@@ -8,10 +8,7 @@ import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reaso
  * The design clicks "share-act" tab to open the standalone #share-scrim modal.
  * In the gugu pane architecture this content is embedded inside the modal body.
  *
- * Backend wired:
- *   - shareAgentWithFriends           ← 给好友发入群邀请(#6524,与 MCP contact_friend 同一条链)
- *   - useContactsStore().contacts       ← real contacts list, wired
- *   - useAuth().user                    ← real current user, wired
+ * 转发给联系人 tab:打开 ShareAgentModal(与通讯录「分享」同一个弹层,给好友发入群邀请)。
  *
  * 对外分享 tab (external link / QR):
  *   - 「开启对外分享」→ 通讯录 setAgentPublic(公开 = 铸咕咕号,号随之进通讯录)。
@@ -23,106 +20,22 @@ import { useTranslation } from 'react-i18next'
 import { useQrCode } from '../../lib/qrCode'
 import type { AgentSettingsPaneProps } from './types'
 import { useContactsStore } from '../../store/contactsContext'
-import { useAuth } from '../../store/auth'
-import { describeAgentShare, shareAgentWithFriends } from '../../lib/agentShare'
 import { createContactQrPayload, createGuguQrUrl } from '@gugu/core/shared/qrPayload'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { asClass, cx, shareSegmentButtonClass } from './agentSettingsStyles'
-import { Avatar } from '../Avatar'
-import { SearchField } from '../ui/SearchField'
+import { ShareAgentModal } from '../contacts/ShareAgentModal'
 import { Button } from '../ui/Button'
-
-// ─── helpers ─────────────────────────────────────────────────────────────────
-
-function resolvedName(c: ContactUser): string {
-  return c.alias?.trim() || c.display_name
-}
 
 // ─── sub-components ──────────────────────────────────────────────────────────
 
-/** 转发给联系人 tab content */
-function FwdPanel({
-  contacts,
-  agent,
-  ownerName
-}: {
-  contacts: ContactUser[]
-  agent: ContactUser
-  ownerName: string
-}) {
+/** 转发给联系人 tab:打开通讯录「分享」同一个弹层(ShareAgentModal),勾好友后再邀请。 */
+function FwdPanel({ contacts, agent }: { contacts: ContactUser[]; agent: ContactUser }) {
   const { t } = useTranslation('agents')
-  const { t: ct, i18n } = useTranslation('contacts')
-  const [query, setQuery] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  const normalizedQuery = query.trim().toLowerCase()
-  const visible = useMemo(() => {
-    if (!normalizedQuery) return contacts
-    return contacts.filter((c) =>
-      [resolvedName(c), c.display_name, c.alias ?? '', c.email ?? '']
-        .join(' ')
-        .toLowerCase()
-        .includes(normalizedQuery)
-    )
-  }, [contacts, normalizedQuery])
-
-  const handleRowClick = useCallback(
-    async (contact: ContactUser) => {
-      if (busy) return
-      setError(null)
-      setDone(null)
-      setBusy(true)
-      try {
-        const outcomes = await shareAgentWithFriends(
-          agent.id,
-          [contact.id],
-          ct('inviteAgent.invitationNote', { owner: ownerName, agent: agent.display_name })
-        )
-        const report = describeAgentShare(outcomes, () => resolvedName(contact), ct, i18n.language)
-        setDone(report.done.join(' ') || null)
-        setError(report.problem)
-      } finally {
-        setBusy(false)
-      }
-    },
-    [agent.display_name, agent.id, busy, ct, i18n.language, ownerName]
-  )
-
+  const [picking, setPicking] = useState(false)
   return (
     <div className={asClass.shareFwd}>
-      {/* search: .search style="margin:0 0 6px;background:var(--muted)" */}
-      <SearchField
-        className={asClass.shareSearch}
-        placeholder={t('settings.share.search')}
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
-
-      {/* list: max-height:260px overflow:auto */}
-      <div className={asClass.shareList}>
-        {visible.length === 0 && (
-          <div className={asClass.shareEmpty}>{t('settings.share.noContacts')}</div>
-        )}
-        {visible.map((contact) => (
-          <div
-            key={contact.id}
-            className={asClass.shareRow}
-            onClick={() => { void handleRowClick(contact) }}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') void handleRowClick(contact) }}
-          >
-            <Avatar name={resolvedName(contact)} avatarUrl={contact.avatar} seed={contact.id} size="sm" />
-            <span className={asClass.shareRowName}>{resolvedName(contact)}</span>
-          </div>
-        ))}
-      </div>
-
-      {error && <div role="alert" className={asClass.shareError}>{error}</div>}
-      {done && !busy && <div role="status" className={asClass.shareBusy}>{done}</div>}
-      {busy && <div className={asClass.shareBusy}>{t('settings.share.forwarding')}</div>}
+      <Button className="w-full" variant="primary" data-testid="agent-share-pick-friends" onClick={() => setPicking(true)}>{t('settings.share.pickFriends')}</Button>
+      {picking && <ShareAgentModal agent={agent} contacts={contacts} onClose={() => setPicking(false)} />}
     </div>
   )
 }
@@ -218,7 +131,6 @@ export function ExtPanel({ agent }: { agent: ContactUser }) {
 export function AgentSharePane({ agent, onClose: _onClose }: AgentSettingsPaneProps) {
   const { t } = useTranslation('agents')
   const { contacts } = useContactsStore()
-  const { user } = useAuth()
 
   // Tab state: 'fwd' | 'ext'
   const [tab, setTab] = useState<'fwd' | 'ext'>('fwd')
@@ -253,12 +165,8 @@ export function AgentSharePane({ agent, onClose: _onClose }: AgentSettingsPanePr
       </div>
 
       {/* panels */}
-      {tab === 'fwd' && user && (
-        <FwdPanel
-          contacts={humanContacts}
-          agent={agent}
-          ownerName={user.nickname}
-        />
+      {tab === 'fwd' && (
+        <FwdPanel contacts={humanContacts} agent={agent} />
       )}
       {tab === 'ext' && (
         <ExtPanel agent={agent} />

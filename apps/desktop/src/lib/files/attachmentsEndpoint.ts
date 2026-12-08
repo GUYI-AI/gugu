@@ -33,6 +33,15 @@ async function publishNative(args: Record<string, unknown>) {
   if (refused) throw new AttachmentsError('publish', 400, refused.code, refused.message, refused.details)
   return answer
 }
+type NativeRefusal = { route: string; status: number; code: string; message: string; details?: string }
+/** The main process answers a server's refusal as data (an IPC error keeps only its message): thrown here as it was there. */
+function refusedOrAnswer<T>(answer: T | { refused: NativeRefusal }): T {
+  if (answer && typeof answer === 'object' && 'refused' in answer) {
+    const { route, status, code, message, details } = answer.refused
+    throw new AttachmentsError(route, status, code, message, details)
+  }
+  return answer as T
+}
 async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
   const name = file.name || 'file', contentType = resolveFileMimeType(file)
   const native = globalThis.window?.electronAPI
@@ -43,8 +52,8 @@ async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, sc
   let declared: DeclaredAttachment
   try {
     declared = native
-      ? await native.invoke('attachments:declare', { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
-        chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }) as DeclaredAttachment
+      ? refusedOrAnswer(await native.invoke('attachments:declare', { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
+        chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }) as DeclaredAttachment | { refused: NativeRefusal })
       : await declareAttachment(endpoint, { bytes: file, contentType }, { chat_id: scope.chat_id, as: scope.as, request_id: scope.message_id }, signal)
     signal?.throwIfAborted()
   } finally { signal?.removeEventListener('abort', drop) }
