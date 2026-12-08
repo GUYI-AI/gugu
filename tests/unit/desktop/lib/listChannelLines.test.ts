@@ -10,6 +10,7 @@ type Response = { data: unknown; error: { message: string } | null }
 const calls: Array<{ key: string; ids?: readonly string[] }> = []
 const rowsByKey = new Map<string, Array<Record<string, unknown>>>()
 const failing = new Set<string>() // list_rows for any of these ids fails (a backend read error)
+const bodiless = new Set<string>() // list_rows for any of these ids answers 200 with an empty body (no rows, no error)
 function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknown {
   if (key === 'rpc:list_conversation_memberships') key = 'active_members'
   const call: { key: string; ids?: readonly string[] } = { key, ids: args?.p_chat_ids }
@@ -20,6 +21,7 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
         return (onFulfilled: (value: Response) => unknown) => {
           calls.push(call)
           if (key === 'rpc:list_rows' && call.ids?.some(id => failing.has(id))) return Promise.resolve({ data: null, error: { message: 'read failed' } }).then(onFulfilled)
+          if (key === 'rpc:list_rows' && call.ids?.some(id => bodiless.has(id))) return Promise.resolve({ data: null, error: null }).then(onFulfilled)
           const rows = rowsByKey.get(key) ?? []
           const id = (row: Record<string, unknown>) => String(key === 'rpc:list_rows' ? (row.chat as { id: string }).id : key === 'chats' ? row.id : row.chat_id)
           const scoped = call.ids && key !== 'contact_overrides' ? rows.filter(row => call.ids!.includes(id(row))) : rows
@@ -66,6 +68,7 @@ const listRow = (id: string, latest: number, head: number | null, fields: Record
 beforeEach(() => {
   calls.length = 0
   failing.clear()
+  bodiless.clear()
   rowsByKey.clear()
   rowsByKey.set('active_members', [seat('g-1', ME), seat('t-1', ME), seat('d-1', ME), seat('d-1', PEER)])
   rowsByKey.set('chats', [chatRow('g-1', 'group'), chatRow('t-1', 'topic', 'g-1'), chatRow('d-1', 'dm')])
@@ -299,6 +302,15 @@ describe('list lines from channel events', () => {
     rowsByKey.set('rpc:list_rows', (rowsByKey.get('rpc:list_rows') ?? []).filter(listed => (listed.chat as { id: string }).id !== 'g-1'))
     const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
     expect(rows!.some(chat => chat.id === 'g-1')).toBe(false)
+  })
+
+  it('an answer with no body is a failed read, not an empty list: the row stays and waits on its clock', async () => {
+    const projection = await started()
+    bodiless.add('g-1')
+    await expect(projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())).rejects.toThrow('list_rows answered without rows')
+    bodiless.clear()
+    const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-1'] }], '5', signal())
+    expect(rows!.some(chat => chat.id === 'g-1')).toBe(true)
   })
 
   it('re-reading a row is one request in one wave: list_rows carries its conversation and my seat', async () => {
