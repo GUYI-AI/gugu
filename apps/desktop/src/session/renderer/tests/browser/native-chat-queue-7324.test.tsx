@@ -174,6 +174,23 @@ it('drops an editor when its real queued item is removed', async () => {
   expect(h.onEdit).not.toHaveBeenCalled();
 });
 
+it.each([194, 560])('keeps a single long queued prompt and both actions within the tray at %ipx', async (width) => {
+  const h = await mount([{ ...PROMPTS[0], text: '这条待发送消息很长。'.repeat(60) }], width);
+  const row = h.row('q1');
+  await userEvent.hover(row);
+  const bounds = row.closest('[role="list"]')!.getBoundingClientRect();
+  const send = page.getByRole('button', { name: '现在插入第 1 条排队消息', exact: true });
+  const menu = row.querySelector<HTMLButtonElement>('button[aria-haspopup]')!;
+  for (const button of [send.element(), menu]) {
+    const box = button.getBoundingClientRect();
+    expect(box.left).toBeGreaterThanOrEqual(bounds.left);
+    expect(box.right).toBeLessThanOrEqual(bounds.right);
+    expect(button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))).toBe(true);
+  }
+  await send.click();
+  expect(h.onSendNow).toHaveBeenCalledExactlyOnceWith('q1');
+});
+
 it.each([194, 640])('keeps long queue text clear of actions and bounds many entries at %ipx', async (width) => {
   const prompts = Array.from({ length: 18 }, (_, i) => ({ ...PROMPTS[0], id: `q${i}`, text: '很长的排队消息 '.repeat(60) }));
   const h = await mount(prompts, width);
