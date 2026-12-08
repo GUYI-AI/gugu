@@ -531,6 +531,12 @@ export function trimBatchForTransport(
   return turns === batch.turns && terminals === batch.terminals ? batch : { ...batch, turns, ...(terminals !== undefined ? { terminals } : {}) };
 }
 
+/** A read back to a turn by a window of this computer: its turns whole, as many as the local budget carries. */
+export function fitOlderToLocalBudget(older: TimelineOlderResult): TimelineOlderResult {
+  const fitted = fitTurnsToBudget(older.turns, LOCAL_PAYLOAD_BUDGET);
+  return fitted.dropped ? { ...older, turns: fitted.turns as TranscriptTurn[], hasOlder: true } : older;
+}
+
 export function trimOlderForTransport(
   older: TimelineOlderResult,
   limit = TRANSPORT_TEXT_LIMIT,

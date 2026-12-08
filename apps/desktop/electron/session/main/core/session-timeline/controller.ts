@@ -17,6 +17,7 @@ import type {
 } from '@gugu/session-core/session-record';
 import {
   trimAfterResultForTransport,
+  fitOlderToLocalBudget,
   trimOlderForTransport,
   trimSnapshotForTransport,
 } from '../../../../../../../packages/session-core/src/session-record/transport-trim';
@@ -85,8 +86,9 @@ export const sessionTimelineController = createRPCController({
     trimmed(await service.snapshot(input), input.trim, (page) => trimSnapshotForTransport(page, undefined, undefined, input.lean)),
   sessionAfter: async (input: SessionpageSessionAfterRequest) =>
     trimmed(await service.after(input), input.trim, (result) => trimAfterResultForTransport(result, undefined, input.lean)),
+  // A read back to a turn is many pages in one answer: over a link the page budget cuts it, on this computer the local one.
   sessionOlder: async (input: SessionpageSessionOlderRequest) =>
-    trimmed(await service.older(input), input.trim, (page) => trimOlderForTransport(page, undefined, undefined, input.lean)),
+    trimmed(await service.older(input), input.trim || input.until !== undefined, (page) => (input.trim ? trimOlderForTransport(page, undefined, undefined, input.lean) : fitOlderToLocalBudget(page))),
   sessionSubscribe: withSender(async (sender: number, input: SessionpageSessionSubscribeRequest) =>
     owning(sender, 'timeline', input.subscriptionId, () => service.subscribe(input, (event) =>
       events.emit(
