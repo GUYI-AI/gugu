@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mergeFetchedChatsPreservingActiveLocal } from '@gugu/core/shared/ui/chatModels'
 import { displayIdentity } from '../../../support/testHarness'
-import { myListAnswer } from '../../../support/myListAnswer'
+import { listRostersAnswer, myListAnswer } from '../../../support/myListAnswer'
 import type { LineEvent } from '../../../../apps/desktop/src/lib/listChannels'
 
 type Response = { data: unknown; error: { message: string } | null }
@@ -24,6 +24,7 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
           if (key === 'rpc:my_list' && call.ids?.some(id => failing.has(id))) return Promise.resolve({ data: null, error: { message: 'read failed' } }).then(onFulfilled)
           if (key === 'rpc:my_list' && call.ids?.some(id => bodiless.has(id))) return Promise.resolve({ data: null, error: null }).then(onFulfilled)
           const rows = rowsByKey.get(key) ?? []
+          if (key === 'rpc:list_rosters') return Promise.resolve({ data: listRostersAnswer(rowsByKey.get('active_members') ?? [], call.ids, ME, id => id.startsWith('g-')), error: null }).then(onFulfilled)
           if (key === 'rpc:my_list') return Promise.resolve({ data: myListAnswer(rows as never, call.ids, rowsByKey.get('active_members') ?? [], ME), error: null }).then(onFulfilled)
           const id = (row: Record<string, unknown>) => String(key === 'rpc:my_list' ? (row.chat as { id: string }).id : key === 'chats' ? row.id : row.chat_id)
           const scoped = call.ids && key !== 'contact_overrides' ? rows.filter(row => call.ids!.includes(id(row))) : rows
@@ -313,6 +314,18 @@ describe('list lines from channel events', () => {
     bodiless.clear()
     const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-1'] }], '5', signal())
     expect(rows!.some(chat => chat.id === 'g-1')).toBe(true)
+  })
+
+  it('a group roster change on its head channel re-reads that roster once per version; the row lists the new member', async () => {
+    expect(readHeadChannelEvent('g-1', 'roster', { chat_id: 'g-1', v: 2 }, ME)).toEqual([{ kind: 'roster', chat_id: 'g-1', v: 2 }])
+    const projection = await started()
+    rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-1', PEER)])
+    const rows = await projection.applyChannel([{ kind: 'roster', chat_id: 'g-1', v: 2 }], '5', signal())
+    expect(calls.filter(call => call.key === 'rpc:list_rosters').map(call => call.ids)).toEqual([['g-1']])
+    expect(row(rows, 'g-1').member_user_ids).toContain(PEER)
+    calls.length = 0
+    await projection.applyChannel([{ kind: 'roster', chat_id: 'g-1', v: 1 }], '5', signal())
+    expect(calls.filter(call => call.key === 'rpc:list_rosters')).toEqual([])
   })
 
   it('re-reading a row is one request in one wave: my_list carries its conversation and my seat', async () => {

@@ -22,3 +22,16 @@ export function myListAnswer(rows: readonly Row[], ids: readonly string[] | unde
     .map(id => ({ id, display_name: `name-${id}`, type: 'human' }))
   return { rows: answer, people, complete: true, personal_state_observed_revision: '0' }
 }
+
+/**
+ * chat.list_rosters' answer for a test's seats: the asked rooms I sit in (without ids: every group I sit in), each whole,
+ * seats as [user_id, role, type, listen_mode].
+ */
+export function listRostersAnswer(seats: ReadonlyArray<Record<string, unknown>>, ids: readonly string[] | undefined, viewer: string, isGroup: (chatId: string) => boolean) {
+  const mine = [...new Set(seats.filter(seat => seat.user_id === viewer).map(seat => String(seat.chat_id)))]
+  const rooms = mine.filter(id => ids ? ids.includes(id) : isGroup(id)).sort().map(chat_id => ({
+    chat_id, complete: true, roster_v: seats.filter(seat => seat.chat_id === chat_id).length,
+    seats: seats.filter(seat => seat.chat_id === chat_id).map(seat => [seat.user_id, seat.role ?? 'member', 'human', null]),
+  }))
+  return { rooms, people: [], complete: true }
+}

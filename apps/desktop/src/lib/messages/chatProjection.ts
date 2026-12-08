@@ -29,6 +29,8 @@ import {
   type EntityValue,
   type ChatValue,
   type MembershipValue,
+  type RosterSeat,
+  type RosterValue,
   assertRevision,
   compareStamp,
   entityKey,
@@ -245,6 +247,24 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   // (contacts, lifecycle) publish to the same repository while this owner keeps its cells.
   const identityReads = new Map<string, { before: DisplayIdentity | undefined; value: DisplayIdentity }>()
   let identities: DisplayIdentity[] | undefined
+  // @@@roster-cell — a room's seats other than mine come from its roster; mine is my seat cell (the list read).
+  const seatRoster = (chatId: string, roster: RosterValue | null): void => {
+    const members = membersByChat.get(chatId) ?? new Map<string, MembershipValue>()
+    const seated = new Set(roster?.seats.map(seat => seat.user_id))
+    for (const userId of [...members.keys()]) {
+      if (userId !== viewerId && !seated.has(userId)) { members.delete(userId); chatsByUser.get(userId)?.delete(chatId) }
+    }
+    for (const seat of roster?.seats ?? []) {
+      if (seat.user_id === viewerId) continue
+      members.set(seat.user_id, membershipValue({ chat_id: chatId, user_id: seat.user_id, role: seat.role }) as MembershipValue)
+      let chats = chatsByUser.get(seat.user_id)
+      if (!chats) chatsByUser.set(seat.user_id, chats = new Set())
+      chats.add(chatId)
+    }
+    if (members.size > 0) membersByChat.set(chatId, members)
+    else membersByChat.delete(chatId)
+  }
+
   const merge = (cells: Iterable<readonly [EntityKey, Cell]>): void => {
     const merged = [...cells]
     // The cache belongs only to this owner. Validate before mutating, then join the settled keys in place;
@@ -264,6 +284,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         identities = undefined
       }
       if (family === 'line') readLines.push(id)
+      if (family === 'roster') { seatRoster(id, cell.value as RosterValue | null); continue }
       if (family !== 'membership') continue
       const { chatId, userId } = splitMembershipId(id)
       const value = cell.value as MembershipValue | null
@@ -385,6 +406,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       if (row.peer_user_id) alongside('override', row.peer_user_id, { alias: row.peer_alias ?? null })
       if (row.kind === 'group') alongside('override', `group/${row.id}`, { alias: row.alias ?? null })
     }
+    // An asked conversation the answer does not list: my seat in it is gone (SPEC §2.1); why is the list event's to say.
+    for (const id of ids ?? []) if (!byChat.has(id)) alongside('membership', membershipId(id, viewerId), null)
     return { lines: ids ? indexExact(ids, byChat) : byChat, revision: answer.personal_state_observed_revision }
   }
 
@@ -426,6 +449,12 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       return indexExact(ids, byId)
     },
     line: async (ids, signal, onReferenceRead, alongside) => (await readListRows(ids, signal, onReferenceRead, alongside)).lines,
+    roster: async (ids, signal, _onExtraRead, alongside) => {
+      const rooms = await readRosters(ids, signal)
+      // A room asked and not answered is not mine: my seat in it is gone too.
+      for (const id of ids) if (!rooms.has(id)) alongside('membership', membershipId(id, viewerId), null)
+      return indexExact(ids, rooms)
+    },
     override: async (ids, signal) => {
       const { data, error } = await identityDb.from('contact_overrides')
         .select('target_kind, target_id, alias').eq('owner_user_id', viewerId).abortSignal(readerSignal('list', signal))
@@ -586,16 +615,25 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   }
 
   /**
-   * @@@whole-list — the whole list in one read (no ids): every row it lists fills its cells at once (@@@list-line), and a
+   * @@@whole-list — the whole list in one read (no ids), with every group's roster beside it (two requests, one wave):
+   * every row it lists fills its cells at once (@@@list-line), and a
    * conversation whose line this owner holds but the answer does not list is not in my list now (SPEC §2.1): its line
    * becomes a tombstone. What the rows name and the cache lacks (people) is left dirty for the waves after it.
    */
   const readWholeList = async (cursor: string, signal: AbortSignal): Promise<void> => {
     const carried: CarriedRead[] = []
-    const { lines, revision } = await readListRows(null, signal, () => {}, (family, id, value) => carried.push([family, id, value]))
+    const [{ lines, revision }, rosters] = await Promise.all([
+      readListRows(null, signal, () => {}, (family, id, value) => carried.push([family, id, value])),
+      // Every group's roster with it (list_rosters without ids), in the same wave (@@@roster-cell).
+      readRosters(null, signal),
+    ])
+    for (const [id, roster] of rosters) carried.push(['roster', id, roster])
     for (const key of cache.keys()) {
       const { family, id } = splitKey(key)
-      if (family === 'line' && !lines.has(id)) lines.set(id, null)
+      if (family === 'line' && !lines.has(id)) {
+        lines.set(id, null)
+        carried.push(['membership', membershipId(id, viewerId), null])
+      }
     }
     const { cells, settled } = projectionWaveCells([['line', lines]], carried, cursor)
     merge(cells)
@@ -619,7 +657,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         throw error
       }
       snapshotClock.answered('snapshot')
-      listRequests = 1
+      listRequests = 2
     } else if (planner.dirty.size === 0 && unpublished.size === 0) {
       // 排队期间上一批把这些键一起排掉了(共享脏位)⇒ 这一批无事可做。
       log.info({ trigger, head: batch.head }, 'chat projection wake covered')
@@ -721,6 +759,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const previews = await previewValues(events.map(event => event.kind === 'news' || event.kind === 'call' || event.kind === 'sent' ? event.preview : null), signal)
       signal.throwIfAborted()
       const reread = new Set<string>()
+      const rosters = new Set<string>()
       const line = (chatId: string): LineValue | null => (cache.get(entityKey('line', chatId))?.value as LineValue | null | undefined) ?? null
       const kindOf = (chatId: string) => (cache.get(entityKey('chat', chatId))?.value as { kind?: unknown } | null | undefined)?.kind
       // @@@head-gap — every line under one group (the group's and its topics') is as of that group's head channel.
@@ -737,6 +776,12 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         unpublished.add(key)
       }
       for (const [index, event] of events.entries()) {
+        if (event.kind === 'roster') {
+          // A version already held (the read after this change answered first) reads nothing.
+          const held = (cache.get(entityKey('roster', event.chat_id))?.value as RosterValue | null | undefined)?.v
+          if (held === undefined || event.v > held) rosters.add(event.chat_id)
+          continue
+        }
         if (event.kind === 'reread') {
           // A message deleted or recalled at `seq`: a row that read past it, and does not show it, stays as it is.
           if (event.seq !== undefined && event.chat_ids.length === 1 && !reread.has(event.chat_ids[0]!)) {
@@ -831,20 +876,20 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         if (preview && event.seq > next.latest_seq) next = { ...next, preview, latest_seq: event.seq }
         write(event.chat_id, next)
       }
-      if (reread.size > 0) {
-        // The row whole in one read: my_list carries the line, the conversation (a rename, an archive, a pinned message)
-        // and my seat. A conversation with no seat known yet (joined on my channel) also reads its seats in the same wave:
-        // the peer's seat is what makes it a direct conversation's row. Read a wave later, the peer and the alias fell in
-        // waves three and four, past the budget.
+      if (reread.size > 0 || rosters.size > 0) {
+        // The row whole in one read: my_list carries the line, the conversation (a rename, an archive, a pinned message),
+        // my seat and a direct conversation's peer. A room whose roster is not held yet (joined on my channel) reads it
+        // in the same wave.
         const dirty = new Map(planner.dirty)
         for (const id of reread) {
           dirty.set(entityKey('line', id), cursor)
-          if (!membersByChat.get(id)?.size) dirty.set(entityKey('membership', membershipId(id, viewerId)), cursor)
+          if (kindOf(id) !== 'dm' && !cache.has(entityKey('roster', id))) dirty.set(entityKey('roster', id), cursor)
         }
+        for (const id of rosters) dirty.set(entityKey('roster', id), cursor)
         planner = { dirty, inflight: planner.inflight }
       }
       // Already trusted rows can publish independently of another conversation's repair.
-      if (reread.size === 0 && snapshotAt !== null && (planner.dirty.size || planner.inflight.size)
+      if (reread.size === 0 && rosters.size === 0 && snapshotAt !== null && (planner.dirty.size || planner.inflight.size)
         && events.every(event => event.kind === 'head_gap' || event.kind === 'news' || event.kind === 'call')) {
         const changed = new Set(events.flatMap(event => event.kind === 'news' || event.kind === 'call' ? [event.chat_id] : []))
         const pending = touchedChats([...planner.dirty.keys(), ...planner.inflight.keys()], user => chatsByUser.get(user) ?? [])
@@ -1053,6 +1098,26 @@ async function readMyList(ids: readonly string[] | null, signal: AbortSignal): P
   const answer = data as (Partial<MyListAnswer> & { complete?: unknown }) | null
   if (answer?.complete !== true || !Array.isArray(answer.rows) || !Array.isArray(answer.people)) throw new Error('my_list answered without a whole list')
   return answer as MyListAnswer
+}
+
+/** chat.list_rosters: the asked rooms' rosters (or, with no ids, every group of my list); a room absent is not mine. */
+async function readRosters(ids: readonly string[] | null, signal: AbortSignal): Promise<Map<string, RosterValue>> {
+  const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_rosters', ids ? { p_chat_ids: [...ids] } : {})
+    .abortSignal(readerSignal('list', signal))
+  if (error) throw new Error(error.message)
+  const answer = data as { rooms?: unknown; complete?: unknown } | null
+  // An absent room is not mine (@@@no-body-is-not-gone): only a whole answer may say so.
+  if (answer?.complete !== true || !Array.isArray(answer.rooms)) throw new Error('list_rosters answered without whole rooms')
+  const rooms = new Map<string, RosterValue>()
+  for (const room of answer.rooms as Array<{ chat_id: string; complete?: unknown; roster_v: unknown; seats: unknown[][] }>) {
+    if (room.complete !== true) throw new Error(`list_rosters answered ${room.chat_id} in part`)
+    const seats = room.seats.map(([userId, role, type, listenMode]): RosterSeat => ({
+      user_id: String(userId), role: (role ?? null) as RosterSeat['role'], type: String(type),
+      listen_mode: typeof listenMode === 'string' ? listenMode : null,
+    }))
+    rooms.set(room.chat_id, { chat_id: room.chat_id, v: Number(room.roster_v), seats })
+  }
+  return rooms
 }
 
 /** A my_list row's conversation. The server strips null fields: absent = null. */

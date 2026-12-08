@@ -52,8 +52,8 @@ const keysFor = (operation: ProjectionOperation) => [...observe(EMPTY_PLANNER, n
 
 it.each([
   { name: 'chat_members_changed', change: { own: true }, expected: [] },
-  { name: 'chat_members_changed', change: { entityId: null }, expected: [entityKey('chat', chatId)] },
-  { name: 'chat_members_changed', change: {}, expected: [entityKey('membership', membershipId(chatId, viewer))] },
+  { name: 'chat_members_changed', change: { entityId: null }, expected: [entityKey('roster', chatId)] },
+  { name: 'chat_members_changed', change: {}, expected: [entityKey('roster', chatId)] },
   { name: 'chat_meta_changed', change: {}, expected: [entityKey('override', 'group/' + chatId)] },
   { name: 'group_collab_changed', change: {}, expected: [] },
   { name: 'presence_changed', change: {}, expected: [] },

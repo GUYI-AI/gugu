@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DisplayIdentity } from '../../../../apps/desktop/src/lib/displayIdentity'
 import { displayIdentity } from '../../../support/testHarness'
-import { myListAnswer } from '../../../support/myListAnswer'
+import { listRostersAnswer, myListAnswer } from '../../../support/myListAnswer'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 
 type Response = { data: unknown; error: { message: string } | null }
@@ -23,6 +23,10 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
         return (onFulfilled: (value: Response) => unknown, onRejected?: (reason: unknown) => unknown) => {
           calls.push(call)
           const rows = (rowsByKey.get(key) ?? []) as Array<Record<string, unknown>>
+          if (key === 'rpc:list_rosters') {
+            const seats = (rowsByKey.get('active_members') ?? []) as Array<Record<string, unknown>>
+            return Promise.resolve({ data: listRostersAnswer(seats, call.ids, VIEWER, id => id.startsWith('g-')), error: null }).then(onFulfilled, onRejected)
+          }
           if (key === 'rpc:my_list') {
             const error = errorsByKey.get(key) ?? null
             const data = error ? null : myListAnswer(rows as never, call.ids, (rowsByKey.get('active_members') ?? []) as Array<Record<string, unknown>>, VIEWER)
@@ -179,8 +183,8 @@ describe('warm start adopts the stored list', () => {
       : await projection.advance(toProjectionOperations([{ revision: '10', event: 'chat_members_changed',
         payload: { chat_id: 'g-1', entity_id: VIEWER, tombstone: true, kind: 'roster' } }]), '10', signal())
     expect(rows!.map(row => row.id)).not.toContain('g-1')
-    expect(projection.isConversationDeleted('g-1')).toBe(kind === 'personal-delete')
-    expect(projection.isMembershipRevoked('g-1')).toBe(kind === 'membership-removed')
+    // Not listed any more, either way: my seat is gone (SPEC §2.1); the reason is the list event's, not the read's.
+    expect(projection.isMembershipRevoked('g-1')).toBe(true)
     expect(wholeReads()).toBe(0)
   })
 
@@ -239,11 +243,11 @@ describe('warm start adopts the stored list', () => {
     expect(again.rows).toHaveLength(3)
   })
 
-  it('without a whole stored list it reads the whole list once: no key set, no member rows, no aliases', async () => {
+  it('without a whole stored list it reads the whole list and every group roster once: no key set, no member rows, no aliases', async () => {
     const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined, durable: () => null })
     expect(await projection.hydrate('9', signal())).toHaveLength(3)
     expect(wholeReads()).toBe(1)
-    expect(calls.filter(call => call.key !== 'rpc:my_list' && call.key !== 'identity')).toEqual([])
+    expect(calls.filter(call => call.key !== 'rpc:my_list' && call.key !== 'identity').map(call => [call.key, call.ids])).toEqual([['rpc:list_rosters', undefined]])
   })
 })
 

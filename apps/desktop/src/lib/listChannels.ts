@@ -42,6 +42,8 @@ export type LineEvent =
   | { kind: 'head_gap'; group_id: string; head_seq: number }
   /** Re-read these lines; `seq`: what changed is that one message (deleted or recalled), so a row past it may skip. */
   | { kind: 'reread'; chat_ids: readonly string[]; seq?: number; topic_of?: string }
+  /** A group's roster changed (to version `v`): read it again. */
+  | { kind: 'roster'; chat_id: string; v: number }
   /** Re-read a group's line and its topics' (its head channel was subscribed again). */
   | { kind: 'reread_group'; group_id: string }
 
@@ -50,7 +52,7 @@ export type TopicPort<Handle> = {
   unsubscribe: (handle: Handle) => void
 }
 
-const HEAD_EVENTS = ['head', 'row'] as const
+const HEAD_EVENTS = ['head', 'row', 'roster'] as const
 const CALL_REASONS = new Set(['named', 'reply', 'everyone', 'peer'])
 const USER_EVENTS = ['call', 'sent', 'head', 'self', 'list', 'row'] as const
 
@@ -104,6 +106,8 @@ export function readHeadChannelEvent(groupId: string, event: string, payload: un
   const what = `head channel ${event}`
   const raw = record(payload, what)
   if (raw.chat_id !== groupId) throw new Error(`${what} names another group`)
+  // The roster has its own number, not head_seq (@@@roster-cell).
+  if (event === 'roster') return [{ kind: 'roster', chat_id: groupId, v: count(raw, 'v', what) }]
   const headSeq = count(raw, 'head_seq', what)
   const chatId = typeof raw.topic_id === 'string' && raw.topic_id ? raw.topic_id : groupId
   const gap: LineEvent = { kind: 'head_gap', group_id: groupId, head_seq: headSeq }

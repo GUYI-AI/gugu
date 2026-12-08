@@ -17,7 +17,7 @@ import { compareChatsByActivityDesc, fallbackChatName, isRoomChat } from '@gugu/
 
 /** 实体族 = 批量取数的单位:一个族一波,该族这一轮要的键按**有界批**放进 `in()`(见 FAMILY_BATCH_KEYS)。 */
 const ENTITY_FAMILIES = [
-  'chat', 'membership', 'identity', 'line', 'override',
+  'chat', 'membership', 'identity', 'line', 'override', 'roster',
 ] as const
 export type EntityFamily = typeof ENTITY_FAMILIES[number]
 
@@ -44,6 +44,8 @@ const FAMILY_BATCH_KEYS: Readonly<Record<EntityFamily, number>> = {
   // my_list reads at most 200 conversations at once.
   line: 200,
   override: Number.POSITIVE_INFINITY,
+  // list_rosters reads at most 200 rooms by id.
+  roster: 200,
 }
 
 /** 把一族这一轮的键切成有界批(批间并行)。键数为 0 时没有批 —— ❌ 不发空 `in()`。 */
@@ -145,9 +147,16 @@ export type PreviewValue = { chat_id: string; created_at: string | null; preview
   /** The message it shows (null: a row read before previews named it). */
   seq?: number | null }
 type OverrideValue = { alias: string | null }
+/** One seat of a room's roster, as list_rosters gives it. */
+export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null }
+/**
+ * @@@roster-cell — who has a seat in one room, read whole (list_rosters: an answered room is always whole, so seats not
+ * in it are gone); `v` is the room's roster version, the number a head `roster` event carries.
+ */
+export type RosterValue = { chat_id: string; v: number; seats: readonly RosterSeat[] }
 
 export type EntityValue =
-  | ChatValue | MembershipValue | IdentityValue | LineValue | PresenceValue | OverrideValue
+  | ChatValue | MembershipValue | IdentityValue | LineValue | PresenceValue | OverrideValue | RosterValue
 
 /**
  * 一格缓存。`value === null` 表示**权威读没有返回该行** —— 那本身就是 tombstone,
@@ -188,10 +197,19 @@ export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
     if (right.origin === 'read') return left.origin === 'read' || right.order >= left.order ? incoming : current
     return right.order > left.order ? incoming : current
   }
+  // @@@roster-cell — a roster is ordered by its own version (a re-read on a head `roster` event lands at the same cursor);
+  // a read that did not answer the room (not mine any more) replaces it.
+  if (isRoster(current.value) && (incoming.value === null || isRoster(incoming.value))) {
+    return incoming.value === null || incoming.value.v >= current.value.v ? incoming : current
+  }
   // A my_list read that found no row (no longer in my list) is newer than the line it finds, and a line read after it
   // is newer than that nothing.
   if ((left && incoming.value === null) || (right?.origin === 'read' && current.value === null && !channelOrdered(current.value))) return incoming
   return compareStamp(incoming.stamp, current.stamp) > 0 ? incoming : current
+}
+
+function isRoster(value: EntityValue | null): value is RosterValue {
+  return !!value && typeof value === 'object' && Array.isArray((value as { seats?: unknown }).seats)
 }
 
 function channelOrdered(value: EntityValue | null): { order: number; origin: 'read' | 'event' } | null {
@@ -231,22 +249,17 @@ function operationKeys(operation: ProjectionOperation): EntityKey[] {
       return [entityKey('override', `group/${chatId ?? ''}`)]
     case 'chat_members_changed':
       if (!chatId) throw new Error(`${event} revision requires chat_id`)
-      return memberOperationKeys(chatId, entityId, operation.own)
+      return memberOperationKeys(chatId, operation.own)
     default:
       return relationOperationKeys(event, entityId)
   }
 }
 
-function memberOperationKeys(chatId: string, entityId: string | null, own?: boolean): EntityKey[] {
-  // 成员行变化不改 chat 行 ⇒ 不顺带重读它。「已存在的会话刚被发布进我的收件箱」那一路
-  // (open_dm 只写成员/publication、不发 chat_changed)由闭包补:我的成员行**蕴含**它的会话。
-  // entityId 缺失时不知道是谁变了,退回读该会话的成员集合所依赖的 chat 行。
+function memberOperationKeys(chatId: string, own?: boolean): EntityKey[] {
   // My own seat's private state reaches me on user: (self read / pin / mute / hidden / activity, list, row), its
-  // line on the channels: nothing to read here.
-  if (own) return []
-  return entityId
-    ? [entityKey('membership', membershipId(chatId, entityId))]
-    : [entityKey('chat', chatId)]
+  // line on the channels: nothing to read here. Someone else's seat, named or not: the room's roster, read whole
+  // (@@@roster-cell).
+  return own ? [] : [entityKey('roster', chatId)]
 }
 
 function relationOperationKeys(event: string, entityId: string | null): EntityKey[] {
@@ -437,6 +450,8 @@ export function missingDependencies(
         need(entityKey('identity', peer))
         need(entityKey('override', peer))
       }
+    } else if (family === 'roster') {
+      for (const seat of (cell.value as RosterValue).seats) need(entityKey('identity', seat.user_id))
     } else if (family === 'membership') {
       const { chatId, userId } = splitMembershipId(id)
       // 我的成员行**蕴含**它的会话:成员行在、chat 行不在,就是那条会话刚被发布进收件箱。
@@ -654,7 +669,7 @@ export function touchedChats(keys: Iterable<EntityKey>, chatsOf: (userId: string
   const touched = new Set<string>()
   for (const key of keys) {
     const { family, id } = splitKey(key)
-    if (family === 'chat' || family === 'line') touched.add(id)
+    if (family === 'chat' || family === 'line' || family === 'roster') touched.add(id)
     else if (family === 'membership') touched.add(splitMembershipId(id).chatId)
     else if (family === 'override' && id.startsWith('group/')) touched.add(id.slice('group/'.length))
     else if (family === 'override' || family === 'identity') for (const chatId of chatsOf(id)) touched.add(chatId)
