@@ -29,21 +29,9 @@ export function onRealtimeAuthPushed(listener: RealtimeAuthPushedListener): () =
   return () => authPushedListeners.delete(listener)
 }
 
-/**
- * @@@realtime-resume — back to the foreground, visible again, or online: a socket that is down reconnects now instead of at
- * its next backoff tick (up to 10 s after a long outage), with its backoff starting over. The step is the socket's own
- * reconnect (teardown, then connect; it stays down while the page is hidden), and the open socket rejoins its errored
- * channels, whose resubscribe re-reads the list lines (the list's messages come on those channels, not on the journal).
- * No channels means nothing is subscribed (signed out): nothing to reconnect. An expired token waits for its refresh
- * (@@@realtime-fresh-token).
- */
-export function reconnectRealtimeNow(): void {
-  const realtime = dataClient.realtime
-  if (realtime.getChannels().length === 0 || realtime.isConnected() || realtime.isConnecting() || pushedTokenExpired()) return
-  restartSocket()
-}
-
-function restartSocket(): void {
+/** Teardown, then connect, with the reconnect backoff starting over. The connection owner's probe; a token push replacing
+ * a socket that joined with an expired token. */
+export function restartRealtimeSocket(): void {
   dataClient.realtime.reconnectTimer.reset()
   dataClient.realtime.reconnectTimer.callback()
 }
@@ -54,7 +42,7 @@ function restartSocket(): void {
  * 5.5 s, the socket given up only at the second unanswered heartbeat, 55.5 s). So the socket is not reopened on an
  * expired token; the refreshed token's push opens a new one, replacing any socket that joined with the expired token.
  */
-function pushedTokenExpired(): boolean {
+export function realtimeTokenExpired(): boolean {
   return !!pushed?.expiresAt && pushed.expiresAt * 1000 <= Date.now()
 }
 
@@ -88,14 +76,14 @@ function pushRealtimeAuth(session: Session | null): Promise<void> {
     .catch(() => undefined)
     .then(async () => {
       if (pushed?.token === token) return
-      const replaceSocket = token !== null && pushedTokenExpired() && dataClient.realtime.getChannels().length > 0
+      const replaceSocket = token !== null && realtimeTokenExpired() && dataClient.realtime.getChannels().length > 0
       if (token) {
         await dataClient.realtime.setAuth(token)
       } else {
         await dataClient.realtime.setAuth()
       }
       pushed = { token, expiresAt: session?.expires_at ?? null }
-      if (replaceSocket) restartSocket()
+      if (replaceSocket) restartRealtimeSocket()
       authPushedListeners.forEach((listener) => listener())
     })
   return authQueue

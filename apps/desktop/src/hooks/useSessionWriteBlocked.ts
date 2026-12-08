@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { sessionCoordinator } from '../lib/sessionCoordinator'
+import { onLink } from '../lib/connection/connectionOwner'
 import { isSessionPastExpiry, nextWriteBlockedState, type WriteBlockedMemo } from '../lib/account/sessionExpiryModel'
 
 // 到期不会产生任何 re-render 来救 —— 令牌是静静过期的。所以必须有一次主动重算:
@@ -41,11 +42,11 @@ export function useSessionWriteBlocked(): boolean {
     evaluate()
     const timer = setInterval(evaluate, RECHECK_INTERVAL_MS)
     window.addEventListener('focus', evaluate)
-    window.addEventListener('online', freshChance)
+    const stopLink = onLink((link) => { if (link === 'up') freshChance() })
     return () => {
       clearInterval(timer)
       window.removeEventListener('focus', evaluate)
-      window.removeEventListener('online', freshChance)
+      stopLink()
     }
   }, [snapshot])
 

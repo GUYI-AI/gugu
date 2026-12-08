@@ -49,7 +49,7 @@ export function useChatCatchupResume(
           if (BigInt(cursor) <= BigInt(before)) return
           stopNextRevision()
           // hydrate at the first newly committed cursor: after a resnapshot reset it reads the list again; a projection that
-          // still holds its snapshot reads nothing here (its lines come again on the list channels, @@@realtime-resume).
+          // still holds its snapshot reads nothing here (its lines come again on the list channels, @@@connection-owner).
           if (!disposed) void list().catch((error: unknown) => {
             if (!disposed && !isLifecycleCancellation(error)) rendererLogger('chat/catchup-priority').error({ error }, 'foreground summary refresh failed')
           })

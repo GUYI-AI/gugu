@@ -9,9 +9,15 @@ type FakeChannel = {
   _subscribe: (status: string, error?: Error) => void
   _broadcast: (event: string, payload: unknown) => void
 }
-const { authPushedListeners } = vi.hoisted(() => ({
+const { authPushedListeners, linkListeners } = vi.hoisted(() => ({
   authPushedListeners: new Set<() => void>(),
+  linkListeners: new Set<(link: 'up' | 'down') => void>(),
 }))
+// The connection owner says when the link is back (its own probing is tested in connectionOwner.test.ts).
+vi.mock('../../../../apps/desktop/src/lib/connection/connectionOwner', () => ({
+  onLink: (listener: (link: 'up' | 'down') => void) => { linkListeners.add(listener); return () => linkListeners.delete(listener) },
+}))
+const linkBack = () => linkListeners.forEach((listener) => listener('up'))
 let fakeChannel: FakeChannel
 function makeFakeChannel(): FakeChannel {
   let callback: SubscribeCallback | null = null
@@ -45,7 +51,7 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', () => {
   const dataClient = {
     channel: vi.fn(() => fakeChannel),
     removeChannel: vi.fn(async () => 'ok'),
-    realtime: { sendHeartbeat: vi.fn(async () => undefined), isConnected: vi.fn(() => true) },
+    realtime: { isConnected: vi.fn(() => true) },
   }
   return { dataClient }
 })
@@ -243,11 +249,8 @@ describe('realtime channel registry', () => {
       vi.advanceTimersByTime(30_000)
       await flushAuthQueue()
     }
-    vi.mocked(dataClient.realtime.sendHeartbeat).mockClear()
-    window.dispatchEvent(new Event('online'))
+    linkBack()
     await flushAuthQueue()
-    // the socket is asked: a heartbeat left unanswered while offline makes Phoenix tear the dead socket down at once
-    expect(dataClient.realtime.sendHeartbeat).toHaveBeenCalledTimes(1)
     // nothing was queued for the socket to flush on its return: no leave, no second channel, no second join
     expect(channel.unsubscribe).not.toHaveBeenCalled()
     expect(dataClient.channel).toHaveBeenCalledTimes(1)
@@ -280,8 +283,8 @@ describe('realtime channel registry', () => {
     expect(first.unsubscribe).toHaveBeenCalledTimes(1)
     expect(second.subscribe).toHaveBeenCalledTimes(1)
     second._subscribe('SUBSCRIBED')
-    window.dispatchEvent(new Event('online'))
-    expect(second.unsubscribe, 'a healthy subscribed channel is not churned by online').not.toHaveBeenCalled()
+    linkBack()
+    expect(second.unsubscribe, 'a healthy subscribed channel is not churned by the link coming back').not.toHaveBeenCalled()
   })
 
   it('retries a reconnect attempt that gets stuck in subscribing', async () => {

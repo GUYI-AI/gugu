@@ -1,5 +1,6 @@
 import { dataClient } from '../supabase'
 import { ensureRealtimeAuth, onRealtimeAuthPushed } from '../realtimeSessionManager'
+import { onLink } from '../connection/connectionOwner'
 
 export type ManagedRealtimeChannel = ReturnType<typeof dataClient.channel>
 type ManagedRealtimeChannelFactory = () => ManagedRealtimeChannel
@@ -100,13 +101,14 @@ onRealtimeAuthPushed(() => {
   }
 })
 
-// 网络回来:断网时 socket 自己发现不了(频道照样报 subscribed),要等一拍 25 s 的心跳没回音才断开重连 —— 手机断网 35 s
-// 再恢复实测:频道要 12–16 s 才报错重订。网络回来就问 socket 一句:断网时发出的那拍心跳还没回音 = 线已死,Phoenix 当场
-// 拆掉重连(sendHeartbeat 遇到未回的心跳就判超时);没有未回的就只是多发一拍心跳,活着的线不受影响。由事件驱动,❌ 定时器。
-// 还没订上的频道交给 retryNow:socket 已经通了才换新频道;还没通就等 socket 重连,Phoenix 会自己重订(@@@socket-owns-offline)。
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void dataClient.realtime.sendHeartbeat()
+// Link back (connection owner): channels that are not subscribed retry now; the owner itself probes the socket.
+// Hooked with the first channel, so importing this module installs nothing.
+let linkHooked = false
+function hookLink(): void {
+  if (linkHooked) return
+  linkHooked = true
+  onLink((link) => {
+    if (link !== 'up') return
     for (const [id, entry] of registry.entries()) {
       if (entry.status !== 'subscribed') retryNow(id)
     }
@@ -437,6 +439,7 @@ function ensureRegistryEntry(
 ): string {
   const existing = channelIds.get(channel as object)
   if (existing) return existing
+  hookLink()
   const id = `rt-${nextChannelId}`
   nextChannelId += 1
   const now = Date.now()
