@@ -18,7 +18,7 @@ export function MessageStarButton({ message, mine }: Props) {
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger render={<IconButton size="sm" shape="pill" data-testid="message-star" aria-label={t('message.actions.starMenu')}
-        className={`gg-message-star absolute -top-1 z-[1] shadow-sm ${mine ? '-left-1' : '-right-1'}`}>
+        className={`gg-message-star absolute top-0 -translate-y-1/2 z-[1] shadow-sm ${mine ? 'left-1.5 -translate-x-full' : 'right-1.5 translate-x-full'}`}>
         <StarFilled aria-hidden className="text-[var(--warn-fg)]" />
       </IconButton>} />
       <DropdownMenu.Content>
