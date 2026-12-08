@@ -32,7 +32,7 @@ export function VoiceCallToolbar({ connecting, muted, level, preferences, onMute
           <span role="status" className="block truncate text-xs font-medium">{translate(connecting ? 'voice.call.connecting' : 'voice.call.active')}</span>
           <div aria-hidden="true" className="mt-1 flex h-2 items-center gap-px text-[var(--text-secondary)] motion-reduce:hidden">
             {[0.15, 0.4, 0.6, 0.85, 1, 0.65, 0.35, 0.2].map((weight, index) => (
-              <i key={index} className="w-[2px] rounded-full bg-current transition-[height]" style={{ height: 2 + 6 * level * weight }} />
+              <i key={index} className="h-2 w-[2px] rounded-full bg-current transition-transform" style={{ transform: `scaleY(${0.25 + 0.75 * level * weight})` }} />
             ))}
           </div>
         </div>
