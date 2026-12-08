@@ -18,7 +18,7 @@ import { i18n } from '@/i18n'
 import { filePictureKey } from '@/components/markdown/pictureBox'
 import { acquireFilePreview, imageSize } from '../../files/imagePreview'
 import { rememberPictureSize } from '../../files/pictureSizes'
-import { holdSentFile, releaseSentFile, sentFileOf } from '../../files/sentFileCopies'
+import { holdSentFile, releaseSentFile, sentFileOf, sentFilePreview } from '../../files/sentFileCopies'
 import { SessionInputFailureError, type SessionInput, type SessionInputFailure } from '../../sessionInput'
 import { outbox, OutboxRejected, OutboxTimeout, type OutboxFailure, type OutboxItem, type OutboxKind } from '..'
 
@@ -35,28 +35,30 @@ function failureOf(failure: OutboxFailure): SessionInputFailure {
 
 // ── its files ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
+type PictureSize = { width: number; height: number }
 type HeldFile = NonNullable<SessionInput['heldFiles']>[number]
 /** Held files no write has taken yet (a composer's send builds its words first): the next enqueue that links one takes it. */
 const unclaimed = new Map<string, HeldFile & { folderChatId?: string }>()
 
 /**
- * Holds a file a turn sends (sentFileCopies, the chat's own) and answers, at once, the link its words carry: drawn from
- * here from the first frame (the picture's size follows once it is read), until its write is settled and a while after.
+ * Holds a file a turn sends (sentFileCopies, the chat's own) and answers the link its words carry: drawn from here from
+ * the first frame, until its write is settled and a while after. A picture is measured before its link is answered, as a
+ * chat's send is (gugu#4903): its first frame already has its final size. One that cannot be measured goes without one.
  * One already in the folder is held under its folder file's id; any other under a fresh one, and its send puts it in its
  * agent's folder first (`folderChatId`, here or given when its words are sent).
  */
-export function holdTurnFile(file: File, where: { inFolder: LinkedFolderFile } | { folderChatId?: string }): LinkedFolderFile {
+export async function holdTurnFile(file: File, where: { inFolder: LinkedFolderFile } | { folderChatId?: string }): Promise<LinkedFolderFile> {
   const linked = 'inFolder' in where ? where.inFolder : { itemId: crypto.randomUUID(), name: file.name || 'file' }
-  holdLocalCopy(linked.itemId, file)
+  holdLocalCopy(linked.itemId, file, file.type.startsWith('image/') ? await imageSize(file) : undefined)
   unclaimed.set(linked.itemId, { id: linked.itemId, name: linked.name,
     ...('inFolder' in where ? { inFolder: true as const } : where.folderChatId ? { folderChatId: where.folderChatId } : {}) })
   return linked
 }
 
-function holdLocalCopy(id: string, file: Blob): void {
+function holdLocalCopy(id: string, file: Blob, size: PictureSize | undefined): void {
   const preview = acquireFilePreview(file)
-  holdSentFile(id, file, preview.url, undefined, preview.release)
-  if (file.type.startsWith('image/')) void imageSize(file).then(size => { if (size) rememberPictureSize(filePictureKey({ itemId: id }), size) })
+  holdSentFile(id, file, preview.url, size, preview.release)
+  if (size) rememberPictureSize(filePictureKey({ itemId: id }), size)
 }
 
 /** Put in the folder this run: a send tried again does not put the same file in twice. */
@@ -78,7 +80,7 @@ async function placeHeldFiles(item: OutboxItem<SessionSend>): Promise<OutboxItem
       if (!folderChatId) throw new OutboxRejected('Session input has files and no folder')
       const { placeFolderFile } = await import('../../files/attachmentsEndpoint')
       const put = await placeFolderFile(bytes instanceof File ? bytes : new File([bytes], held.name, { type: bytes.type }), { chatId: folderChatId, owner: item.accountId })
-      holdLocalCopy(put.itemId, bytes)
+      holdLocalCopy(put.itemId, bytes, sentFilePreview({ kind: 'item', itemId: held.id }, held.id)?.size)
       placed.set(held.id, put)
       file = put
     }
