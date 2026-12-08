@@ -468,6 +468,7 @@ export default {
     "file": "File",
     "photos": "Photos",
     "recentPhotos": "Recent photos",
+    "originalPhotos": "Original",
     "recentPhotoReadFailed": "Could not read this photo",
     "camera": "Camera",
     "memberType": {

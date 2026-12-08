@@ -337,6 +337,8 @@ export { resolvePlatformModel, terminalLegUnstartableForCreation } from './initi
 import { resolveComposerTargetEfforts, localizeEffortOptions } from './effort-options';
 import { useContextThresholds } from './use-context-thresholds';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { registerPastedScreenshot } from '@/lib/pastedScreenshot';
+import { sendsCompressed } from '@/lib/files/compressImage';
 export { resolveInitialEffort } from '@shared/core/agents/create-efforts';
 
 function useInitialDraftAttachmentSelection(draft: InitialSessionStateOptions['draft']) {
@@ -2076,8 +2078,9 @@ function useInitialSessionFileActions(
   state: Pick<InitialSessionState, 'acceptsImageAttachments' | 'enqueueAttachments'>,
   translate: InitialSessionTranslate,
 ) {
-  const handleFiles = useCallback((files: File[]) => {
+  const handleFiles = useCallback((files: File[], source?: 'paste' | 'drop') => {
     const accepted = state.acceptsImageAttachments === false ? files.filter((file) => !file.type.startsWith('image/')) : files;
+    if (sendsCompressed('agent', source)) accepted.forEach(registerPastedScreenshot);
     if (accepted.length < files.length) toast({ title: translate('customModels.imagesUnsupported'), variant: 'destructive' });
     if (accepted.length === 0) return;
     // ❌ 不写成裸 `void promise`:这条链里任何一步抛出都会变成一次没人看见的 unhandled rejection,
