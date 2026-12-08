@@ -36,7 +36,7 @@ export type ChatWorkspaceChromeProps = {
 const CAPSULE_BAR_STYLE = { '--tab-strip-height': '56px', '--tab-strip-inset-start': '0px', '--tab-strip-inset-end': '0px', '--tab-strip': 'var(--bg)', '--color-tab-strip': 'var(--bg)' } as CSSProperties;
 
 export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
-  layout, heads, inCells, park, anchor, actions, addTab, reserveShellRestoreLane, leadingReservePx,
+  layout, heads, inCells, park, anchor, composerBox, actions, addTab, reserveShellRestoreLane, leadingReservePx,
   embedded = false,
 }: ChatWorkspaceChromeProps & {
   layout: PaneLayoutStore;
@@ -46,6 +46,8 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   // where the hosts wait while no box shows them; the hooks below find the workspace from it
   park: RefObject<Element | null>;
   anchor: string; // the workspace's box, as a CSS anchor
+  /** The full view's composer box as it is drawn and goes (FullViewComposerContext). */
+  composerBox: (box: HTMLElement | null) => void;
 }) {
   const { translate } = useSessionMessages();
   const panes = layout.chatWorkspacePanes;
@@ -154,13 +156,13 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
           <PanelToggleIcon side="right" open={tabsVisible} className="size-3.5" />
         </Button>
       )}
-      {full && (
-        <Button size="sm" variant="ghost" className="gap-1 text-xs" title={exit} aria-label={exit} onClick={() => layout.setChatToolLayout('split')}>
-          {/* Narrow: icon only, like the tab strip's own exit (index.css), so the conversation and page tabs keep their names. */}
-          <Minimize2 className="size-3.5" />{(layout.dimensions?.width ?? Infinity) >= CHAT_TOOL_COMPACT_HEADER_MAX_WIDTH_PX && exit}
-        </Button>
-      )}
     </TabBarActionRow>
+  );
+  const exitButton = (
+    <Button size="sm" variant="ghost" className="gap-1 rounded-full text-xs" title={exit} aria-label={exit} onClick={() => layout.setChatToolLayout('split')}>
+      {/* Narrow: icon only, so the page's own pills keep their room. */}
+      <Minimize2 className="size-3.5" />{(layout.dimensions?.width ?? Infinity) >= CHAT_TOOL_COMPACT_HEADER_MAX_WIDTH_PX && exit}
+    </Button>
   );
   const chatTitle = !sharedStrip && (
     // 第 16 版 #8:对话自己的那条页签条只剩一颗浮动胶囊(设计稿 .capbar 56 高 / .capsule 居中);在工具旁边它仍是这颗胶囊,❌ 页签。
@@ -197,7 +199,8 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
       </div>}
     </div>
   );
-  const toolTabs = toolsShown && tools && (
+  // The tools' full view has no strip: the page fills the card, the way out and the composer float over it (@@@full-view-float).
+  const toolTabs = toolsShown && !full && tools && (
     <div className="flex min-w-0 flex-1" data-chat-tool-strip="">
       <div className="min-w-0 flex-1">
         <PaneProvider group={tools} passive isFocusedPane={!sharedStrip || !chatActive}>
@@ -215,19 +218,73 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   );
   return (
     <>
-      {!inCells && <div
+      {full && <FullViewFloat anchor={anchor} park={park} composerBox={composerBox}>{actions}{exitButton}</FullViewFloat>}
+      {!inCells && !full && <div
         className={sharedStrip ? 'flex min-w-0 shrink-0 bg-tab-strip' : 'relative flex min-w-0 shrink-0'}
         data-chat-workspace-header={mode} data-kbd-scope="" data-chat-tool-shared={toolsShown && sharedStrip ? '' : undefined}
       >
         <SurfaceBox host={heads.chat} park={park} className="contents" />
         <SurfaceBox host={heads.tools} park={park} className="contents" />
-        {full && <>{actions}{actionRow}</>}
       </div>}
       {chatTitle ? createPortal(chatTitle, heads.chat) : null}
       {toolTabs ? createPortal(toolTabs, heads.tools) : null}
     </>
   );
 });
+
+/**
+ * @@@full-view-float — the tools' full view: the page fills the card and the host's own controls float over its edges, the
+ * way out (and the block's buttons) in a pill at the top right, the conversation's composer (the same one, moved into
+ * the box this gives the conversation's pane: FullViewComposerContext) along the bottom. What they cover is written on the workspace as `--page-cover-*`, which an App's
+ * page there is told (`layout.cover`, @@@page-cover), so it keeps its own controls and its last lines clear of them.
+ */
+function FullViewFloat({ anchor, park, composerBox, children }: {
+  anchor: string; park: RefObject<Element | null>; composerBox: (box: HTMLElement | null) => void; children: ReactNode;
+}) {
+  const corner = useRef<HTMLDivElement>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const workspace = park.current?.closest<HTMLElement>('[data-chat-tool-workspace]');
+    if (!workspace || typeof ResizeObserver === 'undefined') return undefined;
+    const write = () => {
+      const box = corner.current?.getBoundingClientRect();
+      workspace.style.setProperty('--page-cover-top', `${Math.ceil(box?.height ?? 0)}px`);
+      workspace.style.setProperty('--page-cover-right', `${Math.ceil(box?.width ?? 0)}px`);
+      workspace.style.setProperty('--page-cover-bottom', `${Math.ceil(bottom.current?.getBoundingClientRect().height ?? 0)}px`);
+    };
+    write();
+    const observer = new ResizeObserver(write);
+    for (const element of [corner.current, bottom.current]) if (element) observer.observe(element);
+    return () => {
+      observer.disconnect();
+      for (const edge of ['top', 'right', 'bottom']) workspace.style.removeProperty(`--page-cover-${edge}`);
+    };
+  }, [park]);
+  useLayoutEffect(() => {
+    composerBox(bottom.current);
+    return () => composerBox(null);
+  }, [composerBox]);
+  return <>
+    <div
+      ref={corner}
+      className="flex p-3"
+      style={{ position: 'fixed', positionAnchor: anchor, top: 'anchor(top)', right: 'anchor(right)', zIndex: 'var(--z-pane-resident-chrome)' } as CSSProperties}
+      data-chat-full-view-corner=""
+    >
+      <div className="flex h-[34px] items-center gap-1 rounded-full border border-border bg-background px-1 [--tabbar-actions-edge-gap:0px] [&>*:empty]:hidden" style={{ boxShadow: 'var(--shadow-lift)' }}>
+        {children}
+      </div>
+    </div>
+    <div
+      ref={bottom}
+      className="pointer-events-none"
+      style={{ position: 'fixed', positionAnchor: anchor, left: 'anchor(left)', right: 'anchor(right)', bottom: 'anchor(bottom)', zIndex: 'var(--z-pane-resident-chrome)' } as CSSProperties}
+      data-chat-composer-float=""
+      // 「聚焦输入框」 finds the composer here while it floats (it precedes the hidden conversation's column in the document).
+      data-region="composer"
+    />
+  </>;
+}
 
 /**
  * The capsule is centred on the whole card, so it could run under the block's buttons on its right in a narrow card (they

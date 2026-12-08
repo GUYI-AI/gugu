@@ -6,8 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission'
-import { buildSessionDirectEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
-import { SessionInputFailureError, sessionInputBubbles, withSessionInputDeadline, type HostPendingRow, type SessionInput, type SessionInputFailure } from '../../../../apps/desktop/src/lib/sessionInput'
+import { SessionInputFailureError, hostHeadRow, withSessionInputDeadline, type HostPendingRow, type SessionInput, type SessionInputFailure } from '../../../../apps/desktop/src/lib/sessionInput'
+import { senderInputDelivery } from '../../../../apps/desktop/src/lib/pendingSessionInput'
+import { inputSendLook } from '@session-chat/state/pending-prompt'
+import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life'
 import { changeRejectedSessionInput, enqueueSessionInput, holdTurnFile, retrySessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
 import { forgetSentFiles, sentFileOf } from '../../../../apps/desktop/src/lib/files/sentFileCopies'
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
@@ -42,7 +44,7 @@ describe('native session input persistence', () => {
     await settle()
     expect(rows()).toEqual([expect.objectContaining({ id: input.id, failure: expect.objectContaining({ code: 'send-failed' }) })])
     expect(rows()[0]!.admission).toBeUndefined()
-    expect(sessionInputBubbles(rows(), [], null)[0]!.state).toBe('waiting')
+    expect(senderInputDelivery(rows()[0]!).state).toBe('waiting')
   })
 
   it('hands definitive refusals to the person across restarts, with independent single-input recovery', async () => {
@@ -63,7 +65,7 @@ describe('native session input persistence', () => {
     await installed!.outbox.loaded(); await settle()
     retrySessionInputs(); await settle()
     expect(attempts).toHaveLength(2)
-    expect(sessionInputBubbles(rows(), [], null).map(bubble => bubble.state)).toEqual(['failed', 'failed'])
+    expect(rows().map(input => inputSendLook(senderInputDelivery(input)))).toEqual(['failed', 'failed'])
     await changeRejectedSessionInput(a.id, { kind: 'edit', text: 'edited' })
     await settle()
     expect(attempts).toHaveLength(2)
@@ -85,7 +87,7 @@ describe('native session input persistence', () => {
     } })
     const input = await enqueueSessionInput({ deviceId: null, sessionId: 'agent', text: 'retry the original', queued: false })
     await settle()
-    expect(sessionInputBubbles(rows(), [], null)[0]!.state).toBe('waiting')
+    expect(senderInputDelivery(rows()[0]!).state).toBe('waiting')
     await expect(changeRejectedSessionInput(input.id, { kind: 'edit', text: 'unsafe change' })).rejects.toThrow('manual decision')
     await expect(changeRejectedSessionInput(input.id, { kind: 'discard' })).rejects.toThrow('manual decision')
     await vi.advanceTimersByTimeAsync(1_000); await settle()
@@ -101,16 +103,17 @@ describe('native session input persistence', () => {
     const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'retry me', queued: false })
     await settle()
     expect(rows()[0]).toMatchObject({ failure: { code: 'host-offline' } })
-    expect(sessionInputBubbles(rows(), [], null)[0]!.state).toBe('waiting')
+    expect(senderInputDelivery(rows()[0]!).state).toBe('waiting')
     await vi.advanceTimersByTimeAsync(1_000); await settle()
     await vi.advanceTimersByTimeAsync(4_000); await settle()
     expect(sent).toEqual([input.id, input.id, input.id])
-    expect(sessionInputBubbles(rows(), [], null)[0]!.state).toBe('waiting')
+    expect(senderInputDelivery(rows()[0]!).state).toBe('waiting')
     await vi.advanceTimersByTimeAsync(15_000); await settle()
     expect(sent).toEqual([input.id, input.id, input.id, input.id])
     expect(rows()[0]).toMatchObject({ undelivered: true, failure: { code: 'host-offline' } })
     expect(rows()[0]!.admission).toBeUndefined()
-    expect(sessionInputBubbles(rows(), [], null)).toEqual([{ id: input.id, text: 'retry me', state: 'undelivered', failure: { code: 'host-offline' } }])
+    expect(rows()).toMatchObject([{ id: input.id, text: 'retry me', undelivered: true, failure: { code: 'host-offline' } }])
+    expect(inputSendLook(senderInputDelivery(rows()[0]!))).toBe('sending')
     // Nothing polls: no timer sends it again.
     await vi.advanceTimersByTimeAsync(120_000); await settle()
     expect(sent).toHaveLength(4)
@@ -147,7 +150,8 @@ describe('native session input persistence', () => {
     } })
     const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'recover automatically', queued: false })
     await settle()
-    expect(sessionInputBubbles(rows(), [], null)).toEqual([{ id: input.id, text: input.text, state: 'waiting', failure }])
+    expect(rows()).toMatchObject([{ id: input.id, text: input.text, failure }])
+    expect(senderInputDelivery(rows()[0]!).state).toBe('waiting')
     await retrySessionInputs(); await settle()
     expect(delivered).toEqual([input.id])
     expect(rows()).toEqual([])
@@ -294,60 +298,29 @@ it('moves the previous build\'s session inputs into the outbox once, keeping ids
   expect(rows()).toHaveLength(3)
 })
 
-describe('a bubble reads the one custody owner of its messageId', () => {
+describe('what a person sees of an input, and the host head', () => {
   const sender = (id: string, createdAt: number, extra: Partial<SessionInput> = {}): SessionInput =>
     ({ id, accountId: 'owner', deviceId: null, sessionId: 'agent', text: `sender ${id}`, createdAt, ...extra })
   const host = (seq: number, messageId: string, state: HostPendingRow['state'], over: Partial<HostPendingRow> = {}): HostPendingRow =>
     ({ seq, messageId, preview: `host ${messageId}`.slice(0, 4), text: `host ${messageId}`, kind: 'session-direct', sentAt: 0, state, failure: null, ...over })
 
-  it('a row behind a person\'s stop says so: it goes with their next message, it is not on its way', () => {
-    expect(sessionInputBubbles([], [host(1, 'q', 'queued')], 'user-stop')[0]?.state).toBe('stopped')
-    expect(sessionInputBubbles([], [host(1, 'q', 'queued')], 'sign-out')[0]?.state).toBe('sending')
+  it('a person sees three looks: refused needs them; waiting, undelivered and sending are all still being sent', () => {
+    const looks = [sender('a', 1), sender('b', 2, { failure: { code: 'host-offline' } }),
+      sender('c', 3, { failure: { code: 'no-acknowledgement' }, undelivered: true }),
+      sender('d', 4, { failure: { code: 'send-failed', message: 'refused' }, admission: 'rejected' })]
+      .map(input => [input.id, senderInputDelivery(input).state, inputSendLook(senderInputDelivery(input))])
+    expect(looks).toEqual([['a', 'sending', 'sending'], ['b', 'waiting', 'sending'], ['c', 'waiting', 'sending'], ['d', 'failed', 'failed']])
+    expect((['sending', 'receiving', 'waiting', 'accepted', 'failed', 'unknown'] as const).map(state => inputSendLook({ state })))
+      .toEqual(['sending', 'sending', 'sending', 'delivered', 'failed', 'failed'])
   })
 
-  it('sender row until the host row exists, the host row until accepted, then nothing (the transcript has it)', () => {
-    expect(sessionInputBubbles([sender('m', 1)], [], null)).toEqual([{ id: 'm', text: 'sender m', state: 'sending' }])
-    // A queued message from another task is a delivery: its sender and body, the way the transcript reads it, never the envelope.
-    const envelope = buildSessionDirectEnvelope({ senderSessionId: 'other-task', senderTitle: 'Builder', messageId: 'd', content: 'the run finished', at: '2026-11-01 08:00 北京时间' })
-    const [delivered] = sessionInputBubbles([], [{ ...host(1, 'd', 'queued'), text: envelope, kind: 'session-direct' }], 'start-failed')
-    expect(delivered).toMatchObject({ id: 'd', text: 'the run finished', from: 'Builder', state: 'failed', failure: null, hostReason: null })
-    expect(delivered!.text).not.toContain('<gugu_delivery')
-    expect(sessionInputBubbles([sender('m', 1)], [host(1, 'm', 'dispatching')], null)).toEqual([{ id: 'm', text: 'host m', state: 'sending' }])
-    expect(sessionInputBubbles([sender('m', 1)], [host(1, 'm', 'accepted')], null)).toEqual([])
-    expect(sessionInputBubbles([], [host(1, 'm', 'accepted')], null)).toEqual([])
-  })
-
-  it('a queued inbox batch is a pending row like any other (one projection); a failed host row says the host\'s reason', () => {
-    expect(sessionInputBubbles([], [host(1, 'mail', 'queued', { kind: 'inbox-batch' })], null)).toEqual([{ id: 'mail', text: 'host mail', state: 'sending' }])
-    expect(sessionInputBubbles([], [host(1, 'f', 'failed', { failure: 'The session stopped before dispatch' })], null))
-      .toEqual([{ id: 'f', text: 'host f', state: 'failed', failure: null, hostReason: 'The session stopped before dispatch' }])
-  })
-
-  it('names each state: queued sending, waiting with the sender reason, undelivered after its attempts, the host failure, unknown not resent', () => {
-    expect(sessionInputBubbles(
-      [sender('b', 2, { failure: { code: 'host-offline' } }), sender('a', 1), sender('c', 3, { failure: { code: 'no-acknowledgement' }, undelivered: true })],
-      [host(3, 'q', 'queued'), host(1, 'f', 'failed'), host(2, 'u', 'unknown')],
-      null,
-    ).map(bubble => [bubble.id, bubble.state, bubble.state === 'failed' || bubble.state === 'waiting' || bubble.state === 'undelivered' ? bubble.failure : null])).toEqual([
-      ['f', 'failed', null], ['u', 'unknown', null], ['q', 'sending', null],
-      ['a', 'sending', null], ['b', 'waiting', { code: 'host-offline' }], ['c', 'undelivered', { code: 'no-acknowledgement' }],
-    ])
-  })
-
-  it('a host row draws its full text, never the summary preview', () => {
-    const long = 'x'.repeat(400)
-    expect(sessionInputBubbles([], [host(1, 'm', 'queued', { text: long, preview: long.slice(0, 160) })], null)[0]?.text).toBe(long)
-  })
-
-  it('a failed start marks the queued host batch failed; sender requests keep their own state', () => {
-    expect(sessionInputBubbles([sender('s', 1)], [host(1, 'q', 'queued'), host(2, 'd', 'dispatching')], 'start-failed')
-      .map(bubble => [bubble.id, bubble.state])).toEqual([['q', 'failed'], ['d', 'failed'], ['s', 'sending']])
-  })
-
-  it.each([
-    ['start-failed', 'failed'], ['effect-fault', 'failed'], ['sign-out', 'sending'], ['user-stop', 'stopped'], [null, 'sending'],
-  ] as const)('projects hold %s without treating sign-out as a send failure', (hold, state) => {
-    expect(sessionInputBubbles([], [host(1, 'q', 'queued'), host(2, 'd', 'dispatching')], hold).map(b => b.state)).toEqual([state, state])
+  it('the host head is its first row still to go, stopped only under the person\'s stop', () => {
+    const view = (items: ReturnType<typeof host>[], hold: LifeView['hold']): LifeView => ({ sessionId: 's', version: 1, kind: 'dormant', stage: null,
+      hold, failure: null, lastExit: null, nativeSession: null, pending: { count: items.length, items } })
+    expect(hostHeadRow(view([host(1, 'm', 'accepted')], null))).toBeUndefined()
+    expect(hostHeadRow(view([host(2, 'd', 'dispatching'), host(1, 'm', 'accepted'), host(3, 'q', 'queued')], null))).toMatchObject({ messageId: 'd', stopped: false })
+    expect(hostHeadRow(view([host(1, 'q', 'queued')], 'user-stop'))).toMatchObject({ messageId: 'q', stopped: true })
+    expect(hostHeadRow(view([host(1, 'f', 'failed')], 'user-stop'))).toMatchObject({ messageId: 'f', stopped: false })
   })
 })
 

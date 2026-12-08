@@ -1,3 +1,4 @@
+import type { BirthGroup } from '@shared/core/sessions/create-session'
 import type { EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
 import { outsideEnvironmentProviders, withCodexTaskImport } from './environment-import-providers'
 import { terminalConfigurationProvider } from './terminal-configuration-provider'
@@ -43,6 +44,8 @@ export type ImportProvider = {
     deviceId: string | null,
     onProgress: (done: number, total: number, preparation?: ImportPreparation | null) => void,
     signal: AbortSignal,
+    /** The group the agents it makes join (the person's pick before importing); only a provider of agents reads it. */
+    group?: BirthGroup,
   ): Promise<ImportResult>
 }
 
@@ -72,7 +75,7 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
       const page = await scanTranscripts(deviceId)
       return page.local ? { count: page.countsBySource[engine], pending: page.local.pending > 0 } : null
     },
-    async importAll(deviceId, onProgress, signal) {
+    async importAll(deviceId, onProgress, signal, group) {
       const result: ImportResult = { imported: [], existing: 0, failed: 0 }
       const history = rpcOn(deviceId).sessionHistory
       // Read one stable snapshot before inserting anything. Paginating only after
@@ -91,6 +94,7 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
             title: row.title,
             cwd: row.cwd,
             sessionView: source.sessionView,
+            ...(group && { birthGroup: group }),
           })
           if (imported.alreadyImported) result.existing++
           else result.imported.push({ title: row.title, projectId: imported.projectId, sessionId: imported.sessionId })
@@ -102,6 +106,11 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
       return result
     },
   }
+}
+
+/** Whether importing from this provider makes agents (its tasks): the person picks the group they go into first. */
+export function importsAgents(provider: ImportProvider): boolean {
+  return !provider.historyOnly && !provider.agentHome && (provider.category ?? 'tasks') === 'tasks'
 }
 
 export const importProviders = (Object.keys(LOCAL_SESSION_ENGINE_LABEL) as LocalSessionEngine[]).flatMap(engine => {

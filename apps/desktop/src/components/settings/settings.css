@@ -213,16 +213,6 @@ input.gg-settings-input {
   input.gg-settings-input { min-height: var(--control-h-touch); }
 }
 
-/* 模型页那枚 App 图标:行首图标位,28px。 */
-.gg-settings-app-icon {
-  display: block;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-control);
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
 /* 设置左栏:组与组之间靠留白,每组上面一行小标题(咕咕 / 我的 / 偏好 / 工作)。不画分隔线 ——
    十几格按意图分成五组之后,线只是再多一层噪音(调研:macOS / Raycast / Linear 的左栏都是留白 + 灰色组名)。
    只有一格的组(关于)不画小标题,那一格自己的名字就是标题。 */
@@ -252,9 +242,6 @@ div.gg-settings-body [data-session-settings-section] {
   flex-shrink: 0;
 }
 
-/* 内页最上面那一句说明,由 SettingsPanel 补在没有自带说明的页上(通用、活跃)。 */
-.gg-settings-lede { margin-bottom: var(--spacing-2xl); }
-
 /* 表单的最后一行放「保存」按钮和结果反馈。 */
 .gg-settings-actions {
   display: flex;
@@ -269,15 +256,6 @@ div.gg-settings-body [data-session-settings-section] {
   color: var(--muted-fg);
 }
 .gg-settings-actions-note[data-tone='danger'] { color: var(--danger-fg); }
-
-/* 整张卡就一句话 + 一个动作(开通咕咕、叫醒它):左对齐、留足内边距。 */
-div.gg-settings-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--spacing-md);
-  padding: var(--spacing-lg);
-}
 
 /* 行内的文字输入给一个固定的舒服宽度(名称、简介、助理的名字),窄屏退到整行。 */
 input.gg-settings-input[data-field='wide'] {

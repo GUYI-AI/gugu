@@ -126,7 +126,7 @@ function startupSettingsConfig(effort = 'medium', fast = 'off'): SessionConfigOp
 
 function startupSettingsHarness() {
   const setter: LiveSettingsCapability['effort'] = {
-    channel: 'acp-config-option', ack: 'ack-read-back', busy: 'queue-next-turn',
+    channel: 'acp-config-option', ack: 'ack-read-back',
     reloadRequired: false, recovery: 'none',
   };
   const h = makeAcpHarness({ liveSettings: { permission: setter, model: setter, effort: setter, fast: setter } });
@@ -152,7 +152,7 @@ describe('a depth option filed outside thought_level', () => {
 
   it('shows the declared depth option as the effort levels and switches it through set_config_option', async () => {
     const effort: LiveSettingsCapability['effort'] = {
-      channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none',
+      channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none',
       configId: 'thinking_level',
     };
     const h = makeAcpHarness({ liveSettings: { effort } });
@@ -288,53 +288,11 @@ describe('session startup boundaries', () => {
     }
   });
 
-  it.each([
-    { missing: false, mayStartFresh: true, outcome: 'initialize_failed' },
-    { missing: true, mayStartFresh: false, outcome: 'provider_session_missing' },
-    { missing: true, mayStartFresh: true, outcome: 'fresh' },
-  ])('handles a provider program lookup failure as $outcome', async ({ missing, mayStartFresh, outcome }) => {
-    const h = makeAcpHarness();
-    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
-    if (!behavior) throw new Error('test provider missing');
-    const lookup = vi.fn(() => {
-      if (missing) throw { code: -32002, message: 'Resource not found' };
-      throw new Error('program config unreadable');
-    });
-    behavior.sessionProgram = lookup;
-    const rt = new AcpRuntime(h.deps);
-    const sessionId = 'missing-program';
-
-    try {
-      const result = await rt.startSession(makeStartInput({
-        sessionId,
-        providerSessionId: 'saved-session',
-        freshIfProviderSessionMissing: mayStartFresh,
-      }));
-      expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ providerSessionId: 'saved-session' }));
-      expect(h.agent.loadSession).not.toHaveBeenCalled();
-      if (outcome === 'fresh') {
-        expect(result).toEqual({ success: true, data: { providerSessionId: 'session-1' } });
-        expect(h.agent.newSession).toHaveBeenCalledOnce();
-        expect(JSON.stringify(rt.getChatHistory(sessionId)))
-          .toContain('The saved provider conversation could not be found.');
-      } else {
-        expect(result).toMatchObject({ success: false, error: { type: outcome } });
-        expect(h.children).toEqual([]);
-      }
-    } finally {
-      await rt.dispose();
-    }
-  });
-
-  it('continues after preparation rejection and registers metadata observation before opening', async () => {
+  it('registers metadata observation before opening', async () => {
     const h = makeAcpHarness();
     const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
     if (!behavior) throw new Error('test provider missing');
     const order: string[] = [];
-    behavior.prepareSession = async () => {
-      order.push('prepare');
-      throw new Error('preparation rejected');
-    };
     const observer = vi.fn(async () => { order.push('observe'); });
     behavior.observeSessionMetadata = async () => {
       order.push('register');
@@ -349,7 +307,7 @@ describe('session startup boundaries', () => {
     try {
       await expect(rt.startSession(makeStartInput({ sessionId: 'metadata-order' })))
         .resolves.toEqual({ success: true, data: { providerSessionId: 'observed-session' } });
-      expect(order).toEqual(['prepare', 'register', 'open', 'observe']);
+      expect(order).toEqual(['register', 'open', 'observe']);
       expect(observer).toHaveBeenCalledWith({ sessionId: 'observed-session' });
     } finally {
       await rt.dispose();
@@ -362,9 +320,10 @@ describe('session startup boundaries', () => {
     if (!behavior) throw new Error('test provider missing');
     const entered = Promise.withResolvers<void>();
     const prepared = Promise.withResolvers<void>();
-    behavior.prepareSession = async () => {
+    behavior.readRules = async () => {
       entered.resolve();
       await prepared.promise;
+      return null;
     };
     const rt = new AcpRuntime(h.deps);
     const sessionId = 'stop-during-preparation';
@@ -403,7 +362,7 @@ describe('session startup boundaries', () => {
         forkFromProviderSessionId: 'stored-parent',
       }))).resolves.toEqual({ success: true, data: { providerSessionId: 'stored-child' } });
       expect(fork).toHaveBeenCalledWith(expect.objectContaining({
-        sourceProviderSessionId: 'stored-parent', sessionProgram: null, cwd: '/tmp/workspace',
+        sourceProviderSessionId: 'stored-parent', cwd: '/tmp/workspace',
       }));
       expect(h.agent.loadSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'stored-child' }));
       expect(fork.mock.invocationCallOrder[0]).toBeLessThan(h.agent.loadSession.mock.invocationCallOrder[0]);
@@ -2568,8 +2527,8 @@ describe('AcpRuntime session manager', () => {
       'full-access': { id: 'bypassPermissions' },
     };
     const live = {
-      model: { channel: 'acp-config-option' as const, ack: 'ack' as const, busy: 'queue-next-turn' as const, reloadRequired: false, recovery: 'none' as const, configId: 'model' },
-      permission: { channel: 'acp-config-option' as const, ack: 'ack' as const, busy: 'queue-next-turn' as const, reloadRequired: false, recovery: 'none' as const, configId: 'mode', allowStartupDowngrade: true },
+      model: { channel: 'acp-config-option' as const, ack: 'ack' as const, reloadRequired: false, recovery: 'none' as const, configId: 'model' },
+      permission: { channel: 'acp-config-option' as const, ack: 'ack' as const, reloadRequired: false, recovery: 'none' as const, configId: 'mode', allowStartupDowngrade: true },
     };
     const options = (mode: string, model: string, offered = ['default', 'acceptEdits', 'auto', 'bypassPermissions']) => [
       { id: 'mode', name: 'Mode', category: 'mode' as const, type: 'select' as const, currentValue: mode,
@@ -3055,7 +3014,7 @@ describe('AcpRuntime session manager', () => {
       const h = makeAcpHarness({
         autoApprove: 'supported',
         bundleAutonomy: 'native',
-        liveSettings: { permission: { channel, ack: 'none', busy: 'reject', reloadRequired: channel === 'reload-session', recovery: channel === 'reload-session' ? 'runtime-restart' : 'unsupported' } },
+        liveSettings: { permission: { channel, ack: 'none', reloadRequired: channel === 'reload-session', recovery: channel === 'reload-session' ? 'runtime-restart' : 'unsupported' } },
       });
       const rt = new AcpRuntime(h.deps);
       h.agent.newSession.mockResolvedValueOnce({ sessionId: `session-dsh-${permissionMode}-${channel}` });
@@ -3250,7 +3209,7 @@ describe('AcpRuntime session manager', () => {
   });
 
   // qwen 的档位映射表(impl/qwen 里的 QWEN_PERMISSION_MODES 原样)和它权限那一维的声明(#6953 实测:
-  // set_config_option mode 有回读;一轮在跑时当场生效 ⇒ busy reject)。
+  // set_config_option mode 有回读;一轮在跑时当场生效)。
   const qwenModes = {
     plan: { id: 'plan' },
     'read-only': { id: 'default' },
@@ -3259,7 +3218,6 @@ describe('AcpRuntime session manager', () => {
   const qwenPermission = {
     channel: 'acp-config-option',
     ack: 'ack-read-back',
-    busy: 'reject',
     reloadRequired: false,
     recovery: 'none',
     allowStartupDowngrade: true,
@@ -4062,7 +4020,6 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
   const liveModel = {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'reject',
     reloadRequired: false,
     recovery: 'none',
   };

@@ -164,7 +164,6 @@ export default {
       "cloud": "Gugu Cloud",
       "local": "This device"
     },
-    "agentSettings": "Agent settings",
     "attachment": "[Attachment]",
     "backToList": "Back to chats",
     "conversationProfile": "View chat details",
@@ -174,11 +173,6 @@ export default {
       "chats": "Select a chat to start chatting",
       "contacts": "Select a contact to view details"
     },
-    "engineMissing": "Engine unknown",
-    "engineMissingTitle": "This Agent's engine is not configured",
-    "firstConversationDescription": "Send a message to start the conversation.",
-    "firstConversationTitle": "Start a conversation with {{name}}",
-    "importedHistoryLoadFailed": "Could not load imported history",
     "loadFailedBody": "Could not load the chat history. This does not mean the chat is empty. Try again.",
     "loadFailedCopy": "Copy",
     "loadFailedDetails": "Details",
@@ -188,15 +182,10 @@ export default {
     "loadFailedTitle": "Could not load this chat",
     "loadingMessages": "Loading messages…",
     "management": {
-      "dissolve": "Dissolve group",
-      "dissolveConfirm": "Dissolving this group removes every member. Continue?",
-      "exit": "Leave group",
-      "exitConfirm": "Leave this group?",
       "notificationFailed": "Could not update notifications: {{reason}}",
       "notifications": "Message notifications",
       "pin": "Pin chat",
       "pinFailed": "Could not update the pin: {{reason}}",
-      "processing": "Working…",
       "unpin": "Unpin chat"
     },
     "returnToLatest": "Jump to latest",
@@ -212,15 +201,12 @@ export default {
       "label": "Message notification level",
       "none": "None"
     },
-    "operationFailed": "The operation failed. Try again.",
     "pinnedMessage": "1 pinned message",
     "selectedMessages": "{{count}} selected",
     "selectedMessages_one": "{{count}} selected",
     "selectedMessages_other": "{{count}} selected",
-    "sendReply": "Send reply",
     "settings": {
       "conversation": "Chat settings",
-      "group": "Group settings",
       "members": "Chat members"
     },
     "appEnable": {
@@ -257,29 +243,18 @@ export default {
     },
     "peek": {
       "openFull": "Open in full",
-      "session": "Agent",
-      "unsupported": "This file type cannot be previewed. Open it with the system app."
+      "session": "Agent"
     },
     "openWith": {
       "always": "Always use this App",
       "back": "Back",
       "more": "More",
-      "maximize": "Maximize pane",
-      "restore": "Restore pane",
-      "resize": "Resize the panel",
       "offer": "Open it with “{{name}}”",
       "appFiles": "Files of “{{name}}”",
       "noAppFiles": "This chat has no “{{name}}” files. This App opens files in a chat. Create one, or ask an agent to create one.",
       "fileUnavailable": "This file cannot be opened here. It may have been deleted, or it is not in this chat.",
-      "noOpener": "No App on this device or in the Gugu market can open “{{name}}”.",
-      "marketUnreadable": "No App on this device can open “{{name}}”, and the Gugu market cannot be reached. Try again later.",
+      "folderRule": "A folder rule does not allow this: {{said}} (rule line {{line}})",
       "offerFromMarket": "This App is from the Gugu market. Install it on this device once.",
-      "switchedOffWhy": "This file belongs to “{{name}}”, which is installed but turned off. Turn it on to open the file.",
-      "switchOn": "Turn on",
-      "switchFailed": "Could not turn it on. Try again later.",
-      "arriving": "Installing “{{name}}”. The file opens here when installation finishes.",
-      "arrivingWaits": "“{{name}}” is not installed yet: it could not be downloaded. Try again. It will also install automatically the next time Gugu starts.",
-      "arrivingRetry": "Try again",
       "installFailed": "Installation failed. Try again later.",
       "offerWhy": "This file belongs to “{{name}}”, which is not installed on this device. Install it to open the file.",
       "updateHere": "This chat has version {{version}}",
@@ -294,15 +269,10 @@ export default {
     },
     "source": {
       "notVisible": "The source message is not in this view. It may not be loaded or may be in a topic."
-    },
-    "suggestions": {
-      "help": "What can you help me with?",
-      "introduction": "Tell me about yourself"
     }
   },
   "chatList": {
     "unpinFromSidebar": "Unpin from sidebar",
-    "agentDeleted": "Agent deleted",
     "hide": "Hide from list",
     "createAgent": "Create agent",
     "addContact": "Add contact",
@@ -311,7 +281,6 @@ export default {
     "createTask": "New agent",
     "createGroup": "New group chat",
     "createGroupMobile": "New group chat",
-    "delete": "Delete",
     "disableNotifications": "Mute notifications",
     "deleteFailed": "Could not delete this conversation",
     "deleteChat": "Delete chat",
@@ -319,7 +288,6 @@ export default {
     "deleteTopic": "Delete topic",
     "closeTopic": "Close topic",
     "deleteTopicConfirm": "Delete topic “{{name}}”? It is removed from every member's list.",
-    "dissolveGroup": "Dissolve group",
     "leaveGroup": "Leave group",
     "markTopicsRead": "Mark this group's topics read",
     "draft": "[Draft]",
@@ -353,7 +321,6 @@ export default {
   },
   "chatService": {
     "errors": {
-      "announcementRequired": "Announcement content is required",
       "cloudAgentGroupUnsupported": "Cloud Agents cannot join group chats yet",
       "removeMemberFailed": "Could not remove this member. You may not have permission, or the member may have already left.",
       "setListenModeFailed": "Could not change the listen mode. The setting is unchanged."
@@ -366,15 +333,7 @@ export default {
       "roleUpdated": "Group role updated"
     },
     "runtimeOpen": {
-      "cmuxUnavailable": "Could not connect to the run window. Turn on tmux in agent settings, then retry.",
-      "incomplete": "The runtime window information is incomplete, so it cannot be opened.",
-      "localMissing": "This Agent's runtime window is not on this device. Open it from the device where the Agent is running.",
-      "opened": "Agent runtime window opened",
-      "remoteUnsupported": "This Agent is running on another device. Its runtime window cannot be opened here yet.",
-      "removed": "This Agent was removed, so its runtime window cannot be opened.",
-      "staleTmux": "This Agent's runtime window on this device has closed.",
-      "unavailable": "This Agent does not have a runtime window to open yet.",
-      "unbound": "This Agent is not connected to a runtime device yet."
+      "opened": "Agent runtime window opened"
     },
     "scheduler": {
       "paused": "Automatic assignment is paused until manually resumed",
@@ -395,12 +354,10 @@ export default {
     "discard": "Discard",
     "done": "Done",
     "download": "Download",
-    "expand": "Expand",
     "loading": "Loading…",
     "retry": "Retry",
     "save": "Save",
     "saving": "Saving…",
-    "send": "Send",
     "settings": "Settings"
   },
   "linkPill": {"unavailable": "Unavailable: removed, or you cannot see it", "message": "{{sender}}: {{words}}", "noSuchMessage": "No message in this chat starts with {{prefix}}", "messageUnavailable": "Message unavailable", "fileUnavailable": "File unavailable", "chatUnavailable": "Chat unavailable", "sessionUnavailable": "Agent unavailable", "messages": "{{count}} messages", "severalMessages": "{{count}} messages in this chat start with {{prefix}}. Pick one", "sessions": "{{count}} agents", "severalSessions": "{{count}} of your agents start with {{prefix}}. Pick one"},
@@ -417,7 +374,6 @@ export default {
     "storageWarning": "Group file storage is almost full ({{used}} / {{limit}}).",
     "manageFiles": "Manage files",
     "storageFull": "Group file storage is full ({{used}} / {{limit}}). New uploads are paused.",
-    "usageUnavailable": "File storage usage is unavailable right now.",
 
     "fileUnavailable": "File unavailable right now",
     "fileIntegrity": "This file failed verification: its bytes don't match its checksum, so it wasn't opened",
@@ -434,8 +390,7 @@ export default {
     "senderUploadFailed": "The sender's upload did not complete",
     "uploading": "Uploading",
     "notUploaded": "Not uploaded yet",
-    "uploadFailed": "Upload failed, tap to retry", "uploadOriginalChanged": "Not sent: the file changed or was removed before its upload finished. Send it again.",
-    "retry": "Retry"
+    "uploadFailed": "Upload failed, tap to retry", "uploadOriginalChanged": "Not sent: the file changed or was removed before its upload finished. Send it again."
   },
   "dispatchPick": {
     "myAgents": "My agents",
@@ -447,7 +402,6 @@ export default {
     "newAgent": "A new agent",
     "empty": "No one available",
     "send": "Send",
-    "text": "What will be sent",
     "textPlaceholder": "Describe the task",
     "visible": "Visible to everyone in the chat (by default only they see it)"
   },
@@ -493,43 +447,18 @@ export default {
       "human": "Person"
 },
     "sessionInput": {
-      "attachmentsKept": "The attachment draft is kept. You can send it when the connection is restored.",
       "composerNotReady": "The agent input is not ready yet. The draft is kept.",
       "accountNotReady": "Agent input for the current account is not ready yet.",
       "notConfirmed": "The agent has not confirmed receipt of this message. Gugu will retry automatically."
     },
     "phoneTask": {
-      "attachFolder": "Attach folder",
-      "attachFailed": "Could not attach the folder. Try again.",
-      "action": "New agent",
-      "chip": "New agent with {{agent}}",
-      "pickAgent": "Choose agent",
-      "placeholder": "Describe what {{agent}} should do",
-      "pickFolder": "Tap a folder to start",
-      "where": "In {{folder}} on {{machine}}",
-      "offline": "{{machine}} is offline. Pick another folder.",
-      "optionsFailed": "Could not read the agents on {{machine}}. Check it is online, then pick the folder again.",
-      "noAgent": "No available agents on {{machine}}",
-      "loading": "Reading the agents on {{machine}}",
-      "cancel": "Cancel creation",
       "failed": {
-        "host_outdated": "Gugu on {{machine}} is too old. Update it, then create the agent again.",
-        "start_failed": "The agent failed to start. See the card for details."
+        "host_outdated": "Gugu on {{machine}} is too old. Update it, then create the agent again."
       }
     },
     "notInGroup": "Not in this group",
-    "agent": {
-      "disabledReason": {
-        "removed": "This Agent was removed and cannot receive more messages.",
-        "retiredCloud": "Gugu Cloud Agent is retired. You can still view its message history."
-      },
-      "placeholder": {
-        "retiredCloud": "Gugu Cloud Agent is retired"
-      }
-    },
     "attachmentContextMissing": "Could not send the attachment because the chat is no longer available",
     "attachmentSendTimedOut": "Attachment send timed out.",
-    "attachmentPersistenceFailed": "Could not save {{fileName}}",
     "attach": "Add",
     "attachmentsMenu": "Attachments",
     "cancelQuote": "Cancel reply",
@@ -542,12 +471,9 @@ export default {
     "recentPhotoReadFailed": "Could not read this photo",
     "camera": "Camera",
     "memberType": {
-      "agent": "Agent",
-      "all": "Everyone",
-      "member": "Member"
+      "all": "Everyone"
     },
     "mentionAll": "Everyone",
-    "mentionMembers": "Mention a member",
     "mentionNoMatch": "No matching members",
     "mentionRoleHuman": "Person",
     "placeholder": "Write a message…",
@@ -560,7 +486,7 @@ export default {
     "filesSendFailed_one": "{{count}} file was not sent: {{guidance}}",
     "filesSendFailed_other": "{{count}} files were not sent: {{guidance}}",
     "failureReason": {
-      "tooLarge": "The file is too large. Reduce its size and send it again.",
+      "tooLarge": "The file is larger than the server allows. Reduce its size and send it again.",
       "signIn": "Your sign-in expired. Sign in and send again.",
       "denied": "You do not have permission to send. Check the conversation permissions before sending again.",
       "busy": "Too many sends. Wait a moment and send again.",
@@ -605,7 +531,6 @@ export default {
       "empty": "[Empty message]"
     },
     "searchChats": "Search chats",
-    "selectAtLeastOne": "Select at least one chat",
     "selected": "{{count}} selected",
     "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected",
@@ -644,7 +569,6 @@ export default {
     "header": {
       "agents": "{{agents}} Agents, {{running}} running"
     },
-    "addMember": "Add member",
     "agentFlood": {
       "ledgerLoadFailed": "Could not load the record of this automatic change, so undo is unavailable. Reopen this chat later and try again.",
       "undoAll": "Undo all",
@@ -657,7 +581,6 @@ export default {
     },
     "editName": "Edit group name",
     "memberFallback": {
-      "removedAgent": "Removed Agent",
       "unknown": "Unknown member"
     },
     "memberJoined": {
@@ -717,7 +640,6 @@ export default {
         "agentNotOwned": "You can only add your own Agents",
         "agentOwnerLeft": "This Agent's owner has left the group, so the request no longer applies",
         "alreadyDecided": "This request has already been handled",
-        "generic": "Could not join the group. Try again later",
         "groupArchived": "This group has been disbanded",
         "memberLimit": "The group is full. Raise the member limit first",
         "notMember": "You are no longer in this group",
@@ -745,7 +667,6 @@ export default {
       "partialFailure": "{{succeeded}} added, {{failed}} failed: {{reason}}",
       "title": "Add group members"
     },
-    "renameFailed": "Could not rename. Check your connection or permissions, then press Enter again",
     "renameHintTopic": "Rename topic",
     "renamePlaceholderTopic": "Topic name",
     "webhooks": {
@@ -791,11 +712,11 @@ export default {
       "targetsTitle": "Who it points at",
       "targetsBody": "Every message from this webhook points at these members; a targeted agent receives it and starts working. Up to {{max}}.",
       "targetsLimit": "Up to {{max}} members",
+      "targetsPicked": "{{count}} of {{max}} selected",
       "targetsSave": "Save",
       "targetsSaved": "Targets updated",
       "targetLeft": "Left the group",
       "targetsAllLeft": "Everyone it points at has left the group, so its posts are refused (HTTP 409). Change who it points at to post again.",
-      "agentTag": "Agent",
       "sectionRecord": "Record",
       "createdBy": "Added by",
       "creatorGone": "Deleted user",
@@ -819,7 +740,6 @@ export default {
       "notLoaded": "Group settings are still loading. Try again in a moment.",
       "manage": "Group management",
       "qrCode": "QR code",
-      "saveFailed": "Could not save. The previous setting has been restored; try again.",
       "sectionAgents": "Agent collaboration",
       "sectionChat": "Chat",
       "sectionDanger": "Danger zone",
@@ -827,11 +747,7 @@ export default {
       "sectionJoin": "Joining",
       "sectionMembers": "Members",
       "sectionExternal": "External notifications",
-      "agentJoinRequestedBy": "{{name}} asked to add this Agent",
-      "accept": "Approve",
       "agentFloodTopics": "Topic thresholds",
-      "agentFloodTopicsFailed": "Could not load topics.",
-      "agentFloodPermissionsFailed": "Could not load topic permissions. Read-only for now.",
       "agentFloodSaveFailed": "Could not save the threshold. Please try again.",
       "agentFloodThreshold": "Switch all agents to passive above this number",
       "agentFloodThresholdAria": "Number of agents above which all switch to passive",
@@ -858,17 +774,12 @@ export default {
       "description": "Group description",
       "descriptionPlaceholder": "Describe this group in one sentence…",
       "descriptionUnset": "No group description",
-      "discoverable": "List in Explore",
-      "discoverableAria": "List this group in Explore",
-      "discoverableDescription": "Let anyone find this group in Explore by its name, description, or creator and request to join",
       "dissolve": "Dissolve group",
       "dissolveConfirm": "Dissolving this group removes every member. Continue?",
-      "emptyMembers": "No group members",
       "groupFallback": "Group",
       "imageRequired": "Choose an image file",
       "imageTooLarge": "The file must be 5 MB or smaller",
       "inviteCopied": "Invite link copied",
-      "inviteCopyFailed": "Could not copy the link. Copy it manually.",
       "inviteLink": "Invite link",
       "inviteLinkAria": "Enable the group invite link",
       "inviteLinkDescription": "Let people join this group through a link",
@@ -897,19 +808,11 @@ export default {
       "posterSubtitle": "A group with {{count}} members",
       "posterSubtitle_one": "A group with {{count}} member",
       "posterSubtitle_other": "A group with {{count}} members",
-      "reject": "Reject",
-      "removeConfirm": "Remove {{name}} from the group?",
       "removeMember": "Remove {{name}} from the group",
       "removeMemberTitle": "Remove from group",
-      "requestsLoadFailed": "Could not load join requests: {{reason}}",
-      "role": {
-        "admin": "Admin",
-        "owner": "Owner"
-      },
       "rules": "Collaboration rules",
       "rulesPlaceholder": "Core principles, direction, and collaboration agreements…",
       "rulesUnset": "No collaboration rules",
-      "unavailable": "Unavailable",
       "uploading": "Uploading"
     }
   },
@@ -934,8 +837,6 @@ export default {
   "header": {
     "details": "Details",
     "apps": "Apps",
-    "members_one": "{{count}} member",
-    "members_other": "{{count}} members",
     "searchHistory": "Search chat history",
     "groupInfoAndSettings": "Group info and settings",
     "noApps": "No Apps available on this device.",
@@ -944,49 +845,18 @@ export default {
     "memberList": "Members",
     "more": "More actions",
     "searchChat": "Search chat",
-    "searchConversation": "Search this chat",
     "folder": "Files"
   },
   "history": {
     "searchTopics": "Search topics",
     "createTopic": "New topic",
-    "downloadFile": "Download {{fileName}}",
     "empty": {
       "searchTopics": "No matching topics",
-      "attachments": "No attachments yet",
-      "imported": "No imported history",
       "topics": "No topics yet"
     },
-    "fileMeta": "{{senderName}} · {{size}} · {{date}}",
-    "filters": {
-      "all": "All",
-      "documents": "Documents",
-      "images": "Images",
-      "mine": "Mine"
-    },
     "tabs": {
-      "attachments": "Attachments",
-      "imported": "Imported history",
       "topics": "Topics"
-    },
-    "title": "History",
-    "topicMeta": "{{people}} · {{messages}} · {{date}}",
-    "topicPeople": "{{count}} people",
-    "topicPeople_one": "{{count}} person",
-    "topicPeople_other": "{{count}} people",
-    "topicMessages": "{{count}} messages",
-    "topicMessages_one": "{{count}} message",
-    "topicMessages_other": "{{count}} messages"
-  },
-  "importedHistory": {
-    "agentRole": "Agent",
-    "backToList": "Back to imported history",
-    "label": "Imported history",
-    "turnMeta": "{{count}} messages · {{date}}",
-    "turnMeta_one": "{{count}} message · {{date}}",
-    "turnMeta_other": "{{count}} messages · {{date}}",
-    "userRole": "You",
-    "view": "View {{title}}"
+    }
   },
   "message": {
     "myAgentTag": "my agent",
@@ -1022,26 +892,20 @@ export default {
     "copied": "Copied",
     "selectTextFailed": "Could not open text selection",
     "selectionClose": "Back",
-    "copyFailed": "Could not copy. Select the text and copy it manually.",
     "forwarded": "↪ Forwarded",
     "forwardedFrom": "↪ From {{line}}",
     "targetingSeparator": ", ",
-    "me": "Me",
     "read": "Read",
     "readCount": "Read by {{read}}",
     "readUnreadCount": "Read by {{read}}, unread by {{unread}}",
     "receipt": {
       "allRead": "Read by everyone",
-      "noneRead": "No one has read this yet",
       "title": "Read receipt"
     },
     "retracted": "Message retracted",
     "unreadable": "Message can't be shown",
-    "deliveredFrom": "From {{name}}",
     "sendStatus": {
       "resend": "Resend",
-      "unknown": "Awaiting confirmation",
-      "unknownHint": "Waiting for the publication result. This message will update automatically; no need to resend.",
       "archived": "Recipient is archived. Not delivered.",
       "removed": "Recipient was removed. Not delivered.",
       "refused": "Not delivered.",
@@ -1052,9 +916,6 @@ export default {
       "failedHint": "Failed to send. View message actions.",
       "undelivered": "instance not running, not delivered",
       "sending": "Sending",
-      "stopped": "Stopped. Sends with your next message.",
-      "notSentWillResend": "Not sent. It goes out on its own once the connection is back",
-      "unknownNotResent": "Failed to send",
       "failure": {
         "hostOffline": "The device running this agent is offline. The message will be sent automatically when the device is back online.",
         "hostNotReady": "The device running this agent is not ready to receive messages. Try again later.",
@@ -1112,7 +973,6 @@ export default {
     "followedNotSent": "The preceding message was not sent. Resend it first.",
     "sourceDiscarded": "The original message was discarded before it was sent",
     "deliveryTimeout": "Delivery timed out after {{seconds}}s because the network stopped responding",
-    "discarded": "Discarded",
     "offscreenFailure": "A message in “{{chatName}}” was not delivered. Return to that conversation to retry or discard it.",
     "chatById": "Conversation {{id}}",
     "recipientMissing": "The recipient is no longer available. The message was not sent.",

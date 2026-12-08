@@ -30,23 +30,6 @@
   -webkit-app-region: no-drag;
 }
 
-/* 面板开关(#6753)。左那颗离 ← → 格子 8px = mac 上那颗离 rail 的 8px(window-chrome 的 TITLEBAR_LEFT_EDGE_GAP_PX),
-   两个平台同一个横坐标;右那颗离窗口控件 8px(TITLEBAR_ACTION_EDGE_GAP_PX)。 */
-:root .gg-titlebar-panel-toggle {
-  display: flex;
-  align-items: center;
-  -webkit-app-region: no-drag;
-}
-:root .gg-titlebar-panel-toggle[data-edge='start'] {
-  margin-inline: 8px 4px;
-}
-:root .gg-titlebar-panel-toggle[data-edge='end'] {
-  margin-inline-end: 8px;
-}
-:root .gg-titlebar-panel-toggle:empty {
-  display: none;
-}
-
 :root .gg-titlebar-menubar {
   display: flex;
   align-items: center;

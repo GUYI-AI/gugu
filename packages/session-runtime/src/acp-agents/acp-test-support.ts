@@ -107,7 +107,7 @@ export class FakeAcpAgent implements AcpAgentApi {
       const boundary = createRequestActivity(this.observed() as never, params => client.sessionEvent(params));
       const client: AcpClient = toClient(boundary.agent);
       // Provider events reach the client through the v1 ingress, as connectStdioAcp delivers them.
-      this.capturedClient = { ...client, sessionEvent: (params) => { boundary.observe(params.sessionId, params.event); client.sessionEvent(params); } };
+      this.capturedClient = { ...client, sessionEvent: (params) => { boundary.observe(params.sessionId); client.sessionEvent(params); } };
       return boundary.agent;
     },
   };
@@ -384,21 +384,18 @@ const TEST_LIVE_SETTINGS: LiveSettingsCapability = {
   model: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   permission: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   effort: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
@@ -673,11 +670,10 @@ export function makeStartInput(
 export function requestActivityCell(
   agent: FakeAcpAgent,
   deps: Omit<ConstructorParameters<typeof SessionCell>[0], 'agent'>,
-  options: { interruptAtToolBoundary?: boolean } = {},
 ): SessionCell {
-  const boundary = createRequestActivity(agent.observed() as never, ({ event }) => cell.push(event), options);
+  const boundary = createRequestActivity(agent.observed() as never, ({ event }) => cell.push(event));
   const cell = new SessionCell({ ...deps, agent: boundary.agent });
   const push = cell.push.bind(cell);
-  cell.push = (event, submitted) => { boundary.observe(deps.acpSessionId, event); push(event, submitted); };
+  cell.push = (event, submitted) => { boundary.observe(deps.acpSessionId); push(event, submitted); };
   return cell;
 }

@@ -5,9 +5,7 @@ export default {
     "agentRequestedBy": "{{owner}} asked to add this Agent to “{{group}}”",
     "reject": "Decline",
     "statusAccepted": "Accepted",
-    "statusRejected": "Declined",
-    "failed": "Could not handle this request. Refresh and try again.",
-    "loadFailed": "Could not load join requests."
+    "statusRejected": "Declined"
   },
   "groupInvitations": {
     "title": "Group invitations",
@@ -20,7 +18,6 @@ export default {
     "humanJoins": "Accepting adds you to this group.",
     "accept": "Accept invitation",
     "reject": "Decline",
-    "failed": "Could not process this invitation. Refresh and try again.",
     "full": "This group is full. Ask the group owner to increase the member limit."
 },
   "agentName": {
@@ -56,35 +53,25 @@ export default {
     "empty": "No groups in common",
     "joined": "Joined",
     "loadFailed": "Could not load groups in common",
-    "loading": "Loading groups in common…",
     "open": "Open group",
     "requested": "Requested",
     "requesting": "Requesting",
     "requestJoin": "Request to join",
-    "title": "Groups in common",
-    "wakeHint": "Messages without a mention will wake the Agent after you join"
+    "title": "Groups in common"
   },
   "confirmations": {
     "archiveAgent": "Archive agent “{{name}}”? Its conversation history, files and configuration are kept.",
     "archiveAgentNoTask": "This agent no longer runs on any device. It will only be removed from groups and contacts.",
     "archiveRetiredAssistant": "This assistant is retired. Archiving keeps its identity, group memberships and contact relationships.",
-    "deleteAgent": "Archive agent",
     "deleteContact": "Delete contact “{{name}}”? This also removes them from your friends.",
-    "dissolveGroup": "Dissolving this group removes every member. Continue?",
     "leaveGroup": "Leave this group chat?"
   },
   "contextMenu": {
-    "more": "More",
     "deleteAgent": "Archive agent",
     "deleteContact": "Delete contact",
-    "disableNotifications": "Mute notifications",
-    "dissolveGroup": "Dissolve group chat",
-    "enableNotifications": "Enable notifications",
     "leaveGroup": "Leave group chat",
-    "pin": "Pin",
     "setAlias": "Set alias",
-    "startChat": "Message",
-    "unpin": "Unpin"
+    "startChat": "Message"
   },
   "createGroup": {
     "invitesSent": "Group created; {{count}} invitations are awaiting acceptance.",
@@ -114,7 +101,6 @@ export default {
     "recent": "Recent"
   },
   "errors": {
-    "friendRequestFailed": "Could not send the contact request. Try again later.",
     "friendRequestPending": "A contact request is already waiting for this person",
     "nameRequired": "A name is required"
   },
@@ -172,7 +158,6 @@ export default {
     "agents": "Agents",
     "copiedNumber": "Group ID copied",
     "emptyMembers": "No members to show",
-    "loadingMembers": "Loading members…",
     "memberCount": "{{count}} members",
     "memberCount_one": "{{count}} member",
     "memberCount_other": "{{count}} members",
@@ -201,10 +186,6 @@ export default {
     "creator": "Created by {{name}}",
     "groupNumber": "Group ID {{number}}",
     "groupNumberHash": "Group ID #{{number}}",
-    "groupSummary": "Group ID {{number}}, {{count}} members",
-    "groupSummary_one": "Group ID {{number}}, {{count}} member",
-    "groupSummary_other": "Group ID {{number}}, {{count}} members",
-    "invite": "Invite",
     "inviteOnly": "Invite only",
     "inviteOnlyError": "This group is invite only",
     "inviteLinkClosed": "Invite link closed",
@@ -228,17 +209,10 @@ export default {
     "requestJoin": "Request to join",
     "requestTitle": "Request to join group chat",
     "actionLabel": "{{action}} {{group}}",
-    "scanToJoin": "Scan to join",
-    "scanToJoinChat": "Scan to join group chat"
-  },
-  "sharingMedia": {
-    "addImages": "Add images",
-    "removeImage": "Remove image {{name}}"
+    "scanToJoin": "Scan to join"
   },
   "inviteAgent": {
     "alreadyInGroup": "Already in a group with this Agent: {{names}}.",
-    "clearSearch": "Clear contact search",
-    "dialogLabel": "Invite people to use Agent",
     "empty": "No contacts available to invite",
     "failedFor": "Could not invite {{names}}.",
     "invitationNote": "{{owner}} shared {{agent}} with you.",
@@ -247,7 +221,6 @@ export default {
     "processing": "Working…",
     "rejected": "Declined this Agent’s invitation before: {{names}}.",
     "searchPlaceholder": "Search contacts",
-    "selectAtLeastOne": "Select at least one contact",
     "selectedCount": "{{count}} selected",
     "selectedCount_one": "{{count}} selected",
     "selectedCount_other": "{{count}} selected",
@@ -335,7 +308,6 @@ export default {
     "noGroups": "No groups",
     "noGroupsYet": "No groups yet",
     "searchContacts": "Search contacts",
-    "selectContact": "Select a contact to view their profile",
     "selectMode": "Select",
     "selectModeDone": "Done",
     "selectedCount": "{{count}} selected",
@@ -352,7 +324,6 @@ export default {
     "agentOwnerUnavailable": "Owner unavailable",
     "agentOwnerLabel": "{{owner}}'s agent",
     "alias": "Alias",
-    "aliasLabel": "Alias",
     "bio": "Bio",
     "createdAt": "Created",
     "currentStatus": "Current status",
@@ -378,7 +349,6 @@ export default {
     "privateValue": "Private",
     "profileDialog": "{{name}} profile",
     "projectPath": "Working folder",
-    "publicAgent": "Public Agent",
     "publicStatus": "Public status",
     "publicValue": "Public; people can request to join",
     "removed": "Removed",
@@ -404,21 +374,17 @@ export default {
     "whisper": "Whisper"
   },
   "sharing": {
-    "addMeHint": "Scan or paste this code to add me",
     "closePoster": "Close share poster",
     "connectCta": "Connect your AI collaboration network with Gugu",
     "copied": "Copied",
-    "copyFailed": "Copy failed",
     "copyImage": "Copy image",
     "copying": "Copying…",
     "downloaded": "Downloaded",
     "downloadImage": "Download image",
     "generatingPoster": "Generating poster…",
     "generatingQr": "Generating…",
-    "myQr": "My QR code",
     "posterFailed": "Could not generate the poster. Try again.",
     "posterTitle": "Share poster",
-    "qrFailed": "Could not generate the QR code",
     "scanToJoinGugu": "Scan to join Gugu"
   },
   "tags": {
@@ -440,8 +406,6 @@ export default {
     "deleteContactFailed": "Could not delete contact",
     "deletedAgent": "Agent archived",
     "deletedContact": "Contact deleted",
-    "dissolvedGroup": "Group chat dissolved",
-    "dissolveFailed": "Could not dissolve group chat",
     "leaveFailed": "Could not leave group chat",
     "leftGroup": "Left group chat"
   }

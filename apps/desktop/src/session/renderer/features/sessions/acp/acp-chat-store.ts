@@ -11,6 +11,7 @@ import type {
   TranscriptTurn,
 } from '@gugu/session-chat-ui';
 import { connectSession, createChatState, pendingPromptLanded, pinTopMode, runningBackgroundTaskIds, turnDiscardedId } from '@gugu/session-chat-ui';
+import { inputSendLook } from '@session-chat/state/pending-prompt';
 import {
   permissionTitle,
   permissionDescription,
@@ -30,7 +31,6 @@ import type {
   ComposerEffortOption,
   ComposerModelOption,
   ComposerPermissionModeOption,
-  ComposerNotice,
   ComposerQueuedPrompt,
 } from '@gugu/session-ui/react/components';
 import type { TurnAnnotation } from '@gugu/session-core/acp/client';
@@ -44,7 +44,7 @@ import { discardSessionLifeRow, endSessionLife, forkSessionLife, readSessionLife
 import { creationMessageId, lifeHoldIsFailure, lifeIsStarting, startPhase, type LifeView } from '@shared/core/sessions/session-life';
 import type { Session } from '@shared/core/sessions/sessions';
 import { sendThroughCustody } from './queue-native-input';
-import { sessionInputBubbles } from '@/lib/sessionInput';
+import { hostHeadRow } from '@/lib/sessionInput';
 import { changeRejectedSessionInput, queuedSessionInputs, retrySessionInput, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
 import type { SessionInput } from '@/lib/sessionInput';
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput';
@@ -63,8 +63,7 @@ import {
 } from '@renderer/lib/chat/advertised-command-provider';
 import { getSharedChatContext } from '@renderer/lib/chat/shared-chat-context';
 import { sideChatOwnTurns } from './history-composition';
-import { AcpTimelineFeed, type TimelineFeed } from './acp-timeline-feed';
-import { RemoteTimelineFeed } from './remote-timeline-feed';
+import { TimelineFeed } from './timeline-feed';
 import { projectOwnerNotifications } from '@gugu/session-core/session-record/owner-notifications';
 import { splitActiveTurn } from '@gugu/session-core/session-record/runtime-turn';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -115,10 +114,12 @@ type LiveSettingOutcome =
   | null;
 
 interface AgentAffordances {
+  /** Occupied: a turn runs, or an input is still on its way. A new input queues behind it. */
   isWorking: boolean;
   isBusy: boolean;
   hasPendingPermission: boolean;
   canSubmit: boolean;
+  /** A turn runs that a stop reaches: what the stop button, "cancel and send now" and a reload's interruption read. */
   canCancel: boolean;
 }
 
@@ -290,7 +291,7 @@ export class AcpChatStore {
   private _forkOpened: Promise<void> | null = null;
   private _lastActiveTurnId: string | null = null;
   /**
-   * The history on screen: the session's timeline (`AcpTimelineFeed`; `RemoteTimelineFeed` for a session on another machine), opened with the page and followed until the
+   * The history on screen: the session's timeline (`TimelineFeed`), opened with the page and followed until the
    * transcript is released. It goes on while the runtime starts, stops or is attached again, so attaching reads none.
    * A side chat is a runtime-only fork with no record: its history is what its runtime holds (the fields below).
    * @internal Also read by acp-chat-store-history.ts.
@@ -343,13 +344,7 @@ export class AcpChatStore {
       if (settlements !== this.hostSettlements) runInAction(() => { this.hostSettlements = settlements; });
     };
     const historyFailed = (error: unknown) => this._toastError('acpFailure.refreshHistory', error);
-    const historyMachine = machineRegistry.machineOf(sessionId);
-    this._history = runtimeView ? null : historyMachine
-      ? new RemoteTimelineFeed(sessionId, historyMachine, historyChanged, historyFailed)
-      : new AcpTimelineFeed(sessionId, historyChanged, historyFailed, () => this._sessionRecord()?.providerId === 'codex', () => {
-        // A resume gave an old session its record: finish opening history and restore the runtime watch together.
-        void this._open();
-      });
+    this._history = runtimeView ? null : new TimelineFeed(sessionId, machineRegistry.machineOf(sessionId) ?? null, historyChanged, historyFailed);
     if (this._history) this.hostSettlements = this._history.state.settlements;
     registerSessionCommands(runtimeSessionId, () =>
       this.commands.map((command) => command.name)
@@ -402,7 +397,6 @@ export class AcpChatStore {
       permissionModeOptions: computed,
       detachedPermissionTier: computed,
       stoppedWithRecord: computed,
-      permissionModeChangeNotice: computed,
       effort: computed,
       effortOptions: computed,
       fastModeGroup: computed,
@@ -511,20 +505,6 @@ export class AcpChatStore {
     // Only the recorded tier is shown. A record without one (a host from before migration 0052) shows none: the
     // start path reads it through resolveSessionPermissionMode and fails loudly; the view ❌ guesses a tier.
     return this._sessionRecord()?.permissionMode ?? null;
-  }
-
-  get permissionModeChangeNotice(): ComposerNotice | null {
-    const session = this.session;
-    const pending = this.pendingPermissionMode;
-    if (!session || !pending || pending.turnId !== session.sessionState.current().activeTurnId) {
-      return null;
-    }
-    return {
-      variant: 'info',
-      title: 'Permission mode queued',
-      message:
-        'The selected permission mode will apply to the next reply. The reply in progress keeps its existing mode.',
-    };
   }
 
   get permissionModeOptions(): Record<string, ComposerPermissionModeOption> | null {
@@ -754,25 +734,29 @@ export class AcpChatStore {
   /** A side chat's runtime page, read when it attaches or after a revert, becomes the whole of its history. */
   private _takeRuntimePage(page: HistoryPage): void { historyWindow.takeRuntimePage(this, page); }
 
-  /** A harness that refuses a model change mid-turn. A background agent is not a turn: the host accepts the change then. */
-  modelLockedForTurn(setting: { busy?: string } | undefined): boolean {
-    return setting?.busy === 'reject' && this.affordances.isWorking;
-  }
-
   get affordances(): AgentAffordances {
     const state = this.session?.sessionState.current();
     // #6448:composer 的「在跑」= agent 在干活(发送改排队、立即发送要先打断、乐观消息不插)。只剩后台子代理的
     // park 不是 —— owner 定 park 照收投递,❌ 用 `isGenerating`(它把后台子代理也算进去,打的字会被压到后台跑完)。
     // 后台任务各自在后台面板里停;`isBusy` 保留「这条会话还有东西在跑」的宽口径。
     const agentWorking = agentIsWorking(state);
-    const deliveryState = this.chatState.session.state.pendingPrompt?.delivery?.state;
-    const startingDrawn = this._isStartDrawn(state, deliveryState);
+    // `pendingPrompt` is solid-js state: a mobx computed reading only it caches against a dependency that never
+    // invalidates (see `promptHistory`). Its writers here bump `transcriptRevision` (`_syncMessageCount`), the
+    // dependency the store's other solid readers take too (background-task-rosters, session-edited-files).
+    void this.transcriptRevision;
+    const delivery = this.chatState.session.state.pendingPrompt?.delivery;
+    const startingDrawn = this._isStartDrawn(state, delivery?.state);
+    // The input's delivery reads as the bubble draws it (`inputSendLook`, one source). Taken by its host, its turn is the
+    // agent's: a stop reaches it. Still on its way ('sending'), nothing runs yet: a stop has nothing to reach (it would only
+    // fail against a machine that may not even answer), but a new input still queues behind it.
+    const look = inputSendLook(delivery);
+    const canCancel = agentWorking || startingDrawn || look === 'delivered';
     return {
-      isWorking: agentWorking || startingDrawn || deliveryState === 'sending' || deliveryState === 'receiving' || deliveryState === 'accepted',
+      isWorking: canCancel || look === 'sending',
       isBusy: state?.isGenerating ?? false,
       hasPendingPermission: (state?.pendingPermissions.length ?? 0) > 0,
       canSubmit: !this.reverting && !this.messageEdit && (state?.canSubmit ?? true),
-      canCancel: state?.canCancel ?? startingDrawn,
+      canCancel,
     };
   }
 
@@ -857,8 +841,8 @@ export class AcpChatStore {
     const session = this.chatState.session;
     const prior = session.state.pendingPrompt;
     const starting = startPhase(view);
-    const bubbles = view ? sessionInputBubbles([], view.pending.items, view.hold) : [];
-    const stopped = bubbles[0]?.state === 'stopped' ? bubbles[0] : null;
+    const head = view ? hostHeadRow(view) : undefined;
+    const stopped = head?.stopped ? { id: head.messageId } : null;
     // A row drawn as its stopped or failed turn (`_drawQueuedTurns`) has that turn as its one owner.
     const asTurns = this.chatState.transcript.state.activeTurnSnapshot ? new Set<string>()
       : new Set(this._queuedTurnRows(stopped, view).wanted.map(item => item.rowId));
@@ -1771,7 +1755,6 @@ export class AcpChatStore {
     clientSession: AcpLiveSession,
     history: Awaited<ReturnType<AcpLiveSession['getHistory']>> | null,
     session: ReturnType<AcpChatStore['_sessionRecord']>,
-    providerId: string | undefined,
     generation: number,
   ): boolean {
     if (history && !history.success) throw resultError(history.error);
@@ -1783,7 +1766,6 @@ export class AcpChatStore {
     const turnCount = history ? history.data.turns.length : this._history!.state.turns.length;
     if (
       childSession
-      && (providerId !== 'codex' || this._history?.opened)
       && session?.firstUtterance
       && turnCount === 0
       && stateAfterLoad.lifecycle === 'ready'
@@ -1925,10 +1907,9 @@ export class AcpChatStore {
       // 引擎这一路的错误统一在下面 await 时抛;这里只是别让它在等历史期间变成未处理拒绝。
       clientSessionReady.catch(() => {});
 
-      // 等它只为下面那条「派出的子会话不该是空的」判据,上屏在上面就做过了。
-      // Codex may not create a rollout until the first input. Its read-side barrier cannot hold the live client
-      // (and therefore that first input) behind the record it is waiting for.
-      if (providerId !== 'codex') await storedHistoryReady;
+      // 等它只为下面那条「派出的子会话不该是空的」判据,上屏在上面就做过了。A record its agent has not written yet
+      // does not hold this: the host answers the first read with an empty page and pushes the record when it is written.
+      await storedHistoryReady;
       const clientSession = await clientSessionReady;
       bootstrapSession = clientSession;
 
@@ -1939,7 +1920,7 @@ export class AcpChatStore {
         if (outcome === 'reset') return this._runBootstrapInner(options);
       } else {
         const history = this._history ? null : await clientSession.getHistory(undefined, 100);
-        if (!this._acceptBootstrapHistory(clientSession, history, session, providerId, generation)) return;
+        if (!this._acceptBootstrapHistory(clientSession, history, session, generation)) return;
       }
       this._mountBootstrapSession(clientSession);
     } catch (error) {

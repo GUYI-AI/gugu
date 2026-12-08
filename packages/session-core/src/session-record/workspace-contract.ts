@@ -15,10 +15,12 @@ export const REMOTE_WORKSPACE_CHUNK_BYTES = 512 * 1024;
 export const REMOTE_WORKSPACE_MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 /**
- * 输入框附件(文件夹按总量)最多这么大 —— 本机会话与别的机器上的会话同一个数
- * (本机落盘那一侧的 `MAX_DROPPED_BLOB_BYTES` 就是它)。
+ * A file dropped on a terminal that has no path on this computer (a web page's image, HEIC to convert, the web client's
+ * paste) is copied to this computer's temp folder for the terminal to name: its whole bytes go to the host in one
+ * message (base64 in the web client's frame), so one message bounds it. Not an attachment limit: a file a composer
+ * sends goes into a chat's folder, and only the server's upload size (`file_max_bytes`) limits that.
  */
-export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+export const MAX_DROPPED_BLOB_BYTES = 50 * 1024 * 1024;
 export const MAX_ATTACHMENT_FOLDER_FILES = 10_000;
 /** The host protocol from which a session's input may carry files and a dropped folder may be copied into its workspace. */
 export const SESSION_ATTACHMENT_PROTOCOL = 16;

@@ -73,14 +73,15 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
   const options = async (agent) => {
     const catalog = await models.catalog()
     return { mode: null, effort: null,
-      model: { selected: `platform:${agent.modelId}`, available: catalog.map((model) => ({ id: `platform:${model.id}`, name: model.display_name })) },
+      // Catalog ids as they are: the composer reads them as this session's own platform models and switches in place (#4846).
+      model: { selected: agent.modelId, available: catalog.map((model) => ({ id: model.id, name: model.display_name })) },
       modelMenu: { conversationSelection: { modelId: agent.modelId }, agentName: '手机智能体',
         platformModels: catalog.map((model) => ({ id: model.id, displayName: model.display_name, creditMultiplier: model.credit_multiplier ?? null, contextWindow: model.context_window ?? null, reasoningEfforts: null, requiresMembership: model.requires_membership === true, hidden: model.hidden === true })),
         ownCatalog: null, ownAuth: null,
-        liveSetting: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' } } }
+        liveSetting: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' } } }
   }
   const changeModel = async (method, input, agent) => {
-    if (agent.status === 'working' || Object.values(store.state.jobs).some((job) => job.agentUserId === agent.agentUserId && job.status === 'queued')) throw failure('session_busy', '手机任务正在运行，请结束或取消后再更换模型')
+    // A job takes its model lease when it starts (phone-agent-host `models.issue`): a change made while one runs is the next job's model.
     if (method === 'sessionSetOption' && input.dimension !== 'model') throw failure('unsupported', '手机智能体当前只提供模型选择，权限由手机能力授权控制')
     if (method === 'sessionReloadModel' && input.modelSource !== 'platform') throw failure('unsupported', '手机智能体当前只支持咕咕平台模型')
     const selected = method === 'sessionSetOption' ? input.value : input.model

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { ChevronDown, Folder, Monitor, Plus } from '@/lib/icons';
 import { cn } from '@/lib/cn';
-import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu } from '@/components/ui/Menu';
+import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu, pinnedMenuFooterClassName, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { useThisDeviceId } from '@/store/thisDevice';
@@ -25,7 +25,6 @@ export type ComposerFolder = ComposerFolderPlace & { projectId: string; workspac
 
 const folderName = (path: string) => basenameFromAnyPath(path) || path;
 
-const selectedMenuRow = 'aria-checked:bg-(--em-surface-base-hover)';
 const pickerTrigger = cn(sessionComposerTrayTriggerClassName,
   'hover:bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)] active:bg-transparent data-popup-open:bg-transparent');
 
@@ -57,9 +56,11 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavail
   const labelOf = useComposerDeviceLabel();
   const localDeviceId = useThisDeviceId();
   const offline = (id: string | null) => Boolean(id && id !== localDeviceId && !hostAcceptsWork(remoteHostsStore.device(id)));
+  const { search, shown } = useMenuSearch(ids, labelOf);
   return (
     <>
-      {ids.map((id) => (
+      {search ? <MenuSearch {...search} /> : null}
+      {shown.map((id) => (
         <MenuItem
           key={id ?? 'local'}
           className={offline(id) ? 'text-(--em-foreground-muted)' : undefined}
@@ -124,7 +125,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
           : machine ? `${labelOf(machine)} · ${translate('groupAgent.chooseFolder')}` : translate('groupAgent.chooseFolder')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className="w-80 max-w-[calc(100vw-2rem)]">
+      <DropdownMenu.Content side="top" align="start" className={cn("w-80 max-w-[calc(100vw-2rem)]", searchableMenuClassName)}>
         <MenuSearch
           value={search}
           onChange={setSearch}
@@ -135,7 +136,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
         {visible.map((folder) => (
           <MenuItem
             key={JSON.stringify([folder.deviceId, folder.path])}
-            className={cn(selectedMenuRow, 'items-start [&>svg]:h-5')}
+            className="items-start [&>svg]:h-5"
             icon={<Folder size={14} />}
             title={folder.path}
             checked={sameFolder(choice, folder)}
@@ -149,12 +150,14 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
             </span>
           </MenuItem>
         ))}
-        <MenuSeparator />
         {/* The folder says its computer, so there is no computer picker beside it: another folder is browsed on the computer
-            picked here, and a computer is added here too (owner 12-03, one menu). */}
-        <MenuSubmenu icon={<Plus size={14} />} label={translate('groupAgent.otherFolder')} data-testid="group-agent-other-folder">
-          <ComposerMachineRows ids={composerDeviceIds(localDeviceId, locale)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} onAdd={onAddMachine} />
-        </MenuSubmenu>
+            picked here, and a computer is added here too (owner 12-03, one menu). Pinned under the list: however many
+            folders there are, a new one is always one click away. */}
+        <div className={pinnedMenuFooterClassName}>
+          <MenuSubmenu icon={<Plus size={14} />} label={translate('groupAgent.otherFolder')} data-testid="group-agent-other-folder">
+            <ComposerMachineRows ids={composerDeviceIds(localDeviceId, locale)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} onAdd={onAddMachine} />
+          </MenuSubmenu>
+        </div>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   );

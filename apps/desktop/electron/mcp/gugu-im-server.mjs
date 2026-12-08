@@ -33,7 +33,7 @@ import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widg
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
-import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
+import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendAttachments, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
@@ -477,7 +477,7 @@ export async function restRpc(context, name, body, profile = 'chat', fetchImpl =
  * their terms and what to do (`egressErrorText`); the egress already logged the cause.
  */
 class RpcTransportError extends Error {
-  constructor(kind = 'connect') { super(egressErrorText(kind)); this.kind = kind }
+  constructor(kind = 'connect') { super(egressErrorText(kind)); this.name = 'RpcTransportError'; this.kind = kind }
 }
 
 /** Every REST primitive below sends through here, so a request that got no answer reads the same from each of them. */
@@ -499,6 +499,7 @@ export class RpcHttpError extends Error {
   constructor(status, options = {}) {
     const detail = typeof options.detail === 'string' ? options.detail.trim() : ''
     super(detail ? `command RPC HTTP ${status}: ${detail}` : `command RPC HTTP ${status}`)
+    this.name = 'RpcHttpError'
     this.status = status
     this.detail = detail || undefined
     this.authRetryAttempted = options.authRetryAttempted === true
@@ -1005,7 +1006,7 @@ export async function sendAppCardOf(context, { chatId, filePath, fileName, sha25
  * data), or (F102, `itemId`) a document already in the group, opened as it is. Judged before it goes by the same rule
  * as an upload (`workspaceUploadKind`): a `.json` must be a JSON object, and every data file is a live document.
  */
-export async function groupDataFileOf(context, { chatId, filePath, fileName, itemId }, injected = {}) {
+export async function groupDataFileOf(context, { chatId, filePath, fileName, itemId, folder }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)
   // 摩擦单 F102 (S20): the data is already in the group — that file itself, read as this agent; never a copy of it.
@@ -1017,10 +1018,10 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
   }
   const args = { file_path: filePath, ...(fileName ? { file_name: fileName } : {}) }
   const name = resolveUploadName(args)
-  // An App's data file is at the top (子文件夹): looked for there only, by the name as the database keeps names (`p_exact`:
-  // its own rule, case not counted) — never worked out here.
+  // An App's data file is in `folder` (its `.appdata/<id>` for an App that names its chat file; else the top): looked for
+  // there only, by the name as the database keeps names (`p_exact`: its own rule, case not counted) — never worked out here.
   const [same] = await workspaceRpcRows(deps, 'workspace_list_as', {
-    p_chat_id: chat, p_name: name, p_kind: 'document', p_folder: '', p_exact: true, p_offset: 0, p_limit: 1,
+    p_chat_id: chat, p_name: name, p_kind: 'document', p_folder: folder ?? '', p_exact: true, p_offset: 0, p_limit: 1,
   }, 'app_install')
   if (same) return { item: summarizeWorkspaceItem(same), link: workspaceFileLink(same), reused: true }
   const { size } = await uploadTarget('app_install', args)
@@ -1028,7 +1029,7 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
     ? { kind: 'file', why: `over the ${WORKSPACE_TEXT_MAX_BYTES / 1024 / 1024} MiB of a live text file` }
     : workspaceUploadKind(name, null, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
   if (kind.kind !== 'document') throw new Error(`the data file ${name} was not made: ${kind.why}`)
-  const item = await putFile(args, deps, { chatId: chat, label: 'app_install' })
+  const item = await putFile(args, deps, { chatId: chat, folder: folder ?? null, label: 'app_install' })
   return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: false }
 }
 
@@ -3217,21 +3218,26 @@ async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, r
   const { caption, ...each } = meta
   // Named from the send's own message id, as the phone's is (`sendFiles`): a retried send joins the same group.
   const group = sendGroupMemberId(messageId, 'group')
-  const sent = []
+  // Every file is in the folder first; then the send's messages are written together (one transaction), so the chat
+  // receives the whole send at once.
+  const files = []
   for (const [index, entry] of args.files.entries()) {
     const last = index === args.files.length - 1
     const shared = groupEntryArgs(args, entry)
     const item = shared.file_path ? await placedFileOf(shared, deps, chatId, entry) : null
-    const message = await shareAttachment(await deps.attachmentsEndpoint(), {
+    files.push({ item, share: {
       item_id: item ? String(item.id) : folderFileArg(shared.file).itemId, message_id: last ? messageId : sendGroupMemberId(messageId, index),
       chat_id: chatId, sender_user_id: deps.context.agentId, ...each, ...(last && caption ? { caption } : {}),
       send_group_id: group, send_group_size: args.files.length,
       ...(!item && args.read_only === true ? { read_only: true } : {}),
-    }).catch(refused)
+    } })
+  }
+  const messages = await sendAttachments(await deps.attachmentsEndpoint(), 'share', files.map((file) => file.share)).catch(refused)
+  const sent = messages.map((message, index) => {
     if (!message?.id) throw new Error('message_send: the server did not confirm the send')
     const { folder, card } = sentAttachmentFields(message)
-    sent.push({ message_id: message.id, file_name: attachmentNameOf(message) ?? item?.filename, ...folder, ...card })
-  }
+    return { message_id: message.id, file_name: attachmentNameOf(message) ?? files[index].item?.filename, ...folder, ...card }
+  })
   // The send is known by its last file's message, which carries the caption.
   const id = sent.at(-1).message_id
   const delivery = await readSendReceipt(deps, chatId, id, true)

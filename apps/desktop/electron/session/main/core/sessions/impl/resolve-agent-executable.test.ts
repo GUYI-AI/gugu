@@ -68,30 +68,6 @@ beforeEach(() => {
 });
 
 describe('resolveAgentExecutable', () => {
-  /**
-   * #6335:终端腿跑伴随程序(`antigravity-cli` / `agy`)时,「用哪一份」按**那一行**的选择读,
-   * 缓存也按那一行记 —— 主程序(聊天面板腿)的选择与缓存不能串过来。报错仍记在插件名下。
-   */
-  describe('伴随程序(dependencyId)', () => {
-    it('按伴随程序那一行读选择,PATH 上找它自己的二进制名', async () => {
-      const store = makeStore({ kind: 'path', path: '/opt/agy' });
-      resolveCommandPathMock.mockImplementation(async (command) => (command === '/opt/agy' ? '/opt/agy' : null));
-      await expect(resolveExecutable({
-        providerId: 'antigravity', dependencyId: 'antigravity-cli', binaryName: 'agy', hostDependencyStore: store,
-      })).resolves.toBe('/opt/agy');
-      expect(store.getSelection).toHaveBeenCalledWith('local', 'antigravity-cli');
-    });
-
-    it('两个程序的解析缓存互不串:主程序缓存的路径不会被终端腿拿去跑', async () => {
-      resolveCommandPathMock.mockImplementation(async (command) => (command === 'agy_acp_server' ? '/bin/agy_acp_server' : null));
-      await expect(resolveExecutable({ providerId: 'antigravity', binaryName: 'agy_acp_server' })).resolves.toBe('/bin/agy_acp_server');
-      const failure = resolveExecutable({ providerId: 'antigravity', dependencyId: 'antigravity-cli', binaryName: 'agy' });
-      await expect(failure).rejects.toBeInstanceOf(HarnessNotInstalledError);
-      await expect(failure).rejects.toMatchObject({ providerId: 'antigravity', harnessName: 'agy' });
-      clearResolvedPathCache('antigravity');
-    });
-  });
-
   describe('auto resolution', () => {
     it('replaces an extensionless cached Windows npm shim during live resolution', async () => {
       const cachedShim = String.raw`C:\Users\tester\AppData\Roaming\npm\codex`;

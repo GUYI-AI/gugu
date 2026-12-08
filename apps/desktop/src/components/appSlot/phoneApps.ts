@@ -2,6 +2,7 @@ import { registerPlugin } from '@capacitor/core'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { redrawImage } from '../../lib/redrawImage'
+import { base64ToBytes, bytesToBase64 } from '../../session/shared/lib/base64'
 import { installedApps, marketUpdates as marketUpdatesReplica, PHONE_HOST, type InstalledAppsList } from '../../session/renderer/features/apps/installed-apps'
 import { definePhoneStore, unwrap } from '../../session/renderer/features/apps/apps-api'
 import { askInShell, installConsentPrompt, type InstallConsentAsk } from '../../session/renderer/features/apps/install-consent'
@@ -364,11 +365,6 @@ function hex(buffer: ArrayBuffer): string {
 async function sha256(bytes: Uint8Array): Promise<string> {
   return hex(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))
 }
-function base64(bytes: Uint8Array): string {
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(binary)
-}
 
 interface JSZipChunks {
   on(event: 'data', listener: (chunk: Uint8Array) => void): JSZipChunks
@@ -464,7 +460,7 @@ async function appIconOf(manifest: ExtensionManifest, read: (path: string) => Pr
 /** A file of an installed version; one the shell cannot read is logged and drawn as none (the App's letter). */
 async function installedFile(dir: string, path: string): Promise<Uint8Array | undefined> {
   try {
-    return Uint8Array.from(atob((await appStore.read({ dir, path })).base64), (char) => char.charCodeAt(0))
+    return base64ToBytes((await appStore.read({ dir, path })).base64)
   } catch (error) {
     log.warn({ dir, path, error: error instanceof Error ? error.message : String(error) }, 'an installed App file could not be read')
     return undefined
@@ -629,7 +625,7 @@ const MARKET_INDEX_KEY = 'gugu.marketIndex'
  */
 const market = phoneMarket(
   async (relativePath, maxBytes) =>
-    Uint8Array.from(atob((await appStore.marketRead({ path: relativePath, ...(maxBytes ? { maxBytes } : {}) })).base64), (char) => char.charCodeAt(0)),
+    base64ToBytes((await appStore.marketRead({ path: relativePath, ...(maxBytes ? { maxBytes } : {}) })).base64),
   () => currentMarketHost(__APP_VERSION__, 'phone'),
   {
     read: async () => localStorage.getItem(MARKET_INDEX_KEY),
@@ -748,7 +744,7 @@ async function store(
       // Every page of the App gets the runtime's line, as the desktop's protocol gives it to every page it serves.
       const out = HTML.test(path) ? new TextEncoder().encode(injectAppRuntime(new TextDecoder().decode(data), manifest.apiVersion)) : data
       if (HTML.test(path)) pages.push(path)
-      await appStore.stage({ stage, path, base64: base64(out) })
+      await appStore.stage({ stage, path, base64: bytesToBase64(out) })
     }
     await appStore.commit({ stage, dir })
   } catch (error) {

@@ -305,7 +305,7 @@ export async function acquireForReader(conversationId: string, options: { cached
 }
 
 /** A stand-in made now (`standInOutdated` says when one made earlier no longer says the same). */
-export function standInFor(conversationId: string): SessionTimelineResult<TimelineEntry> {
+function standInFor(conversationId: string): SessionTimelineResult<TimelineEntry> {
   const row = readSessionRow(conversationId);
   return row ? { ok: true, value: standInEntry(row) } : fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
 }

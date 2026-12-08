@@ -17,7 +17,6 @@ import '@renderer/index.css'
 const active = vi.hoisted(() => ({ store: null as unknown, provider: '', source: null as unknown, agents: [] as AgentPayload[], expired: false, created: [] as unknown[] }))
 vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({
   useAgentAuthStatus: () => ({ auth: active.expired ? { status: { kind: 'unauthenticated', reason: 'expired' }, login: null } : null, refresh: async () => {} }),
-  useAgentAuthStatuses: () => ({ auths: [], refresh: async () => {} }),
   useExpiredAgentIds: () => new Set(),
 }))
 vi.mock('@renderer/features/tabs/pane-context', () => ({

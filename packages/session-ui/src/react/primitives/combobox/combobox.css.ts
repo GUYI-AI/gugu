@@ -18,8 +18,8 @@ export const comboboxContent = style({
   overflow: 'hidden',
   // @@@combobox-clamped-footer — 高度被 maxHeight 钳住时,收缩必须落在滚动列表上,
   // 不能是 overflow:hidden 把尾部(页脚,如模型菜单的思考滑杆)静默裁掉。
-  // 弹层 = flex 列:头/页脚按内容高,唯一 min-height:0 的列表滚动区吃掉全部收缩
-  // (ComboboxList 的 -2.25rem 预留只是旧保险,真正的分配由这里管)。
+  // 弹层 = flex 列:头/页脚按内容高,唯一 min-height:0 的列表滚动区吃掉全部收缩。
+  // 弹层的上限是长菜单那一个(menuLongList,@@@menu-long-list),列表自己不另设上限。
   display: 'flex',
   flexDirection: 'column',
 });
@@ -39,8 +39,7 @@ export const comboboxListScroller = style({
 /**
  * Applied to the scroll viewport inside ScrollContainer.
  * overscrollBehavior must be on the actual scrolling element.
- * flex 链的最后一环:外层被压缩时 viewport 同步缩(ScrollContainer 的 maxHeight
- * 仍是不钳时的上限),溢出走它自己的 overflow-y 滚动。
+ * flex 链的最后一环:外层被压缩时 viewport 同步缩,溢出走它自己的 overflow-y 滚动。
  */
 export const comboboxListViewport = style({
   overscrollBehavior: 'contain',

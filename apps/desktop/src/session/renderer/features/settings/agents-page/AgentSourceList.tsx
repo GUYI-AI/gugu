@@ -11,7 +11,7 @@ import { AgentLookupLine } from './agent-lookup-line';
 
 export type SourceKind = 'local' | 'managed' | 'custom';
 
-export const SOURCE_LABELS = {
+const SOURCE_LABELS = {
   local: 'agentsPage.sourceLocal',
   managed: 'agentsPage.sourceManaged',
   custom: 'agentsPage.sourceCustom',
@@ -21,7 +21,7 @@ export function agentVersion(version: string | null | undefined) {
   return version ? `v${version.replace(/^v/, '')}` : null;
 }
 
-export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy, hasUpdate, missingCompanion, install, upgrade, onSelect }: {
+export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy, hasUpdate, install, upgrade, onSelect }: {
   vm: HostDependencyInstallation;
   agent: AgentPayload | undefined;
   active: Installation | undefined;
@@ -30,7 +30,6 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
   managed: Installation | undefined;
   busy: boolean;
   hasUpdate: boolean;
-  missingCompanion?: boolean;
   install: (() => void) | undefined;
   upgrade: (() => void) | undefined;
   onSelect: (kind: SourceKind) => void;
@@ -41,9 +40,9 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
   const available = active?.status === 'available';
   const progressing = vm.isInstalling || vm.isUpdating;
   const latest = agentVersion(active?.latestVersion ?? agent?.latestVersion);
-  const action = (vm.lastInstallError || missingCompanion) && install ? install : available ? upgrade : install ?? upgrade;
+  const action = vm.lastInstallError && install ? install : available ? upgrade : install ?? upgrade;
   const actionLabel = failure ? 'agentsPage.retry'
-    : available && !(missingCompanion && action === install) ? 'agentsPage.programUpgrade' : 'apps.installAction';
+    : available ? 'agentsPage.programUpgrade' : 'apps.installAction';
   const copies = ([['local', local], ['managed', managed]] as const).filter(([kind, copy]) => kind === 'local' ? copy?.status === 'available' : copy || install);
   return (
     <div className="gg-settings-surface overflow-hidden" data-testid="agent-installation-row">

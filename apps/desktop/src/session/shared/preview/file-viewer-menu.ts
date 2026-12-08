@@ -19,7 +19,7 @@ export interface FileViewerSelection {
   code?: boolean;
 }
 
-export type FileViewerEditAction = 'undo' | 'redo' | 'cut' | 'paste';
+type FileViewerEditAction = 'undo' | 'redo' | 'cut' | 'paste';
 export type FileViewerMenuAction = 'comment-selection' | 'quote-file' | 'select-all' | FileViewerEditAction | (typeof RESOURCE_ACTIONS)[number]['id'];
 
 export interface FileViewerMenuRequest {

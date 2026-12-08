@@ -12,7 +12,6 @@ import { SignInLinkBody, SubscriptionAuthPanel, type SignInCodeEntry, type SignI
 import { AcpAuthenticateSignIn } from './AcpAuthenticateSignIn';
 import { resolveSignInMethods, signInManualCommand } from './agent-account';
 import { useAgent } from '@renderer/lib/stores/use-agents';
-import { SignInTitle } from './SignInTitle';
 import { Button } from '@renderer/lib/ui/button';
 import {
   DialogContentArea,
@@ -38,14 +37,9 @@ type AgentSignInRemoteTarget = {
   command: string;
 };
 
-/** 一步登录:哪个方法、哪个程序、怎么登。 */
+/** 这一趟登录:哪个方法、怎么登。 */
 type AgentSignInStep = {
   methodId: string;
-  /**
-   * 登哪个程序(#6335)。缺席 = 主程序;给了 = 那个伴随程序(Antigravity 终端腿的 `agy`)——
-   * 两个程序不共享登录,各有各的登录进程与读数。
-   */
-  program?: string;
   /**
    * 这个方法怎么登:`terminal`(缺席即此)= 起终端跑 `<cli> login`;`acp-authenticate` = 咕咕替它发
    * 协议登录,厂商自己开浏览器 —— 同一个弹窗入口,❌ 不另起一个平行的登录弹窗(#6335)。
@@ -56,18 +50,13 @@ type AgentSignInStep = {
 type AgentSignInModalArgs = {
   /**
    * 登进哪个连接、读哪个连接的登录态:Claude / Codex 的账号连接;其余有连接的家登它 CLI 自己那一份时是
-   * `native`(#2507,选着 API Key 时主读数是那把 key,❌ 拿它判这一趟登没登上)。Antigravity 的
-   * CLI 伴随程序也按连接隔离;其余伴随程序沿用原来的独立读数。
+   * `native`(#2507,选着 API Key 时主读数是那把 key,❌ 拿它判这一趟登没登上)。
    */
   connectionId?: string;
   providerId: string;
   providerName: string;
-  /**
-   * 这一下要依次跑的几步(#6335)。一个程序的家永远是一步,与从前一模一样;一家几个程序、各自登录时,
-   * 资源库那一行只有一颗按钮,点下去把还没登的那几个**按顺序**登完(全都登了就全部重登)。
-   * 一步成功(或用户点「完成」)就接着下一步;任何一步取消 / 关窗即整趟结束,已经登上的照样算数。
-   */
-  steps: AgentSignInStep[];
+  /** 登哪个方法;null = 这一家没有能在咕咕里发起的登录。 */
+  step: AgentSignInStep | null;
   /** #6264 在别的机器上登(只走终端登录那一种,一步)。 */
   remote?: AgentSignInRemoteTarget;
 };
@@ -86,9 +75,6 @@ type StepProps = BaseModalProps<void> & {
   providerId: string;
   providerName: string;
   methodId: string;
-  program?: string;
-  /** 多步时标题旁的「第 1 步,共 2 步」;单步为 null,❌ 不多画。 */
-  stepLabel: string | null;
   remote?: AgentSignInRemoteTarget;
 };
 
@@ -108,13 +94,12 @@ type InlineSignIn = {
   onRetry: () => void;
 };
 
-export function AgentSignInModal({ providerId, providerName, steps, remote, connectionId, onSuccess, onClose }: AgentSignInModalProps) {
+export function AgentSignInModal({ providerId, providerName, step: listed, remote, connectionId, onSuccess, onClose }: AgentSignInModalProps) {
   const { translate } = useSessionMessages();
-  const [index, setIndex] = useState(0);
-  // 这一步的程序声明了不止一种登录方法(CodeBuddy 国际版 / 中国版)时,先让用户挑;挑过的按步记着。
+  // 这一家声明了不止一种登录方法(CodeBuddy 国际版 / 中国版)时,先让用户挑。
   const agentReading = useAgent(providerId);
   const agent = agentReading.state === 'value' ? agentReading.value : null;
-  const [chosen, setChosen] = useState<Partial<Record<number, string>>>({});
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
   // 远端但这家登不了 / 宿主给不了:不起终端,说清楚下一步。
   if (remote && !remote.headless) {
     const values = { provider: providerName, device: remote.deviceLabel };
@@ -135,12 +120,11 @@ export function AgentSignInModal({ providerId, providerName, steps, remote, conn
       </>
     );
   }
-  const listed = steps.at(index);
   if (!listed) return null;
   // 远端只走终端登录那一种(见 `remote`),不摆选择。
-  const choices = remote ? [] : resolveSignInMethods(agent?.capabilities, listed.program);
+  const choices = remote ? [] : resolveSignInMethods(agent?.capabilities);
   // 这份 CLI 的登录命令在窗口里跑不通(OpenCode 2.x):不起它，说清楚去终端里登。
-  const manual = remote || listed.program !== undefined
+  const manual = remote
     ? null
     : signInManualCommand(choices.find((method) => method.id === listed.methodId), agent);
   if (manual) {
@@ -162,7 +146,7 @@ export function AgentSignInModal({ providerId, providerName, steps, remote, conn
       </>
     );
   }
-  if (choices.length > 1 && chosen[index] === undefined) {
+  if (choices.length > 1 && chosen === undefined) {
     return (
       <>
         <DialogHeader>
@@ -175,7 +159,7 @@ export function AgentSignInModal({ providerId, providerName, steps, remote, conn
               variant="outline"
               className="justify-start"
               data-testid={`agent-sign-in-method-${method.id}`}
-              onClick={() => setChosen((current) => ({ ...current, [index]: method.id }))}
+              onClick={() => setChosen(method.id)}
             >
               {method.name}
             </Button>
@@ -189,7 +173,7 @@ export function AgentSignInModal({ providerId, providerName, steps, remote, conn
       </>
     );
   }
-  const picked = choices.find((method) => method.id === chosen[index]);
+  const picked = choices.find((method) => method.id === chosen);
   const step: AgentSignInStep = picked
     ? {
         ...listed,
@@ -197,24 +181,20 @@ export function AgentSignInModal({ providerId, providerName, steps, remote, conn
         transport: picked.kind === 'acp-authenticate' ? 'acp-authenticate' : 'terminal',
       }
     : listed;
-  const last = index >= steps.length - 1;
   const props: StepProps = {
-    ...((step.program === undefined || providerId === 'antigravity') && connectionId ? { connectionId } : {}),
+    ...(connectionId ? { connectionId } : {}),
     providerId,
     providerName,
     methodId: step.methodId,
-    ...(step.program === undefined ? {} : { program: step.program }),
-    stepLabel:
-      steps.length > 1 ? translate('agentsPage.signInStep', { current: String(index + 1), total: String(steps.length) }) : null,
     ...(remote ? { remote } : {}),
-    onSuccess: last ? onSuccess : () => setIndex((current) => current + 1),
+    onSuccess,
     onClose,
   };
-  // key 按步:换一步就是换一趟登录,上一步的绑定随卸载收尾。协议登录只在本机(远端只走终端登录)。
+  // 协议登录只在本机(远端只走终端登录)。
   return step.transport === 'acp-authenticate' && !remote ? (
-    <AcpAuthenticateSignIn key={index} {...props} />
+    <AcpAuthenticateSignIn {...props} />
   ) : (
-    <LinkSignIn key={index} {...props} />
+    <LinkSignIn {...props} />
   );
 }
 
@@ -236,9 +216,7 @@ export function LinkSignIn({
   connectionId,
   providerId,
   methodId,
-  program,
   providerName,
-  stepLabel,
   remote,
   onSuccess,
   onClose,
@@ -309,7 +287,6 @@ export function LinkSignIn({
         connectionId: target?.connectionId ?? connectionId,
         providerId,
         methodId,
-        program,
         ...(remoteDeviceId ? { machine: remoteDeviceId } : {}),
         ...(remoteDeviceId || inlineMode === 'device' ? { headless: true } : {}),
         ...(item ? { manualBrowser: true } : {}),
@@ -384,7 +361,7 @@ export function LinkSignIn({
       if (item) void settle(false);
       stopInline.current = null;
     };
-  }, [attempt, connectionId, inlineMode, methodId, program, providerId, remoteDeviceId]);
+  }, [attempt, connectionId, inlineMode, methodId, providerId, remoteDeviceId]);
 
   const login = state?.login ?? null;
   const exit = login?.exit ?? null;
@@ -451,12 +428,11 @@ export function LinkSignIn({
   return (
     <>
       <DialogHeader>
-        <SignInTitle
-          title={remoteValues
+        <DialogTitle>
+          {remoteValues
             ? translate('remoteLogin.title', remoteValues)
             : translate('agentsPage.signInToProvider', { provider: providerName })}
-          stepLabel={stepLabel}
-        />
+        </DialogTitle>
       </DialogHeader>
       <DialogContentArea className="pt-1" data-testid="agent-sign-in-link-body">
         <SignInLinkBody

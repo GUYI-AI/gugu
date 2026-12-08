@@ -249,7 +249,7 @@ function createCachedSshFileReader(
  * A reader's ask for a file this device keeps, as the server sends it on this device's own channel (`files.upload`):
  * which file, its bytes, and where this device keeps it (its project's root, or the device store).
  */
-export type HeldFileUploadRequest = { item_id: string; chat_id: string; sha256: string; size_bytes: number; host_project_id: string; host_root: string | null; relative_path: string }
+type HeldFileUploadRequest = { item_id: string; chat_id: string; sha256: string; size_bytes: number; host_project_id: string; host_root: string | null; relative_path: string }
 
 function heldFileUploadRequest(value: unknown): HeldFileUploadRequest {
   const request = (value ?? {}) as Partial<HeldFileUploadRequest>

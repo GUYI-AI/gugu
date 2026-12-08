@@ -24,6 +24,7 @@ import type { AgentState, QueuedPrompt, TranscriptTurn } from '@gugu/session-cor
 import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
+import { LOAD_RETRY_DELAYS_MS } from '@/components/session-watch/read-retry';
 import { activeTurnWithInputs } from '@session-chat/state/pending-prompt';
 import { sessionLifeView } from '../stores/session-life-views';
 import { startPhase } from '@shared/core/sessions/session-life';
@@ -185,12 +186,7 @@ const host = {
   storedPending: null as Promise<StoredPage> | null,
 };
 
-let nativeRecordChanged: ((data: unknown) => void) | undefined;
-installAcpChatStoreHost(undefined, (channel, receive) => {
-  if (channel !== 'session:changed') return () => {};
-  nativeRecordChanged = receive;
-  return () => { if (nativeRecordChanged === receive) nativeRecordChanged = undefined; };
-});
+installAcpChatStoreHost();
 timeline.read = async () => {
   host.storedReads += 1;
   if (host.storedFailure) throw host.storedFailure;
@@ -470,21 +466,15 @@ describe('a session this page created, before the host has prepared it', () => {
 });
 
 describe('sender custody uses the ordinary transcript row', () => {
-  it('attaches the Codex live client while its read-side readiness barrier is still pending', async () => {
+  it('attaches the Codex live client while its record is not written yet', async () => {
     const { store } = storeFor({ providerId: 'codex', providerSessionId: 'codex-new' });
-    let release!: (value: StoredPage) => void;
-    host.storedPending = new Promise<StoredPage>(resolve => { release = resolve; });
+    host.storedPages = [page()];
     create.mockImplementationOnce(async () => liveSession());
-    const opening = (store as unknown as { _runBootstrapInner(options: { attachOnly: true }): Promise<void> })._runBootstrapInner({ attachOnly: true });
-    try {
-      await vi.waitFor(() => expect(store.session).not.toBeNull());
-      expect(host.storedReads).toBeGreaterThan(0);
-      expect(create).toHaveBeenCalledWith(store.runtimeSessionId);
-    } finally {
-      release(page());
-      await opening;
-      store.dispose();
-    }
+    await (store as unknown as { _runBootstrapInner(options: { attachOnly: true }): Promise<void> })._runBootstrapInner({ attachOnly: true });
+    expect(host.storedReads).toBe(1);
+    expect(store.session).not.toBeNull();
+    expect(create).toHaveBeenCalledWith(store.runtimeSessionId);
+    store.dispose();
   });
   it('keeps the normal first page to one history request without a fresh lifecycle read', async () => {
     const { store } = storeFor();
@@ -537,7 +527,7 @@ describe('sender custody uses the ordinary transcript row', () => {
     store.dispose();
   });
 
-  it('keeps sender-owned input waiting in the same row without claiming the agent is working', async () => {
+  it('keeps sender-owned input waiting in the same row: still sending (#4915), so new input queues behind it, but nothing runs to stop', async () => {
     const { store } = storeFor();
     store.bootstrap();
     await parked(store);
@@ -546,7 +536,7 @@ describe('sender custody uses the ordinary transcript row', () => {
       queued: false, failure: { code: 'send-failed', message: 'connection refused' } }] });
     inputsChanged();
     expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: 'failed-input', delivery: { state: 'waiting', retryable: false, error: 'connection refused' } });
-    expect(store.affordances.isWorking).toBe(false);
+    expect(store.affordances).toMatchObject({ isWorking: true, canCancel: false });
     store.dispose();
   });
 
@@ -729,16 +719,15 @@ describe('#980 打开一条没在跑的会话', () => {
     store.dispose();
   });
 
-  it('#2075 resumes drawing an old history and attaches the live runtime when its native location arrives', async () => {
+  it('#2075 draws an old history when the host pushes its record, and attaches the live runtime it resumed', async () => {
     const { store } = storeFor({ providerId: 'codex', providerSessionId: 'native-old' });
-    host.storedFailure = Object.assign(new Error('native record not found'), { code: 'record_not_found' });
+    host.storedPages = [page()];
     store.bootstrap();
-    await vi.waitFor(() => expect(store.loadError?.kind).toBe('history_unavailable'));
-    expect(nativeRecordChanged).toBeTypeOf('function');
-    host.storedFailure = null;
+    await parked(store);
+    expect(committedIds(store)).toEqual([]);
     create.mockResolvedValue(liveSession());
     running.set(store.sessionId, 'running');
-    nativeRecordChanged!({ sessionId: store.sessionId, changes: { nativeRecordPath: true } });
+    timeline.show([turn('s0', 0), turn('s1', 1)]);
     await vi.waitFor(() => expect(committedIds(store)).toEqual(['s0', 's1']));
     await vi.waitFor(() => expect(store.session).not.toBeNull());
     expect(store.loadError).toBeNull();
@@ -746,25 +735,37 @@ describe('#980 打开一条没在跑的会话', () => {
     store.dispose();
   });
 
-  it.each([false, true])('a failed history read stays visible and retries without starting the agent (released=%s)', async (released) => {
+  it.each([false, true])('a history read that keeps failing is tried again before it is shown, and retries without starting the agent (released=%s)', async (released) => {
+    vi.useFakeTimers();
     const { store } = storeFor();
-    if (released) {
+    try {
+      if (released) {
+        store.bootstrap();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(committedIds(store)).toEqual(['s0', 's1']);
+        store.releaseTranscript();
+      }
+      host.storedReads = 0;
+      host.storedFailure = new Error('history read refused');
       store.bootstrap();
-      await parked(store);
-      store.releaseTranscript();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.loadError).toBeNull();
+      for (const delay of LOAD_RETRY_DELAYS_MS) await vi.advanceTimersByTimeAsync(delay);
+      expect(host.storedReads).toBe(LOAD_RETRY_DELAYS_MS.length + 1);
+      expect(store.loadError).toEqual({ kind: 'history_unavailable', message: 'history read refused' });
+      expect(store.historyLoading).toBe(false);
+      expect(store.showHistoryLoading).toBe(false);
+      host.storedFailure = null;
+      store.retry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(committedIds(store)).toEqual(['s0', 's1']);
+      expect(store.loadError).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+      expect(life.start).not.toHaveBeenCalled();
+    } finally {
+      store.dispose();
+      vi.useRealTimers();
     }
-    host.storedFailure = new Error('history read refused');
-    store.bootstrap();
-    await vi.waitFor(() => expect(store.loadError).toEqual({ kind: 'history_unavailable', message: 'history read refused' }));
-    expect(store.historyLoading).toBe(false);
-    expect(store.showHistoryLoading).toBe(false);
-    host.storedFailure = null;
-    store.retry();
-    await vi.waitFor(() => expect(committedIds(store)).toEqual(['s0', 's1']));
-    expect(store.loadError).toBeNull();
-    expect(create).not.toHaveBeenCalled();
-    expect(life.start).not.toHaveBeenCalled();
-    store.dispose();
   });
 
   it.each([[false, false], [false, true], [true, false], [true, true]])('a restored connection rereads idle history (released=%s, grace expired=%s)', async (released, expired) => {

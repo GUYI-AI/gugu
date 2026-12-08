@@ -5,7 +5,7 @@ export type ProviderBlocker = {
   message: string
 }
 const PROVIDER_BLOCKER_REASONS = new Set<ProviderBlocker['reason']>(['workspace-trust', 'hook-trust', 'auth', 'account', 'config'])
-export type PlatformRecovery = {
+type PlatformRecovery = {
   status: 'live' | 'expired' | 'reopening' | 'failed'
   error?: string
 }
@@ -26,7 +26,7 @@ export interface SessionpageAgentContext extends SessionpageOpenTarget {
   projectionError: string | null
 }
 
-export type SessionpageSessionView = 'code' | 'general'
+type SessionpageSessionView = 'code' | 'general'
 
 function parseSessionpageSessionView(value: unknown): SessionpageSessionView | null {
   if (value == null) return null

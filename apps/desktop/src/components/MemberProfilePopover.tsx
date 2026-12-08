@@ -19,9 +19,12 @@ function isAdjacentSettingsTarget(target: EventTarget | null): boolean {
   return isDom(target, 'Element') && target.closest(adjacentSettingsSelector) !== null
 }
 
-/** On the phone the card is a bottom sheet, outside the popover: the sheet owns its dismissal, a press in it is not outside. */
-function isInProfileSheet(target: EventTarget | null): boolean {
-  return isDom(target, 'Element') && !!target.closest('.gg-sheet-content')?.querySelector('[data-profile-member-id]')
+/**
+ * On the phone the card is a modal bottom sheet, outside the popover: the sheet owns its dismissal. A press in it, or in a
+ * sheet stacked over it (Share, the poster, a confirm the card opened), is not a press outside the card.
+ */
+function isInSheet(target: EventTarget | null): boolean {
+  return isDom(target, 'Element') && target.closest('.gg-sheet-content') !== null
 }
 
 /**
@@ -46,7 +49,7 @@ export function MemberProfileRoot({ handle, onOpenChange, children }: {
           const nextTarget = eventDetails.event instanceof FocusEvent
             ? eventDetails.event.relatedTarget
             : null
-          const keepsCard = (target: EventTarget | null) => isAdjacentSettingsTarget(target) || isInProfileSheet(target)
+          const keepsCard = (target: EventTarget | null) => isAdjacentSettingsTarget(target) || isInSheet(target)
           const staysOpen = (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
             && (keepsCard(eventDetails.event.target) || keepsCard(nextTarget))
           if (staysOpen) {

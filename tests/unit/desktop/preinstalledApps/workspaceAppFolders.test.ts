@@ -35,7 +35,10 @@ const reset = () => {
     entry('deal', '甲方.pdf', 'binary', 'y2026', '合同/2026/甲方.pdf'),
     // A change a little newer than shot.png's: the order between them is not left to the milliseconds the rig takes.
     entry('notes', 'notes.md', 'text', null, 'notes.md', { updatedAt: ago(50) }),
-    entry('shot', 'shot.png', 'binary', 'att', 'attachments-store/shot.png'))
+    entry('shot', 'shot.png', 'binary', 'att', 'attachments-store/shot.png'),
+    // Where Apps keep their chat data: hidden like any name starting with a dot, until 「显示隐藏文件」.
+    entry('appdata', '.appdata', 'folder', null, '.appdata'),
+    entry('appdata-board', 'board', 'folder', 'appdata', '.appdata/board'))
   for (const item of ENTRIES) Object.assign(item, times)
 }
 
@@ -66,7 +69,7 @@ const gugu = {
   files: {
     // Asked as a row's menu opens (a list carries no delete answer); the rig answers from its fixtures.
     canDelete: vi.fn(async (files: unknown) => [files].flat().map((file) => (file as { canDelete?: boolean }).canDelete === true)),
-    viewPreferences: vi.fn(async () => ({ showAppData: false })),
+    viewPreferences: vi.fn(async (_place: unknown, options?: { showAppData?: boolean }) => ({ showAppData: options?.showAppData ?? false })),
     list: vi.fn(async (place?: { folder?: string }) => listedIn(ENTRIES, place)),
     onChanged: vi.fn(() => () => {}),
     open: vi.fn(async (e: Entry) => ({ entry: e, type: 'binary', blob: async () => new Blob([new Uint8Array([7])]), close: () => {} })),
@@ -337,6 +340,21 @@ describe('what the chat says while the folder is open', () => {
     // notes.md moves back where this rig's chat has it, as the chat would say it.
     heard({ kind: 'entries', entries: [{ ...ENTRIES.find((e) => e.id === 'notes')! }], gone: [] })
     expect(names(), 'moved out again').toEqual(['2026'])
+  })
+})
+
+describe('hidden files', () => {
+  test('a name starting with a dot is hidden until 「显示隐藏文件」 in the folder\'s own menu, and hidden again after', async () => {
+    const blank = () => document.querySelector('aside.files')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    blank()
+    await menu.pick('显示隐藏文件')
+    await until('.appdata shown', () => names().includes('.appdata'))
+    expect(gugu.files.viewPreferences).toHaveBeenLastCalledWith({ chat: 'chat-1' }, { showAppData: true })
+    expect(names()).toEqual(['附件', '合同', '.appdata', 'notes.md'])
+    blank()
+    await menu.pick('不显示隐藏文件')
+    await until('.appdata hidden', () => !names().includes('.appdata'))
+    expect(names()).toEqual(['附件', '合同', 'notes.md'])
   })
 })
 

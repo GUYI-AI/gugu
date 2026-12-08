@@ -178,8 +178,19 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
   const stagedBytes = new Map<string, Uint8Array>()
   const attachmentRequests: string[] = []
   // The attachments service's three writes, as the server answers them (one function each: the fake stays readable).
-  const commitFake = async (init?: RequestInit) => {
-    const args = JSON.parse(String(init?.body)) as Record<string, unknown>
+  // As the attachments service: `files` is one send of several entries, answered `{ messages }`; one file answers `{ message }`.
+  const asSend = (one: (args: Record<string, unknown>) => Promise<Response>) => async (init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+    if (!Array.isArray(body.files)) return one(body)
+    const messages: unknown[] = []
+    for (const args of body.files as Record<string, unknown>[]) {
+      const answer = await one(args)
+      if (!answer.ok) return answer
+      messages.push((await answer.json() as { message: unknown }).message)
+    }
+    return new Response(JSON.stringify({ messages, uploads: [] }))
+  }
+  const commitFake = asSend(async (args) => {
     commitBodies.push(args)
     if (commitError) return new Response(JSON.stringify({ error: 'denied', message: commitError.message }), { status: 403 })
     const size = typeof args.size_bytes === 'number' ? args.size_bytes : (stagedBytes.get(String(args.staging_key)) ?? new Uint8Array()).length
@@ -193,7 +204,7 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
     if (!calls.inserts.some(([, existing]) => (existing as Record<string, unknown>).id === row.id)) calls.inserts.push(['messages', row])
     if (lostAnswers > 0) { lostAnswers -= 1; throw new TypeError('fetch failed') }
     return new Response(JSON.stringify({ message: row }))
-  }
+  })
   const placeFake = async (init?: RequestInit) => {
     const args = JSON.parse(String(init?.body)) as Record<string, unknown>
     placeBodies.push(args)
@@ -206,8 +217,7 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
       updated_at: PUT_AT,
     } }))
   }
-  const shareFake = async (init?: RequestInit) => {
-    const args = JSON.parse(String(init?.body)) as Record<string, unknown>
+  const shareFake = asSend(async (args) => {
     shareBodies.push(args)
     if (shareError) return new Response(JSON.stringify({ error: 'denied', message: shareError.message }), { status: 403 })
     const item = placed.get(String(args.item_id)) ?? { name: 'deck.pdf', type: 'application/pdf', size: 123 }
@@ -218,7 +228,7 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
     }
     calls.inserts.push(['messages', row])
     return new Response(JSON.stringify({ message: row }))
-  }
+  })
   const attachmentsFetch = (async (url: string, init?: RequestInit) => {
     attachmentRequests.push(url)
     if (url.endsWith('/functions/v1/attachments/pending')) return new Response(JSON.stringify({ uploads: [] }))
@@ -2988,6 +2998,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const receipt = JSON.parse(text(r))
     expect(receipt).toMatchObject({ status: 'sent', files: [{ file_name: 'one.png', file: `gugu-file://${W_NEW}` }, { file: `gugu-file://${W_FILE}` }] })
     expect(h.placeBodies).toEqual([expect.objectContaining({ file_name: 'one.png', folder: '设计稿/12月' })])
+    // gugu#4903 Placed first, then one request writes the send: a reader receives both files at once.
+    expect(h.attachmentRequests.filter((url) => url.endsWith('/attachments/share'))).toHaveLength(1)
     const [first, last] = h.shareBodies
     expect([first, last].map((body) => [body!.item_id, body!.send_group_size, body!.caption])).toEqual([[W_NEW, 2, undefined], [W_FILE, 2, 'both']])
     expect(first!.send_group_id).toBe(last!.send_group_id)
@@ -3187,13 +3199,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const h = harness(['agent-1'])
     const chatId = '00000000-0000-4000-8000-000000000001'
     const share = vi.fn(async (_url: string, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body))
-      return new Response(JSON.stringify({ message: {
+      const [body] = JSON.parse(String(init?.body)).files
+      return new Response(JSON.stringify({ messages: [{
         id: body.message_id,
         content: '[附件] deck.pdf (application/pdf)\n[Size] 123\n[Kind] file',
         content_type: 'attachment',
         file_item_id: W_FILE,
-      } }))
+      }] }))
     })
     const endpoint = await h.deps.attachmentsEndpoint()
     const sent = JSON.parse(await callTool('message_send', {
@@ -3203,15 +3215,16 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(share).toHaveBeenCalledTimes(1)
     const [url, request] = share.mock.calls[0]!
     expect(url).toBe('https://db.test/functions/v1/attachments/share')
-    expect(JSON.parse(String(request?.body))).toEqual({
+    // One file is a send of one.
+    expect(JSON.parse(String(request?.body))).toEqual({ files: [{
       item_id: W_FILE, chat_id: chatId, message_id: sent.message_id.slice(4),
       sender_user_id: 'agent-1', to_user_ids: [], thread_root_id: null, caption: 'a caption',
-    })
+    }] })
     expect(sent).toMatchObject({ status: 'sent', file_name: 'deck.pdf', file: `gugu-file://${W_FILE}`, size_bytes: 123 })
     expect(sent).not.toHaveProperty('version')
     await callTool('message_send', { chat_id: chatId, file: `gugu-file://${W_FILE}`, read_only: true },
       { ...h.deps, attachmentsEndpoint: async () => ({ ...endpoint, fetch: share }) })
-    expect(JSON.parse(String(share.mock.calls[1]![1]?.body))).toMatchObject({ item_id: W_FILE, read_only: true })
+    expect(JSON.parse(String(share.mock.calls[1]![1]?.body)).files[0]).toMatchObject({ item_id: W_FILE, read_only: true })
   })
 
   test('message_send read_only: a new file is put read-only, then sent as it is; read_only without a file is refused', async () => {

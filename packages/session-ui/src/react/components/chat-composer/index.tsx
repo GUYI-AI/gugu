@@ -268,6 +268,10 @@ export interface ChatComposerProps {
   onDeleteQueuedPrompt?: (id: string) => void;
   onReorderQueuedPrompts?: (ids: string[]) => void;
   onSendQueuedPromptNow?: (id: string) => void;
+  /** 能插话的一条在「⋯」里另给的「立即发送」:取消当前回复再发。 */
+  onCancelAndSendQueuedPrompt?: (id: string) => void;
+  /** Whose queue this is (a session id): the tray opened by hand stays open across remounts until the queue empties. */
+  queueTrayKey?: string;
   /** Styles the composer for a new task and permits a leading input label. */
   tone?: 'task';
   leading?: React.ReactNode;
@@ -294,7 +298,7 @@ export function ChatComposer(props: ChatComposerProps) {
 function useComposerInteraction(props: ChatComposerProps) {
   const {
     mobile = false, phoneActions = mobile, disabled = false, isWorking = false,
-    canSubmit: hostCanSubmit, onSubmitWhileWorking, attachments = [],
+    canSubmit: hostCanSubmit, onSubmitWhileWorking, onStop, attachments = [],
     inlineImages: inlineImagesWanted = false, queuedPrompts = [], notice, editorApiRef,
     onFilesDropped, onDataDropped, dataDropTypes,
   } = props;
@@ -315,7 +319,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const retainedNotice = useRetainedComposerNotice(notice);
   const files = useComposerAttachments(props, editorRef, attachments, inlineImages, queue.queueEdit);
   const { canSubmit, showStop } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit,
-    phoneActions, phoneSubmitting, submitsWhileWorking: !!onSubmitWhileWorking, isWorking });
+    phoneActions, phoneSubmitting, submitsWhileWorking: !!onSubmitWhileWorking, isWorking, stoppable: !!onStop });
   const handleSubmit = (text: string) => submitComposerText(text, props, {
     disabled, mobile, phoneActions, isWorking, canSubmit, attachmentCount: attachments.length, rootRef,
     phoneSubmittingRef, setPhoneSubmitting, phoneEditor, queue,
@@ -736,11 +740,11 @@ function applyComposerInputChange(
 function renderComposerQueueBand(props: ChatComposerProps, state: ComposerInteraction) {
   const {
     onEditQueuedPrompt, onBeginEditQueuedPrompt, onDeleteQueuedPrompt, onReorderQueuedPrompts,
-    onSendQueuedPromptNow, renderQueuedPromptText,
+    onSendQueuedPromptNow, onCancelAndSendQueuedPrompt, renderQueuedPromptText, queueTrayKey,
   } = props;
   const { queuedPrompts, queue: { queueEdit, beginQueueEdit } } = state;
+  // Mounted through an empty queue too (it draws nothing then): emptying is what folds its tray again.
   const canShowQueuedPrompts =
-    queuedPrompts.length > 0 &&
     !!(onEditQueuedPrompt || onBeginEditQueuedPrompt) &&
     !!onDeleteQueuedPrompt &&
     !!onReorderQueuedPrompts &&
@@ -754,6 +758,8 @@ function renderComposerQueueBand(props: ChatComposerProps, state: ComposerIntera
       onDelete={onDeleteQueuedPrompt}
       onReorder={onReorderQueuedPrompts}
       onSendNow={onSendQueuedPromptNow}
+      onCancelAndSendNow={onCancelAndSendQueuedPrompt}
+      openKey={queueTrayKey}
     />
   );
 }

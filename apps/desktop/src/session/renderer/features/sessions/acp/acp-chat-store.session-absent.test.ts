@@ -263,7 +263,7 @@ describe('#5636 mid-turn permission mode feedback', () => {
     return { store, state };
   }
 
-  it('shows the selected mode immediately and labels it for the next turn', async () => {
+  it('shows the selected mode immediately, with no notice about which reply it reaches', async () => {
     const { store, state } = makeWorkingStore(async () => ({
       success: true,
       data: { status: 'applied' },
@@ -272,17 +272,12 @@ describe('#5636 mid-turn permission mode feedback', () => {
     store.setMode('read-only');
 
     expect(store.permissionMode).toBe('read-only');
-    expect(store.permissionModeChangeNotice).toMatchObject({
-      variant: 'info',
-      title: 'Permission mode queued',
-    });
     await Promise.resolve();
     expect(store.permissionMode).toBe('read-only');
 
     state.isGenerating = false;
     state.activeTurnId = null;
     expect(store.permissionMode).toBe('read-only');
-    expect(store.permissionModeChangeNotice).toBeNull();
   });
 
   it('rolls the optimistic mode back and reports a failed update', async () => {
@@ -297,7 +292,6 @@ describe('#5636 mid-turn permission mode feedback', () => {
     await Promise.resolve();
 
     expect(store.permissionMode).toBe('full-access');
-    expect(store.permissionModeChangeNotice).toBeNull();
     expect(toasts.some((entry) => entry.title === translateSessionMessage('acpFailure.changeSetting'))).toBe(true);
   });
 });
@@ -338,5 +332,18 @@ describe('#6448 park: only background agents running', () => {
   it('control: the agent is working (whoever started it) or cancelling', () => {
     expect(storeWithState({ lifecycle: 'working', isGenerating: true }).affordances.isWorking).toBe(true);
     expect(storeWithState({ lifecycle: 'cancelling', isGenerating: true }).affordances.isWorking).toBe(true);
+  });
+
+  it('an input still on its way occupies the session but offers no stop; taken by its host, a stop reaches its turn', () => {
+    for (const state of ['sending', 'receiving', 'waiting'] as const) {
+      const store = storeWithState({ lifecycle: 'ready', isGenerating: false });
+      store.chatState.session.setPendingPrompt({ id: `p-${state}`, text: 'hi', sentAt: 1, delivery: { state } });
+      expect(store.affordances.isWorking, `${state}: a new input queues behind it`).toBe(true);
+      expect(store.affordances.canCancel, `${state}: nothing runs for a stop to reach`).toBe(false);
+    }
+    const taken = storeWithState({ lifecycle: 'ready', isGenerating: false });
+    taken.chatState.session.setPendingPrompt({ id: 'p-accepted', text: 'hi', sentAt: 1, delivery: { state: 'accepted' } });
+    expect(taken.affordances).toMatchObject({ isWorking: true, canCancel: true });
+    expect(storeWithState({ lifecycle: 'working', isGenerating: true }).affordances.canCancel).toBe(true);
   });
 });

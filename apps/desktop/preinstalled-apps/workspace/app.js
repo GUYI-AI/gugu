@@ -35,8 +35,8 @@ const STRINGS = {
     new: '新建',
     newDoc: '新建文档',
     newName: '新文档.md',
-    showAppData: '显示应用数据',
-    hideAppData: '隐藏应用数据',
+    showAppData: '显示隐藏文件',
+    hideAppData: '不显示隐藏文件',
     newFolder: '新建文件夹',
     newFolderName: '新建文件夹',
     newFile: '新建文件',
@@ -297,8 +297,8 @@ const STRINGS = {
     new: 'New',
     newDoc: 'New document',
     newName: 'Untitled.md',
-    showAppData: 'Show App data',
-    hideAppData: 'Hide App data',
+    showAppData: 'Show hidden files',
+    hideAppData: 'Hide hidden files',
     newFolder: 'New folder',
     newFolderName: 'New folder',
     newFile: 'New file',
@@ -774,6 +774,8 @@ async function applyContext(ctx) {
   }
   state.t = stringsFor(ctx.locale)
   document.documentElement.lang = isZh(ctx.locale) ? 'zh-CN' : 'en'
+  // The host's own controls over this page (its full view): kept clear of by the pills, the toolbar and the page's end (@@@doc-pills).
+  for (const edge of ['top', 'right', 'bottom']) document.body.style.setProperty(`--cover-${edge}`, `${ctx.layout?.cover?.[edge] ?? 0}px`)
   renderChrome()
   // The list is drawn now; a handed file once it is shown or has failed (`showDoc`, `showDocMessage`).
   if (!ctx.file) reveal()
@@ -1170,8 +1172,12 @@ function relativeTime(iso) {
 const changedAt = (entry) => entry.updatedAt ?? entry.createdAt
 
 const isFolder = (entry) => entry.type === 'folder'
-// App data is what an App's tab names as its chatFile (entry.appState, from its declaration); a file claimed by suffix is a person's.
-const visibleEntry = (entry) => state.showAppData || !entry.appState
+// Hidden until 「显示隐藏文件」: a chat file whose name starts with a dot, or inside such a folder (.appdata, where Apps
+// keep their data), as a computer hides them; and App data elsewhere — what an App's tab names as its chatFile (entry.appState, from
+// its declaration). A file claimed by suffix is a person's.
+// A working copy is the machine's own folder, shown as it is there: only a chat's files are hidden this way.
+const hiddenName = (entry) => !inCopy(entry) && [entry.name ?? '', ...(entry.path ?? '').split('/')].some((part) => part.startsWith('.'))
+const visibleEntry = (entry) => state.showAppData || (!entry.appState && !hiddenName(entry))
 
 async function folderContextMenu(x, y) {
   if (inWorkspace() && !state.ctx?.file) {
@@ -1184,7 +1190,7 @@ async function folderContextMenu(x, y) {
   if (state.ctx?.chat && !inWorkspace() && !state.ctx.file && canRead()) await chatFolderMenu(x, y, state.ctx.chat.id)
 }
 
-// A chat folder's own menu, on its empty space: whether App data shows, and the folder's rules.
+// A chat folder's own menu, on its empty space: whether hidden files show, and the folder's rules.
 async function chatFolderMenu(x, y, chat) {
   const show = !state.showAppData
   try {
@@ -1925,7 +1931,8 @@ async function showMoveDialog(entry) {
   const off = new Set(isFolder(entry) ? [entry.id, ...under(entry.id).map((e) => e.id)] : [])
   const rows = []
   const add = (folderId, depth) => {
-    for (const folder of inside(folderId).filter(isFolder).sort(folderOrder)) {
+    // A hidden folder is a place to move to only while hidden files are shown, as it is in the list.
+    for (const folder of inside(folderId).filter(isFolder).filter(visibleEntry).sort(folderOrder)) {
       if (off.has(folder.id)) continue
       rows.push({ id: folder.id, name: shownName(folder), depth })
       add(folder.id, depth + 1)

@@ -23,6 +23,12 @@ import type { ToolRunNow } from '@session-chat/state/tool-run';
 import type { VideoOutput } from '@session-chat/state/video-output';
 import type { TranscriptionOutput } from '@session-chat/state/transcription-output';
 
+/**
+ * Where an input stands on its way to the agent. These are facts other code tells apart (the process row, landing);
+ * a person sees only three of them (`inputSendLook`).
+ */
+export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
+
 export type {
   AcpPermissionRequest,
   OpenedOutput,
@@ -87,7 +93,7 @@ export type ChatMessage = {
   /** Read-only personal conversation sync refusal; never an engine input receipt. */
   publicationFailed?: boolean;
   /** View-only state of an ordinary input before its native echo is available. */
-  sendStatus?: { state: 'sending' | 'receiving' | 'waiting' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
+  sendStatus?: InputSendStatus;
   /** View-only confirmed file send; normalized to the existing attachment card before painting. */
   sentAttachment?: import('@gugu/session-core/session-record/sent-attachment').SentAttachment;
   sentAttachments?: import('@gugu/session-core/session-record/sent-attachment').SentAttachment[];
@@ -143,7 +149,7 @@ export type ChatMessage = {
   /** The `chat_id` that message_send went to — names the group when this row is itself quoted later. */
   sentChat?: string;
   /** View-only disclosure of the completed thinking/execution segment. */
-  conversationProcess?: { live?: boolean; starting?: StartPhase; id: string; startedAt?: number; endedAt?: number; idleMs?: number; steps?: number; empty?: boolean;
+  conversationProcess?: { live?: boolean; starting?: StartPhase; placeholder?: boolean; id: string; startedAt?: number; endedAt?: number; idleMs?: number; steps?: number; empty?: boolean;
     /** Opens and closes the line instead of `id` once a woken run has continued it (#2587): a key while it runs, a fresh one after. */
     toggleId?: string };
   /**
