@@ -1,7 +1,7 @@
 import { chatDb } from '../supabase'
 import { readSignal, replica, useReplica } from '../replica'
 
-type StarMessage = { chat_id: string; seq: number; id: string }
+export type StarMessage = { chat_id: string; seq: number; id: string }
 const PAGE = 100
 const beforeSeq = (seq: number) => Math.ceil(seq / PAGE) * PAGE + 1
 

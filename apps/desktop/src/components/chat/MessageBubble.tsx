@@ -40,8 +40,6 @@ import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import { MessageActionRow } from './MessageActionBar'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
-import { MessageStarButton } from './MessageStarButton'
-import { setMessageStar, useMessageStarred } from '@/lib/messages/messageStar'
 import { MsgMoreMenu } from './MsgMoreMenu'
 import { PhoneTextSelection } from './PhoneTextSelection'
 import { bubbleMenuGestures, usePhoneMessageMenu } from './phoneMessageMenuState'
@@ -126,8 +124,6 @@ export const MessageBubble = memo(function MessageBubble({
 }: BubbleProps) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
-  const starred = useMessageStarred(msg.retracted_at || streaming ? undefined : msg)
-  const onStar = (on: boolean) => { void setMessageStar(msg, on).catch(error => toast(t('message.actions.starFailed'), 'error', safeFailureLine(String(error.message)))) }
   const album = useMessageAlbum(msg.id) // #2581 a send of several files is one message
   const copyText = msg.content_type === 'widget' ? parseWidgetMessage(msg.content)?.text ?? '[Widget]' : msg.content ?? ''
   const handleCopyText = async (content = copyText) => {
@@ -184,7 +180,7 @@ export const MessageBubble = memo(function MessageBubble({
     onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
     ...messageLinkActions(menuLink, (text) => void handleCopyText(text), close),
     onForward: () => { onForward(msg); close() },
-    starred, onStar: msg.seq > 0 ? onStar : undefined,
+    star: msg.seq > 0 ? msg : undefined,
     onDownload: mediaAttachment && mediaAttachment.source.kind !== 'gone' ? () => { void (album ? downloadSendFiles(album) : downloadAttachment(mediaAttachment.source, mediaAttachment.fileName)).catch((error) => toast(t('chatArea.downloadFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))); close() } : undefined,
     onDelete: () => { onDelete(msg.id); close() },
     onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
@@ -327,7 +323,7 @@ export const MessageBubble = memo(function MessageBubble({
         {/* 气泡 + 表情回应这一块(整列宽)。按钮条不长在这一层的边上:短气泡的按钮条会离气泡半屏远(owner 2a)。 */}
         <div style={{ width: '100%', minWidth: 0 }}>
         {/* 气泡行 + 它旁边那一格按钮条(MessageActionBar.tsx @@@message-actions)。行收成 fit-content,我方靠右。 */}
-        <MessageActionRow mine={msg.is_mine} actions={compactMobile ? null : {
+        <MessageActionRow mine={msg.is_mine} starMessage={!streaming && !isRetracted && msg.seq > 0 ? msg : undefined} actions={compactMobile ? null : {
           live: !streaming && !isRetracted,
           react: { open: showEmojiPicker, onOpenChange: setEmojiPickerOpen, content: showEmojiPicker && (
             <DeferredEmojiQuickPicker popover onPick={(emoji) => { onReaction(msg.id, emoji); setShowEmojiPicker(false) }} onClose={() => setShowEmojiPicker(false)} />
@@ -335,8 +331,6 @@ export const MessageBubble = memo(function MessageBubble({
           more: { open: showMoreMenu, onOpenChange: setMoreMenuOpen, content: (narrow) => showMoreMenu && <MsgMoreMenu {...messageActions(() => setShowMoreMenu(false))} hasHoverBar={!narrow} /> },
           onReply: () => { onQuote(msg) },
         }}>
-        <div data-message-bubble-row="true" style={{ position: 'relative', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: '4px', minWidth: 0 }}>
-          {starred && <MessageStarButton message={msg} onUnstar={() => onStar(false)} />}
           {msg.is_mine && !msg.retracted_at && sendState && (
             <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} slot={messageStatusSlot(compactMobile)} />
           )}
@@ -382,7 +376,6 @@ export const MessageBubble = memo(function MessageBubble({
             )}
             {!card && (showTime || (!showSender && replyQuote)) && <BubbleTime iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={!showSender ? replyQuote : undefined} hideTime={!showTime} />}
           </div>
-        </div>
         </MessageActionRow>
 
         {/* 表情回应与气泡同侧(#6428):这一层是整列宽,我方气泡行靠 marginLeft:auto 贴右,回应条不跟着贴右就留在整列最左。 */}
