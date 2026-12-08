@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/Switch'
 import { SearchInput } from '@renderer/lib/ui/search-input'
 import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
 import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller'
+import { AddSkillButton } from './InstalledSkills'
 import type { InstalledItem, InstalledSection } from './installed-item'
 
 export type InventoryView = 'grid' | 'list'
@@ -185,6 +186,7 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
           <IconButton aria-label={t('installedManager.list')} aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><AlignJustify size={16} /></IconButton>
         </div>
       </MarketShellSlot>
+      {section === 'skills' && <MarketShellSlot slot="add"><AddSkillButton /></MarketShellSlot>}
       {/* Selecting several: the bar stands above the list, so the places above keep what they hold. */}
       {managing && (
         <div className="gg-installed-bar" data-testid="installed-bulk-bar">

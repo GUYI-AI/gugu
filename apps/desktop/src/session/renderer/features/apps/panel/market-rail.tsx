@@ -11,7 +11,7 @@ import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
  * fixed places: search, the list's own tools (Manage, grid/list), the section's Add button. A section without one of
  * them leaves its place empty, so nothing in the bar moves between sections or between Market and Installed.
  *
- * What fills the rail, the search place and the tools place belongs to the part that owns its state (a market's
+ * What fills each place belongs to the part that owns its state (a market's
  * category bar, the Installed page's devices and its search, Experts' kinds and categories): it renders into the
  * place with <MarketShellSlot>. Outside a shell (a test, another page) it renders where it stands.
  *
@@ -19,7 +19,7 @@ import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
  * folds into a button at the bar's start, naming the scope and the row the rail has chosen, which opens the rail
  * itself as a panel. An App's page with the market list beside it folds the rail at any width.
  */
-type Slot = 'rail' | 'search' | 'tools';
+type Slot = 'rail' | 'search' | 'tools' | 'add';
 type Shell = { places: Record<Slot, HTMLElement | null>; setRailLabel: (label: string | null) => void };
 const MarketShellContext = createContext<Shell | null>(null);
 
@@ -37,6 +37,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
   const [rail, setRail] = useState<HTMLElement | null>(null);
   const [searchPlace, setSearchPlace] = useState<HTMLElement | null>(null);
   const [tools, setTools] = useState<HTMLElement | null>(null);
+  const [addPlace, setAddPlace] = useState<HTMLElement | null>(null);
   const [railLabel, setRailLabel] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLElement>(null);
@@ -59,7 +60,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
     };
   }, [open]);
   return (
-    <MarketShellContext.Provider value={{ places: { rail, search: searchPlace, tools }, setRailLabel }}>
+    <MarketShellContext.Provider value={{ places: { rail, search: searchPlace, tools, add: addPlace }, setRailLabel }}>
       <div className="mk-shell" data-testid="market-shell">
         <div className="mk-bar mk-market-header">{tabs}</div>
         <div className="mk-shell-body">
@@ -79,7 +80,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
               </button>
               <div className="mk-shell-search" ref={setSearchPlace}>{search}</div>
               <div className="mk-shell-tools" ref={setTools} />
-              <div className="mk-shell-add">{add}</div>
+              <div className="mk-shell-add" ref={setAddPlace}>{add}</div>
             </div>
             {children}
           </main>
