@@ -6,6 +6,7 @@
 import { Markdown } from '@/components/markdown/Markdown';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it } from 'vitest';
+import { commands } from 'vitest/browser';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@gugu/session-ui/styles/global';
 import '@gugu/session-ui/theme/theme.css';
@@ -123,6 +124,6 @@ it.each([
   await drawn(host);
   const lines = snapshot(host);
   expect(lines.length).toBeGreaterThan(40);
-  // eslint-disable-next-line no-console
-  console.log(`@@STYLE-SNAPSHOT ${name}\n${lines.join('\n')}\n@@END`);
+  // Written for a before/after diff of two builds (test-results/ is ignored by git at any depth).
+  await commands.writeFile(`test-results/markdown-style-snapshot/${name}.txt`, `${lines.join('\n')}\n`);
 });
