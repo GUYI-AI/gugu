@@ -317,10 +317,7 @@ export class World {
     // The chain ChatRoot runs on what the host hands it (`snapshot`).
     const { turns, running, pending: incoming, sending } = this.snapshot();
     const { settled, active } = splitActiveTurn(turns, running);
-    const projected = withContinuedActiveTurn(projectPendingMessages(settled, active, incoming, this.cache));
-    const tail = activeTurnWithInputs(projected.active, sending, projected.waiting, settled);
-    const pending = new Set(this.asking ? ['t2'] : []);
-    return alpha([...flattenTier(projected.committed, ctx(false, pending), segmenters), ...(tail ? flattenTier([tail], ctx(true, pending), segmenters) : [])]);
+    return pageOf(settled, active, sending, incoming, this.cache, this.asking);
   }
   /** The record's turns as a page opened now reads them (no runtime). */
   private async recordTurns(): Promise<TranscriptTurn[]> {
@@ -341,6 +338,16 @@ export class World {
     const tail = activeTurnWithInputs(projected.active, null, projected.waiting, settled);
     return alpha([...flattenTier(projected.committed, ctx(false), segmenters), ...(tail ? flattenTier([tail], ctx(false), segmenters) : [])]);
   }
+}
+
+/** The chain ChatRoot runs on what its host hands it: the record's turns, the running one, my message on its way, the
+ * host's rows. The store world (render-verify store layer) draws the session store's state through it too. */
+export function pageOf(committed: TranscriptTurn[], active: TranscriptTurn | null, sending: PendingPrompt | null, incoming: readonly PendingPrompt[],
+  cache: PendingMessageProjectionCache = new WeakMap(), asking = false): Seen[] {
+  const projected = withContinuedActiveTurn(projectPendingMessages(committed, active, incoming, cache));
+  const tail = activeTurnWithInputs(projected.active, sending, projected.waiting, committed);
+  const pending = new Set(asking ? ['t2'] : []);
+  return alpha([...flattenTier(projected.committed, ctx(false, pending), segmenters), ...(tail ? flattenTier([tail], ctx(true, pending), segmenters) : [])]);
 }
 
 // ── The rules (建模定稿.md §三) ─────────────────────────────────────────────────────────────────────────────────────
