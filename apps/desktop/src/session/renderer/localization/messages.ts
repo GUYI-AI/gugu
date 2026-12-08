@@ -855,7 +855,7 @@ const enUSCoreMessages = {
   'composer.screenshotFailed': 'Could not resize this screenshot',
   'composer.attachmentUploadFailed': 'Upload failed',
   'composer.attachmentTooLarge': 'This file exceeds the server’s attachment size limit.',
-  'composer.attachmentFolderTooLarge': 'A folder can contain at most 10,000 files and 50 MiB in total.',
+  'composer.attachmentFolderTooLarge': 'A folder can contain at most 10,000 files, each at most {limit}.',
   'composer.attachmentIdentityRequired': 'This agent has no identity, so attachments cannot be sent. Send text or choose an agent with an identity.',
   // 这家 agent 没声明它收图片 —— 附件仍然到达,只是以文件路径的形式随正文发出。
   'composer.stillSending': 'Sending… edit it again once it is sent.',
@@ -2183,7 +2183,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'composer.screenshotFailed': '无法缩小截图',
   'composer.attachmentUploadFailed': '上传失败',
   'composer.attachmentTooLarge': '文件超过此服务器允许的附件大小上限',
-  'composer.attachmentFolderTooLarge': '文件夹最多包含 10,000 个文件，总大小不能超过 50 MiB。',
+  'composer.attachmentFolderTooLarge': '文件夹最多包含 10,000 个文件，每个不超过 {limit}。',
   'composer.attachmentIdentityRequired': '这个智能体没有身份，无法发送附件。请发送文字，或选择有身份的智能体。',
   'composer.stillSending': '正在发送…发出去后再改。',
   'composer.attachmentHostUpdateRequired': '请更新运行智能体的机器后再发送附件',

@@ -126,6 +126,7 @@ import { rpcOn } from '@renderer/lib/ipc';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { asMounted, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { pushSessionDirectory, usesSshLink } from '@/lib/files/sshFolderDrop';
+import { formatBytes } from '@renderer/utils/formatBytes';
 import { droppedDirectoryMention, pathMention } from '@renderer/lib/drag-files';
 import {
   createLocalSessionMentionProvider,
@@ -137,7 +138,7 @@ import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-s
 import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads';
 import type { FolderFileTarget } from '@/lib/attachmentsEndpoint';
 import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
-import { guguReasonInText } from '@gugu/session-core/session-record/contract';
+import { guguReasonInText, REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
 import type { ComposerDraft, DraftContextSelection, SubmittedComposerDraft } from '../composer-drafts';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import {
@@ -2157,7 +2158,7 @@ function useInitialSessionDirectoryDrop(
           const code = (error as { code?: string })?.code;
           toast({ title: translate('composer.attachmentUploadFailed'), description: translate(code === 'folder_too_large'
             ? 'composer.attachmentFolderTooLarge' : code === 'host_update_required' ? 'composer.attachmentHostUpdateRequired'
-              : 'composer.attachmentUploadFailed'), variant: 'destructive' });
+              : 'composer.attachmentUploadFailed', { limit: formatBytes(REMOTE_WORKSPACE_MAX_FILE_BYTES) }), variant: 'destructive' });
         });
         return;
       }
