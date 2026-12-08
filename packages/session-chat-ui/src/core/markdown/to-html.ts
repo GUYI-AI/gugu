@@ -395,40 +395,34 @@ function rehypeDocumentBlocks(frontmatter: boolean, figures: readonly FigureKind
     const first = tree.children.findIndex((node) => node.type === 'element');
     const dress = (nodes: ElementContent[], top: boolean): ElementContent[] => nodes.map((node, index) => {
       if (node.type !== 'element') return node;
-      if (node.tagName !== 'pre') {
-        // A block inside a list item or a quote is dressed as code too; a figure is drawn only as a block of the body.
-        if (node.tagName !== 'table') node.children = dress(node.children, false);
-        return node;
-      }
-      const code = node.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
-      if (!code) return node;
-      const lang = ((code.properties.className as string[] | undefined) ?? []).find((name) => name.startsWith('language-'))?.slice(9) ?? '';
-      // Math is set by KaTeX after this.
-      if (lang === 'math') return node;
-      const { dataLine, ...properties } = node.properties;
-      const line = dataLine === undefined ? {} : { dataLine };
-      const figure = top ? figureOf(node) : null;
-      if (figure && figures.includes(figure.kind)) {
-        const { dataFileSourceStart, dataFileSourceEnd, metastring } = code.properties;
-        const declared = figure.kind === HTML_RENDER_LANGUAGE ? readHtmlRenderDeclaredHeight(typeof metastring === 'string' ? metastring : undefined) : undefined;
-        return element('div', {
-          className: ['gg-md-figure', FIGURE_CLASS[figure.kind]],
-          dataGgFigure: figure.kind,
-          ...(declared === undefined ? {} : { dataDeclared: declared }),
-          ...line,
-          ...(dataFileSourceStart === undefined ? {} : { dataFileSourceStart, dataFileSourceEnd }),
-        }, [{ ...node, properties }]);
-      }
-      const pairs = top && frontmatter && index === first && lang === 'yaml' ? propertiesOf(textOf(code)) : null;
-      if (pairs) {
-        const { dataFileSourceStart, dataFileSourceEnd } = code.properties;
-        const marks = dataFileSourceStart === undefined ? {} : { dataFileSourceStart, dataFileSourceEnd };
-        return element('dl', { className: ['gg-md-props'], ...line, ...marks }, pairs.flatMap(([key, value]) => [element('dt', {}, [{ type: 'text', value: key }]), element('dd', {}, [{ type: 'text', value }])]));
-      }
-      return codeFigure({ ...node, properties }, lang, line);
+      if (node.tagName === 'pre') return dressPre(node, top ? { figures, frontmatter: frontmatter && index === first } : null);
+      // A block inside a list item or a quote is dressed as code too; a figure is drawn only as a block of the body.
+      if (node.tagName !== 'table') node.children = dress(node.children, false);
+      return node;
     });
     tree.children = dress(tree.children as ElementContent[], true);
   };
+}
+
+/** `body`: the `pre` is a block of the body, which may be a figure or the document's front matter. */
+function dressPre(pre: Element, body: { figures: readonly FigureKind[]; frontmatter: boolean } | null): Element {
+  const code = pre.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
+  const lang = ((code?.properties.className as string[] | undefined) ?? []).find((name) => name.startsWith('language-'))?.slice(9) ?? '';
+  // Math is set by KaTeX after this.
+  if (!code || lang === 'math') return pre;
+  const { dataLine, ...properties } = pre.properties;
+  const line = dataLine === undefined ? {} : { dataLine };
+  const { dataFileSourceStart, dataFileSourceEnd, metastring } = code.properties;
+  const marks = dataFileSourceStart === undefined ? {} : { dataFileSourceStart, dataFileSourceEnd };
+  const figure = body && figureOf(pre);
+  if (figure && body.figures.includes(figure.kind)) {
+    const declared = figure.kind === HTML_RENDER_LANGUAGE ? readHtmlRenderDeclaredHeight(typeof metastring === 'string' ? metastring : undefined) : undefined;
+    const box = { className: ['gg-md-figure', FIGURE_CLASS[figure.kind]], dataGgFigure: figure.kind, ...(declared === undefined ? {} : { dataDeclared: declared }), ...line, ...marks };
+    return element('div', box, [{ ...pre, properties }]);
+  }
+  const pairs = body?.frontmatter && lang === 'yaml' ? propertiesOf(textOf(code)) : null;
+  if (pairs) return element('dl', { className: ['gg-md-props'], ...line, ...marks }, pairs.flatMap(([key, value]) => [element('dt', {}, [{ type: 'text', value: key }]), element('dd', {}, [{ type: 'text', value }])]));
+  return codeFigure({ ...pre, properties }, lang, line);
 }
 
 export type FigureKind = 'mermaid' | 'svg' | 'html-render';
