@@ -3,8 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { Ellipsis, Reply, Smile } from '@/lib/icons'
 import { IconButton } from '../ui/IconButton'
 import { DropdownMenu } from '../ui/Menu'
-import { MessageStarButton } from './MessageStarButton'
-import type { StarMessage } from '@/lib/messages/messageStar'
 import { Popover } from '../ui/Popover'
 
 /** A popup opened by one bar button. The button is its Trigger, so pressing it again closes it (Base UI owns open/close). */
@@ -28,10 +26,10 @@ export interface MessageActions {
  * mine (my read ring sits between the bubble and them). The slot is always reserved (--gg-msg-actions-w, which the message
  * column adds to its width and the bubble's max width leaves out), so showing the buttons never moves the bubble. Hover, keyboard focus or an open menu shows them.
  * They are centred on the bubble and stick to the visible edge of the list when a long bubble is half scrolled out
- * (messageBubbleChrome.css). The inner row anchors the personal star at the bubble corner outside normal flow.
+ * (messageBubbleChrome.css).
  * `actions` null = no bar in this row (phones use the long-press menu).
  */
-export function MessageActionRow({ mine, starMessage, actions, children }: { mine: boolean; starMessage?: StarMessage; actions: MessageActions | null; children: ReactNode }) {
+export function MessageActionRow({ mine, actions, children }: { mine: boolean; actions: MessageActions | null; children: ReactNode }) {
   // Mounted on the first pointer or focus, so a window of hundreds of rows does not hold two menu roots each.
   const [armed, setArmed] = useState(false)
   const arm = () => setArmed(true)
@@ -41,7 +39,6 @@ export function MessageActionRow({ mine, starMessage, actions, children }: { min
       onPointerEnter={actions ? arm : undefined} onFocus={actions ? arm : undefined}>
       <div data-message-bubble-row="true" style={{ position: 'relative', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: '4px', minWidth: 0 }}>
         {children}
-        {starMessage && <MessageStarButton message={starMessage} mine={mine} />}
       </div>
       {actions && <div className="gg-msg-actions-slot">{armed && actions.live && <MessageActionBar {...actions} />}</div>}
     </div>

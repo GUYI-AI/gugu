@@ -52,7 +52,14 @@
 .msg-time[data-inline] { position: absolute; right: 12px; bottom: 5px; }
 .msg-time:not([data-inline]) { display: flex; align-self: flex-end; margin-top: 2px; }
 /* 时间(和回复标记)在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */
-[data-message-reply-footer] { --gg-md-tail-room: calc(10px + var(--lh-caption) + 4px); }
+[data-star-slot] {
+  --msg-star-space: 24px;
+  --gg-md-tail-room: calc(10px + var(--msg-star-space));
+}
+@media (pointer: coarse) {
+  [data-star-slot] { --msg-star-space: 33px; }
+}
+[data-message-reply-footer] { --gg-md-tail-room: calc(10px + var(--lh-caption) + 4px + var(--msg-star-space, 0px)); }
 
 /* 组尾那条(或单独一条)的小尾巴,长在头像那一侧的下角(照 Telegram)。底色跟气泡走(inherit 到气泡的内联 background)。
    尾巴只画气泡外面那 8px 弯角,贴着气泡边、不与气泡重叠;那一角改成直角接上它。
@@ -115,7 +122,15 @@
   .gg-msg-actions > [data-action]:not([data-action="more"]) { display: none; }
 }
 
-/* Keep the shared small IconButton dimensions: its phone hit area extends to the touch control size. */
-[data-message-bubble-row] .gg-message-star {
-  background: var(--bg);
+/* Ordinary bubbles and cards both place the bookmark after their timestamp. The slot stays when empty. */
+.msg-card-time { display: inline-flex; align-items: center; gap: 4px; }
+.msg-star-slot { position: relative; flex: 0 0 calc(var(--msg-star-space) - 4px); width: calc(var(--msg-star-space) - 4px); }
+.msg-star-slot > button.gg-message-star {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  translate: 50% -50%;
+  background: transparent;
+  color: var(--message-star-fg);
 }
+.msg-star-slot .gg-message-star > svg { width: 14px; height: 14px; }

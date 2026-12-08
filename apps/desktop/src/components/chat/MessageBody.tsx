@@ -31,7 +31,7 @@ type MessageBodyProps = {
   compact: boolean
   isGroup: boolean
   senderName: string
-  /** Cards write their own time on their last row. */
+  /** Cards render their own timestamp and its actions. */
   time: ReactNode
   mention?: Pick<MentionRender, 'content' | 'mentionMarker'>
   memberProfiles?: Record<string, MemberProfileCardModel>
