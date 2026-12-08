@@ -121,12 +121,12 @@ export function ApprovalCard({
     <Button key="send" data-approval="deny-and-send" variant="primary" size={size} disabled={busy} onClick={sendNote}>
       {translate('composer.approvalDenyAndSend')}
     </Button>,
-  ] : options.map((o, index) => (
-    <Button key={o.optionId} ref={index === 0 ? primaryRef : undefined} data-approval="option" data-option-kind={o.kind}
-      variant={index === 0 ? 'primary' : mobile ? 'secondary' : 'ghost'}
+  ] : (mobile ? options : [...options].reverse()).map((o) => (
+    <Button key={o.optionId} ref={o === options[0] ? primaryRef : undefined} data-approval="option" data-option-kind={o.kind}
+      variant={o === options[0] ? 'primary' : mobile ? 'secondary' : 'ghost'}
       tone={mobile && o.kind.startsWith('reject_') ? 'destructive' : 'neutral'}
       size={size} disabled={busy} onClick={() => answer(o.optionId)}>
-      {o.label ?? o.name}{index === 0 && hint('↵')}
+      {o.label ?? o.name}{o === options[0] && hint('↵')}
     </Button>
   ));
 
@@ -152,11 +152,11 @@ export function ApprovalCard({
       )}
       <div className={styles.footer}>
         {refusal && (
-          <Textarea ref={noteRef} rows={1} size="sm" value={note} disabled={busy} className={styles.note}
+          <Textarea ref={noteRef} rows={1} size="sm" bare value={note} disabled={busy} className={styles.note}
             placeholder={translate('composer.approvalNotePlaceholder', { agent: agentName })}
             onChange={(event) => setNote(event.target.value)} onKeyDown={onNoteKeyDown} />
         )}
-        <div className={styles.answers}>{mobile ? answers : [...answers].reverse()}</div>
+        <div className={styles.answers}>{answers}</div>
       </div>
       {mobile && onStop && !noting && (
         <Button variant="ghost" size="base" onClick={onStop}>{translate('composer.stopGeneration')}</Button>

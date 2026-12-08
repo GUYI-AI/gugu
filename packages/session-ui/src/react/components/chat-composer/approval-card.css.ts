@@ -13,7 +13,7 @@ export const card = style({
 
 export const icon = style({ flexShrink: 0, width: '0.875rem', height: '0.875rem', color: vars.foregroundMuted });
 
-export const title = style({ flex: 1, minWidth: 0, overflowWrap: 'anywhere' });
+export const title = style({ flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontWeight: 500 });
 
 export const prose = style({ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
 
@@ -27,7 +27,8 @@ export const detail = style({
   overflowY: 'auto',
 });
 
-export const note = style({ flex: 1, minWidth: 0, minHeight: 0 });
+// The shared Textarea, bare and flush: the card's own edge is the field's edge.
+export const note = style({ flex: 1, minWidth: 0, minHeight: 0, maxHeight: '6rem', padding: '0.25rem 0', resize: 'none' });
 
 // Desktop: the note, then the answers on its right. Phone: everything stacked, full width.
 export const footer = style({
