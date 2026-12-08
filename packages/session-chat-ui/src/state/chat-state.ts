@@ -88,6 +88,13 @@ export type ChatSessionState = {
   setPendingMessages(messages: readonly PendingPrompt[]): void;
   setTerminals(terminals: readonly TerminalState[]): void;
   setGenerating(generating: boolean): void;
+  /**
+   * The host's one word for whether the turn it draws next is still starting, and at which phase: its agent's lifecycle
+   * is not working yet. The live line reads it once no input copy carries the phase (the turn holds the input), as the
+   * host's composer reads the same value (gugu-dev#2316). null when it is not starting; a host that never says leaves it
+   * null.
+   */
+  setTurnStarting(starting: PendingPrompt['starting'] | null): void;
   /** 写这条会话此刻的状态；null = 没有条件要说。 */
   setCondition(condition: SessionCondition | null): void;
   /**
@@ -120,6 +127,8 @@ export type ChatSessionSnapshot = {
    * 「跑完了没」—— 跑完之前没有哪一段算最终回复,也就没有哪一段该有复制按钮。
    */
   readonly generating: boolean;
+  /** See `setTurnStarting`. */
+  readonly turnStarting: PendingPrompt['starting'] | null;
   /**
    * 这条会话此刻的状态（引擎没装 / 要登录 / 连接断了 …），没有就是 null。
    * 由宿主写；转录把它画成列表末尾的一行。❌ 它不是历史，见 `SessionConditionItem` 抬头。
@@ -344,6 +353,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
   });
   const [pendingMessages, setPendingMessages] = createSignal<readonly PendingPrompt[]>([]);
   const [generating, setGenerating] = createSignal(false);
+  const [turnStarting, setTurnStarting] = createSignal<PendingPrompt['starting'] | null>(null);
   const [condition, setCondition] = createSignal<SessionCondition | null>(null);
   // 宿主每来一条消息都会重算一遍花名册;内容没变就别惊动转录(那会重排最后一档)。
   const [backgroundTasks, setBackgroundTasks] = createSignal<BackgroundTasks>(NO_BACKGROUND_TASKS, {
@@ -378,6 +388,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     get generating() {
       return generating();
     },
+    get turnStarting() { return turnStarting(); },
     get condition() {
       return condition();
     },
@@ -401,6 +412,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     setPendingMessages,
     setNativePublicationFailures: ids => setNativePublicationFailures(new Set(ids)),
     setGenerating,
+    setTurnStarting,
     setCondition,
     setBackgroundTasks,
     setDeliveredMessages,
