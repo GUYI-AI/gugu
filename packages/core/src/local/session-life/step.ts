@@ -246,13 +246,17 @@ function resumeDormantOwner(state: Extract<Life, { kind: 'dormant' }>, event: Ex
     : [restored, [{ e: 'write-hold', hold: hold.prior }]]
 }
 
+/** A dormant session given a turn, or told to start. */
+function wakeDormant(state: Extract<Life, { kind: 'dormant' }>, event: Extract<RowlessEvent, { k: 'deliver' | 'start' }>, q: PendingView, ctx: StepContext): Transition {
+  if (state.hold?.reason === 'sign-out') return event.k === 'deliver' ? unchanged(state) : protocol(state, event)
+  // A stop that reached the host before the creation turn it was pressed on holds that turn too.
+  if (event.k === 'deliver' && event.creation && state.hold?.reason === 'user-stop') return holdAt(state, { reason: 'user-stop', barrier: maxSeq(q) })
+  return start(ctx, event.k === 'start' || state.hold !== null)
+}
+
 function stepDormant(state: Extract<Life, { kind: 'dormant' }>, event: RowlessEvent, q: PendingView, ctx: StepContext): Transition {
   switch (event.k) {
-    case 'deliver': case 'start':
-      if (state.hold?.reason === 'sign-out') return event.k === 'deliver' ? unchanged(state) : protocol(state, event)
-      // A stop that reached the host before the creation turn it was pressed on holds that turn too.
-      if (event.k === 'deliver' && event.creation && state.hold?.reason === 'user-stop') return holdAt(state, { reason: 'user-stop', barrier: maxSeq(q) })
-      return start(ctx, event.k === 'start' || state.hold !== null)
+    case 'deliver': case 'start': return wakeDormant(state, event, q, ctx)
     case 'interrupt': return interruptIdle(state, event, q)
     case 'signed-in': return resumeDormantOwner(state, event, q, ctx)
     case 'fault': return faulted(state, event, q)
