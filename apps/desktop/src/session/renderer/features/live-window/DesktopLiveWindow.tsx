@@ -1,34 +1,41 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { IconButton } from '@/components/ui/IconButton';
-import { Maximize2, Minimize2, ExternalLink, X } from '@/lib/icons';
+import { PanelRightOpen } from '@/lib/icons';
 import { fitLiveWindow } from './geometry';
 import type { LiveWindowAction, LiveWindowPresentation, LiveWindowSource } from './types';
 import { useLiveWindowLabels } from './desktop-labels';
 import { LiveWindowDisconnected } from './LiveWindowHeaderIcon';
 
-export function DesktopLiveWindow({ source, sources = [source], state, connected = true, dispatch, children }: {
+const DEFAULT_WIDTH = 240, MIN_WIDTH = 160, GAP = 16;
+const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
+type Corner = typeof CORNERS[number];
+type Gesture = { corner: Corner | null; x: number; y: number; left: number; top: number; width: number; height: number; moved: boolean };
+
+export function DesktopLiveWindow({ source, sources = [source], state, connected = true, dispatch, openTab, children }: {
   source: LiveWindowSource & { picture: ReactNode }; state: LiveWindowPresentation;
   sources?: readonly LiveWindowSource[];
   connected?: boolean;
-  dispatch(action: LiveWindowAction): void; children?: ReactNode;
+  dispatch(action: LiveWindowAction): void;
+  /** Bring the source's own tab forward beside the chat. */
+  openTab?(): void;
+  children?: ReactNode;
 }) {
   const t = useLiveWindowLabels(), root = useRef<HTMLDivElement>(null);
   const [bounds, setBounds] = useState({ width: 0, composerTop: 0 });
-  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
-  const enlarged = state.mode === 'enlarged';
+  const gesture = useRef<Gesture | null>(null);
   const switchSources = sources.some(item => item.kind === 'browser') && sources.some(item => item.kind === 'computer');
   const sourceTabsHeight = switchSources ? 32 : 0;
-  const toolbarHeight = enlarged ? 40 : 0;
-  // Keep the composer reachable while the enlarged picture overlaps the transcript.
-  const fit = fitLiveWindow(source.size, {
-    width: enlarged ? Math.min(640, bounds.width * .55) : Math.min(240, bounds.width - 32),
-    height: bounds.composerTop - 32 - toolbarHeight - sourceTabsHeight,
-  });
+  // The picture keeps the source's aspect ratio at any size; the person sets the width by dragging a corner.
+  const room = { width: bounds.width - 2 * GAP, height: bounds.composerTop - 2 * GAP - sourceTabsHeight };
+  const fit = fitLiveWindow(source.size, { width: Math.min(state.small.width ?? DEFAULT_WIDTH, room.width), height: room.height });
   const width = fit?.width ?? 0, height = fit?.height ?? 0;
-  const left = enlarged ? bounds.width - width - 16 : state.small.x === undefined
-    ? bounds.width - width - 16 : state.small.x * Math.max(0, bounds.width - width - 32) + 16;
-  const top = enlarged ? 16 : state.small.y === undefined
-    ? Math.max(16, bounds.composerTop - height - sourceTabsHeight - 16) : state.small.y * Math.max(0, bounds.composerTop - height - sourceTabsHeight - 32) + 16;
+  // Position is stored as a share of the free space, so the window stays put when the chat resizes.
+  const freeX = (w: number) => Math.max(0, bounds.width - w - 2 * GAP);
+  const freeY = (h: number) => Math.max(0, bounds.composerTop - h - sourceTabsHeight - 2 * GAP);
+  const share = (offset: number, free: number) => (offset - GAP) / Math.max(1, free);
+  const left = state.small.x === undefined ? bounds.width - width - GAP : state.small.x * freeX(width) + GAP;
+  const top = state.small.y === undefined
+    ? Math.max(GAP, bounds.composerTop - height - sourceTabsHeight - GAP) : state.small.y * freeY(height) + GAP;
   useLayoutEffect(() => {
     const element = root.current; if (!element) return;
     const body = element.closest('[data-live-window-conversation]');
@@ -47,37 +54,47 @@ export function DesktopLiveWindow({ source, sources = [source], state, connected
     const discover = new MutationObserver(measure); if (body) discover.observe(body, { childList: true, subtree: true });
     measure(); return () => { observer.disconnect(); discover.disconnect(); };
   }, []);
+  const begin = (corner: Corner | null) => (event: PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return;
+    event.preventDefault(); event.stopPropagation();
+    gesture.current = { corner, x: event.clientX, y: event.clientY, left, top, width, height, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
   const move = (event: PointerEvent<HTMLElement>) => {
-    const start = drag.current; if (!start || !fit) return;
+    const start = gesture.current; if (!start || !fit) return;
     const dx = event.clientX - start.x, dy = event.clientY - start.y;
     if (Math.hypot(dx, dy) < 4 && !start.moved) return;
     start.moved = true;
-    dispatch({ type: 'position', small: { corner: 'bottom-right',
-      x: (start.left + dx - 16) / Math.max(1, bounds.width - width - 32),
-      y: (start.top + dy - 16) / Math.max(1, bounds.composerTop - height - sourceTabsHeight - 32) } });
+    if (!start.corner) {
+      dispatch({ type: 'position', small: { ...state.small, x: share(start.left + dx, freeX(width)), y: share(start.top + dy, freeY(height)) } });
+      return;
+    }
+    // Follow whichever axis the pointer pulled further, keep the aspect ratio, and hold the opposite corner still.
+    const aspect = start.width / start.height, west = start.corner.endsWith('left'), north = start.corner.startsWith('top');
+    const pulled = Math.max(start.width + (west ? -dx : dx), (start.height + (north ? -dy : dy)) * aspect);
+    const max = Math.min(room.width, room.height * aspect);
+    const w = Math.max(Math.min(MIN_WIDTH, max), Math.min(max, pulled)), h = w / aspect;
+    const nextLeft = west ? start.left + start.width - w : start.left, nextTop = north ? start.top + start.height - h : start.top;
+    dispatch({ type: 'position', small: { ...state.small, width: w, x: share(nextLeft, freeX(w)), y: share(nextTop, freeY(h)) } });
   };
+  const end = () => { gesture.current = null; };
+  const handlers = { onPointerMove: move, onPointerUp: end, onPointerCancel: end };
   return <div ref={root} className="pointer-events-none absolute inset-0 z-10" data-live-window-layer>
     {children}
     {fit && <section data-live-window={state.mode} data-source-kind={source.kind}
-      className="group pointer-events-auto absolute overflow-hidden rounded-xl border border-border bg-background-1 shadow-lg"
-      style={{ left, top, width, height: height + toolbarHeight + sourceTabsHeight, touchAction: enlarged ? undefined : 'none' }}
-      onPointerDown={event => {
-        if (enlarged || (event.target as HTMLElement).closest('button')) return;
-        drag.current = { x: event.clientX, y: event.clientY, left, top, moved: false }; event.currentTarget.setPointerCapture(event.pointerId);
-      }} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-      {enlarged && <div className="flex h-10 items-center justify-end gap-1 px-1">
-        <IconButton size="sm" aria-label={t('minimize')} onClick={() => dispatch({ type: 'minimize' })}><Minimize2 /></IconButton>
-        <IconButton size="sm" aria-label={t('tab')} onClick={() => dispatch({ type: 'show-tab' })}><ExternalLink /></IconButton>
-      </div>}
+      className="group pointer-events-auto absolute cursor-grab overflow-hidden rounded-xl border border-border bg-background-1 shadow-lg"
+      style={{ left, top, width, height: height + sourceTabsHeight, touchAction: 'none' }} onPointerDown={begin(null)} {...handlers}>
       {switchSources && <div role="tablist" aria-label={t('sources')} className="flex h-8 items-center justify-center gap-4 text-xs text-muted-foreground">
         {sources.map(item => <button key={item.id} type="button" role="tab" aria-selected={item.id === source.id}
           className="cursor-pointer aria-selected:text-foreground" onClick={() => dispatch({ type: 'select-source', sourceId: item.id })}>{t(item.kind === 'browser' ? 'web' : 'computer')}</button>)}
       </div>}
-      <div data-live-window-picture className="relative" style={{ width, height, pointerEvents: connected && enlarged ? 'auto' : 'none' }}>{source.picture}<LiveWindowDisconnected connected={connected} /></div>
-      {!enlarged && <div className="pointer-events-none invisible absolute inset-0 opacity-0 group-hover:visible group-hover:opacity-100">
-        <IconButton size="sm" aria-label={t('closeSmall')} className="pointer-events-auto absolute right-1 top-1 bg-background-1/70" onClick={() => dispatch({ type: 'close-small' })}><X /></IconButton>
-        <IconButton size="lg" shape="pill" aria-label={t('enlarge')} className="pointer-events-auto absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-background-1/80 shadow-sm" onClick={() => dispatch({ type: 'enlarge' })}><Maximize2 /></IconButton>
-      </div>}
+      {/* A picture to watch: the person operates the source in its own tab ("Open in sidebar"). */}
+      <div data-live-window-picture className="pointer-events-none relative" style={{ width, height }}>{source.picture}<LiveWindowDisconnected connected={connected} /></div>
+      {openTab && <IconButton size="sm" aria-label={t('sidebar')} onClick={openTab} style={{ top: sourceTabsHeight + 4 }}
+        className="invisible absolute right-1 bg-background-1/70 opacity-0 group-hover:visible group-hover:opacity-100"><PanelRightOpen /></IconButton>}
+      {CORNERS.map(corner => <div key={corner} data-live-window-resize={corner}
+        className={`absolute size-3.5 ${corner.startsWith('top') ? 'top-0' : 'bottom-0'} ${corner.endsWith('left') ? 'left-0' : 'right-0'} ${corner === 'top-left' || corner === 'bottom-right' ? 'cursor-nwse-resize' : 'cursor-nesw-resize'}`}
+        onPointerDown={begin(corner)} {...handlers} />)}
     </section>}
   </div>;
 }

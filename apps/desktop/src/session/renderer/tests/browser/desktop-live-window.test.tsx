@@ -11,46 +11,88 @@ import { loadChatUi } from '@renderer/lib/chat/chat-transcript';
 
 let root: Root | null = null, host: HTMLDivElement | null = null;
 afterEach(() => { root?.unmount(); host?.remove(); root = null; host = null; });
-it('only reveals desktop controls on hover, keeps the full portrait source, and requires its enlarge button', async () => {
+// CDP takes top-page coordinates; Vitest renders this test in an iframe.
+const topPage = (x: number, y: number) => {
+  for (let frameWindow: Window = window; frameWindow.frameElement; frameWindow = frameWindow.parent) {
+    const frame = frameWindow.frameElement as HTMLElement, outer = frame.getBoundingClientRect(), factor = outer.width / frame.offsetWidth;
+    x = outer.left + (frame.clientLeft + x) * factor; y = outer.top + (frame.clientTop + y) * factor;
+  }
+  return { x, y };
+};
+const mouse = async (type: 'mouseMoved' | 'mousePressed' | 'mouseReleased', x: number, y: number) =>
+  cdp().send('Input.dispatchMouseEvent', { type, ...topPage(x, y), button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+const drag = async (from: { x: number; y: number }, dx: number, dy: number) => {
+  await mouse('mouseMoved', from.x, from.y); await mouse('mousePressed', from.x, from.y);
+  for (let step = 1; step <= 4; step++) await mouse('mouseMoved', from.x + dx * step / 4, from.y + dy * step / 4);
+  await mouse('mouseReleased', from.x + dx, from.y + dy);
+};
+
+it('keeps the small window read-only, resizes it proportionally from its corners, moves it from anywhere else and opens the source in the sidebar', async () => {
   await page.viewport(1440, 960);
   const model = new LiveWindowModel('desktop');
   const context = { conversationId: 'chat', deviceId: 'device', sessionId: 'session', agentId: 'agent', privateAgentChat: true, shown: true };
   const source = { ...context, id: 'screen', kind: 'computer' as const, title: 'Actual portrait window', size: { width: 723, height: 960 }, status: 'operating' as const };
   model.activate(context); model.observe(context, [source]);
-  const input = vi.fn();
+  const input = vi.fn(), openTab = vi.fn();
   function Harness() {
     const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot);
-    return <DesktopLiveWindow source={{ ...source, picture: <button style={{ width: '100%', height: '100%' }} onClick={input}>Picture</button> }} state={snapshot.presentation!} dispatch={action => model.dispatch(action)} />;
+    return <DesktopLiveWindow source={{ ...source, picture: <button style={{ width: '100%', height: '100%' }} onClick={input}>Picture</button> }}
+      state={snapshot.presentation!} dispatch={action => model.dispatch(action)} openTab={openTab} />;
   }
   host = document.createElement('div'); host.className = 'gugu-skin emlight'; host.style.cssText = 'position:relative;width:1000px;height:800px';
   document.body.append(host); root = createRoot(host); root.render(<Harness />);
   await vi.waitFor(() => expect(host!.querySelector('[data-live-window-picture]')?.getBoundingClientRect().width ?? 0).toBeGreaterThan(0));
   const picture = () => host!.querySelector<HTMLElement>('[data-live-window-picture]')!;
+  const window = () => host!.querySelector<HTMLElement>('[data-live-window]')!.getBoundingClientRect();
   // Chromium lays out fractional CSS pixels on a 1/64 px grid. Reject a visible distortion, not that rounding.
   const proportional = () => {
     const box = picture().getBoundingClientRect();
     expect(Math.abs(box.width - box.height * 723 / 960)).toBeLessThan(1 / 32);
   };
   proportional();
-  const small = host.querySelector<HTMLElement>('[data-live-window="floating"]')!;
+  expect(window().width).toBe(240);
+  expect(host.querySelector('button[aria-label="Enlarge"],button[aria-label="放大"]')).toBeNull();
+  const sidebar = host.querySelector<HTMLButtonElement>('button[aria-label="Open in sidebar"],button[aria-label="在侧边栏打开"]')!;
   await cdp().send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
-  const enlarge = host.querySelector<HTMLButtonElement>('button[aria-label="Enlarge"],button[aria-label="放大"]')!;
-  expect(getComputedStyle(enlarge.parentElement!).visibility).toBe('hidden');
-  await page.elementLocator(small).hover();
-  expect(getComputedStyle(enlarge.parentElement!).visibility).toBe('visible');
-  await page.elementLocator(picture()).click({ position: { x: 10, y: 10 }, force: true });
-  expect(input).not.toHaveBeenCalled(); expect(model.getSnapshot().presentation?.mode).toBe('floating');
-  await page.elementLocator(enlarge).click();
-  await vi.waitFor(() => expect(model.getSnapshot().presentation?.mode).toBe('enlarged'));
+  expect(getComputedStyle(sidebar).visibility).toBe('hidden');
+  await page.elementLocator(host.querySelector('[data-live-window]')!).hover();
+  expect(getComputedStyle(sidebar).visibility).toBe('visible');
+  // A click on the picture does not reach the source.
+  const at = window();
+  await mouse('mouseMoved', at.left + 80, at.top + 150); await mouse('mousePressed', at.left + 80, at.top + 150); await mouse('mouseReleased', at.left + 80, at.top + 150);
+  expect(input).not.toHaveBeenCalled();
+  await page.elementLocator(sidebar).click();
+  expect(openTab).toHaveBeenCalledTimes(1);
+  expect(model.getSnapshot().presentation?.mode).toBe('floating');
+
+  // Top-left corner: grows up and left, the bottom-right corner stays where it was.
+  const before = window();
+  await drag({ x: before.left + 3, y: before.top + 3 }, -120, -40);
+  await vi.waitFor(() => expect(window().width).toBeGreaterThan(before.width + 100));
   proportional();
-  await page.elementLocator(host.querySelector<HTMLButtonElement>('button:not([aria-label])')!).click();
-  expect(input).toHaveBeenCalledTimes(1);
-  model.dispatch({ type: 'composer-focus' });
-  await vi.waitFor(() => expect(host!.querySelector('[data-live-window="floating"]')).not.toBeNull());
+  expect(Math.abs(window().right - before.right)).toBeLessThan(1);
+  expect(Math.abs(window().bottom - before.bottom)).toBeLessThan(1);
+  // Far past the minimum: it stops at its smallest size, still proportional.
+  const grown = window();
+  await drag({ x: grown.right - 3, y: grown.bottom - 3 }, -600, -600);
+  await vi.waitFor(() => expect(window().width).toBe(160));
   proportional();
+  // Far past the room: it stops inside the conversation, above the composer.
+  const shrunk = window();
+  await drag({ x: shrunk.left + 3, y: shrunk.top + 3 }, -2000, -2000);
+  await vi.waitFor(() => expect(window().height).toBeGreaterThan(600));
+  proportional();
+  expect(window().top).toBeGreaterThanOrEqual(host.getBoundingClientRect().top + 15);
+  expect(window().left).toBeGreaterThanOrEqual(host.getBoundingClientRect().left + 15);
+  // Dragging the middle of the picture moves the window without resizing it.
+  const placed = window();
+  await drag({ x: placed.left + placed.width / 2, y: placed.top + placed.height / 2 }, 30, 20);
+  await vi.waitFor(() => expect(window().left).toBeGreaterThan(placed.left + 1));
+  expect(window().width).toBe(placed.width);
+  expect(input).not.toHaveBeenCalled();
 });
 
-it('keeps top Browser and Computer tabs in the small and enlarged picture', async () => {
+it('keeps top Browser and Computer tabs in the small picture', async () => {
   await page.viewport(1440, 960);
   const model = new LiveWindowModel('desktop');
   const context = { conversationId: 'chat', deviceId: 'device', sessionId: 'session', agentId: 'agent', privateAgentChat: true, shown: true };
@@ -68,8 +110,6 @@ it('keeps top Browser and Computer tabs in the small and enlarged picture', asyn
   document.body.append(host); root = createRoot(host); root.render(<Harness />);
   await vi.waitFor(() => expect(host!.querySelector('[data-live-window-picture]')).not.toBeNull());
   expect(host.querySelectorAll('[role="tab"]')).toHaveLength(2);
-  model.dispatch({ type: 'enlarge' });
-  await vi.waitFor(() => expect(host!.querySelectorAll('[role="tab"]')).toHaveLength(2));
   const tabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   expect(tabs.map(tab => tab.textContent)).toEqual(expect.arrayContaining([expect.stringMatching(/^(Browser|浏览器)$/), expect.stringMatching(/^(Computer|电脑)$/)]));
   for (const tab of tabs) {

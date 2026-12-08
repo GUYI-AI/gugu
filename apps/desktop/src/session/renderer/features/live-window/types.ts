@@ -32,7 +32,8 @@ export interface LiveWindowPresentation {
   selectedSourceId: string | null;
   controlsRevealed: boolean;
   orientation?: 'portrait' | 'landscape';
-  small: { corner: LiveWindowCorner; x?: number; y?: number };
+  /** Desktop: the person's chosen width; the height follows the source's aspect ratio. */
+  small: { corner: LiveWindowCorner; x?: number; y?: number; width?: number };
   dock: { edge: 'left' | 'right'; ratio: number };
   dismissedSourceIds: readonly string[];
 }
@@ -54,9 +55,6 @@ export type LiveWindowAction =
   | { type: 'set-orientation'; orientation: 'portrait' | 'landscape' }
   | { type: 'enlarge' }
   | { type: 'minimize' }
-  | { type: 'composer-focus' }
-  | { type: 'show-tab' }
-  | { type: 'close-small' }
   | { type: 'close' }
   | { type: 'show-from-tool'; kind?: LiveWindowKind }
   | { type: 'select-source'; sourceId: string }
