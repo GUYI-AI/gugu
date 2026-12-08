@@ -222,8 +222,9 @@ img.details-picture { object-fit: contain; }
 .crumb-terminal:disabled, .folder-terminal:disabled { color: var(--em-foreground-muted); cursor: not-allowed; }
 @container (max-width: 600px) { .crumbs-note:not(.crumbs-read-only) { display: none; } }
 .folder-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
-/* A long machine name gives way too, so a row with its terminal button still shows the folder's name and icon. */
-.folder-machine { flex: 0 1 auto; max-width: 10em; overflow: hidden; text-overflow: ellipsis; }
+/* A row with its terminal button is short of room: the folder's name keeps its width, and its machine and path give way. */
+.file:has(> .folder-terminal) > .file-open { grid-template-columns: 16px auto minmax(0, 1fr); }
+.folder-machine { flex: 0 1 auto; min-width: 0; max-width: 10em; overflow: hidden; text-overflow: ellipsis; }
 /* A 24×24 icon, 8px before the path's first folder (design review 12-06). */
 .back { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-inline-end: 6px; padding: 0; border: 0; background: none; color: var(--em-foreground-muted); font-size: inherit; }
 .back + .crumb { padding-left: 0; }
