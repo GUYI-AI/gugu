@@ -150,6 +150,8 @@ const MATRIX: Row[] = [
   // before (the link drew with no href and clicked to nothing); now it opens the way the same path without a scheme does.
   { id: 'file-url-cjk', md: '[原型-v7.8-逐条回放.html](file:///Users/apple/Documents/gugu/A2A%E6%8A%98%E5%8F%A0-%E5%8E%9F%E5%9E%8B-20261106/%E5%8E%9F%E5%9E%8B-v7.8-%E9%80%90%E6%9D%A1%E5%9B%9E%E6%94%BE.html)' },
   { id: 'file-url-other-host', md: '[share](file://nas/share/a.md)' },
+  // What editors and `pathlib.as_uri()` write: every reserved character escaped, a drive's colon too.
+  { id: 'file-url-escaped', md: '[escaped](file:///c%3A/Users/me/a%2Cb.md?x=1)' },
   { id: 'https', md: '[http ctrl](https://example.com)' },
   { id: 'rel-dotdot-escape', md: '[escape](../outside/a.md)' },
   // 裸文本(没有 [label](target) 语法)— 是否根本不渲染为锚点?
@@ -242,6 +244,7 @@ describe('link-sim', () => {
     expect(opened.map((o) => o.path)).toContain('/Users/apple/Documents/gugu/A2A折叠-原型-20261106/原型-v7.8-逐条回放.html')
     // One naming another computer is not a path here.
     expect(byId.get('file-url-other-host')?.classification).toBe('external')
+    expect(opened.map((o) => o.path)).toContain('c:/Users/me/a,b.md')
   })
 
   it('says a link whose address the sanitizer removed cannot be opened, instead of dropping its click', async () => {

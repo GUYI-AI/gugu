@@ -145,13 +145,16 @@ export function classifyFileLink(href: string): FileLinkClassification {
   const groupFile = parseGroupFileLink(candidate)
   if (groupFile) return { kind: 'group-file', ...groupFile }
 
-  const local = candidate.replace(LOCAL_FILE_URL, '')
+  const fileUrl = LOCAL_FILE_URL.test(candidate)
+  // A file URL's query is not part of the path it names.
+  const local = fileUrl ? candidate.replace(LOCAL_FILE_URL, '').replace(/\?[^#]*/, '') : candidate
   const { path: raw, at } = workspacePlace(local)
   const placed = at && Object.keys(at).length > 0 ? { at } : {}
   let path = raw
   try {
-    // 先还原原文里的 %23，再解码一次，保留 %25 解码后产生的字面 %23。
-    path = decodeURI(raw.replace(/%23/gi, '#'))
+    // A file URL is a URL: every escape in a name is decoded (`c%3A`, `a%2Cb.md`, as editors and `as_uri()` write them).
+    // A bare path only has what markdown escaped: 先还原原文里的 %23，再解码一次，保留 %25 解码后产生的字面 %23。
+    path = fileUrl ? raw.split('/').map(decodeURIComponent).join('/') : decodeURI(raw.replace(/%23/gi, '#'))
   } catch {
     // A literal '%' is valid in a filesystem name; preserve malformed URI text as a path.
   }
