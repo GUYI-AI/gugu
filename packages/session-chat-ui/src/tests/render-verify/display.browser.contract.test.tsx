@@ -116,6 +116,8 @@ function scenarioOf(family: (typeof FAMILIES)[number], path: Letter[], variant: 
 }
 
 it('display messages × timing: representative strings of every family, every painted frame', { timeout: 2_700_000 }, async () => {
+  const code = await (commands as unknown as { rvProvenance: () => Promise<{ line: string }> }).rvProvenance();
+  console.warn(code.line);
   const findings: Finding[] = [];
   let scenarios = 0;
   for (const family of FAMILIES) {
@@ -135,8 +137,8 @@ it('display messages × timing: representative strings of every family, every pa
   }
   const byRule = new Map<string, Finding[]>();
   for (const f of findings) byRule.set(f.rule, [...(byRule.get(f.rule) ?? []), f]);
-  await commands.writeFile('.report/display-browser.json', JSON.stringify({ at: new Date().toISOString(), scenarios, findings, trace }, null, 2));
-  console.warn(`[render-verify display browser] ${scenarios} scenarios, ${findings.length} findings (.report/display-browser.json)`);
+  await commands.writeFile('.report/display-browser.json', JSON.stringify({ code: code.line, at: new Date().toISOString(), scenarios, findings, trace }, null, 2));
+  console.warn(`${code.line}\n[render-verify display browser] ${scenarios} scenarios, ${findings.length} findings (.report/display-browser.json)`);
   for (const [rule, list] of byRule) console.warn(`  ${rule}: ${list.length}× — e.g. ${list[0]!.scenario} @ step ${list[0]!.step}: ${list[0]!.detail}`);
   expect(scenarios).toBeGreaterThan(0);
 });

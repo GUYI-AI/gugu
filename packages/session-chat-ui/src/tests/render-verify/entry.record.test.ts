@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import type { TranscriptTurn } from '@session-chat/model';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { createSessionTimeline } from '../../../../session-core/src/session-record/timeline';
+import { provenance } from './provenance';
 import { decodeRecord, handFedSource, timelineOptions, type Harness } from '../../../../session-core/tooling/render-verify/record-ops';
 
 const DIR = process.env.RV_ENTRY_DIR;
@@ -38,6 +39,8 @@ function shapeOf(turn: TranscriptTurn): Shape[] {
 }
 
 describe.skipIf(!DIR)('render-verify entry layer: record side', () => {
+  const code = DIR ? provenance() : undefined;
+  if (code) console.warn(code.line);
   for (const harness of ['claude', 'codex'] as Harness[]) {
     const dir = DIR ? join(DIR, harness) : '';
     const files = dir && existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.jsonl')) : [];
@@ -57,7 +60,7 @@ describe.skipIf(!DIR)('render-verify entry layer: record side', () => {
             attachments: items.reduce((n, s) => n + (s.attachments ?? 0), 0), userLinesWithClientId: items.filter((s) => s.native).length };
         });
         mkdirSync('.report', { recursive: true });
-        writeFileSync(`.report/entry-record-${harness}-${file}.json`, JSON.stringify({ harness, file, turns: shapes.length, facts, shapes }, null, 2));
+        writeFileSync(`.report/entry-record-${harness}-${file}.json`, JSON.stringify({ code: code?.line, harness, file, turns: shapes.length, facts, shapes }, null, 2));
         console.warn(`[render-verify entry] ${harness} ${file}: ${shapes.length} turns`);
         for (const f of facts.filter((f) => f.inserts)) console.warn(`  ${f.turn}: ${f.inserts} inserted, ${f.insertsAfterLastWords} written after the turn's last words; ${f.attachments} attachments; ${f.userLinesWithClientId} with a client id`);
         expect(turns.length).toBeGreaterThan(0);

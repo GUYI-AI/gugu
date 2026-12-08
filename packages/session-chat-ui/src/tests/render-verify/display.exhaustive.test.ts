@@ -6,12 +6,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { TranscriptTurn } from '@session-chat/model';
 import { describe, expect, it } from 'vitest';
+import { provenance } from './provenance';
 import { approvals, CHANGES, closeReason, FAMILIES, interleavings, judge, LETTER_NOTE, sends, stages, World, type Seen, type Variant } from './exhaustive-world';
 
 /** Findings are kept apart by the record's shape (a harness's): what one shape breaks another may not. */
 const recordShape = (v: Variant) => (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
 
 describe('render-verify: display messages × timing, exhaustive', () => {
+  const code = provenance();
+  console.warn(code.line);
   for (const family of FAMILIES) {
     it(family.name, { timeout: 600_000 }, async () => {
       const paths = interleavings(family.lanes).filter(family.legal).map((p) => [...p, ...family.tail]);
@@ -66,7 +69,7 @@ describe('render-verify: display messages × timing, exhaustive', () => {
         }
       }
       const ms = performance.now() - started;
-      const report = { family: family.name, letters: LETTER_NOTE, strings: paths.length * family.variants.length, steps, msPerStep: +(ms / steps).toFixed(2),
+      const report = { code: code.line, family: family.name, letters: LETTER_NOTE, strings: paths.length * family.variants.length, steps, msPerStep: +(ms / steps).toFixed(2),
         violations: Object.fromEntries([...byRule].map(([rule, v]) => [rule, v])) };
       mkdirSync('.report', { recursive: true });
       writeFileSync(`.report/exhaustive-${family.name.replace(/\W+/g, '-')}.json`, JSON.stringify(report, null, 2));
