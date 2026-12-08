@@ -1,6 +1,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
-import { STORED_PICTURE_SIZES } from '@gugu/core/shared/ui/fileLinkLines';
+// Relative, not `@gugu/core`: the Hermes adapter runs this file under plain node, where only relative imports resolve.
+import { STORED_PICTURE_SIZES } from '../../../core/src/shared/ui/fileLinkLines.ts';
 import type { TurnAnnotation } from './models/turn-annotations';
 import { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent } from './native-prompt-key.ts';
 
