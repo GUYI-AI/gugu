@@ -8,7 +8,7 @@
  * 读的是计算值、行**里面**的矩形,以及展开后的量高 === 真实 DOM。选择器落空时键缺席 → undefined(响亮的失败)。
  */
 import { ROW_H } from '@session-chat/components/engine/row-metrics'
-import { mermaidError, mermaidPlaceholder } from '@session-chat/components/rows/markdown/mermaid/mermaid.css'
+import '@gugu/session-shared/markdown.css'
 import { FILE_ROW } from '@gugu/session-shared/file-row'
 import { messageUnitDef } from '@session-chat/components/rows/message/message.def'
 import { DETAIL_PAD_Y } from '@session-chat/components/rows/turn-outcome/turn-outcome.css'
@@ -114,22 +114,25 @@ describe('the turn outcome in the master\'s tiers (#7333 chrome)', () => {
     expect(read.selectable).toBe(1)
   })
 
-  it('mermaid\'s placeholder and error sentences are chrome text, 14/20 (read on spans with their classes, in a themed row)', async () => {
+  it('mermaid\'s placeholder and error sentences are chrome text, 14/20 (read on the notes of a transcript diagram box, in a themed row)', async () => {
     const reading = await renderAndMeasureUnit(turnOutcomeUnitDef, cancelled, makeContractCtx({ width: 640 }), (host) => {
       const read: Record<string, number> = {}
-      for (const [key, className] of [['placeholder', mermaidPlaceholder], ['error', mermaidError]] as const) {
-        const probe = Object.assign(document.createElement('span'), { className, textContent: '图表' })
-        host.append(probe)
-        const style = getComputedStyle(probe)
+      for (const [key, failed] of [['placeholder', false], ['error', true]] as const) {
+        const body = Object.assign(document.createElement('div'), { className: 'gg-md gg-md--compact gg-md--transcript' })
+        body.innerHTML = `<div class="gg-md-figure gg-md-mermaid"${failed ? ' data-failed' : ''}><span class="gg-md-figure-note">图表</span></div>`
+        host.append(body)
+        const style = getComputedStyle(body.querySelector('.gg-md-figure-note')!)
         read[`${key}:size`] = px(style.fontSize)
         read[`${key}:leading`] = Math.round(px(style.lineHeight))
-        probe.remove()
+        read[`${key}:error`] = Number(style.color === getComputedStyle(Object.assign(body.appendChild(document.createElement('i')), { style: 'color:var(--chat-fg-error)' })).color)
+        body.remove()
       }
       return read
     }, actions)
     for (const key of ['placeholder', 'error']) {
       expect({ size: reading.inspected[`${key}:size`], leading: reading.inspected[`${key}:leading`] }, key).toEqual(COMPACT)
     }
+    expect([reading.inspected['placeholder:error'], reading.inspected['error:error']], 'only the error sentence is in the error colour').toEqual([0, 1])
   })
 })
 
