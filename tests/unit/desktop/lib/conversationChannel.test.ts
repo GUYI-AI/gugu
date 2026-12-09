@@ -49,9 +49,15 @@ function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async
     eventsSince: vi.fn(since),
     read: vi.fn(), room: vi.fn(), failed: vi.fn(),
     wake: (listener: () => void) => { wakes.add(listener); return () => { wakes.delete(listener) } },
+    answered: (topic: string, listener: () => void) => { waves.set(listener, topic); return () => { waves.delete(listener) } },
   }
+  // The registry's join answer is a wave of one answered (@@@wave): the channel standing reaches the conversation that way.
+  const waves = new Map<() => void, string>()
+  const join = bus.subscribed
+  const answer = (topic: string) => { for (const [listener, held] of [...waves]) if (held === topic) listener() }
+  bus.subscribed = () => { join(); answer(`chat:${CHAT}`) }
   const { stop, reopen } = attachConversationChannel(CHAT, B, bus.port, ports)
-  return { bus, ports, landed, stop, reopen, wake: () => { for (const listener of wakes) listener() }, wakes,
+  return { bus, ports, landed, stop, reopen, wake: () => { for (const listener of wakes) listener() }, wakes, waves, join, answer,
     emit: (event: string, payload: unknown) => bus.emit(`chat:${CHAT}`, event, payload) }
 }
 
@@ -149,6 +155,18 @@ describe('a conversation\'s channel', () => {
     expect(r.landed.map(span => span.evs)).toEqual([[6], [7]])
   })
 
+  // The list's two moments, not triggers of its own: a join answer alone reads nothing; the wave holding it does.
+  it('reads at the wave holding its channel and at coming back, not at its own join answer', async () => {
+    const r = rig()
+    r.join(); await settle()
+    expect(r.ports.open).not.toHaveBeenCalled()
+    r.answer('chat:other'); await settle()
+    expect(r.ports.open).not.toHaveBeenCalled()
+    r.answer(`chat:${CHAT}`); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    r.stop()
+  })
+
   it('when the app wakes, reads what it missed without waiting for its channel to stand again', async () => {
     const r = rig(undefined, async ev => ({ truncated: false, events: ev === 5
       ? [readConversationEvent(CHAT, 'message', message(6, 6), B) as never] : [] }))
@@ -162,6 +180,7 @@ describe('a conversation\'s channel', () => {
     expect(r.landed.map(span => span.evs)).toEqual([[6]])
     r.stop()
     expect(r.wakes.size).toBe(0)
+    expect(r.waves.size).toBe(0)
     expect(r.ports.failed).not.toHaveBeenCalled()
   })
 

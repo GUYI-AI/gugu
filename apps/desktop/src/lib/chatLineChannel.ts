@@ -19,7 +19,7 @@ import type { TopicPort } from './listChannels'
 import { userChannel } from './chatChannelNames'
 import { announceRoomChange } from './roomChanges'
 import { reconcileMemberReadSeqs } from '../store/chatRealtimeMutations'
-import { onLink } from './connection/connectionOwner'
+import { onBack, onWave } from './connection/connectionOwner'
 
 const log = rendererLogger('chat/line')
 
@@ -68,8 +68,9 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
       announceRoomChange(userId, chatId, kind)
     },
     failed: line.failed,
-    // The link coming back (SPEC §2.2: the viewed cells read beside the joins, not after them); never while down.
-    wake: listener => onLink((link) => { if (link === 'up') listener() }),
+    // SPEC §2.2: the viewed cells read beside the joins on coming back, and again once the joins are answered.
+    wake: onBack,
+    answered: (topic, listener) => onWave((joined) => { if (joined.includes(topic)) listener() }),
   })
   // My own view of this conversation changed (I hid messages for myself or cleared it, on any device): user: says row
   // without a seq. The open compares view_v and reads the conversation anew (@@@view-v). A row with a seq is a public

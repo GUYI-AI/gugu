@@ -83,16 +83,18 @@ type ConversationPorts = {
   room: (kind: RoomKind) => void
   /** Something outside the contract or a failed read: said loudly; the conversation is opened again on its next use. */
   failed: (error: unknown) => void
-  /** The link came back (the connection owner's link up); returns the stop. */
+  /** The app came back (the connection owner's @@@back); returns the stop. */
   wake: (listener: () => void) => () => void
+  /** A wave of joins holding this topic was answered (the connection owner's @@@wave); returns the stop. */
+  answered: (topic: string, listener: () => void) => () => void
 }
 
 /**
- * Subscribe `chat:<id>` and keep the conversation current. The conversation is read once the channel stands, or
- * earlier when the link comes back, and its events are numbered from what that read answered. What the channel missed is
- * read with events_since from the number held: when the link comes back, without waiting for the channel to stand again
- * (after a long time offline that waits behind every other channel's join), and once more when it stands. With no number
- * held (not opened yet, or a failed read dropped it), the link coming back opens the conversation instead of waiting.
+ * Subscribe `chat:<id>` and keep the conversation current, at the list's two moments: the conversation is read once a
+ * wave holding its channel is answered (@@@wave), or earlier when the app comes back (@@@back), and its events are
+ * numbered from what that read answered. What the channel missed is read with events_since from the number held: on
+ * coming back, without waiting behind every other channel's join, and once more when the wave is answered. With no
+ * number held (not opened yet, or a failed read dropped it), coming back opens the conversation instead of waiting.
  */
 /** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
 const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<boolean> | undefined; refused: (error: unknown) => void }>()
@@ -247,24 +249,26 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
     await drain()
     clock.answered(chatId)
   })
-  /** A return (the link back, the channel standing): the clock starts over and the conversation reads now. */
+  /**
+   * A return — the app back (@@@back), or a wave holding this channel answered (@@@wave), the same two moments the list
+   * reads at: the clock starts over and the conversation reads now.
+   */
   const back = () => { if (stopped) return; clock.forget(chatId); void refresh() }
   const stopWake = ports.wake(back)
   const topic = chatChannel(chatId)
-  const handles = CHAT_EVENTS.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
-    // One bus per topic: the first listener hears the subscription for all of them.
-    onSubscribed: index !== 0 ? () => undefined : () => {
-      if (stopped) return
-      subscribedOnce = true
-      back()
-    },
-  }))
+  const stopWave = ports.answered(topic, () => {
+    if (stopped) return
+    subscribedOnce = true
+    back()
+  })
+  const handles = CHAT_EVENTS.map(name => topics.subscribe(topic, name, payload => onEvent(name, payload), { onSubscribed: () => undefined }))
   return {
     stop: () => {
       stopped = true
       clock.stop()
       if (sendTimer !== null) clearTimeout(sendTimer)
       stopWake()
+      stopWave()
       settleOpened()
       if (attached.get(key) === entry) attached.delete(key)
       for (const handle of handles) topics.unsubscribe(handle)
