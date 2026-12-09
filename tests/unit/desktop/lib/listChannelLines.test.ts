@@ -866,6 +866,34 @@ describe('the whole list read on coming back and after each wave', () => {
     detach()
   })
 
+  // @@@announced-mark lives with one attachment: a new sign-in starts with none; a conversation that leaves my list and
+  // comes back keeps its mark, which only holds back seqs already announced.
+  it('the mark is the attachment\'s: a conversation back on my list announces its next push; a new attachment starts empty', async () => {
+    bigAccount()
+    const dmHead = (seq: number) => ({ chat_id: 'd-1', seq, message_id: `d-1-m${seq}`, sender_user_id: PEER, created_at: 'x', preview: preview('d-1', seq, 'hi') })
+    const announced: string[] = []
+    const stop = subscribeMessageArrivals((_account, arrivals) => announced.push(...arrivals.map(arrival => arrival.id)))
+    const first = attachTo(await started())
+    await settle()
+    first.deliver.get('user:u-me#head')!(dmHead(2))
+    await settle()
+    first.deliver.get('user:u-me#list')!({ chat_id: 'd-1', kind: 'left' })
+    await settle()
+    first.deliver.get('user:u-me#list')!({ chat_id: 'd-1', kind: 'joined' })
+    await settle()
+    first.deliver.get('user:u-me#head')!(dmHead(3))
+    await settle()
+    expect(announced).toEqual(['d-1-m2', 'd-1-m3'])
+    first.detach()
+    const second = attachTo(await started())
+    await settle()
+    second.deliver.get('user:u-me#head')!(dmHead(3))
+    await settle()
+    expect(announced).toEqual(['d-1-m2', 'd-1-m3', 'd-1-m3'])
+    stop()
+    second.detach()
+  })
+
   // §12 A-2 / H-20: a read that did not read the whole list says nothing about what is not in it.
   it('the read on coming back fails: its clock reads the whole list again, and what came while I was away is in its row', async () => {
     bigAccount()

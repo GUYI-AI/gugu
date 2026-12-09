@@ -28,6 +28,11 @@ describe('a chat banner from an arrival', () => {
     expect(decide(chat({ last_read_seq: 5 }), arrival())).toBe(false)
     expect(decide(chat(), arrival(), true)).toBe(false)
   })
+  // The mark says a push is new to this device, not that I have not read it: a late push below my read position (a fresh
+  // start's read already put it at 10) is announced, and rings nothing.
+  it('a late push below what I have read rings nothing', () => {
+    expect(decide(chat({ last_read_seq: 10 }), arrival({ seq: 7 }))).toBe(false)
+  })
   it('a later file of a send already announced rings no second banner', () => {
     expect(decide(chat(), arrival({ seq: 6, send_group_id: 'batch', sameSend: true }))).toBe(false)
   })
