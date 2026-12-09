@@ -2,7 +2,7 @@ import '@renderer/index.css'
 import '@/styles/tokens.css'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import type { Session } from '@supabase/supabase-js'
 import { CustomStickerShelf } from '@/components/chat/CustomStickerShelf'
 import { publishRendererSession } from '@/lib/sessionPublication'
@@ -16,6 +16,9 @@ vi.mock('@/lib/supabase', () => ({ identityDb: {
 vi.mock('@/lib/stickers/stickerWriteTransport', () => ({ stickerWriteDb: {
   rpc: (op: string, args: Record<string, unknown>) => ({ retry: () => ({ setHeader: () => ({ abortSignal: (signal: AbortSignal) => rpc(op, args, signal) }) }) }),
 } }))
+
+const { notices } = vi.hoisted(() => ({ notices: vi.fn() }))
+vi.mock('@/lib/notices', () => ({ notify: notices }))
 
 type Remote = { id: string; name: string; tags: string[]; collection_id: string | null; thumbnail_type: string
   thumbnail_b64: string; picture_b64: string; picture_type: string; favorite: boolean; revision: number; last_picked_at: string | null; added_at: string }
@@ -98,56 +101,65 @@ async function mountLibrary() {
       root.remove()
       publishRendererSession('SIGNED_OUT', null)
     },
-    add: async (files: File[]) => {
-      await page.getByRole('button', { name: 'Import images', exact: true }).click()
-      const transfer = new DataTransfer()
-      files.forEach(file => transfer.items.add(file))
-      const input = document.querySelector<HTMLInputElement>('input[type=file]')!
+    add: async (file: File) => {
+      await page.getByRole('button', { name: 'Add sticker', exact: true }).click()
+      // Only the OS file selection is mocked. The change event drives actual normalize/read/write.
+      const transfer = new DataTransfer(); transfer.items.add(file)
+      const input = root.querySelector<HTMLInputElement>('[data-testid="sticker-file-picker"]')!
       input.files = transfer.files
       input.dispatchEvent(new Event('change', { bubbles: true }))
     },
   }
 }
 
-it('imports in a separate dialog, reports duplicates and invalid inputs, directly sends, and renames a saved sticker', async () => {
-  const remote = fakeLibrary()
+it('adds immediately using local text, keeps one-tap send, renames in place and restores a removed image', async () => {
+  const remote = fakeLibrary(); notices.mockClear()
+  const ocr = vi.fn(async (_bytes: Uint8Array) => 'Party cat')
+  vi.stubGlobal('electronAPI', { ...window.electronAPI, recognizeStickerText: ocr })
   const fixture = await mountLibrary()
   try {
-    const cat = await raster('Party cat.png', '#147c22')
-    await fixture.add([cat, new File([cat], 'Same image.png', { type: 'image/png' }), new File(['not a raster'], 'bad.png', { type: 'image/png' })])
-    expect(remote.items).toHaveLength(0)
+    await fixture.add(await raster('different-filename.png', '#147c22'))
+    await until('uploaded from picker without confirmation', () => remote.items[0]?.name === 'Party cat')
+    expect(ocr).toHaveBeenCalledOnce(); expect(ocr.mock.calls[0]?.[0].byteLength).toBeLessThanOrEqual(262144)
     expect(fixture.picked).not.toHaveBeenCalled()
-    await page.getByRole('button', { name: 'Upload 3 images' }).click()
-    await until('the per-file report reports a duplicate and invalid image', () =>
-      !!document.body.textContent?.includes('Duplicate image at import time') && !!document.body.textContent?.includes('Unsupported or unreadable image'))
-    expect(remote.items).toHaveLength(1)
-    expect(fixture.picked).not.toHaveBeenCalled()
-
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
     const card = page.getByRole('button', { name: 'Send Party cat' })
     await card.click()
-    await until('one dedicated sticker message', () => fixture.picked.mock.calls.length === 1)
+    await until('one ordinary sticker send', () => fixture.picked.mock.calls.length === 1)
     expect(fixture.picked.mock.calls[0]![0]).toBe(remote.items[0]!.id)
+    const menu = page.getByRole('menu', { name: 'Sticker options' })
     await card.click({ button: 'right' })
-    await page.getByRole('textbox', { name: 'Name' }).fill('Office cat')
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await until('revisioned edit persisted', () => remote.items[0]?.name === 'Office cat')
+    expect(menu.getByRole('menuitem').elements().map(x => x.textContent?.trim())).toEqual(['Rename', 'Move to front', 'Delete'])
+    await menu.getByRole('menuitem', { name: 'Rename' }).click()
+    const editor = page.getByRole('textbox', { name: 'Rename' })
+    await editor.fill('Office cat'); await userEvent.keyboard('{Enter}')
+    await until('revisioned rename persisted', () => remote.items[0]?.name === 'Office cat')
+    expect(page.getByRole('dialog').elements()).toHaveLength(0)
+    const updated = page.getByRole('button', { name: 'Send Office cat' })
+    const before = { ...remote.items[0]! }
+    await updated.click({ button: 'right' }); await menu.getByRole('menuitem', { name: 'Delete' }).click()
+    await until('one-step delete persisted', () => remote.items.length === 0)
+    expect(page.getByRole('dialog').elements()).toHaveLength(0)
+    const undo = notices.mock.calls.find(([notice]) => notice.title === 'Sticker deleted')?.[0].action
+    expect(undo.label).toBe('Undo'); undo.onClick(); undo.onClick()
+    await until('original rendition and name restored', () => remote.items.length === 1)
+    expect(remote.items[0]).toMatchObject({ name: 'Office cat', picture_b64: before.picture_b64, thumbnail_b64: before.thumbnail_b64 })
+    expect(remote.items[0]!.id).not.toBe(before.id)
     expect(fixture.picked).toHaveBeenCalledTimes(1)
-  } finally { await fixture.close() }
+  } finally { await fixture.close(); vi.unstubAllGlobals() }
 })
 
-it('reconciles lost acknowledgements from durable receipts without resending raster bytes', async () => {
-  const remote = fakeLibrary()
+it('reconciles a one-click import without resending and rejects invalid input', async () => {
+  const remote = fakeLibrary(); notices.mockClear()
   const fixture = await mountLibrary()
   try {
-    await fixture.add([await raster('Dog.png', 'navy')])
     remote.loseNextAck()
-    await page.getByRole('button', { name: 'Upload 1 image' }).click()
-    await page.getByRole('button', { name: 'Check upload status' }).click()
-    await until('receipt shows completed import', () => !!document.body.textContent?.includes('Added'))
+    await fixture.add(await raster('Dog.png', 'navy'))
+    await until('receipt shows completed import', () => notices.mock.calls.some(([notice]) => /Saved to stickers/.test(notice.title)))
     expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(1)
     expect(rpc.mock.calls.filter(([op]) => op === 'check_my_sticker_imports')).toHaveLength(1)
-    expect(remote.items).toHaveLength(1)
-    expect(fixture.picked).not.toHaveBeenCalled()
+    expect(remote.items[0]?.name).toBe('Dog')
+    await fixture.add(new File(['not an image'], 'bad.png', { type: 'image/png' }))
+    await until('reported validation failure', () => notices.mock.calls.some(([notice]) => /Unsupported or unreadable/.test(notice.title)))
+    expect(remote.items).toHaveLength(1); expect(fixture.picked).not.toHaveBeenCalled()
   } finally { await fixture.close() }
 })

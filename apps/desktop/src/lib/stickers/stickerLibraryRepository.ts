@@ -72,8 +72,8 @@ export async function stageStickerFile(owner: string, id: string, local?: AbortS
     { type: picture.type, lastModified: Date.parse(addedAt) })
 }
 
-export async function markStickerPicked(owner: string, id: string) {
-  await writeRpc(stickerWriteDb.rpc('mark_my_sticker_picked', { p_id: id }), owner)
+export async function markStickerPicked(owner: string, id: string, signal?: AbortSignal) {
+  await writeRpc(stickerWriteDb.rpc('mark_my_sticker_picked', { p_id: id }), owner, signal)
 }
 
 export type StickerUpload = Pick<StickerMeta, 'name' | 'tags' | 'collectionId'> & PreparedSticker & { id: string }

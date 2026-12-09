@@ -223,7 +223,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const expressionPicker = expressionsOpen && <Suspense fallback={<span role="status">{t('composerExpressions.loading')}</span>}>
     <ExpressionPicker key={scope} mobile={mobile} shelfUserId={shelfOwner} accountId={currentUserId} canStage={!!props.onSendAttachments}
       onClose={() => setExpressionScope(null)}
-      onEmoji={emoji => { editorApiRef.current?.insertText(emoji, 'selection'); resumeDraft() }}
+      onEmoji={emoji => editorApiRef.current?.insertText(emoji, 'selection')}
       onSticker={async (id, signal) => {
         if (liveScope.current !== scope || signal.aborted || !delivery || !shelfOwner || !props.onSendAttachments) return false
         await props.beforeSend?.()

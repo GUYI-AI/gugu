@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Session } from '@supabase/supabase-js'
 import { publishRendererSession } from '@/lib/sessionPublication'
-import { addImportFiles, executeImport } from '@/components/chat/sticker-library/stickerImportPlan'
 import {
   listStickerPage, reconcileStickerImport, removeSticker, stageStickerFile, updateSticker, uploadStickerBatch,
 } from '@/lib/stickers/stickerLibraryRepository'
@@ -89,32 +88,4 @@ it('reconciles only requested historical receipt IDs, including duplicate receip
   expect(call.mock.calls.map(x => x[0])).toEqual(['import_my_sticker_batch', 'check_my_sticker_imports'])
   call.mockResolvedValueOnce(result([receipt]))
   await expect(reconcileStickerImport('alice', [other])).rejects.toMatchObject({ code: 'invalidResponse' })
-})
-
-it('validates file queue boundaries and stops before later chunks when acknowledgement is ambiguous', async () => {
-  const selected = addImportFiles([], Array.from({ length: 61 }, () => file))
-  expect(selected.rows).toHaveLength(60)
-  expect(selected.limit).toBe('maxQueue')
-  expect(addImportFiles([], [new File([], 'empty.png')]).rows[0]?.status).toBe('size')
-
-  const events: [string, string][] = []
-  call.mockResolvedValueOnce({ data: null, error: { code: '', message: 'network failed' } })
-  await expect(executeImport('alice', selected.rows, { signal: new AbortController().signal,
-    prepareFields: entry => ({ name: entry.name, tags: [], collectionId: null }), report: (key, status) => { events.push([key, status]) },
-  })).rejects.toMatchObject({ code: 'uncertain' })
-  expect(call).toHaveBeenCalledTimes(1)
-  expect(events.filter(([, status]) => status === 'unknown')).toHaveLength(6)
-  expect(events.some(([key]) => key === selected.rows[6]?.id)).toBe(false)
-})
-
-it('does not start a writable request if the explicit chat-image pre-commit authorization is revoked', async () => {
-  const [row] = addImportFiles([], [file]).rows
-  const denied = { code: 'sourceChanged' }
-  const statuses: string[] = []
-  await expect(executeImport('alice', [row!], {
-    signal: new AbortController().signal, beforeCommit: async () => { throw denied },
-    prepareFields: entry => ({ name: entry.name, tags: [], collectionId: null }), report: (_key, status) => { statuses.push(status) },
-  })).rejects.toEqual(denied)
-  expect(statuses).toEqual(['working', 'queued'])
-  expect(call).not.toHaveBeenCalled()
 })

@@ -55,10 +55,14 @@ it('inserts a searched emoji at the caret; only submitting the draft sends it', 
   await search.fill('love')
   await userEvent.keyboard('{ArrowDown}{Enter}')
   await until('emoji is inserted between the existing letters', () => editor().element().textContent === 'A❤️ B')
+  await expect.element(dialog()).toBeVisible()
+  await userEvent.keyboard('{Enter}')
+  await until('a second pick appends at the same caret', () => editor().element().textContent === 'A❤️❤️ B')
   expect(send).not.toHaveBeenCalled()
+  await userEvent.keyboard('{Escape}')
   await submit().click()
   await until('draft is sent', () => send.mock.calls.length === 1)
-  expect(send.mock.calls[0][0]).toBe('A❤️ B')
+  expect(send.mock.calls[0][0]).toBe('A❤️❤️ B')
 })
 
 it('sends the saved image on first click without sending, clearing or attaching the existing text draft', async () => {

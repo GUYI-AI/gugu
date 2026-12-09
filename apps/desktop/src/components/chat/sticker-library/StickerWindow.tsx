@@ -6,7 +6,9 @@ import { Plus } from '@/lib/icons'
 const COLUMNS = 4, ROW = 96
 type Tiles = { items: readonly StickerLibraryItem[]; disabled: boolean; more: boolean; loading: boolean
   addLabel: string; sendLabel: (name: string) => string; add?: () => void; send: (item: StickerLibraryItem) => void
-  manage: (item: StickerLibraryItem) => void; loadMore: () => void }
+  manage: (item: StickerLibraryItem, x: number, y: number) => void; loadMore: () => void
+  renaming?: string; renameLabel?: string; closeRename?: () => void; rename?: (item: StickerLibraryItem, value: string) => void
+}
 
 /** Lifetime is the open, owner-scoped library, not a process cache. Only a visible thumbnail is decoded.
  * Sharing bitmap promises also deduplicates StrictMode replay and fast scroll-out/scroll-in. */
@@ -43,7 +45,7 @@ function Thumbnail({ file, cache }: { file: Blob; cache: StickerThumbnailCache }
   return unavailable ? <span aria-hidden>□</span> : <canvas ref={canvas} width={96} height={96} aria-hidden className="aspect-square w-4/5 object-contain" />
 }
 
-export function StickerWindow({ items, disabled, more, loading, addLabel, sendLabel, add, send, manage, loadMore }: Tiles) {
+export function StickerWindow({ items, disabled, more, loading, addLabel, sendLabel, add, send, manage, loadMore, renaming, renameLabel, closeRename, rename }: Tiles) {
   const port = useRef<HTMLDivElement>(null)
   const [cache] = useState(() => new StickerThumbnailCache())
   const [view, setView] = useState({ y: 0, height: 0 })
@@ -69,6 +71,15 @@ export function StickerWindow({ items, disabled, more, loading, addLabel, sendLa
     const tile = (e.target as HTMLElement).closest<HTMLElement>('[data-tile]')
     if (!tile || e.altKey || e.ctrlKey || e.metaKey) return
     const i = Number(tile.dataset.tile)
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      const item = items[i - Number(!!add)]
+      if (item && !disabled) {
+        e.preventDefault()
+        const at = tile.getBoundingClientRect()
+        manage(item, at.left, at.bottom)
+      }
+      return
+    }
     const next = ({ ArrowDown: i + COLUMNS, ArrowUp: i - COLUMNS, ArrowRight: i + 1, ArrowLeft: i - 1,
       Home: 0, End: count - 1 } as Record<string, number>)[e.key]
     if (next == null || !port.current) return
@@ -87,11 +98,25 @@ export function StickerWindow({ items, disabled, more, loading, addLabel, sendLa
       <div className="absolute inset-x-0 grid grid-cols-4" style={{ top: top * ROW }}>
         {Array.from({ length: Math.max(0, Math.min(end * COLUMNS, count) - top * COLUMNS) }, (_, n) => {
           const index = top * COLUMNS + n, item = items[index - Number(!!add)]
+          if (item && renaming === item.id) return <form key={item.id} data-library-card=""
+            className="m-0.5 flex flex-col items-center justify-center rounded-[var(--radius-control)]"
+            style={{ height: ROW - 4 }} onSubmit={e => {
+              e.preventDefault()
+              const value = String(new FormData(e.currentTarget).get('name') ?? '').trim()
+              if (value && !disabled) rename?.(item, value)
+            }}>
+            <Thumbnail file={item.thumbnail} cache={cache} />
+            <input autoFocus name="name" aria-label={renameLabel} defaultValue={item.name} maxLength={64} required
+              onFocus={e => e.currentTarget.select()} onKeyDown={e => {
+                if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); closeRename?.() }
+              }}
+              className="w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-1 text-center text-xs" />
+          </form>
           return <button type="button" key={item?.id ?? 'add'} data-tile={index} data-library-card=""
             disabled={disabled} tabIndex={index === active ? 0 : -1} onFocus={() => setFocused(index)}
             title={item?.name ?? addLabel} aria-label={item ? sendLabel(item.name) : addLabel}
             onClick={() => item ? send(item) : add?.()}
-            onContextMenu={item ? e => { e.preventDefault(); manage(item) } : undefined}
+            onContextMenu={item ? e => { e.preventDefault(); e.stopPropagation(); if (!disabled) manage(item, e.clientX, e.clientY) } : undefined}
             className="m-0.5 flex min-w-0 items-center justify-center rounded-[var(--radius-control)] hover:bg-[var(--hover)] focus-visible:outline-2"
             style={{ height: ROW - 4 }}>
             {item ? <Thumbnail file={item.thumbnail} cache={cache} /> : <Plus aria-hidden />}

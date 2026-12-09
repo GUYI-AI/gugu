@@ -24,9 +24,3 @@ export function useStickerLibraryAction() {
   }
   return { busy, notice, setNotice, run }
 }
-
-export function mustRefresh(notice?: LibraryNotice) {
-  if (!notice) return false
-  if ('result' in notice) return notice.result === 'conflict' || notice.result === 'missing'
-  return ['gone', 'revoked', 'requiresMigration', 'uncertain'].includes(notice.fault)
-}
