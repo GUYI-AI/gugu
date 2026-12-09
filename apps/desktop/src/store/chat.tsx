@@ -20,6 +20,7 @@ import { useDevicePreferences } from '../lib/devicePreferences'
 import { requestAlertPermissionOnce } from '../lib/systemPermissions'
 import {
   openImRepository,
+  provideImRepositoryOpener,
   imSelectors,
   replaceChatRows,
   type AccountImRepository,
@@ -212,6 +213,14 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       imRepositoryRef.current = null
     }
   }, [imRepositoryScope, userId])
+  // Read models outside this provider open the repository through this same opener (@@@one-opener).
+  useEffect(() => {
+    if (!userId) return
+    return provideImRepositoryOpener(userId, {
+      open: getImRepository,
+      now: () => imRepositoryRef.current?.accountId === userId ? imRepositoryRef.current : null,
+    })
+  }, [getImRepository, userId])
 
   // Rows live in the message store (messageIngest); a window that reaches the screen only completes its senders' identities.
   const completeIdentities = useCallback((chatId: string): void => {

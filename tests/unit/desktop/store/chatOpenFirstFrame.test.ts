@@ -244,6 +244,27 @@ describe('打开会话的第一帧', () => {
     } finally { await harness.cleanup() }
   })
 
+  it('a reader outside the provider opens the repository again after the first open failed', async () => {
+    network.resolve()
+    // A fresh account, opened by the real opener: the first open fails reading the local store, the next one opens.
+    const actual = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/imRepository')>('../../../../apps/desktop/src/lib/imRepository')
+    const failing = { ...createMemoryLocalSyncDb(), loadAccount: async () => { throw new Error('REST request timed out after 30000 ms') } }
+    openImRepositoryMock.mockReset()
+    openImRepositoryMock.mockImplementation((accountId: string) =>
+      actual.openImRepository(accountId, { adapter: openImRepositoryMock.mock.calls.length === 1 ? failing : createMemoryLocalSyncDb() }))
+    const { openedImRepository } = await import('../../../../apps/desktop/src/lib/imRepository')
+    const harness = createReactHarness()
+    await renderWithAppProviders(harness, createElement(ChatProvider, null, createElement(Probe)), { auth: { id: 'user2' } })
+    try {
+      await vi.waitFor(() => expect(openImRepositoryMock).toHaveBeenCalled(), WAIT)
+      await act(async () => { await openImRepositoryMock.mock.results[0]!.value.catch(() => undefined) })
+      // What a read model's retry does (the contacts replicas await this): the provider opens again, and it opens.
+      const reader = Promise.race([openedImRepository('user2'), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('reader still waiting')), 2000))])
+      await expect(reader).resolves.toMatchObject({ accountId: 'user2' })
+      expect(openImRepositoryMock.mock.calls.length).toBeGreaterThanOrEqual(2)
+    } finally { await harness.cleanup() }
+  })
+
   it('refreshes a cached topic with a bounded page while its realtime subscription is pending', async () => {
     shell.channelReady = false
     network.resolve()

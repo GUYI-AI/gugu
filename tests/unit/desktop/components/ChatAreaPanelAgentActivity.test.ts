@@ -8,7 +8,7 @@ import type { Device, MessageItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { chat, clickElement, createNode, createReactHarness, device as testDevice, displayIdentity, fireContextMenu, message as messageItem, renderWithAppProviders } from '../../../support/testHarness'
 import { chatService } from '../../../../apps/desktop/src/lib/chat'
-import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
+import { openImRepository, provideImRepositoryOpener, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { DevicesContext, type DevicesContextValue } from '../../../../apps/desktop/src/store/devicesContext'
 import type { AccountRevisionListener } from '../../../../apps/desktop/src/lib/accountRevisionCoordinator'
@@ -110,6 +110,7 @@ vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => ({
 
 let harness: ReturnType<typeof createReactHarness>
 let repository: AccountImRepository
+let withdrawOpener = () => {}
 
 beforeEach(async () => {
   harness = createReactHarness()
@@ -119,12 +120,14 @@ beforeEach(async () => {
   groupMock.agents = []
   groupMock.statuses = {}
   repository = await openImRepository('user-1', { adapter: createMemoryLocalSyncDb() })
+  // The chat provider offers its opener to readers outside it (@@@one-opener).
+  withdrawOpener = provideImRepositoryOpener('user-1', { open: async () => repository, now: () => repository })
   getImRepositoryMock.mockReset()
   getImRepositoryMock.mockResolvedValue(repository)
 })
 
 afterEach(() => {
-  repository.close()
+  withdrawOpener(); repository.close()
   harness.cleanup()
 })
 

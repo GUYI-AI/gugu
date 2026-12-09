@@ -6,7 +6,7 @@ import { GroupInviteRow } from '../../../../apps/desktop/src/components/contacts
 import { MessageLoadFailure } from '../../../../apps/desktop/src/components/chat/MessageLoadFailure'
 import { platform } from '../../../../apps/desktop/src/platform'
 import { clickElement, contact, createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
-import { openImRepository } from '../../../../apps/desktop/src/lib/imRepository'
+import { openImRepository, provideImRepositoryOpener } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 
 vi.mock('qrcode', () => ({ toDataURL: async () => 'data:image/png;base64,cG5n', default: { toDataURL: async () => 'data:image/png;base64,cG5n' } }))
@@ -20,13 +20,16 @@ const reason = 'Clipboard denied [path] [redacted token]'
 const writeText = vi.fn()
 // The group's roster is read through the account's IM repository, which the chat provider opens in the product.
 let repository: Awaited<ReturnType<typeof openImRepository>>
+let withdrawOpener = () => {}
 beforeEach(async () => {
   repository = await openImRepository('user-1', { adapter: createMemoryLocalSyncDb() })
+  // The chat provider offers its opener to readers outside it (@@@one-opener).
+  withdrawOpener = provideImRepositoryOpener('user-1', { open: async () => repository, now: () => repository })
   harness = createReactHarness()
   writeText.mockReset().mockRejectedValue(error)
   vi.stubGlobal('navigator', { clipboard: { writeText } })
 })
-afterEach(() => { harness.cleanup(); repository.close(); vi.unstubAllGlobals() })
+afterEach(() => { harness.cleanup(); withdrawOpener(); repository.close(); vi.unstubAllGlobals() })
 
 describe('copy actions preserve the refusal', () => {
   it('shows the cause beside the external agent link', async () => {
