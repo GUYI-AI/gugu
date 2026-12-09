@@ -84,13 +84,15 @@ const sessionFile = { ...file, entry: sessionEntry, text: SESSION_TEXT, onChange
 // A session's code file: not a live document, read whole and shown as code.
 const CODE = ['def is_bounded(seq, limit):', '    """__doc__: past N it stays near the limit."""', '    n = first_index_within(seq, limit, eps=1)', '    head = max(abs(x) for x in seq[:n])  # *the* head', '    return max(head, abs(limit) + 1)'].join('\n')
 const codeEntry = { ...sessionEntry, id: 'src/bound.py', name: 'bound.py', contentType: 'text/x-python' }
-const ctxOf = (id: string) => ({ chat: { id: 'chat-1', name: 'G', kind: 'group', groupId: 'chat-1' }, locale: 'en', capabilities: ['files:read', 'files:write'],
-  ...(id === sessionEntry.id || id === codeEntry.id ? { file: { workspace: WS, id }, workspace: { id: WS, sessionId: '11111111-1111-4111-8111-111111111111', root: '/project', name: 'Project' } } : { file: { chat: 'chat-1', id } }) })
+const sessionWorkspace = { id: WS, sessionId: '11111111-1111-4111-8111-111111111111', root: '/project', name: 'Project' }
+const ctxOf = (id: string) => ({ tabId: 'fixture-file-tab', chat: { id: 'chat-1', name: 'G', kind: 'group', groupId: 'chat-1' }, locale: 'en', capabilities: ['files:read', 'files:write'],
+  ...(id === sessionEntry.id || id === codeEntry.id ? { file: { workspace: WS, id }, workspace: sessionWorkspace } : { file: { chat: 'chat-1', id } }) })
 let link: (event: { type: 'link'; tab: string; path: string; query: Record<string, string>; file: string | null }) => void = () => {}
 let contextChanged: (ctx: ReturnType<typeof ctxOf>) => void = () => {}
 const gugu = {
   linkTo: vi.fn(async ({ file }: { file: { id: string } }) => `gugu-file://${file.id}`),
   setTabTitle: vi.fn(async () => {}),
+  setTabDirty: vi.fn(async (_id: string, _dirty: boolean) => {}),
   getContext: vi.fn(async () => ctxOf('plan')),
   onContextChanged: vi.fn((handler: typeof contextChanged) => {
     contextChanged = handler
@@ -114,9 +116,11 @@ const gugu = {
   },
   files: {
     // A working copy's unsaved edits kept on its machine (`gugu.files.draft`): none.
-    draft: vi.fn(async () => null),
+    draft: vi.fn(async (): Promise<string | null> => null),
     readText: vi.fn(async () => ({ entry: codeEntry, content: CODE, exact: true })),
-    viewPreferences: vi.fn(async () => ({ showAppData: false })), list: vi.fn(async () => [entry]), onChanged: vi.fn(() => () => {}), open: vi.fn(async (handle: { id: string }): Promise<unknown> => (handle.id === sessionEntry.id ? sessionFile : handle.id === 'cfg' ? config : handle.id === 'slow' ? slowFile() : handle.id === 'notes' ? notes : file)) },
+    writeText: vi.fn(async (_entry: unknown, _text: string) => {}),
+    onChanged: vi.fn((_place: unknown, _receive: (change: { kind: 'resync' }) => void) => () => {}),
+    viewPreferences: vi.fn(async () => ({ showAppData: false })), list: vi.fn(async () => [entry]), open: vi.fn(async (handle: { id: string }): Promise<unknown> => (handle.id === sessionEntry.id ? sessionFile : handle.id === 'cfg' ? config : handle.id === 'slow' ? slowFile() : handle.id === 'notes' ? notes : file)) },
 }
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement
@@ -368,4 +372,99 @@ describe("a session file's picks are told by their lines", () => {
     expect(menu.file).toEqual(codeEntry)
     expect(menu.selection).toEqual({ text: CODE.split('\n').slice(2, 4).join('\n'), places: [{ at: { lines: '3-4', h: fingerprint(CODE.split('\n').slice(2, 4).join('\n')) } }], code: true })
   })
+})
+
+
+// The plain Markdown preview paints before the editor; hold its frame while the host notifies a whole-file read.
+test('a watched whole file accepts external text before its editor mounts without making unsaved edits', async () => {
+  const waitForMount: FrameRequestCallback[] = []
+  const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => waitForMount.push(callback))
+  const replacement = 'External changes already visible'
+  const finalText = 'Another change'
+  const read = (content: string) => ({ entry: sessionEntry, content, exact: true })
+  gugu.files.draft.mockResolvedValueOnce(SESSION_TEXT)
+  gugu.files.readText.mockResolvedValueOnce(read(SESSION_TEXT))
+  gugu.setTabDirty.mockClear()
+  try {
+    contextChanged(ctxOf(sessionEntry.id))
+    await until('the whole-file preview is ready but its editor has not been made', () =>
+      $('preview-doc').textContent!.includes('设 a 为偶数') && waitForMount.length > 0)
+    expect(document.querySelector('.cm-editor')).toBeNull()
+    const notify = gugu.files.onChanged.mock.calls.find(([place]) =>
+      (place as { id?: string }).id === sessionEntry.id)?.[1]
+    expect(notify).toBeDefined()
+    gugu.files.readText.mockResolvedValueOnce(read(replacement))
+    notify!({ kind: 'resync' })
+    await until('the preview updates without an attached editor', () => $('preview-doc').textContent!.includes(replacement))
+    expect(document.querySelector('.cm-editor')).toBeNull()
+    expect(gugu.setTabDirty).not.toHaveBeenCalledWith('fixture-file-tab', true)
+    frames.mockRestore()
+    waitForMount.splice(0).forEach(callback => requestAnimationFrame(callback))
+    await until('the mounted editor starts with the latest disk text', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString() === replacement)
+    gugu.files.readText.mockResolvedValueOnce(read(finalText))
+    notify!({ kind: 'resync' })
+    await until('a later change also reaches the bound editor', () => view()?.state.doc.toString() === finalText)
+    expect(document.body.classList.contains('json-dirty')).toBe(false)
+    $('json-apply').click()
+    expect(gugu.files.writeText).not.toHaveBeenCalled()
+  } finally {
+    frames.mockRestore()
+    waitForMount.splice(0).forEach(callback => requestAnimationFrame(callback))
+  }
+})
+
+test('a code file keeps a local edit and a disk edit made while its editor is parked', async () => {
+  contextChanged(ctxOf(codeEntry.id))
+  await until('the bound code is visible', () =>
+    $('doc-title').textContent === 'bound.py' && document.querySelector('.code-view') !== null && view().state.doc.toString() === CODE)
+  const oldName = 'is_bounded'
+  view().dispatch({ changes: { from: CODE.indexOf(oldName), to: CODE.indexOf(oldName) + oldName.length, insert: 'check_bound' } })
+  expect(document.body.classList.contains('json-dirty')).toBe(true)
+  contextChanged(ctxOf('plan'))
+  await until('the next document is visible', () => $('doc-title').textContent === 'plan.md' && document.querySelector('.cm-editor') !== null)
+
+  const disk = CODE.replace('abs(limit) + 1', 'abs(limit) + 2')
+  gugu.files.readText.mockClear()
+  gugu.files.readText.mockResolvedValueOnce({ entry: codeEntry, content: disk, exact: true })
+  const notify = gugu.files.onChanged.mock.calls.findLast(([place]) => (place as { id?: string }).id === codeEntry.id)?.[1]
+  expect(notify).toBeDefined()
+  notify!({ kind: 'resync' })
+  await until('the parked file reads the disk update', () => gugu.files.readText.mock.settledResults[0]?.type === 'fulfilled')
+  contextChanged(ctxOf(codeEntry.id))
+  const merged = disk.replace(oldName, 'check_bound')
+  await until('the returning editor shows both edits', () => document.querySelector('.code-view') !== null && view().state.doc.toString() === merged)
+  expect(document.body.classList.contains('json-dirty')).toBe(true)
+  $('json-apply').click()
+  await until('the save writes both edits', () => gugu.files.writeText.mock.calls.at(-1)?.[1] === merged)
+  expect(gugu.files.writeText).toHaveBeenLastCalledWith(codeEntry, merged)
+  await until('the successful save marks the buffer clean', () => !document.body.classList.contains('json-dirty'))
+})
+
+test('the same Files app shows a changed read-only, absolute file in a group folder without writing it', async () => {
+  const groupWorkspace = 'folder:test-device//scratch/project'
+  const outside = { ...sessionEntry, workspace: groupWorkspace, id: '/scratch/outside/notes.md', name: 'outside.md', readOnly: true }
+  const initial = '# Original'
+  const update = '# Changed elsewhere'
+  const seed = ctxOf(sessionEntry.id)
+  gugu.files.open.mockResolvedValueOnce({
+    ...sessionFile, entry: outside, text: initial, exact: true, readOnly: true, readOnlyReason: 'stored-bytes',
+  })
+  contextChanged({
+    ...seed,
+    workspace: { ...sessionWorkspace, id: groupWorkspace, root: '/scratch/project' },
+    file: { workspace: groupWorkspace, id: outside.id },
+  })
+  await until('the absolute read-only file is shown', () =>
+    $('doc-title').textContent === 'outside.md' && document.querySelector('.cm-editor') !== null && view().state.doc.toString() === initial)
+  expect(view().state.readOnly).toBe(true)
+  gugu.files.readText.mockResolvedValueOnce({ entry: outside, content: update, exact: true })
+  gugu.files.writeText.mockClear()
+  const notify = gugu.files.onChanged.mock.calls.findLast(([place]) => (place as { id?: string }).id === outside.id)?.[1]
+  expect(notify).toBeDefined()
+  notify!({ kind: 'resync' })
+  await until('the read-only file follows the new disk text', () => view().state.doc.toString() === update)
+  expect(view().state.readOnly).toBe(true)
+  expect(document.body.classList.contains('json-dirty')).toBe(false)
+  $('json-apply').click()
+  expect(gugu.files.writeText).not.toHaveBeenCalled()
 })

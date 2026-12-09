@@ -3233,8 +3233,24 @@ function bufferFile(cm, entry, initial, readOnly, source) {
   const { Transaction, StateEffect } = cm.state
   const outsideHistory = Transaction.addToHistory.of(false)
   let view = null
-  let parked = null
-  const docText = () => (view ? view.state.doc : parked?.doc)?.toString() ?? initial
+  let parked = cm.EditorState.create({ doc: initial })
+  let hasBound = false
+  const docText = () => (view?.state ?? parked).doc.toString()
+  const changed = () => { for (const listener of listeners) listener({}) }
+  // The source owns the buffer from its first read, before either view has finished loading.
+  source.attach({
+    text: docText,
+    apply(hunks) {
+      const changes = hunks.map(({ from, to, insert }) => ({ from, to, insert }))
+      if (view) view.dispatch({ changes, annotations: outsideHistory })
+      else {
+        const update = parked.update({ changes, annotations: outsideHistory })
+        parked = update.state
+        anchors.moved(update.changes)
+        changed()
+      }
+    },
+  })
   return {
     type: isMarkdownName(entry.name) ? 'text' : 'source',
     readOnly,
@@ -3255,12 +3271,14 @@ function bufferFile(cm, entry, initial, readOnly, source) {
     },
     bind(editor) {
       view = editor
-      if (parked) {
-        view.setState(parked)
-        parked = null
+      const buffer = parked
+      parked = null
+      if (hasBound) {
+        view.setState(buffer)
         return () => undefined
       }
-      view.dispatch({ changes: { from: 0, insert: initial }, annotations: outsideHistory })
+      hasBound = true
+      view.dispatch({ changes: { from: 0, insert: buffer.doc }, annotations: outsideHistory })
       view.dispatch({ effects: StateEffect.appendConfig.of([
         cm.EditorState.readOnly.of(readOnly),
         cm.EditorView.editable.of(!readOnly),
@@ -3268,22 +3286,9 @@ function bufferFile(cm, entry, initial, readOnly, source) {
           if (!update.docChanged) return
           anchors.moved(update.changes)
           source.edited()
-          for (const listener of listeners) listener({})
+          changed()
         }),
       ]) })
-      source.attach({
-        text: docText,
-        apply: (hunks) => {
-          const changes = hunks.map(({ from, to, insert }) => ({ from, to, insert }))
-          if (view) view.dispatch({ changes, annotations: outsideHistory })
-          else {
-            const update = parked.update({ changes, annotations: outsideHistory })
-            parked = update.state
-            anchors.moved(update.changes)
-            source.edited()
-          }
-        },
-      })
       return () => undefined
     },
   }

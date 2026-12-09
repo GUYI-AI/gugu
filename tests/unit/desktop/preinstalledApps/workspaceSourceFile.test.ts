@@ -63,6 +63,32 @@ describe('a file edited as a whole', () => {
     expect(r.file.dirty).toBe(false)
   })
 
+  test('a failed buffer update is reported without advancing the merge base or blocking the next refresh', async () => {
+    const r = rig('one\ntwo\nthree\n')
+    let doc = r.doc()
+    let fail = false
+    r.file.attach({
+      text: () => doc,
+      apply: (hunks: Hunk[]) => {
+        if (fail) throw new Error('buffer update failed')
+        for (const hunk of [...hunks].reverse()) doc = doc.slice(0, hunk.from) + hunk.insert + doc.slice(hunk.to)
+      },
+    })
+    doc = 'ONE\ntwo\nthree\n'
+    r.file.edited()
+    fail = true
+    r.onDisk.value = 'one\nTWO\nthree\n'
+    await expect(r.file.refresh()).rejects.toThrow('buffer update failed')
+    expect(doc).toBe('ONE\ntwo\nthree\n')
+    fail = false
+    r.onDisk.value = 'one\nTWO\nTHREE\n'
+    await r.file.refresh()
+    expect(doc).toBe('ONE\nTWO\nTHREE\n')
+    expect(r.file.dirty).toBe(true)
+    expect(await r.file.save()).toBe(true)
+    expect(r.onDisk.value).toBe('ONE\nTWO\nTHREE\n')
+  })
+
   test('the file changed beside unsaved edits: both stay, still unsaved', async () => {
     const r = rig('one\ntwo\nthree\n')
     r.type('ONE\ntwo\nthree\n')

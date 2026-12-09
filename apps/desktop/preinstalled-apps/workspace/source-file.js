@@ -35,7 +35,7 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
   let disk = ''
   let diskEol = '\n'
   let eol = '\n'
-  let editor = null
+  let buffer = null
   let reloading = false
   let draftTimer = null
   let refreshing = null
@@ -43,7 +43,7 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
   let failedOver = null
   const self = { dirty: false, deleted: false, tooLarge: null }
 
-  const value = () => editor.text().replaceAll('\n', eol)
+  const value = () => buffer.text().replaceAll('\n', eol)
   const diskValue = () => disk.replaceAll('\n', diskEol)
   const report = (next) => {
     Object.assign(self, next)
@@ -62,20 +62,23 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
     if (self.dirty) void io.draft?.put(value()).catch(onError)
   }
   const replaceBuffer = (next) => {
-    const mine = editor.text()
+    const mine = buffer.text()
     if (next === mine) return
     reloading = true
-    editor.apply(text.diffHunks(mine, next))
-    reloading = false
+    try {
+      buffer.apply(text.diffHunks(mine, next))
+    } finally {
+      reloading = false
+    }
   }
 
   /** The file says `content` now. */
   function applyDisk(content) {
-    const base = disk
-    setDisk(content)
-    const mine = editor.text()
-    const next = !self.dirty || mine === disk ? disk : text.mergeThreeWay(base, mine, disk)
+    const incoming = documentText(content)
+    const mine = buffer.text()
+    const next = !self.dirty || mine === incoming ? incoming : text.mergeThreeWay(disk, mine, incoming)
     replaceBuffer(next)
+    setDisk(content)
     report({ dirty: next !== disk })
   }
 
@@ -87,11 +90,14 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
       return refreshing
     }
     refreshing = (async () => {
-      do {
-        refreshAgain = false
-        await readDisk()
-      } while (refreshAgain)
-      refreshing = null
+      try {
+        do {
+          refreshAgain = false
+          await readDisk()
+        } while (refreshAgain)
+      } finally {
+        refreshing = null
+      }
     })()
     return refreshing
   }
@@ -133,9 +139,9 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
       return { kind: 'text', initial: draft === null ? disk : documentText(draft) }
     },
 
-    /** The editor is up, showing `initial`: `{ text(): its document, apply(hunks): replaced there, outside its history }`. */
-    attach(view) {
-      editor = view
+    /** The buffer starts at `initial`: `{ text(): its document, apply(hunks): replaced there, outside its history }`. */
+    attach(port) {
+      buffer = port
       report({ dirty: value() !== diskValue() })
     },
 
