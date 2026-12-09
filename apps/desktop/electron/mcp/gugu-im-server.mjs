@@ -36,7 +36,6 @@ import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE,
 import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendAttachments, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { expressionBackendError, expressionRpcFault } from '../../../../packages/core/src/shared/ui/agentExpressionCompatibility'
-import { AGENT_REACTION_DESCRIPTION, REACTION_EMOJIS, REACTION_MESSAGE_ADDRESS, readAgentReaction, reactionReceipt } from '../../../../packages/core/src/shared/ui/agentReaction'
 import { agentStickerRows, readAgentSticker, stickerNameForSend } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
 import { assertStickerReuseGroup, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../../packages/core/src/shared/ui/stickerExpressions'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
@@ -3507,44 +3506,8 @@ function peerRow(row, agentId) {
   }
 }
 
-// Fixed full address avoids a preflight that could otherwise distinguish hidden/foreign message lookups.
-async function reactToMessage(args, deps) {
-  const { messageId, emoji, on } = readAgentReaction(args)
-  const chatId = await requireChat(args, deps)
-  const operation = args.operation ?? { id: randomUUID(), started_at: new Date(serverNow()).toISOString() }
-  const receipt = await deps.restRpc('set_agent_reaction_as', {
-    p_chat_id: chatId, p_message_id: messageId, p_agent_user_id: deps.context.agentId, p_emoji: emoji, p_on: on,
-    p_request_id: operation.id, p_started_at: operation.started_at,
-  }).catch(error => {
-    // A transport interruption is ambiguous. Never make a second POST or ask for a fresh operation;
-    // the explicit retry carries the same immutable operation even if another desired state has since been requested.
-    if (!(error instanceof RpcTransportError || error instanceof TypeError)) throw expressionBackendError(error, 'set_agent_reaction_as')
-    return null
-  })
-  if (receipt === null) return JSON.stringify({ status: 'unconfirmed', operation, next: 'A response was lost. Repeat only this exact operation if retrying; do not start a new write.' })
-  return JSON.stringify({ status: 'confirmed', ...reactionReceipt(receipt, on), operation })
-}
-
-function agentReactionTool() {
-  return {
-    name: 'message_react',
-    writer: true,
-    description: AGENT_REACTION_DESCRIPTION,
-    schema: z.object({
-      chat_id: chatIdSchema,
-      reaction_to: z.string().regex(REACTION_MESSAGE_ADDRESS),
-      emoji: z.enum(REACTION_EMOJIS),
-      on: z.boolean(),
-      operation: z.object({ id: z.string().uuid(), started_at: z.string().datetime() }).strict().optional()
-        .describe('Only for safely retrying a previous identical reaction: copy the operation returned by that call.'),
-    }),
-    handler: reactToMessage,
-  }
-}
-
 export const TOOL_DEFS = [
   chatActivityTool(resolveChatIdInput),
-  agentReactionTool(),
   {
     name: 'sticker_catalog',
     description: 'List names in your owner’s saved sticker library. Search by name if the first page is not enough. Does not send or edit stickers.',

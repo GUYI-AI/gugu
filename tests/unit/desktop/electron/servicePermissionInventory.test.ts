@@ -40,13 +40,15 @@ describe('service permission risk inventory', () => {
         }
       } finally { await client.close(); await host.dispose() }
     } finally { setAppCheckAvailable(false) }
+    expect(names).not.toContain('message_react')
+    expect(names).toContain('message_send')
+    expect(names).toContain('sticker_catalog')
     expect(Object.keys(CORE_TOOL_RISKS).sort()).toEqual([...names].sort())
     // app_check drives a real page; mounting a folder on a group changes what the group's agents can reach.
     expect(CORE_TOOL_RISKS.app_check).toEqual({ risk: 'high', effect: 'execute' })
     expect(CORE_TOOL_RISKS.group_folder_add).toEqual({ risk: 'high', effect: 'permission' })
     expect(CORE_TOOL_RISKS.group_folder_list).toEqual({ risk: 'medium', effect: 'read' })
     expect(CORE_TOOL_RISKS.session_archive).toEqual({ risk: 'high', effect: 'permission' })
-    expect(CORE_TOOL_RISKS.message_react).toEqual({ risk: 'medium', effect: 'write' })
     expect(CORE_TOOL_RISKS.sticker_catalog).toEqual({ risk: 'medium', effect: 'read' })
     for (const name of ['message_rules', 'message_members', 'topic_list', 'topic_members', 'group_info', 'group_list', 'profile_whoami', 'session_devices']) {
       expect(CORE_TOOL_RISKS[name]).toEqual({ risk: 'medium', effect: 'read' })

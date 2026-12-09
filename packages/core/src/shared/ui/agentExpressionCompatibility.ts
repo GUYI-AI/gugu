@@ -1,4 +1,4 @@
-type ExpressionWriteRpc = 'set_agent_reaction_as' | 'sticker_reshare_as'
+type ExpressionWriteRpc = 'sticker_reshare_as'
 type ExpressionRpcFault = {
   status: 404
   code: 'PGRST202'
@@ -6,23 +6,14 @@ type ExpressionRpcFault = {
   message: string
 }
 
-const unavailable: Record<ExpressionWriteRpc, string> = {
-  set_agent_reaction_as: 'Agent reactions are unavailable on this server. Ask the administrator to install the Agent reaction migration and refresh the API schema. No reaction was added or removed.',
-  sticker_reshare_as: 'Agent sticker reuse is unavailable on this server. Ask the administrator to install the sticker reuse migration and refresh the API schema. No sticker or plain message was sent.',
-}
-
-function isExpressionWriteRpc(name: string): name is ExpressionWriteRpc {
-  return Object.hasOwn(unavailable, name)
-}
-
 function responseBody(value: unknown): unknown {
   if (typeof value !== 'string') return value
   try { return JSON.parse(value) } catch { return undefined }
 }
 
-/** Carry structured metadata only for the two additive chat RPCs; transport and domain errors are untouched. */
+/** Carry structured metadata for the additive sticker RPC; transport and domain errors are untouched. */
 export function expressionRpcFault(profile: string, name: string, status: number, response: unknown): ExpressionRpcFault | undefined {
-  if (profile !== 'chat' || status !== 404 || !isExpressionWriteRpc(name)) return
+  if (profile !== 'chat' || status !== 404 || name !== 'sticker_reshare_as') return
   const parsed = responseBody(response)
   if (!parsed || typeof parsed !== 'object' || !('code' in parsed) || parsed.code !== 'PGRST202'
     || !('message' in parsed) || typeof parsed.message !== 'string') return
@@ -38,5 +29,5 @@ export function expressionBackendError(error: unknown, rpc: ExpressionWriteRpc):
   if (!fault.message.startsWith(prefix)) return error
   const suffix = fault.message.slice(prefix.length)
   if (!/^\([^()]*\) in the schema cache$/.test(suffix) && suffix !== ' without parameters in the schema cache') return error
-  return new Error(unavailable[rpc], { cause: error })
+  return new Error('Agent sticker reuse is unavailable on this server. Ask the administrator to install the sticker reuse migration and refresh the API schema. No sticker or plain message was sent.', { cause: error })
 }

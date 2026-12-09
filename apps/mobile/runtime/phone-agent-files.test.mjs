@@ -64,49 +64,6 @@ test('native chunks become an owner-scoped complete artifact and private permiss
   } finally { await fx.close() }
 })
 
-test('phone Agent reactions are scoped durable intents and never fall back to chat sends', async t => {
-  const fx = await fixture()
-  t.after(() => rm(fx.root, { recursive: true, force: true }))
-  fx.job.startedAt = '2026-12-08T13:18:00.000Z'
-  const writes = []
-  const operations = new Map()
-  const target = 'msg:43434343-4343-4343-8343-434343434343'
-  let present = false
-  let allowed = true
-  fx.cloud.rpc = async (_schema, name, args) => {
-    assert.equal(name, 'set_agent_reaction_as')
-    assert.equal(args.p_agent_user_id, agent.agentUserId)
-    assert.equal(args.p_chat_id, chatId)
-    assert.equal(args.p_message_id, target.slice(4))
-    assert.equal(args.p_started_at, fx.job.startedAt)
-    writes.push(args)
-    const old = operations.get(args.p_request_id)
-    if (old) return { ...old, replayed: true }
-    const receipt = { requested_on: args.p_on, changed: present !== args.p_on, replayed: false }
-    operations.set(args.p_request_id, receipt)
-    present = args.p_on
-    if (writes.length === 1) throw new Error('Connection lost after canonical commit')
-    return receipt
-  }
-  const newRuntime = () => phoneCommunicationTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store,
-    emit: () => assert.fail('reaction must not emit a chat-send event'),
-    authorize: async () => { if (!allowed) throw new Error('current device grant ended') } }).find(tool => tool.name === 'message_react')
-  const react = (id, fields) => newRuntime().execute(id, { chat_id: chatId, reaction_to: target, emoji: '👌', ...fields })
-  await assert.rejects(react('reaction-a', { on: true }), /lost after canonical commit/)
-  assert.equal(writes.length, 1)
-  assert.equal(present, true)
-  assert.equal((await react('reaction-b', { on: false })).details.changed, true)
-  assert.equal((await react('reaction-a', { on: true })).details.replayed, true)
-  assert.deepEqual(writes[0], writes[2])
-  assert.equal(present, false)
-  await assert.rejects(react('wrong-target', { on: true, reaction_to: '#12' }), /full msg:/)
-  await assert.rejects(react('bad-emoji', { on: true, emoji: '🦄' }), /supported/)
-  allowed = false
-  await assert.rejects(react('after-revoke', { on: true }), /grant ended/)
-  assert.equal(writes.length, 3)
-  assert.equal(fx.requests.length, 0)
-})
-
 test('retired built-in sticker requests cannot fall back to a phone send', async t => {
   const fx = await fixture()
   t.after(() => rm(fx.root, { recursive: true, force: true }))
@@ -146,6 +103,7 @@ test('phone Agent sends only its current owner’s unique saved name through the
   }
   const tools = phoneCommunicationTools({ agent: ownerAgent, job: fx.job, cloud: fx.cloud, store: fx.store, deviceId,
     emit: () => {}, authorize: async () => {} })
+  assert(!tools.some(tool => tool.name === 'message_react'))
   const run = (name, callId, args) => tools.find(tool => tool.name === name).execute(callId, args)
   assert.deepEqual((await run('sticker_catalog', 'list', {})).details, { names: ['Cat'], more: false })
   const sent = await run('message_send', 'image', { chat_id: chatId, sticker_name: 'Cat', text: 'Look' })
