@@ -37,6 +37,7 @@ import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, content
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { expressionBackendError, expressionRpcFault } from '../../../../packages/core/src/shared/ui/agentExpressionCompatibility'
 import { AGENT_REACTION_DESCRIPTION, REACTION_EMOJIS, REACTION_MESSAGE_ADDRESS, readAgentReaction, reactionReceipt } from '../../../../packages/core/src/shared/ui/agentReaction'
+import { agentStickerRows, assertActiveStickerOwner, readAgentSticker, stickerNameForSend } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
 import { assertStickerReuseGroup, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../../packages/core/src/shared/ui/stickerExpressions'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
@@ -1650,6 +1651,17 @@ async function commitStickerIntent(request, retryable, messageId) {
     note: 'Sticker delivery could not be confirmed. Check message history for this ID before asking for a new send.' }) }
 }
 
+// getAccessToken in buildSocialBridge is bound to expectedOwnerUserId and fails on account switch.
+async function checkStickerActor(deps) {
+  const { agentId, expectedOwnerUserId } = deps.context
+  if (!agentId || !expectedOwnerUserId || deps.context.forkOf) throw new Error('A live Agent and its signed-in owner are required')
+  const rows = await deps.restGet(`active_users?id=eq.${encodeURIComponent(agentId)}&select=id,type,owner_user_id&limit=1`, 'identity')
+  assertActiveStickerOwner(rows?.[0], agentId, expectedOwnerUserId)
+}
+const stickerRpc = (deps) => (name, body) => deps.restRpc(name, body, 'identity').catch(() => {
+  throw new Error('Personal sticker library is unavailable on the current signed-in account')
+})
+
 async function handleMessage(args, deps) {
   const requestedAction = args.action
   const writerToolName = requestedAction === 'contact-friend'
@@ -1657,9 +1669,10 @@ async function handleMessage(args, deps) {
       : requestedAction === 'topic-invite'
         ? 'topic_invite'
         : 'message_send'
+  const stickerName = requestedAction === 'send' ? stickerNameForSend(args) : undefined
   const reuseSticker = requestedAction === 'send' ? resolveStickerReuse(args) : undefined
   if (reuseSticker) args.reply_to_message_id = reuseSticker
-  const hasFile = requestedAction === 'send' && Boolean(args.file || args.file_path || args.files || reuseSticker)
+  const hasFile = requestedAction === 'send' && Boolean(args.file || args.file_path || args.files || reuseSticker || stickerName)
   if (requestedAction === 'send' && !hasFile && !String(args.text ?? '').trim()) throw new Error('message_send: give text, a file (file / file_path), or both')
   if (args.read_only === true && !hasFile) throw new Error('message_send: read_only is for the file you send; give file or file_path')
   if (requestedAction === 'send' || requestedAction === 'contact-friend' || requestedAction === 'topic-invite') {
@@ -1716,6 +1729,7 @@ async function handleMessage(args, deps) {
   const addressesNoOneExplicitly = Array.isArray(normalizeRecipientInput(args.to_user_ids)) && normalizeRecipientInput(args.to_user_ids).length === 0
   const target = args.action === 'send' ? await resolveWriteTarget(args, deps, writerToolName) : { chatId: await requireChat(args, deps) }
   if (target.owner) {
+    if (stickerName !== undefined) throw new Error('Saved stickers send only as ordinary group images')
     if (reuseSticker) throw new Error('message_send: sticker reuse cannot substitute a native owner notification for the source chat')
     return sendOwnerNotification(args, deps, target, requestedRecipients, hasFile ? await ownerNotificationFile(args, deps) : undefined)
   }
@@ -1822,7 +1836,10 @@ async function handleMessage(args, deps) {
         }
         sendText = rec.content
       }
-      if (reuseSticker) {
+      if (stickerName !== undefined && (kind !== 'group' || isWhisper)) {
+        throw new Error('Saved stickers send only as ordinary group images, not as whispers')
+      }
+      if (reuseSticker || stickerName !== undefined) {
         const liveRecipients = new Set(memberRows.map(member => String(member.user_id)))
         if (row.to_user_ids?.some(id => id !== '*' && !liveRecipients.has(id))) {
           throw new Error('message_send: a sticker can address only current members of this chat; no sticker was sent')
@@ -1852,8 +1869,14 @@ async function handleMessage(args, deps) {
             source_link: conversationLink(chatId, sent.id) })
         }
       } else if (hasFile) {
+        let picture
+        if (stickerName !== undefined) {
+          await checkStickerActor(deps)
+          picture = await readAgentSticker(stickerRpc(deps), stickerName)
+          await checkStickerActor(deps)
+        }
         fileReceipt = await sendFileMessage(args, deps, { chatId, messageId: row.id, toUserIds: row.to_user_ids, replyToMessageId,
-          isWhisper, threadRootId: row.thread_root_id, caption: row.content })
+          isWhisper, threadRootId: row.thread_root_id, caption: row.content, picture })
       } else {
         await postCommandMessageRow(deps, row).catch(async (error) => { throw await recipientRefusal(error, chatId, deps) })
       }
@@ -3229,7 +3252,7 @@ function sentAttachmentFields(message) {
  * (when it keeps what it sends) and published from it, or uploaded bytes. Who it goes to, the thread, whisper and the
  * gates (group rules, membership, addressing) are the caller's: message_send decides them for text and file alike.
  */
-async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, replyToMessageId = null, isWhisper = false, threadRootId = null, caption = '' }) {
+async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, replyToMessageId = null, isWhisper = false, threadRootId = null, caption = '', picture }) {
   // #2383 收件人合不合格由库判(与文字消息同一条规则);被拒时 recipientRefusal 说清是谁。
   const refused = async (error) => { throw await recipientRefusal(error, chatId, deps) }
   const meta = attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, caption })
@@ -3244,7 +3267,8 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
   // @@@attach-is-reference - A message's file is a file of the chat's folder, by reference. A file on this computer
   // goes in first through file_put's own function (same arguments, same placement; 附件 unless folder says otherwise),
   // then the message names it. One placement for both tools: never a second way into the folder.
-  const item = args.file_path ? await placedFileOf(args, deps, chatId) : null
+  const item = picture ? await placedAgentSticker(args, deps, chatId, messageId, picture)
+    : args.file_path ? await placedFileOf(args, deps, chatId) : null
   const itemId = item ? String(item.id) : folderFileArg(args.file).itemId
   const endpoint = await deps.attachmentsEndpoint()
   const share = () => shareAttachment(endpoint, {
@@ -3252,7 +3276,14 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
     // A folder file sent read-only: the server sends a read-only copy of it (a file you put read_only already is one).
     ...(!item && args.read_only === true ? { read_only: true } : {}),
   })
-  const message = await share().catch(refused)
+  const outcome = picture ? await commitStickerIntent(async () => {
+    await checkStickerActor(deps)
+    const sent = await share()
+    if (!sent?.id || String(sent.id).replace(/^msg:/, '') !== messageId) throw new TypeError('Missing sticker receipt')
+    return sent
+  }, retryableAttachmentError, messageId).catch(refused) : { value: await share().catch(refused) }
+  if (outcome.receipt) return outcome.receipt
+  const message = outcome.value
   if (!message?.id) throw new Error('message_send: the server did not confirm the send')
   const { folder, card } = sentAttachmentFields(message)
   const delivery = await readSendReceipt(deps, chatId, message.id, true)
@@ -3324,6 +3355,21 @@ async function placedFileOf(args, deps, chatId, key = args) {
     placedFiles.set(key, putFile(args, deps, { chatId, folder, label: 'message_send' }))
   }
   return await placedFiles.get(key)
+}
+
+async function placedAgentSticker(args, deps, chatId, messageId, picture) {
+  if (!placedFiles.has(args)) {
+    placedFiles.set(args, (async () => {
+      const endpoint = await deps.attachmentsEndpoint()
+      return withUploadedAttachment(endpoint, { bytes: picture, name: picture.name, contentType: picture.type },
+        { chat_id: chatId, as: deps.context.agentId, request_id: messageId }, async stagingKey => {
+          await checkStickerActor(deps)
+          return placeAttachment(endpoint, { staging_key: stagingKey, chat_id: chatId, file_name: picture.name,
+            folder: ATTACHMENTS_FOLDER, as_user_id: deps.context.agentId, content_type: picture.type })
+        })
+    })())
+  }
+  return placedFiles.get(args)
 }
 
 /**
@@ -3495,6 +3541,17 @@ function agentReactionTool() {
 export const TOOL_DEFS = [
   chatActivityTool(resolveChatIdInput),
   agentReactionTool(),
+  {
+    name: 'sticker_catalog',
+    description: 'List names in your owner’s saved sticker library. Search by name if the first page is not enough. Does not send or edit stickers.',
+    schema: z.object({ query: z.string().max(64).optional() }).strict(),
+    handler: async (args, deps) => {
+      await checkStickerActor(deps)
+      const { matches, more } = await agentStickerRows(stickerRpc(deps), args.query, true)
+      await checkStickerActor(deps)
+      return JSON.stringify({ names: [...matches.values()], more })
+    },
+  },
   // ── message_ ── 聊天消息:按稳定消息 ID 写入，群发送校验群规和寻址表达，读走 messages_view;附件 = 消息的一种
   {
     name: 'message_send',
@@ -3507,6 +3564,7 @@ export const TOOL_DEFS = [
       whisper: z.boolean().optional().describe('Only you and one recipient see it; no threads. Whisper replies inherit privacy; false explicitly publishes.'),
       text: chatMessageTextSchema.optional().describe(CHAT_MESSAGE_TEXT_RULES),
       reuse_sticker_from: z.string().min(1).max(90).optional().describe(STICKER_REUSE_DESCRIPTION),
+      sticker_name: z.string().min(1).max(64).optional().describe('Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.'),
       ...putFileArgs(`${ATTACHMENTS_FOLDER}, the attachments folder`),
       file: folderFileSchema.optional().describe('A folder file (gugu-file://<id>) to send; with file_path and stamp, replaced by it first.'),
       file_path: uploadFilePathSchema.optional().describe('A file on this computer: put in the folder as file_put puts it, then sent.'),

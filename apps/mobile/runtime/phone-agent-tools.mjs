@@ -6,6 +6,7 @@ import { expressionBackendError } from '../../../packages/core/src/shared/ui/age
 import { AGENT_REACTION_DESCRIPTION, REACTION_EMOJIS, REACTION_MESSAGE_ADDRESS, readAgentReaction, reactionReceipt } from '../../../packages/core/src/shared/ui/agentReaction.ts'
 import { groupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
+import { agentStickerRows, assertActiveStickerOwner, readAgentSticker, stickerNameForSend } from '../../../packages/core/src/shared/ui/agentStickerLibrary.ts'
 import { assertStickerReuseGroup, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 
 const toolResult = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
@@ -23,6 +24,20 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     throw new Error('Recipients must use a user:, gugu: or session: address')
   }
   const sendFile = phoneFileSender({ access: chatAccess, agent, job, cloud, store, authorize, emit })
+  const checkStickerActor = async () => {
+    await authorize(job.usedGroups ?? [])
+    const owner = store.state.ownerId
+    if (!owner || !deviceId || agent.ownerId !== owner || agent.deviceId !== deviceId || store.state.agents[agent.agentUserId] !== agent) {
+      throw new Error('The current Agent is not bound to the signed-in sticker owner')
+    }
+    // createPhoneAgentCloud already validates its JWT subject and authenticated user against the host owner.
+    const { data, error } = await cloud.identity.from('active_users').select('id,type,owner_user_id,device_id').eq('id', agent.agentUserId).maybeSingle()
+    if (error || data?.device_id !== deviceId) throw new Error('Could not verify the current sticker owner or device')
+    assertActiveStickerOwner(data, agent.agentUserId, owner)
+  }
+  const stickerRpc = (name, args) => cloud.rpc('identity', name, args).catch(() => {
+    throw new Error('Personal sticker library is unavailable on the current signed-in account')
+  })
   // Several files at once are one send, as the composer's are: each placed and sent by the same sender, under one group,
   // the text on the last. The group is named from the send's own message id, as the desktop's is (`sendFileGroup`), so a
   // retried call joins the same send.
@@ -92,9 +107,14 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     return toolResult({ ok: true, message_id: `msg:${messageId}`, chat_id: id, message: data })
   }
   const messageSend = async (callId, args) => {
-    // Older prompts must not silently turn a removed sticker request into a text send.
-    if (args.sticker_id !== undefined || args.sticker_format !== undefined) {
-      throw new Error('message_send: built-in stickers are no longer available')
+    const stickerName = stickerNameForSend(args)
+    if (stickerName !== undefined) {
+      return sendFile.savedSticker(args, callId, async () => {
+        await checkStickerActor()
+        const picture = await readAgentSticker(stickerRpc, stickerName)
+        await checkStickerActor()
+        return picture
+      }, checkStickerActor)
     }
     const reuse = resolveStickerReuse(args)
     if (reuse) return reuseSharedImage(callId, args, reuse)
@@ -125,8 +145,20 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
       execute: reactToMessage,
     },
     {
+      name: 'sticker_catalog', label: 'Find saved stickers', description: 'List names in your owner’s saved sticker library, optionally filtered by name. Does not send or edit stickers.',
+      parameters: { type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 64 } } },
+      execute: async (_callId, args) => {
+        if (Object.keys(args).some(key => key !== 'query')) throw new Error('sticker_catalog: only a name search is allowed')
+        await checkStickerActor()
+        const { matches, more } = await agentStickerRows(stickerRpc, args.query, true)
+        await checkStickerActor()
+        return toolResult({ names: [...matches.values()], more })
+      },
+    },
+    {
       name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id. With file_path (a complete file a phone media read, phone_file_write or download_file returned; never content or base64) the file goes into the chat\'s folder and the text is its caption; permissions, membership and the file hash are rechecked before sending.',
       parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' },
+        sticker_name: { type: 'string', minLength: 1, maxLength: 64, description: 'Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.' },
         reuse_sticker_from: { type: 'string', minLength: 1, maxLength: 90, description: STICKER_REUSE_DESCRIPTION },
         file_path: { type: 'string', description: 'A file on this phone, as a phone tool or download_file returned it.' },
         file_name: { type: 'string', description: 'Default: the file\'s own name.' },

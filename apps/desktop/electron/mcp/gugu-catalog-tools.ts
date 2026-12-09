@@ -26,7 +26,7 @@ import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-bud
  */
 export const GUGU_LISTED_TOOLS: ReadonlySet<string> = new Set([
   'message_send', 'message_react', 'download_file', 'file_put', 'message_history', 'message_search', 'message_members',
-  'message_conversations', 'message_rules', 'profile_whoami',
+  'message_conversations', 'message_rules', 'profile_whoami', 'sticker_catalog',
   // Acting for the owner (message_send_as_owner, owner_friends_list, contact_friend, message_invite) and topics are in the
   // catalog (MCP surface review 11-16: 0–10 calls in 454 sessions); the catalog_list description and the platform prompt point there.
   'session_message', 'session_spawn', 'session_open_in_tab', 'session_get', 'session_peers', 'session_children',
