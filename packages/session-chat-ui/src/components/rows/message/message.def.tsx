@@ -173,12 +173,12 @@ export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage
   const failures = ctx.nativePublicationFailures;
   const recordKey = failures?.size ? nativePublicationRecordKey(item) : undefined;
   const normalized = normalizeMessage(item, undefined, ctx.folderFileSize);
-  const read = ctx.deliveredMessage;
+  const read = (ctx.rowPresentation ?? ctx).deliveredMessage;
   if (read && normalized.guguDelivery) {
     const ids = normalized.guguDelivery.segments.flatMap(segment => segment.facts?.messageId ? [segment.facts.messageId.replace(/^msg:/, '')] : []);
     if (ids.length) normalized.readDeliveryContent = () => {
       if (!ids.some(id => read(id))) return undefined;
-      const { text, attachments, guguDelivery } = normalizeMessage(item, read, ctx.folderFileSize);
+      const { text, attachments, guguDelivery } = normalizeMessage(item, read, (ctx.rowPresentation ?? ctx).folderFileSize);
       return { text, attachments, guguDelivery };
     };
   }
