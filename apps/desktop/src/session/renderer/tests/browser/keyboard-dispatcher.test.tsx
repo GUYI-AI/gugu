@@ -1,15 +1,24 @@
 import { act } from 'react';
+import { parseHotkey } from '@tanstack/hotkeys';
 import { isMacHost } from '@shared/host-os';
+import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
+import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dispatchKey, KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import type { CommandProvider } from '@renderer/lib/commands/types';
+import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
+import { setAuxLayer } from '@renderer/app/aux-layers';
 import { setEmbedVisible } from '@renderer/lib/portal-container';
 import { useTabShortcuts } from '@renderer/features/tabs/hooks/useTabShortcuts';
+import { createTabProvider, createTabRegistry } from '@renderer/features/tabs/core/tab-provider-registry';
+import { PaneStore } from '@renderer/features/tabs/pane-store';
 import { dismissOpenModal } from '@renderer/lib/modal/modal-open';
 import { bridgeHotkeys } from '@renderer/lib/aux-document';
+import { getEffectiveHotkey } from '@shared/effective-hotkey';
+import type { CommandId } from '@shared/commands';
 
 const saved = vi.hoisted(() => ({ keyboard: {} as Record<string, string | null> }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings(saved.keyboard) } });
@@ -43,6 +52,17 @@ afterEach(async () => {
 const modKey = isMacHost() ? 'Meta' : 'Control';
 const pressMod = (key: string) => userEvent.keyboard(`{${modKey}>}${key}{/${modKey}}`);
 const focus = (id: string) => (shadow.getElementById(id) as HTMLElement).focus();
+
+function sendShortcut(target: Document, binding: NonNullable<ReturnType<typeof getEffectiveHotkey>>): KeyboardEvent {
+  const { key, alt, ctrl, meta, shift } = parseHotkey(binding, isMacHost() ? 'mac' : 'windows');
+  const event = new KeyboardEvent('keydown', {
+    key: key.length === 1 ? (shift ? key.toUpperCase() : key.toLowerCase()) : key,
+    view: target.defaultView, bubbles: true, cancelable: true,
+    altKey: alt, ctrlKey: ctrl, metaKey: meta, shiftKey: shift,
+  });
+  target.body.dispatchEvent(event);
+  return event;
+}
 
 describe('typing in the task page keeps its keys (shadow root)', () => {
   it('a bare / Alt chord does not fire while typing in a field inside the shadow root, and does on a non-field', async () => {
@@ -248,7 +268,7 @@ describe('the shared Close shortcut across windows', () => {
     const disconnect = bridgeHotkeys(popOut.document);
     try {
       popOut.document.body.dispatchEvent(new KeyboardEvent('keydown', {
-        key: 'w', view: popOut, bubbles: true, cancelable: true,
+        key: 'w', bubbles: true, cancelable: true,
         metaKey: modKey === 'Meta', ctrlKey: modKey === 'Control',
       }));
       expect(closeWindow).toHaveBeenCalledOnce();
@@ -263,6 +283,128 @@ describe('the shared Close shortcut across windows', () => {
       frame.remove();
     }
   });
+
+  it('lets a pop-out close over a fixed conversation after its own closable tab is gone', async () => {
+    const provider = (kind: string, onBeforeClose?: () => boolean) => createTabProvider({
+      kind,
+      resourceKey: () => kind,
+      initialize: () => ({ dispose() {} }),
+      dispose() {},
+      onBeforeClose,
+      TabBarItem: () => null,
+      TabBarItemDragPreview: () => null,
+      TabContent: () => null,
+    });
+    const pane = new PaneStore(createTabRegistry([provider('chat', () => false), provider('tool')]), { viewId: 'pop-out' });
+    pane.open('chat', {});
+    pane.open('tool', {}, { intent: 'newTab' });
+    function PopOutPane() {
+      useTabShortcuts(pane);
+      return null;
+    }
+    const closeWindow = vi.fn();
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.closeWindow', execute: closeWindow }] });
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const popOut = frame.contentDocument!;
+    const stopLayer = setAuxLayer(popOut, popOut.body, popOut.body);
+    const disconnect = bridgeHotkeys(popOut);
+    try {
+      await act(async () => root.render(<>
+        <KeyboardDispatcher />
+        {createPortal(<UiPortalContainerProvider value={popOut.body}><PopOutPane /></UiPortalContainerProvider>, popOut.body)}
+      </>));
+      const binding = getEffectiveHotkey('session.tabClose', {})!;
+      sendShortcut(popOut, binding);
+      expect(pane.activeEntry?.kind).toBe('chat');
+      expect(closeWindow).not.toHaveBeenCalled();
+      sendShortcut(popOut, binding);
+      expect(closeWindow).toHaveBeenCalledOnce();
+      expect(pane.activeEntry?.kind).toBe('chat');
+      expect(pane.closeActiveTab()).toBe(true);
+    } finally {
+      await act(async () => root.render(<KeyboardDispatcher />));
+      pane.dispose();
+      disconnect();
+      stopLayer();
+      frame.remove();
+    }
+  });
+});
+
+it('keeps the main focused pane shortcuts out of a pop-out', async () => {
+  const pane = {
+    setNextTabActive: vi.fn(), setPreviousTabActive: vi.fn(), setTabActiveIndex: vi.fn(), closeActiveTab: vi.fn(),
+    reopenClosedTab: vi.fn(), renameActiveTab: vi.fn(() => true),
+  };
+  function MainPane() {
+    useTabShortcuts(pane, { focused: true });
+    return null;
+  }
+  await act(async () => root.render(<><KeyboardDispatcher /><MainPane /></>));
+  // The other session-sub handlers registered by the full-width chat workspace and its focused tool pane.
+  const workspaceCommands = [
+    'session.fullscreenTab', 'session.splitPane', 'app.navigateBack', 'app.navigateForward',
+    'session.openAddMenu', 'session.openBrowser', 'session.sidebarFiles',
+  ] as const;
+  provide({ scopeId: 'session-sub', getCommands: () => workspaceCommands.map(id => ({ id, execute: vi.fn() })) });
+  const frame = document.body.appendChild(document.createElement('iframe'));
+  const popup = frame.contentDocument!;
+  const disconnect = bridgeHotkeys(popup);
+  try {
+    const bindings = commandRegistry.activeCommands.flatMap(({ id }) => id.startsWith('extension:') ? [] : [id as CommandId]);
+    expect(bindings).toHaveLength(21);
+    const intercepted = () => bindings.filter(id => {
+      const binding = getEffectiveHotkey(id, saved.keyboard);
+      return binding !== null && sendShortcut(popup, binding).defaultPrevented;
+    });
+    const defaults = intercepted();
+    saved.keyboard = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`session.tab${index + 1}`, `Mod+${index + 1}`]));
+    await act(async () => root.render(<><KeyboardDispatcher key="numbered" /><MainPane /></>));
+    expect({ defaults, withNumberBindings: intercepted() }).toEqual({ defaults: [], withNumberBindings: [] });
+  } finally {
+    disconnect();
+    frame.remove();
+  }
+});
+
+it('dispatches a tab shortcut to the pane mounted in the pop-out', async () => {
+  const mainNext = vi.fn();
+  const popOutNext = vi.fn();
+  function Tabs({ next }: { next: () => void }) {
+    useCommandProvider({
+      scopeId: 'session-sub',
+      isActive: element => element?.hasAttribute('data-test-tabs') === true,
+      getCommands: () => [{ id: 'session.tabNext', execute: next }],
+    });
+    return <button data-test-tabs="">Tabs</button>;
+  }
+  const frame = document.body.appendChild(document.createElement('iframe'));
+  const popOut = frame.contentDocument!;
+  const stopLayer = setAuxLayer(popOut, popOut.body, popOut.body);
+  const disconnect = bridgeHotkeys(popOut);
+  try {
+    await act(async () => root.render(<>
+      <KeyboardDispatcher />
+      <Tabs next={mainNext} />
+      {createPortal(<UiPortalContainerProvider value={popOut.body}>
+        <Tabs next={popOutNext} />
+      </UiPortalContainerProvider>, popOut.body)}
+    </>));
+    const binding = getEffectiveHotkey('session.tabNext', {})!;
+    container.querySelector('button')!.focus();
+    expect(sendShortcut(document, binding).defaultPrevented).toBe(true);
+    expect(mainNext).toHaveBeenCalledOnce();
+    await act(async () => setEmbedVisible(false));
+    popOut.querySelector('button')!.focus();
+    expect(sendShortcut(popOut, binding).defaultPrevented).toBe(true);
+    expect(popOutNext).toHaveBeenCalledOnce();
+    expect(mainNext).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.render(<KeyboardDispatcher />));
+    disconnect();
+    stopLayer();
+    frame.remove();
+  }
 });
 
 describe('the mark-all-read shortcut belongs to the workspace', () => {

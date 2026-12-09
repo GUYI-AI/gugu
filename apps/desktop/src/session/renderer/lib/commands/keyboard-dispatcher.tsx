@@ -3,7 +3,7 @@ import { detectPlatform, matchesKeyboardEvent, parseHotkey, type Hotkey } from '
 import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
-import { effectiveAliases, sameShortcut } from '@shared/effective-hotkey';
+import { effectiveAliases } from '@shared/effective-hotkey';
 import { isImeComposing } from '@/lib/ime';
 import { COMMANDS, getEffectiveHotkey, isHostCommandId, type CommandId, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts';
 import { isEmbedVisible, subscribeEmbedVisibility } from '@renderer/lib/portal-container';
@@ -20,7 +20,7 @@ const TEXT_FIELD = 'input, textarea, select, [contenteditable="true"], [contente
 let overrides: Overrides = null;
 
 /** The element the key really started on. The task page is in an open shadow root, so `event.target` is its host here. */
-function origin(event: KeyboardEvent): HTMLElement | null {
+function origin(event: Event): HTMLElement | null {
   return event.composedPath().find((node): node is HTMLElement => isDom(node, 'HTMLElement')) ?? null;
 }
 
@@ -44,15 +44,15 @@ export function keyRevealedTaskPage(): boolean {
   return revealedFor !== null;
 }
 
-function runWhenVisible(id: CommandId): void {
-  if (isEmbedVisible()) { commandRegistry.dispatch(id); return; }
+function runWhenVisible(id: CommandId, doc: Document): void {
+  if (isEmbedVisible()) { commandRegistry.dispatch(id, undefined, doc); return; }
   // The task page has to be on screen before its modal can take focus.
   const stop = subscribeEmbedVisibility(() => {
     if (!isEmbedVisible()) return;
     stop();
     requestAnimationFrame(() => {
       revealedFor = id;
-      try { commandRegistry.dispatch(id); } finally { revealedFor = null; }
+      try { commandRegistry.dispatch(id, undefined, doc); } finally { revealedFor = null; }
     });
   });
   revealSessionpage();
@@ -69,23 +69,25 @@ export function keyEventWindow(): Window | null {
 }
 
 export function dispatchKey(event: KeyboardEvent, source: KeySource): boolean {
-  keyView = event.view;
+  if (commandRegistry.shortcutsPaused || isImeComposing(event) || overrides === null) return false;
+  const start = origin(event);
+  const doc = start?.ownerDocument ?? event.view?.document ?? document;
+  const previousView = keyView;
+  keyView = doc.defaultView;
   try {
-    return dispatchIn(event, source);
+    return dispatchIn(event, source, start, doc, overrides);
   } finally {
-    keyView = null;
+    keyView = previousView;
   }
 }
 
-function dispatchIn(event: KeyboardEvent, source: KeySource): boolean {
-  if (commandRegistry.shortcutsPaused || isImeComposing(event) || overrides === null) return false;
-  const start = origin(event);
+function dispatchIn(event: KeyboardEvent, source: KeySource, start: HTMLElement | null, doc: Document, bindingsOverride: NonNullable<Overrides>): boolean {
   const inEditor = !!start?.closest('.cm-editor');
   const typing = source !== 'terminal' && inTextField(start);
   const seen = new Set<string>();
-  for (const command of commandRegistry.activeCommands) {
+  for (const command of commandRegistry.commandsFor(doc)) {
     const id = command.id;
-    if (seen.has(id) || !isHostCommandId(id)) continue;
+    if (command.enabled === false || seen.has(id) || !isHostCommandId(id)) continue;
     seen.add(id);
     // A non-Mac terminal keeps shell control sequences; only tab navigation may claim its effective bindings.
     if (source === 'terminal' && PLATFORM !== 'mac' && id !== 'session.tabNext' && id !== 'session.tabPrev') continue;
@@ -95,7 +97,7 @@ function dispatchIn(event: KeyboardEvent, source: KeySource): boolean {
     // focus (CodeMirror stops the keys its keymaps bind) except what the editor keeps for itself.
     if (source === 'capture' && !def.capture && !(inEditor && !def.ignoreWhenCodeEditorFocused)) continue;
     if (source === 'bubble' && (def.capture || (inEditor && !def.ignoreWhenCodeEditorFocused))) continue;
-    const bindings = [getEffectiveHotkey(id, overrides), ...effectiveAliases(id, overrides)];
+    const bindings = [getEffectiveHotkey(id, bindingsOverride), ...effectiveAliases(id, bindingsOverride)];
     const match = bindings.find(binding => {
       if (!binding) return false;
       // Option changes event.key on macOS; the bracket keys still navigate the timeline.
@@ -108,10 +110,6 @@ function dispatchIn(event: KeyboardEvent, source: KeySource): boolean {
         event.key === binding.character && !event.metaKey && (!event.ctrlKey || event.getModifierState('AltGraph'));
     });
     if (!match) continue;
-    // A pop-out shares the opener's registry, so a tab there can claim the same chord before Close Window does.
-    // For a window-originated Close chord, leave it to the window command. Distinct tab bindings still work.
-    if (id === 'session.tabClose' && keyView && keyView !== window &&
-      sameShortcut(typeof match === 'string' ? match : null, getEffectiveHotkey('app.closeWindow', overrides))) continue;
     if (def.workspaceShortcut && (source === 'aux' || source === 'terminal' || typing || inEditor || start?.isContentEditable ||
       aModalIsOpen() || event.composedPath().some(node => isDom(node, 'Element') &&
         node.matches('[role="textbox"], [role="combobox"], [role="dialog"], [role="alertdialog"], [role="menu"], [cmdk-root], [data-slot="popover-content"], [data-slot="popover-popup"]')))) continue;
@@ -119,8 +117,8 @@ function dispatchIn(event: KeyboardEvent, source: KeySource): boolean {
     // @@@native-editor-find — CodeMirror owns replacement, regex and selection search; only app.find yields.
     if (id === 'app.find' && start?.closest('.cm-editor, [cmdk-root], [role=menu]')) continue;
     if (!commandRegistry.sessionPageVisible && def.whenSessionPageHidden === 'reveal') {
-      runWhenVisible(id);
-    } else if (!commandRegistry.dispatch(id)) {
+      runWhenVisible(id, doc);
+    } else if (command.execute() === false) {
       continue;
     }
     event.preventDefault();
@@ -147,25 +145,33 @@ function install(): () => void {
   const sync = () => commandRegistry.setSessionPageVisible(isEmbedVisible());
   sync();
   const stopVisibility = subscribeEmbedVisibility(sync);
-  const context = (event: Event) => {
-    const element = event.composedPath().find((node): node is HTMLElement => node instanceof HTMLElement);
-    if (element) commandRegistry.setContext(element);
-  };
+  const stopContext = trackCommandContext(document);
   const capture = (event: KeyboardEvent) => { dispatchKey(event, 'capture'); };
   const bubble = (event: KeyboardEvent) => {
     dispatchKey(event, 'bubble');
     for (const layer of layers) layer(event);
   };
-  document.addEventListener('focusin', context, true);
-  document.addEventListener('pointerdown', context, true);
   document.addEventListener('keydown', capture, true);
   document.addEventListener('keydown', bubble);
   return () => {
     stopVisibility();
-    document.removeEventListener('focusin', context, true);
-    document.removeEventListener('pointerdown', context, true);
+    stopContext();
     document.removeEventListener('keydown', capture, true);
     document.removeEventListener('keydown', bubble);
+  };
+}
+
+export function trackCommandContext(doc: Document): () => void {
+  const context = (event: Event) => {
+    const element = origin(event);
+    if (element) commandRegistry.setContext(element);
+  };
+  doc.addEventListener('focusin', context, true);
+  doc.addEventListener('pointerdown', context, true);
+  return () => {
+    doc.removeEventListener('focusin', context, true);
+    doc.removeEventListener('pointerdown', context, true);
+    commandRegistry.clearContext(doc);
   };
 }
 

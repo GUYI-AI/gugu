@@ -132,7 +132,7 @@ function createAppCommandProvider(): CommandProvider {
 
       commands.push(
         { id: 'app.resourceMonitor', execute: () => openShellSettings('resource-monitor') },
-        // The main window's focused pane takes ⌘W first. A pop-out can share the registry with that pane.
+        // A focused pane in the same window can take ⌘W first.
         { id: 'app.closeWindow', execute: () => {
           const view = keyEventWindow();
           if (view && view !== window) { view.close(); return; }
