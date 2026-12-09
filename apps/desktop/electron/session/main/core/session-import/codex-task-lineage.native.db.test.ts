@@ -95,8 +95,8 @@ it.runIf(enabled).each(['sessions', 'archived_sessions', 'missing'])("native res
     await mkdir(dirname(join(home.userConfigRoot, path)), { recursive: true }); await writeFile(join(home.userConfigRoot, path), content);
   }
   const sourceDb = new Database(join(home.userConfigRoot, 'state_5.sqlite'));
-  sourceDb.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, title TEXT, cwd TEXT, rollout_path TEXT, updated_at INTEGER, thread_source TEXT, archived INTEGER)');
-  sourceDb.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?)').run(taskId, 'Native lineage acceptance', '/private/tmp', join(home.userConfigRoot, primary), 1, 'user', 0); sourceDb.close();
+  sourceDb.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, title TEXT, cwd TEXT, rollout_path TEXT, updated_at INTEGER, thread_source TEXT, archived INTEGER, source TEXT NOT NULL)');
+  sourceDb.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(taskId, 'Native lineage acceptance', '/private/tmp', join(home.userConfigRoot, primary), 1, 'user', 0, 'cli'); sourceDb.close();
   const scan = await scanCodexTasks(home.userConfigRoot);
   if (location !== 'missing') {
     expect(scan.rows).toHaveLength(1);

@@ -15,13 +15,14 @@ async function fixture() {
   await mkdir(join(root, 'sessions'));
   const path = join(root, 'state_5.sqlite');
   const db = new Database(path);
-  db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, title TEXT, cwd TEXT, rollout_path TEXT, updated_at INTEGER, thread_source TEXT, archived INTEGER)');
-  const add = async (nativeId: string, options: { archived?: number; source?: string; compressed?: boolean; missing?: boolean; metaId?: string } = {}) => {
+  db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, title TEXT, cwd TEXT, rollout_path TEXT, updated_at INTEGER, thread_source TEXT, archived INTEGER, source TEXT NOT NULL)');
+  const add = async (nativeId: string, options: { archived?: number; source?: string; threadSource?: string | null; compressed?: boolean; missing?: boolean; metaId?: string } = {}) => {
     const plain = join(root, 'sessions', `rollout-${nativeId}.jsonl`);
     const content = JSON.stringify({ type: 'session_meta', payload: { id: options.metaId ?? nativeId, cwd: root, source: 'cli' } }) + '\n'
       + JSON.stringify({ type: 'response_item', payload: { role: 'user', content: 'private body must not cross IPC' } }) + '\n';
     if (!options.missing) await writeFile(plain + (options.compressed ? '.zst' : ''), options.compressed ? zstdCompressSync(content) : content);
-    db.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?)').run(nativeId, 'Task', root, plain, 100, options.source ?? 'user', options.archived ?? 0);
+    const { threadSource = 'user', source = 'cli', archived = 0 } = options;
+    db.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(nativeId, 'Task', root, plain, 100, threadSource, archived, source);
     return plain;
   };
   return { root, path, db, add };
@@ -30,12 +31,46 @@ async function fixture() {
 it('counts only unarchived user tasks, verifies headers and returns metadata without conversation bodies', async () => {
   const f = await fixture();
   await f.add(id); await f.add(other, { archived: 1 });
-  await f.add('00000000-0000-4000-8000-000000000003', { source: 'agent' });
+  await f.add('00000000-0000-4000-8000-000000000003', { threadSource: 'subagent' });
   f.db.close();
   const before = await readFile(f.path);
   const scan = await scanCodexTasks(f.root);
   expect(scan).toMatchObject({ status: 'ready', indexed: 1, missing: 0, invalid: 0, rows: [{ id, cwd: f.root, title: 'Task' }] });
   expect(JSON.stringify(scan)).not.toContain('private body');
+  expect(await readFile(f.path)).toEqual(before);
+});
+
+it.each([true, false])('reads only the official interactive legacy sources (thread_source column: %s)', async hasThreadSource => {
+  const f = await fixture();
+  const nativeId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const interactive = ['cli', 'vscode', '{"custom":"atlas"}', '{"custom":"chatgpt"}'];
+  for (const [index, source] of interactive.entries()) {
+    await f.add(nativeId(index + 1), { source, threadSource: null });
+  }
+  await f.add(nativeId(5), { source: '{"subagent":"review"}', threadSource: null });
+  await f.add(nativeId(6), { source: 'vscode', threadSource: null, archived: 1 });
+  await f.add(nativeId(7), { source: 'unknown', threadSource: null });
+  await f.add(nativeId(8), { source: 'exec', threadSource: null });
+  await f.add(nativeId(9), { source: '{"custom":"other"}', threadSource: null });
+  await f.add(nativeId(10), { source: 'cli', threadSource: null });
+  f.db.exec('CREATE TABLE thread_spawn_edges (parent_thread_id TEXT NOT NULL, child_thread_id TEXT NOT NULL PRIMARY KEY, status TEXT NOT NULL)');
+  f.db.prepare('INSERT INTO thread_spawn_edges VALUES (?, ?, ?)').run(nativeId(1), nativeId(10), 'closed');
+  if (hasThreadSource) {
+    await f.add(nativeId(11), { source: 'cli', threadSource: null });
+    await f.add(nativeId(12), { source: 'cli', threadSource: 'subagent' });
+    await f.add(nativeId(13), { source: 'unknown', threadSource: 'user' });
+    await f.add(nativeId(14), { source: 'cli', threadSource: '' });
+    f.db.exec('ALTER TABLE threads ADD COLUMN attached_thread_parent_id TEXT');
+    f.db.prepare('UPDATE threads SET attached_thread_parent_id = ? WHERE id = ?').run(nativeId(1), nativeId(11));
+  } else {
+    f.db.exec('ALTER TABLE threads DROP COLUMN thread_source');
+  }
+  f.db.close();
+  const before = await readFile(f.path);
+  const scan = await scanCodexTasks(f.root);
+  const eligible = [1, 2, 3, 4, ...(hasThreadSource ? [13] : [])].map(nativeId);
+  expect(scan).toMatchObject({ status: 'ready', indexed: eligible.length, missing: 0, invalid: 0 });
+  expect(scan.rows.map(row => row.id)).toEqual(eligible);
   expect(await readFile(f.path)).toEqual(before);
 });
 

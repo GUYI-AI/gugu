@@ -113,7 +113,20 @@ async function readSessionIndex(path: string): Promise<IndexedTask[]> {
     }
     database = new Database(readable, { readonly: true, fileMustExist: true });
     database.pragma('query_only = ON');
-    return database.prepare("SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE thread_source = 'user' AND archived = 0 ORDER BY updated_at DESC, id").all() as IndexedTask[];
+    const columns = new Set((database.pragma('table_info(threads)') as { name: string }[]).map(({ name }) => name));
+    const hasThreadSource = columns.has('thread_source');
+    // Codex migration 0030 adds thread_source without a backfill. Use the legacy
+    // interactive session sources from Codex's own thread/list defaults for those rows.
+    const legacySources = ['cli', 'vscode', '{"custom":"atlas"}', '{"custom":"chatgpt"}'];
+    const legacy = ['source IN (?, ?, ?, ?)'];
+    if (hasThreadSource) legacy.push('thread_source IS NULL');
+    if (columns.has('attached_thread_parent_id')) legacy.push('attached_thread_parent_id IS NULL');
+    if (database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'thread_spawn_edges'").get()) {
+      legacy.push('NOT EXISTS (SELECT 1 FROM thread_spawn_edges WHERE child_thread_id = threads.id)');
+    }
+    const eligibility = hasThreadSource ? `thread_source = 'user' OR (${legacy.join(' AND ')})` : legacy.join(' AND ');
+    return database.prepare(`SELECT id, title, cwd, rollout_path, updated_at FROM threads
+      WHERE archived = 0 AND (${eligibility}) ORDER BY updated_at DESC, id`).all(...legacySources) as IndexedTask[];
   } finally {
     database?.close();
     if (temporary) await rm(temporary, { recursive: true, force: true });
