@@ -37,7 +37,7 @@ import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, content
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { expressionBackendError, expressionRpcFault } from '../../../../packages/core/src/shared/ui/agentExpressionCompatibility'
 import { AGENT_REACTION_DESCRIPTION, REACTION_EMOJIS, REACTION_MESSAGE_ADDRESS, readAgentReaction, reactionReceipt } from '../../../../packages/core/src/shared/ui/agentReaction'
-import { agentStickerRows, assertActiveStickerOwner, readAgentSticker, stickerNameForSend } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
+import { agentStickerRows, readAgentSticker, stickerNameForSend } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
 import { assertStickerReuseGroup, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../../packages/core/src/shared/ui/stickerExpressions'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
@@ -1651,12 +1651,12 @@ async function commitStickerIntent(request, retryable, messageId) {
     note: 'Sticker delivery could not be confirmed. Check message history for this ID before asking for a new send.' }) }
 }
 
-// getAccessToken in buildSocialBridge is bound to expectedOwnerUserId and fails on account switch.
 async function checkStickerActor(deps) {
-  const { agentId, expectedOwnerUserId } = deps.context
-  if (!agentId || !expectedOwnerUserId || deps.context.forkOf) throw new Error('A live Agent and its signed-in owner are required')
-  const rows = await deps.restGet(`active_users?id=eq.${encodeURIComponent(agentId)}&select=id,type,owner_user_id&limit=1`, 'identity')
-  assertActiveStickerOwner(rows?.[0], agentId, expectedOwnerUserId)
+  const { agentId, expectedOwnerUserId, forkOf, canReadOwnedStickerLibrary } = deps.context
+  if (!agentId || !expectedOwnerUserId || forkOf !== undefined || !canReadOwnedStickerLibrary) {
+    throw new Error('A live Agent and its signed-in owner are required')
+  }
+  if (!await canReadOwnedStickerLibrary(deps.signal)) throw new Error('The current Agent is not bound to the signed-in sticker owner')
 }
 const stickerRpc = (deps) => (name, body) => deps.restRpc(name, body, 'identity').catch(() => {
   throw new Error('Personal sticker library is unavailable on the current signed-in account')

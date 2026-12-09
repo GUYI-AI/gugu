@@ -3152,15 +3152,14 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     let profile: Record<string, unknown> | undefined = { id: 'agent-1', type: 'agent', owner_user_id: 'owner-1' }
     let account = 'owner-1'
     const gallery = [{ id, name: 'Cat', private_url: privateUrl, thumbnail_b64: png }]
-    const get = h.deps.restGet
     const origin = h.deps.restRpc
     const requests: string[] = []
-    const deps = { ...h.deps, stickerTestContext: { expectedOwnerUserId: 'owner-1' },
-      restGet: async (path: string) => {
-        if (!path.startsWith('active_users?id=eq.agent-1&select=id,type,owner_user_id')) return get(path)
+    const deps = { ...h.deps, stickerTestContext: { expectedOwnerUserId: 'owner-1',
+      canReadOwnedStickerLibrary: async () => {
         if (account !== 'owner-1') throw new Error('MCP owner changed')
-        return profile ? [profile] : []
+        return profile?.id === 'agent-1' && profile.type === 'agent' && profile.owner_user_id === 'owner-1'
       },
+    },
       restRpc: async (op: string, args: Record<string, unknown>, schema?: string) => {
         if (schema !== 'identity') return origin(op, args, schema)
         requests.push(op)
