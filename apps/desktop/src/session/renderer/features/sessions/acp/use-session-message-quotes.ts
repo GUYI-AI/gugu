@@ -26,6 +26,13 @@ import { isDom } from '@shared/dom-realm';
 type Target = Parameters<NonNullable<ChatCommands['onMessageTextMount']>>[0];
 const log = rendererLogger('session/message-actions');
 
+/** Android keeps its own selection handles. Undefined: not an Android selection; null: its range was let go. */
+function androidSelectionRange(root: HTMLElement, selected: boolean): Range | null | undefined {
+  if (!selected || Capacitor.getPlatform() !== 'android') return undefined;
+  const live = root.ownerDocument.getSelection();
+  return live?.rangeCount ? live.getRangeAt(0).cloneRange() : null;
+}
+
 /** What a task page adds to the chat's message menu: the desktop edits and forks; the phone lifts the bubble as the chat's phone menu does. */
 type SessionMessageActions = {
   canEdit?: (itemId: string) => boolean;
@@ -104,10 +111,9 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const text = selection ?? message.text;
       const { carried, file, quotedFiles, unavailable } = messageFiles(message, current.sessionId, clicked, selection);
       if (!text.trim() && !quotedFiles.length) return;
-      const live = selection !== undefined && Capacitor.getPlatform() === 'android' ? root.ownerDocument.getSelection() : null;
+      const range = androidSelectionRange(root, selection !== undefined);
       // The range was let go after the press: the system keeps the event.
-      if (live && !live.rangeCount) return;
-      const range = live?.getRangeAt(0).cloneRange();
+      if (range === null) return;
       event.preventDefault();
       event.stopPropagation();
       // Android's handles stay with the system: Copy reads the adjusted selection.
