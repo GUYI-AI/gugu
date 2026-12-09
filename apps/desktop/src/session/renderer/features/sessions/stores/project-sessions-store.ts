@@ -404,17 +404,23 @@ export class ProjectSessionsStore {
     // answers the creation (onOptimistic), and what the page reads then (its history, whether it runs) must go there.
     const machine = machineRegistry.machineOf(this.projectId);
     if (machine) machineRegistry.propose(machine, [id]);
-    runInAction(() => {
-      this.sessions.set(id, createUnregisteredSession(optimistic));
-      sessionRegistry.acquire(id, this.projectId, [optimistic]);
-      terminalRegistry.acquire(id, this.projectId);
-    });
+    // A chat its creator saw full is asked before anything is created (gugu-dev#2565), drawn rows included: nothing shows
+    // until it admits the agent, and then the host's session:created draws the row (acceptCreatedSession).
+    const drawn = !params.birthGroup?.seenFull;
+    if (drawn) {
+      runInAction(() => {
+        this.sessions.set(id, createUnregisteredSession(optimistic));
+        sessionRegistry.acquire(id, this.projectId, [optimistic]);
+        terminalRegistry.acquire(id, this.projectId);
+      });
+    }
 
     const pending = this._completeCreateSession(params, optimistic);
     this._provisionPromises.set(id, pending);
     try {
-      options?.onOptimistic?.();
+      if (drawn) options?.onOptimistic?.();
       await pending;
+      if (!drawn) options?.onOptimistic?.();
     } finally {
       if (this._provisionPromises.get(id) === pending) this._provisionPromises.delete(id);
     }

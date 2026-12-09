@@ -27,7 +27,11 @@ const mocks = vi.hoisted(() => ({
   selectionKey: vi.fn(),
   selectionSet: vi.fn(),
   selectionRefresh: vi.fn(),
+  groupSettings: vi.fn((): unknown => undefined),
+  groupRoster: vi.fn((): unknown => undefined),
 }));
+vi.mock('@/components/chat/useGroupChatSettings', () => ({ groupSettings: { peekValue: mocks.groupSettings } }));
+vi.mock('@/hooks/useRoomCollab', () => ({ groupRoster: { peekValue: mocks.groupRoster } }));
 
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionManagerStore: () => ({ createSession: mocks.createSession }),
@@ -427,6 +431,30 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     act(() => latest?.handleCreateSession());
     await act(async () => {});
     expect(mocks.createSession.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ birthGroup: { chatId: 'chat-group-1', asTask: true } }));
+  });
+
+  // gugu-dev#2565: the group this device last read full is marked, so the chat is asked before anything is created.
+  it('a group last read full (removed agents not counted) is marked seen full', async () => {
+    const member = (id: string, account_status: string | null = null) => ({ id, account_status });
+    mocks.groupSettings.mockReturnValue({ max_members: 2 });
+    mocks.groupRoster.mockReturnValue({ humans: [member('owner')], agents: [member('a1', 'active'), member('gone', 'removed')] });
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1' })));
+    act(() => latest?.handleCreateSession());
+    await act(async () => {});
+    expect(mocks.createSession.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ birthGroup: { chatId: 'chat-group-1', asTask: false, seenFull: true } }));
+    mocks.groupSettings.mockReturnValue(undefined);
+    mocks.groupRoster.mockReturnValue(undefined);
+  });
+
+  it('a group with a free seat by its last read is not marked', async () => {
+    mocks.groupSettings.mockReturnValue({ max_members: 3 });
+    mocks.groupRoster.mockReturnValue({ humans: [{ id: 'owner', account_status: null }], agents: [{ id: 'a1', account_status: 'active' }] });
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1' })));
+    act(() => latest?.handleCreateSession());
+    await act(async () => {});
+    expect(mocks.createSession.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ birthGroup: { chatId: 'chat-group-1', asTask: false } }));
+    mocks.groupSettings.mockReturnValue(undefined);
+    mocks.groupRoster.mockReturnValue(undefined);
   });
 
   it('不从群里建:落库参数里没有 birthGroup', async () => {

@@ -568,6 +568,38 @@ describe('ProjectSessionsStore session lifecycle', () => {
     manager.dispose();
   });
 
+  // gugu-dev#2565: a chat seen full is asked first; a refusal draws nothing at any moment, an admission draws the host's row.
+  it('draws nothing for a chat seen full until it admits the agent', async () => {
+    const manager = makeSessionManager();
+    const params = { projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'New task', initialSession: { id: 'full-task', provider: 'claude', initialPrompt: 'Start this task' } },
+      workspaceConfig: { workspace: { kind: 'worktree', workspaceId: 'workspace-1' } },
+      birthGroup: { chatId: 'chat-group-1', asTask: true, seenFull: true },
+    } as never;
+    let refuse!: (value: unknown) => void;
+    mocks.createAndProvisionSession.mockReturnValueOnce(new Promise(resolve => { refuse = resolve; }));
+    const onOptimistic = vi.fn();
+    const refused = manager.createSession(params, { onOptimistic });
+    await vi.waitFor(() => expect(mocks.createAndProvisionSession).toHaveBeenCalledOnce());
+    expect(manager.sessions.has('full-task')).toBe(false);
+    refuse({ stage: 'create', result: { success: false, error: { type: 'provision-failed', message: 'provision_agent_in_chat failed (400): member_limit_reached' } } });
+    await expect(refused).rejects.toThrow(/provision-failed/);
+    expect(manager.sessions.has('full-task')).toBe(false);
+    expect(onOptimistic).not.toHaveBeenCalled();
+
+    let admit!: (value: unknown) => void;
+    mocks.createAndProvisionSession.mockReturnValueOnce(new Promise(resolve => { admit = resolve; }));
+    const admitted = manager.createSession(params, { onOptimistic });
+    await vi.waitFor(() => expect(mocks.createAndProvisionSession).toHaveBeenCalledTimes(2));
+    expect(manager.sessions.has('full-task')).toBe(false);
+    manager.acceptCreatedSession(makeSession({ id: 'full-task', projectId: 'project-1', title: 'Claude 1' }));
+    admit({ stage: 'provision', result: { success: true, data: { path: '/projects/workspace-1', workspaceId: 'workspace-1' } } });
+    await admitted;
+    expect(onOptimistic).toHaveBeenCalledOnce();
+    expect(manager.sessions.get('full-task')?.state).toBe('provisioned');
+    manager.dispose();
+  });
+
   it('publishes the optimistic row before the single RPC completes and shares its provision with an opened pane', async () => {
     const manager = makeSessionManager();
     let finish!: (value: unknown) => void;

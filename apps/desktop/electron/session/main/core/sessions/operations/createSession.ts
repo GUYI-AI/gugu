@@ -212,7 +212,8 @@ export async function createSession(
 
 /**
  * A creation whose caller starts it right away (createAndProvision): the row is written now, and the chat's answer is
- * returned to await alongside the start. A refusal is the caller's to take back (withdrawRefusedCreation).
+ * returned to await alongside the start. A refusal is the caller's to take back (withdrawRefusedCreation). In a chat its
+ * creator saw full the answer has come first (bindBirthIdentity), so a refusal never reaches here.
  */
 export async function createSessionStartingNow(
   params: CreateSessionParams

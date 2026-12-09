@@ -30,6 +30,8 @@ import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
 import type { Expert } from '@/lib/experts';
 import { teamMemberCreation } from '../expert-team-members';
 import { giveExpertFaceAtBirth } from '../expert-agent-face';
+import { groupSettings } from '@/components/chat/useGroupChatSettings';
+import { groupRoster } from '@/hooks/useRoomCollab';
 import { addPendingAgentCard, announceAgentCardLaunch, removePendingAgentCard, type PendingAgentCard } from '@/lib/messages/pendingAgentCardBridge';
 
 /** The card a send into a chat puts in its place (@@@pending-agent-card): its id is the session's first message's. */
@@ -165,6 +167,17 @@ function createTeamMembers(lead: CreateSessionParams, creation: ExpertCreation |
  * What an expert changes in the created agent's own creation: it carries the expert; a team's agent is its lead, named
  * after the lead expert and carrying it as the team's lead, and it needs a group for the members to join.
  */
+/**
+ * Whether this device last read the group full: its seated members (as the cloud counts them, without removed agents;
+ * archived ones are not on the roster) reach its limit. Both have to have been read; the cloud's answer decides anyway.
+ */
+function seenFull(chatId: string): boolean {
+  const settings = groupSettings.peekValue(chatId);
+  const roster = groupRoster.peekValue(chatId, 'group');
+  if (!settings || !roster) return false;
+  return [...roster.humans, ...roster.agents].filter((member) => member.account_status !== 'removed').length >= settings.max_members;
+}
+
 function expertBirth<S extends object>(creation: ExpertCreation | null | undefined, birthChatId: string | undefined, session: S) {
   if (!creation) return { initialSession: session };
   const { expert, lead } = creation;
@@ -408,7 +421,7 @@ export function useCreateSessionCallback({
         workspaceConfig: resolvedWorkspaceConfig,
         // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
         // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
-        ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }) } } : {}),
+        ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }), ...(seenFull(birthChatId) && { seenFull: true as const }) } } : {}),
         ...birthExpert,
       };
       return { createInput, message, selectionKey, card: pendingCardOf(agentCardChatId, cardId, sessionId, text, input.provider) };

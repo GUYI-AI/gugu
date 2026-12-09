@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import { birthGroupOfConfig } from '@shared/core/sessions/create-session';
-import { createSession } from './createSession';
+import { createSession, createSessionStartingNow } from './createSession';
 import { setSessionNamer } from '../session-name';
 
 // Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
@@ -330,6 +330,41 @@ describe('createTask', () => {
         const result = await createSession(params);
         expect(result).toEqual({ success: false, error: { type: 'provision-failed', message: expect.stringContaining('cannot be created in a chat') } });
         expect(mocks.transaction).not.toHaveBeenCalled();
+      });
+
+      it('started now: the row is written while the chat answers', async () => {
+        let admit!: () => void;
+        mocks.provisionIdentity.mockResolvedValueOnce({ guguAgentUserId: 'agent-1', chatId: '', admission: new Promise<void>((resolve) => { admit = resolve; }) });
+        setupTransactionMock();
+        const result = await createSessionStartingNow(params);
+        expect(result.success).toBe(true);
+        expect(mocks.transaction).toHaveBeenCalledTimes(1);
+        admit();
+        expect(await (result.success && result.data.admitted)).toEqual({ success: true, data: undefined });
+      });
+
+      it('started now in a chat seen full: the chat is asked first, and its refusal leaves nothing written', async () => {
+        mocks.provisionIdentity.mockResolvedValueOnce({
+          guguAgentUserId: 'agent-1', chatId: '',
+          admission: Promise.reject(new Error('provision_agent_in_chat failed (400): member_limit_reached')),
+        });
+        const result = await createSessionStartingNow({ ...params, birthGroup: { ...params.birthGroup, seenFull: true } });
+        expect(result).toEqual({
+          success: false,
+          error: { type: 'provision-failed', message: 'provision_agent_in_chat failed (400): member_limit_reached' },
+        });
+        expect(mocks.transaction).not.toHaveBeenCalled();
+      });
+
+      it('started now in a chat seen full that admits it: the row follows the answer', async () => {
+        const order: string[] = [];
+        mocks.provisionIdentity.mockResolvedValueOnce({ guguAgentUserId: 'agent-1', chatId: '', admission: Promise.resolve().then(() => { order.push('admitted'); }) });
+        setupTransactionMock();
+        const insert = mocks.transaction.getMockImplementation()!;
+        mocks.transaction.mockImplementationOnce((cb: (tx: unknown) => void) => { order.push('row'); return insert(cb); });
+        const result = await createSessionStartingNow({ ...params, birthGroup: { ...params.birthGroup, seenFull: true } });
+        expect(result.success).toBe(true);
+        expect(order).toEqual(['admitted', 'row']);
       });
 
       it('created in no chat: no identity is bound before the row', async () => {
