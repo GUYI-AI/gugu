@@ -43,7 +43,7 @@ const CREATE_MENU_ICON = { 'create-group': Users, 'add-contact': UserRound } as 
 const CREATE_MENU_LABEL = { 'create-group': 'sidebar.newGroupChat', 'add-contact': 'sidebar.addContact' } as const;
 
 /**
- * @@@onto-rail - the bell rides the sidebar's edge through both layouts.
+ * @@@onto-rail - the plus and the bell ride the sidebar's edge through both layouts.
  *
  * The way is read once per fold, from the row's width and the two layouts' sizes (constants), ❌ from where the control is
  * drawn: an unfold's first write comes before its rows are laid out expanded, and a read in every frame, after the track
@@ -67,10 +67,24 @@ export function followTopRow(row: HTMLElement, progress: number, railLayout: boo
   const railInset = (SIDEBAR_RAIL_PX - PLUS_PX) / 2;
   row.style.paddingInline = railLayout ? `${railInset}px` : `12px ${ACTION_ROW_END_INSET_PX}px`;
   const plus = row.lastElementChild as HTMLElement | null;
-  rideOntoRail(plus, plus?.previousElementSibling as HTMLElement | null, progress, railLayout, () => ({
+  const actions = plus?.previousElementSibling as HTMLElement | null;
+  rideOntoRail(plus, actions, progress, railLayout, () => ({
     x: railInset - (row.clientWidth - ACTION_ROW_END_INSET_PX - PLUS_PX),
     y: 0,
   }));
+  if (!actions) return;
+  const create = actions.firstElementChild as HTMLElement;
+  const search = actions.lastElementChild as HTMLElement;
+  const open = railLayout ? 0 : progress;
+  // Reveal search once the plus has cleared enough space, then fade in Create Agent.
+  // Both use the same progress in reverse when folding.
+  const searchOpacity = Math.max(0, Math.min(1, 4 * open - 1));
+  const createOpacity = sidebarRailTextOpacity(open);
+  search.style.transform = plus?.style.transform ?? '';
+  for (const [control, opacity] of [[search, searchOpacity], [create, createOpacity]] as const) {
+    control.style.opacity = String(opacity);
+    control.toggleAttribute('inert', opacity < 1);
+  }
 }
 
 /** What the rail hides along with the names: it takes their opacity (sidebarRailTextOpacity), on its own element. */
@@ -81,21 +95,24 @@ function followNames(element: HTMLElement, progress: number) {
 export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boolean; onCreateAgent: () => void }) {
   const { translate } = useSessionMessages();
   const rowRef = useSidebarProgressFollow<HTMLDivElement>(followTopRow);
-  const createRef = useSidebarProgressFollow<HTMLDivElement>(followNames);
   return (
     <div ref={rowRef} className="flex shrink-0 items-center pb-2" data-sidebar-one-list-top="">
-      <div ref={createRef} className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden" inert={collapsed}>
-        <Button
-          variant="primary"
-          className="h-[34px] min-w-0 flex-1 overflow-hidden rounded-[10px]"
-          style={{ paddingInline: 0, borderInlineWidth: 0 }}
-          onClick={onCreateAgent}
-          data-testid="sidebar-create-agent"
-        >
-          <SquarePen className="size-4 shrink-0" />
-          <span className="truncate">{translate('sidebar.createAgent')}</span>
-        </Button>
-        {!collapsed && <SidebarSearchTrigger />}
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+        <div className="flex min-w-0 flex-1">
+          <Button
+            variant="primary"
+            className="h-[34px] min-w-0 flex-1 overflow-hidden rounded-[10px]"
+            style={{ paddingInline: 0, borderInlineWidth: 0 }}
+            onClick={onCreateAgent}
+            data-testid="sidebar-create-agent"
+          >
+            <SquarePen className="size-4 shrink-0" />
+            <span className="truncate">{translate('sidebar.createAgent')}</span>
+          </Button>
+        </div>
+        <div className="flex shrink-0">
+          <SidebarSearchTrigger />
+        </div>
       </div>
       <SidebarCreateMenu collapsed={collapsed} onCreateAgent={onCreateAgent} />
     </div>
@@ -221,7 +238,7 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
       <SidebarSpace
         ref={headRef}
         controls={0}
-        className="mt-(--desktop-surface-inset) !h-[max(var(--sidebar-head-height),calc(var(--block-toggle-top)+28px))]"
+        className="mt-(--desktop-surface-inset) !h-(--sidebar-head-height)"
         data-sidebar-head=""
       />
       {/* C9 beside the tip's button, in the feature tour's card without its shade: it is contextual and blocks nothing,

@@ -7,10 +7,11 @@
 export const TRAFFIC_LIGHT_POSITION = { x: 14, y: 14 } as const;
 
 /** The native buttons share the centre of the 68pt sidebar rail. */
-export const SIDEBAR_TRAFFIC_LIGHT_POSITION = { x: 4, y: 9 } as const;
+export const SIDEBAR_TRAFFIC_LIGHT_POSITION = { x: 4, y: TRAFFIC_LIGHT_POSITION.y } as const;
 
+/** Move horizontally at the expanded title bar’s height. */
 export function sidebarTrafficLightPosition(progress: number) {
   const rail = SIDEBAR_TRAFFIC_LIGHT_POSITION;
-  const open = TRAFFIC_LIGHT_POSITION;
-  return { x: Math.round(rail.x + (open.x - rail.x) * progress), y: Math.round(rail.y + (open.y - rail.y) * progress) };
+  const step = Math.round((TRAFFIC_LIGHT_POSITION.x - rail.x) * progress);
+  return { x: rail.x + step, y: rail.y };
 }

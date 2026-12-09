@@ -148,15 +148,13 @@
 :root {
   --titlebar-traffic-lights-width: 0px;
   --sidebar-rail-width: 68px;
-  /* The sidebar's head band (sidebar-one-list-chrome): only where the window's controls sit at the sidebar's top. Windows'
-     and Linux's are in their own title bar row, so there it has nothing to hold. */
-  --sidebar-head-height: 0px;
+  --sidebar-head-height: calc(var(--block-toggle-top) + 28px);
 }
 :root[data-platform='mac'] {
   /* The main window draws the native buttons with its right edge around 65pt. */
   --titlebar-traffic-lights-width: 65px;
-  /* Keep the action row at its existing height below the native controls. */
-  --sidebar-head-height: 27px;
+  /* Expanded traffic lights end around 29pt. The 5px surface inset places the action row at 37px. */
+  --sidebar-head-height: 32px;
 }
 
 /* 最左侧列表头位于 rail 右边，仅为超出 rail 的交通灯宽度预留空间。 */

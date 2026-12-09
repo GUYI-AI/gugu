@@ -114,6 +114,10 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
         {mainContent}
       </div>
       <PanelResizeDragGuard anchor={`${edges}-list`} />
+      {isResizing && (
+        // Keep the pointer in the renderer across native window-drag regions until release.
+        <div aria-hidden className="absolute inset-0 z-[var(--z-sidebar-resize)] cursor-col-resize [-webkit-app-region:no-drag]" />
+      )}
       {/* 左侧栏开关的控制器(快捷键、「消息」再点一下都走它);按钮本身 #2548 起在一张表侧栏的头一行。 */}
       <ShellSidebarToggle />
     </div>

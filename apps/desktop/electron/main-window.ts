@@ -1,6 +1,7 @@
 // The main window, split out of main.ts: building the BrowserWindow from the remembered window state, its close-to-tray,
 // zoom, navigation, crash and maximize listeners, the aux-window policy, and the first load.
 import { app, BrowserWindow, screen, type Tray } from 'electron'
+import { SIDEBAR_TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { createLogger } from './lib/logger'
 import { join } from 'path'
 import { mainWindowSize } from './main-window-size'
@@ -70,7 +71,7 @@ function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
     show: false,
     // The renderer follows the sidebar’s fold progress after the main window loads.
     ...(isMac
-      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 4, y: 12 } }
+      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: SIDEBAR_TRAFFIC_LIGHT_POSITION }
       : { frame: false }),
     // @@@window-tone — 见上面那段:默认浅色,渲染层落 data-theme 后同步改写。
     backgroundColor: windowBackground(),

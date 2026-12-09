@@ -72,19 +72,26 @@ function TestToggle() {
   return <button data-testid="test-toggle-sidebar" onClick={toggleLeft}>Toggle sidebar</button>;
 }
 
-function dragSidebarEdge(offset: number, delta: number, whileDragging?: () => void, release: 'pointerup' | 'lostpointercapture' | 'pointermove' = 'pointerup') {
+function dragSidebarEdge(offset: number, delta: number, whileDragging?: () => void, release: 'pointerup' | 'pointermove' | 'move-after-lost-capture' = 'pointerup') {
   const handle = document.querySelector<HTMLElement>('[data-sidebar-resize-handle]')!;
   const box = handle.getBoundingClientRect();
   const start = box.left + box.width / 2 + offset;
   const y = box.top + box.height / 2;
   expect(document.elementFromPoint(start, y)).toBe(handle);
-  const dispatch = (type: string, clientX: number, buttons: number) => handle.dispatchEvent(new PointerEvent(type, {
+  const dispatch = (type: string, clientX: number, buttons: number, target: EventTarget = handle) => target.dispatchEvent(new PointerEvent(type, {
     bubbles: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons, clientX, clientY: y,
   }));
   dispatch('pointerdown', start, 1);
-  dispatch('pointermove', start + delta, 1);
+  if (release === 'move-after-lost-capture') {
+    dispatch('pointermove', start + 16, 1);
+    dispatch('lostpointercapture', start + 16, 0);
+    dispatch('pointermove', start + delta, 1, document.body);
+  } else {
+    dispatch('pointermove', start + delta, 1);
+  }
   whileDragging?.();
-  dispatch(release, release === 'pointerup' ? start + delta : start, 0);
+  if (release === 'pointermove') dispatch('pointermove', start, 0, document.body);
+  else dispatch('pointerup', start + delta, 0, document.body);
 }
 
 it('collapsed, the rail is one colour over its whole width and meets the surface with the expanded edge', async () => {
@@ -149,8 +156,9 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   }, 'pointermove');
   // Wait for the rail's animation to land as well as its expanded-only controls to leave.
   await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBe(SIDEBAR_RAIL_PX);
-  await expect.poll(() => document.querySelector('[data-testid="sidebar-search-trigger"]'), { timeout: 3000 }).toBeNull();
-  for (const testId of ['sidebar-scheduled', 'sidebar-session-history', 'sidebar-search-trigger']) expect(document.querySelector(`[data-testid="${testId}"]`)).toBeNull();
+  expect(search.closest('[inert]')).not.toBeNull();
+  expect(search.parentElement!.style.opacity).toBe('0');
+  for (const testId of ['sidebar-scheduled', 'sidebar-session-history']) expect(document.querySelector(`[data-testid="${testId}"]`)).toBeNull();
 
   const rail = aside.getBoundingClientRect();
   expect(rail.width).toBeGreaterThan(lights);
@@ -171,7 +179,7 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   const railColor = paintedAt(rail.left + 4, y);
   for (const x of [rail.left + 34, rail.right - 12, rail.right - 3]) expect(paintedAt(x, y)).toBe(railColor);
   expect(surfaceEdge(surface)).toEqual(expandedEdge);
-  dragSidebarEdge(6, 150, undefined, 'lostpointercapture');
+  dragSidebarEdge(6, 150, undefined, 'move-after-lost-capture');
   await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBeGreaterThan(200);
   await expect.poll(() => aside.querySelector('[data-sidebar-filters]')).not.toBeNull();
 });

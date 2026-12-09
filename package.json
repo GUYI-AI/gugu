@@ -40,7 +40,7 @@
     "cap:sync": "pnpm build:renderer && node scripts/build/phone-web-dir.mts && cap sync android",
     "cap:sync:ios": "node scripts/build/prepare-ios-backend.mts && pnpm build:renderer && node scripts/build/phone-web-dir.mts && node scripts/build/build-ios-agent.mjs && cap sync ios",
     "ios:build:simulator": "pnpm cap:sync:ios && node scripts/build/ios-simulator-build.mjs",
-    "dev": "node scripts/build/verify-dev-native.mjs && pnpm build:mise && pnpm build:frpc && pnpm build:cc-switch && vite",
+    "dev": "node scripts/build/verify-dev-native.mjs && node scripts/build/build-mac-window-controls.mjs && pnpm build:mise && pnpm build:frpc && pnpm build:cc-switch && vite",
     "dev:alice": "node scripts/build/verify-dev-native.mjs && pnpm build:mise && pnpm build:frpc && pnpm build:cc-switch && GUGU_USER_DATA_DIR=$HOME/.gugu-alice vite --port=5173",
     "dev:bob": "node scripts/build/verify-dev-native.mjs && pnpm build:mise && pnpm build:frpc && pnpm build:cc-switch && GUGU_USER_DATA_DIR=$HOME/.gugu-bob vite --port=5174",
     "dev:web": "node scripts/build/verify-dev-native.mjs && pnpm build:mise && pnpm build:frpc && pnpm build:cc-switch && GUGU_TARGET=web vite --host 0.0.0.0",

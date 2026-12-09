@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { cn } from '@renderer/utils/utils';
 
 /**
@@ -61,7 +61,8 @@ export function PanelResizeHandle({
   hitWidth = HIT_STRIP_PX,
   isSidebar,
 }: PanelResizeHandleProps) {
-  const dragRef = useRef<{ pointerId: number; startX: number; lastX: number; startSize: number } | null>(null);
+  const activeDrag = useRef<AbortController | null>(null);
+  useEffect(() => () => activeDrag.current?.abort(), []);
 
   const clampSize = (size: number) => Math.max(minSize, Math.min(maxSize(), size));
 
@@ -71,20 +72,49 @@ export function PanelResizeHandle({
     return next;
   };
 
-  const endDrag = (event: React.PointerEvent<HTMLDivElement>, useReleasePosition = false) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    onDraggingChange?.(false);
-    if (follow) {
-      follow.onRelease();
-      return;
-    }
-    const endX = useReleasePosition ? event.clientX : drag.lastX;
-    onSizeCommit(clampSize(drag.startSize + endX - drag.startX));
+  const beginDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || activeDrag.current) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const host = handle.ownerDocument.defaultView;
+    if (!host) return;
+    const { pointerId, clientX: startX } = event;
+    const startSize = getSize();
+    let lastX = startX;
+    const controller = new AbortController();
+    activeDrag.current = controller;
+
+    const finish = (endX = lastX) => {
+      controller.abort();
+      activeDrag.current = null;
+      if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
+      onDraggingChange?.(false);
+      if (follow) follow.onRelease();
+      else onSizeCommit(clampSize(startSize + endX - startX));
+    };
+
+    // The window keeps receiving events over the workspace even if the moving handle loses pointer capture.
+    const options = { capture: true, signal: controller.signal };
+    host.addEventListener('pointermove', (move) => {
+      if (move.pointerId !== pointerId) return;
+      if ((move.buttons & 1) === 0) {
+        finish();
+        return;
+      }
+      lastX = move.clientX;
+      if (follow) follow.onMove(startSize + lastX - startX);
+      else applyDelta(lastX - startX, startSize);
+    }, options);
+    host.addEventListener('pointerup', (up) => {
+      if (up.pointerId === pointerId) finish(up.clientX);
+    }, options);
+    host.addEventListener('pointercancel', (cancel) => {
+      if (cancel.pointerId === pointerId) finish();
+    }, options);
+    host.addEventListener('blur', () => finish(), { signal: controller.signal });
+    // Synthetic events used by the renderer tests have no native pointer to capture.
+    if (event.isTrusted) handle.setPointerCapture?.(pointerId);
+    onDraggingChange?.(true);
   };
 
   return (
@@ -98,41 +128,11 @@ export function PanelResizeHandle({
       className={cn(
         // 与面板同档 z-40,靠 DOM 序压过它:同档后挂载者在上。不抬的话骑在边界上的命中带
         // 有一半被面板盖住,能抓的只剩 2px。
-        'absolute inset-y-0 z-40 cursor-col-resize outline-none transition-colors hover:bg-border/60',
+        'absolute inset-y-0 z-40 touch-none cursor-col-resize outline-none transition-colors hover:bg-border/60',
         className
       )}
       style={{ width: hitWidth, right: -hitWidth / 2, anchorName: anchor } as CSSProperties}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        if (dragRef.current) endDrag(event);
-        event.preventDefault();
-        dragRef.current = {
-          pointerId: event.pointerId,
-          startX: event.clientX,
-          lastX: event.clientX,
-          startSize: getSize(),
-        };
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-        onDraggingChange?.(true);
-      }}
-      onPointerMove={(event) => {
-        const drag = dragRef.current;
-        if (!drag || drag.pointerId !== event.pointerId) return;
-        // A native window region can consume pointerup. Stop before applying a hover as a drag.
-        if ((event.buttons & 1) === 0) {
-          endDrag(event);
-          return;
-        }
-        drag.lastX = event.clientX;
-        if (follow) {
-          follow.onMove(drag.startSize + event.clientX - drag.startX);
-          return;
-        }
-        applyDelta(event.clientX - drag.startX, drag.startSize);
-      }}
-      onPointerUp={(event) => endDrag(event, true)}
-      onPointerCancel={endDrag}
-      onLostPointerCapture={endDrag}
+      onPointerDown={beginDrag}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();

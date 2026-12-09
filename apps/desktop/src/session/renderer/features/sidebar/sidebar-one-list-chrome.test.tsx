@@ -247,6 +247,21 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     expect(row.style.paddingInline).toBe('17px');
   });
 
+  it('reveals the same search button before Create Agent and reverses the sequence on collapse', async () => {
+    state.open = false;
+    state.progress = 0;
+    await render(<Chrome />);
+    const search = q('sidebar-search-trigger')!;
+    const create = q('sidebar-create-agent')!;
+    const opacity = () => [search.parentElement!.style.opacity, create.parentElement!.style.opacity];
+    const steps = [[0, '0', '0'], [0.375, '0.5', '0'], [0.5, '1', '0'], [0.75, '1', '0.5'], [1, '1', '1']] as const;
+    for (const [progress, searchOpacity, createOpacity] of [...steps, ...steps.slice(0, -1).reverse()]) {
+      await change(() => { state.progress = progress; });
+      expect(opacity()).toEqual([searchOpacity, createOpacity]);
+      expect(q('sidebar-search-trigger')).toBe(search);
+    }
+  });
+
   it('the rail’s top menu leads with 创建智能体', async () => {
     state.open = false;
     state.progress = 0;
@@ -292,7 +307,8 @@ describe('the sidebar head', () => {
     state.progress = 0;
     await render(<Chrome />);
     expect(q('sidebar-fold')).toBeNull();
-    for (const testId of ['sidebar-search-trigger', 'sidebar-scheduled', 'sidebar-session-history']) expect(q(testId)).toBeNull();
+    expect(q('sidebar-search-trigger')!.closest('[inert]')).not.toBeNull();
+    for (const testId of ['sidebar-scheduled', 'sidebar-session-history']) expect(q(testId)).toBeNull();
     const foot = document.querySelector<HTMLElement>('[data-sidebar-foot]')!;
     expect(foot.className).toMatch(/\bflex-col-reverse\b/);
     expect(foot.querySelector<HTMLElement>('[data-me-slot]')!.dataset.meSlot).toBe('rail');
