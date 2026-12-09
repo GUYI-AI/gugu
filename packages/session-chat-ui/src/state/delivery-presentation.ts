@@ -4,6 +4,11 @@ import type { ChatMessage } from '../model';
 /** Display data read as the current person from the original IM message. Never provider input. */
 export type DeliveryMessagePresentation = Pick<ChatMessage, 'text' | 'attachments'>;
 
+export function presentedMessage(item: ChatMessage): ChatMessage {
+  const content = item.readDeliveryContent?.();
+  return content ? { ...item, ...content, readDeliveryContent: undefined } : item;
+}
+
 /**
  * These reserved lines are added by the inbox attachment adapter (`attachmentLocationLines`), inside a delivery envelope
  * only. `File saved at local path:` and `File not saved:` are the wording of deliveries already stored in transcripts.

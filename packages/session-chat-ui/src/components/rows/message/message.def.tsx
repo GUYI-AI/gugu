@@ -3,7 +3,7 @@ import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
 import { nativePublicationRecordKey } from '@gugu/session-core/acp/native-prompt';
 import { fileImageLinks, withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
-import { safeDeliveredBody, type DeliveryMessagePresentation } from '@session-chat/state/delivery-presentation';
+import { presentedMessage, safeDeliveredBody, type DeliveryMessagePresentation } from '@session-chat/state/delivery-presentation';
 import { rowTranslator } from '../readable-label';
 import { ConversationMessage, conversationMessageHeight, isConversationMessage } from './ConversationMessage';
 import { StreamContext, createStreamAnimation } from '@session-chat/components/contexts/StreamContext';
@@ -172,8 +172,18 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
 export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage {
   const failures = ctx.nativePublicationFailures;
   const recordKey = failures?.size ? nativePublicationRecordKey(item) : undefined;
+  const normalized = normalizeMessage(item, undefined, ctx.folderFileSize);
+  const read = ctx.deliveredMessage;
+  if (read && normalized.guguDelivery) {
+    const ids = normalized.guguDelivery.segments.flatMap(segment => segment.facts?.messageId ? [segment.facts.messageId.replace(/^msg:/, '')] : []);
+    if (ids.length) normalized.readDeliveryContent = () => {
+      if (!ids.some(id => read(id))) return undefined;
+      const { text, attachments, guguDelivery } = normalizeMessage(item, read, ctx.folderFileSize);
+      return { text, attachments, guguDelivery };
+    };
+  }
   return {
-    ...normalizeMessage(item, ctx.deliveredMessage, ctx.folderFileSize),
+    ...normalized,
     // A warm handover keeps the row ID; a reopened record knows the provider's message ID.
     publicationFailed: !!failures && (failures.has(String(item._meta?.guguPublicationId ?? item._meta?.guguClientMessageId ?? item.id))
       || (recordKey !== undefined && failures.has(recordKey))),
@@ -317,6 +327,11 @@ function UserMessageRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Mes
 }
 
 function MessageUnitRender(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
+  const data = createMemo(() => presentedMessage(props.data));
+  return <MessageContent {...props} data={data()} />;
+}
+
+function MessageContent(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   const deliveryParts = createMemo(() => scheduledPromptParts(props.data));
   const scheduled = () => props.ctx.measureCtx?.().theme.layout.agentConversation ? deliveryParts() : [];
   return (
@@ -325,7 +340,7 @@ function MessageUnitRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Mes
       fallback={<LegacyMessageUnitRender {...props} />}>
       <ConversationMessage {...props} />
     </Show>
-    }><For each={scheduled()}>{part => <Show when={isScheduledPrompt(part)} fallback={<MessageUnitRender {...props} data={part} />}>
+    }><For each={scheduled()}>{part => <Show when={isScheduledPrompt(part)} fallback={<MessageContent {...props} data={part} />}>
       <ScheduledPrompt data={part} anchorId={props.data.id} ctx={props.ctx} />
     </Show>}</For></Show>
   );
@@ -390,7 +405,8 @@ export const messageUnitDef = defineUnit<ChatMessage, MessageVars>({
     footerH: 24,
   },
 
-  estimate(item, ctx, baseVars): number {
+  estimate(raw, ctx, baseVars): number {
+    const item = presentedMessage(raw);
     const scheduled = ctx.theme.layout.agentConversation ? scheduledPromptParts(item) : [];
     if (scheduled.length) return measureMessage(item, ctx, baseVars);
     // Every row of a landing page is estimated at once; a measured body lays each html block out in the DOM.
@@ -409,7 +425,7 @@ export const messageUnitDef = defineUnit<ChatMessage, MessageVars>({
     return proseLinesHeight(lines, ctx.theme) + footer;
   },
 
-  measure: measureMessage,
+  measure: (item, ctx, vars) => measureMessage(presentedMessage(item), ctx, vars),
 
   Render: MessageUnitRender,
 });

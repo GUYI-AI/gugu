@@ -3,7 +3,11 @@ import type { ChatAttachment, ChatState, DeliveryMessagePresentation } from '@gu
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
-import { createEffect, createRoot } from 'solid-js';
+import { createEffect, createRoot, untrack } from 'solid-js';
+import { rendererLogger } from '@/lib/log';
+import { withBoundedOperation } from '@gugu/core/cloud/boundedOperation';
+import { anySignal } from '@gugu/core/shared/anySignal';
+import { REST_NETWORK_TIMEOUT_MS } from '@/lib/account/authBoundedFetch';
 import { parseSentAttachmentLink, sentAttachmentLink } from '@gugu/session-core/session-record/send-receipt';
 import { groupFileLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { sentFileCopy, sentFilePreview } from '@/lib/sentFileCopies';
@@ -27,10 +31,54 @@ export function originalMessagePresentation(message: MessageItem): DeliveryMessa
     kind: attachment.kind === 'image' ? 'image' : 'file', ...(href ? { href } : {}), ...(size ? { imageDimensions: size } : {}) }] };
 }
 
+// Bound historical reads per mounted session so one cold transcript cannot start thousands of requests together.
+const MAX_ATTACHMENT_READS = 4;
+
 /** The task page and both DM hosts resolve the same source ID with the current person's permissions. */
-export function connectDeliveredMessagePresentation(state: ChatState, load: (id: string) => Promise<MessageItem | null>, onError: (id: string, error: unknown) => void): () => void {
-  const requested = new Set<string>(), results = new Map(state.session.state.deliveredMessages);
-  let live = true;
+export function connectDeliveredMessagePresentation(state: ChatState, load: (id: string, signal: AbortSignal) => Promise<MessageItem | null>, onError: (id: string, error: unknown) => void): () => void {
+  const requested = new Set<string>();
+  const queue: string[] = [];
+  const ready = new Map<string, DeliveryMessagePresentation>();
+  const counts = { cached: 0, resolved: 0, unavailable: 0, mismatched: 0, unpresentable: 0, timedOut: 0, failed: 0 };
+  const lifetime = new AbortController();
+  let live = true, next = 0, workers = 0, frame: number | null = null;
+
+  const publish = () => {
+    frame = null;
+    state.session.publishDeliveredMessages(ready);
+    ready.clear();
+  };
+  const report = (phase: 'settled' | 'disposed') => rendererLogger('chat/delivery-presentation').info({
+    phase, requested: requested.size, queued: queue.length - next, inFlight: workers, ...counts,
+  }, 'Transcript attachment read outcomes');
+  async function drain() {
+    workers++;
+    try {
+      while (live && next < queue.length) {
+        const id = queue[next++]!;
+        try {
+          const message = await withBoundedOperation(REST_NETWORK_TIMEOUT_MS,
+            () => new DOMException('Original attachment read timed out', 'TimeoutError'),
+            deadline => load(id, anySignal([lifetime.signal, deadline])));
+          if (!live) return;
+          if (!message) { counts.unavailable++; continue; }
+          if (message.id !== id) { counts.mismatched++; continue; }
+          const presentation = originalMessagePresentation(message);
+          if (!presentation) { counts.unpresentable++; continue; }
+          counts.resolved++;
+          ready.set(id, presentation);
+          frame ??= requestAnimationFrame(publish);
+        } catch (error) {
+          if (!live) return;
+          if (error instanceof DOMException && error.name === 'TimeoutError') counts.timedOut++;
+          else counts.failed++;
+          onError(id, error);
+        }
+      }
+    } finally {
+      if (--workers === 0 && live) { queue.length = 0; next = 0; report('settled'); }
+    }
+  }
   const stop = createRoot(dispose => {
     createEffect(() => {
       const turns = [...state.transcript.history.get(), ...(state.transcript.state.activeTurnSnapshot ? [state.transcript.state.activeTurnSnapshot] : [])];
@@ -44,17 +92,21 @@ export function connectDeliveredMessagePresentation(state: ChatState, load: (id:
           // Plain text needs no extra read. Attachment transport hints are not a presentation.
           if (!id || requested.has(id) || !hasAttachmentDeliveryHints(segment.body)) continue;
           requested.add(id);
-          void load(id).then(message => {
-            if (!live || !message || message.id !== id) return;
-            const presentation = originalMessagePresentation(message);
-            if (presentation) { results.set(id, presentation); state.session.setDeliveredMessages(new Map(results)); }
-          }).catch(error => { if (live) onError(id, error); });
+          if (untrack(() => state.session.state.deliveredMessage(id))) counts.cached++;
+          else queue.push(id);
         }
       }
+      while (next < queue.length && workers < MAX_ATTACHMENT_READS) void drain();
     });
     return dispose;
   });
-  return () => { live = false; stop(); };
+  return () => {
+    live = false;
+    stop();
+    lifetime.abort();
+    if (frame !== null) cancelAnimationFrame(frame);
+    if (workers) report('disposed');
+  };
 }
 
 // A message's file and a folder version never change: one read is kept for every row that draws it (`keptDataUrl`).

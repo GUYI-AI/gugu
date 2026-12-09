@@ -39,7 +39,7 @@ it.each(['image', 'file'] as const)('updates a mounted transcript from the autho
   dispose = () => { stop(); view.dispose(); state.dispose(); context.dispose(); host.remove(); };
   state.transcript.history.seed([turn]);
   await expect.poll(() => load.mock.calls.length).toBe(1);
-  expect(load).toHaveBeenCalledWith(id);
+  expect(load).toHaveBeenCalledWith(id, expect.any(AbortSignal));
   expect(host.textContent).not.toContain('/private/agent');
   finish(source(kind));
   await expect.poll(() => host.querySelector('[data-attachment-chip]')?.getAttribute('data-kind')).toBe(kind);
@@ -67,14 +67,14 @@ it('does not replace an unavailable source with transport paths or update a disp
   await expect.poll(() => load.mock.calls.length).toBe(1);
   finish(null);
   await Promise.resolve();
-  expect(state.session.state.deliveredMessages?.size).toBe(0);
+  expect(state.session.state.deliveredMessage(id)).toBeUndefined();
   stop();
   const next = connectDeliveredMessagePresentation(state, load, vi.fn());
   await expect.poll(() => load.mock.calls.length).toBe(2);
   next();
   finish(source('image'));
   await Promise.resolve();
-  expect(state.session.state.deliveredMessages?.size).toBe(0);
+  expect(state.session.state.deliveredMessage(id)).toBeUndefined();
 });
 
 it('reads a queued attachment delivery at once and never draws its stored file lines as words', async () => {
@@ -94,7 +94,7 @@ it('reads a queued attachment delivery at once and never draws its stored file l
   dispose = () => { stop(); view.dispose(); state.dispose(); context.dispose(); host.remove(); };
   state.session.setPendingMessages([{ id: queuedId, text, received: true, held: true, delivery: { state: 'receiving' } }]);
   await expect.poll(() => load.mock.calls.length).toBe(1);
-  expect(load).toHaveBeenCalledWith(queuedId);
+  expect(load).toHaveBeenCalledWith(queuedId, expect.any(AbortSignal));
   await expect.poll(() => host.textContent).toContain('400g to 500ml?');
   expect(host.textContent).not.toContain('[附件]');
   expect(host.textContent).not.toContain('31531f626a2');
