@@ -11,7 +11,6 @@
 //   预览里有块引用时,另读一次引用说明(有上界,走看的人自己的 RLS),发数与波数照记进同一本账。
 // 渲染层会话列表的云端取数只有这一条路(I7):恢复布局点名的会话也是按 id 走 `applyChannel` 的 reread
 // (@@@restored-layout)。从前冷启另走 `chatListLoader` 的 8 波串行链,那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
-// 主进程的 app-given.ts 另读一次 my_list + list_rosters(App 的 given 名单,无渲染层可借),不在这个属主之内。
 
 import { readerSignal } from '../readLedger'
 import { readCallPreview } from '../listCallPreview'

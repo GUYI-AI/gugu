@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import { HERE_ALL } from '@shared/extensions/host-actions';
+import { placesOfChats } from '@shared/extensions/app-places';
 import type { AppIdentity } from '@shared/extensions/app-identity';
 import { AppsService } from './apps-service';
 
@@ -36,12 +37,10 @@ vi.mock('@shared/extensions/app-enablements-core', () => ({
   },
   enablementChatOf: async (_token: string, chatId: string) => (['g', 'h'].includes(chatId) ? { id: chatId, name: chatId.toUpperCase() } : null),
 }));
-// The owner's chats: groups G and H (owner-1 and their agent in each).
+// Main reads no chat list: the places are the window's (its chat list), main answers only who an App is given to.
 vi.mock('@gugu/core/cloud/supabase', () => ({
   createGuguSupabaseClient: () => ({
-    rpc: async (name: string) => ({ error: null, data: name === 'my_list'
-      ? { complete: true, people: [], rows: ['g', 'h'].map((id) => ({ id, kind: 'group', status: 'active', name: id.toUpperCase() })) }
-      : { complete: true, people: [], rooms: ['g', 'h'].map((chat_id) => ({ chat_id, complete: true, roster_v: 1, seats: [['owner-1', 'owner', 'human', null], ['agent-1', 'member', 'agent', null]] })) } }),
+    rpc: async (name: string) => { throw new Error(`main read ${name}`); },
     from: () => ({ select: () => ({ eq: async () => ({ data: [], error: null }), in: async () => ({ data: [], error: null }) }) }),
   }),
 }));
@@ -141,6 +140,8 @@ describe('an install writes this computer\'s half only (architecture §4.2: prob
     expect(asked).toEqual([{ first: false, chat: { id: 'h', name: 'H' } }]);
     expect(chats()).toEqual(['g', 'h']);
     expect(here.givenHere(APP)).toEqual([]);
+    // What the App page is answered: this computer's half and the account's rows, nothing of the chat list.
+    expect(await given.appGiven('searcher')).toEqual({ hereGiven: [], enabled: ['g', 'h'] });
   });
 
   it('installed again changes nothing — and asks nothing — for a chat given already, for no chat, a chat that is no place, or where every agent here has it', async () => {
@@ -285,10 +286,23 @@ describe('a computer that kept only the removed 「agents in no project」', () 
     await install(here);
     writeFileSync(path.join(root, '.given-here.json'), JSON.stringify({ 'owner-1/searcher': ['here:projectless'] }));
     state.service = here;
-    expect((await given.appPlaces('searcher')).filter((place) => place.enabled)).toEqual([]);
+    const answer = await given.appGiven('searcher');
+    expect(answer).toEqual({ hereGiven: ['here:projectless'], enabled: [] });
+    const places = placesOfChats([], {}, {}, { me: 'owner-1', enabled: new Set([...answer.hereGiven, ...answer.enabled]) });
+    expect(places.filter((place) => place.enabled)).toEqual([]);
     await install(here, { chatId: 'h' });
     expect(here.givenHere(APP)).toEqual(['here:projectless']);
     expect(chats()).toEqual(['h']);
+  });
+
+  it('none recorded here (installed before anyone chose): answered as every agent here', async () => {
+    const root = path.join(work, `installed-${Math.random().toString(36).slice(2)}`);
+    const here = new AppsService(root);
+    await install(here);
+    writeFileSync(path.join(root, '.given-here.json'), JSON.stringify({}));
+    state.service = here;
+    expect(here.givenHere(APP)).toBeNull();
+    expect(await given.appGiven('searcher')).toEqual({ hereGiven: [HERE_ALL], enabled: [] });
   });
 });
 

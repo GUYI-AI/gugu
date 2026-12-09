@@ -1,11 +1,10 @@
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
-import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { appsService } from '@main/core/apps/apps-root';
 import { appIdentityOf, appKey, type AppIdentity } from '@shared/extensions/app-identity';
 import { enablementChatOf, readEnablements, setEnablement } from '@shared/extensions/app-enablements-core';
 import { currentAccountAccessToken, log } from '../session-extension-services';
-import { givesAgentTools, hereGives, isHerePlace, placesOfChats, type PlaceChat, type PlaceIdentity } from '@shared/extensions/app-places';
-import { HERE_ALL, type EnablePlace, type InstallGrant } from '@shared/extensions/host-actions';
+import { givesAgentTools, hereGives, isHerePlace } from '@shared/extensions/app-places';
+import { HERE_ALL, type AppGiven, type InstallGrant } from '@shared/extensions/host-actions';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 
 /**
@@ -23,49 +22,13 @@ async function me(): Promise<{ token: string; userId: string }> {
   return { token, userId };
 }
 
-/**
- * The person's chats as the chat list draws them (their groups, their private chats, the topics grown out of them), each
- * private chat's other one and who is an agent of theirs (`agentOf`): one list read (my_list, with its people), and the
- * groups' rosters only to count them (list_rosters). A whole answer is required of both (@@@no-body-is-not-gone).
- */
-async function placeChats(token: string): Promise<{ chats: PlaceChat[]; identities: Record<string, PlaceIdentity> }> {
-  const chat = createBearerSupabaseClient(token, 'chat');
-  type Row = { id: string; kind: PlaceChat['kind']; status: PlaceChat['status']; name?: string; avatar_url?: string; source_chat_id?: string; peer_user_id?: string; preview?: { created_at: string } };
-  type Person = { id: string; display_name?: string; avatar?: string; type?: string; owner_user_id?: string };
-  const [list, rosters] = await Promise.all([chat.rpc('my_list', {}), chat.rpc('list_rosters', {})]);
-  if (list.error) throw new Error(list.error.message);
-  if (rosters.error) throw new Error(rosters.error.message);
-  const answer = list.data as { rows?: Row[]; people?: Person[]; complete?: boolean } | null;
-  const rooms = rosters.data as { rooms?: Array<{ chat_id: string; seats: unknown[] }>; complete?: boolean } | null;
-  if (answer?.complete !== true || !answer.rows || !answer.people) throw new Error('my_list answered without a whole list');
-  if (rooms?.complete !== true || !rooms.rooms) throw new Error('list_rosters answered without whole rooms');
-  const counts = new Map(rooms.rooms.map((room) => [room.chat_id, room.seats.length]));
-  const chats: PlaceChat[] = answer.rows.map((row) => ({
-    id: row.id,
-    kind: row.kind,
-    status: row.status,
-    name: row.name ?? '',
-    avatar: row.avatar_url ?? null,
-    member_count: counts.get(row.id) ?? 0,
-    last_message_at: row.preview?.created_at ?? null,
-    source_chat_id: row.source_chat_id ?? null,
-    peer_user_id: row.peer_user_id ?? null,
-  }));
-  const identities: Record<string, PlaceIdentity> = {};
-  for (const person of answer.people) {
-    identities[person.id] = { display_name: person.display_name ?? person.id.slice(0, 8), avatar: person.avatar ?? null, agentOf: person.type === 'agent' ? person.owner_user_id ?? null : null };
-  }
-  return { chats, identities };
-}
-
-/** The places an App can be given at on its row in 「App」, ticked where it is given now (none recorded here: every agent). */
-export async function appPlaces(appId: string): Promise<EnablePlace[]> {
+/** Who an App is given to (D-30): this computer's half, none recorded here being every agent here, and the account's rows. */
+export async function appGiven(appId: string): Promise<AppGiven> {
   const { token, userId } = await me();
   const identity = appsService().identityOf(appId);
-  const on = new Set<string>(identity ? hereGivenOf(identity) : [HERE_ALL]);
-  if (identity) for (const row of await readEnablements(token, userId)) if (appKey(row.app) === appKey(identity)) on.add(row.chatId);
-  const { chats, identities } = await placeChats(token);
-  return placesOfChats(chats, identities, { me: userId, enabled: on, here: true });
+  const hereGiven = identity ? hereGivenOf(identity) : [HERE_ALL];
+  const enabled = identity ? (await readEnablements(token, userId)).filter((row) => appKey(row.app) === appKey(identity)).map((row) => row.chatId) : [];
+  return { hereGiven, enabled };
 }
 
 /** This computer's places for an App; none recorded (installed before anyone chose) is every agent here (`hereGives`). */

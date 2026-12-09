@@ -885,11 +885,11 @@ export const appsController = createRPCController({
     } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
   },
 
-  /** D-30 「给哪些 agent」 on an App's row in 「App」: the places it can be given at, ticked where it is now. */
-  appPlaces: async (args: { extensionId: string }) => {
+  /** D-30 「给哪些 agent」 on an App's row in 「App」: who it is given to now (the window draws the places from its chat list). */
+  appGiven: async (args: { extensionId: string }) => {
     try {
       const given = await import('@main/core/apps/app-given');
-      return { success: true as const, data: await given.appPlaces(String(args?.extensionId ?? '')) };
+      return { success: true as const, data: await given.appGiven(String(args?.extensionId ?? '')) };
     } catch (error) {
       log.warn('Failed to read which agents an App is given to:', error);
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
