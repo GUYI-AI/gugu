@@ -68,7 +68,7 @@ function mount(kind: Kind, turns: TranscriptTurn[], initial: Level, column: numb
   let level = initial;
   const actorChanges = emitter(), chatChanges = emitter(), translatorChanges = emitter();
   const context = createChatContext({
-    layout: { preset: kind==='actor'||kind==='group'||kind==='language'?'double':'classic', agentConversation: kind==='actor'||kind==='group'||kind==='language', userGutter: 0 },
+    layout: { preset: kind==='actor'||kind==='group'||kind==='language'?'double':'single', agentConversation: kind==='actor'||kind==='group'||kind==='language', userGutter: 0 },
     locale: () => kind === 'language' ? localeName(level) : 'en-US',
     actor: address => address === agent || address === 'user:'+agent
       ? { id: 'user:'+agent, type: 'agent', name: actorName(kind === 'actor' ? level : 1) ?? '' } : null,
