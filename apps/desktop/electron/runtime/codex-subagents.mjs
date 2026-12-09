@@ -1,4 +1,4 @@
-import { CodexReplyUpdates, codexReplyDisplay } from '../../../../packages/core/src/local/codex-memory-display.ts'
+import { codexReplyText } from '../../../../packages/core/src/shared/reasoningText.mjs'
 import { codexTerminalUpdate } from './codex-terminals.mjs'
 const terminalState = (status) => ({ completed: 'completed', failed: 'failed', errored: 'failed', interrupted: 'cancelled', shutdown: 'cancelled', notFound: 'disconnected' })[status]
 
@@ -11,18 +11,9 @@ export function createCodexSubagents({ rootId, emit, request, itemTool, reasonin
   const pendingThreads = new Map()
   const streamed = new Map()
   const finished = new Set()
-  const replies = new Map()
-  const repliesOf = id => {
-    if (!replies.has(id)) replies.set(id, new CodexReplyUpdates())
-    return replies.get(id)
-  }
 
-  const stream = (id, update) => emit(update, id)
+  const stream = (id, update, more = false) => emit(update, id, more)
   const state = (id, value, extra = {}) => {
-    if (value !== 'running' && replies.has(id)) {
-      for (const update of replies.get(id).flush()) stream(id, update)
-      replies.delete(id)
-    }
     const child = children.get(id)
     emit({ sessionUpdate: 'subagent_update', sessionId: id,
       capabilities: { cancel: child?.turnId ? {} : null } }, child.parent)
@@ -84,7 +75,7 @@ export function createCodexSubagents({ rootId, emit, request, itemTool, reasonin
       launched ||= child.launchToolCallId === item.id
       const reported = item.agentsStates?.[id]
       const outcome = terminalState(reported?.status)
-      if (reportState && outcome) state(id, outcome, { summary: typeof reported.message === 'string' ? codexReplyDisplay(reported.message).text : undefined })
+      if (reportState && outcome) state(id, outcome, { summary: typeof reported.message === 'string' ? codexReplyText(reported.message) : undefined })
     }
     return launched
   }
@@ -95,10 +86,9 @@ export function createCodexSubagents({ rootId, emit, request, itemTool, reasonin
     if (completed && finished.has(key)) return
     if (completed) finished.add(key)
     if (completed && item.type === 'userMessage') stream(id, { sessionUpdate: 'user_message', messageId: item.id, content: item.content })
-    if (completed && item.type === 'agentMessage') {
-      const update = repliesOf(id).complete(String(item.id), streamed.has(key) ? '' : String(item.text ?? ''), item.memoryCitation)
-      if (update) stream(id, update)
-    }
+    if (completed && item.type === 'agentMessage') stream(id, {
+      sessionUpdate: 'agent_message_chunk', messageId: item.id, content: { type: 'text', text: streamed.has(key) ? '' : item.text ?? '' },
+    })
     if (completed && !streamed.has(key)) {
       if (item.type === 'reasoning') {
         const text = reasoningText(item.summary ?? [], item.content ?? [])
@@ -144,16 +134,11 @@ export function createCodexSubagents({ rootId, emit, request, itemTool, reasonin
       const part = params.summaryIndex ?? params.contentIndex ?? 0
       const previous = streamed.get(key)
       streamed.set(key, part)
-      if (method === 'item/agentMessage/delta') {
-        const update = repliesOf(id).delta(String(params.itemId), String(params.delta ?? ''))
-        if (update) stream(id, update)
-        return true
-      }
       stream(id, {
-        sessionUpdate: 'agent_thought_chunk',
+        sessionUpdate: method === 'item/agentMessage/delta' ? 'agent_message_chunk' : 'agent_thought_chunk',
         messageId: params.itemId,
         content: { type: 'text', text: `${previous !== undefined && previous !== part ? '\n\n' : ''}${params.delta ?? ''}` },
-      })
+      }, true)
     } else if (method === 'item/commandExecution/outputDelta') {
       stream(id, { sessionUpdate: 'terminal_output_chunk', terminalId: String(params.itemId), data: Buffer.from(String(params.delta ?? ''), 'utf8').toString('base64') })
     } else if (method === 'item/started' || method === 'item/completed') {

@@ -27,8 +27,7 @@ import { memoizeSuccess, writeCodexModelCatalog } from './codex-model-catalog.mj
 // esbuild 把它打进 dist-electron/runtime;单测里 node 直接跑这份源码,所以写 `.ts` 全路径。
 import { spawnOwnedChild } from '../../../../packages/session-core/src/exec/owned-child.ts'
 import { planDirectSpawn } from '../../../../packages/session-core/src/exec/windows-launcher.ts'
-import { CodexReplyUpdates } from '../../../../packages/core/src/local/codex-memory-display.ts'
-import { codexReasoningText } from '../../../../packages/core/src/shared/reasoningText.mjs'
+import { codexReasoningText, codexReplyText } from '../../../../packages/core/src/shared/reasoningText.mjs'
 import { isRenderableImage, mimeTypeFromName } from '../../../../packages/core/src/shared/imageMime.mjs'
 import { codexFilePatches } from '../../../../packages/session-core/src/acp/transport/codex-file-patches.ts'
 import { CODEX_IMAGE_TOOL, codexGeneratedImage } from '../../../../packages/session-core/src/acp/transport/codex-generated-image.ts'
@@ -155,7 +154,8 @@ const appPending = new Map()
 // #6830 Keep the most recent streamed part per item. Completion supplies the whole reasoning for models that emit no deltas.
 /** @type {Map<string, number>} */
 const streamedItems = new Map()
-const replies = new CodexReplyUpdates()
+/** @type {Map<string | null, Map<string, {depth: number, tail: string}>>} */
+const replyTails = new Map()
 // A null turnId marks a background task owned by the host.
 /** @type {Map<string, {turnId: string | null, processId: string, name: string}>} */
 const runningCommands = new Map()
@@ -1068,8 +1068,25 @@ function throwIfInsertionCancelled(entry) {
 }
 
 
-/** @param {object} update */
-function sessionUpdate(update, targetSessionId = sessionId) {
+/**
+ * All Codex assistant text crosses this bridge, including child threads and replay.
+ * Other notification types and other providers are unchanged.
+ * @param {{sessionUpdate?: string, [key: string]: unknown}} update
+ */
+function sessionUpdate(update, targetSessionId = sessionId, more = false) {
+  if (update.sessionUpdate === 'agent_message_chunk') {
+    const id = String(update.messageId ?? '')
+    const tails = replyTails.get(targetSessionId) ?? new Map()
+    const tail = tails.get(id) ?? { depth: 0, tail: '' }
+    const content = /** @type {{text: string}} */ (update.content)
+    const text = codexReplyText(content.text, tail, more)
+    if (more && (tail.depth || tail.tail)) tails.set(id, tail)
+    else tails.delete(id)
+    if (tails.size) replyTails.set(targetSessionId, tails)
+    else replyTails.delete(targetSessionId)
+    if (!text) return
+    update = { ...update, content: { type: 'text', text } }
+  }
   notify('session/update', { sessionId: targetSessionId, update })
 }
 
@@ -1308,7 +1325,8 @@ function itemTool(item, terminalId = item?.id) {
       title: item.tool || 'Agent collaboration',
       kind: 'other',
       rawInput: item.tool || undefined,
-      rawOutput: item.agentsStates ?? undefined,
+      rawOutput: item.agentsStates && Object.fromEntries(Object.entries(item.agentsStates).map(([id, state]) =>
+        [id, typeof state?.message === 'string' ? { ...state, message: codexReplyText(state.message) } : state])),
     }
   }
   return null
@@ -1333,7 +1351,7 @@ function acpToolStatus(status, fallback) {
 
 // Replay must include an item ID. Without IDs the reducer concatenated separate answers as one message.
 // Give every historical item a stable id so the host keeps separate transcript rows.
-/** @typedef {{id?: RpcId, type?: string, text?: unknown, memoryCitation?: unknown, content?: unknown, status?: string, summary?: unknown}} HistoryItem */
+/** @typedef {{id?: RpcId, type?: string, text?: unknown, content?: unknown, status?: string, summary?: unknown}} HistoryItem */
 /** @param {HistoryItem} item @param {string} fallbackId @param {string | undefined} revertAnchor @param {boolean} steering */
 function replayItem(item, fallbackId, revertAnchor, steering) {
   if (subagents.replayItem(item)) return
@@ -1348,8 +1366,13 @@ function replayItem(item, fallbackId, revertAnchor, steering) {
     return
   }
   if (type === 'agentMessage') {
-    const update = replies.complete(messageId, String(item.text ?? ''), item.memoryCitation)
-    if (update) sessionUpdate(update)
+    if (item.text) {
+      sessionUpdate({
+        sessionUpdate: 'agent_message_chunk',
+        messageId,
+        content: { type: 'text', text: String(item.text) },
+      })
+    }
     return
   }
   if (type === 'reasoning') {
@@ -1540,6 +1563,7 @@ function warnUnusableTokenUsage(why, params) {
 function onAppNotification(message) {
   const method = String(message.method ?? '')
   const params = message.params ?? {}
+  if (method === 'turn/started') replyTails.delete(params.threadId ?? sessionId)
   if (subagents.onNotification(message)) return
   // Keep child deltas and state out of the parent's ACP session.
   // Child deltas must stay out of the root thread or they can split messages and overwrite its state.
@@ -1672,8 +1696,11 @@ function clearNativeRetryOnOutput(method, params) {
 function dispatchNativeStream(method, params) {
   if (method === 'item/agentMessage/delta') {
     streamedItems.set(String(params.itemId ?? ''), 0)
-    const update = replies.delta(String(params.itemId), String(params.delta ?? ''))
-    if (update) sessionUpdate(update)
+    sessionUpdate({
+      sessionUpdate: 'agent_message_chunk',
+      messageId: String(params.itemId),
+      content: { type: 'text', text: String(params.delta ?? '') },
+    }, sessionId, true)
     return true
   }
   if (method === 'item/reasoning/textDelta' || method === 'item/reasoning/summaryTextDelta') {
@@ -1745,8 +1772,11 @@ function completeNativeItem(params) {
   if (item.type === 'contextCompaction') return compactionUpdate(item, 'completed')
   const streamed = streamedItems.has(String(item.id ?? ''))
   if (item.type === 'agentMessage') {
-    const update = replies.complete(String(item.id), streamed ? '' : String(item.text ?? ''), item.memoryCitation)
-    if (update) sessionUpdate(update)
+    sessionUpdate({
+      sessionUpdate: 'agent_message_chunk',
+      messageId: String(item.id),
+      content: { type: 'text', text: streamed ? '' : String(item.text ?? '') },
+    })
   }
   if (item.type === 'reasoning' && !streamed) sendWholeReasoning(item, String(item.id ?? ''))
   const terminal = codexTerminalUpdate(item, item.id, true)
@@ -1773,7 +1803,6 @@ function startNativeTurn(params) {
 }
 /** @param {NativeTurnNotice} params */
 function completeNativeTurn(params) {
-  for (const update of replies.flush()) sessionUpdate(update)
   publishBackgroundCommands(params)
   settleCompactedInsertions(params)
   if (!activeCycle || activeCycle.turnId === String(params.turn?.id)) {

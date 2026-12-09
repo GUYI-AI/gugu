@@ -12,3 +12,30 @@ export function codexReasoningText(summary, raw) {
   const shown = summaryTexts.length > 0 ? summaryTexts : texts(raw)
   return shown.length > 0 ? shown.join('\n\n') : null
 }
+
+const OPEN = '<oai-mem-citation>'
+const CLOSE = '</oai-mem-citation>'
+
+// Project the same native reply for live deltas and recorded messages. Between
+// deltas remember only the nesting level and a possible split delimiter, not private data.
+/** @param {string} text @param {{depth: number, tail: string}} state @param {boolean} more */
+export function codexReplyText(text, state = { depth: 0, tail: '' }, more = false) {
+  text = state.tail + text
+  state.tail = ''
+  const at = text.lastIndexOf('<')
+  if (at < 0) return state.depth ? '' : text
+  const tag = text.slice(at)
+  const partial = tag !== OPEN && tag !== CLOSE && (OPEN.startsWith(tag) || CLOSE.startsWith(tag))
+  if (partial && (more || /^<\/?oai-/.test(tag))) {
+    if (more) state.tail = tag
+    text = text.slice(0, at)
+  }
+
+  let shown = '', offset = 0
+  for (const match of text.matchAll(/<\/?oai-mem-citation>/g)) {
+    if (!state.depth) shown += text.slice(offset, match.index)
+    state.depth = match[0] === OPEN ? state.depth + 1 : Math.max(0, state.depth - 1)
+    offset = match.index + match[0].length
+  }
+  return state.depth ? shown : shown + text.slice(offset)
+}

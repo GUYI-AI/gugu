@@ -1,5 +1,4 @@
 /** @jsxImportSource solid-js */
-import { MemoryReference, memoryReferenceHeight } from './MemoryReference';
 import { PasswordRequestCard, passwordRequest, passwordCardHeight } from './PasswordRequestCard';
 import { conversationSpeaker, messageReplyReference } from '@session-chat/state/conversation-density';
 import { For, Show, createMemo } from 'solid-js';
@@ -107,7 +106,7 @@ function singleHeight(item: ChatMessage, ctx: MeasureCtx, vars: MessageVars, bod
   const folded = bodyCtx.expandedId !== item.id && !isMessageEditing(item.id, ctx) && bodyHeight(item, { ...bodyCtx, expandedId: item.id }, bodyVars) > body;
   const lane = conversationTailLane(item, conversationCanCollapse(item, ctx));
   const actions = lane !== 'none' || isMessageEditing(item.id, ctx) ? 0 : userMessageActionsHeight(bodyVars, actionGap(bodyCtx.theme.layout));
-  return header + body - actions + memoryReferenceHeight(item) + (folded ? CONVERSATION_EXPAND_H : 0) + (item.role === 'assistant' && item.conversationProcess ? backgroundHeight(item, ctx) : 0);
+  return header + body - actions + (folded ? CONVERSATION_EXPAND_H : 0) + (item.role === 'assistant' && item.conversationProcess ? backgroundHeight(item, ctx) : 0);
 }
 
 /** 后台任务挂在这条过程行上、单子又展开着 ⇒ 多出单子的高(挂在哪由 ChatRoot 算,见 MeasureCtx.background)。 */
@@ -173,7 +172,6 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
       <Show when={passwordRequest(props.data)} fallback={<UserMessageCard data={props.data} ctx={bodyCtx} vars={conversationVars(props.data, props.vars)} conversation sender={name}
         bubbleReference={head().referenceInBubble ? reference : undefined} />}>{request => <PasswordRequestCard request={request()} />}</Show>
     </Show>
-    <Show when={props.data.conversationPart !== 'head'}><MemoryReference item={props.data} /></Show>
   </div>;
 }
 
