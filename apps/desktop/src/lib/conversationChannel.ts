@@ -4,7 +4,7 @@ import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'
 import type { TopicPort } from './listChannels'
 import { rendererLogger } from './log'
 import { createReadClock } from './connection/readClock'
-import { onBack, onWave } from './connection/connectionOwner'
+import { currentLink, onBack, onWave } from './connection/connectionOwner'
 
 /**
  * @@@conversation-channel — an open conversation kept current by its own channel `chat:<id>` (delivery contract §3.4).
@@ -88,6 +88,8 @@ type ConversationPorts = {
   wake: (listener: () => void) => () => void
   /** A wave of joins holding this topic was answered (the connection owner's @@@wave); returns the stop. */
   answered: (topic: string, listener: () => void) => () => void
+  /** The link is down: nothing on the sync path reads (a read asked for waits for the return). */
+  linkDown: () => boolean
 }
 
 /**
@@ -101,9 +103,10 @@ type ConversationPorts = {
  * The list's two moments (SPEC §2.2), as a conversation's ports: the app coming back (@@@back), when it reads beside the
  * joins, and a wave of joins holding its channel answered (@@@wave), when it reads what came between.
  */
-export const LIST_MOMENTS: Pick<ConversationPorts, 'wake' | 'answered'> = {
+export const LIST_MOMENTS: Pick<ConversationPorts, 'wake' | 'answered' | 'linkDown'> = {
   wake: onBack,
   answered: (topic, listener) => onWave((joined) => { if (joined.includes(topic)) listener() }),
+  linkDown: () => currentLink() === 'down',
 }
 
 /** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
@@ -272,6 +275,9 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
     back()
   })
   const handles = CHAT_EVENTS.map(name => topics.subscribe(topic, name, payload => onEvent(name, payload), { onSubscribed: () => undefined }))
+  // SPEC §2.2: opening the conversation is a read a person asked for: it goes out now, beside its join, not behind a wave
+  // of other joins in flight (at 1,000 channels that is seconds); the wave holding its channel reads what came between.
+  if (!ports.linkDown()) back()
   return {
     stop: () => {
       stopped = true

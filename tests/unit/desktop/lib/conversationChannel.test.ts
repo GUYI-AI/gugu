@@ -39,7 +39,8 @@ function topicBus() {
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
-function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async () => ({ events: [], truncated: false })) {
+/** `down`: opened while the link is down, so its first read waits for a return or the wave holding its channel. */
+function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async () => ({ events: [], truncated: false }), { down = false } = {}) {
   const bus = topicBus()
   const landed: Array<{ from: number; to: number; evs: number[] }> = []
   const wakes = new Set<() => void>()
@@ -50,6 +51,7 @@ function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async
     read: vi.fn(), room: vi.fn(), failed: vi.fn(),
     wake: (listener: () => void) => { wakes.add(listener); return () => { wakes.delete(listener) } },
     answered: (topic: string, listener: () => void) => { waves.set(listener, topic); return () => { waves.delete(listener) } },
+    linkDown: () => down,
   }
   // The registry's join answer is a wave of one answered (@@@wave): the channel standing reaches the conversation that way.
   const waves = new Map<() => void, string>()
@@ -62,8 +64,8 @@ function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async
 }
 
 describe('a conversation\'s channel', () => {
-  it('reads the conversation once its channel stands, then lands each next event with no read', async () => {
-    const r = rig()
+  it('opened while the link is down: reads once the wave holding its channel is answered, then lands each next event with no read', async () => {
+    const r = rig(undefined, undefined, { down: true })
     expect(r.bus.topics()).toEqual(['message', 'hidden', 'read', 'room'].map(event => `chat:${CHAT}|${event}`))
     r.emit('message', message(6, 5))
     expect(r.ports.open).not.toHaveBeenCalled()
@@ -122,7 +124,7 @@ describe('a conversation\'s channel', () => {
 
   it('fills a gap in the numbers with events_since, then lands them in order', async () => {
     const numbered = [readConversationEvent(CHAT, 'hidden', { ev: 6, seq: 1 }, B), readConversationEvent(CHAT, 'message', message(2, 7), B)]
-    const r = rig(undefined, async ev => ({ truncated: false, events: numbered.filter(event => 'ev' in event && event.ev > ev) as never }))
+    const r = rig(undefined, async ev => ({ truncated: false, events: numbered.filter(event => 'ev' in event && event.ev > ev) as never }), { down: true })
     r.bus.subscribed(); await settle()
     r.emit('message', message(3, 8))
     await settle()
@@ -155,9 +157,22 @@ describe('a conversation\'s channel', () => {
     expect(r.landed.map(span => span.evs)).toEqual([[6], [7]])
   })
 
+  // SPEC §2.2: opening it is a read a person asked for: at once, not behind any join; the wave holding its channel then
+  // reads what came between.
+  it('opened with the link not down: reads at once, before any join is answered, then again at its wave', async () => {
+    const r = rig()
+    await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    expect(heldConversationEv(B, CHAT)).toBe(5)
+    r.bus.subscribed(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    expect(r.ports.eventsSince).toHaveBeenCalledWith(5)
+    r.stop()
+  })
+
   // The list's two moments, not triggers of its own: a join answer alone reads nothing; the wave holding it does.
   it('reads at the wave holding its channel and at coming back, not at its own join answer', async () => {
-    const r = rig()
+    const r = rig(undefined, undefined, { down: true })
     r.join(); await settle()
     expect(r.ports.open).not.toHaveBeenCalled()
     r.answer('chat:other'); await settle()
@@ -186,7 +201,7 @@ describe('a conversation\'s channel', () => {
 
   it('when the app wakes holding no number, opens the conversation without waiting for its channel', async () => {
     const opens = [{ ev: 5, room: ROOM }, { ev: 9, room: ROOM }]
-    const r = rig(undefined, async ev => { if (ev === 5) throw new Error('offline'); return { truncated: false, events: [] } })
+    const r = rig(undefined, async ev => { if (ev === 5) throw new Error('offline'); return { truncated: false, events: [] } }, { down: true })
     r.ports.open.mockImplementation(async () => opens.shift()!)
     // Not opened yet: the wake opens it, and the channel standing later reads only what came between.
     r.wake(); await settle()
@@ -245,7 +260,7 @@ describe('a conversation\'s channel', () => {
   })
 
   it('a page read of a conversation still opening waits for its open (the stored ranges it confirms)', async () => {
-    const r = rig()
+    const r = rig(undefined, undefined, { down: true })
     let waited = false
     const page = conversationOpened(B, CHAT).then(() => { waited = true; return heldConversationEv(B, CHAT) })
     await settle()
