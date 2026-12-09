@@ -1434,7 +1434,6 @@ export type SessionpageQueueAction =
   | { kind: 'edit'; id: string; text: string; queueEdit?: { draftText: string; originalDraftText: string } | null }
   | { kind: 'delete'; id: string }
   | { kind: 'reorder'; ids: string[] }
-  /** Goes now: into the running turn where the agent takes it, else that turn stops first (the host decides).
-   * cancelsTurn: the person chose to stop the turn even where the agent would take it. */
-  | { kind: 'send-now'; id: string; cancelsTurn?: true };
+  /** Goes now: into the running turn where the agent takes it, else that turn stops first (the host decides). */
+  | { kind: 'send-now'; id: string };
 

@@ -92,12 +92,7 @@ describe('messages waiting in the host queue', () => {
     mocks.life.insertWaitsBehindTurn.mockReturnValue(true);
     // The row goes as it moves; the runtime then reports the turn it opened.
     mocks.life.reviseQueued.mockImplementation(() => { mocks.read.mockResolvedValue({ isGenerating: true, activeTurnId: 't2', queuedPrompts: [] }); return true; });
-    await changeConversationQueue('s', { kind: 'send-now', id: 'h1', cancelsTurn: true });
-    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
-  });
-
-  it('a person who chose to stop the turn stops it even where the agent would take the message', async () => {
-    await changeConversationQueue('s', { kind: 'send-now', id: 'h1', cancelsTurn: true });
+    await changeConversationQueue('s', { kind: 'send-now', id: 'h1' });
     expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
   });
 

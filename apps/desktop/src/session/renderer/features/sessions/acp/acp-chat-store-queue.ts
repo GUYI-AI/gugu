@@ -138,8 +138,7 @@ export function reorderQueuedPrompts(store: QueueHost, ids: string[]): void {
   if (changed(order.runtime)) void change(store, { kind: 'reorder', ids: order.runtime });
 }
 
-/** Goes now: into the running turn where the harness takes one (#6574), else that turn stops first (the host decides).
- * `cancelsTurn`: the person chose to stop the turn even where it would take the message. */
-export function sendQueuedPromptNow(store: AcpChatStore, id: string, opts: { cancelsTurn?: true } = {}): void {
-  void store._messageAction(id, () => changeSessionQueue(store.runtimeSessionId, { kind: 'send-now', id, ...opts }));
+/** Goes now: into the running turn where the harness takes one (#6574), else that turn stops first (the host decides). */
+export function sendQueuedPromptNow(store: AcpChatStore, id: string): void {
+  void store._messageAction(id, () => changeSessionQueue(store.runtimeSessionId, { kind: 'send-now', id }));
 }

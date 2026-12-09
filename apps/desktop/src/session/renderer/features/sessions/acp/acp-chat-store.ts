@@ -1384,8 +1384,8 @@ export class AcpChatStore {
 
   reorderQueuedPrompts(ids: string[]): void { queue.reorderQueuedPrompts(this, ids); }
 
-  /** 立即发送:能插话的家插进当前回合,否则先停当前回合(宿主判定);`cancelsTurn` = 本人选了先停。 */
-  sendQueuedPromptNow(id: string, opts?: { cancelsTurn?: true }): void { queue.sendQueuedPromptNow(this, id, opts); }
+  /** 立即发送:能插话的家插进当前回合,否则先停当前回合(宿主判定)。 */
+  sendQueuedPromptNow(id: string): void { queue.sendQueuedPromptNow(this, id); }
 
   exportTranscript(kind: 'parsed' | 'raw'): void {
     void this._exportTranscript(kind);

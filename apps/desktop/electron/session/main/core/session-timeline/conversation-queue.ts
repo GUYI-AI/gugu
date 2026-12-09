@@ -44,7 +44,7 @@ export async function changeConversationQueue(sessionId: string, action: Session
   }
   const target = { sessionId, id: prompt.id };
   if (action.kind === 'delete') return requireSuccess(client.deleteQueuedPrompt(target));
-  if (!action.cancelsTurn && sessionLife().takesMidReply(sessionId)) return requireSuccess(client.steerQueuedPrompt(target));
+  if (sessionLife().takesMidReply(sessionId)) return requireSuccess(client.steerQueuedPrompt(target));
   await requireSuccess(client.changeQueuePromptOrder({ sessionId, ids: [prompt.id, ...prompts.filter(item => item.id !== prompt.id).map(item => item.id)] }));
   if (state.isGenerating && state.activeTurnId) await requireSuccess(client.cancelTurn({ sessionId, turnId: state.activeTurnId }));
 }
@@ -59,7 +59,7 @@ async function changedHostRows(sessionId: string, action: SessionpageQueueAction
   // The turn running before the row moves: the only one send now may stop (the row may open the next one itself).
   const turnId = action.kind === 'send-now' ? await runningTurn(sessionId) : null;
   if (!await changeHostQueue(sessionId, action, hosted)) throw new Error('The queued message already went');
-  if (action.kind === 'send-now') await (action.cancelsTurn ? cancelTurn(sessionId, turnId) : makeRoomForInsert(sessionId, action.id, turnId));
+  if (action.kind === 'send-now') await makeRoomForInsert(sessionId, action.id, turnId);
   return true;
 }
 

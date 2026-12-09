@@ -159,7 +159,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const options = useConversationOptions(sessionRuntime === 'pty' ? null : { deviceId, sessionId, local, phoneHost, reachable: hostReachable }, harness ? engineLabel(harness) : agentName, mobile)
   const workOwnsPermissions = composerWorkControlsPermissions(mobile, permissionsInWork, composerControls, options)
   const { senderInputs, skillDraft, life, draftKey, queue } = useSessionComposerQueue(timeline, editor,
-    { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, agentWorking, steers: options.steers })
+    { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, steers: options.steers })
   const quotes = usePhoneSessionQuotes({ deviceId, sessionId, timeline, draftText, setDraftText, queue: queue.props, onLoadOlder, editor, view })
   const receiveEditor = useReceiveSessionEditor(editor, draftText, quotes.composer.queuedPromptEdit)
   const { uploads, draftPreview } = useSessionAttachmentUploads({ agentUserId, deviceId, sessionId,
@@ -236,8 +236,8 @@ function composerWorkControlsPermissions(mobile: boolean, permissionsInWork: boo
 }
 
 function useSessionComposerQueue(timeline: AgentWatchTimeline, editor: EditorRef,
-  { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, agentWorking, steers }:
-    SessionLocation & Required<Pick<SessionConversationProps, 'hostReachable' | 'pendingSends' | 'agentWorking'>>
+  { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, steers }:
+    SessionLocation & Required<Pick<SessionConversationProps, 'hostReachable' | 'pendingSends'>>
     & { steers: ConversationOptions['steers'] },
 ) {
   const senderInputs = useQueuedSessionInputs(sessionId)

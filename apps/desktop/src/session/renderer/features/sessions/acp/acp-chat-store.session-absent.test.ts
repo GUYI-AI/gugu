@@ -117,8 +117,7 @@ describe('#3507 会话不在时的其余副作用', () => {
     ['edit queued prompt', translateSessionMessage('acpFailure.editQueued'), (store) => store.editQueuedPrompt('local-1', 'edit')],
     ['delete queued prompt', translateSessionMessage('acpFailure.editQueued'), (store) => store.deleteQueuedPrompt('local-1')],
     ['reorder queued prompts', translateSessionMessage('acpFailure.editQueued'), (store) => store.reorderQueuedPrompts(['local-2', 'local-1'])],
-    ['send queued prompt now', translateSessionMessage('acpFailure.sendMessage'), (store) => store.sendQueuedPromptNow('local-1', { cancelsTurn: true })],
-    ['steer queued prompt now', translateSessionMessage('acpFailure.sendMessage'), (store) => store.sendQueuedPromptNow('local-1')],
+    ['send queued prompt now', translateSessionMessage('acpFailure.sendMessage'), (store) => store.sendQueuedPromptNow('local-1')],
   ];
 
   it.each(refusedQueueActions)('%s refused by the host fails loudly', async (_label, title, invoke) => {

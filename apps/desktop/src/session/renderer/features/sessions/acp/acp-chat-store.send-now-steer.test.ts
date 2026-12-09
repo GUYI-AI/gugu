@@ -65,11 +65,11 @@ beforeEach(() => {
 });
 
 describe('#6574 立即发送交给宿主', () => {
-  it.each([{}, { cancelsTurn: true as const }])('hands the host this message; the host decides insert or interrupt (%o)', async (opts) => {
+  it('hands the host this message; the host decides insert or interrupt', async () => {
     const { store } = makeStore();
-    store.sendQueuedPromptNow('q-2', opts);
+    store.sendQueuedPromptNow('q-2');
     await settle();
-    expect(changeQueue).toHaveBeenCalledExactlyOnceWith(store.runtimeSessionId, { kind: 'send-now', id: 'q-2', ...opts });
+    expect(changeQueue).toHaveBeenCalledExactlyOnceWith(store.runtimeSessionId, { kind: 'send-now', id: 'q-2' });
     expect(toasts).toEqual([]);
   });
 

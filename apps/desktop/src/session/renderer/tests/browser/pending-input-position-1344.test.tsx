@@ -231,7 +231,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
         onEditQueuedPrompt={(id, text) => { void store.editQueuedPrompt(id, text); }}
         onDeleteQueuedPrompt={id => store.deleteQueuedPrompt(id)}
         onReorderQueuedPrompts={ids => store.reorderQueuedPrompts(ids)}
-        onSendQueuedPromptNow={id => store.sendQueuedPromptNow(id, { cancelsTurn: true })} />
+        onSendQueuedPromptNow={id => store.sendQueuedPromptNow(id)} />
     </MessageProvider>;
   });
   composerRoot.render(<Compose />);
@@ -456,7 +456,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
       await until('delete removes only the selected host row', () => !hostRow(second.id));
       await userEvent.click(action(q!.id, t('composer.sendNowCancelsTurn')));
       await until('send now reaches the host', () => queueCalls.some(call => call.kind === 'send-now' && call.id === q!.id));
-      expect(queueCalls.at(-1)).toEqual({ kind: 'send-now', id: q!.id, cancelsTurn: true });
+      expect(queueCalls.at(-1)).toEqual({ kind: 'send-now', id: q!.id });
       expect(hostRow(third.id)?.state).toBe('queued');
       q = { ...q!, text: 'edited queued input' };
       sentNow = true;
