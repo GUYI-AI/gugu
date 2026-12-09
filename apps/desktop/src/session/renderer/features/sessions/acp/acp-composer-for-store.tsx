@@ -390,16 +390,6 @@ export const ComposerForStore = observer(function ComposerForStore({
     },
     [store, sendNowSteers]
   );
-  // 能插话时「⋯」里另有的「立即发送」:不插话,取消当前回复再发,同一个确认框。
-  const handleCancelAndSendQueuedPrompt = useCallback(
-    (id: string) => {
-      requestSendQueuedPromptNow({
-        cancelsTurn: store.affordances.canCancel,
-        send: () => store.sendQueuedPromptNow(id, { steers: false }),
-      });
-    },
-    [store]
-  );
 
   // 载入期输入框里那句占位话归谁 —— 判据在 `startup-placeholder.ts`。
   const startupPlaceholder = startupPlaceholderKey({
@@ -1132,8 +1122,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         onDeleteQueuedPrompt={(id) => store.deleteQueuedPrompt(id)}
         onReorderQueuedPrompts={(ids) => store.reorderQueuedPrompts(ids)}
         onSendQueuedPromptNow={handleSendQueuedPromptNow}
-        onCancelAndSendQueuedPrompt={handleCancelAndSendQueuedPrompt}
-        queueTrayKey={store.sessionId}
         getPromptHistory={() => store.promptHistory()}
         editorApiRef={editorApiRef}
         // 与新建任务那个 composer 同一套装配(@@@composer-model-assembly);
