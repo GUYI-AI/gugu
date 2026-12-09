@@ -1658,8 +1658,6 @@ body.barcode-scanner-active #root {
 /* 开态的图标钮同理:叠一层,别把 --muted 换成更浅的 --hover。 */
 @media (hover: hover) { .gg-ghost:is([data-on], [data-popup-open]):hover { background-image: linear-gradient(var(--hover), var(--hover)); } }
 .gg-ghost:is([data-on], [data-popup-open]):active { background-image: linear-gradient(var(--press), var(--press)); }
-/* The desktop sidebar bell has a visible resting surface as it moves into the rail. */
-:where([data-sidebar-foot] [data-notification-slot='toggle']) .gg-icon-btn:not(:hover, :active, [data-on], [data-popup-open]) { background: var(--muted); }
 .gg-ghost:disabled { opacity: 0.4; cursor: default; background: transparent; color: var(--faint-fg); }
 
 /* 填充主钮:实色底,反馈走透明度阶梯,❌ 改底色、❌ 缩放。 */
