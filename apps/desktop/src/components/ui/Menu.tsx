@@ -12,7 +12,7 @@
  */
 import { Menu as MenuPrimitive } from '@base-ui/react/menu'
 import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu'
-import { Children, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { Children, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { Check, ChevronRight, Search } from '@/lib/icons'
@@ -26,23 +26,40 @@ import { useProbedRef } from '@/lib/overlayOcclusion'
 // surface, row, icon slot, trailing check, separator, search field. The `gg-menu*` class names stay as stable anchors
 // (Sidebar.css targets `.gg-sidebar-profile-actions .gg-menu-item-icon > svg`); they carry no style.
 const menuPopup = cn('gg-menu', menu.menuSurface)
-// Shared by pointer, trigger and nested menus. Let content set the preferred width, but keep short menus readable
-// and long names inside the available viewport. Preserve the existing non-menu/compound panel surfaces.
+// Unfiltered action lists fit their content. A surface with its own search input keeps the preferred width
+// as the results change, still clamped by Base UI. A portaled submenu's search does not resize its parent.
 const fitMenuPopup = cn(menuPopup,
-  'w-max min-w-[min(160px,var(--available-width,calc(100vw-16px)))] max-w-[min(280px,var(--available-width,calc(100vw-16px)))]')
-// A few existing compound panels still provide their own fixed widths pending product review; the source guard
-// allows only those known sites. Unlike an ordinary menu, a panel must retain its current surface dimensions.
-function dropdownSurface(className?: string) {
-  const panel = className?.split(/\s+/).some(token => token.startsWith('w-['))
-  return cn(panel ? menuPopup : fitMenuPopup, className)
-}
+  '[--gg-menu-max-width:280px] w-max has-[>.gg-menu-search]:w-[var(--gg-menu-max-width)]',
+  'min-w-[min(160px,var(--available-width,calc(100vw-16px)))] max-w-[min(var(--gg-menu-max-width),var(--available-width,calc(100vw-16px)))]')
 const menuItem = cn('gg-menu-item', menu.menuRow)
 const menuItemIcon = cn('gg-menu-item-icon', menu.menuRowIcon)
 const menuItemLabel = cn('gg-menu-item-label', menu.menuRowLabel)
 
-function menuText(children: ReactNode) {
+/** Measure the rendered label, not the string length; an explicit title (including empty) always wins. */
+function useOverflowTitle(text?: string) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [clipped, setClipped] = useState(false)
+  useLayoutEffect(() => {
+    const label = ref.current
+    if (!label || !text) return
+    const measure = () => setClipped(label.scrollWidth > label.clientWidth || label.scrollHeight > label.clientHeight)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(label)
+    return () => observer.disconnect()
+  }, [text])
+  return [ref, clipped ? text : undefined] as const
+}
+
+function MenuTextLabel({ text, implicitTitle }: { text: string; implicitTitle: boolean }) {
+  const [ref, title] = useOverflowTitle(implicitTitle ? text : undefined)
+  return <span ref={ref} className={cn(menuItemLabel, 'truncate')} title={title}>{text}</span>
+}
+
+function menuText(children: ReactNode, explicitTitle?: string) {
   return Children.map(children, child => typeof child === 'string' && child.trim()
-    ? <span className={cn(menuItemLabel, 'truncate')} title={child}>{child}</span> : child)
+    ? <MenuTextLabel text={child} implicitTitle={explicitTitle === undefined} /> : child)
 }
 
 /**
@@ -76,8 +93,6 @@ type MenuAnchorProps =
   | { /** The long-pressed / right-clicked row (or its ref); Base UI keeps the menu attached to it. Never a button: that is a `DropdownMenu.Trigger`. */ anchor: Element | RefObject<Element | null>; x?: never; y?: never }
 
 type MenuProps = MenuAnchorProps & {
-  /** @deprecated The custom phone surface still passes zero; ordinary menus use the shared bounds. */
-  minWidth?: 0
   /** Stacking order. An explicit layer is used as given; the default is var(--z-menu), above the sheet it is opened in. */
   zIndex?: number | string
   style?: CSSProperties
@@ -205,6 +220,7 @@ interface MenuItemProps {
 }
 
 export function MenuItem({ icon, danger, disabled, title, className, style, 'data-testid': testId, render, nativeButton, shortcut, mark, closeOnClick, checked, submenu, onClick, children }: MenuItemProps) {
+  const [labelRef, overflowTitle] = useOverflowTitle(title === undefined && typeof children === 'string' ? children : undefined)
   return (
     <MenuPrimitive.Item
       {...(checked === undefined ? {} : { role: 'menuitemradio', 'aria-checked': checked })}
@@ -213,14 +229,14 @@ export function MenuItem({ icon, danger, disabled, title, className, style, 'dat
       data-variant={danger ? 'danger' : 'default'}
       data-testid={testId}
       disabled={disabled}
-      title={title ?? (typeof children === 'string' ? children : undefined)}
+      title={title === undefined ? overflowTitle : title}
       render={render}
       nativeButton={nativeButton}
       closeOnClick={closeOnClick}
       onClick={onClick}
     >
       {icon != null && <span className={menuItemIcon}>{icon}</span>}
-      <span className={cn(menuItemLabel, typeof children === 'string' && 'truncate')}>{children}</span>
+      <span ref={labelRef} className={cn(menuItemLabel, typeof children === 'string' && 'truncate')}>{children}</span>
       {shortcut != null && (
         <span className={cn('gg-menu-item-shortcut ms-6', menu.menuRowTrailing)} aria-hidden="true">
           {shortcut}
@@ -301,7 +317,7 @@ export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, po
     <MenuPrimitive.SubmenuRoot>
       <MenuPrimitive.SubmenuTrigger className={cn('group/menu-item', menuItem, menu.menuSubmenuRow)} data-testid={testId}>
         {icon != null && <span className={menuItemIcon}>{icon}</span>}
-        <span className={cn(menuItemLabel, typeof label === 'string' && 'truncate')} title={typeof label === 'string' ? label : undefined}>{label}</span>
+        {typeof label === 'string' ? <MenuTextLabel text={label} implicitTitle /> : <span className={menuItemLabel}>{label}</span>}
         <ChevronRight size={14} aria-hidden className={menu.menuRowChevron} />
       </MenuPrimitive.SubmenuTrigger>
       <MenuPrimitive.Portal container={portalContainer}>
@@ -408,7 +424,7 @@ export function DropdownMenuContent({
         <OpenLayer />
         <MenuPrimitive.Popup
           ref={useProbedRef('app-menu', ref)}
-          className={dropdownSurface(className)}
+          className={cn(fitMenuPopup, className)}
           data-slot="dropdown-menu-content"
           data-occludes-browser-page
           style={style}
@@ -433,7 +449,7 @@ const dropdownRow = 'group/dropdown-menu-item data-[variant=destructive]:text-[v
 export function DropdownMenuItem({ className, children, inset, variant = 'default', style, ...props }:
   MenuPrimitive.Item.Props & { inset?: boolean; variant?: 'default' | 'destructive' }) {
   return <MenuPrimitive.Item data-slot="dropdown-menu-item" data-inset={inset} data-variant={variant}
-    className={cn(menuItem, menuInset, dropdownRow, className)} style={style} {...props}>{menuText(children)}</MenuPrimitive.Item>
+    className={cn(menuItem, menuInset, dropdownRow, className)} style={style} {...props}>{menuText(children, props.title)}</MenuPrimitive.Item>
 }
 
 export function DropdownMenuSub(props: MenuPrimitive.SubmenuRoot.Props) {
@@ -443,7 +459,7 @@ export function DropdownMenuSub(props: MenuPrimitive.SubmenuRoot.Props) {
 export function DropdownMenuSubTrigger({ className, inset, children, style, ...props }: MenuPrimitive.SubmenuTrigger.Props & { inset?: boolean }) {
   return <MenuPrimitive.SubmenuTrigger data-slot="dropdown-menu-sub-trigger" data-inset={inset}
     className={cn(menuItem, menuInset, menu.menuSubmenuRow, className)} style={style} {...props}>
-    {menuText(children)}<ChevronRight size={14} aria-hidden className={cn('ml-auto', menu.menuRowChevron)} />
+    {menuText(children, props.title)}<ChevronRight size={14} aria-hidden className={cn('ml-auto', menu.menuRowChevron)} />
   </MenuPrimitive.SubmenuTrigger>
 }
 
@@ -457,7 +473,7 @@ const menuChoiceTick = <Check size={16} aria-hidden className={cn('ml-auto', men
 export function DropdownMenuCheckboxItem({ className, children, inset, style, ...props }: MenuPrimitive.CheckboxItem.Props & { inset?: boolean }) {
   return <MenuPrimitive.CheckboxItem data-slot="dropdown-menu-checkbox-item" data-inset={inset}
     className={cn(menuChoiceRow, className)} style={style} {...props}>
-    {menuText(children)}<MenuPrimitive.CheckboxItemIndicator render={menuChoiceTick} />
+    {menuText(children, props.title)}<MenuPrimitive.CheckboxItemIndicator render={menuChoiceTick} />
   </MenuPrimitive.CheckboxItem>
 }
 
@@ -468,7 +484,7 @@ export function DropdownMenuRadioGroup(props: MenuPrimitive.RadioGroup.Props) {
 export function DropdownMenuRadioItem({ className, children, inset, closeOnClick = true, style, ...props }: MenuPrimitive.RadioItem.Props & { inset?: boolean }) {
   return <MenuPrimitive.RadioItem data-slot="dropdown-menu-radio-item" data-inset={inset} closeOnClick={closeOnClick}
     className={cn(menuChoiceRow, className)} style={style} {...props}>
-    {menuText(children)}<MenuPrimitive.RadioItemIndicator render={menuChoiceTick} />
+    {menuText(children, props.title)}<MenuPrimitive.RadioItemIndicator render={menuChoiceTick} />
   </MenuPrimitive.RadioItem>
 }
 

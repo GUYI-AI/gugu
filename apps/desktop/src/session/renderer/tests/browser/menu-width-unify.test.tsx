@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { GroupAddMenu } from '@/components/chat/GroupAddMenu'
 import { GroupFoldersPage } from '@/components/chat/GroupFoldersPage'
-import { DropdownMenu, MenuItem } from '@/components/ui/Menu'
+import { DropdownMenu, DropdownMenuItem, MenuItem, MenuSearch, MenuSubmenu, useMenuSearch } from '@/components/ui/Menu'
 import { setLocalePreference } from '@/i18n'
 import { ComposerFolderPicker } from '@renderer/features/sessions/composer-device-folder-pickers'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
@@ -131,4 +131,79 @@ it('the shared menu clamps at a narrow viewport edge, while keeping full accessi
   expect.soft(option.element().getAttribute('title')).toBe(label)
   await userEvent.keyboard('{Escape}')
   await expect.element(page.getByRole('button', { name: 'Open' })).toHaveFocus()
+})
+
+
+const shortOption = 'Short match'
+const searchOptions = [longName, shortOption, ...Array.from({ length: 9 }, (_, index) => `Option ${index}`)]
+
+function SearchWidthFixture({ nested }: { nested: boolean }) {
+  const { search, shown } = useMenuSearch(searchOptions, value => value)
+  const rows = shown.map(value => <MenuItem key={value}>{value}</MenuItem>)
+  return <DropdownMenu.Root><DropdownMenu.Trigger>Open search menu</DropdownMenu.Trigger>
+    <DropdownMenu.Content align="start">
+      {nested ? <MenuSubmenu label="Search many options" search={search} data-testid="menu-width-search-fold">{rows}</MenuSubmenu>
+        : <>{search && <MenuSearch {...search} />}{rows}</>}
+    </DropdownMenu.Content>
+  </DropdownMenu.Root>
+}
+
+it.each([false, true])('searchable menu keeps 280px as filtering changes its results (nested=%s)', async nested => {
+  root.render(<SearchWidthFixture nested={nested} />)
+  await page.getByRole('button', { name: 'Open search menu' }).click()
+  const fold = page.getByTestId('menu-width-search-fold')
+  if (nested) await expect.element(fold).toBeVisible()
+  const parent = nested ? await readPopup(fold.element(), 'nested-search-parent') : null
+  if (nested) await userEvent.hover(fold)
+  const input = page.getByRole('textbox')
+  await expect.element(input).toBeVisible()
+  const surface = await readPopup(input.element(), nested ? 'nested-search' : 'main-search')
+  expect.soft(surface.width).toBe(280)
+  await expect.element(page.getByRole('menuitem', { name: longName, exact: true })).toHaveAttribute('title', longName)
+  await input.fill(shortOption)
+  const short = page.getByRole('menuitem', { name: shortOption, exact: true })
+  await expect.element(short).toBeVisible()
+  expect.soft(short.element().hasAttribute('title')).toBe(false)
+  expect.soft(surface.popup.getBoundingClientRect().width).toBe(280)
+  await input.fill('zzzzzzz-not-in-the-list')
+  await expect.element(short).not.toBeInTheDocument()
+  expect.soft(surface.popup.getBoundingClientRect().width).toBe(280)
+  if (parent) expect.soft(parent.popup.getBoundingClientRect().width).toBe(parent.width)
+  else {
+    await page.viewport(280, 480)
+    await vi.waitFor(() => expect(surface.popup.getBoundingClientRect().width).toBeLessThanOrEqual(264))
+    expect(surface.popup.getBoundingClientRect().right).toBeLessThanOrEqual(272)
+  }
+})
+
+it('implicit titles follow actual clipping on resize and do not override explicit titles', async () => {
+  const label = 'A reasonably wide menu row that fits'
+  root.render(<DropdownMenu.Root><DropdownMenu.Trigger>Open title test</DropdownMenu.Trigger>
+    <DropdownMenu.Content align="start">
+      <MenuItem>{label}</MenuItem>
+      <MenuItem title="Explicit help">Always help</MenuItem>
+      <MenuItem title="">No implicit tooltip even when this row is too long to fit</MenuItem>
+      <DropdownMenuItem title="">This other wrapped row also deliberately suppresses the native tooltip</DropdownMenuItem>
+    </DropdownMenu.Content>
+  </DropdownMenu.Root>)
+  await page.getByRole('button', { name: 'Open title test' }).click()
+  const row = page.getByRole('menuitem', { name: label, exact: true })
+  await expect.element(row).toBeVisible()
+  const before = await readPopup(row.element(), 'title-desktop')
+  const text = row.element().querySelector<HTMLElement>('.gg-menu-item-label')!
+  expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth)
+  expect.soft(row.element().hasAttribute('title')).toBe(false)
+  await expect.element(page.getByRole('menuitem', { name: 'Always help' })).toHaveAttribute('title', 'Explicit help')
+  await page.viewport(200, 480)
+  await vi.waitFor(() => expect(before.popup.getBoundingClientRect().width).toBeLessThanOrEqual(184))
+  await expect.element(row).toHaveAttribute('title', label)
+  expect(text.scrollWidth).toBeGreaterThan(text.clientWidth)
+  for (const option of [/No implicit tooltip/, /This other wrapped row/]) {
+    const explicit = page.getByRole('menuitem', { name: option }).element()
+    expect.soft(explicit.getAttribute('title')).toBe('')
+    expect.soft(explicit.querySelector('[title]')).toBeNull()
+  }
+  await page.viewport(1280, 800)
+  await vi.waitFor(() => expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth))
+  expect.soft(row.element().hasAttribute('title')).toBe(false)
 })
