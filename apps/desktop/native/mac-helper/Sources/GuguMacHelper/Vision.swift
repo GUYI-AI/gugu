@@ -121,11 +121,12 @@ private func round4(_ v: CGFloat) -> NSDecimalNumber { NSDecimalNumber(string: S
 
 func registerVision(_ r: Router) {
     r.on("vision.ocr") { p in
+        let page = p.int("page") ?? 1
         let visionImage: (CGImage, CGImagePropertyOrientation, Int?)
         if let encoded = p.string("sticker") {
             visionImage = try stickerImage(encoded)
         } else {
-            visionImage = try loadImage(try p.requireString("path"), page: p.int("page") ?? 1)
+            visionImage = try loadImage(try p.requireString("path"), page: page)
         }
         let (image, orientation, pages) = visionImage
         let request = VNRecognizeTextRequest()
