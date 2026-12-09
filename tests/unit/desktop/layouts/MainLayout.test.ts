@@ -366,6 +366,7 @@ vi.mock('../../../../apps/desktop/src/mobile/PhoneViewportShell', async original
   } }
 })
 let harness: ReturnType<typeof createReactHarness>
+const scrollToBefore = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo')
 beforeEach(() => {
   harness = createReactHarness()
   signInState.blocked = false
@@ -422,6 +423,9 @@ beforeEach(() => {
 })
 afterEach(() => {
   harness.cleanup()
+  // Test files share a worker: a stub left on the prototype reaches the next file.
+  if (scrollToBefore) Object.defineProperty(HTMLElement.prototype, 'scrollTo', scrollToBefore)
+  else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
   delete (window as unknown as Record<string, unknown>).__GUGU_SESSIONPAGE_VIEW_REQUESTS__
   delete (window as unknown as Record<string, unknown>).__guguNativeBackHandled
   vi.unstubAllGlobals()
