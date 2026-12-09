@@ -233,6 +233,19 @@ export function createAccountRevisionRuntime(
     return !isCovered(pendingHead, readCursor())
   }
 
+  // Where paging starts: with no cursor yet the whole list is read first (a read the list already made counts), and a
+  // cursor too far behind the head reads it again instead of paging. Null: the run ended meanwhile.
+  const catchUpStart = async (runGeneration: number, signal: AbortSignal, head: string): Promise<string | null> => {
+    if (!hasCursor()) {
+      await resnapshot(signal, { reason: 'no-cursor', head }, false)
+      if (!currentRun(runGeneration)) return null
+    }
+    const cursor = readCursor()
+    if (BigInt(head) - BigInt(cursor) <= BigInt(RESNAPSHOT_AFTER_ROWS)) return cursor
+    await resnapshot(signal, { reason: 'far-behind', cursor, head }, true)
+    return readCursor()
+  }
+
   const drain = async (runGeneration: number, wakeHead: string | null): Promise<void> => {
     if (replayPending) {
       await replaySkipped(runGeneration)
@@ -248,15 +261,9 @@ export function createAccountRevisionRuntime(
       // The distance decides replay vs snapshot before the first page: a head the wake did not carry is read first.
       const head = knownHead ?? await source.head(signal)
       if (!currentRun(runGeneration)) return
-      if (!hasCursor()) {
-        await resnapshot(signal, { reason: 'no-cursor', head }, false)
-        if (!currentRun(runGeneration)) return
-      }
-      let cursor = readCursor()
-      if (BigInt(head) - BigInt(cursor) > BigInt(RESNAPSHOT_AFTER_ROWS)) {
-        await resnapshot(signal, { reason: 'far-behind', cursor, head }, true)
-        cursor = readCursor()
-      }
+      const start = await catchUpStart(runGeneration, signal, head)
+      if (start === null) return
+      let cursor = start
       let hasMore = BigInt(head) > BigInt(cursor)
       let gapResnapshotted = false
       while (currentRun(runGeneration) && hasMore) {
