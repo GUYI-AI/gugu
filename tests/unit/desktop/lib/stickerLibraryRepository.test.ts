@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { canonicalTestSticker } from '../../../support/animatedStickerFixture'
 import type { Session } from '@supabase/supabase-js'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import {
-  listStickerPage, reconcileStickerImport, removeSticker, stageStickerFile, updateSticker, uploadStickerBatch,
+  listStickerPage, readStickerUndoCopy, reconcileStickerImport, removeSticker, stageStickerFile, updateSticker, uploadStickerBatch,
 } from '@/lib/stickers/stickerLibraryRepository'
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }))
@@ -88,4 +89,28 @@ it('reconciles only requested historical receipt IDs, including duplicate receip
   expect(call.mock.calls.map(x => x[0])).toEqual(['import_my_sticker_batch', 'check_my_sticker_imports'])
   call.mockResolvedValueOnce(result([receipt]))
   await expect(reconcileStickerImport('alice', [other])).rejects.toMatchObject({ code: 'invalidResponse' })
+})
+
+
+it('reads all four descriptions with the original animation and sends them unchanged on a fresh import', async () => {
+  const original = canonicalTestSticker().toString('base64')
+  const meta = { description: 'Cat 🌱', search_terms: ['cat', 'meow'], usage_scenarios: ['greetings'], image_text: 'Hi' }
+  const fresh = '00113344-5566-4777-8888-9999aaaabbff'
+  call.mockResolvedValueOnce(result({ id, name: label.name, added_at: added, picture_b64: original, picture_type: 'image/webp', ...meta }))
+    .mockResolvedValueOnce(result([{ id: fresh, status: 'imported', existing_id: null }]))
+  const snapshot = await readStickerUndoCopy('alice', id)
+  expect(snapshot.metadata).toEqual(meta)
+  await uploadStickerBatch('alice', [{ ...snapshot, id: fresh, name: label.name, tags: label.tags, collectionId: null, thumbnail: file }])
+  expect(call.mock.calls[0]?.slice(0, 2)).toEqual(['read_my_sticker', { p_id: id }])
+  expect(call.mock.calls[1]?.slice(0, 2)).toEqual(['import_my_sticker_batch', { p_items: [{
+    id: fresh, name: label.name, tags: label.tags, collection_id: null, picture_b64: original, picture_type: 'image/webp',
+    thumbnail_b64: png, thumbnail_type: 'image/png', ...meta,
+  }] }])
+})
+it('accepts an old metadata-free read but refuses partial descriptions before a delete', async () => {
+  const old = { id, name: label.name, added_at: added, picture_b64: png, picture_type: 'image/png' }
+  call.mockResolvedValueOnce(result(old)).mockResolvedValueOnce(result({ ...old, description: 'do not silently lose me' }))
+  expect(await readStickerUndoCopy('alice', id)).not.toHaveProperty('metadata')
+  await expect(readStickerUndoCopy('alice', id)).rejects.toMatchObject({ code: 'invalidResponse' })
+  expect(call.mock.calls.map(x => x[0])).toEqual(['read_my_sticker', 'read_my_sticker'])
 })

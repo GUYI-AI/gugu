@@ -55,71 +55,45 @@ export function sourceFrames(b: Uint8Array, type: string): number {
   return 1
 }
 
-
-
-/** A saved shelf's canonical animated WebP: full-size independent frames, no metadata.
- * Return a still WebP of the first frame so the scaler never needs an animation decoder.
- */
-export function stickerWebpFirstFrame(b: Uint8Array, width: number, height: number): Uint8Array {
-  const v = new DataView(b.buffer, b.byteOffset, b.byteLength)
-  const u24 = (p: number) => b[p]! + (b[p + 1]! << 8) + (b[p + 2]! << 16)
-  const chunk = (p: number, limit: number) => {
-    if (p + 8 > limit) return fail()
-    const n = v.getUint32(p + 4, true), end = p + 8 + n + n % 2
-    if (end > limit || (n % 2 && b[end - 1] !== 0)) return fail()
-    return { n, end }
+/** A still WebP built from the first frame's pixels. Content policy for the original belongs to the library. */
+export function stickerWebpFirstFrame(bytes: Uint8Array): Uint8Array {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (bytes.length < 12 || tag(bytes, 0) !== 'RIFF' || tag(bytes, 8) !== 'WEBP' ||
+      view.getUint32(4, true) !== bytes.length - 8) return fail()
+  const chunkEnd = (at: number, limit: number) => {
+    if (at + 8 > limit) return fail()
+    const size = view.getUint32(at + 4, true), end = at + 8 + size + size % 2
+    if (end > limit) return fail()
+    return end
   }
-  if (b.length < 44 || b.length > 262144 || width > 512 || height > 512 ||
-      tag(b, 0) !== 'RIFF' || v.getUint32(4, true) !== b.length - 8 ||
-      tag(b, 8) !== 'WEBP' || tag(b, 12) !== 'VP8X' || v.getUint32(16, true) !== 10 ||
-      (b[20] !== 2 && b[20] !== 18) || u24(21) !== 0 ||
-      u24(24) + 1 !== width || u24(27) + 1 !== height ||
-      tag(b, 30) !== 'ANIM' || v.getUint32(34, true) !== 6 ||
-      b.subarray(38, 44).some(x => x !== 0)) return fail()
-  let first: Uint8Array | undefined, frames = 0, duration = 0, hasAlpha = false
-  for (let p = 44; p < b.length;) {
-    const { n, end } = chunk(p, b.length)
-    if (tag(b, p) !== 'ANMF' || n < 26 || n % 2 || ++frames > MOTION_FRAMES ||
-        u24(p + 8) !== 0 || u24(p + 11) !== 0 || u24(p + 14) + 1 !== width ||
-        u24(p + 17) + 1 !== height || b[p + 23] !== 2) return fail()
-    const ms = u24(p + 20)
-    duration += ms
-    if (ms < 50 || duration > 2000) return fail()
-    let pixels = p + 24
-    const alpha = tag(b, pixels) === 'ALPH'
-    if (alpha) {
-      const a = chunk(pixels, end), flags = b[pixels + 8]!
-      if (a.n < 2 || (flags & 0xc0) || ((flags >> 4) & 3) > 1 || (flags & 3) > 1 ||
-          ((flags & 3) === 0 && a.n !== 1 + width * height)) return fail()
-      pixels = a.end
-      hasAlpha = true
+  const still = (start: number, end: number, dims?: { width: number; height: number }) => {
+    const header = dims ? 30 : 12, output = new Uint8Array(header + end - start)
+    output.set(bytes.subarray(0, 12)); output.set(bytes.subarray(start, end), header)
+    const out = new DataView(output.buffer)
+    out.setUint32(4, output.length - 8, true)
+    if (dims) {
+      // ALPH before VP8 needs a static extended header. Use the actual coded dimensions.
+      output.set([86, 80, 56, 88, 10, 0, 0, 0, 16], 12)
+      for (const [at, size] of [[24, dims.width - 1], [27, dims.height - 1]] as const) {
+        output.set([size & 255, size >> 8 & 255, size >> 16], at)
+      }
     }
-    const data = chunk(pixels, end), key = tag(b, pixels)
-    if (data.end !== end || (alpha && key !== 'VP8 ')) return fail()
-    if (key === 'VP8 ') {
-      if (data.n <= 10) return fail()
-      const frame = u24(pixels + 8)
-      if ((frame & 17) !== 16 || ((frame >> 1) & 7) > 3 || (frame >> 5) < 1 || (frame >> 5) > data.n - 10 ||
-          v.getUint16(pixels + 14, true) !== width || v.getUint16(pixels + 16, true) !== height) return fail()
-    } else if (key === 'VP8L') {
-      if (data.n <= 5) return fail()
-      hasAlpha ||= Boolean(b[pixels + 12]! & 16)
-    } else return fail()
-    const still = new Uint8Array(12 + end - pixels)
-    still.set(b.subarray(0, 12)); still.set(b.subarray(pixels, end), 12)
-    new DataView(still.buffer).setUint32(4, still.length - 8, true)
-    const dimensions = imagePixelSize(still)
-    if (dimensions?.width !== width || dimensions.height !== height) return fail()
-    if (!first) {
-      if (alpha) {
-        first = new Uint8Array(30 + end - (p + 24))
-        first.set(b.subarray(0, 30)); first[20] = 16
-        first.set(b.subarray(p + 24, end), 30)
-        new DataView(first.buffer).setUint32(4, first.length - 8, true)
-      } else first = still
-    }
-    p = end
+    return output
   }
-  if (!first || frames < 2 || hasAlpha !== Boolean(b[20]! & 16)) return fail()
-  return first
+  for (let at = 12; at < bytes.length;) {
+    const limit = chunkEnd(at, bytes.length)
+    if (tag(bytes, at) === 'ANMF') {
+      const start = at + 24 // chunk header + 16-byte frame envelope
+      const alpha = tag(bytes, start) === 'ALPH'
+      const coded = alpha ? chunkEnd(start, limit) : start
+      if (chunkEnd(coded, limit) !== limit || !['VP8 ', 'VP8L'].includes(tag(bytes, coded))) return fail()
+      const picture = still(coded, limit)
+      if (!alpha) return picture
+      const dim = imagePixelSize(picture)
+      if (!dim) return fail()
+      return still(start, limit, dim)
+    }
+    at = limit
+  }
+  return fail()
 }

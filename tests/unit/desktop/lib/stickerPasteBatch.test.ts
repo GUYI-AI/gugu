@@ -1,8 +1,8 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
-import { enqueuePickedStickers, savePickedStickers } from '@/components/chat/sticker-library/stickerShelfMutations'
+import { deleteStickerWithUndo, enqueuePickedStickers, savePickedStickers } from '@/components/chat/sticker-library/stickerShelfMutations'
 import { StickerShelfError } from '@/lib/stickers/customStickerImage'
 
-const mocks = vi.hoisted(() => ({ prepare: vi.fn(), write: vi.fn(), remove: vi.fn(), notify: vi.fn(), signal: new AbortController() }))
+const mocks = vi.hoisted(() => ({ prepare: vi.fn(), write: vi.fn(), remove: vi.fn(), notify: vi.fn(), read: vi.fn(), update: vi.fn(), signal: new AbortController() }))
 vi.mock('@/i18n', () => ({ i18n: { t: (key: string, data: object = {}) => key + JSON.stringify(data) } }))
 vi.mock('@/lib/notices', () => ({ notify: mocks.notify }))
 vi.mock('@/lib/stickers/customStickerImage', () => ({
@@ -11,13 +11,14 @@ vi.mock('@/lib/stickers/customStickerImage', () => ({
 }))
 vi.mock('@/lib/stickers/stickerLibraryRepository', () => ({
   stickerOwnerSignal: () => mocks.signal.signal, writeOneSticker: mocks.write, removeSticker: mocks.remove,
-  restoreSticker: vi.fn(),
+  readStickerUndoCopy: mocks.read, updateSticker: mocks.update,
 }))
 const files = (count: number) => Array.from({ length: count }, (_, n) => new File(['pixels'], `${n}.png`, { type: 'image/png' }))
 beforeEach(() => {
   mocks.signal = new AbortController()
   vi.stubGlobal('window', { electronAPI: undefined })
   mocks.notify.mockReset(); mocks.prepare.mockReset(); mocks.write.mockReset(); mocks.remove.mockReset()
+  mocks.read.mockReset(); mocks.update.mockReset().mockResolvedValue('ok')
   mocks.prepare.mockImplementation(async (f: File) => ({ name: f.name, picture: f, thumbnail: f }))
   mocks.write.mockImplementation(async (_owner: string, item: { id: string }) => ({ id: item.id, status: 'imported' }))
   mocks.remove.mockResolvedValue('ok')
@@ -89,5 +90,60 @@ it('queues independent picker calls in order and drops an aborted sign-in genera
   await expect(Promise.all([first, second])).resolves.toEqual([0, 0])
   expect(mocks.prepare).toHaveBeenCalledOnce()
   expect(mocks.write).not.toHaveBeenCalled()
+  expect(mocks.notify).not.toHaveBeenCalled()
+})
+
+
+const original = new Blob(['original encoded bytes'], { type: 'image/webp' })
+const item = { id: 'original', revision: 3, name: 'Cat', tags: ['hello'], collectionId: null, favorite: true,
+  thumbnail: new Blob(['original thumbnail'], { type: 'image/png' }), addedAt: '2026-12-01T00:00:00Z', lastPickedAt: null }
+const metadata = { description: 'A cat waves', search_terms: ['cat', 'hi'], usage_scenarios: ['greeting'], image_text: 'Hello!' }
+
+it('hard-deletes after reading the copy, then re-saves exact original derivatives and all descriptions once', async () => {
+  mocks.read.mockResolvedValue({ picture: original, metadata })
+  const refreshed = vi.fn()
+  expect(await deleteStickerWithUndo('owner', item, mocks.signal.signal, refreshed)).toBe('ok')
+  expect(mocks.read.mock.invocationCallOrder[0]).toBeLessThan(mocks.remove.mock.invocationCallOrder[0]!)
+  expect(mocks.remove).toHaveBeenCalledOnce()
+  expect(mocks.write).not.toHaveBeenCalled()
+  const toast = mocks.notify.mock.calls[0]![0]
+  expect(toast.duration).toBe(8000)
+  toast.action.onClick(); toast.action.onClick()
+  await vi.waitFor(() => expect(refreshed).toHaveBeenCalledOnce())
+  expect(mocks.write).toHaveBeenCalledOnce()
+  const copy = mocks.write.mock.calls[0]![1]
+  expect(copy).toMatchObject({ name: item.name, tags: item.tags, metadata })
+  expect(copy.picture).toBe(original); expect(copy.thumbnail).toBe(item.thumbnail)
+  expect(copy.id).not.toBe(item.id)
+  expect(mocks.update).toHaveBeenCalledWith('owner', { id: copy.id, revision: 1 }, expect.objectContaining({ favorite: true }), expect.any(AbortSignal))
+  expect(mocks.notify.mock.lastCall?.[0]).toMatchObject({ tier: 'success', title: expect.stringContaining('deleteUndone') })
+})
+it.each(['onAutoClose', 'onDismiss', 'account switch'])('discards the transient delete snapshot on %s', async event => {
+  mocks.read.mockResolvedValue({ picture: original, metadata })
+  await deleteStickerWithUndo('owner', item, mocks.signal.signal, vi.fn())
+  const toast = mocks.notify.mock.calls[0]![0]
+  if (event === 'account switch') mocks.signal.abort()
+  else toast[event]()
+  toast.action.onClick()
+  expect(mocks.write).not.toHaveBeenCalled()
+})
+it('reports a failed re-save honestly and cannot retry the used undo', async () => {
+  mocks.read.mockResolvedValue({ picture: original, metadata })
+  mocks.write.mockResolvedValueOnce({ id: 'new', status: 'full' })
+  const refreshed = vi.fn()
+  await deleteStickerWithUndo('owner', item, mocks.signal.signal, refreshed)
+  const undo = mocks.notify.mock.calls[0]![0].action
+  undo.onClick(); undo.onClick()
+  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledTimes(2))
+  expect(mocks.notify.mock.lastCall?.[0]).toMatchObject({ tier: 'warning', title: expect.stringContaining('mutations.full') })
+  expect(mocks.write).toHaveBeenCalledOnce()
+  expect(refreshed).not.toHaveBeenCalled()
+})
+it('does not show an undo if reading or deleting the old row failed', async () => {
+  mocks.read.mockRejectedValueOnce(new Error('read failed')).mockResolvedValueOnce({ picture: original, metadata })
+  mocks.remove.mockResolvedValueOnce('conflict')
+  await expect(deleteStickerWithUndo('owner', item, mocks.signal.signal, vi.fn())).rejects.toThrow('read failed')
+  expect(mocks.remove).not.toHaveBeenCalled()
+  await expect(deleteStickerWithUndo('owner', item, mocks.signal.signal, vi.fn())).resolves.toBe('conflict')
   expect(mocks.notify).not.toHaveBeenCalled()
 })

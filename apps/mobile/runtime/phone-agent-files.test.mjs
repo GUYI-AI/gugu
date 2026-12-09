@@ -169,10 +169,18 @@ test('phone sticker mutations are in the catalog and trust only a current stored
     const answer = await tools.find(tool => tool.name === 'catalog_list').execute('list', { name })
     assert.equal(answer.details.name, name)
     assert.equal(answer.details.inputSchema.type, 'object')
+    if (name === 'sticker_manage') {
+      const properties = answer.details.inputSchema.properties
+      assert(!Object.hasOwn(properties, 'deleted'))
+      assert.deepEqual(properties.operations.items.properties.action.enum, ['update', 'delete'])
+      assert.match(answer.details.description, /permanent/)
+    }
   }
-  const manage = () => tools.find(tool => tool.name === 'catalog_call').execute('manage', { tool: 'sticker_manage',
-    args: { operations: [{ id, revision: 1, action: 'delete' }] } })
-  assert.equal((await manage()).details.results[0].status, 'ok')
+  const manage = (args = { operations: [{ id, revision: 1, action: 'delete' }] }) =>
+    tools.find(tool => tool.name === 'catalog_call').execute('manage', { tool: 'sticker_manage', args })
+  assert.deepEqual((await manage()).details, { results: [{ id, action: 'delete', status: 'ok' }] })
+  await assert.rejects(manage({ deleted: true }), /Unknown sticker_manage argument/)
+  await assert.rejects(manage({ operations: [{ id, revision: 1, action: 'restore' }] }), /Invalid revision or operation/)
   job.route = { kind: 'chat', senderUserId: ownerId, chatId }
   await assert.rejects(manage(), /current owner-panel/)
   job.route = { ...ownerRoute, senderUserId: agent.agentUserId }

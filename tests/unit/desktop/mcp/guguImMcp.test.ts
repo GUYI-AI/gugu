@@ -3107,7 +3107,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     } finally { await client.close() }
   })
 
-  test('sticker write tools read the owner request/source and use the shared guarded copy and recovery path', async () => {
+  test('sticker write tools read the owner request/source and use the shared guarded copy and permanent delete path', async () => {
     const h = harness(['agent-1', 'peer-1'])
     const chat_id = '00000000-0000-4000-8000-000000000001'
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=', 'base64')
@@ -3154,7 +3154,10 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       const id = (writes[0]!.args.p_items as { id: string }[])[0]!.id
       request = { ...request, content: '那张用不到了，清一下' }
       const deleted = await call('sticker_manage', { chat_id, owner_request_message_id: 'msg:request', operations: [{ id, revision: 1, action: 'delete' }] })
-      expect(JSON.parse(text(deleted))).toMatchObject({ results: [{ restore_id: id, revision: 2, recovery_days: 7 }] })
+      expect(JSON.parse(text(deleted))).toEqual({ results: [{ id, action: 'delete', status: 'ok' }] })
+      const manageArgs = { chat_id, owner_request_message_id: 'msg:request' }
+      expect((await call('sticker_manage', { ...manageArgs, deleted: true })).isError).toBe(true)
+      expect((await call('sticker_manage', { ...manageArgs, operations: [{ id, revision: 1, action: 'restore' }] })).isError).toBe(true)
       request = { ...request, sender_user_id: 'peer-1', content: '请保存这张表情' }
       expect((await call('sticker_save', args)).isError).toBe(true)
       request = { ...request, sender_user_id: 'owner-1', content_type: 'attachment', content: '收藏我' }

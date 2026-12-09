@@ -31,11 +31,11 @@ it('rechecks owner and fresh source before writing and refuses arbitrary URLs', 
   await expect(saveAgentSticker(host, { ...args, url: 'https://outside.invalid' }, id)).rejects.toThrow()
   expect(host.rpc).not.toHaveBeenCalled()
 })
-it('uses one bounded revision-checked delete and exposes persistent recovery IDs, not pixels', async () => {
+it('uses one bounded revision-checked permanent delete and returns only its receipt', async () => {
   host.message = vi.fn(async () => ({ ...request, content: '删除这个表情' }))
   host.rpc = vi.fn(async () => 'ok')
   const result = await manageAgentStickers(host, { chat_id: 'group', owner_request_message_id: 'request', operations: [{ id, revision: 5, action: 'delete' }] })
-  expect(result).toMatchObject({ results: [{ restore_id: id, revision: 6, recovery_days: 7 }] })
+  expect(result).toEqual({ results: [{ id, action: 'delete', status: 'ok' }] })
   expect(host.rpc).toHaveBeenCalledWith('remove_my_sticker', { p_id: id, p_revision: 5 })
   await expect(manageAgentStickers(host, { operations: Array(21).fill({ id, action: 'delete', revision: 5 }) })).rejects.toThrow('20')
 })
@@ -50,14 +50,16 @@ it('semantic search emits bounded candidates without pictures or URLs', async ()
   expect(await searchAgentStickers(rpc, 'cat hello')).toEqual({ candidates: [{ id, name: 'Cat', description: 'Cat waves', usage_scenarios: ['hello'], revision: 1 }], more: false })
   expect(rpc).toHaveBeenCalledWith('search_my_stickers', { p_terms: ['cat', 'hello'], p_limit: 6 })
 })
-it('lists restart-safe recovery IDs from the shared deleted view, never thumbnails', async () => {
-  host.rpc = vi.fn(async () => ({ items: [{ id, name: 'Cat', revision: 2, deleted_at: '2026-12-01T00:00:00Z', expires_at: '2026-12-08T00:00:00Z', thumbnail_b64: 'private' }], next: null }))
-  const result = await manageAgentStickers(host, { deleted: true })
-  expect(result).toMatchObject({ recovery_days: 7, deleted: [{ id, revision: 2 }] })
-  expect(JSON.stringify(result)).not.toContain('private')
-  expect(host.rpc).toHaveBeenCalledWith('list_my_sticker_page', { p_view: 'deleted', p_collection: null, p_query: '', p_before_at: null, p_before_id: null })
+it('only supports update and delete: removed recovery paths never issue an RPC', async () => {
+  await expect(manageAgentStickers(host, { deleted: true })).rejects.toThrow('Unknown sticker_manage argument')
+  await expect(manageAgentStickers(host, { operations: [{ action: 'restore', id, revision: 1 }] })).rejects.toThrow('Invalid revision or operation')
+  expect(host.rpc).not.toHaveBeenCalled()
+  host.rpc = vi.fn(async () => ({ id, status: 'ok', revision: 2 }))
+  const result = await manageAgentStickers(host, { chat_id: 'group', owner_request_message_id: 'request',
+    operations: [{ id, revision: 1, action: 'update', patch: { description: 'Cat' } }] })
+  expect(result).toEqual({ results: [{ id, status: 'ok', action: 'update', revision: 2 }] })
+  expect(host.rpc).toHaveBeenCalledWith('patch_my_sticker', { p_id: id, p_revision: 1, p_patch: { description: 'Cat' } })
 })
-
 
 it('uses only the current host-verified panel input and rejects a change during preparation', async () => {
   const { owner_request_message_id: _request, ...direct } = args
@@ -92,14 +94,24 @@ it('preserves eligible raw motion and only decodes an extracted first frame for 
   expect(Buffer.from(first).subarray(30).equals(firstPayload)).toBe(true)
   expect(sourceFrames(Buffer.from(result.picture.thumbnail_b64, 'base64'), result.picture.thumbnail_type)).toBe(1)
 })
-it('refuses ineligible animated bytes before any decoding or partial save', async () => {
+it('refuses unrelated animation and a malformed first-frame container before decoding', async () => {
   const bytes = canonicalTestSticker(), scale = vi.fn(nodeScaleImage)
   await expect(prepareAgentStickerImage(new Blob([bytes], { type: 'image/webp' }), scale)).rejects.toThrow('Favorites')
-  for (const mutate of [(b: Buffer) => { b[4] = 0 }, (b: Buffer) => { b[64] = 30 }, (b: Buffer) => { b[b.length - 2] = 0; b[58] = 5 }]) {
-    const bad = Buffer.from(bytes); mutate(bad)
-    await expect(prepareAgentStickerImage(new Blob([bad], { type: 'image/webp' }), scale, true)).rejects.toThrow('limits')
-  }
+  const bad = Buffer.from(bytes)
+  bad.writeUInt32LE(2, 48)
+  await expect(prepareAgentStickerImage(new Blob([bad], { type: 'image/webp' }), scale, true)).rejects.toThrow('first frame')
   expect(scale).not.toHaveBeenCalled()
+})
+it('leaves duration, original canvas and later frame policy to the backend without changing bytes', async () => {
+  const bytes = canonicalTestSticker(), scale = vi.fn(nodeScaleImage)
+  bytes[64] = 30
+  bytes.writeUIntLE(600, 24, 3)
+  const nextFrame = 44 + 8 + bytes.readUInt32LE(48)
+  bytes.write('junk', nextFrame + 24, 'ascii')
+  const sent = await prepareAgentStickerImage(new Blob([bytes], { type: 'image/webp' }), scale, true)
+  expect(sent.picture.picture_b64).toBe(bytes.toString('base64'))
+  expect(scale).toHaveBeenCalledOnce()
+  expect(sourceFrames(Buffer.from(sent.picture.thumbnail_b64, 'base64'), sent.picture.thumbnail_type)).toBe(1)
 })
 it('returns the library rejection for an unsupported animation pair, without claiming a save', async () => {
   host.prepare = vi.fn(async () => ({ picture: {}, animated: true, recheck: vi.fn(async () => {}) }))

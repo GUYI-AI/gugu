@@ -178,9 +178,9 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
       execute: async (callId, args) => toolResult(await saveAgentSticker(stickerHost, args, stableId('phone-sticker-save', agent.agentUserId, job.id, callId))),
     },
     {
-      name: 'sticker_manage', label: 'Manage personal stickers', description: 'Only on an explicit owner request you understood, cite that exact owner text or use the current owner panel input. Edit, delete or restore at most 20 by id and revision. Report restore_id (up to 7 days). deleted:true lists recovery IDs without changing anything.',
-      parameters: { type: 'object', additionalProperties: false, properties: { chat_id: { type: 'string' }, owner_request_message_id: { type: 'string' }, deleted: { type: 'boolean' },
-        operations: { type: 'array', maxItems: 20, items: { type: 'object', required: ['action', 'id', 'revision'], properties: { action: { enum: ['update', 'delete', 'restore'] }, id: { type: 'string' }, revision: { type: 'integer' }, patch: { type: 'object' } } } } } },
+      name: 'sticker_manage', label: 'Manage personal stickers', description: 'Only on an explicit owner request you understood, cite that exact owner text or use the current owner panel input. Edit or delete at most 20 by id and revision. Deletion is permanent and this tool cannot undo it.',
+      parameters: { type: 'object', additionalProperties: false, properties: { chat_id: { type: 'string' }, owner_request_message_id: { type: 'string' },
+        operations: { type: 'array', maxItems: 20, items: { type: 'object', required: ['action', 'id', 'revision'], properties: { action: { enum: ['update', 'delete'] }, id: { type: 'string' }, revision: { type: 'integer' }, patch: { type: 'object' } } } } } },
       execute: async (_callId, args) => toolResult(await manageAgentStickers(stickerHost, args)),
     },
     {

@@ -3561,9 +3561,9 @@ export const TOOL_DEFS = [
   },
   {
     name: 'sticker_manage', writer: true,
-    description: 'Only on an explicit owner request you understood, cite that exact owner text or use the current owner panel input. Edit, delete or restore at most 20 by id and revision. Report restore_id (up to 7 days). deleted:true lists recovery IDs without changing anything.',
-    schema: z.object({ chat_id: chatIdSchema.optional(), owner_request_message_id: z.string().min(1).optional(), deleted: z.boolean().optional(),
-      operations: z.array(z.object({ action: z.enum(['update', 'delete', 'restore']), id: z.string().uuid(), revision: z.number().int().positive(), patch: z.record(z.string(), z.unknown()).optional() }).strict()).max(20).optional() }).strict(),
+    description: 'Only on an explicit owner request you understood, cite that exact owner text or use the current owner panel input. Edit or delete at most 20 by id and revision. Deletion is permanent and this tool cannot undo it.',
+    schema: z.object({ chat_id: chatIdSchema.optional(), owner_request_message_id: z.string().min(1).optional(),
+      operations: z.array(z.object({ action: z.enum(['update', 'delete']), id: z.string().uuid(), revision: z.number().int().positive(), patch: z.record(z.string(), z.unknown()).optional() }).strict()).max(20).optional() }).strict(),
     handler: async (args, deps) => JSON.stringify(await manageAgentStickers(agentStickerHost(deps), args)),
   },
   // ── message_ ── 聊天消息:按稳定消息 ID 写入，群发送校验群规和寻址表达，读走 messages_view;附件 = 消息的一种

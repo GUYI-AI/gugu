@@ -32,12 +32,11 @@ const { notices } = vi.hoisted(() => ({ notices: vi.fn() }))
 vi.mock('@/lib/notices', async original => ({ ...await original<object>(), notify: notices }))
 
 type Remote = { id: string; name: string; tags: string[]; collection_id: string | null; thumbnail_type: string
-  thumbnail_b64: string; picture_b64: string; picture_type: string; favorite: boolean; revision: number; last_picked_at: string | null; added_at: string }
+  thumbnail_b64: string; picture_b64: string; description?: string; search_terms?: string[]; usage_scenarios?: string[]; image_text?: string; picture_type: string; favorite: boolean; revision: number; last_picked_at: string | null; added_at: string }
 
 const reply = (data: unknown) => ({ data, error: null })
 function fakeLibrary() {
   const items: Remote[] = []
-  const deleted: Remote[] = []
   const receipts: { id: string; status: string }[] = []
   let dropAcknowledgement = false
   let releaseReads: (() => void) | undefined
@@ -86,16 +85,8 @@ function fakeLibrary() {
         const i = items.findIndex(row => row.id === args.p_id)
         if (i < 0) return reply('missing')
         if (items[i]!.revision !== args.p_revision) return reply('conflict')
-        const [removed] = items.splice(i, 1)
-        deleted.push({ ...removed!, revision: removed!.revision + 1 })
+        items.splice(i, 1)
         return reply('ok')
-      }
-      case 'restore_my_sticker': {
-        const index = deleted.findIndex(item => item.id === args.p_id)
-        if (index < 0) return reply({ id: args.p_id, status: 'missing' })
-        if (deleted[index]!.revision !== args.p_revision) return reply({ id: args.p_id, status: 'conflict' })
-        const [item] = deleted.splice(index, 1); items.push({ ...item!, revision: item!.revision + 1 })
-        return reply({ id: args.p_id, status: 'restored' })
       }
       default: throw new Error('unsupported test path')
     }
@@ -172,15 +163,22 @@ it('adds immediately using local text, keeps one-tap send, renames in place and 
     await until('revisioned rename persisted', () => remote.items[0]?.name === 'Office cat')
     expect(page.getByRole('dialog').elements()).toHaveLength(0)
     const updated = page.getByRole('button', { name: 'Send Office cat' })
+    const metadata = { description: 'An office cat', search_terms: ['cat', 'office'], usage_scenarios: ['Greet a colleague'], image_text: 'Hello' }
+    Object.assign(remote.items[0]!, metadata)
     const before = { ...remote.items[0]! }
     await updated.click({ button: 'right' }); await menu.getByRole('menuitem', { name: 'Delete' }).click()
     await until('one-step delete persisted', () => remote.items.length === 0)
     expect(page.getByRole('dialog').elements()).toHaveLength(0)
-    const undo = notices.mock.calls.find(([notice]) => notice.title === 'Sticker deleted')?.[0].action
+    const toast = notices.mock.calls.find(([notice]) => notice.title === 'Sticker deleted')?.[0]
+    expect(toast.duration).toBe(8000)
+    const undo = toast.action
     expect(undo.label).toBe('Undo'); undo.onClick(); undo.onClick()
-    await until('original rendition and name restored', () => remote.items.length === 1)
-    expect(remote.items[0]).toMatchObject({ name: 'Office cat', picture_b64: before.picture_b64, thumbnail_b64: before.thumbnail_b64 })
-    expect(remote.items[0]!.id).toBe(before.id)
+    await until('original rendition and name re-saved', () => remote.items.length === 1)
+    expect(remote.items[0]).toMatchObject({ name: 'Office cat', picture_b64: before.picture_b64, thumbnail_b64: before.thumbnail_b64, ...metadata })
+    expect(remote.items[0]!.id).not.toBe(before.id)
+    const deletes = rpc.mock.calls.map(([operation]) => operation)
+    expect(deletes.lastIndexOf('read_my_sticker')).toBeLessThan(deletes.lastIndexOf('remove_my_sticker'))
+    expect(deletes.filter(operation => operation === 'import_my_sticker_batch')).toHaveLength(2)
     expect(fixture.picked).toHaveBeenCalledTimes(1)
   } finally { await fixture.close(); vi.unstubAllGlobals() }
 })
@@ -508,7 +506,7 @@ it('pastes several image/files only inside the active favorites panel, with one 
   } finally { await fixture.close() }
 })
 
-it('multi-select uses the same batch path and undo restores the same deleted row', async () => {
+it('multi-select uses the same batch path and undo re-saves just the deleted sticker', async () => {
   const remote = fakeLibrary(); notices.mockClear()
   let fixture = await mountLibrary()
   try {
@@ -522,8 +520,8 @@ it('multi-select uses the same batch path and undo restores the same deleted row
     await until('deleted server row', () => remote.items.length === 0)
     const undo = notices.mock.calls.find(([notice]) => notice.title === 'Sticker deleted')?.[0].action
     expect(undo.label).toBe('Undo'); undo.onClick()
-    await until('same row restored after remount', () => remote.items[0]?.id === id)
-    expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(2)
+    await until('new row saved from the deleted original', () => remote.items.length === 1 && remote.items[0]!.id !== id)
+    expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(3)
   } finally { await fixture.close() }
 })
 

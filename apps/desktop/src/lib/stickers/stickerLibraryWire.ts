@@ -2,7 +2,7 @@ import { imagePixelSize } from '@gugu/core/shared/imagePixelSize'
 import { MAX_STICKER_BYTES, MAX_THUMBNAIL_BYTES, THUMB_EDGE } from './stickerLimits'
 import {
   STICKER_MAX_COLLECTIONS, STICKER_MAX_TAGS, STICKER_PAGE_SIZE, StickerLibraryError,
-  type StickerRestoreResult, type StickerCollection, type StickerLibraryItem, type StickerOverview, type StickerPage, type StickerUploadResult,
+  type StickerCollection, type StickerLibraryItem, type StickerOverview, type StickerPage, type StickerUploadResult,
 } from './stickerLibraryModels'
 
 const invalid = () => new StickerLibraryError('invalidResponse')
@@ -96,6 +96,22 @@ export function parseStickerFile(value: unknown, expectedId: string) {
   return { name: text(wire.name, 64), addedAt: date(wire.added_at), picture: raster(wire.picture_b64, wire.picture_type, MAX_STICKER_BYTES, 512) }
 }
 
+export function parseStickerUndoCopy(value: unknown, expectedId: string) {
+  const { picture } = parseStickerFile(value, expectedId)
+  const wire = row(value)
+  // A stock dev backend without the metadata migration has none of these four fields.
+  // A partially supplied or malformed schema must not silently lose metadata before delete.
+  if (['description', 'search_terms', 'usage_scenarios', 'image_text'].every(key => !Object.hasOwn(wire, key))) return { picture }
+  const field = (raw: unknown, max: number) => {
+    if (typeof raw !== 'string' || [...raw].length > max) throw invalid()
+    return raw
+  }
+  return { picture, metadata: {
+    description: field(wire.description, 512), search_terms: within(wire.search_terms, 16).map(term => field(term, 40)),
+    usage_scenarios: within(wire.usage_scenarios, 8).map(term => field(term, 80)), image_text: field(wire.image_text, 1024),
+  } }
+}
+
 function uploadReceipt(raw: unknown, ids: string[]): StickerUploadResult {
   const r = row(raw)
   const key = id(r.id)
@@ -114,10 +130,4 @@ export function parseStickerReceipts(value: unknown, ids: string[]): StickerUplo
   const results = within(value, ids.length).map(raw => uploadReceipt(raw, ids))
   if (new Set(results.map(result => result.id)).size !== results.length) throw invalid()
   return results
-}
-
-export function parseStickerRestore(value: unknown, expectedId: string): StickerRestoreResult {
-  const item = row(value)
-  if (id(item.id) !== expectedId || !['restored', 'missing', 'conflict', 'full', 'duplicate', 'expired'].includes(String(item.status))) throw invalid()
-  return { id: expectedId, status: item.status as StickerRestoreResult['status'] }
 }

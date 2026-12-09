@@ -81,72 +81,57 @@ export async function saveAgentSticker(host: AgentStickerHost, raw: unknown, imp
 }
 export async function manageAgentStickers(host: AgentStickerHost, raw: unknown) {
   const args = object(raw)
-  if (Object.keys(args).some(key => !['chat_id', 'owner_request_message_id', 'operations', 'deleted'].includes(key))) throw new Error('Unknown sticker_manage argument')
+  if (Object.keys(args).some(key => !['chat_id', 'owner_request_message_id', 'operations'].includes(key))) throw new Error('Unknown sticker_manage argument')
   await host.checkActor()
-  if (args.deleted === true) {
-    if (args.operations !== undefined) throw new Error('List deleted stickers separately from a change')
-    const deleted: Record<string, unknown>[] = []
-    let cursor: Record<string, unknown> | null = null
-    const seen = new Set<string>()
-    do {
-      await host.checkActor()
-      const page = object(await host.rpc('list_my_sticker_page', { p_view: 'deleted', p_collection: null, p_query: '',
-        p_before_at: cursor?.before_at ?? null, p_before_id: cursor?.before_id ?? null }))
-      await host.checkActor()
-      if (!Array.isArray(page.items) || page.items.length > 24 || deleted.length + page.items.length > 240) throw new Error('Invalid recovery page')
-      for (const raw of page.items) {
-        const row = object(raw), key = id(row.id)
-        if (seen.has(key) || !Number.isSafeInteger(row.revision) || (row.revision as number) < 1 || typeof row.deleted_at !== 'string' ||
-            typeof row.expires_at !== 'string' || !Number.isFinite(Date.parse(row.deleted_at)) || !Number.isFinite(Date.parse(row.expires_at))) throw new Error('Invalid recovery entry')
-        seen.add(key)
-        deleted.push({ id: key, name: boundedText(row.name, 64), revision: row.revision, deleted_at: row.deleted_at, expires_at: row.expires_at })
-      }
-      cursor = page.next === null ? null : object(page.next)
-      if (cursor && (page.items.length === 0 || typeof cursor.before_at !== 'string' || !Number.isFinite(Date.parse(cursor.before_at)))) throw new Error('Invalid recovery cursor')
-      if (cursor) id(cursor.before_id)
-    } while (cursor)
-    return { deleted, recovery_days: 7 }
-  }
   if (!Array.isArray(args.operations) || !args.operations.length || args.operations.length > 20) throw new Error('Use 1 to 20 sticker operations')
   const results = []
   for (const raw of args.operations) {
     const op = object(raw), key = id(op.id), revision = op.revision
-    if (!Number.isSafeInteger(revision) || (revision as number) < 1 || !['update', 'delete', 'restore'].includes(String(op.action))) throw new Error('Invalid revision or operation')
+    if (!Number.isSafeInteger(revision) || (revision as number) < 1 || (op.action !== 'update' && op.action !== 'delete')) throw new Error('Invalid revision or operation')
     if (Object.keys(op).some(key => !['id', 'revision', 'action', 'patch'].includes(key))) throw new Error('Unknown sticker operation field')
-    const action = op.action as 'update' | 'delete' | 'restore'
+    const { action } = op
     await authorize(host, args)
     const patch = action === 'update' ? stickerMetadata(op.patch) : undefined
     if (action !== 'update' && op.patch !== undefined) throw new Error('Patch only belongs to update')
     await host.checkActor()
-    const response = await host.rpc(action === 'update' ? 'patch_my_sticker' : action === 'delete' ? 'remove_my_sticker' : 'restore_my_sticker',
+    const response = await host.rpc(action === 'update' ? 'patch_my_sticker' : 'remove_my_sticker',
       { p_id: key, p_revision: revision, ...(patch ? { p_patch: patch } : {}) })
     const receipt = typeof response === 'string' ? { status: response } : object(response)
     if ('id' in receipt && receipt.id !== key) throw new Error('Invalid sticker change receipt')
-    if (!['ok', 'restored', 'missing', 'conflict', 'full', 'duplicate', 'expired', 'invalid'].includes(String(receipt.status))) throw new Error('Sticker change unconfirmed')
-    results.push({ id: key, action, status: receipt.status, ...('revision' in receipt ? { revision: receipt.revision } : {}),
-      ...(receipt.status === 'duplicate' ? { existing_id: id(receipt.existing_id) } : {}), ...(action === 'delete' && receipt.status === 'ok' ? { restore_id: key, revision: (revision as number) + 1, recovery_days: 7 } : {}) })
+    if (!['ok', 'missing', 'conflict', 'invalid'].includes(String(receipt.status))) throw new Error('Sticker change unconfirmed')
+    results.push({ id: key, action, status: receipt.status, ...('revision' in receipt ? { revision: receipt.revision } : {}) })
   }
-  return { results, recovery_days: 7 }
+  return { results }
 }
 export type StickerScaler = (bytes: Uint8Array, mime: string, options: { fit: 'edge'; max: number; type: 'image/webp'; quality: number }) => Promise<{ bytes: Uint8Array; type: string }>
 export async function prepareAgentStickerImage(file: Blob, scale: StickerScaler, shelfOrigin = false) {
   if (!file.size || file.size > 4 * 1024 * 1024) throw new Error('Sticker source exceeds 4 MiB')
   const bytes = new Uint8Array(await file.arrayBuffer()), size = imagePixelSize(bytes)
-  if (!size || size.width > 4096 || size.height > 4096 || size.width * size.height > 2048 * 2048) throw new Error('Invalid or oversized sticker image')
+  if (!size) throw new Error('Invalid sticker image')
   const mime = bytes[0] === 0x89 ? 'image/png' : bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x47 ? 'image/gif' : 'image/webp'
   const base64 = (data: Uint8Array) => {
     let binary = ''; for (const byte of data) binary += String.fromCharCode(byte)
     return btoa(binary)
   }
-  let frames
-  try { frames = sourceFrames(bytes, mime) } catch { throw new Error('Sticker image has an invalid container or too many animation frames') }
+  // The saved WebP goes to the backend unchanged. Don't inspect or decode its later frames here.
+  let animated = mime === 'image/webp' && String.fromCharCode(...bytes.subarray(12, 16)) === 'VP8X' && Boolean(bytes[20]! & 2)
+  if (!animated) {
+    try { animated = sourceFrames(bytes, mime) > 1 }
+    catch { throw new Error('Sticker image has an invalid container or too many animation frames') }
+  }
   let firstFrame: Uint8Array | undefined
-  if (frames > 1) {
+  if (animated) {
     if (!shelfOrigin || mime !== 'image/webp' || file.type !== mime) {
       throw new Error('Only compatible animated WebP sent from Favorites can be saved by the agent; use Favorites to import other animations')
     }
-    try { firstFrame = stickerWebpFirstFrame(bytes, size.width, size.height) }
-    catch { throw new Error('This animated sticker does not meet the library’s format, size, frame or duration limits') }
+    if (bytes.length > 262144) throw new Error('Animated sticker is too large to import')
+    try { firstFrame = stickerWebpFirstFrame(bytes) }
+    catch { throw new Error('The first frame could not be read') }
+  }
+  // Bound only what our local decoder will open, not the library's original animation policy.
+  const localSize = firstFrame ? imagePixelSize(firstFrame) : size
+  if (!localSize || localSize.width > 4096 || localSize.height > 4096 || localSize.width * localSize.height > 2048 * 2048) {
+    throw new Error('Invalid or oversized sticker image to decode')
   }
   const encode = async (source: Uint8Array, edges: number[], maxBytes: number) => {
     for (const max of edges) {

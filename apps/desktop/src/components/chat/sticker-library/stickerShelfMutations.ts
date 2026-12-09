@@ -2,7 +2,7 @@ import { i18n } from '@/i18n'
 import { notify } from '@/lib/notices'
 import { prepareSticker, safeStickerName, StickerShelfError } from '@/lib/stickers/customStickerImage'
 import { MAX_LIBRARY_FILES_PER_PICK, stickerLibraryFault, type StickerLibraryItem } from '@/lib/stickers/stickerLibraryModels'
-import { removeSticker, restoreSticker, stickerOwnerSignal, writeOneSticker } from '@/lib/stickers/stickerLibraryRepository'
+import { readStickerUndoCopy, removeSticker, stickerOwnerSignal, updateSticker, writeOneSticker, type StickerUpload } from '@/lib/stickers/stickerLibraryRepository'
 
 const text = (key: string) => i18n.t(key, { ns: 'stickerLibrary' })
 function restoredNotice(key: string, success: boolean) { notify({ title: text(key), tier: success ? 'success' : 'warning' }) }
@@ -74,18 +74,40 @@ export async function savePickedStickers(owner: string, files: readonly File[], 
   return saved.length
 }
 
-/** Durable server tombstone: no private pixels retained in the notice, no re-upload or new ID. */
+/** The unchanged rendition lives only with this transient notice; undo makes a new row. */
 export async function deleteStickerWithUndo(owner: string, item: StickerLibraryItem, local: AbortSignal, onRestored: () => void) {
-  const result = await removeSticker(owner, item, local)
-  if (result !== 'ok') return result
-  let used = false
-  notify({ title: text('deleted'), tier: 'success', duration: 8000, action: { label: text('undo'), onClick: () => {
-    if (used) return
-    used = true
-    void restoreSticker(owner, { id: item.id, revision: item.revision + 1 }).then(receipt => {
-      restoredNotice(receipt.status === 'restored' ? 'deleteUndone' : 'restore.' + receipt.status, receipt.status === 'restored')
-      onRestored()
-    }).catch(error => restoredNotice('faults.' + stickerLibraryFault(error), false))
-  } } })
+  const generation = stickerOwnerSignal(owner)
+  const signal = stickerOwnerSignal(owner, local)
+  const { picture, metadata } = await readStickerUndoCopy(owner, item.id, signal)
+  const result = await removeSticker(owner, item, signal)
+  if (result !== 'ok' || generation.aborted) return result
+  let pending: (Omit<StickerUpload, 'id'> & { favorite: boolean }) | undefined = {
+    picture, thumbnail: item.thumbnail, name: item.name, tags: item.tags, collectionId: item.collectionId, favorite: item.favorite,
+    ...(metadata ? { metadata } : {}),
+  }
+  const release = () => { pending = undefined; generation.removeEventListener('abort', release) }
+  generation.addEventListener('abort', release, { once: true })
+  const restore = async () => {
+    const copy = pending
+    release()
+    if (!copy || generation.aborted) return
+    try {
+      const id = crypto.randomUUID()
+      const receipt = await writeOneSticker(owner, { ...copy, id }, generation)
+      if (generation.aborted) return
+      if (receipt.status === 'imported') {
+        try {
+          const favorite = copy.favorite ? await updateSticker(owner, { id, revision: 1 }, copy, generation) : 'ok'
+          if (!generation.aborted) restoredNotice(favorite === 'ok' ? 'deleteUndone' : 'mutations.' + favorite, favorite === 'ok')
+        } finally { if (!generation.aborted) onRestored() }
+      } else {
+        const exists = receipt.status === 'duplicate'
+        restoredNotice(exists ? 'alreadySaved' : 'mutations.' + receipt.status, exists)
+        if (exists) onRestored()
+      }
+    } catch (error) { if (!generation.aborted) restoredNotice('faults.' + stickerLibraryFault(error), false) }
+  }
+  notify({ title: text('deleted'), tier: 'success', duration: 8000, onDismiss: release, onAutoClose: release,
+    action: { label: text('undo'), onClick: () => { void restore() } } })
   return result
 }
