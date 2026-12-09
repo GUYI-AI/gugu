@@ -3,7 +3,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { safeFailureLine } from '@renderer/features/sessions/gugu-reason';
 import type { AgentAuthStatus, SubscriptionPlanReading, SubscriptionUsageReading } from '@gugu/session-core/agents/plugins';
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
-import { replica, useReplica } from '@/lib/replica';
+import { replica, useReplica, UNKNOWN, type Reading } from '@/lib/replica';
 
 /** Every subscription reading of a machine (or one provider on it): `refreshTag(SUBSCRIPTIONS, machine?, providerId?)`. */
 export const SUBSCRIPTIONS = 'subscriptions';
@@ -43,15 +43,27 @@ export const subscriptionPlan = replica({
   persist: { maxBytes: 1024, maxEntries: 4 },
 });
 
-export const subscriptionUsage = replica({
-  name: 'subscriptionUsage',
+const usageModel = {
   scope: 'device',
   tags: [SUBSCRIPTIONS],
   read: (_device: string, machine: Machine, providerId: string, connectionId: string | null) => readUsage(machine, providerId, false, connectionId ?? undefined),
   fresh: SUBSCRIPTION_STALE_MS,
   // A usage service that blinks is read once more before the failure is said; until then the reading is still on its way.
   retry: 1,
-});
+} as const;
+
+export const subscriptionUsage = replica({ name: 'subscriptionUsage', ...usageModel });
+
+/**
+ * Antigravity's reading starts agy and waits for its status line (seconds), so its last reading is kept across restarts
+ * and shown, with the time it was read, while the next one is on its way. It names the account its figures belong to:
+ * `useSubscriptionUsage` shows a kept one only under that same account.
+ */
+export const antigravitySubscriptionUsage = replica({ name: 'antigravitySubscriptionUsage', ...usageModel, persist: { maxBytes: 4096, maxEntries: 8 } });
+
+function usageModelOf(providerId: string) {
+  return providerId === 'antigravity' ? antigravitySubscriptionUsage : subscriptionUsage;
+}
 
 /** The connections a provider has on a machine. */
 export const harnessConnections = replica({
@@ -98,8 +110,9 @@ export const connectionAvailability = replica({
 
 /** Explicit refresh retains original figures and their timestamp if a vendor request fails. */
 async function refreshConnectionUsage(machine: Machine, providerId: string, connectionId: string): Promise<void> {
-  const target = subscriptionUsage.at(machine, providerId, connectionId);
-  const previous = subscriptionUsage.peek(machine, providerId, connectionId);
+  const model = usageModelOf(providerId);
+  const target = model.at(machine, providerId, connectionId);
+  const previous = model.peek(machine, providerId, connectionId);
   try { target.set(await readUsage(machine, providerId, true, connectionId)); }
   catch (error) {
     const message = errorText(error);
@@ -135,8 +148,17 @@ export function useSubscriptionPlan(machine: Machine, agentId: string, enabled =
   return useReplica(subscriptionPlan, enabled ? [machine, agentId] : null);
 }
 
-export function useSubscriptionUsage(machine: Machine, agentId: string, connectionId: string | undefined, enabled: boolean) {
-  return useReplica(subscriptionUsage, enabled ? [machine, agentId, connectionId ?? null] : null);
+/**
+ * `account`: the account the row shows. Antigravity figures are shown only when they name that account. A row that names
+ * none (a keychain sign-in) has nothing to hold a kept reading against: it shows only a fresh one, and otherwise waits
+ * for the read on its way.
+ */
+export function useSubscriptionUsage(machine: Machine, agentId: string, connectionId: string | undefined, enabled: boolean, account?: string): Reading<SubscriptionUsageReading> {
+  const usage = useReplica(usageModelOf(agentId), enabled ? [machine, agentId, connectionId ?? null] : null);
+  if (agentId !== 'antigravity' || usage.state !== 'value' || usage.value.kind !== 'windows') return usage;
+  const owner = usage.value.account?.trim().toLowerCase();
+  const shown = account ? owner === account.trim().toLowerCase() : !usage.stale;
+  return shown ? usage : UNKNOWN;
 }
 
 /** 连接动作被主进程拒绝:带着线上的原始错误,界面认得的就按自己的语言写,不认得的照 `message` 显示。 */

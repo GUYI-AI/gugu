@@ -281,7 +281,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
       if (control.bareLogin) return { success: true, data: { payer: 'unknown' } };
       return { success: true, data: signedOut(connectionId) ? { payer: 'not-signed-in' } : { payer: 'subscription', plan: providerId === 'antigravity' ? 'Google AI Pro' : 'Claude Max 20x' } };
     },
-    readSubscriptionUsage: async ({ connectionId, force }: { connectionId?: string; force?: boolean }) => {
+    readSubscriptionUsage: async ({ providerId, connectionId, force }: { providerId?: string; connectionId?: string; force?: boolean }) => {
       if (force && connectionId) control.forcedUsage.push(connectionId);
       const answer = connectionId ? control.usageAnswerByConnection[connectionId] : undefined;
       const reads = connectionId ? control.usageReads[connectionId] = (control.usageReads[connectionId] ?? 0) + 1 : 0;
@@ -295,6 +295,8 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
         kind: 'windows',
         onDemand: true,
         readAt: Date.now(),
+        // Antigravity figures name the account they belong to; the row shows them only under that account.
+        ...(providerId === 'antigravity' ? { account: 'me@example.test' } : {}),
         windows: connectionId && control.usageByConnection[connectionId] ? control.usageByConnection[connectionId] : [
           { windowMinutes: 300, usedPercent: 18, resetsAt: Date.now() + 3_600_000 },
           { windowMinutes: 10_080, group: 'Fable', usedPercent: 92 },

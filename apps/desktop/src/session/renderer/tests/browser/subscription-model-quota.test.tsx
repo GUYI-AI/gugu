@@ -179,3 +179,11 @@ it('says why an Antigravity reading has no figures, instead of keeping the last 
   expect(host.textContent).toContain('额度属于另一个账号，不显示')
   expect(host.querySelector('[role="meter"]')).toBeNull()
 })
+
+it('does not show Antigravity figures that name another account than the row', async () => {
+  control.reading = { kind: 'windows', readAt: 1_790_000_000_000, account: 'other@example.com', windows: [{ group: 'Gemini models', windowMinutes: 300, usedPercent: 10 }] }
+  render(true, 'antigravity', 'user@example.com')
+  await until('the reading is committed', () => control.reads.length === 1)
+  await new Promise(resolve => setTimeout(resolve, 200))
+  expect(host.querySelector('[role="meter"]')).toBeNull()
+})

@@ -3,8 +3,8 @@ import { useSubscriptionUsage } from '@renderer/features/settings/subscriptions/
 import { subscriptionWindow, type SubscriptionUsageProvider } from '../usage/subscriptionUsagePresentation'
 
 /** One window per length the connection's reading has (ChatGPT Free has only a 30-day one), shortest first: what the inline bars draw. */
-export function useQuotaWindows(machine: string | null, provider: SubscriptionUsageProvider | 'antigravity', connectionId: string, enabled: boolean) {
-  const usage = useSubscriptionUsage(machine, provider, connectionId, enabled)
+export function useQuotaWindows(machine: string | null, provider: SubscriptionUsageProvider | 'antigravity', connectionId: string, enabled: boolean, account?: string) {
+  const usage = useSubscriptionUsage(machine, provider, connectionId, enabled, account)
   const reading = usage.state === 'value' ? usage.value : undefined
   const windows = reading?.kind === 'windows' ? provider === 'antigravity' ? reading.windows.filter(window => Number.isFinite(window.usedPercent)) : lengthsOf(reading.windows).map(minutes => subscriptionWindow(reading.windows, minutes))
     .filter((window): window is SubscriptionUsageWindow => window !== undefined) : []

@@ -1,5 +1,6 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import type { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
@@ -112,7 +113,7 @@ async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Prom
   if (!managed) throw new Error('宿主没给 GEMINI_HOME，找不到 agy 的账号目录。');
   if (process.platform === 'win32') throw new Error('Windows 上咕咕还不能在终端里起 agy，读不到它的额度。');
   const scratch = await mkdtemp(join(tmpdir(), 'gugu-agy-quota-'));
-  let owned: OwnedChild<ChildProcessWithoutNullStreams> | undefined;
+  let owned: OwnedChild<ChildProcess & { stdout: Readable; stderr: Readable }> | undefined;
   try {
     if (scratch.includes("'")) throw new Error(`临时目录名带引号:${scratch}`);
     const root = await createAgyProbeRoot(managed, scratch);
@@ -124,8 +125,9 @@ async function captureStatusLine(ctx: AgentAuthContext, timeoutMs: number): Prom
     owned = spawnOwnedChild(command, args, {
       cwd: scratch,
       env: { ...ctx.env, GEMINI_HOME: root, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', BROWSER: 'true', TERM: 'xterm-256color', SHELL: '/bin/sh' },
-      // No input ever reaches agy's terminal (see above); `script` gets an empty stdin it never reads to the end.
-      stdio: 'pipe',
+      // No input ever reaches agy's terminal (see above). Not a pipe either: Node's pipes are sockets on macOS, where
+      // `script` exits at once ("tcgetattr/ioctl: Operation not supported on socket").
+      stdio: ['ignore', 'pipe', 'pipe'],
       onError: error => { exit ??= error.message; },
     });
     owned.child.on('exit', (code, signal) => { exit ??= `agy 提前退出了(${signal ?? code})。`; });

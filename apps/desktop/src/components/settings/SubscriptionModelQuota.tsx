@@ -58,12 +58,33 @@ function QuotaState({ loading, failed, reading }: { loading: boolean; failed: bo
   if (loading) return <QuotaLoading />
   const reason = reading?.kind === 'unavailable' ? reading.reason : null
   if (!failed && reason === 'not-reported') return null
-  // A reading that refused its figures (the account could not be tied to the row) says why, in the host's words.
-  if (!failed && reason === 'error' && reading?.kind === 'unavailable' && reading.replacesPrevious && reading.message) {
-    return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate('subscriptions.unavailable.error', { message: reading.message })}</span>
-  }
+  const refused = failed ? null : refusalOf(reading)
+  if (refused) return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate('subscriptions.unavailable.error', { message: refused })}</span>
   if (failed || !reason || reason === 'error') return <span className="text-xs text-foreground-muted" data-testid="model-quota-failed">{translate('subscriptions.payer.unknown')}</span>
   return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate(UNAVAILABLE_COPY[reason])}</span>
+}
+
+/** The account a reading names as the owner of its figures (Antigravity), when the row names none. */
+function readingAccount(reading: SubscriptionUsageReading | undefined): string | undefined {
+  return reading?.kind === 'windows' ? reading.account : undefined
+}
+
+/** Each window the vendor normally reports but left out (or reports as disabled): its name and why there is no figure. */
+function NotReported({ reading, provider }: { reading: SubscriptionUsageReading | undefined; provider: SubscriptionUsageProvider | 'antigravity' }) {
+  const { translate } = useSessionMessages()
+  if (reading?.kind !== 'windows' || !reading.notReported) return null
+  const missingCopy = provider === 'antigravity' ? 'subscriptions.notReportedByGoogle' : 'subscriptions.unavailable.notReported'
+  return <>{reading.notReported.map(missing => <div className="gg-model-quota-detail-window" data-testid="model-quota-not-reported" key={`missing:${missing.group}:${missing.windowMinutes ?? ''}`}>
+    <div className="gg-model-quota-detail">
+      <span className="gg-model-quota-label">{windowLabel({ group: missing.group, windowMinutes: missing.windowMinutes, usedPercent: 0 }, translate)}</span>
+      <span className="gg-model-quota-value">{translate(missing.disabled ? 'subscriptions.quotaDisabled' : missingCopy)}</span>
+    </div>
+  </div>)}</>
+}
+
+/** Why a reading refused its figures (the account could not be tied to the row), in the host's words; null otherwise. */
+function refusalOf(reading: SubscriptionUsageReading | undefined): string | null {
+  return reading?.kind === 'unavailable' && reading.reason === 'error' && reading.replacesPrevious && reading.message ? reading.message : null
 }
 
 function brandOf(provider: SubscriptionUsageProvider | 'antigravity') {
@@ -94,7 +115,7 @@ export function SubscriptionModelQuota({ machine, provider, connectionId, accoun
   children?: ReactNode | ((quota: ReactNode, brand: string) => ReactNode);
 }) {
   const { translate, locale } = useSessionMessages()
-  const { usage, reading, windows } = useQuotaWindows(machine, provider, connectionId, enabled)
+  const { usage, reading, windows } = useQuotaWindows(machine, provider, connectionId, enabled, account)
   if (!windows.length && !children) return null
   const date = (at: number) => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(at)
   const updated = reading ? translate('subscriptions.usageAsOf', { time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(reading.readAt) }) : null
@@ -107,18 +128,13 @@ export function SubscriptionModelQuota({ machine, provider, connectionId, accoun
   </div>
   const details = <Tooltip.Portal><Tooltip.Positioner side="bottom" align="end" sideOffset={10} className="z-[var(--z-settings-modal)]">
       <Tooltip.Popup className="gg-model-quota-popup gg-model-quota-colors" data-usage-provider={provider}>
-        <div className="gg-model-quota-heading"><strong>{plan || brand}</strong><span>{account ?? (reading?.kind === 'windows' ? reading.account : undefined)}</span></div>
+        <div className="gg-model-quota-heading"><strong>{plan || brand}</strong><span>{account ?? readingAccount(reading)}</span></div>
         {updated && <div className="gg-model-quota-updated">{updated}</div>}
         {windows.map(window => <div className="gg-model-quota-detail-window" key={`${window.group ?? ''}:${window.windowMinutes}`}>
           <Meter window={window} grouped={provider === 'antigravity'} />
           {window.resetsAt !== undefined && Number.isFinite(window.resetsAt) && <div className="gg-model-quota-reset">{translate('subscriptions.resets', { time: date(window.resetsAt) })}</div>}
         </div>)}
-        {reading?.kind === 'windows' && reading.notReported?.map(missing => <div className="gg-model-quota-detail-window" data-testid="model-quota-not-reported" key={`missing:${missing.group}:${missing.windowMinutes ?? ''}`}>
-          <div className="gg-model-quota-detail">
-            <span className="gg-model-quota-label">{windowLabel({ group: missing.group, windowMinutes: missing.windowMinutes, usedPercent: 0 }, translate)}</span>
-            <span className="gg-model-quota-value">{translate(missing.disabled ? 'subscriptions.quotaDisabled' : provider === 'antigravity' ? 'subscriptions.notReportedByGoogle' : 'subscriptions.unavailable.notReported')}</span>
-          </div>
-        </div>)}
+        <NotReported reading={reading} provider={provider} />
         {showsError && <div className="gg-model-quota-error">{translate('subscriptions.payer.unknown')}</div>}
         {reasonOfFailure && <div className="gg-model-quota-updated" data-testid="model-quota-failure-reason">{reasonOfFailure}</div>}
       </Tooltip.Popup>
