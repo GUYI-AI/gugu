@@ -56,11 +56,11 @@ function containerFrameCount(b: Uint8Array, png: boolean): number {
     const next = p + (png ? n + 12 : n + 8 + n % 2)
     if (next > b.length) return fail()
     if (png && name === 'acTL') { if (n !== 8) return fail(); declared = checkedFrameCount(v.getUint32(p + 8)) }
-    if (png && name === 'fcTL' || !png && name === 'ANMF') checkedFrameCount(++count)
+    if (name === (png ? 'fcTL' : 'ANMF')) checkedFrameCount(++count)
     if (!png && name === 'VP8X' && (b[p + 8]! & 2)) animationFlag = true
     p = next
   }
-  if (png && count !== declared || !png && !!count !== animationFlag) return fail()
+  if (png ? count !== declared : Boolean(count) !== animationFlag) return fail()
   return count || 1
 }
 
