@@ -48,6 +48,7 @@ const { createChatProjection, toProjectionOperations } = await import('../../../
 const { attachListChannels, readHeadChannelEvent, readUserChannelEvent } = await import('../../../../apps/desktop/src/lib/listChannels')
 const { _resetConnectionOwnerForTesting, noteChannel, noteForeground, noteJoining, noteRequest, noteReturn, noteSocket } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
 const { subscribeMessageArrivals } = await import('../../../../apps/desktop/src/lib/messageArrivals')
+const { subscribeRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
 
 const ME = 'u-me'
 const PEER = 'u-peer'
@@ -358,6 +359,41 @@ describe('list lines from channel events', () => {
     calls.length = 0
     await projection.applyChannel([{ kind: 'roster', chat_id: 'g-1', v: 1 }], '5', signal())
     expect(calls.filter(call => call.key === 'rpc:list_rosters')).toEqual([])
+  })
+
+  // @@@roster-changes — who sits in a room is said from its roster cell, once the rows are published; the account log's
+  // chat_members_changed is not read for it.
+  it('a roster read again says whose seat came, left or changed; its first read and an unchanged one say nothing', async () => {
+    const said: Array<{ chatId: string; memberId: string; left: boolean }> = []
+    const stop = subscribeRosterChanges((_viewer, changes) => { said.push(...changes) })
+    const projection = await started()
+    expect(said).toEqual([]) // the first read of every roster: nothing was held to differ from
+    rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-1', PEER)])
+    await projection.applyChannel([{ kind: 'roster', chat_id: 'g-1', v: 2 }], '5', signal())
+    expect(said).toEqual([{ chatId: 'g-1', memberId: PEER, left: false }])
+    said.length = 0
+    rowsByKey.set('active_members', [...rowsByKey.get('active_members')!.filter(row => !(row.chat_id === 'g-1' && row.user_id === PEER)),
+      seat('g-1', 'p-2'), seat('g-1', 'p-3')])
+    await projection.applyChannel([{ kind: 'roster', chat_id: 'g-1', v: 3 }], '5', signal())
+    expect(said).toEqual([{ chatId: 'g-1', memberId: 'p-2', left: false }, { chatId: 'g-1', memberId: 'p-3', left: false }, { chatId: 'g-1', memberId: PEER, left: true }])
+    said.length = 0
+    await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal()) // a row read moves no seat
+    expect(said).toEqual([])
+    stop()
+  })
+
+  // A topic has no `roster` on the head: its seats changing comes as its row there.
+  it('a topic\'s row on its group\'s head reads the topic\'s roster again when it is held, and says who came', async () => {
+    const said: Array<{ chatId: string; memberId: string; left: boolean }> = []
+    const stop = subscribeRosterChanges((_viewer, changes) => { said.push(...changes) })
+    const projection = await started()
+    await projection.applyChannel([{ kind: 'roster', chat_id: 't-1', v: 1 }], '5', signal()) // the topic's roster held
+    calls.length = 0
+    rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('t-1', PEER)])
+    await projection.applyChannel([{ kind: 'reread', chat_ids: ['t-1'], topic_of: 'g-1' }], '5', signal())
+    expect(calls.filter(call => call.key === 'rpc:list_rosters').map(call => call.ids)).toEqual([['t-1']])
+    expect(said).toEqual([{ chatId: 't-1', memberId: PEER, left: false }])
+    stop()
   })
 
   it('re-reading a row is one request in one wave: my_list carries its conversation and my seat', async () => {

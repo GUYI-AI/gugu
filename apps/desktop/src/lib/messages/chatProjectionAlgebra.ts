@@ -260,8 +260,6 @@ export type ProjectionOperation = {
   event: string
   chatId: string | null
   entityId: string | null
-  /** chat_members_changed kind 'own':我自己那一席的私有状态(读位等)变了。 */
-  own?: boolean
   /** An alias edit carries its value: the override cell is written from it, nothing is read (readAliasChange). */
   alias?: { alias: string | null }
   /** agent_changed for a removal carries removed_at: the identity cell is written from it, nothing is read. */
@@ -288,19 +286,9 @@ function operationKeys(operation: ProjectionOperation): EntityKey[] {
     // name for the group.
     case 'chat_meta_changed':
       return [entityKey('override', `group/${chatId ?? ''}`)]
-    case 'chat_members_changed':
-      if (!chatId) throw new Error(`${event} revision requires chat_id`)
-      return memberOperationKeys(chatId, operation.own)
     default:
       return relationOperationKeys(event, entityId)
   }
-}
-
-function memberOperationKeys(chatId: string, own?: boolean): EntityKey[] {
-  // My own seat's private state reaches me on user: (self read / pin / mute / hidden / activity, list, row), its
-  // line on the channels: nothing to read here. Someone else's seat, named or not: the room's roster, read whole
-  // (@@@roster-cell).
-  return own ? [] : [entityKey('roster', chatId)]
 }
 
 function relationOperationKeys(event: string, entityId: string | null): EntityKey[] {

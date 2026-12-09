@@ -206,7 +206,7 @@ describe('Agent card in a chat (gugu-dev#181)', () => {
 })
 
 // 审批群里我派的卡:等群主同意时写「等待群主同意其入群」。同意 / 拒绝时库给发起人发 friend_requests_changed,
-// 卡跟着变,不用刷新页面;agent 已经坐进群里(成员表随 chat_members_changed 更新)就不读请求、不等。
+// 卡跟着变,不用刷新页面;agent 已经坐进群里(成员表随群的名单格更新,@@@roster-changes)就不读请求、不等。
 describe('an Agent card waiting for the group owner (gugu-dev#181)', () => {
   type Subscribe = ChatContextValue['subscribeAccountRevision']
   let changed: Array<Parameters<Subscribe>[1]> = []

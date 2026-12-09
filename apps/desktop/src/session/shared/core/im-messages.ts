@@ -14,8 +14,7 @@ export interface ImChatAccess {
 }
 
 export type ImMessageWrite =
-  /** claimed: set by the store on the put of the revision that first delivered this message (its notification claim). */
-  | { type: 'put'; message: MessageItem; claimed?: true }
+  | { type: 'put'; message: MessageItem }
   /** Overlay fields (receipts, reactions, blocks) applied to the stored row inside the write queue; absent row: nothing. */
   | { type: 'patch'; chatId: string; id: string; fields: Partial<MessageItem> }
   | { type: 'delete'; chatId: string; id: string }

@@ -27,9 +27,9 @@ export type SeqRange = { fromSeq: number; toSeq: number; ev: number }
 /** One account's storage. Every method is synchronous; `transaction` makes a batch all-or-nothing. */
 export interface MessageStoreAdapter {
   transaction<T>(body: () => T): T
-  row(id: string): { message: MessageItem; claimedRevision: string | null } | undefined
+  row(id: string): { message: MessageItem } | undefined
   /** Returns the row as stored (renderer-only fields dropped). */
-  putRow(message: MessageItem, claimedRevision: string | null): MessageItem
+  putRow(message: MessageItem): MessageItem
   /** Without ids: every row of the chat. */
   deleteRows(chatId: string, ids?: readonly string[]): void
   /** Which of my agents sent each message, by message id (@@@mine-overlay); an id without one is absent. */
@@ -172,7 +172,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     }
   }
 
-  function put(message: MessageItem, revision?: string, ev?: number): ImMessageWrite[] {
+  function put(message: MessageItem, ev?: number): ImMessageWrite[] {
     requireId(message.id)
     requireId(message.chat_id)
     if (!Number.isSafeInteger(message.seq)) throw new Error('Invalid message sequence')
@@ -184,12 +184,9 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     if (sender) store.putOverlay(message.chat_id, message.id, sender)
     // Receipts only move forward and an arrival without overlays keeps the stored ones: the same merge as the view.
     const { agent_sender: _mine, ...body } = mergeMessageState(old?.message, message)
-    // @@@arrival-claim - the first revision that delivers a message claims it, even if a page fetch stored the body
-    // first; the claim lives and dies with the row.
-    const claims = revision !== undefined && !old?.claimedRevision
-    const stored = store.putRow(storedForm({ ...body, agent_sender: null } as MessageItem), old?.claimedRevision ?? (claims ? revision : null))
+    const stored = store.putRow(storedForm({ ...body, agent_sender: null } as MessageItem))
     if (ev !== undefined) extend(stored, ev)
-    return [{ type: 'put', message: folded([stored])[0]!, ...(claims ? { claimed: true as const } : {}) }]
+    return [{ type: 'put', message: folded([stored])[0]! }]
   }
 
   /** My agent sent this message (the sender's `sent`); its row may come before or after. */
@@ -208,7 +205,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     requireId(id)
     const old = store.row(id)
     if (!old) return []
-    const stored = store.putRow(storedForm(mergeMessageState(old.message, { ...old.message, ...fields })), old.claimedRevision)
+    const stored = store.putRow(storedForm(mergeMessageState(old.message, { ...old.message, ...fields })))
     return [{ type: 'put', message: stored }]
   }
 
@@ -260,7 +257,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
   }
 
   function write(operation: ImMessageWrite, revision?: string, ev?: number): ImMessageWrite[] {
-    if (operation.type === 'put') return put(operation.message, revision, ev)
+    if (operation.type === 'put') return put(operation.message, ev)
     if (operation.type === 'patch') return patch(operation.id, operation.fields)
     if (operation.type === 'chatAccess') return applyAccess(operation.access, revision)
     if (operation.type === 'agentSender') return agentSender(operation.chatId, operation.id, operation.agent_sender)

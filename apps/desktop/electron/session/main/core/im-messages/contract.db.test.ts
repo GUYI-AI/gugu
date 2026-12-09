@@ -174,17 +174,14 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     }
   })
 
-  it('ignores optimistic sequences, removes send state and claims a message on its first revision only', async () => {
+  it('ignores optimistic sequences and removes send state; a fetch and a revision store the same row', async () => {
     await setup()
     expect(await store.ingest(account, batch({ ...message('optimistic'), seq: -1 }))).toEqual([])
     const row = message('confirmed')
-    const accepted = await store.ingest(account, batch({ ...row, local_send_state: 'sending' }))
-    expect(accepted, 'a page fetch stores the body without claiming it').toEqual([{ type: 'put', message: row }])
+    expect(await store.ingest(account, batch({ ...row, local_send_state: 'sending' })), 'a page fetch stores the body').toEqual([{ type: 'put', message: row }])
     const page = (revision: string, message: MessageItem): ImMessageBatch => ({ writes: [], revisions: [{ revision, writes: [{ type: 'put', message }] }] })
-    expect(await store.ingest(account, page('1', row)), 'its first revision claims it').toEqual([{ type: 'put', message: row, claimed: true }])
-    expect(await store.ingest(account, page('2', row)), 'a later revision of a claimed message does not').toEqual([{ type: 'put', message: row }])
-    expect(await store.ingest(account, batch(row)), 'a later fetch keeps the claim').toEqual([{ type: 'put', message: row }])
-    expect(await rig.reopen().ingest(account, page('3', row)), 'the claim is durable').toEqual([{ type: 'put', message: row }])
+    expect(await store.ingest(account, page('1', row)), 'a revision stores the same row').toEqual([{ type: 'put', message: row }])
+    expect(await rig.reopen().ingest(account, batch(row)), 'and so does a later fetch, reopened').toEqual([{ type: 'put', message: row }])
   })
 
   it('isolates overlapping message IDs across accounts and clears only an explicitly logged out account', async () => {

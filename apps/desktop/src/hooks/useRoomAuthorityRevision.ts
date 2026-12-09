@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { readMemberRosterRevision, type AccountRevisionEvent, type AccountRevisionListener, type AccountRevisionResync } from '../lib/accountRevisionCoordinator'
+import type { AccountRevisionEvent, AccountRevisionListener, AccountRevisionResync } from '../lib/accountRevisionCoordinator'
+import { subscribeRosterChanges } from '../lib/rosterChanges'
 import { UI_EVENTS } from '../lib/uiEvents'
 
 /** The room's existing coalesced roster refresh also refreshes this viewer's authority. */
@@ -37,10 +38,14 @@ export function useRoomAuthorityRevision({ chatId, sourceChatId, isRoom, userId,
       })
       if (relevant.length) handleCollabChange(relevant.some((operation) => (operation.payload as { user_id?: unknown })?.user_id === userId))
     }
+    // The account log still says the group's collaboration state changed: the conversation's `room` has a kind for its
+    // tasks only, not for its agent states, outputs or scheduler.
     const unsubscribeGroup = subscribeAccountRevision('group_collab_changed', handleRevision, () => handleCollabChange(true))
-    const unsubscribeMembers = subscribeAccountRevision('chat_members_changed', (operations) => {
-      handleRevision(operations.filter((operation) => !readMemberRosterRevision(operation.payload).own))
-    }, () => handleCollabChange(true))
+    // Who sits in the room: its roster cell (@@@roster-changes). My own seat moving changes what I may do here.
+    const unsubscribeMembers = subscribeRosterChanges((_viewer, changes) => {
+      const relevant = changes.filter((change) => change.chatId === chatId || (!!sourceChatId && change.chatId === sourceChatId))
+      if (relevant.length) handleCollabChange(relevant.some((change) => change.memberId === userId))
+    })
     const handleLocalCollabChange = (event: Event) => {
       const detail = (event as CustomEvent<{ chatId?: string }>).detail
       if (detail?.chatId === chatId || (!!sourceChatId && detail?.chatId === sourceChatId)) handleCollabChange()

@@ -2,7 +2,7 @@ import { recordPresenceBatch } from './perfCounters'
 import { desktopIpc } from '../platform/desktopIpc'
 import { rendererLogger } from './log'
 import type { DeviceCommandHolding } from '@gugu/core/cloud/deviceCommands'
-import { readMemberRosterRevision, type AccountRevisionEvent, type AccountRevisionListener, type AccountRevisionResync } from './accountRevisionCoordinator'
+import { subscribeRosterChanges } from './rosterChanges'
 import type { Readable } from './selectStore'
 // 渲染层**唯一**的那张 agent 状态表:键是 agentId,值是「关于这个 agent 我观测到什么」。
 // 会话列表、标题栏、头像、群成员、群汇总、会话里的运行条、composer 忙态 —— 全部读它,读法只有一种。
@@ -216,9 +216,9 @@ export function subscribeAgentPresenceChanges(userId: string): () => void {
 }
 
 /**
- * 我在的一个群里成员变了(进群、换角色、挪读水位,`chat_members_changed`):先前问不到的 agent 可能此刻看得到了 ——
+ * 我在的一个群的名单变了(有人进群、换角色或听的档位,@@@roster-changes):先前问不到的 agent 可能此刻看得到了 ——
  * 它刚进了我在的群(审批过后才进群的 agent,卡上早已画着它)。服务端说「看不到」只是**那一刻**的事实,❌ 当成这个 agent
- * 的终态一直留着;但这条修订连每一次读水位都发,所以只重问上次没问到的(gugu-dev#181 80e)。
+ * 的终态一直留着;问得到的不用再问,所以只重问上次没问到的(gugu-dev#181 80e)。
  */
 async function recheckUnseenAgentPresence(memberIds: readonly string[]): Promise<void> {
   await Promise.all([...new Set(memberIds)].map(async (id) => {
@@ -243,18 +243,16 @@ async function rereadAllAgentPresence(): Promise<void> {
 }
 
 /**
- * The account journal still matters to this table for one event: `chat_members_changed` —— 一个 agent 进了我在的群,它的
- * 状态我才看得到(80e),成员变了就重问上次没问到的那几个。Presence itself arrives on the user topic
- * (`subscribeAgentPresenceChanges`); a journal `presence_changed` row has no consumer and is only acknowledged.
- * Skipped revisions may have hidden a membership change, so the resync reads every agent again. 返回一个退订。
+ * 一个 agent 进了我在的群,它的状态我才看得到(80e):一个房间的名单格变了(@@@roster-changes),就重问上次没问到的那几个
+ * 新坐进来或换了位子的。Presence itself arrives on the user topic (`subscribeAgentPresenceChanges`); a journal
+ * `presence_changed` row has no consumer and is only acknowledged. 返回一个退订。
  */
-export function subscribeAgentPresenceRevisions(
-  subscribe: (event: AccountRevisionEvent, listener: AccountRevisionListener, resync: AccountRevisionResync) => () => void,
-): () => void {
-  return subscribe('chat_members_changed', async (operations) => {
-    await recheckUnseenAgentPresence(operations.map((operation) => readMemberRosterRevision(operation.payload))
-      .flatMap((change) => (change.own || change.left || !change.memberId ? [] : [change.memberId])))
-  }, rereadAllAgentPresence)
+export function subscribeAgentPresenceRosters(viewerId: string): () => void {
+  return subscribeRosterChanges((viewer, changes) => {
+    if (viewer !== viewerId) return
+    void recheckUnseenAgentPresence(changes.flatMap((change) => (change.left ? [] : [change.memberId])))
+      .catch((error: unknown) => rendererLogger('agent-presence').error({ error: String(error) }, 'presence recheck after a roster change failed'))
+  })
 }
 
 /**

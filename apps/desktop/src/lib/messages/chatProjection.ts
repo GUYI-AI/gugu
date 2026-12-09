@@ -59,7 +59,6 @@ import {
 import { readAliasChange, readIdentityRemoval } from '../accountRevisionOperations'
 import { ACCOUNT_REVISION_CURSOR_KEY, type AccountRevisionOperation } from '../accountRevisionRuntime'
 import {
-  readMemberRosterRevision,
   readRevisionResourceKey,
   type AccountRevisionEvent,
   type AccountRevisionListener,
@@ -78,6 +77,7 @@ import { messagePreviewLines } from '../messagePreviews'
 import { applyAttention } from '../listRowAttention'
 import { attachListChannels, type LineEvent, type TopicPort } from '../listChannels'
 import { announceMessageArrivals } from '../messageArrivals'
+import { announceRosterChanges, rosterChanges, type RosterChange } from '../rosterChanges'
 import { announceTopicLineChange } from '../topicLineChanges'
 import { announceMessageGone } from '../messageGone'
 import { attachMyCopies } from '../conversationChannel'
@@ -176,8 +176,10 @@ export type ChatProjectionAttachment = {
 /** 会话域的 event —— 它们的 payload 带 chat_id;其余只带实体 id。 */
 // A list row's preview, order and unread come from the chat channels (listChannels, delivery contract §3), not from
 // the account stream: messages, reactions and read positions are not claimed here.
+// Who sits in a room is its roster cell, moved by the group's head `roster` and a topic's `row` (@@@roster-changes); my own
+// seat comes on my channel: `chat_members_changed` is not read here.
 const CHAT_SCOPED_EVENTS = [
-  'chat_meta_changed', 'chat_members_changed',
+  'chat_meta_changed',
 ] as const satisfies readonly AccountRevisionEvent[]
 
 /**
@@ -195,9 +197,8 @@ const ENTITY_ID_FIELDS = ['entity_id', 'user_id', 'agent_user_id', 'contact_user
 export function toProjectionOperations(operations: readonly AccountRevisionOperation[]): ProjectionOperation[] {
   return operations.map(({ revision, event, payload }) => {
     if (CHAT_SCOPED.has(event)) {
-      const own = event === 'chat_members_changed' && readMemberRosterRevision(payload).own
       const alias = readAliasChange(payload)
-      return { revision, event, ...readRevisionResourceKey(payload, event as AccountRevisionEvent), ...(own ? { own } : {}), ...(alias ? { alias } : {}) }
+      return { revision, event, ...readRevisionResourceKey(payload, event as AccountRevisionEvent), ...(alias ? { alias } : {}) }
     }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(`${event} revision payload is malformed`)
     const raw = payload as Record<string, unknown>
@@ -245,6 +246,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   // A direct conversation's row names its peer (alias); a group's row names nobody (@@@roster-cell).
   const chatsByUser = new Map<string, Set<string>>()
   const rosters = new Map<string, RosterValue>()
+  // Seats that moved in rosters read again, said once the rows are published (@@@roster-changes).
+  const rosterMoves: RosterChange[] = []
   const unpublished = new Set<EntityKey>()
   const identitiesById = new Map<string, DisplayIdentity>()
   // A projection read may replace only the identity it started from. Other readers
@@ -278,8 +281,13 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         identities = undefined
       }
       if (family === 'line') readLines.push(id)
-      // @@@roster-cell — a room's seats live in its roster, published beside the list (not in its row).
-      if (family === 'roster') { if (cell.value) rosters.set(id, cell.value as RosterValue); else rosters.delete(id) }
+      // @@@roster-cell — a room's seats live in its roster, published beside the list (not in its row). A roster read
+      // again whose seats differ from the ones held says who moved, once the rows are published (@@@roster-changes).
+      if (family === 'roster') {
+        const before = previous?.value as RosterValue | null | undefined
+        if (before && cell.value) rosterMoves.push(...rosterChanges(id, before.seats, (cell.value as RosterValue).seats))
+        if (cell.value) rosters.set(id, cell.value as RosterValue); else rosters.delete(id)
+      }
       if (family === 'chat') linkPeer(id, (cell.value as ChatValue | null)?.peer_user_id)
     }
     // @@@seat-read — a line read against an older seat than the one held (my read landed after the server answered) is
@@ -619,6 +627,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       : reassemble(rows, touchedChats(unpublished, userId => chatsByUser.get(userId) ?? []), source, viewerId)
     setRows(snapshot ? shareRows(held?.rows() ?? rows, next) : next)
     unpublished.clear()
+    announceRosterChanges(viewerId, rosterMoves.splice(0))
     return rows
   }
 
@@ -815,6 +824,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
             if (seat && shown && event.seq <= seat.last_read_seq && shown.seq != null && shown.seq !== event.seq) continue
           }
           for (const id of event.chat_ids) reread.add(id)
+          // A topic's seats changing comes as its row on the group's head (no `roster` for a topic): its roster, if
+          // held, is read again with it.
+          if (event.topic_of) for (const id of event.chat_ids) if (cache.get(entityKey('roster', id))?.value) rosters.add(id)
           continue
         }
         if (event.kind === 'gone') {

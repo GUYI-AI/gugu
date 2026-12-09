@@ -51,9 +51,6 @@ function event(name: string, changes: Partial<ProjectionOperation> = {}): Projec
 const keysFor = (operation: ProjectionOperation) => [...observe(EMPTY_PLANNER, new Map(), [operation]).dirty.keys()]
 
 it.each([
-  { name: 'chat_members_changed', change: { own: true }, expected: [] },
-  { name: 'chat_members_changed', change: { entityId: null }, expected: [entityKey('roster', chatId)] },
-  { name: 'chat_members_changed', change: {}, expected: [entityKey('roster', chatId)] },
   { name: 'chat_meta_changed', change: {}, expected: [entityKey('override', 'group/' + chatId)] },
   { name: 'group_collab_changed', change: {}, expected: [] },
   { name: 'presence_changed', change: {}, expected: [] },
@@ -62,7 +59,8 @@ it.each([
 })
 
 it.each([
-  { name: 'chat_members_changed', change: { chatId: null }, error: 'chat_members_changed revision requires chat_id' },
+  // Who sits in a room is its roster cell, moved by the channels (@@@roster-changes): the projection claims no member log.
+  { name: 'chat_members_changed', change: {}, error: 'unknown account revision event: chat_members_changed' },
   { name: 'constructor', change: {}, error: 'unknown account revision event: constructor' },
 ])('retains the exact rejection for $name', ({ name, change, error }) => {
   expect(() => keysFor(event(name, change))).toThrow(error)

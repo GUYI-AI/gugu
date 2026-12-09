@@ -20,23 +20,23 @@ function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): Messa
   return {
     transaction: body => connection.transaction(body)(),
     row(id) {
-      const row = get('SELECT * FROM im_messages WHERE account_id=? AND id=?', id) as (StoredMessage & { claimed_revision: string | null }) | undefined
-      return row && { message: restore(row), claimedRevision: row.claimed_revision }
+      const row = get('SELECT * FROM im_messages WHERE account_id=? AND id=?', id) as StoredMessage | undefined
+      return row && { message: restore(row) }
     },
-    putRow(message, claimedRevision) {
+    putRow(message) {
       const row = connection.prepare(`INSERT INTO im_messages
         (account_id, id, chat_id, thread_root_id, seq, sender_user_id, created_at, content_type, content,
-         is_whisper, to_user_ids, file_item_id, rest, claimed_revision)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         is_whisper, to_user_ids, file_item_id, rest)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(account_id, id) DO UPDATE SET chat_id=excluded.chat_id,
           thread_root_id=excluded.thread_root_id, seq=excluded.seq, sender_user_id=excluded.sender_user_id,
           created_at=excluded.created_at, content_type=excluded.content_type, content=excluded.content,
           is_whisper=excluded.is_whisper, to_user_ids=excluded.to_user_ids,
-          file_item_id=excluded.file_item_id, rest=excluded.rest, claimed_revision=excluded.claimed_revision
+          file_item_id=excluded.file_item_id, rest=excluded.rest
         RETURNING rowid`).get(accountId, message.id, message.chat_id, message.thread_root_id ?? null,
         message.seq, message.sender_user_id, message.created_at, message.content_type, message.content,
         Number(message.is_whisper === true), JSON.stringify(message.to_user_ids), message.file_item_id ?? null,
-        encodeRest(message), claimedRevision) as { rowid: number }
+        encodeRest(message)) as { rowid: number }
       return restore(connection.prepare('SELECT * FROM im_messages WHERE rowid=?').get(row.rowid) as StoredMessage)
     },
     deleteRows(chatId, ids) {

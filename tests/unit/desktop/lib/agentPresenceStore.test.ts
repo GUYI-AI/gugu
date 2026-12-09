@@ -7,7 +7,9 @@ import {
   setPresenceBusContext,
   subscribeAgentPresence,
   subscribeAgentPresenceChanges,
+  subscribeAgentPresenceRosters,
 } from '../../../../apps/desktop/src/lib/agentPresenceStore'
+import { announceRosterChanges } from '../../../../apps/desktop/src/lib/rosterChanges'
 
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
@@ -55,6 +57,27 @@ beforeEach(() => {
 
 afterEach(() => {
   setPresenceBusContext({ currentUserId: null })
+})
+
+// An agent I could not see yet becomes visible when it takes a seat in a group I sit in: a roster cell moving (@@@roster-changes)
+// asks again for the agents not seen last time, and only those; another account's roster says nothing to this one.
+it('asks again for an unseen agent that took a seat; a seen one, one that left and another account are not asked', async () => {
+  rpc.mockResolvedValueOnce(response({ seen: snapshot('seen'), unseen: { status: 'unauthorized' } }))
+  const unsubscribe = ['seen', 'unseen'].map(id => subscribeAgentPresence(id, vi.fn()))
+  const stop = subscribeAgentPresenceRosters('fixture-owner')
+  try {
+    await vi.waitFor(() => expect(getAgentPresenceSnapshot('unseen')?.error).toBe('Agent presence is not viewable by current user'))
+    rpc.mockResolvedValueOnce(response({ unseen: snapshot('unseen') }))
+    announceRosterChanges('someone-else', [{ chatId: 'g-1', memberId: 'unseen', left: false }])
+    announceRosterChanges('fixture-owner', [{ chatId: 'g-1', memberId: 'unseen', left: true }, { chatId: 'g-1', memberId: 'seen', left: false }])
+    expect(rpc).toHaveBeenCalledTimes(1)
+    announceRosterChanges('fixture-owner', [{ chatId: 'g-1', memberId: 'unseen', left: false }])
+    await vi.waitFor(() => expect(getAgentPresenceSnapshot('unseen')).toMatchObject({ error: null, source: 'snapshot' }))
+    expect(rpc).toHaveBeenLastCalledWith('get_agent_presence_batch', { p_agent_user_ids: ['unseen'] })
+  } finally {
+    stop()
+    for (const off of unsubscribe) off()
+  }
 })
 
 it('settles one batched read per identity, retaining distinct errors and valid values', async () => {

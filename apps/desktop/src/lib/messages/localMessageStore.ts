@@ -17,7 +17,7 @@ const DB_NAME = 'gugu.messages.v1'
 const STORES = ['messages', 'ranges', 'tombstones', 'access', 'accounts', 'overlays'] as const
 const RETIRED_ACCOUNTS = 'retired_accounts'
 type StoreName = (typeof STORES)[number]
-type MessageRecord = { accountId: string; id: string; chatId: string; claimed: string | null; message: MessageItem }
+type MessageRecord = { accountId: string; id: string; chatId: string; message: MessageItem }
 type RangeRecord = { accountId: string; chatId: string; root: string; ranges: SeqRange[] }
 type TombstoneRecord = { accountId: string; chatId: string; messageId: string }
 type OverlayRecord = { accountId: string; chatId: string; messageId: string; agentSender: AgentSender }
@@ -99,13 +99,13 @@ class AccountRows {
       transaction: body => body(),
       row: id => {
         const found = this.messages.get(id)
-        return found && { message: found.message, claimedRevision: found.claimed }
+        return found && { message: found.message }
       },
-      putRow: (message, claimed) => {
+      putRow: (message) => {
         const ids = this.chat(message.chat_id)
         const previous = this.messages.get(message.id)
         if (previous && previous.chatId !== message.chat_id) this.byChat.get(previous.chatId)?.delete(message.id)
-        const value: MessageRecord = { accountId, id: message.id, chatId: message.chat_id, claimed, message }
+        const value: MessageRecord = { accountId, id: message.id, chatId: message.chat_id, message }
         this.messages.set(message.id, value)
         ids.add(message.id)
         record({ store: 'messages', put: value })

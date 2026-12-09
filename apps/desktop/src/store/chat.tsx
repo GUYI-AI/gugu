@@ -56,7 +56,7 @@ import {
 import { createSupabaseAccountRevisionSource } from '../lib/supabaseAccountRevisionSource'
 import { initializeAccountSync, resnapshotFromWholeList } from '../lib/account/accountWholeList'
 import { useAccountStartBeat, type RevisionRegistration } from './accountStartBeat'
-import { subscribeAgentPresenceChanges, subscribeAgentPresenceRevisions } from '../lib/agentPresenceStore'
+import { subscribeAgentPresenceChanges, subscribeAgentPresenceRosters } from '../lib/agentPresenceStore'
 import { sendAttachmentBatch } from '../components/chat/sendAttachmentBatch'
 import { i18n } from '../i18n'
 import { rendererLogger } from '../lib/log'
@@ -408,7 +408,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       // event 各自 `loadChats()`(整账号 8 波重拉),一条新消息就能打出 40 环串行(#5394)。
       chatProjection.attach(userId, subscribeAccountRevision),
       // 在线状态的属主是 agentPresenceStore,不是会话列表:**不同状态的两个属主**,不是一份状态两条路。
-      subscribeAgentPresenceRevisions(subscribeAccountRevision),
+      subscribeAgentPresenceRosters(userId),
       subscribeAgentPresenceChanges(userId),
       // Closed surfaces fetch on open; this owner prevents inbox blocking and shares dispatch with open listeners.
       subscribeAccountRevision('gugu_decision_event', () => loadChats({ acceptEmpty: true, throwOnError: true }), () => loadChats({ acceptEmpty: true, throwOnError: true })),

@@ -59,7 +59,7 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
   },
 }))
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: async () => undefined, initializeMessages: () => undefined, retireClosedMessageAccount: async () => undefined }))
-const { createChatProjection, toProjectionOperations } = await import('../../../../apps/desktop/src/lib/chatProjection')
+const { createChatProjection } = await import('../../../../apps/desktop/src/lib/chatProjection')
 
 const VIEWER = 'u-viewer'
 const PEER = 'u-peer'
@@ -154,24 +154,6 @@ describe('warm start adopts the stored list', () => {
     expect(wholeReads()).toBe(0)
   })
 
-  it('a stored conversation whose chat and seat an operation reads still gets its list line read (no partial row)', async () => {
-    rowsByKey.set('rpc:my_list', [{ chat: chatRow('g-1', 'group', '2026-11-01T00:00:00Z'), membership: seat('g-1', VIEWER), latest_seq: 1, head_seq: 1, first_unread: null, calls: 0, first_call: null,
-      preview: { chat_id: 'g-1', id: 'm-0', created_at: '2026-11-01T00:00:00Z', preview: 'stored line',
-        seq: 1, content_type: 'text', sender_user_id: PEER, client_message_id: 'm-0' } }])
-    const stored = await storedList()
-    const before = stored.rows.find(row => row.id === 'g-1')!
-    expect(before.last_message_preview).toBeTruthy()
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
-    await projection.hydrate('9', signal())
-    const rows = await projection.advance([
-      { revision: '10', event: 'chat_members_changed', chatId: 'g-1', entityId: null },
-      { revision: '11', event: 'chat_members_changed', chatId: 'g-1', entityId: VIEWER, own: true },
-    ], '11', signal())
-    expect(rows!.find(row => row.id === 'g-1')!.last_message_preview).toEqual(before.last_message_preview)
-    expect(calls.filter(call => call.key === 'rpc:my_list').flatMap(call => call.ids ?? [])).toContain('g-1')
-    expect(wholeReads()).toBe(0)
-  })
-
   it('a stored person is still read when an operation names them', async () => {
     const stored = await storedList()
     const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
@@ -191,15 +173,14 @@ describe('warm start adopts the stored list', () => {
       ? members.filter(row => row.chat_id !== 'g-1' || row.user_id !== VIEWER)
       : members.map(row => row.chat_id === 'g-1' && row.user_id === VIEWER
         ? { ...row, conversation_deleted_at: '2026-11-19T00:00:00Z' } : row))
-    // My own deletion reaches the list as a row read (`list removed` on user:, or the read once the channels are
-    // subscribed again after the app was closed); a removal by someone else still comes as a roster revision.
+    // My own deletion reaches the list as a row read (or the read once the channels are subscribed again after the app
+    // was closed); a removal by someone else as `list removed` on user:, with no read.
     const lines = rowsByKey.get('rpc:my_list') as Array<{ chat: { id: string }; membership: Record<string, unknown> }>
     rowsByKey.set('rpc:my_list', lines.map(line => line.chat.id === 'g-1'
       ? { ...line, membership: { ...line.membership, conversation_deleted_at: '2026-11-19T00:00:00Z' } } : line))
     const rows = kind === 'personal-delete'
       ? await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '10', signal())
-      : await projection.advance(toProjectionOperations([{ revision: '10', event: 'chat_members_changed',
-        payload: { chat_id: 'g-1', entity_id: VIEWER, tombstone: true, kind: 'roster' } }]), '10', signal())
+      : await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: false }], '10', signal())
     expect(rows!.map(row => row.id)).not.toContain('g-1')
     // Not listed any more, either way: my seat is gone (SPEC §2.1); the reason is the list event's, not the read's.
     expect(projection.isMembershipRevoked('g-1')).toBe(true)
@@ -402,7 +383,6 @@ describe('projection lifecycle and scheduler', () => {
     const rows = await projection.hydrate('5', signal())
     calls.length = 0
     const result = await projection.advance([
-      { revision: '6', event: 'chat_members_changed', chatId: 'g-1', entityId: VIEWER, own: true },
       { revision: '7', event: 'workspace_changed', chatId: 'd-1', entityId: PEER },
     ], '8', signal())
     expect(result).toBeNull()

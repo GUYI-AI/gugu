@@ -12,6 +12,7 @@ import { openImRepository, type AccountImRepository } from '../../../../apps/des
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { DevicesContext, type DevicesContextValue } from '../../../../apps/desktop/src/store/devicesContext'
 import type { AccountRevisionListener } from '../../../../apps/desktop/src/lib/accountRevisionCoordinator'
+import { announceRosterChanges } from '../../../../apps/desktop/src/lib/rosterChanges'
 import { presentationOfDisplayStatus } from '../../../support/agentDisplayStatusTestDouble'
 import { captureOpenedChats } from '../../../support/openedChats'
 import { InitialResizeObserver } from '../../../support/initialResizeObserver'
@@ -275,14 +276,10 @@ describe('ChatAreaPanel agent activity placement', () => {
     }
   })
 
-  it('re-reads topic settings for a source-group membership revision, ignoring other groups', async () => {
+  it('re-reads topic settings when my seat in the source group moves, ignoring other groups and other seats', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      let onChange: AccountRevisionListener = () => {}
-      const subscribeAccountRevision = (event: string | readonly string[], listener: AccountRevisionListener) => {
-        if (event === 'chat_members_changed') onChange = listener
-        return () => undefined
-      }
+      const subscribeAccountRevision = () => () => undefined
       await renderWithAppProviders(harness, createNode(ChatAreaPanel, {}), {
         auth: { id: 'viewer-1' },
         chat: { getImRepository: getImRepositoryMock, subscribeAccountRevision, setActiveChatId: vi.fn(), activeChatId: 'topic-1', activeChat: chat({ id: 'topic-1', kind: 'topic', source_chat_id: 'source-1' }), messages: [] },
@@ -290,17 +287,17 @@ describe('ChatAreaPanel agent activity placement', () => {
       const settings = vi.mocked(chatService.getGroupChatSettings)
       const before = settings.mock.calls.length
       await act(async () => {
-        onChange([{ revision: '1', event: 'chat_members_changed', payload: { chat_id: 'other-group', tombstone: false } }])
+        announceRosterChanges('viewer-1', [{ chatId: 'other-group', memberId: 'viewer-1', left: false }])
         await vi.advanceTimersByTimeAsync(350)
       })
       expect(settings).toHaveBeenCalledTimes(before)
       await act(async () => {
-        onChange([{ revision: 'other-reader', event: 'chat_members_changed', payload: { chat_id: 'source-1', user_id: 'another-user', tombstone: false, kind: 'own' } }])
+        announceRosterChanges('viewer-1', [{ chatId: 'source-1', memberId: 'another-user', left: false }])
         await vi.advanceTimersByTimeAsync(350)
       })
       expect(settings).toHaveBeenCalledTimes(before)
       await act(async () => {
-        onChange([{ revision: '2', event: 'chat_members_changed', payload: { chat_id: 'source-1', user_id: 'viewer-1', tombstone: false } }])
+        announceRosterChanges('viewer-1', [{ chatId: 'source-1', memberId: 'viewer-1', left: false }])
         await vi.advanceTimersByTimeAsync(350)
       })
       expect(settings).toHaveBeenCalledTimes(before + 1)
