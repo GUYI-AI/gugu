@@ -19,7 +19,6 @@ import {
 import { getPlugin } from '../agents/plugin-registry';
 import { forkRuntimes } from '../agents/fork-legs';
 import { buildSessionRow } from './build-session-row';
-import { admitBirthIdentity } from './session-birth-identity';
 import {
   composerPlatformModel,
   inheritSessionPlatformModel,
@@ -93,7 +92,7 @@ type AttachAgentToSessionParams = {
   initialQueue?: InitialQueuePrompt[];
   startupOrigin?: 'chat-page' | 'session-page';
   initialMessageId?: string;
-  /** #2599 the group it is born in, recorded on the row: where it lives, and what its first mint joins. */
+  /** #2599 the group it is born in, recorded on the row: where it lives. The caller bound its identity there first (bindBirthIdentity). */
   birthGroup?: BirthGroup;
   /** Session-graph spawn uses this to persist (and mount) the child before starting its provider asynchronously. */
   deferStart?: boolean;
@@ -139,13 +138,6 @@ export async function attachAgentToSession(
   // ❌ 不能写成 `composerPlatformModel(params) ?? 继承`:`??` 把「明确选了 harness」的 null 也当成
   // 空值,于是一个显式的 BYOK 选择会被源会话的平台记录顶掉。这里要分的正是 null 与 undefined。
   const agentDisplayName = await sessionNameFor(params.provider, params.agentDisplayName);
-  // Created in a chat: admitted there first, or the creation fails here with nothing written (session-birth-identity.ts).
-  if (params.birthGroup) {
-    await admitBirthIdentity({
-      sessionId: id, providerId: params.provider, projectId: params.projectId, workspaceId: params.workspaceId,
-      displayName: agentDisplayName, runtime: sessionRuntime, birthGroup: params.birthGroup,
-    });
-  }
   const composerChoice = composerPlatformModel(params);
   const derivedFromId = origin.kind === 'fork' ? origin.forkedFrom.sessionId : params.inheritPlatformModelFrom;
   if (composerChoice !== undefined) await recordSessionPlatformModel(id, composerChoice);

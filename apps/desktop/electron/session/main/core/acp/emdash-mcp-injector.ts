@@ -144,6 +144,8 @@ export interface EmdashSessionIdentity {
   chatId: string;
   agentIdentityFacts?: { specialFocus: string | null };
   chatContext?: SessionpageChatContext;
+  /** A creation in a chat: the chat's answer (ProvisionedSessionpageAgent `admission`). */
+  admission?: Promise<void>;
 }
 
 interface EmdashIdentityRequest {
@@ -156,7 +158,7 @@ interface EmdashIdentityRequest {
   lifecycle: 'fresh' | 'fork' | 'resume';
   /** The leg the identity serves; absent = the ACP start this hook was made for. A creation also binds a PTY session. */
   surface?: 'acp' | 'tui';
-  /** A creation in a chat, before its row exists: the identity is minted there and admitted, or this throws. */
+  /** A creation in a chat, before its row exists: the identity is minted and admitted there; its answer is `admission`. */
   birthGroup?: BirthGroup;
 }
 

@@ -648,9 +648,18 @@ async function createSessionSteps(
       //    (#6264 走查实测:侧栏一行灰字、红点,点不动)。改为照常进这条会话:第一句话在转录里,
       //    失败原因是其后的一行、可以再试一次(spec session-always-openable)。原因码记在这台机器上,
       //    另一台桌面、另一天打开它也看得到;日志只记固定原因码。
-      const launched = await launchCreatedSession({
-        sessionId, projectId, runtime, launchWorkspace: () => sessionService.provisionWorkspace(sessionId),
-      });
+      const [launched, admitted] = await Promise.all([
+        launchCreatedSession({
+          sessionId, projectId, runtime, launchWorkspace: () => sessionService.provisionWorkspace(sessionId),
+        }),
+        // Created in a chat: the engine starts while the chat answers; a refusal takes the creation back whole.
+        createSessionOps.creationAdmitted(prepared.data),
+      ]);
+      if (!admitted.success) {
+        const { withdrawRefusedCreation } = await import('@main/core/sessions/session-birth-identity');
+        await withdrawRefusedCreation(projectId, sessionId);
+        return failStart('create_task_failed', JSON.stringify(admitted.error), provider, requestedPlatform);
+      }
       if (!launched.ok) {
         const code = classifyCreateFailure(launched.code, launched.detail, { platformModel: requestedPlatform });
         logCreateFailure(code);
