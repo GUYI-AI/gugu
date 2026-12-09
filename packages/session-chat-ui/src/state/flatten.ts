@@ -115,6 +115,8 @@ export function flattenTier(
   // is already on screen.
   let lastDayKey = prevDayKey;
   let conversationOwner: string | undefined;
+  /** The paragraph being emitted (a conversation segment): every row it draws says so (render-verify). */
+  let paragraph: { id: string; open: boolean } | undefined;
   let activityEvent: AgentActivityEvent | undefined;
   // Incremental flattening carries the last utterance through the committed/live seam.
   let lastUtterance = previousRow?.conversationUtterance;
@@ -133,6 +135,7 @@ export function flattenTier(
     const activity = activityEvent ?? (ctx.agentConversation && item.kind === 'message' ? incomingActivity(item, ctx) : null);
     for (const unit of group) {
       if (owner) unit.conversationProcessOwner = owner;
+      if (paragraph) unit.rvParagraph = paragraph;
       if (activity) unit.activityEvent = activity;
       if (ctx.revealAllFolds && folds) unit.folds = folds;
       if (chrome) unit.chrome ??= chrome;
@@ -413,7 +416,7 @@ export function flattenTier(
             const id = `${block.id}:steps`;
             // The viewport is one row of the exchange its steps belong to: without their activity it would split the A2A fold
             // in two and stay open between the halves.
-            out.push({ id, itemId: id, groupId: id, groupRole: 'solo', gapBefore,
+            out.push({ id, itemId: id, groupId: id, groupRole: 'solo', gapBefore, ...(paragraph ? { rvParagraph: paragraph } : {}),
               kind: 'conversation-process-steps', data: { id, live: block.live, units },
               children: units, conversationProcessOwner: conversationOwner, conversationUtterance: conversationOwner,
               ...(units[0].activityEvent ? { activityEvent: units[0].activityEvent } : {}) });
@@ -422,8 +425,10 @@ export function flattenTier(
         };
         conversationOwner = output.reply ? `${block.id}:head` : block.id;
         resultOwner = conversationOwner;
+        paragraph = { id: block.id, open: block.live };
         emitBody();
         emitArtifacts();
+        paragraph = undefined;
         conversationOwner = undefined;
         activityEvent = undefined;
 
