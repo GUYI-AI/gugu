@@ -107,7 +107,11 @@ describe('the independent team destination', () => {
     const { harness } = await renderMe()
     try {
       await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
-      await clickElement([...document.querySelectorAll<HTMLElement>('.gg-me-row')].find(row => row.textContent === '团队')!)
+      const teamRow = [...document.querySelectorAll<HTMLElement>('.gg-me-row')].find(row => row.textContent === '团队')!
+      const contacts = byTestId(AUTOMATION_TEST_IDS.sidebarContactsNav)!
+      expect(teamRow.querySelector('svg')?.innerHTML).toBeTruthy()
+      expect(teamRow.querySelector('svg')?.innerHTML).not.toBe(contacts.querySelector('svg')?.innerHTML)
+      await clickElement(teamRow)
       await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
       await clickElement(byTestId('sidebar-usage')!)
       expect(events).toEqual([{ section: 'members' }, { section: 'usage' }])

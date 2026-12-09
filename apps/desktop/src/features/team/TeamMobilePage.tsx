@@ -109,10 +109,10 @@ export function TeamMobilePage() {
             description={admin ? member.email : member.gugu_number === null ? t('guguNumberUnassigned') : t('guguNumberValue', { number: member.gugu_number })}
             control={<>
               {member.role !== 'member' && <span className="gg-team-role">{teamRoleLabel(member.role, t)}</span>}
-              <span className="gg-team-member-usage">{member.cap_credits === null ? t('monthUsage', { used: formatCredits(member.used_credits) })
+              {admin && <span className="gg-team-member-usage">{member.cap_credits === null ? t('monthUsage', { used: formatCredits(member.used_credits) })
                 : t('monthRowUsage', { used: formatCredits(member.used_credits), cap: formatCredits(member.cap_credits) })}
                 {member.cap_credits !== null && <progress aria-label={t('memberUsage', { name: member.name })}
-                  value={creditUnits(member.cap_credits) === 0n ? 1 : Math.min(1, Number(member.used_credits) / Number(member.cap_credits))} max={1} />}</span>
+                  value={creditUnits(member.cap_credits) === 0n ? 1 : Math.min(1, Number(member.used_credits) / Number(member.cap_credits))} max={1} />}</span>}
               {admin && member.email && !bulk && menu({ ...member, state: 'active', email: member.email }, () => setEditing(targets([member])))}
             </>} />)
         : others[state].pages.flatMap(page => page.members).map(member => <SettingsRow key={member.id} className="gg-team-member"

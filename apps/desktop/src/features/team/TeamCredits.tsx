@@ -45,7 +45,7 @@ export function CapDialog({ targets, onClose, onSaved }: { targets: CapTarget[];
 }
 
 /** The drawer edits the existing cap command in place; no second cap API or conversion. */
-export function InlineCap({ target, editable, onSaved }: { target: CapTarget; editable: boolean; onSaved: () => Promise<void> }) {
+export function InlineCap({ target, onSaved }: { target: CapTarget; onSaved: () => Promise<void> }) {
   const { t } = useTranslation('team'), api = useTeamApi(), key = useTeamCommandKey()
   const [editing, setEditing] = useState(false), [amount, setAmount] = useState(target.cap_credits ?? '')
   const [unlimited, setUnlimited] = useState(target.cap_credits === null), [busy, setBusy] = useState(false), [error, setError] = useState('')
@@ -60,8 +60,7 @@ export function InlineCap({ target, editable, onSaved }: { target: CapTarget; ed
     finally { setBusy(false) }
   }
   return <div className="gg-team-inline-cap"><div className="gg-team-value-row"><span>{t('capAmount')}</span>
-    {!editing && (editable ? <Button variant="ghost" onClick={() => { setAmount(target.cap_credits ?? ''); setUnlimited(target.cap_credits === null); setError(''); setEditing(true) }}>{target.cap_credits === null ? t('usedUncapped') : formatCredits(target.cap_credits)}</Button>
-      : <strong>{target.cap_credits === null ? t('usedUncapped') : formatCredits(target.cap_credits)}</strong>)}
+    {!editing && <Button variant="ghost" onClick={() => { setAmount(target.cap_credits ?? ''); setUnlimited(target.cap_credits === null); setError(''); setEditing(true) }}>{target.cap_credits === null ? t('usedUncapped') : formatCredits(target.cap_credits)}</Button>}
     </div>{editing && <form onSubmit={event => { event.preventDefault(); void save() }}>
       <Field.Root><Field.Label>{t('capAmount')}</Field.Label><Field.Input autoFocus inputMode="decimal" value={amount} disabled={busy || unlimited} onChange={event => setAmount(event.target.value)} /></Field.Root>
       <div className="gg-team-checkbox-label"><TeamCheckbox checked={unlimited} onChange={setUnlimited} label={t('noCapSetting')} disabled={busy} /><span>{t('noCapSetting')}</span></div>

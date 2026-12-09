@@ -120,23 +120,23 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-panel-heading h2 { margin: 0; font-size: var(--font-title); font-weight: var(--font-weight-semibold); }
 .gg-team-page { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; padding-inline: 24px; }
 .gg-team-toolbar { display: flex; align-items: center; gap: 16px; padding: 8px 0 16px; flex-shrink: 0; }
-.gg-team-toolbar .gg-segtabs { flex: 1; min-width: 0; }
-.gg-team-toolbar .gg-segtab { flex: 1; justify-content: center; white-space: nowrap; padding-inline: 8px; }
-.gg-team-toolbar [data-slot=search-field], .gg-team-toolbar form { flex: 1; min-width: 0; }
-.gg-team-toolbar form input { width: 100%; }
+.gg-team-toolbar:has(> .gg-segtabs) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gg-team-toolbar > :is(.gg-segtabs, [data-slot=search-field], form) { flex: 1 1 0; min-width: 0; height: var(--control-h-lg); }
+.gg-team-toolbar .gg-segtab { flex: 1 1 0; min-width: 0; height: 100%; justify-content: center; white-space: nowrap; padding-inline: 8px; }
+.gg-team-toolbar form [data-slot=field], .gg-team-toolbar form input { width: 100%; height: 100%; }
+.gg-team-toolbar form input { min-height: 0; }
 .gg-team-toolbar h3, .gg-team-recent-topups h3 { margin: 0; font-size: var(--font-body); font-weight: var(--font-weight-medium); }
 .gg-team-bulk { display: flex; align-items: center; gap: 8px; padding-block: 4px 8px; }
-.gg-team-bulk span { flex: 1; }
+.gg-team-bulk > span { flex: 1; }
 .gg-team-page > .gg-team-error { margin: 0; padding-block: 8px; }
 .gg-team-table-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .gg-team-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--font-body); }
 .gg-team-table th { position: sticky; top: 0; z-index: 1; background: var(--card); color: var(--muted-fg); text-align: left; font-weight: var(--font-weight-regular); height: 36px; }
 .gg-team-table th, .gg-team-table td { padding: 8px; border: 0; border-bottom: 1px solid var(--border-color); }
 .gg-team-table td { height: 56px; }
-.gg-team-table .gg-team-usage-column { width: 180px; }
+.gg-team-table .gg-team-usage-column { width: 180px; text-align: right; }
 .gg-team-table .gg-team-role-column { width: 100px; }
 .gg-team-table .gg-team-select { width: 36px; padding-inline: 0; }
-.gg-team-table .gg-team-actions { width: 40px; padding-inline: 0; }
 .gg-team-table tr[tabindex] { cursor: pointer; }
 .gg-team-table tr[tabindex]:hover { background: var(--hover); }
 .gg-team-person { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -157,6 +157,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-usage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 24px 24px; }
 .gg-team-usage-scroll .gg-settings-surface { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 .gg-team-usage-scroll .na-stats { border-bottom: 1px solid var(--border-color); padding-bottom: 24px; }
+.gg-team-usage-scroll .na-stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .gg-team-usage-scroll .na-stat { padding: 0 16px; }
 .gg-team-usage-scroll .na-stat:first-child { padding-left: 0; }
 .gg-team-usage-scroll .na-icon-badge { display: none; }
@@ -176,5 +177,3 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
   .gg-team-toolbar { gap: 12px; }
   .gg-team-page { padding-inline: 16px; }
 }
-
-.gg-team-credit-summary:not([data-admin]) { grid-template-columns: minmax(0, 1fr); }

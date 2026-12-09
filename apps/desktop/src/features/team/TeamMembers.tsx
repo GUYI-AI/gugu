@@ -15,7 +15,7 @@ import type { TeamMember } from './types'
 
 export type TeamMemberCommand = 'email' | 'disable' | 'resend' | 'revoke'
 
-/** A member row's ⋯: what this administrator may do to this member, as one menu. Email, disable, resend and revoke open their dialogs. */
+/** A member row's desktop context menu or phone ⋯: one set of actions for this administrator. Email, disable, resend and revoke open their dialogs. */
 export function TeamMemberMenu({ member, onCap, onCommand, onChanged, onError, row }: {
   member: TeamMember; row?: ReactElement; onCap?: () => void; onCommand: (action: TeamMemberCommand) => void
   onChanged: () => Promise<void>; onError: (message: string) => void
