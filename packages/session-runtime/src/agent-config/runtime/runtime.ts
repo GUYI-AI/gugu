@@ -329,7 +329,7 @@ function recentUsage(force: boolean, cached: UsageReading | undefined) {
 }
 
 function keptAfterRefreshError(reading: SubscriptionUsageReading, previous: SubscriptionUsageReading | undefined) {
-  if (reading.kind === 'unavailable' && reading.reason === 'error' && previous?.kind === 'windows') {
+  if (reading.kind === 'unavailable' && reading.reason === 'error' && !reading.replacesPrevious && previous?.kind === 'windows') {
     return { ...previous, refreshError: reading.message ?? '额度刷新失败。' };
   }
 }

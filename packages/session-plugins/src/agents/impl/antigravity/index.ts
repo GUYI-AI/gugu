@@ -150,7 +150,7 @@ const plugin = definePlugin(
   {
     sessionBundle,
     // API Key 连接:agy 的「自定义 AI API 网关」,按进程选、不写托管根的 settings.json(见 ./api-key-connection.ts)。
-    // 「订阅」页(product spec):套餐读 `agy` 的 ACP 握手，用量直接问 agy `/usage` 背后的接口(见 ./cloud-quota.ts)。
+    // 「订阅」页(product spec):套餐读 `agy` 的 ACP 握手，用量读交互式 agy 交给 statusLine 的那份 JSON(见 ./status-line-quota.ts)。
     subscription: { kind: 'supported', usageRefresh: 'on-open' },
     vendorAccount: {
       kind: 'not-required',

@@ -28,7 +28,8 @@ async function readUsage(machine: string | null, providerId: string, force: bool
   if (!result.success) throw new Error(errorText(result.error), { cause: result.error });
   // A host that answers "could not read" (no windows, reason `error`) failed this read as a thrown failure does: the same
   // retry, the same failure said. Not signed in, not reported and the rest are answers, not failures.
-  if (result.data.kind === 'unavailable' && result.data.reason === 'error') throw new Error(errorText(result.data.message ?? ''), { cause: result.data.message ?? '' });
+  // One that refuses its figures (they may be another account's) is an answer: the last figures must not stay behind it.
+  if (result.data.kind === 'unavailable' && result.data.reason === 'error' && !result.data.replacesPrevious) throw new Error(errorText(result.data.message ?? ''), { cause: result.data.message ?? '' });
   return result.data;
 }
 

@@ -33,6 +33,7 @@ const UNAVAILABLE_COPY = {
   'custom-endpoint': 'subscriptions.unavailable.customEndpoint',
   'other-login': 'subscriptions.unavailable.otherLogin',
   'not-read-yet': 'subscriptions.unavailable.notReadYet',
+  'account-mismatch': 'subscriptions.unavailable.accountMismatch',
 } as const
 
 /**
@@ -57,6 +58,10 @@ function QuotaState({ loading, failed, reading }: { loading: boolean; failed: bo
   if (loading) return <QuotaLoading />
   const reason = reading?.kind === 'unavailable' ? reading.reason : null
   if (!failed && reason === 'not-reported') return null
+  // A reading that refused its figures (the account could not be tied to the row) says why, in the host's words.
+  if (!failed && reason === 'error' && reading?.kind === 'unavailable' && reading.replacesPrevious && reading.message) {
+    return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate('subscriptions.unavailable.error', { message: reading.message })}</span>
+  }
   if (failed || !reason || reason === 'error') return <span className="text-xs text-foreground-muted" data-testid="model-quota-failed">{translate('subscriptions.payer.unknown')}</span>
   return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate(UNAVAILABLE_COPY[reason])}</span>
 }
@@ -102,11 +107,17 @@ export function SubscriptionModelQuota({ machine, provider, connectionId, accoun
   </div>
   const details = <Tooltip.Portal><Tooltip.Positioner side="bottom" align="end" sideOffset={10} className="z-[var(--z-settings-modal)]">
       <Tooltip.Popup className="gg-model-quota-popup gg-model-quota-colors" data-usage-provider={provider}>
-        <div className="gg-model-quota-heading"><strong>{plan || brand}</strong><span>{account}</span></div>
+        <div className="gg-model-quota-heading"><strong>{plan || brand}</strong><span>{account ?? (reading?.kind === 'windows' ? reading.account : undefined)}</span></div>
         {updated && <div className="gg-model-quota-updated">{updated}</div>}
         {windows.map(window => <div className="gg-model-quota-detail-window" key={`${window.group ?? ''}:${window.windowMinutes}`}>
           <Meter window={window} grouped={provider === 'antigravity'} />
           {window.resetsAt !== undefined && Number.isFinite(window.resetsAt) && <div className="gg-model-quota-reset">{translate('subscriptions.resets', { time: date(window.resetsAt) })}</div>}
+        </div>)}
+        {reading?.kind === 'windows' && reading.notReported?.map(missing => <div className="gg-model-quota-detail-window" data-testid="model-quota-not-reported" key={`missing:${missing.group}:${missing.windowMinutes ?? ''}`}>
+          <div className="gg-model-quota-detail">
+            <span className="gg-model-quota-label">{windowLabel({ group: missing.group, windowMinutes: missing.windowMinutes, usedPercent: 0 }, translate)}</span>
+            <span className="gg-model-quota-value">{translate(missing.disabled ? 'subscriptions.quotaDisabled' : provider === 'antigravity' ? 'subscriptions.notReportedByGoogle' : 'subscriptions.unavailable.notReported')}</span>
+          </div>
         </div>)}
         {showsError && <div className="gg-model-quota-error">{translate('subscriptions.payer.unknown')}</div>}
         {reasonOfFailure && <div className="gg-model-quota-updated" data-testid="model-quota-failure-reason">{reasonOfFailure}</div>}

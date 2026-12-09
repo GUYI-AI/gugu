@@ -13,12 +13,12 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
-const control = vi.hoisted(() => ({ fiveHours: true, unavailable: false, monthOnly: false, reads: [] as string[] }))
+const control = vi.hoisted(() => ({ fiveHours: true, unavailable: false, monthOnly: false, reads: [] as string[], reading: null as unknown }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async () => ({
     readSubscriptionUsage: async ({ connectionId }: { connectionId: string }) => {
       control.reads.push(connectionId)
-      return { success: true, data: control.unavailable
+      return { success: true, data: control.reading ? control.reading : control.unavailable
         ? { kind: 'unavailable', reason: 'not-signed-in', readAt: 1_790_000_000_000 }
         : control.monthOnly ? { kind: 'windows', readAt: 1_790_000_000_000, windows: [{ windowMinutes: 43_200, usedPercent: 1 }] }
         : { kind: 'windows', readAt: 1_790_000_000_000, windows: [
@@ -33,7 +33,7 @@ let host: HTMLDivElement
 let root: Root
 beforeEach(async () => {
   queryClient.clear()
-  Object.assign(control, { fiveHours: true, unavailable: false, monthOnly: false, reads: [] })
+  Object.assign(control, { fiveHours: true, unavailable: false, monthOnly: false, reads: [], reading: null })
   await setLocalePreference('zh-CN')
   document.documentElement.dataset.theme = 'light'
   host = document.createElement('div')
@@ -42,9 +42,10 @@ beforeEach(async () => {
   root = createRoot(host)
 })
 afterEach(() => { root.unmount(); host.remove(); queryClient.clear(); delete document.documentElement.dataset.theme })
-function render(enabled = true, provider: 'claude' | 'codex' = 'claude') {
+function render(enabled = true, provider: 'claude' | 'codex' | 'antigravity' = 'claude', account: string | null = 'Test account', asRow = false) {
   root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
-    <div data-quota-mounted><SubscriptionModelQuota machine={null} provider={provider} connectionId="saved-account" account="Test account" enabled={enabled} /></div>
+    <div data-quota-mounted><SubscriptionModelQuota machine={null} provider={provider} connectionId="saved-account" account={account ?? undefined} enabled={enabled}>
+      {asRow ? (quota => <div data-row>{quota}</div>) : undefined}</SubscriptionModelQuota></div>
   </SessionLocalizationProvider></QueryClientProvider>)
 }
 
@@ -151,4 +152,30 @@ it('uses the shared silver palette with theme-specific visible boundaries', asyn
   expect(getComputedStyle(bar).getPropertyValue('--quota-edge')).toBe(getComputedStyle(document.documentElement).getPropertyValue('--usage-brand-codex-edgeLight').trim())
   document.documentElement.dataset.theme = 'dark'
   expect(getComputedStyle(bar).getPropertyValue('--quota-edge')).toBe(getComputedStyle(document.documentElement).getPropertyValue('--usage-brand-codex-edgeDark').trim())
+})
+
+it('lists an Antigravity group Google did not report, and a disabled window, without a figure', async () => {
+  control.reading = { kind: 'windows', readAt: 1_790_000_000_000, account: 'user@example.com', windows: [
+    { group: 'Gemini models', windowMinutes: 10_080, usedPercent: 100 },
+    { group: 'Claude and GPT models', windowMinutes: 300, usedPercent: 0 },
+  ], notReported: [{ group: 'Gemini models', windowMinutes: 300, disabled: true }, { group: 'Claude and GPT models', windowMinutes: 10_080 }] }
+  render(true, 'antigravity', null)
+  await until('the reported windows are shown', () => host.querySelectorAll('[role="meter"]').length === 2)
+  await userEvent.hover(page.getByTestId('model-quota-saved-account'))
+  const popup = () => document.querySelector<HTMLElement>('[data-slot="tooltip-popup"][data-open]')
+  await until('the quota details open on hover', () => popup() !== null)
+  const missing = Array.from(popup()!.querySelectorAll('[data-testid="model-quota-not-reported"]'), row => row.textContent)
+  expect(missing).toEqual([expect.stringContaining('已停用'), expect.stringContaining('谷歌未报告')])
+  expect(popup()!.querySelectorAll('[role="meter"]')).toHaveLength(2)
+  // The row named no account: the figures say whose they are.
+  expect(popup()!.textContent).toContain('user@example.com')
+})
+
+it('says why an Antigravity reading has no figures, instead of keeping the last ones', async () => {
+  control.reading = { kind: 'unavailable', reason: 'account-mismatch', readAt: 1_790_000_000_000, replacesPrevious: true }
+  // As the Settings row draws it: the row stays, its quota slot says why.
+  render(true, 'antigravity', 'Test account', true)
+  await until('the reason is shown', () => host.querySelector('[data-testid="model-quota-unavailable"]') !== null)
+  expect(host.textContent).toContain('额度属于另一个账号，不显示')
+  expect(host.querySelector('[role="meter"]')).toBeNull()
 })
