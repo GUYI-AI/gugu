@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
+import { ICON_BODIES, ICON_ATTRIBUTES } from '../../../../../../../packages/session-ui/src/icon-bodies'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
@@ -40,6 +41,9 @@ it.each([
   { name: 'phone-chat', phone: true, agent: false },
   { name: 'phone-agent', phone: true, agent: true },
 ])('$name: keeps the microphone in the attachment family and aligned with Send', async ({ name, phone, agent }) => {
+  // Non-composer consumers (for example Settings permissions) retain their Solar microphone.
+  expect(ICON_BODIES.Mic).toContain('M7 8a5 5 0 0 1 10 0v3a5 5 0 0 1-10 0z')
+  expect(ICON_ATTRIBUTES.Mic).toBeUndefined()
   await page.viewport(phone ? 390 : 1000, phone ? 844 : 600)
   await i18n.changeLanguage('zh-CN')
   document.documentElement.dataset.theme = 'light'
