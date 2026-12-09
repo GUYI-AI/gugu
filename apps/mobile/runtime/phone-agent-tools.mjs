@@ -3,7 +3,6 @@ import { stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 import { phoneFileSender } from './phone-agent-files.mjs'
 import { expressionBackendError } from '../../../packages/core/src/shared/ui/agentExpressionCompatibility.ts'
-import { AGENT_REACTION_DESCRIPTION, REACTION_EMOJIS, REACTION_MESSAGE_ADDRESS, readAgentReaction, reactionReceipt } from '../../../packages/core/src/shared/ui/agentReaction.ts'
 import { groupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 import { agentStickerRows, assertActiveStickerOwner, readAgentSticker, stickerNameForSend } from '../../../packages/core/src/shared/ui/agentStickerLibrary.ts'
@@ -122,28 +121,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     if (args.file_path !== undefined) return sendFile(args)
     return sendText(callId, args)
   }
-  const reactToMessage = async (callId, args) => {
-    const { messageId, emoji, on } = readAgentReaction(args)
-    const startedAt = job.startedAt ?? job.createdAt
-    if (typeof callId !== 'string' || !callId || typeof startedAt !== 'string') throw new Error('This reaction needs a recorded Agent job and tool invocation')
-    await authorize(job.usedGroups ?? [])
-    const id = await chatId(args.chat_id)
-    await authorize(job.usedGroups ?? [])
-    const data = await cloud.rpc('chat', 'set_agent_reaction_as', {
-      p_chat_id: id, p_message_id: messageId, p_agent_user_id: agent.agentUserId, p_emoji: emoji, p_on: on,
-      p_request_id: stableId('phone-message-reaction', agent.agentUserId, job.id, callId), p_started_at: startedAt,
-    }).catch(error => { throw expressionBackendError(error, 'set_agent_reaction_as') })
-    return toolResult({ status: 'confirmed', ...reactionReceipt(data, on) })
-  }
   return [
-    {
-      name: 'message_react', label: 'React to a message', description: AGENT_REACTION_DESCRIPTION,
-      parameters: { type: 'object', required: ['chat_id', 'reaction_to', 'emoji', 'on'], additionalProperties: false, properties: {
-        chat_id: { type: 'string' }, reaction_to: { type: 'string', pattern: REACTION_MESSAGE_ADDRESS.source },
-        emoji: { type: 'string', enum: REACTION_EMOJIS }, on: { type: 'boolean' },
-      } },
-      execute: reactToMessage,
-    },
     {
       name: 'sticker_catalog', label: 'Find saved stickers', description: 'List names in your owner’s saved sticker library, optionally filtered by name. Does not send or edit stickers.',
       parameters: { type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 64 } } },

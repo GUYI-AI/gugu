@@ -848,7 +848,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
       'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
-      'message_react', 'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
+      'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
       'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers', 'sticker_catalog',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
     ])
@@ -3006,7 +3006,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(2)
     expect(upgraded).toEqual({ messageId: String((h.calls.inserts[1][1] as Record<string, unknown>).id), alreadyThere: false, differs: false })
   })
-  test('installed expression RPCs fail explicitly on an older backend or ordinary DM without a substitute send', async () => {
+  test('sticker reuse fails explicitly on an older backend or ordinary DM without a substitute send', async () => {
     const h = harness(['agent-1', 'peer-1'])
     const chat_id = '00000000-0000-4000-8000-000000000001'
     const dm = '00000000-0000-4000-8000-000000000002'
@@ -3027,7 +3027,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     })
     h.deps.restRpc = async (name, body, profile) => {
       if (name === 'chat_facts' && body.p_chat_id === dm) return [{ id: dm, kind: 'dm', group_prompt: null }]
-      if (name !== 'sticker_reshare_as' && name !== 'set_agent_reaction_as') return ordinary(name, body, profile)
+      if (name !== 'sticker_reshare_as') return ordinary(name, body, profile)
       attempted.push(name)
       return restRpcImpl(TEST_CONTEXT, name, body, profile, async () => response(name))
     }
@@ -3044,30 +3044,30 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       return response('sticker_reshare_as')
     })
     const phoneFault = () => phone.rpc('chat', 'sticker_reshare_as', {}).catch((error: unknown) => error)
-    const react = () => client.callTool({ name: 'message_react', arguments: { chat_id, reaction_to: `msg:${source}`, emoji: '✅', on: true } })
     const reuse = (room = chat_id) => client.callTool({ name: 'message_send',
       arguments: { chat_id: room, reuse_sticker_from: `msg:${room === dm ? dmSource : source}`, text: 'Caption is not a substitute', to_user_ids: [] } })
     try {
-      const missingReaction = await react()
-      expect(missingReaction.isError).toBe(true)
-      expect(text(missingReaction)).toMatch(/Agent reactions are unavailable.*No reaction was added or removed/)
       const missingReuse = await reuse()
       expect(missingReuse.isError).toBe(true)
       expect(text(missingReuse)).toMatch(/Agent sticker reuse is unavailable.*No sticker or plain message was sent/)
       expect(text(await reuse(dm))).toMatch(/same ordinary group/)
-      reportedFunction = 'set_agent_reaction_as_v2'
-      const otherFailure = await react()
-      expect(text(otherFailure)).toContain('set_agent_reaction_as_v2')
-      expect(text(otherFailure)).not.toContain('reactions are unavailable')
+      reportedFunction = 'sticker_reshare_as_v2'
+      const otherFailure = await reuse()
+      expect(otherFailure.isError).toBe(true)
+      expect(text(otherFailure)).toContain('sticker_reshare_as_v2')
+      expect(text(otherFailure)).not.toContain('sticker reuse is unavailable')
       reportedFunction = ''
-      for (const alternative of [{ status: 404 }, { status: 404, code: 'PGRST205' }, { status: 500, code: 'PGRST202' }]) {
+      for (const alternative of [{ status: 404 }, { status: 404, code: 'PGRST205' }]) {
         code = alternative.code
         status = alternative.status
-        const original = await react()
+        const original = await reuse()
         expect(original.isError).toBe(true)
-        expect(text(original)).toContain(`command RPC HTTP ${status}: ${missing('set_agent_reaction_as')}`)
-        expect(text(original)).not.toContain('reactions are unavailable')
+        expect(text(original)).toContain(`command RPC HTTP ${status}: ${missing('sticker_reshare_as')}`)
+        expect(text(original)).not.toContain('sticker reuse is unavailable')
       }
+      status = 500
+      code = 'PGRST202'
+      expect(JSON.parse(text(await reuse()))).toMatchObject({ status: 'uncertain' })
       status = 404
       const genuinePhoneFault = await phoneFault()
       expect(genuinePhoneFault).toHaveProperty('expressionRpcFault', { status: 404, code: 'PGRST202',
@@ -3079,49 +3079,10 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       const unrelatedPhoneFault = await phoneFault()
       expect(unrelatedPhoneFault).toBeInstanceOf(Error)
       expect(expressionBackendError(unrelatedPhoneFault, 'sticker_reshare_as')).toBe(unrelatedPhoneFault)
-      expect(attempted).toEqual(['set_agent_reaction_as', 'sticker_reshare_as', ...Array(4).fill('set_agent_reaction_as')])
+      expect(attempted).toEqual(Array(7).fill('sticker_reshare_as'))
       expect(h.calls.inserts).toHaveLength(0)
       expect(h.attachmentRequests).toHaveLength(0)
     } finally { await Promise.all([client.close(), phone.close()]) }
-  })
-
-  test('Agent reaction writes only canonical desired-state RPC; ambiguous ACK returns an exact retry', async () => {
-    const h = harness(['agent-1'])
-    const chat_id = '00000000-0000-4000-8000-000000000001'
-    const reaction_to = 'msg:10000000-0000-4000-8000-000000000001'
-    const posts: Array<Record<string, unknown>> = []
-    const tries = new Map<unknown, boolean>()
-    let on = false
-    const ordinary = h.deps.restRpc
-    h.deps.restRpc = async (name, payload, profile) => {
-      if (name !== 'set_agent_reaction_as') return ordinary(name, payload, profile)
-      posts.push(payload)
-      expect(payload).toMatchObject({ p_chat_id: chat_id, p_message_id: reaction_to.slice(4), p_agent_user_id: 'agent-1', p_emoji: '✅' })
-      if (tries.has(payload.p_request_id)) return { requested_on: payload.p_on, changed: tries.get(payload.p_request_id), replayed: true }
-      const desired = payload.p_on === true
-      tries.set(payload.p_request_id, desired !== on)
-      on = desired
-      if (posts.length === 1) throw new TypeError('TCP connection reset after commit')
-      return { requested_on: payload.p_on, changed: tries.get(payload.p_request_id), replayed: false }
-    }
-    const client = await connect(h.deps)
-    const react = (value: Record<string, unknown>) => client.callTool({ name: 'message_react', arguments: { chat_id, reaction_to, emoji: '✅', ...value } })
-    try {
-      const unknown = JSON.parse(text(await react({ on: true })))
-      expect(unknown).toMatchObject({ status: 'unconfirmed', operation: { id: expect.any(String), started_at: expect.any(String) } })
-      expect(posts).toHaveLength(1)
-      expect(on).toBe(true)
-      expect(JSON.parse(text(await react({ on: false })))).toMatchObject({ status: 'confirmed', requested_on: false, changed: true })
-      expect(JSON.parse(text(await react({ on: true, operation: unknown.operation })))).toMatchObject({ requested_on: true, replayed: true })
-      expect(posts[2]).toEqual(posts[0])
-      expect(on).toBe(false)
-      expect((await react({ on: true, reaction_to: '#12' })).isError).toBe(true)
-      expect((await react({ on: true, emoji: '🦄' })).isError).toBe(true)
-      expect((await react({ on: true, recipient: 'nobody' })).isError).toBe(true)
-      expect(posts).toHaveLength(3)
-      expect(h.calls.inserts).toHaveLength(0)
-      expect(h.calls.uploads).toHaveLength(0)
-    } finally { await client.close() }
   })
 
   test('retired built-in sticker requests cannot fall back to a send', async () => {
@@ -3978,7 +3939,7 @@ describe('MCP 工具对外声明的入参 schema', () => {
     const client = new Client({ name: 'schema-probe', version: '1' })
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
     const { tools } = await client.listTools()
-    for (const name of ['message_send', 'message_history', 'message_members', 'message_react', 'message_rules', 'message_send']) {
+    for (const name of ['message_send', 'message_history', 'message_members', 'message_rules']) {
       const tool = tools.find((candidate) => candidate.name === name)
       expect(tool, `${name} 在工具表里`).toBeTruthy()
       expect(toolRequiresChatId(tool?.inputSchema as Record<string, unknown>), name).toBe(true)
@@ -4494,7 +4455,7 @@ describe('write tools refuse unknown keys (#6840)', () => {
     // folder's file by path (owner 11-26); renaming and moving live in the folder App.
     // One registered writer covers the webhook lifecycle; expert_save and expert_use write an account's experts;
     // generate_image spends the account's credits, as generate_video does.
-    expect(writers).toHaveLength(27)
+    expect(writers).toHaveLength(26)
     for (const name of writers) {
       expect(tools.find((tool) => tool.name === name)?.inputSchema, name).toMatchObject({ additionalProperties: false })
     }

@@ -14,7 +14,7 @@ export const CORE_TOOL_RISKS: Readonly<Record<string, ToolRisk>> = {
     widget_get expert_list expert_get sticker_catalog`),
   ...entries('write', 'medium', `profile_update expert_save expert_use schedule_cancel schedule_create
     session_close_tab session_open_in_tab session_set_parent session_stop group_avatar_set group_leave
-    group_announcement_delete group_announcement_post group_announcement_update topic_delete message_react`),
+    group_announcement_delete group_announcement_post group_announcement_update topic_delete`),
   ...entries('send', 'medium', `message_send file_put session_message widget_send session_ask_user`),
   ...entries('execute', 'high', `app_check app_create app_pack session_spawn`),
   ...entries('owner', 'high', `message_send_as_owner`),
