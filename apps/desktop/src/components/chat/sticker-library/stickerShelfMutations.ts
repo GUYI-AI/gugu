@@ -1,22 +1,11 @@
 import { i18n } from '@/i18n'
 import { notify } from '@/lib/notices'
 import { prepareSticker, safeStickerName, StickerShelfError } from '@/lib/stickers/customStickerImage'
-import { StickerLibraryError, stickerLibraryFault, type StickerLibraryItem } from '@/lib/stickers/stickerLibraryModels'
-import { reconcileStickerImport, removeSticker, stageStickerFile, stickerOwnerSignal, updateSticker, uploadStickerBatch, type StickerUpload } from '@/lib/stickers/stickerLibraryRepository'
+import { stickerLibraryFault, type StickerLibraryItem } from '@/lib/stickers/stickerLibraryModels'
+import { removeSticker, stageStickerFile, stickerOwnerSignal, updateSticker, writeOneSticker } from '@/lib/stickers/stickerLibraryRepository'
 
 const text = (key: string) => i18n.t(key, { ns: 'stickerLibrary' })
 function restoredNotice(key: string, success: boolean) { notify({ title: text(key), tier: success ? 'success' : 'warning' }) }
-
-export async function writeOneSticker(owner: string, sticker: StickerUpload, signal: AbortSignal) {
-  const [receipt] = await uploadStickerBatch(owner, [sticker], signal).catch(async error => {
-    if (stickerLibraryFault(error) !== 'uncertain') throw error
-    const receipts = await reconcileStickerImport(owner, [sticker.id], signal)
-    if (!receipts.length) throw error
-    return receipts
-  })
-  if (!receipt) throw new StickerLibraryError('uncertain')
-  return receipt
-}
 
 export async function savePickedSticker(owner: string, file: File) {
   const signal = stickerOwnerSignal(owner)

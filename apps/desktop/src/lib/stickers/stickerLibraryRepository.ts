@@ -5,7 +5,7 @@ import { getRendererAccessToken, getRendererSession, observeRendererSession } fr
 import { identityDb } from '../supabase'
 import { safeStickerName, type PreparedSticker } from './customStickerImage'
 import {
-  STICKER_RPC_BATCH, StickerLibraryError, type StickerLibraryCursor, type StickerLibraryFilter,
+  STICKER_RPC_BATCH, StickerLibraryError, stickerLibraryFault, type StickerLibraryCursor, type StickerLibraryFilter,
   type StickerLibraryItem, type StickerMeta, type StickerMutationResult,
 } from './stickerLibraryModels'
 import { parseStickerFile, parseStickerOverview, parseStickerPage, parseStickerReceipts, parseStickerUpload, stickerBase64 } from './stickerLibraryWire'
@@ -92,6 +92,17 @@ export async function uploadStickerBatch(owner: string, items: StickerUpload[], 
 
 export async function reconcileStickerImport(owner: string, ids: string[], local?: AbortSignal) {
   return parseStickerReceipts(await rpc(identityDb.rpc('check_my_sticker_imports', { p_ids: ids }), stickerOwnerSignal(owner, local)), ids)
+}
+
+export async function writeOneSticker(owner: string, sticker: StickerUpload, signal: AbortSignal) {
+  const [receipt] = await uploadStickerBatch(owner, [sticker], signal).catch(async error => {
+    if (stickerLibraryFault(error) !== 'uncertain') throw error
+    const receipts = await reconcileStickerImport(owner, [sticker.id], signal)
+    if (!receipts.length) throw error
+    return receipts
+  })
+  if (!receipt) throw new StickerLibraryError('uncertain')
+  return receipt
 }
 
 async function mutate(query: WriteQuery, owner: string, local?: AbortSignal): Promise<StickerMutationResult> {

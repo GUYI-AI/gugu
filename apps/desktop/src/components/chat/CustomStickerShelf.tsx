@@ -42,11 +42,7 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { st
       setFeed(prev => {
         const next = cursor ? prev.items : recent?.items ?? []
         const seen = new Set(next.map(x => x.id))
-        // A row's pixels do not change in place. Keep the derivative object through metadata/page refreshes.
-        const thumbnails = cursor ? null : new Map(prev.items.map(item => [item.id, item.thumbnail]))
-        const items = [...next, ...page.items.filter(x => !seen.has(x.id))]
-        return { items: thumbnails ? items.map(item => ({ ...item, thumbnail: thumbnails.get(item.id) ?? item.thumbnail })) : items,
-          loading: false, cursor: page.next }
+        return { items: [...next, ...page.items.filter(x => !seen.has(x.id))], loading: false, cursor: page.next }
       })
     } catch (error) { if (!signal.aborted) setFeed(v => ({ ...v, error: stickerLibraryFault(error), loading: false })) }
     finally { if (active.current === controller) active.current = undefined }

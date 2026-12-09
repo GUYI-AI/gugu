@@ -3,7 +3,7 @@ import { i18n } from '@/i18n'
 import { notify } from '@/lib/notices'
 import { prepareSticker, StickerShelfError } from '@/lib/stickers/customStickerImage'
 import { stickerLibraryFault, type ChatStickerAnchor } from '@/lib/stickers/stickerLibraryModels'
-import { reconcileStickerImport, removeSticker, stickerOverview, stickerOwnerSignal, uploadStickerBatch } from '@/lib/stickers/stickerLibraryRepository'
+import { removeSticker, stickerOverview, stickerOwnerSignal, writeOneSticker } from '@/lib/stickers/stickerLibraryRepository'
 import { readStickerSource, recheckStickerSource } from '@/lib/stickers/stickerSourceRepository'
 import './stickerLibraryCatalog'
 
@@ -22,16 +22,10 @@ export async function saveMessageSticker(owner: string, anchor: ChatStickerAncho
     const prepared = await prepareSticker(file)
     await recheckStickerSource(owner, anchor, media, stamp, signal)
     const id = crypto.randomUUID()
-    const [receipt] = await uploadStickerBatch(owner, [{ ...prepared, id, tags: [], collectionId: null }], signal)
-      .catch(async error => {
-        if (stickerLibraryFault(error) !== 'uncertain') throw error
-        const recovered = await reconcileStickerImport(owner, [id], signal)
-        if (!recovered.length) throw error
-        return recovered
-      })
+    const receipt = await writeOneSticker(owner, { ...prepared, id, tags: [], collectionId: null }, signal)
     signal.throwIfAborted()
-    if (receipt?.status !== 'imported') {
-      notify({ title: words(receipt?.status === 'duplicate' ? 'alreadySaved' : receipt?.status === 'full' ? 'mutations.full' : 'mutations.invalid'), tier: 'info' })
+    if (receipt.status !== 'imported') {
+      notify({ title: words(receipt.status === 'duplicate' ? 'alreadySaved' : receipt.status === 'full' ? 'mutations.full' : 'mutations.invalid'), tier: 'info' })
       return
     }
     notify({ title: words('saved'), tier: 'success', duration: 10000,

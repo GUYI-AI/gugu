@@ -65,6 +65,21 @@ it('inserts a searched emoji at the caret; only submitting the draft sends it', 
   expect(send.mock.calls[0][0]).toBe('A❤️❤️ B')
 })
 
+it('keeps recent Unicode picks separate from All on reopen', async () => {
+  mount({ currentUserId: 'emoji-history-owner', chatId: 'emoji-history-chat' })
+  await trigger().click()
+  await expect.element(dialog().getByRole('heading', { name: 'Recent' })).toBeVisible()
+  await expect.element(dialog().getByRole('heading', { name: 'All', exact: true })).toBeVisible()
+  await dialog().getByRole('searchbox').fill('love')
+  await dialog().getByRole('button', { name: 'Add Love to draft', exact: true }).click()
+  await expect.element(dialog()).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await trigger().click()
+  const recent = dialog().getByRole('region', { name: 'Recent' })
+  await expect.element(recent.getByRole('button', { name: 'Add Love to draft', exact: true })).toBeVisible()
+  expect(send).not.toHaveBeenCalled()
+})
+
 it('sends the saved image on first click without sending, clearing or attaching the existing text draft', async () => {
   mount({ chatId: 'sticker-one-tap', currentUserId: 'owner', isGroupChat: true, onSendAttachments: attach,
     personalStickerShelf: true, whisperTarget: { userId: 'peer', displayName: 'Peer' } })
@@ -176,4 +191,16 @@ it('finds precise Emoji aliases in the phone group composer but only stages a Un
   await until('Emoji is only in the editor', () => editor().element().textContent === '😅')
   expect(send).not.toHaveBeenCalled()
   expect(attach).not.toHaveBeenCalled()
+})
+
+it('uses the full Chinese label for the phone sheet and screen-reader search', async () => {
+  await page.viewport(390, 844)
+  setLocalePreference('zh-CN')
+  document.documentElement.setAttribute('data-phone-shell', '')
+  mount({ onSendAttachments: attach, personalStickerShelf: true })
+  await page.getByTestId('chat-composer-attach-menu').click()
+  await page.getByTestId('chat-composer-attach-expressions').click()
+  const sheet = page.getByRole('dialog', { name: '表情与表情包', exact: true })
+  await expect.element(sheet).toBeVisible()
+  await expect.element(sheet.getByRole('searchbox', { name: '搜索表情或表情包', exact: true })).toBeVisible()
 })

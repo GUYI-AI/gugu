@@ -12,11 +12,11 @@ type Tiles = { items: readonly StickerLibraryItem[]; disabled: boolean; more: bo
 
 /** Lifetime is the open, owner-scoped library, not a process cache. Only a visible thumbnail is decoded.
  * Sharing bitmap promises also deduplicates StrictMode replay and fast scroll-out/scroll-in. */
-function Thumbnail({ file, cache }: { file: Blob; cache: StickerThumbnailCache }) {
+function Thumbnail({ id, file, cache }: { id: string; file: Blob; cache: StickerThumbnailCache }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [unavailable, setUnavailable] = useState(false)
   useEffect(() => {
-    const holder = cache.acquire(file)
+    const holder = cache.acquire(id, file)
     let live = true, timer: ReturnType<typeof setTimeout> | undefined
     const stop = () => clearTimeout(timer)
     void holder.frames.then(frames => {
@@ -41,7 +41,7 @@ function Thumbnail({ file, cache }: { file: Blob; cache: StickerThumbnailCache }
       live = false; stop(); holder.release()
       if (onVisibility) document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [file, cache])
+  }, [id, file, cache])
   return unavailable ? <span aria-hidden>□</span> : <canvas ref={canvas} width={96} height={96} aria-hidden className="aspect-square w-4/5 object-contain" />
 }
 
@@ -105,7 +105,7 @@ export function StickerWindow({ items, disabled, more, loading, addLabel, sendLa
               const value = String(new FormData(e.currentTarget).get('name') ?? '').trim()
               if (value && !disabled) rename?.(item, value)
             }}>
-            <Thumbnail file={item.thumbnail} cache={cache} />
+            <Thumbnail id={item.id} file={item.thumbnail} cache={cache} />
             <input autoFocus name="name" aria-label={renameLabel} defaultValue={item.name} maxLength={64} required
               onFocus={e => e.currentTarget.select()} onKeyDown={e => {
                 if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); closeRename?.() }
@@ -119,7 +119,7 @@ export function StickerWindow({ items, disabled, more, loading, addLabel, sendLa
             onContextMenu={item ? e => { e.preventDefault(); e.stopPropagation(); if (!disabled) manage(item, e.clientX, e.clientY) } : undefined}
             className="m-0.5 flex min-w-0 items-center justify-center rounded-[var(--radius-control)] hover:bg-[var(--hover)] focus-visible:outline-2"
             style={{ height: ROW - 4 }}>
-            {item ? <Thumbnail file={item.thumbnail} cache={cache} /> : <Plus aria-hidden />}
+            {item ? <Thumbnail id={item.id} file={item.thumbnail} cache={cache} /> : <Plus aria-hidden />}
           </button>
         })}
       </div>

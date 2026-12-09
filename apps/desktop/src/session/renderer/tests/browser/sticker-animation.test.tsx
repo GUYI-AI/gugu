@@ -37,7 +37,8 @@ it('an animated tile plays only while in view; scrolling back reuses its decoded
     tags: [], favorite: false, collectionId: null, lastPickedAt: null, addedAt: '', revision: 1 }))
   const host = document.body.appendChild(document.createElement('div')); host.style.width = '400px'; const root = createRoot(host)
   try {
-    root.render(<StickerWindow items={items} loading={false} more={false} disabled={false} loadMore={() => {}} addLabel="Stickers" sendLabel={n => n} send={() => {}} manage={() => {}} />)
+    const show = (rows: typeof items) => root.render(<StickerWindow items={rows} loading={false} more={false} disabled={false} loadMore={() => {}} addLabel="Stickers" sendLabel={n => n} send={() => {}} manage={() => {}} />)
+    show(items)
     await until('the visible animation has two frames', () => decode.mock.calls.length === 2)
     const port = host.querySelector<HTMLElement>('[data-sticker-window]')!
     const ct = host.querySelector<HTMLCanvasElement>('[data-tile="0"] canvas')!.getContext('2d')
@@ -48,6 +49,8 @@ it('an animated tile plays only while in view; scrolling back reuses its decoded
     const before = count()
     await new Promise(r => setTimeout(r, 350))
     expect(count()).toBe(before)
+    // A refetched page returns a different Blob for the same immutable sticker ID.
+    show([{ ...items[0]!, thumbnail: new Blob([thumbnail], { type: thumbnail.type }) }, ...items.slice(1)])
     port.scrollTop = 0
     await until('scrolling back draws frames again', () => !!host.querySelector<HTMLCanvasElement>('[data-tile="0"] canvas')?.getContext('2d')?.getImageData(47,47,1,1).data[3])
     expect(decode).toHaveBeenCalledTimes(2)
