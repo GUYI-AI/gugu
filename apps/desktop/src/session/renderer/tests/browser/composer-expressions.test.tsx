@@ -4,6 +4,8 @@ import { page, userEvent } from 'vitest/browser'
 import { ChatMessageComposer, type ChatMessageComposerProps } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { pressBack } from '@/components/ui/sheetStack'
+import { getRendererSession, publishRendererSession } from '@/lib/sessionPublication'
+import type { Session } from '@supabase/supabase-js'
 import '@/i18n/registerMessagingCatalog'
 import '@renderer/index.css'
 import '@/styles/tokens.css'
@@ -24,6 +26,9 @@ const editor = () => page.getByTestId('chat-composer')
 const dialog = () => page.getByRole('dialog', { name: 'Emoji & stickers' })
 const submit = () => page.getByRole('button', { name: 'Send message', exact: true })
 function mount(props: Partial<ChatMessageComposerProps> = {}) {
+  const owner = props.currentUserId === undefined ? 'expressions-owner' : props.currentUserId
+  if (owner !== getRendererSession()?.user.id) publishRendererSession(owner ? 'SIGNED_IN' : 'SIGNED_OUT',
+    owner ? { user: { id: owner }, access_token: 'fixture-only' } as Session : null)
   root.render(<LocalizationProvider>
     <ChatMessageComposer chatId="expressions-test" currentUserId="expressions-owner" onSend={send} {...props} />
   </LocalizationProvider>)
@@ -42,7 +47,7 @@ beforeEach(async () => {
   picked.mockResolvedValue(undefined)
   vi.clearAllMocks()
 })
-afterEach(() => { root.unmount(); host.remove(); document.documentElement.removeAttribute('data-phone-shell') })
+afterEach(() => { root.unmount(); host.remove(); publishRendererSession('SIGNED_OUT', null); document.documentElement.removeAttribute('data-phone-shell') })
 
 it('inserts a searched emoji at the caret; only submitting the draft sends it', async () => {
   mount()

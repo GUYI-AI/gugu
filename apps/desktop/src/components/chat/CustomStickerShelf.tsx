@@ -32,8 +32,10 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { st
   const recent = useReplica(stickerLibraryPage, query ? null : [userId, 'recent', '', null])
   const loading = gallery.first.state === 'unknown' || gallery.loadingMore || (!query && recent.state === 'unknown')
   const failed = [gallery.first, gallery.moreFailed, recent].find(reading => reading && reading.state !== 'unknown' && reading.error)
-  const items = [...new Map([...recent.state === 'value' ? recent.value.items : [], ...gallery.pages.flatMap(page => page.items)]
-    .map(row => [row.id, row] as const)).values()]
+  const ordered = new Map<string, StickerLibraryItem>()
+  if (recent.state === 'value') for (const item of recent.value.items) ordered.set(item.id, item)
+  for (const page of gallery.pages) for (const item of page.items) ordered.set(item.id, item)
+  const items = [...ordered.values()]
   const refresh = () => refreshStickerLibrary(userId)
   const send = (item: StickerLibraryItem) => void action.run(async signal => {
     signal.throwIfAborted()
