@@ -605,7 +605,7 @@ test('unsubscribing before native registration finishes does not start a disk re
   expect(fixture.heard).toEqual([])
 }), 12_000)
 
-test('does not read a parked file on the watch acknowledgement, but reads it when shown again', () => watchedCode('parked-watch.py', async fixture => {
+test('rereads a parked file on the watch acknowledgement without changing the visible file', () => watchedCode('parked-watch.py', async fixture => {
   await fixture.started
   await until('the watched file has a view to park', () => visibleText() === 'initial = 1')
   await fixture.writeAndObserve('new = 2')
@@ -614,11 +614,11 @@ test('does not read a parked file on the watch acknowledgement, but reads it whe
   fixture.start.resolve()
   await fixture.ready
   await fixture.acknowledgeRegistration()
-  expect(fixture.read).toHaveBeenCalledOnce()
+  await until('the parked file rereads on watch acknowledgement', () => fixture.read.mock.calls.length, count => count === 2)
   expect(fixture.heard).toEqual([])
   expect(visibleText()).toBe(file.text)
   fixture.open()
-  await until('the returned file catches up', visibleText, text => text === 'new = 2')
+  await until('the returned file shows the new text', visibleText, text => text === 'new = 2')
   expect(fixture.read).toHaveBeenCalledTimes(2)
 }), 12_000)
 
