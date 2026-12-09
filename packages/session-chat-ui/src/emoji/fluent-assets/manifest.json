@@ -557,6 +557,19 @@
     {
       "unicode": "🚀",
       "key": "1f680"
+    },
+    {
+      "unicode": "🥲",
+      "key": "1f972"
+    },
+    {
+      "unicode": "⏳",
+      "key": "23f3"
+    },
+    {
+      "unicode": "❓",
+      "key": "2753",
+      "animated": false
     }
   ]
 }
