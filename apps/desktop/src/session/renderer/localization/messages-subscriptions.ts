@@ -97,6 +97,9 @@ export const enUSSubscriptionMessages = {
   'subscriptions.unavailable.notReadYet':
     'Not checked yet. The vendor limits how often this can be checked, so it is only checked when you click “Check now”.',
   'subscriptions.unavailable.error': 'Could not read usage: {message}',
+  'subscriptions.unavailable.accountMismatch': 'The quota belongs to another account; not shown',
+  'subscriptions.notReportedByGoogle': 'Not reported by Google',
+  'subscriptions.quotaDisabled': 'Disabled',
 } as const;
 
 export const zhCNSubscriptionMessages: Record<keyof typeof enUSSubscriptionMessages, string> = {
@@ -194,4 +197,7 @@ export const zhCNSubscriptionMessages: Record<keyof typeof enUSSubscriptionMessa
   'subscriptions.unavailable.otherLogin': '使用其他账号登录，需授权后查看',
   'subscriptions.unavailable.notReadYet': '尚未查询。厂商限制查询频率，请点击「立即查询」',
   'subscriptions.unavailable.error': '读取失败：{message}',
+  'subscriptions.unavailable.accountMismatch': '额度属于另一个账号，不显示',
+  'subscriptions.notReportedByGoogle': '谷歌未报告',
+  'subscriptions.quotaDisabled': '已停用',
 };
