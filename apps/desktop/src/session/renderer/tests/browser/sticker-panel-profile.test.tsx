@@ -16,7 +16,14 @@ import '@/styles/tokens.css'
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
 vi.mock('@/lib/supabase', async original => ({
-  ...(await original<object>()), identityDb: { rpc: (op: string, args: Record<string, unknown>) => ({ abortSignal: () => rpc(op, args) }) },
+  ...(await original<object>()), identityDb: {
+    rpc: (op: string, args: Record<string, unknown>) => ({ abortSignal: () => rpc(op, args) }),
+    from: (table: string) => {
+      if (table !== 'user_settings') throw Error('Unexpected synthetic table: ' + table)
+      const reader = { select: () => reader, eq: () => reader, maybeSingle: async () => ({ data: null, error: null }) }
+      return reader
+    },
+  },
 }))
 const frame = () => new Promise<number>(r => requestAnimationFrame(r))
 async function until<T>(f: () => T | null | false | undefined) {

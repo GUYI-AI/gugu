@@ -15,7 +15,7 @@ vi.mock('@/lib/stickers/stickerWriteTransport', () => ({ stickerWriteDb: {
 } }))
 vi.mock('@/lib/files/imagePreview', () => ({
   imageSize: async () => ({ width: 1, height: 1 }),
-  scaleImage: async (blob: Blob) => ({ blob, width: 1, height: 1 }),
+  scaleBitmap: async () => ({ blob: file, width: 1, height: 1 }),
 }))
 const owner = (id: string | null) => publishRendererSession(id ? 'SIGNED_IN' : 'SIGNED_OUT', id ? { user: { id }, access_token: 'fixture-only' } as Session : null)
 const id = '00113344-5566-4777-8888-9999aaaabbbb'
@@ -28,8 +28,11 @@ const file = new File([Buffer.from(png, 'base64')], 'cat.png', { type: 'image/pn
 const filter = { view: 'favorite', collectionId: null, query: '猫' } as const
 const result = (data: unknown) => ({ data, error: null })
 
-beforeEach(() => { owner('alice'); call.mockReset() })
-afterEach(() => owner(null))
+beforeEach(() => {
+  owner('alice'); call.mockReset()
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close() {} }))
+})
+afterEach(() => { vi.unstubAllGlobals(); owner(null) })
 
 it('lists only bounded thumbnails, with explicit criteria and an immutable keyset cursor', async () => {
   call.mockResolvedValueOnce(result({ items: [label], next: { before_at: added, before_id: id } }))
