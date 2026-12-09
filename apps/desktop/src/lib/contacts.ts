@@ -448,6 +448,18 @@ export const contactsService = {
     return data as ContactUser
   },
 
+  /** Whether the agent answers the people it cannot reply to (its host reads the same column). */
+  async readAgentFailureAutoReply(agentUserId: string): Promise<boolean> {
+    const { data, error } = await identity().from('users').select('failure_auto_reply').eq('id', agentUserId).eq('type', 'agent').single()
+    if (error) throw new Error(messageForUser(error), { cause: error })
+    return (data as { failure_auto_reply: boolean }).failure_auto_reply
+  },
+
+  async setAgentFailureAutoReply(agentUserId: string, on: boolean): Promise<void> {
+    const { error } = await identity().from('users').update({ failure_auto_reply: on }).eq('id', agentUserId).eq('type', 'agent').select('id').single()
+    if (error) throw new Error(messageForUser(error), { cause: error })
+  },
+
   async setAgentDesiredStatus(agentUserId: string, desiredStatus: 'online' | 'offline'): Promise<ContactUser> {
     const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_desired_status', {
       p_agent_user_id: agentUserId,
@@ -652,33 +664,16 @@ export const contactsService = {
 
   /** Fetch incoming requests to me and my agents, every status (「新的请求」lists the history). */
   async getReceivedRequests(userId: string): Promise<FriendRequest[]> {
-    const agentRows = await readOwnedDisplayIdentities(userId)
-    const receiverIds = [
-      userId,
-      ...agentRows.map((row) => row.id),
-    ]
-
-    // @@@1752 — chunked like #1666（receiver 列表随自有 agent 数无界）。原语义 fail-soft（error 被忽略
-    // → 整体空列表），分批版保持 all-or-nothing：任一 chunk 失败 → 整体 []（不产出部分列表冒充全量）。
-    type PendingRequestRow = {
-      id: string
-      sender_id: string
-      receiver_id: string
-      message: string | null
-      status: FriendRequestStatus
-      created_at: string
-    }
-    const rows = await fetchInChunks(receiverIds, async (chunk) => {
-      const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).in('receiver_id', chunk)
-      const [pending, decided] = await Promise.all([select().eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
-      const error = pending.error ?? decided.error
-      if (error) throw new Error(messageForUser(error), { cause: error })
-      return [...(pending.data ?? []), ...(decided.data ?? [])] as PendingRequestRow[]
-    }).catch(() => [] as PendingRequestRow[])
+    // @@@received-by-rls - RLS policy `freq_select` returns exactly three kinds of row: sent by me,
+    // received by me, and received by an agent I own. "Not sent by me" is therefore every request to me
+    // or to one of my agents, in one read with no receiver id list (no agent read, no chunks), and the
+    // history limit applies to the whole list. A request I sent to my own agent is listed as sent only.
+    const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).neq('sender_id', userId)
+    const [pending, decided] = await Promise.all([select().eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
+    // Fail-soft as before: a failed read lists nothing rather than a partial history.
+    if (pending.error || decided.error) return []
+    const rows = [...(pending.data ?? []), ...(decided.data ?? [])] as FriendRequest[]
     rows.sort((a, b) => compareIsoDescNullsLast(a.created_at, b.created_at))
-
-    if (!rows.length) return []
-
     return rows
   },
 

@@ -53,11 +53,21 @@ it('mounts a reason-only disclosure for a publication failure without retrying o
   }));
 });
 
-it.each(['sending', 'receiving', 'waiting'] as const)('%s is one ring beside the bubble: no status line, no action', state => {
+it.each(['sending', 'waiting'] as const)('%s (on its way to the host) is one ring beside the bubble: no status line, no action', state => {
   const host = status(state, false, { onRetrySend: vi.fn() });
   expect(host.querySelectorAll('svg')).toHaveLength(1);
+  expect(host.querySelector('.gg-ring-march')).not.toBeNull();
   expect(host.querySelector('[role=alert], [role=status], button')).toBeNull();
   expect(host.querySelector('svg')!.getAttribute('data-send-state')).toBe(state);
+});
+
+it('receiving (the host has it, the agent has not taken it in) is three dots, not the ring: no status line, no action', () => {
+  const host = status('receiving', false, { onRetrySend: vi.fn() });
+  expect(host.querySelectorAll('svg')).toHaveLength(1);
+  expect(host.querySelector('.gg-ring-march')).toBeNull();
+  expect(host.querySelectorAll('.gg-receive-dot')).toHaveLength(3);
+  expect(host.querySelector('[role=alert], [role=status], button')).toBeNull();
+  expect(host.querySelector('svg')!.getAttribute('data-send-state')).toBe('receiving');
 });
 
 it('delivered draws nothing', () => {

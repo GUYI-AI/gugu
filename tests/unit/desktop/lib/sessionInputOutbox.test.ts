@@ -11,7 +11,10 @@ import { senderInputDelivery } from '../../../../apps/desktop/src/lib/pendingSes
 import { inputSendLook } from '@session-chat/state/pending-prompt'
 import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life'
 import { changeRejectedSessionInput, enqueueSessionInput, holdTurnFile, retrySessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
-import { forgetSentFiles, sentFileOf } from '../../../../apps/desktop/src/lib/files/sentFileCopies'
+import { forgetSentFiles, sentFileOf, sentFilePreview } from '../../../../apps/desktop/src/lib/files/sentFileCopies'
+import { linkedPictureSizes } from '@/components/markdown/pictureBox'
+import { knownPictureSize } from '../../../../apps/desktop/src/lib/files/pictureSizes'
+import { createAttachmentFileSelection } from '../../../../apps/desktop/src/lib/files/attachmentFileSelection'
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { openOutboxStorage } from '../../../../apps/desktop/src/lib/outbox/storage'
 import { importLegacyWrites } from '../../../../apps/desktop/src/lib/outbox/legacy'
@@ -317,13 +320,13 @@ describe('what a person sees of an input, and the host head', () => {
       .toEqual(['sending', 'sending', 'sending', 'delivered', 'failed', 'failed'])
   })
 
-  it('the host head is its first row still to go, stopped only under the person\'s stop', () => {
+  it('the host head is its first row still to go, going only when nothing holds it', () => {
     const view = (items: ReturnType<typeof host>[], hold: LifeView['hold']): LifeView => ({ sessionId: 's', version: 1, kind: 'dormant', stage: null,
       hold, failure: null, lastExit: null, nativeSession: null, pending: { count: items.length, items } })
     expect(hostHeadRow(view([host(1, 'm', 'accepted')], null))).toBeUndefined()
-    expect(hostHeadRow(view([host(2, 'd', 'dispatching'), host(1, 'm', 'accepted'), host(3, 'q', 'queued')], null))).toMatchObject({ messageId: 'd', stopped: false })
-    expect(hostHeadRow(view([host(1, 'q', 'queued')], 'user-stop'))).toMatchObject({ messageId: 'q', stopped: true })
-    expect(hostHeadRow(view([host(1, 'f', 'failed')], 'user-stop'))).toMatchObject({ messageId: 'f', stopped: false })
+    expect(hostHeadRow(view([host(2, 'd', 'dispatching'), host(1, 'm', 'accepted'), host(3, 'q', 'queued')], null))).toMatchObject({ messageId: 'd', going: true })
+    expect(hostHeadRow(view([host(1, 'q', 'queued')], 'user-stop'))).toMatchObject({ messageId: 'q', going: false })
+    expect(hostHeadRow(view([host(1, 'f', 'failed')], 'user-stop'))).toMatchObject({ messageId: 'f', going: false })
   })
 })
 
@@ -371,6 +374,47 @@ describe('a turn\'s files go with it, held on this device until it is sent (hold
     expect(sent.map(each => each.text)).toEqual([`look\n\n[brief.txt](${groupFileLink('folder-item')})`])
     expect(place).toHaveBeenCalledTimes(2)
     expect(rows()).toEqual([])
+  })
+
+  // A picture's first frame is its final shape: it is measured before its link is answered, as a chat's send is (gugu#4903).
+  const heldSize = (itemId: string) => ({ known: knownPictureSize(`file:${itemId}`), copy: sentFilePreview({ kind: 'item', itemId }, itemId)?.size })
+
+  it('a picture is measured before its link is answered, once from when it was picked, and the folder file it becomes keeps that size', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 1600, height: 1000, close() {} })))
+    try {
+      place.mockResolvedValue({ itemId: 'folder-picture', name: 'photo.png' })
+      const sent: SessionInput[] = []
+      install({ send: async input => { sent.push(input) } })
+      const [picked] = createAttachmentFileSelection(() => {}).choose([new File(['png'], 'photo.png', { type: 'image/png' })], false)
+      expect(createImageBitmap).toHaveBeenCalledOnce() // decoding starts when it is picked
+      const held = await holdTurnFile(picked!.file, { folderChatId: 'agent-dm' })
+      const size = { width: 1600, height: 1000 }
+      expect(heldSize(held.itemId)).toEqual({ known: size, copy: size })
+      await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: `![Image 1](${groupFileLink(held.itemId)}) look`, queued: false })
+      await settle()
+      expect(sent.map(each => each.text)).toEqual([`![Image 1](${groupFileLink('folder-picture')}) look`])
+      expect(heldSize('folder-picture')).toEqual({ known: size, copy: size })
+      // The size goes to the host with the words (the send request's `pictureSizes`), for every other reader.
+      expect(linkedPictureSizes(sent[0]!.text)).toEqual({ 'folder-picture': size })
+      expect(createImageBitmap).toHaveBeenCalledOnce()
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('a picture that cannot be decoded is sent all the same, with no size', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => { throw new DOMException('The source image could not be decoded.', 'InvalidStateError') }))
+    try {
+      place.mockResolvedValue({ itemId: 'folder-broken', name: 'broken.png' })
+      const sent: SessionInput[] = []
+      install({ send: async input => { sent.push(input) } })
+      const held = await holdTurnFile(new File(['not a png'], 'broken.png', { type: 'image/png' }), { folderChatId: 'agent-dm' })
+      expect(heldSize(held.itemId)).toEqual({ known: undefined, copy: undefined })
+      expect(sentFileOf(held.itemId)).not.toBeNull()
+      await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: `![Image 1](${groupFileLink(held.itemId)})`, queued: false })
+      await settle()
+      expect(sent.map(each => each.text)).toEqual([`![Image 1](${groupFileLink('folder-broken')})`])
+      expect(linkedPictureSizes(sent[0]!.text)).toBeUndefined()
+      expect(rows()).toEqual([])
+    } finally { vi.unstubAllGlobals() }
   })
 
   it('a held file whose bytes are gone with a restart is chosen again: ❌ sent as a dead link', async () => {

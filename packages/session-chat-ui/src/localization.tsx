@@ -140,7 +140,6 @@ const fallbackMessages = {
   'transcript.running': 'Running',
   'transcript.completed': 'Completed',
   'transcript.failedPhase': 'Failed',
-  'transcript.turnCancelled': 'Cancelled{reason}',
   'transcript.turnFailed': 'Failed{reason}',
   'transcript.turnCompleted': 'Completed{reason}',
   'transcript.turnRefused': 'Refused',
@@ -156,6 +155,7 @@ const fallbackMessages = {
   'transcript.startWord.engine': 'starting engine',
   'transcript.startWord.session': 'opening session',
   'transcript.sending': 'Sending',
+  'transcript.waitingToReceive': 'Waiting to be received',
   'transcript.waitingHostOffline': 'Machine offline',
   'transcript.waitingHostNotReady': 'Machine not ready',
   'transcript.waitingSendInterrupted': 'Send interrupted',
@@ -289,11 +289,7 @@ const fallbackMessages = {
   'transcript.reasonCancelFailed': 'the stop request was not accepted',
   'transcript.reasonSetConfigFailed': 'the configuration could not be applied',
   'transcript.reasonSetModeFailed': 'the mode could not be changed',
-  'transcript.reasonCancelledByUser': 'Stopped',
-  'transcript.continueTurn': 'Continue',
-  'transcript.continueTurnHint': 'Ask the agent to pick up where it stopped (sends a new prompt)',
-  'transcript.discardTurn': 'Discard',
-  'transcript.discardTurnHint': 'Drop the half-written answer from this view (the agent still remembers it)',
+  'transcript.youStopped': 'You stopped',
   // 日界分隔行（#3334 第 20 行）。只有这两个相对日名需要翻译 —— 再往前的日期是
   // 由 date-fns 按与 React chrome 面 `absolute-time.tsx` 相同的 pattern 排出来的
   // 数据，不是文案。`{day}` 是已经排好的那句话，这里只把它包成可读的无障碍名字。
@@ -312,6 +308,7 @@ const fallbackMessages = {
   'transcript.compactionRetry': 'Try again',
   'transcript.compactedWhileIdle': 'Compacted while idle, before the prompt cache expired. The agent keeps a summary of everything above',
   'transcript.contextReset': 'The engine started a new session. It does not have the earlier messages',
+  'chat.modelExcludedByUserAllowlist': 'Your {setting} excludes this model.',
   'transcript.sessionNotice.modelUnavailable':
     'The model this task was created with is unavailable here. Running {running} instead',
   'transcript.sessionNotice.modelSubstituted': 'The engine is running {running}, not the model picked',

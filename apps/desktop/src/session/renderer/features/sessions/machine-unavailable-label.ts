@@ -1,3 +1,4 @@
+import { hasWorkspaceFailure } from './stores/session-page-guards';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { hostStatusLabel } from '@renderer/features/remote-hosts/connection-status';
 import { machineLinkState } from '@renderer/lib/machine-clients';
@@ -35,5 +36,5 @@ export function drawnWithoutWorkspace(store: SessionPageStore | undefined): bool
   if (!store || store.data.archivedAt) return false;
   if (store.state === 'unregistered') return store.bornHere && store.phase === 'creating';
   return store.state === 'unprovisioned'
-    && ((store.bornHere && store.phase === 'provision') || machineUnavailableLabel(store.data.projectId) !== null);
+    && ((store.bornHere && store.phase === 'provision' && !hasWorkspaceFailure(store)) || machineUnavailableLabel(store.data.projectId) !== null);
 }

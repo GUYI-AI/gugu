@@ -46,7 +46,9 @@ for (const mobile of [false, true]) for (const scenario of cases) {
     expect(a.right).toBeLessThanOrEqual(box.right)
     expect(reply.getBoundingClientRect().height, 'a short reply adds no standalone line').toBe(control.getBoundingClientRect().height)
     if (scenario.row === '[data-message-time]') {
-      const range = document.createRange(); range.selectNodeContents(row.lastChild!)
+      // The time is the row's text; a star control may follow it.
+      const time = [...row.childNodes].find(node => node.nodeType === Node.TEXT_NODE)!
+      const range = document.createRange(); range.selectNodeContents(time)
       expect(a.right, 'reply mark comes before the timestamp').toBeLessThanOrEqual(range.getBoundingClientRect().left + 0.5)
     }
   })

@@ -4,6 +4,7 @@ import { readAgentQuestionRecords, rememberAgentQuestion } from '../sessions/age
 import { deliverAgentQuestionAnswer, restoredAgentQuestion } from '../sessions/agent-question-delivery';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
 import { conversationQueueText } from '@shared/core/sessions/conversation-queue-text';
+import { waitingMessage } from '@shared/core/sessions/session-life';
 import { type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { watchSessionState } from './live-permissions';
@@ -14,6 +15,7 @@ import type { QueuedPrompt } from '@gugu/session-core/acp/client';
 import { onSessionLifeView } from '../sessions/host-session-feeds';
 import { sessionLife } from '../sessions/session-life';
 import { isLifeSession } from '../sessions/session-pending';
+import { onSessionInserts, sessionInserts } from '../sessions/session-inserts';
 
 
 /** 实时流:运行时那一半(待答、排队、直播回复、终端、运行中的一轮)怎么进 timeline。 */
@@ -32,11 +34,17 @@ function attachPendingRequests(entry: TimelineEntry): void {
   let runtimeQueue: QueuedPrompt[] = [];
   const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...hostWaiting(entry.conversationId)]
     .map(prompt => ({ ...prompt, text: conversationQueueText(prompt.text) })));
+  const syncInserts = () => entry.timeline.syncInserts(sessionInserts(entry.conversationId));
+  const stopInserts = onSessionInserts((sessionId) => {
+    if (entry.disposed) stopInserts();
+    else if (sessionId === entry.conversationId) syncInserts();
+  });
   const stopLife = onSessionLifeView(view => {
     if (entry.disposed) stopLife();
     else if (view.sessionId === entry.conversationId) syncQueue();
   });
   syncQueue();
+  syncInserts();
   void watchSessionState(entry.conversationId, (requests, queuedPrompts, liveReply, terminals, activeTurn, runtime) => {
     if (entry.disposed) return;
     entry.runtimeRequests = requests;
@@ -68,7 +76,8 @@ function attachPendingRequests(entry: TimelineEntry): void {
 
 function hostWaiting(sessionId: string): Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'origin'>[] {
   if (!isLifeSession(sessionId)) return [];
-  return sessionLife().read(sessionId).pending.items.filter(item => item.waits && item.state === 'queued')
+  const view = sessionLife().read(sessionId);
+  return view.pending.items.filter(item => waitingMessage(item, view.hold))
     .map(item => ({ id: item.messageId, text: item.text, origin: 'manual' as const, ...(item.queueEdit ? { queueEdit: item.queueEdit } : {}) }));
 }
 

@@ -6,7 +6,7 @@ function entries(effect: ToolEffect, risk: ToolRisk['risk'], names: string): Rec
 }
 export const CORE_TOOL_RISKS: Readonly<Record<string, ToolRisk>> = {
   ...entries('discovery', 'low', `app_search catalog_list device_actions guide_read
-    session_list_harnesses session_list_models media_models`),
+    session_list_harnesses session_list_models`),
   ...entries('read', 'medium', `activity_chat_list activity_context activity_list
     message_conversations download_file message_history message_invitations message_search owner_friends_list
     group_folder_list schedule_list session_children session_get session_list_tabs session_peers session_search group_join_requests

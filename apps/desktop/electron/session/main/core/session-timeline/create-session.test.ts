@@ -108,6 +108,12 @@ vi.mock('@main/core/projects/operations/project-folders', () => ({
         { workspaceId: 'ws-docs', kind: 'attached', path: '/work/docs', attachedAt: '2026-10-20T00:00:00.000Z' },
       ]
     : undefined,
+  getProjectOwningAttachedFolder: async (path: string) => path === '/work/docs' ? { id: 'proj-1' } : undefined,
+}));
+
+vi.mock('@main/core/projects/operations/getProjects', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@main/core/projects/operations/getProjects')>()),
+  getLocalProjectByPath: async (path: string) => path === '/work/site' ? { id: 'proj-1' } : undefined,
 }));
 
 vi.mock('@main/core/sessions/name-generation/generateSessionName', () => ({ generateRandom: () => 'task-name' }));
@@ -119,6 +125,7 @@ vi.mock('@main/core/sessions/operations/createSession', () => ({
     return { success: true, data: {} };
   },
   commitCreateSession: () => { state.commitCount++; return {}; },
+  creationAdmitted: async () => ({ success: true, data: undefined }),
   finalizeCreateSession: () => { state.finalizeCount++; return { session: {} }; },
 }));
 
@@ -399,6 +406,17 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
     const rejected = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'hi', sessionView: 'general', cwd: '/elsewhere' }, { ensureAgentInstalled: async () => {} });
     expect(rejected).toMatchObject({ ok: false, error: { code: 'folder_not_in_project' } });
     expect(state.createParams).toHaveLength(1);
+  });
+
+  // The phone sends only the folder it picked (no project): the session starts in that folder's project, ❌ the task workspace.
+  it('cwd without a project: the folder decides the project; a folder of no project is refused, nothing written', async () => {
+    await createSession({ harness: 'codex', prompt: 'hi', sessionView: 'general', cwd: '/work/docs' }, { ensureAgentInstalled: async () => {} });
+    expect(state.createParams[0]).toMatchObject({ projectId: 'proj-1', workspaceConfig: { workspace: { kind: 'repository-instance', workspaceId: 'ws-docs' } } });
+    await createSession({ harness: 'codex', prompt: 'hi', sessionView: 'general', cwd: '/work/site' }, { ensureAgentInstalled: async () => {} });
+    expect(state.createParams[1]).toMatchObject({ projectId: 'proj-1', workspaceConfig: { workspace: { workspaceId: 'ws-1' } } });
+    const rejected = await createSession({ harness: 'codex', prompt: 'hi', sessionView: 'general', cwd: '/elsewhere' }, { ensureAgentInstalled: async () => {} });
+    expect(rejected).toMatchObject({ ok: false, error: { code: 'folder_not_in_project' } });
+    expect(state.createParams).toHaveLength(2);
   });
 
   it('已经装好:不去装', async () => {

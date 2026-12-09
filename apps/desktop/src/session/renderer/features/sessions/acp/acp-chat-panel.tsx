@@ -24,7 +24,7 @@ import { autorun } from 'mobx';
 import { observer, useObserver } from 'mobx-react-lite';
 import { collectBackgroundCommands, collectSubagents } from '@renderer/features/sessions/view/background-task-rosters';
 import { dismissSubagent } from '@renderer/features/sessions/view/subagent-dismissals';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown';
@@ -32,8 +32,6 @@ import { createPortal } from 'react-dom';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
-import { FullViewComposerContext, FullViewReplyPill } from '@renderer/features/tabs/full-view-composer';
-import { placeIn } from '@renderer/lib/layout/place-in';
 // TODO(conversations-extraction): Inject task editor/file-opening behavior into ACP chat.
 import {
   makeFileLinkHandlers,
@@ -50,6 +48,7 @@ import {
 } from '@renderer/lib/chat/chat-mention-provider';
 import { AgentConversationView as ChatTranscript } from '@renderer/lib/chat/agent-conversation-view';
 import { useSessionChatLayout } from '@renderer/lib/chat/use-session-chat-layout';
+import { refuseLink, refuseUnopenableLink } from '@renderer/lib/open-web-link';
 import type { ChatCommands, ChatView } from '@renderer/lib/chat/chat-transcript';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import { openShellFeedback } from '@renderer/lib/open-shell-feedback';
@@ -108,6 +107,7 @@ import { useFindBar, type FindBackend } from '@renderer/lib/ui/use-find-bar';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import type { InterruptedBy } from '@shared/core/sessions/sessions';
 import { ComposerForStore } from './acp-composer-for-store';
+import { declaredMessageKey } from '@renderer/localization/declared-message-key';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -154,17 +154,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const sourceMessage = useSessionSourceMessage(store, viewRef, () => toast({ title: translate('transcript.originalMessageMissing'), variant: 'destructive' }));
   const [composerSlot, setComposerSlot] = useState<HTMLElement | null>(null);
   const [heroSlot, setHeroSlot] = useState<HTMLElement | null>(null);
-  // The workspace's full view floats this conversation's own composer over the page (@@@full-view-float): the transcript's
-  // composer layer (the slot the composer is portaled into) moves into the box and back, the same nodes, so its draft and focus
-  // stay. A transcript gone meanwhile took its home with it: the layer goes too.
-  const fullView = useContext(FullViewComposerContext);
-  const away = tabKind === 'side-chat' ? null : fullView?.box ?? null;
-  useLayoutEffect(() => {
-    const layer = composerSlot?.parentElement, home = layer?.parentElement;
-    if (!away || !layer || !home) return undefined;
-    placeIn(layer, away);
-    return () => (home.isConnected ? placeIn(layer, home) : layer.remove());
-  }, [away, composerSlot]);
   // 一个对话框认两种内容:transcript 里的图片走 `src`,输入框里的文本附件走 `text`(#5269)。
   const [viewer, setViewer] = useState<
     { src?: string; alt?: string; text?: string; truncated?: boolean } | null
@@ -436,7 +425,9 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                 unsupportedFrom: error.unsupportedFrom,
                 installedVersion: error.installedVersion,
               }),
-              detail: error.unsupportedHint ?? error.message,
+              detail: error.unsupportedHintKey
+                ? translate(declaredMessageKey(error.unsupportedHintKey, 'Version-gate hint')!)
+                : error.message,
               actions: [retry],
             };
           }
@@ -532,7 +523,12 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
           const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailureAt, translate);
-          if (!reason) return { code: 'start-failed', label: text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
+          // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
+          // failure row says (its label); the generic line moves to the detail.
+          const explanation = 'explanation' in error && error.explanation
+            ? translate(declaredMessageKey(error.explanation.key, 'ACP error explanation')!, error.explanation.params ?? {})
+            : null;
+          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
             ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
           return {
@@ -657,7 +653,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       classifyLink: classifyFileLink,
       // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
       onOpenLink: (href) => followConversationLink(href, store ? { kind: 'session', projectId: store.projectId, sessionId: store.sessionId } : null),
-      onOpenWebLink: openWebLink,
+      onOpenWebLink: (href, click) => openWebLink(href, click) || refuseUnopenableLink(href),
+      onUnopenableLink: () => refuseLink(null),
       // transcript 自己那颗停止按钮（用户消息卡右下角）一直**没有**接过宿主 ——
       // `commands().onStop?.()` 在 `?.` 上整条短路，按下去一个字节都不发（#3498 查出来的，
       // 与 #3500 同形）。composer 上那颗是另一条路，它一直是通的，于是这颗死按钮
@@ -690,17 +687,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       // 而重发不是重试（出错的那一轮可能已经写过文件、调过工具），
       // 那正是 #3498 拒绝交付的那个会骗人的按钮。见 ChatCommands.onRestorePrompt。
       onRestorePrompt: quotes.restorePrompt,
-      onContinueTurn: () => {
-        // A message stopped before it went has nothing to continue from: it just goes now.
-        if (store?.stoppedRowId || store?.chatState.session.state.pendingMessages.some(input => input.stopped)) store.continueStoppedRow();
-        else continueSessionTurn(store, translate('transcript.continueTurnPrompt'));
-      },
       // A failed compaction's 「重试」: the same `/compact` the person typed, through the composer's one send.
       onRetryCompaction: () => continueSessionTurn(store, '/compact'),
-      onDiscardTurn: ({ turnId }) => store?.discardStoppedTurn(turnId),
       // 报错那一轮的「报告问题」:问题反馈带上这个会话和这一轮,附件按这一轮的时间去截。
       onReportTurn: ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }),
-      canDiscardTurn: (turnId) => store?.canDiscardTurn(turnId) ?? true,
       // 计划审批卡上的选项（#7139）：与输入框上那条审批同一个答法。
       onResolvePermission: ({ requestId, optionId }) => store?.resolvePermission(requestId, optionId),
       // #1878 「这个模型不支持 Auto」那一行的「更换权限」:打开输入框的权限档菜单。
@@ -896,8 +886,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           heroSlot
         )}
 
-      {/* A reply came while the conversation was hidden behind the full view: the line over the floating composer. */}
-      {away && fullView && sessionStore && !sessionStore.seen && <FullViewReplyPill box={away} onClick={fullView.exit} />}
       {showComposer && composerSlot && (
         <ComposerForStore
           key={store.sessionId}

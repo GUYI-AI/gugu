@@ -33,7 +33,7 @@ it('uses the existing code copy checkmark without also creating a notice', async
   harness = createReactHarness()
   const write = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue()
   await renderWithAppProviders(harness, <><NoticeHost /><PlatformCopyButton text="exact code" kind="code" /></>)
-  await act(async () => { harness.container.querySelector<HTMLButtonElement>('button[data-streamdown]')!.click() })
+  await act(async () => { harness.container.querySelector<HTMLButtonElement>('button[data-copy-button]')!.click() })
   await until('copy button confirms the real host write', () => !!harness.container.querySelector('[data-copied]'))
   expect(write).toHaveBeenCalledExactlyOnceWith('exact code')
   expect(document.querySelector('[data-sonner-toast]')).toBeNull()

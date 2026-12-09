@@ -46,7 +46,7 @@ vi.mock('@/lib/attachmentsEndpoint', async original => ({ ...await original<obje
 }))
 // The group has one of my folders mounted: 'machine' /fixture, offered by the new-task folder control.
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
-  useGroupMounts: (chatId: string | null) => chatId === 'position-task'
+  useAgentCreationMounts: (chatId: string | null) => chatId === 'position-task'
     ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-11-07T00:00:00.000Z' }], stale: false, error: null }
     : { state: 'unknown' },
 }))

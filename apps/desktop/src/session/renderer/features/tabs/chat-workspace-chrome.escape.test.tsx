@@ -35,7 +35,7 @@ it('leaves full tool view for its own Escape and leaves other workspaces and edi
   const layout = { chatWorkspaceMode: 'full', setChatToolLayout } satisfies Pick<PaneLayoutStore, 'chatWorkspaceMode' | 'setChatToolLayout'>;
   try {
     await act(async () => root.render(<ChatWorkspaceChrome layout={layout as unknown as PaneLayoutStore}
-      heads={portalHeads} inCells={false} park={{ current: parked }} anchor="--test-chat" composerBox={() => undefined} actions={null} addTab={null} embedded />));
+      heads={portalHeads} inCells={false} park={{ current: parked }} anchor="--test-chat" actions={null} addTab={null} embedded />));
     expect(pressEscape(editor)).toBe(false);
     expect(pressEscape(other)).toBe(false);
     expect(setChatToolLayout).not.toHaveBeenCalled();

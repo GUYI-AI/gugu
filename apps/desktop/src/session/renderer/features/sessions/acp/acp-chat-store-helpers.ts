@@ -5,10 +5,6 @@ import { AcpStartError } from '@renderer/lib/acp/acp-live-session';
 import { ACP_START_FAILED, type LifeView } from '@shared/core/sessions/session-life';
 import type { Session } from '@shared/core/sessions/sessions';
 
-export function stoppedTurnId(rowId: string): string {
-  return `${rowId}:stopped`;
-}
-
 export function failedTurnId(rowId: string): string {
   return `${rowId}:failed`;
 }

@@ -7,6 +7,7 @@
 import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { commandRegistry } from '@renderer/lib/commands/registry';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
 import '@/i18n/registerContactsCatalog';
@@ -85,6 +86,23 @@ describe('a failed list read with nothing to show', () => {
 });
 
 describe('the IM chat list in the master\'s roles (#7333)', () => {
+  it("walks from the highlighted source group when a topic is open", async () => {
+    const setActiveChatId = vi.fn();
+    const before = chat({ id: 'newer', kind: 'group', name: 'Newer', last_message_at: new Date(now).toISOString() });
+    const after = chat({ id: 'older', kind: 'group', name: 'Older', last_message_at: longAgo });
+    harness = createReactHarness();
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', placement: 'page' }), {
+      chat: { activeChatId: 't-live', setActiveChatId, chats: [before, chats[1]!, chats[2]!, after] },
+    });
+    const rows = harness.container.querySelectorAll('[data-chat-row]');
+    expect([...rows].map(row => row.getAttribute('data-chat-row'))).toEqual(['newer', 'grp-1', 'older']);
+    expect(rows[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(commandRegistry.dispatch('session.next')).toBe(true);
+    expect(setActiveChatId).toHaveBeenLastCalledWith('older');
+    expect(commandRegistry.dispatch('session.previous')).toBe(true);
+    expect(setActiveChatId).toHaveBeenLastCalledWith('newer');
+  });
+
   it('frames the rows of a group on the screen together in the sidebar', async () => {
     await page.viewport(1000, 800);
     publishSidebarChatView({ focusedChatId: 'grp-1', groups: [

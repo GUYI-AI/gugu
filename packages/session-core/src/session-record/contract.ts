@@ -25,7 +25,7 @@ import type { QueuedPrompt } from '../acp/models/prompt';
 import type { SessionFailure, SessionLifecycle } from '../acp/models/session';
 import type { SessionLiveReply } from './live-reply';
 export type { SessionLiveReply } from './live-reply';
-export type { TurnHandover, TurnNameMiss } from './host-prompts';
+export type { TurnNameMiss } from './host-prompts';
 
 /**
  * D-31 (owner 10-06「怎么符合用户思维和操作路径怎么来」): an approval the host asks on an agent's behalf — not one its
@@ -386,6 +386,17 @@ type StartFailure = Extract<SessionFailure, { kind: 'start-failed' }>;
  * Absent: a host before this field, or a session no runtime reports on (terminal harnesses, a runtime not attached yet);
  * a reader then reads the turns as before. Every snapshot and batch carries it whole.
  */
+/** A message from another source than the agent (the person's, a delivery), as its host holds it (`inserts.ts`). */
+export type TimelineInsert = {
+  /** The host's id of the message: what its echo in the agent's turn carries (`matchesDeliveryIdentity`). */
+  id: string;
+  text: string;
+  sentAt?: number;
+  annotations?: readonly import('../acp/models/turn-annotations').TurnAnnotation[];
+  /** The host did not get it to the agent, or cannot tell: when the host lets go of it then, it was discarded. */
+  undelivered?: true;
+};
+
 export type TimelineRuntime = {
   lifecycle: SessionLifecycle;
   /** What ended it when `lifecycle` is `lost`, as a summary (`TimelineFailure`). */
@@ -550,8 +561,12 @@ export interface SessionTimeline {
   getSnapshot(options?: { limit?: number }): TimelineSnapshot;
   /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。`terminalPatch`: see `TimelineBatch.terminalIds`. */
   getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): TimelineAfterResult;
-  /** 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。 */
-  getOlder(input: { beforeTurnId: string; limit?: number }): Promise<TimelineOlderResult>;
+  /**
+   * 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。
+   * `until`: a turn's id, or the id or reference of a message in it. The answer then goes back to that turn (the turn
+   * included) whatever `limit` says, or as far as one answer goes (`hasOlder` says there is more).
+   */
+  getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult>;
   /** Every turn, oldest first, a page at a time: only the page being read is held besides the resident turns. */
   pages(): AsyncIterable<TranscriptTurn[]>;
   /** 从 cursor 之后持续推；订阅那一刻先补一次缺口。 */
@@ -578,6 +593,11 @@ export interface SessionTimeline {
    * 宿主把**活运行时**里这条会话的排队提示（`session.state` 的 `queuedPrompts`）整份同步进来（ACP 腿）。
    */
   syncQueuedPrompts(prompts: readonly Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>[]): void;
+  /**
+   * The messages from other sources than the agent that the host knows of for this session now, each where the host
+   * placed it when it first held it (`inserts.ts`, `InsertPlaces`), whole, oldest first.
+   */
+  syncInserts(inserts: readonly import('./inserts').HeldInsert[]): void;
   syncLiveReply(reply: SessionLiveReply | null): void;
   syncTerminals(terminals: readonly TerminalState[]): void;
   /**
@@ -1246,6 +1266,7 @@ const REMOTE_FAILURE_KIND_BY_CODE: Readonly<Record<string, RemoteFailureKind>> =
   project_not_found: 'folder-unavailable',
   project_open_failed: 'folder-unavailable',
   project_not_open: 'folder-unavailable',
+  folder_not_in_project: 'folder-unavailable',
   device_offline: 'machine-unreachable',
   timeout: 'machine-unreachable',
   // The task-host client's own refusal while the directory says that machine is away (session-host-client `connect`).
@@ -1284,7 +1305,11 @@ export type LeanPage = boolean | 'folded';
 export type SessionpageSessionSnapshotRequest = { conversationId: string; limit?: number; trim?: boolean; lean?: LeanPage };
 /** `lean`: as on a snapshot, for the snapshot a reset answer carries; batches go whole. A host that does not know it sends that snapshot whole. */
 export type SessionpageSessionAfterRequest = { conversationId: string; cursor: RecordCursor; trim?: boolean; terminalPatch?: boolean; lean?: LeanPage };
-export type SessionpageSessionOlderRequest = { conversationId: string; beforeTurnId: string; limit?: number; trim?: boolean; lean?: LeanPage };
+/**
+ * `until`: read back as far as that turn (`SessionTimeline.getOlder`), cut to what one answer carries. A host that does
+ * not know it sends the page before `beforeTurnId`, so a reader asks again until it holds the turn.
+ */
+export type SessionpageSessionOlderRequest = { conversationId: string; beforeTurnId: string; limit?: number; trim?: boolean; lean?: LeanPage; until?: string };
 /**
  * 手机点开一张附件卡(#7193):agent 用 `session_open_in_tab` 打开给人看的那份文件,从那台机器上按块现读
  * (不经云,与时间线同一条线)。只读这条会话**真的打开过**的文件 —— 机器拿它自己的记录核对。
@@ -1329,6 +1354,8 @@ export type SessionpageSessionSendRequest = {
   attachments?: import('../acp/models/attachments').PromptAttachment[];
   /** Comments left on what the person was looking at (only to a host whose device row reports `task_annotations`). */
   annotations?: import('../acp/models/turn-annotations').TurnAnnotation[];
+  /** The linked folder pictures' sizes, as the sender measured them (`PromptInput.pictureSizes`); an older host ignores it. */
+  pictureSizes?: import('../acp/models/prompt').PromptInput['pictureSizes'];
 };
 /** 端上对一条结算的回答(会话 id 与回答者由调用方补上)。 */
 export type SettlementResponse =

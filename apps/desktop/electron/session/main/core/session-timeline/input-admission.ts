@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
-import type { TurnAnnotation, PromptAttachment } from '@gugu/session-core/acp/client';
+import { isStoredPictureSize, upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
+import type { TurnAnnotation, PromptAttachment, PromptInput } from '@gugu/session-core/acp/client';
 import type { SessionMessageDelivery } from '@shared/core/sessions/sessions';
 import { readAcceptedMessage } from '../sessions/sendMessage';
 import { runtimeForkInput } from '../sessions/session-life-forks';
@@ -22,12 +22,16 @@ export type InputAdmissionPayload = {
   legacyFiles?: readonly unknown[];
   attachments?: PromptAttachment[];
   annotations?: TurnAnnotation[];
+  /** Display only (`PromptInput.pictureSizes`): not part of what was sent, so a replay is matched without it. */
+  pictureSizes?: PromptInput['pictureSizes'];
   steerIfBusy?: true;
 };
 
 /** Keep the original attachment identities for old receipts while passing the agent its full prompt. */
-export function sessionSendInput({ conversationId, text, clientMessageId, attachments, annotations, steerIfBusy, files }: InputAdmissionPayload & { files?: unknown }): InputAdmissionPayload {
+export function sessionSendInput({ conversationId, text, clientMessageId, attachments, annotations, pictureSizes, steerIfBusy, files }: InputAdmissionPayload & { files?: unknown }): InputAdmissionPayload {
+  const sizes = Object.entries(pictureSizes ?? {}).filter(([, size]) => isStoredPictureSize(size));
   return { conversationId, clientMessageId, attachments, annotations, steerIfBusy, text: withLegacyTurnFiles(text, files),
+    ...(sizes.length ? { pictureSizes: Object.fromEntries(sizes) } : {}),
     ...(Array.isArray(files) && files.length ? { legacyFiles: files } : {}) };
 }
 

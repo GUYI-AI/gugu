@@ -1,6 +1,6 @@
-import { readFolderPictureSize } from './delivered-message-presentation';
-import { rendererLogger } from '@/lib/log';
-import { createChatContext, DEFAULT_CONFIG, type ChatConfig, type ChatContext } from '@gugu/session-chat-ui';
+import { folderPictureSize } from '@/components/markdown/pictureBox';
+import { createChatContext, DEFAULT_CONFIG } from '@gugu/session-chat-ui/headless';
+import type { ChatConfig, ChatContext } from '@gugu/session-chat-ui';
 import { subscribeLocale } from '@/i18n';
 import { installedApps, LOCAL_HOST, peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
@@ -61,8 +61,7 @@ export function initSharedChatContext(): ChatContext {
 export function createSessionChatContext(): ChatContext {
   return createChatContext({
     actor: chatActor,
-    folderFileSize: itemId => readFolderPictureSize(itemId, async id => (await import('@/lib/fileAccess')).fileMetadata(id),
-      error => rendererLogger('chat/folder-file-size').warn({ itemId, error }, 'Could not read linked picture dimensions')),
+    folderFileSize: folderPictureSize,
     subscribeActors: subscribeSenderAvatars,
     locale: () => getSessionLocaleSnapshot().resolvedLocale,
     config: sessionChatConfig(),

@@ -47,6 +47,7 @@ const STRINGS = {
     tooLargeToCopy: '文件太大，不能复制内容',
     revealFile: '在文件管理器中显示',
     openIn: '打开方式',
+    openTerminal: '在此文件夹开终端',
     symlink: '符号链接',
     savedSkipped: '已保存 {name}，有 {n} 个链接没存：{names}',
     forwardTooLarge: '{name} 没转发出去：一次最多转发 512 MB，可以先下载。',
@@ -309,6 +310,7 @@ const STRINGS = {
     tooLargeToCopy: 'Too large to copy its contents',
     revealFile: 'Show in file manager',
     openIn: 'Open in',
+    openTerminal: 'Open terminal here',
     symlink: 'Symbolic link',
     savedSkipped: 'Saved {name}; {n} links left out: {names}',
     savedSkipped_one: 'Saved {name}; {n} link left out: {names}',
@@ -557,6 +559,7 @@ const STRINGS = {
 }
 
 const state = {
+  terminalOffers: new Map(),
   /** Files edited whole and not shown now, by id, each as `state.current` holds one: see `leaveCurrent`. */
   parked: new Map(),
   ctx: null,
@@ -756,6 +759,7 @@ async function applyContext(ctx) {
   const previous = state.ctx
   state.ctx = ctx
   hearOpenInApps()
+  hearTerminalOffers()
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
@@ -774,8 +778,6 @@ async function applyContext(ctx) {
   }
   state.t = stringsFor(ctx.locale)
   document.documentElement.lang = isZh(ctx.locale) ? 'zh-CN' : 'en'
-  // The host's own controls over this page (its full view): kept clear of by the pills, the toolbar and the page's end (@@@doc-pills).
-  for (const edge of ['top', 'right', 'bottom']) document.body.style.setProperty(`--cover-${edge}`, `${ctx.layout?.cover?.[edge] ?? 0}px`)
   renderChrome()
   // The list is drawn now; a handed file once it is shown or has failed (`showDoc`, `showDocMessage`).
   if (!ctx.file) reveal()
@@ -1183,8 +1185,9 @@ async function folderContextMenu(x, y) {
   if (inWorkspace() && !state.ctx?.file) {
     const here = state.entries.find((entry) => entry.id === state.folder)
     const openIn = !onThisComputer() ? [] : here ? openInActions(here) : folderOpenIn(copyOf().id)
-    const make = canWriteHere() ? makeHereItems() : []
-    const items = [...make, ...(make.length && openIn.length ? [{ separator: true }] : []), ...openIn]
+    const make = canWriteHere() ? [{ text: state.t.new, children: makeHereItems() }] : []
+    const terminal = here || !copyOf() || state.ctx?.workspace ? [] : terminalItems(copyOf().id)
+    const items = [...make, ...(make.length && openIn.length ? [{ separator: true }] : []), ...openIn, ...terminal]
     return items.length ? void toggleMenu($('new-doc'), items, { point: { x, y } }) : undefined
   }
   if (state.ctx?.chat && !inWorkspace() && !state.ctx.file && canRead()) await chatFolderMenu(x, y, state.ctx.chat.id)
@@ -1771,8 +1774,8 @@ function renderFolderChoice() {
     meta.append(where)
     open.append(title, meta)
     li.append(open)
-    if (folder.thisMachine) li.addEventListener('contextmenu', (event) => {
-      const items = folderOpenIn(folder.workspace)
+    li.addEventListener('contextmenu', (event) => {
+      const items = [...(folder.thisMachine ? folderOpenIn(folder.workspace) : []), ...terminalItems(folder.workspace)]
       if (!items.length) return
       event.preventDefault()
       toggleMenu(open, items, { point: { x: event.clientX, y: event.clientY } })
@@ -2503,7 +2506,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     // A read-only file's way to change: a writable copy of it, opened in a new tab.
     ...(copiesToChange(entry) ? [{ text: t.writableCopy, run: () => writableCopyOf(entry) }] : []),
     // A working copy's folder makes and uploads into itself.
-    ...(folder && copy && canWriteHere() && !head ? makeHereItems(() => enterFolder(entry.id)) : []),
+    ...(folder && copy && canWriteHere() && !head ? [{ text: t.new, children: makeHereItems(() => enterFolder(entry.id)) }] : []),
     // Forward and Download: daily sharing. A chat folder's folder has neither; a working copy's sends to a chat.
     ...(!folder && canForward() ? [{ text: copy ? t.sendToChat : t.forward, run: () => forwardEntries([entry]) }] : []),
     ...(!folder || copy ? [{ text: t.download, run: () => downloadEntry(entry) }] : []),
@@ -2553,6 +2556,22 @@ const openInItems = (ref) => (openInApps.length && !touchPane?.matches ? [{ text
 const openInActions = (entry) => (onThisComputer() ? openInItems(entry) : [])
 // A working copy's own folder is named `.` there (files.openIn).
 const folderOpenIn = (workspace) => openInItems({ workspace, id: '.' })
+
+// Asked again with each context: the terminal switch and a machine's link change.
+function hearTerminalOffers() {
+  const ctx = state.ctx
+  const ask = gugu.files.terminalOffer
+  const folders = ask && !ctx?.workspace && !touchPane?.matches ? chatFolders(ctx) : []
+  if (!folders.length && !state.terminalOffers.size) return
+  Promise.all(folders.map((folder) => ask({ workspace: folder.workspace }).then((offer) => [folder.workspace, offer])))
+    .then((offers) => { if (state.ctx === ctx) state.terminalOffers = new Map(offers.filter(([, offer]) => offer)) },
+      (error) => showBanner(failureText(error), 'error', false, error))
+}
+function terminalItems(workspace) {
+  const offer = state.terminalOffers.get(workspace)
+  if (!offer) return []
+  return [{ text: state.t.openTerminal, fold: true, ...(offer.ok ? {} : { disabled: true, title: offer.reason }), run: () => gugu.files.openTerminal({ workspace }) }]
+}
 
 const COPY_CONTENT_MAX_BYTES = 10 * 1024 * 1024
 async function copyContent(entry, copied) {

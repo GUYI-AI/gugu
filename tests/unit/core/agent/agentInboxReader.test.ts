@@ -208,6 +208,7 @@ function makeDeps(
     wake: (agentUserId) => { wakes.push(agentUserId) },
     fetchUnread: cloud.fetchUnread,
     markRead: cloud.markRead,
+    failureAutoReply: async () => true,
     ...overrides,
   }
   return { deps, injections, wakes }
@@ -1551,14 +1552,14 @@ describe('三态判决与失败面', () => {
 
   it.each([
     // The gateway's HTTP 400 response as carried in the accepted turn's error message.
-    ['{"error":{"message":"咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。","type":"invalid_request_error","param":"","code":"credits_exhausted"}}', 'quota'],
-    ['HTTP 403 POST /v1/responses: Not enough quota to pre-consume for this request: 积分 0.038526 remaining, 积分 0.268432 required', 'quota'],
-    ['Not enough quota to pre-consume for this request', 'quota'],
-    ['积分 0.038526 remaining, 积分 0.268432 required', 'quota'],
+    ['{"error":{"message":"咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。","type":"invalid_request_error","param":"","code":"credits_exhausted"}}', 'creditsQuota'],
+    ['HTTP 403 POST /v1/responses: Not enough quota to pre-consume for this request: 积分 0.038526 remaining, 积分 0.268432 required', 'creditsQuota'],
+    ['Not enough quota to pre-consume for this request', 'creditsQuota'],
+    ['积分 0.038526 remaining, 积分 0.268432 required', 'creditsQuota'],
     ['HTTP 403 Forbidden', 'authentication'],
     ['HTTP 403 Forbidden: 积分 2 remaining, 积分 1 required', 'authentication'],
     ['HTTP 403 Forbidden: 积分 1 remaining, 积分 1 required', 'authentication'],
-    ["HTTP 429 rate_limit_error: You've hit your 5-hour limit · resets 5:40am", 'quota'],
+    ["HTTP 429 rate_limit_error: You've hit your 5-hour limit · resets 5:40am", 'fiveHourQuota'],
     ["rate_limit: You’ve hit your limit · resets 8am", 'quota'],
     ['HTTP 429 {"error":{"type":"usage_limit_reached","message":"Usage limit reached"}}', 'quota'],
     ['HTTP 402 {"error":{"code":"quota_exceeded","message":"You have no quota"}}', 'quota'],
@@ -1587,10 +1588,10 @@ describe('三态判决与失败面', () => {
 
   const resetSeconds = Date.parse('2026-12-03T01:50:00+08:00') / 1000
   it.each([
-    ['Claude Code', { errorKind: 'rate_limit', apiErrorType: 'rate_limit_error', apiError: 'usage_limit_reached', rateLimitType: 'five_hour', status: 'rejected', resetsAt: resetSeconds }],
-    ['Codex', { error: 'usage_limit_reached', resets_at: resetSeconds }],
-    ['Gemini', { reason: 'QUOTA_EXHAUSTED', quotaResetTimeStamp: '2026-12-03T01:50:00+08:00' }],
-  ])('keeps the %s quota reason and its reset on the persisted chat row', async (_engine, data) => {
+    ['Claude Code', { errorKind: 'rate_limit', apiErrorType: 'rate_limit_error', apiError: 'usage_limit_reached', rateLimitType: 'five_hour', status: 'rejected', resetsAt: resetSeconds }, 'fiveHourQuota'],
+    ['Codex', { error: 'usage_limit_reached', resets_at: resetSeconds }, 'quota'],
+    ['Gemini', { reason: 'QUOTA_EXHAUSTED', quotaResetTimeStamp: '2026-12-03T01:50:00+08:00' }, 'quota'],
+  ])('keeps the %s quota reason and its reset on the persisted chat row', async (_engine, data, reason) => {
     const cloud = seed()
     const written: ReturnType<typeof deliveryDisclosureMessage>[] = []
     const message = errorDetail({ name: 'RequestError', message: 'HTTP 429 Too Many Requests', data })
@@ -1601,7 +1602,7 @@ describe('三态判决与失败面', () => {
     const admitted = await pullAgentInbox(AGENT, deps)
     await admitted.completion!.catch(() => {})
     expect(written).toHaveLength(1)
-    expect(parseSystemNotice(written[0]!)).toEqual({ kind: 'turn-failure', reason: 'quota' })
+    expect(parseSystemNotice(written[0]!)).toEqual({ kind: 'turn-failure', reason })
     expect(written[0]!.content).toContain('Quota resets at 2026-12-02T17:50:00.000Z')
     expect(written[0]!.content).not.toContain('HTTP 429')
   })
@@ -1622,7 +1623,7 @@ describe('三态判决与失败面', () => {
     expect(row.content).not.toContain('Quota resets at')
   })
 
-  it.each([{ named: null }, { named: [AGENT] }, { named: ['*'] }])('keeps the source reference and only addresses its explicitly named human author: $named', async ({ named }) => {
+  it.each([{ named: null }, { named: [AGENT] }, { named: ['*'] }])('answers a group source\'s human author only when it addressed the agent: $named', async ({ named }) => {
     const cloud = seed()
     cloud.rows[0]!.toUserIds = named ? [...named] : null
     const notices: Array<Parameters<NonNullable<AgentInboxReaderDeps['postDisclosure']>>[0]> = []
@@ -1632,10 +1633,24 @@ describe('三态判决与失败面', () => {
     })
     const admitted = await pullAgentInbox(AGENT, deps)
     await admitted.completion!.catch(() => {})
-    expect(notices[0]!.sourceMessageIds).toEqual([cloud.rows[0]!.id])
-    expect(notices[0]!.notifyUserIds).toEqual(named ? [HUMAN] : [])
+    expect(notices[0]!.addressed).toEqual(named ? [{ userId: HUMAN, messageIds: [cloud.rows[0]!.id] }] : [])
     expect(cloud.markReadCalls).toHaveLength(1)
     expect((await pullAgentInbox(AGENT, deps)).injected).toBe(0)
+  })
+
+  it('with the owner\'s auto-reply off, says nothing in the chat and leaves the failure to the owner', async () => {
+    const cloud = seed()
+    cloud.rows[0]!.toUserIds = [AGENT]
+    const notices: unknown[] = []
+    const { deps } = makeDeps(cloud, {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('HTTP 429 rate_limit_error: You\'ve hit your 5-hour limit')) }),
+      postDisclosure: async row => { notices.push(row) },
+      failureAutoReply: async () => false,
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    const failure = await admitted.completion!.catch((error: unknown) => error)
+    expect(notices).toEqual([])
+    expect(failure).toMatchObject({ disclosedInChat: false, reason: 'fiveHourQuota' })
   })
 
   // Owner 11-30 (「失败不就是失败, 和有没有回复有毛线关系」): a turn that failed is said as failed in its chat, though the

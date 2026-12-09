@@ -18,8 +18,12 @@ export const appSessionAppPages = new SessionAppPages(appId => {
   if (!service.isEnabled(appId) || !service.hasCapability(appId, 'agents:tools')) {
     throw new Error('App task page access was revoked');
   }
-}, async ({ sessionId, url, signal }) => {
-  if (process.env.GUGU_SERVER_MODE === '1') return serverSessionAppPage(sessionId, url, signal);
+}, async ({ sessionId, url, tab, signal }) => {
+  if (process.env.GUGU_SERVER_MODE === '1') {
+    // A Gugu server's task has one page and no tabs to name.
+    if (tab !== undefined) throw new Error('This task runs on a Gugu server: it has one page and no tabs to choose from');
+    return serverSessionAppPage(sessionId, url, signal);
+  }
   const { agentSessionContext } = await import('./app-agent-context');
   const [{ openSessionBrowserPane, closeSessionBrowserPane }, pages] = await Promise.all([sessionActions(), desktopSessionPages()]);
   const { projectionSessionProject: projectionSessionProject } = await import('./projection-session');
@@ -28,7 +32,7 @@ export const appSessionAppPages = new SessionAppPages(appId => {
   const context = await agentSessionContext(sessionId);
   signal.throwIfAborted();
   if (!context || context.projectId !== projectId) throw new Error('The task has no page on this computer');
-  const browserId = await openSessionBrowserPane({ projectId, sessionId }, url ?? 'about:blank', signal);
+  const browserId = await openSessionBrowserPane({ projectId, sessionId }, tab === undefined ? url ?? 'about:blank' : undefined, signal, tab);
   signal.throwIfAborted();
   const selected = pages.find(sessionId, browserId);
   if (!selected || selected.webContents.isDestroyed()) throw new Error('The task page was closed before it could be leased');

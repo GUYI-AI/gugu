@@ -161,7 +161,7 @@ export type SessionMessage = {
  * editing it there (nothing goes until they finish). steerIfBusy: inserted (send now). */
 export type SessionMessageDelivery = { queue: true; steerIfBusy?: true; waits?: true; queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit;
   coalesceKey?: string; origin?: 'manual'; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[];
-  annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[] };
+  annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]; pictureSizes?: import('@gugu/session-core/acp/client').PromptInput['pictureSizes'] };
 
 export type PendingRestart = {
   status: 'restart_failed';

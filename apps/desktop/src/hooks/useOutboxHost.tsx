@@ -18,13 +18,18 @@ import { readOutboxKind } from '@/lib/outbox/kinds/read'
 import { importLegacyWrites } from '@/lib/outbox/legacy'
 import { nativeInputFailureNotice, runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { sessionInputFailureText } from '@/lib/pendingSessionInput'
+import { linkedPictureSizes } from '@/components/markdown/pictureBox'
 
 function wireRequest(input: SessionInput) {
   const extras = (['attachments', 'annotations'] as const)
     .filter(key => input[key]?.length).map(key => [key, input[key]] as const)
   // A previous client may already have sent this persisted body. Its retry must match the host's receipt.
   const legacyFiles = 'files' in input && Array.isArray(input.files) ? input.files : undefined
-  return { conversationId: input.sessionId, text: input.text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...Object.fromEntries(extras) }
+  // The pictures' sizes go with the words (measured before their links were answered), so every reader draws them at
+  // their size from the first frame; an older host ignores them.
+  const pictureSizes = linkedPictureSizes(input.text)
+  return { conversationId: input.sessionId, text: input.text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...Object.fromEntries(extras),
+    ...(pictureSizes ? { pictureSizes } : {}) }
 }
 
 /** The signed-in account's outbox owns delivery of inputs, read positions and App notices even for unmounted conversations. */

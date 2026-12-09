@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -11,7 +11,8 @@ afterEach(() => { roots.splice(0).forEach(root => rmSync(root, { recursive: true
 it.each(['vitest.config.ts', 'vite.config.mts'])('%s watches source without allocating watches for the workspace dependency cache', async configFile => {
   const loaded = await loadConfigFromFile({ command: 'serve', mode: 'test' }, resolve(configFile))
   expect(loaded).not.toBeNull()
-  const root = mkdtempSync(join(tmpdir(), 'ci-vite-watch-')); roots.push(root)
+  // vite 8 realpaths the server root, so the watcher reports macOS's /var tmpdir as /private/var.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'ci-vite-watch-'))); roots.push(root)
   const source = join(root, 'src'), cache = join(root, '.ci-cache', 'pnpm', 'v10', 'files')
   mkdirSync(source, { recursive: true }); mkdirSync(cache, { recursive: true })
   writeFileSync(join(source, 'app.ts'), 'export const value = 1\n')

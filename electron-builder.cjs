@@ -332,11 +332,20 @@ module.exports = {
     // std::terminate kills the Electron main process. Hide implementation symbols at compile time while the
     // N-API module registration entry remains exported. MSVC does not consume this POSIX compiler flag.
     const nativeBuildEnv = createNativeAddonBuildEnv(context.electronPlatformName, process.env)
-    console.log(`[native-abi-owner] electron-rebuild --arch ${arch} --build-from-source (per-arch native rebuild before pack)`)
-    execSync(`pnpm exec electron-rebuild --arch ${arch} --build-from-source -f --only better-sqlite3,node-pty`, {
-      stdio: 'inherit',
-      cwd: __dirname,
-      env: nativeBuildEnv,
+    const { cachedNativeRebuild } = require('./scripts/build/rebuild-native.cjs')
+    cachedNativeRebuild({
+      root: __dirname,
+      platform: context.electronPlatformName,
+      arch,
+      env: process.env,
+      rebuild: () => {
+        console.log(`[native-abi-owner] electron-rebuild --arch ${arch} --build-from-source (per-arch native rebuild before pack)`)
+        execSync(`pnpm exec electron-rebuild --arch ${arch} --build-from-source -f --only better-sqlite3,node-pty`, {
+          stdio: 'inherit',
+          cwd: __dirname,
+          env: nativeBuildEnv,
+        })
+      },
     })
     // @@@conpty-payload — 与 scripts/build/rebuild-native.cjs 同一条:electron-rebuild 重建了整个
     // `build/Release`,node-pty 随包的 `conpty/`(自带 ConPTY,Windows 的 pty 靠它转发终端查询)

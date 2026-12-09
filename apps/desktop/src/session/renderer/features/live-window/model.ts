@@ -96,14 +96,9 @@ export class LiveWindowModel {
       }
       case 'reveal': state.controlsRevealed = action.shown; break;
       case 'set-orientation': if (this.platform === 'phone') state.orientation = action.orientation; break;
-      case 'enlarge': if (state.mode !== 'closed') { state.mode = 'enlarged'; state.controlsRevealed = false; } break;
+      // Desktop has no enlarged window: the source's own tab is where the person operates it.
+      case 'enlarge': if (this.platform === 'phone' && state.mode !== 'closed') { state.mode = 'enlarged'; state.controlsRevealed = false; } break;
       case 'minimize': if (state.mode !== 'closed') { state.mode = 'floating'; state.controlsRevealed = false; } break;
-      case 'composer-focus': if (state.mode === 'enlarged') { state.mode = 'floating'; state.controlsRevealed = false; } break;
-      // On desktop the adapter brings the source's own tab forward; the small window steps aside while that tab is on screen
-      // and comes back, small, when it leaves (one place at a time). ❌ closing it here: the page would then be nowhere.
-      case 'show-tab': case 'close-small':
-        if (state.mode === 'enlarged') { state.mode = 'floating'; state.controlsRevealed = false; }
-        break;
       case 'close': state.mode = 'closed'; state.dismissedSourceIds = entry.sources.map(source => source.id); break;
       case 'show-from-tool': {
         const source = entry.sources.find(source => !action.kind || source.kind === action.kind);
@@ -114,7 +109,8 @@ export class LiveWindowModel {
       case 'select-source': if (select(action.sourceId)) state.selectedSourceId = action.sourceId; break;
       case 'position': state.small = { ...action.small,
         ...(action.small.x === undefined ? {} : { x: ratio(action.small.x) }),
-        ...(action.small.y === undefined ? {} : { y: ratio(action.small.y) }) }; break;
+        ...(action.small.y === undefined ? {} : { y: ratio(action.small.y) }),
+        ...(action.small.width === undefined || !(action.small.width > 0) ? {} : { width: action.small.width }) }; break;
       case 'dock': case 'move-dock':
         if (this.platform === 'phone') {
           state.dock = { edge: action.edge, ratio: ratio(action.ratio) };

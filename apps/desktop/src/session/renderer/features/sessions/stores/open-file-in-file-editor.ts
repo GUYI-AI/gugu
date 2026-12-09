@@ -72,7 +72,7 @@ export async function openPathWithFailureToast(
   const result = await rpc.app.openPath(filePath, workspace);
   if (!result.success) {
     sessionLog.error({ err: result.error, filePath }, 'openPath failed');
-    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(result.error), tier: 'error' });
+    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(filePath) }), description: messageForUser(result.error), tier: 'error' });
   }
 }
 
@@ -84,7 +84,7 @@ async function openDirectoryInFileManager(dirPath: string): Promise<void> {
   const result = await rpc.app.openIn({ app: 'finder', path: dirPath });
   if (!result?.success) {
     sessionLog.error({ err: result?.error, dirPath }, 'openIn(finder) failed');
-    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(result?.error), tier: 'error' });
+    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(dirPath) }), description: messageForUser(result?.error), tier: 'error' });
   }
 }
 
@@ -115,7 +115,7 @@ async function openResolvedFileInPane(
   const opener = await pickSessionOpener(resolvedPath, options.ask === true);
   if ('cancelled' in opener) return undefined;
   const claim = 'tabKind' in opener ? opener : null;
-  // An open of an image nothing claims (the person's, an App's, an agent's): over the session in the image viewer, not a tab.
+  // A person's or an App's open of an image nothing claims (`view`): over the session in the image viewer, not a tab.
   if (!claim && options.view && opensInImageViewer(resolvedPath, null)) {
     await viewImages(resolvedPath, options.view);
     return null;
@@ -367,7 +367,7 @@ export function makeFileLinkHandlers(
       // A click on a link: what fails is said with the same toast an open that fails says, not left in the console.
       await openFileInSessionEditor(projectId, sessionId, filePath, { ...opts, ...(at ? { at } : {}) }).catch((error: unknown) => {
         sessionLog.error({ err: String(error), filePath }, 'opening a linked file failed');
-        notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(error), tier: 'error' });
+        notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(filePath) }), description: messageForUser(error), tier: 'error' });
       });
     },
     onOpenExternal: (filePath) => {
@@ -430,8 +430,8 @@ export function openHostRequestedFileInSessionWhenReady({
         // not land in a different tab depending on who asked for it. An outside path
         // is a read-only external file and consults nobody, which is also where the
         // click path draws the line.
-        // A picture opens in the image viewer whoever asked (owner 12-05): the person's own open (`openSessionFile`), which
-        // takes it there, or to the App that claims it — ❌ a tab of its own drawn beside the conversation.
+        // A picture the agent opens goes in a tab beside the conversation, as every file it opens does (owner 12-08: an
+        // agent's open_in_tab that popped the image viewer was broken); a person's own open of it is the viewer (`view`).
         const reportOpened = (opening: Promise<string | null | undefined>) => void opening.then(
           (openedWith) =>
             onResult(
@@ -442,10 +442,7 @@ export function openHostRequestedFileInSessionWhenReady({
           (error: unknown) => onResult({ success: false, error: error instanceof Error ? error.message : String(error) })
         );
         // 宿主替 agent(或 App)打开的:开在对话右边并排,❌ 盖住对话;用户正看着别的也 ❌ 切走(spec gugu-plugin「在工作区打开文件」)。
-        if (!tabKind && opensInImageViewer(path, null)) {
-          // Outside the working copy: the outside file's open, which reads it as its tab would (main checked the agent's access).
-          reportOpened(external ? openExternalFilePath(projectId, sessionId, path, { beside: true }).then(() => null) : openSessionFile(projectId, sessionId, path, 'beside', undefined, ask === true));
-        } else if (external) {
+        if (external) {
           // The tab a person's click opens an outside file in (`openExternalFilePath`), with the same reading rights: the
           // agent's own access to it was checked on its machine (`requireAgentFileAccess`). Never handed to a program here.
           const tab = fileTabTarget(path, true);
@@ -509,7 +506,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
   intent: TabOpenIntent;
   onResult: (result: { success: boolean; error?: string; browserId?: string; created?: boolean }) => void;
   timeout?: number;
-  acquire?: { browserId?: string; createIfMissing: boolean; deadline: number };
+  acquire?: { tabId?: string; createIfMissing: boolean; deadline: number };
 }): () => void {
   const lifetime = new AbortController();
   const dispose = when(
@@ -557,7 +554,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
 async function acquireBrowserPage(
   view: WorkspaceViewModel,
   url: string,
-  request: { browserId?: string; createIfMissing: boolean; deadline: number },
+  request: { tabId?: string; createIfMissing: boolean; deadline: number },
   signal: AbortSignal,
 ): Promise<{ browserId: string; created: boolean }> {
   const checkDeadline = () => {
@@ -568,8 +565,11 @@ async function acquireBrowserPage(
     .flatMap(({ pane }) => pane.resolvedTabs.filter((tab) => tab.kind === 'browser').map((tab) => ({ pane, tab })));
   checkDeadline();
   const existing = tabs();
-  let chosen = existing.find(({ tab }) => (tab.resource as BrowserTabResource).browserId === request.browserId)
-    ?? existing.find(({ tab }) => tab.isFocused)
+  // A named tab is that browser tab of this session, or nothing: never another one in its place.
+  if (request.tabId !== undefined && !existing.some(({ tab }) => tab.tabId === request.tabId)) {
+    throw new Error(`This session has no browser tab ${request.tabId} (session_list_tabs lists its tabs).`);
+  }
+  let chosen = request.tabId !== undefined ? existing.find(({ tab }) => tab.tabId === request.tabId) : existing.find(({ tab }) => tab.isFocused)
     ?? existing.find(({ tab }) => tab.isActive)
     ?? existing[0];
   const created = !chosen;

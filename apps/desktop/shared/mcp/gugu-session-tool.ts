@@ -1,4 +1,5 @@
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink'
+import { OUTPUT_MODALITIES, parseOutputModalities, type OutputModality } from './output-modalities'
 import { NOT_IN_ANY_CHAT, SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/contract'
 // session_* 域 —— 会话页会话管理的十个原子工具(发现 harness/model、列任务、起子会话、读、停、归档、开 tab)。
 // 与社交域、extension 域注册在同一个会话 MCP server 上;是否注册只取决于这条 grant 是否属于
@@ -156,14 +157,31 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_list_models',
-    description: 'List the models a session agent can be started on — the same two groups a person sees in the session-page model dropdown. Every entry\'s id is ready to pass straight to session_spawn as `model`, and says whose quota it spends: source "gugu" is a Gugu-provided model billed to Gugu credits (its id carries a `platform:` prefix), source "harness" is one of the harness\'s own models on your own account/key. An unavailable or unauthenticated harness returns no fabricated models, and an absent Gugu group comes back with the product\'s own reason for it. Video and image generation models are not listed here: use media_models.',
+    description: 'List the models a session agent can be started on — the same two groups a person sees in the session-page model dropdown. Every entry\'s id is ready to pass straight to session_spawn as `model`, and says whose quota it spends: source "gugu" is a Gugu-provided model billed to Gugu credits (its id carries a `platform:` prefix), source "harness" is one of the harness\'s own models on your own account/key. An unavailable or unauthenticated harness returns no fabricated models, and an absent Gugu group comes back with the product\'s own reason for it. output_modalities picks what the models make, in OpenRouter\'s words (default text, the models above). Other kinds are the account\'s Gugu models, the same on every harness and machine: image and video for generate_image and generate_video, transcription for transcribe_audio. Each row has its output_modalities and one call\'s estimated price in CNY (price_basis says for what; null when it cannot be estimated), the default is marked, and max_price_cny is the per-call cap above which a call is refused. A kind with no models lists none. harness, transport, force and device apply to text only.',
     schema: z.object({
       harness: z.string().describe('Canonical harness id from session_list_harnesses. Omit it (or pass an empty string) to inspect the harness running this session.').optional(),
       transport: z.enum(['acp', 'pty']).describe('The shape the child would run as, because the Gugu-provided group is decided per harness AND per shape. Omit it to ask about this session\'s own shape — the same default session_spawn uses, so an omitted transport here matches an omitted transport there.').optional(),
       force: z.boolean().describe('Refresh the harness ACP model probe instead of using a fresh cached catalog.').optional(),
+      output_modalities: z.string().describe(`One of ${OUTPUT_MODALITIES.join(', ')}, a comma list, or all; default text.`).optional(),
       device: deviceSchema.optional(),
       ...listWindowShape,
-    }).strict(),
+    }).strict().superRefine((value, ctx) => {
+      // Generation models are the account's (gugu-dev#2548): the same on every harness, shape and machine, so the
+      // chat-only arguments are refused, not silently ignored.
+      let wanted: OutputModality[];
+      try { wanted = parseOutputModalities(value.output_modalities); } catch (error) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: (error as Error).message });
+        return;
+      }
+      if (wanted.length === 1 && wanted[0] === 'text') return;
+      const textOnly = (['harness', 'transport', 'force', 'device'] as const).filter((key) => value[key] !== undefined);
+      if (textOnly.length) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `${textOnly.join(', ')} apply to text models only; leave them out with output_modalities ${value.output_modalities}`,
+        });
+      }
+    }),
     action: 'list_models',
     list: { key: 'models', namesOf: (row) => [row.id, row.name], catalog: true },
   },

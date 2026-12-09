@@ -115,6 +115,8 @@ export function flattenTier(
   // is already on screen.
   let lastDayKey = prevDayKey;
   let conversationOwner: string | undefined;
+  /** The paragraph being emitted (a conversation segment): every row it draws says so (render-verify). */
+  let paragraph: { id: string; open: boolean } | undefined;
   let activityEvent: AgentActivityEvent | undefined;
   // Incremental flattening carries the last utterance through the committed/live seam.
   let lastUtterance = previousRow?.conversationUtterance;
@@ -133,6 +135,7 @@ export function flattenTier(
     const activity = activityEvent ?? (ctx.agentConversation && item.kind === 'message' ? incomingActivity(item, ctx) : null);
     for (const unit of group) {
       if (owner) unit.conversationProcessOwner = owner;
+      if (paragraph) unit.rvParagraph = paragraph;
       if (activity) unit.activityEvent = activity;
       if (ctx.revealAllFolds && folds) unit.folds = folds;
       if (chrome) unit.chrome ??= chrome;
@@ -256,14 +259,6 @@ export function flattenTier(
       if (!activityEvent) processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
         startedAt: turn.startedAt, endedAt: turn.endedAt, empty: true });
       activityEvent = undefined;
-      return false;
-    }
-    // Only a discarded cancelled turn hides its assistant output. Keep the user's leading messages.
-    if (!ctx.active && turn.outcome?.kind === 'cancelled' && ctx.isTurnDiscarded?.(turn.id)) {
-      for (const item of items) {
-        if (!itemIsUser(item)) break;
-        processItem(item);
-      }
       return false;
     }
     return true;
@@ -421,7 +416,7 @@ export function flattenTier(
             const id = `${block.id}:steps`;
             // The viewport is one row of the exchange its steps belong to: without their activity it would split the A2A fold
             // in two and stay open between the halves.
-            out.push({ id, itemId: id, groupId: id, groupRole: 'solo', gapBefore,
+            out.push({ id, itemId: id, groupId: id, groupRole: 'solo', gapBefore, ...(paragraph ? { rvParagraph: paragraph } : {}),
               kind: 'conversation-process-steps', data: { id, live: block.live, units },
               children: units, conversationProcessOwner: conversationOwner, conversationUtterance: conversationOwner,
               ...(units[0].activityEvent ? { activityEvent: units[0].activityEvent } : {}) });
@@ -430,8 +425,10 @@ export function flattenTier(
         };
         conversationOwner = output.reply ? `${block.id}:head` : block.id;
         resultOwner = conversationOwner;
+        paragraph = { id: block.id, open: block.live };
         emitBody();
         emitArtifacts();
+        paragraph = undefined;
         conversationOwner = undefined;
         activityEvent = undefined;
 
@@ -634,14 +631,10 @@ export function backgroundTasksView<T extends { commands: readonly { id: string 
   return { ...sessions, commands: markOpenCommands(sessions.commands, isOpen), expanded: isOpen(BACKGROUND_TASKS_TOGGLE) };
 }
 
-export function turnDiscardedId(turnId: string): string {
-  return `${turnId}:discarded`;
-}
-
 /**
  * 「这一轮失败的原文详情」展开开关的 id(#5858)。
  *
- * 与 `turnDiscardedId` 同一套视图状态、只换一个后缀分命名空间 —— 于是收尾行那颗「详情」
+ * 用视图状态（`viewState`）、带一个后缀分命名空间 —— 于是收尾行那颗「详情」
  * 只要带上 `data-collapse-id`,走的就是 ChatRoot 里既有的那条点击委派,❌ 不新开通路、
  * 也不必让宿主接一个回调。它同时是 `measure()` 里 `ctx.expanded(id)` 读的那个 id:
  * **量高度与画内容读的是同一个开关**,否则行会长成一个高度与内容对不上的框。

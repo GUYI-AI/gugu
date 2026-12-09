@@ -521,12 +521,10 @@ body[data-mode='edit'] .editor .cm-content { padding-top: 4px; }
   --background-2: var(--em-hover); --shadow-popover: var(--em-shadow-lift);
   --code-bg: var(--em-background); --code-fg: var(--em-foreground); --code-gutter: var(--em-background);
   --code-line-number: var(--em-foreground-passive); --code-selection-bg: var(--em-selected); --code-line-highlight: var(--em-hover);
-  --blue-11: color(display-p3 0.15 0.44 0.84); --red-11: color(display-p3 0.744 0.234 0.222);
-  --green-11: color(display-p3 0.263 0.488 0.261); --cyan-11: color(display-p3 0.08 0.48 0.63);
-}
-[data-gugu-theme='dark'] .editor .code-view {
-  --blue-11: color(display-p3 0.49 0.72 1); --red-11: color(display-p3 1 0.57 0.55);
-  --green-11: color(display-p3 0.535 0.807 0.542); --cyan-11: color(display-p3 0.446 0.79 0.887);
+  --syntax-keyword: var(--em-syntax-keyword);
+  --syntax-string: var(--em-syntax-string);
+  --syntax-number: var(--em-syntax-number);
+  --syntax-type: var(--em-syntax-type);
 }
 body .editor .code-view .cm-content { max-width: none; margin: 0; padding: 16px 0; }
 .editor .code-view .cm-line { padding: 0 16px; }
@@ -543,24 +541,3 @@ body .editor .code-view .cm-content { max-width: none; margin: 0; padding: 16px 
 /* The name keeps its width while the path can give way (@@@doc-path-fit); once the path is down to 「/ … /」 it is cut. */
 .doc-head.doc-path-shown:not(.doc-name-cut) .doc-title { flex-shrink: 0; flex-basis: auto; }
 .doc-path button:hover { color: var(--em-foreground); text-decoration: underline; }
-
-/* @@@doc-pills (FOLDER-66) — the open file's head is two pills over the page, beside the conversation and in the host's
-   full view alike: where the file is (back, path, name) on the left, what to do with it (mode, status, ⋯) on the right.
-   No line under them; the page reads from the top. The giving way above (back's words, the path's 「…」, who and when)
-   happens inside the pills. */
-.doc-head { height: auto; padding: 12px 12px 6px; gap: 8px; border-bottom: 0; }
-.doc-where, .doc-actions {
-  height: 34px; box-sizing: border-box; display: flex; align-items: center; gap: 2px; padding: 0 5px; min-width: 0;
-  border: 1px solid var(--em-border); border-radius: 17px; background: var(--em-background); box-shadow: var(--em-shadow-lift);
-}
-.doc-where { flex: 0 1 auto; overflow: hidden; }
-.doc-where .doc-title { flex: 0 1 auto; padding-inline: 2px 6px; color: var(--em-foreground); font-weight: 600; }
-.doc-actions { flex: 0 1 auto; margin-inline-start: auto; }
-.doc-actions > .status { margin-left: 0; }
-.modes > button, .more-toggle { width: 26px; height: 26px; line-height: 24px; border-color: transparent; border-radius: 13px; }
-/* What the host draws over the page (`layout.cover`, its full view): the exit in the top-right corner, the conversation's composer
-   along the bottom. The pills and the list's toolbar stop short of that corner; the page and the list end above the composer. */
-.doc-head { padding-inline-end: calc(12px + var(--cover-right, 0px)); }
-.files-toolbar { padding-inline-end: calc(8px + var(--cover-right, 0px)); }
-.doc, .files { padding-bottom: var(--cover-bottom, 0px); box-sizing: border-box; }
-.banner[data-kind='notice'] { bottom: calc(var(--em-spacing-lg) + var(--cover-bottom, 0px)); }

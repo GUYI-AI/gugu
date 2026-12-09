@@ -50,14 +50,11 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
   createSession: fixture.create, ensureAgentChatOn: fixture.chat,
   fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: fixture.create,
 }))
-// A group task starts only in one of the group's folders: the group has one on the fixture device.
+// A task mount exists in each creation context used by the attachment tests.
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
-  // Outside a group too: the computer has a folder, so a new Agent starts there (owner 12-04, no 「不用文件夹」).
-  myMounts: (await import('@/lib/replica')).replica({ name: 'myMounts', scope: 'account', fresh: Infinity,
-    read: async () => [{ chatId: 'any-chat', deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }] }),
-  useGroupMounts: (chatId: string | null) => chatId
-    ? { state: 'value', value: [{ chatId, deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
-    : { state: 'unknown' },
+  useAgentCreationMounts: (chatId: string | null) => ({ state: 'value', value: [
+    { chatId: chatId ?? 'task-dm', deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' },
+  ], stale: false, error: null }),
 }))
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: unknown) => fixture.place(file, to) }))
 // A first turn's files go with it (`holdTurnFile`), into the folder `place` names: the outbox puts them there as it sends.
@@ -202,6 +199,7 @@ it.each(voiceSurfaces)('voice entry on the $name sends the finalized recording a
   await until('the microphone is capturing inside the creation composer', () => fixture.capture.mock.calls.length === 1)
   // 0.3 s at speech level: quiet alone is never transcribed (`realtime-transcription`).
   fixture.capture.mock.calls[0]![1](new Uint8Array(14400).fill(0x22), .5)
+  await until('the recording row replaces the composer', () => !!surface.querySelector('[data-slot="composer-voice-row"]'))
   const recording = page.elementLocator(surface.querySelector('[data-slot="composer-voice-row"]')!)
   await recording.getByRole('button', { name: '发送消息' }).click()
   await until('the first prompt was submitted and accepted', () => fixture.created.mock.calls.length === 1)

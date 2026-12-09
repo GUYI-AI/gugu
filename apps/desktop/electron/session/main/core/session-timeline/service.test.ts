@@ -355,6 +355,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
     epoch: 'e1',
     disposed: 0,
     listenerCount: () => listeners.size,
+    syncInserts: () => undefined,
     getCursor: () => ({ epoch: 'e1', seq: 0 }),
     getSnapshot: (): TimelineSnapshot => ({
       cursor: { epoch: 'e1', seq: 0 },
@@ -780,13 +781,12 @@ describe('session timeline service', () => {
     // Nothing holds it (never admitted, or withdrawn): the stand-in is the only place it is shown.
     state.lifePending = [];
     expect(await firstTurnText()).toEqual(['hi']);
-    // A resident agent's row keeps only its words; its launch queues them as the creation turn all the same.
+    // Words without a creation queue (a first turn with files) are sent afterwards as an ordinary input: before an agent
+    // session exists nothing has taken them, their sender draws them, then their pending row.
     state.rows = [row({ providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
-    state.lifePending = ['conv-1:creation:0'];
+    state.lifePending = [];
     expect(await firstTurnText()).toEqual([]);
-    // A first turn with files is not queued at creation: the session is made with its words, then they are sent as an
-    // ordinary message under that send's own id. Its pending row draws them.
-    state.lifePending = ['client-message-1'];
+    state.lifePending = ['conv-1:creation:0'];
     expect(await firstTurnText()).toEqual([]);
     // A terminal leg has no pending rows: its stand-in always says it.
     state.rows = [row({ runtime: 'pty', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
@@ -794,10 +794,10 @@ describe('session timeline service', () => {
     expect(factory).not.toHaveBeenCalled();
   });
 
-  it('a page that opened the stand-in before the first message was queued drops it from the stand-in the moment its pending row exists', async () => {
+  it('a page that opened the stand-in while its first message with files is on its way reads no finished first turn', async () => {
     // The order the create box meets for a first turn with files (use-create-session-callback `filesAfterCreation`): the
     // session row is written with the words only (`firstUtterance`, no creation queue), the page subscribes, and only then
-    // are the words sent as an ordinary message under that send's own id. Rows and ids as the product writes them.
+    // are the words sent as an ordinary input under the creation id. Rows and ids as the product writes them (gd#2493).
     const factory = vi.fn(async () => makeTimeline().timeline);
     service.setSessionTimelineFactory(factory);
     state.rows = [row({ providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi', startupOrigin: 'session-page' } })];
@@ -807,25 +807,14 @@ describe('session timeline service', () => {
     const events: Array<{ result: TimelineAfterResult }> = [];
     expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN },
       (event) => events.push(event as never))).toMatchObject({ ok: true });
-    // Not queued yet (and never, when the launch fails before it: spec session-always-openable): the stand-in shows it.
-    expect(userTexts(events.at(-1)!.result)).toEqual(['hi']);
-
-    const { sessionLifeViewChannel } = await import('@shared/core/sessions/sessionEvents');
-    state.lifePending = ['client-message-1'];
-    broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-1' });
-    // The pending row draws it now; the page gets the stand-in again, whole, without it: one bubble, never two.
-    await awaitFact('the stand-in was swapped', () => events.length > 1 || undefined);
-    expect(events.at(-1)!.result).toMatchObject({ ok: false });
+    // Still its sender's: ❌ a finished turn under the id the page draws it with.
     expect(userTexts(events.at(-1)!.result)).toEqual([]);
 
-    // Another session's life changing is not this page's business.
-    broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-2' });
-    // The row withdrawn (discarded before it ran): the stand-in is again the only place the message can be shown.
-    state.lifePending = [];
+    const { sessionLifeViewChannel } = await import('@shared/core/sessions/sessionEvents');
+    state.lifePending = ['conv-1:creation:0'];
     broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-1' });
-    await awaitFact('the stand-in was swapped back', () => events.length > 2 || undefined);
-    expect(userTexts(events.at(-1)!.result)).toEqual(['hi']);
-    expect(events).toHaveLength(3);
+    // Its pending row draws it now: the stand-in already says nothing, so nothing is swapped.
+    expect(events).toHaveLength(1);
     expect(factory).not.toHaveBeenCalled();
     service.unsubscribe('sub-1');
   });
@@ -1403,7 +1392,7 @@ describe('session timeline service', () => {
       opened.set(locator!.providerSessionId, fake);
       return fake.timeline;
     });
-    state.rows = [row({ provider: 'codex', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
+    state.rows = [row({ provider: 'codex', providerSessionId: null, config: { type: 'acp', initialQueue: [{ text: 'hi' }] } })];
     const events: Array<{ result: TimelineAfterResult }> = [];
     const statuses: unknown[] = [];
     expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN },

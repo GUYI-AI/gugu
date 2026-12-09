@@ -55,6 +55,7 @@ import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
 import { GOAL_TOKENS_FLAG, goalAcceptsTokenBudget, invokesCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
 import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
+import { STORED_PICTURE_SIZES } from '@gugu/core/shared/ui/fileLinkLines';
 import { classifyTurnFailure, refusedTurnOutcome } from './turn-failure';
 import {
   type Command,
@@ -1001,7 +1002,9 @@ export class SessionCell {
     return sent.success ? ok() : sent;
   }
 
-  async cancel(): Promise<Result<void, AcpCancelTurnError>> {
+  /** turnId: only that turn; a cancel that arrives after it ended stops nothing (the next turn is not its target). */
+  async cancel(turnId?: string): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+    if (turnId !== undefined && this.transcript.activeTurn?.id !== turnId) return ok({ alreadyEnded: true as const });
     const dispatchResult = this.dispatchFor<AcpCancelTurnError>({ type: 'Cancel' }, [
       'invalid_state',
     ]);
@@ -1009,7 +1012,7 @@ export class SessionCell {
     this.nativeAdmissionGeneration += 1;
     try {
       await this.agent.cancel({ sessionId: this.acpSessionId });
-      return ok();
+      return ok(null);
     } catch (e) {
       return acpErr.cancelFailed(toSerializedError(e));
     }
@@ -2340,6 +2343,8 @@ export class SessionCell {
         // Where this one message came from, as it was queued: every message, first or steered, carries its own. Readers
         // decide by message, never by turn: whether the owner typed it is `isOwnerTypedInput` (personal-conversation.ts).
         ...(prompt.origin ? { guguOrigin: prompt.origin } : {}),
+        // The linked pictures' sizes, as the sender measured them: every page and push of this message carries them.
+        ...(prompt.pictureSizes ? { [STORED_PICTURE_SIZES]: prompt.pictureSizes } : {}),
       },
       ...(prompt.annotations?.length ? { annotations: prompt.annotations } : {}),
       content: [{ type: 'text', text: prompt.text }],

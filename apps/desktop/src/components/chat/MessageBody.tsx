@@ -31,8 +31,9 @@ type MessageBodyProps = {
   compact: boolean
   isGroup: boolean
   senderName: string
-  /** Cards write their own time on their last row. */
+  /** Cards render their own timestamp and its actions. */
   time: ReactNode
+  star?: ReactNode
   mention?: Pick<MentionRender, 'content' | 'mentionMarker'>
   memberProfiles?: Record<string, MemberProfileCardModel>
   onOpenTopic?: (messageId: string) => void
@@ -63,12 +64,12 @@ export function MessageBody(props: MessageBodyProps) {
 }
 
 function MessageBodyContent({
-  message: msg, compact, isGroup, senderName, time, mention, memberProfiles, album, onOpenTopic, onOpenFile, onOpenWorkspaceFile, readOnly = false,
+  message: msg, compact, isGroup, senderName, time, star, mention, memberProfiles, album, onOpenTopic, onOpenFile, onOpenWorkspaceFile, readOnly = false,
 }: MessageBodyProps & { album: ReturnType<typeof useMessageAlbum> }) {
   const { t } = useTranslation('messaging')
   const card = msg.content_type === 'card' ? parseComposerCard(msg.content) : null
-  if (card?.type === 'question') return <QuestionCardView card={card} chatId={msg.chat_id} messageId={msg.id} agentUserId={msg.sender_user_id ?? ''} time={time} mobile={compact} readOnly={readOnly} />
-  if (card) return <ComposerCardView card={card} messageId={msg.id} isMine={msg.is_mine} isGroup={isGroup} chatId={msg.chat_id} senderName={senderName} time={time} memberProfiles={memberProfiles} onOpenTopic={compact && onOpenTopic && card.type === 'task' ? () => onOpenTopic(msg.id) : undefined} onOpenFile={onOpenFile} />
+  if (card?.type === 'question') return <QuestionCardView card={card} chatId={msg.chat_id} messageId={msg.id} agentUserId={msg.sender_user_id ?? ''} time={star ? <span className="msg-card-time">{time}{star}</span> : time} mobile={compact} readOnly={readOnly} />
+  if (card) return <ComposerCardView card={card} messageId={msg.id} isMine={msg.is_mine} isGroup={isGroup} chatId={msg.chat_id} senderName={senderName} time={time} star={star} memberProfiles={memberProfiles} onOpenTopic={compact && onOpenTopic && card.type === 'task' ? () => onOpenTopic(msg.id) : undefined} onOpenFile={onOpenFile} />
   if (msg.content_type === 'widget') return readOnly ? <p>{parseWidgetMessage(msg.content)?.text ?? t('message.widget')}</p> : <WidgetBubble message={msg} />
   if (msg.content_type === 'attachment') {
     if (album) return <MessageAlbumBubble members={album} isMine={msg.is_mine} chatId={msg.chat_id} senderName={senderName} onOpenFile={onOpenFile} />

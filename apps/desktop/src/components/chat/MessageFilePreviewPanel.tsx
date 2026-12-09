@@ -62,6 +62,8 @@ interface MessageFilePreviewPanelProps {
   folders?: readonly { name: string; open?: () => void }[]
   onEdit?: () => void
   unreadableAction?: ReactNode
+  /** A picture drawn here, clicked: the image viewer, where a person's own open of a picture goes. */
+  onOpenImage?: () => void
   // Owner 11-08 put this connection state in the header to keep the document free of an extra bar.
   connection?: ReactNode
   selectable?: FileTextSelection
@@ -72,7 +74,7 @@ const READING_ZOOM: Partial<Record<DocumentPreviewKind, FileZoomKind>> = { markd
 export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const { viewerRef, file, kind, content, error, mobile = false, fill = false, selectable, annotation, folders, connection,
     onEdit, actions = [], onOpenExternal, tabbed = false, onBack, onClose, loading, loadingQuiet, loadingLabel, loadingFraction,
-    onReadAgain, unreadableAction, videoUrl, onVideoError, registerHtml, at } = props
+    onReadAgain, unreadableAction, onOpenImage, videoUrl, onVideoError, registerHtml, at } = props
   const { t } = useTranslation('messaging')
   const { translate } = useSessionMessages()
   const pane = useContext(PaneContext)?.pane, tabId = pane?.resolvedActiveTabId
@@ -81,7 +83,8 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const [annotationToolbar, setAnnotationToolbar] = useState<HTMLSpanElement | null>(null)
   const htmlAnnotation = kind === 'html' && !mobile ? annotation : undefined
   const annotationAction = htmlAnnotation ? <span ref={setAnnotationToolbar} className="inline-flex" /> : null
-  const failure = error
+  const [undrawable, setUndrawable] = useState<string | null>(null)
+  const failure = error ?? (undrawable !== null && undrawable === content ? t('chatArea.filePreview.renderFailed') : undefined)
   const fullWidth = mobile || fill
   const textRef = useRef<HTMLDivElement>(null), selectionRoot = useRef<HTMLDivElement>(null)
   useFilePreviewCommentSelection(selectionRoot, selectable, kind, content)
@@ -147,9 +150,10 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     if (failure) return <div style={{ ...statusStyle, color: 'var(--danger-fg)' }}><p role="alert">{failure}</p>
       {onReadAgain ? <Button size="sm" variant="secondary" onClick={onReadAgain}>{t('chatArea.filePreview.readAgain')}</Button> : unreadable}</div>
     if (kind === 'video') return <PreviewVideo src={videoUrl} onError={onVideoError} />
-    // A picture is never drawn here (an image tab an older layout kept, an agent's): it says so, its next step the viewer.
-    if (kind === 'unsupported' || kind === 'image') return <div style={statusStyle}>{t(kind === 'image' ? 'chatArea.filePreview.imageInViewer' : 'chatArea.filePreview.unsupported')}{unreadable}</div>
+    if (kind === 'unsupported') return <div style={statusStyle}>{t('chatArea.filePreview.unsupported')}{unreadable}</div>
     if (typeof content !== 'string') return null
+    // A picture an agent opened in a tab (open_in_tab): drawn whole, the viewer one click away for zoom.
+    if (kind === 'image') return <div className="flex h-full w-full items-center justify-center p-4"><img data-testid="message-file-preview-image" src={content} alt={file.fileName} onError={() => setUndrawable(content)} onClick={onOpenImage} className={`max-h-full max-w-full object-contain${onOpenImage ? ' cursor-zoom-in' : ''}`} /></div>
     if (!isTextKind(kind)) return null
     return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
   }

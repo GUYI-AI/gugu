@@ -12,7 +12,7 @@ it.each(['strong', '.code-harbor'])('keeps rich styles, all code and the pressed
   bubble.innerHTML = `<div class="gg-md" style="font:16px/24px sans-serif;color:rgb(24,24,24)">
     <h1 style="font-size:28px;line-height:32px;font-weight:600;margin:0 0 8px">Harbor notes</h1>
     <p style="margin:0 0 8px">The <strong>harbor</strong> opens. Use <code style="font:14px/20px monospace;background:rgb(224,224,224)">copy(text)</code>.</p>
-    <div data-streamdown="code-block" style="content-visibility:auto;contain-intrinsic-size:auto 200px;background:rgba(0,0,0,0.06);border-radius:8px;padding:8px">
+    <div class="gg-md-code" style="content-visibility:auto;contain-intrinsic-size:auto 200px;background:rgba(0,0,0,0.06);border-radius:8px;padding:8px">
       <div style="display:flex;align-items:center;justify-content:space-between;height:24px;font:12px/18px sans-serif"><span>js</span><button>Copy</button></div>
       <pre style="font:14px/20px monospace;white-space:pre;margin:0"><code><span style="color:rgb(180,35,24)">const</span> <span class="code-harbor" style="color:color-mix(in srgb,red 50%,blue 50%)">harbor</span> = "open";\nconsole.log(harbor);</code></pre>
     </div>
@@ -51,7 +51,7 @@ it('keeps a code header and its code at the same inset inside a list item', asyn
   bubble = document.createElement('div')
   bubble.style.cssText = 'position:fixed;left:16px;top:16px;width:300px;font:16px/24px sans-serif;color:rgb(24,24,24)'
   bubble.innerHTML = `<div class="gg-md"><ol style="padding-left:24px;margin:0"><li>
-    <p style="margin:0 0 8px">First item</p><div data-streamdown="code-block" style="background:rgb(238,238,238);padding:8px">
+    <p style="margin:0 0 8px">First item</p><div class="gg-md-code" style="background:rgb(238,238,238);padding:8px">
       <div style="display:flex;height:24px;font:12px/18px sans-serif"><span>js</span><button>Copy</button></div>
       <pre style="font:14px/20px monospace;white-space:pre;margin:0"><code>const <span>harbor</span> = 1;</code></pre>
     </div></li></ol></div>`

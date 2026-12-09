@@ -1,3 +1,4 @@
+import type { RuntimeAuth } from '@gugu/core'
 import { extensionOf, normalizeMimeType } from '@gugu/core/shared/imageMime.mjs'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 import type { FileHandle } from '@gugu/core/shared/fileResolver'
@@ -22,7 +23,7 @@ export const transcriptionArgs = z.object({
 
 export interface SessionAudioTranscription {
   available(diarize?: boolean): boolean
-  run(file: File, diarize: boolean, signal: AbortSignal): Promise<Uint8Array>
+  run(file: File, diarize: boolean, authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>, signal: AbortSignal): Promise<Uint8Array>
 }
 
 export async function readTranscriptionAudio(source: FileHandle, signal?: AbortSignal): Promise<File> {
