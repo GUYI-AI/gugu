@@ -11,13 +11,9 @@ const ACCOUNT_REVISION_SKIPPED_KEY = 'account-revision-skipped'
 export const REVISION_PAGE_SIZE = 500
 // R1 — drain 失败(网络、服务端报错、页序号不连续)后从已提交游标整体重拉的退避节拍。
 const DRAIN_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
-// @@@bounded-catch-up — past this many rows behind the server head, replaying costs more than reading the whole list
-// once (my_list; the numbers below measured sync_snapshot, since retired, and are to be measured again). Measured 12-07 on the shared test backend (desktop, presence no longer in the log since gugu-supabase#583): a page
-// of 500 ≈ 19 KB and 80–110 ms end to end; sync_snapshot of a 349-chat account ≈ 132 KB and 1.4–2.0 s, caught up 2.5–2.7 s.
-// Paging caught up 3932 rows in 1.0 s and 7951 rows in 2.1 s. On a phone link (100 ms RTT, 1 MB/s) a page costs ≈ 0.2 s
-// and a heavy account's snapshot (880 KB) ≈ 1.6 s, so the crossover is ≈ 8 pages. A drain learns the head before it pages
-// (the wake's, else `head()`), so a client this far behind reads the snapshot at once instead of paging first.
-export const RESNAPSHOT_AFTER_ROWS = 8 * REVISION_PAGE_SIZE
+// @@@page-catch-up — however far behind, the log is paged from the cursor (≈ 19 KB and 80–110 ms a page of 500 on the
+// shared test backend, 12-07); the whole list is read again only when there is no cursor or the server no longer holds
+// the rows after it (revision gap).
 const runtimeLog = rendererLogger('chat/account-revision-runtime')
 
 export type AccountRevisionPage = {
@@ -32,8 +28,6 @@ type RawRevisionPage = {
 
 export type AccountRevisionSource = {
   syncSince: (cursor: string, limit: number, signal: AbortSignal) => Promise<AccountRevisionPage>
-  /** The server's head revision for this account now (decimal string; `'0'` before its first revision). */
-  head: (signal: AbortSignal) => Promise<string>
   /**
    * `onWake` 收到的是广播里**服务端此刻的 head revision**(十进制字符串),
    * 拿不到时为 `null` = head 未知。head 是这条通知的全部信息量,也是它的用途:
@@ -47,8 +41,8 @@ export type AccountRevisionSource = {
   ) => () => void
   /**
    * Catch up by the whole list (@@@whole-list) and move the cursor to the revision it is as of. Taken when there is no
-   * cursor yet (`again: false`: a whole read the list already made counts), and when the cursor is too far behind the
-   * head (RESNAPSHOT_AFTER_ROWS) or no longer on the server (revision gap) (`again: true`).
+   * cursor yet (`again: false`: a whole read the list already made counts), and when the rows after the cursor are no
+   * longer on the server (revision gap) (`again: true`).
    */
   resnapshot: (signal: AbortSignal, again: boolean) => Promise<void>
 }
@@ -149,16 +143,19 @@ export function createAccountRevisionRuntime(
     cursor = String(BigInt(cursor) - 1n)
     const through = BigInt(readCursor())
     const signal = abortController!.signal
-    // Both ends are known here: a replay longer than the bound is the snapshot instead (it clears the skipped record).
-    if (through - BigInt(cursor) > BigInt(RESNAPSHOT_AFTER_ROWS)) {
-      await resnapshot(signal, { reason: 'skipped-replay', behindRows: String(through - BigInt(cursor)) }, true)
-      return
-    }
     while (currentRun(runGeneration) && BigInt(cursor) < through) {
       if (scheduling) await scheduling.beforeRequest(signal)
       if (!currentRun(runGeneration)) return
-      const page = await source.syncSince(cursor, pageSize, signal)
+      const page = await source.syncSince(cursor, pageSize, signal).catch((error: unknown) => {
+        if (isRevisionGap(error)) return null
+        throw error
+      })
       signal.throwIfAborted()
+      // The rows to replay are no longer on the server: the whole read is the replay (it clears the skipped record).
+      if (page === null) {
+        await resnapshot(signal, { reason: 'skipped-replay-gap', cursor }, true)
+        return
+      }
       validatePage(page, cursor)
       if (page.operations.length === 0) throw new Error('account revision replay is empty before the committed cursor')
       const lastRevision = page.operations[page.operations.length - 1]!.revision
@@ -229,19 +226,6 @@ export function createAccountRevisionRuntime(
     return !isCovered(pendingHead, readCursor())
   }
 
-  // Where paging starts: with no cursor yet the whole list is read first (a read the list already made counts), and a
-  // cursor too far behind the head reads it again instead of paging. Null: the run ended meanwhile.
-  const catchUpStart = async (runGeneration: number, signal: AbortSignal, head: string): Promise<string | null> => {
-    if (!hasCursor()) {
-      await resnapshot(signal, { reason: 'no-cursor', head }, false)
-      if (!currentRun(runGeneration)) return null
-    }
-    const cursor = readCursor()
-    if (BigInt(head) - BigInt(cursor) <= BigInt(RESNAPSHOT_AFTER_ROWS)) return cursor
-    await resnapshot(signal, { reason: 'far-behind', cursor, head }, true)
-    return readCursor()
-  }
-
   const drain = async (runGeneration: number, wakeHead: string | null): Promise<void> => {
     if (replayPending) {
       await replaySkipped(runGeneration)
@@ -254,13 +238,14 @@ export function createAccountRevisionRuntime(
       unknownHeadPending = false
       const signal = abortController?.signal
       if (!signal) return
-      // The distance decides replay vs snapshot before the first page: a head the wake did not carry is read first.
-      const head = knownHead ?? await source.head(signal)
-      if (!currentRun(runGeneration)) return
-      const start = await catchUpStart(runGeneration, signal, head)
-      if (start === null) return
-      let cursor = start
-      let hasMore = BigInt(head) > BigInt(cursor)
+      // With no cursor yet the whole list is read first (a read the list already made counts); then the log is paged
+      // (@@@page-catch-up). A head the wake carried that the cursor covers needs no page; an unknown head pages once.
+      if (!hasCursor()) {
+        await resnapshot(signal, { reason: 'no-cursor', head: knownHead }, false)
+        if (!currentRun(runGeneration)) return
+      }
+      let cursor = readCursor()
+      let hasMore = knownHead === null || BigInt(knownHead) > BigInt(cursor)
       let gapResnapshotted = false
       while (currentRun(runGeneration) && hasMore) {
         if (scheduling) await scheduling.beforeRequest(signal)

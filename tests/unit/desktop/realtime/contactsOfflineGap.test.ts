@@ -37,7 +37,7 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readReq
 
 import { currentLink, noteOs, noteSocket, onBack, onLink, _resetConnectionOwnerForTesting } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { followRendererSession, queryClient, readByLink } from '../../../../apps/desktop/src/lib/replica'
-import { ACCOUNT_REVISION_CURSOR_KEY, RESNAPSHOT_AFTER_ROWS, type AccountRevisionPage } from '../../../../apps/desktop/src/lib/account/accountRevisionRuntime'
+import { ACCOUNT_REVISION_CURSOR_KEY, type AccountRevisionPage } from '../../../../apps/desktop/src/lib/account/accountRevisionRuntime'
 import { createAccountRevisionCoordinator } from '../../../../apps/desktop/src/lib/account/accountRevisionCoordinator'
 import { openImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
@@ -52,7 +52,10 @@ let received: FriendRequest[] = []
 let head = 0
 /** Entries the server's log carries at given revisions; every other revision up to the head is a `friend_requests_changed`. */
 let logged = new Map<number, { event: string; payload: unknown }>()
+/** The first revision the server still holds; a cursor before it is a revision gap. */
+let firstAvailable = 1
 const syncSince = vi.fn(async (cursor: string, limit: number): Promise<AccountRevisionPage> => {
+  if (Number(cursor) + 1 < firstAvailable) throw new Error(`revision gap after ${cursor}, first available ${firstAvailable}`)
   const first = Number(cursor) + 1
   const last = Math.min(head, first + limit - 1)
   return { operations: Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => ({ revision: String(first + i), ...(logged.get(first + i) ?? { event: 'friend_requests_changed', payload: null }) })), hasMore: last < head }
@@ -72,6 +75,7 @@ beforeEach(() => {
   for (const fn of Object.values(contactsServiceMock)) fn.mockReset()
   received = []
   head = 0
+  firstAvailable = 1
   logged = new Map()
   syncSince.mockClear()
   contactsServiceMock.getContacts.mockResolvedValue([])
@@ -85,7 +89,7 @@ async function online(resnapshot: (repository: Awaited<ReturnType<typeof openImR
   const repository = await openImRepository(authUser.id, { adapter: createMemoryLocalSyncDb() })
   await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '0' }))
   const coordinator = createAccountRevisionCoordinator(repository.accountId, repository, {
-    syncSince, head: async () => String(head), subscribeWake: () => () => {}, resnapshot: () => resnapshot(repository),
+    syncSince, subscribeWake: () => () => {}, resnapshot: () => resnapshot(repository),
   })
   coordinatorRef.subscribe = coordinator.subscribe as never
   // The app's start beat (store/accountStartBeat.ts): a return of the link resumes the drain.
@@ -120,16 +124,18 @@ it('a friend request sent while I was offline: back, the drain delivers its even
   expect(store?.friendRequests.map(entry => entry.request.id)).toEqual(['req-1'])
 })
 
-it('offline too long to replay: the whole read has every contacts list read again, and the request shows', async () => {
-  const far = RESNAPSHOT_AFTER_ROWS + 10
+it('offline past what the server keeps: the whole read has every contacts list read again, and the request shows', async () => {
+  const far = 9010
   const coordinator = await online(async (repository) => {
     await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: String(far) }))
   })
   const before = allReads()
+  syncSince.mockClear()
 
-  await offlineWhile(coordinator, () => { received = [request]; head = far })
+  await offlineWhile(coordinator, () => { received = [request]; head = far; firstAvailable = 4000 })
 
-  expect(syncSince).not.toHaveBeenCalled() // past the bound: no page is replayed
+  // The rows after my cursor are gone from the server (revision gap): one page asked, then the whole read.
+  expect(syncSince.mock.calls.map(([cursor]) => cursor)).toEqual(['0', String(far)])
   expect(store?.friendRequests.map(entry => entry.request.id)).toEqual(['req-1'])
   // @@@contacts-one-consumer: one whole read reads each contacts list exactly once, the contact groups included.
   const after = allReads()

@@ -178,7 +178,6 @@ describe('0046 revision ingestion', () => {
         { revision: '1', event: 'chat_changed', payload: { chat_id: 'chat', tombstone: true } },
         { revision: '2', event: 'chat_members_changed', payload: { chat_id: 'chat', user_id: 'account', kind: 'roster', tombstone: true } },
       ], hasMore: false } : { operations: [], hasMore: false },
-      head: async () => '2',
       subscribeWake: () => () => {},
       resnapshot: async () => { throw new Error('unexpected account snapshot') },
     })

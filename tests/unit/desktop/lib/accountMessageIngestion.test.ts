@@ -32,7 +32,6 @@ async function rig(initial: AccountRevisionOperation[] = []) {
   let wake!: (head?: string | null) => void
   const coordinator: AccountRevisionCoordinator = createAccountRevisionCoordinator('viewer', repository, {
     syncSince: async cursor => ({ operations: operations.filter(op => BigInt(op.revision) > BigInt(cursor)), hasMore: false }),
-    head: async () => operations.reduce((max, op) => BigInt(op.revision) > BigInt(max) ? op.revision : max, '0'),
     subscribeWake: (_account, onWake) => { wake = onWake; return () => undefined },
     resnapshot: async () => { throw new Error('unexpected account snapshot') },
   })

@@ -29,7 +29,7 @@ const RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
 type InboxOperation = AccountRevisionOperation & { notify?: boolean; messageCommitted?: boolean }
 export type AccountRevisionListener = (operations: readonly InboxOperation[]) => void | Promise<void>
 /**
- * The revisions between the cursor and the account snapshot were skipped (@@@bounded-catch-up): whatever this consumer
+ * The revisions between the cursor and the account snapshot were skipped (no longer on the server, @@@page-catch-up): whatever this consumer
  * keeps from them it reads again, all of it, the way it does when it mounts. Retried like a listener; the operations
  * after the snapshot come to the listener once it settles.
  */
