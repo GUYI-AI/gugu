@@ -22,7 +22,7 @@ vi.mock('@/lib/realtimeChannel', () => ({
 // Shape captured from authenticated post-switch RPC responses. Only wallet values
 // vary per test identity; the real HTTP reader, active-version gate and hook remain.
 const wallet = new Map([['account-a', '0.99900000'], ['account-b', '0.50000000']])
-const sent: { path: string; authorization: string | null; version: string | null; profile: string | null }[] = []
+const sent: { path: string; authorization: string | null; version: string | null; profile: string | null; body: unknown }[] = []
 let container: HTMLDivElement
 let root: Root | undefined
 function signedIn(userId: string) {
@@ -44,7 +44,13 @@ beforeEach(() => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
     const headers = new Headers(init?.headers)
     const authorization = headers.get('Authorization')
-    sent.push({ path: url.pathname, authorization, version: headers.get('x-gugu-credit-unit-version'), profile: headers.get('Content-Profile') })
+    sent.push({
+      path: url.pathname,
+      authorization,
+      version: headers.get('x-gugu-credit-unit-version'),
+      profile: headers.get('Content-Profile'),
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body,
+    })
     const userId = authorization?.replace('Bearer entry-token-', '') ?? ''
     let data: unknown
     if (url.pathname === '/rest/v1/rpc/current_membership_v2') {
@@ -70,18 +76,25 @@ it('reads authenticated balance in the independent session entry without an Auth
   await settle()
   expect(container.querySelector('[data-auth-context]')?.textContent).toBe('no-provider')
   expect(container.querySelector('[role="status"]')?.textContent).toBe('剩 1 积分 充值')
-  expect(sent).toEqual(expect.arrayContaining([
-    { path: '/rest/v1/rpc/current_membership_v2', authorization: 'Bearer entry-token-account-a', version: '2', profile: 'billing' },
-    { path: '/rest/v1/rpc/current_quota_windows_v2', authorization: 'Bearer entry-token-account-a', version: '2', profile: 'billing' },
-  ]))
-  expect(sent.some(request => request.path === '/rest/v1/user_credits')).toBe(false)
-  expect(sent.some(request => request.path === '/rest/v1/rpc/current_quota_windows')).toBe(false)
+  const creditPaths = ['/rest/v1/rpc/current_membership_v2', '/rest/v1/rpc/current_quota_windows_v2']
+  const pathsFor = (account: string) => sent
+    .filter(request => request.authorization === `Bearer entry-token-${account}`)
+    .map(request => request.path)
+  expect(pathsFor('account-a'), 'account-a RPC paths').toEqual(expect.arrayContaining(creditPaths))
 
   await act(async () => { signedIn('account-b') })
   await settle()
   expect(container.querySelector('[role="status"]')?.textContent).toBe('剩 0.5 积分 充值')
-  expect(sent.filter(request => request.authorization === 'Bearer entry-token-account-b')).toHaveLength(2)
-  expect(sent.every(request => request.version === '2' && request.profile === 'billing')).toBe(true)
+  expect(pathsFor('account-b').sort(), 'account-b RPC paths').toEqual(creditPaths)
+  const paths = sent.map(request => request.path)
+  expect(paths).not.toContain('/rest/v1/user_credits')
+  expect(paths).not.toContain('/rest/v1/rpc/current_quota_windows')
+  for (const [index, request] of sent.entries()) {
+    const label = `request #${index + 1} ${request.path} (${request.authorization})`
+    expect(request.version, `${label} version`).toBe('2')
+    expect(request.profile, `${label} profile`).toBe('billing')
+    expect(request.body, `${label} body`).toEqual({})
+  }
 
   await act(async () => { publishRendererSession('SIGNED_OUT', null); publishSelfIdentity(null) })
   expect(container.querySelector('[role="status"]')).toBeNull()

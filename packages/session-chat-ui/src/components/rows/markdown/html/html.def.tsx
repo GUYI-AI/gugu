@@ -25,7 +25,8 @@ import type { HtmlLeafLayout } from '@session-chat/core/layout/layout-types';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
 import { hookLinkIconFallback } from '@gugu/session-shared/markdown/dialect';
 import { useChatTranslator } from '@session-chat/localization';
-import { createEffect, createMemo, on, onCleanup, untrack } from 'solid-js';
+import { useViewShown } from '@session-chat/view-visibility';
+import { createEffect, createMemo, createRoot, on, onCleanup, untrack } from 'solid-js';
 import { render } from 'solid-js/web';
 import { applyBodyType, applyTailRoom, htmlBlockClass, measureHtml } from './layout';
 
@@ -117,6 +118,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
   const stream = useStreamAnimation();
   const theme = useTheme();
   const translate = useChatTranslator();
+  const viewShown = useViewShown();
   let root!: HTMLDivElement;
   let lastPaint = -Infinity;
   hookLinkIconFallback();
@@ -153,6 +155,11 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
             renderMermaid: caches.renderMermaid,
             pageHeight: (source, width) => untrack(() => caches.htmlRenderHeight(source, width)),
             setPageHeight: caches.setHtmlRenderHeight,
+            popupContainer: () => commands().popupContainer?.(),
+            onExpandedPage: dismiss => createRoot(dispose => {
+              createEffect(() => { if (!viewShown()) { dispose(); dismiss(); } });
+              return dispose;
+            }),
             openLink: (url) => void (commands().onOpenLink?.(url) || window.open(url, '_blank', 'noopener,noreferrer')),
             viewMermaid: (chart, thumb) => commands().onViewMermaid?.({ chart, blockId: id, source: 'mermaid-block', thumb }),
           }));

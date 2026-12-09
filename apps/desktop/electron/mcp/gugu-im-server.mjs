@@ -413,12 +413,13 @@ async function restInsert(context, table, row, profile = 'chat', fetchImpl = egr
   })
   if (!res.ok) throw restWriteError(`INSERT ${table}`, res.status, await res.text())
 }
-/** A refused write keeps PostgREST's code / hint / details, so a caller can tell one refusal from another. */
+/** Keep PostgREST's structured refusal fields separate from the HTTP error summary. */
 export function restWriteError(what, status, body) {
   const error = new Error(`${what} → ${status} ${body}`)
   try {
     const parsed = JSON.parse(body)
     for (const key of ['code', 'hint', 'details']) if (typeof parsed?.[key] === 'string') error[key] = parsed[key]
+    if (typeof parsed?.message === 'string') error.dbMessage = parsed.message
   } catch { /* not JSON: the raw text above is all there is */ }
   error.status = status
   return error
@@ -429,15 +430,18 @@ export function restWriteError(what, status, body) {
  * 发送者自己没权限仍是 RLS 的 42501,不会走到这里。把这种拒绝还原成给 agent 看得懂的一句,其余原样抛。
  */
 async function recipientRefusal(error, chatId, deps) {
-  // 附件走 attachments 函数:同一个拒绝变成 HTTP 400 { error: 'recipient_not_member', details } (gugu-supabase#242),
-  // 悄悄话的变成 400 invalid、原文照带。
+  // The direct DB refusal has GW001 and the recipient in DETAIL. Attachments exposes the
+  // same information through its existing recipient_not_member response.
   const viaAttachments = error instanceof AttachmentsError
-  // 悄悄话的收件人由 chat.enforce_whisper_rule 判,仍是 23514「A whisper goes to a member of this chat: <id> is not a member of <chat>」。
-  const whisper = error?.code === '23514' || (viaAttachments && error.code === 'invalid')
-    ? /A whisper goes to a member of this chat: (\S+) is not a member of/.exec(error.message) : null
-  const notMember = error?.hint === 'recipient_not_member' || (viaAttachments && error.code === 'recipient_not_member')
-  if (!notMember && !whisper) return error
-  const ids = whisper ? [whisper[1]] : String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
+  const notMember = error?.code === 'GW001' || error?.hint === 'recipient_not_member'
+    || (viaAttachments && error.code === 'recipient_not_member')
+  // Mixed-version servers still send the precise old membership message for whispers.
+  const legacyMessage = viaAttachments && error.code === 'invalid' ? error.message
+    : error?.code === '23514' ? error.dbMessage : undefined
+  const oldWhisper = !notMember && typeof legacyMessage === 'string'
+    ? /^A whisper goes to a member of this chat: (\S+) is not a member of \S+$/.exec(legacyMessage) : null
+  if (!notMember && !oldWhisper) return error
+  const ids = oldWhisper ? [oldWhisper[1]] : String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
   return new Error(`Recipients are not members of chat ${chatId}: ${ids.join(', ')}. ${await addressableMembers(chatId, deps)}`)
 }
 /** Who a refused send can go to instead, so the agent corrects the address from the refusal itself rather than guessing. */

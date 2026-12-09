@@ -1,5 +1,7 @@
 /** @jsxImportSource solid-js */
-import { appendActivityUnits, preserveActivityIds, trailingActivity } from './state/agent-activity';
+import type { CommittedGroups } from './state/committed-groups';
+import { isDoubleColumnLayout } from './core/layout/preset';
+import { retainedActivityRows, trailingActivity } from './state/agent-activity';
 import { activityLanes, joinedActivityLanes, type ActivityLane } from './state/activity-lanes';
 import { latestViewerInput, resetActivityOnInput } from './state/activity-boundary';
 /**
@@ -61,7 +63,7 @@ import type { ChatCommands, ScrollToItemOptions } from './commands';
 import { CachesContext } from './components/contexts/CachesContext';
 import { CommandsContext } from './components/contexts/CommandsContext';
 import { DebugContext } from './components/contexts/debug-context';
-import { ThemeContext } from './components/contexts/ThemeContext';
+import { chatThemeStyle, ThemeContext } from './components/contexts/ThemeContext';
 import { TurnStateContext } from './components/contexts/TurnStateContext';
 import { createFrameScheduler } from './components/engine/frame-scheduler';
 import { createTweenRegistry } from './components/engine/tween-registry';
@@ -71,23 +73,22 @@ import { CONVERSATION_PREVIEW_MAX_H } from './components/engine/row-metrics';
 import { UnitRow } from './components/engine/UnitRow';
 import { conversationBubbleKey, latestConversationBubbleId } from './components/rows/message/conversation-body';
 import type { ChatCaches } from './core/caches';
-import type { ThemeVarKey } from './core/config';
 import type { MeasureCtx } from './core/define';
 import { itemBlockInView, keepMounted, overscanRange, sizedRows } from './chat-root/chat-root-geometry';
 import type { FrameState } from './chat-root/frame-state';
 import { createHeightCoalescer } from './chat-root/height-coalesce';
 import { genericEstimate } from './core/layout/generic-estimate';
 import { SCROLL_END_EPSILON_PX } from './core/stick-to-bottom';
-import { keepUnchangedUnits, unitContainsItem, unitItemIds, unitReservedHeight, type SegmentCtx } from './core/units';
+import { keepUnchangedUnits, unitContainsItem, unitItemIds, unitReservedHeight } from './core/units';
 import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
 import { activeTurnWithInputs, endedDelivery, latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
-import { isEmptyAgentTurn, joinsFoldRunAt } from './state/turn-fold';
-import { canBeContinued, continuesPreviousTurn, withContinuedActiveTurn } from './state/conversation-segments';
+import { isEmptyAgentTurn } from './state/turn-fold';
+import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
-  flattenTier, lastConversationMessage,
+  createGroupPlanCache, displayTurnGroups, flattenTier, lastConversationMessage, projectTier,
   isDeliveredFromAgent,
   makeUnitsView,
   announcedDayKey,
@@ -119,7 +120,6 @@ import {
   olderPageLoading, olderPageLoadingDot,
 } from './chat-root.css';
 import './chat-fonts.css';
-import { vars } from './styles/theme.css';
 
 // Centered content column. The scroll container stays full width (so the
 // scrollbar sits at the viewport edge) while rows are measured and laid out
@@ -380,15 +380,7 @@ export function ChatRoot(props: ChatRootProps) {
 
   // CSS vars — set once at creation time (color changes are CSS-variable themed).
   // The theme is read reactively: `ChatContext.setLayout` swaps it and bumps measureEpoch (#4874).
-  const scrollElStyle = (() => {
-    const tv = props.context.theme.themeVars;
-    const style: Record<string, string> = {};
-    for (const k of Object.keys(tv) as ThemeVarKey[]) {
-      const ref = String(vars[k as keyof typeof vars]);
-      style[ref.startsWith('var(') ? ref.slice(4, -1) : ref] = tv[k];
-    }
-    return style;
-  })();
+  const scrollElStyle = chatThemeStyle(props.context.theme);
   const theme = () => props.context.theme;
   const contentClass = () => props.contentClass ?? DEFAULT_CONTENT_CLASS;
   const commands = () => ({
@@ -594,8 +586,7 @@ export function ChatRoot(props: ChatRootProps) {
     lastLayout: null,
   };
   onCleanup(() => { itemScrollGeneration++; });
-  // An incremental append only reads the new tail's fold keys. Keep the full
-  // fold snapshot reactive so older headers still rebuild their hidden rows.
+  // Each group records which entries in this immutable snapshot selected its rows.
   const committedFolds = createMemo(() => viewState().snapshot());
 
   /**
@@ -612,24 +603,22 @@ export function ChatRoot(props: ChatRootProps) {
    */
   type CommittedBuild = {
     state: ChatState;
-    source: readonly TranscriptTurn[];
-    folds: Record<string, boolean>;
-    publicationFailures?: ReadonlySet<string>;
+    groups: CommittedGroups;
     units: ReturnType<typeof flattenTier>;
     indexById: ReadonlyMap<string, number>;
     dayKey: string | undefined;
     reseed: boolean;
   };
 
-  function canAppendCommitted(previous: CommittedBuild, next: readonly TranscriptTurn[], ctx: SegmentCtx, folds: CommittedBuild['folds']): boolean {
-    const old = previous.source;
-    if (ctx.nativePublicationFailures !== previous.publicationFailures || folds !== previous.folds || next.length <= old.length) return false;
-    const last = old.at(-1);
-    // A new turn can move the acknowledgement or join the preceding turn's fold.
-    if (last && (next[old.length - 1] !== last || isEmptyAgentTurn(last))) return false;
-    return !joinsFoldRunAt(next, old.length, ctx.foldTurnProcess === true)
-      && !(ctx.agentConversation && last && canBeContinued(last) && continuesPreviousTurn(next[old.length], last));
-  }
+  const planCache = createMemo(() => {
+    state();
+    props.context.theme.layout;
+    return createGroupPlanCache();
+  });
+  const committedGroups = createMemo(() => displayTurnGroups(projectedCommitted(), {
+    active: false, settled: true, latestTurnId: committedLatestTurnId(),
+    agentConversation: props.context.theme.layout?.agentConversation, foldTurnProcess: isDoubleColumnLayout(props.context.theme.layout),
+  }, undefined, planCache()));
 
   function indexCommittedUnits(units: CommittedBuild['units'], index: Map<string, number>, base = 0): void {
     units.forEach((unit, offset) => {
@@ -641,33 +630,16 @@ export function ChatRoot(props: ChatRootProps) {
   // The computation below owns all writes to the virtualizer and heightmap.
   const committedBuild = createMemo<CommittedBuild | undefined>((previous) => {
     const s = state();
-    const next = projectedCommitted();
     const ctx = { ...segmentCtx(false), settled: true };
-    const folds = committedFolds();
-    // A model swap (view.setModel) starts from an empty incremental cache.
-    const prev = previous && previous.state === s ? previous : undefined;
-    const prevSource = prev?.source ?? [];
+    const prev = previous?.state === s ? previous : undefined;
+    const groups: CommittedGroups = new Map();
     const prevUnits = prev?.units ?? [];
-
-    if (prev && canAppendCommitted(prev, next, ctx, folds)) {
-      // Incremental append: only process the new tail.
-      const tail = next.slice(prevSource.length);
-      const prevKind = prevUnits.at(-1)?.kind;
-      const newUnits = flattenTier(tail, ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, prev.dayKey, lastConversationMessage(prevUnits), trailingActivity(prevUnits), prevUnits.at(-1));
-      const indexById = new Map(prev.indexById);
-      indexCommittedUnits(newUnits, indexById, prevUnits.length);
-      return {
-        state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units: appendActivityUnits(prevUnits, newUnits), indexById,
-        dayKey: announcedDayKey(newUnits, prev.dayKey), reseed: false,
-      };
-    }
-
-    // Full rebuild (seed, model swap, prepend, non-append structural change, or an append that joins the previous fold run).
-    const units = preserveActivityIds(prevUnits, flattenTier(next, ctx, SEGMENTERS, UNIT_REGISTRY));
+    const units = retainedActivityRows(prevUnits, projectTier(committedGroups(), ctx, SEGMENTERS, UNIT_REGISTRY, {}, undefined,
+      { previous: prev?.groups ?? new Map(), next: groups, folds: committedFolds() }));
     const indexById = new Map<string, number>();
     indexCommittedUnits(units, indexById);
     return {
-      state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units, indexById,
+      state: s, groups, units, indexById,
       dayKey: announcedDayKey(units),
       // Folding, prepending and tail replacement can all move units between numeric slots.
       reseed: prevUnits.some((unit, index) => units[index]?.id !== unit.id),

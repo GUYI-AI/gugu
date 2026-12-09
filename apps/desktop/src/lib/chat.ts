@@ -336,13 +336,13 @@ export const chatService = {
     await ingestMessages(userId, { writes: [{ type: 'delete', chatId, id: messageId }] })
   },
 
-  async getMessageById(messageId: string, userId: string): Promise<MessageItem | null> {
-    const { data: msg, error } = await chatDb
+  async getMessageById(messageId: string, userId: string, signal?: AbortSignal): Promise<MessageItem | null> {
+    const query = chatDb
       .from('messages_view')
       .select(MESSAGES_VIEW_SELECT)
       .eq('id', messageId)
       .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
-      .maybeSingle()
+    const { data: msg, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle()
 
     if (error) throw new Error(error.message)
     if (!msg) return null
