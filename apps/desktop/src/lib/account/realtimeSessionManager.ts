@@ -1,7 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { dataClient } from '../supabase'
 import { getRendererSession, observeRendererSession } from '../sessionPublication'
-import { rejoinStaleChannelsOnOpen } from './realtimeRejoinOnOpen'
+import { forgetClosedConnection, rejoinStaleChannelsOnOpen } from './realtimeRejoinOnOpen'
 
 type RealtimeAuthChangeEvent = {
   event: string
@@ -64,6 +64,7 @@ export async function ensureRealtimeAuth(): Promise<void> {
   if (!rejoinInstalled) {
     rejoinInstalled = true
     rejoinStaleChannelsOnOpen(dataClient.realtime)
+    forgetClosedConnection(dataClient.realtime)
   }
   await pushRealtimeAuth(getRendererSession())
 }

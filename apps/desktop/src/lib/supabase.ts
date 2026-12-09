@@ -5,6 +5,7 @@ import { authBoundedFetch } from './authBoundedFetch'
 import { withTeamPublish } from '../../shared/team-realtime'
 import { getRendererAccessToken, getRendererSession } from './sessionPublication'
 import { MAIN_AUTH_STORAGE_KEY, isAuthTemporaryStorageKey } from '../../shared/auth-storage-keys'
+import { realtimeReconnectAfterMs } from './account/realtimeRejoinOnOpen'
 export { MAIN_AUTH_STORAGE_KEY } from '../../shared/auth-storage-keys'
 
 const mainAuthStorage = window.localStorage
@@ -168,6 +169,7 @@ const teamPublishFetch: typeof fetch = (input, init) => fetch(input, init)
 export const dataClient = withTeamPublish(createGuguSupabaseClient({
   accessToken: mainAccessToken,
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
+  realtime: { reconnectAfterMs: realtimeReconnectAfterMs },
 }), mainAccessToken, teamPublishFetch)
 
 export const chatDb = withTeamPublish(createGuguSupabaseClient({
