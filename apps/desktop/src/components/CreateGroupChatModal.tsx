@@ -19,7 +19,7 @@ type Draft = { step: 'name' | 'members'; name: string; chatId: string; picked: r
 const freshDraft = (): Draft => ({ step: 'name', name: '', chatId: crypto.randomUUID(), picked: null })
 
 // 新建群聊两步:先起群名(头像跟着名字变;群 id 这时就定了,建好的群就是这张脸),再用群里「添加成员」那个选择器拉人。
-// 「跳过」= 只有自己的群,之后再加人;「‹」回去改群名,已勾的人还在。关掉重开从头来。
+// 可以创建只有自己的群,之后再加人;「‹」回去改群名,已勾的人还在。关掉重开从头来。
 export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initialSelectedIds }: {
   open: boolean
   onClose: () => void
@@ -62,7 +62,7 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
           initialSelectedIds={draft.picked ?? initialSelectedIds}
           underlineMobileSources
           onBack={(picked) => setDraft((d) => ({ ...d, step: 'name', picked }))}
-          besideConfirm={<Button variant="ghost" size={mobile ? 'lg' : 'md'} disabled={creating} onClick={() => void create([])} data-testid="create-group-skip">{t('createGroup.skip')}</Button>}
+          allowEmptySelection
           onConfirm={create}
           onClose={onClose}
         />

@@ -68,18 +68,14 @@ async function mount() {
   await frames()
   return harness
 }
-/** The 新建群聊 sheet as CreateGroupChatSheet draws it: the name page, then the picker page with 跳过 · 创建群聊. */
+/** The 新建群聊 sheet as CreateGroupChatSheet draws it: the name page, then the picker page with just 创建群聊. */
 function openSheet(page: 'name' | 'members') {
   document.querySelector('[data-testid="create-group-modal"]')?.remove()
   const sheet = el('div', box(400, 200, 476, 300), { 'data-testid': 'create-group-modal' })
-  if (page === 'name') sheet.append(el('input', box(440, 260, 380, 40), { 'data-testid': 'create-group-name' }))
-  else {
-    const footer = el('div', box(400, 440, 476, 56))
-    const actions = el('div', box(700, 450, 160, 32), { 'data-picker-confirm-actions': '' })
-    actions.append(el('button', box(700, 450, 60, 32), { 'data-testid': 'create-group-skip' }), el('button', box(768, 450, 92, 32)))
-    footer.append(actions)
-    sheet.append(footer)
-  }
+  if (page === 'name') {
+    sheet.append(el('input', box(440, 260, 380, 40), { 'data-testid': 'create-group-name' }))
+    sheet.append(el('button', box(768, 450, 92, 32), { 'data-testid': 'create-group-next' }))
+  } else sheet.append(el('button', box(768, 450, 92, 32), { 'data-picker-confirm': '' }))
   document.body.append(sheet)
 }
 
@@ -107,16 +103,20 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
       await frames()
       expect(card()!.dataset.testid).toBe('group-tour-build-step-name')
       expect(card()!.textContent).toContain('2 / 3')
-      // The whole sheet stays clickable (下一步, 取消); only the name field is lit.
+      expect(card()!.textContent).toContain('起好后点「下一步」')
+      // The whole sheet stays clickable; both the name field and Next are inside the ring.
+      const nameRing = document.querySelector('.product-tour-ring rect')!
+      expect(['x', 'y', 'width', 'height'].map((attr) => nameRing.getAttribute(attr))).toEqual(['435', '255', '430', '232'])
       expect(document.querySelectorAll('.product-tour-catcher').length).toBe(4)
 
       openSheet('members')
       await frames()
       expect(card()!.dataset.testid).toBe('group-tour-build-step-members')
       expect(card()!.textContent).toContain('3 / 3')
-      // Lit: only 跳过 · 创建群聊 (700…860), 4 outside them, not the footer bar (400…876).
+      expect(card()!.textContent).toContain('不选人也能直接创建')
+      // Lit: only 创建群聊 (768…860), not the whole footer.
       const ring = document.querySelector('.product-tour-ring rect')!
-      expect([ring.getAttribute('x'), ring.getAttribute('width')]).toEqual(['695', '170'])
+      expect([ring.getAttribute('x'), ring.getAttribute('width')]).toEqual(['763', '102'])
 
       // Cancelled: back to step 1.
       document.querySelector('[data-testid="create-group-modal"]')!.remove()

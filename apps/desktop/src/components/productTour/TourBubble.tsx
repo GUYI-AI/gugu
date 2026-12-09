@@ -10,20 +10,22 @@ type PopupProps = ComponentProps<typeof Popover.Popup>
 
 /**
  * The feature tour's card (onboarding spec 2.1): a solid card with an arrow at its anchor, 「n / N」, a title and a line,
- * then 跳过 on the left and 上一步 / 下一步 (完成 on the last step) on the right. Presentational only: the tour
+ * then 结束引导 on the left and 上一步 / 下一步 (完成 on the last step) on the right. Presentational only: the tour
  * (ProductTour) and the sidebar's intro (sidebar-one-list-chrome) each own their steps, keys, focus and shade, and draw
  * this one card (❌ a second look for a second walkthrough).
  *
  * `onPrevious` absent = no 上一步; `extra` goes between 上一步 and the primary button. `onNext` absent = no primary button:
- * the step moves on when its target is used (群引导's 建群 steps), and the only button is `skipLabel` (结束引导), on every step.
- * One step alone has no 「1 / 1」.
+ * the step moves on when its target is used (群引导's 建群 steps), and its only button is 结束引导, on every step.
+ * One step alone has no 「1 / 1」. The secondary action exits the entire guide, not the current step.
  */
 export function TourBubble({
-  anchor, side, align, sideOffset, alignOffset, collisionPadding, positionerClassName,
+  anchor, anchorRect, side, align, sideOffset, alignOffset, collisionPadding, positionerClassName,
   popupRef, initialFocus, finalFocus, onOpenChange, testId, buttonTestIdPrefix,
-  current, total, title, body, error, onSkip, skipLabel, onPrevious, onNext, extra,
+  current, total, title, body, error, onSkip, onPrevious, onNext, extra,
 }: {
   anchor: PositionerProps['anchor']
+  /** Use the whole highlighted area when the step points at several controls. */
+  anchorRect?: DOMRect
   side: PositionerProps['side']
   align: PositionerProps['align']
   sideOffset?: PositionerProps['sideOffset']
@@ -44,8 +46,6 @@ export function TourBubble({
   body: ReactNode
   error?: string | null
   onSkip: () => void
-  /** Default 跳过. */
-  skipLabel?: ReactNode
   onPrevious?: () => void
   onNext?: () => void
   extra?: ReactNode
@@ -53,10 +53,14 @@ export function TourBubble({
   const { t } = useTranslation('productTour')
   const id = useId()
   const last = current === total
+  const reference = anchorRect
+    ? { contextElement: anchor instanceof Element ? anchor : undefined, getBoundingClientRect: () => anchorRect }
+    : anchor
   return (
     <Popover.Root open modal={false} onOpenChange={onOpenChange}>
       <Popover.Portal>
-        <Popover.Positioner anchor={anchor} side={side} align={align} alignOffset={alignOffset} sideOffset={sideOffset} collisionPadding={collisionPadding} className={positionerClassName}>
+        <Popover.Positioner anchor={reference} side={side} align={align} alignOffset={alignOffset} sideOffset={sideOffset} collisionPadding={collisionPadding}
+          collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'start' }} className={positionerClassName}>
           <Popover.Popup ref={popupRef} className="product-tour-bubble" role="dialog" aria-labelledby={`${id}title`} aria-describedby={total > 1 ? `${id}progress` : undefined} initialFocus={initialFocus} finalFocus={finalFocus} data-testid={testId}>
             <Popover.Arrow className="product-tour-arrow" />
             {total > 1 && <div className="product-tour-kicker" id={`${id}progress`} aria-label={t('stepAria', { current, total })}>
@@ -66,7 +70,7 @@ export function TourBubble({
             <p>{body}</p>
             {error && <p role="alert" className="product-tour-error">{error}</p>}
             <footer className="product-tour-actions">
-              {last && onNext ? <span /> : <Button variant="ghost" size="sm" onClick={onSkip} data-testid={`${buttonTestIdPrefix}-skip`}>{skipLabel ?? t('skip')}</Button>}
+              {last && onNext ? <span /> : <Button variant="ghost" size="sm" onClick={onSkip} data-testid={`${buttonTestIdPrefix}-skip`}>{t('group.endGuide')}</Button>}
               <div>
                 {onPrevious && <Button variant="ghost" size="sm" onClick={onPrevious} data-testid={`${buttonTestIdPrefix}-previous`}>{t('previous')}</Button>}
                 {extra}

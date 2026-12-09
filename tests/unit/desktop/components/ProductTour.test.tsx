@@ -58,7 +58,7 @@ async function settleTargets() {
   // updates inside React's interaction boundary, including an entirely absent tour.
   for (let at = 0; at < STEPS.length; at++) await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) })
 }
-async function mount(start: (typeof STEPS)[number] = 'assistant', steps: readonly string[] = STEPS) {
+async function mount(start: (typeof STEPS)[number] | 'resizeSidebar' = 'assistant', steps: readonly string[] = STEPS) {
   const harness = createReactHarness()
   const done = vi.fn()
   try {
@@ -80,6 +80,40 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
       availableTourSteps()
       expect(toggle).toHaveBeenCalledOnce()
     } finally { release() }
+  })
+  it('includes the resize edge only when it is visible on the expanded workspace and spotlights just the edge', async () => {
+    const shell = document.createElement('div')
+    shell.dataset.workspaceShell = ''
+    const edge = place(document.createElement('div'), box(312, 10, 16, 690))
+    edge.dataset.sidebarResizeHandle = ''
+    shell.append(sidebar, edge)
+    document.body.append(shell)
+    try {
+      const steps = availableTourSteps()
+      expect(steps.indexOf('resizeSidebar')).toBe(steps.indexOf('chats') + 1)
+      const h = await mount('resizeSidebar', steps)
+      try {
+        expect(h.card().textContent).toContain('拖这条边可以调宽窄')
+        expect(h.card().textContent).toContain('4 / 8')
+        const ring = document.querySelector('.product-tour-ring rect')!
+        expect([ring.getAttribute('x'), ring.getAttribute('width')]).toEqual(['311', '18'])
+      } finally { h.cleanup() }
+      const release = publishPanelToggle('list:sessions', { open: false, label: 'Expand sidebar', toggle: vi.fn() })
+      try { expect(availableTourSteps()).not.toContain('resizeSidebar') } finally { release() }
+      edge.remove()
+      expect(availableTourSteps()).not.toContain('resizeSidebar')
+    } finally { shell.remove() }
+  })
+  it('moves the spotlight from the create menu trigger to its real New group chat action', async () => {
+    const h = await mount('group')
+    const menuItem = place(document.createElement('button'), box(318, 92, 170, 32))
+    menuItem.dataset.testid = 'sidebar-create-create-group'
+    try {
+      await act(async () => document.body.append(menuItem))
+      await settleTargets()
+      expect(ring()).toEqual({ x: 318, y: 92 })
+      expect(h.card().dataset.testid).toBe('product-tour-step-group')
+    } finally { menuItem.remove(); h.cleanup() }
   })
   it('points an arrow at a real entry, spotlights it, and shows n / N with Skip and Next but no Back on step 1', async () => {
     const h = await mount()

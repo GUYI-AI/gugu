@@ -22,7 +22,7 @@ import { availableTourSteps } from '../productTour/tourTargets'
 import { FeatureFilms } from '../productTour/FeatureFilms'
 import { GroupTour, type GroupTourRequest } from '../productTour/GroupTour'
 import { offerGithubStar } from '../productTour/githubStarNotice'
-import type { ProductTourRequest, TourStepId } from '../../lib/productTour'
+import { TOUR_STEPS, type ProductTourRequest, type TourStepId } from '../../lib/productTour'
 import { agentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
 import { watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
 import { FirstRunHarness } from './FirstRunHarness'
@@ -120,7 +120,10 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     const steps = availableTourSteps()
     // 一格都找不到(功能栏没画出来):不弹指向空白的卡片(规范 2.3),直接进主界面。
     if (!steps.length) { setState({ kind: 'done' }); return }
-    setState({ kind: 'tour', steps, start: from && steps.includes(from) ? from : steps[0] })
+    const start = from && steps.includes(from) ? from
+      : from === 'resizeSidebar' ? steps.find((step) => TOUR_STEPS.indexOf(step) > TOUR_STEPS.indexOf(from)) ?? steps[0]
+      : steps[0]
+    setState({ kind: 'tour', steps, start })
   }, [])
   // 「帮助与导览」(规范 4.3):从第 n 步继续、从头开始、看功能短片。老账号也只从这里看,❌ 自动重放。
   useEffect(() => {

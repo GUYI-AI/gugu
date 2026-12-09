@@ -24,7 +24,7 @@ afterEach(() => { h.cleanup(); vi.restoreAllMocks() })
 const q = <T extends HTMLElement = HTMLButtonElement>(testId: string) => document.querySelector<T>(`[data-testid="${testId}"]`)!
 const alice = () => vi.waitFor(() => document.querySelector<HTMLElement>('[data-contact-option="alice"]')!)
 
-it('names the group first, keeps the picks across back, and skips to a group of one under the id its face was drawn from', async () => {
+it('names the group first, keeps the picks across back, and creates a group of one under the id its face was drawn from', async () => {
   const create = vi.fn().mockResolvedValue(id), created = vi.fn()
   await renderWithAppProviders(h, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={created} />, { ...providers, chat: { chats: [], createGroupChat: create } })
   const name = () => q<HTMLInputElement>('create-group-name')
@@ -42,19 +42,23 @@ it('names the group first, keeps the picks across back, and skips to a group of 
   await clickElement(q('create-group-next'))
   expect((await alice()).getAttribute('aria-selected')).toBe('true')
 
-  await clickElement(q('create-group-skip'))
+  await clickElement(await alice())
+  expect(document.querySelector('[data-testid="create-group-skip"]')).toBeNull()
+  const confirm = document.querySelector<HTMLButtonElement>('[data-picker-confirm]')!
+  expect(confirm.disabled).toBe(false)
+  await clickElement(confirm)
   expect(create).toHaveBeenCalledExactlyOnceWith('杭州出行', [], null, id)
   expect(created).toHaveBeenCalledExactlyOnceWith(id)
 })
 
-it('creating with members needs at least one picked', async () => {
+it('passes selected members when creating a group', async () => {
   const create = vi.fn().mockResolvedValue(id)
   await renderWithAppProviders(h, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={vi.fn()} />, { ...providers, chat: { chats: [], createGroupChat: create } })
   await typeInto(q<HTMLInputElement>('create-group-name'), 'Trip')
   await clickElement(q('create-group-next'))
   const confirm = () => [...document.querySelectorAll('button')].find((b) => b.textContent === '创建群聊')!
   await alice()
-  expect(confirm().disabled).toBe(true)
+  expect(confirm().disabled).toBe(false)
   await clickElement(await alice())
   await clickElement(confirm())
   expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, id)

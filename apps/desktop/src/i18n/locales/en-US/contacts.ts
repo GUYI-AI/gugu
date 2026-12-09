@@ -88,7 +88,6 @@ export default {
     "next": "Next",
     "noResults": "No members found",
     "removeMember": "Remove {{name}}",
-    "skip": "Skip",
     "searchPlaceholder": "Search names, agents, groups or devices",
     "title": "New group chat"
   },

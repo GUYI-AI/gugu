@@ -7,17 +7,25 @@ export type GroupBuildTarget = Target & { step: GroupBuildStep; reach: HTMLEleme
 const SHEET = '[data-testid="create-group-modal"]'
 
 /**
- * 建群三步走到哪由界面上开着什么决定(❌ 自己记一个步数,和界面对不上):选人那一页开着 = 第 3 步,指着底部的「跳过」「创建群聊」两个按钮;
- * 起群名那一页开着 = 第 2 步,指着群名框;都没开 = 第 1 步,+ 菜单开着指「新建群聊」,没开指「+」。弹窗关掉(取消)就回到第 1 步。
+ * 建群三步走到哪由界面上开着什么决定(❌ 自己记一个步数,和界面对不上):选人那一页开着 = 第 3 步,指着「创建群聊」;
+ * 起群名那一页开着 = 第 2 步,圈住群名框和「下一步」;都没开 = 第 1 步,+ 菜单开着指「新建群聊」,没开指「+」。弹窗关掉(取消)就回到第 1 步。
  */
 export function findGroupBuildTarget(): GroupBuildTarget | null {
   const sheet = document.querySelector<HTMLElement>(SHEET)
   const reach = visible(sheet) ? sheet : null
-  // Only the two buttons, 跳过 · 创建群聊 (design review 12-05): ❌ the whole footer bar.
-  const actions = reach?.querySelector('[data-picker-confirm-actions]') ?? null
-  if (reach && visible(actions)) return { step: 'members', element: actions, reach }
+  const create = reach?.querySelector('[data-picker-confirm]') ?? null
+  if (reach && visible(create)) return { step: 'members', element: create, reach }
   const name = reach?.querySelector('[data-testid="create-group-name"]') ?? null
-  if (reach && visible(name)) return { step: 'name', element: name, reach }
+  const next = reach?.querySelector('[data-testid="create-group-next"]') ?? null
+  if (reach && visible(name) && visible(next)) {
+    return { step: 'name', element: name, reach, getRect: () => {
+      const field = name.getBoundingClientRect()
+      const button = next.getBoundingClientRect()
+      const left = Math.min(field.left, button.left)
+      const top = Math.min(field.top, button.top)
+      return new DOMRect(left, top, Math.max(field.right, button.right) - left, Math.max(field.bottom, button.bottom) - top)
+    } }
+  }
   const item = document.querySelector('[data-testid="sidebar-create-create-group"]')
   if (visible(item)) return { step: 'menu', element: item, reach: null }
   const plus = document.querySelector(`${SIDEBAR} [data-testid="sidebar-create-menu"]`)
@@ -35,6 +43,10 @@ const INSIDE: Record<GroupInsideStep, string> = {
 }
 
 export function findGroupInsideTarget(step: GroupInsideStep): Target | null {
+  if (step === 'details') {
+    const details = document.querySelector('[data-testid="conversation-card-details"]')
+    if (visible(details)) return { element: details }
+  }
   const shown = [...document.querySelectorAll(INSIDE[step])].filter(visible)
   const element = step === 'topic' ? shown.at(-1) : shown[0]
   return element ? { element } : null

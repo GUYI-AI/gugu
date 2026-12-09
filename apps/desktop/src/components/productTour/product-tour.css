@@ -6,7 +6,7 @@
 .product-tour-ring { position: fixed; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .product-tour-ring rect { fill: none; stroke: var(--primary); stroke-width: 2px; rx: var(--radius-control); }
 .product-tour-positioner { z-index: calc(var(--z-settings) - 1); }
-.product-tour-bubble { width: 300px; border: 1px solid var(--border-color); border-radius: var(--radius-surface); padding: var(--spacing-lg); background: var(--card); color: var(--fg); box-shadow: var(--shadow-popover); }
+.product-tour-bubble { width: min(300px, var(--available-width, 300px)); border: 1px solid var(--border-color); border-radius: var(--radius-surface); padding: var(--spacing-lg); background: var(--card); color: var(--fg); box-shadow: var(--shadow-popover); }
 .product-tour-arrow { width: 12px; height: 12px; transform: rotate(45deg); background: var(--card); }
 .product-tour-arrow[data-side="right"] { left: -6px; border-left: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); }
 .product-tour-arrow[data-side="left"] { right: -6px; border-right: 1px solid var(--border-color); border-top: 1px solid var(--border-color); }

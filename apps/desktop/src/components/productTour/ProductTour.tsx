@@ -12,11 +12,11 @@ import { PAD, placed, useTourTarget, type Target, type TourPlacement } from './t
 const log = rendererLogger('product-tour')
 
 /** 四块围住 `box`(外扩 PAD)的遮罩。 */
-function around(rect: DOMRect) {
-  const x = Math.max(0, rect.left - PAD)
-  const y = Math.max(0, rect.top - PAD)
-  const w = rect.width + PAD * 2
-  const h = rect.height + PAD * 2
+function around(rect: DOMRect, pad = PAD) {
+  const x = Math.max(0, rect.left - pad)
+  const y = Math.max(0, rect.top - pad)
+  const w = rect.width + pad * 2
+  const h = rect.height + pad * 2
   return { x, y, w, h, pieces: [
     { left: 0, top: 0, right: 0, height: y },
     { left: 0, top: y + h, right: 0, bottom: 0 },
@@ -30,8 +30,8 @@ function around(rect: DOMRect) {
  * `reach`:点击能落到的那一块比亮着的大(群引导在弹窗里那两步:亮的是群名框 / 底部按钮,整张弹窗照常能点),遮罩只画不拦,
  * 拦点击的是 `reach` 外面那一圈透明的。
  */
-export function Spotlight({ rect, reach }: { rect: DOMRect; reach?: DOMRect }) {
-  const lit = around(rect)
+export function Spotlight({ rect, reach, tight }: { rect: DOMRect; reach?: DOMRect; tight?: boolean }) {
+  const lit = around(rect, tight ? 0 : PAD)
   const swallow = (event: React.SyntheticEvent) => { event.preventDefault(); event.stopPropagation() }
   const catcher = (style: React.CSSProperties, shade: boolean, key: number) => <div key={key} className={shade ? 'product-tour-shade' : 'product-tour-catcher'} style={style} onPointerDown={swallow} onClick={swallow} aria-hidden />
   return (
@@ -50,7 +50,7 @@ export function Spotlight({ rect, reach }: { rect: DOMRect; reach?: DOMRect }) {
 }
 
 /**
- * 功能栏导览(规范 2、4.1 第 6 步):遮罩挖空目标 + 带箭头的卡片(TourBubble)+ 「n / N」+ 跳过 / 上一步 / 下一步。
+ * 功能栏导览(规范 2、4.1 第 6 步):遮罩挖空目标 + 带箭头的卡片(TourBubble)+ 「n / N」+ 结束引导 / 上一步 / 下一步。
  * 走到哪一步、跳过还是走完都记在账号上;跳过以后不再自动弹出,只能从「帮助与导览」继续或重来(规范 4.3)。
  */
 export function ProductTour({ userId, steps, start, onDone }: {
@@ -80,6 +80,7 @@ export function ProductTour({ userId, steps, start, onDone }: {
   }
   return <TourSteps steps={steps} start={start} useTarget={useTourTarget} testIdPrefix="product-tour" error={error}
     copy={(step) => ({ title: t(`steps.${step}.title`), body: t(`steps.${step}.body`) })}
+    tightSpotlight={(step) => step === 'resizeSidebar'}
     onStep={(step) => { setError(null); persist({ step, status: 'active' }) }}
     onExit={(step, status) => { persist({ step, status }); onDone(status) }} />
 }
@@ -88,7 +89,7 @@ export function ProductTour({ userId, steps, start, onDone }: {
  * 一段带遮罩的导览走 `steps`(功能栏导览,群引导的进群四步):目标由 `useTarget` 找,开始时找不到的那一步从路线和总数里拿掉。
  * 每换一步叫一次 `onStep`(开始那一刻也叫);跳过 / Esc、走完叫 `onExit`。
  */
-export function TourSteps<S extends string>({ steps, start, useTarget, copy, placement, testIdPrefix, error, onStep, onExit }: {
+export function TourSteps<S extends string>({ steps, start, useTarget, copy, placement, tightSpotlight, testIdPrefix, error, onStep, onExit }: {
   steps: readonly S[]
   start: S
   /** A hook: the same function for the tour's whole life. */
@@ -96,6 +97,7 @@ export function TourSteps<S extends string>({ steps, start, useTarget, copy, pla
   copy: (step: S) => { title: string; body: string }
   /** Where the card sits; default on the target's right, from its top. */
   placement?: (step: S) => TourPlacement
+  tightSpotlight?: (step: S) => boolean
   /** `<prefix>-step-<step>`, `<prefix>-skip` / `-previous` / `-next`. */
   testIdPrefix: string
   error?: string | null
@@ -112,7 +114,8 @@ export function TourSteps<S extends string>({ steps, start, useTarget, copy, pla
 
   // 普通目标照常能点;之后键盘换步时,焦点回新卡片,不留在刚才的功能入口。
   const focusTarget = () => card.current?.querySelector<HTMLElement>('[data-primary]') ?? card.current
-  useLayoutEffect(() => { focusTarget()?.focus({ preventScroll: true }) }, [step, target?.element])
+  const hasTarget = !!target
+  useLayoutEffect(() => { if (hasTarget) focusTarget()?.focus({ preventScroll: true }) }, [step, hasTarget])
 
   const goTo = (next: number) => {
     setIndex(next)
@@ -143,6 +146,7 @@ export function TourSteps<S extends string>({ steps, start, useTarget, copy, pla
       // 高亮的设置入口照常可用。设置盖在非模态导览上方时,键盘由设置自己处理,导览停在原步骤。
       if (event.target instanceof Element && event.target.closest('[data-settings-modal-card]')) return
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); exit('skipped'); return }
+      if (tightSpotlight?.(step) && event.target === target?.element && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return
       if (event.key === 'ArrowLeft') { event.preventDefault(); previous(); return }
       if (event.key === 'ArrowRight' || event.key === 'Enter') {
         if (event.key === 'Enter' && event.target instanceof HTMLButtonElement && card.current?.contains(event.target)) return
@@ -165,7 +169,7 @@ export function TourSteps<S extends string>({ steps, start, useTarget, copy, pla
   if (ended || !target || !rect) return null
   const { title, body } = copy(step)
   return <>
-    <Spotlight rect={rect} />
+    <Spotlight rect={rect} tight={tightSpotlight?.(step)} />
     <TourBubble
       anchor={target.element} {...placed(placement?.(step))} collisionPadding={12} positionerClassName="product-tour-positioner"
       popupRef={card} initialFocus={focusTarget}

@@ -183,12 +183,12 @@ function GroupBuildSteps({ error, onShown, onEnd }: { error: string | null; onSh
   const { step } = target
   return <div key={step} className="contents">
     <Spotlight rect={rect} reach={target.reach?.getBoundingClientRect()} />
-    <TourBubble anchor={target.element} {...placed(BUILD_PLACEMENT[step])} collisionPadding={12} positionerClassName="product-tour-positioner"
+    <TourBubble anchor={target.element} anchorRect={target.getRect ? rect : undefined} {...placed(BUILD_PLACEMENT[step])} collisionPadding={12} positionerClassName="product-tour-positioner"
       initialFocus={false} finalFocus={false}
       testId={`group-tour-build-step-${step}`} buttonTestIdPrefix="group-tour-build"
       current={GROUP_BUILD_STEPS.indexOf(step) + 1} total={GROUP_BUILD_STEPS.length}
       title={t(`group.build.${step}.title`)} body={t(`group.build.${step}.body`)} error={error}
-      onSkip={onEnd} skipLabel={t('group.endGuide')} />
+      onSkip={onEnd} />
   </div>
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, type ComponentPropsWithRef, type CSSProperties } from 'react';
 import { cn } from '@renderer/utils/utils';
 
 /**
@@ -11,6 +11,14 @@ export const PANEL_SNAP_RATIO = 0.5;
 export const KEYBOARD_STEP_PX = 16;
 /** 命中带宽度(px)。视觉上的那条发丝线由面板自己的边框画,这一条只负责"抓得住"。 */
 const HIT_STRIP_PX = 4;
+
+/** Shared horizontal resize affordance; callers own the panel's drag behavior and hit geometry. */
+export function PanelResizeSurface({ className, children, ...props }: ComponentPropsWithRef<'div'>) {
+  return <div {...props} className={cn('group/resize cursor-col-resize', className)}>
+    {children}
+    <span aria-hidden className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-[var(--primary)] opacity-0 group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100" />
+  </div>;
+}
 
 interface PanelResizeHandleProps {
   /** 面板当前的目标宽(px)。拖拽以它为基准,而不是读 DOM —— 读 DOM 会读到动画中的中间值。 */
@@ -120,7 +128,7 @@ export function PanelResizeHandle({
   };
 
   return (
-    <div
+    <PanelResizeSurface
       role="separator"
       aria-orientation="vertical"
       aria-label={ariaLabel}
@@ -131,7 +139,7 @@ export function PanelResizeHandle({
       className={cn(
         // 与面板同档 z-40,靠 DOM 序压过它:同档后挂载者在上。不抬的话骑在边界上的命中带
         // 有一半被面板盖住,能抓的只剩 2px。
-        'absolute inset-y-0 z-40 touch-none cursor-col-resize outline-none transition-colors hover:bg-border/60',
+        'absolute inset-y-0 z-40 touch-none outline-none',
         className
       )}
       style={{ width: hitWidth, right: -hitWidth / 2, anchorName: anchor } as CSSProperties}
