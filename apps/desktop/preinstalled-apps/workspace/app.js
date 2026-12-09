@@ -3365,13 +3365,17 @@ async function openWhole(entry, token, maxBytes, first = null) {
   current.readOnlyNote = first?.exact === false
   current.jsonApply = () => saveWhole(current)
   current.jsonDiscard = () => source.discard()
-  const stopWatching = gugu.files.onChanged(entry.workspace ? { workspace: entry.workspace, id: entry.id } : { chat: entry.chat }, (change) => {
+  current.stopWatching = gugu.files.onChanged(entry.workspace ? { workspace: entry.workspace, id: entry.id } : { chat: entry.chat }, (change) => {
     const here = change.kind === 'resync' || change.gone?.includes(entry.id) || (change.changes ?? change.entries ?? []).some((c) => (c.id ?? c.path) === entry.id)
     if (!here) return
     // Its machine is back: the save it could not take is taken now, so "cannot be reached" does not outlive the outage.
     void (change.kind === 'resync' && current.saveOwed && state.current === current ? source.retrySave() : source.refresh())
-  })
-  current.stopWatching = stopWatching
+  }, entry.workspace ? { onReady: () => {
+    // The initial disk read (and draft lookup) can be older than the now-active file watch.
+    const catchUp = () => void source.refresh().catch(error => gugu.reportError(failureText(error)).catch(() => undefined))
+    if (state.current === current) catchUp()
+    else current.catchUpWatch = catchUp
+  } } : undefined)
   await showWhole(current)
 }
 
@@ -3380,6 +3384,10 @@ async function showWhole(current) {
   state.current = current
   applyMode()
   showDoc(current.entry)
+  // A file parked before its watch came up catches up only when shown again.
+  const catchUp = current.catchUpWatch
+  current.catchUpWatch = null
+  catchUp?.()
   if (file.readOnly) {
     $('doc-status').textContent = state.t.readOnly
     if (current.readOnlyNote) showBanner(state.t.notUtf8ReadOnly, 'info', true)

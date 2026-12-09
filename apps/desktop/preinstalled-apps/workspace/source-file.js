@@ -34,6 +34,7 @@ const documentText = (text) => text.replace(/\r\n?/g, '\n')
 export function sourceFile({ io, text, onChange, onError, onDocument }) {
   let disk = ''
   let diskEol = '\n'
+  let readLimit = CONFIRM_BYTES
   let eol = '\n'
   let buffer = null
   let reloading = false
@@ -105,7 +106,7 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
   async function readDisk(seenEmpty = false) {
     let read
     try {
-      read = await io.read(CONFIRM_BYTES)
+      read = await io.read(readLimit)
     } catch (error) {
       // Unreachable is not gone: only the file's own not-found says deleted.
       if (error?.code === 'not-found') report({ deleted: true })
@@ -133,6 +134,7 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
       const read = first ?? (await io.read(maxBytes))
       if (read.binary) return { kind: 'binary' }
       if (read.truncated) return { kind: 'too-large', totalSize: read.totalSize }
+      readLimit = maxBytes
       setDisk(read.content)
       eol = diskEol
       const draft = io.draft ? await io.draft.get() : null

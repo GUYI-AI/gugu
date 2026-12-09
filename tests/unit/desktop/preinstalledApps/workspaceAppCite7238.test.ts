@@ -8,7 +8,11 @@
 // The preview is a stand-in that marks lines as gugu.markdown's `sourceLines` does (judged in markdown-entry.test.ts).
 // Every wait is on a fact (until), not a clock.
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
+import { canonicalPath, FilesRuntime } from '@gugu/session-core/files'
 import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -17,6 +21,14 @@ import { importPageScript } from '../../../support/pageScript'
 import { fingerprint } from '../../../../apps/desktop/preinstalled-apps/workspace/lines.js'
 import { until } from '../../../support/awaitCondition'
 import { documentToHtml } from '../../../../packages/session-chat-ui/src/core/markdown/to-html'
+import { watchFeed } from '../../../../apps/desktop/electron/session/main/core/extension-file-runtime'
+import { filesApi } from '../../../../apps/desktop/src/session/app-runtime/create-gugu-files'
+import type { GuguHost } from '../../../../apps/desktop/src/session/app-runtime/host'
+import type { ExtensionFileChangeBatch } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
+
+const { acquire } = vi.hoisted(() => ({ acquire: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/session/main/core/runtime/runtime-manager', () => ({ runtimeManager: { acquire } }))
+vi.mock('../../../../apps/desktop/electron/session/main/lib/logger', () => ({ log: { info: vi.fn() } }))
 
 const TEXT = ['# 发布计划', '', '目标：十月上线', '负责人：小王', '', '## 风险', '- 支付接口可能延期', '', '- 甲：Api 文档，API 冻结', '- 乙'].join('\n')
 const entry = {
@@ -117,9 +129,9 @@ const gugu = {
   files: {
     // A working copy's unsaved edits kept on its machine (`gugu.files.draft`): none.
     draft: vi.fn(async (): Promise<string | null> => null),
-    readText: vi.fn(async () => ({ entry: codeEntry, content: CODE, exact: true })),
+    readText: vi.fn(async (_ref: { id: string }) => ({ entry: codeEntry, content: CODE, exact: true })),
     writeText: vi.fn(async (_entry: unknown, _text: string) => {}),
-    onChanged: vi.fn((_place: unknown, _receive: (change: { kind: 'resync' }) => void) => () => {}),
+    onChanged: vi.fn((..._args: Parameters<ReturnType<typeof filesApi>['onChanged']>) => () => {}),
     viewPreferences: vi.fn(async () => ({ showAppData: false })), list: vi.fn(async () => [entry]), open: vi.fn(async (handle: { id: string }): Promise<unknown> => (handle.id === sessionEntry.id ? sessionFile : handle.id === 'cfg' ? config : handle.id === 'slow' ? slowFile() : handle.id === 'notes' ? notes : file)) },
 }
 
@@ -468,3 +480,170 @@ test('the same Files app shows a changed read-only, absolute file in a group fol
   $('json-apply').click()
   expect(gugu.files.writeText).not.toHaveBeenCalled()
 })
+
+// Only the app/main transport is an in-process stub. The held registration goes through the production watchFeed and
+// native FilesRuntime after the gate opens. All reads/writes use a real temporary file; no test injects change or resync.
+async function watchedCode(id: string, use: (fixture: Awaited<ReturnType<typeof openWatchedCode>>) => Promise<void>) {
+  const fixture = await openWatchedCode(id)
+  try {
+    await use(fixture)
+  } finally {
+    await fixture.close()
+  }
+}
+
+async function openWatchedCode(id: string) {
+  const root = canonicalPath(await realpath(await mkdtemp(join(tmpdir(), 'gugu-watch-ready-'))))
+  const path = join(root, id)
+  const file = { ...codeEntry, id, name: id }
+  const files = new FilesRuntime()
+  acquire.mockResolvedValue({ value: { files }, release: async () => {} })
+  const started = Promise.withResolvers<void>(), start = Promise.withResolvers<void>()
+  const ready = Promise.withResolvers<void>(), acknowledge = Promise.withResolvers<void>()
+  const registered = Promise.withResolvers<void>(), stopped = Promise.withResolvers<void>()
+  const heard: ExtensionFileChangeBatch[] = []
+  const diskBatches: ExtensionFileChangeBatch[] = []
+  const watchedId = (relative: string) => relative === id
+  const pathName = (relative: string) => relative
+  // As when the file panel is already open, the OS watcher is shared. A real consumer proves the write has already
+  // passed through the feed before the editor registers. This also rules out delayed native events as a false green.
+  const stopPanel = await watchFeed(root, root, watchedId, pathName, change => diskBatches.push(change))
+  const readDisk = () => readFile(path, 'utf8')
+  const read = vi.fn(readDisk)
+  let deliver: Parameters<GuguHost['onFilesChanged']>[0]
+  let stop: (() => void) | undefined
+  const watch: GuguHost['appFiles']['watch'] = async ({ on, place, watchId }) => {
+    if (!on) { stop?.(); stop = undefined; stopped.resolve(); return }
+    if (place.id !== id) throw Error('unexpected file watch')
+    started.resolve()
+    await start.promise
+    stop = await watchFeed(root, root, watchedId, pathName, change => {
+      heard.push(change)
+      deliver(watchId, change)
+    })
+    ready.resolve()
+    await acknowledge.promise
+    registered.resolve()
+  }
+  const host = {
+    appFiles: { watch },
+    onFilesChanged(fn: typeof deliver) { deliver = fn; return () => {} },
+    reportError: vi.fn(async () => {}),
+  } as unknown as GuguHost & Record<string, unknown>
+  const api = filesApi(host, host, vi.fn(), { hold: () => () => {}, remember: vi.fn(), show: vi.fn() })
+  let unsubscribe: (() => void) | undefined
+  const originalWatch = gugu.files.onChanged.getMockImplementation()!
+  gugu.files.onChanged.mockImplementation((...args) => {
+    if ((args[0] as { id?: string }).id !== id) return originalWatch(...args)
+    unsubscribe = api.onChanged(...args)
+    return unsubscribe
+  })
+  const originalRead = gugu.files.readText.getMockImplementation()!
+  gugu.files.readText.mockImplementation(async ref => ref.id === id ? { entry: file, content: await read(), exact: true } : originalRead(ref))
+  const open = () => contextChanged({ ...ctxOf(codeEntry.id), workspace: sessionWorkspace, file: { workspace: WS, id } })
+  const write = (text: string) => writeFile(path, text)
+  async function writeAndObserve(text: string) {
+    const earlier = diskBatches.length
+    await write(text)
+    await until('the existing native feed consumed the disk write', () => diskBatches.length > earlier)
+  }
+  const close = async () => {
+    gugu.files.onChanged.mockImplementation(originalWatch)
+    gugu.files.readText.mockImplementation(originalRead)
+    start.resolve()
+    acknowledge.resolve()
+    if (stop) { stop(); stop = undefined }
+    stopPanel()
+    await files.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+  try {
+    await writeAndObserve('initial = 1')
+    open()
+    return {
+      open, read, readDisk, write, writeAndObserve, heard, started: started.promise, start, ready: ready.promise, acknowledge,
+      unsubscribe: () => unsubscribe!(), stopped: stopped.promise, close,
+      async acknowledgeRegistration() {
+        acknowledge.resolve()
+        await registered.promise
+        await setImmediate() // let the real registration Promise deliver its outcome
+      },
+    }
+  } catch (error) {
+    await close()
+    throw error
+  }
+}
+
+const visibleText = () => document.querySelector('.cm-editor') && view().state.doc.toString()
+
+test('rereads the disk after the native file watch is ready even when it has no change to replay', () => watchedCode('ready.py', async fixture => {
+  await fixture.started
+  await until('the first read is shown while native registration is held', () => visibleText() === 'initial = 1')
+  await fixture.writeAndObserve('new = 2')
+  expect(fixture.read).toHaveBeenCalledOnce()
+  fixture.start.resolve()
+  await fixture.ready
+  expect(fixture.heard).toEqual([])
+  await fixture.acknowledgeRegistration()
+  expect(fixture.heard).toEqual([])
+  expect(fixture.read).toHaveBeenCalledTimes(2)
+  await until('the post-registration disk snapshot is shown without a file event', visibleText, text => text === 'new = 2')
+  expect(document.body.classList.contains('json-dirty')).toBe(false)
+}), 12_000)
+
+
+test('unsubscribing before native registration finishes does not start a disk reread', () => watchedCode('unsubscribed-watch.py', async fixture => {
+  await fixture.started
+  await fixture.writeAndObserve('new = 2')
+  fixture.unsubscribe()
+  fixture.start.resolve()
+  await fixture.ready
+  await fixture.acknowledgeRegistration()
+  await fixture.stopped
+  expect(fixture.read).toHaveBeenCalledOnce()
+  expect(fixture.heard).toEqual([])
+}), 12_000)
+
+test('does not read a parked file on the watch acknowledgement, but reads it when shown again', () => watchedCode('parked-watch.py', async fixture => {
+  await fixture.started
+  await until('the watched file has a view to park', () => visibleText() === 'initial = 1')
+  await fixture.writeAndObserve('new = 2')
+  contextChanged(ctxOf('plan'))
+  await until('the other file is shown before the watch is ready', () => visibleText() === file.text)
+  fixture.start.resolve()
+  await fixture.ready
+  await fixture.acknowledgeRegistration()
+  expect(fixture.read).toHaveBeenCalledOnce()
+  expect(fixture.heard).toEqual([])
+  expect(visibleText()).toBe(file.text)
+  fixture.open()
+  await until('the returned file catches up', visibleText, text => text === 'new = 2')
+  expect(fixture.read).toHaveBeenCalledTimes(2)
+}), 12_000)
+
+test('keeps the last disk version when a native change arrives during the ready catch-up read', () => watchedCode('overlapping-watch.py', async fixture => {
+  await fixture.started
+  await fixture.writeAndObserve('new = 2')
+  fixture.start.resolve()
+  await fixture.ready
+  const captured = Promise.withResolvers<string>(), release = Promise.withResolvers<void>()
+  fixture.read.mockImplementationOnce(async () => {
+    const snapshot = await fixture.readDisk()
+    captured.resolve(snapshot)
+    await release.promise
+    return snapshot
+  })
+  try {
+    fixture.acknowledge.resolve()
+    expect(await captured.promise).toBe('new = 2')
+    await fixture.write('latest = 3')
+    await until('the new write reached the editor through the native watch', () =>
+      fixture.heard.some(batch => batch.kind === 'changes' && batch.changes.some(change => change.path === 'overlapping-watch.py')))
+  } finally {
+    release.resolve()
+  }
+  await until('the next read applies the newest disk text', visibleText, text => text === 'latest = 3')
+  expect(fixture.read.mock.calls.length).toBeGreaterThanOrEqual(3)
+  expect(document.body.classList.contains('json-dirty')).toBe(false)
+}), 12_000)

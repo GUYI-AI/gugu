@@ -3,7 +3,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { diffHunks, mergeThreeWay } from '../../../../apps/desktop/src/session/app-runtime/apply-from'
 // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
-import { bufferAnchors, firstBytes, sourceFile } from '../../../../apps/desktop/preinstalled-apps/workspace/source-file.js'
+import { bufferAnchors, firstBytes, HARD_MAX_BYTES, sourceFile } from '../../../../apps/desktop/preinstalled-apps/workspace/source-file.js'
 
 type Hunk = { from: number; to: number; insert: string }
 
@@ -61,6 +61,15 @@ describe('a file edited as a whole', () => {
     await r.file.refresh()
     expect(r.doc()).toBe('b\n')
     expect(r.file.dirty).toBe(false)
+  })
+
+  test('a refresh keeps the larger read limit the person confirmed when opening', async () => {
+    const r = rig('initial')
+    await r.file.load(HARD_MAX_BYTES, { content: 'initial' })
+    r.onDisk.value = 'changed'
+    await r.file.refresh()
+    expect(r.io.read).toHaveBeenCalledExactlyOnceWith(HARD_MAX_BYTES)
+    expect(r.doc()).toBe('changed')
   })
 
   test('a failed buffer update is reported without advancing the merge base or blocking the next refresh', async () => {

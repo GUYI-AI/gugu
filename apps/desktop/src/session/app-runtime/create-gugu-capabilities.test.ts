@@ -38,9 +38,11 @@ describe('App runtime file capabilities', () => {
     const { api, reportError } = fileFixture({ watch });
     reportError.mockRejectedValueOnce(new Error('reporting unavailable'));
 
-    const off = api.onChanged(place, vi.fn());
+    const onReady = vi.fn();
+    const off = api.onChanged(place, vi.fn(), { onReady });
     off();
     await stopping.promise;
+    expect(onReady).not.toHaveBeenCalled();
     expect(watch.mock.calls.map(([request]) => request)).toEqual([
       { watchId: '1', place, on: true },
       { watchId: '1', place, on: false },
@@ -48,6 +50,25 @@ describe('App runtime file capabilities', () => {
     expect(reportError).toHaveBeenCalledExactlyOnceWith(
       `gugu.files.onChanged(chat:${file.chat}): registration refused`,
     );
+  });
+
+  it('does not tell a listener it is ready if it stopped before the host acknowledgement', async () => {
+    const registration = Promise.withResolvers<void>();
+    const stopped = Promise.withResolvers<void>();
+    const watch = vi.fn<FilesHost['watch']>().mockImplementation(({ on }) => {
+      if (on) return registration.promise;
+      stopped.resolve();
+      return Promise.resolve();
+    });
+    const { api } = fileFixture({ watch });
+    const onReady = vi.fn(), onChange = vi.fn();
+    const off = api.onChanged(place, onChange, { onReady });
+    off();
+    registration.resolve();
+    await stopped.promise;
+    expect(watch).toHaveBeenCalledTimes(2);
+    expect(onReady).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('converts a primitive folder failure to an invalid upload without contacting the host', async () => {
