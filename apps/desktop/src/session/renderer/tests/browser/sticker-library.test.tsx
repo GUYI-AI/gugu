@@ -217,13 +217,14 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     expect(dialog.getByRole('heading', { name: 'Recently used' }).elements()).toHaveLength(0)
     expect(dialog.getByRole('searchbox').elements()).toHaveLength(0)
     const searchField = dialog.getByRole('searchbox', { name: 'Search stickers' })
-    expect(dialog.getByRole('tab').elements()).toHaveLength(2)
+    const pigeon = dialog.getByRole('tab', { name: 'Pigeon stickers', exact: true })
+    expect(dialog.getByRole('tab').elements().map(tab => tab.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
     expect(rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page')).toHaveLength(0)
 
     const emojiButton = emoji.element() as HTMLButtonElement
     emojiButton.focus()
     await userEvent.keyboard('{End}')
-    await expect.element(favorites).toHaveFocus()
+    await expect.element(pigeon).toHaveFocus()
     await expect.element(emoji).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Home}')
     await expect.element(emoji).toHaveFocus()
@@ -407,22 +408,23 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
   const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
   holder.style.cssText = 'position:absolute;top:550px;width:100%'
   const userId = 'test-sticker-footer-narrow-' + width
+  const send = vi.fn<(files: File[]) => Promise<void>>(async () => {})
   publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
   try {
     root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" currentUserId={userId}
-      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+      personalStickerShelf onSend={async () => {}} onSendAttachments={send} /></TooltipProvider></LocalizationProvider>)
     await page.getByTestId('chat-composer-attach-menu').click()
     await page.getByTestId('chat-composer-attach-expressions').click()
     const picker = page.getByRole('dialog', { name: 'Emoji & stickers' })
     await expect.element(picker).toBeVisible()
     const footer = picker.element().querySelector('[data-expression-footer]')!
     const buttons = [...footer.querySelectorAll('button')]
-    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites'])
-    expect(buttons.map(button => button.querySelectorAll('svg').length)).toEqual([1, 1])
+    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
+    expect(buttons.map(button => button.querySelectorAll('svg, img').length)).toEqual([1, 1, 1])
     const { left, right } = picker.element().getBoundingClientRect()
     expect(left).toBeGreaterThanOrEqual(0)
     expect(right).toBeLessThanOrEqual(width)
-    expect(buttons.map(button => button.getBoundingClientRect().height)).toEqual([44, 44])
+    expect(buttons.map(button => button.getBoundingClientRect().height)).toEqual([44, 44, 44])
     await expect.poll(() => getComputedStyle(buttons[0]!).backgroundColor).not.toBe(getComputedStyle(buttons[1]!).backgroundColor)
     await picker.getByRole('tab', { name: 'Favorites' }).click()
     await expect.element(picker.getByRole('button', { name: 'Send Fixture 4' })).toBeVisible()
@@ -435,6 +437,18 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
     expect(Math.abs(cells[4]!.right - search.right)).toBeLessThanOrEqual(0.03125)
     expect(cells[0]!.top - search.bottom).toBe(8)
     expect(cells[0]!.width).toBeGreaterThanOrEqual(44)
+
+    await picker.getByRole('tab', { name: 'Pigeon stickers' }).click()
+    const pack = picker.getByRole('toolbar', { name: 'Pigeon stickers' })
+    await expect.element(pack).toBeVisible()
+    const tile = pack.getByRole('button').first()
+    await expect.element(tile).toBeVisible()
+    expect(tile.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(44)
+    expect(picker.getByRole('searchbox').elements()).toHaveLength(0)
+    await tile.click()
+    await until('same ordinary attachment path with Favorites available', () => send.mock.calls.length === 1)
+    expect(send.mock.calls[0]![0][0]?.type).toBe('image/png')
+    await expect.element(picker).not.toBeInTheDocument()
   } finally {
     root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null)
     if (theme === undefined) delete document.documentElement.dataset.theme

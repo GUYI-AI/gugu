@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import type { StickerLibraryItem } from '@/lib/stickers/stickerLibraryModels'
 import { StickerThumbnailCache } from '@/lib/stickers/stickerThumbnailCache'
 import { Plus } from '@/lib/icons'
 import { Button } from '@/components/ui/Button'
-type Tiles = { items: readonly StickerLibraryItem[]; disabled: boolean; more: boolean; loading: boolean
+import './stickerPicker.css'
+type StickerTile = { id: string; name: string; thumbnail: Blob | string }
+type Tiles<Item extends StickerTile> = { items: readonly Item[]; disabled: boolean; more: boolean; loading: boolean
   emptyResults?: string
-  addLabel: string; sendLabel: (name: string) => string; add?: () => void; send: (item: StickerLibraryItem) => void
-  manage: (item: StickerLibraryItem, x: number, y: number) => void; loadMore?: () => void
-  renaming?: string; renameLabel?: string; closeRename?: () => void; rename?: (item: StickerLibraryItem, value: string) => void
+  addLabel: string; sendLabel: (name: string) => string; add?: () => void; send: (item: Item) => void
+  manage?: (item: Item, x: number, y: number) => void; loadMore?: () => void
+  renaming?: string; renameLabel?: string; closeRename?: () => void; rename?: (item: Item, value: string) => void
 }
 
 /** Lifetime is the open, owner-scoped library, not a process cache. Only a visible thumbnail is decoded.
@@ -45,7 +46,13 @@ function Thumbnail({ id, file, cache }: { id: string; file: Blob; cache: Sticker
   return unavailable ? <span aria-hidden>□</span> : <canvas ref={canvas} width={96} height={96} aria-hidden className="aspect-square w-4/5 object-contain" />
 }
 
-export function StickerWindow({ items, disabled, more, loading, emptyResults, addLabel, sendLabel, add, send, manage, loadMore, renaming, renameLabel, closeRename, rename }: Tiles) {
+function tileThumbnail({ id, thumbnail }: StickerTile, cache: StickerThumbnailCache) {
+  if (typeof thumbnail !== 'string') return <Thumbnail id={id} file={thumbnail} cache={cache} />
+  return thumbnail ? <img alt="" draggable={false} decoding="async" src={thumbnail} className="aspect-square w-4/5 object-contain" />
+    : <span aria-hidden>□</span>
+}
+
+export function StickerWindow<Item extends StickerTile>({ items, disabled, more, loading, emptyResults, addLabel, sendLabel, add, send, manage, loadMore, renaming, renameLabel, closeRename, rename }: Tiles<Item>) {
   const port = useRef<HTMLDivElement>(null), grid = useRef<HTMLDivElement>(null)
   const [cache] = useState(() => new StickerThumbnailCache())
   const [view, setView] = useState({ y: 0, height: 0, pitch: 0, gap: 0, columns: 1 })
@@ -84,7 +91,7 @@ export function StickerWindow({ items, disabled, more, loading, emptyResults, ad
     const i = Number(tile.dataset.tile)
     if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
       const item = items[i - Number(!!add)]
-      if (item && !disabled) {
+      if (item && manage && !disabled) {
         e.preventDefault()
         const at = tile.getBoundingClientRect()
         manage(item, at.left, at.bottom)
@@ -121,7 +128,7 @@ export function StickerWindow({ items, disabled, more, loading, emptyResults, ad
               const value = String(new FormData(e.currentTarget).get('name') ?? '').trim()
               if (value && !disabled) rename?.(item, value)
             }}>
-            <Thumbnail id={item.id} file={item.thumbnail} cache={cache} />
+            {tileThumbnail(item, cache)}
             <input autoFocus name="name" aria-label={renameLabel} defaultValue={item.name} maxLength={64} required
               onFocus={e => e.currentTarget.select()} onKeyDown={e => {
                 if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); closeRename?.() }
@@ -132,9 +139,9 @@ export function StickerWindow({ items, disabled, more, loading, emptyResults, ad
             disabled={disabled} tabIndex={index === active ? 0 : -1} onFocus={() => setFocused(index)}
             title={item?.name ?? addLabel} aria-label={item ? sendLabel(item.name) : addLabel}
             onClick={() => item ? send(item) : add?.()}
-            onContextMenu={item ? e => { e.preventDefault(); e.stopPropagation(); if (!disabled) manage(item, e.clientX, e.clientY) } : undefined}
+            onContextMenu={item && manage ? e => { e.preventDefault(); e.stopPropagation(); if (!disabled) manage(item, e.clientX, e.clientY) } : undefined}
             className={`gg-sticker-grid-tile min-h-0 min-w-0 px-0 max-[719px]:min-h-0${item ? '' : ' border-dashed border-[var(--border)]'}`}>
-            {item ? <Thumbnail id={item.id} file={item.thumbnail} cache={cache} /> : <Plus aria-hidden />}
+            {item ? tileThumbnail(item, cache) : <Plus aria-hidden />}
           </Button>
         })}
       </div>

@@ -10,6 +10,8 @@ export default {
     "title": "Emoji & stickers",
     "emoji": "Emoji",
     "favorites": "Favorites",
+    "pigeonPack": "Pigeon stickers",
+    "packSendFailed": "Could not send this sticker.",
     "add": "Add {{name}} to draft",
     "close": "Close",
     "loading": "Loading…"
