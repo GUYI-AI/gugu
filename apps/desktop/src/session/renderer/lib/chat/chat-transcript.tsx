@@ -35,6 +35,7 @@ import type {
 } from '@gugu/session-chat-ui';
 import { createElement, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useUiPortalContainer } from '@gugu/session-ui/react/primitives';
 import { Hint } from '@/components/ui/Tooltip';
 import { FailedSendStatus } from '@/components/chat/FailedSendStatus';
 import { linkedFileReading } from '@/components/markdown/linkedFileReading';
@@ -118,6 +119,10 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   const propsRef = useRef(props);
   propsRef.current = props;
   const shown = useContext(SurfaceShownContext);
+  const popupLayer = useUiPortalContainer();
+  const popupLayerRef = useRef(popupLayer);
+  popupLayerRef.current = popupLayer;
+  const popupContainer = useCallback(() => popupLayerRef.current, []);
   const shownRef = useRef(shown);
   shownRef.current = shown;
 
@@ -192,7 +197,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
         composer: current.composer, composerPlacement: current.composerPlacement, contentOverlay: current.contentOverlay,
         stickToBottom: current.stickToBottom, padTop: current.padTop, embedded: current.embedded,
         class: current.class ? 'gg-scroll-top-fade ' + current.class : 'gg-scroll-top-fade', contentClass: current.contentClass,
-        commands: transcriptCommands({ onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, current.commands),
+        commands: transcriptCommands({ popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, current.commands),
         onReachStart: current.onReachStart ? () => propsRef.current.onReachStart?.() : undefined,
         onAtBottomChange: current.onAtBottomChange ? bottom => propsRef.current.onAtBottomChange?.(bottom) : undefined,
         onActiveUserMessageVisibilityChange: current.onActiveUserMessageVisibilityChange
@@ -212,7 +217,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
       viewRef.current = null;
       if (hadView) propsRef.current.onDisposed?.();
     };
-  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown]);
+  }, [popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown]);
 
   useLayoutEffect(() => {
     viewRef.current?.setShown(shown);
@@ -228,8 +233,8 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
 
   // Push command callbacks reactively so inline functions are never stale.
   useEffect(() => {
-    viewRef.current?.setCommands(transcriptCommands({ onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, props.commands));
-  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands]);
+    viewRef.current?.setCommands(transcriptCommands({ popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, props.commands));
+  }, [popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands]);
 
   // Layout lives on the process-long context (measurement-coupled), not on the
   // view: applying it here rather than at createChatView keeps the preference
@@ -256,7 +261,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
 
 type TranscriptTooltip = Parameters<NonNullable<ChatCommands['onTooltipMount']>>[0];
 type TranscriptInputFailure = Parameters<NonNullable<ChatCommands['onInputSendFailureMount']>>[0];
-type TranscriptMountCommands = Pick<ChatCommands, 'onTooltipMount' | 'onInputSendFailureMount' | 'onMessageBodyMount' | 'onFileLinksShown'>;
+type TranscriptMountCommands = Pick<ChatCommands, 'popupContainer' | 'onTooltipMount' | 'onInputSendFailureMount' | 'onMessageBodyMount' | 'onFileLinksShown'>;
 
 function transcriptCommands(mountCommands: TranscriptMountCommands, commands: ChatCommands | undefined): ChatCommands {
   return {

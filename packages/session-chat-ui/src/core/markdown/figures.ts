@@ -43,6 +43,10 @@ export type FigureHost = {
   setPageHeight(source: string, width: number, height: number): void;
   /** A link clicked inside a page. */
   openLink(url: string): void;
+  /** The host's popup layer, outside pane-local stacking contexts. */
+  popupContainer?(): HTMLElement | undefined;
+  /** Let a retained transcript dismiss an expanded page when its anchor becomes hidden. */
+  onExpandedPage?(dismiss: () => void): () => void;
   /** Opens a drawn diagram large (`drawn`: its `<svg>` on the page); without it a diagram is not a button. */
   viewMermaid?(chart: string, drawn: HTMLElement | null): void;
 };
@@ -212,7 +216,7 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
   }, { rootMargin: HTML_RENDER_NEAR_MARGIN });
   observer.observe(box);
 
-  // The expanded page: over the whole window, in the chat root when there is one (it carries the theme's variables).
+  // Expanded pages share the host's window overlay rather than the clipped transcript pane.
   let shut: (() => void) | null = null;
   expand.addEventListener('click', (event) => {
     event.stopPropagation();
@@ -222,13 +226,16 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
     close.innerHTML = CLOSE;
     backdrop.append(dialog);
     dialog.append(close);
-    (box.closest('[data-chat-root]') ?? document.body).append(backdrop);
+    (host.popupContainer?.() ?? box.ownerDocument.body).append(backdrop);
     const large = mountPage(dialog, null, source, host, clampHtmlRenderHeight(opening()), ({ height }) => (large.frame.height = String(clampHtmlRenderHeight(height))));
+    let unregister: (() => void) | undefined;
     shut = () => {
+      unregister?.();
       large.unmount();
       backdrop.remove();
       shut = null;
     };
+    unregister = host.onExpandedPage?.(() => shut?.());
     const leave = () => (shut?.(), expand.focus());
     backdrop.addEventListener('click', (click) => click.target === backdrop && leave());
     // Escape is the open dialog's own key: focus starts on its close button, so the key reaches it.
