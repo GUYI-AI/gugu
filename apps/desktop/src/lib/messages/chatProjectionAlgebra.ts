@@ -204,25 +204,30 @@ export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
   }
   // @@@roster-cell — a roster is ordered by its own version (a re-read on a head `roster` event lands at the same cursor);
   // a read that did not answer the room (not mine any more) replaces it.
-  if (isRoster(current.value) && (incoming.value === null || isRoster(incoming.value))) {
-    return incoming.value === null || incoming.value.v >= current.value.v ? incoming : current
-  }
+  if (isRoster(current.value) && (incoming.value === null || isRoster(incoming.value))) return joinRoster(current, incoming)
   // @@@seat-order — my seat has two halves, each as of its own version: what I read (`version`: last_read_seq) and my
   // settings (`settings_version`: pin, mute). Each half comes from whichever side holds the newer version, so a read
   // started before a change I already hold does not take that half back, and a read that carries a change made
   // elsewhere (I read on another device) is taken even at the cursor the seat already has.
-  if (isSeat(current.value) && isSeat(incoming.value)) {
-    const base = compareStamp(incoming.stamp, current.stamp) >= 0 ? incoming : current
-    const read = incoming.value.version >= current.value.version ? incoming.value : current.value
-    const settings = incoming.value.settings_version >= current.value.settings_version ? incoming.value : current.value
-    const value: MembershipValue = { ...(base.value as MembershipValue), version: read.version, last_read_seq: read.last_read_seq,
-      settings_version: settings.settings_version, is_pinned: settings.is_pinned, notification_level: settings.notification_level }
-    return sameSeat(value, current.value) ? current : { value: value as unknown as Cell['value'], stamp: base.stamp }
-  }
+  if (isSeat(current.value) && isSeat(incoming.value)) return joinSeat(current, incoming)
   // A my_list read that found no row (no longer in my list) is newer than the line it finds, and a line read after it
   // is newer than that nothing.
   if ((left && incoming.value === null) || (right?.origin === 'read' && current.value === null && !channelOrdered(current.value))) return incoming
   return compareStamp(incoming.stamp, current.stamp) > 0 ? incoming : current
+}
+
+function joinRoster(current: Cell, incoming: Cell): Cell {
+  return incoming.value === null || (incoming.value as RosterValue).v >= (current.value as RosterValue).v ? incoming : current
+}
+
+function joinSeat(current: Cell, incoming: Cell): Cell {
+  const held = current.value as MembershipValue, got = incoming.value as MembershipValue
+  const base = compareStamp(incoming.stamp, current.stamp) >= 0 ? incoming : current
+  const read = got.version >= held.version ? got : held
+  const settings = got.settings_version >= held.settings_version ? got : held
+  const value: MembershipValue = { ...(base.value as MembershipValue), version: read.version, last_read_seq: read.last_read_seq,
+    settings_version: settings.settings_version, is_pinned: settings.is_pinned, notification_level: settings.notification_level }
+  return sameSeat(value, current.value) ? current : { value: value as unknown as Cell['value'], stamp: base.stamp }
 }
 
 function isSeat(value: EntityValue | null): value is MembershipValue & EntityValue {

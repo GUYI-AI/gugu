@@ -275,24 +275,34 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       cache.set(key, cell)
       unpublished.add(key)
       const { family, id } = splitKey(key)
-      if (family === 'identity') {
-        if (cell.value) identitiesById.set(id, cell.value as unknown as DisplayIdentity)
-        else identitiesById.delete(id)
-        identities = undefined
-      }
       if (family === 'line') readLines.push(id)
-      // @@@roster-cell — a room's seats live in its roster, published beside the list (not in its row). A roster read
-      // again whose seats differ from the ones held says who moved, once the rows are published (@@@roster-changes).
-      if (family === 'roster') {
-        const before = previous?.value as RosterValue | null | undefined
-        if (before && cell.value) rosterMoves.push(...rosterChanges(id, before.seats, (cell.value as RosterValue).seats))
-        if (cell.value) rosters.set(id, cell.value as RosterValue); else rosters.delete(id)
-      }
-      if (family === 'chat') linkPeer(id, (cell.value as ChatValue | null)?.peer_user_id)
+      else noteJoined(family, id, previous, cell)
     }
-    // @@@seat-read — a line read against an older seat than the one held (my read landed after the server answered) is
-    // taken as of the held seat, as a `read` event takes it; short of what it shows, the server's answer stands until the
-    // read reaches the server and comes back on my channel.
+    lineReadsAsOfSeat(readLines)
+    noteReadHeads(readLines)
+  }
+  /** What a joined cell of these families changes beside the cache: the identity index, a room's seats, a peer's chats. */
+  const noteJoined = (family: EntityFamily, id: string, previous: Cell | undefined, cell: Cell): void => {
+    if (family === 'identity') {
+      if (cell.value) identitiesById.set(id, cell.value as unknown as DisplayIdentity)
+      else identitiesById.delete(id)
+      identities = undefined
+    }
+    // @@@roster-cell — a room's seats live in its roster, published beside the list (not in its row). A roster read
+    // again whose seats differ from the ones held says who moved, once the rows are published (@@@roster-changes).
+    if (family === 'roster') {
+      const before = previous?.value as RosterValue | null | undefined
+      if (before && cell.value) rosterMoves.push(...rosterChanges(id, before.seats, (cell.value as RosterValue).seats))
+      if (cell.value) rosters.set(id, cell.value as RosterValue); else rosters.delete(id)
+    }
+    if (family === 'chat') linkPeer(id, (cell.value as ChatValue | null)?.peer_user_id)
+  }
+  /**
+   * @@@seat-read — a line read against an older seat than the one held (my read landed after the server answered) is
+   * taken as of the held seat, as a `read` event takes it; short of what it shows, the server's answer stands until the
+   * read reaches the server and comes back on my channel.
+   */
+  const lineReadsAsOfSeat = (readLines: readonly string[]): void => {
     for (const id of readLines) {
       const key = entityKey('line', id)
       const cell = cache.get(key)!
@@ -302,7 +312,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const next = lineAfterRead(value, seat.last_read_seq)
       if (next && next !== value) cache.set(key, { value: { ...next, seat_version: seat.version } as unknown as Cell['value'], stamp: cell.stamp })
     }
-    // A read line of a group or topic is as of the group's head channel number (@@@head-gap).
+  }
+  /** A read line of a group or topic is as of the group's head channel number (@@@head-gap). */
+  const noteReadHeads = (readLines: readonly string[]): void => {
     for (const id of readLines) {
       const value = cache.get(entityKey('line', id))?.value as LineValue | null | undefined
       const chat = cache.get(entityKey('chat', id))?.value as { kind?: unknown; source_chat_id?: unknown } | null | undefined
