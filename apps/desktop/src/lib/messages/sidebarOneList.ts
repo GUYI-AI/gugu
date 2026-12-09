@@ -5,12 +5,28 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
-import type { SidebarPinnedAgent } from '../sidebarChatsBridge'
+import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, type SidebarFilter, type SidebarPinnedAgent } from './sidebarChatsBridge'
 import type { OneListAgentRow } from '../innerSidebarBridge'
 import type { SampleProjectContent } from '@/session/renderer/features/sample-project/content/types'
 import { markdownPlainText } from '../markdownPlainText'
 import { readArchivedGroups, subscribeArchivedGroups } from '../archivedGroupsRead'
 import { agentConversationOf, isConversationOf } from '../agents/ownedAgentConversation'
+
+type ConversationType = (typeof SIDEBAR_CONVERSATION_TYPES)[number]
+
+export function matchesSidebarFilters(
+  filters: readonly SidebarFilter[],
+  type: ConversationType | undefined,
+  mentions: boolean,
+  unread: boolean,
+): boolean {
+  const matchesType = !SIDEBAR_CONVERSATION_TYPES.some(option => filters.includes(option))
+    || (type !== undefined && filters.includes(type))
+  const matchesState = !SIDEBAR_MESSAGE_FILTERS.some(option => filters.includes(option))
+    || (mentions && filters.includes('mentions'))
+    || (unread && filters.includes('unread'))
+  return matchesType && matchesState
+}
 
 /**
  * Where my agents live (#2599): where each was created, not the groups it is a member of. Membership is one agent to

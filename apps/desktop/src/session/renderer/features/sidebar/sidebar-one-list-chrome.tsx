@@ -1,7 +1,6 @@
-import { PanelToggleIcon } from '@/components/PanelToggleIcon';
 import { Archive, Clock, Plus, SquarePen, UserRound, Users } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConversationVisibility } from '@/components/chat/useConversationVisibility';
 import { NotificationSlot } from '@/components/needsYou/NotificationSlot';
 import { Button } from '@/components/ui/Button';
@@ -29,8 +28,7 @@ import { SidebarSpace } from './sidebar-space';
  * GUYI-AI/gugu#2548 the head and the top of the sidebar as one list.
  * Composition only: every control is an existing one (Button, IconButton, DropdownMenu + MenuItem, Hint, the bell's slot, the
  * search button) running an existing action. Collapsed, the sidebar is a rail of the list's avatars (SIDEBAR_RAIL_PX wide,
- * every avatar where it was): what has text fades, as do search, 已安排 and 会话历史. The fold button (SidebarRailRow) and the
- * 「+」 sit on the avatars' axis, in that order; the bell is in the foot.
+ * every avatar where it was): what has text fades, as do search, 已安排 and 会话历史. The 「+」 sits at the top and the bell at the foot, aligned with the avatars.
  */
 
 /** The 「+」 menu, in order. Each runs the action of the same name that exists today. */
@@ -45,13 +43,7 @@ const CREATE_MENU_ICON = { 'create-group': Users, 'add-contact': UserRound } as 
 const CREATE_MENU_LABEL = { 'create-group': 'sidebar.newGroupChat', 'add-contact': 'sidebar.addContact' } as const;
 
 /**
- * @@@onto-rail - the fold button, the 「+」 and the bell are in both layouts, and each rides the fold from its first frame
- * to its last: one element, laid out where the rows' layout puts it (@@@panel-track flips that where a fold lands or an
- * unfold starts), moved by (1 − progress) × the way from its expanded place to its rail place while the rows are laid out
- * expanded. Riding the list's edge so, it stays inside the clip at that edge (@@@list-clip) the whole way. What it slides
- * over (the search field, 创建智能体, 已安排 and 会话历史) is cut at its leading edge, so the two never overlap while that
- * fades with the names. ❌ fade a control with the names and draw it again where the layout flips: the rail then had no
- * fold button from mid-fold until the spring landed, and the 「+」 and the bell appeared late.
+ * @@@onto-rail - the plus and the bell ride the sidebar's edge through both layouts.
  *
  * The way is read once per fold, from the row's width and the two layouts' sizes (constants), ❌ from where the control is
  * drawn: an unfold's first write comes before its rows are laid out expanded, and a read in every frame, after the track
@@ -68,23 +60,31 @@ function rideOntoRail(control: HTMLElement | null, passed: HTMLElement | null, p
   if (passed) passed.style.clipPath = rest > 0 && x < 0 ? `inset(0 ${-x * rest}px 0 0)` : '';
 }
 
-/** The 「+」: one size open and on the rail (SidebarOneListTop). */
 const PLUS_PX = 34;
+const ACTION_ROW_END_INSET_PX = 8;
 
-/**
- * The top row (mock v19: 「创建智能体」收窄淡出,+ 到这条竖线上). Its layout is the expanded one (side padding 12, gap 4)
- * or the rail's (side padding (SIDEBAR_RAIL_PX − PLUS_PX) / 2 = 17, the 「+」 centred on the avatars' axis; gap 0;
- * 创建智能体 at 0), taken where the rows take the rail's layout (@@@panel-track: one layout at each end of the fold). In
- * between the 「+」 rides from the row's right end to where the rail row puts it (@@@onto-rail), cutting 创建智能体 as it
- * fades. The ride ends where that layout starts, ❌ a step at the flip.
- */
 export function followTopRow(row: HTMLElement, progress: number, railLayout: boolean) {
   const railInset = (SIDEBAR_RAIL_PX - PLUS_PX) / 2;
-  row.style.paddingInline = `${railLayout ? railInset : 12}px`;
-  row.style.gap = railLayout ? '0px' : '4px';
-  row.style.paddingBottom = `${railLayout ? TOP_ROW_GAP_RAIL_PX : TOP_ROW_GAP_OPEN_PX}px`;
+  row.style.paddingInline = railLayout ? `${railInset}px` : `12px ${ACTION_ROW_END_INSET_PX}px`;
   const plus = row.lastElementChild as HTMLElement | null;
-  rideOntoRail(plus, plus?.previousElementSibling as HTMLElement | null, progress, railLayout, () => ({ x: railInset - (row.clientWidth - 12 - PLUS_PX), y: 0 }));
+  const actions = plus?.previousElementSibling as HTMLElement | null;
+  rideOntoRail(plus, actions, progress, railLayout, () => ({
+    x: railInset - (row.clientWidth - ACTION_ROW_END_INSET_PX - PLUS_PX),
+    y: 0,
+  }));
+  if (!actions) return;
+  const create = actions.firstElementChild as HTMLElement;
+  const search = actions.lastElementChild as HTMLElement;
+  const open = railLayout ? 0 : progress;
+  // Reveal search once the plus has cleared enough space, then fade in Create Agent.
+  // Both use the same progress in reverse when folding.
+  const searchOpacity = Math.max(0, Math.min(1, 4 * open - 1));
+  const createOpacity = sidebarRailTextOpacity(open);
+  search.style.transform = plus?.style.transform ?? '';
+  for (const [control, opacity] of [[search, searchOpacity], [create, createOpacity]] as const) {
+    control.style.opacity = String(opacity);
+    control.toggleAttribute('inert', opacity < 1);
+  }
 }
 
 /** What the rail hides along with the names: it takes their opacity (sidebarRailTextOpacity), on its own element. */
@@ -92,171 +92,84 @@ function followNames(element: HTMLElement, progress: number) {
   element.style.opacity = String(sidebarRailTextOpacity(progress));
 }
 
-/**
- * 创建智能体 (what 新建任务 does) and the 「+」 menu. Collapsed, the 「+」 is all the top keeps, so its menu leads with
- * 创建智能体 (the same action, the same icon).
- */
 export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boolean; onCreateAgent: () => void }) {
   const { translate } = useSessionMessages();
-  const [menuOpen, setMenuOpen] = useState(false);
-  // A picked item opens a dialog or page that takes the focus (新建群聊 puts it in the name field): the closing menu ❌
-  // hands it back to the 「+」. Esc or a click outside still does.
-  const picked = useRef(false);
   const rowRef = useSidebarProgressFollow<HTMLDivElement>(followTopRow);
-  const createRef = useSidebarProgressFollow<HTMLButtonElement>(followNames);
+  return (
+    <div ref={rowRef} className="flex shrink-0 items-center pb-2" data-sidebar-one-list-top="">
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+        <div className="flex min-w-0 flex-1">
+          <Button
+            variant="primary"
+            className="h-[34px] min-w-0 flex-1 overflow-hidden rounded-[10px]"
+            style={{ paddingInline: 0, borderInlineWidth: 0 }}
+            onClick={onCreateAgent}
+            data-testid="sidebar-create-agent"
+          >
+            <SquarePen className="size-4 shrink-0" />
+            <span className="truncate">{translate('sidebar.createAgent')}</span>
+          </Button>
+        </div>
+        <div className="flex shrink-0">
+          <SidebarSearchTrigger />
+        </div>
+      </div>
+      <SidebarCreateMenu collapsed={collapsed} onCreateAgent={onCreateAgent} />
+    </div>
+  );
+}
+
+function SidebarCreateMenu({ collapsed, onCreateAgent }: { collapsed: boolean; onCreateAgent: () => void }) {
+  const { translate } = useSessionMessages();
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Picking an action may open a dialog that takes focus. Escape still returns focus to the trigger.
+  const picked = useRef(false);
   const menuLabel = [...(collapsed ? [translate('sidebar.createAgent')] : []), ...ONE_LIST_CREATE_MENU.map((action) => translate(CREATE_MENU_LABEL[action]))].join(' / ');
   return (
-    <div ref={rowRef} className="flex shrink-0 items-center" data-sidebar-one-list-top="">
-      {/* Fades with the sidebar's text (followNames) and narrows to nothing: no side padding or border
-          of its own (its label is centred, so expanded it looks the same), and its overflow is clipped on the way. Collapsed
-          it is inert: out of the tab order and the pointer's way. */}
-      <Button
-        ref={createRef}
-        variant="primary"
-        className="h-[34px] min-w-0 flex-1 overflow-hidden rounded-[10px]"
-        style={{ paddingInline: 0, borderInlineWidth: 0 }}
-        inert={collapsed}
-        onClick={onCreateAgent}
-        data-testid="sidebar-create-agent"
-      >
-        <SquarePen className="size-4 shrink-0" />
-        <span className="truncate">{translate('sidebar.createAgent')}</span>
-      </Button>
-      <DropdownMenu.Root open={menuOpen} modal={false} onOpenChange={(open) => { if (open) picked.current = false; setMenuOpen(open); }}>
-        {/* The chat list header's 「+」 (ChatListPanel): the same trigger on the same icon-button skin. */}
-        {/* A constant label: an empty one renders the bare button (Hint), so blanking it while open remounted the 「+」 and Esc
-            had no trigger to give focus back to. The tooltip closes on the press by itself. */}
-        <Hint label={menuLabel} side={collapsed ? 'right' : 'bottom'}>
-          <DropdownMenu.Trigger
-            // PLUS_PX (34, radius 10, as beside 创建智能体) open and on the rail: it rides onto the rail (@@@onto-rail), so a
-            // size per state moved its icon sideways the moment a fold started.
-            className="gg-icon-btn gg-ghost window-no-drag-region !size-[34px] !rounded-[10px]"
-            data-size="md"
-            data-on={menuOpen || undefined}
-            aria-label={menuLabel}
-            data-testid="sidebar-create-menu"
-          >
-            <Plus />
-          </DropdownMenu.Trigger>
-        </Hint>
-        <DropdownMenu.Content aria-label={menuLabel} side={collapsed ? 'right' : 'bottom'} align={collapsed ? 'start' : 'end'} sideOffset={collapsed ? 8 : 4}
-          onClick={() => { picked.current = true; }} finalFocus={() => !picked.current}>
-          {collapsed && (
-            <MenuItem icon={<SquarePen size={15} />} data-testid="sidebar-create-create-agent" onClick={onCreateAgent}>
-              {translate('sidebar.createAgent')}
+    <DropdownMenu.Root open={menuOpen} modal={false} onOpenChange={(open) => { if (open) picked.current = false; setMenuOpen(open); }}>
+      {/* Keep the trigger mounted when the tooltip closes so Escape can restore focus. */}
+      <Hint label={menuLabel} side={collapsed ? 'right' : 'bottom'}>
+        <DropdownMenu.Trigger
+          className="gg-icon-btn gg-ghost window-no-drag-region !size-[34px] !rounded-[10px]"
+          data-size="md"
+          data-on={menuOpen || undefined}
+          aria-label={menuLabel}
+          data-testid="sidebar-create-menu"
+        >
+          <Plus />
+        </DropdownMenu.Trigger>
+      </Hint>
+      <DropdownMenu.Content aria-label={menuLabel} side={collapsed ? 'right' : 'bottom'} align="end" sideOffset={collapsed ? 8 : 4}
+        onClick={() => { picked.current = true; }} finalFocus={() => !picked.current}>
+        {collapsed && (
+          <MenuItem icon={<SquarePen size={15} />} data-testid="sidebar-create-create-agent" onClick={onCreateAgent}>
+            {translate('sidebar.createAgent')}
+          </MenuItem>
+        )}
+        {ONE_LIST_CREATE_MENU.map((action) => {
+          const Icon = CREATE_MENU_ICON[action];
+          return (
+            <MenuItem key={action} icon={<Icon size={15} />} data-testid={`sidebar-create-${action}`} onClick={() => runOneListCreateAction(action)}>
+              {translate(CREATE_MENU_LABEL[action])}
             </MenuItem>
-          )}
-          {ONE_LIST_CREATE_MENU.map((action) => {
-            const Icon = CREATE_MENU_ICON[action];
-            return (
-              <MenuItem key={action} icon={<Icon size={15} />} data-testid={`sidebar-create-${action}`} onClick={() => runOneListCreateAction(action)}>
-                {translate(CREATE_MENU_LABEL[action])}
-              </MenuItem>
-            );
-          })}
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-    </div>
+          );
+        })}
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
   );
 }
 
-/**
- * The rows' geometry at either end of the fold (@@@panel-track: each is taken where the rows take the rail's layout). What
- * is under them is moved by the difference times the progress (followBelowRailRow, followListOffset), so between the two
- * ends the rows move with the fold and land where the rail draws them, ❌ jump when the layout flips.
- */
-/** The fold row: 12 + the 32px search field + 12 expanded; the fold button's 36 on the rail. */
-const RAIL_ROW_OPEN_PX = 56;
-const RAIL_ROW_RAIL_PX = 36;
-/** Under 创建智能体 and its 「+」 (followTopRow). */
-const TOP_ROW_GAP_OPEN_PX = 17;
-const TOP_ROW_GAP_RAIL_PX = 8;
-/** The list's gutter (left-sidebar: 14 open, 8 on the rail). */
 const LIST_GUTTER_OPEN_PX = 14;
-const LIST_GUTTER_RAIL_PX = 8;
+export const LIST_GUTTER_RAIL_PX = (SIDEBAR_RAIL_PX - 52) / 2;
 
-/**
- * The fold row: its height, written in the same frame as what is under it (followBelowRailRow), ❌ a render later; and the
- * fold button riding from the search field's end to the top of the rail on the avatars' axis (@@@onto-rail), cutting the
- * field as it fades.
- */
-function followRailRow(row: HTMLElement, progress: number, railLayout: boolean) {
-  row.style.height = `${railLayout ? RAIL_ROW_RAIL_PX : RAIL_ROW_OPEN_PX}px`;
-  const fold = row.lastElementChild as HTMLElement | null;
-  const field = fold?.previousElementSibling as HTMLElement | null;
-  rideOntoRail(fold, field, progress, railLayout, (control) => ({
-    x: (SIDEBAR_RAIL_PX - control.offsetWidth) / 2 - (row.clientWidth - 12 - control.offsetWidth),
-    y: -(RAIL_ROW_OPEN_PX - control.offsetHeight) / 2,
-  }));
+/** Horizontal motion of the rows and their text mask before the rail layout takes over. */
+export function listFoldShift(progress: number, railLayout: boolean): number {
+  return railLayout ? 0 : (LIST_GUTTER_RAIL_PX - LIST_GUTTER_OPEN_PX) * (1 - progress);
 }
 
-/** What sits under the fold row, moved up as far as the row would have shrunk at this progress (0 at either end). */
-export function followBelowRailRow(element: HTMLElement, progress: number, railLayout: boolean) {
-  const shift = railLayout ? 0 : (RAIL_ROW_OPEN_PX - RAIL_ROW_RAIL_PX) * (1 - progress);
-  element.style.transform = shift > 0 ? `translateY(${-shift}px)` : '';
-}
-
-/**
- * How far the list's rows are moved left and up at this progress: what the gutter and the top row's gap would have shrunk
- * (0 at either end). The names' mask moves its edge with them (left-sidebar's followNamesMask).
- */
-export function listFoldShift(progress: number, railLayout: boolean): { x: number; y: number } {
-  const rest = railLayout ? 0 : 1 - progress;
-  return { x: (LIST_GUTTER_OPEN_PX - LIST_GUTTER_RAIL_PX) * rest, y: (TOP_ROW_GAP_OPEN_PX - TOP_ROW_GAP_RAIL_PX) * rest };
-}
-
-/** The list's rows, moved left by listFoldShift (inside the gutter). Their rise is the scroll box's (left-sidebar's
- *  followNamesMask), so they never cross its top edge, which clips. */
 export function followListOffset(element: HTMLElement, progress: number, railLayout: boolean) {
   const shift = listFoldShift(progress, railLayout);
-  element.style.transform = shift.x > 0 ? `translateX(${-shift.x}px)` : '';
-}
-
-/**
- * The fold row, under the head: the fold button at the end of the search field expanded (界面减法 #46: search is at the top only
- * while the sidebar is open), on the avatars' axis on the rail — the fold button is in this row in both states, ❌ a row of
- * its own. Each changes where the rows take the rail's layout (@@@panel-track); the field and the button fade with the names
- * before that.
- */
-function SidebarRailRow({ visibilityRef }: { visibilityRef: RefObject<HTMLDivElement | null> }) {
-  const railLayout = useLeftRailLayout();
-  const fieldRef = useSidebarProgressFollow<HTMLDivElement>(followNames);
-  const rowRef = useSidebarProgressFollow<HTMLDivElement>(followRailRow);
-  return (
-    // Design v16: on the rail the fold button is centred on the avatars' axis (34 of 68), right under the head band (on macOS
-    // just under the traffic lights). Open, the search field keeps its side inset (12) above and below it too (yangchichi
-    // 11-24: the gaps were too wide).
-    <div
-      ref={(row) => {
-        rowRef.current = row;
-        visibilityRef.current = row;
-      }}
-      className={cn('flex shrink-0', railLayout ? 'items-start justify-center' : 'items-center gap-1 p-3')}
-      data-sidebar-rail-row=""
-    >
-      {/* The field fades (followNames); the fold button is one element in both layouts and moves (@@@onto-rail). Keyed: a
-          rail without the field must not reuse the field's div, which holds the opacity the fold faded it to. */}
-      {railLayout ? null : <div key="field" ref={fieldRef} className="min-w-0 flex-1"><SidebarSearchTrigger /></div>}
-      <div key="fold" className="flex shrink-0"><SidebarFoldButton /></div>
-    </div>
-  );
-}
-
-/** Folds / unfolds the sidebar: the fold button in the fold row (SidebarRailRow), both states. */
-function SidebarFoldButton() {
-  const { translate } = useSessionMessages();
-  const { isLeftOpen, toggleLeft } = useWorkspaceLayoutContext();
-  const hotkey = getEffectiveHotkey('app.toggleLeftSidebar', useShortcutOverrides());
-  const shortcut = hotkey ? formatHotkeyText(hotkey) : null;
-  // #2548: 收起侧栏 / 展开侧栏 and the product's own shortcut (owner: not the mock's ⌘\).
-  const foldLabel = translate(isLeftOpen ? 'sidebar.collapseSidebar' : 'sidebar.expandSidebar');
-  return (
-    <Hint label={shortcut ? `${foldLabel} (${shortcut})` : foldLabel} side={isLeftOpen ? 'bottom' : 'right'}>
-      <IconButton size="md" tone="strong" className="window-no-drag-region !h-[26px] !w-[30px] !rounded-[7px]" aria-label={foldLabel} aria-expanded={isLeftOpen} onClick={toggleLeft} data-testid="sidebar-fold">
-        <PanelToggleIcon open={isLeftOpen} />
-      </IconButton>
-    </Hint>
-  );
+  element.style.transform = shift ? `translateX(${shift}px)` : '';
 }
 
 /**
@@ -299,15 +212,12 @@ function importableTools(locale: string): string {
 }
 
 /**
- * The head: the window's drag band, as tall as the window's own controls need it at the sidebar's top (the traffic lights',
- * `--sidebar-head-height`; 0 where they are elsewhere, as Windows' title bar row), then the fold row (SidebarRailRow). Over
- * the head: C9's tips (useSidebarTips), drawn next to the tip's button so they never cover it.
+ * Reserves the same space above the action row in both sidebar layouts.
  */
 export const SidebarOneListHead = observer(function SidebarOneListHead() {
   const { translate, locale } = useSessionMessages();
   const { pageView: currentView } = useWorkspaceSlots();
   const { isLeftOpen } = useWorkspaceLayoutContext();
-  // The fold button is a new element once the rail takes over (SidebarRailRow, keyed): the tip is drawn again to follow it.
   const railLayout = useLeftRailLayout();
   const keyboard = useShortcutOverrides();
   const hotkey = getEffectiveHotkey('app.toggleLeftSidebar', keyboard);
@@ -324,19 +234,21 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
         ? { title: translate('sidebar.introHistoryTitle'), body: translate('sidebar.introHistoryBody', { tools: importableTools(locale) }) }
         : null;
   return (
-    // On one line with the inner column's head and the content's tabs (刘威提议稿 v1: .ltop / .ihead / .mhead share a line):
-    // those sit in the card stacked on this list, which starts one surface inset lower, so this band starts there too.
     <>
-    <SidebarSpace controls={0} className="mt-(--desktop-surface-inset) !h-(--sidebar-head-height)" data-sidebar-head="" />
-    <SidebarRailRow visibilityRef={headRef} />
+      <SidebarSpace
+        ref={headRef}
+        controls={0}
+        className="mt-(--desktop-surface-inset) !h-(--sidebar-head-height)"
+        data-sidebar-head=""
+      />
       {/* C9 beside the tip's button, in the feature tour's card without its shade: it is contextual and blocks nothing,
-          so it takes no focus, and a click elsewhere neither closes it nor is swallowed by it. Escape ends it and still
-          reaches whatever it was meant for. 会话历史 is in the foot, so its tip opens upwards; 侧栏可以收起 comes up on the
-          rail, so beside it. */}
+          so it takes no focus. The collapse tip points to the draggable edge and the history tip opens above its button. */}
       {tip && card && (
         <TourBubble
           key={`${tip}:${railLayout}`}
-          anchor={() => document.querySelector(`[data-region="left-sidebar"] [data-testid="${SIDEBAR_TIP_ANCHOR[tip]}"]`)}
+          anchor={() => tip === 'collapse'
+            ? headRef.current?.closest('[data-workspace-shell]')?.querySelector('[data-sidebar-resize-handle]') ?? null
+            : document.querySelector('[data-region="left-sidebar"] [data-testid="sidebar-session-history"]')}
           side={tip === 'history' ? 'top' : 'right'}
           align="start"
           sideOffset={10}
@@ -368,7 +280,9 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
  * move or resize where the layout flips; ❌ a size per layout (it jumped there).
  */
 const ME_TRIGGER_PX = 44;
-/** The foot's bottom padding (pb-3) and its gap on the rail (gap-2). */
+/** The foot's padding, gap and md bell height, in pixels. */
+const FOOT_TOP_PX = 8;
+const FOOT_BELL_PX = 32;
 const FOOT_BOTTOM_PX = 12;
 const FOOT_RAIL_GAP_PX = 8;
 
@@ -381,6 +295,9 @@ const FOOT_RAIL_GAP_PX = 8;
 function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
   const name = foot.querySelector<HTMLElement>('.gg-me-trigger-name');
   if (name) followNames(name, progress);
+  // Reserve the bell's rail row as it rises, keeping the scrolling avatars out of its way.
+  const reserved = railLayout ? 0 : (FOOT_BELL_PX + FOOT_RAIL_GAP_PX) * (1 - progress);
+  foot.style.paddingTop = `${FOOT_TOP_PX + reserved}px`;
   const bell = foot.lastElementChild as HTMLElement | null;
   const controls = bell?.previousElementSibling as HTMLElement | null;
   rideOntoRail(bell, controls?.hasAttribute('data-me-slot') ? null : controls, progress, railLayout, (control) => ({
@@ -449,6 +366,3 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
     </div>
   );
 });
-
-/** Each step's button: the fold button in the head, 会话历史 in the foot. */
-const SIDEBAR_TIP_ANCHOR = { collapse: 'sidebar-fold', history: 'sidebar-session-history' } as const;

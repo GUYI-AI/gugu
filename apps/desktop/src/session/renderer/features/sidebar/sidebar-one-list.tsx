@@ -1,9 +1,9 @@
 import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
-import { publishOneListEnds, publishSidebarFreshAgents, type OneListEndRow, type SidebarFreshAgent } from '@/lib/sidebarChatsBridge';
+import { publishOneListEnds, publishSidebarFreshAgents, useSidebarFilters, type OneListEndRow, type SidebarFreshAgent } from '@/lib/sidebarChatsBridge';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
-import { freshBeforeChatList, oneListTail, withoutAgentDm } from '@/lib/sidebarOneList';
+import { freshBeforeChatList, matchesSidebarFilters, oneListTail, withoutAgentDm } from '@/lib/sidebarOneList';
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
 import { OneListSessionRow, oneListSessionLit } from './one-list-session-row';
@@ -27,11 +27,16 @@ import { SidebarChatsSection } from './sidebar-chats-section';
 export const SidebarOneList = observer(function SidebarOneList() {
   const sample = useSampleProject();
   const chats = useChatSummaries();
-  const pinned = withoutAgentDm(useSidebarPinnedAgents(), chats.values());
+  const filters = useSidebarFilters();
+  const pins = useSidebarPinnedAgents();
+  const showAgents = matchesSidebarFilters(filters, 'agent', false, false);
+  const pinned = showAgents ? withoutAgentDm(pins, chats.values()) : [];
   const pinnedIds = new Set(pinned.map((pin) => pin.sessionId));
-  const withoutChat = withoutAgentDm(sidebarStore.standaloneSessions, chats.values()).filter((session) => !pinnedIds.has(session.sessionId));
+  const withoutChat = showAgents
+    ? withoutAgentDm(sidebarStore.standaloneSessions, chats.values()).filter((session) => !pinnedIds.has(session.sessionId))
+    : [];
   const { fresh, rest } = freshBeforeChatList(withoutChat, chats.values());
-  const tail = oneListTail(rest, sample.shown && sample.owner !== null);
+  const tail = oneListTail(rest, sample.shown && sample.owner !== null && matchesSidebarFilters(filters, 'group', false, false));
   // The rows above and after the chat list's, for the one order ⌘↑/⌘↓ walk (the chat list walks; sidebarChatsBridge).
   const sessionRow = (projectId: string, sessionId: string): OneListEndRow =>
     ({ id: `task:${sessionId}`, lit: () => oneListSessionLit(sessionId), open: () => openSidebarSession(projectId, sessionId) });
