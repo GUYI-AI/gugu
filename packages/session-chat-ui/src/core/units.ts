@@ -139,6 +139,8 @@ export type SegmentItem = ChatItem | SyntheticItem;
  * cheap even if called on every tick.
  */
 export type SegmentCtx = {
+  /** Live row presentation. A settled group receives separate, materialized structural inputs. */
+  rowPresentation?: SegmentCtx;
   actor?: import('../chat-context').ChatContext['actor'];
   chatName?: import('../chat-context').ChatContext['chatName'];
   chatKind?: import('../chat-context').ChatContext['chatKind'];
@@ -280,6 +282,33 @@ export function unit<D>(
   };
 }
 
+type Projection = { field: string; read: (...args: never[]) => unknown; inputs: readonly unknown[] };
+const projections = new WeakMap<object, Projection>();
+
+/** A displayed value shared by the renderer, measurement and find. Its inputs can be compared without reading it. */
+export function presentedField<T extends object, K extends keyof T & string, A extends unknown[]>(
+  record: T, field: K, read: (...args: A) => T[K], args: A, inputs: readonly unknown[] = args,
+): T {
+  Object.defineProperty(record, field, { enumerable: true, configurable: true, get: () => read(...args) });
+  projections.set(record, { field, read, inputs });
+  return record;
+}
+
+export function projectedToolUnit<T extends SegmentItem, D>(kind: string, source: T, read: (source: T, ctx: SegmentCtx) => D, ctx: SegmentCtx): RenderUnit<D> {
+  const presentation = ctx.rowPresentation ?? ctx;
+  return presentedField(unit<D>(kind, source, undefined as D, { key: 'self' }), 'data', read, [source, presentation], [source, presentation.caches]);
+}
+
+/** Preserve row-scoped reads when adding layout metadata. */
+export function withUnitFields<T extends object>(record: T, fields: Partial<T>): T {
+  const projection = projections.get(record);
+  if (!projection) return { ...record, ...fields };
+  const result = Object.defineProperties({}, Object.getOwnPropertyDescriptors(record)) as T;
+  Object.assign(result, fields);
+  projections.set(result, projection);
+  return result;
+}
+
 // ── unitReservedHeight ────────────────────────────────────────────────────────
 
 /**
@@ -349,11 +378,12 @@ export function keepUnchangedUnits(previous: readonly RenderUnit[], next: Render
   };
   index(previous);
   const keep = (unit: RenderUnit): RenderUnit => {
+    const old = before.get(unit.id);
+    if (old === unit) return old;
     if (unit.children) {
       const children = unit.children as RenderUnit[];
       for (let i = 0; i < children.length; i++) children[i] = keep(children[i]);
     }
-    const old = before.get(unit.id);
     return old && sameValue(old, unit) ? old : unit;
   };
   return next.map(keep);
@@ -362,7 +392,13 @@ export function keepUnchangedUnits(previous: readonly RenderUnit[], next: Render
 function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  // Opaque values (Maps, dates, host objects) only match by identity.
+  if (!Array.isArray(a) && (Object.getPrototypeOf(a) !== Object.prototype || Object.getPrototypeOf(b) !== Object.prototype)) return false;
+  const left = projections.get(a), right = projections.get(b);
+  if (left || right) {
+    if (!left || !right || left.field !== right.field || left.read !== right.read || !sameValue(left.inputs, right.inputs)) return false;
+  }
   const keys = Object.keys(a);
   if (keys.length !== Object.keys(b).length) return false;
-  return keys.every((key) => Object.hasOwn(b, key) && sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+  return keys.every((key) => Object.hasOwn(b, key) && ((left && key === left.field) || sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])));
 }
