@@ -9,6 +9,7 @@ import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automation
 import { DevicesContext } from '../../../../apps/desktop/src/store/devicesContext'
 import type { DisplayIdentity } from '../../../../apps/desktop/src/lib/displayIdentity'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
+import { GroupChatRow } from '../../../../apps/desktop/src/components/contacts/ContactDetail'
 
 vi.mock('../../../../apps/desktop/src/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
@@ -35,7 +36,7 @@ async function render({ mobile = false, groupChats = chats, onOpenGroupChat = vi
   const node = createElement(DevicesContext.Provider, { value: { devices: [device], loading: false, error: null, refresh: async () => {}, rename: async () => {}, remove: async () => {}, listBoundAgents: async () => [] } }, createNode(ContactsPanel, { mobile, onOpenGroupChat }))
   await renderWithAppProviders(harness, node, { shellTab: 'contacts',
     auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
-    contacts: { contacts: [], groupChats: groupChats.map((c) => ({ id: c.id, kind: 'group' as const, name: c.name, avatar_url: null, member_count: rosters[c.id].length, is_muted: false })) },
+    contacts: { contacts: [], groupChats: groupChats.map((c) => ({ id: c.id, kind: 'group' as const, name: c.name, avatar_url: null, is_muted: false })) },
     chat: { chats: groupChats, rosterIds: rosters, identitiesById: Object.fromEntries(identities.map((i) => [i.id, i])) },
   })
   if (mobile) {
@@ -89,5 +90,21 @@ describe('contacts Groups page', () => {
     await render({ mobile: true, groupChats: [] })
     expect(harness.container.querySelector('[data-common-group-card]')).toBeNull()
     expect(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.contactsGroupEmptyAction}"]`)).toBeTruthy()
+  })
+})
+
+// @@@roster-cell — a group row (common groups, search) says how many sit in it from the roster cell, not from a count
+// copied onto the row: the cell moves, the row says the new number.
+describe('a group row counts its roster cell', () => {
+  it('says the length of the cell, and follows it', async () => {
+    const group = { id: 'desk', kind: 'group' as const, name: 'Desk', avatar_url: null, is_muted: false }
+    const draw = (seats: string[]) => renderWithAppProviders(harness, createNode(GroupChatRow, { group, selected: false, onSelect: () => {} }), {
+      chat: { chats, rosterIds: { desk: seats }, identitiesById: {} },
+    })
+    await draw(['owner-1', 'coder', 'review'])
+    expect(harness.container.textContent).toContain('3 位成员')
+    harness.cleanup(); harness = createReactHarness()
+    await draw(['owner-1', 'coder', 'review', 'alice'])
+    expect(harness.container.textContent).toContain('4 位成员')
   })
 })

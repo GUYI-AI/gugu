@@ -72,8 +72,6 @@ export function ShareAgentModal({
           kind: 'group',
           name: report.openGroup.name,
           avatar_url: null,
-          // already_member 就是按「恰好 3 人：主人 + Agent + 好友」找到的群。
-          member_count: 3,
           is_muted: false
         })
       }

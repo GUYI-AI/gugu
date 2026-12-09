@@ -63,7 +63,7 @@ describe('new requests on desktop: sections, single column, drawer', () => {
       chat: { rosterIds: { 'g-new': ['me', 'my-agent', 'p-tom'] } },
     })
     await clickElement([...row('汤姆').querySelectorAll('button')].find((button) => button.textContent === '同意')!)
-    expect(onOpenGroupChat).toHaveBeenCalledWith(expect.objectContaining({ id: 'g-new', name: '三人群', member_count: 3 }))
+    expect(onOpenGroupChat).toHaveBeenCalledWith(expect.objectContaining({ id: 'g-new', name: '三人群' }))
   })
 
   it('keeps one row highlighted: opening another request hands the drawer over and un-highlights the previous row', async () => {

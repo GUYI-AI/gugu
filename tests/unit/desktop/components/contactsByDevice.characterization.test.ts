@@ -15,8 +15,8 @@ function agent(id: string, deviceId: string, owner = 'owner'): ContactUser {
   return { id, display_name: id, avatar: null, bio: null, device_id: deviceId, owner_user_id: owner }
 }
 
-function group(id: string, members: string[]): ContactGroupChat {
-  return { id, name: id, kind: 'group', avatar_url: null, member_count: members.length, is_muted: false }
+function group(id: string): ContactGroupChat {
+  return { id, name: id, kind: 'group', avatar_url: null, is_muted: false }
 }
 
 it('groups installations by machine and adds an id only to duplicate remote labels', () => {
@@ -31,7 +31,7 @@ it('groups installations by machine and adds an id only to duplicate remote labe
     agent('beta-agent', 'beta'), agent('b', 'remote-b'), agent('a', 'remote-a'),
     agent('c', 'remote-c'), agent('cloud', 'cloud:project'), agent('unknown', 'removed-device'),
   ]
-  const project = group('project', ['beta-agent'])
+  const project = group('project')
   const result = partitionContactsByDevice(agents, [project], { project: ['beta-agent'] }, devices, 'owner')
   expect(result.primaryKey).toBe('local')
   expect(result.sections.map(({ key, displayLabel, agents }) => [key, displayLabel, agents.map(agent => agent.id)])).toEqual([
@@ -47,7 +47,7 @@ it('groups installations by machine and adds an id only to duplicate remote labe
 
 it('keeps unknown as the empty primary section and leaves shared groups in the cloud list', () => {
   const shared = agent('shared', 'remote', 'another-user')
-  const chat = group('shared-chat', ['shared'])
+  const chat = group('shared-chat')
   const result = partitionContactsByDevice([shared], [chat], { 'shared-chat': ['shared'] }, [device('remote', 'machine-remote', 'Studio')], 'owner')
   expect(result.primaryKey).toBe('unknown')
   expect(result.cloudGroups).toEqual([chat])

@@ -55,6 +55,8 @@ export function GroupChatDetailPane({
 function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: ContactGroupChat; mobile: boolean; onBack?: () => void; onOpenGroupChat?: (group: ContactGroupChat) => void }) {
   // The chat's roster replica (the stored roster cell first, then the cell): ❌ a loader of its own (open-flicker CH22).
   const roster = useReplica(groupRoster, [group.id, 'group'])
+  // How many sit in it is its roster cell's (@@@roster-cell).
+  const { rosterIds } = useChatStore('rosterIds')
   const members: RosterMember[] | null = roster.state === 'value' ? [...roster.value.humans, ...roster.value.agents] : null
   const visible = members ? members.slice(0, VISIBLE_MEMBERS) : []
 
@@ -77,7 +79,7 @@ function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: Contac
             <ContactGroupAvatar group={group} size={96} />
             <div className={card.name}><span className={nameClampClass} title={groupDisplayName(group)}>{groupDisplayName(group)}</span></div>
             <div className={card.statusBase}>
-              {ct('groupDetail.memberCount', { count: group.member_count })}
+              {ct('groupDetail.memberCount', { count: rosterIds[group.id]?.length ?? 0 })}
             </div>
             {chatPublicId(group) ? (
               <div className={card.guguNumber}>

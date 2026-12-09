@@ -22,7 +22,7 @@ const agent = (id: string, name: string) => contact({ id, type: 'agent', display
 async function render(contacts: ReturnType<typeof contact>[], groupChats: { id: string; name: string; members: string[] }[] = [], props = {}) {
   await renderWithAppProviders(harness, createNode(ContactsPanel, props), { shellTab: 'contacts',
     auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
-    contacts: { contacts, groupChats: groupChats.map(({ members, ...g }) => ({ kind: 'group' as const, avatar_url: null, member_count: members.length, is_muted: false, ...g })) },
+    contacts: { contacts, groupChats: groupChats.map(({ members: _members, ...g }) => ({ kind: 'group' as const, avatar_url: null, is_muted: false, ...g })) },
     chat: { chats: [], rosterIds: Object.fromEntries(groupChats.map((g) => [g.id, g.members])) },
   })
 }

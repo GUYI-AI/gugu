@@ -23,8 +23,8 @@ const seat = (user_id: string) => ({ user_id, role: 'member', type: user_id.star
 
 describe('a group\'s seats are its roster cell', () => {
   it('common groups, an agent\'s group and the device a group sits under follow the cell, with no copy on the row', () => {
-    const groups: ContactGroupChat[] = contactGroupChatsOf([groupRow('g-1'), groupRow('g-2')], {})
-    expect(groups.every(group => !('member_user_ids' in group))).toBe(true)
+    const groups: ContactGroupChat[] = contactGroupChatsOf([groupRow('g-1'), groupRow('g-2')])
+    expect(groups.every(group => !('member_user_ids' in group) && !('member_count' in group))).toBe(true)
     let rosterIds: Record<string, readonly string[]> = { 'g-1': [ME, 'friend'], 'g-2': [ME] }
     const common = () => groups.filter(group => rosterIds[group.id]?.includes('friend')).map(group => group.id)
     expect(common()).toEqual(['g-1'])
@@ -41,7 +41,7 @@ describe('a group\'s seats are its roster cell', () => {
   })
 
   it('somebody else\'s agent in a group is a shared agent by the cell', () => {
-    const groups = contactGroupChatsOf([groupRow('g-1')], {})
+    const groups = contactGroupChatsOf([groupRow('g-1')])
     const theirs = { id: 'agent-theirs', display_name: 'Theirs', avatar: null, type: 'agent', owner_user_id: 'other' }
     expect(sharedGroupAgentsOf(groups, { 'g-1': [ME, 'agent-theirs'] }, { 'agent-theirs': theirs } as never, ME).map(agent => agent.id)).toEqual(['agent-theirs'])
     expect(sharedGroupAgentsOf(groups, { 'g-1': [ME] }, { 'agent-theirs': theirs } as never, ME)).toEqual([])
@@ -60,7 +60,7 @@ describe('a group\'s seats are its roster cell', () => {
     publishLocalFirstFrame(after, () => true, () => {}, () => {}, (ids) => { said.push('rosters'); rosterIds = ids }, () => {
       said.push('paint')
       // What the contacts page draws in that frame: g-2 under my agent's device, g-1 among the cloud groups.
-      const groups = contactGroupChatsOf([groupRow('g-1'), groupRow('g-2')], rosterIds)
+      const groups = contactGroupChatsOf([groupRow('g-1'), groupRow('g-2')])
       const partition = partitionContactsByDevice([myAgent], groups, rosterIds, [studio], ME)
       expect(partition.sections.find(section => section.key === 'machine-studio')?.groups.map(group => group.id)).toEqual(['g-2'])
       expect(partition.cloudGroups.map(group => group.id)).toEqual(['g-1'])

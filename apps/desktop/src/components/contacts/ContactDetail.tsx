@@ -434,6 +434,8 @@ export function GroupChatRow({
   menu?: ContactRowMenuActions
 }) {
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
+  // How many sit in it is its roster cell's (@@@roster-cell).
+  const { rosterIds } = useChatStore('rosterIds')
   const kindLabel = ct('common.groupChat')
   const publicId = chatPublicId(group)
   return (
@@ -451,7 +453,7 @@ export function GroupChatRow({
         subtitle={
           <>
             {kindLabel}  {publicId ? `${ct('groupInvite.groupNumber', { number: publicId })} ` : ''}
-            {ct('groupDetail.memberCount', { count: group.member_count })}
+            {ct('groupDetail.memberCount', { count: rosterIds[group.id]?.length ?? 0 })}
           </>
         }
         trailing={
