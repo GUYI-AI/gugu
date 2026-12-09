@@ -405,13 +405,11 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       // 在线状态的属主是 agentPresenceStore,不是会话列表:**不同状态的两个属主**,不是一份状态两条路。
       subscribeAgentPresenceRosters(userId),
       subscribeAgentPresenceChanges(userId),
-      // Closed surfaces fetch on open; this owner prevents inbox blocking and shares dispatch with open listeners.
-      subscribeAccountRevision('gugu_decision_event', () => loadChats({ acceptEmpty: true, throwOnError: true }), () => loadChats({ acceptEmpty: true, throwOnError: true })),
     ]
     return () => {
       for (const unsubscribe of unsubscribes) unsubscribe()
     }
-  }, [userId, chatProjection, subscribeAccountRevision, loadChats])
+  }, [userId, chatProjection, subscribeAccountRevision])
 
   const readChatWindow = useCallback((chatId: string) => {
     if (imRepositoryRef.current?.accountId === userId) seedCacheFromDisk(cache, imRepositoryRef.current, chatId)

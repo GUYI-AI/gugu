@@ -395,6 +395,17 @@ describe('打开会话的第一帧', () => {
     } finally { harness.cleanup() }
   })
 
+  it('a decision event reads no list: no list-row field comes from decisions, and nothing claims it', async () => {
+    const harness = await mount()
+    try {
+      await act(async () => { await Promise.resolve() })
+      const reads = projectionStub.hydrateCalls
+      expect(revisionListeners.get('gugu_decision_event')?.size ?? 0).toBe(0)
+      for (const listener of revisionListeners.get('gugu_decision_event') ?? []) await listener([{ event: 'gugu_decision_event' }])
+      expect(projectionStub.hydrateCalls).toBe(reads)
+    } finally { harness.cleanup() }
+  })
+
   it('does not add account scheduling on desktop', async () => {
     const desktop = await mount()
     try { expect(coordinatorFactory.mock.calls[0]?.[3]).toBeUndefined() } finally { desktop.cleanup() }

@@ -313,6 +313,7 @@ function relationOperationKeys(event: string, entityId: string | null): EntityKe
     // 与「未知 event」是两件事,后者响亮失败。presence 的属主是 agentPresenceStore(用户频道上的
     // agent_presence_changed);S1c 起修订流不再写 presence_changed,之前写下的行只承认、不读。
     // group_collab_changed 同理:服务端仍为已发布的客户端写它,本客户端的工作板跟房间的 tasks 版本(@@@board-version)。
+    // gugu_decision_event:列表行里没有一个字段来自决策,这个客户端也没有读决策的面 ⇒ 只承认、不读。
     case 'presence_changed':
     case 'group_collab_changed':
     case 'group_invitations_changed':
