@@ -176,7 +176,14 @@ it('queues with Mod+Enter and inserts with Enter while the agent works', async (
   await page.viewport(1100, 740)
   await mountChat()
   const current = store!
-  const submit = vi.spyOn(current, 'submitPrompt').mockResolvedValue()
+  const editor = page.getByTestId('prompt-editor')
+  const draftAtAcceptance: (string | null)[] = []
+  const submit = vi.spyOn(current, 'submitPrompt')
+    .mockRejectedValueOnce(new Error('Disk write failed'))
+    .mockImplementation(async (_text, _attachments, _id, _annotations, _insert, onAccepted) => {
+      onAccepted?.()
+      draftAtAcceptance.push(editor.element().textContent)
+    })
   runInAction(() => {
     current.session = {
       config: { current: () => ({
@@ -195,16 +202,21 @@ it('queues with Mod+Enter and inserts with Enter while the agent works', async (
   })
   await until('the working composer offers Stop', () => !!host?.querySelector('[data-composer-action="stop"]'))
 
-  const editor = page.getByTestId('prompt-editor')
   await editor.fill('Queue this prompt')
   await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}')
+  await until('the first attempt reaches the failing send', () => submit.mock.calls.length === 1)
+  await frames(2)
+  expect(editor.element().textContent).toBe('Queue this prompt')
+
+  await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}')
   await until('the queue shortcut submits and clears the draft', () =>
-    submit.mock.calls.length === 1 && editor.element().textContent === '')
+    submit.mock.calls.length === 2 && editor.element().textContent === '')
 
   await editor.fill('Insert this prompt')
   await userEvent.keyboard('{Enter}')
-  await until('Enter submits the next draft', () => submit.mock.calls.length === 2)
-  expect(submit.mock.calls.map(([text, , , , insert]) => [text, insert])).toEqual([
+  await until('Enter submits the next draft', () => draftAtAcceptance.length === 2)
+  expect(draftAtAcceptance).toEqual(['', ''])
+  expect(submit.mock.calls.slice(1).map(([text, , , , insert]) => [text, insert])).toEqual([
     ['Queue this prompt', false],
     ['Insert this prompt', true],
   ])

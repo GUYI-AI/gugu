@@ -16,6 +16,7 @@
 //     idempotently on the id, so a resend whose first answer was lost is harmless.
 // Drain triggers: enqueue, ack, a backoff timer, the clock, the link coming back. Nothing polls.
 
+import { flushSync } from 'react-dom'
 import { onLink } from '../connection/connectionOwner'
 import { createReadClock } from '../connection/readClock'
 import { rendererLogger } from '../log'
@@ -117,10 +118,17 @@ export interface OutboxAccount {
   credential(): string | null
 }
 
+interface OutboxEnqueueOptions {
+  id?: string
+  dependsOn?: readonly string[]
+  /** Runs synchronously after persistence succeeds and before any reader can see the row. */
+  beforePublish?: () => void
+}
+
 export interface Outbox {
   register<P, R>(kind: OutboxKind<P, R>): () => void
   registered(name: string): boolean
-  enqueue<P>(kind: string, payload: P, options?: { id?: string; dependsOn?: readonly string[] }): Promise<OutboxItem<P>>
+  enqueue<P>(kind: string, payload: P, options?: OutboxEnqueueOptions): Promise<OutboxItem<P>>
   /** A queued or failed write's payload (not one in flight). */
   edit<P>(id: string, payload: P): Promise<OutboxItem<P> | null>
   /** failed → queued with a fresh attempt budget. */
@@ -417,7 +425,7 @@ export function createOutbox(deps: {
     return { owner, gen }
   }
 
-  async function enqueueInTurn(name: string, payload: unknown, id: string, options: { dependsOn?: readonly string[] }): Promise<OutboxItem<never>> {
+  async function enqueueInTurn(name: string, payload: unknown, id: string, options: OutboxEnqueueOptions): Promise<OutboxItem<never>> {
     const kind = kinds.get(name)
     if (!kind) throw new Error(`Outbox kind ${name} is not registered`)
     const { owner, gen } = await requireLoaded()
@@ -437,9 +445,18 @@ export function createOutbox(deps: {
     // Durable first: a write the disk did not take is not accepted, and nothing in memory says otherwise.
     await persist(owner, [item])
     if (!current(gen)) throw new Error('The account changed before the write was queued')
-    items.set(id, item)
-    publish()
-    notify(item)
+    const publishItem = () => {
+      // A UI update cannot undo a durable enqueue.
+      try { options.beforePublish?.() } catch (error) {
+        log.error({ error: String(error), kind: item.kind }, 'outbox beforePublish failed')
+      }
+      items.set(id, item)
+      publish()
+      notify(item)
+    }
+    // Commit the submitting editor and the pending row together.
+    if (options.beforePublish) flushSync(publishItem)
+    else publishItem()
     pump()
     return item as OutboxItem<never>
   }

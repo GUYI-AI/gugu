@@ -1291,12 +1291,12 @@ export class AcpChatStore {
    * Both sends take the one custody path (sender outbox → host session_pending), persisted session or side chat;
    * the host decides whether the input runs now or queues. `insert`: sent while the agent works to go now, not wait.
    */
-  async submitPrompt(text: string, attachments: AcpPromptAttachment[] = [], submissionId: string = crypto.randomUUID(), annotations: TurnAnnotation[] = [], insert = false): Promise<void> {
+  async submitPrompt(text: string, attachments: AcpPromptAttachment[] = [], submissionId: string = crypto.randomUUID(), annotations: TurnAnnotation[] = [], insert = false, onAccepted?: () => void): Promise<void> {
     const failure = messageFailureNotice(['acp', machineRegistry.machineOf(this.runtimeSessionId) ?? 'local', this.runtimeSessionId, submissionId]);
     const attempt = failure.begin();
     try {
       if (this.reverting || this.messageEdit) throw new Error('A message is being edited; send or cancel the edit first');
-      await sendThroughCustody(this, text, attachments, annotations, insert);
+      await sendThroughCustody(this, text, attachments, annotations, insert, onAccepted);
       attempt.succeeded();
     } catch (error) {
       // The one toast of a failed send; the caller keeps its words.

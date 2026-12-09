@@ -201,7 +201,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 那一件的 chip 上写着为什么、能重试。
    */
   const sendWhenReady = useCallback(
-    async (value: string, deliver: (text: string, annotations?: TurnAnnotation[]) => void | Promise<void>) => {
+    async (value: string, deliver: (text: string, annotations: TurnAnnotation[] | undefined, onAccepted: () => void) => Promise<void>) => {
       if (sendingRef.current) return;
       sendingRef.current = true;
       const annotated = annotationDraft.items;
@@ -218,13 +218,16 @@ export const ComposerForStore = observer(function ComposerForStore({
           deliver: async (text, annotations) => {
             const ids = attachmentsRef.current.map(att => att.id);
             const files = await fileUploads.handOver(ids);
-            return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations);
+            return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations, () => {
+              const editor = editorApiRef.current;
+              if (editor?.getText() === value) editor.clear();
+              if (!editor && store.draftText === value) store.setDraftText('');
+            });
           },
           committed: () => flushSync(() => {
             annotationDraft.submitted(annotated);
             setAttachments([]);
             fileUploads.clear();
-            if (editorApiRef.current?.getText() === value) editorApiRef.current.clear();
           }),
         });
         // 只在本机发起时选择跟随；等待期间的上翻优先，提交完成不再改阅读位置。
@@ -236,15 +239,15 @@ export const ComposerForStore = observer(function ComposerForStore({
   );
 
   const handleSubmit = useCallback(
-    // The store's one send entry (custody; it toasts a failure); a send that cannot be kept goes back in the draft below.
-    // The quote card's quote leads the prompt as its source block (messageQuoteText); the card clears once that send is handed over.
+    // The draft and quote stay in the composer until the outbox accepts the send.
     (value: string, insert = false) => {
       const id = store.draftSubmissionId, quote = getSessionQuote(store);
-      return sendWhenReady(value, (text, annotations) => {
-        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations, insert);
-        consumeSessionQuote(store, quote);
-        return sent;
-      });
+      return sendWhenReady(value, (text, annotations, onAccepted) =>
+        store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations, insert, () => {
+          onAccepted();
+          consumeSessionQuote(store, quote);
+        })
+      );
     },
     [store, sendWhenReady]
   );

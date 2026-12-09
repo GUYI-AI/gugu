@@ -52,6 +52,16 @@ rl.on('line', (line) => {
     const text = JSON.stringify(m.params.input ?? '')
     out({ id: m.id, result: { turn: { id: turnId, status: 'inProgress' } } })
     out({ method: 'turn/started', params: { threadId: 'th-6353', turn: { id: turnId, status: 'inProgress' } } })
+    if (text.includes('CITATION-FIXTURE')) {
+      const params = { threadId: 'th-6353', turnId, itemId: 'reply' }
+      const deltas = ['Answer. <oa', 'i-mem-citation>synthetic', '</oai-mem-', 'citation> More <']
+      for (const delta of deltas) out({ method: 'item/agentMessage/delta', params: { ...params, delta } })
+      out({ method: 'item/completed', params: { ...params, item: { type: 'agentMessage', id: 'reply', text: deltas.join('') } } })
+      out({ method: 'item/completed', params: { ...params, item: { type: 'agentMessage', id: 'whole', text: ' Whole.<oai-mem-citation>synthetic' } } })
+      out({ method: 'item/completed', params: { ...params, item: { type: 'collabAgentToolCall', id: 'wait', tool: 'wait',
+        agentsStates: { child: { status: 'completed', message: 'Done.<oai-mem-citation>synthetic</oai-mem-citation>' } } } } })
+      return out({ method: 'turn/completed', params: { threadId: 'th-6353', turn: { id: turnId, status: 'completed' } } })
+    }
     if (text.includes('FINISH')) {
       finish('proc-keep')
       out({ method: 'turn/completed', params: { threadId: 'th-6353', turn: { id: turnId, status: 'completed' } } })
@@ -144,6 +154,17 @@ async function openSession(rig: ReturnType<typeof start>) {
 }
 
 const prompt = (text: string) => [{ type: 'text', text }]
+
+it('never emits a split citation trailer or duplicates its completed reply', async () => {
+  const rig = start()
+  const sessionId = await openSession(rig)
+  await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt('CITATION-FIXTURE') }), 'citation turn ends')
+  expect(rig.updates.filter(update => update.sessionUpdate === 'agent_message_chunk').map(update => (update as { content?: { text: string } }).content?.text))
+    .toEqual(['Answer. ', ' More ', '<', ' Whole.'])
+  expect(rig.updates).toContainEqual(expect.objectContaining({
+    toolCallId: 'wait', rawOutput: { child: { status: 'completed', message: 'Done.' } },
+  }))
+})
 
 describe('Codex ACP command ownership across turn completion and cancellation', () => {
   it('keeps a completed turn’s command in the host roster and stops it through the existing async task method', async () => {
