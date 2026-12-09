@@ -32,6 +32,8 @@ interface PanelResizeHandleProps {
   className?: string;
   /** The anchor name its drag guard is placed by (PanelResizeDragGuard). */
   anchor?: string;
+  hitWidth?: number;
+  isSidebar?: boolean;
 }
 
 /**
@@ -56,8 +58,10 @@ export function PanelResizeHandle({
   ariaLabel,
   className,
   anchor,
+  hitWidth = HIT_STRIP_PX,
+  isSidebar,
 }: PanelResizeHandleProps) {
-  const dragRef = useRef<{ pointerId: number; startX: number; startSize: number } | null>(null);
+  const dragRef = useRef<{ pointerId: number; startX: number; lastX: number; startSize: number } | null>(null);
 
   const clampSize = (size: number) => Math.max(minSize, Math.min(maxSize(), size));
 
@@ -67,17 +71,20 @@ export function PanelResizeHandle({
     return next;
   };
 
-  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+  const endDrag = (event: React.PointerEvent<HTMLDivElement>, useReleasePosition = false) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
     onDraggingChange?.(false);
     if (follow) {
       follow.onRelease();
       return;
     }
-    onSizeCommit(clampSize(drag.startSize + event.clientX - drag.startX));
+    const endX = useReleasePosition ? event.clientX : drag.lastX;
+    onSizeCommit(clampSize(drag.startSize + endX - drag.startX));
   };
 
   return (
@@ -87,19 +94,22 @@ export function PanelResizeHandle({
       aria-label={ariaLabel}
       tabIndex={0}
       data-panel-resize-handle=""
+      data-sidebar-resize-handle={isSidebar || undefined}
       className={cn(
         // 与面板同档 z-40,靠 DOM 序压过它:同档后挂载者在上。不抬的话骑在边界上的命中带
         // 有一半被面板盖住,能抓的只剩 2px。
         'absolute inset-y-0 z-40 cursor-col-resize outline-none transition-colors hover:bg-border/60',
         className
       )}
-      style={{ width: HIT_STRIP_PX, right: -HIT_STRIP_PX / 2, anchorName: anchor } as CSSProperties}
+      style={{ width: hitWidth, right: -hitWidth / 2, anchorName: anchor } as CSSProperties}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
+        if (dragRef.current) endDrag(event);
         event.preventDefault();
         dragRef.current = {
           pointerId: event.pointerId,
           startX: event.clientX,
+          lastX: event.clientX,
           startSize: getSize(),
         };
         event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -108,14 +118,21 @@ export function PanelResizeHandle({
       onPointerMove={(event) => {
         const drag = dragRef.current;
         if (!drag || drag.pointerId !== event.pointerId) return;
+        // A native window region can consume pointerup. Stop before applying a hover as a drag.
+        if ((event.buttons & 1) === 0) {
+          endDrag(event);
+          return;
+        }
+        drag.lastX = event.clientX;
         if (follow) {
           follow.onMove(drag.startSize + event.clientX - drag.startX);
           return;
         }
         applyDelta(event.clientX - drag.startX, drag.startSize);
       }}
-      onPointerUp={endDrag}
+      onPointerUp={(event) => endDrag(event, true)}
       onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
@@ -141,7 +158,7 @@ export function PanelResizeHandle({
  */
 export function PanelResizeDragGuard({ anchor }: { anchor: string }) {
   // The handle's own box (its anchor), wherever its slot's edge is drawn: one geometry, ❌ a second copy of the edge.
-  const style = { positionAnchor: anchor, left: 'anchor(left)', width: HIT_STRIP_PX } as CSSProperties;
+  const style = { positionAnchor: anchor, left: 'anchor(left)', width: 'anchor-size(width)' } as CSSProperties;
   return (
     <div
       aria-hidden

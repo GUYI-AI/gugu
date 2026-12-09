@@ -19,19 +19,18 @@ import { screenLayout } from '@renderer/app/screen-layout';
 import { SidebarOneList } from './sidebar-one-list';
 import { innerSidebarChat } from './inner-sidebar';
 import { RailRowHint } from './rail-row-hint';
-import { followBelowRailRow, followListOffset, listFoldShift, SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from './sidebar-one-list-chrome';
+import { followListOffset, listFoldShift, LIST_GUTTER_RAIL_PX, SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from './sidebar-one-list-chrome';
 
 // #2548 the desktop left sidebar, one list (界面减法: the zero rail, the window's leftmost column): the head (「«」), the
 // search field, 创建智能体 + 「+」, then ONE list (SidebarOneList), then the foot (my avatar and its menu, 已安排, 会话历史,
 // the bell) (sidebar-one-list-chrome). Collapsed = a rail of the list's avatars: the same content, not moved, with its text
 // hidden. Desktop only: the task renderer never runs in the phone shell.
 /**
- * #2548 where the names start in the list's scroll box: its inset (14 open, 8 on the rail: 界面减法 #48, the design's 12 + a
- * row's 8) + the row's padding 6 + the avatar 40 + the row gap 10. A row's unread count sits on its avatar's corner (left 30
+ * #2548 where the names start in the list's scroll box: its inset (14 open, centred on the rail) + the row's padding 6 + the avatar 40 + the row gap 10. A row's unread count sits on its avatar's corner (left 30
  * in the row), before that.
  */
 const NAMES_START_PX = 70;
-const RAIL_NAMES_START_PX = 64;
+const RAIL_NAMES_START_PX = LIST_GUTTER_RAIL_PX + 6 + 40 + 10;
 /** The scroll box's own mask (its class: the last 24px above the window's bottom edge fade out), kept under the names'. */
 const BOTTOM_FADE_MASK = 'linear-gradient(to bottom, black calc(100% - 1.5rem), transparent)';
 
@@ -41,10 +40,7 @@ const BOTTOM_FADE_MASK = 'linear-gradient(to bottom, black calc(100% - 1.5rem), 
  * on every name: that restyled the whole list each frame.
  */
 function followNamesMask(scroll: HTMLElement, progress: number, railLayout: boolean) {
-  // The rows rise through the fold by what the top row's gap shrinks (listFoldShift y). The scroll box rises with them:
-  // its clip edge is its own top, so rows moved up inside it lost their top pixels (the first row's avatar) until the rail landed.
   const shift = listFoldShift(progress, railLayout);
-  scroll.style.transform = shift.y > 0 ? `translateY(${-shift.y}px)` : '';
   const text = sidebarRailTextOpacity(progress);
   if (text >= 1) {
     scroll.style.removeProperty('mask-image');
@@ -53,7 +49,7 @@ function followNamesMask(scroll: HTMLElement, progress: number, railLayout: bool
   }
   // The names move left with the rows through the fold (listFoldShift): the edge goes with them, or the first pixels of
   // every name sit left of it at full opacity until the rail lands.
-  const edge = (railLayout ? RAIL_NAMES_START_PX : NAMES_START_PX) - shift.x;
+  const edge = (railLayout ? RAIL_NAMES_START_PX : NAMES_START_PX) + shift;
   // The names' opacity in 255ths: the 8-bit alpha an rgb() literal painted, so the fade's pixels are unchanged.
   scroll.style.setProperty('mask-image', `linear-gradient(to right, black ${edge}px, color-mix(in srgb, black ${(Math.round(text * 255) / 2.55).toFixed(3)}%, transparent) ${edge}px), ${BOTTOM_FADE_MASK}`);
   scroll.style.setProperty('mask-composite', 'intersect');
@@ -105,12 +101,12 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
     sidebarStore.setAgentNameOnHoverEnabled(agentNameOnHoverEnabled);
   }, [agentNameOnHoverEnabled]);
   const railed = !isLeftOpen;
+  const railLayout = useLeftRailLayout();
   // What the rows look like follows the open/close progress, not the open state: the state flips the moment collapsing
   // starts (or only on release, for a drag), the progress is what is on screen.
   const listRef = useSidebarProgressFollow<HTMLDivElement>(followRail);
   const scrollRef = useSidebarProgressFollow<HTMLDivElement>(followNamesMask);
   // The rows move with the fold, ❌ jump where the layout flips (followListOffset).
-  const belowRailRowRef = useSidebarProgressFollow<HTMLDivElement>(followBelowRailRow);
   const listOffsetRef = useSidebarProgressFollow<HTMLDivElement>(followListOffset);
 
   // 创建智能体 (what 新建任务 did) always lands on the dedicated compose view.
@@ -158,20 +154,20 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         // tokens.css) are outside the utilities layer, so a plain utility loses to them.
         '[&_[data-region=sidebar-scroll]_.gg-list-row-subtitle]:!text-[length:var(--font-caption)] [&_[data-region=sidebar-scroll]_.gg-list-row-title]:!font-normal',
         '[&_[data-region=sidebar-scroll]_.gg-chat-row-muted]:hidden',
-        // The list's gutters: 14 open; on the rail 8 at the start and 4 at the end, where the 4px scrollbar (tokens.css
+        // The list's gutters: 14 open; on the rail the end gutter is 4px smaller, where the scrollbar (tokens.css
         // @@@scrollbar-autohide, it takes layout width) is always reserved: a list long enough to scroll otherwise narrowed every
         // 52px block by 4 while its 40px avatar kept its place, so the avatar sat off the block's centre (yangchichi 11-24).
         // Variables, ❌ padding classes on the box: the content layer spans the same gutters (@@@sidebar-blank-drags-window).
-        'data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter:8px] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter-end:4px] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[scrollbar-gutter:stable]'
+        'data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter:calc((var(--sidebar-rail-width)-52px)/2)] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter-end:calc(var(--sidebar-gutter)-4px)] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[scrollbar-gutter:stable]'
       )}
     >
       {/* The one-time bubble (C9) on the head comes up when the inner sidebar appears: a group or the sample. */}
       <RailHint list={listRef} />
       <SidebarOneListHead />
-      <SidebarContainer ref={belowRailRowRef} className="min-h-0 w-full flex-1 border-r-0">
+      <SidebarContainer className="min-h-0 w-full flex-1 border-r-0">
         <SidebarContent className="flex flex-col">
           <SidebarOneListTop collapsed={railed} onCreateAgent={handleNewSession} />
-          {!railed && <SidebarConversationFilters />}
+          {!railLayout && <SidebarConversationFilters />}
           {/* @@@sidebar-single-scroller — the list's one scroll container, with one content layer in it: the chat list
               (ChatListPanel, @@@sidebar-chat-window) virtualises its lines against these two. It must be a **block**: as a
               flex column the content layer is shrunk to the container's height, scrollHeight collapses with it and the

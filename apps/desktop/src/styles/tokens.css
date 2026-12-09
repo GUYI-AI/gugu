@@ -144,20 +144,18 @@
 }
 
 /* @@@1238-titlebar-tokens — 无边框标题栏协调（#1238）。
-   macOS 原生交通灯需要比 60px rail 多一点横向呼吸；其他平台继续使用 60px rail。 */
+   折叠后的侧栏宽度与布局层 SIDEBAR_RAIL_PX 一致。 */
 :root {
   --titlebar-traffic-lights-width: 0px;
-  --sidebar-rail-width: 60px;
+  --sidebar-rail-width: 68px;
   /* The sidebar's head band (sidebar-one-list-chrome): only where the window's controls sit at the sidebar's top. Windows'
      and Linux's are in their own title bar row, so there it has nothing to hold. */
   --sidebar-head-height: 0px;
 }
 :root[data-platform='mac'] {
-  --titlebar-traffic-lights-width: 70px;
-  --sidebar-rail-width: 68px;
-  /* Just the traffic lights: their top 14 (TRAFFIC_LIGHT_POSITION.y, window-chrome-native.ts) + 14 tall + 4 below, less the
-     5 the band starts down (--desktop-surface-inset). The fold button on the rail sits
-     right under them, ❌ under an empty strip (owner 11-24: the 40px band had nothing left in it). */
+  /* The main window draws the native buttons with its right edge around 65pt. */
+  --titlebar-traffic-lights-width: 65px;
+  /* Keep the action row at its existing height below the native controls. */
   --sidebar-head-height: 27px;
 }
 
@@ -1661,6 +1659,8 @@ body.barcode-scanner-active #root {
 /* 开态的图标钮同理:叠一层,别把 --muted 换成更浅的 --hover。 */
 @media (hover: hover) { .gg-ghost:is([data-on], [data-popup-open]):hover { background-image: linear-gradient(var(--hover), var(--hover)); } }
 .gg-ghost:is([data-on], [data-popup-open]):active { background-image: linear-gradient(var(--press), var(--press)); }
+/* The desktop sidebar bell has a visible resting surface as it moves into the rail. */
+:where([data-sidebar-foot] [data-notification-slot='toggle']) .gg-icon-btn:not(:hover, :active, [data-on], [data-popup-open]) { background: var(--muted); }
 .gg-ghost:disabled { opacity: 0.4; cursor: default; background: transparent; color: var(--faint-fg); }
 
 /* 填充主钮:实色底,反馈走透明度阶梯,❌ 改底色、❌ 缩放。 */

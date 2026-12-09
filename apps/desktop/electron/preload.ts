@@ -214,7 +214,7 @@ function takeFirstFrame(): FirstFrameGlobal {
 contextBridge.exposeInMainWorld(FIRST_FRAME_GLOBAL, takeFirstFrame())
 
 // @@@822 frameless 自绘标题栏: Windows/Linux 无原生边框,窗口控制(最小化/最大化/关闭)走这里。
-// Mac 用原生交通灯(titleBarStyle:hiddenInset),不经此桥。通道名与 main 的 ipcMain handlers 对齐。
+// Mac 保留原生交通灯，展开进度经此桥同步给主窗口。
 contextBridge.exposeInMainWorld('desktopWindow', {
   minimize: (): void => ipcRenderer.send('window:minimize'),
   maximize: (): void => ipcRenderer.send('window:maximize'),
@@ -224,6 +224,7 @@ contextBridge.exposeInMainWorld('desktopWindow', {
   isMaximizedSync: (): boolean => ipcRenderer.sendSync('window:is-maximized-sync'),
   // Windows 标题栏「编辑 / 视图」菜单;命令清单由 main 的 window-menu-commands.ts 把关。
   runMenuCommand: (command: string): void => ipcRenderer.send('window:menu-command', command),
+  setSidebarProgress: (progress: number): void => ipcRenderer.send('window-chrome:sidebar-progress', progress),
   getChromeLabels: (): {
     minimize: string
     maximize: string

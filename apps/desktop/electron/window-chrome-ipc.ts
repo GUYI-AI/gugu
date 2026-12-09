@@ -1,3 +1,4 @@
+import { sidebarTrafficLightPosition } from '@shared/window-chrome-native'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { followAppPresence } from './app-presence'
 import { hostCopy, hostLocaleInstalled } from './host-locale-store'
@@ -88,6 +89,14 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
       return
     }
     void runWindowMenuCommand(command, { contents: event.sender, window }).catch(error => windowMenuLogger.error({ error }, 'Window menu command failed'))
+  })
+  ipcMain.on('window-chrome:sidebar-progress', (event, progress: unknown) => {
+    const win = state.mainWindow
+    if (process.platform !== 'darwin' || !win || win.isDestroyed() || win.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) return
+    if (typeof progress !== 'number' || !Number.isFinite(progress) || progress < 0 || progress > 1) return
+    const position = sidebarTrafficLightPosition(progress)
+    const current = win.getWindowButtonPosition()
+    if (current?.x !== position.x || current?.y !== position.y) win.setWindowButtonPosition(position)
   })
   ipcMain.on('window-chrome:get-labels', (event) => {
     event.returnValue = hostCopy().windowChrome

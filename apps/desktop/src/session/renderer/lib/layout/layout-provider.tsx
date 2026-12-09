@@ -169,6 +169,13 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
 
   const [track] = useState(() => new PanelTrack([{ id: 'list', at: listTarget() }]));
   const leftProgress = useMotionValue(listProgress(track.drawn('list'), leftWidth.get()));
+  useLayoutEffect(() => {
+    if (document.documentElement.dataset.platform !== 'mac') return;
+    const send = window.desktopWindow?.setSidebarProgress;
+    if (!send) return;
+    send(leftProgress.get());
+    return leftProgress.on('change', send);
+  }, [leftProgress]);
   const leftRailLayout = useMotionValue(sidebarRailLayout(track.content('list')));
   // @@@rail-follow - the one per-frame relay left: the sidebar's rail fade (useSidebarProgressFollow) writes each
   // element's own opacity, padding and mask from the list's progress, as the slots resize and when the track lands.
