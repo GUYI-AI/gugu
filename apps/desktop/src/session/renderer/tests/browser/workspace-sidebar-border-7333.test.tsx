@@ -64,6 +64,6 @@ it('the actual project sidebar has no full-height border behind the inset readin
   expect(sidebar.getBoundingClientRect().bottom - surface.getBoundingClientRect().bottom).toBe(5);
   const resize = harness.container.querySelector<HTMLElement>('[data-panel-resize-handle]')!;
   expect(resize.getAttribute('role')).toBe('separator');
-  expect(resize.getBoundingClientRect().width).toBe(4);
+  expect(resize.getBoundingClientRect().width).toBe(16);
   expect(resize.tabIndex).toBe(0);
 });

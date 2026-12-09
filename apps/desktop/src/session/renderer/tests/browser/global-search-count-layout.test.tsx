@@ -24,7 +24,8 @@ vi.mock('@/platform', async (original) => {
   return { ...actual, platform: new Proxy(actual.platform, { get: (target, key, receiver) =>
     key === 'kind' && native.enabled ? 'capacitor' : Reflect.get(target, key, receiver) }) }
 })
-vi.mock('@renderer/lib/commands/use-command-provider', () => ({
+vi.mock('@renderer/lib/commands/use-command-provider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@renderer/lib/commands/use-command-provider')>()),
   useCommandProvider: ({ getCommands }: { getCommands: () => typeof commands.current }) => { commands.current = getCommands() },
 }))
 vi.mock('@/lib/shellTab', async (original) => ({ ...await original<object>(), useShellTabStore: () => ({ searchLeft: () => undefined }) }))
