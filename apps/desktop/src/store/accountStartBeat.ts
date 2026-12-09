@@ -1,7 +1,7 @@
 import { useEffect, type MutableRefObject } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { AccountRevisionCoordinator, AccountRevisionEvent, AccountRevisionListener, AccountRevisionResync } from '../lib/accountRevisionCoordinator'
-import { onChannel, onLink } from '../lib/connection/connectionOwner'
+import { onBack, onChannel, onLink } from '../lib/connection/connectionOwner'
 import type { AccountImRepository } from '../lib/imRepository'
 import { rendererLogger } from '../lib/log'
 import { forgetMessageAgentWakes } from '../lib/messageAgentWakes'
@@ -24,6 +24,9 @@ export type RevisionRegistration = {
  * coming back advances that start again (a transient snapshot failure is one failed step, not a dead account). Afterwards
  * the account's events channel standing again restarts the drain's and each consumer's backoff (only a return clears a
  * read clock, SPEC §2.3); an ordinary hint respects it. Focus and visibility are not connectivity events.
+ * The app coming back (@@@back: the person returned, the system resumed, the OS came online — not focus) resumes the
+ * drain at once too: it reads from its cursor over HTTP, so it need not wait for the socket, and the drain when the
+ * channel stands again still covers what came in between.
  */
 export function useAccountStartBeat(userId: string | null | undefined, ports: {
   getImRepository: () => Promise<AccountImRepository>
@@ -66,6 +69,7 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
     const stopLink = onLink((link) => { if (link === 'up' && !coordinatorRef.current) beat() })
     const eventsTopic = `gugu:user:${userId}:events`
     const stopStood = onChannel((topic, state) => { if (topic === eventsTopic && state === 'stood') beat('resume') })
+    const stopBack = onBack(() => beat('resume'))
     const wake = () => beat()
     window.addEventListener('gugu:ios-push-reconcile', wake)
     const onPublication = (data: unknown) => {
@@ -83,6 +87,7 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       cancelled = true
       stopLink()
       stopStood()
+      stopBack()
       window.removeEventListener('gugu:ios-push-reconcile', wake)
       stopNative?.()
       window.removeEventListener(nativePersonalPublicationChannel.name, onPhone)

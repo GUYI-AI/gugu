@@ -10,12 +10,12 @@
  *   head). Every call is also news (listRowAttention). `head` (no head_seq): a direct conversation's new message that does not call me. `sent`: my agent's message
  *   for me; a whisper I sent changes no list row. `self`: my seat from any device (read, pin, mute, activity). `list`, `row`:
  *   re-read that line.
- * Once a channel is subscribed (first time and after every reconnect) the rows it covers are read once (contract §5.2).
+ * The channels carry changes only. What the rows are now comes from reading my whole list (chatProjection
+ * @@@back-read), not from each channel when it stands.
  */
 import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import { headChannel, userChannel } from './chatChannelNames'
 import { rendererLogger } from './log'
-import { afterWave } from './connection/connectionOwner'
 
 const log = rendererLogger('chat/list-channels')
 
@@ -46,8 +46,6 @@ export type LineEvent =
   | { kind: 'gone'; chat_id: string; archived: boolean }
   /** A group's roster changed (to version `v`): read it again. */
   | { kind: 'roster'; chat_id: string; v: number }
-  /** Re-read a group's line and its topics' (its head channel was subscribed again). */
-  | { kind: 'reread_group'; group_id: string }
 
 export type TopicPort<Handle> = {
   subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void, options: { onSubscribed: () => void }) => Handle
@@ -184,17 +182,11 @@ type ListChannels = {
   stop: () => void
 }
 
-/**
- * Subscribe `user:<me>` now and the head channels `groups` names. `apply` gets each event's lines, and once a channel is
- * subscribed (first time and after every reconnect) one read of the rows it covers: the direct conversations for
- * `user:`, the group and its topics for a head (my_list carries my seat in each). There is no read before: a read
- * then would miss what arrives until the subscription stands.
- */
+/** Subscribe `user:<me>` now and the head channels `groups` names. `apply` gets each event's lines. */
 export function attachListChannels<Handle>(
   viewerId: string,
   topics: TopicPort<Handle>,
   apply: (events: LineEvent[], arrivals: MessageArrival[]) => void,
-  directChats: () => readonly string[],
 ): ListChannels {
   const handles = new Map<string, Handle[]>()
   const deliver = (read: () => LineEvent[], arrival: () => MessageArrival | null, topic: string, event: string) => {
@@ -207,12 +199,9 @@ export function attachListChannels<Handle>(
     }
     if (events.length > 0 || arrived) apply(events, arrived ? [arrived] : [])
   }
-  const open = (topic: string, names: readonly string[], onEvent: (event: string, payload: unknown) => void, covered: () => LineEvent) => {
-    handles.set(topic, names.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
-      // One bus per topic: every listener hears the subscription; the first one re-reads, once the wave of joins this
-      // one belongs to is answered, together with the others of that wave (@@@connection-owner afterWave).
-      onSubscribed: index === 0 ? () => afterWave(() => apply([covered()], [])) : () => undefined,
-    })))
+  const open = (topic: string, names: readonly string[], onEvent: (event: string, payload: unknown) => void) => {
+    // A channel standing reads nothing: the rows come from the whole read (@@@back-read).
+    handles.set(topic, names.map(name => topics.subscribe(topic, name, payload => onEvent(name, payload), { onSubscribed: () => undefined })))
   }
   const close = (topic: string) => {
     for (const handle of handles.get(topic) ?? []) topics.unsubscribe(handle)
@@ -220,8 +209,7 @@ export function attachListChannels<Handle>(
   }
   const userTopic = userChannel(viewerId)
   open(userTopic, USER_EVENTS, (event, payload) => deliver(() => readUserChannelEvent(event, payload, viewerId),
-    () => readMessageArrival('user', event, payload, viewerId), userTopic, event),
-    () => ({ kind: 'reread', chat_ids: directChats() }))
+    () => readMessageArrival('user', event, payload, viewerId), userTopic, event))
   return {
     groups(groupIds) {
       const wanted = new Set(groupIds.map(headChannel))
@@ -230,8 +218,7 @@ export function attachListChannels<Handle>(
         const topic = headChannel(groupId)
         if (handles.has(topic)) continue
         open(topic, HEAD_EVENTS, (event, payload) => deliver(() => readHeadChannelEvent(groupId, event, payload, viewerId),
-          () => readMessageArrival('head', event, payload, viewerId), topic, event),
-          () => ({ kind: 'reread_group', group_id: groupId }))
+          () => readMessageArrival('head', event, payload, viewerId), topic, event))
       }
     },
     stop() { for (const topic of [...handles.keys()]) close(topic) },

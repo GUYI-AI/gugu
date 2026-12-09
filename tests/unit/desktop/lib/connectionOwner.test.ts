@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // @@@connection-owner: the owner is state alone. It loads with no window, no platform and no supabase client behind it
 // (this file runs in node and mocks nothing), and so does the read clock built on it.
 import {
-  _resetConnectionOwnerForTesting, afterWave, bindProbe, channelState, currentLink, forgetChannel, linkUp, noteChannel, noteForeground, noteReturn,
-  noteHeartbeat, noteJoining, noteOs, noteRequest, noteSocket, onChannel, onLink,
+  _resetConnectionOwnerForTesting, bindProbe, channelState, currentLink, forgetChannel, linkUp, noteChannel, noteForeground, noteReturn,
+  noteHeartbeat, noteJoining, noteOs, noteRequest, noteSocket, onBack, onChannel, onLink, onWave,
 } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { createReadClock } from '../../../../apps/desktop/src/lib/connection/readClock'
 
@@ -53,6 +53,29 @@ describe('connection owner', () => {
     expect(probe.mock.calls).toEqual([['back'], ['back'], ['back'], ['focus']])
   })
 
+  // @@@back: one place says the app came back. Focus is not coming back; offline, nothing is said.
+  it('says `back` on online, resume and a return, never on focus or the first OS reading, and not while the link is down', () => {
+    const backs: string[] = []
+    onBack(() => backs.push(currentLink()))
+    noteOs(true, { initial: true })
+    noteForeground('focus')
+    expect(backs).toEqual([])
+    noteForeground('resume')
+    noteReturn()
+    noteOs(true)
+    expect(backs).toEqual(['up', 'up', 'up'])
+    noteSocket('close')
+    noteRequest('failed') // the link is down: a return reads nothing
+    noteReturn()
+    noteForeground('resume')
+    expect(backs).toHaveLength(3)
+    noteOs(false)
+    noteReturn()
+    expect(backs).toHaveLength(3)
+    noteOs(true) // the OS online again: the link is unknown, not down, so the reads that find it go
+    expect(backs).toEqual(['up', 'up', 'up', 'unknown'])
+  })
+
   it('keeps the join state of each topic; a socket closing fells every channel that stood on it', () => {
     const seen: string[] = []
     onChannel((topic, state) => seen.push(`${topic} ${state}`))
@@ -64,44 +87,44 @@ describe('connection owner', () => {
     expect(seen).toEqual(['user:me stood', 'chat:g:head refused', 'user:me fell'])
   })
 
-  it('holds readers until every join of the socket\'s wave is answered: stood, refused or timed out', () => {
+  it('says a wave is answered once every join of the socket\'s wave is: stood, refused or timed out', () => {
     for (const topic of ['user:me', 'chat:g1:head', 'chat:g2:head']) noteJoining(topic)
-    const reads: string[] = []
+    let waves = 0
+    onWave(() => { waves += 1 })
     noteSocket('open')
     noteChannel('user:me', 'stood')
-    afterWave(() => reads.push('user'))
     noteChannel('chat:g1:head', 'refused')
-    afterWave(() => reads.push('g1'))
-    expect(reads).toEqual([])
+    expect(waves).toBe(0)
     noteChannel('chat:g2:head', 'timed-out')
-    expect(reads).toEqual(['user', 'g1'])
-    afterWave(() => reads.push('later')) // no wave waiting: at once
-    expect(reads).toEqual(['user', 'g1', 'later'])
+    expect(waves).toBe(1)
+    noteChannel('chat:g3:head', 'stood') // a channel joining on a socket that stands is no wave
+    expect(waves).toBe(1)
   })
 
   it('a fall does not answer the wave; a topic let go (or needing a new channel) is not waited for', () => {
     noteJoining('user:me'); noteJoining('chat:g1:head')
-    const reads: string[] = []
+    let waves = 0
+    onWave(() => { waves += 1 })
     noteSocket('open')
-    afterWave(() => reads.push('read'))
     noteChannel('user:me', 'fell')
     noteChannel('user:me', 'stood')
-    expect(reads).toEqual([])
+    expect(waves).toBe(0)
     forgetChannel('chat:g1:head')
-    expect(reads).toEqual(['read'])
+    expect(waves).toBe(1)
   })
 
   it('a socket with nothing to join answers at once; a wave cut by a close waits for the next open', () => {
-    const reads: string[] = []
+    let waves = 0
+    onWave(() => { waves += 1 })
     noteSocket('open')
-    afterWave(() => reads.push('none held'))
+    expect(waves).toBe(1)
     noteJoining('user:me')
     noteSocket('close')
     noteSocket('open')
-    afterWave(() => reads.push('after reopen'))
     noteSocket('close')
     noteSocket('open')
+    expect(waves).toBe(1)
     noteChannel('user:me', 'stood')
-    expect(reads).toEqual(['none held', 'after reopen'])
+    expect(waves).toBe(2)
   })
 })

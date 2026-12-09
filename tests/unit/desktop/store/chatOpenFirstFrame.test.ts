@@ -98,7 +98,8 @@ vi.mock('../../../../apps/desktop/src/lib/connection/connectionOwner', () => ({
   onLink: (listener: (link: 'up' | 'down') => void) => { owner.link.add(listener); return () => owner.link.delete(listener) },
   onChannel: (listener: (topic: string, state: string) => void) => { owner.channel.add(listener); return () => owner.channel.delete(listener) },
   noteChannel: () => undefined,
-  afterWave: (read: () => void) => read(),
+  onBack: () => () => undefined,
+  onWave: () => () => undefined,
 }))
 vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({
   subscribePrivateUserEventBus: vi.fn(() => ({ userId: 'test-user', eventName: 'message_created', listenerId: 1 })),

@@ -82,7 +82,7 @@ import { announceTopicLineChange } from '../topicLineChanges'
 import { announceMessageGone } from '../messageGone'
 import { attachMyCopies } from '../conversationChannel'
 import { createReadClock } from '../connection/readClock'
-import { onChannel } from '../connection/connectionOwner'
+import { onBack, onChannel, onWave } from '../connection/connectionOwner'
 import { userChannel } from '../chatChannelNames'
 
 const log = rendererLogger('chat/projection')
@@ -282,13 +282,25 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       if (family === 'roster') { if (cell.value) rosters.set(id, cell.value as RosterValue); else rosters.delete(id) }
       if (family === 'chat') linkPeer(id, (cell.value as ChatValue | null)?.peer_user_id)
     }
+    // @@@seat-read — a line read against an older seat than the one held (my read landed after the server answered) is
+    // taken as of the held seat, as a `read` event takes it; short of what it shows, the server's answer stands until the
+    // read reaches the server and comes back on my channel.
+    for (const id of readLines) {
+      const key = entityKey('line', id)
+      const cell = cache.get(key)!
+      const value = cell.value as LineValue | null
+      const seat = cache.get(entityKey('membership', membershipId(id, viewerId)))?.value as MembershipValue | null | undefined
+      if (!value || value.origin !== 'read' || value.seat_version === undefined || !seat || seat.version <= value.seat_version) continue
+      const next = lineAfterRead(value, seat.last_read_seq)
+      if (next && next !== value) cache.set(key, { value: { ...next, seat_version: seat.version } as unknown as Cell['value'], stamp: cell.stamp })
+    }
     // A read line of a group or topic is as of the group's head channel number (@@@head-gap).
     for (const id of readLines) {
       const value = cache.get(entityKey('line', id))?.value as LineValue | null | undefined
       const chat = cache.get(entityKey('chat', id))?.value as { kind?: unknown; source_chat_id?: unknown } | null | undefined
       if (!value || value.origin !== 'read' || !chat) continue
       const group = chat.kind === 'group' ? id : chat.kind === 'topic' && typeof chat.source_chat_id === 'string' ? chat.source_chat_id : null
-      if (group) noteHead(group, value.order)
+      if (group && noteHead(group, value.order)) topicListsBehind.add(group)
     }
   }
   const source: AssembleSource = {
@@ -300,9 +312,16 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * one of its topics returned, or the head channel delivered. One number per group, kept by both.
    */
   const heads = new Map<string, number>()
-  /** Groups whose head channel had a gap or was subscribed again since the last announcement: their topic lists read whole. */
+  /** Groups whose head moved past what this owner held without its channel saying so (a gap, or a whole read found it
+   * further on) since the last announcement: their topic lists read whole. */
   const topicListsBehind = new Set<string>()
-  const noteHead = (groupId: string, headSeq: number): void => { if (headSeq > (heads.get(groupId) ?? -1)) heads.set(groupId, headSeq) }
+  /** True when `headSeq` is past a number this owner already held for the group. */
+  const noteHead = (groupId: string, headSeq: number): boolean => {
+    const known = heads.get(groupId)
+    if (known !== undefined && headSeq <= known) return false
+    heads.set(groupId, headSeq)
+    return known !== undefined
+  }
   const restoredMembershipReads = new Set<string>()
   const ledger: ChatProjectionLedgerEntry[] = []
   // 调度:`open` = 已折进、还没开跑的那一批(开跑即关批);`inflight` = 在跑/已排队那次的结果;
@@ -316,6 +335,11 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * 那时任何一次 wake 都要顺带把快照重建起来 —— 增量只认识 journal 命名的键,建不出整张列表。
    */
   let snapshotAt: string | null = null
+  // @@@back-read — the whole list is wanted again (the app came back, a wave of joins was answered) and not read yet.
+  // Kept until a whole read succeeds, so the snapshot clock's retry reads it again (no second clock).
+  let wholeWanted = false
+  /** Set while attached: a start with a stored list reads the whole list at once, as coming back does (@@@back-read). */
+  let readOnStart: (() => void) | null = null
   // The account revision the last whole read was as of (null: none yet).
   let wholeRevision: string | null = null
   // @@@list-read-clock — the list's reads have the one retry clock (SPEC §2.3): a key whose read failed waits on its clock
@@ -344,6 +368,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     setRows(shareRows(held?.rows() ?? [], [...durable.rows].sort(compareListRows)))
     snapshotAt = cursor
     log.info({ head: cursor, chats: rows.length }, 'chat projection adopted the stored list')
+    readOnStart?.()
   }
 
   /** Conversations a settled key re-assembles whose line was never read: read the line, the whole row (an operation
@@ -631,9 +656,10 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     // 排队期间前一批已经建好了快照 ⇒ 这一批只剩它折进来的增量,连整表那一读都不必发。
     // The whole-list read on its clock: this batch reads only what it already knows (@@@list-read-clock).
     const isSnapshot = wantsSnapshot && snapshotAt === null && !snapshotClock.waiting('snapshot')
+    const readsWhole = isSnapshot || (wholeWanted && !snapshotClock.waiting('snapshot'))
     const trigger = isSnapshot ? [...new Set(['hydrate', ...batch.trigger])] : [...batch.trigger]
     let listRequests = 0
-    if (isSnapshot) {
+    if (readsWhole) {
       try {
         await readWholeList(batch.head, batchSignal)
       } catch (error) {
@@ -641,6 +667,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         throw error
       }
       snapshotClock.answered('snapshot')
+      wholeWanted = false
       listRequests = 2
     } else if (planner.dirty.size === 0 && unpublished.size === 0) {
       // 排队期间上一批把这些键一起排掉了(共享脏位)⇒ 这一批无事可做。
@@ -660,7 +687,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     if ([...planner.dirty.values()].some((stamp) => compareStamp(stamp, batch.head) > 0)) return null
     // 快照成功 ⇒ 这个游标上有了完整快照;失败时 runWaves 已经抛出,这行不会执行(戳不前进)。
     if (isSnapshot) snapshotAt = batch.head
-    return isSnapshot ? republish(true) : keys.length > 0 ? republish() : null
+    return readsWhole ? republish(true) : keys.length > 0 ? republish() : null
   }
 
   /**
@@ -678,7 +705,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     // 脏位空 ⇒ 这批命名的键都已被一次更新的读覆盖:一发都不打(head 去重)。在途时交回在途那发 ——
     // 它成功之前这一批不该被确认。「0 发」写自己那一行,不混进推进行的计数里(沉默不是读数)。
     // ⚠️ 快照不能走这个判据:它的键还没读到,脏位空只说明「还不知道要读什么」。
-    if (!snapshot && planner.dirty.size === 0 && unpublished.size === 0) {
+    if (!snapshot && !wholeWanted && planner.dirty.size === 0 && unpublished.size === 0) {
       if (inflight) return inflight
       log.info({ trigger: arrival.trigger, head: arrival.head }, 'chat projection wake covered')
       return Promise.resolve(null)
@@ -803,7 +830,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           if (event.archived && kindOf(event.chat_id) === 'group') noteGroupArchived(event.chat_id, true)
           continue
         }
-        if (event.kind === 'reread_group') { for (const id of groupLines(event.group_id)) reread.add(id); topicListsBehind.add(event.group_id); continue }
         if (event.kind === 'seat') {
           // My seat as of the event: written in place, no read.
           const key = entityKey('membership', membershipId(event.chat_id, viewerId))
@@ -851,13 +877,10 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         if (!state || reread.has(event.chat_id)) { reread.add(event.chat_id); continue }
         if (event.kind === 'read') {
           // Read to the newest message I can see ⇒ nothing is unread; short of it the read decides what is left (one
-          // my_list). latest_seq is only an upper bound (it counts whispers I cannot see), so the newest I can see is
-          // what the row shows (its preview is the newest visible message) or the last event it counted.
-          const seen = Math.max(state.preview?.seq ?? (state.origin === 'event' ? 0 : state.latest_seq), state.origin === 'event' ? state.seen_seq : 0)
-          if (event.last_read_seq < seen) { reread.add(event.chat_id); continue }
-          if (!state.first_unread && state.calls === 0 && event.last_read_seq <= state.seen_seq) continue
-          write(event.chat_id, { ...state, first_unread: null, calls: 0, first_call: null, latest_call: null,
-            seen_seq: Math.max(state.seen_seq, event.last_read_seq) })
+          // my_list): @@@seat-read.
+          const next = lineAfterRead(state, event.last_read_seq)
+          if (!next) reread.add(event.chat_id)
+          else write(event.chat_id, next)
           continue
         }
         const direct = kindOf(event.chat_id) === 'dm'
@@ -998,7 +1021,30 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           if (signal().aborted) return
           log.error({ events: events.map(event => event.kind), error: String(error) }, 'list channel events failed')
         })
-      }, () => rows.flatMap(row => row.kind === 'dm' ? [row.id] : []))
+      })
+      // @@@back-read — what the rows are now is one read of my whole list (my_list), at two moments:
+      // - the app came back (@@@back): at once, beside the reconnect, not behind the joins;
+      // - a wave of joins was answered (each socket open, the first one included): a channel carries changes only from
+      //   when it stands, so what came between an earlier read and the joins standing is in this read.
+      // A socket that stayed open has no wave, and the read on coming back is the only one. Each row of an answer is
+      // taken as of its numbers (@@@list-order, @@@seat-order), so neither read takes a row back. A back while the read
+      // of an earlier back has not answered is the same return: it joins that read.
+      let backRead: Promise<void> | null = null
+      const readWholeNow = (trigger: string): Promise<void> => {
+        wholeWanted = true
+        snapshotClock.forget('snapshot')
+        return schedule({ head: cursor(), from: cursor(), trigger: [trigger] }, false, signal()).then(published)
+          .then(() => announceTopicLines([])).catch((error: unknown) => {
+            if (signal().aborted) return
+            log.error({ trigger, error: String(error) }, 'whole list read failed')
+          })
+      }
+      const readBack = (trigger: string) => { backRead ??= readWholeNow(trigger).finally(() => { backRead = null }) }
+      const stopBack = onBack(() => { listClock.back(); readBack('back') })
+      const stopWave = onWave(() => { void readWholeNow('wave') })
+      // A start: with no stored list the snapshot read is the whole read; with one, it is read at once, as on coming back.
+      readOnStart = () => readBack('start')
+      if (snapshotAt !== null) readOnStart()
       // @@@list-read-clock: a failed read is read again by its clock, through the same entry a channel event takes.
       retrigger = () => {
         owner.applyChannel([], cursor(), signal()).then(published).catch((error: unknown) => {
@@ -1023,7 +1069,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         owner.reset()
         await published(await owner.hydrate(cursor(), signal()))
       })
-      return () => { followRows = null; retrigger = () => {}; stopClocks(); stop(); channels.stop(); copies() }
+      return () => { followRows = null; retrigger = () => {}; readOnStart = null; stopBack(); stopWave(); stopClocks(); stop(); channels.stop(); copies() }
     },
     reset() {
       listClock.stop()
@@ -1150,7 +1196,7 @@ function chatValueOfRow(row: MyListRow): ChatValue {
 function lineRowOf(row: MyListRow): Record<string, unknown> {
   const call = row.latest_call_is_preview && row.preview ? { ...row.preview, message_id: row.preview.id } : row.latest_call
   return {
-    chat_id: row.id, latest_seq: row.latest_seq, head_seq: row.head_seq ?? null, calls: row.calls,
+    chat_id: row.id, latest_seq: row.latest_seq, head_seq: row.head_seq ?? null, calls: row.calls, seat_version: row.version,
     first_unread: row.first_unread ?? null, first_call: row.first_call ?? null, latest_call: call ? { ...call, chat_id: row.id } : null,
   }
 }
@@ -1205,7 +1251,22 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
     first_call: position(row.first_call, 'first_call'),
     ...(row.latest_call === undefined ? {} : { latest_call: readCallPreview(row.latest_call, chatId) }),
     preview, latest_seq: latest, order: head ?? latest, seen_seq: latest, origin: 'read',
+    ...(typeof row.seat_version === 'number' ? { seat_version: row.seat_version } : {}),
   }
+}
+
+/**
+ * @@@seat-read — a line as of my read cursor `lastReadSeq`: read to the newest message it shows clears its unread in place;
+ * short of that, what is left unread is not known here (null: read the row). One rule for a `read` event and for a line
+ * read against an older seat than the one held.
+ */
+function lineAfterRead(state: LineValue, lastReadSeq: number): LineValue | null {
+  // latest_seq is only an upper bound (it counts whispers I cannot see), so the newest I can see is what the row shows
+  // (its preview is the newest visible message) or the last event it counted.
+  const seen = Math.max(state.preview?.seq ?? (state.origin === 'event' ? 0 : state.latest_seq), state.origin === 'event' ? state.seen_seq : 0)
+  if (lastReadSeq < seen) return null
+  if (!state.first_unread && state.calls === 0 && lastReadSeq <= state.seen_seq) return state
+  return { ...state, first_unread: null, calls: 0, first_call: null, latest_call: null, seen_seq: Math.max(state.seen_seq, lastReadSeq) }
 }
 
 /**

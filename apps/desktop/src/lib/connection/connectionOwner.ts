@@ -25,9 +25,14 @@
 //   answer within the join timeout). Refused counts as answered; fell and timed-out wait for Phoenix's rejoin.
 //
 // Events: `link up` / `link down`, each once per change; `channel (topic, state)` on each join answer or fall;
-// `wave answered`: every topic this process holds was joined again when the socket opened, and the wave is answered when
-// each of those joins has stood, been refused or timed out. Readers that re-read on a channel standing wait for it
-// (`afterWave`), so a screen reads once per wave, not once per channel (SPEC §2.2 "重读按屏合并").
+// `wave answered` (`onWave`): every topic this process holds was joined again when the socket opened, and the wave is
+// answered when each of those joins has stood, been refused or timed out; `back` (`onBack`): the app came back — the
+// person returned to it, the system resumed it, the OS came online — while the link is not down.
+// @@@back — `back` is the one place that says "came back"; it is not focus. A window taking focus is frequent and says
+// nothing about what was missed, so it only checks the socket (a heartbeat); `back` is when reads that do not need the
+// socket (HTTP: the account drain, the whole list) go at once, beside the reconnect instead of behind the joins. A push
+// arriving is not `back`: it does not read again what failed (the fetch layer's one clock does that). Offline, nothing
+// is said.
 //
 // What it does on a signal: `online` → the bound probe reconnects a closed socket now (its clock starts over); app
 // foreground → the probe sends a heartbeat over an open socket, so one that died while the app slept is found at once.
@@ -54,10 +59,17 @@ let evidence: 'none' | 'answered' | 'failed' = 'none'
 let link: Link = 'up'
 const listeners = new Set<LinkListener>()
 let probe: (why: 'back' | 'focus') => void = () => {}
-// Topics the registry holds (joining or joined), the joins of the current wave not yet answered, and who waits for it.
+// Topics the registry holds (joining or joined), and the joins of the current wave not yet answered.
 const held = new Set<string>()
 let wave: Set<string> | null = null
-let waiting: Array<() => void> = []
+const waveListeners = new Set<() => void>()
+const backListeners = new Set<() => void>()
+
+function back(): void {
+  if (link === 'down') return
+  log.info({ link }, 'back')
+  backListeners.forEach((listener) => listener())
+}
 
 function settle(): void {
   const next: Link = !osOnline ? 'down' : socketStanding || evidence === 'answered' ? 'up' : evidence === 'failed' ? 'down' : 'unknown'
@@ -84,18 +96,20 @@ export function noteOs(online: boolean, { initial = false } = {}): void {
   osOnline = online
   if (online && !initial) evidence = 'none' // what failed before the OS came back says nothing now
   settle()
-  if (online && !initial) probe('back')
+  if (online && !initial) { probe('back'); back() }
 }
 
 /** The app came to the foreground: `resume` (the system woke, or a phone app resumed) is a return; `focus` only checks
  * the socket (an open one may have died while the app slept). */
 export function noteForeground(why: 'focus' | 'resume'): void {
   probe(why === 'resume' ? 'back' : 'focus')
+  if (why === 'resume') back()
 }
 
 /** The person returned to the app (the window shown again after they left: lib/foregroundReturn.ts). */
 export function noteReturn(): void {
   probe('back')
+  back()
 }
 
 /** The realtime socket opened or closed; a close fells every channel that stood on it. */
@@ -166,16 +180,20 @@ export function forgetChannel(topic: string): void {
 
 function answerWave(): void {
   wave = null
-  const run = waiting
-  waiting = []
-  log.info({ readers: run.length }, 'wave answered')
-  run.forEach((read) => read())
+  log.info({ listeners: waveListeners.size }, 'wave answered')
+  waveListeners.forEach((listener) => listener())
 }
 
-/** Run `read` once the current wave of joins is answered; at once when no wave is waiting. */
-export function afterWave(read: () => void): void {
-  if (wave) waiting.push(read)
-  else read()
+/** Called each time a wave of joins is answered (once per socket open). */
+export function onWave(listener: () => void): () => void {
+  waveListeners.add(listener)
+  return () => { waveListeners.delete(listener) }
+}
+
+/** Called each time the app comes back (@@@back), never while the link is down. */
+export function onBack(listener: () => void): () => void {
+  backListeners.add(listener)
+  return () => { backListeners.delete(listener) }
 }
 
 /** The last known state of `topic`'s channel; undefined before its first answer. */
@@ -195,7 +213,8 @@ export function _resetConnectionOwnerForTesting(): void {
   channelListeners.clear()
   held.clear()
   wave = null
-  waiting = []
+  waveListeners.clear()
+  backListeners.clear()
   osOnline = true
   socketStanding = true
   evidence = 'none'

@@ -141,6 +141,8 @@ export type LineValue = {
   latest_call?: ChatItem['latest_call']
   first_unread: ChatMessagePosition | null; calls: number; first_call: ChatMessagePosition | null
   order: number; seen_seq: number; origin: 'read' | 'event'
+  /** A read line's unread was computed against my seat at this version (my_list reads both in one row). */
+  seat_version?: number
 }
 type PresenceValue = { id: string; online: boolean }
 /** viewer-scoped 最后一条可见消息:gated 成员看到的活动可能与 chat 行不同。 */
@@ -205,10 +207,34 @@ export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
   if (isRoster(current.value) && (incoming.value === null || isRoster(incoming.value))) {
     return incoming.value === null || incoming.value.v >= current.value.v ? incoming : current
   }
+  // @@@seat-order — my seat has two halves, each as of its own version: what I read (`version`: last_read_seq) and my
+  // settings (`settings_version`: pin, mute). Each half comes from whichever side holds the newer version, so a read
+  // started before a change I already hold does not take that half back, and a read that carries a change made
+  // elsewhere (I read on another device) is taken even at the cursor the seat already has.
+  if (isSeat(current.value) && isSeat(incoming.value)) {
+    const base = compareStamp(incoming.stamp, current.stamp) >= 0 ? incoming : current
+    const read = incoming.value.version >= current.value.version ? incoming.value : current.value
+    const settings = incoming.value.settings_version >= current.value.settings_version ? incoming.value : current.value
+    const value: MembershipValue = { ...(base.value as MembershipValue), version: read.version, last_read_seq: read.last_read_seq,
+      settings_version: settings.settings_version, is_pinned: settings.is_pinned, notification_level: settings.notification_level }
+    return sameSeat(value, current.value) ? current : { value: value as unknown as Cell['value'], stamp: base.stamp }
+  }
   // A my_list read that found no row (no longer in my list) is newer than the line it finds, and a line read after it
   // is newer than that nothing.
   if ((left && incoming.value === null) || (right?.origin === 'read' && current.value === null && !channelOrdered(current.value))) return incoming
   return compareStamp(incoming.stamp, current.stamp) > 0 ? incoming : current
+}
+
+function isSeat(value: EntityValue | null): value is MembershipValue & EntityValue {
+  if (!value || typeof value !== 'object') return false
+  const { version, settings_version, last_read_seq } = value as Partial<MembershipValue>
+  return typeof version === 'number' && typeof settings_version === 'number' && typeof last_read_seq === 'number'
+}
+
+function sameSeat(a: MembershipValue, b: EntityValue | null): boolean {
+  const other = b as MembershipValue
+  return (Object.keys(a) as Array<keyof MembershipValue>).every(key => a[key] === other[key])
+    && Object.keys(other).length === Object.keys(a).length
 }
 
 function isRoster(value: EntityValue | null): value is RosterValue {

@@ -4,7 +4,7 @@
 // Phoenix's rejoin), and the server closed the first.
 import { afterEach, expect, it, vi } from 'vitest'
 
-const wire = vi.hoisted(() => ({ sockets: 0, expired: false, sent: [] as unknown[][], socket: null as null | {
+const wire = vi.hoisted(() => ({ sockets: 0, expired: false, answerMs: 0, sent: [] as unknown[][], socket: null as null | {
   readyState: number, onopen?: () => void, onclose?: (e: { code: number }) => void, onerror?: (e: unknown) => void,
   onmessage?: (e: { data: string }) => void } }))
 
@@ -18,7 +18,8 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', async () => {
     send(data: string) {
       const frame = JSON.parse(data) as unknown[]
       wire.sent.push(frame)
-      if (frame[3] === 'phx_join') queueMicrotask(() => this.onmessage?.({ data: JSON.stringify([frame[0], frame[1], frame[2], 'phx_reply', { status: 'ok', response: { postgres_changes: [] } }]) }))
+      const answer = () => { if (this.readyState === 1) this.onmessage?.({ data: JSON.stringify([frame[0], frame[1], frame[2], 'phx_reply', { status: 'ok', response: { postgres_changes: [] } }]) }) }
+      if (frame[3] === 'phx_join') { if (wire.answerMs > 0) setTimeout(answer, wire.answerMs); else queueMicrotask(answer) }
     }
     close() { this.readyState = 3; this.onclose?.({ code: 1000 }) }
   }
@@ -117,4 +118,31 @@ it('with the gate open, the library reconnecting and the owner reconnecting open
   document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
   await vi.advanceTimersByTimeAsync(500)
   expect(wire.sockets).toBe(before + 1)
+})
+
+// A large account's rejoins answer over seconds (300 groups on a phone: the last at +7.86 s). One reconnect is still one
+// join per channel: none is sent again while its answer is on the way, none twice from a buffer and a rejoin.
+it.each([3_000, 8_000])('300 channels standing, the socket falls and is reconnected once: each is joined once on the new socket (answers after %i ms)', async (answerMs) => {
+  vi.useFakeTimers()
+  const realtime = dataClient.realtime
+  restartRealtimeSocket()
+  wire.socket!.readyState = 1; wire.socket!.onopen?.()
+  const topics = Array.from({ length: 300 }, (_, index) => `chat:big-${index}:head`)
+  for (const topic of topics) realtime.channel(topic, { config: { private: true } }).subscribe()
+  await vi.advanceTimersByTimeAsync(100)
+  wire.answerMs = answerMs
+  wire.socket!.readyState = 3; wire.socket!.onclose?.({ code: 1006 }) // the phone slept: the socket is gone
+  await vi.advanceTimersByTimeAsync(30_000) // the channels' rejoin timers and the socket clock run while it is down
+  if (wire.socket!.readyState !== 3) { wire.socket!.readyState = 3; wire.socket!.onclose?.({ code: 1006 }) }
+  const mark = wire.sent.length
+  restartRealtimeSocket() // coming back: the owner reconnects now
+  wire.socket!.readyState = 1; wire.socket!.onopen?.()
+  await vi.advanceTimersByTimeAsync(60_000)
+  const joins = wire.sent.slice(mark).filter(frame => frame[3] === 'phx_join' && String(frame[2]).startsWith('realtime:chat:big-'))
+  const perTopic = new Map<string, number>()
+  for (const frame of joins) perTopic.set(String(frame[2]), (perTopic.get(String(frame[2])) ?? 0) + 1)
+  expect(perTopic.size).toBe(300)
+  expect([...new Set(perTopic.values())]).toEqual([1])
+  wire.answerMs = 0
+  await realtime.removeAllChannels()
 })
