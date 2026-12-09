@@ -503,6 +503,9 @@ export type TimelineAfterResult =
   | { ok: true; batch: TimelineBatch }
   | { ok: false; reset: RecordResetReason; snapshot: TimelineSnapshot };
 
+/** The host's turn budget for one targeted older-page read. */
+export const READ_TO_TURNS = 1024;
+
 /**
  * 往**前**取更早的轮（快照是从最新往回取 `limit` 轮，更早的那些要用这个懒加载）。
  *

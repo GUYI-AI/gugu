@@ -115,19 +115,22 @@ describe('what the list reads off the store', () => {
 
   it.each([false, true])('restores a saved item after three older pages only when found (present=%s)', async present => {
     const { store, internals } = makeStore();
-    const turns = [turn('first-page', 100)];
+    const history = Array.from({ length: 2150 }, (_, seq) => turn('older-' + seq, seq));
+    if (present) history[1800]!.items.push({ kind: 'message', id: 'saved-item', seq: 1, role: 'user', text: 'saved' });
+    const turns = history.slice(-50);
     const older = vi.fn(async () => {
-      const previous = turn('earlier-' + turns.length, turns[0]!.seq - 1);
-      if (present && turns.length === 3) previous.items.push({ kind: 'message', id: 'former-running-item', seq: 1, role: 'user', text: 'saved' });
-      turns.unshift(previous);
-      return [previous];
+      const before = turns[0]!.seq;
+      const page = history.slice(Math.max(0, before - 100), before);
+      turns.unshift(...page);
+      return page;
     });
-    internals._history = { state: { turns, terminals: [] }, open: async () => {}, hasOlder: true, older, close() {} };
+    internals._history = { state: { turns, terminals: [] }, open: async () => {}, get hasOlder() { return turns[0]!.seq > 0; }, older, close() {} };
     try {
-      const anchor = { kind: 'anchor', itemId: 'former-running-item:self', edge: 'top', offset: 0 } as const;
+      const anchor = { kind: 'anchor', itemId: present ? 'saved-item:self' : 'former-running-turn:process:head', edge: 'top', offset: 0 } as const;
       store.chatState.scroll.set(anchor);
       await internals._openHistory(internals._historyGeneration);
       expect(older).toHaveBeenCalledTimes(3);
+      expect(turns).toHaveLength(350);
       expect(store.chatState.scroll.get()).toEqual(present ? anchor : { kind: 'tail' });
       expect(store.canLoadOlderHistory).toBe(true);
       await store.loadOlderHistory();
