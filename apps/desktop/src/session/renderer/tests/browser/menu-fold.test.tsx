@@ -84,7 +84,7 @@ test('a phone has no hover and no room for a second layer: the rows stay flat', 
 })
 
 // Task U: the existing folder picker, real menu rows and production CSS. No app launch or fake layout arithmetic.
-test.each([0, 1, 11])('folder menu with %i rows follows shared sizing and its pinned footer aligns with folder labels', async count => {
+test.each([0, 1, 11])('folder menu with %i rows follows shared 240px sizing and its pinned footer aligns with folder labels', async count => {
   setLocalePreference('zh-CN')
   const host = document.body.appendChild(document.createElement('div'))
   host.style.cssText = 'position:fixed;left:40px;bottom:40px'
@@ -98,13 +98,7 @@ test.each([0, 1, 11])('folder menu with %i rows follows shared sizing and its pi
   await vi.waitFor(() => expect(popup.getBoundingClientRect().width).toBeGreaterThan(0))
   await vi.waitFor(() => expect(popup.hasAttribute('data-starting-style')).toBe(false))
   await Promise.all(popup.getAnimations().map(animation => animation.finished))
-  const bounds = getComputedStyle(popup)
-  const width = popup.getBoundingClientRect().width
-  expect.soft(bounds.minWidth).toBe('160px')
-  expect.soft(bounds.maxWidth).toBe('280px')
-  expect.soft(width).toBeGreaterThanOrEqual(160)
-  if (count > 10) expect.soft(width).toBe(280)
-  else expect.soft(width).toBeLessThan(280)
+  expect.soft(popup.getBoundingClientRect().width).toBe(240)
   const footer = page.getByTestId('group-agent-other-folder').element()
   expect.soft(footer.querySelector('.gg-menu-item-icon svg')).toBeNull()
   if (count) {
