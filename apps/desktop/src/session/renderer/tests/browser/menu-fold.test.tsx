@@ -8,6 +8,14 @@ import { page, userEvent } from 'vitest/browser'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import { Menu, MenuFold, MenuItem } from '@/components/ui/Menu'
+import { ComposerFolderPicker } from '@renderer/features/sessions/composer-device-folder-pickers'
+import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
+import { setLocalePreference } from '@/i18n'
+import '@gugu/session-ui/theme/theme.css'
+import '@gugu/session-ui/theme/semantic.css'
+
+vi.mock('@/store/thisDevice', async original => ({ ...await original<object>(), useThisDeviceId: () => 'local' }))
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { pickableMachineIds: () => [], canAddMachine: false } }))
 
 let root: Root | null = null
 beforeEach(() => page.viewport(1280, 800))
@@ -73,4 +81,37 @@ test('a phone has no hover and no room for a second layer: the rows stay flat', 
   await expect.element(page.getByTestId('a')).toBeVisible()
   await expect.element(page.getByTestId('b')).toBeVisible()
   expect(document.querySelector('[data-testid="fold"]')).toBeNull()
+})
+
+// Task U: the existing folder picker, real menu rows and production CSS. No app launch or fake layout arithmetic.
+test.each([0, 1, 11])('folder menu with %i rows is 240px and its pinned footer aligns with folder labels', async count => {
+  setLocalePreference('zh-CN')
+  const host = document.body.appendChild(document.createElement('div'))
+  host.style.cssText = 'position:fixed;left:40px;bottom:40px'
+  root = createRoot(host)
+  root.render(<SessionLocalizationProvider><ComposerFolderPicker
+    folders={Array.from({ length: count }, (_, i) => ({ deviceId: 'local', path: `/work/folder-${i}` }))}
+    choice={null} available={() => true} canBrowse={() => true} onPick={() => {}} onBrowse={() => {}} open
+  /></SessionLocalizationProvider>)
+  await expect.element(page.getByTestId('group-agent-other-folder')).toBeVisible()
+  const popup = document.querySelector<HTMLElement>('[data-slot="dropdown-menu-content"]')!
+  await vi.waitFor(() => expect(popup.getBoundingClientRect().width).toBeGreaterThan(0))
+  await vi.waitFor(() => expect(popup.hasAttribute('data-starting-style')).toBe(false))
+  await Promise.all(popup.getAnimations().map(animation => animation.finished))
+  expect.soft(popup.getBoundingClientRect().width).toBe(240)
+  const footer = page.getByTestId('group-agent-other-folder').element()
+  expect.soft(footer.querySelector('.gg-menu-item-icon svg')).toBeNull()
+  if (count) {
+    const label = popup.querySelector<HTMLElement>('[role="menuitemradio"] .gg-menu-item-label')!
+    expect.soft(footer.querySelector('.gg-menu-item-label')!.getBoundingClientRect().left).toBe(label.getBoundingClientRect().left)
+    const before = footer.getBoundingClientRect().bottom
+    popup.scrollTop = popup.scrollHeight
+    await new Promise(requestAnimationFrame)
+    expect.soft(footer.getBoundingClientRect().bottom).toBe(before)
+  } else {
+    expect.soft(popup.querySelectorAll('[role^="menuitem"]').length).toBe(1)
+    expect.soft(popup.querySelector('input')).toBeNull()
+    expect.soft(getComputedStyle(footer.parentElement!).borderTopWidth).toBe('0px')
+  }
+  root.unmount(); root = null; host.remove()
 })

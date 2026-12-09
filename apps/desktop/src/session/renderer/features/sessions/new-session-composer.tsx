@@ -1,6 +1,6 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { useCreateSessionCallback, type ExpertCreation } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
@@ -57,7 +57,10 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   sendWithoutProject,
   expert,
   askFolder,
+  composerRef,
 }: {
+  /** The folder menu returns focus to this composer, not another box on the same page. */
+  composerRef?: RefObject<HTMLDivElement | null>;
   projectId: string | undefined;
   // gugu #2525: 非空 = 当前创建上下文不可提交（所选设备离线 / 非本机 / 默认值读写失败）。
   // 挡住发送 + 原样显示原因，❌ 不静默换一台设备把任务建到别处去。
@@ -196,7 +199,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   // 外层 wrapper 不画描边/圆角/底色(见 session-composer-styles.ts 的 sessionComposerFrameClassName):
   //    卡的形状归 session-ui 的 composerShell 一处管,这里再画一层就会在四角露出第二条线。
   return (
-    <div className={sessionComposerFrameClassName}>
+    <div ref={composerRef} className={sessionComposerFrameClassName}>
       <SessionStateProvider
         workspaceConfig={state.workspaceConfig}
         initialSession={initialSession}
