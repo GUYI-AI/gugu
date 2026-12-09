@@ -48,7 +48,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
             return <button key={item.emoji} type="button" title={name} aria-label={t('composerExpressions.add', { name })} tabIndex={active === n ? 0 : -1}
               className="aspect-square rounded-[var(--radius-control)] text-xl hover:bg-[var(--hover)]" onFocus={() => setActive(n)}
               onClick={() => { const k = 'emoji:' + item.emoji; writeExpressionPreferences(accountId, { ...prefs, recent: [k, ...prefs.recent.filter(r => r !== k)].slice(0, RECENT_LIMIT) }); onEmoji(item.emoji); finish() }}>
-              {item.emoji}
+              <span aria-hidden style={{fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji, sans-serif'}}>{item.emoji}</span>
             </button>
           })}
           {!emoji.length && <p role="status" className="col-span-full">{tr('empty')}</p>}
