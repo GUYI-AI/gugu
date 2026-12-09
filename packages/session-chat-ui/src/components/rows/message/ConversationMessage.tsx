@@ -63,7 +63,7 @@ type BodyHeight = (item: ChatMessage, ctx: MeasureCtx, vars: MessageVars) => num
 
 /** `bodyHeight` sizes each bubble's body: measured for the row's height, or the row's cheap estimate (estimateUserMessage). */
 export function conversationMessageHeight(item: ChatMessage, ctx: MeasureCtx, vars: MessageVars, bodyHeight: BodyHeight = measureUserMessage): number {
-  return segments(item).reduce((height, segment, index) => height + singleHeight(segment, ctx, vars, bodyHeight) + (index ? CONVERSATION_UTTERANCE_GAP : 0), 0);
+  return segments(item).reduce((height, segment, index) => height + singleHeight(segment, ctx, vars, bodyHeight) + (index ? CONVERSATION_UTTERANCE_GAP + 20 * (ctx.theme.layout.messageDensity ?? 0) : 0), 0);
 }
 
 function conversationSenderName(item: ChatMessage, ctx: MeasureCtx): string {
@@ -125,7 +125,7 @@ export function ConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; 
     <ConversationNarration data={props.data} ctx={props.ctx} />
   }>
     <Show when={(props.data.guguDelivery?.segments.length ?? 0) > 1} fallback={<SingleConversationMessage {...props} />}>
-      <For each={segments(props.data)}>{(segment, index) => <div style={{ 'margin-top': index() ? `${CONVERSATION_UTTERANCE_GAP}px` : '0' }}><SingleConversationMessage {...props} data={segment} /></div>}</For>
+      <For each={segments(props.data)}>{(segment, index) => <div style={{ 'margin-top': index() ? `${CONVERSATION_UTTERANCE_GAP + 20 * (props.ctx.measureCtx!().theme.layout.messageDensity ?? 0)}px` : '0' }}><SingleConversationMessage {...props} data={segment} /></div>}</For>
     </Show>
   </Show>;
 }
@@ -151,7 +151,7 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
   return <div class={conversationRoot} data-agent-conversation-message={props.data.id} data-side={subject() ? 'left' : 'right'}
     data-conversation-part={props.data.conversationPart} {...rvAttributes(saidMarker(props.data))}>
     <Show when={props.data.conversationPart !== 'body' && head().height > 0}>
-    <div class={conversationHeader} style={{ height: `${head().height}px`, 'column-gap': `${head().gap}px` }}>
+    <div class={conversationHeader} style={{ height: `${head().height}px`, 'column-gap': `${head().gap}px`, 'font-size': `${12 * (measuredCtx().theme.config.metadataScale ?? 1)}px`, 'line-height': `${18 * (measuredCtx().theme.config.metadataScale ?? 1)}px` }}>
       <Show when={head().name}>{label => <SenderName class={conversationName} name={label().text} target={senderTarget()} style={{ width: `${head().nameWidth}px` }} />}</Show>
       <Show when={head().wrap}><span class={conversationHeadBreak} aria-hidden="true" /></Show>
       {reference()}
@@ -192,7 +192,7 @@ export function ProcessBackgroundPill(props: { ownerId: string; ctx: RenderCtx }
         {/* The text slot is the measured width and nothing more: it must not shrink below its own content. A rendering a
             hair wider than the canvas measure (another font, another pixel ratio) would otherwise wrap the last glyph, and
             the second line spills out of this one-line box over the process header above it. */}
-        <span class={runningText} style={{ 'white-space': 'pre-wrap', 'line-height': '22px', 'flex-shrink': 0 }}>{backgroundPillLayout(props.ownerId, props.ctx.measureCtx!())!.text}</span>
+        <span class={runningText} style={{ 'white-space': 'pre-wrap', 'font-size': `${backgroundPillLayout(props.ownerId, props.ctx.measureCtx!())!.size}px`, 'line-height': `${backgroundPillLayout(props.ownerId, props.ctx.measureCtx!())!.lineHeight}px`, 'flex-shrink': 0 }}>{backgroundPillLayout(props.ownerId, props.ctx.measureCtx!())!.text}</span>
         <span class={conversationProcessChevron} aria-hidden="true">›</span>
       </button>
     </span>

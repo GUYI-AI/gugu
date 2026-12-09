@@ -12,7 +12,7 @@ import { openInAppIdSchema } from '@shared/openInApps';
 import { SESSION_TITLE_INSTRUCTIONS_MAX } from '@shared/core/sessions/session-title-namer';
 import { ENVIRONMENT_IMPORT_CATEGORIES } from '@shared/core/session-import/environment-import';
 import { COMMANDS } from '@shared/commands';
-import { VOICE_INPUT_LANGUAGES, type DevicePreferences } from '../../../../shared/device-preferences';
+import { CHAT_FONT_SIZES, MESSAGE_DENSITIES, VOICE_INPUT_LANGUAGES, type DevicePreferences } from '../../../../shared/device-preferences';
 import { isGuguPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp/client';
 
 const projectSettingsSchema = z.object({
@@ -65,6 +65,8 @@ const terminalSettingsSchema = z.object({
 
 /** @@@device-preferences — this device's own preferences (shared/device-preferences.ts); main applies theme, language and tray badge. */
 const devicePreferencesSchema = z.object({
+  chatFontSize: z.enum(CHAT_FONT_SIZES).default('standard'),
+  messageDensity: z.enum(MESSAGE_DENSITIES).default('standard'),
   theme: z.enum(['light', 'dark', 'system']),
   locale: z.enum(['system', 'zh-CN', 'en-US']),
   voiceInputLanguage: z.enum(VOICE_INPUT_LANGUAGES).default('follow'),

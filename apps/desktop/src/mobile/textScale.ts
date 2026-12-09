@@ -7,6 +7,8 @@
 // No value (desktop, web) = 1 = the sizes as written. A change while the app runs reloads the page: the transcript's
 // measurement config is read once, at startup.
 
+import type { ChatFontSize } from '../../shared/device-preferences'
+
 const EVENT = 'gugu:font-scale'
 const BODY_MIN = 0.85
 const BODY_MAX = 2
@@ -37,6 +39,17 @@ function textScaleFor(system: number): TextScale {
 export function scaledTextPx(px: number): number {
   const { body, title } = textScaleFor(systemScale())
   return px * (px >= 20 ? title : body)
+}
+
+/** Scale the original role, not the selected font size: a 24px body is still a body. */
+export function scaledChatTextPx(px: number, fontSize: ChatFontSize): number {
+  const sizes: Record<ChatFontSize, number> = { small: 14, standard: 16, large: 18, larger: 20, largest: 24 }
+  const app = sizes[fontSize] / 16
+  const system = systemScale()
+  // The native font-scale bridge exists on phones only. Desktop has no system text scaling.
+  if (window.__guguFontScale === undefined) return px * app
+  const scale = textScaleFor(system * app)
+  return px * (px >= 20 ? scale.title : scale.body)
 }
 
 export function installTextScale(): void {

@@ -51,7 +51,7 @@ export function conversationColumnWidth(width: number): number {
  */
 export function effectiveMessageVars(vars: MessageVars, layout: ChatLayout | undefined): MessageVars {
   if (!isDoubleColumnLayout(layout)) return vars;
-  return { ...vars, cardBorder: 0, userCardPadX: 16, userCardPadY: 12 };
+  return { ...vars, cardBorder: 0, userCardPadX: 16 + 4 * (layout?.messageDensity ?? 0), userCardPadY: 12 + 4 * (layout?.messageDensity ?? 0) };
 }
 
 /**

@@ -12,7 +12,7 @@
  */
 
 import { createSignal } from 'solid-js';
-import type { ResolvedTheme } from '../config';
+import { buildChatTheme, type ChatConfig, type ResolvedTheme } from '../config';
 
 export type ChatLayoutPreset = 'single' | 'double';
 
@@ -27,6 +27,8 @@ export type ChatLayout = {
   userGutter: number;
   /** Agent-centered message bubbles, enabled by the session host. */
   agentConversation?: boolean;
+  /** -1 compact, 0 unchanged, 1 loose; bubble padding and utterance gaps only. */
+  messageDensity?: number;
 };
 
 export const DEFAULT_LAYOUT: ChatLayout = { preset: 'single', userGutter: 0 };
@@ -36,7 +38,7 @@ export function isDoubleColumnLayout(layout: ChatLayout | undefined): boolean {
 }
 
 function sameLayout(a: ChatLayout, b: ChatLayout): boolean {
-  return a.preset === b.preset && a.userGutter === b.userGutter && a.agentConversation === b.agentConversation;
+  return a.preset === b.preset && a.userGutter === b.userGutter && a.agentConversation === b.agentConversation && a.messageDensity === b.messageDensity;
 }
 
 /**
@@ -47,10 +49,12 @@ export function createThemeSignal(initial: ResolvedTheme): {
   theme: () => ResolvedTheme;
   /** Returns whether anything changed — the caller owns the measureEpoch bump. */
   setLayout: (layout: ChatLayout) => boolean;
+  setConfig: (config: ChatConfig) => void;
 } {
   const [theme, setTheme] = createSignal(initial);
   return {
     theme,
+    setConfig(config) { setTheme(buildChatTheme(config, theme().layout)); },
     setLayout(layout) {
       const current = theme();
       if (sameLayout(current.layout, layout)) return false;

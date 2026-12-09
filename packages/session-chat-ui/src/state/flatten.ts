@@ -226,7 +226,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       const startsUtterance = item.kind === 'turn-process' || (item.kind === 'message' && item.role === 'user');
       const utterance = owner ?? (startsUtterance ? item.id : undefined);
       if (utterance && lastUtterance) {
-        group[0].gapBefore = lastUtterance === utterance ? CONVERSATION_BLOCK_GAP : CONVERSATION_UTTERANCE_GAP;
+        group[0].gapBefore = lastUtterance === utterance ? CONVERSATION_BLOCK_GAP : CONVERSATION_UTTERANCE_GAP + 20 * (ctx.messageDensity ?? 0);
       }
       if (utterance) for (const u of group) u.conversationUtterance = utterance;
       lastUtterance = utterance;

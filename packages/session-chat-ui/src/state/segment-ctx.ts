@@ -23,6 +23,7 @@ export function segmentCtxFor(context: ChatContext, state: ChatState, caches: Ch
     deliveredMessage: state.session.state.deliveredMessage,
     folderFileSize: state.transcript.folderFileSize,
     agentConversation: context.theme.layout?.agentConversation,
+    messageDensity: context.theme.layout?.messageDensity,
     expanded: (_id: string) => false,
     active,
     latestTurnId,

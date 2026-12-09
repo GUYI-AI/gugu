@@ -1,3 +1,4 @@
+import { readDevicePreferences, subscribeDevicePreferences } from '@/lib/devicePreferences';
 import { folderPictureSize } from '@/components/markdown/pictureBox';
 import { createChatContext, DEFAULT_CONFIG } from '@gugu/session-chat-ui/headless';
 import type { ChatConfig, ChatContext } from '@gugu/session-chat-ui';
@@ -15,7 +16,7 @@ import { readChatSummary, resolveChatId, subscribeChatNames } from '@/lib/chatSu
 import { chatDisplayName } from './chat-name';
 import { chatActor } from './actor-identity';
 import { billingLinksAvailable } from '@/lib/appLinks';
-import { scaledTextPx } from '@/mobile/textScale';
+import { scaledChatTextPx } from '@/mobile/textScale';
 
 let shared: ChatContext | null = null;
 let didPreloadIssueMentionIcons = false;
@@ -23,12 +24,16 @@ let didPreloadIssueMentionIcons = false;
 // The transcript measures text on a canvas from these numbers, so they take the system font size the same way CSS does
 // (@@@text-scale, mobile/textScale.ts). Read when a context is created; a change of the setting reloads the page.
 function sessionChatConfig(): ChatConfig {
+  const { chatFontSize } = readDevicePreferences();
   const roles = Object.fromEntries(Object.entries(DEFAULT_CONFIG.roles).map(([name, role]) => {
-    const factor = scaledTextPx(role.size) / role.size;
+    const factor = scaledChatTextPx(role.size, chatFontSize) / role.size;
     return [name, { ...role, size: role.size * factor, lineHeight: role.lineHeight * factor }];
   })) as ChatConfig['roles'];
   return {
     ...DEFAULT_CONFIG,
+    // Standard preserves legacy metadata and compact Markdown even with a larger phone system font.
+    metadataScale: chatFontSize === 'standard' ? 1 : scaledChatTextPx(16, chatFontSize) / 16,
+    proseHeadings: chatFontSize === 'standard' ? undefined : { h1: scaledChatTextPx(24, chatFontSize), h2: scaledChatTextPx(20, chatFontSize) },
     roles,
     fonts: {
       sans: [...SESSION_CHAT_FONT_STACK.sans],
@@ -59,7 +64,7 @@ export function initSharedChatContext(): ChatContext {
  * would restyle every other transcript in the window (the phone's delivery cards, thinking rows).
  */
 export function createSessionChatContext(): ChatContext {
-  return createChatContext({
+  const context = createChatContext({
     actor: chatActor,
     folderFileSize: folderPictureSize,
     subscribeActors: subscribeSenderAvatars,
@@ -95,6 +100,16 @@ export function createSessionChatContext(): ChatContext {
     chatKind: id => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null,
     subscribeChatNames,
   });
+  let size = readDevicePreferences().chatFontSize;
+  const unsubscribe = subscribeDevicePreferences(() => {
+    const next = readDevicePreferences().chatFontSize;
+    if (next === size) return;
+    size = next;
+    context.setConfig(sessionChatConfig());
+  });
+  const dispose = context.dispose;
+  context.dispose = () => { unsubscribe(); dispose(); };
+  return context;
 }
 
 /**
