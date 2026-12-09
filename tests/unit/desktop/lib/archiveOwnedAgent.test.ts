@@ -330,6 +330,14 @@ describe('owned agent archive host authority', () => {
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
+  it('does not remove the cloud identity when the uninstalling host cannot archive its session', async () => {
+    mocks.sessionOfAgent.mockResolvedValue({ projectId: 'project', sessionId: 'session' })
+    mocks.archiveSession.mockResolvedValue({ archived: [], unreached: [{ projectId: 'project', sessionId: 'session' }] })
+
+    await expect(archiveServerBoundAgent('ordinary')).rejects.toThrow('The task host could not be reached')
+    expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
+  })
+
   it('still routes an ordinary reachable phone host through the native phone transport', async () => {
     mocks.device.capabilities.host_kind = 'phone'
     mocks.phone.mockResolvedValueOnce({ projectId: 'project', sessionId: 'session' }).mockResolvedValueOnce({ archived: [], unreached: [] })
