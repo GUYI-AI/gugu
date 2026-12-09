@@ -1,6 +1,6 @@
 import { dataClient } from '../supabase'
 import { ensureRealtimeAuth, onRealtimeAuthPushed } from '../realtimeSessionManager'
-import { forgetChannel, noteChannel, noteJoining, onLink } from '../connection/connectionOwner'
+import { admitJoin, forgetChannel, noteChannel, noteJoining, onLink } from '../connection/connectionOwner'
 
 export type ManagedRealtimeChannel = ReturnType<typeof dataClient.channel>
 type ManagedRealtimeChannelFactory = () => ManagedRealtimeChannel
@@ -258,6 +258,7 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
       }
       const subscribing = registry.get(id)
       if (subscribing) subscribing.debugEmitStatus = handleSubscribeStatus
+      gateJoins(channel, current.label)
       channel.subscribe(handleSubscribeStatus)
     })
     .catch((error: unknown) => {
@@ -268,6 +269,19 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
 }
 
 /** 交回的 promise 在这条退完(或退失败)时落定 —— 同名 topic 要等它退完再订(realtime-js 在那之前会把正在退的交回来)。 */
+/**
+ * @@@join-gate — every join of this channel goes through the owner's gate (`admitJoin`). Phoenix sends a join only from
+ * `Channel.rejoin()`, which three places call: `join()` (our subscribe), the socket's open for an errored channel, and the
+ * channel's rejoin timer after an error or a timeout (@supabase/phoenix 0.4.0 assets/js/phoenix/channel.js:46-53, 96-103,
+ * 292-297). This reaches past realtime-js (`channelAdapter.channel`); tests/unit/desktop/lib/joinGate.test.ts counts the
+ * joins at the socket, so a library that sends one another way fails it instead of passing the gate by.
+ */
+function gateJoins(channel: ManagedRealtimeChannel, topic: string): void {
+  const phoenix = (channel as unknown as { channelAdapter: { channel: { rejoin: (timeout?: number) => void } } }).channelAdapter.channel
+  const rejoin = phoenix.rejoin.bind(phoenix)
+  phoenix.rejoin = (timeout) => admitJoin(topic, () => rejoin(timeout))
+}
+
 export function unsubscribeAuthenticatedRealtimeChannel(channel: ManagedRealtimeChannel): Promise<void> {
   const id = channelIds.get(channel as object)
   if (id) {

@@ -20,6 +20,7 @@ vi.mock('../../../../apps/desktop/src/lib/connection/connectionOwner', () => ({
   noteChannel: vi.fn(),
   noteJoining: vi.fn(),
   forgetChannel: vi.fn(),
+  admitJoin: vi.fn((_topic: string, send: () => void) => send()),
 }))
 const linkBack = () => linkListeners.forEach((listener) => listener('up'))
 let fakeChannel: FakeChannel
@@ -41,6 +42,8 @@ function makeFakeChannel(): FakeChannel {
       return channel
     }),
     unsubscribe: vi.fn(async () => 'ok'),
+    // The Phoenix channel the registry routes joins through (@@@join-gate).
+    channelAdapter: { channel: { rejoin: vi.fn() } },
     _subscribe: (status: string, error?: Error) => {
       callback?.(status, error)
     },

@@ -66,6 +66,40 @@ const held = new Set<string>()
 let wave: { topics: Set<string>; waiting: Set<string> } | null = null
 const waveListeners = new Set<(topics: readonly string[]) => void>()
 
+// @@@join-gate — at most JOINS_IN_FLIGHT joins await an answer; the next goes when one is answered. Sending a whole wave
+// at once queued it on the server (55–75 answers/s measured): a join answered after 10 s was timed out and sent again by
+// the library, lengthening the queue, and heartbeat replies waited behind it until the socket dropped (1,000 groups:
+// 211 resends; 2,000: the socket closed). A slot is held from the send to the answer (stood, refused, timed out, fell):
+// a refused join retried by Phoenix holds one only while that retry is on the way.
+/**
+ * Joins awaiting an answer. Keeping the server busy needs rate × round trip in flight: 75/s × 0.18 s ≈ 13 (the shortest
+ * join answer measured is ~180 ms). 32 leaves room for a slower link while the server stays the limit (32 / 0.18 s ≈
+ * 178/s), and bounds what a heartbeat reply waits behind to ~32 / 55 s ≈ 0.6 s. One in flight would cost a round trip per
+ * join (300 groups × 0.18 s = 54 s).
+ */
+export const JOINS_IN_FLIGHT = 32
+const inFlight = new Set<string>()
+const queued = new Map<string, () => void>()
+
+/** `send` the join of `topic` now if a slot is free, else when one is (one waiting send per topic: the latest). */
+export function admitJoin(topic: string, send: () => void): void {
+  queued.delete(topic)
+  if (!inFlight.has(topic) && inFlight.size >= JOINS_IN_FLIGHT) { queued.set(topic, send); return }
+  inFlight.add(topic)
+  send()
+}
+
+function freeSlot(topic: string): void {
+  queued.delete(topic)
+  if (!inFlight.delete(topic)) return
+  for (const [next, send] of queued) {
+    if (inFlight.size >= JOINS_IN_FLIGHT) return
+    queued.delete(next)
+    inFlight.add(next)
+    send()
+  }
+}
+
 /** `topics` go out in the current wave (a new one if none is waiting). */
 function joinWave(topics: Iterable<string>): void {
   wave ??= { topics: new Set(), waiting: new Set() }
@@ -139,6 +173,9 @@ export function noteSocket(state: 'open' | 'close'): void {
   if (!socketStanding) return
   socketStanding = false
   evidence = 'none'
+  // Every join on it is gone with it; the next open's rejoins pass the gate again.
+  queued.clear()
+  inFlight.clear()
   for (const [topic, channel] of channels) if (channel === 'stood') noteChannel(topic, 'fell')
   settle()
 }
@@ -175,6 +212,7 @@ export function onLink(listener: LinkListener): () => void {
 /** The channel registry reports a join answer or a fall of `topic`. */
 export function noteChannel(topic: string, state: ChannelState): void {
   channels.set(topic, state)
+  freeSlot(topic)
   channelListeners.forEach((listener) => listener(topic, state))
   if (state === 'fell') {
     // Fallen on a socket that still stands (the server dropped this one channel): Phoenix rejoins it there, a wave of one.
@@ -196,6 +234,7 @@ export function noteJoining(topic: string): void {
  * or its token never reached the socket) that it makes later, which notes it joining again. No answer is awaited from it. */
 export function forgetChannel(topic: string): void {
   held.delete(topic)
+  freeSlot(topic)
   answered(topic)
 }
 
@@ -234,6 +273,8 @@ export function _resetConnectionOwnerForTesting(): void {
   channels.clear()
   channelListeners.clear()
   held.clear()
+  inFlight.clear()
+  queued.clear()
   wave = null
   waveListeners.clear()
   backListeners.clear()
