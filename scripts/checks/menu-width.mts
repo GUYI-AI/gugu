@@ -54,6 +54,14 @@ export function menuWidthOverrides(source: ts.SourceFile): number[] {
     || ((ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) && widthClass.test(node.text))
   const isWidthStyle = (node: ts.Node) => (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node))
     && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && widthKeys.test(node.name.text)
+  function isWidthOverride(attr: ts.JsxAttribute): boolean {
+    const key = attr.name.getText(source)
+    if (widthKeys.test(key)) return true
+    if (!attr.initializer) return false
+    if (key === 'className' || key === 'popupClassName') return applies(attr.initializer, isWidthClass)
+    if (key === 'style' || key === 'popupStyle') return applies(attr.initializer, isWidthStyle)
+    return false
+  }
   const lines: number[] = []
   function visit(node: ts.Node): void {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -72,12 +80,8 @@ export function menuWidthOverrides(source: ts.SourceFile): number[] {
       const exemption = pendingPanels.get(source.fileName)
       if ((standardMenu || menuPopover) && !customPhoneSurface && !(exemption && props.some(attr =>
         (attr.name.getText(source) === 'data-testid' || attr.name.getText(source) === 'aria-label') && attr.initializer?.getText(source).includes(exemption)))) {
-        for (const attr of props) {
-          const key = attr.name.getText(source)
-          if (widthKeys.test(key) || (attr.initializer && (
-            ((key === 'className' || key === 'popupClassName') && applies(attr.initializer, isWidthClass))
-            || ((key === 'style' || key === 'popupStyle') && applies(attr.initializer, isWidthStyle))
-          ))) lines.push(source.getLineAndCharacterOfPosition(attr.getStart(source)).line + 1)
+        for (const attr of props.filter(isWidthOverride)) {
+          lines.push(source.getLineAndCharacterOfPosition(attr.getStart(source)).line + 1)
         }
       }
     }
