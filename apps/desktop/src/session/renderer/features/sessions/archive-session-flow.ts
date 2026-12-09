@@ -12,13 +12,11 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
 import type { ArchivedSessionRef } from '@shared/core/sessions/sessions';
 import { ArchivedToastHint } from './archived-toast-hint';
+import { offerArchiveUndo } from './archive-undo-toast';
 import { tellChildrenNotReached } from './children-not-reached';
 import { countSessionDescendants } from './session-descendants';
 import { restoreArchivedSession } from './restore-session-flow';
 import { sessionRegistry } from './stores/session-registry';
-
-/** 「撤销」要留够看见并点到的时间;成功档 3s 是给瞥一眼的确认,不够。 */
-const ARCHIVE_UNDO_DWELL_MS = 8000;
 
 /**
  * 「归档 Agent」的唯一路径 —— spec session-graph(界面上一个会话就叫 Agent)。
@@ -67,7 +65,7 @@ export function archiveSessionNow(args: { sessionId: string; withChildren: boole
     ({ archived, unreached }) => {
       // 只在归档**真的成功**之后走 —— ❌ 把人送走再让这条会话在原处活着。
       leaveSessionView(sessionId);
-      offerUndo(archived);
+      offerArchiveUndo(archived.length, () => undoArchive(archived), createElement(ArchivedToastHint));
       tellChildrenNotReached(unreached);
     },
     (error: unknown) => {
@@ -79,31 +77,6 @@ export function archiveSessionNow(args: { sessionId: string; withChildren: boole
       });
     }
   );
-}
-
-/**
- * 归档要有去处(spec session-page-flows,#6083):提示里说得出「在会话历史里能找回」(那四个字点了就过去,ArchivedToastHint),
- * 并给**一次**「撤销」。
- * 撤销按主进程报回的清单原样放回 —— 点名的那条与勾了范围时一起收走的子会话,一条不多一条不少;
- * 走 [[restore-session-flow]] 那条唯一路径。❌ 渲染侧自己猜范围:子会话可能在别的机器上,这里数不全。
- */
-function offerUndo(archived: ArchivedSessionRef[]): void {
-  if (archived.length === 0) return;
-  let undone = false;
-  toast({
-    title: translateSessionMessage('session.archivedToast'),
-    description: createElement(ArchivedToastHint),
-    duration: ARCHIVE_UNDO_DWELL_MS,
-    action: {
-      label: translateSessionMessage('session.archiveUndo'),
-      onClick: () => {
-        // 一次:提示还挂着时连点两下,第二下不该再跑一遍恢复。
-        if (undone) return;
-        undone = true;
-        void undoArchive(archived);
-      },
-    },
-  });
 }
 
 async function undoArchive(archived: ArchivedSessionRef[]): Promise<void> {

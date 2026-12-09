@@ -7,7 +7,7 @@ import { isElementVisible } from '@/lib/elementVisibility'
  * 每一步指着的真实入口;「下一步」始终可用。
  * 「创建智能体」「按项目建群」「对话」三步在任务页的侧栏里(#2548 一张表),其余几步在侧栏底部我的头像菜单里(界面减法 #51)。
  */
-export type Target = { element: HTMLElement }
+export type Target = { element: HTMLElement; reach?: HTMLElement | null }
 
 /** The spotlight's ring stands this far outside its target. */
 export const PAD = 4
@@ -71,12 +71,14 @@ function sidebarUnfolding(): boolean {
   return opacity !== undefined && Number.parseFloat(opacity) < 1
 }
 
-type Measurement<T extends Target> = { key: string; target: T | null; rect: DOMRect | null }
+type Measurement<T extends Target> = { key: string; target: T | null; rect: DOMRect | null; reachRect: DOMRect | null }
+const sameRect = (a: DOMRect | null, b: DOMRect | null) =>
+  a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height)
 /**
  * 一步指着的元素和它此刻的框。`find` 界面一变就重找(弹窗开合、侧栏展开、淡入淡出结束),目标换了或挪了,高亮、卡片、箭头在同一帧里跟上
  * (规范 2.3)。`pending` 为真时找不到先不算「没有」(还在出来的路上)。`key` 换了就是另一步,从头量。
  */
-export function useElementTarget<T extends Target>(key: string, find: () => T | null, options: { prepare?: () => void; pending?: () => boolean } = {}): { target: T | null; rect: DOMRect | null; measured: boolean } {
+export function useElementTarget<T extends Target>(key: string, find: () => T | null, options: { prepare?: () => void; pending?: () => boolean } = {}): { target: T | null; rect: DOMRect | null; reachRect: DOMRect | null; measured: boolean } {
   const [measurement, setMeasurement] = useState<Measurement<T> | null>(null)
   useLayoutEffect(() => {
     options.prepare?.()
@@ -96,12 +98,10 @@ export function useElementTarget<T extends Target>(key: string, find: () => T | 
         }
       }
       const box = next?.element.getBoundingClientRect() ?? null
-      setMeasurement((current) => {
-        const sameTarget = current?.target?.element === next?.element
-        const previous = current?.rect
-        const sameBox = previous === box || (previous && box && previous.x === box.x && previous.y === box.y && previous.width === box.width && previous.height === box.height)
-        return current?.key === key && sameTarget && sameBox ? current : { key, target: next, rect: box }
-      })
+      const reachRect = next?.reach?.getBoundingClientRect() ?? null
+      setMeasurement((current) => current?.key === key && current.target?.element === next?.element
+        && current.target?.reach === next?.reach && sameRect(current.rect, box) && sameRect(current.reachRect, reachRect)
+        ? current : { key, target: next, rect: box, reachRect })
     }
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
     const mutations = new MutationObserver(schedule)
@@ -125,8 +125,8 @@ export function useElementTarget<T extends Target>(key: string, find: () => T | 
     }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps -- `find` and `options` belong to `key`: a new key is the only new target
   return measurement?.key === key
-    ? { target: measurement.target, rect: measurement.rect, measured: true }
-    : { target: null, rect: null, measured: false }
+    ? { target: measurement.target, rect: measurement.rect, reachRect: measurement.reachRect, measured: true }
+    : { target: null, rect: null, reachRect: null, measured: false }
 }
 
 export function useTourTarget(step: TourStepId): { target: Target | null; rect: DOMRect | null; measured: boolean } {

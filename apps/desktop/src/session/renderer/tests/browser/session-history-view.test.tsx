@@ -951,10 +951,11 @@ describe('会话历史(按目录分节)核心合同', () => {
     );
   });
 
-  it('归档:沿用现有归档确认框(带范围标题),确认后在行所在的机器上逐条归档', async () => {
+  it('归档:沿用现有归档确认框(带范围标题),确认后逐条归档,整批只发一条撤销提示', async () => {
     seedBigSection();
     mocks.confirmArchive.mockImplementation(({ proceed }: { proceed: (withChildren: boolean, removeSocialIdentity: boolean) => void }) => proceed(false, true));
-    mocks.archiveSession.mockResolvedValue({ archived: [], unreached: [] });
+    mocks.archiveSession.mockImplementation((_device, projectId: string, sessionId: string) =>
+      Promise.resolve({ archived: [{ projectId, sessionId }], unreached: [] }));
     render();
     await expect.element(screen.getByTestId('session-history-filter')).toBeVisible();
     await pick('session-history-filter', 'session-history-filter-status-active');
@@ -965,6 +966,34 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ title: '归档 webapp 里的 2 个智能体' })));
     await vi.waitFor(() => expect(mocks.archiveSession).toHaveBeenCalledTimes(2));
     expect(mocks.archiveSession).toHaveBeenCalledWith(null, 'p1', 'live-1', expect.objectContaining({ removeSocialIdentity: true }));
+    await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      title: '已归档 2 个智能体',
+      action: expect.objectContaining({ onClick: expect.any(Function) }),
+    })));
+  });
+
+  it('keeps one batch archive toast and uses only host-confirmed receipts when Undo is clicked twice', async () => {
+    seedBigSection();
+    mocks.confirmArchive.mockImplementation(({ proceed }: { proceed: (withChildren: boolean, removeSocialIdentity: boolean) => void }) => proceed(false, true));
+    mocks.archiveSession.mockImplementation((_device, projectId: string, sessionId: string) => Promise.resolve({
+      archived: sessionId === 'live-1' ? [{ projectId, sessionId }] : [],
+      unreached: [],
+    }));
+    render();
+    await expect.element(screen.getByTestId('session-history-filter')).toBeVisible();
+    await pick('session-history-filter', 'session-history-filter-status-active');
+    await vi.waitFor(() => expect(screen.getByTestId('session-history-section-count').first().element().textContent).toBe('活跃 2 条'));
+    (sectionCheck().element() as HTMLElement).click();
+    await expect.element(screen.getByTestId('session-history-bulk-count')).toHaveTextContent('已选 2 条');
+    await expect.element(screen.getByTestId('session-history-bulk-archive')).toBeVisible();
+    mocks.toast.mockClear();
+    click('session-history-bulk-archive');
+    await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledTimes(1));
+    const [{ action }] = mocks.toast.mock.calls[0];
+    action.onClick();
+    action.onClick();
+    await vi.waitFor(() => expect(mocks.restore).toHaveBeenCalledTimes(1));
+    expect(mocks.restore).toHaveBeenCalledWith({ projectId: 'p1', sessionId: 'live-1' });
   });
 
   it('时间筛选:最后更新在那之前,交给主进程(与来源 / 状态叠加);触发钮写着那一档', async () => {

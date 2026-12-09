@@ -1,5 +1,5 @@
 /** Composer model list and its anchored model details. */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Pencil, Search, Sparkles } from '../../../icons';
 import { Combobox } from '@session-ui/react/primitives/combobox/combobox';
 // 「思考」那一段是**一条有序标尺**,所以是 Slider 而不是一组单选药丸 ——
@@ -237,6 +237,10 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
   const lockedEffortReason = lockedModelEffortReason(efforts, translate);
   const { detail, effortTrigger, submenu, submenuTrigger, submenuState, submenuId, focusSubmenu, lockedEffortReasonId } = useModelDetailMenu(keyboardEntry, canChooseEffort);
   const submenuAnchor = submenuState.anchor;
+  const [submenuSide, setSubmenuSide] = useState<ReturnType<typeof sideAwayFromPicker>>(null);
+  useLayoutEffect(() => {
+    if (submenuState.open) setSubmenuSide(sideAwayFromPicker(submenuAnchor, picker ?? null, SUBMENU_WIDTH));
+  }, [submenuState.open, submenuAnchor, picker]);
   const initialSubmenuFocus = () => {
     if (!focusSubmenu.current) return false;
     const popup = detail.current?.ownerDocument.getElementById(submenuId);
@@ -273,7 +277,7 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
     // The list opens outward: beside the card on the side away from the model list (the card itself sits on whichever
     // side of the list had room), the offset clearing the card's own padding; below its row when neither side has room.
     // ❌ Towards the list: it covered the model list it belongs to (UI-154).
-    const side = (submenuState.open && sideAwayFromPicker(submenuAnchor, picker ?? null, SUBMENU_WIDTH)) || 'right';
+    const side = submenuSide ?? 'right';
     return <HoverCard id={submenuId} anchor={submenuAnchor} ownPopup={submenuAnchor?.closest<HTMLElement>('[data-hover-card]')}
       controller={submenu} side={side} align="start" sideOffset={side === 'bottom' ? 4 : styles.MODEL_DETAIL_PAD_X}
       collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}

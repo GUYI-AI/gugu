@@ -176,13 +176,13 @@ function useInsideTarget(step: GroupInsideStep) {
  */
 function GroupBuildSteps({ error, onShown, onEnd }: { error: string | null; onShown: () => void; onEnd: () => void }) {
   const { t } = useTranslation('productTour')
-  const { target, rect } = useElementTarget('group-build', findGroupBuildTarget)
+  const { target, rect, reachRect } = useElementTarget('group-build', findGroupBuildTarget)
   const shown = !!target && !!rect
   useEffect(() => { if (shown) onShown() }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps -- once it is on screen
   if (!target || !rect) return null
   const { step } = target
   return <div key={step} className="contents">
-    <Spotlight rect={rect} reach={target.reach?.getBoundingClientRect()} />
+    <Spotlight rect={rect} reach={reachRect ?? undefined} />
     <TourBubble anchor={target.element} {...placed(BUILD_PLACEMENT[step])} collisionPadding={12} positionerClassName="product-tour-positioner"
       initialFocus={false} finalFocus={false}
       testId={`group-tour-build-step-${step}`} buttonTestIdPrefix="group-tour-build"

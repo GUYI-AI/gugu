@@ -11,7 +11,15 @@ import { sourcePreviewBody } from '@session-chat/styles/source-preview.css';
 export function ConversationReplyReference(props: { itemId: string; text: string; head?: string }) {
   const commands = useCommands(), translate = useChatTranslator();
   const [root, setRoot] = createSignal<HTMLSpanElement>();
-  const [open, setOpen] = createSignal(false), [touch, setTouch] = createSignal(false);
+  const [position, setPosition] = createSignal<{ top: number; left: number }>(), [touch, setTouch] = createSignal(false);
+  const open = () => position() !== undefined;
+  const setOpen = (show: boolean) => {
+    if (!show) { setPosition(undefined); return; }
+    const element = root();
+    if (!element) return;
+    const { bottom, left } = element.getBoundingClientRect();
+    setPosition({ top: bottom, left: Math.min(left, Math.max(0, window.innerWidth - 336)) });
+  };
   const label = () => translate('transcript.showOriginalMessage');
   const navigate = () => commands().onConversationReply?.(props.itemId);
   const preview = createMemo(() => open() ? sourcePreview(props.head ? `${props.head}\n\n${props.text}` : props.text) : null);
@@ -34,13 +42,13 @@ export function ConversationReplyReference(props: { itemId: string; text: string
         {/* The chat's reply glyph: session-ui icon-bodies.ts `Reply`, kept here as this package's other glyphs are (it cannot import session-ui). */}
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="m9.5 17l-5-5l5-5m-5 5h10c1.667 0 5 1 5 5" /></svg>
       </button>
-      <Show when={open()}><Portal><div class={conversationQuotePreview} data-slot="conversation-quote-preview" role="dialog" aria-label={label()}
-        style={{ position: 'fixed', top: `${root()?.getBoundingClientRect().bottom ?? 0}px`, left: `${Math.min(root()?.getBoundingClientRect().left ?? 0, Math.max(0, window.innerWidth - 336))}px` }}>
+      <Show when={position()}>{(where) => <Portal><div class={conversationQuotePreview} data-slot="conversation-quote-preview" role="dialog" aria-label={label()}
+        style={{ position: 'fixed', top: `${where().top}px`, left: `${where().left}px` }}>
         <div role="button" tabIndex={0} data-slot="conversation-quote-preview-content" onClick={navigate}
           onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); navigate(); } }}>
           <div ref={setPreviewRoot} class={sourcePreviewBody} data-conversation-source-markdown innerHTML={preview()?.html ?? ''} />
         </div>
-      </div></Portal></Show>
+      </div></Portal>}</Show>
     </Show>
   </span>;
 }
