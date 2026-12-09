@@ -2,6 +2,21 @@
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji, sans-serif;
 }
 
+.gg-sticker-grid-viewport {
+  --gg-sticker-gap: var(--spacing-xs, 4px);
+  inline-size: min(100%, 380px);
+  block-size: min(21rem, 44dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.gg-sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--gg-sticker-columns), minmax(0, 1fr));
+  gap: var(--gg-sticker-gap);
+}
+
 .gg-sticker-grid-extent {
   block-size: var(--gugu-sticker-extent);
 }
@@ -11,6 +26,8 @@
 }
 
 .gg-sticker-grid-tile {
-  margin: var(--spacing-xs);
-  block-size: calc(var(--gugu-sticker-row) - 2 * var(--spacing-xs));
+  aspect-ratio: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+  inline-size: 100%;
 }

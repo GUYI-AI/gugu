@@ -36,11 +36,14 @@ function fakeLibrary() {
   const items: Remote[] = []
   const receipts: { id: string; status: string }[] = []
   let dropAcknowledgement = false
+  let releaseReads: (() => void) | undefined
+  let readGate: Promise<void> | undefined
   rpc.mockReset().mockImplementation(async (name: string, args: Record<string, unknown>) => {
     switch (name) {
       case 'sticker_library_overview': return reply({ count: items.length, max_count: 240, bytes: 1000, max_bytes: 25165824,
         duplicates: 0, favorites: items.filter(x => x.favorite).length, recent: items.filter(x => x.last_picked_at).length, collections: [] })
       case 'list_my_sticker_page': {
+        await readGate
         const matched = items.filter(row => args.p_view !== 'favorite' || row.favorite)
           .filter(row => args.p_view !== 'recent' || !!row.last_picked_at)
           .filter(row => [row.name, ...row.tags].join(' ').includes(String(args.p_query ?? '')))
@@ -82,7 +85,12 @@ function fakeLibrary() {
       default: throw new Error('unsupported test path')
     }
   })
-  return { items, loseNextAck: () => { dropAcknowledgement = true } }
+  return { items, loseNextAck: () => { dropAcknowledgement = true },
+    holdReads: () => {
+      readGate = new Promise<void>(resolve => { releaseReads = resolve })
+      return () => { releaseReads?.(); readGate = undefined }
+    } }
+
 }
 
 async function raster(name: string, color: string) {
@@ -202,4 +210,73 @@ it('moves a sticker to the front from the nested composer menu without sending i
     expect(remote.items.find(row => row.name === 'Second')?.last_picked_at).toBeTruthy()
     expect(sendAttachments).not.toHaveBeenCalled()
   } finally { root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null) }
+})
+
+it.each([392, 298])('keeps the measured grid stable from loading to 24 stickers at %i px', async width => {
+  const remote = fakeLibrary()
+  const release = remote.holdReads()
+  const userId = 'test-sticker-layout-' + width
+  const host = document.body.appendChild(document.createElement('div'))
+  host.style.width = width + 'px'
+  const root = createRoot(host)
+  const time = '2026-01-02T03:04:05.000Z'
+  // Valid tiny PNG fixture; each list item has its own logical id, but only visible thumbnails should decode.
+  const bytes = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII='
+  remote.items.push(...Array.from({ length: 24 }, (_, index) => ({
+    id: crypto.randomUUID(), name: 'Fixture ' + index, tags: [], collection_id: null,
+    thumbnail_type: 'image/png', thumbnail_b64: bytes, picture_type: 'image/png', picture_b64: bytes,
+    favorite: false, revision: 1, last_picked_at: null, added_at: time,
+  })))
+  const draw = (query: string) => root.render(<CustomStickerShelf userId={userId} query={query}
+    onPickSticker={async () => true} onSent={() => {}} />)
+  const rects = (selector: string) => [...host.querySelectorAll(selector)].slice(0, 8).map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect()
+    return [x, y, width, height]
+  })
+  try {
+    publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+    draw('')
+    await until('withheld reads display skeleton', () => host.querySelectorAll('[data-sticker-skeleton]').length === 16)
+    const layout = rects('[data-sticker-loading]')
+    const loading = rects('[data-sticker-skeleton]')
+    const cols = loading.slice(0, 4)
+    expect(new Set(cols.map(tile => tile[1])).size).toBe(1)
+    expect(cols[0]![2]).toBeCloseTo(cols[0]![3]!, 1)
+    expect(host.querySelector('[data-library-card]')).toBeNull()
+    release()
+    await until('real sticker cells visible and skeleton replaced', () => !!host.querySelector('[data-tile="7"]'))
+    expect(host.querySelector('[data-sticker-loading]')).toBeNull()
+    expect(rects('[data-sticker-window]')).toEqual(layout)
+    const populated = rects('[data-tile]')
+    expect(populated).toEqual(loading)
+    expect(host.querySelectorAll('[data-tile]').length).toBeLessThan(25)
+
+    draw('nonexistent')
+    await until('search miss is announced in the viewport', () => host.querySelector('[data-sticker-window] [role="status"]')?.textContent === 'No matching stickers')
+    expect(host.querySelector('[data-library-card]')).toBeNull()
+    expect(rects('[data-sticker-window]')).toEqual(layout)
+  } finally {
+    release()
+    root.unmount()
+    host.remove()
+    publishRendererSession('SIGNED_OUT', null)
+  }
+})
+
+it('renders a true empty shelf as one square dashed Add tile, not a trailing empty caption', async () => {
+  fakeLibrary()
+  const fixture = await mountLibrary()
+  try {
+    const button = fixture.root.querySelector<HTMLElement>('[data-library-card]')!
+    const port = fixture.root.querySelector('[data-sticker-window]')!
+    const { width, height, top, left } = button.getBoundingClientRect()
+    expect(width).toBeCloseTo(height, 1)
+    expect(getComputedStyle(button).borderTopStyle).toBe('dashed')
+    expect(fixture.root.querySelectorAll('[data-library-card]')).toHaveLength(1)
+    expect(top).toBe(port.getBoundingClientRect().top)
+    expect(left).toBe(port.getBoundingClientRect().left)
+    const status = fixture.root.querySelector('[role="status"]')
+    expect(status?.textContent).toBe('No stickers yet')
+    expect(status?.classList.contains('sr-only')).toBe(true)
+  } finally { await fixture.close() }
 })

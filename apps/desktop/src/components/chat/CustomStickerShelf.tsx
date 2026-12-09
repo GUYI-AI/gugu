@@ -11,6 +11,7 @@ import { STICKER_MAX_QUERY, stickerLibraryFault, trimmedStickerLabel, type Stick
 import { markStickerPicked, updateSticker } from '@/lib/stickers/stickerLibraryRepository'
 import { applyStickerChange, refreshStickerLibrary, stickerCursorKey, stickerLibraryPage } from '@/lib/stickers/stickerLibraryReplica'
 import { StickerWindow } from './sticker-library/StickerWindow'
+import { StickerShelfLoading } from './sticker-library/StickerShelfLoading'
 import { deleteStickerWithUndo, savePickedSticker } from './sticker-library/stickerShelfMutations'
 import { useStickerLibraryAction } from './sticker-library/useStickerLibraryAction'
 import './sticker-library/stickerLibraryCatalog'
@@ -26,22 +27,22 @@ export function CustomStickerShelf(props: Props) {
 function useStickerGallery(userId: string, query: string) {
   const gallery = useReplicaPages(stickerLibraryPage, [userId, 'all', query], page => stickerCursorKey(page.next))
   const recent = useReplica(stickerLibraryPage, query ? null : [userId, 'recent', '', null])
-  const loading = gallery.first.state === 'unknown' || gallery.loadingMore || (!query && recent.state === 'unknown')
+  const initialLoading = gallery.first.state === 'unknown' || (!query && recent.state === 'unknown')
   const failed = [gallery.first, gallery.moreFailed, recent].find(reading => reading && reading.state !== 'unknown' && reading.error)
   const ordered = new Map<string, StickerLibraryItem>()
   if (recent.state === 'value') for (const item of recent.value.items) ordered.set(item.id, item)
   for (const page of gallery.pages) for (const item of page.items) ordered.set(item.id, item)
   const items = [...ordered.values()]
-  return { gallery, loading, failed, items }
+  return { gallery, initialLoading, failed, items }
 }
 
 function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { stale: boolean }) {
-  const { t } = useTranslation('stickerLibrary')
+  const { t } = useTranslation(['stickerLibrary', 'messaging'])
   const [menu, setMenu] = useState<TileMenu>()
   const [renaming, setRenaming] = useState<string>()
   const picker = useRef<HTMLInputElement>(null)
   const action = useStickerLibraryAction()
-  const { gallery, loading, failed, items } = useStickerGallery(userId, query)
+  const { gallery, initialLoading, failed, items } = useStickerGallery(userId, query)
   const refresh = () => refreshStickerLibrary(userId)
   const send = (item: StickerLibraryItem) => void action.run(async signal => {
     signal.throwIfAborted()
@@ -71,11 +72,13 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { st
     {failed && failed.state !== 'unknown' && <p role="alert">{t('faults.' + stickerLibraryFault(failed.error))}
       {failed.retry && <Button variant="ghost" size="sm" onClick={failed.retry}>{t('retry')}</Button>}</p>}
     {action.notice && <p role="alert">{t('fault' in action.notice ? 'faults.' + action.notice.fault : 'mutations.' + action.notice.result)}</p>}
-    <StickerWindow items={items} more={!!gallery.more && !failed} loading={loading} loadMore={gallery.more ?? undefined}
+    {initialLoading && !failed ? <StickerShelfLoading label={t('messaging:composerExpressions.loading')} />
+      : <StickerWindow items={items} more={!!gallery.more && !failed} loading={gallery.loadingMore}
+      loadMore={gallery.more ?? undefined} emptyResults={query && !items.length && !failed ? t('emptyResults') : undefined}
       addLabel={t('addSticker')} sendLabel={name => t('sendNow', { name })} add={query ? undefined : () => picker.current?.click()}
       send={send} manage={(item, x, y) => setMenu({ item, x, y })} disabled={action.busy || stale}
-      renaming={renaming} renameLabel={t('rename')} closeRename={() => setRenaming(undefined)} rename={(item, name) => change(item, 'rename', name)} />
-    {!items.length && !loading && !failed && <p role="status">{t(query ? 'emptyResults' : 'empty')}</p>}
+      renaming={renaming} renameLabel={t('rename')} closeRename={() => setRenaming(undefined)} rename={(item, name) => change(item, 'rename', name)} />}
+    {!query && !items.length && !initialLoading && !failed && <span role="status" className="sr-only">{t('empty')}</span>}
     {menu && <Menu x={menu.x} y={menu.y} minWidth={126} ariaLabel={t('menu')} onClose={() => setMenu(undefined)}>
       <MenuItem icon={<Pencil size={15} />} onClick={() => { setRenaming(menu.item.id); setMenu(undefined) }}>{t('rename')}</MenuItem>
       <MenuItem icon={<ArrowUp size={15} />} onClick={() => { change(menu.item, 'first'); setMenu(undefined) }}>{t('moveFirst')}</MenuItem>

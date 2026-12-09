@@ -9,7 +9,7 @@ import { SegmentedTabs } from '../ui/SegmentedTabs'
 import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
-import './sticker-library/stickerPicker.css'
+import { StickerShelfLoading } from './sticker-library/StickerShelfLoading'
 
 const Shelf = lazy(() => import('./CustomStickerShelf').then(m => ({ default: m.CustomStickerShelf })))
 type Tab = 'stickers' | 'emoji'
@@ -68,7 +68,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
       value={query} onChange={e => { setQuery(e.currentTarget.value); setActive(0) }}
       onKeyDown={e => { if (e.key === 'ArrowDown' && tab === 'emoji') { e.preventDefault(); emojiGrid.current?.querySelector('button')?.focus() } }} />
     <section id={id + tab} role={enabled ? 'tabpanel' : 'group'} aria-label={tr(tab)}>
-      {tab === 'stickers' && shelfUserId && enabled ? <Suspense fallback={<span role="status">{tr('loading')}</span>}>
+      {tab === 'stickers' && shelfUserId && enabled ? <Suspense fallback={<StickerShelfLoading label={tr('loading')} />}>
         <Shelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} /></Suspense>
         : <div ref={emojiGrid} role="toolbar" aria-label={tr('emoji')} onKeyDown={move} className="max-h-[min(21rem,44dvh)] overflow-y-auto">
           {recent.length > 0 && section('recent', recent, 0)}
