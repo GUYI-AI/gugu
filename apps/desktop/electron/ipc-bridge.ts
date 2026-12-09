@@ -242,6 +242,17 @@ export function notifyRendererForeground(why: 'focus' | 'resume'): void {
   _window.webContents.send('app:foreground', why)
 }
 
+/**
+ * @@@host-answers — the backend answered a request of this process (any HTTP status): told to the renderer's connection
+ * owner as a request answered (`noteRequest`), every time. The owner keeps the one fact per device: it counts an answer
+ * only while its socket is not standing and says a change once, so nothing is filtered or remembered here. While the
+ * renderer's socket waits on its clock after a break, this process's own reads are often the first to get through.
+ */
+export function notifyRendererCloudAnswer(): void {
+  if (!_window || _window.isDestroyed()) return
+  _window.webContents.send('app:cloud-answered')
+}
+
 /** Notifies when the host window gains or loses the foreground. */
 export function onHostWindowFocusChange(listener: () => void): () => void {
   focusListeners.add(listener)

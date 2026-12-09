@@ -38,7 +38,11 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', async () => {
   })
   return { dataClient: { realtime, channel: realtime.channel.bind(realtime), removeChannel: realtime.removeChannel.bind(realtime) } }
 })
-vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: { subscribeAppForeground: () => () => undefined } }))
+const host = vi.hoisted(() => ({ answer: null as null | (() => void) }))
+vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
+  subscribeAppForeground: () => () => undefined,
+  subscribeHostCloudAnswers: (listener: () => void) => { host.answer = listener; return () => undefined },
+} }))
 vi.mock('../../../../apps/desktop/src/lib/account/realtimeSessionManager', async (original) => ({
   ...await original<typeof import('../../../../apps/desktop/src/lib/account/realtimeSessionManager')>(),
   ensureRealtimeAuth: async () => undefined,
@@ -47,7 +51,7 @@ vi.mock('../../../../apps/desktop/src/lib/account/realtimeSessionManager', async
 
 import { dataClient } from '../../../../apps/desktop/src/lib/supabase'
 import { installConnectionSignals } from '../../../../apps/desktop/src/lib/connection/connectionSignals'
-import { currentLink, noteRequest, onBack, onWave, _resetConnectionOwnerForTesting } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
+import { currentLink, noteRequest, onBack, onLink, onWave, _resetConnectionOwnerForTesting } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { onRealtimeTokenWanted, restartRealtimeSocket } from '../../../../apps/desktop/src/lib/account/realtimeSessionManager'
 import { subscribeAuthenticatedRealtimeChannel, unsubscribeAuthenticatedRealtimeChannel, type ManagedRealtimeChannel } from '../../../../apps/desktop/src/lib/account/realtimeChannel'
 
@@ -143,9 +147,9 @@ it('requests answer while the socket cannot open: back once, the socket retried 
   for (let second = 0; second < 120; second += 1) { noteRequest('answered'); await vi.advanceTimersByTimeAsync(1_000) }
   expect(backs).toBe(1)
   expect(currentLink()).toBe('up')
-  // back reconnected at once, then 1, 2, 5, 10, 30, 30, 30 s: the clock, not one attempt per answer.
-  expect(wire.sockets - before).toBeGreaterThanOrEqual(5)
-  expect(wire.sockets - before).toBeLessThanOrEqual(9)
+  // back reconnected at once, then 1, 2, 5, 10, 10, … s (≈15 in 120 s): the clock, not one attempt per answer (120).
+  expect(wire.sockets - before).toBeGreaterThanOrEqual(13)
+  expect(wire.sockets - before).toBeLessThanOrEqual(16)
 })
 
 it('the socket standing again after a break with no request in between is back, once', async () => {
@@ -155,4 +159,54 @@ it('the socket standing again after a break with no request in between is back, 
   await vi.advanceTimersByTimeAsync(1_100)
   expect(wire.socket!.readyState).toBe(1)
   expect(backs).toBe(1)
+})
+
+// @@@host-answers — the desktop's main process tells the owner each HTTP answer it gets (any status). The owner is the one
+// place that dedupes: while the socket stands an answer is no evidence; while the link is not up the first one is back.
+it('main-process answers while the socket stands: no link change, no back, nothing read', async () => {
+  await standing(3)
+  let changes = 0
+  stops.push(onLink(() => { changes += 1 }))
+  backs = 0
+  const before = wire.sockets
+  for (let index = 0; index < 20; index += 1) host.answer!()
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(changes).toBe(0)
+  expect(backs).toBe(0)
+  expect(wire.sockets).toBe(before)
+})
+
+it('the link down after a long break: the first main-process answer is back, once, and the socket is retried at once', async () => {
+  await standing(3)
+  wire.reachable = false
+  drop()
+  noteRequest('failed') // a request of this process failed in the network: down
+  expect(currentLink()).toBe('down')
+  await vi.advanceTimersByTimeAsync(60_000) // the socket clock is at its longest step
+  backs = 0
+  wire.reachable = true
+  const before = wire.sockets
+  host.answer!() // the main process's read got through first
+  expect(currentLink()).toBe('up')
+  expect(backs).toBe(1)
+  await vi.advanceTimersByTimeAsync(100) // not the clock's next step: at once
+  expect(wire.sockets).toBe(before + 1)
+  expect(wire.socket!.readyState).toBe(1)
+  for (let index = 0; index < 5; index += 1) host.answer!()
+  expect(backs).toBe(1)
+})
+
+it('the socket clock stops at 10 s: 1, 2, 5, 10, then every 10 s', async () => {
+  await standing(1)
+  wire.reachable = false
+  const opened: number[] = []
+  let last = wire.sockets
+  drop()
+  for (let ms = 0; ms < 60_000; ms += 100) {
+    await vi.advanceTimersByTimeAsync(100)
+    if (wire.sockets !== last) { last = wire.sockets; opened.push(ms + 100) }
+  }
+  const gaps = opened.slice(1).map((at, index) => Math.round((at - opened[index]!) / 1_000))
+  expect(gaps.slice(0, 3)).toEqual([2, 5, 10])
+  expect(Math.max(...gaps)).toBe(10)
 })

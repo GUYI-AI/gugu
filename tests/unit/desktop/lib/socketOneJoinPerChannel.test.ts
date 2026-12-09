@@ -28,7 +28,7 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', async () => {
   })
   return { dataClient: { realtime } }
 })
-vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: { subscribeAppForeground: () => () => undefined } }))
+vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: { subscribeAppForeground: () => () => undefined, subscribeHostCloudAnswers: () => () => undefined } }))
 vi.mock('../../../../apps/desktop/src/lib/account/realtimeSessionManager', async (original) => ({
   ...await original<typeof import('../../../../apps/desktop/src/lib/account/realtimeSessionManager')>(),
   realtimeTokenExpired: () => wire.expired,

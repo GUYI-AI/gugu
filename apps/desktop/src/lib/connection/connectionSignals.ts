@@ -7,7 +7,7 @@ import { dataClient } from '../supabase'
 import { platform } from '../../platform'
 import { rendererLogger } from '../log'
 import { gateRealtimeConnect, restartRealtimeSocket, realtimeTokenExpired, wantFreshRealtimeToken } from '../account/realtimeSessionManager'
-import { bindProbe, noteForeground, noteHeartbeat, noteOs, noteSocket, osSaysOnline } from './connectionOwner'
+import { bindProbe, noteForeground, noteHeartbeat, noteOs, noteRequest, noteSocket, osSaysOnline } from './connectionOwner'
 import { createReadClock } from './readClock'
 
 const log = rendererLogger('connection/signals')
@@ -30,12 +30,14 @@ function reconnect(): void {
   restartRealtimeSocket()
 }
 
-// @@@socket-clock — a closed socket is reconnected on the one retry clock (SPEC §2.3: 1 / 2 / 5 / 10 / 30 s), not by the
+// @@@socket-clock — a closed socket is reconnected on its retry clock (SPEC §2.3: 1 / 2 / 5 / 10 s, then 10 s), not by the
 // library's own timer (its reconnectAfterMs is off, supabase.ts). The socket is one of the ways the link is found
 // (§2.2), so the clock runs while the link is unknown; it waits only while the OS says offline. Coming back — the OS
 // online, the system resuming, the person returning to the app — starts it over with a reconnect at once (a window
 // taking focus does not: it is too frequent). An open socket answers it.
-const socketClock = createReadClock<'socket'>(reconnect, osSaysOnline)
+// Capped at 10 s, not the reads' 30 s: after a long break the socket is how the link is found when no request answers.
+const SOCKET_DELAYS_MS = [1_000, 2_000, 5_000, 10_000]
+const socketClock = createReadClock<'socket'>(reconnect, osSaysOnline, SOCKET_DELAYS_MS)
 
 /** `back`: reconnect a closed socket now, its clock starting over (not while the OS says offline). `focus`: only the
  * heartbeat. Either way a heartbeat over an open socket finds one that died while the app slept. */
@@ -57,6 +59,8 @@ export function installConnectionSignals(): void {
   window.addEventListener('online', () => noteOs(true))
   window.addEventListener('offline', () => noteOs(false))
   platform.subscribeAppForeground(noteForeground, (error) => log.error({ error }, 'app foreground subscription failed'))
+  // @@@host-answers: an answer another process of this app got is a request answered (the owner counts it as its own).
+  platform.subscribeHostCloudAnswers(() => noteRequest('answered'))
   const callbacks = dataClient.realtime.stateChangeCallbacks
   callbacks.open.push(['gugu-connection-owner', () => { socketClock.answered('socket'); noteSocket('open') }])
   // @@@one-join-per-channel — what was buffered for a socket that closed is dropped with it. A channel subscribed while

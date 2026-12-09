@@ -28,11 +28,12 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
   },
 }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({
-  platform: { subscribeAppForeground: (listener: (why: 'focus' | 'resume') => void) => { foreground.listener = listener; return () => undefined } },
+  platform: { subscribeAppForeground: (listener: (why: 'focus' | 'resume') => void) => { foreground.listener = listener; return () => undefined }, subscribeHostCloudAnswers: () => () => undefined },
 }))
 vi.mock('../../../../apps/desktop/src/lib/account/realtimeSessionManager', () => ({
   restartRealtimeSocket: restart.restartRealtimeSocket,
   realtimeTokenExpired: () => restart.expired,
+  wantFreshRealtimeToken: () => undefined,
   gateRealtimeConnect: () => undefined,
 }))
 
@@ -82,7 +83,7 @@ describe('connection signals', () => {
   })
 
   // @@@socket-clock: SPEC §2.3, one retry clock. Before, the library reconnected on its own 1/2/5/10 s, then every 10 s
-  // (24 attempts in a 182 s cut); now 1/2/5/10/30 s, nothing while the OS says offline, and the OS coming back starts over.
+  // (24 attempts in a 182 s cut); now 1/2/5/10 s, nothing while the OS says offline, and the OS coming back starts over.
   it('reconnects a closed socket on the one clock, waits while the OS says offline, starts over when it is back', () => {
     vi.useFakeTimers()
     try {
@@ -91,10 +92,10 @@ describe('connection signals', () => {
       const closes = () => { fire('close') } // every failed attempt closes again
       restart.restartRealtimeSocket.mockImplementation(closes)
       fire('close')
-      vi.advanceTimersByTime(1_000 + 2_000 + 5_000 + 10_000 + 30_000 + 30_000)
+      vi.advanceTimersByTime(1_000 + 2_000 + 5_000 + 10_000 + 10_000 + 10_000)
       expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(6)
       vi.advanceTimersByTime(120_000)
-      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(10) // 182 s cut: 9 or 10, not 24
+      expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(18) // 158 s cut: the clock's steps stop at 10 s
       restart.restartRealtimeSocket.mockClear()
 
       setOnline(false)
@@ -111,15 +112,15 @@ describe('connection signals', () => {
     }
   })
 
-  // T22: back from sleep, or back in the app, the socket must not wait out its clock (up to 30 s).
-  it('with the clock at its 30 s step, a resume or a return reconnects at once; a focus does not; offline nothing', () => {
+  // T22: back from sleep, or back in the app, the socket must not wait out its clock (up to 10 s).
+  it('with the clock at its longest step, a resume or a return reconnects at once; a focus does not; offline nothing', () => {
     vi.useFakeTimers()
     try {
       fire('open')
       realtime.connected = false
       restart.restartRealtimeSocket.mockImplementation(() => { fire('close') })
       fire('close')
-      vi.advanceTimersByTime(1_000 + 2_000 + 5_000 + 10_000 + 1_000) // four failed: the next try is 30 s away
+      vi.advanceTimersByTime(1_000 + 2_000 + 5_000 + 10_000 + 1_000) // four failed: the next try is 10 s away
       expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(4)
       foreground.listener?.('focus')
       expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(4)
@@ -127,7 +128,7 @@ describe('connection signals', () => {
       expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(5)
       vi.advanceTimersByTime(999)
       expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(5)
-      vi.advanceTimersByTime(1) // started over: the next try is 1 s after the reconnect, not 30 s
+      vi.advanceTimersByTime(1) // started over: the next try is 1 s after the reconnect, not 10 s
       expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(6)
       noteReturn()
       expect(restart.restartRealtimeSocket).toHaveBeenCalledTimes(7)

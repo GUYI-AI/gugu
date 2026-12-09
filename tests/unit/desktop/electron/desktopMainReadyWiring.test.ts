@@ -52,6 +52,9 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
     getAppGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
     remoteFileTempRoot: '/scratch', recordDeviceSleep: noop, notifyRendererForeground: noop, resumeAccountMessaging: noop,
+    // @@@host-answers: the main process's cloud answers go to the renderer's connection owner.
+    onElectronCloudAnswer: (listener: unknown) => { record(listener === context.notifyRendererCloudAnswer ? 'host-answers' : 'host-answers:wrong'); return noop },
+    notifyRendererCloudAnswer: noop,
     state: {
       emdashBridgeModule: null as typeof importedBridge | null,
       authProvider: null, isQuitting: false, deviceRuntimeHost: null, mainWindow: null, crossMachineRequester: null,
@@ -150,7 +153,7 @@ describe('desktop main ready lifecycle', () => {
     f.boot.resolve()
     await finished
     expectOrder(f.calls, [
-      'installHostEgress', 'startPersistedMcpHosts', 'reapDesktopStartupEngines', 'installHostLocaleStore',
+      'installHostEgress', 'startPersistedMcpHosts', 'host-answers', 'reapDesktopStartupEngines', 'installHostLocaleStore',
       'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'setupRendererCommandIpcHandlers',
       'refreshApplicationMenu', 'create-window:false', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath',
       'message-router', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',

@@ -255,6 +255,8 @@ export const capacitorPlatform: AppPlatform = {
       if (handle) void handle.remove().catch(() => undefined)
     }
   },
+  // No process besides this one asks the backend for the sync path (@@@host-answers): nothing to say.
+  subscribeHostCloudAnswers: () => () => {},
   subscribeAppActive(listener) {
     let active = true
     let handle: { remove: () => Promise<void> } | null = null

@@ -80,6 +80,8 @@ export const iosPlatform: AppPlatform = {
       if (remove) void remove().catch(onError)
     }
   },
+  // No process besides this one asks the backend for the sync path (@@@host-answers): nothing to say.
+  subscribeHostCloudAnswers: () => () => {},
   subscribeAppActive(listener) {
     let active = true
     let changed = false

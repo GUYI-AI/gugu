@@ -1,7 +1,8 @@
 // @@@read-clock — the one retry clock of a kind of read (sync refactor SPEC §2.3). One clock per key: a by-id read (an
 // open conversation, an agent's presence) has one per id, so one bad key holds back no other key and no newly joined one.
 //
-// - A failed read goes on its key's clock: 1 / 2 / 5 / 10 / 30 s, then 30 s.
+// - A failed read goes on its key's clock: 1 / 2 / 5 / 10 / 30 s, then 30 s (a clock may be given its own steps: the
+//   socket's stop at 10 s, connectionSignals.ts).
 // - While the link is down a due retry waits (nothing goes into a dead link); the next return runs it. (The socket's own
 //   clock runs while the link is unknown, the socket being one of the ways the link is found: connectionSignals.ts.)
 // - A push that names a key on its clock does not read it (`waiting`) and does not clear the clock.
@@ -27,7 +28,7 @@ export type ReadClock<Key> = {
 }
 
 /** `runs`: whether a due retry may go now (default: the link is up); one that may not waits for `back`. */
-export function createReadClock<Key>(read: (key: Key) => void, runs: () => boolean = linkUp): ReadClock<Key> {
+export function createReadClock<Key>(read: (key: Key) => void, runs: () => boolean = linkUp, delays: readonly number[] = DELAYS_MS): ReadClock<Key> {
   type Tick = { keys: Set<Key>; timer: ReturnType<typeof setTimeout> }
   const clocks = new Map<Key, { attempt: number; timer: Tick | null; due: boolean }>()
   // Keys that failed together (one batched read) retry together: one timer fires them all in one task, so the reader
@@ -44,7 +45,7 @@ export function createReadClock<Key>(read: (key: Key) => void, runs: () => boole
     failed(key) {
       const clock = clocks.get(key) ?? { attempt: 0, timer: null, due: false }
       if (clock.timer || clock.due) return
-      const delay = DELAYS_MS[Math.min(clock.attempt, DELAYS_MS.length - 1)]
+      const delay = delays[Math.min(clock.attempt, delays.length - 1)]!
       clock.attempt += 1
       let tick = forming.get(delay)
       if (!tick) {

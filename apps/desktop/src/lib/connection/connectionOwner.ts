@@ -18,7 +18,8 @@
 //   Up: everything reads. Unknown: no scheduled read and no retry clock, but a read a person asks for (opening a screen,
 //   returning to the app, opening a conversation) goes once, and its outcome decides. Down: nothing on the sync path acts;
 //   the socket clock's reconnects and the OS `online` are what end it. No timer of the owner's own probes anything:
-//   the evidence is the reads that go anyway (`noteRequest`, fed by the fetch layer) and the socket clock's reconnects.
+//   the evidence is the reads that go anyway (`noteRequest`, fed by the fetch layer and by the answers the desktop's main
+//   process gets, @@@host-answers) and the socket clock's reconnects.
 //
 //   channel (per topic): `stood` (joined on the current socket) | `fell` (errored or closed, or the socket under it went
 //   away) | `refused` (the server answered the join with an error: membership revoked, group archived) | `timed-out` (no

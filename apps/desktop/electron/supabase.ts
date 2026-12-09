@@ -4,17 +4,18 @@ import { pauseElectronRealtimeChannels, reconnectElectronRealtimeChannels } from
 import { createLogger } from './lib/logger'
 import { withTeamPublish } from '../shared/team-realtime'
 
-/** Observes the egress fetch of the main process's cloud clients: an answer below 500 is a transport fact. */
+/** Observes the egress fetch of the main process's cloud clients: an HTTP answer of any status is a transport fact (the
+ * network reaches the backend), the same rule as the renderer's connection owner (`noteRequest`). */
 const observeCloudAnswers = (next: typeof globalThis.fetch) => (async (input: RequestInfo | URL, init?: RequestInit) => {
   const response = await next(input, init)
-  if (response.status < 500) for (const listener of cloudAnswerListeners) listener()
+  for (const listener of cloudAnswerListeners) listener()
   return response
 }) as typeof globalThis.fetch
 
 const cloudAnswerListeners = new Set<() => void>()
 
 /**
- * The backend answered a main-process cloud request (any status below 500). Work deferred because the cloud
+ * The backend answered a main-process cloud request (any HTTP status). Work deferred because the cloud
  * was unreachable resumes on this transport fact, not on a timer. Listeners must stay cheap and synchronous.
  */
 export function onElectronCloudAnswer(listener: () => void): () => void {
