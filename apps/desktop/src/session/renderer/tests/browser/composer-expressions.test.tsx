@@ -96,19 +96,19 @@ it('sends the saved image on first click without sending, clearing or attaching 
   await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await until('sent the isolated sticker, not the draft', () => attach.mock.calls.length === 1 && !dialog().elements().length)
   expect(stage).toHaveBeenCalledWith('owner', 'controlled-sticker', expect.any(AbortSignal))
-  expect(attach).toHaveBeenCalledWith([expect.objectContaining({name:'Party cat.png', type:'image/png'})], { isWhisper: true, toUserIds: ['peer'], replyToMessageId: undefined })
+  expect(attach).toHaveBeenCalledWith([expect.objectContaining({name:'Party cat.png', type:'image/png'})], { isWhisper: true, toUserIds: ['peer'], replyToMessageId: undefined, isSticker: true })
   expect(editor().element().textContent).toBe('For you')
   expect(send).not.toHaveBeenCalled()
 })
 
-it('sends one ordinary public image with no gallery reference, caption or pending draft text', async () => {
+it('sends one public attachment marked for presentation with no gallery reference, caption or pending draft text', async () => {
   mount({ chatId: 'public-group', isGroupChat: true, currentUserId: 'owner', personalStickerShelf: true, onSendAttachments: attach })
   await editor().fill('not part of this message'); await trigger().click(); await favorites().click()
   await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await until('one normal image', () => attach.mock.calls.length === 1 && !dialog().elements().length)
   const [files, options] = attach.mock.calls[0]!
   expect(files).toHaveLength(1); expect(files[0]).toBeInstanceOf(File); expect(files[0]!.type).toBe('image/png')
-  expect(options).toEqual({ isWhisper: false, toUserIds: [], replyToMessageId: undefined })
+  expect(options).toEqual({ isWhisper: false, toUserIds: [], replyToMessageId: undefined, isSticker: true })
   expect(editor().element().textContent).toBe('not part of this message')
   expect(send).not.toHaveBeenCalled()
 })

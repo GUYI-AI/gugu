@@ -31,6 +31,7 @@ import { useMessageAlbum } from './MessageAlbumContext'
 import { downloadSendFiles } from './messageAlbumDownload'
 import { sendCaption } from './messageAlbum'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
+import { isStickerImage } from './messageStickerPresentation'
 import { buildBubbleStyle, messageStatusSlot } from './messageBubbleStyle'
 import { MessageBody } from './MessageBody'
 import { standaloneMessageEmoji } from './fluentEmojiMessage'
@@ -151,10 +152,7 @@ export const MessageBubble = memo(function MessageBubble({
     })
   }
   const { user } = useAuth()
-  const voiceAttachment = msg.content_type === 'attachment' && !msg.unreadable
-    ? parseVoiceAttachmentContent(msg.content)
-    : null
-  const mediaAttachment = msg.content_type === 'attachment' && !msg.unreadable && !voiceAttachment
+  const mediaAttachment = msg.content_type === 'attachment' && !msg.unreadable && !parseVoiceAttachmentContent(msg.content)
     ? parseAttachmentContent(msg.content, msg)
     : null
   useEffect(() => {
@@ -238,7 +236,8 @@ export const MessageBubble = memo(function MessageBubble({
   // gugu-dev#181 Agent 卡 自己就是一个面,❌ 再套一层气泡。
   // A pending new-agent card (@@@pending-agent-card) is laid out as the card the host's row will be, ❌ a text bubble.
   const card = msg.content_type === 'card' && !msg.unreadable ? msg.local_agent_card || parseComposerCard(msg.content) : null
-  const bubbleStyle = card ? { maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))' } : buildBubbleStyle(msg.is_mine, !!msg.is_whisper, compactMobile, groupedWithPrev)
+  const sticker = !album && isStickerImage(msg, mediaAttachment)
+  const bubbleStyle = card ? { maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))' } : buildBubbleStyle(msg.is_mine, !!msg.is_whisper, compactMobile, groupedWithPrev, sticker)
 
   const avatarIsAgent = memberProfile?.type === 'agent' || (!msg.is_mine && isAgent)
   const senderIdentity = useAvatarIdentity(avatarIsAgent ? msg.sender_user_id ?? '' : '')
@@ -362,9 +361,9 @@ export const MessageBubble = memo(function MessageBubble({
 
           <div
             ref={bubbleRef}
-            data-message-bubble data-star-slot={timestamp.star ? '' : undefined}
+            data-message-bubble data-message-sticker={sticker || undefined} data-star-slot={timestamp.star ? '' : undefined}
             data-testid={AUTOMATION_TEST_IDS.messageBubbleActionTarget}
-            style={phone.selecting ? { ...bubbleStyle, userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'default' } : bubbleStyle} data-message-reply-footer={!showSender && !!replyQuote && showReplyQuote || undefined} data-bubble-tail={!card && !msg.is_whisper && !groupedWithNext ? (msg.is_mine ? 'mine' : 'other') : undefined}
+            style={phone.selecting ? { ...bubbleStyle, userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'default' } : bubbleStyle} data-message-reply-footer={!showSender && !!replyQuote && showReplyQuote || undefined} data-bubble-tail={!card && !sticker && !msg.is_whisper && !groupedWithNext ? (msg.is_mine ? 'mine' : 'other') : undefined}
             {...bubbleMenuGestures(longPress, openMenuAt, phone.selecting)}
             onPointerDownCapture={(e) => setMenuLink(isDom(e.target, 'Element') ? e.target.closest<HTMLAnchorElement>('a[href]') : null)}
           >

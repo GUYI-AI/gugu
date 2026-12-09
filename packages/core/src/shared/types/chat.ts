@@ -122,6 +122,8 @@ export interface MessageItem {
   file_item_id?: string | null
   /** #7290 悄悄话的附件:不进群文件夹,直接指字节;能读这条消息的人才签得到链接。 */
   file_blob_id?: string | null
+  /** Presentation only, set explicitly by the attachment writer. Older rows have no marker. */
+  is_sticker?: boolean
   /** A file an agent handed its owner in the task timeline (an owner notification): it stays in that session's folder on
    * the session's machine and is read the way that session's timeline reads it. `session_id`: filled in by the host. */
   session_file?: { path: string; sha256: string; session_id?: string | null } | null
