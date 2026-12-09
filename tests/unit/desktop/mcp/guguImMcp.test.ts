@@ -4412,13 +4412,27 @@ describe('message_send whisper (#6835)', () => {
   })
 
   // 普通发送的非成员拒绝(#849,#2383 起由库判)对悄悄话照样生效 —— 这是所有发送的规矩,不是悄悄话另加的。
-  test('the ordinary non-member refusal still applies to a whisper', async () => {
+  test.each([
+    { code: 'GW001', message: 'whisper membership refusal without the recipient in its text', details: 'carol' },
+    { code: '23514', message: 'A whisper goes to a member of this chat: carol is not a member of 00000000-0000-4000-8000-000000000001' },
+  ])('whisper membership refusal ($code) names the recipient', async (error) => {
     const h = harness(['agent-1', 'alice'])
-    h.deps.restInsert = async () => { throw restWriteError('INSERT messages', 400, JSON.stringify({ code: '23514',
-      message: 'A whisper goes to a member of this chat: carol is not a member of 00000000-0000-4000-8000-000000000001' })) }
+    h.deps.restInsert = async () => { throw restWriteError('INSERT messages', 400, JSON.stringify(error)) }
     const r = await send(h, { whisper: true, to_user_ids: ['user:carol'] })
     expect(text(r)).toContain('Recipients are not members of chat 00000000-0000-4000-8000-000000000001: carol.')
     expect(h.calls.inserts).toHaveLength(0)
+  })
+
+  test('does not reuse the whisper hint for a different 23514 refusal', async () => {
+    const h = harness(['agent-1', 'alice'])
+    const message = 'New row violates an unrelated check'
+    h.deps.restInsert = async () => {
+      throw restWriteError('INSERT messages', 400, JSON.stringify({ code: '23514', message }))
+    }
+    const r = await send(h, { whisper: true, to_user_ids: ['user:carol'] })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toContain(message)
+    expect(text(r)).not.toContain('Recipients are not members')
   })
 
   // 悄悄话合不合法(正好一人、不是自己、本 chat 成员)由库的写入口判(gugu-supabase #84);
