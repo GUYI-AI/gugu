@@ -5,7 +5,6 @@ import { SessionKeyboardNavListener } from '@renderer/features/sidebar/session-k
 import { SESSION_NAV_FOCUS_REGION } from '@renderer/features/sidebar/session-navigation-focus';
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { AppKeyboardShortcuts } from '@renderer/lib/components/app-keyboard-shortcuts';
-import { BrowserAppShortcutEvents } from '@renderer/lib/components/browser-app-shortcut-events';
 import { useTheme } from '@renderer/lib/hooks/useTheme';
 import { useWorkspaceSlots } from '@renderer/lib/layout/navigation-provider';
 import { PageModalClose } from '@renderer/lib/components/titlebar/shell-titlebar';
@@ -61,7 +60,6 @@ export function Workspace() {
     <>
       {/* Always mounted: the registry decides which commands answer while the task page is hidden (whenSessionPageHidden). */}
       <AppKeyboardShortcuts />
-      <BrowserAppShortcutEvents />
       <KeyboardDispatcher />
       {/* behavior session-page「键盘导航」: same visibility gate as the other document-level binders —
           a hidden task frame must not answer arrow keys aimed at the chat tab. */}
