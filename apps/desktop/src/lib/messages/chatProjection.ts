@@ -45,13 +45,13 @@ import {
   shareRows,
   shareObject,
   splitKey,
-  splitMembershipId,
   type Cell,
   type EntityFamily,
   type EntityKey,
   type PlannerState,
   type ProjectionBatch,
   type ProjectionOperation,
+  type ReadFamily,
   type LineValue,
   type PreviewValue,
   aliasKey,
@@ -68,7 +68,7 @@ import { imSelectors, type AccountImRepository } from '../imRepository'
 import { readDisplayIdentities } from '../identityReadAdapter'
 import { identityFromRow, type DisplayIdentity, type Identity } from '../displayIdentity'
 import { rendererLogger } from '../log'
-import { chatDb, identityDb } from '../supabase'
+import { chatDb } from '../supabase'
 import { composerCardLine } from '../composerCardCopy'
 import { ingestMessages } from '../messageIngest'
 import { messageAccessWrites } from './messageAccessWrites'
@@ -98,7 +98,7 @@ const STORED_VALUE_STAMP = '0'
  */
 /** `alongside`: a value of another family the same response carried (my_list' conversation and my seat); it settles
  * in this wave as if read, so the same row is not read twice. */
-type FamilyReader = (ids: readonly string[], signal: AbortSignal, onExtraRead: (family?: 'reference' | 'membership', depth?: number) => void,
+type FamilyReader = (ids: readonly string[], signal: AbortSignal, onExtraRead: (family?: 'reference', depth?: number) => void,
   alongside: (family: EntityFamily, id: string, value: unknown) => void) => Promise<Map<string, unknown>>
 
 type ChatProjectionLedgerEntry = {
@@ -448,26 +448,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     }
   }
 
-  const readers: Record<EntityFamily, FamilyReader> = {
-    chat: async (ids, signal) => {
-      const { data, error } = await chatDb.from('chats')
-        .select('id, public_id, kind, status, name, avatar_url, created_at, next_message_seq, pinned_message_id, source_chat_id, source_message_id')
-        .in('id', [...ids]).abortSignal(readerSignal('list', signal))
-      if (error) throw new Error(error.message)
-      // @@@dm-peer-fixed — the table does not name a direct conversation's peer; the list read does, and a direct
-      // conversation's two seats never change, so the peer the cell already holds stays.
-      const peerOf = (id: string) => (cache.get(entityKey('chat', id))?.value as ChatValue | null | undefined)?.peer_user_id ?? null
-      const found = (data ?? []) as Array<Record<string, unknown> & { id: string }>
-      return indexBy(ids, found.map(row => ({ ...row, peer_user_id: peerOf(row.id) })), (row) => row.id)
-    },
-    membership: async (ids, signal, onExtraRead, alongside) => {
-      // Only my seat is a membership cell (others' seats are rosters, @@@roster-cell): it is read with its row.
-      const seats = new Map<string, unknown>()
-      const { lines } = await readListRows([...new Set(ids.map(id => splitMembershipId(id).chatId))], signal, onExtraRead,
-        (family, id, value) => family === 'membership' ? seats.set(id, value) : alongside(family, id, value))
-      for (const [id, line] of lines) alongside('line', id, line)
-      return indexExact(ids, seats)
-    },
+  const readers: Record<ReadFamily, FamilyReader> = {
     identity: async (ids, signal) => {
       // The by-id read (agent_changed, my own identity): the full row, so publication fills both cells (@@@profile-cell).
       const before = new Map(ids.map(id => [id, held?.identity(id)]))
@@ -487,16 +468,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // A room asked and not answered is not mine: my seat in it is gone too.
       for (const id of ids) if (!rooms.has(id)) alongside('membership', membershipId(id, viewerId), null)
       return indexExact(ids, rooms)
-    },
-    override: async (ids, signal) => {
-      const { data, error } = await identityDb.from('contact_overrides')
-        .select('target_kind, target_id, alias').eq('owner_user_id', viewerId).abortSignal(readerSignal('list', signal))
-      if (error) throw new Error(error.message)
-      const byId = new Map<string, unknown>()
-      for (const row of (data ?? []) as Array<{ target_kind: string; target_id: string; alias: string | null }>) {
-        byId.set(row.target_kind === 'group' ? `group/${row.target_id}` : row.target_id, { alias: row.alias })
-      }
-      return indexExact(ids, byId)
     },
   }
 
@@ -526,7 +497,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * 实体波循环:一波 = 这一轮的**全部批**并行取数(族间并行、同族的批之间也并行)。
    * 闭包深度 ≤ 1 ⇒ 最多两波实体读;超出预算即响亮失败,❌ 不循环补拉(那正是 #5394 的病)。
    * 返回这次花掉的发数 —— 数的是**真发出去的请求**(批数),不是族数:
-   * N=200 时 `chat` 一族是 2 发,账本写 1 就是把自己的代价瞒掉了(判据要能看见它)。
+   * N=400 时 `line` 一族是 2 发,账本写 1 就是把自己的代价瞒掉了(判据要能看见它)。
    * 引用说明那一发也记进 requests/reference 和 waves;没有引用的会话不多发、不多一波。
    *
    * 失败:把这一波在途的键退回脏位(`releaseWave`)、写一行失败账本、原样抛出。
@@ -578,14 +549,11 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     }
     for (;;) {
       if (guard++ > 3) failWith(new Error('chat projection did not settle within the bounded wave budget'))
-      const planned = planWave(planner, cursor)
+      const planned = planWave(planner, cursor, userId => chatsByUser.get(userId) ?? [])
       if (planned.groups.size === 0) break
       waves += 1
       // 这一波的在途键 —— 失败时要原样退回脏位,否则单飞表会把它们永久扣住。
-      const claimed: EntityKey[] = []
-      for (const [family, batches] of planned.groups) {
-        for (const batch of batches) for (const id of batch) claimed.push(entityKey(family, id))
-      }
+      const claimed = planned.claimed
       const issued = [...planned.groups.entries()].flatMap(([family, batches]) =>
         batches.map((batch) => [family, batch] as const))
       let extraDepth = 0
@@ -1338,12 +1306,6 @@ async function previewValues(
 }
 
 /** 请求过的键一律落位:读到 = 值,没读到 = null(tombstone,spec I3)。 */
-function indexBy<T>(ids: readonly string[], rows: readonly T[], id: (row: T) => string): Map<string, unknown> {
-  const byId = new Map<string, unknown>()
-  for (const row of rows) byId.set(id(row), row)
-  return indexExact(ids, byId)
-}
-
 function indexExact(ids: readonly string[], byId: Map<string, unknown>): Map<string, unknown> {
   return new Map([...ids].map((id) => [id, byId.get(id) ?? null]))
 }

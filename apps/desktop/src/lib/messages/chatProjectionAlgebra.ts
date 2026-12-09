@@ -33,24 +33,41 @@ const FAMILY_SET: ReadonlySet<string> = new Set(ENTITY_FAMILIES)
  * 所以只能在**规划期**就不越界。完整实测表、仪器与阳控读数在那个常量的注释里,
  * 合同在 spec 的「键空间」一节。
  *
- * 键**不进** URL 的族(`unread` 一发拿回全部、`override` 按 owner 一发取全)
- * 请求大小与键数无关 ⇒ 上界 ∞,分批只会把同一发打两遍。
  * ⇒ 一波的发数 = `Σ ⌈键/K_族⌉`,批间并行 ⇒ **仍是一波**;有界批只放大发数,不放大串行深度。
  */
-const FAMILY_BATCH_KEYS: Readonly<Record<EntityFamily, number>> = {
-  chat: IN_FILTER_CHUNK,
-  // My seat, read with its row by my_list (at most 200 conversations at once).
-  membership: 200,
+const FAMILY_BATCH_KEYS: Readonly<Record<ReadFamily, number>> = {
   identity: IN_FILTER_CHUNK,
   // my_list reads at most 200 conversations at once.
   line: 200,
-  override: Number.POSITIVE_INFINITY,
   // list_rosters reads at most 200 rooms by id.
   roster: 200,
 }
 
+/**
+ * @@@line-carries — the families that have a read of their own. A conversation, my seat in it and its aliases (the
+ * `chat`, `membership` and `override` cells) have none: the line read (my_list) answers them alongside the line, so a
+ * key of theirs is read as the lines it settles (`readAs`).
+ */
+export type ReadFamily = 'identity' | 'line' | 'roster'
+
+/**
+ * The keys whose read settles `key`. A contact's alias reaches the list only on our direct conversation's row: a
+ * contact I have no conversation with has nothing here to read (the contacts domain holds that alias).
+ */
+export function readAs(key: EntityKey, chatsOf: (userId: string) => Iterable<string>): EntityKey[] {
+  const { family, id } = splitKey(key)
+  switch (family) {
+    case 'chat': return [entityKey('line', id)]
+    case 'membership': return [entityKey('line', splitMembershipId(id).chatId)]
+    case 'override': return id.startsWith('group/')
+      ? [entityKey('line', id.slice('group/'.length))]
+      : [...chatsOf(id)].map(chatId => entityKey('line', chatId))
+    default: return [key]
+  }
+}
+
 /** 把一族这一轮的键切成有界批(批间并行)。键数为 0 时没有批 —— ❌ 不发空 `in()`。 */
-export function batchFamilyKeys(family: EntityFamily, ids: readonly string[]): string[][] {
+export function batchFamilyKeys(family: ReadFamily, ids: readonly string[]): string[][] {
   const limit = FAMILY_BATCH_KEYS[family]
   if (ids.length === 0) return []
   if (!(limit > 0)) throw new Error(`family ${family} has a non-positive batch limit`)
@@ -379,31 +396,35 @@ export function observeKeys(
  *
  * 分批放在这里(纯规划)而不是放在每个读函数里,是为了让「请求形状的上界」只有一个属主:
  * 调用方拿到的就已经是可以直接发的批,**没有一个可以忘记分批的入口**,账本也因此数得到真发数。
+ * A key of a family with no read of its own is read as its lines (@@@line-carries); `claimed` is every key this wave
+ * takes in flight, as named.
  */
 export function planWave(
   state: PlannerState,
   stamp: string,
-): { groups: Map<EntityFamily, string[][]>; next: PlannerState } {
+  chatsOf: (userId: string) => Iterable<string>,
+): { groups: Map<ReadFamily, string[][]>; claimed: EntityKey[]; next: PlannerState } {
   assertRevision(stamp, 'wave stamp')
-  const claimed = new Map<EntityFamily, string[]>()
+  const read = new Map<ReadFamily, Set<string>>()
+  const claimed: EntityKey[] = []
   const dirty = new Map(state.dirty)
   const inflight = new Map(state.inflight)
   for (const [key, needed] of state.dirty) {
     if (inflight.has(key)) continue
     if (compareStamp(stamp, needed) < 0) continue // 游标还没走到,这一发读不出它要的那次写入
-    const { family, id } = splitKey(key)
-    const bucket = claimed.get(family)
-    if (bucket) bucket.push(id)
-    else claimed.set(family, [id])
+    for (const readKey of readAs(key, chatsOf)) {
+      const { family, id } = splitKey(readKey)
+      const bucket = read.get(family as ReadFamily)
+      if (bucket) bucket.add(id)
+      else read.set(family as ReadFamily, new Set([id]))
+    }
+    claimed.push(key)
     dirty.delete(key)
     inflight.set(key, stamp)
   }
-  const groups = new Map<EntityFamily, string[][]>()
-  for (const [family, ids] of claimed) {
-    ids.sort()
-    groups.set(family, batchFamilyKeys(family, ids))
-  }
-  return { groups, next: { dirty, inflight } }
+  const groups = new Map<ReadFamily, string[][]>()
+  for (const [family, ids] of read) groups.set(family, batchFamilyKeys(family, [...ids].sort()))
+  return { groups, claimed, next: { dirty, inflight } }
 }
 
 /** 一波落地:从在途移除。仍留在脏位的键(落地期间又被命名)下一波再取。 */
@@ -418,7 +439,7 @@ export function settleWave(state: PlannerState, keys: Iterable<EntityKey>): Plan
  *
  * 这是 I1/I4 的失败支,不是重试:失败的一发**没有**产生任何值,所以那些键既不该留在缓存里冒充新鲜,
  * 也不该留在在途表里 —— 留在在途表里的键 `planWave` 永远不再规划它(单飞的定义),于是一次网络抖动
- * 会让那些键**再也读不到**,症状是一个再也不更新的角落(实测:冷启 `membership` 那一发失败之后,
+ * 会让那些键**再也读不到**,症状是一个再也不更新的角落(实测:冷启那一波失败之后,
  * 后续每次 wake 都规划出空波、`requests=0`,派发方把「什么都没做」当成功确认,列表就永久停在空态)。
  * 退回脏位之后,恢复由既有机制自己完成:下一次 wake 的 `planWave` 会重新把它们规划进去。
  */

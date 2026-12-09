@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import {
-  assemble, EMPTY_PLANNER, entityKey, membershipId, observe,
+  assemble, EMPTY_PLANNER, entityKey, membershipId, observe, planWave,
   type ChatValue, type EntityValue, type LineValue, type MembershipValue, type ProjectionCache, type ProjectionOperation,
 } from '@/lib/messages/chatProjectionAlgebra'
 
@@ -64,4 +64,19 @@ it.each([
   { name: 'constructor', change: {}, error: 'unknown account revision event: constructor' },
 ])('retains the exact rejection for $name', ({ name, change, error }) => {
   expect(() => keysFor(event(name, change))).toThrow(error)
+})
+
+// @@@line-carries — a conversation, my seat in it and its aliases have no read of their own: one my_list read of the
+// conversations they belong to settles them all.
+it('reads a conversation, my seat and its aliases as the lines they belong to, each conversation once', () => {
+  const dirty = new Map([
+    entityKey('chat', 'g-1'), entityKey('membership', membershipId('g-1', viewer)), entityKey('override', 'group/g-1'),
+    entityKey('override', 'peer'), entityKey('line', 'd-1'), entityKey('override', 'stranger'),
+    entityKey('identity', 'peer'),
+  ].map(key => [key, '1'] as const))
+  const planned = planWave({ dirty, inflight: new Map() }, '1', userId => userId === 'peer' ? ['d-1'] : [])
+  expect(Object.fromEntries(planned.groups)).toEqual({ line: [['d-1', 'g-1']], identity: [['peer']] })
+  // Every key named is in flight as named; my alias for someone I have no conversation with reads nothing here.
+  expect([...planned.claimed].sort()).toEqual([...dirty.keys()].sort())
+  expect([...planned.next.inflight.keys()].sort()).toEqual([...dirty.keys()].sort())
 })

@@ -78,7 +78,6 @@ beforeEach(() => {
   errorsByKey.clear()
   rowsByKey.set('active_members', [seat('g-1', VIEWER), seat('g-2', VIEWER), seat('d-1', VIEWER), seat('d-1', PEER)])
   rowsByKey.set('chats', [chatRow('g-1', 'group', '2026-11-01T00:00:00Z'), chatRow('g-2', 'group', '2026-11-02T00:00:00Z'), chatRow('d-1', 'dm', '2026-11-03T00:00:00Z')])
-  rowsByKey.set('contact_overrides', [{ target_kind: 'user', target_id: PEER, alias: 'Pal' }])
   // The list's own line for each conversation: its last message is what orders the list.
   rowsByKey.set('rpc:my_list', ([['g-1', '2026-11-01T00:00:00Z'], ['g-2', '2026-11-02T00:00:00Z'], ['d-1', '2026-11-03T00:00:00Z']] as const).map(([id, at]) => ({
     chat: chatRow(id, id === 'd-1' ? 'dm' : 'group', at), membership: seat(id, VIEWER), latest_seq: 1, head_seq: id === 'd-1' ? null : 1, first_unread: null, calls: 0, first_call: null,
@@ -147,11 +146,37 @@ describe('warm start adopts the stored list', () => {
     const stored = await storedList()
     const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
     await projection.hydrate('9', signal())
-    rowsByKey.set('contact_overrides', [{ target_kind: 'user', target_id: PEER, alias: 'Buddy' }])
+    // My alias for the peer reaches the list on our conversation's row (@@@line-carries): no table of aliases is read.
+    const lines = rowsByKey.get('rpc:my_list') as Array<{ chat: { id: string } }>
+    rowsByKey.set('rpc:my_list', lines.map(line => line.chat.id === 'd-1' ? { ...line, peer_alias: 'Buddy' } : line))
     const rows = await projection.advance([{ revision: '10', event: 'friendship_changed', chatId: null, entityId: PEER }], '10', signal())
     expect(rows!.find(row => row.id === 'd-1')).toMatchObject({ peer_user_id: PEER, peer_alias: 'Buddy' })
     expect(rows).toHaveLength(3)
     expect(wholeReads()).toBe(0)
+    expect(calls.map(call => call.key).filter(key => key === 'chats' || key === 'contact_overrides')).toEqual([])
+  })
+
+  it('my name for a group changing reads that one row of my list, and no table', async () => {
+    const stored = await storedList()
+    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
+    await projection.hydrate('9', signal())
+    calls.length = 0
+    const lines = rowsByKey.get('rpc:my_list') as Array<{ chat: { id: string } }>
+    rowsByKey.set('rpc:my_list', lines.map(line => line.chat.id === 'g-1' ? { ...line, alias: 'Team' } : line))
+    const rows = await projection.advance([{ revision: '10', event: 'chat_meta_changed', chatId: 'g-1', entityId: null }], '10', signal())
+    expect(rows!.find(row => row.id === 'g-1')?.alias).toBe('Team')
+    expect(calls.map(call => [call.key, call.ids])).toEqual([['rpc:my_list', ['g-1']]])
+  })
+
+  it('a contact I have no conversation with reads nothing for the list (the contacts domain holds that alias)', async () => {
+    const stored = await storedList()
+    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
+    await projection.hydrate('9', signal())
+    calls.length = 0
+    const rows = await projection.advance([{ revision: '10', event: 'friendship_changed', chatId: null, entityId: 'u-group-only' }], '10', signal())
+    // Nothing in the list changed: nothing is published, nothing read.
+    expect(rows).toBeNull()
+    expect(calls).toEqual([])
   })
 
   it('a stored person is still read when an operation names them', async () => {
@@ -257,7 +282,6 @@ describe('identity publication ordering', () => {
     const { createMemoryLocalSyncDb } = await import('../../../../apps/desktop/src/lib/localSyncDb')
     const { openImRepository, imSelectors, replaceChatRowsAndIdentities } = await import('../../../../apps/desktop/src/lib/imRepository')
     const { chatDisplayName } = await import('@gugu/core/shared/ui/chatModels')
-    rowsByKey.set('contact_overrides', [])
     const stored = await storedList()
     stored.rows = stored.rows.map(row => row.id === 'd-1' ? { ...row, peer_alias: null } : row)
     stored.identities = stored.identities.map(identity => identity.id === PEER

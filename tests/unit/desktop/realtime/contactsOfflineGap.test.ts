@@ -167,3 +167,19 @@ it('a contact group tombstone takes the group out, and nothing is read', async (
   expect(store?.groups.map(group => group.id)).toEqual(['tag-home'])
   expect(allReads()).toEqual(before)
 })
+
+// @@@line-carries — my alias for a friend I share only a group with (no direct conversation): the conversation list has no
+// row of theirs to carry it; the contacts domain holds it, written from the event (the @ mention list reads it there).
+it('an alias for a friend I have no conversation with is written from its event into my contacts, and nothing is read', async () => {
+  contactsServiceMock.getContacts.mockResolvedValue([{ id: 'friend-g', display_name: 'Gina', type: 'human', alias: null }])
+  identitiesById['friend-g'] = { id: 'friend-g', display_name: 'Gina', avatar: null, type: 'human' }
+  const coordinator = await online(async () => { throw new Error('unexpected whole read') })
+  expect(store?.contacts.find(contact => contact.id === 'friend-g')?.alias).toBeNull()
+  const before = allReads()
+
+  logged.set(1, { event: 'friendship_changed', payload: { change: 'alias', contact_user_id: 'friend-g', alias: 'G from the team' } })
+  await offlineWhile(coordinator, () => { head = 1 })
+
+  expect(store?.contacts.find(contact => contact.id === 'friend-g')?.alias).toBe('G from the team')
+  expect(allReads()).toEqual(before)
+})
