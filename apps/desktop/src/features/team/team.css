@@ -29,6 +29,8 @@
 
 /* Settings owns the sole navigation column; the credits card stays put and only the member card scrolls. */
 div.gg-settings-body[data-team-settings] { overflow: hidden; }
+.gg-pane[data-mobile] .gg-settings-body[data-team-settings] { padding: 0 0 env(safe-area-inset-bottom); }
+div.gg-settings-body[data-team-settings] > .gg-team-mobile { flex: 1; max-width: none; }
 div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-members { display: flex; flex-direction: column; min-height: 0; }
 .gg-team-members > .gg-settings-card { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -176,4 +178,207 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
   .gg-team-nav > div:last-child { margin-top: 24px; }
   .gg-team-toolbar { gap: 12px; }
   .gg-team-page { padding-inline: 16px; }
+}
+
+/* Team fourth-round frame and roster. Keep its spacing and tones local to this panel. */
+.gg-team-panel, .gg-team-mobile, .gg-team-phone-navigation {
+  --team-secondary: var(--text-secondary);
+  --team-blue: var(--live-fg);
+  --team-blue-wash: color-mix(in srgb, var(--live) 9%, var(--card));
+  --team-blue-border: color-mix(in srgb, var(--live) 24%, var(--card));
+  --team-working: var(--ok);
+  --team-waiting: var(--warn);
+  --team-idle: var(--faint-fg);
+}
+.gg-team-panel { background: var(--bg); }
+.gg-team-panel .gg-team-nav { width: 234px; padding: 16px 12px 24px 14px; }
+.gg-team-panel .gg-team-nav h2 { margin: 0 12px 16px; font-size: var(--font-title); }
+.gg-team-head-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-width: 0; }
+.gg-team-head-mark { display: grid; flex: 0 0 36px; height: 36px; place-items: center; border-radius: 50%;
+  background: var(--primary); color: var(--primary-fg); font-weight: var(--font-weight-semibold); }
+.gg-team-head-card > div { display: grid; min-width: 0; gap: 2px; }
+.gg-team-head-card strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--font-weight-semibold); }
+.gg-team-head-card small { color: var(--team-secondary); font-size: var(--font-caption); white-space: nowrap; }
+.gg-team-nav-group .gg-team-nav-label { margin: 12px 12px 4px; }
+.gg-team-nav .gg-team-nav-group button { height: 34px; min-height: 34px; }
+.gg-team-panel .gg-team-panel-heading { height: 78px; padding: 18px 26px 10px; }
+.gg-team-panel .gg-team-panel-heading h2 { font-size: var(--font-size-xl); }
+.gg-team-panel .gg-team-panel-heading [data-testid=page-modal-close] { background: transparent; }
+.gg-team-roster { padding-inline: 8px; }
+.gg-team-page .gg-team-roster-toolbar { display: flex; gap: 12px; min-height: 60px; padding: 8px 18px 10px; }
+.gg-team-roster-toolbar .gg-segtabs { flex: 0 0 auto; width: min(100%, 318px); gap: 1px; padding: 3px;
+  background: var(--muted); border-radius: var(--radius-control); }
+.gg-team-roster-toolbar .gg-segtab { height: 29px; font-size: var(--font-caption); }
+.gg-team-roster-toolbar .gg-segtab[data-selected] { background: var(--card); box-shadow: var(--shadow-lift); }
+.gg-team-roster-filters { display: flex; flex: 1; justify-content: flex-end; min-width: 0; gap: 8px; }
+.gg-team-roster-filters [data-slot=search-field] { min-width: 0; width: 100%; max-width: 280px; background: var(--muted); border-color: transparent; }
+.gg-team-roster-filters [data-slot=search-field]:focus-within { border-color: var(--border-strong); }
+.gg-team-roster-toolbar:not(:has(.gg-segtabs)) .gg-team-roster-filters { justify-content: flex-start; }
+.gg-team-filter-trigger { flex: 0 0 auto; min-width: 0; max-width: 146px; height: var(--control-h-lg); }
+.gg-team-filter-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-team-filter-inner { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.gg-team-filter-inner [data-slot=search-field] { min-width: 180px; }
+.gg-team-filter-options { display: flex; flex-direction: column; max-height: 280px; overflow: auto; overscroll-behavior: contain; }
+.gg-team-dept-option { display: flex; align-items: center; min-width: 0; }
+.gg-team-dept-option[data-depth="1"] { padding-inline-start: 12px; }
+.gg-team-dept-option[data-depth="2"] { padding-inline-start: 24px; }
+.gg-team-dept-option[data-depth="3"] { padding-inline-start: 36px; }
+.gg-team-dept-option[data-depth="4"] { padding-inline-start: 48px; }
+.gg-team-dept-option[data-depth="5"] { padding-inline-start: 60px; }
+.gg-team-dept-option[data-depth="6"] { padding-inline-start: 72px; }
+.gg-team-dept-option[data-depth="7"] { padding-inline-start: 84px; }
+.gg-team-dept-option .gg-team-dept-toggle { flex: 0 0 26px; padding: 0; min-height: 28px; }
+.gg-team-filter-check, .gg-team-filter-actions { display: flex; align-items: center; min-width: 0; }
+.gg-team-filter-check { flex: 1; }
+.gg-team-filter-check[data-inherited] { opacity: .62; }
+.gg-team-filter-check > button:nth-child(2), .gg-team-filter-choice { justify-content: flex-start; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gg-team-filter-check > button span, .gg-team-filter-choice span { overflow: hidden; text-overflow: ellipsis; }
+.gg-team-filter-choice[aria-pressed=true] { background: var(--selected); color: var(--fg); }
+.gg-team-filter-actions { justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border-color); padding-top: 6px; }
+.gg-team-filter-actions > span { margin-inline-end: auto; }
+.gg-team-filter-empty { margin: 12px 8px; color: var(--team-secondary, var(--text-secondary)); }
+.gg-team-roster .gg-team-bulk { margin: 2px 18px 8px; padding: 4px 8px; gap: 6px; flex-wrap: wrap;
+  border: 1px solid var(--team-blue-border); color: var(--team-blue); background: var(--team-blue-wash); border-radius: var(--radius-control); }
+.gg-team-roster .gg-team-bulk > * { flex: none; }
+.gg-team-roster .gg-team-bulk > button { color: inherit; }
+.gg-team-roster .gg-team-bulk .gg-team-clear-selection { margin-inline-start: auto; }
+.gg-team-roster .gg-team-checkbox[aria-checked=mixed] > span { background: var(--team-blue); border-color: var(--team-blue); color: var(--color-white); }
+.gg-team-roster .gg-team-table th, .gg-team-roster .gg-team-table td { padding: 8px 10px; border-bottom-color: color-mix(in srgb, var(--border-color) 75%, transparent); }
+.gg-team-roster .gg-team-table th { white-space: nowrap; font-size: var(--font-caption); }
+.gg-team-roster .gg-team-table th svg { vertical-align: middle; }
+.gg-team-roster .gg-team-table th .gg-team-checkbox { justify-content: center; }
+.gg-team-roster .gg-team-table :is(th,td):first-child { padding-inline-start: 16px; }
+.gg-team-roster .gg-team-table :is(th,td):last-child { padding-inline-end: 16px; }
+.gg-team-roster .gg-team-table .gg-team-select { width: 46px; padding-inline: 4px; }
+.gg-team-dept-column { width: 14%; }
+.gg-team-roster .gg-team-role-column { width: 12%; }
+.gg-team-agent-column { width: 19%; }
+.gg-team-roster .gg-team-usage-column { width: 25%; text-align: left; }
+.gg-team-state-column { width: 13%; }
+.gg-team-table[data-tab]:not([data-tab=active]) :is(th,td):first-child { width: 30%; }
+.gg-team-cell-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-team-roster .gg-team-person { gap: 9px; }
+.gg-team-roster .gg-team-person > div:last-child { min-width: 0; }
+.gg-team-roster .gg-team-person strong small { font-weight: var(--font-weight-regular); color: var(--text-secondary); }
+.gg-team-roster .gg-team-role { max-width: 100%; display: inline-block; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; border-radius: 4px; }
+.gg-team-role[data-role=superadmin] { background: var(--primary); color: var(--primary-fg); }
+.gg-team-roster .gg-team-member-usage { justify-content: flex-start; }
+.gg-team-roster .gg-team-member-usage > span { text-align: left; }
+.gg-team-roster .gg-team-member-usage > progress { width: min(38%, 96px); }
+.gg-team-agent-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gg-team-agent-cell small { color: var(--team-secondary); font-size: var(--font-caption); white-space: nowrap; }
+.gg-team-agent-cell b { min-width: 34px; font-variant-numeric: tabular-nums; }
+.gg-team-agent-cell .gg-team-agent-meter { width: min(100%, 96px); }
+.gg-team-agent-segments { display: block; height: 7px; width: 100%; border-radius: 3px; overflow: hidden; }
+.gg-team-agent-segments rect { stroke: var(--card); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.gg-team-agent-segments [data-state=working] { fill: var(--team-working); }
+.gg-team-agent-legend [data-state=working], .gg-team-group-agents [data-state=working] { background: var(--team-working); }
+.gg-team-agent-segments [data-state=waiting] { fill: var(--team-waiting); }
+.gg-team-agent-legend [data-state=waiting], .gg-team-group-agents [data-state=waiting] { background: var(--team-waiting); }
+.gg-team-agent-segments [data-state=idle] { fill: var(--team-idle); }
+.gg-team-agent-legend [data-state=idle], .gg-team-group-agents [data-state=idle] { background: var(--team-idle); }
+.gg-team-mail-icon { display: grid; width: 34px; height: 34px; flex-shrink: 0; place-items: center; border-radius: 50%; background: var(--muted); color: var(--team-secondary); }
+.gg-team-roster .gg-team-invite-row { background: var(--muted); }
+.gg-team-invite-row form { display: flex; align-items: center; gap: 10px; max-width: 560px; }
+.gg-team-invite-row form [data-slot=field] { flex: 1; min-width: 0; }
+.gg-team-invite-row input { width: 100%; border-color: transparent; background: transparent; }
+.gg-team-roster .gg-team-pagination { padding: 0 16px; justify-content: space-between; min-width: 0; }
+.gg-team-page-buttons { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.gg-team-page-buttons > button { padding-inline: 7px; min-width: 28px; font-size: var(--font-caption); }
+.gg-team-page-jump label { display: flex; align-items: center; gap: 6px; margin-inline-start: 8px; white-space: nowrap; }
+.gg-team-page-jump input { width: 48px; padding: 2px 6px; height: var(--control-h-sm); border: 1px solid var(--border-color);
+  border-radius: var(--radius-control); color: var(--fg); background: var(--input-bg); }
+.gg-team-roster-empty { display: grid; min-height: 60%; place-items: center; padding: 16px; }
+.gg-team-roster-empty > div { padding: 20px 36px; border-radius: var(--radius-surface); background: var(--muted); }
+.gg-team-roster .gg-team-error, .gg-team-roster .gg-team-status { padding-inline: 18px; }
+.gg-team-roster-drawer { width: min(436px, 100%); top: -78px; padding: 20px 24px; }
+.gg-team-roster-drawer > header { justify-content: flex-start; }
+.gg-team-roster-drawer > header > div { flex: 1; min-width: 0; }
+.gg-team-roster-drawer > header span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-caption); color: var(--team-secondary); }
+.gg-team-roster-drawer [data-testid=page-modal-close] { background: transparent; }
+.gg-team-roster-drawer > header h3 { white-space: nowrap; }
+.gg-team-drawer-credit { padding: 4px 12px 20px; }
+.gg-team-drawer-credit > span { font-size: var(--font-caption); color: var(--team-secondary); }
+.gg-team-drawer-credit .gg-team-drawer-cap-stop { color: var(--danger-fg); }
+.gg-team-drawer-cap-line { display: flex; align-items: baseline; gap: 7px; font-variant-numeric: tabular-nums; }
+.gg-team-drawer-cap-line > strong { font-size: var(--font-size-xl); }
+.gg-team-drawer-credit progress { display: block; width: 100%; height: 5px; margin-block: 5px; }
+.gg-team-drawer-credit progress::-webkit-progress-bar { background: var(--muted); border-radius: 2px; }
+.gg-team-drawer-credit progress::-webkit-progress-value { background: var(--fg); border-radius: 2px; }
+.gg-team-inline-cap[data-panel] { flex: 1; }
+.gg-team-inline-cap[data-panel] .gg-team-value-row { padding: 0; border: 0; }
+.gg-team-inline-cap[data-panel] .gg-team-value-row button { padding-inline: 4px; }
+.gg-team-cap-fields { display: flex; flex-direction: column; gap: 12px; }
+.gg-team-cap-fields[data-panel] .gg-team-checkbox-label { order: 1; }
+.gg-team-member-agents { margin-block: 22px; }
+.gg-team-member-agents h4, .gg-team-member-agents h5 { font-weight: var(--font-weight-semibold); }
+.gg-team-member-agents > p { margin: 16px 0 8px; }
+.gg-team-member-agents > p strong { font-size: var(--font-size-xl); }
+.gg-team-agent-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px 16px; font-size: var(--font-caption); color: var(--team-secondary); }
+.gg-team-agent-legend i, .gg-team-group-agents i { display: inline-block; width: 6px; height: 6px; margin-inline-end: 4px; border-radius: 50%; vertical-align: middle; }
+.gg-team-group-row { border-bottom: 1px solid var(--border-color); }
+.gg-team-group-row > :is(button, div):first-child { display: flex; width: 100%; align-items: center; justify-content: flex-start; gap: 7px; padding: 9px 2px; }
+.gg-team-group-row > :is(button, div) > strong { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gg-team-group-row > :is(button, div) > span { white-space: nowrap; flex: 1; text-align: left; color: var(--team-secondary); font-size: var(--font-caption); }
+.gg-team-group-row > :is(button, div) > .gg-team-agent-meter { width: min(33%, 110px); }
+.gg-team-group-row button[aria-expanded=true] > svg { transform: rotate(90deg); }
+.gg-team-group-agents { display: grid; gap: 4px; margin: 0; padding: 4px 4px 8px 18px; list-style: none; }
+.gg-team-group-agents li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gg-team-group-agents li strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gg-team-group-agents li span { white-space: nowrap; color: var(--team-secondary); font-size: var(--font-caption); }
+.gg-team-group-list .gg-team-pagination { padding: 0; flex-wrap: wrap; min-height: 44px; }
+
+.gg-team-mobile { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; position: relative; overflow: hidden; background: var(--card); }
+.gg-team-mobile .gg-team-head-card { padding: 8px 16px; background: var(--bg); }
+.gg-team-phone-title, .gg-team-phone-filter > header, .gg-team-phone-navigation > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px; }
+.gg-team-phone-title h2 { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); }
+.gg-team-phone-filter h3, .gg-team-phone-navigation h3 { font-size: var(--font-title); font-weight: var(--font-weight-semibold); }
+.gg-team-phone-navigation { padding: 10px 0 16px; }
+.gg-team-phone-navigation .gg-team-nav-group { padding-bottom: 4px; }
+.gg-team-phone-navigation .gg-team-nav-group button { width: 100%; justify-content: flex-start; min-height: 44px; gap: 10px; }
+.gg-team-phone-navigation .gg-team-nav-group button[aria-current=page] { color: var(--team-blue); background: var(--team-blue-wash); }
+.gg-team-phone-filter { padding: 10px 8px 16px; }
+.gg-team-phone-filter .gg-team-filter-options { max-height: min(46dvh, 320px); }
+.gg-team-roster[data-phone] { padding-inline: 0; }
+.gg-team-roster[data-phone] .gg-team-roster-toolbar { flex-direction: column; align-items: stretch; gap: 6px; padding: 0 12px 7px; }
+.gg-team-roster[data-phone] .gg-team-roster-toolbar .gg-segtabs { width: 100%; }
+.gg-team-roster[data-phone] .gg-team-roster-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; justify-content: start; }
+.gg-team-roster[data-phone] [data-slot=search-field] { grid-column: 1 / -1; max-width: none; }
+.gg-team-roster[data-phone] .gg-team-filter-trigger { max-width: none; }
+.gg-team-roster[data-phone] .gg-team-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.gg-team-roster[data-phone] .gg-team-table tr { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 4px 12px; border-bottom: 1px solid var(--border-color); }
+.gg-team-roster[data-phone] .gg-team-table td { min-width: 0; width: auto; height: auto; padding: 0; border: 0; }
+.gg-team-roster[data-phone] .gg-team-table .gg-team-select { flex: none; }
+.gg-team-roster[data-phone] .gg-team-table .gg-team-select [role=checkbox] { min-width: 32px; }
+.gg-team-roster[data-phone] .gg-team-table .gg-team-person { min-width: 0; }
+.gg-team-roster[data-phone] .gg-team-table tr:has(.gg-team-person) td:not([class]) { flex: 1; }
+.gg-team-roster[data-phone] .gg-team-table :is(.gg-team-dept-column,.gg-team-role-column) { display: none; }
+.gg-team-roster[data-phone] .gg-team-table tr:has(.gg-team-usage-column) .gg-team-agent-column { display: none; }
+.gg-team-roster[data-phone] .gg-team-agent-cell { gap: 2px; flex-direction: column; text-align: right; }
+.gg-team-roster[data-phone] .gg-team-agent-cell .gg-team-agent-meter { width: 54px; }
+.gg-team-roster[data-phone] .gg-team-member-usage { flex-direction: column-reverse; align-items: flex-end; gap: 4px; }
+.gg-team-roster[data-phone] .gg-team-member-usage > progress { width: min(100%, 68px); }
+.gg-team-roster[data-phone] .gg-team-invite-row td, .gg-team-roster[data-phone] .gg-team-invite-row form { width: 100%; }
+.gg-team-roster[data-phone] .gg-team-invite-row form > button { font-size: var(--font-caption); padding-inline: 4px; }
+.gg-team-roster[data-phone] .gg-team-bulk { margin-inline: 12px; padding: 2px 4px; gap: 2px; }
+.gg-team-roster[data-phone] .gg-team-bulk > button { font-size: var(--font-caption); padding-inline: 5px; }
+.gg-team-roster[data-phone] .gg-team-pagination { padding-inline: 8px; gap: 4px; flex-wrap: wrap; }
+.gg-team-roster[data-phone] .gg-team-pagination .gg-team-page-buttons { flex-wrap: wrap; justify-content: flex-end; }
+.gg-team-roster[data-phone] .gg-team-pagination .gg-team-page-buttons > button { padding-inline: 5px; min-width: 24px; }
+.gg-team-roster[data-phone] .gg-team-roster-drawer { top: 0; padding: 14px 12px; }
+.gg-team-mobile .gg-team-drawer { top: 0; }
+.gg-team-mobile .gg-team-credit-summary { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.gg-team-mobile .gg-team-usage-scroll { padding-inline: 12px; }
+.gg-team-mobile .gg-team-usage-scroll .na-stat { padding-inline: 4px; }
+@media (max-width: 1100px) {
+  .gg-team-panel .gg-team-nav { width: 70px; padding: 13px 7px; }
+  .gg-team-nav .gg-team-head-card { justify-content: center; padding: 0 0 8px; }
+  .gg-team-nav .gg-team-head-card > div { display: none; }
+  .gg-team-roster .gg-team-roster-toolbar { gap: 8px; }
+  .gg-team-roster-toolbar .gg-segtabs { width: min(42%, 278px); }
+  .gg-team-roster .gg-team-table :is(th,td) { padding-inline: 6px; }
+}
+@media (max-width: 719px) {
+  .gg-team-dialog.gg-team-roster-cap-dialog { width: 100%; max-height: calc(100dvh - 24px); border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; }
+  .gg-team-dialog-viewport:has(.gg-team-roster-cap-dialog) { align-items: flex-end; padding: 0; }
 }

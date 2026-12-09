@@ -3,6 +3,7 @@ import { createContext, useContext, type ReactNode, type RefObject } from 'react
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
+import { useBackLayer } from '@/components/ui/sheetStack'
 import { IconButton } from '@/components/ui/IconButton'
 import { PaneEmptyState } from '@/components/ui/PaneEmptyState'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
@@ -28,11 +29,12 @@ export function TeamReadingState({ reading }: { reading: Reading<unknown> }) {
   </div>
 }
 
-export function TeamDialog({ title, children, actions, onClose, initialFocus }: { title: string; children: ReactNode; actions?: ReactNode; onClose: () => void; initialFocus?: RefObject<HTMLElement | null> }) {
+export function TeamDialog({ title, children, actions, onClose, initialFocus, className }: { title: string; children: ReactNode; actions?: ReactNode; onClose: () => void; initialFocus?: RefObject<HTMLElement | null>; className?: string }) {
   const { t } = useTranslation('team')
   const panel = useContext(TeamPanelStyle)
+  useBackLayer(onClose)
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose() }}>
-    <Dialog.Portal><Dialog.Backdrop className="gg-team-dialog-backdrop" /><Dialog.Viewport className="gg-team-dialog-viewport"><Dialog.Popup className={`gg-team-dialog${panel ? ' gg-team-glass' : ''}`} initialFocus={initialFocus}>
+    <Dialog.Portal><Dialog.Backdrop className="gg-team-dialog-backdrop" /><Dialog.Viewport className="gg-team-dialog-viewport"><Dialog.Popup className={`gg-team-dialog${panel ? ' gg-team-glass' : ''}${className ? ' ' + className : ''}`} initialFocus={initialFocus}>
       <UiPortalContainerProvider zIndex="var(--z-settings-modal)">
       <div className="gg-team-dialog-heading"><Dialog.Title>{title}</Dialog.Title>
         <IconButton aria-label={t('close')} onClick={onClose}><X size={18} /></IconButton>

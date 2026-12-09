@@ -2,6 +2,7 @@ import { readTeamTopupQuote, readTeamTopupOrder } from '../../../shared/team-top
 import type { Session } from '@supabase/supabase-js'
 import { TeamApiError, teamStopReason } from './errors'
 import * as read from './readers'
+import { createTeamOrgApi, type TeamOrgRpc } from './organization'
 import type { TeamApi, TeamChoice, TeamRevocation, TeamSignInResult } from './types'
 import { captureInvitationFailure, readInvitation } from './invitation-receipt'
 
@@ -59,7 +60,7 @@ function revocation(value: unknown, operationId?: string, requireChecks = false)
 }
 
 /** HTTP and test transports share one strict contract reader. No successful-empty error fallback. */
-export function createTeamApi(transport: TeamTransport): TeamApi {
+export function createTeamApi(transport: TeamTransport, rpc?: TeamOrgRpc): TeamApi {
   async function call(request: TeamRequest, captureFailure?: (error: TeamApiError, data: unknown) => void): Promise<unknown> {
     const response = read.object(await transport(request), 'response')
     if (response.ok !== true) {
@@ -79,6 +80,7 @@ export function createTeamApi(transport: TeamTransport): TeamApi {
   const billing = (action: string, body?: Record<string, unknown>, method: 'GET' | 'POST' = 'GET', signal?: AbortSignal) =>
     call({ endpoint: 'team-billing', action, method, body, signal })
   return {
+    ...createTeamOrgApi(rpc),
     async topupQuote(input, signal) {
       const value = await billing('quote', { team_id: input.teamId, credits: String(input.credits),
         ...(input.couponCode ? { coupon_code: input.couponCode } : {}) }, 'POST', signal)
@@ -159,8 +161,18 @@ export function createTeamApi(transport: TeamTransport): TeamApi {
     },
     async myUsage(input, signal) { return read.myUsage(await billing('my_usage', input, 'GET', signal)) },
     async summary(signal) { return read.summary(await billing('summary', undefined, 'GET', signal)) },
-    async directorySummary(input, signal) { return read.directorySummary(await billing('directory', input, 'GET', signal)) },
+    async directorySummary(input, signal, viewer) { return read.directorySummary(await billing('directory', input, 'GET', signal), viewer) },
+    async memberUsageBatch(member_ids, signal) {
+      if (!member_ids.length || member_ids.length > 100 || new Set(member_ids).size !== member_ids.length) throw new TeamApiError('invalid_request')
+      return read.memberUsageBatch(await billing('member_usage_batch', { member_ids }, 'POST', signal), member_ids)
+    },
     async topupOrders(input, signal) { return read.topupOrders(await billing('orders', input, 'GET', signal)) },
+    async setCapsFiltered(change, idempotency_key) {
+      if (!Number.isSafeInteger(change.expected_count) || change.expected_count < 1) throw new TeamApiError('invalid_request')
+      const row = read.object(await billing('set_caps_filtered', { ...change, idempotency_key }, 'POST'), 'set_caps_filtered')
+      if (row.selected_count !== change.expected_count) throw new TeamApiError('invalid_response')
+      return { team_id: read.text(row.team_id, 'team_id'), selected_count: change.expected_count }
+    },
     async setCaps(members, idempotency_key) {
       if (!members.length || new Set(members.map(member => member.member_id)).size !== members.length) throw new TeamApiError('invalid_request')
       const row = read.object(await billing('set_caps', { members, idempotency_key }, 'POST'), 'set_caps')

@@ -1,8 +1,9 @@
-import { replica, valueOf } from '@/lib/replica'
+import { readSignal, replica } from '@/lib/replica'
 import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-topup'
-import { TeamApiError } from './errors'
+import { TeamApiError, TeamResponseError } from './errors'
 import { teamApi } from './runtime'
-import type { CurrentTeamContext, TeamMemberState, TeamProfile } from './types'
+import type { CurrentTeamContext, TeamMemberState, TeamProfile, TeamRole } from './types'
+import type { BirthGroup, RosterQuery } from './organization'
 
 /** Every team read: a change the team makes (a member, a cap, a top-up) reads them all again (`refreshTag(TEAM)`). */
 export const TEAM = 'team'
@@ -27,46 +28,68 @@ export const teamSession = replica({
   refreshEvery: 30_000,
 })
 
-/** One page of the team directory with its usage (the settings page), for a search; page by cursor (null = the first). */
+function sameTeam<T extends { team_id: string }>(value: T, teamId: string): T {
+  if (value.team_id !== teamId) throw new TeamApiError('team_identity_required')
+  return value
+}
+
+/** The account menu can still read the pool while an ordinary peer's financial fields are redacted. */
 export const teamDirectoryPage = replica({
-  name: 'teamDirectoryPage',
-  scope: 'account',
-  tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, _role: string, search: string, cursor: string | null) => {
-    const page = await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 50 })
-    if (page.team_id !== teamId) throw new TeamApiError('team_identity_required')
-    return page
-  },
+  name: 'teamDirectoryPage', scope: 'account', tags: [TEAM],
+  read: async (_owner, teamId: string, _revision: number, role: TeamRole, memberId: string) =>
+    sameTeam(await teamApi.directorySummary({ limit: 1 }, readSignal(), { role, memberId }), teamId),
   refreshEvery: 30_000,
 })
 
-/**
- * One page of the team's members in one state; page by cursor (null = the first). It has no timer of its own: the team
- * page reads it again when its tab is chosen, after a change made here (`refreshTag(TEAM)`), and whenever the directory's
- * own periodic read brings a changed roster (`followDirectory`).
- */
+/** Seat directory for the existing disable/handoff workflow. */
 export const teamMembersPage = replica({
-  name: 'teamMembersPage',
-  scope: 'account',
-  tags: [TEAM],
+  name: 'teamMembersPage', scope: 'account', tags: [TEAM],
   read: (_owner, _teamId: string, state: Exclude<TeamMemberState, 'provisioning'>, cursor: string | null) =>
     teamApi.members({ state, cursor: cursor ?? undefined, limit: 50 }),
 })
 
-/** Panel pagination shares the same validated adapters but asks for exactly ten rows, never synthetic offsets. */
+/** The existing credits page keeps its billing-only directory; organization paging does not join it by position. */
 export const teamPanelDirectoryPage = replica({
   name: 'teamPanelDirectoryPage', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, _role: string, search: string, cursor: string | null) => {
-    const page = await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 10 })
-    if (page.team_id !== teamId) throw new TeamApiError('team_identity_required')
-    return page
-  }, refreshEvery: 30_000,
+  read: async (_owner, teamId: string, _revision: number, role: TeamRole, memberId: string, search: string, cursor: string | null) => {
+    const page = sameTeam(await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 10 },
+      readSignal(), { role, memberId }), teamId)
+    const members = page.members.map(member => {
+      if (!('used_credits' in member)) throw new TeamResponseError('usage_access')
+      return member
+    })
+    return { ...page, members }
+  },
+  keep: 60_000, refreshEvery: 30_000,
 })
-export const teamPanelMembersPage = replica({
-  name: 'teamPanelMembersPage', scope: 'account', tags: [TEAM],
-  read: (_owner, _teamId: string, state: Exclude<TeamMemberState, 'provisioning'>, cursor: string | null) =>
-    teamApi.members({ state, cursor: cursor ?? undefined, limit: 10 }),
-  refreshEvery: 30_000,
+
+export const teamRosterPage = replica({
+  name: 'teamRosterPage', scope: 'account', tags: [TEAM],
+  read: async (_owner, teamId: string, _revision: number, input: RosterQuery) =>
+    sameTeam(await teamApi.roster(input, readSignal()), teamId),
+  keep: 60_000, refreshEvery: 30_000,
+})
+export const teamDepartments = replica({
+  name: 'teamDepartments', scope: 'account', tags: [TEAM],
+  read: async (_owner, teamId: string, _revision: number) => sameTeam(await teamApi.departments(readSignal()), teamId),
+})
+export const teamSeatUsage = replica({
+  name: 'teamSeatUsage', scope: 'account', tags: [TEAM],
+  read: async (_owner, teamId: string, _revision: number, _role: TeamRole, seatIds: string[]) =>
+    sameTeam(await teamApi.memberUsageBatch(seatIds, readSignal()), teamId),
+  keep: 60_000, refreshEvery: 30_000,
+})
+export const teamBirthGroups = replica({
+  name: 'teamBirthGroups', scope: 'account', tags: [TEAM],
+  read: async (_owner, teamId: string, _revision: number, memberId: string, page: number, archived: boolean) =>
+    sameTeam(await teamApi.memberBirthGroups(memberId, page, archived, readSignal()), teamId),
+  keep: 60_000,
+})
+export const teamBirthGroupAgents = replica({
+  name: 'teamBirthGroupAgents', scope: 'account', tags: [TEAM],
+  read: async (_owner, teamId: string, _revision: number, memberId: string, group: BirthGroup) =>
+    sameTeam(await teamApi.memberGroupAgents(memberId, group, readSignal()), teamId),
+  keep: 60_000,
 })
 
 /** One page of the member's own usage this period; page by cursor (null = the first). */
@@ -107,17 +130,3 @@ export const teamTopupOrder = replica({
   },
   refreshEvery: (value) => (value?.status && value.status !== 'pending' ? false : 3000),
 })
-
-/**
- * The member-state pages follow the directory's periodic read instead of keeping a timer: when a directory read brings a
- * different roster (a seat accepted, disabled or restored elsewhere), they are read again. Returns its stop.
- */
-export function followDirectory(teamId: string): () => void {
-  const seen = new Map(teamDirectoryPage.entries(teamId).map(entry => [JSON.stringify(entry.args), valueOf(entry.reading)]))
-  return teamDirectoryPage.subscribe([teamId], entry => {
-    const key = JSON.stringify(entry.args), value = valueOf(entry.reading)
-    if (value === undefined || seen.get(key) === value) return
-    const known = seen.has(key); seen.set(key, value)
-    if (known) void teamMembersPage.refresh(teamId)
-  })
-}

@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
+import type { RosterFilter, TeamOrgApi } from './organization'
 import type { CreditDecimal } from '@gugu/core/billing/creditAmount'
 
 /** Wire names follow team-edition-v1.md. Team money never uses a personal wallet. */
@@ -99,19 +100,23 @@ export interface TeamBillingSummary {
   members: TeamMemberUsage[]
   revision: number
 }
-export interface TeamDirectoryUsageMember extends TeamDirectoryMember {
+export interface TeamDirectorySeat extends TeamDirectoryMember {
   gugu_number: number | null
   id: string
   revision: number
   membership_revision: number
   /** Absent for ordinary members; never reconstructed from an Auth alias. */
   email?: string
+}
+export interface TeamDirectoryUsageMember extends TeamDirectorySeat {
   used_credits: CreditDecimal
   cap_credits: CreditDecimal | null
   cap_revision: number
   stop_reason: TeamStopReason | null
 }
-export interface TeamDirectorySummary extends TeamPageResult<TeamDirectoryUsageMember> {
+export interface TeamDirectoryRedactedMember extends TeamDirectorySeat { usage_access: 'redacted' }
+export type TeamDirectoryViewer = { role: TeamRole; memberId: string }
+export interface TeamDirectorySummary extends TeamPageResult<TeamDirectoryUsageMember | TeamDirectoryRedactedMember> {
   team_id: string
   team_name: string
   total_count: number
@@ -129,6 +134,7 @@ export interface TeamTopupRecord {
   status: 'paid' | 'refunded' | 'partially_refunded'
 }
 export interface TeamCapChange { member_id: string; cap_credits: CreditDecimal | null; expected_revision: number }
+export interface TeamFilteredCapChange { filter: RosterFilter; expected_count: number; cap_credits: CreditDecimal | null }
 export interface TeamCapResult {
   member_id: string
   cap_credits: CreditDecimal | null
@@ -149,7 +155,7 @@ export interface TeamDisableResult {
 }
 
 /** Injectable at feature boundaries for component tests; production uses the HTTP adapter. */
-export interface TeamApi {
+export interface TeamApi extends TeamOrgApi {
   topupQuote(input: { teamId: string; credits: number; couponCode?: string }, signal?: AbortSignal): Promise<import('../../../shared/team-topup').TeamTopupQuote>
   topupOrder(teamId: string, id: string, signal?: AbortSignal): Promise<import('../../../shared/team-topup').TeamTopupOrder>
   context(signal?: AbortSignal): Promise<CurrentAccountContext>
@@ -176,8 +182,10 @@ export interface TeamApi {
   confirmEmailChange(challenge_id: string, code: string, idempotency_key: string): Promise<{ state: 'changed'; requires_sign_in: true }>
   myUsage(input?: { cursor?: string; limit?: number }, signal?: AbortSignal): Promise<MyTeamUsage>
   summary(signal?: AbortSignal): Promise<TeamBillingSummary>
-  directorySummary(input?: { query?: string; cursor?: string; limit?: number }, signal?: AbortSignal): Promise<TeamDirectorySummary>
+  directorySummary(input?: { query?: string; cursor?: string; limit?: number }, signal?: AbortSignal, viewer?: TeamDirectoryViewer): Promise<TeamDirectorySummary>
+  setCapsFiltered(change: TeamFilteredCapChange, idempotency_key: string): Promise<{ team_id: string; selected_count: number }>
   setCaps(members: TeamCapChange[], idempotency_key: string): Promise<{ members: TeamCapResult[] }>
   /** Administrators' top-up history: orders whose money arrived, newest first. */
+  memberUsageBatch(memberIds: string[], signal?: AbortSignal): Promise<{ team_id: string; members: TeamMemberUsage[] }>
   topupOrders(input?: { cursor?: string; limit?: number }, signal?: AbortSignal): Promise<{ orders: TeamTopupRecord[]; next_cursor: string | null }>
 }

@@ -31,6 +31,46 @@ describe('team HTTP contract boundary', () => {
     ]) expect(() => directorySummary({ ...data, ...changed })).toThrow()
     expect(directorySummary({ ...data, members: [], matching_count: 0, next_cursor: null }).members).toEqual([])
   })
+  it('accepts ordinary peer redaction without fabricated money, and keeps S/A strict', async () => {
+    const raw = await mockTeamApi().directorySummary()
+    const own = raw.members[0], peer = raw.members[1]
+    if (!('used_credits' in peer)) throw new Error('legacy fixture must contain financial keys')
+    const { used_credits, cap_credits, cap_revision, stop_reason, ...peerIdentity } = peer
+    const fixture = { ...raw, members: [{ ...own, usage_access: 'self' }, { ...peerIdentity, usage_access: 'redacted' }] }
+    const viewer = { role: 'member' as const, memberId: own.id }
+    expect(directorySummary(fixture, viewer).members[1]).toEqual({ ...peerIdentity, usage_access: 'redacted' })
+    expect(directorySummary(raw, viewer).members[1]).toEqual({ ...peerIdentity, usage_access: 'redacted' })
+    expect(directorySummary(fixture, viewer).members[0]).toHaveProperty('cap_revision', 17)
+    expect(() => directorySummary(fixture, { role: 'admin', memberId: own.id })).toThrow()
+    expect(() => directorySummary({ ...fixture, members: [{ ...peerIdentity, used_credits, cap_credits, cap_revision, stop_reason, usage_access: 'redacted' }] }, viewer)).toThrow()
+  })
+
+  it('posts one bounded billing read, matching seats by ID and rejecting missing or extra seats', async () => {
+    const fixture = mockTeamApi('admin'), scope = (await fixture.myUsage()).scope
+    const a = { member_id: 'a', cap_credits: '200', used_credits: '126', cap_revision: 19, scope }
+    const b = { member_id: 'b', cap_credits: null, used_credits: '0', cap_revision: 5, scope }
+    const data = { version: 1, team_id: 'team-ming', scope, unit: { version: 2, currency: 'CNY', face_value: 1 }, members: [b, a] }
+    const transport = vi.fn(async (_request: TeamRequest) => ({ ok: true, data }))
+    const api = createTeamApi(transport)
+    expect(await api.memberUsageBatch(['a', 'b'])).toEqual({ team_id: 'team-ming', members: [b, a] })
+    expect(transport).toHaveBeenCalledWith(expect.objectContaining({ action: 'member_usage_batch', method: 'POST', body: { member_ids: ['a', 'b'] } }))
+    await expect(api.memberUsageBatch(['a', 'z'])).rejects.toThrow()
+    await expect(api.memberUsageBatch(['a', 'a'])).rejects.toMatchObject({ code: 'invalid_request' })
+    await expect(api.memberUsageBatch(Array.from({ length: 101 }, (_, index) => String(index)))).rejects.toMatchObject({ code: 'invalid_request' })
+    expect(transport).toHaveBeenCalledTimes(2)
+  })
+
+  it('posts only filtered-cap intent, no IDs or invented revisions, and rejects partial receipts', async () => {
+    const result = { team_id: 'team-ming', selected_count: 125 }
+    const transport = vi.fn(async (_request: TeamRequest) => ({ ok: true, data: result }))
+    const api = createTeamApi(transport), change = { filter: { unit_ids: ['a'], roles: ['member' as const] }, expected_count: 125, cap_credits: cd('150.25') }
+    expect(await api.setCapsFiltered(change, 'once')).toEqual(result)
+    expect(transport).toHaveBeenCalledWith(expect.objectContaining({ endpoint: 'team-billing', method: 'POST', action: 'set_caps_filtered',
+      body: { ...change, idempotency_key: 'once' } }))
+    result.selected_count = 124
+    await expect(api.setCapsFiltered(change, 'once')).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
   it('accepts unprovisioned pending rows but never treats their membership ID as an Auth principal', () => {
     const person = { id: 'pending-membership', identity_id: null, name: '待加入成员', email: 'pending@example.test', role: 'member', revision: 0 }
     expect(members({ members: [{ ...person, state: 'provisioning' }], next_cursor: null }).members[0].identity_id).toBeNull()
@@ -101,5 +141,34 @@ describe('team HTTP contract boundary', () => {
   it.each(['2026-11-15T13:00:00+08:00', '2026-11-15T05:00:00', '2026-11-15T25:00:00+00:00'])('rejects non-UTC or invalid usage timestamp %s', async occurred_at => {
     const usage = await mockTeamApi().myUsage()
     expect(() => myUsage({ ...usage, records: [{ ...usage.records[0], occurred_at }] })).toThrow()
+  })
+})
+
+describe('team organization RPC adapters', () => {
+  const base = { version: 1, team_id: 'team-ming', organization_revision: 2, tab: 'active',
+    tab_counts: { active: 10_236, pending: 15, disabled: 10 }, page: 1024, page_size: 10, total_count: 10_236, total_is_estimate: false, has_next: false }
+  const seat = { id: 'seat', identity_id: 'person', role: 'member', revision: 19, email: 'person@example.test', name: '林晓',
+    avatar: null, gugu_number: 1234, unit_id: 'unit-a', agent_counts: { agent_count: 1, working: 0, waiting: 1, idle: 0 } }
+  it('requests the exact read shape and strips peer email for ordinary members', async () => {
+    const rows = Array.from({ length: 6 }, (_, n) => ({ ...seat, id: String(n) }))
+    const rpc = vi.fn(async () => ({ ...base, rows }))
+    const api = createTeamApi(async () => undefined, rpc)
+    const result = await api.roster({ tab: 'active', viewer: 'member', page: 1024, pageSize: 10,
+      filter: { unit_ids: ['unit-a', 'unit-b'], include_unassigned: true, roles: ['member'], query: '林' } })
+    expect(rpc).toHaveBeenCalledWith('team_org_members_page', { p_tab: 'active', p_unit_ids: ['unit-a', 'unit-b'],
+      p_include_unassigned: true, p_roles: ['member'], p_query: '林', p_page: 1024, p_page_size: 10 }, undefined)
+    expect(result.tab_counts).toEqual({ active: 10_236 })
+    expect(result.rows[0]).not.toHaveProperty('email')
+    expect(result.rows[0]).toMatchObject({ gugu_number: 1234, revision: 19, state: 'active' })
+  })
+
+  it('passes the complete exact filter and the separate outer organization revision to one assignment', async () => {
+    const rpc = vi.fn(async () => ({ version: 1, team_id: 'team-ming', organization_revision: 3, request_id: 'once',
+      changed_count: 26, result: { unit_id: 'unit-a', selected_count: 120 } }))
+    const api = createTeamApi(async () => undefined, rpc)
+    const request = { unit_id: 'unit-a', filter: { unit_ids: ['unit-b'], query: '林' }, expected_count: 120 }
+    expect(await api.assignMembers(request, 2, 'once')).toMatchObject({ selected_count: 120, changed_count: 26 })
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('team_org_mutate', { p_action: 'members.assign', p_request_id: 'once',
+      p_expected_revision: 2, p_payload: request })
   })
 })

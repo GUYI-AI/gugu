@@ -3,7 +3,7 @@ import { TeamResponseError, teamStopReason } from './errors'
 import type {
   CurrentAccountContext, CurrentTeamContext, MyTeamUsage, TeamBillingSummary, TeamDirectoryMember,
   TeamMember, TeamMemberState, TeamMembership, TeamMonthScope, TeamPageResult, TeamProfile, TeamRole,
-  TeamDirectorySummary, TeamTopupRecord,
+  TeamDirectorySummary, TeamDirectoryViewer, TeamMemberUsage, TeamTopupRecord,
 } from './types'
 
 export function object(value: unknown, field: string): Record<string, unknown> {
@@ -14,7 +14,7 @@ export function text(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new TeamResponseError(field)
   return value
 }
-function nullableText(value: unknown, field: string): string | null {
+export function nullableText(value: unknown, field: string): string | null {
   if (value === null || typeof value === 'string') return value
   throw new TeamResponseError(field)
 }
@@ -40,7 +40,7 @@ export function memberState(value: unknown): TeamMemberState {
   if (value !== 'active' && value !== 'disabled' && value !== 'invited' && value !== 'provisioning') throw new TeamResponseError('state')
   return value
 }
-function monthScope(value: unknown): TeamMonthScope {
+export function monthScope(value: unknown): TeamMonthScope {
   const row = object(value, 'scope')
   const starts_at = text(row.starts_at, 'scope.starts_at'), ends_at = text(row.ends_at, 'scope.ends_at')
   const label = text(row.label, 'scope.label')
@@ -122,7 +122,7 @@ export function summary(value: unknown): TeamBillingSummary {
         cap_credits: nullableCredits(member.cap_credits, 'cap_credits'), cap_revision: revision(member.cap_revision, 'cap_revision'), scope: monthScope(member.scope) }
     }) }
 }
-export function directorySummary(value: unknown): TeamDirectorySummary {
+export function directorySummary(value: unknown, viewer?: TeamDirectoryViewer): TeamDirectorySummary {
   const row = object(value, 'directory summary'), unit = object(row.unit, 'unit')
   if (unit.version !== 2 || unit.currency !== 'CNY' || unit.face_value !== 1) throw new TeamResponseError('unit')
   const members = list(row.members, 'members').map(value => {
@@ -130,14 +130,26 @@ export function directorySummary(value: unknown): TeamDirectorySummary {
     if (membership_revision !== revision(member.revision, 'revision')) throw new TeamResponseError('membership_revision')
     const gugu_number = member.gugu_number === null ? null : revision(member.gugu_number, 'gugu_number')
     if (gugu_number !== null && (gugu_number <= 0 || gugu_number > 2147483647)) throw new TeamResponseError('gugu_number')
-    const used_credits = credits(member.used_credits, 'used_credits'), cap_credits = nullableCredits(member.cap_credits, 'cap_credits')
-    if (creditUnits(used_credits) < 0n || (cap_credits !== null && creditUnits(cap_credits) < 0n)) throw new TeamResponseError('member usage')
-    return { id: text(member.id, 'member.id'), identity_id: text(member.identity_id, 'identity_id'),
+    const seat = { id: text(member.id, 'member.id'), identity_id: text(member.identity_id, 'identity_id'),
       name: text(member.name, 'name'), avatar: nullableText(member.avatar, 'avatar'), role: role(member.role),
       revision: membership_revision, membership_revision, gugu_number,
-      ...(member.email === undefined ? {} : { email: text(member.email, 'email') }),
-      used_credits, cap_credits,
-      cap_revision: revision(member.cap_revision, 'cap_revision'), stop_reason: stop(member.stop_reason) }
+      ...(viewer?.role === 'member' || member.email === undefined ? {} : { email: text(member.email, 'email') }) }
+    const access = member.usage_access
+    const peer = viewer?.role === 'member' && viewer.memberId !== seat.id
+    if (access === 'redacted') {
+      if (!peer || ['used_credits', 'cap_credits', 'cap_revision', 'stop_reason'].some(key => key in member)) {
+        throw new TeamResponseError('usage_access')
+      }
+      return { ...seat, usage_access: 'redacted' as const }
+    }
+    if (access !== undefined && access !== (viewer?.role === 'member' ? 'self' : 'team')) {
+      throw new TeamResponseError('usage_access')
+    }
+    const used_credits = credits(member.used_credits, 'used_credits'), cap_credits = nullableCredits(member.cap_credits, 'cap_credits')
+    if (creditUnits(used_credits) < 0n || (cap_credits !== null && creditUnits(cap_credits) < 0n)) throw new TeamResponseError('member usage')
+    const cap_revision = revision(member.cap_revision, 'cap_revision'), stop_reason = stop(member.stop_reason)
+    // The old server still sends peer financial data. Never retain it in the new ordinary-member replica.
+    return peer ? { ...seat, usage_access: 'redacted' as const } : { ...seat, used_credits, cap_credits, cap_revision, stop_reason }
   })
   const total_count = revision(row.total_count, 'total_count'), matching_count = revision(row.matching_count, 'matching_count')
   const next_cursor = row.next_cursor === null ? null : text(row.next_cursor, 'next_cursor')
@@ -146,6 +158,21 @@ export function directorySummary(value: unknown): TeamDirectorySummary {
   return { team_id: text(row.team_id, 'team_id'), team_name: text(row.team_name, 'team_name'), total_count, matching_count,
     team_balance_credits: credits(row.team_balance_credits, 'team_balance_credits'), billing_revision: revision(row.billing_revision, 'billing_revision'),
     scope: monthScope(row.scope), unit: { version: 2, currency: 'CNY', face_value: 1 }, members, next_cursor }
+}
+export function memberUsageBatch(value: unknown, memberIds: string[]): { team_id: string; members: TeamMemberUsage[] } {
+  const row = object(value, 'member usage batch'), unit = object(row.unit, 'unit')
+  if (row.version !== 1 || unit.version !== 2 || unit.currency !== 'CNY' || unit.face_value !== 1) throw new TeamResponseError('member usage batch')
+  const scope = monthScope(row.scope), expected = new Set(memberIds)
+  const members = list(row.members, 'members').map(value => {
+    const usage = object(value, 'member usage'), member_id = text(usage.member_id, 'member_id')
+    const used_credits = credits(usage.used_credits, 'used_credits'), cap_credits = nullableCredits(usage.cap_credits, 'cap_credits')
+    const cap_revision = revision(usage.cap_revision, 'cap_revision'), memberScope = monthScope(usage.scope)
+    if (!expected.delete(member_id) || memberScope.starts_at !== scope.starts_at || memberScope.ends_at !== scope.ends_at || memberScope.label !== scope.label
+      || creditUnits(used_credits) < 0n || (cap_credits !== null && creditUnits(cap_credits) < 0n)) throw new TeamResponseError('member usage batch')
+    return { member_id, used_credits, cap_credits, cap_revision, scope }
+  })
+  if (expected.size) throw new TeamResponseError('member usage batch')
+  return { team_id: text(row.team_id, 'team_id'), members }
 }
 export function topupOrders(value: unknown): { orders: TeamTopupRecord[]; next_cursor: string | null } {
   const row = object(value, 'orders')

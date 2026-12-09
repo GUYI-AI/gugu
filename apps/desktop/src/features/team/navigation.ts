@@ -18,3 +18,7 @@ export function useTeamNavigation(onOpen: (section: TeamSection) => void) {
     return () => window.removeEventListener(TEAM_NAVIGATION_EVENT, open)
   }, [onOpen])
 }
+
+export function teamSectionLabel(section: TeamSection) {
+  return section === 'members' ? 'memberList' : section === 'credits' ? 'creditsUsage' : 'myUsage'
+}
