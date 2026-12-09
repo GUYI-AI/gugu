@@ -547,7 +547,6 @@ function DeviceRow({
           align="start"
           sideOffset={4}
           zIndex="var(--z-settings-modal)"
-          className="min-w-[200px]"
           finalFocus={() => !renamingRef.current}
         >
           <MenuItem

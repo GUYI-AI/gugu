@@ -360,7 +360,7 @@ export function MachinePicker({
       <DropdownMenuContent
         side={side ?? (compact ? 'top' : 'bottom')}
         align={align}
-        className={cn(sidebar ? 'min-w-56' : 'min-w-64', searchableMenuClassName)}
+        className={searchableMenuClassName}
       >
         {search ? <MenuSearch {...search} /> : null}
         {sidebar ? (

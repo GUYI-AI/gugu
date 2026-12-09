@@ -846,7 +846,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 <ChevronDown className="size-4 text-foreground-muted" />
               </DropdownMenuTrigger>
               {/* 档名带引擎名和「本机未导入」,窄了会折成两行:给够宽度,档名不换行。 */}
-              <DropdownMenuContent align="start" className="min-w-56 whitespace-nowrap">
+              <DropdownMenuContent align="start" className="whitespace-nowrap">
                 <DropdownMenuGroup label={translate('sessionHistory.colSource')}>
                   <DropdownMenuRadioGroup value={source} onValueChange={(value: SourceFilter) => setSource(value)}>
                     <DropdownMenuRadioItem value="all" data-testid="session-history-filter-source-all">
@@ -904,7 +904,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 </span>
                 <ChevronDown className="size-4 text-foreground-muted" />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className={`min-w-48 whitespace-nowrap ${searchableMenuClassName}`}>
+              <DropdownMenuContent align="end" className={`whitespace-nowrap ${searchableMenuClassName}`}>
                 {machineSearch.search ? <MenuSearch {...machineSearch.search} /> : null}
                 <DropdownMenuRadioGroup
                   value={machineFilter ?? ''}

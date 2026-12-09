@@ -123,7 +123,6 @@ const sidebarLineKey = (line: SidebarLine) => line.fresh ? `task:${line.fresh.se
 const LOADING_STATE_STYLE: React.CSSProperties = { padding: '24px', textAlign: 'center', color: COLOR_PLACEHOLDER, fontSize: 'var(--font-body)' }
 const EMPTY_STATE_WRAP_STYLE: React.CSSProperties = { padding: '40px 16px', display: 'flex', justifyContent: 'center' }
 const NO_RESULTS_STYLE: React.CSSProperties = { padding: '40px 16px', textAlign: 'center', color: 'var(--muted-fg)', fontSize: 'var(--font-body)' }
-const PLUS_MENU_CONTENT_STYLE: React.CSSProperties = { minWidth: 160 }
 
 // ── Panel ──────────────────────────────────────────────────────────────────────
 
@@ -619,7 +618,6 @@ export function ChatListPanel({
                 side="bottom"
                 align="end"
                 sideOffset={4}
-                style={PLUS_MENU_CONTENT_STYLE}
                 onClick={() => { plusPicked.current = true }}
                 finalFocus={() => !plusPicked.current}
               >

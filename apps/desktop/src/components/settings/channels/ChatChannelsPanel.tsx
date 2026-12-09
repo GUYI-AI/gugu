@@ -102,7 +102,7 @@ function DefaultChannelPicker({ channels, onPick }: { channels: ChatChannel[]; o
           </Button>
         )}
       />
-      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.defaultChannel')} className="w-[220px]">
+      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.defaultChannel')}>
         {options.map((option) => (
           <MenuItem
             key={option.kind ?? 'none'}
