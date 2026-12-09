@@ -339,6 +339,37 @@ describe('committed outbound reconciliation', () => {
     })))
     expect(harness.messages()[0]?.content).toBe(row.content)
   })
+
+  // @@@one-list-writer — my send's preview is put on its row as of its message (next_message_seq), so an older server row
+  // does not take it back (mergeFetchedChatRow). A send that never landed puts nothing there, as before.
+  it('a send that never landed previews nothing on its row', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
+    const h = wiringHarness('never')
+    await h.wiring.enqueue(enqueueInput('never'))
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(h.messages()[0]).toMatchObject({ id: 'never', local_send_state: 'failed' })
+    expect(h.patchChat).not.toHaveBeenCalled()
+    h.wiring.dispose()
+  })
+
+  it('a landed send previews its row as of its message', async () => {
+    const row = persistedMessage('landed') // seq 42
+    vi.spyOn(chatService, 'sendMessage').mockResolvedValue(row)
+    const landed = wiringHarness(row.id)
+    await landed.wiring.enqueue(enqueueInput(row.id))
+    await vi.waitFor(() => expect(landed.patchChat).toHaveBeenCalledWith('chat-1', expect.objectContaining({ next_message_seq: 43, last_message_preview: expect.any(String) })))
+  })
+
+  it('a landed send leaves a row already past its message as it is', async () => {
+    const later = persistedMessage('past')
+    vi.spyOn(chatService, 'sendMessage').mockResolvedValue(later)
+    const past = wiringHarness(later.id, { chats: () => [chat({ id: 'chat-1', next_message_seq: 50, last_read_seq: 49 })] })
+    await past.wiring.enqueue(enqueueInput(later.id))
+    await vi.waitFor(() => expect(past.messages()[0]).toMatchObject({ id: later.id, seq: 42 }))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(past.patchChat.mock.calls.filter(([, partial]) => 'last_message_preview' in partial)).toEqual([])
+  })
 })
 
 describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1/C2)', () => {

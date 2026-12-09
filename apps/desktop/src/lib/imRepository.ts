@@ -433,9 +433,10 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
   }
 }
 
-export async function replaceChatRows(repository: AccountImRepository, chats: readonly ChatItem[]): Promise<void> {
+/** Rows this device changed before the server says so (@@@one-list-writer): written, or removed, one by one. */
+export async function putChatRows(repository: AccountImRepository, changed: readonly ChatItem[], deleted: readonly string[]): Promise<void> {
   await repository.transaction((transaction) => {
-    writeChatRows(repository, transaction, chats)
+    writeChatRowChanges(repository, transaction, { changed, deleted })
   })
 }
 
@@ -443,10 +444,6 @@ export async function replaceChatRows(repository: AccountImRepository, chats: re
 // object the stored row came from has not changed, so it is not written again (no copy, no JSON comparison) —
 // the conversation list is handed over on every update, and only the rows that changed cost anything.
 const storedFrom = new WeakMap<object, ChatItem>()
-
-export function writeChatRows(repository: AccountImRepository, transaction: ImRepositoryTransaction, chats: readonly ChatItem[]): void {
-  writeChatRowChanges(repository, transaction, diffChatRows(imSelectors.chatRowsById(repository.snapshot()), chats))
-}
 
 /** Reference comparisons only; parsing and durable copies belong to the changed rows. */
 function diffChatRows(current: ReadonlyMap<string, ChatItem>, next: readonly ChatItem[]): ChatRowChanges {

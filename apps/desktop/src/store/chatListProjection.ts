@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, type MutableRefObject } from 'react'
 import { chatHasUnread, mergeFetchedChatsPreservingActiveLocal } from '@gugu/core/shared/ui/chatModels'
 import { createChatNotificationPayload, shouldNotify, type MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
+import type { ChatListWriter } from './chatListState'
 import { publishChatSnapshot, readDurableList } from '../lib/chatSnapshotPublication'
 import { subscribePrivateTopic, unsubscribePrivateTopic, type PrivateTopicHandle } from '../lib/realtimeChannel'
 import { platform } from '../platform'
@@ -171,26 +172,19 @@ export function useChatProjectionBinding(deps: {
   ledger: ChatListProjectionLedger
   repositoryRef: MutableRefObject<AccountImRepository | null>
   getRepository: () => Promise<AccountImRepository>
-  chatsRef: MutableRefObject<ChatItem[]>
+  chatsRef: { readonly current: ChatItem[] }
   activeChatIdRef: MutableRefObject<string | null>
   requestSeqRef: MutableRefObject<number>
   notifications: { chatMessages: boolean; sound: boolean }
   canAcknowledge: (chatId: string) => boolean
   /** 屏幕上真正可见的最大 seq(已落地的窗口消息);确认不得越过它。 */
   visibleSeqOf: (chatId: string) => number
-  setChats: (rows: ChatItem[]) => void
+  list: ChatListWriter
   /** 当前选中被权威地撤销了 —— store 自己决定怎么清空那一侧的状态。 */
   onActiveRevoked: (chatId: string) => void
 }) {
-  const { ledger, repositoryRef, getRepository, chatsRef, activeChatIdRef, requestSeqRef, setChats, onActiveRevoked, canAcknowledge, visibleSeqOf } = deps
+  const { ledger, repositoryRef, getRepository, chatsRef, activeChatIdRef, requestSeqRef, list, onActiveRevoked, canAcknowledge, visibleSeqOf } = deps
   const ownerRef = useRef<{ accountId: string; owner: ChatProjection } | null>(null)
-  // All list writers share chatsRef's owner; React is its subscribed view.
-  // The ref must advance synchronously, including legitimate lower-version rollback.
-  const acceptRows = useCallback((accountId: string, rows: ChatItem[]) => {
-    if (repositoryRef.current?.accountId !== accountId) return
-    setChats(rows)
-    chatsRef.current = rows
-  }, [repositoryRef, chatsRef, setChats])
 
   const ownerFor = useCallback((accountId: string): ChatProjection => {
     if (ownerRef.current?.accountId !== accountId) {
@@ -250,7 +244,8 @@ export function useChatProjectionBinding(deps: {
       current, onScreen: isChatOnScreen, canAcknowledge, visibleSeqOf,
       deferPersist: (persist) => pendingReads.push(persist),
     })
-    acceptRows(accountId, shareRows(current, acknowledged))
+    // An on-screen read this publication made is mine alone until the server has it: stored as a patch is.
+    list.accept(accountId, shareRows(current, acknowledged), acknowledged.filter((row, index) => row !== merged[index]))
     const removalFacts = () => {
       const binding = ownerRef.current
       if (binding?.accountId === accountId) publishChatRemovalFacts(accountId, id =>
@@ -268,7 +263,7 @@ export function useChatProjectionBinding(deps: {
     for (const persist of pendingReads) persist()
     if (revokeMissingActive && activeChatId && activeChatId !== selectedChatId) onActiveRevoked(activeChatId)
     if (revokeSelected && selectedChatId) onActiveRevoked(selectedChatId)
-  }, [ledger, activeChatIdRef, canAcknowledge, visibleSeqOf, chatsRef, getRepository, onActiveRevoked, acceptRows, repositoryRef, requestSeqRef])
+  }, [ledger, activeChatIdRef, canAcknowledge, visibleSeqOf, chatsRef, getRepository, onActiveRevoked, list, repositoryRef, requestSeqRef])
 
   /** 冷启快照:一次整表读 + 缺的人走与增量同一套族读 ⇒ ≤2 波(spec I7,没有第二条拉取路)。 */
   const hydrate = useCallback((accountId: string) => ownerFor(accountId)

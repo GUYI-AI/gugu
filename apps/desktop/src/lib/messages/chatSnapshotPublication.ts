@@ -37,17 +37,16 @@ function splitCachedChats(repository: AccountImRepository): { chats: ChatItem[];
 // loaded from then on: names, topics and the open conversation draw from these rows. Whatever the account initialization
 // still waits on (a snapshot rebuild after an update, message alignment) runs behind this frame.
 export function paintLocalChats(repository: AccountImRepository, list: {
-  chatsRef: { current: ChatItem[] }
+  chatsRef: { readonly current: ChatItem[] }
   projection: { seedFromCache(chats: readonly ChatItem[]): void }
-  setChats: Dispatch<SetStateAction<ChatItem[]>>
+  paint: (rows: ChatItem[]) => void
   setChatsLoad: Dispatch<SetStateAction<'unread' | 'idle' | 'loading' | 'failed'>>
 }): void {
   const cached = readCompleteCachedChats(repository)
   // Nothing local (a new device): the account read is what the list waits for, so it shows loading, not "no conversations".
   if (cached.length === 0) { if (list.chatsRef.current.length === 0) list.setChatsLoad((state) => state === 'unread' ? 'loading' : state); return }
-  list.chatsRef.current = cached
   list.projection.seedFromCache(cached) // durable snapshot = 上一次会话的服务端投影 (#4314)
-  list.setChats(cached)
+  list.paint(cached)
   list.setChatsLoad((state) => state === 'unread' ? 'idle' : state)
 }
 

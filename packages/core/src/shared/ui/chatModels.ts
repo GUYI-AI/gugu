@@ -317,6 +317,12 @@ function mergeFetchedChatRow(fetched: ChatItem, local: ChatItem | undefined, act
     next = { ...next, is_pinned: local.is_pinned, notification_level: local.notification_level, is_muted: local.is_muted,
       settings_version: local.settings_version }
   }
+  // My sent message's preview is held until the server's row reaches it: a row behind it is older than what I show.
+  if (local && local.next_message_seq > fetched.next_message_seq) {
+    next = { ...next, next_message_seq: local.next_message_seq, last_message_preview: local.last_message_preview,
+      last_message_notice: local.last_message_notice, last_message_send_group_size: local.last_message_send_group_size,
+      last_message_at: local.last_message_at }
+  }
   return mergeFetchedReadState(next, fetched, local, activeChatId)
 }
 

@@ -367,8 +367,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         chatService.getThreadMessages(chatId, threadRootId, user.id),
       ])
       if (!active) return
-      applyThreadSnapshot({ chatId, rootId: threadRootId, msgs, chats: io.chats(),
-        setThreadMessages: (update) => io.setThreadMessages(update, chatId), patchChat: io.patchChat,
+      applyThreadSnapshot({ chatId, rootId: threadRootId, msgs,
+        setThreadMessages: (update) => io.setThreadMessages(update, chatId),
         activeChatId: () => chatId, activeThreadRootId: () => io.activeThreadRootId(chatId) })
     } else {
       // @@@4439 ack-seq-jump — 权威 row 经 store 的单行摄入 chokepoint 落窗:appendMessage 在合并时
@@ -384,7 +384,11 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       source: record.payload.contentType === 'text' ? record.payload.content : null,
     }])
     if (!active || io.user()?.id !== user.id) return
+    // A row already past this message shows a later one. Otherwise my preview is held over an older server row until a
+    // row reaches this message (next_message_seq, mergeFetchedChatRow); a send that never landed patches nothing.
+    if ((io.chats().find(chat => chat.id === chatId)?.next_message_seq ?? 0) > persisted.seq + 1) return
     io.patchChat(chatId, {
+      next_message_seq: persisted.seq + 1,
       last_message_preview: preview ?? '',
       last_message_notice: null,
       last_message_at: new Date().toISOString(),

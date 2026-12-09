@@ -1,5 +1,4 @@
 import { useEffect, type MutableRefObject } from 'react'
-import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { AccountRevisionCoordinator, AccountRevisionEvent, AccountRevisionListener, AccountRevisionResync } from '../lib/accountRevisionCoordinator'
 import { onBack, onChannel, onLink } from '../lib/connection/connectionOwner'
 import type { AccountImRepository } from '../lib/imRepository'
@@ -35,13 +34,13 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
   registrationsRef: MutableRefObject<Set<RevisionRegistration>>
   paintLocal: (repository: AccountImRepository) => void
   loadChats: () => Promise<unknown>
-  setChats: (rows: ChatItem[]) => void
+  clearChats: () => void
   setChatsLoad: (state: 'unread' | 'failed') => void
 }): void {
-  const { getImRepository, getRevisionCoordinator, coordinatorRef, registrationsRef, paintLocal, loadChats, setChats, setChatsLoad } = ports
+  const { getImRepository, getRevisionCoordinator, coordinatorRef, registrationsRef, paintLocal, loadChats, clearChats, setChatsLoad } = ports
   useEffect(() => {
     if (!userId) {
-      setChats([]); setChatsLoad('unread') // 换号 / 登出:上一个号的读失败 ❌ 带到下一个号的「群」那一格
+      clearChats(); setChatsLoad('unread') // 换号 / 登出:上一个号的读失败 ❌ 带到下一个号的「群」那一格
       return
     }
     let cancelled = false
@@ -93,5 +92,5 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       window.removeEventListener(nativePersonalPublicationChannel.name, onPhone)
       forgetMessageAgentWakes()
     }
-  }, [coordinatorRef, getImRepository, getRevisionCoordinator, loadChats, paintLocal, registrationsRef, setChats, setChatsLoad, userId])
+  }, [coordinatorRef, getImRepository, getRevisionCoordinator, loadChats, paintLocal, registrationsRef, clearChats, setChatsLoad, userId])
 }
