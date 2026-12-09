@@ -31,6 +31,14 @@ it('keeps the native record identity with session metadata for the central reade
   } finally { await rt.dispose(); }
 });
 
+it('a cancel bound to a turn of a session with no live cell stopped nothing; an unbound one still succeeds', async () => {
+  const rt = new AcpRuntime(makeAcpHarness().deps);
+  try {
+    expect(await rt.cancelTurn('gone', 'turn-1')).toEqual({ success: true, data: { alreadyEnded: true } });
+    expect(await rt.cancelTurn('gone')).toEqual({ success: true, data: null });
+  } finally { await rt.dispose(); }
+});
+
 it('ignores a mismatched record identity without failing session open (#2075)', async () => {
   const warn = vi.fn();
   const h = makeAcpHarness();

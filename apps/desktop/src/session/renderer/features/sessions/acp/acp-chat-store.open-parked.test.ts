@@ -25,7 +25,7 @@ import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
 import { LOAD_RETRY_DELAYS_MS } from '@/components/session-watch/read-retry';
-import { activeTurnWithInputs } from '@session-chat/state/pending-prompt';
+import { activeTurnWithInputs, projectPendingMessages } from '@session-chat/state/pending-prompt';
 import { sessionLifeView } from '../stores/session-life-views';
 import { startPhase } from '@shared/core/sessions/session-life';
 
@@ -425,17 +425,17 @@ describe('a session this page created, before the host has prepared it', () => {
       text, kind: 'ordinary', sentAt: Date.parse('2026-12-05T10:00:00.000Z'), state: 'queued', failure: null }]);
 
     await new Promise(resolve => setTimeout(resolve, 60));
-    // Counted as the conversation draws it, ❌ as the store holds it: the two copies are *meant* to coexist in state
-    // for a moment (the host still holds its pending row while history already carries the message), and the view is
-    // what must show one bubble. So this composes the active turn exactly as ChatRoot does and counts the user
-    // messages the reader would see — committed turns, plus whatever that composition puts on top.
+    // Counted as the conversation draws it, ❌ as the store holds it: the host's row stays in state while the host holds
+    // it, so its receipt can be drawn on the message, and the view is what must show one bubble. So this composes the
+    // turns exactly as ChatRoot does (`projectPendingMessages`, then the rows still waiting on top) and counts the user
+    // messages the reader would see.
     const session = store.chatState.session.state;
     const transcript = store.chatState.transcript.state;
-    const drawnTurn = activeTurnWithInputs(transcript.activeTurnSnapshot, session.pendingPrompt,
-      session.pendingMessages, transcript.committedTurns);
+    const projected = projectPendingMessages(transcript.committedTurns, transcript.activeTurnSnapshot, session.pendingMessages);
+    const drawnTurn = activeTurnWithInputs(projected.active, session.pendingPrompt, projected.waiting, transcript.committedTurns);
     const says = (turn: TranscriptTurn | null) => (turn?.items ?? [])
       .filter(item => item.kind === 'message' && item.role === 'user' && item.text === text).length;
-    const inTurns = transcript.committedTurns.reduce((count, turn) => count + says(turn), 0);
+    const inTurns = projected.committed.reduce((count, turn) => count + says(turn), 0);
     const onTop = says(drawnTurn);
     expect(inTurns + onTop,
       `the first message is drawn once, not once per id (history ${inTurns}, drawn on top ${onTop})`).toBe(1);

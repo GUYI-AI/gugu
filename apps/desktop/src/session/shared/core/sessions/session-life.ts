@@ -56,6 +56,16 @@ export function waitingMessage(row: LifeView['pending']['items'][number], hold: 
   return row.state === 'queued' && (row.waits === true || (hold === 'user-stop' && row.discardable === true));
 }
 
+/**
+ * The rows the conversation draws (`SessionTimeline.syncInserts`), oldest first: every row the host holds but the ones
+ * waiting in the queue above the composer (`waitingMessage`), which are not sent yet.
+ */
+export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold'>): import('@gugu/session-core/session-record/contract').TimelineInsert[] {
+  return view.pending.items.filter(row => !waitingMessage(row, view.hold)).sort((a, b) => a.seq - b.seq)
+    .map(row => ({ id: row.messageId, text: row.text, ...(row.sentAt !== undefined ? { sentAt: row.sentAt } : {}), ...(row.annotations?.length ? { annotations: row.annotations } : {}),
+      ...(row.state === 'failed' || row.state === 'unknown' ? { undelivered: true as const } : {}) }));
+}
+
 /** Inputs held by a failed start stay queued until the person retries. Sign-out is not a send failure. */
 export function lifeHoldIsFailure(hold: LifeView['hold']): boolean {
   return hold === 'start-failed' || hold === 'effect-fault';

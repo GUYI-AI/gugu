@@ -355,6 +355,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
     epoch: 'e1',
     disposed: 0,
     listenerCount: () => listeners.size,
+    syncInserts: () => undefined,
     getCursor: () => ({ epoch: 'e1', seq: 0 }),
     getSnapshot: (): TimelineSnapshot => ({
       cursor: { epoch: 'e1', seq: 0 },

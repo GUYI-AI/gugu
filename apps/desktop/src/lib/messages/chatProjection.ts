@@ -385,7 +385,10 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // Its preview row is the same as list_chat_previews' (security invoker: the messages RLS decides what I see).
       const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_rows', { p_chat_ids: [...ids], p_limit: ids.length }).abortSignal(signal)
       if (error) throw new Error(error.message)
-      const found = (data ?? []) as Array<Record<string, unknown> & { chat?: { id?: unknown }; preview?: Record<string, unknown> | null }>
+      // @@@no-body-is-not-gone — every id missing from the answer becomes a tombstone, so only a real answer
+      // may say "not listed": a 200 with no body is a failed read, not an empty list.
+      if (!Array.isArray(data)) throw new Error('list_rows answered without rows')
+      const found = data as Array<Record<string, unknown> & { chat?: { id?: unknown }; preview?: Record<string, unknown> | null }>
       const previews = await previewValues(found.map(row => row.preview ?? null), signal, onReferenceRead)
       const byChat = new Map<string, unknown>()
       for (const [index, row] of found.entries()) {

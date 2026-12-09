@@ -1,8 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { CreateSessionParams } from '@shared/core/sessions/create-session';
 
-const calls = vi.hoisted(() => ({ create: vi.fn(), provision: vi.fn(), admit: vi.fn(), restart: vi.fn() }));
-vi.mock('./session-service', () => ({ sessionService: { createSession: calls.create, provisionWorkspace: calls.provision } }));
+const calls = vi.hoisted(() => ({ create: vi.fn(), provision: vi.fn(), admit: vi.fn(), restart: vi.fn(), withdraw: vi.fn() }));
+vi.mock('./session-service', () => ({ sessionService: { createSessionStartingNow: calls.create, provisionWorkspace: calls.provision } }));
+vi.mock('./session-birth-identity', () => ({ withdrawRefusedCreation: calls.withdraw }));
 vi.mock('./session-life-creation', () => ({ admitFirstMessages: calls.admit, startAfterWorkspace: calls.restart }));
 vi.mock('./name-generation/generateSessionName', () => ({ generateSessionName: vi.fn() }));
 vi.mock('./operations/getProjectWorkspaces', () => ({ getProjectWorkspaces: vi.fn() }));
@@ -11,7 +12,7 @@ import { createAndProvision } from './create-controller';
 const input = { projectId: 'project', sessionConfig: { initialSession: { id: 'new-task' } } } as CreateSessionParams;
 beforeEach(() => {
   vi.clearAllMocks();
-  calls.create.mockResolvedValue({ success: true, data: {} });
+  calls.create.mockResolvedValue({ success: true, data: { created: {}, admitted: Promise.resolve({ success: true }) } });
   calls.provision.mockResolvedValue({ success: true, data: { path: '/workspace', workspaceId: 'workspace' } });
   calls.admit.mockResolvedValue(undefined);
 });
@@ -49,4 +50,16 @@ it('tells the session its workspace is mounted, so a start that failed for want 
   await sessionCreateController.provisionWorkspace('new-task');
   expect(calls.provision.mock.invocationCallOrder[0]).toBeLessThan(calls.restart.mock.invocationCallOrder[0]);
   expect(calls.restart).toHaveBeenCalledExactlyOnceWith('new-task');
+});
+
+// GUYI-AI/gugu-dev#2550: a creation in a chat is prepared and started while the chat answers.
+it('prepares and admits the task while its chat answers, then takes it back whole when the chat refuses', async () => {
+  const refusal = { success: false, error: { type: 'provision-failed', message: 'provision_agent_in_chat failed (400): member_limit_reached' } };
+  let answer!: (value: unknown) => void;
+  calls.create.mockResolvedValueOnce({ success: true, data: { created: {}, admitted: new Promise((resolve) => { answer = resolve; }) } });
+  const pending = createAndProvision(input);
+  await vi.waitFor(() => expect(calls.admit).toHaveBeenCalledExactlyOnceWith('new-task'));
+  answer(refusal);
+  expect(await pending).toEqual({ stage: 'create', result: refusal });
+  expect(calls.withdraw).toHaveBeenCalledExactlyOnceWith('project', 'new-task');
 });

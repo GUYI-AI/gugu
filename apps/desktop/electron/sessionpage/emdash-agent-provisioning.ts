@@ -1,6 +1,6 @@
 import type { SessionBootTasks } from '@gugu/core/shared/sessionBootTasks'
 import { isImplicitSessionHomeProjectId } from '@gugu/core/shared/sessionProject'
-import { joinBirthGroup } from './sessionpage-birth-group-join'
+import { recordBirthSeat } from './sessionpage-birth-group-join'
 import { putOnBirthExpert } from './sessionpage-birth-expert'
 // @@@sessionpage TASKPAGE-FUSION — AUTO-PROVISIONING (Part C, the real thing). Turns a session-page session
 // whose exact provider/surface declares addressable identity into a gugu agent at session start, so agents can
@@ -17,8 +17,9 @@ import { putOnBirthExpert } from './sessionpage-birth-expert'
 //      the addressing name (spec ⑨: an agent looks a peer's name up in the contact directory to get its id,
 //      then sends by id), so BOTH sources pass the same exact-collision bump,
 //   2. seat that agent in the chat it was created in (session_spawn's chat_id, an App's chat, a group's new task),
-//      through the ordinary group admission (joinBirthGroup); an agent created in no chat is a DM contact only.
-//      No group is ever created or joined because of a project or a folder,
+//      through the ordinary group admission, in the same server transaction as the mint (provision_agent_in_chat):
+//      the creation waits for it, and a chat that refuses the agent fails the creation with nothing left behind.
+//      An agent created in no chat is a DM contact only. No group is ever created or joined because of a project or a folder,
 //   3. write the local roster record so the deliver dispatcher's findLocalAgentByGuguUserId gate finds it
 //      and the wrapped ACP bridge routes the deliver onto the session-page control channel (never a gugu-native
 //      engine spawn, never pty), and
@@ -43,7 +44,7 @@ import {
   writeAgentRuntimeSession,
 } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import type { ProvisionSessionpageAgentOneTripInput, ProvisionedSessionpageAgentOneTrip } from '@gugu/core/cloud/ownedAgent'
+import { ProvisionRefusedError, type ProvisionSessionpageAgentOneTripInput, type ProvisionedSessionpageAgentOneTrip } from '@gugu/core/cloud/ownedAgent'
 import { normalizeAgentType } from '@gugu/core/agentTypes'
 import { getAgentTypeLabel } from '@gugu/core/shared/enums/agentTypeModels'
 import {
@@ -253,6 +254,12 @@ export interface SessionpageSessionInfo {
   agentUserId?: string
   displayName?: string
   chatId?: string | null
+  /**
+   * The chat a creation names, given by the creation itself before its session row exists (session-birth-identity.ts).
+   * A fresh identity is then minted and admitted there before provisioning returns; a refusal throws. Later starts
+   * read the chat from the row (`birthGroupOf`).
+   */
+  birthGroup?: BirthGroup | null
   /** Session-page project this conversation runs in (with sessionId, its address on the roster). */
   projectId?: string | null
   /** Native transports can delay the UI notification until their delivery target is also registered. */
@@ -322,6 +329,12 @@ export interface ProvisionedSessionpageAgent {
   agentIdentityFacts?: { specialFocus: string | null }
   /** Dynamic facts for the session system bootstrap: the chat this session belongs to; absent when it belongs to none. */
   chatContext?: SessionpageChatContext
+  /**
+   * A fresh identity created in a chat: the chat's answer, which arrives after this returns. Resolves once the chat
+   * admitted it (or queued it for approval); rejects with the chat's reason after this creation's local identity was
+   * withdrawn. The creation awaits it at its end, so the engine starts meanwhile (session-birth-identity.ts).
+   */
+  admission?: Promise<void>
   event: SessionpageAgentProvisionedEvent
 }
 
@@ -371,7 +384,8 @@ const provisionedListeners = new Set<(event: SessionpageAgentProvisionedEvent) =
 // 后台跑;「身份就绪」的通知等它落地再发 —— 通知的消费者(分享按钮、presence 投影)要的正是公网那一层。
 type CloudIdentityState = 'pending' | 'ready' | 'failed'
 const cloudStateByAgent = new Map<string, CloudIdentityState>()
-const cloudWorkByAgent = new Map<string, Promise<void>>()
+/** The cloud work per identity, and its first step alone: the mint (with its chat's admission) answered. */
+const cloudWorkByAgent = new Map<string, { work: Promise<void>; minted: Promise<string | null> }>()
 const pendingProvisionedEvents = new Map<string, SessionpageAgentProvisionedEvent>()
 /**
  * 第 19 条(10-12):#5419 撤掉的身份,按会话记着,直到这条会话下一次铸身份。撤行时会话照跑,手里还拿着发给
@@ -398,7 +412,7 @@ export function assertSessionpageIdentityForReattach(sessionId: string): void {
 }
 /** 测试 / 需要公网身份的调用方(签平台令牌)等这个 agent 的云端那一发落地;失败即抛。 */
 export async function awaitSessionpageCloudIdentity(agentUserId: string): Promise<void> {
-  const work = cloudWorkByAgent.get(agentUserId)
+  const work = cloudWorkByAgent.get(agentUserId)?.work
   if (work) await work
   if (cloudStateByAgent.get(agentUserId) === 'failed') {
     throw new Error(`session-page agent ${agentUserId}: cloud identity provisioning failed`)
@@ -722,7 +736,7 @@ async function provisionLocked(
   try {
     // The chat this conversation was created in: its identity joins it once, when it first lands; a later removal from the
     // chat is not undone here.
-    const birth = (await deps.birthGroupOf?.(info.sessionId)) ?? null
+    const birth = info.birthGroup ?? (await deps.birthGroupOf?.(info.sessionId)) ?? null
     return await provisionLockedBody(info, deps, deliveryOwnerKind, { env, projectId, birth, mark, afterBinding })
   } finally {
     bindingDone()
@@ -865,6 +879,11 @@ async function provisionNewSessionpageAgentBinding(
   // 第 19 条:这条会话上一个身份开户失败被撤了 ⇒ 铸新身份之前先收它的卡,新身份才要得到卡。铸新身份与接既有身份都从这里过。
   // Restoring an archived task mints a new identity the same way: the removed one's cards must go first.
   const withdrawn = withdrawnIdentityBySession.get(info.sessionId) ?? info.replacesRemovedIdentity
+  // A creation in a chat whose mint failed is being taken back (session-birth-identity.ts). Its engine can ask here after
+  // the row was withdrawn and before it is stopped: a second mint into that chat would land an agent for a deleted session.
+  if (birth && withdrawnIdentityBySession.has(info.sessionId)) {
+    throw new Error(`session ${info.sessionId} was not admitted to chat ${birth.chatId}; its creation is being taken back`)
+  }
   if (withdrawn) {
     await revokeAgentCards?.(withdrawn)
     withdrawnIdentityBySession.delete(info.sessionId)
@@ -875,9 +894,11 @@ async function provisionNewSessionpageAgentBinding(
   let directChatId: string
   let displayName: string
   let identityCreated: boolean
+  let admission: Promise<void> | undefined
   if (!info.agentUserId?.trim()) {
     const fresh = await provisionFreshLocalFirst(info, deps, { env, ownerAuth: { accessToken: ownerAuth.accessToken, refreshToken: ownerAuth.refreshToken, userId: ownerUserId }, roster, birth, mark, afterBinding })
     guguAgentUserId = fresh.guguAgentUserId
+    admission = fresh.admission
     displayName = fresh.displayName
     directChatId = ''
     identityCreated = true
@@ -943,8 +964,9 @@ async function provisionNewSessionpageAgentBinding(
     chatId: directChatId,
     // 刚铸的身份:persona 必然为空 —— 不必再去库里读。
     ...(identityCreated ? { agentIdentityFacts: { specialFocus: null } } : {}),
-    // #2347 — a freshly minted identity joins its chat in the background and may be refused.
+    // The chat answers in the background (admission); until then the seat is unconfirmed.
     ...(birth ? { chatContext: { chatId: birth.chatId, membership: 'unconfirmed' as const } } : {}),
+    ...(admission ? { admission } : {}),
     event,
   }
 }
@@ -961,7 +983,7 @@ async function provisionFreshLocalFirst(
     mark: ReturnType<typeof provisionStage>
     afterBinding: Promise<void>
   },
-): Promise<{ guguAgentUserId: string; displayName: string }> {
+): Promise<{ guguAgentUserId: string; displayName: string; admission?: Promise<void> }> {
   const { env, ownerAuth, roster, mark } = ctx
   const agentType = normalizeAgentType(info.providerId)
   // 设备 id 是**铸公网身份**的入参(death-bind),本机身份不需要它 —— 冷的那一次是一发云往返
@@ -1001,13 +1023,22 @@ async function provisionFreshLocalFirst(
   mark('runtime-session-written')
   mark('local-identity-ready', { localFirst: true })
 
-  startCloudBinding(info, deps, ctx, {
+  const minted = startCloudBinding(info, deps, ctx, {
     ownerAuth, guguAgentUserId, displayName, agentType, deviceId: deviceIdPromise,
     // The cloud ledger can advance serial names past numbers used on another device.
     nameMode: agentNameSerial(displayName, label) === null ? 'explicit' : 'serial',
     provisionalLocalRow: true,
   })
-  return { guguAgentUserId, displayName }
+  // Created in a chat: mint and admission are one server transaction, and the chat's answer goes back to the creation,
+  // which awaits it after starting the engine. A refusal arrives after the failed job withdrew this local row.
+  const admission = ctx.birth && !info.replacesRemovedIdentity ? minted.then(() => undefined) : undefined
+  admission?.catch(() => undefined)
+  return { guguAgentUserId, displayName, ...(admission ? { admission } : {}) }
+}
+
+/** The chat admitted the agent (a queued approval request is not a seat). */
+function isSeated(chatStatus: string | null): boolean {
+  return chatStatus === 'joined' || chatStatus === 'already_member'
 }
 
 const cloudProvisionRetryDelaysMs: readonly number[] = [2_000, 8_000]
@@ -1045,8 +1076,8 @@ function startCloudBinding(
   info: SessionpageSessionInfo, deps: SessionpageProvisionDeps,
   { env, birth, afterBinding }: Pick<SessionpageProvisionContext, 'env' | 'birth' | 'afterBinding'>,
   identity: Pick<CloudProvisionJob, 'ownerAuth' | 'guguAgentUserId' | 'displayName' | 'nameMode' | 'agentType' | 'deviceId' | 'provisionalLocalRow'>,
-): void {
-  startCloudProvision({
+): Promise<string | null> {
+  return startCloudProvision({
     ...identity, env, afterBinding, oneTrip: deps.provisionOneTrip, birthExpertOf: deps.birthExpertOf, sessionId: info.sessionId,
     localPath: info.cwd || null,
     // A retry before the first mint still joins the original birth group.
@@ -1058,16 +1089,21 @@ function startCloudBinding(
  * 公网那一发,在会话已经起来之后跑。成功:名字以服务端为准、进了的群回写名册,发「身份就绪」通知;
  * 失败(重试两次之后):记 failed、响亮打日志 —— 会话照跑,只是分享 / 云端投递这些**公网能力**不可用,
  * 下次重开这条会话再试。❌ 不拿供给锁:锁是给交互路径排队用的,后台一发云往返不该挡下一条会话。
+ * Returns what the mint answered: the chat's admission status (null: no chat), or — after the local row was withdrawn —
+ * the mint's failure. A creation in a chat awaits it (ProvisionedSessionpageAgent `admission`) and is taken back on failure.
  */
-function startCloudProvision(job: CloudProvisionJob): void {
+function startCloudProvision(job: CloudProvisionJob): Promise<string | null> {
   const log = createLogger('sessionpage/provision')
   // 同一个身份只许有一发在途。❌ 少了这道闸就会并发铸两次:会话本体起了一发,平台令牌那条腿随后走
   // 复用路径、看到状态还是 pending 又补一发,两发撞同一个 agent id ⇒ 第二发必败、重试到底、把这个
   // 身份标成 failed,会话跟着起不来(#5331 实测:opencode + 咕咕自营模型 120 s 起不来)。
-  if (cloudWorkByAgent.has(job.guguAgentUserId)) return
+  const existing = cloudWorkByAgent.get(job.guguAgentUserId)
+  if (existing) return existing.minted
+  const minted = Promise.withResolvers<string | null>()
+  minted.promise.catch(() => undefined)
   const startedAt = Date.now()
   cloudStateByAgent.set(job.guguAgentUserId, 'pending')
-  const tracked = runCloudProvision(job, log, startedAt)
+  const tracked = runCloudProvision(job, log, startedAt, minted.resolve)
     .catch(async (error: unknown) => {
       cloudStateByAgent.set(job.guguAgentUserId, 'failed')
       pendingProvisionedEvents.delete(job.sessionId)
@@ -1081,7 +1117,7 @@ function startCloudProvision(job: CloudProvisionJob): void {
         },
         job.provisionalLocalRow
           // #5419 会话本体照跑,但它此后没有 gugu 身份 —— ❌ 不留一个服务端查不到、却在名册里占着名字的联系人。
-          ? '#5331/#5419 cloud identity provisioning failed — withdrawing the local row this creation pre-generated; the session keeps running without a gugu identity'
+          ? '#5331/#5419 cloud identity provisioning failed — withdrawing the local row this creation pre-generated; a creation in a chat is taken back, any other session keeps running without a gugu identity'
           : '#5331 cloud identity provisioning failed — the session keeps running on its local identity; public-facing capabilities stay unavailable until the next start',
       )
       try {
@@ -1105,17 +1141,22 @@ function startCloudProvision(job: CloudProvisionJob): void {
           }, job.env)
         }
       } catch { /* 名册写不进去就只剩日志 */ }
+      // Answered only now: whoever awaits the mint (a creation in a chat) finds this creation's local identity gone.
+      minted.reject(error)
       throw error
     })
     .finally(() => {
-      if (cloudWorkByAgent.get(job.guguAgentUserId) === tracked) cloudWorkByAgent.delete(job.guguAgentUserId)
+      if (cloudWorkByAgent.get(job.guguAgentUserId)?.work === tracked) cloudWorkByAgent.delete(job.guguAgentUserId)
     })
   // 没人 await 的那份不能变成 unhandled rejection;awaitSessionpageCloudIdentity 会拿到同一个 promise。
   tracked.catch(() => undefined)
-  cloudWorkByAgent.set(job.guguAgentUserId, tracked)
+  cloudWorkByAgent.set(job.guguAgentUserId, { work: tracked, minted: minted.promise })
+  return minted.promise
 }
 
-async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof createLogger>, startedAt: number): Promise<void> {
+async function runCloudProvision(
+  job: CloudProvisionJob, log: ReturnType<typeof createLogger>, startedAt: number, onMinted: (chatStatus: string | null) => void,
+): Promise<void> {
   const binding = { sessionId: job.sessionId, agentUserId: job.guguAgentUserId }
   const deviceId = await job.deviceId
   if (!deviceId) throw new Error('session-page agent provisioning: local device id unresolved (runtime not registered yet)')
@@ -1133,10 +1174,12 @@ async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof 
         agentType: job.agentType,
         deviceId,
         localPath: job.localPath,
+        chat: job.birthGroup ? { chatId: job.birthGroup.chatId, asTask: job.birthGroup.asTask } : null,
       })
       break
     } catch (error) {
-      const delay = cloudProvisionRetryDelaysMs[attempt]
+      // A refusal (a full chat, a removed identity ...) is the server's answer, not a fault: asking again repeats it.
+      const delay = error instanceof ProvisionRefusedError ? undefined : cloudProvisionRetryDelaysMs[attempt]
       if (delay === undefined) throw error
       log.warn(
         { ...binding, attempt, error: (error as Error).message },
@@ -1145,15 +1188,16 @@ async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof 
       await new Promise((resolve) => setTimeout(resolve, delay))
     }
   }
+  onMinted(minted.chatStatus)
   noteAgentName(job.ownerAuth.userId, minted.displayName, getAgentTypeLabel(job.agentType))
   await job.afterBinding
   // The server may lift a serial past numbers used elsewhere: that is the identity's name now.
   if (minted.displayName !== job.displayName) await writeAgentName(job.guguAgentUserId, minted.displayName, 'cloud', job.env)
-  // Born in a chat — joined now, once, while the identity is new: what reads this agent's groups waits for this
-  // work (awaitSessionpageCloudIdentity), so its first session already counts that group.
-  const groupChatId = await joinBirthGroup({
+  // Born in a chat — admitted by the mint itself; record the seat and save the chosen folder: what reads this agent's
+  // groups waits for this work (awaitSessionpageCloudIdentity), so its first session already counts that group.
+  const groupChatId = await recordBirthSeat({
     env: job.env, accessToken: job.ownerAuth.accessToken, ownerUserId: job.ownerAuth.userId, sessionId: job.sessionId,
-    agentUserId: job.guguAgentUserId, group: job.birthGroup, log,
+    agentUserId: job.guguAgentUserId, group: job.birthGroup, seated: isSeated(minted.chatStatus), log,
   })
   // Created carrying an expert: put on now, before the first session's context is read.
   await putOnBirthExpert({

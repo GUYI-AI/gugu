@@ -1002,7 +1002,9 @@ export class SessionCell {
     return sent.success ? ok() : sent;
   }
 
-  async cancel(): Promise<Result<void, AcpCancelTurnError>> {
+  /** turnId: only that turn; a cancel that arrives after it ended stops nothing (the next turn is not its target). */
+  async cancel(turnId?: string): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+    if (turnId !== undefined && this.transcript.activeTurn?.id !== turnId) return ok({ alreadyEnded: true as const });
     const dispatchResult = this.dispatchFor<AcpCancelTurnError>({ type: 'Cancel' }, [
       'invalid_state',
     ]);
@@ -1010,7 +1012,7 @@ export class SessionCell {
     this.nativeAdmissionGeneration += 1;
     try {
       await this.agent.cancel({ sessionId: this.acpSessionId });
-      return ok();
+      return ok(null);
     } catch (e) {
       return acpErr.cancelFailed(toSerializedError(e));
     }

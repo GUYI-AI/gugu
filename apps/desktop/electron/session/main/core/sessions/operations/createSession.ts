@@ -8,6 +8,7 @@ import {
   recordSessionPlatformModel,
 } from '@main/core/sessions/platform-model-selection';
 import { buildSessionRow } from '@main/core/sessions/build-session-row';
+import { bindBirthIdentity } from '@main/core/sessions/session-birth-identity';
 import { sessionBorn } from '@main/core/sessions/session-born';
 import {
   checkLocalHarnessAvailable,
@@ -52,6 +53,8 @@ interface PreparedCreateSession {
   params: CreateSessionParams;
   workspaceId: string;
   convInsert: ConvInsert;
+  /** Created in a chat: the chat's answer (session-birth-identity.ts); null = created in no chat. */
+  admitted: Promise<void> | null;
 }
 
 /**
@@ -97,6 +100,20 @@ export async function prepareCreateSession(
     });
   }
 
+  const agentDisplayName = await sessionNameFor(ic.provider as AgentProviderId, ic.title);
+  // Created in a chat: its identity is bound now and the chat answers while the creation goes on (session-birth-identity.ts).
+  let admitted: Promise<void> | null = null;
+  if (params.birthGroup) {
+    try {
+      ({ admitted } = await bindBirthIdentity({
+        sessionId: ic.id, providerId: ic.provider, projectId: params.projectId, workspaceId,
+        displayName: agentDisplayName, runtime: ic.type ?? 'pty', birthGroup: params.birthGroup,
+      }));
+    } catch (error) {
+      return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   // @@@2503 composer 平台模型 — 首轮会话由 composer 拍板,选择记在会话上。写在事务之外、启动之前:
   // 会话是在 provisioning 之后才 spawn 的,这里落库足够早。
   // 载荷里没有这个字段(自动化建的会话)= 没有 composer 决策 → 什么都不记,沿用 agent 级默认。
@@ -112,7 +129,7 @@ export async function prepareCreateSession(
     workspaceId,
     ...(params.sessionConfig.linkedIssue && { linkedIssue: params.sessionConfig.linkedIssue }),
     ...(params.automationRunId && { automationRunId: params.automationRunId }),
-    agentDisplayName: await sessionNameFor(ic.provider as AgentProviderId, ic.title),
+    agentDisplayName,
     provider: ic.provider as AgentProviderId,
     runtime: ic.type ?? 'pty',
     origin: ic.origin,
@@ -135,7 +152,17 @@ export async function prepareCreateSession(
     claimsFirstSpawn: false,
   });
 
-  return ok({ params, workspaceId, convInsert });
+  return ok({ params, workspaceId, convInsert, admitted });
+}
+
+/** The chat's answer to a creation in it, as a create result: a refusal carries the chat's reason. */
+export async function creationAdmitted(prepared: PreparedCreateSession): Promise<Result<void, CreateSessionError>> {
+  try {
+    await prepared.admitted;
+    return ok(undefined);
+  } catch (error) {
+    return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 /**
@@ -164,16 +191,33 @@ export function finalizeCreateSession(
   return { session };
 }
 
+function commitPrepared(prepared: PreparedCreateSession): CreateSessionSuccess {
+  let convRow!: SessionRow;
+  db.transaction((tx) => {
+    convRow = commitCreateSession(prepared, tx);
+  });
+  return finalizeCreateSession(prepared, convRow);
+}
+
+/** A creation that writes its row only: nothing to overlap with the chat's answer, so it waits before writing. */
 export async function createSession(
   params: CreateSessionParams
 ): Promise<Result<CreateSessionSuccess, CreateSessionError>> {
   const prepared = await prepareCreateSession(params);
   if (!prepared.success) return prepared;
+  const admitted = await creationAdmitted(prepared.data);
+  if (!admitted.success) return admitted;
+  return ok(commitPrepared(prepared.data));
+}
 
-  let convRow!: SessionRow;
-  db.transaction((tx) => {
-    convRow = commitCreateSession(prepared.data, tx);
-  });
-
-  return ok(finalizeCreateSession(prepared.data, convRow));
+/**
+ * A creation whose caller starts it right away (createAndProvision): the row is written now, and the chat's answer is
+ * returned to await alongside the start. A refusal is the caller's to take back (withdrawRefusedCreation).
+ */
+export async function createSessionStartingNow(
+  params: CreateSessionParams
+): Promise<Result<{ created: CreateSessionSuccess; admitted: Promise<Result<void, CreateSessionError>> }, CreateSessionError>> {
+  const prepared = await prepareCreateSession(params);
+  if (!prepared.success) return prepared;
+  return ok({ created: commitPrepared(prepared.data), admitted: creationAdmitted(prepared.data) });
 }
