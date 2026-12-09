@@ -185,7 +185,7 @@ it('reconciles a one-click import without resending and rejects invalid input', 
   } finally { await fixture.close() }
 })
 
-it('moves a sticker to the front from the nested composer menu without sending it', async () => {
+it('opens emoji by default, switches by keyboard and searches all saved stickers without sending them', async () => {
   await page.viewport(1600, 900)
   document.documentElement.removeAttribute('data-phone-shell')
   const remote = fakeLibrary()
@@ -201,6 +201,7 @@ it('moves a sticker to the front from the nested composer menu without sending i
   const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
   holder.style.cssText = 'position:absolute;top:420px;width:720px'
   const userId = 'test-sticker-library', sendAttachments = vi.fn(async () => undefined)
+  const release = remote.holdReads()
   rpc.mockClear()
   publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
   try {
@@ -213,16 +214,8 @@ it('moves a sticker to the front from the nested composer menu without sending i
     await expect.element(emoji).toHaveAttribute('aria-selected', 'true')
     await expect.element(dialog.getByRole('heading', { name: 'All emoji' })).toBeVisible()
     expect(dialog.getByRole('heading', { name: 'Recently used' }).elements()).toHaveLength(0)
-    const search = dialog.getByRole('button', { name: 'Search emoji or stickers' })
-    const searchField = dialog.getByRole('searchbox', { name: 'Search emoji or stickers' })
-    expect(searchField.elements()).toHaveLength(0)
-    await search.click()
-    await expect.element(searchField).toHaveFocus()
-    await searchField.fill('no emoji matches qzqz')
-    await expect.element(dialog.getByText('No matches')).toBeVisible()
-    await userEvent.keyboard('{Escape}')
-    await expect.element(search).toHaveFocus()
-    expect(searchField.elements()).toHaveLength(0)
+    expect(dialog.getByRole('searchbox').elements()).toHaveLength(0)
+    const searchField = dialog.getByRole('searchbox', { name: 'Search stickers' })
     expect(dialog.getByRole('tab').elements()).toHaveLength(2)
     expect(rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page')).toHaveLength(0)
 
@@ -235,26 +228,43 @@ it('moves a sticker to the front from the nested composer menu without sending i
     await expect.element(emoji).toHaveFocus()
     await userEvent.keyboard('{ArrowRight}{Enter}')
     await expect.element(favorites).toHaveAttribute('aria-selected', 'true')
-    await userEvent.hover(favorites)
-    await expect.element(page.getByText('Favorites', { exact: true })).toBeVisible()
+    await expect.element(searchField).toBeVisible()
+    const firstTile = (selector: string) => dialog.element().querySelector(selector)!.getBoundingClientRect().toJSON()
+    await until('Favorites keeps the search visible while loading', () => !!dialog.element().querySelector('[data-sticker-skeleton]'))
+    const pendingTile = firstTile('[data-sticker-skeleton]')
+    release()
     await expect.element(dialog.getByRole('button', { name: 'Send First' })).toBeVisible()
     await expect.element(dialog.getByRole('button', { name: 'Send Second' })).toBeVisible()
-    await search.click()
-    await expect.element(searchField).toHaveFocus()
+    expect(firstTile('[data-tile]')).toEqual(pendingTile)
     const visibleSearch = searchField.element().closest('[data-slot="search-field"]')!.getBoundingClientRect()
     const visibleGrid = dialog.element().querySelector('.gg-sticker-grid-window')!.getBoundingClientRect()
     expect(visibleGrid.left).toBe(visibleSearch.left)
     expect(visibleGrid.right).toBe(visibleSearch.right)
     expect(visibleGrid.top - visibleSearch.bottom).toBe(8)
-    await userEvent.keyboard('{Escape}')
-    expect(rpc.mock.calls.some(([op,args]) => op === 'list_my_sticker_page' && args.p_view === 'all' && args.p_collection === null)).toBe(true)
+
+    await searchField.fill('Second')
+    await until('search still lists grouped items through the unfiltered collection query', () =>
+      rpc.mock.calls.some(([op, args]) => op === 'list_my_sticker_page' && args.p_view === 'all' &&
+        args.p_collection === null && args.p_query === 'Second') &&
+      dialog.getByRole('button', { name: 'Send Second' }).elements().length === 1 &&
+      dialog.getByRole('button', { name: 'Send First' }).elements().length === 0)
+    const favoriteButton = favorites.element() as HTMLButtonElement
+    favoriteButton.focus()
+    await userEvent.keyboard('{ArrowLeft}{Enter}')
+    await expect.element(emoji).toHaveAttribute('aria-selected', 'true')
+    expect(dialog.getByRole('searchbox').elements()).toHaveLength(0)
+    await userEvent.keyboard('{ArrowRight}{Enter}')
+    await expect.element(searchField).toBeVisible()
+    await expect.element(searchField).toHaveValue('')
+    await userEvent.hover(favorites)
+    await expect.element(page.getByText('Favorites', { exact: true })).toBeVisible()
     await dialog.getByRole('button', { name: 'Send Second' }).click({ button: 'right' })
     await page.getByRole('menu', { name: 'Sticker options' }).getByRole('menuitem', { name: 'Move to front' }).click()
     await until('both picker stays open and item moves first', () => dialog.elements().length > 0 &&
       document.querySelector('[data-sticker-window] [data-tile="1"]')?.getAttribute('aria-label') === 'Send Second')
     expect(remote.items.find(row => row.name === 'Second')?.last_picked_at).toBeTruthy()
     expect(sendAttachments).not.toHaveBeenCalled()
-  } finally { root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null) }
+  } finally { release(); root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null) }
 }, 15_000)
 
 it.each([392, 298])('keeps the measured grid stable from loading to 24 stickers at %i px', async width => {
@@ -372,13 +382,13 @@ it('keeps the icon footer reachable in a narrow dark composer', async () => {
     await expect.element(picker).toBeVisible()
     const footer = picker.element().querySelector('[data-expression-footer]')!
     const buttons = [...footer.querySelectorAll('button')]
-    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Search emoji or stickers', 'Emoji', 'Favorites'])
-    expect(buttons.map(button => button.querySelectorAll('svg').length)).toEqual([1, 1, 1])
+    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites'])
+    expect(buttons.map(button => button.querySelectorAll('svg').length)).toEqual([1, 1])
     const { left, right } = picker.element().getBoundingClientRect()
     expect(left).toBeGreaterThanOrEqual(0)
     expect(right).toBeLessThanOrEqual(350)
-    expect(buttons.map(button => button.getBoundingClientRect().height)).toEqual([44, 44, 44])
-    await expect.poll(() => getComputedStyle(buttons[1]!).backgroundColor).not.toBe(getComputedStyle(buttons[2]!).backgroundColor)
+    expect(buttons.map(button => button.getBoundingClientRect().height)).toEqual([44, 44])
+    await expect.poll(() => getComputedStyle(buttons[0]!).backgroundColor).not.toBe(getComputedStyle(buttons[1]!).backgroundColor)
   } finally {
     root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null)
     if (theme === undefined) delete document.documentElement.dataset.theme

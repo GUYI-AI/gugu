@@ -3,14 +3,11 @@ import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 export default {
   "composerExpressions": {
     "findStickers": "Search stickers",
-    "findEmoji": "Search emoji",
     "all": "All emoji",
     "recent": "Recently used",
     "title": "Emoji & stickers",
     "emoji": "Emoji",
     "favorites": "Favorites",
-    "search": "Search emoji or stickers",
-    "empty": "No matches",
     "add": "Add {{name}} to draft",
     "close": "Close",
     "loading": "Loading…"

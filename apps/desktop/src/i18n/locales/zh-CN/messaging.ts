@@ -3,14 +3,11 @@ import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 export default {
   "composerExpressions": {
     "findStickers": "搜索表情包",
-    "findEmoji": "搜索表情",
     "all": "所有表情",
     "recent": "最近使用",
     "title": "表情与表情包",
     "emoji": "表情",
     "favorites": "收藏",
-    "search": "搜索表情或表情包",
-    "empty": "没有匹配结果",
     "add": "将「{{name}}」加入草稿",
     "close": "关闭",
     "loading": "载入中…"
