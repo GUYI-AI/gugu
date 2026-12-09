@@ -1,0 +1,32 @@
+.gg-fluent-emoji {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.15em;
+  block-size: 1.15em;
+  flex: none;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.gg-fluent-emoji[data-fluent-size="large"] {
+  font-size: 3rem;
+}
+
+.gg-fluent-emoji > [data-fluent-unicode],
+.gg-fluent-emoji > .gg-fluent-emoji-image {
+  grid-area: 1 / 1;
+}
+
+.gg-fluent-emoji-image[data-ready] ~ [data-fluent-unicode] { opacity: 0; }
+
+.gg-fluent-emoji > .gg-fluent-emoji-image {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.gg-fluent-emoji-image:not([data-ready]),
+.gg-fluent-emoji-image[data-fluent-playing][data-ready] + [data-fluent-still] {
+  visibility: hidden;
+}
