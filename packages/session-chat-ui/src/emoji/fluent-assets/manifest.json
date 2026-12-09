@@ -7,7 +7,9 @@
     },
     {
       "unicode": "😃",
-      "key": "1f603"
+      "key": "1f603",
+      "en": "grinning face with big eyes",
+      "zh": "睁眼大笑"
     },
     {
       "unicode": "😄",
@@ -15,11 +17,15 @@
     },
     {
       "unicode": "😁",
-      "key": "1f601"
+      "key": "1f601",
+      "en": "beaming face with smiling eyes",
+      "zh": "露齿笑"
     },
     {
       "unicode": "😆",
-      "key": "1f606"
+      "key": "1f606",
+      "en": "grinning squinting face",
+      "zh": "眯眼大笑"
     },
     {
       "unicode": "😅",
@@ -35,11 +41,15 @@
     },
     {
       "unicode": "🙂",
-      "key": "1f642"
+      "key": "1f642",
+      "en": "slightly smiling face",
+      "zh": "微微笑"
     },
     {
       "unicode": "🙃",
-      "key": "1f643"
+      "key": "1f643",
+      "en": "upside-down face",
+      "zh": "倒脸"
     },
     {
       "unicode": "😉",
@@ -51,7 +61,9 @@
     },
     {
       "unicode": "😇",
-      "key": "1f607"
+      "key": "1f607",
+      "en": "smiling face with halo",
+      "zh": "天使笑脸"
     },
     {
       "unicode": "🥰",
@@ -63,31 +75,45 @@
     },
     {
       "unicode": "🤩",
-      "key": "1f929"
+      "key": "1f929",
+      "en": "star-struck",
+      "zh": "星星眼"
     },
     {
       "unicode": "😘",
-      "key": "1f618"
+      "key": "1f618",
+      "en": "face blowing a kiss",
+      "zh": "飞吻"
     },
     {
       "unicode": "😋",
-      "key": "1f60b"
+      "key": "1f60b",
+      "en": "face savoring food",
+      "zh": "津津有味"
     },
     {
       "unicode": "😛",
-      "key": "1f61b"
+      "key": "1f61b",
+      "en": "face with tongue",
+      "zh": "吐舌"
     },
     {
       "unicode": "😜",
-      "key": "1f61c"
+      "key": "1f61c",
+      "en": "winking face with tongue",
+      "zh": "眨眼吐舌"
     },
     {
       "unicode": "😝",
-      "key": "1f61d"
+      "key": "1f61d",
+      "en": "squinting face with tongue",
+      "zh": "眯眼吐舌"
     },
     {
       "unicode": "🤪",
-      "key": "1f92a"
+      "key": "1f92a",
+      "en": "zany face",
+      "zh": "搞怪脸"
     },
     {
       "unicode": "🤔",
@@ -95,31 +121,59 @@
     },
     {
       "unicode": "🤫",
-      "key": "1f92b"
+      "key": "1f92b",
+      "en": "shushing face",
+      "zh": "嘘"
     },
     {
       "unicode": "🤭",
-      "key": "1f92d"
+      "key": "1f92d",
+      "en": "face with hand over mouth",
+      "zh": "捂嘴笑"
+    },
+    {
+      "unicode": "🫣",
+      "key": "1fae3",
+      "animated": false,
+      "en": "face with peeking eye",
+      "zh": "偷看"
     },
     {
       "unicode": "🫢",
-      "key": "1fae2"
+      "key": "1fae2",
+      "en": "face with open eyes and hand over mouth",
+      "zh": "震惊捂嘴"
     },
     {
       "unicode": "😐",
-      "key": "1f610"
+      "key": "1f610",
+      "en": "neutral face",
+      "zh": "面无表情"
+    },
+    {
+      "unicode": "😑",
+      "key": "1f611",
+      "animated": false,
+      "en": "expressionless face",
+      "zh": "无语"
     },
     {
       "unicode": "🙄",
-      "key": "1f644"
+      "key": "1f644",
+      "en": "face with rolling eyes",
+      "zh": "翻白眼"
     },
     {
       "unicode": "😒",
-      "key": "1f612"
+      "key": "1f612",
+      "en": "unamused face",
+      "zh": "不屑"
     },
     {
       "unicode": "😏",
-      "key": "1f60f"
+      "key": "1f60f",
+      "en": "smirking face",
+      "zh": "得意"
     },
     {
       "unicode": "😎",
@@ -127,15 +181,21 @@
     },
     {
       "unicode": "🤓",
-      "key": "1f913"
+      "key": "1f913",
+      "en": "nerd face",
+      "zh": "书呆子"
     },
     {
       "unicode": "😬",
-      "key": "1f62c"
+      "key": "1f62c",
+      "en": "grimacing face",
+      "zh": "龇牙"
     },
     {
       "unicode": "😳",
-      "key": "1f633"
+      "key": "1f633",
+      "en": "flushed face",
+      "zh": "脸红"
     },
     {
       "unicode": "😮",
@@ -143,27 +203,39 @@
     },
     {
       "unicode": "😱",
-      "key": "1f631"
+      "key": "1f631",
+      "en": "face screaming in fear",
+      "zh": "吓坏了"
     },
     {
       "unicode": "😴",
-      "key": "1f634"
+      "key": "1f634",
+      "en": "sleeping face",
+      "zh": "睡着了"
     },
     {
       "unicode": "😪",
-      "key": "1f62a"
+      "key": "1f62a",
+      "en": "sleepy face",
+      "zh": "困了"
     },
     {
       "unicode": "😷",
-      "key": "1f637"
+      "key": "1f637",
+      "en": "face with medical mask",
+      "zh": "戴口罩"
     },
     {
       "unicode": "😓",
-      "key": "1f613"
+      "key": "1f613",
+      "en": "downcast face with sweat",
+      "zh": "冷汗"
     },
     {
       "unicode": "😔",
-      "key": "1f614"
+      "key": "1f614",
+      "en": "pensive face",
+      "zh": "沉思"
     },
     {
       "unicode": "😢",
@@ -175,11 +247,15 @@
     },
     {
       "unicode": "🥹",
-      "key": "1f979"
+      "key": "1f979",
+      "en": "face holding back tears",
+      "zh": "忍住眼泪"
     },
     {
       "unicode": "🥺",
-      "key": "1f97a"
+      "key": "1f97a",
+      "en": "pleading face",
+      "zh": "可怜巴巴"
     },
     {
       "unicode": "😡",
@@ -187,15 +263,35 @@
     },
     {
       "unicode": "😤",
-      "key": "1f624"
+      "key": "1f624",
+      "en": "face with steam from nose",
+      "zh": "鼻子冒气"
+    },
+    {
+      "unicode": "🫡",
+      "key": "1fae1",
+      "animated": false,
+      "en": "saluting face",
+      "zh": "敬礼"
+    },
+    {
+      "unicode": "🪖",
+      "key": "1fa96",
+      "animated": false,
+      "en": "military helmet",
+      "zh": "头盔"
     },
     {
       "unicode": "🤦",
-      "key": "1f926"
+      "key": "1f926",
+      "en": "person facepalming",
+      "zh": "捂脸"
     },
     {
       "unicode": "🤝",
-      "key": "1f91d"
+      "key": "1f91d",
+      "en": "handshake",
+      "zh": "握手"
     },
     {
       "unicode": "🙏",
@@ -211,7 +307,9 @@
     },
     {
       "unicode": "✌️",
-      "key": "270c-fe0f"
+      "key": "270c-fe0f",
+      "en": "victory hand",
+      "zh": "胜利手势"
     },
     {
       "unicode": "👌",
@@ -223,11 +321,22 @@
     },
     {
       "unicode": "💔",
-      "key": "1f494"
+      "key": "1f494",
+      "en": "broken heart",
+      "zh": "心碎"
+    },
+    {
+      "unicode": "🌹",
+      "key": "1f339",
+      "animated": false,
+      "en": "rose",
+      "zh": "玫瑰"
     },
     {
       "unicode": "🥀",
-      "key": "1f940"
+      "key": "1f940",
+      "en": "wilted flower",
+      "zh": "枯萎的花"
     },
     {
       "unicode": "🎉",
@@ -235,11 +344,219 @@
     },
     {
       "unicode": "🎂",
-      "key": "1f382"
+      "key": "1f382",
+      "en": "birthday cake",
+      "zh": "生日蛋糕"
     },
     {
       "unicode": "💯",
       "key": "1f4af"
+    },
+    {
+      "unicode": "😌",
+      "key": "1f60c",
+      "en": "relieved face",
+      "zh": "松了口气"
+    },
+    {
+      "unicode": "😟",
+      "key": "1f61f",
+      "en": "worried face",
+      "zh": "担心"
+    },
+    {
+      "unicode": "😕",
+      "key": "1f615",
+      "en": "confused face",
+      "zh": "困惑"
+    },
+    {
+      "unicode": "😶",
+      "key": "1f636",
+      "en": "face without mouth",
+      "zh": "没有嘴"
+    },
+    {
+      "unicode": "😵",
+      "key": "1f635",
+      "en": "face with crossed-out eyes",
+      "zh": "晕头转向"
+    },
+    {
+      "unicode": "🤯",
+      "key": "1f92f",
+      "en": "exploding head",
+      "zh": "脑袋炸了"
+    },
+    {
+      "unicode": "🥱",
+      "key": "1f971",
+      "en": "yawning face",
+      "zh": "打哈欠"
+    },
+    {
+      "unicode": "🫠",
+      "key": "1fae0",
+      "en": "melting face",
+      "zh": "融化脸"
+    },
+    {
+      "unicode": "🤨",
+      "key": "1f928",
+      "en": "face with raised eyebrow",
+      "zh": "挑眉"
+    },
+    {
+      "unicode": "🫤",
+      "key": "1fae4",
+      "animated": false,
+      "en": "face with diagonal mouth",
+      "zh": "歪嘴"
+    },
+    {
+      "unicode": "🥳",
+      "key": "1f973",
+      "en": "partying face",
+      "zh": "派对脸"
+    },
+    {
+      "unicode": "👎",
+      "key": "1f44e",
+      "en": "thumbs down",
+      "zh": "踩"
+    },
+    {
+      "unicode": "👋",
+      "key": "1f44b",
+      "en": "waving hand",
+      "zh": "挥手"
+    },
+    {
+      "unicode": "🙌",
+      "key": "1f64c",
+      "en": "raising hands",
+      "zh": "举手欢呼"
+    },
+    {
+      "unicode": "👀",
+      "key": "1f440"
+    },
+    {
+      "unicode": "💪",
+      "key": "1f4aa",
+      "en": "flexed biceps",
+      "zh": "有力量"
+    },
+    {
+      "unicode": "🤞",
+      "key": "1f91e",
+      "en": "crossed fingers",
+      "zh": "交叉手指"
+    },
+    {
+      "unicode": "🤟",
+      "key": "1f91f",
+      "en": "love-you gesture",
+      "zh": "我爱你手势"
+    },
+    {
+      "unicode": "🤘",
+      "key": "1f918",
+      "en": "sign of the horns",
+      "zh": "摇滚手势"
+    },
+    {
+      "unicode": "👊",
+      "key": "1f44a",
+      "en": "oncoming fist",
+      "zh": "碰拳"
+    },
+    {
+      "unicode": "✊",
+      "key": "270a",
+      "en": "raised fist",
+      "zh": "举拳"
+    },
+    {
+      "unicode": "🫶",
+      "key": "1faf6",
+      "en": "heart hands",
+      "zh": "比心"
+    },
+    {
+      "unicode": "✨",
+      "key": "2728",
+      "animated": false,
+      "en": "sparkles",
+      "zh": "闪闪发光"
+    },
+    {
+      "unicode": "🔥",
+      "key": "1f525"
+    },
+    {
+      "unicode": "💕",
+      "key": "1f495",
+      "en": "two hearts",
+      "zh": "两颗心"
+    },
+    {
+      "unicode": "💖",
+      "key": "1f496",
+      "en": "sparkling heart",
+      "zh": "闪亮爱心"
+    },
+    {
+      "unicode": "⭐",
+      "key": "2b50",
+      "en": "star",
+      "zh": "星星"
+    },
+    {
+      "unicode": "✅",
+      "key": "2705",
+      "animated": false
+    },
+    {
+      "unicode": "❌",
+      "key": "274c",
+      "animated": false
+    },
+    {
+      "unicode": "💩",
+      "key": "1f4a9",
+      "en": "pile of poo",
+      "zh": "便便"
+    },
+    {
+      "unicode": "💀",
+      "key": "1f480",
+      "en": "skull",
+      "zh": "骷髅"
+    },
+    {
+      "unicode": "🤖",
+      "key": "1f916",
+      "en": "robot",
+      "zh": "机器人"
+    },
+    {
+      "unicode": "🎈",
+      "key": "1f388",
+      "animated": false,
+      "en": "balloon",
+      "zh": "气球"
+    },
+    {
+      "unicode": "🎁",
+      "key": "1f381",
+      "animated": false,
+      "en": "wrapped gift",
+      "zh": "礼物"
+    },
+    {
+      "unicode": "🚀",
+      "key": "1f680"
     }
   ]
 }

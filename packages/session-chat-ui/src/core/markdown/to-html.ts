@@ -142,8 +142,10 @@ function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false, f
           if (chip.properties.dataMentionKind === 'file' && typeof href === 'string' && parseGroupFileLink(href)) linked?.add(href);
           return chip;
         }
-        // A link's site icon (link-icons.ts) is a fixed box in the link's words, never a picture.
-        if (child.tagName === 'img' && child.properties.dataLinkIcon === undefined) return imageChip(child, wholeDocument);
+        // Surface-supplied icons and Fluent emoji are decorative fixed boxes, not message picture slots.
+        if (child.tagName === 'img' && child.properties.dataLinkIcon === undefined && child.properties.dataFluentStill === undefined) {
+          return imageChip(child, wholeDocument);
+        }
         if (child.tagName === 'a') child.properties.dataPaneOpener = '';
         visit(child);
         if (child.tagName !== 'table') return child;

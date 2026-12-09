@@ -30,3 +30,25 @@
 .gg-fluent-emoji-image[data-fluent-playing][data-ready] + [data-fluent-still] {
   visibility: hidden;
 }
+
+/* The native text keeps its own advance, line height, wrapping and selectable position. */
+.gg-fluent-emoji-inline {
+  position: relative;
+}
+
+.gg-fluent-emoji-inline > .gg-fluent-emoji-image {
+  position: absolute;
+  width: 1em;
+  height: 1em;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+@media (forced-colors: active) {
+  .gg-fluent-emoji-image { display: none; }
+  .gg-fluent-emoji-image[data-ready] ~ [data-fluent-unicode] { opacity: 1; }
+}

@@ -19,7 +19,7 @@ import { QuestionCardView } from './QuestionCardView'
 import type { MentionRender } from './useMentionRender'
 import { WidgetBubble } from './WidgetBubble'
 import { MessageAnnotationCards } from './MessageAnnotationCards'
-import { StandaloneFluentEmoji } from './FluentEmoji'
+import { InlineFluentText, StandaloneFluentEmoji } from './FluentEmoji'
 import { standaloneMessageEmoji } from './fluentEmojiMessage'
 
 /**
@@ -93,7 +93,7 @@ function MessageBodyContent({
     if (quoted && quoted.replyText) {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
-          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{quoted.replyText}</div>
+          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}><InlineFluentText text={quoted.replyText} /></div>
           {/* overflow:hidden + maxWidth together cap max-content contribution to parent fit-content */}
           <div style={{
             display: 'inline-block',

@@ -32,6 +32,8 @@ import { besideLink, followLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useOpenWebLink, type WebLinkClick } from '@/hooks/useOpenWebLink'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
+import { mayContainFluentEmoji, rehypeFluentEmojiText, revealFluentStill } from '../chat/fluentEmojiText'
+import '../chat/fluent-emoji.css'
 
 export type MarkdownDensity = 'compact' | 'comfortable'
 
@@ -191,10 +193,11 @@ export const Markdown = memo(function Markdown({
   useEffect(() => hookLinkIconFallback(), [])
 
   // One object per HTML: React puts `__html` in the page again whenever the object is another one, which would drop the hosts.
+  const decorateEmoji = trust === 'chat' && !!message && !sourceLines && mayContainFluentEmoji(content)
   const html = useMemo(
     () => ({ __html: documentToHtml(displayAgentReferences(content), { trust, hardBreaks, frontmatter, messageChat, sourceLines },
-      [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS)]) }),
-    [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker])
+      [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS), ...(decorateEmoji ? [rehypeFluentEmojiText] : [])]) }),
+    [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, decorateEmoji])
   const pictures = !!renderImage
   // Before the first paint: the hosts are in place and their components drawn in the same frame as the words.
   useLayoutEffect(() => {
@@ -273,7 +276,7 @@ export const Markdown = memo(function Markdown({
   if (!content) return null
   return <>
     <div ref={root} className={['gg-md', `gg-md--${density}`, onAccent && 'gg-md--on-accent', className].filter(Boolean).join(' ')}
-      onClick={onClick} dangerouslySetInnerHTML={html} />
+      onClick={onClick} onLoadCapture={decorateEmoji ? revealFluentStill : undefined} dangerouslySetInnerHTML={html} />
     {slots.map((slot, index) => createPortal(draw(slot), slot.host, String(index)))}
   </>
 }, sameMarkdownProps)

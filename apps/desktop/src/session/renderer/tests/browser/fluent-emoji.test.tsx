@@ -1,10 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cdp, page } from 'vitest/browser'
+import { cdp, page, userEvent } from 'vitest/browser'
 import { fluentEmojiAsset } from '@gugu/session-chat-ui/fluent-emoji-assets'
 import { FluentEmoji } from '@/components/chat/FluentEmoji'
 import { MessageBody } from '@/components/chat/MessageBody'
 import { MessageBubble } from '@/components/chat/MessageBubble'
 import { ReactionBar } from '@/components/chat/ReactionBar'
+import { Markdown } from '@/components/markdown/Markdown'
 import { createReactHarness, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
@@ -15,7 +16,7 @@ type Cdp = { send(method: string, params: object): Promise<unknown> }
 const motion = (value?: 'reduce' | 'no-preference') => (cdp() as unknown as Cdp).send('Emulation.setEmulatedMedia', {
   features: value ? [{ name: 'prefers-reduced-motion', value }] : [],
 })
-const receivedUrl = (unicode: string) => new URL(fluentEmojiAsset(unicode)!.animated, document.baseURI).href
+const receivedUrl = (unicode: string) => new URL(fluentEmojiAsset(unicode)!.animated!, document.baseURI).href
 const received = (unicode: string) => performance.getEntriesByName(receivedUrl(unicode), 'resource')
 let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(async () => {
@@ -46,7 +47,7 @@ it('reacts using exact Unicode and semantic button state, with a still image and
   const onToggle = vi.fn()
   await renderWithAppProviders(harness, <ReactionBar isMine={false} onToggle={onToggle} reactions={[
     { emoji: '❤️', my_reaction: true, count: 2 },
-    { emoji: '🫣', my_reaction: false, count: 1 },
+    { emoji: '🧙', my_reaction: false, count: 1 },
   ]} />)
   const reaction = page.getByRole('button', { name: /^❤️\s*2$/ })
   await expect.element(reaction).toHaveAttribute('aria-pressed', 'true')
@@ -55,7 +56,7 @@ it('reacts using exact Unicode and semantic button state, with a still image and
   expect(selectText(harness.container.querySelector('[data-fluent-unicode]')!)).toBe('❤️')
   await reaction.click()
   expect(onToggle).toHaveBeenCalledWith('❤️')
-  await expect.element(page.getByRole('button', { name: /^🫣\s*1$/ })).toHaveAttribute('aria-pressed', 'false')
+  await expect.element(page.getByRole('button', { name: /^🧙\s*1$/ })).toHaveAttribute('aria-pressed', 'false')
   expect(harness.container.querySelectorAll('[data-fluent-still]')).toHaveLength(1)
   expect(harness.container.querySelector('[data-fluent-playing]')).toBeNull()
   expect(received('❤️')).toHaveLength(0)
@@ -107,9 +108,8 @@ it('does not load animation on an initially reduced-motion page', async () => {
 })
 
 it.each([
-  ['hi 😀', 'hi 😀'], ['😀 😀', '😀 😀'], ['😀😀', '😀😀'], ['`😀`', '😀'],
-  ['[😀](https://example.invalid/)', '😀'], ['😀\u200d😀', '😀\u200d😀'], ['😀 ', '😀'],
-  ['🫡', '🫡'], ['❤', '❤'], ['👍🏿', '👍🏿'],
+  ['`😀`', '😀'], ['[😀](https://example.invalid/)', '😀'], ['😀\u200d😀', '😀\u200d😀'],
+  ['🧙', '🧙'], ['❤', '❤'], ['👍🏿', '👍🏿'],
 ])('leaves %s to the existing system emoji / Markdown path', async (source, visible) => {
   harness = createReactHarness()
   await renderWithAppProviders(harness, body(source))
@@ -154,4 +154,178 @@ it.each([false, true])('keeps the actual message timestamp clear of the large em
   const timestamp = harness.container.querySelector('[data-message-time]')!
   expect(timestamp.hasAttribute('data-inline')).toBe(false)
   expect(timestamp.getBoundingClientRect().top).toBeGreaterThanOrEqual(icon.getBoundingClientRect().bottom)
+})
+
+const inlineStill = '.gg-fluent-emoji-inline > img[data-fluent-still]'
+
+it.each([false, true])('renders mixed message glyphs as decorative stills, compact=%s', async compact => {
+  await page.viewport(compact ? 390 : 760, 560)
+  await motion('no-preference')
+  performance.clearResourceTimings()
+  const source = 'Hello 😀 **there ❤️** 🫣 & 👍🏿 🧙'
+  const plain = 'Hello 😀 there ❤️ 🫣 & 👍🏿 🧙'
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, body(source, compact))
+  await until('the static glyphs are loaded and painted', () => harness!.container.querySelectorAll(inlineStill + '[data-ready]').length === 3)
+  const row = harness.container.querySelector('.gg-md')!
+  expect(row.textContent).toBe(plain)
+  expect(selectText(row)).toBe(plain)
+  for (const image of row.querySelectorAll(inlineStill)) {
+    expect(image.getAttribute('alt')).toBe('')
+    expect(image.getAttribute('aria-hidden')).toBe('true')
+    expect(getComputedStyle(image).visibility).toBe('visible')
+  }
+  expect(row.querySelector('[data-fluent-playing]')).toBeNull()
+  expect(received('😀')).toHaveLength(0)
+})
+
+it('does not decorate code, links, bare URLs, or text selectors inside chat prose', async () => {
+  const source = '🙂 `😀` [❤️](https://example.invalid/hello/❤️) ftp://example.invalid/👍 ❤︎ 👍🏻 😀\u200d😀\n\n```text\n🎉\n```'
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, body(source))
+  await until('the normal prose glyph is visible', () => !!harness!.container.querySelector(inlineStill + '[data-ready]'))
+  expect(harness.container.querySelectorAll(inlineStill)).toHaveLength(1)
+  expect(harness.container.querySelector('code')?.textContent).toBe('😀')
+  expect(harness.container.querySelector('a[href^="https:"]')?.textContent).toContain('❤️')
+  expect(harness.container.querySelector('pre')?.textContent).toContain('🎉')
+  expect(harness.container.querySelector('.gg-md')?.textContent).toContain('ftp://example.invalid/👍')
+})
+
+it('uses the still for standalone and picker entries that have no animation', async () => {
+  const glyph = '🫣'
+  await motion('no-preference')
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <>
+    {body(glyph)}
+    <FluentEmoji unicode={glyph} preview />
+  </>)
+  await until('both images decoded', () => harness!.container.querySelectorAll('[data-fluent-still][data-ready]').length === 2)
+  expect(harness.container.querySelector('[data-fluent-size="large"]')?.textContent).toBe(glyph)
+  expect(harness.container.querySelector('[data-fluent-playing]')).toBeNull()
+})
+
+function textGeometry(el: Element) {
+  const origin = el.getBoundingClientRect()
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const rects: number[][] = []
+  while (walker.nextNode()) {
+    const node = walker.currentNode
+    const range = document.createRange()
+    const text = node.textContent ?? ''
+    for (const { segment, index } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) {
+      range.setStart(node, index)
+      range.setEnd(node, index + segment.length)
+      const { x, y, width, height } = range.getBoundingClientRect()
+      rects.push([x - origin.x, y - origin.y, width, height])
+    }
+  }
+  return { height: origin.height, rects }
+}
+
+it.each([142, 271])('preserves Unicode line wrapping and row height at %spx', async width => {
+  const source = 'one🙂 three ❤️ four 😀 eight 👏\nfive 🫣 six 👍🏿 seven ten everywhere'
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <div style={{ width }}>
+    <Markdown trust="chat" hardBreaks content={source} />
+    {body(source, true)}
+  </div>)
+  await until('the mixed message decoded the optional decorations', () => harness!.container.querySelectorAll(inlineStill + '[data-ready]').length === 5)
+  const [control, candidate] = harness.container.querySelectorAll('.gg-md')
+  expect(control).toBeDefined()
+  expect(candidate).toBeDefined()
+  expectSameLayout(control!, candidate!)
+})
+
+function expectSameLayout(control: Element, candidate: Element) {
+  const expected = textGeometry(control)
+  const actual = textGeometry(candidate)
+  expect(actual.height).toBe(expected.height)
+  // Splitting a text run can round glyph advances to another layout unit; assert exact
+  // vertical positions, and bound the horizontal drift well below one physical pixel.
+  expect(actual.rects.map(([, y, , height]) => [y, height])).toEqual(expected.rects.map(([, y, , height]) => [y, height]))
+  for (const [index, [x, , advance]] of actual.rects.entries()) {
+    const [wantedX, , wantedAdvance] = expected.rects[index]
+    expect(Math.max(Math.abs(x - wantedX), Math.abs(advance - wantedAdvance))).toBeLessThan(0.125)
+  }
+}
+
+it.each([
+  'A B 中文✨advice 👏付款 success 👍',
+  '打开 UTF-8 菜单 🙂复查中英，🎉欢迎！',
+  '前缀🇨🇳 hello 👋世界🚀，继续',
+])('keeps the same CJK/English wrap at the pixel boundary: %s', async source => {
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <div style={{ width: 540 }} data-wrap-fixture>
+    <Markdown trust="chat" hardBreaks content={source} />
+    {body(source, true)}
+  </div>)
+  await until('both surfaces and the stills are painted', () => !!harness!.container.querySelector(inlineStill + '[data-ready]'))
+  const outer = harness.container.querySelector<HTMLElement>('[data-wrap-fixture]')!
+  const [control, candidate] = outer.querySelectorAll('.gg-md')
+  const words = document.createRange()
+  words.selectNodeContents(control!.querySelector('p')!)
+  const near = Math.ceil(words.getBoundingClientRect().width)
+  const results = []
+  for (const width of [near - 2, near - 1, near, near + 1, near + 2]) {
+    outer.style.width = width + 'px'
+    expectSameLayout(control!, candidate!)
+    results.push(control!.getBoundingClientRect().height)
+  }
+  // A non-trivial control: the fixtures really cross a line-wrap boundary.
+  expect(new Set(results).size).toBeGreaterThan(1)
+})
+
+type AXNode = { role?: { value?: string }; name?: { value?: string }; ignored?: boolean }
+type FrameTree = { frame: { id: string; url: string }; childFrames?: FrameTree[] }
+
+function findFrame(branch: FrameTree, url: string): string | undefined {
+  if (branch.frame.url === url) return branch.frame.id
+  for (const child of branch.childFrames ?? []) {
+    const id = findFrame(child, url)
+    if (id) return id
+  }
+}
+
+it('preserves the original Unicode in the Chromium accessibility tree and plain clipboard', async () => {
+  const source = '原文 😀 test 🫣 two words'
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, body(source))
+  await until('two stills are painted', () => harness!.container.querySelectorAll(inlineStill + '[data-ready]').length === 2)
+  const chromium = cdp() as unknown as Cdp
+  const { frameTree } = await chromium.send('Page.getFrameTree', {}) as { frameTree: FrameTree }
+  const frameId = findFrame(frameTree, window.location.href)
+  expect(frameId).toBeDefined()
+  const tree = await chromium.send('Accessibility.getFullAXTree', { frameId }) as { nodes: AXNode[] }
+  const spoken = tree.nodes.filter(node => !node.ignored && node.role?.value === 'StaticText').map(node => node.name?.value)
+  expect(spoken).toContain('😀')
+  expect(spoken).toContain('🫣')
+  const row = harness.container.querySelector('.gg-md')!
+  expect(selectText(row)).toBe(source)
+
+  const { targetInfo } = await chromium.send('Target.getTargetInfo', {}) as { targetInfo: { browserContextId?: string } }
+  const { browserContextId } = targetInfo
+  expect(browserContextId).toBeDefined()
+  await chromium.send('Browser.grantPermissions', {
+    origin: window.location.origin, browserContextId, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'],
+  })
+  try {
+    await page.getByText(/原文/).click()
+    expect(selectText(row)).toBe(source)
+    await userEvent.keyboard('{ControlOrMeta>}c{/ControlOrMeta}')
+    expect(await navigator.clipboard.readText()).toBe(source)
+    const items = await navigator.clipboard.read()
+    expect(items.flatMap(item => item.types).some(type => type.startsWith('image/'))).toBe(false)
+  } finally {
+    await chromium.send('Browser.resetPermissions', { browserContextId })
+  }
+})
+
+it('decoration also reaches the visible plain-text excerpt reply, not the quoted author metadata', async () => {
+  const reply = 'Here is a reply 👏 with a URL ftp://example.invalid/😀'
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, body('> [Synthetic]: quoted beforehand 🌹\n\n' + reply))
+  await until('the plain reply glyph was decorated', () => !!harness!.container.querySelector(inlineStill + '[data-ready]'))
+  expect(harness.container.querySelectorAll(inlineStill)).toHaveLength(1)
+  expect(harness.container.querySelector('.gg-fluent-emoji-inline')?.textContent).toBe('👏')
+  expect(harness.container.textContent).toContain(reply)
 })
