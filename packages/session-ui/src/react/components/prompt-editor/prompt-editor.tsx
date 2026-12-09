@@ -571,6 +571,12 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     },
     insertText(text, position) {
       if (!editor) return;
+      if (position === 'selection') {
+        // The editor's model keeps its selection while a picker owns DOM focus.
+        // Insert literal text as one undoable edit; don't reparse the rest of the draft.
+        editor.view.dispatch(editor.state.tr.insertText(text).scrollIntoView());
+        return;
+      }
       editor.commands.insertContentAt(position === 'start' ? 0 : editor.state.doc.content.size,
         plainTextDoc(text, mentionProviderRef.current?.resolve).content);
     },

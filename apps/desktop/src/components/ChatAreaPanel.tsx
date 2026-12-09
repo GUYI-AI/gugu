@@ -107,7 +107,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { t } = useTranslation('messaging')
   const activeChat = useActiveChatIdentity()
   const { identitiesById, rosterIds, activeChatId, messages, loadingMessages, messageWindowReady, messagesError, refreshMessages, sendMessage, toggleReaction, memberReadSeqs, deleteMessage, sendAttachments, pinChat, deleteChat, leaveGroup, setChatNotificationLevel, loadOlderMessages, messageWindow, unreadEntry, jumpToUnreadEntry, loadNewerMessages, loadMessageAnchor, returnToLatestMessages, markMessageVisible, setFollowingTail, threadScope } = useChatStore('identitiesById', 'rosterIds', 'activeChatId', 'messages', 'loadingMessages', 'messageWindowReady', 'messagesError', 'refreshMessages', 'sendMessage', 'toggleReaction', 'memberReadSeqs', 'deleteMessage', 'sendAttachments', 'pinChat', 'deleteChat', 'leaveGroup', 'setChatNotificationLevel', 'loadOlderMessages', 'messageWindow', 'unreadEntry', 'jumpToUnreadEntry', 'loadNewerMessages', 'loadMessageAnchor', 'returnToLatestMessages', 'markMessageVisible', 'setFollowingTail', 'threadScope')
-  const { user } = useAuth()
+  const { user, status: authStatus } = useAuth()
   const surfaceTab = useImPageTab(imPage), surfaceVisible = surfaceTab === 'chats' && !hidden; usePresentedUnreadEntry(unreadEntry, surfaceVisible)
   const surfaceElement = useRef<HTMLDivElement>(null)
   const [showHeaderMenu, setShowHeaderMenu] = useState(false)
@@ -640,7 +640,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           onQuoteConsumed={() => setQuoteText(null)}
           mentionToInsert={mentionToInsert}
           onMentionInserted={() => setMentionToInsert(null)}
-          chatId={activeChatId} hidden={!surfaceVisible || selectMode} entryActive={navigationTarget && surfaceVisible && tabs.chatUp}
+          personalStickerShelf={authStatus === 'authenticated' && !!user && !user.identityPending}
+          threadRootId={threadScope.rootId} chatId={activeChatId} hidden={!surfaceVisible || selectMode} entryActive={navigationTarget && surfaceVisible && tabs.chatUp}
           isGroupChat={isRoomChatSurface}
           groupMembers={composerGroupMembers} groupAgents={groupCollabSnapshot?.agents ?? null} currentUserId={user?.id ?? null} agentStatuses={groupAgentStatuses} messages={messages}
           whisperTarget={whisperTarget}

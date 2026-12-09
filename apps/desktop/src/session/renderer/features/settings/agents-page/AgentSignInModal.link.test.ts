@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     markUrlHandled: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;
     refreshStatus: ReturnType<typeof vi.fn>;
+    confirm: ReturnType<typeof vi.fn>;
   },
   opened: [] as string[],
   startFailure: null as Error | null,
@@ -33,6 +34,7 @@ vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
         markUrlHandled: vi.fn(),
         dispose: vi.fn(),
         refreshStatus: vi.fn(),
+        confirm: vi.fn(),
       };
       return mocks.binding;
     },
@@ -88,11 +90,12 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
   const set = async (next: AuthStatusModelState) => {
     await act(async () => runInAction(() => state.set(next)));
   };
-  const render = async (onSuccess = vi.fn()) => {
+  const render = async (onSuccess = vi.fn(), connectionId?: string) => {
     await act(async () => {
       root.render(
         React.createElement(AgentSignInModal, {
-          providerId: 'claude',
+          providerId: connectionId ? 'codex' : 'claude',
+          connectionId,
           providerName: 'Claude Code',
           step: { methodId: 'login', transport: 'terminal' },
           onSuccess,
@@ -213,6 +216,29 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
     mocks.startFailure = new LoginRefusedError('现有 CLI 配置不支持在这里重新登录。请添加独立账号连接，原登录会保留。');
     await render();
     expect(q('agent-sign-in-failed')?.textContent).toContain('现有 CLI 配置不支持在这里重新登录');
+  });
+
+  it('does not show Codex login success before the host confirms the draft', async () => {
+    const confirmation = Promise.withResolvers<void>();
+    const onSuccess = await render(vi.fn(), 'login-draft');
+    mocks.binding?.confirm.mockReturnValueOnce(confirmation.promise);
+    await set({ status: { kind: 'unauthenticated' }, login: login() });
+    await set({ status: { kind: 'authenticated' }, login: null });
+    expect(mocks.binding?.confirm).toHaveBeenCalledTimes(1);
+    expect(onSuccess).not.toHaveBeenCalled();
+    await act(async () => confirmation.resolve());
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a host refusal if the connection became busy after starting OAuth', async () => {
+    const onSuccess = await render(vi.fn(), 'login-draft');
+    mocks.binding?.confirm.mockRejectedValueOnce(new LoginRefusedError('Wait for this connection’s sessions to finish.'));
+    await set({ status: { kind: 'unauthenticated' }, login: login() });
+    await set({ status: { kind: 'authenticated' }, login: null });
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(q('agent-sign-in-failed')?.textContent).toContain('Wait for this connection');
+    expect(mocks.binding?.dispose).toHaveBeenCalledWith(true);
+    expect(dom.window.document.body.textContent).not.toContain('agentsPage.signInRetry');
   });
 
   it('读数翻成已登录 ⇒ 收掉登录进程并算成功', async () => {

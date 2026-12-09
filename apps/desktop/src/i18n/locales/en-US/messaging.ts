@@ -1,6 +1,20 @@
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "composerExpressions": {
+    "findStickers": "Search stickers",
+    "findEmoji": "Search emoji",
+    "all": "All",
+    "recent": "Recent",
+    "title": "Emoji & stickers",
+    "emoji": "Emoji",
+    "stickers": "Stickers",
+    "search": "Search emoji or stickers",
+    "empty": "No matches",
+    "add": "Add {{name}} to draft",
+    "close": "Close",
+    "loading": "Loading…"
+  },
   "humanDm": { "notFriends": "This person is not your friend yet.", "addFriend": "Add friend" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
   "agent": {
@@ -893,6 +907,7 @@ export default {
     "agentOwnerTag": "{{owner}}'s agent",
     "agentOwner": "{{owner}}'s agent",
     "actions": {
+      "saveSticker": "Save as sticker",
       "copy": "Copy",
       "copyLink": "Copy link",
       "openLink": "Open in Gugu browser",

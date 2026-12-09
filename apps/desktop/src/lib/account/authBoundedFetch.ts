@@ -149,7 +149,8 @@ async function waitForRecovery(recovery: Promise<string | null>, signals: AbortS
   finally { signal.removeEventListener('abort', onAbort) }
 }
 
-export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch): Promise<Response> {
+export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch,
+  dispatch: 'normal' | 'once' = 'normal'): Promise<Response> {
   const path = requestPath(input)
   noteRead(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, init?.method ?? 'GET', init?.signal)
   if (path.startsWith('/auth/v1/')) {
@@ -180,11 +181,17 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
     throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
   })
   const ready = input instanceof Request ? init : await withUnexpiredBearer(init, recover, boundary)
-  const response = await send(ready, boundary)
+  const response = await send(dispatch === 'once' ? { ...ready, redirect: 'error' } : ready, boundary)
 
   const sent = bearerOf(ready?.headers)
   if (!recoverRejectedAccessToken || !sent || !isUserAccessToken(sent) || input instanceof Request) return response
   if (!(await isRejectedTokenResponse(input, response))) return response
+  // A command acknowledgement can be lost after commit. This opt-in path may
+  // renew credentials for later reads, but it never dispatches that body again.
+  if (dispatch === 'once') {
+    if (!boundary.aborted) void recoverRejectedAccessToken(sent).catch(() => {})
+    return response
+  }
   const next = await recover(sent)
   // 换证期间会话没了(永久错误转登录页、登出):这条请求属于已结束的那一代,按边界的生命周期取消收场,
   // ❌ 不把 401 当数据失败交给登录页去报错(#7172)。
@@ -195,8 +202,8 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   return send(withBearer(init, next), retryBoundary)
 }
 
-// 秒级的网络抖动(Failed to fetch、503/520)仍由 postgrest-js 重试;超时这一种失败只留上层一层重试。
-// ⚠ 依赖 postgrest-js(2.103)executeWithRetry 对 code==='ABORT_ERR' 直接抛出、不重试 —— 升级 postgrest-js 时先看这条,
+// 渲染层的 postgrest-js 自带重试已关(withoutLibraryRetry),重试只在上层那一个钟。code 仍是 ABORT_ERR:没套 withoutLibraryRetry 的
+// PostgrestClient(2.103)对它也直接抛出、不重试 —— 升级 postgrest-js 时先看这条,
 // restRequestDeadline.test.ts 用真的 PostgrestClient 钉着它。name 是 TimeoutError:不是生命周期取消,照样响亮失败。
 function restDeadlineError(): Error {
   return Object.assign(new Error(`REST request timed out after ${REST_NETWORK_TIMEOUT_MS} ms`), { name: 'TimeoutError', code: 'ABORT_ERR' })

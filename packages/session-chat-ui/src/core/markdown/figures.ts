@@ -18,7 +18,7 @@ import {
   htmlRenderSurface,
   HTML_RENDER_NEAR_MARGIN,
   keepHtmlRenderPage,
-  readHtmlRenderContentHeight,
+  readHtmlRenderContentSize,
   readHtmlRenderLinkRequest,
 } from '@session-chat/core/html-render/page';
 import { subscribeHostTheme, svgFigure, svgPalette } from '@session-chat/core/svg/figure';
@@ -39,8 +39,8 @@ export type FigureHost = {
   /** Null: the source is no diagram. */
   renderMermaid(source: string, signal?: AbortSignal): Promise<string | null>;
   /** The height a page last reported, so a box opens at it before its page loads. */
-  pageHeight(source: string): number | undefined;
-  setPageHeight(source: string, height: number): void;
+  pageHeight(source: string, width: number): number | undefined;
+  setPageHeight(source: string, width: number, height: number): void;
   /** A link clicked inside a page. */
   openLink(url: string): void;
   /** Opens a drawn diagram large (`drawn`: its `<svg>` on the page); without it a diagram is not a button. */
@@ -78,7 +78,7 @@ function sizePage(box: HTMLElement, height: number): void {
  * Every box at the size it will keep: a figure is its image, sized by its viewBox and coloured for the theme as it is
  * now (one that cannot be drawn shows its source), a page's box is as tall as its page last reported.
  */
-export function layFigures(root: HTMLElement, pageHeight: (source: string) => number | undefined, svgFailed?: FigureHost['labels']['svgFailed']): void {
+export function layFigures(root: HTMLElement, pageHeight: (source: string, box: HTMLElement) => number | undefined, svgFailed?: FigureHost['labels']['svgFailed']): void {
   for (const box of boxes(root, 'svg')) {
     const figure = svgFigure(sourceOf(box), svgPalette(document.documentElement));
     if (figure.ok) {
@@ -97,7 +97,7 @@ export function layFigures(root: HTMLElement, pageHeight: (source: string) => nu
       show(box, note);
     }
   }
-  for (const box of boxes(root, 'html-render')) sizePage(box, htmlRenderOpeningHeight(pageHeight(sourceOf(box)), declaredOf(box)));
+  for (const box of boxes(root, 'html-render')) sizePage(box, htmlRenderOpeningHeight(pageHeight(sourceOf(box), box), declaredOf(box)));
 }
 
 function drawMermaid(box: HTMLElement, host: FigureHost): () => void {
@@ -151,7 +151,7 @@ function drawMermaid(box: HTMLElement, host: FigureHost): () => void {
  * Ported from T3 Code `apps/web/src/components/chat/HtmlRenderFrame.tsx` and `HtmlRenderDialog.tsx`
  * (https://github.com/pingdotgg/t3code, MIT, Copyright (c) 2026 T3 Tools Inc.; full notice in core/html-render/page.ts).
  */
-function mountPage(parent: HTMLElement, before: Node | null, source: string, host: FigureHost, height: number, onHeight: (height: number) => void) {
+function mountPage(parent: HTMLElement, before: Node | null, source: string, host: FigureHost, height: number, onSize: (size: { width: number; height: number }) => void) {
   // An opaque sandbox: scripts run, but the page reaches neither this window, its storage, popups nor top navigation.
   const frame = make('iframe', 'gg-md-page', { title: host.labels.page, sandbox: 'allow-scripts', height: String(height) });
   const load = () => {
@@ -162,8 +162,8 @@ function mountPage(parent: HTMLElement, before: Node | null, source: string, hos
   };
   const onMessage = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return;
-    const reported = readHtmlRenderContentHeight(event.data);
-    if (reported !== undefined) return onHeight(reported);
+    const reported = readHtmlRenderContentSize(event.data);
+    if (reported && reported.width === frame.clientWidth) return onSize(reported);
     const url = readHtmlRenderLinkRequest(event.data, frame);
     if (url) host.openLink(url);
   };
@@ -186,7 +186,7 @@ function mountPage(parent: HTMLElement, before: Node | null, source: string, hos
 function drawPage(box: HTMLElement, host: FigureHost): () => void {
   const source = sourceOf(box);
   const declared = declaredOf(box);
-  const opening = () => htmlRenderOpeningHeight(host.pageHeight(source), declared);
+  const opening = () => htmlRenderOpeningHeight(host.pageHeight(source, box.clientWidth), declared);
   const expand = make('button', 'gg-md-html-render__expand', { type: 'button', 'aria-label': host.labels.expandPage, title: host.labels.expandPage });
   expand.innerHTML = MAXIMIZE;
   show(box, expand);
@@ -200,9 +200,11 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
       page?.unmount();
       page = null;
     } else if (!page) {
-      page = mountPage(box, expand, source, host, opening(), (reported) => {
-        host.setPageHeight(source, reported);
-        const height = htmlRenderOpeningHeight(reported, declared);
+      const initialHeight = opening();
+      sizePage(box, initialHeight);
+      page = mountPage(box, expand, source, host, initialHeight, ({ width, height: reported }) => {
+        host.setPageHeight(source, width, reported);
+        const height = clampHtmlRenderHeight(reported);
         sizePage(box, height);
         if (page) page.frame.height = String(height);
       });
@@ -221,7 +223,7 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
     backdrop.append(dialog);
     dialog.append(close);
     (box.closest('[data-chat-root]') ?? document.body).append(backdrop);
-    const large = mountPage(dialog, null, source, host, clampHtmlRenderHeight(opening()), (reported) => (large.frame.height = String(clampHtmlRenderHeight(reported))));
+    const large = mountPage(dialog, null, source, host, clampHtmlRenderHeight(opening()), ({ height }) => (large.frame.height = String(clampHtmlRenderHeight(height))));
     shut = () => {
       large.unmount();
       backdrop.remove();
@@ -244,7 +246,7 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
 
 /** Draws every figure under `root`; returns the undo (stops what is loading, unloads the pages). */
 export function drawFigures(root: HTMLElement, host: FigureHost): () => void {
-  const lay = () => layFigures(root, host.pageHeight, host.labels.svgFailed);
+  const lay = () => layFigures(root, (source, box) => host.pageHeight(source, box.clientWidth), host.labels.svgFailed);
   lay();
   const undo: (() => void)[] = [];
   // A figure's colours are the theme's when it was drawn: a light/dark flip draws it again.

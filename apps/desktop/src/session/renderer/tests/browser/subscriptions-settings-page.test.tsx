@@ -154,7 +154,8 @@ vi.mock('@renderer/lib/open-web-link', async importOriginal => ({
   openExternalLinkInBrowser: (url: string) => { control.externalOpens.push(url); },
 }));
 
-vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
+vi.mock('@renderer/lib/acp/auth-login-binding', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@renderer/lib/acp/auth-login-binding')>()),
   AcpAuthLoginBinding: {
     create: async (input: (typeof control.starts)[number]) => {
       control.starts.push(input);

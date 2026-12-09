@@ -9,6 +9,11 @@ import {
   type GuguMcpContext,
 } from '../../../../apps/desktop/electron/acp-engine-utils'
 
+const { loadIdentities } = vi.hoisted(() => ({ loadIdentities: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-agent-identity', () => ({
+  loadSessionpageCanonicalAgentIdentities: loadIdentities,
+}))
+
 const ownerAuth = { userId: 'test-owner', accessToken: 'test-token' }
 
 function bridgeFixture() {
@@ -98,6 +103,31 @@ describe('desktop social MCP bridge', () => {
     expect(granted.runAppAction).toBe(runAppAction)
     await granted.attachments?.drop('fixture-message')
     expect(fixture.deps.attachments.drop).toHaveBeenCalledWith('fixture-message')
+  })
+
+  it('uses the bound owner for the canonical sticker Agent check and rejects removed, archived and switched accounts', async () => {
+    const fixture = bridgeFixture()
+    await fixture.build()
+    const granted = fixture.socialContext()
+    const refreshed = { ...ownerAuth, accessToken: 'fresh-token' }
+    fixture.getAuth.mockResolvedValue(refreshed)
+    const active = { id: 'test-agent', display_name: 'Agent', gugu_number: null }
+    loadIdentities.mockReset().mockResolvedValueOnce([active])
+      .mockResolvedValueOnce([{ ...active, session_archived_at: '2026-01-01T00:00:00Z' }]).mockResolvedValueOnce([])
+    await expect(granted.canReadOwnedStickerLibrary?.()).resolves.toBe(true)
+    expect(loadIdentities).toHaveBeenLastCalledWith(expect.objectContaining(refreshed), ['test-agent'])
+    await expect(granted.canReadOwnedStickerLibrary?.()).resolves.toBe(false)
+    await expect(granted.canReadOwnedStickerLibrary?.()).resolves.toBe(false)
+    fixture.getAuth.mockResolvedValue({ userId: 'another-owner', accessToken: 'another-token' })
+    await expect(granted.canReadOwnedStickerLibrary?.()).rejects.toThrow('owner changed')
+    expect(loadIdentities).toHaveBeenCalledTimes(3)
+    fixture.getAuth.mockResolvedValueOnce(refreshed)
+    loadIdentities.mockResolvedValueOnce([active])
+    await expect(granted.canReadOwnedStickerLibrary?.()).rejects.toThrow('owner changed')
+    expect(loadIdentities).toHaveBeenCalledTimes(4)
+    fixture.getAuth.mockResolvedValue(refreshed)
+    loadIdentities.mockRejectedValueOnce(new Error('private fixture storage detail'))
+    await expect(granted.canReadOwnedStickerLibrary?.()).rejects.toThrow('sticker authorization could not be verified')
   })
 
   it('preserves cancellation before and during an auth read', async () => {

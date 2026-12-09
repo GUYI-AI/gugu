@@ -1,3 +1,4 @@
+import { confirmConnectionSignIn } from '@renderer/lib/acp/auth-login-binding'
 import { SubscriptionModelRows } from '@/components/settings/SubscriptionModelRows'
 import { signInAccount } from '@/components/settings/sign-in-accounts'
 import { metadataSeparator } from '@/i18n/format'
@@ -119,7 +120,7 @@ function useSignInTargets({ agent, machine, host, form, native, cliSignIn }:
   return { method, canSignIn, cli, accountMethod, vendorKeyMethod, canAdd }
 }
 
-function switchFeedback(action: { error: unknown; isPending: boolean; variables?: { stopBusySessions?: true } },
+function switchFeedback(action: { error: unknown; isPending: boolean; variables?: { kind: string; stopBusySessions?: true } },
   agent: AgentPayload, translate: ReturnType<typeof useSessionMessages>['translate']) {
   // 跟最近一次动作走:新动作一开始 `action.error` 就清空,重叠的两次里先失败的那次不会把原因留下。
   const busy = sessionsBusyOf(action.error)
@@ -132,7 +133,9 @@ function switchFeedback(action: { error: unknown; isPending: boolean; variables?
     : closeUnsupported
       ? translate('subscriptions.connections.closeUnsupported')
       : busy
-        ? translate('subscriptions.connections.busy', { count: busy.count, provider: agent.name })
+        ? action.variables?.kind === 'reauthenticate'
+          ? translate('subscriptions.connections.reauthenticationBusy', { count: busy.count })
+          : translate('subscriptions.connections.busy', { count: busy.count, provider: agent.name })
         : action.error
           ? errorText(action.error)
           : null
@@ -219,11 +222,16 @@ export function SubscriptionConnections({
       id,
       stopBusySessions
     }: {
-      kind: 'select' | 'remove' | 'refresh'
+      kind: 'select' | 'remove' | 'refresh' | 'reauthenticate'
       id: string
       stopBusySessions?: true
     }) => {
       const client = await getAgentConfigRuntimeClient(machine)
+      if (kind === 'reauthenticate') {
+        const result = await client.createConnection({ providerId: agent.id, kind: 'account', reauthenticateConnectionId: id })
+        if (!result.success) throw new ConnectionActionError(result.error)
+        return result.data.id
+      }
       if (kind === 'refresh') {
         const reading = await client.refreshAuthStatus({ providerId: agent.id, connectionId: id })
         if (!reading.success) throw new Error(errorText(reading.error))
@@ -286,7 +294,7 @@ export function SubscriptionConnections({
   // 被拒的那次是切到哪个连接、还是删掉当前那个:「关掉并切换」原样再做一次。
   const { id: refusedId, kind: refusedKind } = (() => {
     const variables = action.variables
-    return busy && !closeUnsupported && variables && variables.kind !== 'refresh' ? variables : { id: null, kind: null }
+    return busy && !closeUnsupported && (variables?.kind === 'select' || variables?.kind === 'remove') ? variables : { id: null, kind: null }
   })()
   const { mutate } = action
   const closeAndSwitch = useCallback(() => {
@@ -346,14 +354,6 @@ export function SubscriptionConnections({
         }
       }
     )
-  const reauthenticateCodex = useMutation({
-    mutationFn: async (connectionId: string) => {
-      const client = await getAgentConfigRuntimeClient(machine)
-      const result = await client.createConnection({ providerId: agent.id, kind: 'account', reauthenticateConnectionId: connectionId })
-      if (!result.success) throw new ConnectionActionError(result.error)
-      return result.data.id
-    },
-  })
   const signIn = (connectionId: string, fresh = false, adoptWhenSignedIn = false) => {
     if (!method || !canSignIn) return
     // The CLI's own login belongs to its terminal (the host refuses to sign it in here): signing in means adding an account.
@@ -363,9 +363,9 @@ export function SubscriptionConnections({
       return
     }
     if (agent.id === 'codex' && !fresh && connectionId !== 'native') {
-      reauthenticateCodex.mutate(connectionId, {
-        onSuccess: (attempt) => signIn(attempt, true),
-        onError: (error) => onError?.({ tone: 'error', text: errorText(error) }),
+      action.mutate({ kind: 'reauthenticate', id: connectionId }, {
+        onSuccess: (attempt) => { if (attempt) signIn(attempt, true) },
+        onError: () => { if (!onError) setOpen(true) },
       })
       return
     }
@@ -559,13 +559,11 @@ export function SubscriptionConnections({
                 connectionId: id,
                 confirm: async () => {
                   // The host settles a Codex draft (including account deduplication) during this read.
-                  const status = await client.refreshAuthStatus(target)
-                  if (!status.success) throw new ConnectionActionError(status.error)
-                  if (status.data.kind !== 'authenticated') throw new Error('The subscription sign-in was not confirmed')
+                  const status = await confirmConnectionSignIn(client, target)
                   await stop().catch(error => rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'confirmed login did not stop'))
                   // The same account as the CLI's own login is merged into that row: say so, or the sign-in looks lost.
                   const nativeStatus = native.state === 'value' ? native.value.status : undefined
-                  if (status.data.account && nativeStatus?.kind === 'authenticated' && nativeStatus.account === status.data.account) {
+                  if (status.account && nativeStatus?.kind === 'authenticated' && nativeStatus.account === status.account) {
                     notify({ tier: 'info', title: translate('subscriptions.connections.mergedIntoExisting', { product: signInAccount(agent.id).product }) })
                   }
                   refresh()

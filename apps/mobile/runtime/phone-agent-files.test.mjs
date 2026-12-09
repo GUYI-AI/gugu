@@ -7,10 +7,12 @@ import { createHash } from 'node:crypto'
 import { openPhoneAgentStore } from './phone-agent-store.mjs'
 import { receivePhoneArtifact, phoneFileSender, phoneFileTools, registerArtifact } from './phone-agent-files.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
+import { phoneCommunicationTools } from './phone-agent-tools.mjs'
 import { drawImagePreviews } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 
-// agent.mjs registers the phone's preview drawer at start; this one never finishes a preview, so only the send's own requests are seen.
-drawImagePreviews({ draw: () => new Promise(() => {}), warn: () => {} })
+// Native preview decoding is a separate mobile integration; the optional drawer reports its fixture refusal.
+const previewOutsideFixture = new Error('native preview rendering is outside this file test')
+drawImagePreviews({ draw: () => Promise.reject(previewOutsideFixture), warn: error => assert.equal(error, previewOutsideFixture) })
 
 const ownerId = '68a158dd-1832-4671-ac02-ebde330d3d7a'
 const agent = { agentUserId: '558fcc98-9d61-4054-8a18-900d969b1849', sessionId: '13226587-813a-4e58-a023-dc419aeab890' }
@@ -27,7 +29,7 @@ const sender = (fx, authorize, emit = () => undefined) => {
 }
 const route = (url) => url.endsWith('/place') ? 'place' : url.endsWith('/share') ? 'share' : url.includes('/put') ? 'bytes' : null
 
-async function fixture() {
+async function fixture({ maxBytes = 1024 } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-file-'))
   const store = await openPhoneAgentStore(root, ownerId)
   const job = { id: 'd6857196-44c1-49c0-b265-e18de6ea3f51', usedGroups: ['photos'], permissionRequirements: [proof] }
@@ -37,7 +39,7 @@ async function fixture() {
     rpc: async (_schema, name) => name === 'list_member_ids' ? [{ user_id: agent.agentUserId }, { user_id: ownerId }] : [{ kind: 'dm', group_prompt: null }],
     attachmentEndpoint: async () => ({ supabaseUrl: 'https://files.invalid', anonKey: 'public', token: 'private-token', fetch: async (url, options) => {
       requests.push([String(url), options])
-      if (String(url).endsWith('/attachments/upload')) return json({ staging_key: 'staged', url: 'https://storage.invalid/put', fields: {}, max_bytes: 1024 })
+      if (String(url).endsWith('/attachments/upload')) return json({ staging_key: 'staged', url: 'https://storage.invalid/put', fields: {}, max_bytes: maxBytes })
       if (String(url).includes('/put')) return new Response('', { status: 200 })
       if (String(url).endsWith('/attachments/place')) return json({ item: { id: placedId, chat_id: JSON.parse(options.body).chat_id, filename: JSON.parse(options.body).file_name } })
       // A send of its files, answered in order as the attachments service does.
@@ -60,6 +62,150 @@ test('native chunks become an owner-scoped complete artifact and private permiss
     assert.deepEqual(stored.groups, ['photos'])
     assert.equal(stored.agentUserId, agent.agentUserId)
   } finally { await fx.close() }
+})
+
+test('phone Agent reactions are scoped durable intents and never fall back to chat sends', async t => {
+  const fx = await fixture()
+  t.after(() => rm(fx.root, { recursive: true, force: true }))
+  fx.job.startedAt = '2026-12-08T13:18:00.000Z'
+  const writes = []
+  const operations = new Map()
+  const target = 'msg:43434343-4343-4343-8343-434343434343'
+  let present = false
+  let allowed = true
+  fx.cloud.rpc = async (_schema, name, args) => {
+    assert.equal(name, 'set_agent_reaction_as')
+    assert.equal(args.p_agent_user_id, agent.agentUserId)
+    assert.equal(args.p_chat_id, chatId)
+    assert.equal(args.p_message_id, target.slice(4))
+    assert.equal(args.p_started_at, fx.job.startedAt)
+    writes.push(args)
+    const old = operations.get(args.p_request_id)
+    if (old) return { ...old, replayed: true }
+    const receipt = { requested_on: args.p_on, changed: present !== args.p_on, replayed: false }
+    operations.set(args.p_request_id, receipt)
+    present = args.p_on
+    if (writes.length === 1) throw new Error('Connection lost after canonical commit')
+    return receipt
+  }
+  const newRuntime = () => phoneCommunicationTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store,
+    emit: () => assert.fail('reaction must not emit a chat-send event'),
+    authorize: async () => { if (!allowed) throw new Error('current device grant ended') } }).find(tool => tool.name === 'message_react')
+  const react = (id, fields) => newRuntime().execute(id, { chat_id: chatId, reaction_to: target, emoji: '👌', ...fields })
+  await assert.rejects(react('reaction-a', { on: true }), /lost after canonical commit/)
+  assert.equal(writes.length, 1)
+  assert.equal(present, true)
+  assert.equal((await react('reaction-b', { on: false })).details.changed, true)
+  assert.equal((await react('reaction-a', { on: true })).details.replayed, true)
+  assert.deepEqual(writes[0], writes[2])
+  assert.equal(present, false)
+  await assert.rejects(react('wrong-target', { on: true, reaction_to: '#12' }), /full msg:/)
+  await assert.rejects(react('bad-emoji', { on: true, emoji: '🦄' }), /supported/)
+  allowed = false
+  await assert.rejects(react('after-revoke', { on: true }), /grant ended/)
+  assert.equal(writes.length, 3)
+  assert.equal(fx.requests.length, 0)
+})
+
+test('retired built-in sticker requests cannot fall back to a phone send', async t => {
+  const fx = await fixture()
+  t.after(() => rm(fx.root, { recursive: true, force: true }))
+  const tools = phoneCommunicationTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store,
+    emit: () => {}, authorize: async () => { assert.fail('Retired arguments must be rejected before any write') } })
+  assert.equal(tools.find(tool => tool.name === 'sticker_catalog').parameters.additionalProperties, false)
+  const send = tools.find(tool => tool.name === 'message_send')
+  for (const sticker_format of ['image', 'marker']) {
+    await assert.rejects(send.execute('retired', { chat_id: chatId, sticker_id: 'retired:like', sticker_format,
+      text: 'Do not send' }), /no longer available/)
+  }
+  assert.equal(fx.requests.length, 0)
+})
+
+test('phone Agent sends only its current owner’s unique saved name through the ordinary group attachment flow', async t => {
+  const fx = await fixture()
+  t.after(fx.close)
+  const deviceId = '558fcc98-9d61-4054-8a18-900d969b1822'
+  const ownerAgent = { ...agent, ownerId, deviceId }
+  fx.store.state.agents[agent.agentUserId] = ownerAgent
+  let profile = { id: agent.agentUserId, type: 'agent', owner_user_id: ownerId, device_id: deviceId }
+  fx.cloud.identity = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: profile }) }) }) }) }
+  const rpc = fx.cloud.rpc
+  const id = '22456789-abcd-4567-8765-123456789abc'
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII='
+  const privateUrl = 'https://private-gallery.invalid/image'
+  const items = [{ id, name: 'Cat', thumbnail_b64: png, private_url: privateUrl }]
+  const readOps = []
+  fx.cloud.rpc = async (schema, op, args) => {
+    if (op === 'chat_facts') return [{ kind: 'group', group_prompt: null }]
+    if (schema !== 'identity') return rpc(schema, op, args)
+    readOps.push(op)
+    if (op === 'list_my_sticker_page') return { items, next: null }
+    assert.equal(op, 'read_my_sticker')
+    assert.deepEqual(args, { p_id: id })
+    return { id, name: 'Cat', picture_type: 'image/png', picture_b64: png, private_url: privateUrl }
+  }
+  const tools = phoneCommunicationTools({ agent: ownerAgent, job: fx.job, cloud: fx.cloud, store: fx.store, deviceId,
+    emit: () => {}, authorize: async () => {} })
+  const run = (name, callId, args) => tools.find(tool => tool.name === name).execute(callId, args)
+  assert.deepEqual((await run('sticker_catalog', 'list', {})).details, { names: ['Cat'], more: false })
+  const sent = await run('message_send', 'image', { chat_id: chatId, sticker_name: 'Cat', text: 'Look' })
+  assert.equal(sent.details.file, `gugu-file://${placedId}`)
+  for (const value of [id, png, privateUrl]) assert(!JSON.stringify(sent).includes(value))
+  const place = fx.requests.find(([url]) => route(url) === 'place')
+  assert.equal(JSON.parse(place[1].body).folder, '附件')
+  const share = fx.requests.find(([url]) => route(url) === 'share')
+  assert.equal(JSON.parse(share[1].body).files[0].sender_user_id, agent.agentUserId)
+  items.push({ id: '33456789-abcd-4567-8765-123456789abc', name: 'Cat' })
+  await assert.rejects(run('message_send', 'dup', { chat_id: chatId, sticker_name: 'Cat' }), /Multiple stickers/)
+  const before = readOps.length
+  await assert.rejects(run('sticker_catalog', 'choose-owner', { owner_id: 'b' }), /only a name search/)
+  profile = { ...profile, owner_user_id: 'other-owner' }
+  await assert.rejects(run('sticker_catalog', 'foreign', {}), /not bound/)
+  await assert.rejects(run('message_send', 'foreign-image', { chat_id: chatId, sticker_name: 'Cat' }), /not bound/)
+  delete fx.store.state.agents[agent.agentUserId]
+  await assert.rejects(run('sticker_catalog', 'stale', {}), /not bound/)
+  assert.equal(readOps.length, before)
+  assert.equal(fx.requests.filter(([url]) => route(url) === 'share').length, 1)
+})
+
+test('phone Agent reuse consumes the authorized message RPC receipt, not files or private gallery paths', async t => {
+  const fx = await fixture()
+  t.after(() => rm(fx.root, { recursive: true, force: true }))
+  const ref = '43434343-4343-4343-8343-434343434343'
+  const rpc = fx.cloud.rpc
+  const writes = []
+  let allow = true
+  let kind = 'group'
+  fx.cloud.rpc = async (schema, name, args) => {
+    if (name === 'chat_facts') return [{ kind, group_prompt: null }]
+    if (name === 'messages_by_id_as') return [{ id: ref, chat_id: chatId, thread_root_id: null }]
+    if (name === 'sticker_reshare_as') {
+      if (!allow) throw new Error('image is no longer shared')
+      writes.push(args)
+      return [{ id: args.p_message_id, file_item_id: placedId }]
+    }
+    return rpc(schema, name, args)
+  }
+  const tool = phoneCommunicationTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store,
+    emit: () => {}, authorize: async () => {} }).find(item => item.name === 'message_send')
+  const args = { chat_id: chatId, reuse_sticker_from: `msg:${ref}`, text: 'Same room', to_user_ids: [`user:${ownerId}`] }
+  const delivered = async () => JSON.parse((await tool.execute('reshare-intent', args)).content[0].text)
+  const first = await delivered()
+  assert.equal(first.file, `gugu-file://${placedId}`)
+  assert.equal(writes[0].p_source_message_id, ref)
+  assert.equal(writes[0].p_sender_user_id, agent.agentUserId)
+  assert.equal(writes[0].p_chat_id, chatId)
+  assert.deepEqual(writes[0].p_to_user_ids, [ownerId])
+  assert.equal((await delivered()).message_id, first.message_id)
+  await assert.rejects(tool.execute('reshare-intent', { ...args, text: 'changed caption' }), /different intent/)
+  await assert.rejects(tool.execute('conflicting-source', { ...args, file_path: 'untrusted' }), /main-timeline reply/)
+  kind = 'dm'
+  await assert.rejects(tool.execute('ordinary-dm', args), /same ordinary group/)
+  assert.equal(writes.length, 2)
+  kind = 'group'
+  allow = false
+  await assert.rejects(delivered(), /no longer shared/)
+  assert.equal(fx.requests.length, 0)
 })
 
 test('a file is put in the attachments folder (agent sender), then sent by reference under a stable message id', async () => {
