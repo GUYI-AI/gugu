@@ -117,12 +117,21 @@ function back(): void {
   backListeners.forEach((listener) => listener())
 }
 
-function settle(): void {
+/** Says the new link; `true` when it came up from not up, which is `back` (said here, once). */
+function settle(): boolean {
   const next: Link = !osOnline ? 'down' : socketStanding || evidence === 'answered' ? 'up' : evidence === 'failed' ? 'down' : 'unknown'
-  if (next === link) return
+  if (next === link) return false
+  const was = link
   link = next
   log.info({ link }, 'link changed')
   listeners.forEach((listener) => listener(link))
+  // @@@up-is-back — the link coming up after it was not is the app coming back, whatever said so (an HTTP answer after a
+  // break, the socket standing again, the OS online): read now, reconnect now, retry delays start over (SPEC §2.2). A
+  // socket attempt that fails while requests answer leaves the link up (noteSocket), so it is said once, not per attempt.
+  if (was === 'up' || next !== 'up') return false
+  probe('back')
+  back()
+  return true
 }
 
 /** The connection side binds the socket probe: `back` (the OS online, the system resumed, the person returned to the
@@ -141,8 +150,7 @@ export function osSaysOnline(): boolean {
 export function noteOs(online: boolean, { initial = false } = {}): void {
   osOnline = online
   if (online && !initial) evidence = 'none' // what failed before the OS came back says nothing now
-  settle()
-  if (online && !initial) { probe('back'); back() }
+  if (!settle() && online && !initial) { probe('back'); back() }
 }
 
 /** The app came to the foreground: `resume` (the system woke, or a phone app resumed) is a return; `focus` only checks

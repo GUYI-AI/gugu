@@ -69,6 +69,17 @@ export function realtimeTokenExpired(): boolean {
   return !!pushed?.expiresAt && pushed.expiresAt * 1000 <= Date.now()
 }
 
+const tokenWanted = new Set<() => void>()
+/** The socket waits on an expired token: the session's owner is asked for a fresh one, whose push opens the socket. */
+export function wantFreshRealtimeToken(): void {
+  tokenWanted.forEach((listener) => listener())
+}
+/** Called each time the socket asks for a fresh token (`wantFreshRealtimeToken`). */
+export function onRealtimeTokenWanted(listener: () => void): () => void {
+  tokenWanted.add(listener)
+  return () => { tokenWanted.delete(listener) }
+}
+
 export async function ensureRealtimeAuth(): Promise<void> {
   installAuthListener()
   // Every channel subscribes through here (subscribeRegistryEntry), so the hook is in place before the first join.

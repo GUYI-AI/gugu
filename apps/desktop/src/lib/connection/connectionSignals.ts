@@ -6,18 +6,27 @@
 import { dataClient } from '../supabase'
 import { platform } from '../../platform'
 import { rendererLogger } from '../log'
-import { gateRealtimeConnect, restartRealtimeSocket, realtimeTokenExpired } from '../account/realtimeSessionManager'
+import { gateRealtimeConnect, restartRealtimeSocket, realtimeTokenExpired, wantFreshRealtimeToken } from '../account/realtimeSessionManager'
 import { bindProbe, noteForeground, noteHeartbeat, noteOs, noteSocket, osSaysOnline } from './connectionOwner'
 import { createReadClock } from './readClock'
 
 const log = rendererLogger('connection/signals')
 let installed = false
 
-/** Open the socket again, unless nothing is subscribed (signed out), it is already opening, or the token it would join
- * with has expired: then the refreshed token's push opens it (@@@realtime-fresh-token). */
+/**
+ * Open the socket again. @@@attempt-or-next — a tick that opens nothing leaves the next one due, so the clock never stops
+ * while a socket is wanted:
+ * - nothing subscribed (signed out, or between a channel and its replacement): no socket is wanted; the next subscribe
+ *   connects it (realtime-js `subscribe` on a closed socket), through the socket gate;
+ * - already open or opening: that attempt's open or close answers the clock;
+ * - the token it would join with has expired (@@@realtime-fresh-token): the session's owner is asked for a fresh one,
+ *   whose push opens the socket; the clock asks again on its next step until then. A refresh that keeps failing shows
+ *   the session banner (SessionExpiredNotice); one refused for good signs out to the login page.
+ */
 function reconnect(): void {
   const realtime = dataClient.realtime
-  if (realtime.getChannels().length === 0 || realtime.isConnected() || realtime.isConnecting() || realtimeTokenExpired()) return
+  if (realtime.getChannels().length === 0 || realtime.isConnected() || realtime.isConnecting()) return
+  if (realtimeTokenExpired()) { wantFreshRealtimeToken(); socketClock.failed('socket'); return }
   restartRealtimeSocket()
 }
 

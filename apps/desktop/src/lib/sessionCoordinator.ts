@@ -6,6 +6,7 @@ import { accountKindFromMetadata } from '@/features/team/accountKind'
 import { setRejectedAccessTokenRecovery } from './authBoundedFetch'
 import { refreshSessionOnce } from './account/refreshSessionOnce'
 import { linkUp, onLink } from './connection/connectionOwner'
+import { onRealtimeTokenWanted } from './account/realtimeSessionManager'
 import { abortAuthSessionBoundary, keepAuthSessionBoundary, resetAuthSessionBoundary } from './authSessionLoss'
 import { publishRendererSession } from './sessionPublication'
 import { refreshSshMachines } from './sshLinkChannel'
@@ -40,7 +41,8 @@ export interface SessionCoordinatorDeps {
   clearPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
   clearClosedAccountCache?: (ownerId: string) => Promise<void>
   clearClosedOwnerMemory?: (ownerId: string) => void
-  /** The connection owner (@@@connection-owner): is the link up now, and a call each time it comes back up. */
+  /** The connection owner (@@@connection-owner): is the link up now, and a call each time it comes back up (or the
+   * realtime socket asks for a fresh token: @@@realtime-fresh-token). */
   linkUp: () => boolean
   subscribeLinkUp: (listener: () => void) => () => void
 }
@@ -746,7 +748,12 @@ export const sessionCoordinator = new SessionCoordinator({
   },
   clearClosedOwnerMemory: forgetClosedPhoneHostSession,
   linkUp,
-  subscribeLinkUp: (listener) => onLink((link) => { if (link === 'up') listener() }),
+  // The realtime socket waiting on an expired token asks the same way: the reconcile refreshes a token that is due.
+  subscribeLinkUp: (listener) => {
+    const stopLink = onLink((link) => { if (link === 'up') listener() })
+    const stopToken = onRealtimeTokenWanted(listener)
+    return () => { stopLink(); stopToken() }
+  },
 })
 setRejectedAccessTokenRecovery((rejected) => sessionCoordinator.recoverRejectedAccessToken(rejected))
 setPhoneHostAuthHandoffBarrier(sessionCoordinator.captureAuthHandoff)
