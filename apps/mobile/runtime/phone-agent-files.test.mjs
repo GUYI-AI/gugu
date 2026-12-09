@@ -107,63 +107,18 @@ test('phone Agent reactions are scoped durable intents and never fall back to ch
   assert.equal(fx.requests.length, 0)
 })
 
-test('the actual phone Agent uses the offline catalog and sends visible image/marker as itself', async t => {
-  const fx = await fixture({ maxBytes: 4096 })
+test('retired built-in sticker requests cannot fall back to a phone send', async t => {
+  const fx = await fixture()
   t.after(() => rm(fx.root, { recursive: true, force: true }))
-  const rpc = fx.cloud.rpc
-  const writes = []
-  const threads = {
-    '43434343-4343-4343-8343-434343434343': '53535353-5353-4353-8353-535353535353',
-    '64646464-6464-4464-8464-646464646464': '76767676-7676-4767-8767-767676767676',
-  }
-  fx.cloud.rpc = async (schema, name, args) => {
-    if (name === 'send_message_idempotent') { writes.push(args); return [{ id: args.p_message_id }] }
-    if (name === 'messages_by_id_as' && threads[args.p_id]) {
-      return [{ id: args.p_id, chat_id: chatId, thread_root_id: threads[args.p_id], sender_user_id: ownerId }]
-    }
-    return rpc(schema, name, args)
-  }
   const tools = phoneCommunicationTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store,
-    emit: () => {}, authorize: async () => {} })
-  const execute = async (name, id, args) => JSON.parse((await tools.find(tool => tool.name === name).execute(id, { chat_id: chatId, ...args })).content[0].text)
-  const list = await execute('sticker_catalog', 'read-1', { query: '喜爱' })
-  assert.deepEqual(list.items, [])
-  const found = await execute('sticker_catalog', 'read-2', { query: '笑死', mood: 'mood' })
-  assert.deepEqual(found.items.map(item => item.emoji), ['😂'])
-  assert(!JSON.stringify(found).includes('data:image'))
-  const sticker_id = found.items[0].sticker_id
-  await assert.rejects(execute('message_send', 'write-invalid', { sticker_id, sticker_format: 'image', whisper: true }), /chat's folder/)
-  assert.equal(fx.requests.length, 0)
-  const first = await execute('message_send', 'write-image', { sticker_id, sticker_format: 'image', text: 'Funny' })
-  assert.equal(first.file_name, 'twemoji-laugh.png')
-  const published = fx.requests.find(([url]) => route(url) === 'share')
-  const body = JSON.parse(published[1].body)
-  const row = body.files?.[0] ?? body
-  assert.equal(row.sender_user_id, agent.agentUserId)
-  assert.equal(row.chat_id, chatId)
-  assert.equal(row.caption, 'Funny')
-  const again = await execute('message_send', 'write-image', { sticker_id, sticker_format: 'image', text: 'Funny' })
-  assert.equal(again.message_id, first.message_id)
-  assert.equal(fx.requests.filter(([url]) => route(url) === 'share').length, 1)
-  await execute('message_send', 'write-marker', { sticker_id, sticker_format: 'marker', text: 'nice' })
-  assert.equal(writes[0].p_content, '😂 [Haha] nice')
-  assert.equal(writes[0].p_sender_user_id, agent.agentUserId)
-  const threadSends = []
-  for (const [index, [reply_to_message_id, thread_root_id]] of Object.entries(Object.entries(threads))) {
-    const sent = await execute('message_send', `thread-${index}`, { sticker_id, sticker_format: 'image', text: 'Funny', reply_to_message_id })
-    threadSends.push(sent.message_id)
-    const last = fx.requests.filter(([url]) => route(url) === 'share').at(-1)
-    const envelope = JSON.parse(last[1].body)
-    const row = envelope.files?.[0] ?? envelope
-    assert.equal(row.reply_to_message_id, reply_to_message_id)
-    assert.equal(row.thread_root_id, thread_root_id)
+    emit: () => {}, authorize: async () => { assert.fail('Retired arguments must be rejected before any write') } })
+  assert(!tools.some(tool => tool.name === 'sticker_catalog'))
+  const send = tools.find(tool => tool.name === 'message_send')
+  for (const sticker_format of ['image', 'marker']) {
+    await assert.rejects(send.execute('retired', { chat_id: chatId, sticker_id: 'retired:like', sticker_format,
+      text: 'Do not send' }), /no longer available/)
   }
-  assert.equal(new Set([first.message_id, ...threadSends]).size, 3)
-  await assert.rejects(execute('message_send', 'write-image', { sticker_id, sticker_format: 'image', text: 'new intent' }), /already journaled/)
-  fx.cloud.rpc = async () => [{ user_id: ownerId }]
-  await assert.rejects(execute('sticker_catalog', 'stale', {}), /member/)
-  await assert.rejects(execute('message_send', 'after-revocation', { sticker_id, sticker_format: 'image' }), /member/)
-  assert.equal(fx.requests.filter(([url]) => route(url) === 'share').length, 3)
+  assert.equal(fx.requests.length, 0)
 })
 
 test('phone Agent reuse consumes the authorized message RPC receipt, not files or private gallery paths', async t => {

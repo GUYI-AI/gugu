@@ -848,7 +848,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(tools.map((t) => t.name).sort()).toEqual([
       'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_react', 'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
-      'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers', 'sticker_catalog',
+      'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
     ])
     for (const tool of tools) {
@@ -3123,47 +3123,22 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     } finally { await client.close() }
   })
 
-  test('agent discovers a sticker by bilingual tags and deliberately sends image or marker as itself', async () => {
-    const h = harness(['agent-1'])
+  test('retired built-in sticker requests cannot fall back to a send', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
     const client = await connect(h.deps)
-    const chat_id = '00000000-0000-4000-8000-000000000001'
     try {
-      const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: { chat_id, ...args } })
-      const catalog = JSON.parse(text(await call('sticker_catalog', { query: '上线', mood: 'celebration', limit: 1 })))
-      expect(catalog.items).toEqual([expect.objectContaining({ en: 'Launch', zh: '起飞', emoji: '🚀' })])
-      expect(JSON.stringify(catalog)).not.toMatch(/(data:image|file_path|https:\/\/)/)
-      const sticker_id = catalog.items[0].sticker_id
-      const receipt = JSON.parse(text(await call('message_send', { sticker_id, sticker_format: 'image', text: '已上线' })))
-      expect(receipt).toMatchObject({ status: 'sent', file: `gugu-file://${W_NEW}`, file_name: 'twemoji-launch.png' })
-      expect(h.calls.uploads).toHaveLength(1)
-      expect(h.placeBodies).toMatchObject([{ chat_id, as_user_id: 'agent-1', content_type: 'image/png' }])
-      expect(h.shareBodies).toMatchObject([{ chat_id, sender_user_id: 'agent-1', item_id: W_NEW, caption: '已上线' }])
-      const sent = await call('message_send', { sticker_id, sticker_format: 'marker', text: 'ready' })
-      expect(text(sent)).toMatch(/^sent/)
-      expect(h.calls.inserts[1][1]).toMatchObject({ chat_id, sender_user_id: 'agent-1', content: '🚀 [Launch] ready' })
-      expect(h.calls.uploads).toHaveLength(1)
+      const { tools } = await client.listTools()
+      expect(tools.some(tool => tool.name === 'sticker_catalog')).toBe(false)
+      for (const sticker_format of ['image', 'marker']) {
+        const result = await client.callTool({ name: 'message_send', arguments: {
+          chat_id, sticker_id: 'retired:like', sticker_format, text: 'Do not send',
+        } })
+        expect(result.isError).toBe(true)
+      }
+      expect(h.calls.inserts).toEqual([])
+      expect(h.attachmentRequests).toEqual([])
     } finally { await client.close() }
-  })
-
-  test('sticker choices are never file/URL requests, markers are literal, and members are rechecked before an upload', async () => {
-    const chat_id = '00000000-0000-4000-8000-000000000001'
-    const members = ['agent-1', 'peer-1']
-    const h = harness(members)
-    const sticker_id = JSON.parse(await callTool('sticker_catalog', { chat_id, query: 'haha' }, h.deps)).items[0].sticker_id
-    await expect(callTool('message_send', { chat_id, sticker_id, sticker_format: 'image', file_path: '/untrusted.png' }, h.deps)).rejects.toThrow(/can't|can’t/)
-    await expect(callTool('message_send', { chat_id, sticker_id: 'https://example.invalid/img', sticker_format: 'image' }, h.deps)).rejects.toThrow(/stale/)
-    await expect(callTool('message_send', { chat_id, sticker_id, sticker_format: 'image',
-      to_user_ids: ['user:53535353-5353-4353-8353-535353535353'] }, h.deps)).rejects.toThrow(/current members/)
-    expect(h.attachmentRequests).toEqual([])
-    await callTool('message_send', { chat_id, text: '[表情: 笑死]' }, h.deps)
-    expect(h.calls.inserts[0][1]).toMatchObject({ content: '[表情: 笑死]' })
-    members.shift()
-    await expect(callTool('sticker_catalog', { chat_id }, h.deps)).rejects.toThrow(/member/)
-    await expect(callTool('message_send', { chat_id, sticker_id, sticker_format: 'image' }, h.deps)).rejects.toThrow(/member/)
-    expect(h.calls.uploads).toEqual([])
-    expect(h.placeBodies).toEqual([])
-    expect(h.shareBodies).toEqual([])
-    expect(h.calls.inserts).toHaveLength(1)
   })
 
   test('actual Agent message_send reuses only a server-approved attachment reference with no upload fallback', async () => {
@@ -3194,60 +3169,6 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       expect(h.attachmentRequests).toEqual([])
       expect(h.calls.inserts).toEqual([])
     } finally { await client.close() }
-  })
-
-  test('an Agent sticker image acknowledgement lost after commit is retried without a second upload or message ID', async () => {
-    const h = harness(['agent-1'])
-    const chat_id = '00000000-0000-4000-8000-000000000001'
-    const sticker_id = JSON.parse(await callTool('sticker_catalog', { chat_id, query: 'approve' }, h.deps)).items[0].sticker_id
-    const canonical = await h.deps.attachmentsEndpoint()
-    const sharedIds: string[] = []
-    let receipt: Response | undefined
-    const endpoint = {
-      ...canonical,
-      fetch: async (url: string, options?: RequestInit) => {
-        if (!url.endsWith('/attachments/share')) return canonical.fetch(url, options)
-        const shape = JSON.parse(String(options?.body))
-        sharedIds.push((shape.files?.[0] ?? shape).message_id)
-        if (receipt) return receipt.clone()
-        receipt = await canonical.fetch(url, options)
-        throw new TypeError('fetch failed: lost reply after commit')
-      },
-    }
-    const sent = JSON.parse(await callTool('message_send', { chat_id, sticker_id, sticker_format: 'image' },
-      { ...h.deps, attachmentsEndpoint: async () => endpoint }))
-    expect(sent).toMatchObject({ status: 'sent', file: `gugu-file://${W_NEW}` })
-    expect(sharedIds).toHaveLength(2)
-    expect(new Set(sharedIds).size).toBe(1)
-    expect(h.calls.uploads).toHaveLength(1)
-    expect(h.placeBodies).toHaveLength(1)
-    expect(h.calls.inserts).toHaveLength(1)
-  })
-
-  test('a desktop Agent image whisper declares pinned bytes and uses only the sealed attachment commit', async () => {
-    const h = harness(['agent-1', 'peer-1', 'other-member'])
-    const chat_id = '00000000-0000-4000-8000-000000000001'
-    const sticker_id = JSON.parse(await callTool('sticker_catalog', { chat_id, query: '谢谢' }, h.deps)).items[0].sticker_id
-    const declare = vi.fn(async (input: { file: { path?: string; data: ArrayBuffer } }) => {
-      expect(input.file.path).toBeUndefined()
-      const bytes = Buffer.from(input.file.data)
-      expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
-      return {
-        declared: { staging_key: 'staging/owner-1/sticker', sha256: createHash('sha256').update(bytes).digest('hex'), size_bytes: bytes.length },
-        uploaded: Promise.resolve(),
-      }
-    })
-    const deps = { ...h.deps, attachments: { declare, drop: vi.fn() } }
-    await expect(callTool('message_send', { chat_id, sticker_id, sticker_format: 'image', whisper: true, to_user_ids: [] }, deps))
-      .rejects.toThrow(/one current recipient/)
-    expect(declare).not.toHaveBeenCalled()
-    const sent = JSON.parse(await callTool('message_send', { chat_id, sticker_id, sticker_format: 'image',
-      whisper: true, to_user_ids: ['user:peer-1'], text: '谢谢你' }, deps))
-    expect(sent).toMatchObject({ status: 'sent', file_name: 'twemoji-thanks.png' })
-    expect(h.commitBodies).toMatchObject([{ chat_id, sender_user_id: 'agent-1', is_whisper: true, to_user_ids: ['peer-1'],
-      file_name: 'twemoji-thanks.png', caption: '谢谢你' }])
-    expect(h.placeBodies).toEqual([])
-    expect(h.shareBodies).toEqual([])
   })
 
   test('message_send file_path → 字节经 attachments/upload 传到 OSS,commit 以 agent 本人发附件消息(#7290)', async () => {

@@ -6,7 +6,7 @@ import { expressionBackendError } from '../../../packages/core/src/shared/ui/age
 import { AGENT_REACTION_DESCRIPTION, REACTION_EMOJIS, REACTION_MESSAGE_ADDRESS, readAgentReaction, reactionReceipt } from '../../../packages/core/src/shared/ui/agentReaction.ts'
 import { groupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
-import { assertStickerReuseGroup, resolveStickerReuse, resolveStickerSelection, STICKER_CATALOG_TOOL_DESCRIPTION, stickerCatalogOutput, stickerMarker, STICKER_MOODS, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
+import { assertStickerReuseGroup, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 
 const toolResult = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
 const text = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`); return value.trim() }
@@ -92,11 +92,12 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     return toolResult({ ok: true, message_id: `msg:${messageId}`, chat_id: id, message: data })
   }
   const messageSend = async (callId, args) => {
+    // Older prompts must not silently turn a removed sticker request into a text send.
+    if (args.sticker_id !== undefined || args.sticker_format !== undefined) {
+      throw new Error('message_send: built-in stickers are no longer available')
+    }
     const reuse = resolveStickerReuse(args)
     if (reuse) return reuseSharedImage(callId, args, reuse)
-    const expression = resolveStickerSelection(args)
-    if (expression?.format === 'image') return sendFile.catalog(args, expression.sticker.id, callId)
-    if (expression?.format === 'marker') args = { ...args, text: `${stickerMarker(expression.sticker)}${args.text?.trim() ? ` ${args.text.trim()}` : ''}` }
     if (args.files !== undefined) return sendFiles(callId, args)
     if (args.file_path !== undefined) return sendFile(args)
     return sendText(callId, args)
@@ -124,24 +125,9 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
       execute: reactToMessage,
     },
     {
-      name: 'sticker_catalog', label: 'Find built-in stickers', description: STICKER_CATALOG_TOOL_DESCRIPTION,
-      parameters: { type: 'object', required: ['chat_id'], properties: {
-        chat_id: { type: 'string' }, query: { type: 'string', maxLength: 160 },
-        mood: { type: 'string', enum: [...STICKER_MOODS] }, limit: { type: 'integer', minimum: 1, maximum: 20 }, offset: { type: 'integer', minimum: 0 },
-      } },
-      execute: async (_callId, args) => {
-        await authorize(job.usedGroups ?? [])
-        const id = await chatId(args.chat_id)
-        await chatAccess.beforeWrite(id, [])
-        return toolResult({ chat_id: id, ...stickerCatalogOutput(args) })
-      },
-    },
-    {
       name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id. With file_path (a complete file a phone media read, phone_file_write or download_file returned; never content or base64) the file goes into the chat\'s folder and the text is its caption; permissions, membership and the file hash are rechecked before sending.',
       parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' },
         reuse_sticker_from: { type: 'string', minLength: 1, maxLength: 90, description: STICKER_REUSE_DESCRIPTION },
-        sticker_id: { type: 'string', maxLength: 80, description: 'A versioned ID from sticker_catalog; never a path or personal library item.' },
-        sticker_format: { type: 'string', enum: ['image', 'marker'], description: 'Select an image in an open chat, or a readable text marker. Requires sticker_id.' },
         file_path: { type: 'string', description: 'A file on this phone, as a phone tool or download_file returned it.' },
         file_name: { type: 'string', description: 'Default: the file\'s own name.' },
         mime_type: { type: 'string', description: 'Only if the suffix does not tell.' },
