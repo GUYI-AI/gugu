@@ -63,7 +63,7 @@ type AgentSignInModalArgs = {
 };
 
 /** 登录绑定的那张面 —— 本机与远端各一种,窗口不分。 */
-type LoginBinding = Pick<AcpAuthLoginBinding, 'sendInput' | 'resize' | 'markUrlHandled' | 'dispose'> & {
+type LoginBinding = Pick<AcpAuthLoginBinding, 'sendInput' | 'resize' | 'markUrlHandled' | 'dispose' | 'confirm'> & {
   status: { follow(listener: (state: AuthStatusModelState) => void): () => void };
   /** 再问一次登录态(本机那种有;远端那台由它自己判成没成)。 */
   refreshStatus?: () => void;
@@ -237,6 +237,7 @@ export function LinkSignIn({
   const [returned, setReturned] = useState(false);
   const [exitGraceOver, setExitGraceOver] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [confirmationFailed, setConfirmationFailed] = useState(false);
   const bindingRef = useRef<LoginBinding | null>(null);
   const stopInline = useRef<(() => void) | null>(null);
   const inlineRef = useRef(inline);
@@ -252,6 +253,7 @@ export function LinkSignIn({
     let startedSignedOut: boolean | null = null;
     const handled = new Set<string>();
     const item = inlineRef.current;
+    const confirmManagedCodex = providerId === 'codex' && !!connectionId && connectionId !== 'native';
     const previous = item?.queue.current;
     const lease = item ? Promise.withResolvers<void>() : undefined;
     if (item && lease) item.queue.current = lease.promise;
@@ -266,6 +268,7 @@ export function LinkSignIn({
     setReturned(false);
     setExitGraceOver(false);
     setConfirming(false);
+    setConfirmationFailed(false);
     /**
      * 人从浏览器回到这个窗口(`focus`)那一下再问一次登录态:有的家登完不退出(Antigravity 的 `agy`,#6335),
      * 退出是它从前唯一会触发重读的事件。只挂事件,❌ 轮询。从「已登录」开始的那一趟(换账号)不挂 ——
@@ -307,7 +310,7 @@ export function LinkSignIn({
         startedSignedOut ??= rereadOnReturn(current);
         if (loginAttemptSucceeded(current, progress) &&
           (current.login?.transport !== 'acp-authenticate' || current.login.outcome?.kind === 'succeeded')) {
-          if (!item) {
+          if (!item && !confirmManagedCodex) {
             binding.dispose(true);
             bindingRef.current = null;
             onSuccessRef.current();
@@ -336,18 +339,30 @@ export function LinkSignIn({
         await startup;
         if (confirm) {
           try {
-            await target?.confirm();
+            if (target) await target.confirm();
+            else {
+              const binding = bindingRef.current;
+              if (!binding) return;
+              await binding.confirm();
+              binding.dispose(false);
+              bindingRef.current = null;
+            }
             if (!disposed) onSuccessRef.current();
             return;
           } catch (error) {
             rendererLogger('settings/subscriptions').warn({ error, providerId }, 'sign-in could not be confirmed');
             if (!disposed) {
               setConfirming(false);
+              setConfirmationFailed(!item && confirmManagedCodex);
               setStartFailure(failureText(error));
             }
           }
         }
-        await target?.cancel(started);
+        if (target) await target.cancel(started);
+        else if (confirmManagedCodex) {
+          bindingRef.current?.dispose(true);
+          bindingRef.current = null;
+        }
       })().catch(error => {
         rendererLogger('settings/subscriptions').warn({ error, providerId }, 'sign-in cleanup failed');
       }).finally(() => lease?.resolve());
@@ -414,7 +429,7 @@ export function LinkSignIn({
         }}>
           {translate(failed ? 'common.close' : 'agentsPage.signInCancel')}
         </Button>
-        {failed ? <Button variant="default" onClick={() => setAttempt((n) => n + 1)}>
+        {failed ? !confirmationFailed && <Button variant="default" onClick={() => setAttempt((n) => n + 1)}>
           {translate('agentsPage.signInRetry')}
         </Button> : <Button variant="default" disabled={!link} onClick={() => link && openExternalLinkInBrowser(link)}
           data-testid="agent-sign-in-open-page">

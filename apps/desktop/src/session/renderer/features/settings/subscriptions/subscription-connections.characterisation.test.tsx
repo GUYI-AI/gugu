@@ -171,6 +171,20 @@ it('keeps an expired saved account unselectable and available for re-login', asy
   });
 });
 
+it('explains a busy re-login in the menu without offering to stop or switch sessions', async () => {
+  host.addAccount = true;
+  host.createConnection.mockResolvedValue({ success: false, error: {
+    type: 'invalid-state', message: 'still using this connection', sessionsBusy: { providerId: 'codex', count: 1 },
+  } });
+  await render({ open: true });
+  const row = node.querySelector('[data-testid="connection-expired"]')!;
+  const signIn = [...row.querySelectorAll('button')].find(button => button.textContent === 'subscriptions.connections.signInAgain')!;
+  await act(async () => { signIn.click(); });
+  await vi.waitFor(() => expect(node.textContent).toContain('subscriptions.connections.reauthenticationBusy'));
+  expect(node.textContent).not.toContain('subscriptions.connections.closeAndSwitch');
+  expect(host.signIn).not.toHaveBeenCalled();
+});
+
 it('opens the form directly from a request for an empty provider with a supported connection method', async () => {
   host.listed = [];
   host.vendorKey = true;
