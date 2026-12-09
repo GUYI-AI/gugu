@@ -606,6 +606,11 @@ export interface SessionTimeline {
    */
   syncActiveTurn(turn: TranscriptTurn | null): void;
   /**
+   * The runtime took this turn back instead of ending it (a prompt its agent refused before admission): it is never
+   * written to the journal, so it is not kept for it. Told before or after the runtime stops reporting the turn.
+   */
+  turnWithdrawn(turnId: string): void;
+  /**
    * The runtime's own state of this session (`RuntimeReading`; its running turn comes from `syncActiveTurn`), null when
    * no runtime reports on it. The timeline keeps the failure's summary (`TimelineFailure`).
    */

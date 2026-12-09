@@ -60,6 +60,7 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
       const messagePreviewChanged = createEventStreamHost(acpRuntimeApiContract.messagePreviewChanged);
       const turnCommitted = createEventStreamHost(acpRuntimeApiContract.turnCommitted);
       const promptSteered = createEventStreamHost(acpRuntimeApiContract.promptSteered);
+      const turnWithdrawn = createEventStreamHost(acpRuntimeApiContract.turnWithdrawn);
       const forkHandshake = createEventStreamHost(acpRuntimeApiContract.forkHandshake);
       // #881 Each provider request asks the host for its notice: the host's preparation is in another process.
       const preparationRequested = createEventStreamHost(acpRuntimeApiContract.nativePromptPreparationRequested);
@@ -105,6 +106,7 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
         messagePreview: { onChange: event => messagePreviewChanged.emit(undefined, event) },
         onTurnCommitted: (event) => turnCommitted.emit(undefined, event),
         onPromptSteered: (sessionId) => promptSteered.emit(undefined, { sessionId }),
+        onTurnWithdrawn: (sessionId, turnId) => turnWithdrawn.emit(undefined, { sessionId, turnId }),
         onForkHandshake: (providerId, fork) => forkHandshake.emit(undefined, { providerId, fork }),
       } satisfies AcpRuntimeDeps);
 
@@ -113,12 +115,13 @@ export function bootAcpRuntimeProcess(options: BootAcpRuntimeProcessOptions): vo
       scope.add(() => conversationActivity.dispose());
       scope.add(() => messagePreviewChanged.dispose());
       scope.add(() => promptSteered.dispose());
+      scope.add(() => turnWithdrawn.dispose());
       scope.add(() => forkHandshake.dispose());
       scope.add(() => { preparation.dispose(); preparationRequested.dispose(); preparationSettled.dispose(); });
       scope.add(() => acp.dispose());
       return withValidation(
         acpRuntimeApiContract,
-        createAcpRuntimeController(acp, platformSessionClosed, turnCommitted, conversationActivity, promptSteered, forkHandshake, {
+        createAcpRuntimeController(acp, platformSessionClosed, turnCommitted, turnWithdrawn, conversationActivity, promptSteered, forkHandshake, {
           requested: preparationRequested, settled: preparationSettled, bridge: preparation, messagePreviewChanged,
         }),
         workerValidatePolicy(env)

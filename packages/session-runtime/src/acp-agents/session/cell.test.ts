@@ -988,6 +988,22 @@ describe('SessionCell prompts', () => {
   });
 
   // @@@replay-is-history
+  it('says which turn it took back when the agent refuses a prompt before admission', async () => {
+    const agent = new FakeAcpAgent();
+    agent.prompt = vi.fn().mockRejectedValue({ code: -32002, message: 'Resource not found' });
+    const opened: string[] = [];
+    const withdrawn = vi.fn();
+    const { cell } = makeCell(agent, { callbacks: {
+      onTranscriptChanged: () => { const id = cell.history().active?.id; if (id && !opened.includes(id)) opened.push(id); },
+      onTurnWithdrawn: withdrawn,
+    } });
+    await expect(cell.prompt({ text: 'refused' })).resolves.toMatchObject({ success: false });
+    expect(opened).toHaveLength(1);
+    expect(withdrawn.mock.calls).toEqual([[opened[0]]]);
+    expect(cell.history().active).toBeNull();
+    expect(cell.history().committed).toEqual([]);
+  });
+
   describe('a replay is history, never a turn in progress', () => {
     const replayTurn = (cell: SessionCell, prompt: string, reply: string, messageId: string) => {
       cell.push({ kind: 'message', role: 'user', messageId: `${messageId}-u`, text: prompt });

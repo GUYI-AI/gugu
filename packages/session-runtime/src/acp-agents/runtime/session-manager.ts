@@ -1815,6 +1815,7 @@ export class SessionManager implements InboundRouter {
   private createCellCallbacks(input: AcpStartInput, record: SessionRecord): SessionCellCallbacks {
     return {
       onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
+      onTurnWithdrawn: (turnId) => this.deps.onTurnWithdrawn?.(input.sessionId, turnId),
       onSessionStateChanged: () => this.syncRecord(record),
       onTranscriptChanged: () => {
         // Queue the durable turn before an empty active-turn snapshot can release its list preview.

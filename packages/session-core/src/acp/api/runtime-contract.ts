@@ -173,6 +173,14 @@ export const acpRuntimeApiContract = defineContract({
     key: z.void(),
     event: z.object({ providerId: z.string().min(1), fork: z.boolean() }),
   }),
+  /**
+   * The runtime took back a turn it had opened for a prompt: the agent refused the prompt before admission, so it was
+   * never a turn. It is not committed, and whoever shows the runtime's turns lets go of it.
+   */
+  turnWithdrawn: eventStream({
+    key: z.void(),
+    event: z.object({ sessionId: z.string().min(1), turnId: z.string().min(1) }),
+  }),
   /** Only actual admitted steering, never ordinary queued input. */
   promptSteered: eventStream({
     key: z.void(),

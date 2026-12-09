@@ -35,6 +35,8 @@ export interface AcpRuntimeDeps {
     onChange: (event: { sessionId: string; preview: import('@gugu/session-core/session-record/personal-conversation').PersonalConversationPreview | null }) => void;
   };
   onPromptSteered?: (sessionId: string) => void;
+  /** A session's runtime took back the turn it had opened for a refused prompt (`turnWithdrawn`). */
+  onTurnWithdrawn?: (sessionId: string, turnId: string) => void;
   /** Every acquired connection reports whether its `initialize` advertised `sessionCapabilities.fork`. */
   onForkHandshake?: (providerId: string, fork: boolean) => void;
   agentHost: AgentPluginHost;

@@ -15,7 +15,7 @@ import type { QueuedPrompt } from '@gugu/session-core/acp/client';
 import { onSessionLifeView } from '../sessions/host-session-feeds';
 import { sessionLife } from '../sessions/session-life';
 import { isLifeSession } from '../sessions/session-pending';
-import { onSessionInserts, sessionInserts } from '../sessions/session-inserts';
+import { onSessionInserts, onTurnWithdrawn, sessionInserts } from '../sessions/session-inserts';
 
 
 /** 实时流:运行时那一半(待答、排队、直播回复、终端、运行中的一轮)怎么进 timeline。 */
@@ -38,6 +38,10 @@ function attachPendingRequests(entry: TimelineEntry): void {
   const stopInserts = onSessionInserts((sessionId) => {
     if (entry.disposed) stopInserts();
     else if (sessionId === entry.conversationId) syncInserts();
+  });
+  const stopWithdrawn = onTurnWithdrawn((sessionId, turnId) => {
+    if (entry.disposed) stopWithdrawn();
+    else if (sessionId === entry.conversationId) entry.timeline.turnWithdrawn(turnId);
   });
   const stopLife = onSessionLifeView(view => {
     if (entry.disposed) stopLife();

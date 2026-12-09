@@ -9,8 +9,7 @@ import { ownMessageId } from '../acp/native-prompt';
  * flight, the message being written). So while the runtime has a turn in progress, the timeline shows the runtime's,
  * and the turns at the tail that it covers (`coveredBy`) step aside. The first turn from the end that it does not cover
  * stays, and so does everything before it. A turn the runtime let go of stays drawn the same way until the journal has
- * it as drawn (`withJournalTurns`), or until the runtime's turn holds its message: a prompt the agent refused is taken
- * back and sent again, and a message is in one turn.
+ * it as drawn (`withJournalTurns`); one the runtime took back instead of ending is not kept (`turnWithdrawn`).
  */
 
 /**
@@ -59,16 +58,6 @@ export function withDrawnTurns(turns: readonly TranscriptTurn[], drawn: readonly
   // The newest first: its copies are the ones at the tail.
   for (let index = drawn.length - 1; index >= 0; index -= 1) rest = withoutCopiesOf(rest, drawn[index]!.turn, drawn[index]!.before, drawn[index]!.until);
   return [...rest, ...drawn.map((one) => one.turn)];
-}
-
-/**
- * Whether the turn the runtime runs is `held`, a turn it let go of, started again: it goes by the same id, or it holds
- * a message of `held` under the id the host gave that message. A message is in one turn, so `held` was taken back.
- */
-export function tookOver(running: TranscriptTurn, held: TranscriptTurn): boolean {
-  if (running.id === held.id) return true;
-  const sent = new Set(held.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.id] : []));
-  return sent.size > 0 && running.items.some((item) => item.kind === 'message' && item.role === 'user' && sent.has(item.id));
 }
 
 /** The turns that have ended: what a turn starting now cannot be a copy of (`withoutCopiesOf`). */

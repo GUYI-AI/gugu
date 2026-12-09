@@ -31,7 +31,7 @@ import { openNativeConversationPreviews } from '@main/core/sessions/session-conv
 import { publishNativeMessagePreviewChanged } from '../../session-timeline/native-preview-events';
 import { createHistoryReverter } from './history-revert';
 import { commitLeftRunningTurns, journalCommittedTurn, revertJournal } from '@main/core/sessions/session-journal';
-import { turnAsDrawn } from '@main/core/sessions/session-inserts';
+import { turnAsDrawn, turnWithdrawn } from '@main/core/sessions/session-inserts';
 import { watchRunningTurns } from '../running-turns';
 import { connectNativePromptPreparation } from './native-prompt-preparation';
 import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
@@ -277,6 +277,8 @@ const acpWorker = lazyWorker(
           },
         })
       );
+      // A turn taken back is never committed: the session's timelines let go of it now.
+      handle.scope.add(await handle.client.turnWithdrawn.subscribe(undefined, { onEvent: ({ sessionId, turnId }) => turnWithdrawn(sessionId, turnId) }));
       // A committed turn: what it means beyond the history (`observeCommittedTurn`), and the journal for what no record
       // holds. A failure here never reaches the runtime: a lost side effect must not stop the session.
       const runningTurns = await watchRunningTurns(handle.client);

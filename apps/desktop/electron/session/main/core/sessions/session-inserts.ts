@@ -15,6 +15,7 @@ import { isLifeSession } from './session-pending';
 const places = new Map<string, InsertPlaces>();
 const running = new Map<string, TranscriptTurn>();
 const listeners = new Set<(sessionId: string) => void>();
+const withdrawals = new Set<(sessionId: string, turnId: string) => void>();
 
 function hold(sessionId: string): InsertPlaces | null {
   if (!isLifeSession(sessionId)) return places.get(sessionId) ?? null;
@@ -38,6 +39,17 @@ export function onSessionInserts(listener: (sessionId: string) => void): () => v
 export function runningTurnIs(sessionId: string, turn: TranscriptTurn | null): void {
   if (turn && !turn.outcome && turn.endedAt === undefined) running.set(sessionId, turn);
   else running.delete(sessionId);
+}
+
+/** The runtime took back the turn it had opened for a prompt its agent refused: it never ended, and no session runs it. */
+export function turnWithdrawn(sessionId: string, turnId: string): void {
+  if (running.get(sessionId)?.id === turnId) running.delete(sessionId);
+  for (const listener of withdrawals) listener(sessionId, turnId);
+}
+
+export function onTurnWithdrawn(listener: (sessionId: string, turnId: string) => void): () => void {
+  withdrawals.add(listener);
+  return () => withdrawals.delete(listener);
 }
 
 /** `turn` as it is drawn: with the messages that stand in it. */

@@ -2389,7 +2389,10 @@ export class SessionCell {
     this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: toSerializedError(error) });
     this.deps.logger.warn('SessionCell: provider refused a prompt before admission', { sessionId: this.sessionId,
       promptId: prompt.id, requestId, clientMessageId: prompt.clientMessageId ?? null, receipt: { state: 'failed', cause: toSerializedError(error) } });
+    const opened = this.transcript.activeTurn?.id;
     this.transcript.restoreState(transcriptBeforePrompt);
+    // The turn this prompt opened is gone with it; one it was sent into runs on.
+    if (opened && this.transcript.activeTurn?.id !== opened) this.deps.callbacks?.onTurnWithdrawn?.(opened);
     this.pendingTurnContext = new Map([...turnContextBeforePrompt, ...this.pendingTurnContext]);
     if (sessionContextBeforePrompt && this.pendingSessionContext !== sessionContextBeforePrompt) {
       this.pendingSessionContext = [sessionContextBeforePrompt, this.pendingSessionContext].filter(Boolean).join('\n\n');

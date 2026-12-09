@@ -142,14 +142,21 @@ describe('a timeline shows the runtime turn in progress', () => {
         expect(timeline.getSnapshot({ limit: 100 }).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:9']);
         const kept = timeline.getAfter(next);
         expect(kept.ok && kept.batch.removedTurnIds).toEqual([]);
-        // The agent refused that prompt and the runtime took the turn back; sent again, the message opens another
-        // turn. A message is in one turn: the one taken back goes, and nothing recorded later is taken for its.
-        const again = turn('S:turn:10', 'a prompt the record has not seen yet', { ended: false });
-        const sent = turn('S:turn:9', '', { ended: false }).items[0]!.id;
-        timeline.syncActiveTurn({ ...again, items: [{ ...again.items[0]!, id: sent }] });
-        expect(timeline.getSnapshot({ limit: 100 }).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:10']);
-        const gone = timeline.getAfter(next);
-        expect(gone.ok && gone.batch.removedTurnIds).toEqual(['S:turn:9']);
+        // The next prompt is refused by the agent: the runtime takes the turn back, and says so before it stops
+        // reporting it. It never ended, so it is not kept, and nothing recorded later is taken for its.
+        timeline.syncActiveTurn(turn('S:turn:10', 'refused', { ended: false }));
+        timeline.turnWithdrawn('S:turn:10');
+        timeline.syncActiveTurn(null);
+        expect(timeline.getSnapshot({ limit: 100 }).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:9']);
+        // Told after the runtime stopped reporting it: it goes then.
+        const before = timeline.getSnapshot().cursor;
+        timeline.syncActiveTurn(turn('S:turn:11', 'refused again', { ended: false }));
+        timeline.syncActiveTurn(null);
+        expect(timeline.getSnapshot({ limit: 100 }).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:9', 'S:turn:11']);
+        timeline.turnWithdrawn('S:turn:11');
+        expect(timeline.getSnapshot({ limit: 100 }).turns.map((t) => t.id)).toEqual([...recorded, 'S:turn:9']);
+        const gone = timeline.getAfter(before);
+        expect(gone.ok && gone.batch.removedTurnIds).toEqual(['S:turn:11']);
       } finally { timeline.dispose(); }
     } finally { await rm(root, { recursive: true, force: true }); }
   });

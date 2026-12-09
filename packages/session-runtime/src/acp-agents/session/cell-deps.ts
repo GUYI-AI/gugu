@@ -24,6 +24,8 @@ export type ResolvePromptAttachment = (
 export interface SessionCellCallbacks {
   /** A real mid-turn input was admitted; the host may release only registered human-tool waits. */
   onPromptSteered?: () => void;
+  /** The turn opened for a prompt was taken back: the agent refused the prompt before admission. */
+  onTurnWithdrawn?: (turnId: string) => void;
   onSessionStateChanged?: () => void;
   onTranscriptChanged?: () => void;
   onDraftChanged?: () => void;
