@@ -113,6 +113,14 @@ export async function prepareCreateSession(
       return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });
     }
   }
+  // Seen full: the chat's answer comes before anything is written, so a refusal leaves nothing to take back.
+  if (admitted && params.birthGroup?.seenFull) {
+    try {
+      await admitted;
+    } catch (error) {
+      return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });
+    }
+  }
 
   // @@@2503 composer 平台模型 — 首轮会话由 composer 拍板,选择记在会话上。写在事务之外、启动之前:
   // 会话是在 provisioning 之后才 spawn 的,这里落库足够早。
@@ -212,7 +220,8 @@ export async function createSession(
 
 /**
  * A creation whose caller starts it right away (createAndProvision): the row is written now, and the chat's answer is
- * returned to await alongside the start. A refusal is the caller's to take back (withdrawRefusedCreation).
+ * returned to await alongside the start. A refusal is the caller's to take back (withdrawRefusedCreation). In a chat its
+ * creator saw full the answer has come first (prepareCreateSession), so a refusal never reaches here.
  */
 export async function createSessionStartingNow(
   params: CreateSessionParams
