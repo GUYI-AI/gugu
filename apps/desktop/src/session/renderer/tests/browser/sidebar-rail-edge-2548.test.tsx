@@ -3,7 +3,7 @@
 // that edge is the same one the expanded sidebar has. The fold button is in the top band when expanded,
 // and on the avatars' axis under the macOS traffic lights when collapsed.
 import { afterEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { LeftSidebar } from '@renderer/features/sidebar/left-sidebar';
 import { WorkspaceLayout } from '@renderer/lib/layout/workspace-layout';
@@ -182,6 +182,14 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   dragSidebarEdge(6, 150, undefined, 'move-after-lost-capture');
   await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBeGreaterThan(200);
   await expect.poll(() => aside.querySelector('[data-sidebar-filters]')).not.toBeNull();
+
+  const handle = document.querySelector<HTMLElement>('[data-sidebar-resize-handle]')!;
+  handle.focus();
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => aside.getBoundingClientRect().width).toBe(SIDEBAR_RAIL_PX);
+  expect(document.activeElement).toBe(handle);
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => aside.getBoundingClientRect().width).toBeGreaterThan(200);
 });
 
 // A fold moves the names, the head's buttons and the top row each frame. A custom property written for that on the sidebar's

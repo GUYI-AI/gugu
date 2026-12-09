@@ -178,9 +178,11 @@ describe('PR macOS path classification', () => {
   it.each([
     ['apps/desktop/session-tooling/node-deps/package-lock.json', 'false'],
     ['apps/desktop/native/mac-helper/Sources/GuguMacHelper/main.swift', 'true'],
+    ['apps/desktop/native/mac-window-controls/window-controls.mm', 'true'],
     ['apps/desktop/native/projection-media/encoder.go', 'false'], ['apps/desktop/native/projection-media/node/host.mjs', 'false'],
     ['scripts/build/build-mac-native.mjs', 'true'],
-  ])('%s is a full run that requires Mac without adding Android (Swift helper compiled: %s)', (file, native) => {
+    ['scripts/build/build-mac-window-controls.mjs', 'true'],
+  ])('%s is a full run that requires Mac without adding Android (native helpers compiled: %s)', (file, native) => {
     expect(classify([file]))
       .toEqual({ build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'false', tests: 'true', full: 'true', db: 'true', contract: 'true', native })
   })

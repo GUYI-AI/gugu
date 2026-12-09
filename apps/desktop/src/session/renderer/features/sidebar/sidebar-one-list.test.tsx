@@ -41,7 +41,7 @@ vi.mock('./one-list-session-row', () => ({
 }));
 
 const { SidebarOneList } = await import('./sidebar-one-list');
-const { readOneListEnds, readSidebarFreshAgents } = await import('@/lib/sidebarChatsBridge');
+const { publishSidebarPinnedAgents, readOneListEnds, readSidebarFreshAgents, toggleSidebarFilter } = await import('@/lib/sidebarChatsBridge');
 const { publishChatSummaries } = await import('@/lib/chatSummariesBridge');
 /** The chat list's rows, as the shell publishes them (only what the one list reads). */
 const publishChats = (chats: { id: string; kind: string; peer?: string; at: string }[]) => publishChatSummaries(chats.map((chat) =>
@@ -62,6 +62,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   publishChatSummaries([]);
+  publishSidebarPinnedAgents([]);
 });
 const render = () => act(async () => root.render(<SidebarOneList />));
 /** Everything the list draws, top to bottom: the conversation rows' slot, then each row of its own. */
@@ -102,6 +103,26 @@ describe('rows that are not a conversation yet', () => {
     // Walked by the chat list where it draws it, so it is neither end of the list.
     expect(ends.head.map((row) => row.id)).toEqual([]);
     expect(ends.tail.map((row) => row.id)).toEqual(['task:older', 'sample']);
+  });
+
+  it.each(['group', 'mentions'] as const)('applies the %s filter to pinned, fresh, and older agents and their keyboard order', async (filter) => {
+    publishChats([{ id: 'group', kind: 'group', at: '2026-12-05T10:00:00.000Z' }]);
+    publishSidebarPinnedAgents([{ projectId: 'workspace', sessionId: 'pinned', agentUserId: 'agent-pin', home: null }]);
+    state.sessions = [
+      { projectId: 'workspace', sessionId: 'fresh', time: Date.parse('2026-12-05T11:00:00.000Z') },
+      { projectId: 'workspace', sessionId: 'older', time: Date.parse('2026-12-05T09:00:00.000Z') },
+    ];
+    await render();
+    expect(order()).toEqual(['task:pinned', 'conversations', 'task:older', 'sample']);
+    expect(readSidebarFreshAgents().map((agent) => agent.sessionId)).toEqual(['fresh']);
+    await act(async () => toggleSidebarFilter(filter));
+    const sample = filter === 'group' ? ['sample'] : [];
+    expect(order()).toEqual(['conversations', ...sample]);
+    expect(readSidebarFreshAgents()).toEqual([]);
+    expect(readOneListEnds().head).toEqual([]);
+    expect(readOneListEnds().tail.map((row) => row.id)).toEqual(sample);
+    await act(async () => toggleSidebarFilter(filter));
+    expect(order()).toEqual(['task:pinned', 'conversations', 'task:older', 'sample']);
   });
 
   it('the handed-over task carries when it was created, and the open its row needs', async () => {

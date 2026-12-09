@@ -21,6 +21,7 @@ interface PanelResizeHandleProps {
   onSize: (size: number) => void;
   /** 松手:最终宽度,调用方负责持久化。拖不收起,拖到 minSize 就停住(收起有各自的钮,或 `follow`)。 */
   onSizeCommit: (size: number) => void;
+  onToggle?: () => void;
   onDraggingChange?: (dragging: boolean) => void;
   /**
    * #2548 a panel that collapses to a rail instead of away: no collapse threshold mid-drag. Every move hands over the raw
@@ -53,6 +54,7 @@ export function PanelResizeHandle({
   maxSize,
   onSize,
   onSizeCommit,
+  onToggle,
   onDraggingChange,
   follow,
   ariaLabel,
@@ -122,6 +124,7 @@ export function PanelResizeHandle({
       role="separator"
       aria-orientation="vertical"
       aria-label={ariaLabel}
+      aria-keyshortcuts={onToggle ? 'Enter' : undefined}
       tabIndex={0}
       data-panel-resize-handle=""
       data-sidebar-resize-handle={isSidebar || undefined}
@@ -134,6 +137,11 @@ export function PanelResizeHandle({
       style={{ width: hitWidth, right: -hitWidth / 2, anchorName: anchor } as CSSProperties}
       onPointerDown={beginDrag}
       onKeyDown={(event) => {
+        if (event.key === 'Enter' && onToggle) {
+          event.preventDefault();
+          if (!event.repeat) onToggle();
+          return;
+        }
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
         const delta = event.key === 'ArrowRight' ? KEYBOARD_STEP_PX : -KEYBOARD_STEP_PX;

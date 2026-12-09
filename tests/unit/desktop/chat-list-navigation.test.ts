@@ -1,4 +1,4 @@
-import { matchesSidebarFilters } from '../../../apps/desktop/src/components/chat/chatList/chatListRowModel'
+import { matchesSidebarFilters } from '../../../apps/desktop/src/lib/sidebarOneList'
 import { describe, expect, it } from 'vitest'
 import { nextChatId } from '../../../apps/desktop/src/components/chat-list-keyboard-nav'
 import { chatLineCalls, chatLineIsUnread, chatLinesWithExplicitCalls } from '../../../apps/desktop/src/lib/chatLineUnread'

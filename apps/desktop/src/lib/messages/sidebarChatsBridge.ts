@@ -267,15 +267,19 @@ export function openOneListNeighbour(): boolean {
 export type OneListEndRow = { readonly id: string; readonly lit: () => boolean; readonly open: () => void }
 type OneListEnds = { readonly head: readonly OneListEndRow[]; readonly tail: readonly OneListEndRow[] }
 const ONE_LIST_ENDS_KEY = '__GUGU_SIDEBAR_ONE_LIST_ENDS__'
+const ONE_LIST_ENDS_EVENT = 'gugu:sidebar-one-list-ends'
 const NO_ENDS: OneListEnds = { head: [], tail: [] }
+const subscribeOneListEnds = subscribeTo(ONE_LIST_ENDS_EVENT)
 
 export function publishOneListEnds(ends: OneListEnds | null): void {
-  (window as unknown as Record<string, unknown>)[ONE_LIST_ENDS_KEY] = ends ?? undefined
+  write(ONE_LIST_ENDS_KEY, ONE_LIST_ENDS_EVENT, ends)
 }
 
 export function readOneListEnds(): OneListEnds {
   return read<OneListEnds>(ONE_LIST_ENDS_KEY) ?? NO_ENDS
 }
+
+export const useOneListEnds = () => useSyncExternalStore(subscribeOneListEnds, readOneListEnds, () => NO_ENDS)
 
 export type ShellChatDialog = 'create-group' | 'add-contact'
 export type ShellChatAction = ShellChatDialog | { kind: 'mark-read'; chatId: string }

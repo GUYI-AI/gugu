@@ -39,6 +39,7 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
     workspaceRootRef,
     setWorkspaceWidth,
     setLeftWidth,
+    toggleLeft,
     dragLeftEdge,
     releaseLeftEdge,
   } = useWorkspaceLayoutContext();
@@ -87,6 +88,7 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
           maxSize={maxSidebarWidth}
           onSize={(size) => setLeftWidth(size)}
           onSizeCommit={(size) => setLeftWidth(size, { persist: true })}
+          onToggle={toggleLeft}
           onDraggingChange={setIsResizing}
           // #2548 the whole sidebar follows the pointer (text fading with it) and snaps to the nearer state on release
           // (mock v18 拖边缘), ❌ the half-the-minimum threshold that collapsed it mid-drag.
