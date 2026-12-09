@@ -7,7 +7,9 @@ import { Dialog } from '../ui/Dialog'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
 import { SegmentedTabs } from '../ui/SegmentedTabs'
 import { Sheet } from '../ui/Sheet'
-import { Search } from '@/lib/icons'
+import { Button } from '../ui/Button'
+import { SearchField } from '../ui/SearchField'
+import './sticker-library/stickerPicker.css'
 
 const Shelf = lazy(() => import('./CustomStickerShelf').then(m => ({ default: m.CustomStickerShelf })))
 type Tab = 'stickers' | 'emoji'
@@ -44,8 +46,8 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
       {items.map((item, n) => {
         const name = i18n.language.startsWith('zh') ? item.zh : item.en
         const nInPicker = start + n
-        return <button key={item.emoji} type="button" title={name} aria-label={t('composerExpressions.add', { name })}
-          tabIndex={active === nInPicker ? 0 : -1} className="aspect-square rounded-[var(--radius-control)] text-xl hover:bg-[var(--hover)]"
+        return <Button key={item.emoji} variant="ghost" type="button" title={name} aria-label={t('composerExpressions.add', { name })}
+          tabIndex={active === nInPicker ? 0 : -1} className="aspect-square min-h-0 min-w-0 px-0 text-[length:var(--font-heading)] max-[719px]:min-h-0"
           onFocus={() => setActive(nInPicker)} onClick={() => {
             // Record each pick, but don't move targets under a pointer or keyboard focus until the next open.
             const key = 'emoji:' + item.emoji
@@ -53,8 +55,8 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
             writeExpressionPreferences(accountId, { recent: recentPicks.current })
             onEmoji(item.emoji)
           }}>
-          <span aria-hidden style={{ fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji, sans-serif' }}>{item.emoji}</span>
-        </button>
+          <span aria-hidden className="gg-composer-emoji-glyph">{item.emoji}</span>
+        </Button>
       })}
       {!items.length && <p role="status" className="col-span-full px-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{tr(group === 'recent' ? 'emptyRecent' : 'empty')}</p>}
     </div>
@@ -62,11 +64,9 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
   const body = <div className="flex min-h-0 flex-col gap-2 px-3 pb-3">
     {enabled && <SegmentedTabs<Tab> value={tab} onChange={next => { setTab(next); setQuery(''); setActive(0) }} ariaLabel={tr('title')}
       items={(['stickers', 'emoji'] as const).map(value => ({ value, label: tr(value), panelId: id + value }))} />}
-    <div className="relative"><Search aria-hidden size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted-fg)]" />
-    <input ref={search} type="search" maxLength={80} aria-label={tr('search')} placeholder={tr(tab === 'emoji' ? 'findEmoji' : 'findStickers')}
+    <SearchField ref={search} maxLength={80} aria-label={tr('search')} placeholder={tr(tab === 'emoji' ? 'findEmoji' : 'findStickers')}
       value={query} onChange={e => { setQuery(e.currentTarget.value); setActive(0) }}
-      onKeyDown={e => { if (e.key === 'ArrowDown' && tab === 'emoji') { e.preventDefault(); emojiGrid.current?.querySelector('button')?.focus() } }}
-      className="w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-transparent py-2 pl-8 pr-3" /></div>
+      onKeyDown={e => { if (e.key === 'ArrowDown' && tab === 'emoji') { e.preventDefault(); emojiGrid.current?.querySelector('button')?.focus() } }} />
     <section id={id + tab} role={enabled ? 'tabpanel' : 'group'} aria-label={tr(tab)}>
       {tab === 'stickers' && shelfUserId && enabled ? <Suspense fallback={<span role="status">{tr('loading')}</span>}>
         <Shelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} /></Suspense>

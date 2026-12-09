@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import type { StickerLibraryItem } from '@/lib/stickers/stickerLibraryModels'
 import { StickerThumbnailCache } from '@/lib/stickers/stickerThumbnailCache'
 import { Plus } from '@/lib/icons'
+import { Button } from '@/components/ui/Button'
+import './stickerPicker.css'
 
 const COLUMNS = 4, ROW = 96
 type Tiles = { items: readonly StickerLibraryItem[]; disabled: boolean; more: boolean; loading: boolean
@@ -91,16 +93,21 @@ export function StickerWindow({ items, disabled, more, loading, addLabel, sendLa
     nextFocus.current = index; setFocused(index); setView(v => ({ ...v, y: el.scrollTop }))
   }
   const active = focused >= top * COLUMNS && focused < end * COLUMNS ? focused : top * COLUMNS
-  return <div ref={port} data-sticker-window="" role="toolbar" aria-label={addLabel} onKeyDown={keydown}
+  // Only the measured scroll geometry varies at runtime. Tokens/CSS own the row surface.
+  const geometry = {
+    '--gugu-sticker-row': `${ROW}px`,
+    '--gugu-sticker-extent': `${rows * ROW}px`,
+    '--gugu-sticker-window-y': `${top * ROW}px`,
+  } as CSSProperties
+  return <div ref={port} data-sticker-window="" role="toolbar" aria-label={addLabel} onKeyDown={keydown} style={geometry}
     onScroll={e => { const y = e.currentTarget.scrollTop; setView(v => ({ ...v, y })) }}
     className="h-[min(21rem,44dvh)] overflow-y-auto overscroll-contain">
-    <div className="relative" style={{ height: rows * ROW }}>
-      <div className="absolute inset-x-0 grid grid-cols-4" style={{ top: top * ROW }}>
+    <div className="gg-sticker-grid-extent relative">
+      <div className="gg-sticker-grid-window absolute inset-x-0 grid grid-cols-4">
         {Array.from({ length: Math.max(0, Math.min(end * COLUMNS, count) - top * COLUMNS) }, (_, n) => {
           const index = top * COLUMNS + n, item = items[index - Number(!!add)]
           if (item && renaming === item.id) return <form key={item.id} data-library-card=""
-            className="m-0.5 flex flex-col items-center justify-center rounded-[var(--radius-control)]"
-            style={{ height: ROW - 4 }} onSubmit={e => {
+            className="gg-sticker-grid-tile flex flex-col items-center justify-center rounded-[var(--radius-control)]" onSubmit={e => {
               e.preventDefault()
               const value = String(new FormData(e.currentTarget).get('name') ?? '').trim()
               if (value && !disabled) rename?.(item, value)
@@ -112,15 +119,14 @@ export function StickerWindow({ items, disabled, more, loading, addLabel, sendLa
               }}
               className="w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg)] px-1 text-center text-xs" />
           </form>
-          return <button type="button" key={item?.id ?? 'add'} data-tile={index} data-library-card=""
+          return <Button variant="ghost" type="button" key={item?.id ?? 'add'} data-tile={index} data-library-card=""
             disabled={disabled} tabIndex={index === active ? 0 : -1} onFocus={() => setFocused(index)}
             title={item?.name ?? addLabel} aria-label={item ? sendLabel(item.name) : addLabel}
             onClick={() => item ? send(item) : add?.()}
             onContextMenu={item ? e => { e.preventDefault(); e.stopPropagation(); if (!disabled) manage(item, e.clientX, e.clientY) } : undefined}
-            className="m-0.5 flex min-w-0 items-center justify-center rounded-[var(--radius-control)] hover:bg-[var(--hover)] focus-visible:outline-2"
-            style={{ height: ROW - 4 }}>
+            className="gg-sticker-grid-tile min-h-0 min-w-0 px-0 max-[719px]:min-h-0">
             {item ? <Thumbnail id={item.id} file={item.thumbnail} cache={cache} /> : <Plus aria-hidden />}
-          </button>
+          </Button>
         })}
       </div>
     </div>
