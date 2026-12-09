@@ -20,7 +20,6 @@ export interface PublicResourceReading {
   page?: ResourceSnapshot['page'];
   recent?: ResourceSnapshot['recent'];
   windows: { count: number; visible: number; focused: boolean };
-  turnHandovers?: ResourceSnapshot['turnHandovers'];
 }
 export interface PublicUsage { count: number; cpuPercent: number; memoryBytes: number }
 export type PublicResourcePoint = Omit<ResourcePoint, 'id' | 'runId'>;
@@ -49,7 +48,6 @@ export function publicResourceReading(snapshot: ResourceSnapshot): PublicResourc
     ...(snapshot.page ? { page: snapshot.page } : {}),
     ...(snapshot.recent ? { recent: snapshot.recent } : {}),
     windows: { count: windows.length, visible: windows.filter((w) => w.visible && !w.minimized).length, focused: windows.some((w) => w.focused) },
-    ...(snapshot.turnHandovers ? { turnHandovers: snapshot.turnHandovers } : {}),
   };
 }
 
