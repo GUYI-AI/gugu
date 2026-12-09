@@ -4,6 +4,7 @@
 components/ExpertAvatar.tsx: effect-flow(code) - lazy-loads the expert's face, a bundled svg chunk (import.meta.glob), not data
 components/FeedbackHost.tsx: effect-flow(command) - each feedback event gathers that report's attachments on this machine once (main: screenshot, records, logs) and opens the form with that result; nothing is polled or re-read
 components/FeedbackModal.tsx: effect-flow(view-state) - restores the unsent draft into the editable form (③ draft: the form owns it afterwards)
+components/ImagePreviewProvider.tsx: effect-flow(input) - listens to the standalone window’s native beforecopy and copy events; state tracks the user’s clipboard write and its confirmation, not a fetched reading
 components/ImagePreviewProvider.tsx: effect-flow(lifecycle) - registers the image viewer host; each request opens a modal viewer, and state holds that open viewer's handle (the PhotoSwipe instance and the items it was opened with) until it closes; its offline explanation is asked afresh on purpose (lib/fileHost.ts)
 components/SharePosterDialog.tsx: effect-flow(render) - composites the poster canvas from the QR and avatars in hand (render of content in hand)
 components/appSlot/GroupTabContent.tsx: effect-flow(command) - asks main to update the App on screen from a newer package shared here; its outcome is whether to show the update bar
