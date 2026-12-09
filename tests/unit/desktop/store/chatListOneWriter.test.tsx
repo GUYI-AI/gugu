@@ -148,14 +148,25 @@ describe('a change of mine against a read already in flight', () => {
 })
 
 describe('the list has one writer', () => {
+  const root = resolve(process.cwd(), 'apps/desktop/src')
+  const files: string[] = []
+  const walk = (dir: string) => { for (const name of readdirSync(dir)) { const path = join(dir, name); if (statSync(path).isDirectory()) walk(path); else if (/\.tsx?$/.test(name)) files.push(path) } }
+  walk(root)
+
   it('nothing in the app sets the list but the list writer', () => {
-    const root = resolve(process.cwd(), 'apps/desktop/src')
-    const files: string[] = []
-    const walk = (dir: string) => { for (const name of readdirSync(dir)) { const path = join(dir, name); if (statSync(path).isDirectory()) walk(path); else if (/\.tsx?$/.test(name)) files.push(path) } }
-    walk(root)
     const setters = files.filter(path => /\bsetChats\b|useChatListState|replaceChatRows\(/.test(readFileSync(path, 'utf8')))
     expect(setters).toEqual([])
     const constructed = files.filter(path => /\bcreateChatList\(/.test(readFileSync(path, 'utf8'))).map(path => path.slice(root.length + 1))
     expect(constructed).toEqual(['store/chatListState.ts'])
+  })
+
+  // The projection's rows hold server values only; my patches live in the list. So no surface, badge or notification may
+  // read a row from the projection: its rows reach them only through a publication (merged with my patches there).
+  it('the projection\'s rows reach every reader only through a publication', () => {
+    const readers = files.flatMap(path => readFileSync(path, 'utf8').split('\n').flatMap((line, index) =>
+      /\bowner\.current\(\)|\bprojection\.current\(\)/.test(line) ? [`${path.slice(root.length + 1)}:${line.trim()}`] : []))
+    expect(readers).toEqual(['store/chatListProjection.ts:?? binding.owner.current()'])
+    const source = readFileSync(join(root, 'store/chatListProjection.ts'), 'utf8')
+    expect(source).toMatch(/\?\? binding\.owner\.current\(\)\n\s+if \(ownerRef\.current !== binding\) return\n\s+await publish\(rows,/)
   })
 })
