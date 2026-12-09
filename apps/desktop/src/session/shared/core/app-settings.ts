@@ -74,7 +74,6 @@ const devicePreferencesSchema = z.object({
   chatMessages: z.boolean(),
   chatSound: z.boolean(),
   meetingReminder: z.boolean(),
-  confirmBeforeCancelAndSend: z.boolean().default(true),
   composerListeningHint: z.boolean().default(true),
   composerMentionHint: z.boolean().default(true),
   groupDetailsEntryHint: z.boolean().nullable().default(null),
@@ -150,13 +149,6 @@ const interfaceSettingsSchema = z.object({
    * 只管归档。删除会话不受它影响:删除不可撤销,确认不是偏好。
    */
   confirmBeforeArchive: z.boolean(),
-
-  /**
-   * 回合还在跑时点排队提示的「立即发送」,弹不弹「取消回合并发送」确认框。开(默认)= 先问;
-   * 关 = 直接取消当前回合并发送。与 `confirmBeforeArchive` 同一个形状:确认框自带「不再询问」,
-   * 设置页这一行是反悔的地方(owner 2026-09-23)。
-   */
-  confirmBeforeCancelAndSend: z.boolean(),
 
   /**
    * GUYI-AI/gugu#2548 C9, the one-list sidebar's two tips (renderer `sidebar-intro.ts`). Named after the two-step intro they

@@ -12,6 +12,8 @@ export type SessionInput = {
   undelivered?: true
   /** Sent while the agent worked: until its host holds it, its copy is drawn in the queue above the composer. */
   queued?: boolean
+  /** Sent to go now while the agent works: into its running turn where it takes one, else that turn stops first (the host decides). */
+  steerIfBusy?: true
   baseline?: string[]
   afterTurnId?: string
   /**

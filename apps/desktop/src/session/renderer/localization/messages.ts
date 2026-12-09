@@ -112,6 +112,7 @@ const enUSCoreMessages = {
   'keyboard.unassignedValue': 'Unassigned',
   'keyboard.send': 'Send message',
   'keyboard.newline': 'Insert line break',
+  'keyboard.sendAlternate': 'While the agent works: queue the message',
   'keyboard.recall': 'Recall previous prompt from the first line',
   'keyboard.shortcutsUpdated': 'Keyboard shortcuts have changed',
   'palette.commands': 'Commands',
@@ -688,9 +689,6 @@ const enUSCoreMessages = {
   'settings.confirmBeforeArchiveDescription':
     'Confirm before an agent is archived. When off, agents are archived immediately. Choosing “Do not ask again” in the archive dialog turns this off; turn it back on here.',
   'settings.confirmBeforeArchiveAsk': 'ask',
-  'settings.confirmBeforeCancelAndSend': 'Ask before sending during a reply',
-  'settings.confirmBeforeCancelAndSendDescription':
-    'When you send a queued prompt while a reply is running, confirm before cancelling the reply. When off, the reply is cancelled and the prompt is sent immediately. Choosing “Do not ask again” in the dialog turns this off; turn it back on here.',
   'settings.chatView': 'Conversation view',
   'settings.chatViewSingle': 'Single column',
   'settings.chatViewDouble': 'Two columns',
@@ -718,14 +716,6 @@ const enUSCoreMessages = {
   'workspace.sideTask': 'Side chat',
   'workspace.sideTaskUnavailable':
     'This agent cannot be forked: side chat needs a local folder and an agent that supports forking.',
-  'chat.turnInProgress': 'Reply in progress',
-  'chat.cancelAndSendDescription': 'Cancel the reply in progress and send this queued prompt first? Queued entries that can merge with it go in the same message.',
-  'chat.cancelAndSend': 'Send now',
-  'chat.cancelAndSendAlwaysAllow': 'Always allow',
-  'chat.cancelAndSendDontAskAgain': 'Do not ask again',
-  'chat.cancelAndSendDontAskAgainFailed': 'Could not save “Do not ask again”',
-  'chat.cancelAndSendDontAskAgainFailedHint':
-    'You can still turn this confirmation off in Settings → Interface.',
   'chat.folderDropUnsupportedTitle': 'Folders cannot be attached',
   'chat.folderDropUnsupportedDescription':
     'This computer has no SSH connection. Attach individual files, or add this computer using SSH to send a folder.',
@@ -1498,6 +1488,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'keyboard.unassignedValue': '未分配',
   'keyboard.send': '发送消息',
   'keyboard.newline': '插入换行',
+  'keyboard.sendAlternate': 'agent 运行中：排队发送',
   'keyboard.recall': '在首行调出上一条提示词',
   'keyboard.shortcutsUpdated': '快捷键已更新',
   'palette.commands': '命令',
@@ -2022,9 +2013,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'settings.confirmBeforeArchiveDescription':
     '归档智能体前弹出确认框。关闭后将直接归档。在确认框中选择「不再询问」会关闭此项，可在此重新开启。',
   'settings.confirmBeforeArchiveAsk': '询问',
-  'settings.confirmBeforeCancelAndSend': '回复进行中直接发送前询问',
-  'settings.confirmBeforeCancelAndSendDescription':
-    '回复进行中立即发送排队提示时，先确认是否取消正在进行的回复。关闭后将直接取消并发送。在确认框中选择「不再询问」会关闭此项，可在此重新开启。',
   'settings.chatView': '对话视图',
   'settings.chatViewSingle': '单栏',
   'settings.chatViewDouble': '双栏',
@@ -2051,13 +2039,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'workspace.files': '文件',
   'workspace.sideTask': '侧边聊天',
   'workspace.sideTaskUnavailable': '这个智能体无法创建侧边聊天：它需要本机文件夹，且该引擎支持复制。',
-  'chat.turnInProgress': '回复仍在进行',
-  'chat.cancelAndSendDescription': '取消正在进行的回复并优先发送这条排队提示吗？队列里能与它合并的条目会随它同发。',
-  'chat.cancelAndSend': '直接发送',
-  'chat.cancelAndSendAlwaysAllow': '始终允许',
-  'chat.cancelAndSendDontAskAgain': '不再询问',
-  'chat.cancelAndSendDontAskAgainFailed': '保存「不再询问」失败',
-  'chat.cancelAndSendDontAskAgainFailedHint': '仍可在「设置 → 界面」中关闭此项确认。',
   'chat.folderDropUnsupportedTitle': '文件夹不能作为附件',
   'chat.folderDropUnsupportedDescription':
     '这台电脑没有 SSH 连接，无法发送文件夹。请逐个附加文件，或通过 SSH 添加这台电脑。',

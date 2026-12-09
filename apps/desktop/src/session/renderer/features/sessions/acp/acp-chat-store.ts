@@ -1289,14 +1289,14 @@ export class AcpChatStore {
 
   /**
    * Both sends take the one custody path (sender outbox → host session_pending), persisted session or side chat;
-   * the host decides whether the input runs now or queues.
+   * the host decides whether the input runs now or queues. `insert`: sent while the agent works to go now, not wait.
    */
-  async submitPrompt(text: string, attachments: AcpPromptAttachment[] = [], submissionId: string = crypto.randomUUID(), annotations: TurnAnnotation[] = []): Promise<void> {
+  async submitPrompt(text: string, attachments: AcpPromptAttachment[] = [], submissionId: string = crypto.randomUUID(), annotations: TurnAnnotation[] = [], insert = false): Promise<void> {
     const failure = messageFailureNotice(['acp', machineRegistry.machineOf(this.runtimeSessionId) ?? 'local', this.runtimeSessionId, submissionId]);
     const attempt = failure.begin();
     try {
       if (this.reverting || this.messageEdit) throw new Error('A message is being edited; send or cancel the edit first');
-      await sendThroughCustody(this, text, attachments, annotations);
+      await sendThroughCustody(this, text, attachments, annotations, insert);
       attempt.succeeded();
     } catch (error) {
       // The one toast of a failed send; the caller keeps its words.
@@ -1384,8 +1384,8 @@ export class AcpChatStore {
 
   reorderQueuedPrompts(ids: string[]): void { queue.reorderQueuedPrompts(this, ids); }
 
-  /** `steers`:这家能插话(#6574)⇒ 交给运行时插进当前回合;否则挪到队首,在跑就取消当前回合。 */
-  sendQueuedPromptNow(id: string, opts: { steers: boolean }): void { queue.sendQueuedPromptNow(this, id, opts); }
+  /** 立即发送:能插话的家插进当前回合,否则先停当前回合(宿主判定)。 */
+  sendQueuedPromptNow(id: string): void { queue.sendQueuedPromptNow(this, id); }
 
   exportTranscript(kind: 'parsed' | 'raw'): void {
     void this._exportTranscript(kind);

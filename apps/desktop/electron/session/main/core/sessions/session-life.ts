@@ -754,6 +754,21 @@ export class SessionLife {
   }
   read(sessionId: string): LifeView { return this.view(sessionId, this.known(sessionId)); }
 
+  /** The live agent takes a person's message mid-reply (its admitted channel's declared timing): an insert goes into the
+   * running turn. Otherwise an insert waits for idle, and the one asking for it now stops the turn (interrupt and send). */
+  takesMidReply(sessionId: string): boolean {
+    const life = this.entries.get(sessionId)?.life;
+    return life?.kind === 'ready' && life.have.channel.timing === 'next-tool-call';
+  }
+
+  /** An insert still waits behind the running turn of an agent that takes nothing mid-reply: stopping that turn makes room
+   * for it. Once that turn ended the row has gone (or goes at once), and nothing is in its way. */
+  insertWaitsBehindTurn(sessionId: string, messageId: string): boolean {
+    const life = this.entries.get(sessionId)?.life;
+    return life?.kind === 'ready' && life.agent === 'busy' && life.have.channel.timing !== 'next-tool-call'
+      && this.ports.store(sessionId).unaccepted(sessionId).some(row => row.message.id === messageId && row.state === 'queued');
+  }
+
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
   status(sessionId: string): LifeStatus {
     const entry = this.known(sessionId);

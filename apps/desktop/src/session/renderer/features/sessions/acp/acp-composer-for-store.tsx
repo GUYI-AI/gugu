@@ -100,7 +100,6 @@ import { planModelSwitch } from '@renderer/features/sessions/session-config/mode
 import { findSessionHostBridge } from '@renderer/lib/electron-api';
 import { SessionReloadConfirm } from '@renderer/features/sessions/session-reload-confirm';
 import { lastLiveEffort, pickedEffort, rememberLiveEffort, rememberPickedEffort } from '@renderer/features/sessions/session-config/last-live-effort';
-import { requestSendQueuedPromptNow } from './send-queued-prompt-now-flow';
 import { requestSessionReload } from '@renderer/features/sessions/request-session-reload';
 import {
   confirmReasonFor,
@@ -239,18 +238,16 @@ export const ComposerForStore = observer(function ComposerForStore({
   const handleSubmit = useCallback(
     // The store's one send entry (custody; it toasts a failure); a send that cannot be kept goes back in the draft below.
     // The quote card's quote leads the prompt as its source block (messageQuoteText); the card clears once that send is handed over.
-    (value: string) => {
+    (value: string, insert = false) => {
       const id = store.draftSubmissionId, quote = getSessionQuote(store);
       return sendWhenReady(value, (text, annotations) => {
-        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations);
+        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations, insert);
         consumeSessionQuote(store, quote);
         return sent;
       });
     },
     [store, sendWhenReady]
   );
-
-  const handleSubmitWhileWorking = handleSubmit;
 
   const handleStop = useCallback(() => {
     onScrollToBottom?.();
@@ -375,20 +372,20 @@ export const ComposerForStore = observer(function ComposerForStore({
     ? customModelFastSupported(customReading.value.find(({ id }) => id === runningCustomModel.connectionId), runningCustomModel.modelId, agents?.find((agent) => agent.id === providerId))
     : false;
 
-  // 排队提示的「立即发送」:这家能插话就插进在跑的那一轮,插不了才取消再发(#6574)。
+  // 这家能不能插话(#6574):插不了的,插入就先停当前这一轮,由宿主按同一份能力声明执行。
   const sendNowSteers = agentSteersActiveAcpTurn(providerCapabilities);
+  // 运行中:Enter 插入,Cmd/Ctrl+Enter 排队。
+  const handleSubmitWhileWorking = useCallback(
+    (value: string, chord: 'enter' | 'alternate') => handleSubmit(value, chord === 'enter'),
+    [handleSubmit]
+  );
   const queuedPrompts = useMemo(
     () => store.queuedPrompts.map((prompt) => ({ ...prompt, sendNowSteers })),
     [store.queuedPrompts, sendNowSteers]
   );
   const handleSendQueuedPromptNow = useCallback(
-    (id: string) => {
-      requestSendQueuedPromptNow({
-        cancelsTurn: store.affordances.canCancel && !sendNowSteers,
-        send: () => store.sendQueuedPromptNow(id, { steers: sendNowSteers }),
-      });
-    },
-    [store, sendNowSteers]
+    (id: string) => store.sendQueuedPromptNow(id),
+    [store]
   );
 
   // 载入期输入框里那句占位话归谁 —— 判据在 `startup-placeholder.ts`。

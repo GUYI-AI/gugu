@@ -60,6 +60,7 @@ import {
   type SessionSchedule,
 } from '@shared/core/automations/session-schedule';
 import { log } from '@main/lib/logger';
+import { makeRoomForInsert } from './conversation-queue';
 import {
   legacyAgentStatusWord,
   parseAgentStatus,
@@ -806,15 +807,17 @@ function checkSendAdmission(input: InputAdmissionPayload, rejection?: InputReque
   }
 }
 
-function sendToRuntimeFork(
+async function sendToRuntimeFork(
   { conversationId, text, clientMessageId, attachments, annotations, pictureSizes, steerIfBusy }: InputAdmissionPayload,
   admissionFence?: () => void,
-): InputAdmissionResult {
+): Promise<InputAdmissionResult> {
   try {
     admissionFence?.();
-    sessionLife().enqueue({ sessionId: conversationId, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'ordinary',
+    const messageId = clientMessageId ?? crypto.randomUUID();
+    sessionLife().enqueue({ sessionId: conversationId, messageId, text: text.trim(), kind: 'ordinary',
       delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
         ...(annotations?.length ? { annotations } : {}), ...(pictureSizes ? { pictureSizes } : {}) } });
+    if (steerIfBusy) await makeRoomForInsert(conversationId, messageId).catch((error: unknown) => log.error('session-timeline: interrupt for an insert failed', { sessionId: conversationId, error: caughtMessage(error) }));
     return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
     return { ok: false, error: { code: error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',
