@@ -638,6 +638,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   heartbeatRowSources: () => heartbeatRowSources,
   deviceLabelOption,
   localCapabilitiesOnce,
+  localDeviceId,
   createDeviceSessionpageBridge,
   onLocalAgentRosterRemoved,
   claimFreeCreditsForOwner,
