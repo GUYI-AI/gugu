@@ -41,7 +41,7 @@ async function pageSource(args: z.infer<typeof schema>): Promise<string> {
 export function registerGuguHtmlPreviewTool(server: McpServer, preview: HtmlPreview, track: GuguMcpRequestTracker): void {
   registerGuguTool(server, {
     name: 'html_preview',
-    description: `Draw an html-render page as a chat shows it, before you send it. Returns a picture, its height and console output. Send the page as a \`\`\`html-render height=<height> fence. html or an absolute .html path, at most ${HTML_RENDER_MAX_BYTES / 1024} KB; width default ${HTML_RENDER_BUBBLE_WIDTH}, the chat figure's viewport (narrower bubbles can shrink it); appearance light or dark.`,
+    description: `Draw an html-render page as a chat shows it. Returns a picture, its height and console output. Send the page as a \`\`\`html-render height=<height> fence. html or an absolute .html path, at most ${HTML_RENDER_MAX_BYTES / 1024} KB; width default ${HTML_RENDER_BUBBLE_WIDTH}, the chat figure's viewport (narrower bubbles can shrink it); appearance light or dark.`,
     schema,
   }, async (raw, signal) => {
     const args = raw as z.infer<typeof schema>
