@@ -106,11 +106,6 @@ export type SubscribeDeviceRpc = (input: {
   deviceId: string
 }) => Promise<() => void> | (() => void)
 
-export type SubscribeOwnedAgentChanges = (input: {
-  ownerUserId: string
-  onChanged: () => Promise<void>
-}) => Promise<() => void> | (() => void)
-
 export interface DeviceRuntimeHostOptions {
   env?: NodeJS.ProcessEnv
   /** 排空跟进的间隔(上一轮取到过命令却没有一条落终态时,隔多久复查)。❌ 不是轮询周期,见 spec device-runtime。 */
@@ -165,8 +160,6 @@ export interface DeviceRuntimeHostOptions {
    */
   subscribeCommandWake?: SubscribeDeviceCommandWake
   subscribeDeviceRpc?: SubscribeDeviceRpc
-  subscribeOwnedAgentChanges?: SubscribeOwnedAgentChanges
-  onOwnedAgentsChanged?: (ownerUserId: string) => Promise<void> | void
   warn?: (message: string) => void
   // @@@auth-expired-signal - fired exactly once when the host's auth is PERMANENTLY lost (refresh
   onAuthExpired?: (message: string) => void
@@ -383,8 +376,6 @@ class DeviceRuntimeLoop {
   private commandWake: { deviceId: string; unsubscribe: () => void } | null = null
   private commandWakeEpoch = 0
   private deviceRpc: { deviceId: string; unsubscribe: () => void } | null = null
-  private ownedAgentChanges: { ownerUserId: string; unsubscribe: () => void } | null = null
-  private ownedAgentChangesEpoch = 0
   private lifecycleGeneration = 0
   private lastAuth: RuntimeAuth | null = null
   private activeOwnerUserId: string | null = null
@@ -516,16 +507,9 @@ class DeviceRuntimeLoop {
     this.deviceRpc = null
   }
 
-  private unsubscribeOwnedAgentChanges(): void {
-    this.ownedAgentChanges?.unsubscribe()
-    this.ownedAgentChanges = null
-    this.ownedAgentChangesEpoch += 1
-  }
-
   private unsubscribeOwner(): void {
     this.unsubscribeCommandWake()
     this.unsubscribeDeviceRpc()
-    this.unsubscribeOwnedAgentChanges()
   }
 
   private async establishOwnerBoundary(ownerUserId: string): Promise<void> {
@@ -589,25 +573,6 @@ class DeviceRuntimeLoop {
       return
     }
     this.deviceRpc = { deviceId, unsubscribe }
-  }
-
-  private async ensureOwnedAgentChanges(ownerUserId: string, generation: number): Promise<void> {
-    if (!this.options.subscribeOwnedAgentChanges || generation !== this.lifecycleGeneration) return
-    if (this.ownedAgentChanges?.ownerUserId === ownerUserId) return
-    this.unsubscribeOwnedAgentChanges()
-    const epoch = this.ownedAgentChangesEpoch
-    const current = () => generation === this.lifecycleGeneration && epoch === this.ownedAgentChangesEpoch && this.activeOwnerUserId === ownerUserId
-    const unsubscribe = await this.options.subscribeOwnedAgentChanges({
-      ownerUserId,
-      onChanged: async () => {
-        if (current()) await this.options.onOwnedAgentsChanged?.(ownerUserId)
-      },
-    })
-    if (!current()) {
-      unsubscribe()
-      return
-    }
-    this.ownedAgentChanges = { ownerUserId, unsubscribe }
   }
 
   // 一次「该取命令了」的请求。没有 tick 在飞就立刻跑一轮;有就排一个后续的 ——
@@ -809,7 +774,6 @@ class DeviceRuntimeLoop {
         return { skipped: true }
       }
       await this.establishOwnerBoundary(auth.userId)
-      await this.ensureOwnedAgentChanges(auth.userId, generation)
       this.lastAuth = auth
       this.lastError = null
       // @@@activity-edge (#3961/#4008) — 逐 agent 的维护与边沿发布都在 activity 的 flight 上跑(见 maintainLocalAgents),
