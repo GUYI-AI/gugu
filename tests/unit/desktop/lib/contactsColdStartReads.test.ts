@@ -29,6 +29,8 @@ const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? i
 const urls = (): URL[] => fetchRows.mock.calls.map(([input]) => urlOf(input))
 
 beforeEach(() => { fetchRows.mockReset() })
+// An answer with its exact count (PostgREST Content-Range), as a `count: 'exact'` read gets it.
+const counted = (rows: unknown[], total: number) => Response.json(rows, { headers: { 'Content-Range': `0-${Math.max(rows.length - 1, 0)}/${total}` } })
 
 describe('received friend requests', () => {
   it('reads requests to me and my agents in two requests with no receiver id list', async () => {
@@ -37,7 +39,7 @@ describe('received friend requests', () => {
     fetchRows.mockImplementation(async input => {
       const url = urlOf(input)
       if (!url.pathname.endsWith('/friend_requests')) throw new Error(`Unexpected read: ${url.pathname}`)
-      return Response.json(url.searchParams.get('status') === 'eq.pending' ? [toMyAgent] : [toMe])
+      return url.searchParams.get('status') === 'eq.pending' ? counted([toMyAgent], 1) : Response.json([toMe])
     })
 
     const received = await contactsService.getReceivedRequests(me)
@@ -57,5 +59,25 @@ describe('received friend requests', () => {
     const entry = friendRequestEntries(received, []).find(item => item.request.id === 'to-agent')!
     expect(entry.direction).toBe('received')
     expect(friendRequestStatusKey(entry)).toBeNull()
+  })
+})
+
+// @@@pending-whole — the server's max_rows cuts an answer short without saying so: a pending read that got fewer rows
+// than its count fails, naming both numbers.
+describe('pending friend requests are read whole', () => {
+  const pending = (n: number) => Array.from({ length: n }, (_, i) => request(`p-${i}`, `sender-${i}`, me, 'pending', '2026-12-01T00:00:00Z'))
+  const answer = (rows: unknown[], total: number) => fetchRows.mockImplementation(async input =>
+    urlOf(input).searchParams.get('status') === 'eq.pending' ? counted(rows, total) : Response.json([]))
+
+  it('1,000 rows of 1,001 is a failure that names both numbers, received and sent', async () => {
+    answer(pending(1000), 1001)
+    await expect(contactsService.getReceivedRequests(me)).rejects.toThrow('received pending friend requests: the server returned 1000 of 1001 rows')
+    await expect(contactsService.getSentRequests(me)).rejects.toThrow('sent pending friend requests: the server returned 1000 of 1001 rows')
+    expect(urls().filter(url => url.searchParams.get('status') === 'eq.pending').every(url => url.searchParams.get('limit') === null)).toBe(true)
+  })
+
+  it('as many rows as the count is the whole inbox', async () => {
+    answer(pending(1000), 1000)
+    expect(await contactsService.getReceivedRequests(me)).toHaveLength(1000)
   })
 })

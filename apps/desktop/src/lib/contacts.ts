@@ -186,6 +186,18 @@ export class GroupJoinRefusedError extends Error {
   }
 }
 
+/**
+ * @@@pending-whole — pending friend requests are read whole, with no page: every one waits on an answer. The server caps
+ * an answer at its max_rows and says nothing, so the read asks for the exact count, and fewer rows than that count is a
+ * failure that names both numbers, never a shorter inbox.
+ */
+function wholePending<T>(answer: { data: T[] | null; count: number | null }, what: string): T[] {
+  const rows = answer.data ?? []
+  if (answer.count === null) throw new Error(`${what} answered without their count`)
+  if (rows.length < answer.count) throw new Error(`${what}: the server returned ${rows.length} of ${answer.count} rows`)
+  return rows
+}
+
 export const contactsService = {
   async lookupPublicGroupInvite(publicId: number): Promise<PublicGroupInviteLookupResult> {
     const { data, error }: PostgrestSingleResponse<PublicGroupInviteRpcRow[] | PublicGroupInviteRpcRow> = await chatDb.rpc('lookup_public_group', {
@@ -610,22 +622,22 @@ export const contactsService = {
     // received by me, and received by an agent I own. "Not sent by me" is therefore every request to me
     // or to one of my agents, in one read with no receiver id list (no agent read, no chunks), and the
     // history limit applies to the whole list. A request I sent to my own agent is listed as sent only.
-    const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).neq('sender_id', userId)
-    const [pending, decided] = await Promise.all([select().eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
+    const select = (count?: 'exact') => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT, { count }).neq('sender_id', userId)
+    const [pending, decided] = await Promise.all([select('exact').eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
     // Fail-soft as before: a failed read lists nothing rather than a partial history.
     if (pending.error || decided.error) return []
-    const rows = [...(pending.data ?? []), ...(decided.data ?? [])] as FriendRequest[]
+    const rows = [...wholePending(pending, 'received pending friend requests'), ...(decided.data ?? [])] as FriendRequest[]
     rows.sort((a, b) => compareIsoDescNullsLast(a.created_at, b.created_at))
     return rows
   },
 
   /** Fetch requests I sent, every status (等待验证 / 已添加 / 未通过). */
   async getSentRequests(userId: string): Promise<FriendRequest[]> {
-    const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).eq('sender_id', userId)
-    const [pending, decided] = await Promise.all([select().eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
+    const select = (count?: 'exact') => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT, { count }).eq('sender_id', userId)
+    const [pending, decided] = await Promise.all([select('exact').eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
     const error = pending.error ?? decided.error
     if (error) throw new Error(messageForUser(error), { cause: error })
-    const data = [...(pending.data ?? []), ...(decided.data ?? [])]
+    const data = [...wholePending(pending, 'sent pending friend requests'), ...(decided.data ?? [])]
     if (!data.length) return []
 
     const rows = data as {
