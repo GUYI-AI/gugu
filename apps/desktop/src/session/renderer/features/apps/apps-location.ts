@@ -1,5 +1,6 @@
 import type { InventoryView } from '@renderer/features/apps/installed/InstalledItems';
 import { appState } from '@renderer/lib/stores/app-state';
+import { navigateBack } from '@renderer/lib/components/nav-buttons';
 
 export type AppsTab = 'agents' | 'market' | 'connectors' | 'skills' | 'experts';
 
@@ -57,6 +58,13 @@ export function moveAppsLocation(update: (location: AppsLocation) => AppsLocatio
 const onApps = (entry: (typeof appState.history.entries)[number] | undefined) => entry?.kind === 'view' && entry.viewId === 'apps';
 
 /** The place one step back, when this step and that one are both on the Apps page (what a page's back button returns to). */
+export function closeAppsDetail(underlay?: AppsLocation): boolean {
+  if (previousAppsLocation()) navigateBack(true);
+  else if (underlay) moveAppsLocation(() => underlay);
+  else return false;
+  return true;
+}
+
 export function previousAppsLocation(): AppsLocation | null {
   const { entries, index } = appState.history;
   const previous = entries[index - 1];

@@ -7,7 +7,7 @@ import { useMobileShell } from '../../hooks/useMobileShell'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import { Dialog } from './Dialog'
 import { sheetBackdropMotion, sheetContentMotion } from './sheetMotion'
-import { useBackLayer } from './sheetStack'
+import { SheetPopup, useBackLayer } from './sheetStack'
 import { useSheetKeyboardFollow } from './sheetKeyboardFollow'
 
 // 几何归 `.gg-window-layer`(tokens.css @@@window-layer):铺在 Windows 标题栏行下面,不盖住窗口外框。
@@ -213,7 +213,7 @@ export function Sheet({
             style={mobile ? sheetMobileStyle() : desktopStyle}
           >
             {!titleId && <Dialog.Title className={visuallyHidden}>{ariaLabel ?? t('dialog.label')}</Dialog.Title>}
-            <UiPortalContainerProvider zIndex={zIndex}>{children}</UiPortalContainerProvider>
+            <UiPortalContainerProvider zIndex={zIndex}><SheetPopup.Provider value={popup}>{children}</SheetPopup.Provider></UiPortalContainerProvider>
             <Dialog.Close
               className={visuallyHidden}
               aria-label={t('dialog.close')}

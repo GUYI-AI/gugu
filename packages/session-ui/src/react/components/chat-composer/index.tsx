@@ -303,6 +303,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const inlineImages = inlineImagesWanted && !phoneCapsule;
   usePhoneAttachmentPresence(rootRef, phoneCapsule);
   const editorRef = useRef<PromptEditorRef | null>(null);
+  const inputRef = useRef<HTMLElement | null>(null);
   const [hasText, setHasText] = useState(false);
   const [phoneSubmitting, setPhoneSubmitting] = useState(false);
   const phoneSubmittingRef = useRef(false);
@@ -345,8 +346,11 @@ function useComposerInteraction(props: ChatComposerProps) {
     else if (editorApiRef) (editorApiRef as React.MutableRefObject<PromptEditorRef | null>).current = handle;
   }, [editorApiRef]);
 
+  const hostInputRef = props.editorOptions?.inputRef;
+  const receiveInput = React.useCallback((input: HTMLElement | null) => { inputRef.current = input; hostInputRef?.(input); }, [hostInputRef]);
+
   return {
-    mobile, phoneActions, phoneCapsule, phoneEditor, rootRef, editorRef, disabled, isWorking, inlineImages,
+    mobile, phoneActions, phoneCapsule, phoneEditor, rootRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
     stopPointer, toolbarDisclosure, dragActive, queuedPrompts, queue, retainedNotice, files,
     canSubmit, showStop, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
     handleDrop, receiveEditor, setHasText,
@@ -686,7 +690,7 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
     queryCommands, onCommand, getPromptHistory,
   } = props;
   const {
-    canSubmit, disabled, isWorking, inlineImages, phoneCapsule, phoneEditor, receiveEditor,
+    canSubmit, disabled, isWorking, inlineImages, phoneCapsule, phoneEditor, receiveEditor, receiveInput,
     handlePastedText, handleSubmit,
   } = state;
   const { queueEdit } = state.queue;
@@ -697,6 +701,7 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
     <PromptEditor
       {...editorOptions}
       ref={receiveEditor}
+      inputRef={receiveInput}
       placeholder={resolvedPlaceholder}
       disabled={disabled || !!queueEdit?.pending}
       onChange={(text) => applyComposerInputChange(text, state, onInputChange)}
@@ -919,7 +924,7 @@ function renderComposerToolbar(
         {/* Harness (agent) selector first, then model — owner-specified order: gugu wants
             the Harness picked explicitly first rather than folded into the model trigger's icon. */}
 
-        {renderComposerAgent(props, state.disabled, selectedAgentItem, translate)}
+        {renderComposerAgent(props, state, selectedAgentItem, translate)}
         {/* 模型 + 推理强度:Codex 点开是一个两行折叠面板,不是铺开的模型列表 ——
             「模型」和「推理强度」结构对称,各自显示当前值并向右飞出二级。
             解剖与那批注释随组件一起搬去了 `composer-model-menu.tsx`(#4981 A1),
@@ -1043,7 +1048,7 @@ function renderComposerPermissionDetail(item: ComposerPermissionModeItem) {
 }
 
 function renderComposerAgent(
-  props: ChatComposerProps, disabled: boolean,
+  props: ChatComposerProps, { disabled, inputRef }: ComposerInteraction,
   selectedAgentItem: ReturnType<typeof selectedAgentView>['item'], translate: Translate,
 ) {
   const {
@@ -1056,7 +1061,11 @@ function renderComposerAgent(
       options={agentOptions}
       selectedId={selectedAgent}
       onSelect={(id) => onAgentChange?.(id)}
-      onAction={(id) => onAgentAction?.(id)}
+      onAction={onAgentAction && ((id) => {
+        // The action opens another surface, without selecting the row. Its Sheet returns focus to this editor.
+        inputRef.current?.focus({ preventScroll: true });
+        onAgentAction(id);
+      })}
       locked={agentLocked}
       disabled={disabled}
       label={translate('composer.agent')}
