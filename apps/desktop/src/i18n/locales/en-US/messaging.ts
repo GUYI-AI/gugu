@@ -1,6 +1,39 @@
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "composerExpressions": {
+    "editFavorites": "Edit favorites",
+    "editFavoritesHint": "Tap an expression to add it to or remove it from favorites. Nothing is added to the draft.",
+    "editFavoriteItem": "Favorite: {{name}}",
+    "all": "All",
+    "recent": "Recent",
+    "favorites": "Favorites",
+    "filter": "Filter expressions",
+    "moods": "Mood",
+    "work": "Work",
+    "mood": "Reactions",
+    "celebration": "Celebrate",
+    "emptyRecent": "No recent picks yet.",
+    "emptyFavorites": "No favorite expressions yet. Focus a tile and press P or Alt-click it to add one.",
+    "previewItem": "Preview {{name}}",
+    "preview": "Sticker preview",
+    "stageHint": "Choose how to add this to your draft. Nothing is sent yet.",
+    "addImage": "Add image",
+    "addMarker": "Insert text marker",
+    "favorite": "Add to favorites",
+    "unfavorite": "Remove from favorites",
+    "title": "Emoji & stickers",
+    "emoji": "Emoji",
+    "stickers": "Stickers",
+    "personal": "My stickers",
+    "search": "Search emoji or stickers",
+    "empty": "No matches",
+    "add": "Add {{name}} to draft",
+    "credit": "Art: {{credit}}",
+    "failed": "Couldn’t open this sticker. Try again.",
+    "close": "Close",
+    "loading": "Loading…"
+  },
   "humanDm": { "notFriends": "This person is not your friend yet.", "addFriend": "Add friend" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
   "agent": {
@@ -893,6 +926,7 @@ export default {
     "agentOwnerTag": "{{owner}}'s agent",
     "agentOwner": "{{owner}}'s agent",
     "actions": {
+      "saveSticker": "Save to my sticker library",
       "copy": "Copy",
       "copyLink": "Copy link",
       "openLink": "Open in Gugu browser",

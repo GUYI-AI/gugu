@@ -14,7 +14,7 @@ import { menuLayout } from '../../session/shared/menu-table'
  * 桌面:指针处(`x/y`)/ 工具条 ⋯ 的菜单(不给 x/y:画成 `DropdownMenu.Content`,放在 ⋯ 那颗 Trigger 的 Root 里)。
  * 手机长按(`lift`):同一份动作,换成「气泡浮起 + 旁边窄列表」那一层(PhoneMessageMenu)。
  */
-export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, star, x, y }: { x?: number; y?: number } & MessageActionTarget & MessageMenuCapabilities & {
+export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, onSaveSticker, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, star, x, y }: { x?: number; y?: number } & MessageActionTarget & MessageMenuCapabilities & {
   star?: StarMessage
   onReact: (emoji: string) => void
   onClose: () => void
@@ -25,7 +25,7 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, isRetracted, 
   const [expanded, setExpanded] = useState(false)
   const { showReactions } = messageMenuModel({ hasHoverBar })
   const { starred, onStar } = useMessageStarActions(star)
-  const items = messageActionItems({ isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, starred, onStar }, t)
+  const items = messageActionItems({ isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, onSaveSticker, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, starred, onStar }, t)
   // The message table's layout, the same rule as every object menu (menu-table.ts @@@menu-order): the phone draws it flat.
   const { top, more } = menuLayout(items)
   if (lift) {

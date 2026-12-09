@@ -2,7 +2,11 @@ import { recordPhoneOwnerNotice } from './phone-conversation-publications.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 import { phoneFileSender } from './phone-agent-files.mjs'
+import { expressionBackendError } from '../../../packages/core/src/shared/ui/agentExpressionCompatibility.ts'
+import { AGENT_REACTION_DESCRIPTION, REACTION_EMOJIS, REACTION_MESSAGE_ADDRESS, readAgentReaction, reactionReceipt } from '../../../packages/core/src/shared/ui/agentReaction.ts'
+import { groupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
+import { assertStickerReuseGroup, resolveStickerReuse, resolveStickerSelection, STICKER_CATALOG_TOOL_DESCRIPTION, stickerCatalogOutput, stickerMarker, STICKER_MOODS, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 
 const toolResult = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
 const text = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`); return value.trim() }
@@ -33,9 +37,38 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     const { message_id, chat_id } = sent.at(-1)
     return { content: [{ type: 'text', text: JSON.stringify({ ok: true, message_id, chat_id, files: sent.map(({ message_id, file_name, file }) => ({ message_id, file_name, file })) }) }], details: { message_id, chat_id } }
   }
-  const messageSend = async (callId, args) => {
-    if (args.files !== undefined) return sendFiles(callId, args)
-    if (args.file_path !== undefined) return sendFile(args)
+  const reuseSharedImage = async (callId, args, sourceAddress) => {
+    await authorize(job.usedGroups ?? [])
+    const id = await chatId(args.chat_id)
+    assertStickerReuseGroup((await chatAccess.facts(id))?.kind, sourceAddress)
+    const recipients = Array.isArray(args.to_user_ids) ? await Promise.all(args.to_user_ids.map(userId)) : []
+    await chatAccess.beforeWrite(id, recipients)
+    const { replyToMessageId, threadRootId } = await chatAccess.replyTarget(sourceAddress, id)
+    if (threadRootId) throw new Error('message_send: reuse is only available on the main timeline')
+    const caption = typeof args.text === 'string' ? args.text.trim() : ''
+    const messageId = stableId('phone-reuse-sticker', agent.agentUserId, job.id, callId)
+    const intent = [id, replyToMessageId, recipients, caption]
+    store.state.fileOutbox ??= {}
+    const entry = store.state.fileOutbox[messageId] ??= { kind: 'sticker-reuse', agentUserId: agent.agentUserId, intent, status: 'pending' }
+    if (entry.kind !== 'sticker-reuse' || JSON.stringify(entry.intent) !== JSON.stringify(intent)) {
+      throw new Error('message_send: this reuse call was already journaled with different intent')
+    }
+    // Journal before the write; never replay it in the background or return an old receipt without reauthorization.
+    await store.save()
+    await authorize(job.usedGroups ?? [])
+    const data = rowOf(await cloud.rpc('chat', 'sticker_reshare_as', {
+      p_chat_id: id, p_source_message_id: replyToMessageId, p_message_id: messageId, p_sender_user_id: agent.agentUserId,
+      p_to_user_ids: recipients, p_caption: caption || null,
+    }).catch(error => { throw expressionBackendError(error, 'sticker_reshare_as') }))
+    if (data?.id !== messageId || typeof data.file_item_id !== 'string') throw new Error('message_send: the server did not confirm the reused sticker')
+    const firstConfirmed = entry.status !== 'sent'
+    entry.status = 'sent'
+    job.sent = [...new Set([...(job.sent ?? []), messageId])]
+    await store.save()
+    if (firstConfirmed) emit({ type: 'file_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, messageId, chatId: id })
+    return toolResult({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file: groupFileLink(data.file_item_id) })
+  }
+  const sendText = async (callId, args) => {
     await authorize(job.usedGroups ?? [])
     const id = await chatId(args.chat_id)
     const body = text(args.text, 'text')
@@ -58,10 +91,57 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     emit({ type: 'message_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, chatId: id, messageId })
     return toolResult({ ok: true, message_id: `msg:${messageId}`, chat_id: id, message: data })
   }
+  const messageSend = async (callId, args) => {
+    const reuse = resolveStickerReuse(args)
+    if (reuse) return reuseSharedImage(callId, args, reuse)
+    const expression = resolveStickerSelection(args)
+    if (expression?.format === 'image') return sendFile.catalog(args, expression.sticker.id, callId)
+    if (expression?.format === 'marker') args = { ...args, text: `${stickerMarker(expression.sticker)}${args.text?.trim() ? ` ${args.text.trim()}` : ''}` }
+    if (args.files !== undefined) return sendFiles(callId, args)
+    if (args.file_path !== undefined) return sendFile(args)
+    return sendText(callId, args)
+  }
+  const reactToMessage = async (callId, args) => {
+    const { messageId, emoji, on } = readAgentReaction(args)
+    const startedAt = job.startedAt ?? job.createdAt
+    if (typeof callId !== 'string' || !callId || typeof startedAt !== 'string') throw new Error('This reaction needs a recorded Agent job and tool invocation')
+    await authorize(job.usedGroups ?? [])
+    const id = await chatId(args.chat_id)
+    await authorize(job.usedGroups ?? [])
+    const data = await cloud.rpc('chat', 'set_agent_reaction_as', {
+      p_chat_id: id, p_message_id: messageId, p_agent_user_id: agent.agentUserId, p_emoji: emoji, p_on: on,
+      p_request_id: stableId('phone-message-reaction', agent.agentUserId, job.id, callId), p_started_at: startedAt,
+    }).catch(error => { throw expressionBackendError(error, 'set_agent_reaction_as') })
+    return toolResult({ status: 'confirmed', ...reactionReceipt(data, on) })
+  }
   return [
+    {
+      name: 'message_react', label: 'React to a message', description: AGENT_REACTION_DESCRIPTION,
+      parameters: { type: 'object', required: ['chat_id', 'reaction_to', 'emoji', 'on'], additionalProperties: false, properties: {
+        chat_id: { type: 'string' }, reaction_to: { type: 'string', pattern: REACTION_MESSAGE_ADDRESS.source },
+        emoji: { type: 'string', enum: REACTION_EMOJIS }, on: { type: 'boolean' },
+      } },
+      execute: reactToMessage,
+    },
+    {
+      name: 'sticker_catalog', label: 'Find built-in stickers', description: STICKER_CATALOG_TOOL_DESCRIPTION,
+      parameters: { type: 'object', required: ['chat_id'], properties: {
+        chat_id: { type: 'string' }, query: { type: 'string', maxLength: 160 },
+        mood: { type: 'string', enum: [...STICKER_MOODS] }, limit: { type: 'integer', minimum: 1, maximum: 20 }, offset: { type: 'integer', minimum: 0 },
+      } },
+      execute: async (_callId, args) => {
+        await authorize(job.usedGroups ?? [])
+        const id = await chatId(args.chat_id)
+        await chatAccess.beforeWrite(id, [])
+        return toolResult({ chat_id: id, ...stickerCatalogOutput(args) })
+      },
+    },
     {
       name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id. With file_path (a complete file a phone media read, phone_file_write or download_file returned; never content or base64) the file goes into the chat\'s folder and the text is its caption; permissions, membership and the file hash are rechecked before sending.',
       parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' },
+        reuse_sticker_from: { type: 'string', minLength: 1, maxLength: 90, description: STICKER_REUSE_DESCRIPTION },
+        sticker_id: { type: 'string', maxLength: 80, description: 'A versioned ID from sticker_catalog; never a path or personal library item.' },
+        sticker_format: { type: 'string', enum: ['image', 'marker'], description: 'Select an image in an open chat, or a readable text marker. Requires sticker_id.' },
         file_path: { type: 'string', description: 'A file on this phone, as a phone tool or download_file returned it.' },
         file_name: { type: 'string', description: 'Default: the file\'s own name.' },
         mime_type: { type: 'string', description: 'Only if the suffix does not tell.' },

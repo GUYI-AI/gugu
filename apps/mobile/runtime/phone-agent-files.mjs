@@ -1,3 +1,4 @@
+import { defaultStickerFile } from '../../../packages/core/src/shared/ui/defaultStickerPack.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
@@ -58,6 +59,14 @@ function refuseFileSendArgs(args) {
   if (args.folder !== undefined && typeof args.folder !== 'string') throw new Error('folder is a path from the top (合同/2026); "" the top')
 }
 
+async function bundledPhoneSticker(id) {
+  // This path accepts trusted pinned catalog bytes, never a renderer-supplied path or an artifact registration.
+  const image = await defaultStickerFile(id)
+  const bytes = new Uint8Array(await image.arrayBuffer())
+  return { bytes, file: { artifact_id: `builtin-sticker:${id}`, groups: [], size: image.size,
+    sha256: createHash('sha256').update(bytes).digest('hex'), mime_type: image.type, name: image.name } }
+}
+
 /** The outbox entry's file into the chat's folder (its folder, read-only when asked), kept on the entry once placed. */
 async function placeEntry(entry, { cloud, store, agent, bytes, contentType }) {
   const endpoint = await cloud.attachmentEndpoint()
@@ -77,20 +86,27 @@ async function placeEntry(entry, { cloud, store, agent, bytes, contentType }) {
 export function phoneFileSender({ access, agent, job, cloud, store, authorize, emit }) {
   const artifact = (path) => authorizedPhoneArtifact({ agent, job, store, authorize }, path)
   /** One file of a send, in the chat's folder and ready to be named by its message (its outbox entry kept on disk). */
-  const place = async (args) => {
+  const place = async (args, catalogIntent) => {
     refuseFileSendArgs(args)
     const id = await access.chatId(args.chat_id)
     const recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(access.userId)) : []
     await access.beforeWrite(id, recipients)
     const { replyToMessageId: replyTo, threadRootId } = await access.replyTarget(args.reply_to_message_id, id)
-    const { file, bytes } = await artifact(args.file_path)
+    const { file, bytes } = catalogIntent ? await bundledPhoneSticker(catalogIntent.id) : await artifact(args.file_path)
     const groups = [...new Set([...(job.usedGroups ?? []), ...file.groups])]
     await authorize(groups, file)
     const name = args.file_name?.trim() || file.name || basename(file.file_path)
     const caption = typeof args.text === 'string' ? args.text : ''
     const folder = args.folder ?? ATTACHMENTS_FOLDER
     const sendGroup = args.sendGroup ?? null
-    const messageId = stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '')
+    const messageId = catalogIntent
+      ? stableId('phone-catalog-sticker', agent.agentUserId, job.id, catalogIntent.callId)
+      : stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '')
+    const intent = [file.artifact_id, id, recipients, caption, replyTo, threadRootId]
+    const previous = store.state.fileOutbox?.[messageId]
+    if (catalogIntent && previous && JSON.stringify(intent) !== JSON.stringify([
+      previous.artifactId, previous.chatId, previous.recipients, previous.caption, previous.replyToMessageId, previous.threadRootId,
+    ])) throw new Error('The sticker send was already journaled with a different destination or selection')
     store.state.fileOutbox ??= {}
     const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, threadRootId, readOnly: args.read_only === true, sendGroup }
     if (entry.status !== 'sent') {
@@ -123,6 +139,10 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
   }
   const send = async (args) => {
     const [sent] = await deliver([await place(args)])
+    return result(sent)
+  }
+  send.catalog = async (args, id, callId) => {
+    const [sent] = await deliver([await place(args, { id, callId })])
     return result(sent)
   }
   /** Several files at once (`files`): every file placed first, then the send's messages written together. */

@@ -847,8 +847,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
       'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
-      'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
-      'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers',
+      'message_react', 'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
+      'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers', 'sticker_catalog',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
     ])
     for (const tool of tools) {
@@ -3005,6 +3005,251 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(2)
     expect(upgraded).toEqual({ messageId: String((h.calls.inserts[1][1] as Record<string, unknown>).id), alreadyThere: false, differs: false })
   })
+  test('installed expression RPCs fail explicitly on an older backend or ordinary DM without a substitute send', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const dm = '00000000-0000-4000-8000-000000000002'
+    const source = '10000000-0000-4000-8000-000000000001'
+    const dmSource = '10000000-0000-4000-8000-000000000002'
+    replyHistory(h, [
+      { id: source, chat_id, sender_user_id: 'peer-1', is_whisper: false, thread_root_id: null, content_type: 'attachment', file_item_id: W_FILE },
+      { id: dmSource, chat_id: dm, sender_user_id: 'peer-1', is_whisper: false, thread_root_id: null, content_type: 'attachment', file_item_id: W_FILE },
+    ])
+    const ordinary = h.deps.restRpc
+    const attempted: string[] = []
+    let reportedFunction = ''
+    let status = 404
+    let code: string | undefined = 'PGRST202'
+    const missing = (name: string) => `Could not find the function chat.${reportedFunction || name}(p_chat_id) in the schema cache`
+    const response = (name: string) => new Response(code ? JSON.stringify({ code, message: missing(name) }) : missing(name), {
+      status, headers: { 'Content-Type': code ? 'application/json' : 'text/plain' },
+    })
+    h.deps.restRpc = async (name, body, profile) => {
+      if (name === 'chat_facts' && body.p_chat_id === dm) return [{ id: dm, kind: 'dm', group_prompt: null }]
+      if (name !== 'sticker_reshare_as' && name !== 'set_agent_reaction_as') return ordinary(name, body, profile)
+      attempted.push(name)
+      return restRpcImpl(TEST_CONTEXT, name, body, profile, async () => response(name))
+    }
+    const client = await connect(h.deps)
+    const { expressionBackendError } = await import('@gugu/core/shared/ui/agentExpressionCompatibility')
+    // @ts-expect-error — the native Pi runtime is executable .mjs without a declaration.
+    const { createPhoneAgentCloud } = await import('../../../../apps/mobile/runtime/phone-agent-cloud.mjs')
+    const phone = createPhoneAgentCloud({
+      supabaseUrl: TEST_CONTEXT.supabaseUrl, supabaseAnonKey: 'fixture-anon', ownerId: chat_id,
+    }, async () => undefined, async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      expect(url.origin).toBe(TEST_CONTEXT.supabaseUrl)
+      expect(url.pathname).toBe('/rest/v1/rpc/sticker_reshare_as')
+      return response('sticker_reshare_as')
+    })
+    const phoneFault = () => phone.rpc('chat', 'sticker_reshare_as', {}).catch((error: unknown) => error)
+    const react = () => client.callTool({ name: 'message_react', arguments: { chat_id, reaction_to: `msg:${source}`, emoji: '✅', on: true } })
+    const reuse = (room = chat_id) => client.callTool({ name: 'message_send',
+      arguments: { chat_id: room, reuse_sticker_from: `msg:${room === dm ? dmSource : source}`, text: 'Caption is not a substitute', to_user_ids: [] } })
+    try {
+      const missingReaction = await react()
+      expect(missingReaction.isError).toBe(true)
+      expect(text(missingReaction)).toMatch(/Agent reactions are unavailable.*No reaction was added or removed/)
+      const missingReuse = await reuse()
+      expect(missingReuse.isError).toBe(true)
+      expect(text(missingReuse)).toMatch(/Agent sticker reuse is unavailable.*No sticker or plain message was sent/)
+      expect(text(await reuse(dm))).toMatch(/same ordinary group/)
+      reportedFunction = 'set_agent_reaction_as_v2'
+      const otherFailure = await react()
+      expect(text(otherFailure)).toContain('set_agent_reaction_as_v2')
+      expect(text(otherFailure)).not.toContain('reactions are unavailable')
+      reportedFunction = ''
+      for (const alternative of [{ status: 404 }, { status: 404, code: 'PGRST205' }, { status: 500, code: 'PGRST202' }]) {
+        code = alternative.code
+        status = alternative.status
+        const original = await react()
+        expect(original.isError).toBe(true)
+        expect(text(original)).toContain(`command RPC HTTP ${status}: ${missing('set_agent_reaction_as')}`)
+        expect(text(original)).not.toContain('reactions are unavailable')
+      }
+      status = 404
+      const genuinePhoneFault = await phoneFault()
+      expect(genuinePhoneFault).toHaveProperty('expressionRpcFault', { status: 404, code: 'PGRST202',
+        rpc: 'sticker_reshare_as', message: missing('sticker_reshare_as') })
+      expect(expressionBackendError(genuinePhoneFault, 'sticker_reshare_as')).toMatchObject({
+        message: expect.stringContaining('Agent sticker reuse is unavailable'),
+      })
+      code = 'PGRST205'
+      const unrelatedPhoneFault = await phoneFault()
+      expect(unrelatedPhoneFault).toBeInstanceOf(Error)
+      expect(expressionBackendError(unrelatedPhoneFault, 'sticker_reshare_as')).toBe(unrelatedPhoneFault)
+      expect(attempted).toEqual(['set_agent_reaction_as', 'sticker_reshare_as', ...Array(4).fill('set_agent_reaction_as')])
+      expect(h.calls.inserts).toHaveLength(0)
+      expect(h.attachmentRequests).toHaveLength(0)
+    } finally { await Promise.all([client.close(), phone.close()]) }
+  })
+
+  test('Agent reaction writes only canonical desired-state RPC; ambiguous ACK returns an exact retry', async () => {
+    const h = harness(['agent-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const reaction_to = 'msg:10000000-0000-4000-8000-000000000001'
+    const posts: Array<Record<string, unknown>> = []
+    const tries = new Map<unknown, boolean>()
+    let on = false
+    const ordinary = h.deps.restRpc
+    h.deps.restRpc = async (name, payload, profile) => {
+      if (name !== 'set_agent_reaction_as') return ordinary(name, payload, profile)
+      posts.push(payload)
+      expect(payload).toMatchObject({ p_chat_id: chat_id, p_message_id: reaction_to.slice(4), p_agent_user_id: 'agent-1', p_emoji: '✅' })
+      if (tries.has(payload.p_request_id)) return { requested_on: payload.p_on, changed: tries.get(payload.p_request_id), replayed: true }
+      const desired = payload.p_on === true
+      tries.set(payload.p_request_id, desired !== on)
+      on = desired
+      if (posts.length === 1) throw new TypeError('TCP connection reset after commit')
+      return { requested_on: payload.p_on, changed: tries.get(payload.p_request_id), replayed: false }
+    }
+    const client = await connect(h.deps)
+    const react = (value: Record<string, unknown>) => client.callTool({ name: 'message_react', arguments: { chat_id, reaction_to, emoji: '✅', ...value } })
+    try {
+      const unknown = JSON.parse(text(await react({ on: true })))
+      expect(unknown).toMatchObject({ status: 'unconfirmed', operation: { id: expect.any(String), started_at: expect.any(String) } })
+      expect(posts).toHaveLength(1)
+      expect(on).toBe(true)
+      expect(JSON.parse(text(await react({ on: false })))).toMatchObject({ status: 'confirmed', requested_on: false, changed: true })
+      expect(JSON.parse(text(await react({ on: true, operation: unknown.operation })))).toMatchObject({ requested_on: true, replayed: true })
+      expect(posts[2]).toEqual(posts[0])
+      expect(on).toBe(false)
+      expect((await react({ on: true, reaction_to: '#12' })).isError).toBe(true)
+      expect((await react({ on: true, emoji: '🦄' })).isError).toBe(true)
+      expect((await react({ on: true, recipient: 'nobody' })).isError).toBe(true)
+      expect(posts).toHaveLength(3)
+      expect(h.calls.inserts).toHaveLength(0)
+      expect(h.calls.uploads).toHaveLength(0)
+    } finally { await client.close() }
+  })
+
+  test('agent discovers a sticker by bilingual tags and deliberately sends image or marker as itself', async () => {
+    const h = harness(['agent-1'])
+    const client = await connect(h.deps)
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    try {
+      const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: { chat_id, ...args } })
+      const catalog = JSON.parse(text(await call('sticker_catalog', { query: '上线', mood: 'celebration', limit: 1 })))
+      expect(catalog.items).toEqual([expect.objectContaining({ en: 'Launch', zh: '起飞', emoji: '🚀' })])
+      expect(JSON.stringify(catalog)).not.toMatch(/(data:image|file_path|https:\/\/)/)
+      const sticker_id = catalog.items[0].sticker_id
+      const receipt = JSON.parse(text(await call('message_send', { sticker_id, sticker_format: 'image', text: '已上线' })))
+      expect(receipt).toMatchObject({ status: 'sent', file: `gugu-file://${W_NEW}`, file_name: 'twemoji-launch.png' })
+      expect(h.calls.uploads).toHaveLength(1)
+      expect(h.placeBodies).toMatchObject([{ chat_id, as_user_id: 'agent-1', content_type: 'image/png' }])
+      expect(h.shareBodies).toMatchObject([{ chat_id, sender_user_id: 'agent-1', item_id: W_NEW, caption: '已上线' }])
+      const sent = await call('message_send', { sticker_id, sticker_format: 'marker', text: 'ready' })
+      expect(text(sent)).toMatch(/^sent/)
+      expect(h.calls.inserts[1][1]).toMatchObject({ chat_id, sender_user_id: 'agent-1', content: '🚀 [Launch] ready' })
+      expect(h.calls.uploads).toHaveLength(1)
+    } finally { await client.close() }
+  })
+
+  test('sticker choices are never file/URL requests, markers are literal, and members are rechecked before an upload', async () => {
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const members = ['agent-1', 'peer-1']
+    const h = harness(members)
+    const sticker_id = JSON.parse(await callTool('sticker_catalog', { chat_id, query: 'haha' }, h.deps)).items[0].sticker_id
+    await expect(callTool('message_send', { chat_id, sticker_id, sticker_format: 'image', file_path: '/untrusted.png' }, h.deps)).rejects.toThrow(/can't|can’t/)
+    await expect(callTool('message_send', { chat_id, sticker_id: 'https://example.invalid/img', sticker_format: 'image' }, h.deps)).rejects.toThrow(/stale/)
+    await expect(callTool('message_send', { chat_id, sticker_id, sticker_format: 'image',
+      to_user_ids: ['user:53535353-5353-4353-8353-535353535353'] }, h.deps)).rejects.toThrow(/current members/)
+    expect(h.attachmentRequests).toEqual([])
+    await callTool('message_send', { chat_id, text: '[表情: 笑死]' }, h.deps)
+    expect(h.calls.inserts[0][1]).toMatchObject({ content: '[表情: 笑死]' })
+    members.shift()
+    await expect(callTool('sticker_catalog', { chat_id }, h.deps)).rejects.toThrow(/member/)
+    await expect(callTool('message_send', { chat_id, sticker_id, sticker_format: 'image' }, h.deps)).rejects.toThrow(/member/)
+    expect(h.calls.uploads).toEqual([])
+    expect(h.placeBodies).toEqual([])
+    expect(h.shareBodies).toEqual([])
+    expect(h.calls.inserts).toHaveLength(1)
+  })
+
+  test('actual Agent message_send reuses only a server-approved attachment reference with no upload fallback', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const source = '10000000-0000-4000-8000-000000000001'
+    replyHistory(h, [{ id: source, chat_id, sender_user_id: 'peer-1', is_whisper: false, thread_root_id: null,
+      content_type: 'attachment', file_item_id: W_FILE }])
+    const invoke = h.deps.restRpc
+    const submissions: Array<Record<string, unknown>> = []
+    let allowed = true
+    h.deps.restRpc = async (name, body, profile) => {
+      if (name !== 'sticker_reshare_as') return invoke(name, body, profile)
+      if (!allowed) throw new Error('The destination audience cannot be proven to share the source visibility')
+      submissions.push(body)
+      return [{ id: body.p_message_id, chat_id, sender_user_id: 'agent-1', file_item_id: W_FILE }]
+    }
+    const client = await connect(h.deps)
+    const send = (args: Record<string, unknown>) => client.callTool({ name: 'message_send', arguments: { chat_id, reuse_sticker_from: `msg:${source}`, ...args } })
+    try {
+      const granted = JSON.parse(text(await send({ text: 'Reuse this', to_user_ids: [] })))
+      expect(granted).toMatchObject({ status: 'sent', file: `gugu-file://${W_FILE}` })
+      expect(submissions[0]).toMatchObject({ p_chat_id: chat_id, p_source_message_id: source, p_sender_user_id: 'agent-1', p_caption: 'Reuse this' })
+      expect(text(await send({ whisper: true }))).toMatch(/main-timeline reply/)
+      allowed = false
+      expect(text(await send({}))).toMatch(/audience cannot be proven/)
+      expect(submissions).toHaveLength(1)
+      expect(h.attachmentRequests).toEqual([])
+      expect(h.calls.inserts).toEqual([])
+    } finally { await client.close() }
+  })
+
+  test('an Agent sticker image acknowledgement lost after commit is retried without a second upload or message ID', async () => {
+    const h = harness(['agent-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const sticker_id = JSON.parse(await callTool('sticker_catalog', { chat_id, query: 'approve' }, h.deps)).items[0].sticker_id
+    const canonical = await h.deps.attachmentsEndpoint()
+    const sharedIds: string[] = []
+    let receipt: Response | undefined
+    const endpoint = {
+      ...canonical,
+      fetch: async (url: string, options?: RequestInit) => {
+        if (!url.endsWith('/attachments/share')) return canonical.fetch(url, options)
+        const shape = JSON.parse(String(options?.body))
+        sharedIds.push((shape.files?.[0] ?? shape).message_id)
+        if (receipt) return receipt.clone()
+        receipt = await canonical.fetch(url, options)
+        throw new TypeError('fetch failed: lost reply after commit')
+      },
+    }
+    const sent = JSON.parse(await callTool('message_send', { chat_id, sticker_id, sticker_format: 'image' },
+      { ...h.deps, attachmentsEndpoint: async () => endpoint }))
+    expect(sent).toMatchObject({ status: 'sent', file: `gugu-file://${W_NEW}` })
+    expect(sharedIds).toHaveLength(2)
+    expect(new Set(sharedIds).size).toBe(1)
+    expect(h.calls.uploads).toHaveLength(1)
+    expect(h.placeBodies).toHaveLength(1)
+    expect(h.calls.inserts).toHaveLength(1)
+  })
+
+  test('a desktop Agent image whisper declares pinned bytes and uses only the sealed attachment commit', async () => {
+    const h = harness(['agent-1', 'peer-1', 'other-member'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const sticker_id = JSON.parse(await callTool('sticker_catalog', { chat_id, query: '谢谢' }, h.deps)).items[0].sticker_id
+    const declare = vi.fn(async (input: { file: { path?: string; data: ArrayBuffer } }) => {
+      expect(input.file.path).toBeUndefined()
+      const bytes = Buffer.from(input.file.data)
+      expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+      return {
+        declared: { staging_key: 'staging/owner-1/sticker', sha256: createHash('sha256').update(bytes).digest('hex'), size_bytes: bytes.length },
+        uploaded: Promise.resolve(),
+      }
+    })
+    const deps = { ...h.deps, attachments: { declare, drop: vi.fn() } }
+    await expect(callTool('message_send', { chat_id, sticker_id, sticker_format: 'image', whisper: true, to_user_ids: [] }, deps))
+      .rejects.toThrow(/one current recipient/)
+    expect(declare).not.toHaveBeenCalled()
+    const sent = JSON.parse(await callTool('message_send', { chat_id, sticker_id, sticker_format: 'image',
+      whisper: true, to_user_ids: ['user:peer-1'], text: '谢谢你' }, deps))
+    expect(sent).toMatchObject({ status: 'sent', file_name: 'twemoji-thanks.png' })
+    expect(h.commitBodies).toMatchObject([{ chat_id, sender_user_id: 'agent-1', is_whisper: true, to_user_ids: ['peer-1'],
+      file_name: 'twemoji-thanks.png', caption: '谢谢你' }])
+    expect(h.placeBodies).toEqual([])
+    expect(h.shareBodies).toEqual([])
+  })
+
   test('message_send file_path → 字节经 attachments/upload 传到 OSS,commit 以 agent 本人发附件消息(#7290)', async () => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
@@ -3756,7 +4001,7 @@ describe('MCP 工具对外声明的入参 schema', () => {
     const client = new Client({ name: 'schema-probe', version: '1' })
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
     const { tools } = await client.listTools()
-    for (const name of ['message_send', 'message_history', 'message_members', 'message_rules', 'message_send']) {
+    for (const name of ['message_send', 'message_history', 'message_members', 'message_react', 'message_rules', 'message_send']) {
       const tool = tools.find((candidate) => candidate.name === name)
       expect(tool, `${name} 在工具表里`).toBeTruthy()
       expect(toolRequiresChatId(tool?.inputSchema as Record<string, unknown>), name).toBe(true)
@@ -4258,7 +4503,7 @@ describe('write tools refuse unknown keys (#6840)', () => {
     // folder's file by path (owner 11-26); renaming and moving live in the folder App.
     // One registered writer covers the webhook lifecycle; expert_save and expert_use write an account's experts;
     // generate_image spends the account's credits, as generate_video does.
-    expect(writers).toHaveLength(26)
+    expect(writers).toHaveLength(27)
     for (const name of writers) {
       expect(tools.find((tool) => tool.name === name)?.inputSchema, name).toMatchObject({ additionalProperties: false })
     }

@@ -139,6 +139,10 @@ final class GuguIOSMessageBridge {
         }
     }
     private func send(_ context: GuguHostContext, _ chat: String, _ args: [String: Any], _ authorize: @escaping Authorize, _ done: @escaping (Result<Any, Error>) -> Void) throws {
+        // This host is text-only. An explicit sticker request with a caption must not quietly post just the caption.
+        if ["sticker_id", "sticker_format", "reuse_sticker_from"].contains(where: { args[$0] != nil }) {
+            throw Self.failure("unsupported_sticker", "Native iOS Agent sticker delivery is unavailable. Nothing was sent; if appropriate, choose a plain message explicitly.")
+        }
         guard let raw = args["text"] as? String, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Self.failure("invalid_args", "Message text is required") }
         let content = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if let raw = args["to_user_ids"], !(raw is [String]) { throw Self.failure("invalid_args", "Recipients must be typed addresses") }

@@ -1,6 +1,39 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "composerExpressions": {
+    "editFavorites": "管理收藏",
+    "editFavoritesHint": "点选表情以添加或取消收藏，不会加入草稿。",
+    "editFavoriteItem": "收藏状态：{{name}}",
+    "all": "全部",
+    "recent": "最近",
+    "favorites": "收藏",
+    "filter": "筛选表情",
+    "moods": "情绪",
+    "work": "工作",
+    "mood": "情绪反馈",
+    "celebration": "庆祝",
+    "emptyRecent": "还没有最近使用的表情。",
+    "emptyFavorites": "还没有收藏。选中表情后按 P，或按住 Alt 点击即可收藏。",
+    "previewItem": "预览「{{name}}」",
+    "preview": "贴纸预览",
+    "stageHint": "选择以哪种形式加入草稿。此时不会发送。",
+    "addImage": "加入图片",
+    "addMarker": "插入文字标记",
+    "favorite": "收藏",
+    "unfavorite": "取消收藏",
+    "title": "表情与贴纸",
+    "emoji": "表情",
+    "stickers": "贴纸",
+    "personal": "我的贴纸",
+    "search": "搜索表情或贴纸",
+    "empty": "没有匹配结果",
+    "add": "将「{{name}}」加入草稿",
+    "credit": "图源：{{credit}}",
+    "failed": "无法打开这张贴纸，请重试。",
+    "close": "关闭",
+    "loading": "载入中…"
+  },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
   "agent": {
@@ -889,6 +922,7 @@ export default {
     "agentOwnerTag": "{{owner}} 的智能体",
     "agentOwner": "{{owner}} 的智能体",
     "actions": {
+      "saveSticker": "保存到我的表情图库",
       "copy": "复制",
       "copyLink": "复制链接",
       "openLink": "在咕咕浏览器中打开",
