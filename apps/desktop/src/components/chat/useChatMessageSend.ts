@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buildRosterNameIndex } from '@gugu/core/shared/rosterNameMatching.mjs'
-import { firstMentionedUserId, type MentionCandidate } from '@/lib/mention'
+import { activeMentionPicks, firstMentionedUserId, type MentionCandidate } from '@/lib/mention'
 import { composerAddress } from './composerAddress'
 import { rememberGroupMention } from '@/lib/groupMentionRecall'
 import { citeRecipientIds } from '@/lib/citedFileEditors'
@@ -9,7 +9,7 @@ import { scheduleComposerFocus } from '@/lib/focusComposer'
 import { rendererLogger } from '@/lib/log'
 import { chatSendFailureNotice } from './chatSendFailureNotice'
 import { useToast } from '../toastContext'
-import { revokeAttachmentPreviewUrls, withPreviewUrl, type ChatDraft, type MentionTarget } from './useChatDraft'
+import { revokeAttachmentPreviewUrls, withPreviewUrl, type ChatDraftState } from './useChatDraft'
 import { contentWithQuote } from './messageQuoteContent'
 import { withoutInlineImages } from '@gugu/session-ui/react/components'
 import type { ChatMessageComposerProps } from './chatComposerModels'
@@ -28,9 +28,9 @@ type SendSubmission = {
 }
 
 /** Chat delivery owns recipients and rollback; the shared editor only submits its document. */
-export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatDraft, members: MentionCandidate[], activeMentionTargets: MentionTarget[], inputRef: RefObject<HTMLElement | null>, mobile = false) {
+export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatDraftState, members: MentionCandidate[], inputRef: RefObject<HTMLElement | null>, mobile = false) {
   const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, onExitWhisper, groupMembers } = props
-  const { text, attachments } = draft
+  const { attachments } = draft
   const { writeDraft } = useChatStore('writeDraft')
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
@@ -47,7 +47,8 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     // Enter reaches this hook directly, including while an attachment is becoming a message.
     if (sendingRef.current) return
     const submittedAt = performance.now()
-    const typed = (value ?? text).trim()
+    const typed = (value ?? draft.live.read()).trim()
+    const activeMentionTargets = activeMentionPicks(typed, draft.mentionTargets, members)
     const annotated = annotationDraft?.items ?? []
     const images = annotated.flatMap(item => item.kind === 'browser' ? [item.screenshot] : [])
     const pendingFiles = [...attachments.map(attachment => attachment.file), ...images]
@@ -152,7 +153,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       }
     }
     return send()
-  }, [draft, beforeSend, chatId, draftChatId, currentUserId, text, attachments, activeMentionTargets, members, rosterNameIndex, isGroupChat, groupMembers, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft, resolvedLocale])
+  }, [draft, beforeSend, chatId, draftChatId, currentUserId, attachments, members, rosterNameIndex, isGroupChat, groupMembers, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft, resolvedLocale])
 
   return { sending, handleSend }
 }

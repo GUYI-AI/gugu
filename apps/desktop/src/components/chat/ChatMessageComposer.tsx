@@ -1,5 +1,5 @@
 import { VoiceChatComposer as ChatComposer } from './VoiceChatComposer'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { observer } from 'mobx-react-lite'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { AnnotationTray } from '@renderer/features/sessions/annotations/annotation-tray'
@@ -11,7 +11,6 @@ import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { useLocale } from '@/i18n'
 import { focusComposer, registerComposerFocusTarget, scheduleComposerFocus } from '@/lib/focusComposer'
 import { useComposerEntryFocus } from '@/lib/composerEntryFocus'
-import { activeMentionPicks } from '@/lib/mention'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { useChatStore } from '../../store/chatContext'
@@ -22,7 +21,7 @@ import { sessionComposerDockedWidthClassName } from '../../session/renderer/feat
 import { useChatSessionDrop } from './useChatSessionDrop'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { useDraftAttachmentPreview } from './useDraftAttachmentPreview'
-import { useChatDraft, makePendingAttachment, revokeAttachmentPreviewUrls } from './useChatDraft'
+import { useChatDraftState, makePendingAttachment, revokeAttachmentPreviewUrls } from './useChatDraft'
 import { useChatMessageSend } from './useChatMessageSend'
 import { ComposerAttachButton } from './ComposerAttachButton'
 import { PhoneAttachPanel } from './PhoneAttachPanel'
@@ -38,8 +37,7 @@ import type { ChatMessageComposerProps } from './chatComposerModels'
 import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation-view'
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection'
 import { useGroupMentionHint } from './useGroupMentionHint'
-import { useComposerNotification } from './useComposerNotification'
-import { ComposerNotificationControl } from './ComposerNotificationControl'
+import { DraftNotification } from './DraftNotification'
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library'
 import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slash-items'
 import './group-mention-hint.css'
@@ -75,10 +73,11 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const { resolvedLocale } = useLocale()
   const { theme } = useTheme()
   const mobile = useMobileShell()
-  const draft = useChatDraft(chatId)
+  const draft = useChatDraftState(chatId)
+  const shape = useSyncExternalStore(draft.live.subscribe, draft.live.shape)
   const annotationConversation = useMemo(() => chatId ? { kind: 'chat' as const, chatId } : undefined, [chatId])
   const annotationDraft = annotationConversation ? sessionAnnotations.forConversation(annotationConversation) : undefined
-  const { text, setText, mentionTargets, setMentionTargets, attachments, setAttachments } = draft
+  const { setText, mentionTargets, setMentionTargets, attachments, setAttachments } = draft
   const fileSelection = useAttachmentFileSelection(attachments, chatId)
   const draftPreview = useDraftAttachmentPreview(chatId, mobile && !hidden, id => attachments.find(item => item.id === id)?.file, (id, file, caption) => replaceAttachment(id, file, caption))
   const editorApiRef = useRef<PromptEditorRef | null>(null)
@@ -94,8 +93,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const { identitiesById, registerDraftEditor } = useChatStore('identitiesById', 'registerDraftEditor')
   const { members, mentionProvider, renderMentionIcon, pickOf } = useGroupMentionProvider({ chatId, isGroupChat: !!isGroupChat, groupMembers, currentUserId: currentUserId ?? null,
     agentStatuses, messages, replyToMessageId: quoteContent?.messageId, enabled: !whisperTarget })
-  const activeTargets = activeMentionPicks(text, mentionTargets, members)
-  const { sending, handleSend } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason }, draft, members, activeTargets, inputRef, mobile)
+  const { sending, handleSend } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason }, draft, members, inputRef, mobile)
   const receiveInput = useCallback((element: HTMLElement | null) => { inputRef.current = element }, [])
   const enqueueFiles = useCallback((files: File[], recentPhotoId?: string) => {
     const picked = fileSelection.choose(files)
@@ -190,14 +188,14 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     if (pick) setMentionTargets((picks) => picks.some((existing) => existing.userId === pick.userId) ? picks : [...picks, pick])
   }
   const recallMembers = members.filter((member) => !identitiesById[member.id]?.removed_at)
-  const { hint, ...hintEvents } = useGroupMentionHint({ accountId: currentUserId, chatId, members: recallMembers, text,
+  const { hint, ...hintEvents } = useGroupMentionHint({ accountId: currentUserId, chatId, members: recallMembers, empty: shape === 'empty',
     enabled: !mobile && !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
     editor: editorApiRef, input: inputRef })
-  const notification = useComposerNotification({ enabled: !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
-    text, chatId, currentUserId, members: groupMembers, mentionMembers: members, agents: props.groupAgents,
-    mentionIds: activeTargets.map(target => target.userId), replyId: quoteContent?.messageId,
+  const notificationInput = { enabled: !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
+    chatId, currentUserId, members: groupMembers, mentionMembers: members, agents: props.groupAgents,
+    replyId: quoteContent?.messageId,
     sendsAttachments: !!props.onSendAttachments && (attachments.length > 0 || !!annotationDraft?.items.some(item => item.kind === 'browser')),
-    annotations: annotationDraft?.items })
+    annotations: annotationDraft?.items }
   const editorOptions = { inputTestId: AUTOMATION_TEST_IDS.chatComposer,
     inputRef: receiveInput, clearOnSubmit: false, enterBehavior: mobile ? 'newline' as const : 'submit' as const, emptyHint: hint,
     onMentionMenuOpenChange: setMentionMenuOpen }
@@ -217,7 +215,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
         <ChatComposerContextBands {...deliveryProps} />
         {invitation}
         <Composer {...props.conversation} key={chatId} voiceEnabled={!hidden && !takenOver} editorApiRef={editorApiRef} editorOptions={editorOptions} mobile={mobile}
-          disabled={disabled} disabledPlaceholder={placeholder ?? disabledReason} canSubmit={!sending && (!!text.trim() || attachments.length > 0 || !!annotationDraft?.items.length)}
+          disabled={disabled} disabledPlaceholder={placeholder ?? disabledReason} canSubmit={!sending && (shape === 'words' || attachments.length > 0 || !!annotationDraft?.items.length)}
           placeholder={props.conversation ? undefined : (whisperTarget ? t('composer.whisperPlaceholder', { name: whisperTarget.displayName }) : placeholder ?? (mobile && isGroupChat ? t('composer.mobilePlaceholder') : t('composer.placeholder')))}
           onInputChange={setText} onSubmitWhileWorking={props.conversation ? handleSend : undefined} onSubmit={handleSend} onMentionInsert={onMentionInsert}
           mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
@@ -225,7 +223,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={!disabled && !sending && !hidden && !takenOver} /> : null}
           onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
-          beforeSubmit={<ComposerNotificationControl key={chatId} preview={notification} mentionMenuOpen={mentionMenuOpen} userId={currentUserId} onMention={member => editorApiRef.current?.insertMention({
+          beforeSubmit={<DraftNotification key={chatId} live={draft.live} picks={mentionTargets} input={notificationInput} mentionMenuOpen={mentionMenuOpen} userId={currentUserId} onMention={member => editorApiRef.current?.insertMention({
             id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
           })} />}
           toolbarExtra={mobile

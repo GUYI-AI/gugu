@@ -1,6 +1,6 @@
 // The editor owns live text; this hook stores each edit at once (keepDraft) and mirrors it into the chat store on a debounce.
 // Mentions and queued files also retain their existing store synchronization and runtime previews.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react'
 import { useChatStore, type DraftAttachment, type DraftMention } from '../../store/chatContext'
 import { acquireFilePreview } from '../../lib/imagePreview'
 import { inferAttachmentKind, type AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
@@ -68,7 +68,32 @@ export interface ChatDraft {
   persistTo: (targetChatId: string, snapshot: { text: string; mentions: MentionTarget[]; attachments: PendingAttachment[] }) => void
 }
 
+/** The editor owns characters. Subscribers choose the exact text or just the shape their UI displays. */
+function draftText(chatId: string | null, initial: string) {
+  let value = initial
+  const listeners = new Set<() => void>()
+  return {
+    chatId,
+    read: () => value,
+    shape: () => !value ? 'empty' as const : value.trim() ? 'words' as const : 'whitespace' as const,
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
+    write(next: string) {
+      if (value === next) return
+      value = next
+      listeners.forEach(notify => notify())
+    },
+  }
+}
+
+export type ChatDraftState = Omit<ChatDraft, 'text'> & { live: ReturnType<typeof draftText> }
+
 export function useChatDraft(chatId: string | null | undefined): ChatDraft {
+  const draft = useChatDraftState(chatId)
+  const text = useSyncExternalStore(draft.live.subscribe, draft.live.read)
+  return { ...draft, text }
+}
+
+export function useChatDraftState(chatId: string | null | undefined): ChatDraftState {
   const { drafts, draftMentions, draftAttachments, setDraft, keepDraft, writeDraft, setDraftMentions, setDraftAttachments } = useChatStore(
     'drafts', 'draftMentions', 'draftAttachments', 'setDraft', 'keepDraft', 'writeDraft', 'setDraftMentions', 'setDraftAttachments',
   )
@@ -79,12 +104,13 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
   const observedStore = useRef({ mentions: storeMentions, attachments: storeAtt })
 
   // Editor updates supply text; runtime attachment previews stay local.
-  const [text, setTextState] = useState('')
+  const [previous, setLive] = useState(() => draftText(key, storeText))
+  const live = previous.chatId === key ? previous : draftText(key, storeText)
+  if (previous !== live) setLive(live)
   const [mentionTargets, setMentionsState] = useState<MentionTarget[]>([])
   const [attachments, setAttachmentsState] = useState<PendingAttachment[]>([])
 
   // Always-current mirror values (avoid stale closures + side-effects inside setState updaters).
-  const textRef = useRef(text)
   const mentionsRef = useRef(mentionTargets)
   const attachmentsRef = useRef(attachments)
   // Current chat key in a ref so setters/flush stay identity-STABLE — read the live key, don't close over it.
@@ -128,11 +154,10 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
 
   const setText = useCallback((u: SetStateAction<string>) => {
     edited()
-    const next = applyUpdate(u, textRef.current)
-    textRef.current = next
-    setTextState(next)
+    const next = applyUpdate(u, live.read())
+    live.write(next)
     if (keyRef.current) { synced.current.text = next; keepDraft(keyRef.current, { text: next }); scheduleFlush() }
-  }, [scheduleFlush, edited, keepDraft])
+  }, [scheduleFlush, edited, keepDraft, live])
 
   const setMentionTargets = useCallback((u: SetStateAction<MentionTarget[]>) => {
     edited()
@@ -171,11 +196,11 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
   }, [cancelFlush, flushTo])
 
   const clear = useCallback((sent?: string) => {
-    const live = textRef.current.trim()
-    writeDraft(keyRef.current, sent && live.startsWith(sent) ? live.slice(sent.length).trim() : '')
+    const current = live.read().trim()
+    writeDraft(keyRef.current, sent && current.startsWith(sent) ? current.slice(sent.length).trim() : '')
     setMentionTargets([])
     setAttachments([])
-  }, [writeDraft, setMentionTargets, setAttachments])
+  }, [live, writeDraft, setMentionTargets, setAttachments])
 
   // Switch the persistence mirror before the new editor hydrates. External text writes use writeDraft.
   useLayoutEffect(() => {
@@ -189,7 +214,6 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
       if (s.chatId) { cancelFlush(); flushTo(s.chatId) }
       revokeAttachmentPreviewUrls(attachmentsRef.current)
       const rehydrated = storeAtt.map(withPreviewUrl)
-      textRef.current = storeText; setTextState(storeText)
       mentionsRef.current = storeMentions; setMentionsState(storeMentions)
       attachmentsRef.current = rehydrated; setAttachmentsState(rehydrated)
       s.chatId = key; s.text = storeText; s.mentions = storeMentions; s.attachments = storeAtt
@@ -215,5 +239,5 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
     synced.current.chatId = null
   }, [flushTo])
 
-  return { revisionOf, markEdited: edited, text: key && synced.current.chatId !== key ? storeText : text, setText, mentionTargets, setMentionTargets, attachments, setAttachments, clear, persistTo, flush }
+  return { revisionOf, markEdited: edited, live, setText, mentionTargets, setMentionTargets, attachments, setAttachments, clear, persistTo, flush }
 }

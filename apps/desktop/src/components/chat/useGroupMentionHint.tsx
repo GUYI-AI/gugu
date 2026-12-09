@@ -7,13 +7,13 @@ import type { MentionCandidate } from '@/lib/mention'
 import { mentionMatchScore } from '@/lib/mentionMatch'
 
 /** A placeholder action only: accepting it uses exactly the member picker's editor command. */
-export function useGroupMentionHint({ accountId, chatId, members, text, enabled, editor, input }: {
-  accountId?: string | null; chatId?: string | null; members: MentionCandidate[]; text: string; enabled: boolean
+export function useGroupMentionHint({ accountId, chatId, members, empty, enabled, editor, input }: {
+  accountId?: string | null; chatId?: string | null; members: MentionCandidate[]; empty: boolean; enabled: boolean
   editor: RefObject<PromptEditorRef | null>; input: RefObject<HTMLElement | null>
 }) {
   const targetId = useGroupMentionRecall(enabled ? accountId : null, chatId)
   const [composing, setComposing] = useState(false)
-  const target = enabled && text === '' && !composing ? members.find((member) => member.id === targetId && member.type === 'agent' && mentionMatchScore(member, '') > 0) : undefined
+  const target = enabled && empty && !composing ? members.find((member) => member.id === targetId && member.type === 'agent' && mentionMatchScore(member, '') > 0) : undefined
   const onKeyDownCapture = (event: KeyboardEvent) => {
     if (event.target !== input.current || event.defaultPrevented || isImeComposing(event)
       || [event.altKey, event.ctrlKey, event.metaKey, event.shiftKey].some(Boolean) || !['ArrowRight', 'Tab'].includes(event.key)) return
