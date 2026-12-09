@@ -112,6 +112,7 @@ const enUSCoreMessages = {
   'keyboard.unassignedValue': 'Unassigned',
   'keyboard.send': 'Send message',
   'keyboard.newline': 'Insert line break',
+  'keyboard.sendAlternate': 'While the agent works: queue the message',
   'keyboard.recall': 'Recall previous prompt from the first line',
   'keyboard.shortcutsUpdated': 'Keyboard shortcuts have changed',
   'palette.commands': 'Commands',
@@ -690,7 +691,7 @@ const enUSCoreMessages = {
   'settings.confirmBeforeArchiveAsk': 'ask',
   'settings.confirmBeforeCancelAndSend': 'Ask before sending during a reply',
   'settings.confirmBeforeCancelAndSendDescription':
-    'When you send a queued prompt while a reply is running, confirm before cancelling the reply. When off, the reply is cancelled and the prompt is sent immediately. Choosing “Do not ask again” in the dialog turns this off; turn it back on here.',
+    'Before a send interrupts a running reply (an agent that cannot take a message mid-reply, or sending a queued message now), confirm first. When off, the reply stops and the message is sent at once. Choosing “Do not ask again” in the dialog turns this off; turn it back on here.',
   'settings.chatView': 'Conversation view',
   'settings.chatViewSingle': 'Single column',
   'settings.chatViewDouble': 'Two columns',
@@ -1498,6 +1499,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'keyboard.unassignedValue': '未分配',
   'keyboard.send': '发送消息',
   'keyboard.newline': '插入换行',
+  'keyboard.sendAlternate': 'agent 运行中：排队发送',
   'keyboard.recall': '在首行调出上一条提示词',
   'keyboard.shortcutsUpdated': '快捷键已更新',
   'palette.commands': '命令',
@@ -2024,7 +2026,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'settings.confirmBeforeArchiveAsk': '询问',
   'settings.confirmBeforeCancelAndSend': '回复进行中直接发送前询问',
   'settings.confirmBeforeCancelAndSendDescription':
-    '回复进行中立即发送排队提示时，先确认是否取消正在进行的回复。关闭后将直接取消并发送。在确认框中选择「不再询问」会关闭此项，可在此重新开启。',
+    '发送会中断正在进行的回复时（不能中途插入的 agent，或立即发送排队消息），先确认。关闭后直接中断并发送。在确认框中选择「不再询问」会关闭此项，可在此重新开启。',
   'settings.chatView': '对话视图',
   'settings.chatViewSingle': '单栏',
   'settings.chatViewDouble': '双栏',

@@ -48,7 +48,7 @@ export const DEVICE_PREFERENCES_FACTORY: DevicePreferences = {
   chatMessages: true,
   chatSound: true,
   meetingReminder: true,
-  confirmBeforeCancelAndSend: true,
+  confirmBeforeCancelAndSend: false,
   composerListeningHint: true,
   composerMentionHint: true,
   groupDetailsEntryHint: null,

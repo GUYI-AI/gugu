@@ -69,7 +69,7 @@ it('a touch begun on pending Send cannot activate Stop after the outbox commits'
   const listed = () => installed.outbox.items()
   const submit = vi.fn(async (text: string) => {
     api.current!.clear()
-    await enqueueSessionInput({ deviceId: 'host', sessionId: 'task', text, queued: true })
+    await enqueueSessionInput({ deviceId: 'host', sessionId: 'task', text, queued: false, steerIfBusy: true })
   })
   const stop = vi.fn()
   host = document.body.appendChild(document.createElement('div'))
@@ -96,19 +96,19 @@ it('a touch begun on pending Send cannot activate Stop after the outbox commits'
   }
   const touchEnd = () => input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   try {
-    await page.getByTestId('prompt-editor').fill('queue this follow-up')
+    await page.getByTestId('prompt-editor').fill('send this follow-up')
     await expect.element(send).toBeEnabled()
     await touchStart(send.element())
     await touchEnd()
     await expect.element(send).toBeDisabled()
-    expect(submit).toHaveBeenCalledExactlyOnceWith('queue this follow-up')
+    expect(submit).toHaveBeenCalledExactlyOnceWith('send this follow-up', 'enter')
     expect(listed()).toHaveLength(0)
     expect(stopButton.query()).toBeNull()
 
     await touchStart(send.element())
     releaseWrite()
     await expect.element(stopButton).toBeEnabled()
-    expect(listed().map(row => (row.payload as { text: string }).text)).toEqual(['queue this follow-up'])
+    expect(listed().map(row => (row.payload as { text: string }).text)).toEqual(['send this follow-up'])
     await touchEnd()
     expect(stop).not.toHaveBeenCalled()
 

@@ -27,7 +27,7 @@ const InterfaceSettingsCard: React.FC = () => {
       <SettingsRow
         title={translate('settings.confirmBeforeCancelAndSend')}
         description={translate('settings.confirmBeforeCancelAndSendDescription')}
-        control={<SettingSwitch api={interfaceSettings} field="confirmBeforeCancelAndSend" resetLabel={translate('settings.confirmBeforeArchiveAsk')} />}
+        control={<SettingSwitch api={interfaceSettings} field="confirmBeforeCancelAndSend" resetLabel={translate('reset.off')} />}
       />
     </SettingsGroup>
   );

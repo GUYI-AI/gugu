@@ -29,7 +29,7 @@ function wireRequest(input: SessionInput) {
   // their size from the first frame; an older host ignores them.
   const pictureSizes = linkedPictureSizes(input.text)
   return { conversationId: input.sessionId, text: input.text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...Object.fromEntries(extras),
-    ...(pictureSizes ? { pictureSizes } : {}) }
+    ...(pictureSizes ? { pictureSizes } : {}), ...(input.steerIfBusy ? { steerIfBusy: true as const } : {}) }
 }
 
 /** The signed-in account's outbox owns delivery of inputs, read positions and App notices even for unmounted conversations. */

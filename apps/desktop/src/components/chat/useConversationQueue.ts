@@ -93,7 +93,7 @@ export function useConversationQueue(target: ConversationQueueTarget | null,
       onDeleteQueuedPrompt: (id: string) => { void change({ kind: 'delete', id }) },
       onReorderQueuedPrompts: (ids: string[]) => { void change({ kind: 'reorder', ids }) },
       onSendQueuedPromptNow: (id: string) => requestSendQueuedPromptNow({ cancelsTurn: working && !steers,
-        send: () => { void change({ kind: 'send-now', id, steers }) } }),
+        send: () => { void change({ kind: 'send-now', id }) } }),
     },
   }
 }

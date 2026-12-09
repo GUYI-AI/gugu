@@ -74,7 +74,7 @@ const devicePreferencesSchema = z.object({
   chatMessages: z.boolean(),
   chatSound: z.boolean(),
   meetingReminder: z.boolean(),
-  confirmBeforeCancelAndSend: z.boolean().default(true),
+  confirmBeforeCancelAndSend: z.boolean().default(false),
   composerListeningHint: z.boolean().default(true),
   composerMentionHint: z.boolean().default(true),
   groupDetailsEntryHint: z.boolean().nullable().default(null),
@@ -152,9 +152,8 @@ const interfaceSettingsSchema = z.object({
   confirmBeforeArchive: z.boolean(),
 
   /**
-   * 回合还在跑时点排队提示的「立即发送」,弹不弹「取消回合并发送」确认框。开(默认)= 先问;
-   * 关 = 直接取消当前回合并发送。与 `confirmBeforeArchive` 同一个形状:确认框自带「不再询问」,
-   * 设置页这一行是反悔的地方(owner 2026-09-23)。
+   * 回合还在跑时「中断并发送」(排队消息的立即发送、或不能插入的 agent 上直接发送),弹不弹确认框。关(默认)= 直接
+   * 中断并发送;开 = 先问。确认框自带「不再询问」,设置页这一行是反悔的地方(owner 2026-09-23)。
    */
   confirmBeforeCancelAndSend: z.boolean(),
 

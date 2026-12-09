@@ -30,6 +30,7 @@ import * as menu from '@session-ui/styles/recipes/menu.css';
 import './composer-contract.css';
 import { splitDroppedFiles } from './composer-drop-files';
 import { useMessages } from '../../localization/message-provider';
+import type { SubmitChord } from '../prompt-editor/types';
 
 export type { MentionItem, CommandItem };
 export type {
@@ -193,8 +194,8 @@ export interface ChatComposerProps {
   onInputChange?: (text: string) => void;
   /** Called after a mention node is inserted. Raw insertText entries do not trigger this. */
   onMentionInsert?: (item: MentionItem) => void;
-  /** Handles sends while working, e.g. queue or confirm interruption. Omission blocks the send. */
-  onSubmitWhileWorking?: (text: string) => void | Promise<void>;
+  /** Handles sends while working. `chord`: Enter, or Mod+Enter for the host's other way. Omission blocks the send. */
+  onSubmitWhileWorking?: (text: string, chord: SubmitChord) => void | Promise<void>;
   onStop?: () => void;
   onAttach?: () => void;
   /** Toolbar context usage. Null shows an empty ring for an existing session; omission hides it. */
@@ -314,7 +315,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const files = useComposerAttachments(props, editorRef, attachments, inlineImages, queue.queueEdit);
   const { canSubmit, showStop } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit,
     phoneActions, phoneSubmitting, submitsWhileWorking: !!onSubmitWhileWorking, isWorking, stoppable: !!onStop });
-  const handleSubmit = (text: string) => submitComposerText(text, props, {
+  const handleSubmit = (text: string, chord: SubmitChord = 'enter') => submitComposerText(text, chord, props, {
     disabled, mobile, phoneActions, isWorking, canSubmit, attachmentCount: attachments.length, rootRef,
     phoneSubmittingRef, setPhoneSubmitting, phoneEditor, queue,
   });
@@ -493,7 +494,7 @@ type ComposerSubmission = {
   queue: ComposerQueueEditing;
 };
 
-async function submitComposerText(text: string, props: ChatComposerProps, state: ComposerSubmission) {
+async function submitComposerText(text: string, chord: SubmitChord, props: ChatComposerProps, state: ComposerSubmission) {
   const {
     onSubmit, onSubmitWhileWorking, canSubmit: hostCanSubmit,
   } = props;
@@ -510,7 +511,7 @@ async function submitComposerText(text: string, props: ChatComposerProps, state:
   // (e.g. queueing or a cancel-and-send confirmation) instead of submitting.
   if (isWorking && !onSubmitWhileWorking) return;
   if (!isWorking && (disabled || !canSubmit)) return;
-  const submit = isWorking ? onSubmitWhileWorking! : onSubmit;
+  const submit = isWorking ? (value: string) => onSubmitWhileWorking!(value, chord) : onSubmit;
   if (!mobile || (!phoneActions && isWorking)) { submit(text); return; }
   return submitComposerFromPhone(text, submit, state);
 }

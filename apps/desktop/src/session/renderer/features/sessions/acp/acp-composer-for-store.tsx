@@ -239,18 +239,16 @@ export const ComposerForStore = observer(function ComposerForStore({
   const handleSubmit = useCallback(
     // The store's one send entry (custody; it toasts a failure); a send that cannot be kept goes back in the draft below.
     // The quote card's quote leads the prompt as its source block (messageQuoteText); the card clears once that send is handed over.
-    (value: string) => {
+    (value: string, insert = false) => {
       const id = store.draftSubmissionId, quote = getSessionQuote(store);
       return sendWhenReady(value, (text, annotations) => {
-        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations);
+        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations, insert);
         consumeSessionQuote(store, quote);
         return sent;
       });
     },
     [store, sendWhenReady]
   );
-
-  const handleSubmitWhileWorking = handleSubmit;
 
   const handleStop = useCallback(() => {
     onScrollToBottom?.();
@@ -375,8 +373,16 @@ export const ComposerForStore = observer(function ComposerForStore({
     ? customModelFastSupported(customReading.value.find(({ id }) => id === runningCustomModel.connectionId), runningCustomModel.modelId, agents?.find((agent) => agent.id === providerId))
     : false;
 
-  // 排队提示的「立即发送」:这家能插话就插进在跑的那一轮,插不了才取消再发(#6574)。
+  // 这家能不能插话(#6574):插不了的,插入就是先停当前这一轮(宿主按同一份声明做),照「回复进行中直接发送前询问」先问。
   const sendNowSteers = agentSteersActiveAcpTurn(providerCapabilities);
+  // 运行中:Enter 插入,Cmd/Ctrl+Enter 排队。
+  const handleSubmitWhileWorking = useCallback(
+    (value: string, chord: 'enter' | 'alternate') => {
+      if (chord === 'alternate') return handleSubmit(value);
+      requestSendQueuedPromptNow({ cancelsTurn: !sendNowSteers, send: () => { void handleSubmit(value, true); } });
+    },
+    [sendNowSteers, handleSubmit]
+  );
   const queuedPrompts = useMemo(
     () => store.queuedPrompts.map((prompt) => ({ ...prompt, sendNowSteers })),
     [store.queuedPrompts, sendNowSteers]
@@ -385,7 +391,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     (id: string) => {
       requestSendQueuedPromptNow({
         cancelsTurn: store.affordances.canCancel && !sendNowSteers,
-        send: () => store.sendQueuedPromptNow(id, { steers: sendNowSteers }),
+        send: () => store.sendQueuedPromptNow(id),
       });
     },
     [store, sendNowSteers]

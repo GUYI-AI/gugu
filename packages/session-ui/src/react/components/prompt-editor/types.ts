@@ -200,8 +200,9 @@ export interface PromptEditorProps {
    * 裸文字。事件照旧冒泡,所以挂在外层的宿主 `onDrop` 仍然收得到,且只收到这一次。
    */
   hostDropTypes?: readonly string[];
-  /** Called when the user submits (Enter with no open suggestion). */
-  onSubmit?: (text: string) => void;
+  /** Called when the user submits (Enter with no open suggestion). `chord`: Mod+Enter asks for the host's other way to
+   * send (`alternate`). */
+  onSubmit?: (text: string, chord?: SubmitChord) => void;
   /** Transactional edits retain their document until the host acknowledges the save. */
   clearOnSubmit?: boolean;
   /** Called after a mention node is inserted. Raw insertText entries do not trigger this. */
@@ -247,3 +248,6 @@ export interface PromptEditorProps {
   onInlineImagesRemoved?: (ids: string[]) => void;
   className?: string;
 }
+
+/** How a send was asked for: Enter, or Mod+Enter (`alternate`). */
+export type SubmitChord = 'enter' | 'alternate';

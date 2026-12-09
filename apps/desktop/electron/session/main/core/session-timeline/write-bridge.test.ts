@@ -111,9 +111,9 @@ describe('mobile ACP replies go into the session queue (custody)', () => {
       expect.objectContaining({ messageId: 'steered-input', delivery: { queue: true, origin: 'manual', steerIfBusy: true } }),
       expect.objectContaining({ messageId: 'ordinary-input', delivery: { queue: true, origin: 'manual' } }),
     ]);
-    await expect(bridge.deliverSessionText(ptyTarget, { text: 'now', clientMessageId: 'no-terminal-steering', steerIfBusy: true }))
-      .rejects.toMatchObject({ code: 'unsupported_runtime', admission: 'rejected' });
-    expect(state.calls).toEqual([]);
+    // A terminal agent reads typed input at its own tool boundary: an insert is an ordinary delivery there.
+    await bridge.deliverSessionText(ptyTarget, { text: 'now', clientMessageId: 'terminal-insert', steerIfBusy: true });
+    expect(state.calls).toEqual(['send']);
   });
   it('admits a caption and its image as one manual input, including image-only input', async () => {
     const attachments = [{ type: 'attachment' as const, id: 'image-a', mimeType: 'image/png' as const, name: 'a.png' }];
