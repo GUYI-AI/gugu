@@ -122,7 +122,7 @@ describe('html-render page near the viewport', () => {
       </ThemeContext.Provider>
     ), stack);
     const frame = () => stack.querySelector('iframe');
-    await until('the page reports its height', () => ctx.caches.htmlRenderHeight(block.figure!.source) === 316);
+    await until('the page reports its height', () => ctx.caches.htmlRenderHeight(block.figure!.source, 480) === 316);
     // The row re-measures from the report, as a transcript row does.
     setNode(htmlBlockDef.measure(block, ctx));
     const box = stack.querySelector<HTMLElement>('[data-block-id]')!;

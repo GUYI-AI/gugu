@@ -122,6 +122,11 @@
   .gg-msg-actions > [data-action]:not([data-action="more"]) { display: none; }
 }
 
+/* A page needs the bubble's available column even before its offscreen frame mounts. The bubble's existing max-width
+   leaves room for the action bar, and its markdown stretches across the padded content area. */
+[data-message-bubble]:has(.gg-md-html-render) { --gg-message-bubble-width: 100cqw; }
+[data-message-bubble] .gg-md:has(.gg-md-html-render) { align-self: stretch; }
+
 /* Ordinary bubbles and cards both place the bookmark after their timestamp. The slot stays when empty. */
 /* The sibling shares the card header's end inset (border + p-3) and vertical center (half of h-6). */
 .msg-card-with-star { position: relative; max-width: 100%; }

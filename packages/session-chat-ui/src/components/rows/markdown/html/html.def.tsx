@@ -151,7 +151,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
             },
             peekMermaid: caches.peekMermaid,
             renderMermaid: caches.renderMermaid,
-            pageHeight: (source) => untrack(() => caches.htmlRenderHeight(source)),
+            pageHeight: (source, width) => untrack(() => caches.htmlRenderHeight(source, width)),
             setPageHeight: caches.setHtmlRenderHeight,
             openLink: (url) => void (commands().onOpenLink?.(url) || window.open(url, '_blank', 'noopener,noreferrer')),
             viewMermaid: (chart, thumb) => commands().onViewMermaid?.({ chart, blockId: id, source: 'mermaid-block', thumb }),
@@ -229,7 +229,7 @@ export const htmlBlockDef = defineBlock<HtmlBlock, HtmlLeafLayout>({
     const width = Math.max(1, ctx.width);
     // A reactive read: the block is measured again when its page reports its height.
     const figure = block.figure;
-    const metrics = measureHtml(block, width, ctx.theme, figure?.kind === 'html-render' ? ctx.caches.htmlRenderHeight(figure.source) : undefined);
+    const metrics = measureHtml(block, width, ctx.theme, figure?.kind === 'html-render' ? ctx.caches.htmlRenderHeight(figure.source, width) : undefined);
     // A diagram and a page fill the row; a figure and text are as wide as they are.
     const contentWidth = figure && figure.kind !== 'svg' ? width : metrics.width;
     const layout: HtmlLeafLayout = {
