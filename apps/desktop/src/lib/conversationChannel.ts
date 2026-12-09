@@ -4,6 +4,7 @@ import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'
 import type { TopicPort } from './listChannels'
 import { rendererLogger } from './log'
 import { createReadClock } from './connection/readClock'
+import { onBack, onWave } from './connection/connectionOwner'
 
 /**
  * @@@conversation-channel — an open conversation kept current by its own channel `chat:<id>` (delivery contract §3.4).
@@ -96,6 +97,15 @@ type ConversationPorts = {
  * coming back, without waiting behind every other channel's join, and once more when the wave is answered. With no
  * number held (not opened yet, or a failed read dropped it), coming back opens the conversation instead of waiting.
  */
+/**
+ * The list's two moments (SPEC §2.2), as a conversation's ports: the app coming back (@@@back), when it reads beside the
+ * joins, and a wave of joins holding its channel answered (@@@wave), when it reads what came between.
+ */
+export const LIST_MOMENTS: Pick<ConversationPorts, 'wake' | 'answered'> = {
+  wake: onBack,
+  answered: (topic, listener) => onWave((joined) => { if (joined.includes(topic)) listener() }),
+}
+
 /** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
 const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<boolean> | undefined; refused: (error: unknown) => void }>()
 /** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */

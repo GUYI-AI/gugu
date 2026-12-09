@@ -13,13 +13,12 @@ import { ingestMessages } from './messageIngest'
 import { messageWindow } from './messageWindows'
 import { subscribePrivateTopic, unsubscribePrivateTopic, type PrivateTopicHandle } from './realtimeChannel'
 import { announceMessageGone } from './messageGone'
-import { attachConversationChannel, channelMessageWrite, type NumberedEvent, type RoomKind } from './conversationChannel'
+import { attachConversationChannel, LIST_MOMENTS, channelMessageWrite, type NumberedEvent, type RoomKind } from './conversationChannel'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import type { TopicPort } from './listChannels'
 import { userChannel } from './chatChannelNames'
 import { announceRoomChange } from './roomChanges'
 import { reconcileMemberReadSeqs } from '../store/chatRealtimeMutations'
-import { onBack, onWave } from './connection/connectionOwner'
 
 const log = rendererLogger('chat/line')
 
@@ -68,9 +67,7 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
       announceRoomChange(userId, chatId, kind)
     },
     failed: line.failed,
-    // SPEC §2.2: the viewed cells read beside the joins on coming back, and again once the joins are answered.
-    wake: onBack,
-    answered: (topic, listener) => onWave((joined) => { if (joined.includes(topic)) listener() }),
+    ...LIST_MOMENTS,
   })
   // My own view of this conversation changed (I hid messages for myself or cleared it, on any device): user: says row
   // without a seq. The open compares view_v and reads the conversation anew (@@@view-v). A row with a seq is a public
