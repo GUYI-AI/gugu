@@ -327,6 +327,10 @@ export function resolveCreateEfforts(input: CreateEffortsInput): ResolvedModelEf
     // A native account's default model is a different route, even when its display name matches.
     if (!input.model || input.state.kind !== 'ready' || input.state.targetModel !== input.model) return null;
   }
+  return resolveCatalogEfforts(input);
+}
+
+function resolveCatalogEfforts(input: CreateEffortsInput): ResolvedModelEfforts | null {
   const effortOptions =
     input.effortCapability?.kind === 'selectable'
       ? (input.effortCapability as { effortOptions: ResolvedModelEfforts['options'] }).effortOptions

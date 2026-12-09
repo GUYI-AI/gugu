@@ -460,6 +460,26 @@ describe('session startup boundaries', () => {
     } finally { await rt.dispose(); }
   });
 
+  it('does not report an unavailable effort when the retry confirms the original selection', async () => {
+    const h = startupSettingsHarness();
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'confirmed-level', configOptions: startupSettingsConfig() });
+    h.agent.setSessionConfigOption.mockRejectedValueOnce(new Error('timeout'));
+    const rt = new AcpRuntime(h.deps);
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'confirmed-level', effort: 'medium',
+        initialQueue: [{ text: 'first after confirming the requested level', origin: 'manual' }],
+      }))).resolves.toMatchObject({ success: true });
+      await h.agent.called('prompt');
+      const efforts = h.agent.setSessionConfigOption.mock.calls
+        .map(([request]) => request).filter(request => request.configId === 'reasoning_effort');
+      expect(efforts.map(request => request.value)).toEqual(['medium', 'medium']);
+      expect(JSON.stringify(rt.getChatHistory('confirmed-level'))).not.toContain('effort-unavailable');
+    } finally {
+      await rt.dispose();
+    }
+  });
+
   it('reasserts the reported effort before draining prompts when the requested effort fails', async () => {
     const h = startupSettingsHarness();
     h.agent.newSession.mockResolvedValueOnce({ sessionId: 'effort-recovery', configOptions: startupSettingsConfig() });

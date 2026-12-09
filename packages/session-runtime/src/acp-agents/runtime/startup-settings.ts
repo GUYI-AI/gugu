@@ -454,10 +454,15 @@ async function confirmStartupFallbackEffort(
       message: `Provider has not applied startup effort '${effective}' (${confirmed.data.status})`,
     });
   }
+  const confirmedValue = confirmed.data.effectiveValue ?? effective;
+  if (confirmedValue === effort) {
+    if (record.startupSettings.effort !== undefined) record.startupSettingOutcomes.effort = confirmed;
+    return ok(null);
+  }
   return ok({
     code: 'effort-unavailable' as const,
     detail: `${effort}: ${cause.message ?? cause.name}`,
-    effectiveValue: confirmed.data.effectiveValue ?? effective,
+    effectiveValue: confirmedValue,
   });
 }
 

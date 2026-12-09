@@ -496,6 +496,30 @@ async function probeOnce(
   }
 }
 
+/** Verify the bridge read the selected route before attaching its levels to a model choice. */
+async function probeRoutedModelCatalog(
+  pluginId: string, leg: SessionpageLeg, model: string, routedId: string, customConnectionId?: string,
+  onPreparation?: (progress: CodexPreparation | null) => void,
+): Promise<HarnessCatalogState> {
+  const connection = customConnectionId ? (await (await import('./custom-models')).listCustomModels())
+    .find(entry => entry.id === customConnectionId) : undefined;
+  if (customConnectionId && !connection) return { kind: 'unavailable', reason: 'The model connection is unavailable' };
+  const dir = await mkdtemp(join(tmpdir(), 'gugu-model-probe-route-'));
+  try {
+    const credentials = await resolveProbePlatformEnv(pluginId, dir, routedId, connection?.name);
+    if (credentials.skipReason) return { kind: 'unsupported' };
+    const state = await probeOnce(pluginId, leg, credentials, undefined, onPreparation);
+    if (state.kind !== 'ready') return state;
+    const matches = connection
+      ? state.selected === `${connection.name}\\${routedId}`
+      : state.selected && platformModelIdFromRuntimeOption(state.selected, [routedId]) === routedId;
+    if (!matches) return { kind: 'unavailable', reason: `The bridge did not report the requested model '${routedId}'` };
+    return { ...state, targetModel: model };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 /**
  * 探一家 harness 的模型目录 —— **最多两趟**。
  *
@@ -531,25 +555,7 @@ export async function probeHarnessModelCatalog(
   const platformId = model && platformModelIdFromOption(model);
   const custom = customModelRefFromOption(model);
   const routedId = platformId || custom?.modelId;
-  if (model && routedId) {
-    const connection = custom ? (await (await import('./custom-models')).listCustomModels())
-      .find(entry => entry.id === custom.connectionId) : undefined;
-    if (custom && !connection) return { kind: 'unavailable', reason: 'The model connection is unavailable' };
-    const dir = await mkdtemp(join(tmpdir(), 'gugu-model-probe-route-'));
-    try {
-      const credentials = await resolveProbePlatformEnv(pluginId, dir, routedId, connection?.name);
-      if (credentials.skipReason) return { kind: 'unsupported' };
-      const state = await probeOnce(pluginId, leg, credentials, undefined, onPreparation);
-      if (state.kind !== 'ready') return state;
-      const matches = connection
-        ? state.selected === `${connection.name}\\${routedId}`
-        : state.selected && platformModelIdFromRuntimeOption(state.selected, [routedId]) === routedId;
-      if (!matches) return { kind: 'unavailable', reason: `The bridge did not report the requested model '${routedId}'` };
-      return { ...state, targetModel: model };
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  }
+  if (model && routedId) return probeRoutedModelCatalog(pluginId, leg, model, routedId, custom?.connectionId, onPreparation);
   const first = await probeOnce(pluginId, leg, null, model, onPreparation, connectionId);
   // The placeholder pass exists only to read the levels. A harness that already listed them signed out (Claude's
   // bridge answers `session/new` with every level, gugu-dev#1859) has nothing left for it: ❌ a second cold start.
