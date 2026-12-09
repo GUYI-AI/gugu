@@ -225,11 +225,14 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
       onClose={() => setExpressionScope(null)}
       onEmoji={emoji => { editorApiRef.current?.insertText(emoji, 'selection'); resumeDraft() }}
       onSticker={async (id, signal) => {
-        if (liveScope.current !== scope || signal.aborted || !delivery) return false
-        if (!props.onSendSticker) throw new Error('sticker-delivery-unavailable')
+        if (liveScope.current !== scope || signal.aborted || !delivery || !shelfOwner || !props.onSendAttachments) return false
         await props.beforeSend?.()
         if (liveScope.current !== scope || signal.aborted) return false
-        await props.onSendSticker(id, { toUserIds: delivery.toUserIds, isWhisper: delivery.isWhisper, replyToMessageId: quoteContent?.messageId }, signal)
+        const { stageStickerFile } = await import('@/lib/stickers/stickerLibraryRepository')
+        const file = await stageStickerFile(shelfOwner, id, signal)
+        if (liveScope.current !== scope || signal.aborted) return false
+        // Publish the authorized bytes as an ordinary image. Never share the personal library reference.
+        await props.onSendAttachments([file], { toUserIds: delivery.toUserIds, isWhisper: delivery.isWhisper, replyToMessageId: quoteContent?.messageId })
         if (liveScope.current === scope) resumeDraft()
         return true
       }} />

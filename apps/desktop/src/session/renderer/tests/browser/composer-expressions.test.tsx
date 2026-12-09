@@ -10,9 +10,9 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
-const { personalPage, picked } = vi.hoisted(() => ({ personalPage: vi.fn(), picked: vi.fn() }))
+const { personalPage, picked, stage } = vi.hoisted(() => ({ personalPage: vi.fn(), picked: vi.fn(), stage: vi.fn() }))
 vi.mock('@/lib/stickers/stickerLibraryRepository', async original => ({
-  ...await original<object>(), listStickerPage: personalPage, markStickerPicked: picked,
+  ...await original<object>(), listStickerPage: personalPage, markStickerPicked: picked, stageStickerFile: stage,
 }))
 
 let root: Root
@@ -38,6 +38,7 @@ beforeEach(async () => {
   const c = new OffscreenCanvas(96, 96); c.getContext('2d')!.fillRect(0, 0, 96, 96)
   const thumb = await c.convertToBlob()
   personalPage.mockImplementation(async (_owner, f) => ({ items: f.view === 'recent' ? [] : [{ id: 'controlled-sticker', name: 'Party cat', tags: [], thumbnail: thumb }], next: null }))
+  stage.mockResolvedValue(new File([thumb], "Party cat.png", { type: "image/png" }))
   picked.mockResolvedValue(undefined)
   vi.clearAllMocks()
 })
@@ -61,17 +62,37 @@ it('inserts a searched emoji at the caret; only submitting the draft sends it', 
 })
 
 it('sends the saved image on first click without sending, clearing or attaching the existing text draft', async () => {
-  const direct = vi.fn(async () => {})
   mount({ chatId: 'sticker-one-tap', currentUserId: 'owner', isGroupChat: true, onSendAttachments: attach,
-    personalStickerShelf: true, onSendSticker: direct, whisperTarget: { userId: 'peer', displayName: 'Peer' } })
+    personalStickerShelf: true, whisperTarget: { userId: 'peer', displayName: 'Peer' } })
   await editor().fill('For you'); await trigger().click()
   await until('two tabs', () => dialog().getByRole('tab').elements().length === 2)
   expect(dialog().getByRole('tab').elements().map(x => x.textContent)).toEqual(['Stickers', 'Emoji'])
   await dialog().getByRole('button', { name: 'Send Party cat' }).click()
-  await until('sent the isolated sticker, not the draft', () => direct.mock.calls.length === 1 && !dialog().elements().length)
-  expect(direct).toHaveBeenCalledWith('controlled-sticker', expect.objectContaining({ isWhisper: true, toUserIds: ['peer'] }), expect.any(AbortSignal))
+  await until('sent the isolated sticker, not the draft', () => attach.mock.calls.length === 1 && !dialog().elements().length)
+  expect(stage).toHaveBeenCalledWith('owner', 'controlled-sticker', expect.any(AbortSignal))
+  expect(attach).toHaveBeenCalledWith([expect.objectContaining({name:'Party cat.png', type:'image/png'})], { isWhisper: true, toUserIds: ['peer'], replyToMessageId: undefined })
   expect(editor().element().textContent).toBe('For you')
-  expect(send).not.toHaveBeenCalled(); expect(attach).not.toHaveBeenCalled()
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('sends one ordinary public image with no gallery reference, caption or pending draft text', async () => {
+  mount({ chatId: 'public-group', isGroupChat: true, currentUserId: 'owner', personalStickerShelf: true, onSendAttachments: attach })
+  await editor().fill('not part of this message'); await trigger().click()
+  await dialog().getByRole('button', { name: 'Send Party cat' }).click()
+  await until('one normal image', () => attach.mock.calls.length === 1 && !dialog().elements().length)
+  const [files, options] = attach.mock.calls[0]!
+  expect(files).toHaveLength(1); expect(files[0]).toBeInstanceOf(File); expect(files[0]!.type).toBe('image/png')
+  expect(options).toEqual({ isWhisper: false, toUserIds: [], replyToMessageId: undefined })
+  expect(editor().element().textContent).toBe('not part of this message')
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('does not enqueue a group file when reading the selected sticker is refused', async () => {
+  stage.mockRejectedValueOnce(new Error('permission denied'))
+  mount({ chatId: 'denied-group', isGroupChat: true, currentUserId: 'owner', personalStickerShelf: true, onSendAttachments: attach })
+  await trigger().click(); await dialog().getByRole('button', { name: 'Send Party cat' }).click()
+  await expect.element(dialog().getByRole('alert')).toBeVisible()
+  expect(attach).not.toHaveBeenCalled(); expect(picked).not.toHaveBeenCalled()
 })
 
 it('closes on escape and when an open composer changes destination or becomes disabled', async () => {
@@ -107,14 +128,14 @@ it('drops a private shelf on account change and never offers it without a signed
 it.each(['whisper', 'thread'] as const)('does not deliver if %s changes during readiness', async change => {
   let resume!: () => void
   const gate = new Promise<void>(r => { resume = r })
-  const beforeSend = vi.fn(() => gate), direct = vi.fn(async () => {})
-  const opts = { chatId: 'same', isGroupChat: true, currentUserId: 'owner', personalStickerShelf: true, beforeSend, onSendSticker: direct, onSendAttachments: attach }
+  const beforeSend = vi.fn(() => gate)
+  const opts = { chatId: 'same', isGroupChat: true, currentUserId: 'owner', personalStickerShelf: true, beforeSend, onSendAttachments: attach }
   mount(opts); await trigger().click(); await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await until('waiting on conversation readiness', () => !!beforeSend.mock.calls.length)
   mount({ ...opts, ...(change === 'thread' ? { threadRootId: 'next' } : { whisperTarget: { userId: 'new-peer', displayName: 'New' } }) })
   await until('previous picker gone', () => !dialog().elements().length); resume()
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-  expect(direct).not.toHaveBeenCalled(); expect(attach).not.toHaveBeenCalled()
+  expect(attach).not.toHaveBeenCalled()
 })
 
 it('opens from the phone attachment panel without adding a permanent toolbar button, and respects native back', async () => {

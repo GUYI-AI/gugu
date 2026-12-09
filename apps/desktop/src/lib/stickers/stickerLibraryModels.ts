@@ -26,12 +26,12 @@ export type StickerOverview = {
 export type StickerMutationResult = 'ok' | 'conflict' | 'invalid' | 'missing' | 'full' | 'nameTaken'
 export type StickerUploadResult = { id: string; status: 'imported' | 'duplicate' | 'full' | 'invalid'; existingId?: string }
 
-export type StickerLibraryFault = 'revoked' | 'offline' | 'requiresMigration' | 'invalidResponse' | 'uncertain' | 'gone' | 'sourceChanged' | 'deliveryUnavailable'
+export type StickerLibraryFault = 'revoked' | 'offline' | 'requiresMigration' | 'invalidResponse' | 'uncertain' | 'gone' | 'sourceChanged'
 export class StickerLibraryError extends Error {
   constructor(readonly code: StickerLibraryFault) { super(code) }
 }
 export function stickerLibraryFault(error: unknown): StickerLibraryFault {
-  return error instanceof StickerLibraryError ? error.code : error instanceof Error && error.message === 'sticker-delivery-unavailable' ? 'deliveryUnavailable' : 'offline'
+  return error instanceof StickerLibraryError ? error.code : 'offline'
 }
 
 export function trimmedStickerLabel(value: string, limit = 64): string {

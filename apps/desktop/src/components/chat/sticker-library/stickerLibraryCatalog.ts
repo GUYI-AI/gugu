@@ -38,7 +38,6 @@ const english = {
     pixels: 'Image exceeds the pixel limit', unknown: 'Upload not confirmed', notFound: 'Still unconfirmed; no receipt found. Not retried.',
   },
   faults: {
-    deliveryUnavailable: 'Sticker messages aren’t available on this server. Nothing was sent.',
     revoked: 'Your current account cannot access this library. Check your sign-in.',
     offline: 'Could not reach your library. No new changes have been confirmed.',
     requiresMigration: 'This server needs the sticker-library migration. Your existing files have not been changed.',
@@ -91,7 +90,6 @@ const chinese = {
     pixels: '图片超过像素限制', unknown: '上传结果未确认', notFound: '仍未确认；没有找到上传回执，未重新上传',
   },
   faults: {
-    deliveryUnavailable: '此服务器尚不支持独立表情包消息，未发送。',
     revoked: '当前账号无权访问图库，请检查登录状态。',
     offline: '无法连接图库，未确认任何新变化。',
     requiresMigration: '服务器需要安装图库迁移。已有文件未发生更改。',
