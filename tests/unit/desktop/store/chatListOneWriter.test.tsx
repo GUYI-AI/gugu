@@ -163,7 +163,7 @@ describe('the list has one writer', () => {
   // The projection's rows hold server values only; my patches live in the list. So no surface, badge or notification may
   // read a row from the projection: its rows reach them only through a publication (merged with my patches there).
   it('the projection\'s rows reach every reader only through a publication', () => {
-    const readers = files.flatMap(path => readFileSync(path, 'utf8').split('\n').flatMap((line, index) =>
+    const readers = files.flatMap(path => readFileSync(path, 'utf8').split('\n').flatMap((line) =>
       /\bowner\.current\(\)|\bprojection\.current\(\)/.test(line) ? [`${path.slice(root.length + 1)}:${line.trim()}`] : []))
     expect(readers).toEqual(['store/chatListProjection.ts:?? binding.owner.current()'])
     const source = readFileSync(join(root, 'store/chatListProjection.ts'), 'utf8')

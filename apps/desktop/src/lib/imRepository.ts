@@ -453,6 +453,22 @@ function writeChatRowChanges(repository: AccountImRepository, transaction: ImRep
   }
 }
 
+/**
+ * Drop the stored seats of the `dropped` rooms.
+ * @@@roster-upgrade — the first publication of an open repository (`sweep`) also drops what an older client's second
+ * roster writer left: seats of a room with no row in my list (a topic roster it stored) and removed-agent tombstones (no
+ * roster cell has them). What remains is a stored roster of a room in my list, rewritten when its cell is read.
+ */
+function dropSeats(repository: AccountImRepository, transaction: ImRepositoryTransaction, changes: ChatRowChanges, dropped: ReadonlySet<string>, sweep: boolean): void {
+  const listed = sweep ? new Set(imSelectors.chatRowsById(repository.snapshot()).keys()) : null
+  if (listed) { for (const id of changes.deleted) listed.delete(id); for (const chat of changes.changed) listed.add(chat.id) }
+  if (dropped.size > 0 || listed) for (const row of repository.snapshot().membership) {
+    if (dropped.has(row.chatId) || (listed && (!listed.has(row.chatId) || row.value.account_status === 'removed'))) {
+      transaction.delete('membership', [repository.accountId, row.chatId, row.identityId])
+    }
+  }
+}
+
 /** Publish the conversation list with the identities it needs, and the rosters that changed, as one snapshot. */
 export async function replaceChatRowsAndIdentities(
   repository: AccountImRepository,
@@ -474,18 +490,8 @@ export async function replaceChatRowsAndIdentities(
     for (const identity of people) transaction.putIdentity(identity)
     // A room's seats are its roster's: rewritten when the roster changed, dropped with the room's row.
     const changedRosters = [...rosters?.() ?? []].filter(([chatId, roster]) => stored.get(chatId) !== roster)
-    const dropped = new Set([...changes.deleted, ...changedRosters.map(([chatId]) => chatId)])
-    // @@@roster-upgrade — the first publication of an open repository also drops what an older client's second roster
-    // writer left: seats of a room with no row in my list (a topic roster it stored) and removed-agent tombstones (no
-    // roster cell has them). What remains is a stored roster of a room in my list, rewritten when its cell is read.
     const sweep = rosters !== undefined && !sweptRosters.has(repository)
-    const listed = sweep ? new Set(imSelectors.chatRowsById(repository.snapshot()).keys()) : null
-    if (listed) { for (const id of changes.deleted) listed.delete(id); for (const chat of changes.changed) listed.add(chat.id) }
-    if (dropped.size > 0 || listed) for (const row of repository.snapshot().membership) {
-      if (dropped.has(row.chatId) || (listed && (!listed.has(row.chatId) || row.value.account_status === 'removed'))) {
-        transaction.delete('membership', [repository.accountId, row.chatId, row.identityId])
-      }
-    }
+    dropSeats(repository, transaction, changes, new Set([...changes.deleted, ...changedRosters.map(([chatId]) => chatId)]), sweep)
     if (sweep) sweptRosters.add(repository)
     for (const [chatId, roster] of changedRosters) {
       for (const seat of roster.seats) transaction.putMembership(chatId, seat.user_id, { role: seat.role, type: seat.type, account_status: null, listen_mode: seat.listen_mode })

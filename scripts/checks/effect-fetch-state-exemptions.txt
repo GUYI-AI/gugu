@@ -57,7 +57,6 @@ session/renderer/lib/codemirror/diff-editor.tsx: effect-flow(render) - mounts th
 session/renderer/lib/components/github-device-flow-modal.tsx: effect-flow(command) - GitHub device-code sign-in (a flow: the code, its expiry and the poll for approval)
 session/renderer/lib/components/github-device-flow-modal.tsx: effect-flow(input) - keyboard shortcuts of the device-code dialog (copy the code, open the page); nothing is read
 session/renderer/lib/stores/use-agent-auth-status.ts: effect-flow(command) - asks the worker to probe each program's sign-in (it runs the CLI's status; the answer lands in the live agent list read above); state holds only this probe's own failures, which settle that row as unknown with its reason
-store/chat.tsx: effect-flow(event) - registers this account's revision listeners (the log channel itself, kept per §3)
 store/contacts.tsx: reading-default(paired) - the context pairs each list with its status (#2118: `contactsStatus`, `requestsStatus`, the join requests' `groupJoinRequestsError`): an empty list while it loads is never drawn as "none"
 store/contacts.tsx: reading-default(paired) - the context pairs each list with its status (#2118: `contactsStatus`, `requestsStatus`, the join requests' `groupJoinRequestsError`): an empty list while it loads is never drawn as "none"
 store/contacts.tsx: reading-default(paired) - the context pairs each list with its status (#2118: `contactsStatus`, `requestsStatus`, the join requests' `groupJoinRequestsError`): an empty list while it loads is never drawn as "none"

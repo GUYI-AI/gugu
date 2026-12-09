@@ -210,14 +210,8 @@ export function compareStamp(left: string, right: string): number {
  */
 export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
   if (!current) return incoming
-  // @@@list-order — a read is the server's value at that moment, and reads of one key are serial: a newer read replaces
-  // an older one. The channel number only decides between an event and a read: a value from events as of a number the
-  // read has not reached stays; one the read has reached is replaced by it.
   const left = channelOrdered(current.value), right = channelOrdered(incoming.value)
-  if (left && right) {
-    if (right.origin === 'read') return left.origin === 'read' || right.order >= left.order ? incoming : current
-    return right.order > left.order ? incoming : current
-  }
+  if (left && right) return lineReplaces(left, right) ? incoming : current
   // @@@roster-cell — a roster is ordered by its own version (a re-read on a head `roster` event lands at the same cursor);
   // a read that did not answer the room (not mine any more) replaces it.
   if (isRoster(current.value) && (incoming.value === null || isRoster(incoming.value))) return joinRoster(current, incoming)
@@ -229,8 +223,18 @@ export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
   }
   // A my_list read that found no row (no longer in my list) is newer than the line it finds, and a line read after it
   // is newer than that nothing.
-  if ((left && incoming.value === null) || (right?.origin === 'read' && current.value === null && !channelOrdered(current.value))) return incoming
+  if ((left && incoming.value === null) || (right?.origin === 'read' && current.value === null)) return incoming
   return compareStamp(incoming.stamp, current.stamp) > 0 ? incoming : current
+}
+
+/**
+ * @@@list-order — a read is the server's value at that moment, and reads of one key are serial: a newer read replaces
+ * an older one. The channel number only decides between an event and a read: a value from events as of a number the
+ * read has not reached stays; one the read has reached is replaced by it.
+ */
+function lineReplaces(current: ChannelOrder, incoming: ChannelOrder): boolean {
+  if (incoming.origin === 'read') return current.origin === 'read' || incoming.order >= current.order
+  return incoming.order > current.order
 }
 
 function joinRoster(current: Cell, incoming: Cell): Cell {
@@ -251,7 +255,9 @@ function isRoster(value: EntityValue | null): value is RosterValue {
   return !!value && typeof value === 'object' && Array.isArray((value as { seats?: unknown }).seats)
 }
 
-function channelOrdered(value: EntityValue | null): { order: number; origin: 'read' | 'event' } | null {
+type ChannelOrder = { order: number; origin: 'read' | 'event' }
+
+function channelOrdered(value: EntityValue | null): ChannelOrder | null {
   if (!value || typeof value !== 'object') return null
   const { order, origin } = value as { order?: unknown; origin?: unknown }
   return typeof order === 'number' && (origin === 'read' || origin === 'event') ? { order, origin } : null

@@ -23,10 +23,11 @@ export const REST_NETWORK_TIMEOUT_MS = 30_000
 // teardown 期对 chat_members/identity.users 的 REST 401 burst)。新登录换新 signal,新 generation 不受影响。
 // 唯一豁免:/auth/v1(GoTrue)。auth 面是边界自身的控制通道——登出 POST 发生在边界形成之后,重新登录
 // 发生在下一个 generation 建立之前,二者都必须跨代可达;数据面(/rest/v1、/storage/v1)才受边界约束。
+const requestUrl = (input: RequestInfo | URL): string => typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+
 function requestPath(input: RequestInfo | URL): string {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   try {
-    return new URL(url).pathname
+    return new URL(requestUrl(input)).pathname
   } catch {
     return ''
   }
@@ -152,7 +153,7 @@ async function waitForRecovery(recovery: Promise<string | null>, signals: AbortS
 export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch,
   dispatch: 'normal' | 'once' = 'normal'): Promise<Response> {
   const path = requestPath(input)
-  noteRead(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, init?.method ?? 'GET', init?.signal)
+  noteRead(requestUrl(input), init?.method ?? 'GET', init?.signal)
   if (path.startsWith('/auth/v1/')) {
     const timeout = AbortSignal.timeout(AUTH_NETWORK_TIMEOUT_MS)
     return observeLoginOtpFetch(input, init, () =>

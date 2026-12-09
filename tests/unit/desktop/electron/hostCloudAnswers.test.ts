@@ -61,7 +61,8 @@ it('the retired-assistant binding read is a main-process client like the rest: i
 it('no main-process file builds a cloud client of its own outside the factory', async () => {
   const { readdirSync, readFileSync, statSync } = await import('node:fs')
   const { join, relative } = await import('node:path')
-  const root = new URL('../../../../apps/desktop/electron/', import.meta.url).pathname
+  const { fileURLToPath } = await import('node:url')
+  const root = fileURLToPath(new URL('../../../../apps/desktop/electron/', import.meta.url))
   const own: string[] = []
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
