@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
-import { WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
+import { SIDEBAR_MIN_WIDTH_PX, SIDEBAR_RAIL_PX, WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from '@renderer/features/sidebar/sidebar-one-list-chrome';
 import { SidebarConversationFilters } from '@renderer/features/sidebar/sidebar-conversation-filters';
 import { useSidebarFilters } from '@/lib/sidebarChatsBridge';
@@ -176,4 +176,32 @@ it('opens the Messages menu and restores its default label when all filters are 
   await expect.element(messages).toBeVisible();
   await messages.getByText(/^(Messages|消息)$/).click();
   await expect.element(option(/Unread|未读/)).toBeVisible();
+});
+
+it('never paints the filter chips while their row is shorter than its intrinsic height', async () => {
+  harness = createReactHarness();
+  let layout!: ReturnType<typeof useWorkspaceLayoutContext>;
+  function Probe() {
+    layout = useWorkspaceLayoutContext();
+    return null;
+  }
+  await harness.render(
+    <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
+      <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
+        <WorkspaceLayout leftSidebar={<SidebarConversationFilters />} mainContent={<Probe />} />
+      </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
+    </div>
+  );
+  const filters = harness.container.querySelector<HTMLElement>('[data-sidebar-filters]')!;
+  const controls = filters.firstElementChild!.firstElementChild!;
+  const clippedWhileVisible: number[] = [];
+  const frames = [0, 0.001, 0.499, 0.5, 0.501, ...Array.from({ length: 101 }, (_, index) => index / 100), 0.999, 1].sort((a, b) => a - b);
+  for (const progress of [...frames, ...frames.toReversed()]) {
+    layout.dragLeftEdge(SIDEBAR_RAIL_PX + progress * (SIDEBAR_MIN_WIDTH_PX - SIDEBAR_RAIL_PX), SIDEBAR_MIN_WIDTH_PX);
+    const rowHeight = filters.getBoundingClientRect().height;
+    const fullHeight = controls.getBoundingClientRect().height;
+    const opacity = Number(getComputedStyle(filters).opacity);
+    if (rowHeight < fullHeight - 0.1 && opacity > 0) clippedWhileVisible.push(progress);
+  }
+  expect(clippedWhileVisible).toEqual([]);
 });
