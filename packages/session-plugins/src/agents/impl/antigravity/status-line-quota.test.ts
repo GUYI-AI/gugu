@@ -93,7 +93,10 @@ describe.skipIf(process.platform === 'win32')('Antigravity quota comes from agyâ
     });
     // A keystroke would answer agy's trust question or sign-in menu.
     expect(ctx.fs.read).not.toHaveBeenCalled();
-    expect(ctx.exec).not.toHaveBeenCalled();
+    // No one-shot agy run; on macOS only the keychain item's metadata is asked (the account generation), never its secret.
+    for (const [command, args] of vi.mocked(ctx.exec).mock.calls) {
+      expect([command, args]).toEqual(['/usr/bin/security', ['find-generic-password', '-s', 'gemini', '-a', 'antigravity']]);
+    }
     const run = JSON.parse(await readFile(log, 'utf8'));
     // Interactive, on a probe copy of the account root with no MCP servers; the settings are for that run only.
     expect(run).toMatchObject({ tty: true, mcp: '{"mcpServers":{}}\n' });
