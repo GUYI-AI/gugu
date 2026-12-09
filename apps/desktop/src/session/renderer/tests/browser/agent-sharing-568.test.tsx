@@ -37,4 +37,14 @@ for (const mobile of [false, true]) it(`shares the agent's contact short link on
   expect(h.container.querySelector('[data-testid="agent-share-link"]')!.textContent).toBe('https://gugu.nextmind.space/j/?5551234')
   const copy = h.container.querySelector('[data-testid="agent-share-link"] + button')!
   expect(getComputedStyle(copy).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+  // The same switch turns sharing off again (the contacts card's 「设为非公开」 action), and failures are shown.
+  setAgentPublic.mockRejectedValueOnce(new Error('set_agent_public denied'))
+  await page.getByRole('button', { name: '关闭对外分享', exact: true }).click()
+  expect(setAgentPublic).toHaveBeenLastCalledWith('a1', false)
+  await until('the failure is shown', () => h.container.querySelector('[role="alert"]')?.textContent === 'set_agent_public denied')
+  // Once the store holds the agent as private again, the panel offers to turn it on and no longer shows the link.
+  await renderWithAppProviders(h, <AgentSharePane agent={minted} />, { auth: { id: 'u1' }, contacts: { contacts: [{ ...minted, agent_public: false }], setAgentPublic } })
+  await page.getByRole('button', { name: '对外分享', exact: true }).click()
+  await until('the panel offers to enable again', () => !h.container.querySelector('[data-testid="agent-share-link"]'))
+  expect(page.getByRole('button', { name: '开启对外分享', exact: true }).element()).toBeTruthy()
 })
