@@ -2,8 +2,9 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 
 export type AgentRequestState = 'available' | 'requesting' | 'requested' | 'joined'
 
-export function commonGroupForAgent(agentId: string, groups: ContactGroupChat[]): ContactGroupChat | null {
-  return groups.find((group) => group.member_user_ids?.includes(agentId)) ?? null
+/** A group of mine whose roster cell seats the agent (@@@roster-cell). */
+export function commonGroupForAgent(agentId: string, groups: ContactGroupChat[], rosterIds: Readonly<Record<string, readonly string[]>>): ContactGroupChat | null {
+  return groups.find((group) => rosterIds[group.id]?.includes(agentId)) ?? null
 }
 
 export function requestStateForAgent({

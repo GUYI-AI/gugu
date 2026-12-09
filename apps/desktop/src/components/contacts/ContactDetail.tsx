@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import '../../i18n/registerAgentsCatalog'
 import { commitManualAgentDesiredStatus } from '../../lib/manualAgentDesiredStatus'
 import { rendererLogger } from '../../lib/log'
+import { useChatStore } from '../../store/chatContext'
 import { useContactsStore } from '../../store/contactsContext'
 import { agentContactPresentation, useShownAgentContactStatus } from '../contactAgentTone'
 import { Pane, PaneHeader } from '../ui/Pane'
@@ -53,7 +54,8 @@ function CommonGroups({
 }) {
   // My groups whose roster holds the contact (@@@roster-cell): the same rows the contacts list draws.
   const { groupChats } = useContactsStore()
-  const groups = useMemo(() => groupChats.filter((group) => group.member_user_ids?.includes(contactId)), [groupChats, contactId])
+  const { rosterIds } = useChatStore('rosterIds')
+  const groups = useMemo(() => groupChats.filter((group) => rosterIds[group.id]?.includes(contactId)), [groupChats, rosterIds, contactId])
 
   return (
     <div className={detailBlockClass}>
@@ -366,7 +368,8 @@ export function ContactDetail({
   const shownName = useShownAgentName({ name: contact ? displayName(contact) : ct('panel.contactDetail'), createdAt: contact?.type === 'agent' ? contact.created_at ?? undefined : undefined })
 
   const { user } = useAuth()
-  const commonAgentGroup = contact?.type === 'agent' ? commonGroupForAgent(contact.id, groupChats) : null
+  const { rosterIds } = useChatStore('rosterIds')
+  const commonAgentGroup = contact?.type === 'agent' ? commonGroupForAgent(contact.id, groupChats, rosterIds) : null
   const agentRequestState = contact?.type === 'agent'
     ? requestStateForAgent({
         agent: contact,

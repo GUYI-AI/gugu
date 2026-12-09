@@ -102,7 +102,7 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
     })
   }
   const entryOf = new Map([...people, ...agents].map((entry) => [entry.contact.id, entry]))
-  const sections = partitionContactsByDevice(agents.map((entry) => entry.contact), [], devices, currentUserId).sections.filter((section) => section.agents.length > 0)
+  const sections = partitionContactsByDevice(agents.map((entry) => entry.contact), [], {}, devices, currentUserId).sections.filter((section) => section.agents.length > 0)
   const sectionOf = new Map(sections.flatMap((section) => section.agents.map((agent) => [agent.id, section] as const)))
   const isRecent = (entry: PickerEntry) => entry.lastAt > now - RECENT_WINDOW_MS
   const sources: PickerSource[] = [

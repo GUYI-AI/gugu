@@ -61,6 +61,7 @@ function sectionKeyFor(deviceId: string | null | undefined, devices: Device[]): 
 export function partitionContactsByDevice(
   agents: ContactUser[],
   groups: ContactGroupChat[],
+  rosterIds: Readonly<Record<string, readonly string[]>>,
   devices: Device[],
   currentUserId?: string | null,
 ): ContactsDevicePartition {
@@ -91,7 +92,7 @@ export function partitionContactsByDevice(
   const cloudGroups: ContactGroupChat[] = []
   for (const group of groups) {
     // 群的设备 = 群里我第一个 agent 成员的设备。
-    const member = (group.member_user_ids ?? []).find((id) => agentDevice.has(id))
+    const member = (rosterIds[group.id] ?? []).find((id) => agentDevice.has(id))
     if (member === undefined) {
       cloudGroups.push(group)
       continue

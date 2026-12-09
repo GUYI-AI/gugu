@@ -35,7 +35,7 @@ async function render({ mobile = false, groupChats = chats, onOpenGroupChat = vi
   const node = createElement(DevicesContext.Provider, { value: { devices: [device], loading: false, error: null, refresh: async () => {}, rename: async () => {}, remove: async () => {}, listBoundAgents: async () => [] } }, createNode(ContactsPanel, { mobile, onOpenGroupChat }))
   await renderWithAppProviders(harness, node, { shellTab: 'contacts',
     auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
-    contacts: { contacts: [], groupChats: groupChats.map((c) => ({ id: c.id, kind: 'group' as const, name: c.name, avatar_url: null, member_count: rosters[c.id].length, is_muted: false, member_user_ids: rosters[c.id] })) },
+    contacts: { contacts: [], groupChats: groupChats.map((c) => ({ id: c.id, kind: 'group' as const, name: c.name, avatar_url: null, member_count: rosters[c.id].length, is_muted: false })) },
     chat: { chats: groupChats, rosterIds: rosters, identitiesById: Object.fromEntries(identities.map((i) => [i.id, i])) },
   })
   if (mobile) {

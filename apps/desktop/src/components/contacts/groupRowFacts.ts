@@ -23,13 +23,13 @@ export type GroupRowFacts = {
 }
 
 export function useGroupRowFacts(): (group: ContactGroupChat) => GroupRowFacts {
-  const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
+  const { chats, identitiesById, rosterIds } = useChatStore('chats', 'identitiesById', 'rosterIds')
   const chatById = useMemo(() => new Map(chats.map((chat) => [chat.id, chat])), [chats])
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
   return useCallback((group) => {
     const chat = chatById.get(group.id)
     const calls = lineCalls.get(group.id) ?? 0
-    const known = (group.member_user_ids ?? []).flatMap((id) => identitiesById[id] ?? [])
+    const known = (rosterIds[group.id] ?? []).flatMap((id) => identitiesById[id] ?? [])
     const humans = known.filter((identity) => identity.type !== 'agent')
     const agents = known.filter((identity) => identity.type === 'agent')
     return {
@@ -40,7 +40,7 @@ export function useGroupRowFacts(): (group: ContactGroupChat) => GroupRowFacts {
       humans: humans.length,
       agents: agents.length,
     }
-  }, [chatById, lineCalls, identitiesById])
+  }, [chatById, lineCalls, identitiesById, rosterIds])
 }
 
 /** 置顶在前,其余按最近一次动静排(会话列表同一个键,chatActivityAt @@@2264)。 */

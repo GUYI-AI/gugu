@@ -524,7 +524,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   } = useContactsStore()
   const { user } = useAuth()
   const { toast } = useToast()
-  const { pinChat, setChatNotificationLevel, leaveGroup, refreshChats } = useChatStore('pinChat', 'setChatNotificationLevel', 'leaveGroup', 'refreshChats')
+  const { pinChat, setChatNotificationLevel, leaveGroup, refreshChats, rosterIds } = useChatStore('pinChat', 'setChatNotificationLevel', 'leaveGroup', 'refreshChats', 'rosterIds')
   const chats = useStoreValueBy((store) => store.chats, (store) => store.chats.map((c) => [c.id, c.kind, c.peer_user_id, c.is_pinned, c.notification_level]))
   const [selectedNav, setSelectedNav] = useState<LeftSel>('contacts')
   const [mobilePane, setMobilePane] = useState<MobileContactsPane>('nav')
@@ -882,7 +882,7 @@ export const ContactsPanel = memo(function ContactsPanel({
       if (selectedSidebarContact) {
         const owned = isOwnedAgent(selectedSidebarContact, user?.id)
         if (selectedSidebarContact.type === 'agent') {
-          const commonGroup = commonGroupForAgent(selectedSidebarContact.id, groupChats)
+          const commonGroup = commonGroupForAgent(selectedSidebarContact.id, groupChats, rosterIds)
           const requestState = requestStateForAgent({
             agent: selectedSidebarContact,
             currentUserId: user?.id,

@@ -29,18 +29,21 @@ export function contactGroupChatsOf(chats: readonly ChatItem[], rosterIds: Reado
       is_muted: chat.is_muted === true,
       // @@@1694 当前用户在该群的角色——群行右键菜单角色化（owner→解散群聊 / member→退出群聊）。
       my_role: chat.my_role ?? null,
-      member_user_ids: [...rosterIds[chat.id] ?? []],
     }))
 }
 
-/** 群里别人的 agent(不是我的):身份就在投影带回来的那份里。按显示名码点排(compareByDisplayName)。 */
+/**
+ * 群里别人的 agent(不是我的):身份就在投影带回来的那份里。按显示名码点排(compareByDisplayName)。
+ * @@@roster-cell — who sits in a group is its roster cell (`rosterIds`), not a copy on the group row.
+ */
 export function sharedGroupAgentsOf(
   groups: readonly ContactGroupChat[],
+  rosterIds: Readonly<Record<string, readonly string[]>>,
   identitiesById: Readonly<Record<string, DisplayIdentity>>,
   userId: string | null,
 ): ContactUser[] {
   if (!userId) return []
-  const ids = new Set(groups.flatMap((group) => group.member_user_ids ?? []))
+  const ids = new Set(groups.flatMap((group) => rosterIds[group.id] ?? []))
   return [...ids]
     .flatMap((id) => {
       const identity = identitiesById[id]

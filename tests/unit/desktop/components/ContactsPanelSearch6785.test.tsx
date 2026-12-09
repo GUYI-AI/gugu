@@ -31,7 +31,7 @@ const people = [
   contact({ id: 'albot', display_name: 'Albot', type: 'agent', owner_user_id: 'owner-1', device_id: null }),
 ]
 const groups = [
-  { id: 'g1', kind: 'group' as const, name: 'Alpha Team', public_id: 208864, avatar_url: null, member_count: 2, is_muted: false, member_user_ids: ['owner-1', 'zs'] },
+  { id: 'g1', kind: 'group' as const, name: 'Alpha Team', public_id: 208864, avatar_url: null, member_count: 2, is_muted: false },
 ]
 
 async function render(options: { mobile?: boolean; contacts?: Parameters<typeof contactsStore>[0] } = {}) {
@@ -39,7 +39,7 @@ async function render(options: { mobile?: boolean; contacts?: Parameters<typeof 
   await renderWithAppProviders(harness, createNode(Fragment, null, createNode(KeyboardDispatcher, null), createNode(ContactsPanel, { mobile: options.mobile ?? false, onOpenGroupChat })), { shellTab: 'contacts',
     auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
     contacts: { contacts: people, groupChats: groups, ...options.contacts },
-    chat: { chats: [] },
+    chat: { chats: [], rosterIds: { g1: ['owner-1', 'zs'] } },
   })
   return { onOpenGroupChat }
 }
