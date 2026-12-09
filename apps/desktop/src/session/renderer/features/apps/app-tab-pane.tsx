@@ -9,7 +9,7 @@ import { log } from '@renderer/utils/logger';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
 import { appSurfaceStore } from './app-surface-store';
 import { AppTabToolbar } from './app-tab-toolbar';
-import { nativeAppSurfaceMetrics, observeNativeSurfaceOcclusion, pageCover } from './native-app-surface';
+import { nativeAppSurfaceMetrics, observeNativeSurfaceOcclusion } from './native-app-surface';
 import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
 
 /**
@@ -227,8 +227,7 @@ function useAppLayoutReports(
           // Collapsed to nothing, or the window is not being shown at all: either
           // way the user is not looking at this surface.
           ...nativeAppSurfaceMetrics(webviewRef.current ?? container, container,
-            shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0, width, height,
-            undefined, undefined, pageCover(getComputedStyle(container))),
+            shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0, width, height),
         })
         .catch((error: unknown) => {
           log.warn('Failed to report extension surface layout:', error);

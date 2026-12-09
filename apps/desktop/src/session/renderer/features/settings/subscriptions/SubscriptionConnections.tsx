@@ -1,4 +1,5 @@
 import { SubscriptionModelRows } from '@/components/settings/SubscriptionModelRows'
+import { signInAccount } from '@/components/settings/sign-in-accounts'
 import { metadataSeparator } from '@/i18n/format'
 import { Unknown } from '@/components/ui/Unknown';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
@@ -43,6 +44,7 @@ import { LinkSignIn } from '../agents-page/AgentSignInModal'
 import { SubscriptionAuthPanel } from '../agents-page/SignInLinkBody'
 import { dropIfNeverSignedIn } from './drop-unsigned-connection'
 import { rendererLogger } from '@/lib/log'
+import { notify } from '@/lib/notices'
 import { refreshFailure, refreshTag } from '@/lib/replica'
 import type { SubscriptionUsageWindow } from '@gugu/session-core/agents/plugins'
 import {
@@ -258,6 +260,21 @@ export function SubscriptionConnections({
   const select = (id: string) => {
     if (form) action.mutate({ kind: 'select', id })
   }
+  // The CLI's own sign-in is removed like any account where its CLI can sign out; removing it signs the terminal out too.
+  const signOut = method?.kind === 'cli-login' && !!method.logoutArgs
+  const removable = (connection: HarnessConnection) => connection.kind !== 'native' || signOut
+  const confirm = useSurfaceModal('confirmActionModal')
+  const remove = ({ id, kind }: HarnessConnection) => {
+    if (kind !== 'native') return action.mutate({ kind: 'remove', id })
+    // Codex reads the terminal's own CODEX_HOME; Claude Code's sign-in here is Gugu's own config root, apart from ~/.claude.
+    const terminal = agent.id === 'codex'
+    confirm({
+      title: translate(terminal ? 'subscriptions.connections.removeTerminalTitle' : 'subscriptions.connections.removeOwnCopyTitle', { agent: agent.name }),
+      description: translate(terminal ? 'subscriptions.connections.removeTerminalBody' : 'subscriptions.connections.removeOwnCopyBody', { agent: agent.name }),
+      confirmLabel: translate('customModels.remove'),
+      onSuccess: () => action.mutate({ kind: 'remove', id }),
+    })
+  }
   const { busy, closeUnsupported, closing, failure, tone } = switchFeedback(action, agent, translate)
   const [progress, setProgress] = useState<{ closed: number; total: number } | null>(null)
   useEffect(() => {
@@ -339,6 +356,12 @@ export function SubscriptionConnections({
   })
   const signIn = (connectionId: string, fresh = false, adoptWhenSignedIn = false) => {
     if (!method || !canSignIn) return
+    // The CLI's own login belongs to its terminal (the host refuses to sign it in here): signing in means adding an account.
+    if (connectionId === 'native') {
+      setOpen(false)
+      setAdding(true)
+      return
+    }
     if (agent.id === 'codex' && !fresh && connectionId !== 'native') {
       reauthenticateCodex.mutate(connectionId, {
         onSuccess: (attempt) => signIn(attempt, true),
@@ -430,7 +453,7 @@ export function SubscriptionConnections({
   const current = listed?.find((c) => c.current)
   const currentDetails = useConnectionDetails(machine, agent.id, current?.id)
   const currentStatus = currentDetails.state === 'value' ? currentDetails.value.status : undefined
-  const currentSignIn = canSignIn && current && canSignInAccount(currentStatus) && (
+  const currentSignIn = canSignIn && current && current.id !== 'native' && canSignInAccount(currentStatus) && (
     <Button
       size="xs"
       variant="outline"
@@ -449,8 +472,8 @@ export function SubscriptionConnections({
         agent={agent}
         machine={machine}
         busy={action.isPending}
-        onSignIn={canSignIn ? () => signIn(connection.id) : undefined}
-        onRemove={() => action.mutate({ kind: 'remove', id: connection.id })}
+        onSignIn={canSignIn && connection.id !== 'native' ? () => signIn(connection.id) : undefined}
+        onRemove={removable(connection) ? () => remove(connection) : undefined}
       />
     ))
   const renderPicker = () => (
@@ -520,7 +543,7 @@ export function SubscriptionConnections({
   )
   const modelReadError = connectionsError || nativeError
   const renderRows = () => modelRows ? <SubscriptionModelRows notice={switchLine ?? undefined} agent={agent} machine={machine} connections={planRows} busy={action.isPending || rename.isPending}
-        onSignIn={id => signIn(id)} onRemove={id => action.mutate({ kind: 'remove', id })} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
+        onSignIn={id => signIn(id)} onRemove={remove} removable={removable} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
         onRetry={refresh} error={rename.error ? translate('mcpLibrary.saveFailed') : modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? (
           <ModelPlanSignIn agent={agent} remote={signInRemote(machine, host)} methodId={canSignIn ? method?.id : undefined}
             queue={modelAccount.queue} onClose={modelAccount.onClose} started={modelAccount.started} onBack={modelAccount.onBack}
@@ -540,6 +563,11 @@ export function SubscriptionConnections({
                   if (!status.success) throw new ConnectionActionError(status.error)
                   if (status.data.kind !== 'authenticated') throw new Error('The subscription sign-in was not confirmed')
                   await stop().catch(error => rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'confirmed login did not stop'))
+                  // The same account as the CLI's own login is merged into that row: say so, or the sign-in looks lost.
+                  const nativeStatus = native.state === 'value' ? native.value.status : undefined
+                  if (status.data.account && nativeStatus?.kind === 'authenticated' && nativeStatus.account === status.data.account) {
+                    notify({ tier: 'info', title: translate('subscriptions.connections.mergedIntoExisting', { product: signInAccount(agent.id).product }) })
+                  }
                   refresh()
                   if (nothingCurrent) adopt(id)
                   else if (agent.id === 'codex') void forceRefreshHarnessModelCatalog(agent.id, 'acp', machine)
@@ -647,7 +675,7 @@ function ConnectionOption({
   agent: AgentPayload
   machine: string | null
   busy: boolean
-  onRemove: () => void
+  onRemove?: () => void
   onSignIn?: () => void
 }) {
   const { translate } = useSessionMessages()
@@ -689,7 +717,7 @@ function ConnectionOption({
           {signInLabel}
         </DropdownMenuItem>
       )}
-      {connection.kind !== 'native' && <DropdownMenuItem disabled={busy} variant="destructive" onClick={onRemove}>
+      {onRemove && <DropdownMenuItem disabled={busy} variant="destructive" onClick={onRemove}>
         {translate('subscriptions.connections.remove')}
       </DropdownMenuItem>}
     </>
@@ -729,8 +757,8 @@ function ConnectionOption({
       >
         {choiceContents()}
       </DropdownMenuRadioItem>
-      {/* 当前连接也能删(落回原生);「现有 CLI 配置」是 CLI 自己那一份，删不掉。 */}
-      {(connection.kind !== 'native' || canSignIn) &&
+      {/* 当前连接也能删(落回原生);CLI 自己那一份能删 = 它的 CLI 能登出。 */}
+      {(onRemove || canSignIn) &&
           <DropdownMenuSub>
             <DropdownMenuSubTrigger
               aria-label={translate('subscriptions.connections.options', { name })}

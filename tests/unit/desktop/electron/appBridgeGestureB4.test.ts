@@ -49,6 +49,7 @@ const gestureCalls: Record<string, () => Promise<unknown>> = {
   filesDownload: () => host.appFiles.download({ ref: { chat: 'chat-1', name: 'a.md' } }),
   filesForward: () => host.appFiles.forward({ refs: [{ chat: 'chat-1', name: 'a.md' }] }),
   filesOpenIn: () => (host.appFiles as unknown as Record<string, (args: unknown) => Promise<unknown>>).openIn!({ ref: { workspace: 'session:s-1', id: 'a.md' }, app: 'finder' }),
+  filesOpenTerminal: () => (host.appFiles as unknown as Record<string, (args: unknown) => Promise<unknown>>).openTerminal!({ workspace: 'folder:d-1:/srv/p' }),
   showMessage: () => host.showMessage('msg-1'),
   showSession: () => host.showSession('s-1'),
   dispatch: () => host.dispatch('picked'),

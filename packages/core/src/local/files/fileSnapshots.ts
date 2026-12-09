@@ -208,7 +208,7 @@ const storeLog = coreLogger('file-store')
 
 // @@@file-sinks - a read in flight is staged in a private `read-*` directory under the temp root, owned by the one process
 // that made it and removed when its read is let go. A process killed outright cannot let go: a sink older than the running
-// process is such a leftover, which startup removes whatever its age (published `open-*` files keep their own lifetime).
+// process is such a leftover, which startup removes whatever its age (resumable chunk caches, `open-*`, keep their own lifetime).
 const FILE_SINK_PREFIX = 'read-'
 
 /** Removes the sinks of processes that are gone: every sink made before `startedAt`, this process's start. */
@@ -615,6 +615,12 @@ export async function recordFileOrigin(guguHome: string, sha256: string, path: s
   await mkdir(dirname(record), { recursive: true, mode: 0o700 })
   await writeFile(part, JSON.stringify({ path }), { mode: 0o600 }); await rename(part, record)
 }
+/** Where the origin of `sha256` was recorded, unchecked: whether it still holds those bytes is the reader's to ask. */
+export async function fileOriginPath(guguHome: string, sha256: string): Promise<string | null> {
+  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('Invalid stored file SHA-256')
+  const text = await readFile(await requireAgentFileAccess(originOf(guguHome, sha256)), 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error })
+  return text === null ? null : (JSON.parse(text) as { path: string }).path
+}
 /**
  * This machine's bytes of `sha256` and where they are: the store's copy, else the original it sent. `strict`: an original
  * that changed throws.
@@ -622,9 +628,8 @@ export async function recordFileOrigin(guguHome: string, sha256: string, path: s
 export async function localCopy(guguHome: string, sha256: string, strict = false): Promise<{ path: string; blob: Blob } | null> {
   const stored = await storedCopy(guguHome, sha256)
   if (stored) return stored
-  const text = await readFile(await requireAgentFileAccess(originOf(guguHome, sha256)), 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error })
-  if (text === null) return null
-  const { path } = JSON.parse(text) as { path: string }
+  const path = await fileOriginPath(guguHome, sha256)
+  if (path === null) return null
   // An original that cannot be opened any more (moved, deleted, no longer readable) holds no bytes here.
   // (openAsBlob throws a missing file at once, not through its promise.)
   const blob = await (async () => openAsBlob(await requireAgentFileAccess(path)))().catch(() => null)

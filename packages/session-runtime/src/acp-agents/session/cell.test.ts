@@ -1126,6 +1126,22 @@ describe('SessionCell prompts', () => {
     await first;
   });
 
+  it('carries the sizes the sender measured for its linked pictures on the person\'s message', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    let resolveFirst!: (value: { stopReason: 'end_turn' }) => void;
+    agent.prompt = vi.fn(() => new Promise<{ stopReason: 'end_turn' }>((resolve) => { resolveFirst = resolve; }));
+    const pictureSizes = { '83f78a54-dd2e-464e-a3f2-63830653f64c': { width: 1600, height: 1000 } };
+
+    const first = cell.prompt({ text: 'look\n\n[shot.png](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)', pictureSizes });
+    await flushDrains();
+
+    const person = cell.history().active?.items.find((item) => item.kind === 'message' && item.role === 'user') as { _meta?: Record<string, unknown> } | undefined;
+    expect(person?._meta).toMatchObject({ guguFilePictureSizes: pictureSizes });
+    resolveFirst({ stopReason: 'end_turn' });
+    await first;
+  });
+
   it('records each message\'s own origin (guguOrigin) on the first and the steered message, and no second owner flag', async () => {
     const agent = new FakeAcpAgent();
     agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'injected' });
@@ -1308,6 +1324,27 @@ describe('SessionCell prompts', () => {
     expect(cell.sessionState.lifecycle).toBe('ready');
     expect(cell.sessionState.lastStopReason).toBe('cancelled');
     expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
+  });
+
+  it('a cancel bound to a turn that already ended leaves the next turn running', async () => {
+    const { cell, agent } = makeCell();
+    const resolvers: ((value: { stopReason: string }) => void)[] = [];
+    agent.prompt = vi.fn().mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve); }));
+    const first = cell.prompt({ text: 'first' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const ended = cell.sessionState.activeTurnId!;
+    resolvers[0]!({ stopReason: 'end_turn' });
+    await first;
+    const second = cell.prompt({ text: 'second' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(cell.sessionState.activeTurnId).not.toBe(ended);
+    expect(await cell.cancel(ended)).toEqual({ success: true, data: { alreadyEnded: true } });
+    expect(agent.cancel).not.toHaveBeenCalled();
+    expect(cell.sessionState.lifecycle).toBe('working');
+    await cell.cancel(cell.sessionState.activeTurnId!);
+    resolvers[1]!({ stopReason: 'cancelled' });
+    await second;
+    expect(cell.sessionState.lastStopReason).toBe('cancelled');
   });
 
   it('records a cancel nobody asked for as a failure when the harness reports given-up turns that way (CodeBuddy)', async () => {

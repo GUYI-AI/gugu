@@ -44,6 +44,7 @@ import {
   isUnregistered,
   type SessionPageStore,
 } from './session-store';
+import { hasWorkspaceFailure } from './session-page-guards';
 import { terminalRegistry } from './terminal-registry';
 import { workspaceRegistry } from './workspace-registry';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -199,6 +200,9 @@ export class ProjectSessionsStore {
       // double-transition if the renderer-driven RPC already completed first.
       onMachineEvent(machine, sessionProvisionedChannel, ({ sessionId, projectId: evtProjectId, path, workspaceId }) => {
         if (evtProjectId !== this.projectId) return;
+        // A local retry gets its answer after the host has resumed the held start. The earlier mount event alone
+        // would open the transcript with the previous attempt's failed rows.
+        if (this._provisionPromises.has(sessionId) && hasWorkspaceFailure(this.sessions.get(sessionId))) return;
         void this._doHandleProvisioned(sessionId, path, workspaceId);
       }),
       // spec idle-reclaim:回收停的是会话**进程**,界面原样留着 —— 会话挂起成「没准备」,视图模型(页签、聊天那份
@@ -404,17 +408,23 @@ export class ProjectSessionsStore {
     // answers the creation (onOptimistic), and what the page reads then (its history, whether it runs) must go there.
     const machine = machineRegistry.machineOf(this.projectId);
     if (machine) machineRegistry.propose(machine, [id]);
-    runInAction(() => {
-      this.sessions.set(id, createUnregisteredSession(optimistic));
-      sessionRegistry.acquire(id, this.projectId, [optimistic]);
-      terminalRegistry.acquire(id, this.projectId);
-    });
+    // A chat its creator saw full is asked before anything is created (gugu-dev#2565), drawn rows included: nothing shows
+    // until it admits the agent, and then the host's session:created draws the row (acceptCreatedSession).
+    const drawn = !params.birthGroup?.seenFull;
+    if (drawn) {
+      runInAction(() => {
+        this.sessions.set(id, createUnregisteredSession(optimistic));
+        sessionRegistry.acquire(id, this.projectId, [optimistic]);
+        terminalRegistry.acquire(id, this.projectId);
+      });
+    }
 
     const pending = this._completeCreateSession(params, optimistic);
     this._provisionPromises.set(id, pending);
     try {
-      options?.onOptimistic?.();
+      if (drawn) options?.onOptimistic?.();
       await pending;
+      if (!drawn) options?.onOptimistic?.();
     } finally {
       if (this._provisionPromises.get(id) === pending) this._provisionPromises.delete(id);
     }

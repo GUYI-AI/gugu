@@ -22,6 +22,7 @@ import { chatViewOf, homeRoomOfContent, roomListsSession, roomOfEntry } from '@r
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import { dropShapeOf, hideDropHighlight, showDropHighlight, type DropShape } from '@renderer/lib/drop-highlight';
 import { raiseWindow } from './raise-aux-window';
+import { requestDocument } from './aux-layers';
 
 export { isScreenView };
 
@@ -227,6 +228,17 @@ export function raiseWindowOf(content: ScreenBlockContent): boolean {
   if (!windowed) return false;
   if (windowed.handle) raiseWindow(windowed.handle);
   return true;
+}
+
+/**
+ * The conversation the person is in: asked from a pop-out (aux-layers `requestDocument`), that window's; else the one
+ * focused on the main screen. Null when that is no conversation (a session, an App).
+ */
+export function focusedChat(): string | null {
+  const asked = requestDocument();
+  const windowed = asked === document ? undefined : [...auxWindows.windows.values()].find((window) => window.handle?.document === asked);
+  const content = windowed ? windowed.content : screenLayout.focusedBlockId ? screenLayout.blocks.get(screenLayout.focusedBlockId) : undefined;
+  return content?.kind === 'chat' ? content.chatId : null;
 }
 
 /** A click inside a pop-out changes that window; content already drawn elsewhere is raised there. */

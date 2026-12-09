@@ -88,10 +88,11 @@ describe('Markdown web links in a file tab and a chat', () => {
     expect(open).not.toHaveBeenCalled()
   })
 
-  it('keeps the dialect sanitizing file:// URLs', async () => {
+  // A file:// link keeps its address for the local file opener (render-verify #172: without it the link clicked to nothing).
+  it('keeps file:// URLs as links, never handed to the browser', async () => {
     await draw('[notes](file:///tmp/notes.md)')
-    expect(host.querySelector('a')?.getAttribute('href') ?? '').toBe('')
-    expect(open).not.toHaveBeenCalled()
+    expect(host.querySelector('a')?.getAttribute('href') ?? '').toBe('file:///tmp/notes.md')
+    expect(open).not.toHaveBeenCalledWith('browser', expect.anything(), expect.anything())
   })
 
   it.each(['mailto:reader@example.org', 'tel:+1234567'])('keeps the existing default application for %s', async href => {

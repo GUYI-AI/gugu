@@ -13,13 +13,14 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
-const control = vi.hoisted(() => ({ fiveHours: true, unavailable: false, reads: [] as string[] }))
+const control = vi.hoisted(() => ({ fiveHours: true, unavailable: false, monthOnly: false, reads: [] as string[] }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async () => ({
     readSubscriptionUsage: async ({ connectionId }: { connectionId: string }) => {
       control.reads.push(connectionId)
       return { success: true, data: control.unavailable
         ? { kind: 'unavailable', reason: 'not-signed-in', readAt: 1_790_000_000_000 }
+        : control.monthOnly ? { kind: 'windows', readAt: 1_790_000_000_000, windows: [{ windowMinutes: 43_200, usedPercent: 1 }] }
         : { kind: 'windows', readAt: 1_790_000_000_000, windows: [
           ...(control.fiveHours ? [{ windowMinutes: 300, usedPercent: 20, resetsAt: 1_790_003_600_000 }] : []),
           { windowMinutes: 10_080, usedPercent: 40, resetsAt: 1_790_086_400_000 },
@@ -32,7 +33,7 @@ let host: HTMLDivElement
 let root: Root
 beforeEach(async () => {
   queryClient.clear()
-  Object.assign(control, { fiveHours: true, unavailable: false, reads: [] })
+  Object.assign(control, { fiveHours: true, unavailable: false, monthOnly: false, reads: [] })
   await setLocalePreference('zh-CN')
   document.documentElement.dataset.theme = 'light'
   host = document.createElement('div')
@@ -69,6 +70,15 @@ it('shows real independent windows and their original update/reset times on hove
   const updated = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' }).format(1_790_000_000_000)
   expect(details.querySelector('.gg-model-quota-updated')?.textContent).toBe(`${updated} 更新`)
   expect(details.textContent).toContain('Test account')
+})
+
+it('draws a plan whose only window is 30 days (ChatGPT Free) instead of calling the reading a failure', async () => {
+  control.monthOnly = true
+  render(true, 'codex')
+  await until('the 30-day window is drawn', () => host.querySelectorAll('[role="meter"]').length === 1)
+  expect(host.querySelector('[role="meter"]')?.getAttribute('aria-label')).toBe('30 天')
+  expect(host.textContent).toContain('剩余 99%')
+  expect(host.querySelector('[data-testid="model-quota-failed"]')).toBeNull()
 })
 
 it('paints subscription details above the real Settings Sheet rather than only opening them in the DOM', async () => {

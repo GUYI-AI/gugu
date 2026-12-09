@@ -347,7 +347,7 @@ async function leadsWithHarnessCommand(providerId: string, text: string): Promis
 }
 
 type AcpAdmission = Awaited<ReturnType<typeof injectEmdashPromptDetached>>;
-type AcpTurnBeside = Pick<NonNullable<Parameters<typeof injectEmdashPromptDetached>[2]>, 'attachments' | 'annotations'>;
+type AcpTurnBeside = Pick<NonNullable<Parameters<typeof injectEmdashPromptDetached>[2]>, 'attachments' | 'annotations' | 'pictureSizes'>;
 
 async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow, steer: boolean): ReturnType<LegAdapter['dispatch']> {
   const delivery = pending.message.delivery;
@@ -355,6 +355,7 @@ async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending:
   const attachments: AcpTurnBeside = {
     ...(delivery?.attachments?.length ? { attachments: delivery.attachments } : {}),
     ...(delivery?.annotations?.length ? { annotations: delivery.annotations } : {}),
+    ...(delivery?.pictureSizes ? { pictureSizes: delivery.pictureSizes } : {}),
   };
   let sent: AcpAdmission;
   switch (pending.turn.kind) {

@@ -2,6 +2,7 @@ import { VoiceCallEntry } from '@renderer/features/sessions/voice-call/voice-cal
 import { useObserver } from 'mobx-react-lite'
 import { hostNow } from '@/lib/devices/hostClocks'
 import { AnnotationTray } from '@renderer/features/sessions/annotations/annotation-tray'
+import { refuseLink, refuseUnopenableLink } from '@renderer/lib/open-web-link'
 import { annotatedSend, sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareAnnotationImages } from '@renderer/features/sessions/annotations/annotation-images'
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection'
@@ -64,7 +65,7 @@ import { EngineIcon } from '@/components/AgentHarnessIdentity'
 import { engineLabel } from '@/lib/usage/engineLabel'
 import { useQueuedSessionInputs, useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput'
 import { localQueuedInputs } from './local-queued-inputs'
-import { hostHeadRow, type SessionInput } from '@/lib/sessionInput'
+import type { SessionInput } from '@/lib/sessionInput'
 import { projectRejectedSessionInputs } from '@/lib/pendingSessionInput'
 import { projectPhonePendingInputs } from './phone-pending-inputs'
 import { waitingInQueue } from '@/lib/agents/pendingSessionDeliveries'
@@ -99,7 +100,7 @@ type SessionConversationProps = {
   headerRunning?: boolean
   /** A failed timeline read leaves history visible with no confirmed live turn. */
   timelineUnavailable?: boolean
-  onStop: () => void; stopping: boolean; footerNotice?: ReactNode; composerControls?: (modelControl: ReactNode, model: ExistingSessionModel, skills: ReturnType<typeof creationSkillInput>) => ReactNode; onLoadOlder: () => Promise<void>; onHeldShown?: (itemId: string) => void
+  onStop: () => void; stopping: boolean; footerNotice?: ReactNode; composerControls?: (modelControl: ReactNode, model: ExistingSessionModel, skills: ReturnType<typeof creationSkillInput>) => ReactNode; onLoadOlder: (until?: string) => Promise<void>; onHeldShown?: (itemId: string) => void
   /** Only the existing Work controls may take ownership of the phone permission selector. */
   permissionsInWork?: boolean
   onAtBottom?: () => void; emptyNote?: ReactNode
@@ -174,13 +175,13 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const outputs = useSessionConversationOutputs(deviceId, sessionId, local, setDraftText)
   const { openFile, handlers: outputHandlers } = outputs
   const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local, timeline.runtime)
-  const { placeableLife, projectedInputs, pendingPrompt } = useSessionPendingPrompts(
+  const { placeableLife, waiting, projectedInputs, pendingPrompt } = useSessionPendingPrompts(
     timeline, sessionId, senderInputs, life.view, startupPrompt, (startupPrompt ?? pendingSends[0])?.id)
   const { received, lifeView, receiptHistory, turns, pendingMessages } = useSessionReceivedInputs(
-    timeline, { deviceId, sessionId, local, phoneHost, nativeRecord }, { life, placeableLife, pendingSends, projectedInputs, senderInputs })
+    timeline, { deviceId, sessionId, local, phoneHost, nativeRecord }, { life, placeableLife, waiting, pendingSends, projectedInputs, senderInputs })
   const commands = useSessionTranscriptCommands(
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
-    { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, sendTarget },
+    { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError },
   )
   const composer = renderSessionComposer(
     { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
@@ -474,15 +475,17 @@ function useSessionPendingPrompts(timeline: AgentWatchTimeline, sessionId: strin
   // A message waiting in the queue above the composer is drawn there, not in the conversation, until it goes.
   const tail = nativeTurns.at(-1)
   const placeableLife = useMemo(() => withoutWaiting(asFirstSend(lifeView, sessionId, firstSendId), tail), [lifeView, sessionId, firstSendId, tail])
+  // Drawn in the queue from here, whatever drew it in the conversation before (a stop held it after it went).
+  const waiting = useMemo(() => waitingIds(asFirstSend(lifeView, sessionId, firstSendId), tail), [lifeView, sessionId, firstSendId, tail])
   const hostInputs = useMemo(() => sessionHostInputs(placeableLife?.pending.items, timeline.queuedPrompts),
     [placeableLife?.pending.items, timeline.queuedPrompts])
   const projectedInputs = useMemo(() => projectPhonePendingInputs(pendingInput.current.sessionId === sessionId ? pendingInput.current.prompts : [],
-    senderInputs, hostInputs, nativeTurns), [sessionId, senderInputs, hostInputs, nativeTurns])
+    senderInputs, hostInputs, nativeTurns).filter(input => !waiting.has(input.id)), [sessionId, senderInputs, hostInputs, nativeTurns, waiting])
   const projectedInput = projectedInputs[0]
   const pendingPrompt = projectedInput && startupPrompt?.id === projectedInput.id
     ? { ...projectedInput, starting: startupPrompt.starting } : projectedInput
   pendingInput.current = { sessionId, prompts: projectedInputs }
-  return { placeableLife, projectedInputs, pendingPrompt }
+  return { placeableLife, waiting, projectedInputs, pendingPrompt }
 }
 
 function sessionHostInputs(pending: LifeView['pending']['items'] | undefined, queued: AgentWatchTimeline['queuedPrompts']) {
@@ -493,9 +496,10 @@ function sessionHostInputs(pending: LifeView['pending']['items'] | undefined, qu
 
 function useSessionReceivedInputs(timeline: AgentWatchTimeline,
   { deviceId, sessionId, local, phoneHost, nativeRecord }: SessionLocation & { nativeRecord: boolean },
-  { life, placeableLife, pendingSends, projectedInputs, senderInputs }: {
+  { life, placeableLife, waiting, pendingSends, projectedInputs, senderInputs }: {
     life: ReturnType<typeof useSessionLifeView>
     placeableLife: LifeView | null
+    waiting: ReadonlySet<string>
     pendingSends: readonly PendingSend[]
     projectedInputs: ReturnType<typeof useSessionPendingPrompts>['projectedInputs']
     senderInputs: readonly SessionInput[]
@@ -510,8 +514,8 @@ function useSessionReceivedInputs(timeline: AgentWatchTimeline,
   // Phone-host jobs expose their waiting envelope through the existing native queue snapshot.
   const phonePending = useMemo(() => phoneHost ? phonePendingView(sessionId, timeline.queuedPrompts) : null,
     [phoneHost, sessionId, timeline.queuedPrompts])
-  const receivedInputs = useMemo(() => projectSessionPendingDeliveries(received.current.key === receivedKey ? received.current.inputs : [], phonePending ?? placeableLife, nativeTurns, undefined, timeline.hasOlder),
-    [receivedKey, phonePending, placeableLife, nativeTurns, timeline.hasOlder])
+  const receivedInputs = useMemo(() => projectSessionPendingDeliveries(received.current.key === receivedKey ? received.current.inputs : [], phonePending ?? placeableLife, nativeTurns, undefined, timeline.hasOlder)
+    .filter(input => !waiting.has(input.id)), [receivedKey, phonePending, placeableLife, nativeTurns, timeline.hasOlder, waiting])
   const receiptHistory = usePendingDeliveryHistory({ deviceId, sessionId, local, enabled: nativeRecord && !phoneHost,
     ready: timeline.cursor !== null, hasOlder: timeline.hasOlder, turns: nativeTurns, inputs: receivedInputs })
   const turns = receiptHistory.turns
@@ -549,7 +553,7 @@ function useSessionUserAttachments(deviceId: string, local: boolean, openFile: S
 function useSessionTranscriptCommands(
   { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown }:
     SessionLocation & { nativeRecord: boolean } & Pick<SessionConversationProps, 'projectId' | 'agentUserId' | 'agentName' | 'onStop' | 'onHeldShown'>,
-  { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, sendTarget }: {
+  { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError }: {
     received: ReceivedInputs['received']
     lifeView: ReceivedInputs['lifeView']
     openFile: SessionOutputs['openFile']
@@ -558,7 +562,6 @@ function useSessionTranscriptCommands(
     localClient: ReturnType<typeof sessionTimelineClient> | null
     setDismissals: (update: (previous: number) => number) => void
     setBackgroundError: (value: string | null) => void
-    sendTarget: RefObject<SessionSendTarget>
   },
 ) {
   const rejectedInputCommands = useRejectedSessionInputCommands(sessionId)
@@ -578,6 +581,8 @@ function useSessionTranscriptCommands(
     },
     ...(nativeRecord && !phoneHost ? userAttachments : { onViewAttachment: userAttachments.onViewAttachment }),
     classifyLink: classifyFileLink,
+    onOpenWebLink: href => refuseUnopenableLink(href),
+    onUnopenableLink: () => refuseLink(null),
     // On the desktop a link here is asked on this session's page (`followConversationLink`): a folder file opens beside it.
     onOpenLink: href => followConversationLink(href, phoneHost || !projectId ? null : { kind: 'session', projectId, sessionId }), onOpenSender: openMessageSender,
     onOpenFile: ({ path, source }) => openFile(path, source),
@@ -592,17 +597,11 @@ function useSessionTranscriptCommands(
     ...quotes.commands,
     onDismissBackgroundTask: ({ entryId }) => { dismissSubagent(sessionId, entryId); setDismissals(value => value + 1) },
     ...outputHandlers, conversationAgentName: () => agentName, onStop, onHeldShown,
-    // The desktop's 「继续」 (acp-chat-panel): a message stopped before it went just goes now; else a new prompt goes on.
-    onContinueTurn: () => {
-      const head = lifeView.current ? hostHeadRow(lifeView.current) : undefined
-      if (head?.stopped) void runNativeInputAction(sessionId, head.messageId, local ? null : deviceId, () => machineRpc(deviceId, local).sessions.lifeStart(sessionId))
-      else void sendTarget.current.onSend(translateSessionMessage('transcript.continueTurnPrompt')).catch(() => undefined)
-    },
     onStopBackgroundTask: ({ stopId }) => {
       setBackgroundError(null)
       void (localClient?.stopBackgroundTask ?? stopBackgroundTask)(deviceId, sessionId, stopId).catch(error => setBackgroundError(messageForUser(error)))
     },
-  }), [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError, sendTarget])
+  }), [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError])
   return commands
 }
 
@@ -632,7 +631,7 @@ function renderWorkComposerHeader(modelControl: ReactNode, composerControls: Non
  * them yet), then this phone's messages sent while the agent worked that the host does not hold yet (the last two locked). */
 function sessionComposerPrompts(queued: ComposerQueue['props']['queuedPrompts'], localInputs: readonly SessionInput[],
   life: LifeView | null, tail: AgentWatchTimeline['turns'][number] | undefined) {
-  const sent = (life?.pending.items ?? []).filter(row => waitingInQueue(row, tail) && !queued.some(prompt => prompt.id === row.messageId))
+  const sent = (life?.pending.items ?? []).filter(row => waitingInQueue(row, life?.hold ?? null, tail) && !queued.some(prompt => prompt.id === row.messageId))
   return [...queued, ...sent.map(row => ({ id: row.messageId, text: row.text, origin: 'manual' as const, locked: true })),
     ...localInputs.filter(input => !input.failure).map(input => ({ id: input.id, text: input.text, origin: 'manual' as const, locked: true }))]
 }
@@ -731,10 +730,15 @@ function asFirstSend(view: LifeView | null, sessionId: string, firstSendId: stri
   return { ...view, pending: { ...view.pending, items: view.pending.items.map(row => row.messageId === creation ? { ...row, messageId: firstSendId } : row) } }
 }
 
+/** The host's rows waiting in the queue above the composer (drawn there). */
+function waitingIds(view: LifeView | null, tail: AgentWatchTimeline['turns'][number] | undefined): ReadonlySet<string> {
+  return new Set(view?.pending.items.filter(item => waitingInQueue(item, view.hold, tail)).map(item => item.messageId))
+}
+
 /** The host's rows without the ones waiting in the queue above the composer (drawn there). */
 function withoutWaiting(view: LifeView | null, tail: AgentWatchTimeline['turns'][number] | undefined): LifeView | null {
-  if (!view || !view.pending.items.some(item => waitingInQueue(item, tail))) return view
-  const items = view.pending.items.filter(item => !waitingInQueue(item, tail))
+  if (!view || !view.pending.items.some(item => waitingInQueue(item, view.hold, tail))) return view
+  const items = view.pending.items.filter(item => !waitingInQueue(item, view.hold, tail))
   return { ...view, pending: { ...view.pending, count: items.length, items } }
 }
 

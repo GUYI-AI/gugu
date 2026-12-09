@@ -23,7 +23,7 @@ import { tokenizeMarkdownMath } from '../../../../packages/core/src/shared/markd
 import { findRosterNameHits } from '../../../../packages/core/src/shared/rosterNameMatching.mjs'
 import { findMentionSpans } from '../../../../packages/core/src/shared/mentionToken.mjs'
 import { EXTENSION_ARCHIVE_MIME, resolveAttachmentMimeType } from '../../../../packages/core/src/shared/imageMime.mjs'
-import { fileStoreDirectory, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
+import { fileStoreDirectory, recordFileOrigin, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
 import { ATTACHMENT_PENDING_WAIT_MS, AttachmentUploadPendingError, fileRefKey, isFileIntegrityError } from '@gugu/core/shared/fileResolver'
 import { TYPED_ID_KINDS, decodeIdentityAddress, decodeTypedId, encodeTypedId } from '../../../../packages/core/src/shared/typedId.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../../packages/core/src/shared/idPrefix'
@@ -42,7 +42,7 @@ import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelS
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
-import { GENERATE_VIDEO_TOOL, MEDIA_MODELS_TOOL, mediaModelsArgs, videoGenerationArgs } from './gugu-video-generation'
+import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
 import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
@@ -80,11 +80,11 @@ const USER_ID_FIELDS = new Set([
   'creator_user_id', 'author_id', 'inviter_user_id', 'inviter_account_user_id', 'invitee_user_id', 'decision_user_id',
   'userId', 'agentUserId',
 ])
-const USER_ID_LIST_FIELDS = new Set(['to_user_ids', 'member_user_ids'])
+const USER_ID_LIST_FIELDS = new Set(['to_user_ids', 'member_user_ids', 'from_user_ids'])
 /** `*` in to_user_ids is @all, as the composer's @all writes it: the one way a message addresses everyone. */
 const ALL = '*'
 const MESSAGE_ID_FIELDS = new Set([
-  'reply_to_message_id', 'thread_root_id', 'source_message_id', 'message_id', 'client_message_id',
+  'reply_to_message_id', 'thread_root_id', 'source_message_id', 'message_id', 'client_message_id', 'around',
 ])
 const MESSAGE_ID_LIST_FIELDS = new Set(['source_message_ids'])
 /** def.messageRows 的工具(history/search):行的 `id` 就是消息 id。集合从 TOOL_DEFS 派生,❌ 不再手维护侧表。 */
@@ -551,10 +551,18 @@ function buildMessageRow(context, {
   }
 }
 
-function messageHistoryPage(deps, chatId, { asUserId = deps.context.agentId, threadRootId = null, beforeSeq = null, limit = 20 } = {}) {
+function messageHistoryPage(deps, chatId, { asUserId = deps.context.agentId, threadRootId = null, beforeSeq = null, aroundSeq = null, afterSeq = null, limit = 20 } = {}) {
   return deps.restRpc('message_history_as', { p_chat_id: chatId, p_as_user_id: asUserId,
-    p_thread_root_id: threadRootId, p_before_seq: beforeSeq, p_limit: limit })
+    p_thread_root_id: threadRootId, p_before_seq: beforeSeq, p_limit: limit,
+    ...(aroundSeq !== null ? { p_around_seq: aroundSeq } : {}), ...(afterSeq !== null ? { p_after_seq: afterSeq } : {}) })
 }
+
+/** message_search's filters beyond the words, the same parameters the search panel sends. */
+const searchFilters = (args) => ({
+  p_from: Array.isArray(args.from_user_ids) && args.from_user_ids.length ? args.from_user_ids.map(String) : null,
+  p_starred: args.starred === true,
+  p_kinds: Array.isArray(args.kinds) && args.kinds.length ? args.kinds : null,
+})
 
 /**
  * The message a reply answers, read once by id as this agent on any timeline of the chat (a thread reply included). Its
@@ -574,8 +582,8 @@ function createSessionState() {
     chatKinds: new Map(),
     // 入群事实只应随该 MCP session 的第一次 rules 查询展示一次；事实本身由数据库 RPC 提供。
     joinContextShown: new Set(),
-    // 话题 → 它的来源线。与 chatKinds 同理:溯源指针建立时写死、终身不变,可以记忆化。
-    topicSources: new Map(),
+    // chat → the chat whose folder holds its files (a topic: its source). Like chatKinds, fixed for life: memoised.
+    folderChats: new Map(),
   }
 }
 
@@ -1012,7 +1020,7 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
   // 摩擦单 F102 (S20): the data is already in the group — that file itself, read as this agent; never a copy of it.
   if (itemId !== undefined) {
     const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'app_install')
-    if (String(item.chat_id) !== chat) throw new Error(`data.file ${groupFileLink(itemId)} is a file of another chat, not ${chatId}`)
+    if (String(item.chat_id) !== await folderChatIdOf(deps, chat)) throw new Error(`data.file ${groupFileLink(itemId)} is a file of another chat, not ${chatId}`)
     if (item.kind !== 'document') throw new Error(`data.file ${groupFileLink(itemId)} (${item.filename}) is a stored file, not a document an App opens`)
     return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: true }
   }
@@ -1027,7 +1035,7 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
   const { size } = await uploadTarget('app_install', args)
   const kind = size > WORKSPACE_TEXT_MAX_BYTES
     ? { kind: 'file', why: `over the ${WORKSPACE_TEXT_MAX_BYTES / 1024 / 1024} MiB of a live text file` }
-    : workspaceUploadKind(name, null, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
+    : workspaceUploadKind(name, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
   if (kind.kind !== 'document') throw new Error(`the data file ${name} was not made: ${kind.why}`)
   const item = await putFile(args, deps, { chatId: chat, folder: folder ?? null, label: 'app_install' })
   return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: false }
@@ -1060,7 +1068,7 @@ export async function appCheckScopeOf(context, { chatId, itemId }, injected = {}
   // L5 S1 rerun: an agent passed the group's public_id ("208920") and was told the file is in some other chat. chat_id
   // reads here the way every other tool reads it — one resolver — so either spelling of the same group is that group.
   const addressed = chatId ? await requireChat({ chat_id: String(chatId) }, deps) : null
-  const chat = addressed ? (await topicSourceChatIdOf(deps, addressed)) ?? addressed : null
+  const chat = addressed ? await folderChatIdOf(deps, addressed) : null
   if (itemId) {
     const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'app_check')
     const itemChat = String(item.chat_id)
@@ -1342,15 +1350,15 @@ async function assertIsTopic(args, deps, toolName) {
   return chatId
 }
 
-/** 话题的来源线(溯源指针,建立时写死)。非话题回 null。 */
-async function topicSourceChatIdOf(deps, chatId) {
-  if (deps.state.topicSources.has(chatId)) return deps.state.topicSources.get(chatId)
+/** The chat whose folder `chatId`'s files are in: a topic has no folder of its own, so its source chat's (fixed when the topic is made); any other chat's, its own. */
+async function folderChatIdOf(deps, chatId) {
+  if (deps.state.folderChats.has(chatId)) return deps.state.folderChats.get(chatId)
   const row = await chatFactsOf(deps, chatId)
-  // 同上:读不到那一行 = 这一读没拿到,❌ 不许把它记成「这条线没有来源」。
-  if (!row) return null
-  const sourceChatId = row.kind === 'topic' ? (row.source_chat_id ?? null) : null
-  deps.state.topicSources.set(chatId, sourceChatId)
-  return sourceChatId
+  // 读不到那一行 = 这一读没拿到,❌ 不许把它记成「这条线没有来源」。
+  if (!row) return chatId
+  const folderChatId = (row.kind === 'topic' ? row.source_chat_id : null) ?? chatId
+  deps.state.folderChats.set(chatId, folderChatId)
+  return folderChatId
 }
 
 // ── 业务逻辑（每域一个 handler，按 action 分派；deps 可注入便于单测） ──
@@ -1835,9 +1843,13 @@ async function handleMessage(args, deps) {
     ? (await ownerFriendOfDm(deps, chatId) ? await currentAuthUserId(deps) : deps.context.agentId)
     : null
   if (args.action === 'history') {
+    const seqArg = (value) => Number.isFinite(value) ? Math.floor(value) : null
+    // around is a message id by now (resolveMessagePrefixes turns #N and 8+ prefixes into one); the database reads by seq.
+    const around = args.around ? await messageAs(deps, String(args.around), { chatId, as: readAs }) : null
+    if (args.around && !around) throw new Error(`message_history: around names no message you can read in chat ${args.chat_id}`)
     const rows = await messageHistoryPage(deps, chatId, { asUserId: readAs,
       threadRootId: args.thread_root_id ? String(args.thread_root_id) : null,
-      beforeSeq: Number.isFinite(args.before_seq) ? Math.floor(args.before_seq) : null,
+      beforeSeq: seqArg(args.before_seq), aroundSeq: around ? Number(around.seq) : null, afterSeq: seqArg(args.after_seq),
       limit: clampLimit(args.limit, 20, 1, 100) })
     return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile)))
   }
@@ -1848,6 +1860,7 @@ async function handleMessage(args, deps) {
       p_as_user_id: readAs,
       p_before_seq: Number.isFinite(args.before_seq) ? Math.floor(args.before_seq) : null,
       p_limit: clampLimit(args.limit, 20, 1, 100),
+      ...searchFilters(args),
     })
     return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile).map((row) => searchSnippet(row, args.query))))
   }
@@ -1865,6 +1878,7 @@ async function searchMyChats(args, deps) {
     p_as_user_id: deps.context.agentId,
     p_before_seq: null,
     p_limit: clampLimit(args.limit, 20, 1, 100),
+    ...searchFilters(args),
   })
   return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile).map((row) => searchSnippet(row, args.query))))
 }
@@ -2693,8 +2707,7 @@ async function documentUploadBytes(label, args) {
   const { size } = await uploadTarget(label, args)
   if (size > WORKSPACE_TEXT_MAX_BYTES) return null
   const bytes = await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES)
-  const contentType = resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type)
-  return workspaceUploadKind(resolveUploadName(args), contentType, new Uint8Array(bytes)).kind === 'document' ? bytes : null
+  return workspaceUploadKind(resolveUploadName(args), new Uint8Array(bytes)).kind === 'document' ? bytes : null
 }
 
 // gugu_file:send-file-as-owner = 字节经 attachments/upload 直传 OSS,再由 attachments/share 以 owner 名义发出;send-file 走声明路径
@@ -2706,9 +2719,19 @@ async function uploadForSend(args, deps, requestId, send) {
   const endpoint = await deps.attachmentsEndpoint()
   // Bind the permit to this send and its bytes. A separate send of the same file has its own message request ID.
   const sha = await blobSha256(bytes)
+  await rememberOrigin(deps, sha, (await uploadTarget('message_send_as_owner', args)).target)
   const request_id = await contentRequestId('send', requestId, deps.context.agentId, String(args.friend_user_id), sha, String(bytes.size))
   return withUploadedAttachment(endpoint, { bytes, name: fileName, contentType, sha256: sha },
     { chat_id: null, as: deps.context.agentId, request_id }, (stagingKey) => send({ endpoint, fileName, contentType, stagingKey }))
+}
+
+/**
+ * A file sent from this computer stays where it is: this machine reads its bytes there (`file-origins`), as it reads a
+ * file a person sent from it, and never fetches them back. A session with no gugu home has no such record to keep.
+ */
+async function rememberOrigin(deps, sha256, path) {
+  const home = String(deps.context.guguHome ?? '').trim()
+  if (home) await recordFileOrigin(home, sha256, path)
 }
 
 /**
@@ -2745,13 +2768,16 @@ function folderWriteRefusal(label, file, error) {
 }
 
 /**
- * The folder file a replacement goes to, read under the agent's membership: in this chat, writable, a file or a text
+ * The folder file a replacement goes to, read under the agent's membership: in this chat's folder, writable, a file or a text
  * document (which decides how its bytes go up). Whether it changed since the agent read it is the server's to say, at the
  * write (the stamp in the link).
  */
 async function replacementTarget(label, deps, chatId, file, link) {
   const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: file.itemId }, label)
-  if (item.chat_id !== chatId) throw new Error(`${label}: the file belongs to another chat; nothing was written`)
+  // A topic's files are in its source chat's folder: the topic's own id names that folder too.
+  if (item.chat_id !== await folderChatIdOf(deps, chatId)) {
+    throw new Error(`${label}: ${link} is in the folder of another chat (${item.chat_id}), not of ${chatId}; nothing was written. Replace it from that chat (its chat_id), or leave out file and stamp to put your copy here as a new file.`)
+  }
   if (item.read_only === true) throw readOnlyRefusal(label, link)
   if (item.kind !== 'file' && item.kind !== 'document') throw new Error(`${label}: the target is not a file or text document; nothing was written`)
   return item
@@ -2810,6 +2836,8 @@ async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }
   const bytes = documentBytes ? new Uint8Array(documentBytes) : await uploadBlob(label, args, local.contentType)
   // Hashing reads the whole file on this computer: a failure there is the file's (file_unreadable), never the upload's.
   const sha256 = await readUploadFile(local.target, () => blobSha256(bytes instanceof Blob ? bytes : new Blob([bytes])))
+  // A live text document is not these bytes once written: only a stored file is read from where it is.
+  if (!documentBytes) await rememberOrigin(deps, sha256, local.target)
   const keep = args.temporary === true ? { keep: 'temporary' } : {}
   return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType, sha256 }, { chat_id: chatId, as: deps.context.agentId },
     (stagingKey) => placeAttachment(endpoint, local.next
@@ -2910,28 +2938,17 @@ async function generateImage({ prompt, size = '1024x1024', image_path, model, op
     next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
 }
 
-async function generateVideo({ prompt, durationSeconds, chat_id, model, options }, deps) {
-  const { agentId, generateVideo: adapter } = deps.context
+async function generateVideo({ prompt, durationSeconds, model, options }, deps) {
+  const { generateVideo: adapter } = deps.context
   const callId = currentGuguToolInvocation()
   if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
-  // The service makes the video and puts it in a chat folder itself, so it arrives even when this computer is offline by
-  // then. Without chat_id that folder is the agent's private chat with its owner; the agent shares the file from there.
-  const chatId = chat_id === undefined ? await openOwnerDirectChat(deps) : await requireChat({ chat_id }, deps)
-  const members = await memberRowsOfMyChat(chatId, deps)
-  if (!members.some(member => String(member.user_id) === agentId)) {
-    throw new Error('generate_video: the agent must be a member of the destination chat')
-  }
+  // A video is a file the agent made: the service makes it and puts it in the agent's private chat with its owner itself,
+  // so it arrives even when this computer is offline by then. The agent shares it onward with message_send file.
+  const chatId = await openOwnerDirectChat(deps)
   return adapter.run(
     { chatId, callId, prompt, durationSeconds, model, options },
     deps.signal ?? new AbortController().signal,
   )
-}
-
-/** The generation models this person can call, with one call's price estimate and the default — the service's list, as it is. */
-async function mediaModels({ modality }, deps) {
-  const adapter = modality === 'image' ? deps.context.generateImage : deps.context.generateVideo
-  if (!adapter?.available()) throw new Error(`${modality === 'image' ? 'Image' : 'Video'} generation is unavailable for this session`)
-  return JSON.stringify(await adapter.models(deps.signal ?? new AbortController().signal))
 }
 
 async function transcribeAudio({ audioRef, diarize = false }, deps) {
@@ -3428,7 +3445,7 @@ export const TOOL_DEFS = [
   {
     name: GENERATE_IMAGE_TOOL,
     writer: true,
-    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: media_models.',
+    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with output_modalities image.',
     schema: imageGenerationArgs,
     handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
   },
@@ -3436,15 +3453,9 @@ export const TOOL_DEFS = [
     name: GENERATE_VIDEO_TOOL,
     writer: true,
     structuredOutput: true,
-    description: 'Generate a video from a text prompt. Use when the user asks for video generation. The service makes it and puts it in a chat folder itself, so it arrives even if this computer goes offline meanwhile: chat_id\'s folder, or without chat_id your private chat with your owner. Returns its file link; share it elsewhere with message_send file. Models and prices: media_models.',
+    description: 'Generate a video from a text prompt. Use when the user asks for video generation. The service makes it and puts it in your private chat with your owner itself, so it arrives even if this computer goes offline meanwhile. Returns its file link; share it elsewhere with message_send file. Models and prices: session_list_models with output_modalities video.',
     schema: videoGenerationArgs,
     handler: (args, deps) => generateVideo(videoGenerationArgs.parse(args), deps),
-  },
-  {
-    name: MEDIA_MODELS_TOOL,
-    description: 'List the generation models you can use for generate_video (modality video) or generate_image (modality image): each id, its name, one call\'s estimated price in CNY (price_basis says for what; null when it cannot be estimated), the default, and max_price_cny, the per-call cap above which a call is refused. These are not session models: session_list_models lists those.',
-    schema: mediaModelsArgs,
-    handler: (args, deps) => mediaModels(mediaModelsArgs.parse(args), deps),
   },
   {
     name: TRANSCRIBE_AUDIO_TOOL,
@@ -3509,22 +3520,27 @@ export const TOOL_DEFS = [
   {
     name: 'message_history',
     messageRows: true,
-    description: 'Read a chat\'s main timeline, or one thread with thread_root_id. Rows carry seq; page back with limit and before_seq. Up to about 8 KB a call: long messages mean fewer rows.',
+    description: 'Read a chat\'s main timeline, or one thread with thread_root_id. Rows carry seq, newest first; page back with before_seq, forward with after_seq, or read around one message. Up to about 8 KB a call: long messages mean fewer rows.',
     schema: z.object({
       chat_id: chatIdSchema,
       thread_root_id: z.string().optional().describe('The thread\'s root: its msg: id or #<seq>.'),
       limit: z.number().optional(),
       before_seq: z.number().optional().describe('Only messages with seq below this value.'),
+      after_seq: z.number().optional().describe('The next messages after this seq.'),
+      around: z.string().optional().describe('A message (msg: id or #<seq>) and the messages around it, in its own thread.'),
     }),
     handler: (args, deps) => handleMessage({ ...args, action: 'history' }, deps),
   },
   {
     name: 'message_search',
     messageRows: true,
-    description: 'Search a chat\'s messages, threads and imported history included; without chat_id, every chat you are in, newest first. A long hit comes back as the stretch around it (truncated: true); message_history around its seq has it whole.',
+    description: 'Search a chat\'s messages, threads, topics and imported history included; without chat_id, every chat you are in, newest first. Every word must appear; "quote" a phrase. A long hit comes back as the stretch around it (truncated: true); message_history with around has it whole.',
     schema: z.object({
-      query: z.string(),
+      query: z.string().describe('Words, all of which must appear; may be empty with from_user_ids or starred.'),
       chat_id: chatIdSchema.optional(),
+      from_user_ids: z.array(z.string()).optional().describe('Only messages these members sent.'),
+      starred: z.boolean().optional().describe('Only messages your owner starred.'),
+      kinds: z.array(z.enum(['media', 'file', 'link', 'mention'])).optional().describe('Only messages of every kind given: media (pictures, videos), file, link, mention (of you).'),
       // 两格的意思与 message_history 相同,只在那里写一次(P5)。
       limit: z.number().optional(),
       before_seq: z.number().optional(),

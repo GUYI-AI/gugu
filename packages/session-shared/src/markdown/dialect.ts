@@ -348,6 +348,19 @@ function remarkFrontmatterAsCode() {
   };
 }
 
+/** A fence's header (```html-render height=320) goes with its `code` element as `metastring`, for a code renderer to read. */
+function remarkCodeMeta() {
+  return (tree: Root) => {
+    const visit = (parent: Parent) => {
+      for (const child of parent.children as Nodes[]) {
+        if (child.type === 'code' && child.meta) child.data = { ...child.data, hProperties: { ...child.data?.hProperties, metastring: child.meta } };
+        else if ('children' in child) visit(child as Parent);
+      }
+    };
+    visit(tree);
+  };
+}
+
 /** A frozen parser with the dialect; `extra` remark transforms (a surface's own) run after the dialect's. */
 export function createMarkdownParser(options: MarkdownDialectOptions, extra: PluggableList = []) {
   return unified().use(remarkParse).use(markdownRemarkPlugins(options)).use(extra).freeze();
@@ -359,6 +372,7 @@ export function markdownRemarkPlugins(options: MarkdownDialectOptions): Pluggabl
     ...(options.frontmatter ? [remarkFrontmatter, remarkFrontmatterAsCode] : []),
     ...GRAMMAR,
     remarkHtmlRenderFenceSources,
+    remarkCodeMeta,
     ...(options.trust === 'chat' ? [literalize] : []),
     ...(options.hardBreaks ? [remarkHardBreaks] : []),
     ...(options.messageChat ? [[remarkShortRefLinks, options.messageChat] as Pluggable] : []),
@@ -369,8 +383,8 @@ export function markdownRemarkPlugins(options: MarkdownDialectOptions): Pluggabl
 const DRIVE_LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].flatMap((letter) => [letter, letter.toLowerCase()]);
 
 /**
- * GitHub's schema plus `tel:` links, `msg:` / `session:` short ids (remarkShortRefLinks), Windows drive paths (agents link files that way; the host classifies
- * and opens them) and `gugu-file:` links to a group's files (摩擦单 F10 — without it the link lost its href and
+ * GitHub's schema plus `tel:` links, `msg:` / `session:` short ids (remarkShortRefLinks), Windows drive paths and `file:` URLs (agents link files those ways;
+ * the host classifies and opens them) and `gugu-file:` links to a group's files (摩擦单 F10 — without it the link lost its href and
  * clicked to nothing). An image may name a group's file too (`![](gugu-file://<id>)`): an App page's markdown loads it
  * through the host (`gugu.markdown()`). Math is typeset after sanitizing, so KaTeX output is not filtered.
  */
@@ -378,7 +392,7 @@ export const MARKDOWN_SANITIZE_SCHEMA = {
   ...defaultSchema,
   protocols: {
     ...defaultSchema.protocols,
-    href: [...(defaultSchema.protocols?.href ?? []), 'tel', 'msg', 'session', 'gugu-file', 'gugu-chat', 'gugu-widget', guguLinkScheme({ tier: 'production', devLaunch: false }), guguLinkScheme({ tier: 'beta', devLaunch: false }), guguLinkScheme({ tier: undefined, devLaunch: true }), ...DRIVE_LETTERS],
+    href: [...(defaultSchema.protocols?.href ?? []), 'tel', 'msg', 'session', 'file', 'gugu-file', 'gugu-chat', 'gugu-widget', guguLinkScheme({ tier: 'production', devLaunch: false }), guguLinkScheme({ tier: 'beta', devLaunch: false }), guguLinkScheme({ tier: undefined, devLaunch: true }), ...DRIVE_LETTERS],
     src: [...(defaultSchema.protocols?.src ?? []), 'gugu-file'],
   },
   // A fence's header (```html-render height=320), which a code renderer reads as `meta`; text, never a URL.

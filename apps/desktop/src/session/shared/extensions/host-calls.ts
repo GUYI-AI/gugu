@@ -148,6 +148,8 @@ export const HOST_CALLS = {
   'appFiles.reveal': { verb: 'filesReveal' },
   'appFiles.openInApps': { verb: 'filesOpenInApps' },
   'appFiles.openIn': { verb: 'filesOpenIn' },
+  'appFiles.terminalOffer': { verb: 'filesTerminalOffer' },
+  'appFiles.openTerminal': { verb: 'filesOpenTerminal' },
   'appFiles.downloadStop': { verb: 'filesDownloadStop' },
   'appFiles.watch': { verb: 'filesWatch' },
   'appFiles.replace': { verb: 'filesReplace' },

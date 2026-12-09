@@ -25,6 +25,8 @@ type SidebarChatView = {
   readonly groups: readonly JoinedGroup[]
   /** 并排着的几块各装的什么(blockKey;一块时为空,screen-layout `splitKeys`):壳画的行据此给「取消并排」。 */
   readonly split?: readonly string[]
+  /** Agent ids whose workspace failure is already shown on an open page. */
+  readonly explainedErrors?: readonly string[]
   /**
    * #2548 the task page's desktop sidebar (one list) is mounted and published this view. The phone never mounts it, so
    * absent = the phone: shared components (chat list, composer verbs, the rail's 消息) read this to tell, never settings.
@@ -176,6 +178,7 @@ export function publishSidebarChatView(next: SidebarChatView): void {
   if (
     current &&
     current.focusedChatId === next.focusedChatId &&
+    JSON.stringify(current.explainedErrors ?? []) === JSON.stringify(next.explainedErrors ?? []) &&
     JSON.stringify(current.groups) === JSON.stringify(next.groups) &&
     JSON.stringify(current.split ?? []) === JSON.stringify(next.split ?? []) &&
     (current.oneList ?? false) === (next.oneList ?? false)

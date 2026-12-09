@@ -9,7 +9,7 @@ const prompt = (id: string, origin = 'manual') => ({ id, text: id, origin, hidde
 beforeEach(() => {
   vi.clearAllMocks();
   for (const method of Object.values(mocks.client)) method.mockResolvedValue({ success: true });
-  mocks.read.mockResolvedValue({ isGenerating: true, queuedPrompts: [prompt('a'), prompt('hidden', 'communication'), prompt('b')] });
+  mocks.read.mockResolvedValue({ isGenerating: true, activeTurnId: 't1', queuedPrompts: [prompt('a'), prompt('hidden', 'communication'), prompt('b')] });
   mocks.life.read.mockReturnValue({ pending: { items: [] } });
   mocks.life.reviseQueued.mockReturnValue(true);
 });
@@ -36,7 +36,7 @@ it('steers through the existing runtime operation without cancelling the current
 it('moves a non-steering prompt first and then cancels the running turn', async () => {
   await changeConversationQueue('s', { kind: 'send-now', id: 'b', steers: false });
   expect(mocks.client.changeQueuePromptOrder).toHaveBeenCalledWith({ sessionId: 's', ids: ['b', 'a', 'hidden'] });
-  expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's' });
+  expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
 });
 
 it('refuses stale, duplicate, hidden and malformed writes', async () => {
@@ -73,12 +73,46 @@ describe('messages waiting in the host queue', () => {
     expect(mocks.life.reviseQueued).toHaveBeenLastCalledWith('s', { kind: 'insert', messageId: 'h2' });
     expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
     await changeConversationQueue('s', { kind: 'send-now', id: 'h1', steers: false });
-    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's' });
+    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
+  });
+
+  it('a turn that ended before the message moved is not stopped: the turn the message opens goes on', async () => {
+    mocks.read.mockResolvedValue({ isGenerating: false, activeTurnId: null, queuedPrompts: [] });
+    await changeConversationQueue('s', { kind: 'send-now', id: 'h1', steers: false });
+    expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
+  });
+
+  it('the turn stopped is the one running before the row moved, never one the row opened', async () => {
+    // The row goes as it moves; the runtime then reports the turn it opened.
+    mocks.life.reviseQueued.mockImplementation(() => { mocks.read.mockResolvedValue({ isGenerating: true, activeTurnId: 't2', queuedPrompts: [] }); return true; });
+    await changeConversationQueue('s', { kind: 'send-now', id: 'h1', steers: false });
+    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
   });
 
   it('refuses a message that already went, and an order mixing host rows with runtime entries', async () => {
     mocks.life.reviseQueued.mockReturnValueOnce(false);
     await expect(changeConversationQueue('s', { kind: 'send-now', id: 'h1', steers: true })).rejects.toThrow('already went');
     await expect(changeConversationQueue('s', { kind: 'reorder', ids: ['h1', 'a'] })).rejects.toThrow('queue changed');
+  });
+});
+
+// Spec agent-dm-rendering §二 (#224): what the person's stop held waits in the pending area like any waiting message.
+describe('messages the person\'s stop held', () => {
+  const held = (id: string, discardable = true) => ({ messageId: id, text: id, state: 'queued', discardable });
+  beforeEach(() => mocks.life.read.mockReturnValue({ hold: 'user-stop', pending: { items: [held('mine'), held('delivery', false)] } }));
+
+  it('are the host\'s waiting rows: send now inserts it (the host lets the stop go for it), edit and delete change it in place', async () => {
+    await changeConversationQueue('s', { kind: 'send-now', id: 'mine', steers: true });
+    expect(mocks.life.reviseQueued).toHaveBeenLastCalledWith('s', { kind: 'insert', messageId: 'mine' });
+    await changeConversationQueue('s', { kind: 'edit', id: 'mine', text: 'new words' });
+    expect(mocks.life.reviseQueued).toHaveBeenLastCalledWith('s', { kind: 'text', messageId: 'mine', text: 'new words', queueEdit: null });
+    await changeConversationQueue('s', { kind: 'delete', id: 'mine' });
+    expect(mocks.life.discardRow).toHaveBeenCalledWith('s', 'mine');
+    expect(mocks.client.deleteQueuedPrompt).not.toHaveBeenCalled();
+  });
+
+  it('a held delivery is not the person\'s: it is not in their queue', async () => {
+    await expect(changeConversationQueue('s', { kind: 'delete', id: 'delivery' })).rejects.toThrow();
+    expect(mocks.life.discardRow).not.toHaveBeenCalled();
   });
 });

@@ -30,6 +30,8 @@ import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
 import type { Expert } from '@/lib/experts';
 import { teamMemberCreation } from '../expert-team-members';
 import { giveExpertFaceAtBirth } from '../expert-agent-face';
+import { groupSettings } from '@/components/chat/useGroupChatSettings';
+import { groupRoster } from '@/hooks/useRoomCollab';
 import { addPendingAgentCard, announceAgentCardLaunch, removePendingAgentCard, type PendingAgentCard } from '@/lib/messages/pendingAgentCardBridge';
 
 /** The card a send into a chat puts in its place (@@@pending-agent-card): its id is the session's first message's. */
@@ -165,6 +167,17 @@ function createTeamMembers(lead: CreateSessionParams, creation: ExpertCreation |
  * What an expert changes in the created agent's own creation: it carries the expert; a team's agent is its lead, named
  * after the lead expert and carrying it as the team's lead, and it needs a group for the members to join.
  */
+/**
+ * Whether this device last read the group full: its seated members (as the cloud counts them, without removed agents;
+ * archived ones are not on the roster) reach its limit. Both have to have been read; the cloud's answer decides anyway.
+ */
+function seenFull(chatId: string): boolean {
+  const settings = groupSettings.peekValue(chatId);
+  const roster = groupRoster.peekValue(chatId, 'group');
+  if (!settings || !roster) return false;
+  return [...roster.humans, ...roster.agents].filter((member) => member.account_status !== 'removed').length >= settings.max_members;
+}
+
 function expertBirth<S extends object>(creation: ExpertCreation | null | undefined, birthChatId: string | undefined, session: S) {
   if (!creation) return { initialSession: session };
   const { expert, lead } = creation;
@@ -297,7 +310,7 @@ export function useCreateSessionCallback({
     submission.uploads.clear();
   }, [draft]);
 
-  const createSessionNow = useCallback((cardFiles: readonly LinkedFolderFile[], submission?: Submission) => {
+  const createSessionNow = useCallback(async (cardFiles: readonly LinkedFolderFile[], submission?: Submission) => {
     const input = submission?.input ?? initialSession;
     const submittedPrompt = input.prompt;
 
@@ -339,7 +352,7 @@ export function useCreateSessionCallback({
      */
     const filesAfterCreation = pendingAttachmentCount > 0 && cardFiles.length === 0;
     const firstWords = filesAfterCreation
-      ? withFileLinkLines(input.prompt.trim(), input.pendingAttachmentFiles().map(({ file }) => holdTurnFile(file, birthChatId ? { folderChatId: birthChatId } : {})))
+      ? withFileLinkLines(input.prompt.trim(), await Promise.all(input.pendingAttachmentFiles().map(({ file }) => holdTurnFile(file, birthChatId ? { folderChatId: birthChatId } : {}))))
       : input.prompt;
     const baseSession = buildInitialSession({ ...input, prompt: firstWords }, {
       startupOrigin: 'session-page',
@@ -408,7 +421,7 @@ export function useCreateSessionCallback({
         workspaceConfig: resolvedWorkspaceConfig,
         // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
         // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
-        ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }) } } : {}),
+        ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }), ...(seenFull(birthChatId) && { seenFull: true as const }) } } : {}),
         ...birthExpert,
       };
       return { createInput, message, selectionKey, card: pendingCardOf(agentCardChatId, cardId, sessionId, text, input.provider) };
@@ -522,7 +535,7 @@ export function useCreateSessionCallback({
     // A retry is not recovery: retain this failure episode until the send succeeds. Its files were held when it was
     // submitted and its words link them, so it never takes the draft again: the live draft stays for retainNewerInput.
     const retry = pendingMessage();
-    if (retry) { createSessionNow([]); return; }
+    if (retry) { void createSessionNow([]); return; }
     if (draft) draft.setFailedCreationInput(null);
     else failedCreationRef.current = null;
     setDeliveryError(null);
@@ -533,7 +546,7 @@ export function useCreateSessionCallback({
     const card = firstTurnTransport === 'startup' && agentCardChatId && input.prompt.trim() && input.attachments.length > 0 ? agentCardChatId : null;
     void Promise.resolve().then(() => card ? input.placeAttachments(() => folderFileTarget(async () => card), cardFilesIn(card)) : []).then((cardFiles) => {
       if (!cardFiles) throw new Error('Not every attachment went into the chat\'s folder');
-      createSessionNow(cardFiles, submission);
+      return createSessionNow(cardFiles, submission);
     }).catch((error: unknown) => {
       finishSubmission(submission, true);
       setIsCreating(false);

@@ -64,6 +64,7 @@ import { Dynamic } from 'solid-js/web';
 import { createHeightTween } from './create-height-tween';
 import type { TweenHandle, TweenRegistry } from './tween-registry';
 import { UNIT_REGISTRY } from './unit-registry';
+import { paragraphAttributes } from '@session-chat/state/rv-marker';
 import {
   debugLabel,
   debugMismatch,
@@ -280,6 +281,7 @@ export function UnitRow(props: UnitRowProps) {
               classList={{ 'msg-src-flash': commands().flashMessageId === props.unit.itemId }}
               data-row-inset={insetX()}
               data-conversation-utterance={props.unit.conversationUtterance}
+              {...paragraphAttributes(props.unit.rvParagraph)}
               data-utterance-hovered={props.utteranceHovered || undefined}
               style={{
                 'padding-top': `${props.unit.activityFold ? Math.min(props.unit.gapBefore, animatedReserved()) : props.unit.gapBefore}px`,

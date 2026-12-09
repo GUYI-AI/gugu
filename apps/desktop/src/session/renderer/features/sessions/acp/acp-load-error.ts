@@ -23,19 +23,37 @@ export type AcpLoadError =
    * model the provider can run (the Gugu-provided group), so the panel keeps this out of the
    * generic "failed to load" copy.
    */
-  | { kind: 'model_unavailable'; message: string }
+  | { kind: 'model_unavailable'; message: string; explanation?: AcpErrorExplanation }
   /**
    * 这一家的版本低于这一版客户端要的下界(#6341 的同一件事,聊天腿)。两个数由运行时原样带过来
    * (`source.ts` 把它们放在 spawn_failed 的 `cause.data`);界面照终端腿那份提示说,给更新入口与重试。
    */
-  | { kind: 'runtime_upgrade'; message: string; installedVersion: string; supportedFloor: string; unsupportedFrom?: string; unsupportedHint?: string }
+  | { kind: 'runtime_upgrade'; message: string; installedVersion: string; supportedFloor: string; unsupportedFrom?: string; unsupportedHintKey?: string }
   /**
    * 起会话途中,到这条会话所在那台机器(`deviceId`)的线断了:换通道(开机时先走咕咕云、隧道通了改走隧道)、
    * 对面重启、网断。引擎那边没坏,这一侧也没有可说的病因 —— ❌ 说成「引擎没能启动」。
    * 线一通就自己再开一次(acp-chat-store `_watchMachineLink`)。只认别的机器上的会话:本机会话没有这条线。
    */
   | { kind: 'connection_lost'; message: string; deviceId: string }
-  | { kind: 'generic'; message: string; startupReason?: CodexStartupKind };
+  | { kind: 'generic'; message: string; startupReason?: CodexStartupKind; explanation?: AcpErrorExplanation };
+
+/**
+ * What the harness says a failure means (`IAcpBehavior.explainError`): a key of the session catalog and its
+ * parameters, carried on the failure's `data.explanation`. The panel shows it in the UI's language.
+ */
+export type AcpErrorExplanation = { key: string; params?: Record<string, string> };
+
+function explanationOf(error: unknown): AcpErrorExplanation | undefined {
+  const cause = error instanceof AcpStartError ? error.runtimeError.cause : undefined;
+  const data = cause && typeof cause === 'object' ? (cause as { data?: unknown }).data : undefined;
+  const raw = data && typeof data === 'object' ? (data as { explanation?: unknown }).explanation : undefined;
+  if (!raw || typeof raw !== 'object' || typeof (raw as { key?: unknown }).key !== 'string') return undefined;
+  const params = (raw as { params?: unknown }).params;
+  const stringParams = params && typeof params === 'object'
+    ? Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    : undefined;
+  return { key: (raw as { key: string }).key, ...(stringParams ? { params: stringParams } : {}) };
+}
 
 // @@@fail-loud error text (#4657) — 任何到达用户的错误文案都必须携带可归因的真因。
 // 结构化错误(BaseError/RPC error)按 message → cause 链 → type → JSON 逐级取真话,
@@ -100,12 +118,13 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
   if (isCodexProviderStartupKind(providerReason)) {
     return { kind: 'generic', message, startupReason: providerReason };
   }
+  const explanation = explanationOf(error);
   if (error instanceof AcpStartError && error.errorType === 'set_config_failed') {
-    return { kind: 'model_unavailable', message };
+    return { kind: 'model_unavailable', message, ...(explanation ? { explanation } : {}) };
   }
   const cause = error instanceof AcpStartError ? error.runtimeError.cause : undefined;
   const upgrade = cause && typeof cause === 'object' && (cause as { code?: unknown }).code === 'runtime-version-unsupported'
-    ? (cause as { data?: { installedVersion?: unknown; supportedFloor?: unknown; unsupportedFrom?: unknown; unsupportedHint?: unknown } }).data
+    ? (cause as { data?: { installedVersion?: unknown; supportedFloor?: unknown; unsupportedFrom?: unknown; unsupportedHintKey?: unknown } }).data
     : undefined;
   if (
     error instanceof AcpStartError
@@ -116,7 +135,7 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
     return {
       kind: 'runtime_upgrade', message, installedVersion: upgrade.installedVersion, supportedFloor: upgrade.supportedFloor,
       ...(typeof upgrade.unsupportedFrom === 'string' ? { unsupportedFrom: upgrade.unsupportedFrom } : {}),
-      ...(typeof upgrade.unsupportedHint === 'string' ? { unsupportedHint: upgrade.unsupportedHint } : {}),
+      ...(typeof upgrade.unsupportedHintKey === 'string' ? { unsupportedHintKey: upgrade.unsupportedHintKey } : {}),
     };
   }
   if (
@@ -145,5 +164,9 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
   ) {
     return { kind: 'harness_not_installed', message };
   }
-  return { kind: 'generic', message, ...(codexStartupKind(error) ? { startupReason: codexStartupKind(error)! } : {}) };
+  return {
+    kind: 'generic', message,
+    ...(codexStartupKind(error) ? { startupReason: codexStartupKind(error)! } : {}),
+    ...(explanation ? { explanation } : {}),
+  };
 }

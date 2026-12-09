@@ -52,7 +52,7 @@ function createPhoneTimelineClient(invoke = invokePhoneHost): SessionpageTimelin
     keeps: true,
     fetchSnapshot: (deviceId, sessionId, limit, lean) => invoke<TimelineSnapshot>(deviceId, 'sessionTimeline.sessionSnapshot', [{ conversationId: sessionId, ...(limit === undefined ? {} : { limit }), trim: true, ...(lean ? { lean } : {}) }]),
     fetchAfter: (deviceId, sessionId, cursor, lean) => invoke<TimelineAfterResult>(deviceId, 'sessionTimeline.sessionAfter', [{ conversationId: sessionId, cursor, trim: true, terminalPatch: true, ...(lean ? { lean } : {}) }]),
-    fetchOlder: (deviceId, sessionId, beforeTurnId, limit, lean) => invoke<TimelineOlderResult>(deviceId, 'sessionTimeline.sessionOlder', [{ conversationId: sessionId, beforeTurnId, ...(limit === undefined ? {} : { limit }), trim: true, ...(lean ? { lean } : {}) }]),
+    fetchOlder: (deviceId, sessionId, beforeTurnId, limit, lean, until) => invoke<TimelineOlderResult>(deviceId, 'sessionTimeline.sessionOlder', [{ conversationId: sessionId, beforeTurnId, ...(limit === undefined ? {} : { limit }), trim: true, ...(lean ? { lean } : {}), ...(until === undefined ? {} : { until }) }]),
     subscribeSession: async (deviceId, sessionId, subscriptionId, cursor, lean) => {
       stop(subscriptionId)
       const poll: Poll = { deviceId, sessionId, cursor, lean, running: false, failures: 0 }

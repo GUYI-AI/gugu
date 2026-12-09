@@ -9,11 +9,11 @@ import type { BrowserWebviewElement } from '@renderer/features/browser/browser-w
 import { appSurfaceStore } from './app-surface-store';
 import { appViewStore, type AppViewClaim } from './app-view-store';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
-import { EXTENSION_WIDGET_READY_API_VERSION, type ExtensionSurfaceCover } from '@shared/extensions/bridge-protocol';
+import { EXTENSION_WIDGET_READY_API_VERSION } from '@shared/extensions/bridge-protocol';
 import { LOCAL_HOST, peekInstalledAppsTracked, useInstalledApps } from './installed-apps';
 import { AppSettingsPage } from './app-settings-page';
 import { AppGuestBinding, type AppGuestTarget } from './app-guest-binding';
-import { nativeAppSurfaceMetrics, observeNativeSurfaceOcclusion, pageCover } from './native-app-surface';
+import { nativeAppSurfaceMetrics, observeNativeSurfaceOcclusion } from './native-app-surface';
 import { pageCorners } from './page-corners';
 import { ancestorsOf, followBox } from '@renderer/lib/layout/follow-box';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
@@ -284,12 +284,12 @@ export const AppPage = observer(function AppPage({
   }, [appId, kind, managed]);
 
   /** 尺寸与可见性报给桥(它会去重);没绑定时无处可报,静默。 */
-  const report = useCallback((visible: boolean, width: number, height: number, following = false, placed?: { page: Box; clip: Box }, cover?: ExtensionSurfaceCover) => {
+  const report = useCallback((visible: boolean, width: number, height: number, following = false, placed?: { page: Box; clip: Box }) => {
     const webContentsId = guestBinding.boundWebContentsId;
     if (webContentsId === null || guestReadyRef.current !== webviewRef.current) return;
     const element = webviewRef.current, clipElement = boxRef.current;
     if (!element || !clipElement) return;
-    const metrics = nativeAppSurfaceMetrics(element, clipElement, visible, width, height, following ? occludedRef.current : undefined, placed, cover);
+    const metrics = nativeAppSurfaceMetrics(element, clipElement, visible, width, height, following ? occludedRef.current : undefined, placed);
     occludedRef.current = metrics.occluded ?? false;
     const key = JSON.stringify(metrics);
     if (key === lastReportRef.current) return;
@@ -509,8 +509,7 @@ export const AppPage = observer(function AppPage({
               claim.element.isConnected &&
               isElementVisible(claim.element, { opacity: true });
             // Rounded where the place it is put in is rounded (the assistant panel's card): clipped as that place clips.
-            const style = getComputedStyle(claim.element);
-            const corners = pageCorners(style, full, clip);
+            const corners = pageCorners(getComputedStyle(claim.element), full, clip);
             if (!shown) releaseHiddenFocus(box, claim);
             box.style.left = `${clip.left}px`;
             box.style.top = `${clip.top}px`;
@@ -538,7 +537,7 @@ export const AppPage = observer(function AppPage({
             }
             // The page fills `inner` and the clip is `box`: where they now are is where they were just placed.
             const at = (b: Box): Box => ({ left: origin.left + b.left, top: origin.top + b.top, width: b.width, height: b.height });
-            report(shown && ownDocument().visibilityState === 'visible', full.width, full.height, following, { page: at(full), clip: at(clip) }, pageCover(style));
+            report(shown && ownDocument().visibilityState === 'visible', full.width, full.height, following, { page: at(full), clip: at(clip) });
           };
           place();
           const stopFollowing = followBox(claim.element, place);

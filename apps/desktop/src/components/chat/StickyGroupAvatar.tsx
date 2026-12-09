@@ -113,7 +113,7 @@ function watchList(list: Element) {
   new MutationObserver(() => listGenerations.set(list, (listGenerations.get(list) ?? 0) + 1))
     .observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: [GROUP_TOP_ATTR] })
   // The event does not bubble; a capture listener on the list sees every row body's. Only the body's own state counts:
-  // content inside a bubble can be content-visibility:auto too (streamdown's code block), and its skip says nothing about the row.
+  // content inside a bubble can be content-visibility:auto too (a long code block), and its skip says nothing about the row.
   list.addEventListener('contentvisibilityautostatechange', (event) => {
     if (!(event.target as Element).hasAttribute(ROW_BODY_ATTR)) return
     const row = (event.target as Element).parentElement

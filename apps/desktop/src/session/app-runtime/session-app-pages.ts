@@ -37,7 +37,7 @@ export function taskPagesApi(host: SessionAppPageHost) {
     for (const listener of page.messages) listener(event.method, event.params, event.sessionId);
   });
   return Object.freeze({
-    async acquire(options: { url?: string } = {}) {
+    async acquire(options: { url?: string; tab?: string } = {}) {
       const watchId = crypto.randomUUID();
       const page: Lease = { messages: new Set(), closures: new Set(), presentations: new Set(), presentationVersion: 0 };
       pages.set(watchId, page);

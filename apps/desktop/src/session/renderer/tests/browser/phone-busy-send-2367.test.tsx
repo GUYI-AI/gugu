@@ -1,8 +1,9 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { act, useSyncExternalStore } from 'react';
 import { page } from 'vitest/browser';
 import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 import { SessionConversation } from '@/components/session-watch/SessionConversation';
+import { loadChatUi } from '@renderer/lib/chat/chat-transcript';
 import { emptyAgentWatchTimeline, type AgentWatchTimeline } from '@/components/session-watch/agent-watch-store';
 import { state, changed, EMPTY } from '@/lib/outbox/kinds/sessionInput';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
@@ -10,6 +11,10 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 import type { LifeView } from '@shared/core/sessions/session-life';
+
+beforeAll(async () => {
+  await loadChatUi();
+});
 
 /*
  * #2367 (probe): one sent message is one bubble entity from the tap until its native message is in the record.

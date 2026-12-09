@@ -8,8 +8,9 @@ import type { SessionTabContext } from '../tabs/core/session-tab-context';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings';
 import { desktopLiveWindowTransport, desktopSourceTab } from './desktop-transport';
-import { useLiveWindowConversation } from './use-live-window-conversation';
-import type { LiveWindowAction, LiveWindowContext } from './types';
+import { liveWindowConversationKey, useLiveWindowConversation } from './use-live-window-conversation';
+import type { LiveWindowContext, LiveWindowKind } from './types';
+import { agentBrowserState } from '../browser/agent-browser-state';
 import { DesktopLiveWindow } from './DesktopLiveWindow';
 import { bindDesktopLiveWindowActivity } from './desktop-context';
 import { remoteHostsStore } from '../remote-hosts/remote-hosts-store';
@@ -43,19 +44,13 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
   const connected = !machine || remoteHostsStore.connectionState(machine) === 'connected';
   const live = useLiveWindowConversation({ context, platform: 'desktop', connected, transport });
   useEffect(() => { bindDesktopLiveWindowActivity(live.conversation); }, [live.conversation]);
-  const dispatch = (action: LiveWindowAction) => {
-    const kind = live.source?.kind;
-    live.dispatch(action);
-    if ((action.type === 'show-tab' || action.type === 'close-small') && kind) showSourceTab(layout, chatTabId, desktopSourceTab(machine, sessionId, kind));
-  };
+  const key = liveWindowConversationKey(context);
+  // The small window steps aside while the source's own tab is on screen and comes back when that tab leaves.
+  const tabOf = (kind: LiveWindowKind) => desktopSourceTab(machine, sessionId, kind, key);
+  const openTab = () => { const kind = live.source?.kind; if (kind) showSourceTab(layout, chatTabId, kind, tabOf(kind)); };
   useEffect(() => {
     const root = surface.current;
     if (!root) return;
-    const focus = (event: FocusEvent) => {
-      const target = event.target as HTMLElement;
-      if (!shown || target.closest('[data-live-window-picture]')) return;
-      if (target.matches('textarea,[contenteditable="true"],input') && target.closest('[data-session-chat-surface],[data-region="composer"],.xterm')) live.dispatch({ type: 'composer-focus' });
-    };
     const tool = (event: Event) => {
       if (!shown) return;
       const names = (event as CustomEvent<{ toolNames?: unknown }>).detail?.toolNames;
@@ -67,34 +62,57 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
       live.dispatch({ type: 'show-from-tool', kind });
       if (live.conversation.model.getSnapshot().source?.kind === kind) event.preventDefault();
     };
-    root.addEventListener('focusin', focus); root.addEventListener('session-tool-activation', tool);
-    return () => { root.removeEventListener('focusin', focus); root.removeEventListener('session-tool-activation', tool); };
+    root.addEventListener('session-tool-activation', tool);
+    return () => root.removeEventListener('session-tool-activation', tool);
   }, [surface, shown, live.conversation]);
   // The page's own tab on screen already shows it: a small window over the chat would show the same page twice.
-  const sourceTab = live.source ? desktopSourceTab(machine, sessionId, live.source.kind) : null;
-  const tabShown = !!sourceTab && sourceTabShown(layout, sourceTab.kind);
-  useEffect(() => { live.conversation.setSourceTabShown(tabShown); }, [live.conversation, tabShown]);
+  const sourceTab = live.source ? tabOf(live.source.kind) : null;
+  const tabShown = !!live.source && sourceTabs(layout, live.source.kind, tabOf(live.source.kind).kind).some(tab => tab.shown);
+  // A page tab shows the page itself; the picture tab shows this same picture, so it keeps streaming there.
+  const shownIn = !tabShown || !sourceTab ? null : sourceTab.kind === 'live-window' ? 'picture' : 'page';
+  useEffect(() => { live.conversation.setSourceTab(shownIn); }, [live.conversation, shownIn]);
+  // @@@one-switch - The view has one open/closed switch (the presentation mode); its tab only decides where it shows.
+  // Closing it anywhere closes it everywhere: a source tab the person closes closes the view (the small window does not
+  // take over), and closing the view (details card, header icon) closes its tabs. A source tab that comes up opens it.
+  const tabs = (['browser', 'computer'] as const).flatMap(kind => sourceTabs(layout, kind, tabOf(kind).kind));
+  const open = !!live.presentation && live.presentation.mode !== 'closed';
+  const tabKey = tabs.map(tab => tab.tabId).join('\n');
+  const seen = useRef({ tabIds: new Set(tabs.map(tab => tab.tabId)), open });
+  useEffect(() => {
+    const before = seen.current, tabIds = new Set(tabs.map(tab => tab.tabId));
+    seen.current = { tabIds, open };
+    // A source that ended closes the view by itself (model.ts); its tabs are then no longer the view's to close.
+    if (before.open && !open) { if (live.headerSource) for (const tab of tabs) tab.pane.requestCloseTab(tab.tabId); return; }
+    const added = tabs.find(tab => !before.tabIds.has(tab.tabId));
+    if (!open && added) live.dispatch({ type: 'show-from-tool', kind: added.source });
+    else if (open && [...before.tabIds].some(id => !tabIds.has(id))) live.dispatch({ type: 'close' });
+  }, [tabKey, open]);
   return <div data-live-window-chat={chatTabId} className="contents">
     {live.visible && !tabShown && live.source && live.presentation && <DesktopLiveWindow
-      source={live.sources.find(source => source.id === live.source?.id)!} sources={live.sources} state={live.presentation} connected={live.connected} dispatch={dispatch} />}
+      source={live.sources.find(source => source.id === live.source?.id)!} sources={live.sources} state={live.presentation} connected={live.connected} dispatch={live.dispatch} openTab={openTab} />}
   </div>;
 });
 
 /** Bring the source's own tab forward; a Computer or remote page tab the person closed opens again beside the chat. */
-function showSourceTab(layout: PaneLayoutStore, chatTabId: string, tab: { kind: string; args: Record<string, unknown> }): void {
-  const found = [...layout.groups.map(group => ({ ...group, paneId: group.paneId as string | null })),
-    ...[...layout.windowPanes.values()].map(({ pane }) => ({ pane, paneId: null }))]
-    .flatMap(({ pane, paneId }) => pane.resolvedTabs.filter(candidate => candidate.kind === tab.kind).map(candidate => ({ pane, paneId, candidate })))[0];
+function showSourceTab(layout: PaneLayoutStore, chatTabId: string, source: LiveWindowKind, tab: { kind: string; args: Record<string, unknown> }): void {
+  const found = sourceTabs(layout, source, tab.kind)[0];
   if (found) {
     if (found.paneId) layout.setActiveGroup(found.paneId);
-    found.pane.setActiveTab(found.candidate.tabId);
+    found.pane.setActiveTab(found.tabId);
   } else if (tab.kind !== 'browser') layout.open(tab.kind, tab.args, { from: chatTabId, intent: 'beside', activate: true });
 }
 
-/** A tab of this kind is the active tab of a pane on screen (beside the chat, or in its own window). */
-function sourceTabShown(layout: PaneLayoutStore, kind: string): boolean {
-  const active = (pane: { resolvedTabs: readonly { kind: string; isActive: boolean }[] }) =>
-    pane.resolvedTabs.some(tab => tab.kind === kind && tab.isActive);
-  return layout.groups.some(group => layout.isPaneShown(group.paneId) && active(group.pane))
-    || [...layout.windowPanes.values()].some(({ pane }) => active(pane));
+type SourceTabPane = { requestCloseTab(tabId: string): void; setActiveTab(tabId: string): void;
+  resolvedTabs: readonly { tabId: string; kind: string; isActive: boolean; resource: unknown }[] };
+/**
+ * The tabs showing this conversation's source, anywhere in the layout (beside the chat, or in its own window). A browser
+ * tab is the source's only while the Agent holds its page: the person's own browser tabs are not the Agent's page.
+ */
+function sourceTabs(layout: PaneLayoutStore, source: LiveWindowKind, kind: string) {
+  const panes: { pane: SourceTabPane; paneId: string | null; shown: boolean }[] = [
+    ...layout.groups.map(group => ({ pane: group.pane as SourceTabPane, paneId: group.paneId as string | null, shown: layout.isPaneShown(group.paneId) })),
+    ...[...layout.windowPanes.values()].map(({ pane }) => ({ pane: pane as SourceTabPane, paneId: null, shown: true }))];
+  return panes.flatMap(({ pane, paneId, shown }) => pane.resolvedTabs.filter(tab => tab.kind === kind && (kind !== 'browser'
+    || agentBrowserState((tab.resource as { browserId?: string } | undefined)?.browserId ?? '') !== 'idle'))
+    .map(tab => ({ pane, paneId, source, tabId: tab.tabId, shown: shown && tab.isActive })));
 }

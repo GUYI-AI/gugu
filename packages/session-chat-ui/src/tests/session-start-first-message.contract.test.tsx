@@ -216,9 +216,8 @@ describe('ordinary sending stays in the transcript', () => {
 })
 
 describe('session start with a first message', () => {
-  it.each(['committed', 'active'] as const)('removes stopped actions when a newer %s response takes over', async kind => {
-    const { state, host, view } = mount('double', { agentConversation: true })
-    view.setCommands({ onContinueTurn: () => {}, onDiscardTurn: () => {} })
+  it('a stopped turn ends with one line, 「你已停止」, and stays that way when a newer response takes over (spec agent-dm-rendering §二, #224)', async () => {
+    const { state, host } = mount('double', { agentConversation: true })
     const stopped = {
       id: 'stopped', seq: 0, initiator: 'user', startedAt: 1, endedAt: 2,
       items: [
@@ -228,21 +227,12 @@ describe('session start with a first message', () => {
       outcome: { kind: 'cancelled', reason: 'cancelled' },
     } as TranscriptTurn
     state.transcript.history.seed([stopped])
-    await until('latest stopped response has both actions', () => Boolean(
-      host.querySelector('[data-slot="turn-outcome-continue"]') && host.querySelector('[data-slot="turn-outcome-discard"]')
-    ))
-    const next = {
-      id: 'next', seq: 1, initiator: 'user', startedAt: 3,
-      items: [{ kind: 'message', id: 'next-user', seq: 0, role: 'user', text: 'Continue the request' }],
-      ...(kind === 'committed' ? { endedAt: 4, outcome: { kind: 'done' } } : {}),
-    } as TranscriptTurn
-    // Append keeps the old committed outcome cached; an active snapshot does not rebuild it either.
-    if (kind === 'committed') state.transcript.history.append([next])
-    else state.transcript.activeTurn.set(next)
+    await until('the stopped line', () => Boolean(host.querySelector('[data-slot="turn-outcome-stopped"]')))
+    expect(host.querySelector('[data-slot="turn-outcome"] button'), 'a stopped turn offers no action').toBeNull()
+    state.transcript.history.append([{ id: 'next', seq: 1, initiator: 'user', startedAt: 3, endedAt: 4, outcome: { kind: 'done' },
+      items: [{ kind: 'message', id: 'next-user', seq: 0, role: 'user', text: 'Continue the request' }] } as TranscriptTurn])
     await until('new response appears', () => host.textContent?.includes('Continue the request') === true)
-    expect(host.querySelector('[data-slot="turn-outcome-continue"]')).toBeNull()
-    expect(host.querySelector('[data-slot="turn-outcome-discard"]')).toBeNull()
-    expect(host.textContent).toContain('Stopped')
+    expect(host.querySelector('[data-slot="turn-outcome-stopped"]')?.textContent).toBe('You stopped')
   })
 
   it.each(['single', 'double'] as ChatLayoutPreset[])(
@@ -314,23 +304,6 @@ describe('session start with a first message', () => {
       })
     }
   )
-
-  it('discard reaches its command before the click delegate toggles the row away; a turn can opt out', async () => {
-    const { state, host, view } = mount('double', { agentConversation: true })
-    const discarded: string[] = []
-    view.setCommands({ onDiscardTurn: ({ turnId }) => discarded.push(turnId), canDiscardTurn: (turnId) => turnId !== 'delivered' })
-    const stopped = (id: string, seq: number) => ({ id, seq, initiator: 'user' as const, startedAt: Date.now(), endedAt: Date.now(),
-      items: [{ kind: 'message' as const, id: `${id}-m`, seq: 0, role: 'user' as const, text: FIRST }],
-      outcome: { kind: 'cancelled' as const, reason: 'cancelled' as const } })
-    state.transcript.history.seed([stopped('delivered', 0)] as unknown as TranscriptTurn[])
-    await until('its stopped line', () => Boolean(host.querySelector('[data-slot="turn-outcome-continue"], [data-slot="turn-outcome-badge"]')))
-    expect(host.querySelector('[data-slot="turn-outcome-discard"]'), 'a delivery offers no discard').toBeNull()
-
-    state.transcript.history.seed([stopped('mine', 0)] as unknown as TranscriptTurn[])
-    await until('its discard', () => Boolean(host.querySelector('[data-slot="turn-outcome-discard"]')))
-    host.querySelector<HTMLButtonElement>('[data-slot="turn-outcome-discard"]')!.click()
-    expect(discarded).toEqual(['mine'])
-  })
 
   it('a queued first message says Starting, stays through a history seed, and keeps its clock', async () => {
     const { state, host } = mount('double', { agentConversation: true })
@@ -494,7 +467,7 @@ describe('incoming deliveries share the transcript layout', () => {
     // turn-1 only compacts: that step is the turn, with no process header over it (option A, owner 2026-11-30), ❌ a divider.
     expect(host.querySelector('[data-slot="compaction-step"]')?.textContent).toContain('Compacting context…')
     expect(host.querySelector('[data-slot="compaction"]')).toBeNull()
-    expect(host.textContent).toContain('Stopped')
+    expect(host.textContent).toContain('You stopped')
     expect(host.textContent).toContain('Host status remains visible')
     // Geometry is read once the rows stop moving: the markers are replaced a frame before the rows above them finish
     // measuring, and a loaded CI runner read two rows overlapping by 3.6px in that frame (#2597 run 43288653984).

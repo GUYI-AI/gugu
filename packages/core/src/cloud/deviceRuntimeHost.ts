@@ -6,7 +6,6 @@ import {
   DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS,
   DEVICE_SUPERVISE_INTERVAL_MS,
   DEVICE_HEARTBEAT_INTERVAL_MS,
-  resolveLocalDeviceId,
   runDeviceRuntimeTick,
   markDeviceOffline,
   syncDeviceHeartbeat,
@@ -19,7 +18,8 @@ import {
   type DeviceHeartbeatOptions,
   type DeviceMachineIdentifier,
   type DeviceRuntimeTickResult as CoreDeviceRuntimeTickResult,
-  type DeviceHeartbeatTableClient
+  type DeviceHeartbeatTableClient,
+  type LocalDeviceIdResolver,
 } from './deviceRuntime'
 import {
   readLiveDeviceRuntimeInstanceIds,
@@ -177,6 +177,11 @@ export interface DeviceRuntimeHostOptions {
   onDeviceRemoved?: (message: string) => void
   machineIdentifier?: DeviceMachineIdentifier
   deviceIdCacheWriter?: DeviceIdCacheWriter
+  /**
+   * This computer's device id for the host's account: the process's one per-owner resolver (createLocalDeviceIdResolver),
+   * which reserves and registers the row once for every asker. The host asks it instead of reserving the row again.
+   */
+  resolveDeviceId: LocalDeviceIdResolver
 }
 
 export interface DeviceRuntimeHostTickResult {
@@ -825,14 +830,8 @@ class DeviceRuntimeLoop {
       const leaseRenewalFresh =
         this.lastLeaseRenewAt !== null && currentTime - this.lastLeaseRenewAt < leaseSkipWindowMs
       // @@@5912 — 同一 owner 的设备 id 可复用，换 owner 时清空。
-      const deviceId = this.lastDeviceId ?? await resolveLocalDeviceId({
-        env: this.env,
-        userId: auth.userId,
-        heartbeatClient: client,
-        machineIdentifier: this.options.machineIdentifier,
-        deviceIdCacheWriter: this.options.deviceIdCacheWriter,
-        operationTimeouts: this.options.operationTimeouts,
-      })
+      const deviceId = this.lastDeviceId ?? await this.options.resolveDeviceId({ owner: auth.userId })
+      if (!deviceId) throw new Error(`device id for ${auth.userId} could not be resolved (the resolver said why)`)
       // 解析成功的当下就写进快照(调试快照读它),命令执行发生在本 tick **内部**。
       this.lastDeviceId = deviceId
       // 先订设备 RPC,再写心跳:设备行里出现这台(心跳带 app_version)就等于它已经接得了 RPC。看到机器上线 / 换完版

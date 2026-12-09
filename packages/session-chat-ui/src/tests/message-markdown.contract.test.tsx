@@ -4,18 +4,14 @@
  * BlockFrame leaf. These inspect the content inside an engine-sized root;
  * `measure() === offsetHeight` alone only compares two height formulas.
  *
- * The leaf list is closed by the compiler, not by hand: `markdownCases` is an
+ * The block kinds are closed by the compiler, not by hand: `markdownCases` is an
  * exhaustive switch over `Block['kind']`, so a new block kind cannot be added
- * to the registry without also being answered for here.
+ * to the registry without also being answered for here. A drawn fence (a diagram,
+ * a figure, a page) is an `html` block; each has a case of its own in `blocks`.
  */
 
-import { codeLine, codeWrapper } from '@session-chat/components/rows/markdown/code/code.css'
-import { codeBlockDef } from '@session-chat/components/rows/markdown/code/code.def'
 import { htmlBlockDef } from '@session-chat/components/rows/markdown/html/html.def'
 import { mathBlockDef } from '@session-chat/components/rows/markdown/math/math.def'
-import { mermaidBlockDef } from '@session-chat/components/rows/markdown/mermaid/mermaid.def'
-import { svgBlockDef } from '@session-chat/components/rows/markdown/svg/svg.def'
-import { htmlRenderBlockDef } from '@session-chat/components/rows/markdown/html-render/html-render.def'
 import { messageUnitDef } from '@session-chat/components/rows/message/message.def'
 import { srOnly } from '@session-chat/components/rows/message/message.css'
 import { resourceLinkUnitDef } from '@session-chat/components/rows/resource-link/resource-link.def'
@@ -366,44 +362,27 @@ const blocks = [
   },
   {
     label: 'code block',
-    block: {
-      kind: 'code',
-      id: 'inner-block#1',
-      lang: 'typescript',
-      code: 'const reserved = measure();\nexpect(rendered).toBe(reserved);'
-    }
+    block: textRun('inner-code', '```typescript\nconst reserved = measure();\nexpect(rendered).toBe(reserved);\n```')
   },
   {
     label: 'mermaid block',
-    block: {
-      kind: 'mermaid',
-      id: 'inner-block#2',
-      source: 'graph TD; A-->B;'
-    }
+    block: textRun('inner-mermaid', '```mermaid\ngraph TD; A-->B;\n```')
   },
   {
     label: 'svg figure wider than the row',
-    block: {
-      kind: 'svg',
-      id: 'inner-block#3',
-      source: '<svg viewBox="0 0 1600 400"><rect width="1600" height="400" fill="var(--c1)"/></svg>'
-    }
+    block: textRun('inner-svg-wide', '```svg\n<svg viewBox="0 0 1600 400"><rect width="1600" height="400" fill="var(--c1)"/></svg>\n```')
   },
   {
     label: 'svg figure at its own size',
-    block: {
-      kind: 'svg',
-      id: 'inner-block#4',
-      source: '<svg viewBox="0 0 120 90"><circle cx="60" cy="45" r="40" fill="var(--accent)"/></svg>'
-    }
+    block: textRun('inner-svg-own', '```svg\n<svg viewBox="0 0 120 90"><circle cx="60" cy="45" r="40" fill="var(--accent)"/></svg>\n```')
   },
   {
     label: 'svg that cannot be drawn reads as code',
-    block: {
-      kind: 'svg',
-      id: 'inner-block#5',
-      source: '<svg><rect/></svg>'
-    }
+    block: textRun('inner-svg-bad', '```svg\n<svg><rect/></svg>\n```')
+  },
+  {
+    label: 'page at its declared height',
+    block: textRun('inner-page', '```html-render height=240\n<div>bars</div>\n```')
   },
   {
     label: 'text run with a rule',
@@ -438,27 +417,7 @@ const inspectHtml: ContractInspector = (host) => {
   }
 }
 
-const inspectCode: ContractInspector = (host) => {
-  const root = rootOf(host)
-  const wrapper = host.querySelector<HTMLElement>(`.${codeWrapper}`)
-  const lines = Array.from(host.querySelectorAll<HTMLElement>(`.${codeLine}`))
-  const wrapperStyle = wrapper ? getComputedStyle(wrapper) : null
-  const minTop = lines.length > 0 ? Math.min(...lines.map((line) => line.offsetTop)) : 0
-  const maxBottom = lines.length > 0 ? Math.max(...lines.map((line) => line.offsetTop + line.offsetHeight)) : 0
-  const border = wrapperStyle
-    ? px(wrapperStyle.borderTopWidth) + px(wrapperStyle.borderBottomWidth)
-    : 0
-
-  return {
-    rootFound: root ? 1 : 0,
-    contentCount: lines.length,
-    rootBox: root?.clientHeight ?? 0,
-    occupiedBox: border + 2 * minTop + (maxBottom - minTop),
-    contentExtent: wrapper?.scrollHeight ?? 0,
-    clientBox: wrapper?.clientHeight ?? 0
-  }
-}
-
+/** A leaf that fills its BlockFrame (the typeset formula). */
 const inspectFillBlock: ContractInspector = (host) => {
   const root = rootOf(host)
   const child = root?.firstElementChild as HTMLElement | null
@@ -471,11 +430,26 @@ const inspectFillBlock: ContractInspector = (host) => {
   }
 }
 
-const inspectMermaid: ContractInspector = (host) => {
-  const reading = inspectFillBlock(host)
+/**
+ * What a drawn fence must show inside the run, by figure kind: `shown` counts the element that makes it that figure
+ * (the code's `pre`, the diagram's frame, the image, the source of a figure that cannot be drawn, the page's box),
+ * `box` is that element's height.
+ */
+const inspectFigure: ContractInspector = (host) => {
   const root = rootOf(host)
+  const figure = host.querySelector<HTMLElement>('.gg-md-figure')
+  const kind = figure?.dataset.ggFigure
+  const drawn =
+    kind === 'mermaid' ? figure
+    : kind === 'svg' ? figure!.querySelector<HTMLElement>(figure!.hasAttribute('data-failed') ? ':scope > pre' : ':scope > img.gg-md-svg')
+    : kind === 'html-render' ? figure
+    : host.querySelector<HTMLElement>('.gg-md-code > pre > code')
   return {
-    ...reading,
+    ...inspectHtml(host),
+    shown: drawn && drawn.getClientRects().length > 0 ? 1 : 0,
+    box: drawn ? Math.ceil(drawn.getBoundingClientRect().height) : 0,
+    boxWidth: drawn ? Math.round(drawn.getBoundingClientRect().width) : 0,
+    rowWidth: root?.offsetWidth ?? 0,
     aspectHeight: root ? Math.round((root.offsetWidth * 9) / 21) : 0
   }
 }
@@ -499,13 +473,7 @@ type MarkdownCase = {
 const markdownCases: MarkdownCase[] = blocks.map(({ label, block }) => {
   switch (block.kind) {
     case 'html':
-      return { label, block, inspect: inspectHtml }
-    case 'code':
-      return { label, block, inspect: inspectCode }
-    case 'mermaid':
-      return { label, block, inspect: inspectMermaid }
-    case 'svg':
-      return { label, block, inspect: (host) => (host.querySelector('img') ? inspectFillBlock(host) : inspectCode(host)) }
+      return { label, block, inspect: block.figure || block.html.includes('gg-md-code') ? inspectFigure : inspectHtml }
     case 'math':
       return { label, block, inspect: inspectMath }
   }
@@ -518,18 +486,6 @@ describe('markdown BlockFrames hold their real-rendered leaf geometry', () => {
     switch (block.kind) {
       case 'html':
         reading = await renderAndMeasureBlock(htmlBlockDef, block, ctx, inspect)
-        break
-      case 'code':
-        reading = await renderAndMeasureBlock(codeBlockDef, block, ctx, inspect)
-        break
-      case 'mermaid':
-        reading = await renderAndMeasureBlock(mermaidBlockDef, block, ctx, inspect)
-        break
-      case 'svg':
-        reading = await renderAndMeasureBlock(svgBlockDef, block, ctx, inspect)
-        break
-      case 'html-render':
-        reading = await renderAndMeasureBlock(htmlRenderBlockDef, block, ctx, inspect)
         break
       case 'math':
         reading = await renderAndMeasureBlock(mathBlockDef, block, ctx, inspect)
@@ -554,12 +510,23 @@ describe('markdown BlockFrames hold their real-rendered leaf geometry', () => {
       occupiedBox,
       `${label}: real-rendered leaf geometry occupies ${occupiedBox}px inside a ${rootBox}px BlockFrame`
     ).toBe(rootBox)
-    if (block.kind === 'mermaid') {
+    if (inspect !== inspectFigure) return
+    expect(reading.inspected.shown, `${label}: what the fence is drawn as is not on screen`).toBe(1)
+    const figure = block.kind === 'html' ? block.figure?.kind : undefined
+    if (figure === 'mermaid') {
       expect(
-        reading.inspected.aspectHeight,
-        `${label}: rendered 21:9 width resolves to ${reading.inspected.aspectHeight}px, root is ${rootBox}px`
-      ).toBe(rootBox)
+        reading.inspected.box,
+        `${label}: rendered 21:9 width resolves to ${reading.inspected.aspectHeight}px, its frame is ${reading.inspected.box}px`
+      ).toBe(reading.inspected.aspectHeight)
+      expect(reading.inspected.box, `${label}: the frame is the block`).toBe(rootBox)
+      expect(reading.inspected.boxWidth, `${label}: the frame fills the row`).toBe(reading.inspected.rowWidth)
     }
+    if (figure === 'html-render') {
+      expect(reading.inspected.box, `${label}: the page's box opens at its declared height`).toBe(240)
+      expect(reading.inspected.boxWidth, `${label}: the page fills the row`).toBe(reading.inspected.rowWidth)
+    }
+    if (label === 'svg figure wider than the row') expect([reading.inspected.boxWidth, reading.inspected.box]).toEqual([WIDTH, 105])
+    if (label === 'svg figure at its own size') expect([reading.inspected.boxWidth, reading.inspected.box]).toEqual([120, 90])
   })
 })
 

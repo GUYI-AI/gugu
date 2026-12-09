@@ -47,6 +47,25 @@ export interface LifeView {
   readonly nativeSession: 'preserved' | 'replaced' | 'route-switched' | null;
 }
 
+/**
+ * A message waiting in the queue above the composer: the person's own, still queued, sent while the agent worked
+ * (`waits`) or held by their stop (spec GUYI-AI/gugu-dev product-docs/behavior/agent-dm-rendering §二, yangchichi #224:
+ * what a stop holds stays in the pending area). The one rule for the host's queue actions, its queue feed and the page.
+ */
+export function waitingMessage(row: LifeView['pending']['items'][number], hold: LifeView['hold']): boolean {
+  return row.state === 'queued' && (row.waits === true || (hold === 'user-stop' && row.discardable === true));
+}
+
+/**
+ * The rows the conversation draws (`SessionTimeline.syncInserts`), oldest first: every row the host holds but the ones
+ * waiting in the queue above the composer (`waitingMessage`), which are not sent yet.
+ */
+export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold'>): import('@gugu/session-core/session-record/contract').TimelineInsert[] {
+  return view.pending.items.filter(row => !waitingMessage(row, view.hold)).sort((a, b) => a.seq - b.seq)
+    .map(row => ({ id: row.messageId, text: row.text, ...(row.sentAt !== undefined ? { sentAt: row.sentAt } : {}), ...(row.annotations?.length ? { annotations: row.annotations } : {}),
+      ...(row.state === 'failed' || row.state === 'unknown' ? { undelivered: true as const } : {}) }));
+}
+
 /** Inputs held by a failed start stay queued until the person retries. Sign-out is not a send failure. */
 export function lifeHoldIsFailure(hold: LifeView['hold']): boolean {
   return hold === 'start-failed' || hold === 'effect-fault';
@@ -96,7 +115,7 @@ export type LifeStatus = Pick<LifeView, 'kind' | 'stage' | 'resumes' | 'processE
  * The one composition of a session-life session's status (session_get, session_peers, the pill): its lifecycle answers
  * first (archived, starting, failed), otherwise the activity the status writer recorded.
  */
-export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited'>, activity: AgentStatus | null): AgentStatus | 'starting' | 'archived' | 'offline' | null {
+export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited' | 'resumes'>, activity: AgentStatus | null): AgentStatus | 'starting' | 'archived' | 'offline' | null {
   switch (life.kind) {
     case 'archived': return 'archived';
     case 'starting': return 'starting';
@@ -104,7 +123,11 @@ export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited'>, 
     // Only the lifecycle owner's observed exit overrides activity. Silence, pending inputs and an
     // unstarted session (including an older host without this fact) are not evidence of an exit.
     // A recorded failure stays: the exit ended the process, not the failure the person has to see.
-    case 'dormant': return life.processExited === true && activity !== 'error' ? 'offline' : activity;
+    // Working before it ever had an engine session (`resumes` is false until it has one) is a session born with its first
+    // turn that has not started: it is starting, as its live line says. ❌ Working, then back to starting (gd#2493).
+    case 'dormant':
+      if (life.processExited === true && activity !== 'error') return 'offline';
+      return activity === 'working' && !life.resumes ? 'starting' : activity;
     case 'ready': case 'stopping': return activity;
   }
 }

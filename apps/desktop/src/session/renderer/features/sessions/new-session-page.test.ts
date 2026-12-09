@@ -4,6 +4,8 @@ import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { publishChatSummaries } from '@/lib/chatSummariesBridge';
+import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { setLocalePreference } from '@/i18n';
 import type { SessionFailure } from '@renderer/features/sessions/stores/session-failure';
@@ -316,6 +318,12 @@ describe('NewSessionPage', () => {
     vi.stubGlobal('Element', dom.window.Element);
     vi.stubGlobal('Node', dom.window.Node);
     vi.stubGlobal('Event', dom.window.Event);
+    installOwnedAgentEntry({ open: () => false, owns: (peer) => peer === 'my-agent' });
+    publishChatSummaries([
+      { id: 'task-dm', kind: 'dm', peer_user_id: 'my-agent' },
+      { id: 'other-dm', kind: 'dm', peer_user_id: 'other' },
+      { id: 'group-1', kind: 'group' }, { id: 'group-2', kind: 'group' },
+    ].map(chat => ({ ...chat, calls: 0, first_unread: null })));
     // setLocalePreference 会往 window 派发 CustomEvent；用 Node 全局那个会被 jsdom 的 EventTarget 拒收。
     vi.stubGlobal('CustomEvent', dom.window.CustomEvent);
     // 新建会话页的分栏:量分栏区宽度要 `ResizeObserver`、
@@ -375,6 +383,7 @@ describe('NewSessionPage', () => {
   afterEach(() => {
     act(() => root.unmount());
     myMountRows.rows = [];
+    folderMemory.value = undefined;
     queryClient.clear();
     vi.unstubAllGlobals();
     dom.window.close();
@@ -606,9 +615,9 @@ describe('NewSessionPage', () => {
   // as in a group, and the default is the first one that can.
   it('the New Agent page has the group page\'s one folder menu: folders on all my computers, each naming its computer, the offline ones last', async () => {
     myMountRows.rows = [
-      { chat_id: 'group-1', device_id: 'mac-off', path: '/srv/asleep', created_at: '2026-12-01T09:00:00Z' },
-      { chat_id: 'group-1', device_id: 'mac-b', path: '/srv/data', created_at: '2026-12-02T09:00:00Z' },
-      { chat_id: 'group-2', device_id: 'this-computer', path: '/work/gugu', created_at: '2026-12-03T09:00:00Z' },
+      { chat_id: 'task-dm', device_id: 'mac-off', path: '/srv/asleep', created_at: '2026-12-01T09:00:00Z' },
+      { chat_id: 'task-dm', device_id: 'mac-b', path: '/srv/data', created_at: '2026-12-02T09:00:00Z' },
+      { chat_id: 'task-dm', device_id: 'this-computer', path: '/work/gugu', created_at: '2026-12-03T09:00:00Z' },
     ];
     folderMemory.value = { deviceId: 'mac-off', path: '/srv/asleep' };
     const spies = [
@@ -850,12 +859,15 @@ describe('NewSessionPage', () => {
     }
   });
 
-  it('with nothing remembered, the computer\'s first mounted folder (any chat\'s) is the default', async () => {
+  it('offers standalone task mounts, even when a path also has a group mount', async () => {
     myMountRows.rows = [
-      { chat_id: 'group-2', device_id: 'this-computer', path: '/work/second', created_at: '2026-12-04T09:00:00Z' },
-      { chat_id: 'group-1', device_id: 'this-computer', path: '/work/first', created_at: '2026-12-03T09:00:00Z' },
-      { chat_id: 'group-1', device_id: 'mac-b', path: '/srv/elsewhere', created_at: '2026-12-01T09:00:00Z' },
+      { chat_id: 'group-2', device_id: 'this-computer', path: '/work/group-only', created_at: '2026-12-01T09:00:00Z' },
+      { chat_id: 'other-dm', device_id: 'this-computer', path: '/work/other-dm', created_at: '2026-12-01T09:00:00Z' },
+      { chat_id: 'group-1', device_id: 'this-computer', path: '/work/first', created_at: '2026-12-01T09:00:00Z' },
+      { chat_id: 'task-dm', device_id: 'this-computer', path: '/work/second', created_at: '2026-12-04T09:00:00Z' },
+      { chat_id: 'task-dm', device_id: 'this-computer', path: '/work/first', created_at: '2026-12-03T09:00:00Z' },
     ];
+    folderMemory.value = { deviceId: 'this-computer', path: '/work/group-only' };
     mocks.prompt = 'Explain the folder';
     vi.mocked(openFolderProject).mockResolvedValueOnce({ projectId: 'first', folder: { projectId: 'first', workspaceId: 'ws-first', path: '/work/first' } } as Awaited<ReturnType<typeof openFolderProject>>);
     await renderPage();
@@ -870,6 +882,7 @@ describe('NewSessionPage', () => {
   });
 
   it('the remembered folder is opened before it is selected; sending waits until it succeeds', async () => {
+    myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'this-computer', path: '/work/project-1', created_at: '2026-12-03T09:00:00Z' }];
     folderMemory.value = { deviceId: 'this-computer', path: '/work/project-1' };
     mocks.prompt = 'Explain the folder';
     let finish!: (result: Awaited<ReturnType<typeof openFolderProject>>) => void;
@@ -895,6 +908,7 @@ describe('NewSessionPage', () => {
   // The group page's rule (one component, owner 12-06): a folder that cannot be opened is passed over for the next one that
   // can; with none, nothing is selected and a send asks for a folder.
   it('a remembered folder that cannot be opened stays unselected; with no other, a send asks for a folder', async () => {
+    myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'this-computer', path: '/work/project-1', created_at: '2026-12-03T09:00:00Z' }];
     folderMemory.value = { deviceId: 'this-computer', path: '/work/project-1' };
     mocks.prompt = 'Explain the folder';
     vi.mocked(openFolderProject).mockRejectedValueOnce(new Error('Folder unavailable'));
@@ -909,6 +923,7 @@ describe('NewSessionPage', () => {
   });
 
   it('the folder used last is listed first and says so; a send remembers the one picked', async () => {
+    myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'this-computer', path: '/work/project-2', created_at: '2026-12-03T09:00:00Z' }];
     folderMemory.value = { deviceId: 'this-computer', path: '/work/project-2' };
     folderMemory.remember.mockClear();
     try {

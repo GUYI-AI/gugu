@@ -62,6 +62,26 @@ export default {
     },
     "turnFailure": {
       "reply": {
+        "fiveHourQuota": {
+          "lead": "我的模型账号",
+          "cause": "五小时额度用完",
+          "tail": "了，"
+        },
+        "weeklyQuota": {
+          "lead": "我的模型账号",
+          "cause": "周限额度用完",
+          "tail": "了，"
+        },
+        "monthlyQuota": {
+          "lead": "我的模型账号",
+          "cause": "月限额度用完",
+          "tail": "了，"
+        },
+        "creditsQuota": {
+          "lead": "我的",
+          "cause": "咕咕积分用完",
+          "tail": "了，"
+        },
         "quota": {
           "lead": "我的模型账号",
           "cause": "额度用完",
@@ -115,6 +135,8 @@ export default {
       },
       "state": {
         "quota": "额度已用完",
+        "fiveHourQuota": "五小时额度已满",
+        "creditsQuota": "咕咕积分不足",
         "weeklyQuota": "周限额度已满",
         "monthlyQuota": "月限额度已满",
         "modelUnavailable": "模型不可用"
@@ -122,6 +144,8 @@ export default {
       "stateAction": "{{name}} {{state}}，点击切换模型",
       "authentication": "模型服务拒绝了本次请求的授权，回复未完成。",
       "network": "与模型服务的连接中断，本次回复未完成。",
+      "fiveHourQuota": "五小时额度不足，当前账号暂时无法回复。",
+      "creditsQuota": "咕咕积分不足，充值或切换模型后再试。",
       "weeklyQuota": "周限额度不足，当前账号暂时无法回复。",
       "monthlyQuota": "月限额度不足，当前账号暂时无法回复。",
       "rateLimited": "请求过于频繁，请稍后重试。",
@@ -167,7 +191,7 @@ export default {
     "backToList": "返回对话列表",
     "conversationProfile": "查看对话资料",
     "downloadFailed": "无法下载文件",
-    "filePreview": { "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "连接卡住了，恢复后从断点接着读…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "imageInViewer": "图片在查看器里打开。", "openInViewer": "用查看器打开", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
+    "filePreview": { "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "连接卡住了，恢复后从断点接着读…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
     "empty": {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
@@ -876,6 +900,11 @@ export default {
       "forward": "转发",
       "more": "更多",
       "openTopic": "开话题",
+      "star": "收藏",
+      "starMenu": "收藏消息操作",
+      "findInSearch": "在搜索中查找",
+      "starFailed": "收藏没改成",
+      "unstar": "取消收藏",
       "react": "表情回应",
       "reply": "回复",
       "comment": "评论",
@@ -921,11 +950,6 @@ export default {
       }
     },
     "showQuoted": "跳到被引用的消息",
-    "htmlRender": {
-      "close": "关闭",
-      "expand": "展开",
-      "title": "渲染的页面"
-    },
     "svgFigure": {
       "invalid": "这段 SVG 无法显示：不是格式正确的 SVG 文档",
       "noViewbox": "这段 SVG 无法显示：根元素缺少 viewBox",

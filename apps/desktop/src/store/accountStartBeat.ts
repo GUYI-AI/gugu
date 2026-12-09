@@ -9,6 +9,7 @@ import { rendererLogger } from '../lib/log'
 import { forgetMessageAgentWakes } from '../lib/messageAgentWakes'
 import { desktopIpc } from '../platform/desktopIpc'
 import { nativePersonalPublicationChannel } from '../session/shared/core/sessions/sessionEvents'
+import { provideImRepositoryOpener } from '../lib/imRepository'
 
 const revisionLog = rendererLogger('chat/account-revision')
 const storeLog = rendererLogger('chat/store')
@@ -36,6 +37,7 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
   loadChats: () => Promise<unknown>
   setChats: (rows: ChatItem[]) => void
   setChatsLoad: (state: 'unread' | 'failed') => void
+  repositoryRef: { readonly current: AccountImRepository | null }
 }): void {
   const { getImRepository, getRevisionCoordinator, coordinatorRef, registrationsRef, paintLocal, loadChats, setChats, setChatsLoad } = ports
   useEffect(() => {
@@ -92,4 +94,15 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       forgetMessageAgentWakes()
     }
   }, [coordinatorRef, getImRepository, getRevisionCoordinator, loadChats, paintLocal, registrationsRef, setChats, setChatsLoad, userId])
+
+  // Read models outside the chat provider open this account's repository through the same opener the beat advances
+  // (@@@one-opener): after a failed open, the next reader opens again just as the next beat does.
+  const { repositoryRef } = ports
+  useEffect(() => {
+    if (!userId) return
+    return provideImRepositoryOpener(userId, {
+      open: getImRepository,
+      now: () => repositoryRef.current?.accountId === userId ? repositoryRef.current : null,
+    })
+  }, [getImRepository, repositoryRef, userId])
 }

@@ -6,7 +6,6 @@ import { awaitFact } from '../../../../../tests/support/awaitFact';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { nativePromptMeta, type PromptTurn } from '../../acp/native-prompt';
 import type { RecordEntry } from '../contract';
-import type { TurnHandover } from '../host-prompts';
 import { createSessionTimeline } from '../timeline';
 import { createQwenJsonlSource } from './qwen-jsonl';
 
@@ -39,10 +38,10 @@ async function stage(lines: string) {
   return { file, source: createQwenJsonlSource({ harness: 'qwen', providerSessionId: SESSION, roots: [root] }) };
 }
 
-async function open(lines: string, byNative: Record<string, PromptTurn> = {}, handovers: TurnHandover[] = []) {
+async function open(lines: string, byNative: Record<string, PromptTurn> = {}) {
   const { file, source } = await stage(lines);
   const timeline = await createSessionTimeline(source,
-    { sessionId: 'qwen-read', promptTurns: { byReceipt: () => [], byNativeId: (id) => byNative[id] }, onTurnHandedOver: outcome => handovers.push(outcome) });
+    { sessionId: 'qwen-read', promptTurns: { byReceipt: () => [], byNativeId: (id) => byNative[id] } });
   cleanups.push(async () => timeline.dispose());
   return { file, timeline };
 }
@@ -70,7 +69,7 @@ describe('a Qwen record names the person\'s message by its promptId', () => {
     expect(turns[0]!.items[0]!.id).toMatch(/:message:qwen:u-1#0$/);
   });
 
-  it('the record\'s copy of a running turn takes its name once the turn ends, so the turn is not drawn anew after', async () => {
+  it('the record\'s copy of a turn its runtime drew is never drawn beside it, while it runs or after', async () => {
     // The runtime's turn: the person's message as the host sent it, and Qwen's id for it once the turn has ended.
     const live = (n: number, nativeId?: string, ...replies: string[]): TranscriptTurn => ({ id: `S:turn:${n}`, referenceId: `turn:${n}`, seq: 0, initiator: 'user',
       items: [
@@ -80,8 +79,7 @@ describe('a Qwen record names the person\'s message by its promptId', () => {
       ] } as TranscriptTurn);
     // The same words were sent before: their receipt alone cannot tell the two turns apart, only Qwen's id can.
     const earlier = `${SESSION}########2`;
-    const handovers: TurnHandover[] = [];
-    const { file, timeline } = await open(user('u-0', null, 'again', earlier) + assistant('a-0', 'u-0', 'ok') + checkpoint('c-0', 'a-0'), {}, handovers);
+    const { file, timeline } = await open(user('u-0', null, 'again', earlier) + assistant('a-0', 'u-0', 'ok') + checkpoint('c-0', 'a-0'));
     timeline.syncActiveTurn(live(6, earlier, 'ok'));
     timeline.syncActiveTurn(null);
     await awaitFact('the earlier turn', () => timeline.getSnapshot().turns.map(turn => turn.id).join() === 'S:turn:6' ? true : undefined);
@@ -97,8 +95,6 @@ describe('a Qwen record names the person\'s message by its promptId', () => {
     const turns = timeline.getSnapshot().turns;
     expect(turns.map(turn => turn.id)).toEqual(['S:turn:6', 'S:turn:7']);
     expect(turns[1]!.items.map(item => item.kind === 'message' ? item.text : null)).toEqual(['again', 'hi']);
-    // Each handover is reported once, under the runtime's name: what the host counts.
-    expect(handovers).toEqual(['kept', 'kept']);
   });
 });
 

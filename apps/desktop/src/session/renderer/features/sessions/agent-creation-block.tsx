@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { observer } from 'mobx-react-lite';
-import { queryClient, refreshFailure, useReplica, valueOf } from '@/lib/replica';
-import { mountFolder, myMounts, mountsOf } from '@/lib/groups/groupMounts';
+import { queryClient, refreshFailure, valueOf } from '@/lib/replica';
+import { mountFolder, myMounts, useAgentCreationMounts } from '@/lib/groups/groupMounts';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { machineLibraryHost } from '@renderer/features/library/library-host';
@@ -59,7 +59,7 @@ function useAddedComputerPick(ids: readonly (string | null)[], usable: (id: stri
 /**
  * Every Agent is born with a folder (owner 12-04): there is no 「不用文件夹」. One folder picker says the computer too, in a
  * group and outside one (owner 12-06: one component). In a group (`required`) the folders are the group's mounts; outside
- * one, the folder last used, then this computer's mounted folders, then my other computers'. The default is the first that
+ * one, the folders mounted on my Agents’ private chats are offered, with the last used one first. The default is the first that
  * can be used (on `initialDeviceId` when a computer was asked for). With none, nothing is asked until send is pressed
  * (design review 12-05): then the folder menu when a folder here can be used, else the folder dialog (askFolder).
  */
@@ -68,14 +68,14 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   const [selection, setSelection] = useState<Selection | undefined>();
   const { userId, memory } = useGroupFolderMemory(memoryKey, required);
   const localDeviceId = useThisDeviceId();
-  const mountsReading = useReplica(myMounts, []);
+  const mountsReading = useAgentCreationMounts(chatId);
   useEffect(() => remoteHostsStore.start(), []);
 
   const remembered = memory.state === 'value' && !memory.error ? memory.value : undefined;
-  const mounts = chatId ? mountsOf(valueOf(mountsReading) ?? [], chatId) : [];
+  const mounts = valueOf(mountsReading) ?? [];
   const ownedIds = composerDeviceIds(localDeviceId, locale);
-  const places = agentFolderPlaces({
-    groupMounts: required ? mounts : null, remembered, mounts: valueOf(mountsReading) ?? [], owned: (id) => ownedIds.includes(id), first: localDeviceId,
+  const places = chatId ? mounts : agentFolderPlaces(mounts, {
+    remembered, owned: (id) => ownedIds.includes(id), first: localDeviceId,
   });
   const [unavailable, setUnavailable] = useState<ComposerFolderPlace[]>([]);
   const available = (mount: ComposerFolderPlace) => mount.deviceId === localDeviceId ||
@@ -85,7 +85,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   const waitingForDevices = places.some((mount) => mount.deviceId !== localDeviceId) && !remoteHostsStore.hasReadDevices;
   const waiting = !selection && (memory.state === 'unknown' || !localDeviceId || mountsReading.state === 'unknown' || waitingForDevices);
   const readFailed = !selection && Boolean(refreshFailure(memory) || refreshFailure(mountsReading));
-  const missing = !required && !selection && Boolean(remembered && !ownedIds.includes(remembered.deviceId));
+  const missing = !chatId && !selection && !defaultPlace && Boolean(remembered && mounts.some(mount => sameFolder(mount, remembered)) && !ownedIds.includes(remembered.deviceId));
   const deviceId = selection ? selection.deviceId : defaultPlace?.deviceId ?? initialDeviceId ?? localDeviceId;
   const remote = deviceId && deviceId !== localDeviceId ? deviceId : null;
   const [mountFailed, setMountFailed] = useState(false);
@@ -270,7 +270,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
 }: {
   /** Where the last device and folder are remembered (group: its chat id). */
   memoryKey: string;
-  /** The group whose mounts are offered and lead the default; none = only the remembered folder. */
+  /** The group whose mounts are offered and lead the default; none = folders mounted for standalone tasks. */
   chatId?: string | null;
   draftKey: string;
   title: string;

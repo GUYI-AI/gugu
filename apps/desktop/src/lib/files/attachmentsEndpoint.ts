@@ -134,7 +134,7 @@ export async function placeFolderFile(file: File, to: FolderFileTarget, options:
   const name = file.name || 'file', mimeType = await sniffFileMimeType(file)
   signal?.throwIfAborted()
   const native = globalThis.window?.electronAPI
-  const document = file.size <= WORKSPACE_TEXT_MAX_BYTES && workspaceUploadKind(name, mimeType, new Uint8Array(await file.arrayBuffer())).kind === 'document'
+  const document = file.size <= WORKSPACE_TEXT_MAX_BYTES && workspaceUploadKind(name, new Uint8Array(await file.arrayBuffer())).kind === 'document'
   signal?.throwIfAborted()
   let item: { id: string; filename?: unknown } | null = null
   if (native && !document) {

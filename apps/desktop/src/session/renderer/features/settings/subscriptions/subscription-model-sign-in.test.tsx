@@ -48,7 +48,7 @@ function render(kind: 'native' | 'account') {
   const onSignIn = vi.fn();
   const html = renderToStaticMarkup(<SubscriptionModelRows agent={agent} machine={null} busy={false}
     connections={[{ id: kind === 'native' ? 'native' : 'saved', kind, name: '', current: true }]}
-    onSignIn={onSignIn} onRemove={vi.fn()} onSelect={vi.fn()} onRename={vi.fn()} onRetry={vi.fn()} />);
+    onSignIn={onSignIn} onRemove={vi.fn()} removable={() => true} onSelect={vi.fn()} onRename={vi.fn()} onRetry={vi.fn()} />);
   return { html, onSignIn };
 }
 
@@ -63,15 +63,20 @@ it('lets the current saved account re-login when the runtime reports expiry desp
   (fixture.buttons.find(button => button['data-testid'] === 'model-sign-in-saved')!.onClick as () => void)();
   expect(result.onSignIn).toHaveBeenCalledWith('saved');
 });
-it.each([false, true])('marks the terminal login and logs into that same connection with expired=%s', expired => {
-  fixture.expired = expired;
+it('marks the terminal login and offers no re-login on it while it is signed in', () => {
   const result = render('native');
   expect(result.html).toContain('subscriptions.connections.fromTerminal');
-  if (expired) expect(result.html).toContain('subscriptions.connections.expired');
-  expect(result.html).toContain('subscriptions.connections.signInAgain');
+  expect(result.html).not.toContain('subscriptions.connections.signInAgain');
+  expect(fixture.buttons.filter(button => button['data-testid'] === 'model-sign-in-native')).toEqual([]);
+});
+it('leads an expired terminal login to adding an account, never to signing that login in again', () => {
+  fixture.expired = true;
+  const result = render('native');
+  expect(result.html).toContain('subscriptions.connections.expired');
+  expect(result.html).not.toContain('subscriptions.connections.signInAgain');
   const signIn = fixture.buttons.find(button => button['data-testid'] === 'model-sign-in-native')!;
-  // Signed in, re-login is not the row's next step: it waits in •••. Expired, it is the row's one button.
-  expect(Boolean(signIn.menu)).toBe(!expired);
+  expect(signIn.menu).toBeFalsy();
+  expect(result.html).toContain('customModels.signInAccount');
   (signIn.onClick as () => void)();
   expect(result.onSignIn).toHaveBeenCalledWith('native');
 });
@@ -92,5 +97,5 @@ it('ends the row with the usage, then •••, while the description still say
   const { html } = render('native');
   expect(html).toContain('<div class="gg-model-row-actions"><span data-inline-quota="true"></span><button');
   expect(html).toContain('subscriptions.connections.fromTerminal');
-  expect(fixture.buttons.filter(button => button['data-testid'] === 'model-sign-in-native')).toEqual([expect.objectContaining({ menu: true })]);
+  expect(fixture.buttons.filter(button => button['data-testid'] === 'model-sign-in-native')).toEqual([]);
 });

@@ -146,6 +146,8 @@ export type AgentHostError =
   | { type: 'capability-unsupported'; providerId: string; capability: string }
   | { type: 'invalid-state'; message: string };
 
+const SIGN_OUT_TIMEOUT_MS = 30_000;
+
 export type AgentHostLoginCommand = {
   command: string;
   args: string[];
@@ -488,7 +490,7 @@ export class AgentPluginHost {
     providerId: string,
     methodId: string,
     runContext: AgentRunContext,
-    options: { headless?: boolean; manualBrowser?: boolean } = {}
+    options: { headless?: boolean; manualBrowser?: boolean; signOut?: boolean } = {}
   ): Promise<Result<AgentHostLoginCommand, AgentHostError>> {
     const provider = this.resolveAuthProvider(providerId);
     if (!provider) return err({ type: 'unknown-provider', providerId });
@@ -517,6 +519,10 @@ export class AgentPluginHost {
     }
 
     Object.assign(env, method.env);
+    if (options.signOut) {
+      if (!method.logoutArgs) return err({ type: 'invalid-state', message: `Auth method '${methodId}' of provider '${providerId}' has no sign-out` });
+      return ok({ command: cli.data, args: method.logoutArgs, env });
+    }
     const args = options.headless ? method.headlessArgs : method.args;
     if (!args) {
       return err({ type: 'invalid-state', message: `Auth method '${methodId}' of provider '${providerId}' has no headless sign-in` });
@@ -525,6 +531,21 @@ export class AgentPluginHost {
     const build = options.headless ? behavior?.buildHeadlessLoginCommand : behavior?.buildLoginCommand;
     const override = build?.call(behavior, { cli: cli.data, env }, methodId);
     return ok({ command: override?.command ?? cli.data, args: override?.args ?? args, env: options.manualBrowser ? suppressBrowserLaunch(env) : env });
+  }
+
+  /** The CLI's own sign-out, run in the environment its sign-in runs in: it signs out the account that sign-in signs in. */
+  async signOut(providerId: string, runContext: AgentRunContext): Promise<Result<void, AgentHostError>> {
+    const auth = this.resolveAuthProvider(providerId)?.auth;
+    const method = auth?.kind === 'supported' ? auth.methods.find(candidate => candidate.kind === 'cli-login' && candidate.logoutArgs) : undefined;
+    if (!method) return err({ type: 'capability-unsupported', providerId, capability: 'sign-out' });
+    const command = await this.buildLoginCommand(providerId, method.id, runContext, { signOut: true });
+    if (!command.success) return command;
+    try {
+      await this.deps.exec.exec(command.data.command, command.data.args, { env: command.data.env, timeout: SIGN_OUT_TIMEOUT_MS });
+      return ok();
+    } catch (error) {
+      return err({ type: 'invalid-state', message: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   async readMcpServers(

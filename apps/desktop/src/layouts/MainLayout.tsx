@@ -173,8 +173,8 @@ function shellFolderLookup(readChats: ReadChats): FolderLookup {
 
 /**
  * A chat just brought up the way its row brings it up: its last screen is back (a topic of it, a split). The conversation
- * that screen is focused on, when it shows the chat's folder; the chat itself otherwise (and when the focused block is
- * no conversation, an agent's task page).
+ * the person is in (`focusedChat`: the pop-out asked from, else the screen's focused block), when it shows the chat's
+ * folder; the chat itself otherwise (and when that is no conversation, an agent's task page).
  */
 function shownSameFolder(chatId: string, readChats: ReadChats): string {
   const shown = readSessionpageViewRequestBridge()?.focusedChat?.() ?? null

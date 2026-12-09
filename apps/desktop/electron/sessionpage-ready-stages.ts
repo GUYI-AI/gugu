@@ -23,6 +23,7 @@ import { createHostLocalSessionSource } from './sessionpage/local-session-source
 import { createSessionMcpStartupHooks } from './sessionpage/mcp-ready-gate'
 import { createSessionpageMcpInjector } from './sessionpage-mcp-injector'
 import { listCustomModelEffortFacts } from './model-access'
+import { listAccountToolModels } from './sessionpage/account-tools-ticket'
 import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-catalog'
 import { installSessionTestHooks } from './session-test-hooks'
 import { syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
@@ -250,7 +251,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // 返回 null,归属与绑定一格都不动(见 SessionpageSessionInfo.sourceConversationId)。
     // spec agent-provisioning:显式命名过的会话用那个名字开户;缺席才落到「<引擎 label> <序号>」。
     emdash.setEmdashIdentityProvisioner(request =>
-      provisionSessionpageAgentForSession({ ...request, surface: 'acp' }, sessionpageIdentityDeps))
+      provisionSessionpageAgentForSession({ surface: 'acp', ...request }, sessionpageIdentityDeps))
     const { openedProviderSession, sessionToolsListed } = createSessionMcpStartupHooks(() => [
       state.primaryGuguMcpHost, integrationMcp.currentHost(), currentAppGatewayHost(),
     ])
@@ -272,6 +273,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // ❌ 别在这里另加过滤或另算一份可用性:那就是第二份判据,它一定会漂。
     emdash.setPlatformModelCatalogResolver((query) => sessionpagePlatformHooks.listModels(query))
     emdash.setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(desktopAuthProvider(), ids))
+    emdash.setAccountToolModelsResolver((modalities) => listAccountToolModels(desktopAuthProvider(), modalities))
     // 同一道门的答案随 `agents.modelCatalog` 回给 composer;账号口与上面那条 IPC 同一个(现取,❌ 早到的一问落成 null)。
     emdash.setPlatformModelGate((query) => sessionpagePlatformGate({ ...query, authProvider: desktopAuthProvider() }))
 

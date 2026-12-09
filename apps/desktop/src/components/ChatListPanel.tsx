@@ -55,9 +55,12 @@ function rowAgentStatus(
   identities: Readonly<Record<string, { type: 'human' | 'agent' }>>,
   statuses: Record<string, AgentDisplayStatus>,
   shown: ShownAgentStatus,
+  explainedErrors?: readonly string[],
 ): AgentDisplayStatus | undefined {
   if (!chatIsAgent(chat, identities[chat.peer_user_id ?? ''])) return undefined
-  return shown.status(chat.peer_user_id, statuses[chat.peer_user_id ?? ''] ?? 'pending')
+  const status = statuses[chat.peer_user_id ?? ''] ?? 'pending'
+  if (status === 'error' && chat.peer_user_id && explainedErrors?.includes(chat.peer_user_id)) return undefined
+  return shown.status(chat.peer_user_id, status)
 }
 
 interface ChatListPanelProps {
@@ -198,8 +201,8 @@ export function ChatListPanel({
   const listQuery = searchQuery
   // 高亮哪一行:侧栏那一份认会话页正看着的那块对话,对话页那一份认它自己打开的那条。
   const selectedChatId = inSidebar ? sidebarView.focusedChatId : activeChatId
-  // A topic open as the main conversation lights its source row wherever the topic's own row is not drawn (稿子 #62:话题里仍高亮它的群).
-  const selectedTopicSource = chats.find((chat) => chat.id === selectedChatId && chat.kind === 'topic')?.source_chat_id ?? null
+  // Topics share their source group's row for both the highlight and keyboard navigation.
+  const selectedRowId = chats.find((chat) => chat.id === selectedChatId && chat.kind === 'topic')?.source_chat_id ?? selectedChatId
   const matchesSearch = (chat: ChatItem) => {
     const query = listQuery.trim().toLocaleLowerCase()
     if (!query) return true
@@ -295,8 +298,8 @@ export function ChatListPanel({
         oneList={oneList}
         joinPos={join?.pos}
         joinOnScreen={join?.onScreen}
-        agentStatus={rowAgentStatus(chat, identitiesById, agentStatuses, shownAgent)}
-        isActive={chat.id === selectedChatId || chat.id === selectedTopicSource}
+        agentStatus={rowAgentStatus(chat, identitiesById, agentStatuses, shownAgent, inSidebar ? sidebarView.explainedErrors : undefined)}
+        isActive={chat.id === selectedRowId}
         mobile={mobile}
         draft={drafts[chat.id]}
         tabIndex={focusedChatId === chat.id ? 0 : -1}
@@ -397,7 +400,7 @@ export function ChatListPanel({
   // skips the rest and, with one of them open, starts over from an end.
   type WalkRow = { id: string; chat?: ChatItem; lit: () => boolean; open: (focus: 'composer' | 'sidebar') => void }
   const walkRows = (): WalkRow[] => {
-    const chatRow = (chat: ChatItem): WalkRow => ({ id: chat.id, chat, lit: () => chat.id === selectedChatId, open: (focus) => {
+    const chatRow = (chat: ChatItem): WalkRow => ({ id: chat.id, chat, lit: () => chat.id === selectedRowId, open: (focus) => {
       selectChat(chat, focus)
       if (focus === 'sidebar') focusChatRow(chat.id)
     } })

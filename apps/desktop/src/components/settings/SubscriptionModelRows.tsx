@@ -16,10 +16,10 @@ import { SubscriptionModelQuota } from './SubscriptionModelQuota';
 import { planLabel } from '@renderer/features/settings/subscriptions/subscription-view';
 
 /** One row per account: the maker's mark leads, the product sits in the description, the row's end holds the usage and
- * the one next step (sign in again, use this account); rename, remove and a native re-login are in •••. */
+ * the one next step (sign in again, use this account); rename and remove are in •••. */
 export function SubscriptionModelRows({ agent, connections, onRetry, error, notice, ...rowProps }: {
   agent: AgentPayload; machine: string | null; connections: HarnessConnection[] | undefined; busy: boolean;
-  onSignIn: (id: string) => void; onRemove: (id: string) => void; onSelect: (id: string) => void; onRename: (id: string, name: string) => Promise<void>; onRetry: () => void; error?: string | null; notice?: ReactNode;
+  onSignIn: (id: string) => void; onRemove: (connection: HarnessConnection) => void; removable: (connection: HarnessConnection) => boolean; onSelect: (id: string) => void; onRename: (id: string, name: string) => Promise<void>; onRetry: () => void; error?: string | null; notice?: ReactNode;
 }) {
   const { translate } = useSessionMessages();
   if (connections?.length === 0 && !error) return null;
@@ -33,7 +33,7 @@ export function SubscriptionModelRows({ agent, connections, onRetry, error, noti
   </>;
 }
 
-function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRemove, onSelect, onRename, multiple }: Omit<Parameters<typeof SubscriptionModelRows>[0], 'connections' | 'error' | 'onRetry' | 'notice'> & { connection: HarnessConnection; multiple: boolean }) {
+function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRemove, removable, onSelect, onRename, multiple }: Omit<Parameters<typeof SubscriptionModelRows>[0], 'connections' | 'error' | 'onRetry' | 'notice'> & { connection: HarnessConnection; multiple: boolean }) {
   const { translate } = useSessionMessages();
   const [renaming, setRenaming] = useState(false);
   const reading = useConnectionDetails(machine, agent.id, connection.id);
@@ -46,8 +46,6 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const provider = agent.id === 'antigravity' || agent.id === 'claude' ? agent.id : 'codex';
   const signedOut = status?.kind === 'unauthenticated';
   const expired = signedOut && status.reason === 'expired';
-  // A signed-in terminal login can still be signed in again here (it logs into that same connection); not the row's next step.
-  const reLogin = native && !!signedIn && signedIn.credentialKind !== 'api-key';
   const choosable = multiple || native || provider === 'antigravity';
   const description = refreshFailure(reading)
     ? <span role="alert" className="subscription-error block">{translate('customModels.statusReadFailed')}</span>
@@ -64,13 +62,13 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
         {quota}
         {signedOut
           ? <Button size="sm" variant="outline" disabled={busy} data-testid={`model-sign-in-${connection.id}`} onClick={() => onSignIn(connection.id)}>
-            {translate('subscriptions.connections.signInAgain')}</Button>
+            {/* The terminal's own login is signed in from the terminal; here a signed-out one leads to adding an account. */}
+            {translate(native ? 'customModels.signInAccount' : 'subscriptions.connections.signInAgain')}</Button>
           : choosable && !connection.current && <Button size="sm" variant="outline" disabled={busy} data-testid={`model-switch-${connection.id}`} onClick={() => onSelect(connection.id)}>
             {translate('subscriptions.connections.switchAction')}</Button>}
         <RowMoreMenu testId={`model-more-${connection.id}`} actions={[
           { label: translate('session.rename'), onSelect: () => setRenaming(true), disabled: busy, testId: `model-rename-${connection.id}` },
-          ...reLogin ? [{ label: translate('subscriptions.connections.signInAgain'), onSelect: () => onSignIn(connection.id), disabled: busy, testId: `model-sign-in-${connection.id}` }] : [],
-          ...!native ? [{ label: translate('customModels.remove'), onSelect: () => onRemove(connection.id), danger: true, disabled: busy, testId: `model-remove-${connection.id}` }] : [],
+          ...removable(connection) ? [{ label: translate('customModels.remove'), onSelect: () => onRemove(connection), danger: true, disabled: busy, testId: `model-remove-${connection.id}` }] : [],
         ]} />
       </div>} />}</SubscriptionModelQuota>;
   function defaultName(brand: string) {

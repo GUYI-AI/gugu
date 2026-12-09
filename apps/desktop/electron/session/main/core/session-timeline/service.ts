@@ -419,14 +419,15 @@ function optionsFailure(error: unknown): SessionTimelineResult<never> {
 }
 
 /** 往前翻更早的轮（懒加载）。 */
-export function older({ conversationId, beforeTurnId, limit }: {
+export function older({ conversationId, beforeTurnId, limit, until }: {
   conversationId: string;
   beforeTurnId?: string;
   limit?: number;
+  until?: string;
 }): Promise<SessionTimelineResult<TimelineOlderResult>> {
   if (!beforeTurnId) return Promise.resolve(fail('invalid_cursor', '历史分页游标无效'));
   return withTimeline(conversationId, (timeline) =>
-    timeline.getOlder(limit === undefined ? { beforeTurnId } : { beforeTurnId, limit })
+    timeline.getOlder({ beforeTurnId, ...(limit === undefined ? {} : { limit }), ...(until === undefined ? {} : { until }) })
   );
 }
 
@@ -806,14 +807,14 @@ function checkSendAdmission(input: InputAdmissionPayload, rejection?: InputReque
 }
 
 function sendToRuntimeFork(
-  { conversationId, text, clientMessageId, attachments, annotations, steerIfBusy }: InputAdmissionPayload,
+  { conversationId, text, clientMessageId, attachments, annotations, pictureSizes, steerIfBusy }: InputAdmissionPayload,
   admissionFence?: () => void,
 ): InputAdmissionResult {
   try {
     admissionFence?.();
     sessionLife().enqueue({ sessionId: conversationId, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'ordinary',
       delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
-        ...(annotations?.length ? { annotations } : {}) } });
+        ...(annotations?.length ? { annotations } : {}), ...(pictureSizes ? { pictureSizes } : {}) } });
     return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
     return { ok: false, error: { code: error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',

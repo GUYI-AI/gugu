@@ -160,6 +160,12 @@ export const transcriptTurnSchema = z.object({
    */
   startedAt: z.number().optional(),
   /**
+   * When the runtime opened the turn, by its own clock, where `startedAt` is not that: a turn a prompt opened starts
+   * when the prompt was sent, by its sender's clock (a page, a phone). What happened on the agent's device while the
+   * turn ran is told by this one (`ranFrom`).
+   */
+  openedAt: z.number().optional(),
+  /**
    * Epoch ms when this turn was closed (turn_end, or the next user prompt).
    *
    * Same rule as `startedAt`: absent during replay, because the only clock the

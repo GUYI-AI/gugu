@@ -181,7 +181,8 @@ describe('picking', () => {
     expect(gugu.files.openWith).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'a' }), expect.objectContaining({ intent: 'navigate' }))
   })
 
-  test('the wide header selects all, reports a partial selection, and clears all', async () => {
+  test('only the list header offers select all, reports a partial selection, and clears all', async () => {
+    expect(document.querySelector('.files-toolbar [role="checkbox"]')).toBeNull()
     const all = $('file-list').querySelector<HTMLButtonElement>('[aria-label="全选"]')!
     all.click()
     expect(picked()).toEqual(['a', 'b', 'c', 'd'])

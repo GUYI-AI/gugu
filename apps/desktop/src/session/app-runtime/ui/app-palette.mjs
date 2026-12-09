@@ -53,6 +53,10 @@ export const APP_PALETTE_COLORS = [
   ['--em-background-warning', 'var(--warn-tint)'],
   ['--em-foreground-info', 'var(--live-fg)'],
   ['--em-background-info', 'var(--live-soft)'],
+  ['--em-syntax-keyword', 'var(--syntax-keyword)'],
+  ['--em-syntax-string', 'var(--syntax-string)'],
+  ['--em-syntax-number', 'var(--syntax-number)'],
+  ['--em-syntax-type', 'var(--syntax-type)'],
   // File icon colours (file-icons/manifest.json palette) and the tile wash follow the same host tokens in both themes.
   ['--em-file-blue', 'var(--file-blue)'],
   ['--em-file-cyan', 'var(--file-cyan)'],
