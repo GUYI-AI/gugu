@@ -1053,7 +1053,7 @@ describe('session orchestration', () => {
 
       await expect(runRemoteSessionAction({ ...remoteCaller, transport: 'pty' }, {
         action: 'list_models', harness: '  claude  ', force: true,
-      })).resolves.toEqual({ models: [] });
+      })).resolves.toEqual({ models: [], output_modalities: ['text'] });
       expect(mocks.listLocalModels).toHaveBeenCalledExactlyOnceWith('claude', { force: true, transport: 'pty' });
     });
 

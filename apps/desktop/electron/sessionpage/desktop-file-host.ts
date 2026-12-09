@@ -18,9 +18,9 @@ import { makeChatClient, makeIdentityClient } from '../supabase'
 import { loadAppFiles } from './host-api/app-host'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
 import { sessionpageSurfaceKey } from './session-surface'
-import { platformAudioTranscriptionForSession } from './sessionpage-platform-transcription'
-import { platformVideoGenerationForSession } from './sessionpage-platform-video'
-import { platformImageGenerationForSession } from './sessionpage-platform-image'
+import { platformAudioTranscription } from './sessionpage-platform-transcription'
+import { platformVideoGeneration } from './sessionpage-platform-video'
+import { platformImageGeneration } from './sessionpage-platform-image'
 
 export function installDesktopFileHost({
   readAuth, requireAuth, links, linkReaches, hasEmdashBridge, appActionsFor,
@@ -103,9 +103,9 @@ export function installDesktopFileHost({
       host,
       ...(ownerReads ? { ownerReads } : {}),
       resolveFile: desktopFiles.resolve,
-      transcribeAudio: platformAudioTranscriptionForSession(sessionId),
-      generateVideo: platformVideoGenerationForSession(sessionId),
-      generateImage: platformImageGenerationForSession(sessionId),
+      transcribeAudio: platformAudioTranscription(),
+      generateVideo: platformVideoGeneration(),
+      generateImage: platformImageGeneration(),
       publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, { message, next }),
       attachments: attachmentUploads,
       grantKey: sessionpageSurfaceKey(sessionId),

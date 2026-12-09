@@ -225,6 +225,7 @@ export { setNativeHistoryProviderResolver } from '@main/core/agents/codex-native
 export {
   setPlatformModelCatalogResolver,
   setCustomModelEffortResolver,
+  setAccountToolModelsResolver,
   setPlatformModelGate,
   type PlatformCatalogModel,
   type PlatformModelCatalogQuery,
