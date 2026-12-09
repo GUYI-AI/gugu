@@ -10,6 +10,7 @@ import type {
   TimelineAfterResult,
   TimelineBatch,
   TimelineOlderResult,
+  TimelineSourceWindow,
   TimelineSnapshot,
   TurnPatch,
   LeanPage,
@@ -531,10 +532,29 @@ export function trimBatchForTransport(
   return turns === batch.turns && terminals === batch.terminals ? batch : { ...batch, turns, ...(terminals !== undefined ? { terminals } : {}) };
 }
 
-/** A read back to a turn by a window of this computer: its turns whole, as many as the local budget carries. */
-export function fitOlderToLocalBudget(older: TimelineOlderResult): TimelineOlderResult {
-  const fitted = fitTurnsToBudget(older.turns, LOCAL_PAYLOAD_BUDGET);
-  return fitted.dropped ? { ...older, turns: fitted.turns as TranscriptTurn[], hasOlder: true } : older;
+/** Bound a navigation response around the selected turn. */
+export function fitSourceWindow(page: TimelineSourceWindow | null, remote: boolean, budget = remote ? REMOTE_OLDER_PAGE_BUDGET : LOCAL_PAYLOAD_BUDGET): TimelineSourceWindow | null {
+  if (!page || !page.turns.length) return page;
+  const turns = remote ? projectTurnsForPage(page.turns, TRANSPORT_TEXT_LIMIT, false) : page.turns;
+  const anchor = turns.findIndex(turn => turn.id === page.anchorTurnId);
+  if (anchor < 0) throw new Error('Source window did not contain its anchor');
+  const encoder = new TextEncoder();
+  const size = (index: number) => encoder.encode(JSON.stringify(turns[index])).byteLength + 1;
+  let from = anchor, to = anchor + 1, used = 1 + size(anchor);
+  // Keep a contiguous range containing the exact source, even when its own turn exceeds the budget.
+  for (let distance = 1; distance < turns.length; distance++) {
+    let advanced = false;
+    if (from === anchor - distance + 1 && from > 0) {
+      const bytes = size(from - 1);
+      if (used + bytes <= budget) { from--; used += bytes; advanced = true; }
+    }
+    if (to === anchor + distance && to < turns.length) {
+      const bytes = size(to);
+      if (used + bytes <= budget) { to++; used += bytes; advanced = true; }
+    }
+    if (!advanced) break;
+  }
+  return { ...page, turns: turns.slice(from, to), hasOlder: page.hasOlder || from > 0, hasNewer: page.hasNewer || to < turns.length };
 }
 
 export function trimOlderForTransport(

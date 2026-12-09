@@ -1,0 +1,75 @@
+import { agentSendOf, replyItems, replySend, replySource, sentMessageId, successfulMessageSend, successfulSessionSend } from './reply-process';
+import { sentAttachmentsOf } from './sent-attachment';
+import { sentFileGroups } from './sent-file-groups';
+import { sendAddressesOf } from './send-addresses';
+import { sentChatMessagesOf } from './sent-message';
+import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
+import type { MessageItem } from '@gugu/core/shared/types/chat';
+
+/** The chat message one send put there, for the host's MessageBody; nothing when the receipt predates it. */
+export function sentMessagesOf(item: TranscriptItem): { sentMessages?: MessageItem[] } {
+  const messages = sentChatMessagesOf(item);
+  return messages.length ? { sentMessages: messages } : {};
+}
+
+/** A group of file sends is one bubble: drawn by MessageBody only when every file in it can be. */
+function sentFileMessages(items: readonly TranscriptItem[], messageIds: readonly string[]): { sentMessages?: MessageItem[] } {
+  const byId = new Map(items.flatMap(item => sentChatMessagesOf(item).map(message => [message.id, message] as const)));
+  const messages = messageIds.map(id => byId.get(id));
+  return messages.every(Boolean) ? { sentMessages: messages as MessageItem[] } : {};
+}
+
+export type ReplyOptions = { allDestinations?: boolean };
+type FileGroup = ReturnType<typeof sentFileGroups>[number];
+type SendCall = Extract<TranscriptItem, { kind: 'mcp-tool-call' }>;
+function deliveredText(item: SendCall, file: FileGroup | undefined, source: ReturnType<typeof replySource>, allDestinations: boolean) {
+  if (file) return { id: file.attachments[0].messageId, text: file.attachments.map(attachment => attachment.name).join('\n') };
+  if (allDestinations) return successfulSessionSend(item) ?? successfulMessageSend(item);
+  return source ? replySend(item, source) : null;
+}
+
+/** Keep delivered replies visible even when the process that sent them is folded. */
+export function withSentReplies(turn: TranscriptTurn, { allDestinations = false }: ReplyOptions = {}): TranscriptTurn {
+  const source = replySource(turn, undefined, { includeThreads: true });
+  const files = sentFileGroups(turn);
+  if (!source && !allDestinations && !files.length) return turn;
+  const items = replyItems(turn);
+  const messages = items.filter(item => item.kind === 'message');
+  const texts = new Set(messages.filter(item => item.role === 'assistant').map(item => item.text.trim()));
+  const seen = new Set(messages.flatMap(item => [
+    ...(/:sent:([^:]+)$/.exec(item.id)?.slice(1) ?? []), ...((item as { sentAttachments?: { messageId: string }[] }).sentAttachments?.map(file => file.messageId) ?? []),
+  ]));
+  const after = new Map<string, TranscriptTurn['items']>();
+  const unplaced: TranscriptTurn['items'] = [];
+
+  function project(item: SendCall, send: NonNullable<ReturnType<typeof deliveredText>>, id: string, file: FileGroup | undefined) {
+    const to = file?.to ?? (allDestinations ? agentSendOf(item, turn)?.to : undefined);
+    const addresses = sendAddressesOf(item, turn);
+    return { kind: 'message' as const, id: `${item.id}:sent:${id}`, seq: item.seq, role: 'assistant' as const, text: send.text,
+      ...(file ? { sentAttachment: file.attachments[0], sentAttachments: file.attachments, ...sentFileMessages(items, file.attachments.map(attachment => attachment.messageId)) } : sentMessagesOf(item)),
+      ...(item.completedAt !== undefined ? { at: item.completedAt } : {}),
+      ...('replyTo' in send && send.replyTo ? { sentReplyTo: send.replyTo } : {}),
+      ...('chat' in send && send.chat ? { sentChat: send.chat } : {}),
+      ...(item.held ? { held: true as const } : {}), ...(to ? { sentTo: to } : {}), ...(addresses ? { sentAddresses: addresses } : {}) };
+  }
+
+  items.forEach(item => {
+    if (item.kind !== 'mcp-tool-call' || item.status !== 'done') return;
+    const file = files.find(group => group.first === item);
+    const send = !file && sentAttachmentsOf(item).length ? null : deliveredText(item, file, source, allDestinations);
+    if (!send) return;
+    const id = 'id' in send ? send.id : sentMessageId(item), text = send.text.trim();
+    // Same words, separate outputs: deduplicating them hid the sent bubble and left only a
+    // completion badge in the process row (MBP acceptance, 10-28, sixth turn).
+    if (!id || !text || (!allDestinations && texts.has(text)) || seen.has(id)) return;
+    seen.add(id);
+    const reply = project(item, send, id, file);
+    const lastId = (file?.last ?? item).id;
+    const parent = allDestinations || file ? turn.items.find(row =>
+      row.id === lastId || (row.kind === 'tool-group' && replyItems({ ...turn, items: [row] }).some(child => child.id === lastId))) : undefined;
+    if (parent) after.set(parent.id, [...(after.get(parent.id) ?? []), reply]);
+    else unplaced.push(reply);
+  });
+  if (!after.size && !unplaced.length) return turn;
+  return { ...turn, items: [...turn.items.flatMap(item => [item, ...(after.get(item.id) ?? [])]), ...unplaced] };
+}

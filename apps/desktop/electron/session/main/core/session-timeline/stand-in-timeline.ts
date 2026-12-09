@@ -1,3 +1,4 @@
+import { resolveConversationMessageReference } from '@gugu/session-core/session-record/source-reference';
 import type {
   RecordCursor,
   SessionTimeline,
@@ -77,6 +78,15 @@ export function createStandInTimeline(input: StandInTimelineInput): SessionTimel
         ? { ok: true, batch: { from: from.seq, cursor, turns: [], removedTurnIds: [], settlements: [] } }
         : { ok: false, reset: 'epoch_changed', snapshot: snapshot() },
     getOlder: async () => ({ epoch, turns: [], hasOlder: false }),
+    async getWindow(query) {
+      const first = turns[0];
+      if (!first) return null;
+      const itemId = 'source' in query ? resolveConversationMessageReference(turns, query.source, input.sessionId)
+        : query.turnId === first.id ? first.id : null;
+      if (!itemId) return null;
+      return { epoch, turns: 'direction' in query && query.direction ? [] : turns,
+        itemId, anchorTurnId: first.id, hasOlder: false, hasNewer: false };
+    },
     async *pages() { yield snapshot().turns; },
     subscribe: (from, listener: (result: TimelineAfterResult) => void) => {
       // A reader that holds nothing of this timeline gets it whole at once, as from a record's timeline.

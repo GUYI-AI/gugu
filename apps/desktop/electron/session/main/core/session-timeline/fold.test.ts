@@ -1,4 +1,5 @@
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,12 +73,14 @@ describe('fold off the main thread', () => {
     expect(JSON.stringify(restored)).toContain('one more');
   });
 
-  it('removes a checkpoint that does not parse and reads the record whole', async () => {
+  it('replaces an unreadable checkpoint only once the new checkpoint is ready', async () => {
     const { locator, checkpoint, turns } = await stage();
     await mkdir(join(checkpoint, '..'), { recursive: true });
     await writeFile(checkpoint, '{"epoch":');
-    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint, turns });
-    await expect(stat(checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
+    const { archive, write } = await foldRecord({ locator, sessionId: 'session', checkpoint, turns });
+    expect(await readFile(checkpoint, 'utf8')).toBe('{"epoch":');
+    await write();
+    expect(JSON.parse(await readFile(checkpoint, 'utf8')).epoch).toBe(archive?.epoch);
     expect(shown(await open(locator, archive))).toEqual(shown(await open(locator)));
   });
 
@@ -92,6 +95,39 @@ describe('fold off the main thread', () => {
     const written = JSON.parse(await readFile(checkpoint, 'utf8'));
     expect(written.version).toBe(folded.archive?.version);
     expect(written.stored.generation).toBe(folded.archive?.stored.generation);
+  });
+
+  it('migrates a v12 checkpoint once, reuses its generation and leaves the record and all segments byte-identical', async () => {
+    const request = { ...await stageLong(400), sessionId: 'session' };
+    const initial = await foldRecord(request);
+    await initial.write();
+    const old = JSON.parse(await readFile(request.checkpoint, 'utf8'));
+    old.version = 12;
+    delete old.stored.sources;
+    await writeFile(request.checkpoint, JSON.stringify(old));
+    const dir = join(request.turns, old.stored.generation);
+    const segmentFiles = (await readdir(dir)).map(name => join(dir, name));
+    const inputFiles = [...segmentFiles, request.record];
+    const hashInputs = () => Promise.all(inputFiles.map(async path => createHash('sha256').update(await readFile(path)).digest('hex')));
+    const before = await hashInputs();
+    const migrated = await foldRecord(request);
+    expect(migrated.archive!.stored.generation).toBe(old.stored.generation);
+    expect(migrated.archive!.resume).toEqual(old.resume);
+    expect(JSON.parse(await readFile(request.checkpoint, 'utf8')).version).toBe(12);
+    await migrated.write();
+    expect(await hashInputs()).toEqual(before);
+    const saved = JSON.parse(await readFile(request.checkpoint, 'utf8'));
+    expect(saved.stored.sources).toEqual(migrated.archive!.stored.sources);
+
+    const first = (await createTurnStore(request.turns).read(old.stored.generation, 0)).turns[0]!;
+    const item = first.items.find(item => item.kind === 'message')!.id;
+    const again = await foldRecord(request);
+    const timeline = await open(request.locator, again.archive, request.turns);
+    expect((await timeline.getWindow({ source: item }))?.turns[0]?.id).toBe(first.id);
+    expect(await timeline.getWindow({ source: 'no-such-message' })).toBeNull();
+    const beforeWrite = await stat(request.checkpoint);
+    await again.write();
+    expect((await stat(request.checkpoint)).mtimeMs).toBe(beforeWrite.mtimeMs);
   });
 
   it('a checkpoint whose stored turns are gone is reported, rewritten by the next fold, and gone on from after that', async () => {
@@ -141,7 +177,8 @@ async function stageLong(count: number) {
       line(5, 'event_msg', { type: 'task_complete' }),
     );
   }
-  await writeFile(join(dayDir, `rollout-2026-06-18T07-00-00-${THREAD_ID}.jsonl`), lines.join('\n') + '\n');
+  const record = join(dayDir, `rollout-2026-06-18T07-00-00-${THREAD_ID}.jsonl`);
+  await writeFile(record, lines.join('\n') + '\n');
   const locator: SessionRecordLocator = { harness: 'codex', providerSessionId: THREAD_ID, roots: [root] };
-  return { locator, checkpoint: join(root, 'archive', 'session.json'), turns: join(root, 'archive', 'session.turns') };
+  return { record, locator, checkpoint: join(root, 'archive', 'session.json'), turns: join(root, 'archive', 'session.turns') };
 }

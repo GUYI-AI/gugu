@@ -1,4 +1,4 @@
-import type { SessionpageRecordStatusEvent, SessionpageSessionEvent } from '@gugu/session-core/session-record/contract'
+import type { SessionpageRecordStatusEvent, SessionpageSessionEvent, TimelineSourceWindow, TimelineWindowQuery } from '@gugu/session-core/session-record/contract'
 import { onMachineEvent, rpcOn } from '@/session/renderer/lib/ipc'
 import { machineLinkState, onMachineReconnected, subscribeMachineLink } from '@/session/renderer/lib/machine-clients'
 import { sessionpageRecordStatusChannel, sessionpageSessionTimelineChannel } from '@/session/shared/core/session-timeline/sessionTimelineEvents'
@@ -17,12 +17,15 @@ export async function value<T>(result: Promise<{ ok: true; value: T } | { ok: fa
  * the line: a page that crosses a link comes trimmed and folded (`transport-trim`, `folded-pages`) and a copy of it is
  * kept for the next visit; a page of this computer comes whole and is read again.
  */
-export function hostTimeline(machine: string | null): TimelineStreamClient {
+export function hostTimeline(machine: string | null): TimelineStreamClient & {
+  fetchWindow(conversationId: string, query: TimelineWindowQuery): Promise<TimelineSourceWindow | null>
+} {
   const host = rpcOn(machine).sessionTimeline
   const wire = machine === null ? {} : { trim: true as const }
   return {
     pages: machine === null ? { first: 50, older: 100 } : { older: 100, lean: FOLDED },
     keeps: machine !== null,
+    fetchWindow: (conversationId, query) => value(host.sessionWindow({ conversationId, query, ...wire })),
     fetchSnapshot: (_device, conversationId, limit, lean) => value(host.sessionSnapshot({ conversationId, limit, ...wire, lean })),
     fetchOlder: (_device, conversationId, beforeTurnId, limit, lean, until) => value(host.sessionOlder({ conversationId, beforeTurnId, limit, ...wire, lean, until })),
     fetchAfter: (_device, conversationId, cursor, lean) => value(host.sessionAfter({ conversationId, cursor, ...wire, terminalPatch: true, lean })),

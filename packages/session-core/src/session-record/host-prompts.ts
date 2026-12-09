@@ -6,7 +6,10 @@ import { HOST_PROMPT_HASH, indexNativePrompts, indexPromptTurns, ownMessageId, r
 export type HostPromptReceipts = (digest: string) => HostPrompt | null | undefined;
 
 /** The host's links from a prompt to the turn it was sent in (`native-prompt-receipts`): by receipt, and by the agent's id. */
-export type PromptTurnReceipts = { byReceipt(digest: string): PromptTurn[]; byNativeId(nativeId: string): PromptTurn | undefined };
+export type PromptTurnReceipts = { byReceipt(digest: string): PromptTurn[]; byNativeId(nativeId: string): PromptTurn | undefined;
+  /** A host-named turn's native identities in the physical record. */
+  keysOfTurn?(turn: string): Promise<readonly string[]>;
+};
 
 /** Why a record's turn kept the record's own name: no prompt opened it, no turn was kept for its prompt, or several were. */
 export type TurnNameMiss = 'not-a-prompt' | 'no-receipt' | 'ambiguous';

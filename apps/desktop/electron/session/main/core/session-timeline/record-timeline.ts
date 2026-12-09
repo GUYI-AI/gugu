@@ -1,6 +1,6 @@
 import { ptyTurnEnds, recordPtyEngineEnd } from '../sessions/pty-turn-ends';
 import { sessionEngine, sessionProcess } from '../sessions/session-process';
-import { nativePromptReceipt, promptTurnByNativeId, promptTurnsByReceipt } from '../sessions/native-prompt-receipts';
+import { nativeTurnSourceKeys, nativePromptReceipt, promptTurnByNativeId, promptTurnsByReceipt } from '../sessions/native-prompt-receipts';
 import {
   type RecordLineageNode,
   type SessionRecordLocator,
@@ -66,7 +66,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
     ...(journal ? { journal: createSessionRecordSource(journal) } : {}),
     ...(answerableQuestions ? { answerableQuestions } : {}),
     hostPrompts: (digest) => nativePromptReceipt(sessionId, digest),
-    promptTurns: { byReceipt: (digest) => promptTurnsByReceipt(sessionId, digest), byNativeId: (nativeId) => promptTurnByNativeId(sessionId, nativeId) },
+    promptTurns: { keysOfTurn: turn => nativeTurnSourceKeys(sessionId, turn), byReceipt: (digest) => promptTurnsByReceipt(sessionId, digest), byNativeId: (nativeId) => promptTurnByNativeId(sessionId, nativeId) },
   });
   try {
     // Observe only an uncovered native turn. Reopening an ended record must not create new end facts.

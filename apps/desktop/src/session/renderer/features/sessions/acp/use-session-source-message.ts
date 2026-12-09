@@ -1,7 +1,8 @@
 import { useObserver } from 'mobx-react-lite';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { resolveConversationMessageReference } from '@gugu/session-chat-ui/headless';
-import type { ChatView, TranscriptTurn } from '@gugu/session-chat-ui';
+import { createChatState, resolveConversationMessageReference } from '@gugu/session-chat-ui/headless';
+import type { ChatContext, ChatState, ChatView, TranscriptTurn } from '@gugu/session-chat-ui';
+import type { TimelineSourceWindow, TimelineWindowQuery } from '@gugu/session-core/session-record/contract';
 import { takeSessionReveal } from '@/hooks/useSourceMessageReveal';
 import { revealSourceMessage, SOURCE_MESSAGE_FLASH_MS } from '@/lib/sourceMessageReveal';
 import { UI_EVENTS } from '@/lib/uiEvents';
@@ -10,6 +11,8 @@ import { parseMessageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
 type SourceStore = {
   sessionId: string;
   chatState: { transcript: { state: { committedTurns: readonly TranscriptTurn[]; activeTurnSnapshot?: TranscriptTurn | null } } };
+  chatContext?: ChatContext;
+  sourceHistory?: { readWindow(query: TimelineWindowQuery): Promise<TimelineSourceWindow | null> } | null;
   canLoadOlderHistory: boolean;
   /** The page above what is loaded; with `until` (a turn far above, or a message in it), as far back as its host reads at once. */
   loadOlderHistory(until?: string): Promise<TranscriptTurn[]>;
@@ -20,12 +23,29 @@ type SourceStore = {
 };
 
 /** The chat reveal controller, with the session's history loader and virtual list. */
-export function useSessionSourceMessage(store: SourceStore | null | undefined, view: MutableRefObject<ChatView | null>, onMissing: () => void) {
+export function useSessionSourceMessage(store: SourceStore | null | undefined, view: MutableRefObject<ChatView | null>, onMissing: () => void, onError?: (error: unknown) => void) {
   const latest = useRef(store);
   latest.current = store;
   const missing = useRef(onMissing);
   missing.current = onMissing;
+  const failed = useRef(onError);
+  failed.current = onError;
   const request = useRef(0);
+  const detached = useRef<{ owner: SourceStore; state: ChatState; page: TimelineSourceWindow; generation?: number } | null>(null);
+  const [, showPage] = useState<TimelineSourceWindow | null>(null);
+  const closeWindow = useCallback(() => {
+    request.current++;
+    const held = detached.current;
+    if (!held) return;
+    detached.current = null;
+    if (latest.current === held.owner) view.current?.setModel(held.owner.chatState as ChatState);
+    showPage(null);
+    held.state.dispose();
+  }, [view]);
+  const generation = useObserver(() => store?.historyEpoch);
+  useEffect(() => {
+    if (detached.current && (detached.current.owner !== store || detached.current.generation !== generation)) closeWindow();
+  }, [store, generation, closeWindow]);
   const mounted = useRef(true);
   const loading = useRef<{ store: SourceStore; promise: Promise<TranscriptTurn[]> } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -35,6 +55,11 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
     setFlashMessageId(null);
     return () => {
       mounted.current = false;
+      const held = detached.current;
+      if (held && held.owner === store) {
+        detached.current = null;
+        held.state.dispose();
+      }
       request.current++;
       if (timer.current) clearTimeout(timer.current);
     };
@@ -44,7 +69,7 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
   // `until` (a reveal reading back to a far message): the host is told where the read is going.
   const loadOlder = useCallback(async (until?: string) => {
     const current = latest.current;
-    if (!current) return [];
+    if (!current || detached.current) return [];
     if (loading.current?.store === current) return loading.current.promise;
     const currentView = view.current;
     const epoch = current.historyEpoch;
@@ -86,7 +111,35 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
       const state = chat.transcript.state;
       return resolveConversationMessageReference([...state.committedTurns, ...(state.activeTurnSnapshot ? [state.activeTurnSnapshot] : [])], reference, current.sessionId);
     };
+    const snapshot = current.historyEpoch;
+    const attached = () => valid() && current.historyEpoch === snapshot && mounted.current;
+    const highlight = (id: string) => {
+      currentView.scrollToItem(id, { align: 'center' });
+      setFlashMessageId(id);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setFlashMessageId(null), SOURCE_MESSAGE_FLASH_MS);
+    };
+    const held = detached.current;
     const target = () => within(current.chatState);
+    const reader = current.sourceHistory;
+    if (reader && current.chatContext) {
+      const loaded = within(held?.state ?? current.chatState);
+      if (loaded) { highlight(loaded); return; }
+      const context = current.chatContext;
+      void (async () => {
+        const page = await reader.readWindow({ source: reference });
+        if (!attached()) return;
+        if (!page) { missing.current(); return; }
+        const state = held?.state ?? createChatState(context, { uri: current.sessionId });
+        state.transcript.history.seed(page.turns);
+        detached.current = { owner: current, state, page, generation: snapshot };
+        showPage(page);
+        currentView.setModel(state);
+        await new Promise<void>(done => requestAnimationFrame(() => done()));
+        if (attached()) highlight(page.itemId);
+      })().catch(error => { if (attached()) failed.current?.(error); });
+      return;
+    }
     const showLoaded = () => {
       const id = target();
       if (!id || !valid()) return false;
@@ -115,7 +168,28 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
       },
     });
   }, [loadOlder, view]);
-  return { reveal, loadOlder, flashMessageId };
+  const moveWindow = useCallback((direction: 'before' | 'after') => {
+    const held = detached.current;
+    const reader = held?.owner.sourceHistory;
+    if (!held || !reader) return;
+    const edge = direction === 'before' ? held.page.turns[0] : held.page.turns.at(-1);
+    if (!edge) return;
+    const token = ++request.current;
+    const valid = () => token === request.current && detached.current === held && held.owner.historyEpoch === held.generation;
+    void reader.readWindow({ turnId: edge.id, direction }).then(page => {
+      if (!valid()) return;
+      if (!page || page.epoch !== held.page.epoch) { closeWindow(); return; }
+      held.state.transcript.history.seed(page.turns);
+      detached.current = { ...held, page };
+      showPage(page);
+      setFlashMessageId(null);
+      if (direction === 'after') view.current?.scrollToTop(); else view.current?.scrollToBottom();
+    }).catch(error => { if (valid()) failed.current?.(error); });
+  }, [closeWindow, view]);
+  const activeWindow = detached.current?.owner === store && detached.current?.generation === generation ? detached.current : null;
+  return { reveal, loadOlder, flashMessageId, windowState: activeWindow?.state ?? null,
+    page: activeWindow?.page, moveWindow, closeWindow };
+
 }
 
 /**

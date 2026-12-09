@@ -33,6 +33,8 @@ import {
   type SessionpageSessionSetOptionRequest,
   type SessionpageSessionReloadModelRequest,
   type SessionpageOpenedFileReadRequest,
+  type SessionpageSessionWindowRequest,
+  type TimelineSourceWindow,
   type SessionpageOpenedFileChunk,
   type TimelineAfterResult,
   type TimelineOlderResult,
@@ -420,16 +422,24 @@ function optionsFailure(error: unknown): SessionTimelineResult<never> {
 }
 
 /** 往前翻更早的轮（懒加载）。 */
-export function older({ conversationId, beforeTurnId, limit, until }: {
+export function older({ conversationId, beforeTurnId, limit }: {
   conversationId: string;
   beforeTurnId?: string;
   limit?: number;
-  until?: string;
 }): Promise<SessionTimelineResult<TimelineOlderResult>> {
   if (!beforeTurnId) return Promise.resolve(fail('invalid_cursor', '历史分页游标无效'));
   return withTimeline(conversationId, (timeline) =>
-    timeline.getOlder({ beforeTurnId, ...(limit === undefined ? {} : { limit }), ...(until === undefined ? {} : { until }) })
+    timeline.getOlder({ beforeTurnId, limit })
   );
+}
+
+/** A direct window at the exact source or beside an already loaded turn. */
+export function sourceWindow({ conversationId, query }: SessionpageSessionWindowRequest): Promise<SessionTimelineResult<TimelineSourceWindow | null>> {
+  if (!query || !('source' in query ? typeof query.source === 'string' && query.source.length > 0
+    : typeof query.turnId === 'string' && query.turnId.length > 0 && [undefined, 'before', 'after'].includes(query.direction))) {
+    return Promise.resolve(fail('invalid_cursor', 'Invalid source window'));
+  }
+  return withTimeline(conversationId, timeline => timeline.getWindow(query));
 }
 
 /** One page of a session's conversation, oldest turn first. */

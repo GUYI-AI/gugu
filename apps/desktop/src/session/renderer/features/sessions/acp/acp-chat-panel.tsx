@@ -145,13 +145,14 @@ export const AcpChatPanel = observer(function AcpChatPanel({
 
   const visibility = useConversationVisibility(useContext(SurfaceShownContext));
   const rootRef = visibility.ref;
-  const reading = useNativeConversationRead(store ? machineRegistry.machineOf(store.runtimeSessionId) : null, store?.runtimeSessionId, visibility.shown, () => {
+  const editorApiRef = useRef<PromptEditorRef | null>(null);
+  const viewRef = useRef<ChatView | null>(null);
+  const sourceMessage = useSessionSourceMessage(store, viewRef, () => toast({ title: translate('transcript.originalMessageMissing'), variant: 'destructive' }),
+    error => toast({ title: error instanceof Error ? error.message : String(error), variant: 'destructive' }));
+  const reading = useNativeConversationRead(store ? machineRegistry.machineOf(store.runtimeSessionId) : null, store?.runtimeSessionId, visibility.shown && !sourceMessage.windowState, () => {
     const transcript = store?.chatState.transcript.state;
     return transcript ? [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])] : [];
   });
-  const editorApiRef = useRef<PromptEditorRef | null>(null);
-  const viewRef = useRef<ChatView | null>(null);
-  const sourceMessage = useSessionSourceMessage(store, viewRef, () => toast({ title: translate('transcript.originalMessageMissing'), variant: 'destructive' }));
   const [composerSlot, setComposerSlot] = useState<HTMLElement | null>(null);
   const [heroSlot, setHeroSlot] = useState<HTMLElement | null>(null);
   // 一个对话框认两种内容:transcript 里的图片走 `src`,输入框里的文本附件走 `text`(#5269)。
@@ -846,9 +847,14 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     >
       <div className="flex h-full min-h-0 flex-col">
         <div className="relative min-h-0 flex-1">
+          {sourceMessage.page && <div className="absolute right-3 top-2 z-10 flex gap-2">
+            <button type="button" disabled={!sourceMessage.page.hasOlder} onClick={() => sourceMessage.moveWindow('before')}>{translate('transcript.previousHistoryPage')}</button>
+            <button type="button" disabled={!sourceMessage.page.hasNewer} onClick={() => sourceMessage.moveWindow('after')}>{translate('transcript.nextHistoryPage')}</button>
+          </div>}
           <ChatTranscript
             context={store.chatContext}
-            state={store.chatState}
+            state={sourceMessage.windowState ?? store.chatState}
+            onReturnToLatest={sourceMessage.windowState ? () => { sourceMessage.closeWindow(); viewRef.current?.scrollToBottom(); } : undefined}
             composer="slot"
             composerPlacement={store.isEmpty ? 'center' : 'bottom'}
             stickToBottom
@@ -893,7 +899,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           editorApiRef={editorApiRef}
           composerSlot={composerSlot}
           onViewAttachment={handleAttachmentView}
-          onScrollToBottom={() => viewRef.current?.scrollToBottom({ behavior: 'smooth' })}
+          onScrollToBottom={() => { sourceMessage.closeWindow(); viewRef.current?.scrollToBottom({ behavior: 'smooth' }); }}
           modelMenuRequest={modelMenuRequest}
           onModelMenuRequest={() => setModelMenuRequest((value) => value + 1)}
           permissionMenuRequest={permissionMenuRequest}

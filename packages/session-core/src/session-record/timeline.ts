@@ -12,7 +12,9 @@ import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 import type { QueuedPrompt } from '../acp/models/prompt';
 import { toolCallName, type ToolImage, type ToolImageRef } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
-import { messageReferenceId } from '../acp/models/turns/message-reference';
+import { resolveConversationMessageReference, sourceQuery } from './source-reference';
+import { parseMessageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
+import { TurnSourceIndex, indexSourceRow, turnSourceKeys, type ArchivedSources } from './turn-source-index';
 import { RECENT_ACTION_MAX_ENTRIES, RECENT_ACTION_WINDOW_MS, recentActionName } from '../acp/recent-actions';
 import { AcpTranscriptParser } from '../acp/reducer';
 import { upstreamSaid } from '../acp/upstream-said';
@@ -33,6 +35,8 @@ import type {
   TimelineAfterResult,
   TimelineBatch,
   TimelineOlderResult,
+  TimelineSourceWindow,
+  TimelineWindowQuery,
   TimelineSnapshot,
   TimelineSubagent,
   TimelineRuntime,
@@ -64,14 +68,15 @@ import type { ToolNode } from '../acp/models/turns/tool-calls';
  * 一份 18MB 的 claude 记录实测 1713ms，而手机上冷开一次总共才 3.5 秒左右，这一项是最大的。
  * 把折算结果存下来，下次只读文件新长出来的那一段，这一项就从 1.7 秒掉到几十毫秒。
  *
- * ⚠️ 这是**内部存档**，不是对外契约：字段变了就升 `version`，版本对不上一律整份重放。
+ * ⚠️ 这是**内部存档**，不是对外契约：字段变了就升 `version`；兼容的旧版在折算线程迁移，更早的格式从原记录重建。
  * 存档只是一条更快的捷径，❌ 任何一处对不上都必须能安全地退回「从头读」——
  * 接错了拼出来的是一份缺了中间的时间线，而那种缺失不报错、和"读得慢"在界面上分不出来。
  */
 // 10: turns take the runtime's names (`@@@turn-identity`); Claude's compactions and `/compact` turns are read.
 // 11: settled turns live in the turn store (`stored`); `parser` holds the resident ones only.
 // 12: Gugu's tools are read under `mcp__gugu__<tool>` as they enter (`guguToolEvent`), whatever the harness spelled.
-export const TIMELINE_ARCHIVE_VERSION = 12;
+// 13: persist source identity -> physical row. The fold worker can add this to a v12 checkpoint in place.
+export const TIMELINE_ARCHIVE_VERSION = 13;
 
 export type TimelineArchive = {
   readonly version: number;
@@ -108,7 +113,22 @@ type StoredTurns = {
   readonly count: number;
   /** Each one's start (null: none), in record order: where the journal's turns go among them (`withJournalTurns`). */
   readonly startedAt: readonly (number | null)[];
+  /** Direct lookup of the physical row(s) for each identity, scoped to this generation. */
+  readonly sources: ArchivedSources;
 };
+
+export type UnindexedTimelineArchive = Omit<TimelineArchive, 'stored'> & { stored: Omit<StoredTurns, 'sources'> };
+
+/** Called once by the checkpoint's fold worker. The v12 segments, checkpoint cursor and generation stay intact. */
+export async function indexLegacyArchive(archive: UnindexedTimelineArchive, store: TimelineTurnStore): Promise<TimelineArchive> {
+  const sources: ArchivedSources = {};
+  for (let row = 0; row < archive.stored.count; row += TIMELINE_SEGMENT_TURNS) {
+    const segment = await store.read(archive.stored.generation, row / TIMELINE_SEGMENT_TURNS);
+    if (segment.turns.length !== TIMELINE_SEGMENT_TURNS) throw new Error('Incomplete stored turn segment');
+    segment.turns.forEach((turn, i) => indexSourceRow(sources, row + i, turnSourceKeys(turn)));
+  }
+  return { ...archive, version: TIMELINE_ARCHIVE_VERSION, stored: { ...archive.stored, sources } };
+}
 
 export type TurnPublishArchive = {
   readonly turnId: string;
@@ -330,7 +350,7 @@ class RecordTimeline implements SessionTimeline {
     edge: readonly TranscriptTurn[]; journal: unknown; value: TranscriptTurn[] } | null = null;
   private placed = new WeakMap<TranscriptTurn, TranscriptTurn>();
   /** The record's turns in the turn store (@@@resident-turns); the parser holds the ones after them. */
-  private stored: StoredTurns = { generation: defaultNewEpoch(), count: 0, startedAt: [] };
+  private stored: StoredTurns = { generation: defaultNewEpoch(), count: 0, startedAt: [], sources: {} };
   /** The last stored turns, read with the resident ones: a turn joined across the cut, a journal end beside it. */
   private edge: TranscriptTurn[] = [];
   /** Segments of this generation not written yet: read from here until they are. */
@@ -338,9 +358,10 @@ class RecordTimeline implements SessionTimeline {
   private writes: Promise<void> = Promise.resolve();
   /** The segments read last, for paging back one segment at a time. */
   private segmentCache = new Map<number, TimelineSegment>();
-  /** Where turns no longer resident were seen (drained, paged): `getOlder` finds its turn by id without a scan. */
-  private knownSeq = new Map<string, number>();
-  private journalPlacing: { key: readonly unknown[]; lines: TranscriptTurn[]; places: number[] } | null = null;
+  private sourcesShared = false;
+  private liveSources = new TurnSourceIndex<string>();
+  private journalSources = new TurnSourceIndex<string>();
+  private journalPlacing: { key: readonly unknown[]; lines: TranscriptTurn[]; places: number[]; seqById: Map<string, number> } | null = null;
 
   constructor(
     private readonly source: SessionRecordSource,
@@ -374,13 +395,17 @@ class RecordTimeline implements SessionTimeline {
         onEntries: (entries) => {
           // A new map for each change: what is placed by it (`journalPlaces`) is kept until it is replaced.
           this.journalTurns = new Map(this.journalTurns);
-          for (const entry of entries) if (entry.committed) this.journalTurns.set(entry.key, entry.committed);
+          for (const entry of entries) if (entry.committed) {
+            this.journalTurns.set(entry.key, entry.committed);
+            this.journalSources.set(entry.key, turnSourceKeys(entry.committed));
+          }
           this.recorded = null;
           this.needsPublish = true;
           this.publish();
         },
         onReset: () => {
           this.journalTurns = new Map();
+          this.journalSources = new TurnSourceIndex();
           this.recorded = null;
           this.needsPublish = true;
           this.publish();
@@ -424,7 +449,9 @@ class RecordTimeline implements SessionTimeline {
         return false;
       }
     }
+    if (!stored.sources || typeof stored.sources !== 'object' || Array.isArray(stored.sources)) return false;
     this.stored = stored;
+    this.sourcesShared = true;
     this.edge = edge;
     this.parser.restoreState(archive.parser);
     this.parser.setTurnIndexBase(stored.count);
@@ -454,6 +481,7 @@ class RecordTimeline implements SessionTimeline {
         // 存档里没有的条目只可能来自版本漂移；给它当前 seq，宁可多发一次也不少发。
         items.set(item.id, { item, seq: seqById.get(item.id) ?? entry.touchedSeq });
       }
+      this.liveSources.set(turn.id, turnSourceKeys(turn));
       this.published.set(turn.id, {
         turn,
         metaSeq: entry.metaSeq,
@@ -489,6 +517,7 @@ class RecordTimeline implements SessionTimeline {
       turnId, metaSeq, orderSeq, touchedSeq,
       items: Array.from(items, ([id, { seq }]) => [id, seq] as const),
     }));
+    this.sourcesShared = true;
     return {
       version: TIMELINE_ARCHIVE_VERSION,
       sourceBytes: Number.MAX_SAFE_INTEGER - budget.remainingBytes,
@@ -641,31 +670,24 @@ class RecordTimeline implements SessionTimeline {
    * 往前翻。基准是**轮 id** 而不是下标：两次请求之间轮可能被分叉掉，下标会指到另一轮上去，
    * 那样翻出来的是错位的一段而不是更早的一段。Turns no longer resident are read back from the store, a segment at a time.
    */
-  async getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult> {
-    const { until } = input;
-    // Back to a turn: as far as it lies, up to `READ_TO_TURNS`.
-    const limit = until === undefined ? input.limit ?? this.defaultLimit : READ_TO_TURNS;
-    const reached = (turn: TranscriptTurn) => turn.id === until || turn.items.some((item) => item.id === until || messageReferenceId(turn, item.id) === until);
+  async getOlder(input: { beforeTurnId: string; limit?: number }): Promise<TimelineOlderResult> {
+    const limit = input.limit ?? this.defaultLimit;
     const epoch = this.epochValue;
     const resident = this.currentTurns();
-    const at = resident.findIndex((turn) => turn.id === input.beforeTurnId);
-    const before = at >= 0 ? resident[at]!.seq : this.knownSeq.get(input.beforeTurnId) ?? await this.storedSeqOf(input.beforeTurnId);
+    const before = (await this.seekPositions(['turn:' + input.beforeTurnId], input.beforeTurnId))[0];
     // 基准轮已经不在这份时间线里（分叉/回滚掉了）：如实说「前面没有了」，
     // ❌ 不退回去从头给一段 —— 那一段接不到手里那份上。
-    if (before === undefined || (at === 0 && this.stored.count === 0)) return { epoch, turns: [], hasOlder: false };
+    if (before === undefined) return { epoch, turns: [], hasOlder: false };
     let turns = resident.filter((turn) => turn.seq < before);
     let rows = Math.min(this.stored.count, this.rowsBefore(before));
-    let found = until === undefined ? -1 : turns.findLastIndex(reached);
-    while (found < 0 && turns.length < limit && rows > 0) {
+    while (turns.length < limit && rows > 0) {
       const from = Math.floor((rows - 1) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS;
       const read = (await this.storedTurns(from, rows)).filter((turn) => turn.seq < before);
-      if (until !== undefined) found = read.findLastIndex(reached);
       turns = [...read, ...turns];
       rows = from;
     }
     if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
-    const page = turns.slice(found >= 0 ? found : Math.max(0, turns.length - limit));
-    for (const turn of page) if (turn.seq < this.residentFrom()) this.knownSeq.set(turn.id, turn.seq);
+    const page = turns.slice(Math.max(0, turns.length - limit));
     return { epoch, turns: page, hasOlder: turns.length > page.length || rows > 0 };
   }
 
@@ -684,13 +706,68 @@ class RecordTimeline implements SessionTimeline {
     yield this.currentTurns().filter((turn) => turn.seq >= from);
   }
 
-  /** The seq of a stored turn found by id, the newest segment first; undefined when no turn has that id. */
-  private async storedSeqOf(turnId: string): Promise<number | undefined> {
-    for (let rows = this.stored.count; rows > 0; rows -= TIMELINE_SEGMENT_TURNS) {
-      const turn = (await this.storedTurns(rows - TIMELINE_SEGMENT_TURNS, rows)).find((one) => one.id === turnId);
-      if (turn) return turn.seq;
+  /** Locations in the current archive generation, live projection and journal share the displayed sequence. */
+  private positions(keys: readonly string[]): number[] {
+    const seqs = new Set<number>();
+    for (const key of keys) {
+      const rows = this.stored.sources[key];
+      if (typeof rows === 'number') seqs.add(this.rowSeq(rows));
+      else if (rows) for (const row of rows) seqs.add(this.rowSeq(row));
     }
-    return undefined;
+    for (const id of this.liveSources.matches(keys)) {
+      const turn = this.published.get(id)?.turn;
+      if (turn) seqs.add(turn.seq);
+    }
+    for (const key of this.journalSources.matches(keys)) {
+      const turn = this.journalTurns.get(key);
+      const seq = turn && this.journalPlaces().seqById.get(turn.id);
+      if (seq !== undefined) seqs.add(seq);
+    }
+    return [...seqs].sort((a, b) => a - b);
+  }
+
+  private async seekPositions(keys: readonly string[], identity: string): Promise<number[]> {
+    const positions = this.positions(keys);
+    if (positions.length || !this.deps.promptTurns?.keysOfTurn) return positions;
+    const link = parseMessageQuoteLink(identity);
+    const value = link?.kind === 'session' ? link.itemId : undefined;
+    const raw = typeof value === 'string' ? value : identity;
+    const local = raw.startsWith(this.deps.sessionId + ':') ? raw.slice(this.deps.sessionId.length + 1) : raw;
+    const name = /^source:[0-9a-f-]{36}(?=:|$)/i.exec(local)?.[0];
+    if (!name) return positions;
+    return this.positions(await this.deps.promptTurns.keysOfTurn(this.deps.sessionId + ':' + name));
+  }
+
+  async getWindow(query: TimelineWindowQuery): Promise<TimelineSourceWindow | null> {
+    const source = 'source' in query ? sourceQuery(query.source, this.deps.sessionId) : null;
+    const keys = 'turnId' in query ? ['turn:' + query.turnId] : source?.keys;
+    if (!keys) return null;
+    const epoch = this.epochValue;
+    const positions = await this.seekPositions(keys, 'source' in query ? query.source : query.turnId);
+    if (epoch !== this.epochValue) throw new Error('Session history changed while locating the source');
+    if (!positions.length) return null;
+    const direction = 'turnId' in query ? query.direction : undefined;
+    let result: TimelineSourceWindow | null = null;
+    for (const seq of positions) {
+      const first = Math.max(0, direction === 'after' ? seq + 1 : seq - (direction === 'before' ? 50 : 24));
+      const end = direction === 'before' ? seq : first + 50;
+      const floor = this.residentFrom();
+      const from = Math.max(0, this.rowsBefore(first) - 1), to = Math.min(this.stored.count, this.rowsBefore(end) + 1);
+      const stored = first < floor && from < to ? await this.storedTurns(from, to) : [];
+      if (epoch !== this.epochValue) throw new Error('Session history changed while locating the source');
+      const tail = this.currentTurns();
+      const turns = [...stored, ...(end > floor ? tail : [])].filter(t => t.seq >= first && t.seq < end);
+      const anchor = turns.find(turn => turn.seq === seq);
+      const itemId = 'source' in query
+        ? anchor && resolveConversationMessageReference([anchor], query.source, this.deps.sessionId)
+        : query.turnId;
+      if (!itemId) continue;
+      if (result && source?.unique) throw new Error('Ambiguous session message reference');
+      const anchorTurnId = anchor?.id ?? (direction === 'before' ? turns.at(-1)?.id : turns[0]?.id) ?? itemId;
+      result = { epoch, turns, itemId, anchorTurnId, hasOlder: first > 0, hasNewer: (tail.at(-1)?.seq ?? floor - 1) >= end };
+      if (!source?.unique) break;
+    }
+    return result;
   }
 
   getAfter(cursor: RecordCursor, options: { terminalPatch?: boolean } = {}): TimelineAfterResult {
@@ -987,7 +1064,15 @@ class RecordTimeline implements SessionTimeline {
       for (const [id] of segment.images) this.archivedImages.delete(id);
     }
     forEachImage(leaving, (data) => this.imageOrigins.delete(data));
-    this.stored = { generation, count: from + cut, startedAt: [...this.stored.startedAt, ...leaving.map((turn) => turn.startedAt ?? null)] };
+    const addresses = leaving.map(turn => new Set(turnSourceKeys(turn)));
+    // Prompt receipts can give the drawn turn a different ID from the record row.
+    for (const turn of this.recordTurns(leaving.map((turn, row) => this.withSeq(turn, from + row)))) {
+      for (const key of turnSourceKeys(turn)) addresses[turn.seq - from]?.add(key);
+    }
+    const sources = this.sourcesShared ? { ...this.stored.sources } : this.stored.sources;
+    addresses.forEach((keys, i) => indexSourceRow(sources, from + i, keys));
+    this.sourcesShared = false;
+    this.stored = { generation, count: from + cut, startedAt: [...this.stored.startedAt, ...leaving.map(turn => turn.startedAt ?? null)], sources };
     this.edge = [...this.edge, ...leaving].slice(-EDGE_TURNS);
     const state = this.parser.snapshotState();
     this.parser.restoreState({ ...state, transcript: { ...state.transcript, committed: committed.slice(cut) } });
@@ -997,7 +1082,7 @@ class RecordTimeline implements SessionTimeline {
     for (const [id, entry] of this.published) {
       if (entry.turn.seq >= resident) continue;
       this.published.delete(id);
-      this.knownSeq.set(id, entry.turn.seq);
+      this.liveSources.delete(id);
     }
   }
 
@@ -1141,11 +1226,12 @@ class RecordTimeline implements SessionTimeline {
     this.recentActionSeen = new Set();
     this.imageOrigins = new Map();
     this.archivedImages = new Map();
-    this.stored = { generation: defaultNewEpoch(), count: 0, startedAt: [] };
+    this.stored = { generation: defaultNewEpoch(), count: 0, startedAt: [], sources: {} };
     this.edge = [];
     this.writing = new Map();
     this.segmentCache = new Map();
-    this.knownSeq = new Map();
+    this.sourcesShared = false;
+    this.liveSources = new TurnSourceIndex();
     this.needsPublish = true;
     // 不当场发：源紧接着就会把重读的内容送进来，那时快照才是完整的。
     // 但也不能只等它 —— 一份被删掉的记录不会再有任何 onEntries，所以补一个兜底节拍。
@@ -1274,7 +1360,7 @@ class RecordTimeline implements SessionTimeline {
   }
 
   /** Where each journal turn goes among the record's turns, by start (`withJournalTurns`): before the turn at its place. */
-  private journalPlaces(): { lines: TranscriptTurn[]; places: number[] } {
+  private journalPlaces(): { lines: TranscriptTurn[]; places: number[]; seqById: Map<string, number> } {
     const history = this.parser.history;
     const active = this.parser.activeTurn;
     const key = [this.journalTurns, this.stored, history, active];
@@ -1289,7 +1375,7 @@ class RecordTimeline implements SessionTimeline {
       while (places.length < lines.length && (lines[places.length]!.startedAt ?? -Infinity) < start) places.push(row);
     }
     while (places.length < lines.length) places.push(starts.length);
-    this.journalPlacing = { key, lines, places };
+    this.journalPlacing = { key, lines, places, seqById: new Map(lines.map((turn, index) => [turn.id, places[index]! + index])) };
     return this.journalPlacing;
   }
 
@@ -1369,11 +1455,13 @@ class RecordTimeline implements SessionTimeline {
     this.seq = nextSeq;
     for (const [id, entry] of staged) {
       this.published.set(id, entry);
+      this.liveSources.set(id, turnSourceKeys(entry.turn));
       this.removed.delete(id);
     }
     for (const id of gone) {
       // 轮消失只可能来自分叉/回滚：得显式告诉手机把它抹掉，否则它会永远挂在那儿。
       this.published.delete(id);
+      this.liveSources.delete(id);
       this.removed.set(id, nextSeq);
     }
     for (const [id, entry] of stagedSteps) this.publishedSteps.set(id, entry);
@@ -1668,8 +1756,6 @@ const RESIDENT_TURNS = 64;
 const HOLD_TURNS = 256;
 /** Stored turns read beside the ones asked for (`storedTurns`): a joined turn or a journal end across the cut. */
 const EDGE_TURNS = 8;
-/** How many turns one read back to a turn gathers before it answers with what it has (`getOlder`'s `until`). */
-const READ_TO_TURNS = 1024;
 
 /** How many of `sorted` (ascending) are below `value`. */
 function countBelow(sorted: readonly number[], value: number): number {

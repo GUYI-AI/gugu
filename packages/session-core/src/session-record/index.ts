@@ -17,6 +17,8 @@ export {
   TIMELINE_ARCHIVE_VERSION,
   type SessionTimelineDeps,
   type TimelineArchive,
+  type UnindexedTimelineArchive,
+  indexLegacyArchive,
 } from './timeline';
 
 export {
@@ -29,7 +31,7 @@ export {
   trimBatchForTransport,
   trimCursorPageForTransport,
   trimItemsForTransport,
-  fitOlderToLocalBudget,
+  fitSourceWindow,
   trimOlderForTransport,
   trimSnapshotForTransport,
   trimTurnsForTransport,

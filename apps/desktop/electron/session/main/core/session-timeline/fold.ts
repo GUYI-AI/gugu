@@ -1,4 +1,4 @@
-import { mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   createSessionRecordSource,
@@ -7,6 +7,8 @@ import {
   type SessionRecordLocator,
   TIMELINE_ARCHIVE_VERSION,
   type TimelineArchive,
+  type UnindexedTimelineArchive,
+  indexLegacyArchive,
 } from '@gugu/session-core/session-record';
 import { createTurnStore, keepTurnGeneration } from './turn-store';
 
@@ -41,13 +43,15 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
   // Read once and let go: a fold follows nothing, so its readers start no poll or watch after their read.
   const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, tailDriver: 'external' });
   const startedAt = Date.now();
-  const checkpoint = await readCheckpoint(request.checkpoint);
+  const saved = await readCheckpoint(request.checkpoint);
+  const store = createTurnStore(request.turns);
+  const checkpoint = saved && !('sources' in saved.stored) ? await indexLegacyArchive(saved, store) : saved as TimelineArchive | null;
   let failure: unknown = null;
   const timeline = await createSessionTimeline(source, {
     sessionId: request.sessionId,
     archive: checkpoint,
     onError: (error) => { failure ??= error; },
-    turnStore: createTurnStore(request.turns),
+    turnStore: store,
     ...(request.answerableQuestions ? { answerableQuestions: true } : {}),
   });
   if (started) {
@@ -70,7 +74,7 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
   }
   const write = async () => {
     // Nothing new was read from where the checkpoint left off: the checkpoint on disk already says the same.
-    if (!archive || (resumed && archive.sourceBytes === checkpoint?.sourceBytes)) return;
+    if (!archive || (resumed && archive.version === saved?.version && archive.sourceBytes === checkpoint?.sourceBytes)) return;
     await mkdir(dirname(request.checkpoint), { recursive: true });
     // Beside the target, so the rename is atomic.
     const tmp = `${request.checkpoint}.${process.pid}.fold.tmp`;
@@ -81,11 +85,8 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
   return { archive, write };
 }
 
-/**
- * The checkpoint, or null when there is none. One that does not parse, or that an earlier version wrote (its shape is
- * not this version's: one without `stored` predates the turn store), is removed, and the fold reads the whole record.
- */
-async function readCheckpoint(file: string): Promise<TimelineArchive | null> {
+/** Preserve the existing checkpoint until its replacement has been written and renamed into place. */
+async function readCheckpoint(file: string): Promise<TimelineArchive | UnindexedTimelineArchive | null> {
   let raw: string;
   try {
     // One positional read of the size it has now: a checkpoint is written whole by rename, never appended.
@@ -104,8 +105,7 @@ async function readCheckpoint(file: string): Promise<TimelineArchive | null> {
   }
   try {
     const parsed = JSON.parse(raw) as TimelineArchive;
-    if (parsed && typeof parsed === 'object' && parsed.version === TIMELINE_ARCHIVE_VERSION) return parsed;
-  } catch { /* removed below */ }
-  await rm(file, { force: true });
+    if (parsed?.stored && (parsed.version === 12 || (parsed.version === TIMELINE_ARCHIVE_VERSION && parsed.stored.sources))) return parsed;
+  } catch { /* The native record can supply a fresh checkpoint. */ }
   return null;
 }

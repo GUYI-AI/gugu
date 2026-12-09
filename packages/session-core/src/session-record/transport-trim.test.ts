@@ -11,6 +11,7 @@ import {
   HELD_PREVIEW_CHARS,
   HELD_TITLE_CHARS,
   REMOTE_OLDER_PAGE_BUDGET,
+  fitSourceWindow,
   TRANSPORT_PAYLOAD_BUDGET,
   TRANSPORT_TEXT_LIMIT,
   trimAfterResultForTransport,
@@ -681,4 +682,12 @@ describe('a folded page leaves out what stands behind a fold', () => {
     expect(lean.items[1]).toMatchObject({ command: 'make test' });
     expect(lean.items[2]).toMatchObject({ text: 'thought' });
   });
+});
+
+it('keeps the exact source while a local or remote navigation page is reduced to one turn', () => {
+  const turns = ['before', 'source', 'after'].map(id => turn(id, []));
+  const page = { epoch: 'e', turns, itemId: 'item', anchorTurnId: 'source', hasOlder: false, hasNewer: false };
+  for (const remote of [true, false]) {
+    expect(fitSourceWindow(page, remote, 1)).toMatchObject({ turns: [turns[1]], hasOlder: true, hasNewer: true });
+  }
 });

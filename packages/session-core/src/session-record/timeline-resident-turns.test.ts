@@ -140,17 +140,17 @@ it('reads a long record in segments across archive round trips as one whole read
   expect(await scrolledBack(stored, 20)).toEqual(expected);
   expect(await scrolledBack(stored, 70)).toEqual(expected);
 
-  // Read back to a turn far above: one answer from that turn to the one asked before, whatever the page size.
-  const newest = storedSnapshot.turns[0]!;
-  const upTo = expected.findIndex((turn) => turn.id === newest.id);
-  const far = expected[3]!;
-  const toTurn = await stored.getOlder({ beforeTurnId: newest.id, limit: 20, until: far.id });
-  expect(toTurn).toEqual({ epoch: 'e', turns: expected.slice(3, upTo), hasOlder: true });
-  // By a message in it, as a reader that was shown the message names it.
-  const message = expected[70]!.items.find((item) => item.kind === 'message')!;
-  expect((await stored.getOlder({ beforeTurnId: newest.id, until: message.id })).turns).toEqual(expected.slice(70, upTo));
-  // A turn this history does not have: everything there is above.
-  expect(await stored.getOlder({ beforeTurnId: newest.id, until: 'no-such-turn' })).toEqual({ epoch: 'e', turns: expected.slice(0, upTo), hasOlder: false });
+  const target = expected[0]!;
+  const reference = target.items.find(item => item.kind === 'message')!.id;
+  const window = await stored.getWindow({ source: reference });
+  expect(window?.turns).toEqual(expected.slice(0, 50));
+  expect(window?.itemId).toBe(reference);
+  expect(window?.hasOlder).toBe(false);
+  expect(window?.hasNewer).toBe(true);
+  const next = await stored.getWindow({ turnId: window!.turns.at(-1)!.id, direction: 'after' });
+  expect(next?.turns).toEqual(expected.slice(50, 100));
+  const back = await stored.getWindow({ turnId: next!.turns[0]!.id, direction: 'before' });
+  expect(back?.turns).toEqual(window?.turns);
 });
 
 it('drains as it reads: a record read cold with a store holds the same turns', async () => {
@@ -162,4 +162,27 @@ it('drains as it reads: a record read cold with a store holds the same turns', a
   expect(archive!.stored.count).toBeGreaterThan(0);
   expect(store.segments.size).toBe(archive!.stored.count / 64);
   expect(await allPages(stored)).toEqual(whole.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns);
+});
+
+it('opens the first message of a restored 2,150-turn record without reading intervening segments', async () => {
+  const { root } = await stage(2150);
+  const store = memoryStore();
+  const indexed = await fold(root, store, null);
+  const reads: number[] = [];
+  const reopened = await open(root, { archive: indexed, store: {
+    write: store.write,
+    read: (generation, segment) => { reads.push(segment); return store.read(generation, segment); },
+  } });
+  const firstSegment = await store.read(indexed.stored.generation, 0);
+  const item = firstSegment.turns[0]!.items.find(item => item.kind === 'message')!;
+  const latest = reopened.getSnapshot({ limit: 50 });
+  expect(latest.turns).toHaveLength(50);
+  reads.length = 0;
+  expect(await reopened.getWindow({ source: 'absent-source-id' })).toBeNull();
+  expect(reads).toEqual([]);
+  const page = await reopened.getWindow({ source: item.id });
+  expect(page?.itemId).toBe(item.id);
+  expect(page?.turns.map(turn => turn.seq)).toEqual(Array.from({ length: 50 }, (_, seq) => seq));
+  expect(reads).toEqual([0]);
+  expect(reopened.getSnapshot({ limit: 50 })).toEqual(latest);
 });

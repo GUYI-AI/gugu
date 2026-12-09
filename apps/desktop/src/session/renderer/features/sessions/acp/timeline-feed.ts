@@ -1,8 +1,9 @@
+import type { TimelineWindowQuery } from '@gugu/session-core/session-record/contract';
 import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 import { emptyAgentWatchTimeline, type AgentWatchTimeline } from '@/components/session-watch/agent-watch-store';
 import { hostTimeline } from '@/components/session-watch/host-timeline';
 import { sessionStreamKey, sessionStreams, type SessionStreamState } from '@/components/session-watch/timeline-cache';
-import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/session-stream';
+import { followSessionStream } from '@/components/session-watch/session-stream';
 
 /** The stream's failure with its code: an unreachable machine stays a lost line the page reopens on (acp-load-error). */
 function streamError(stream: SessionStreamState): Error {
@@ -21,7 +22,7 @@ const THIS_COMPUTER = 'this-computer';
  */
 export class TimelineFeed {
   private readonly key: { deviceId: string; sessionId: string };
-  private readonly client: TimelineStreamClient;
+  private readonly client: ReturnType<typeof hostTimeline>;
   private reader: ReturnType<typeof followSessionStream> | null = null;
   private stopWatch: (() => void) | null = null;
   /** Settles an open still waiting when the page closes (the store checks its own generation after it). */
@@ -52,6 +53,10 @@ export class TimelineFeed {
 
   get hasOlder(): boolean {
     return this.state.hasOlder;
+  }
+
+  readWindow(query: TimelineWindowQuery) {
+    return this.client.fetchWindow(this.key.sessionId, query);
   }
 
   readonly fillHeld = (itemId: string): void => this.reader?.fillHeld(itemId);
