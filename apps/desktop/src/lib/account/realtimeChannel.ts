@@ -14,20 +14,6 @@ type RealtimeChannelStatus =
   | 'error'
   | 'closed'
 
-type RealtimeChannelRegistryEntry = {
-  id: string
-  label: string
-  status: RealtimeChannelStatus
-  lastError: string | null
-  createdAt: number
-  updatedAt: number
-  receivedBroadcastCount: number
-  lastBroadcastEvent: string | null
-  lastBroadcastPayloadJson: string | null
-  broadcastEventCounts: Record<string, number>
-  lastBroadcastPayloadJsonByEvent: Record<string, string>
-}
-
 type SubscribeAuthenticatedRealtimeChannelOptions = {
   shouldSubscribe?: () => boolean
   onSubscribed?: () => void
@@ -44,13 +30,16 @@ type PrivateUserEventBusOptions = {
   onSubscribed?: () => void
 }
 
-type InternalRealtimeChannelRegistryEntry = RealtimeChannelRegistryEntry & {
+type InternalRealtimeChannelRegistryEntry = {
+  id: string
+  label: string
+  status: RealtimeChannelStatus
+  lastError: string | null
   channel: ManagedRealtimeChannel
   createChannel: ManagedRealtimeChannelFactory
   shouldSubscribe: () => boolean
   onSubscribed: () => void
   onStatus: (status: string, error?: Error) => void
-  debugEmitStatus: ((status: string, error?: Error) => void) | null
 }
 
 /** One private Realtime topic (`gugu:user:<id>:events`, `user:<id>`, `chat:<id>`, `chat:<id>:head`): one physical
@@ -76,8 +65,6 @@ let nextPrivateUserEventBusListenerId = 1
 // token never reached the socket (auth_error); that happens when the credential is pushed or the link is back, never on a
 // timer of ours.
 const socketOpen = (): boolean => dataClient.realtime.isConnected()
-// @@@dev-realtime-payload-debug - Payload snapshots prove recovery in YATU but must not ship in production memory.
-const SHOULD_RECORD_REALTIME_BROADCAST_DEBUG = import.meta.env.DEV
 
 const needsNewChannel = (entry: InternalRealtimeChannelRegistryEntry): boolean =>
   entry.status === 'auth_error' || (entry.status === 'error' && entry.lastError === 'CLOSED')
@@ -184,9 +171,6 @@ function createPrivateTopicPhysicalChannel(bus: PrivateTopicBus): ManagedRealtim
     const eventName = payload.event
     // Listeners receive the event's inner payload, matching the old per-event channel callbacks.
     const eventPayload = Object.prototype.hasOwnProperty.call(payload, 'payload') ? payload.payload : payload
-    if (SHOULD_RECORD_REALTIME_BROADCAST_DEBUG) {
-      recordRealtimeChannelBroadcast(channel, eventName, eventPayload)
-    }
     privateTopicBuses.get(topic)?.listeners.get(eventName)?.forEach((listener) => listener(eventPayload))
   })
   return channel
@@ -256,8 +240,6 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
           console.error(`[Realtime] ${current.label} subscribe status: ${status}`, error ?? '')
         }
       }
-      const subscribing = registry.get(id)
-      if (subscribing) subscribing.debugEmitStatus = handleSubscribeStatus
       gateJoins(channel, current.label)
       channel.subscribe(handleSubscribeStatus)
     })
@@ -316,26 +298,6 @@ function markRemoveChannelFailure(id: string, label: string, error: unknown): vo
   setRegistryStatus(id, 'error', errorMessage(error))
 }
 
-export function listRealtimeChannelRegistry(): RealtimeChannelRegistryEntry[] {
-  return Array.from(registry.values()).map(publicRealtimeChannelEntry)
-}
-
-function publicRealtimeChannelEntry(entry: InternalRealtimeChannelRegistryEntry): RealtimeChannelRegistryEntry {
-  return {
-    id: entry.id,
-    label: entry.label,
-    status: entry.status,
-    lastError: entry.lastError,
-    createdAt: entry.createdAt,
-    updatedAt: entry.updatedAt,
-    receivedBroadcastCount: entry.receivedBroadcastCount,
-    lastBroadcastEvent: entry.lastBroadcastEvent,
-    lastBroadcastPayloadJson: entry.lastBroadcastPayloadJson,
-    broadcastEventCounts: { ...entry.broadcastEventCounts },
-    lastBroadcastPayloadJsonByEvent: { ...entry.lastBroadcastPayloadJsonByEvent },
-  }
-}
-
 export function _resetRealtimeChannelRegistryForTesting(): void {
   registry.clear()
   privateTopicBuses.clear()
@@ -356,79 +318,19 @@ function ensureRegistryEntry(
   hookLink()
   const id = `rt-${nextChannelId}`
   nextChannelId += 1
-  const now = Date.now()
   channelIds.set(channel as object, id)
   registry.set(id, {
     id,
     label,
     status: 'authenticating',
     lastError: null,
-    createdAt: now,
-    updatedAt: now,
     channel,
     createChannel,
     shouldSubscribe,
     onSubscribed,
     onStatus,
-    debugEmitStatus: null,
-    receivedBroadcastCount: 0,
-    lastBroadcastEvent: null,
-    lastBroadcastPayloadJson: null,
-    broadcastEventCounts: {},
-    lastBroadcastPayloadJsonByEvent: {},
   })
   return id
-}
-
-function recordRealtimeChannelBroadcast(
-  channel: ManagedRealtimeChannel,
-  eventName: string,
-  payload: unknown,
-): void {
-  const id = channelIds.get(channel as object)
-  if (!id) return
-  const entry = registry.get(id)
-  if (!entry) return
-  const payloadJson = stringifyRealtimePayloadForDebug(payload)
-  registry.set(id, {
-    ...entry,
-    receivedBroadcastCount: entry.receivedBroadcastCount + 1,
-    lastBroadcastEvent: eventName,
-    lastBroadcastPayloadJson: payloadJson,
-    broadcastEventCounts: { ...entry.broadcastEventCounts, [eventName]: (entry.broadcastEventCounts[eventName] ?? 0) + 1 },
-    lastBroadcastPayloadJsonByEvent: { ...entry.lastBroadcastPayloadJsonByEvent, [eventName]: payloadJson },
-    updatedAt: Date.now(),
-  })
-}
-
-function stringifyRealtimePayloadForDebug(payload: unknown): string {
-  try {
-    return (JSON.stringify(payload) as string | undefined) ?? 'null'
-  } catch (error) {
-    return `[unserializable:${errorMessage(error)}]`
-  }
-}
-
-export function debugEmitRealtimeChannelStatus(
-  idOrLabel: string,
-  status: string,
-  errorText?: string,
-): RealtimeChannelRegistryEntry {
-  const entry = registry.get(idOrLabel)
-    ?? Array.from(registry.values()).find((candidate) => candidate.label === idOrLabel)
-  if (!entry) throw new Error(`Realtime channel not found: ${idOrLabel}`)
-  if (status === 'auth_error') {
-    // @@@debug-auth-error-injection - Supabase does not emit this subscribe status; real auth failures enter the auth boundary catch.
-    setRegistryStatus(entry.id, 'auth_error', errorText ?? 'auth_error')
-    const updated = registry.get(entry.id)
-    if (!updated) throw new Error(`Realtime channel disappeared after debug status: ${entry.label}`)
-    return publicRealtimeChannelEntry(updated)
-  }
-  if (!entry.debugEmitStatus) throw new Error(`Realtime channel has no active subscribe handler: ${entry.label}`)
-  entry.debugEmitStatus(status, errorText ? new Error(errorText) : undefined)
-  const updated = registry.get(entry.id)
-  if (!updated) throw new Error(`Realtime channel disappeared after debug status: ${entry.label}`)
-  return publicRealtimeChannelEntry(updated)
 }
 
 function setRegistryStatus(
@@ -442,7 +344,6 @@ function setRegistryStatus(
     ...entry,
     status,
     lastError,
-    updatedAt: Date.now(),
   })
 }
 
@@ -466,7 +367,6 @@ function retryNow(id: string): void {
       registry.set(id, {
         ...latest,
         channel,
-        debugEmitStatus: null,
       })
       subscribeRegistryEntry(id, 'reconnecting')
     })
