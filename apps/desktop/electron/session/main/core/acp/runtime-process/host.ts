@@ -31,6 +31,7 @@ import { openNativeConversationPreviews } from '@main/core/sessions/session-conv
 import { publishNativeMessagePreviewChanged } from '../../session-timeline/native-preview-events';
 import { createHistoryReverter } from './history-revert';
 import { commitLeftRunningTurns, journalCommittedTurn, revertJournal } from '@main/core/sessions/session-journal';
+import { turnAsDrawn } from '@main/core/sessions/session-inserts';
 import { watchRunningTurns } from '../running-turns';
 import { connectNativePromptPreparation } from './native-prompt-preparation';
 import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
@@ -69,7 +70,7 @@ import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
 import { harnessWorkerHost } from '@main/harness-worker-host';
 import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './session-meta';
 import { withSessionBrowserEnv } from '../../pty/server-browser-env';
-import { cancelAppSessionCalls } from '../../sessions/app-session-calls';
+import { cancelAppSessionCalls, snapshotAppSessionCalls } from '../../sessions/app-session-calls';
 
 
 import { withTerminalOutputNegotiation } from './terminal-output-negotiation';
@@ -284,7 +285,8 @@ const acpWorker = lazyWorker(
         onEvent: event => {
           void observeCommittedTurn(event).catch((error: unknown) => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
           if (runtimePorts) void applyTurnToAuthExpiry(event, runtimePorts.authExpiryWriter);
-          void journalCommittedTurn(event);
+          // Written as drawn, with the messages sent into it where they stood (`session-inserts.ts`).
+          void journalCommittedTurn(event.source === 'replay' ? event : { ...event, turn: turnAsDrawn(event.sessionId, event.turn) });
           if (event.source !== 'replay') runningTurns.committed(event.sessionId, event.turn);
         },
       }));
@@ -733,6 +735,16 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
   return {
     ...client,
     cancelTurn: async (input, meta) => {
+      if (input.turnId !== undefined) {
+        // A cancel bound to a turn: the calls and waits there are now, stopped only once the runtime says it stopped
+        // that turn. Those a later turn opens are not in the snapshot; a turn that had ended stops nothing.
+        const { snapshotHumanToolWaits } = await import('../../asks/human-tool-wait');
+        const calls = snapshotAppSessionCalls(input.sessionId);
+        const waits = snapshotHumanToolWaits(input.sessionId);
+        const result = await client.cancelTurn(input, meta);
+        if (result.success && !result.data?.alreadyEnded) { calls(); waits(); }
+        return result;
+      }
       // Snapshot the current calls before any async cleanup. A later turn's calls
       // must not be cancelled when this interruption eventually finishes.
       cancelAppSessionCalls(input.sessionId);

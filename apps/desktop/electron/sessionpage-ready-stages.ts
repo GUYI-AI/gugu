@@ -250,7 +250,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // 返回 null,归属与绑定一格都不动(见 SessionpageSessionInfo.sourceConversationId)。
     // spec agent-provisioning:显式命名过的会话用那个名字开户;缺席才落到「<引擎 label> <序号>」。
     emdash.setEmdashIdentityProvisioner(request =>
-      provisionSessionpageAgentForSession({ ...request, surface: 'acp' }, sessionpageIdentityDeps))
+      provisionSessionpageAgentForSession({ surface: 'acp', ...request }, sessionpageIdentityDeps))
     const { openedProviderSession, sessionToolsListed } = createSessionMcpStartupHooks(() => [
       state.primaryGuguMcpHost, integrationMcp.currentHost(), currentAppGatewayHost(),
     ])

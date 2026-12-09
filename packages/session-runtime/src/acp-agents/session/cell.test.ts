@@ -1310,6 +1310,27 @@ describe('SessionCell prompts', () => {
     expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
   });
 
+  it('a cancel bound to a turn that already ended leaves the next turn running', async () => {
+    const { cell, agent } = makeCell();
+    const resolvers: ((value: { stopReason: string }) => void)[] = [];
+    agent.prompt = vi.fn().mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve); }));
+    const first = cell.prompt({ text: 'first' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const ended = cell.sessionState.activeTurnId!;
+    resolvers[0]!({ stopReason: 'end_turn' });
+    await first;
+    const second = cell.prompt({ text: 'second' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(cell.sessionState.activeTurnId).not.toBe(ended);
+    expect(await cell.cancel(ended)).toEqual({ success: true, data: { alreadyEnded: true } });
+    expect(agent.cancel).not.toHaveBeenCalled();
+    expect(cell.sessionState.lifecycle).toBe('working');
+    await cell.cancel(cell.sessionState.activeTurnId!);
+    resolvers[1]!({ stopReason: 'cancelled' });
+    await second;
+    expect(cell.sessionState.lastStopReason).toBe('cancelled');
+  });
+
   it('records a cancel nobody asked for as a failure when the harness reports given-up turns that way (CodeBuddy)', async () => {
     const { cell, agent } = makeCell(new FakeAcpAgent(), { turnFailure: { watchesStderr: false, cancelledWithoutCancel: true } });
     agent.prompt = vi.fn().mockResolvedValueOnce({ stopReason: 'cancelled' });

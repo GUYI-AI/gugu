@@ -83,8 +83,7 @@ export const list = style({
 });
 
 export const row = style({
-  display: 'grid',
-  gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+  display: 'flex',
   alignItems: 'center',
   gap: '0.5rem',
   minHeight: '2rem',
@@ -102,14 +101,14 @@ export const row = style({
 });
 
 export const grip = style({
-  display: 'flex', alignItems: 'center', justifyContent: 'center', width: '0.875rem', height: '1.25rem',
+  display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, width: '0.875rem', height: '1.25rem',
   padding: 0, border: 0, background: 'none', color: vars.foregroundPassive, cursor: 'inherit',
   selectors: { '&:focus-visible:not([data-pointer-focus])': { outline: `1px solid ${vars.border1}`, borderRadius: tokenVars.radiusXs } },
 });
 export const gripIcon = style({ width: '0.875rem', height: '0.875rem' });
 
 export const promptText = style({
-  minWidth: 0,
+  flex: 1, minWidth: 0,
   border: 0,
   backgroundColor: 'transparent',
   padding: 0,
@@ -130,10 +129,10 @@ export const promptText = style({
 });
 export const emptyText = style({ color: vars.foregroundMuted });
 
-// 平时只有原文;悬停(或键盘进到这一行、或它的「⋯」开着)才露出动作。动作占自己那一列,长原文盖不到它们。
+// 平时只有原文;悬停(或键盘进到这一行、或它的「⋯」开着)才露出动作。动作保留自身宽度，剩余空间给原文。
 // 只认键盘焦点:拖动时按下的把手也拿到焦点,用 :focus-within 的话,拖完那一行会一直亮着。键盘走到「插入」或「⋯」上时它们才露出。
 export const actions = style({
-  display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 0, transition: `opacity ${durFast}`,
+  display: 'flex', alignItems: 'center', flexShrink: 0, gap: '0.5rem', opacity: 0, transition: `opacity ${durFast}`,
   selectors: { [`${row}:hover &, &:has(:focus-visible:not([data-pointer-focus])), &:has([data-popup-open])`]: { opacity: 1 } },
 });
 export const actionIcon = style({ width: '0.875rem', height: '0.875rem', flexShrink: 0 });

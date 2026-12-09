@@ -118,7 +118,7 @@ describe.each(['codex', 'claude'] as const)('a %s record shows what the person s
 
 describe('a running turn that sent only a picture', () => {
   // The runtime's copy: the person's (empty) words, with the receipt of what was sent (`cell.ts`).
-  const runtime = { id: 'S:turn:live', seq: 0, initiator: 'user', items: [{ kind: 'message', id: 'S:turn:live:message:client-1', seq: 0,
+  const runtime = { id: 'S:turn:live', seq: 0, initiator: 'user', startedAt: Date.parse('2026-11-23T00:00:00.500Z'), items: [{ kind: 'message', id: 'S:turn:live:message:client-1', seq: 0,
     role: 'user', text: '', _meta: { guguClientMessageId: 'client-1', ...nativePromptMeta(sent('')) } }] } as TranscriptTurn;
 
   it('is shown once, as the runtime holds it, and its record copy reads as sent once it ends', async () => {

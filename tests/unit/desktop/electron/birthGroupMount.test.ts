@@ -15,12 +15,12 @@ vi.mock('@main/core/sessionpage/sessionpage-session-agent', async (importOrigina
   localAgentForSession: calls.roster,
 }))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({ makeChatClient: () => ({}), makeIdentityClient: () => ({}) }))
-import { joinBirthGroup, retrySessionpageBirthGroupJoin } from '../../../../apps/desktop/electron/sessionpage/sessionpage-birth-group-join'
+import { recordBirthSeat, retrySessionpageBirthGroupJoin } from '../../../../apps/desktop/electron/sessionpage/sessionpage-birth-group-join'
 
 const folder = { deviceId: 'selected-computer', path: '/work/new' }
 const group = { chatId: 'group', asTask: true, folder }
 const log = { warn: vi.fn(), error: vi.fn(), info: vi.fn() } as never
-const input = { env: {}, ownerUserId: 'owner', agentUserId: 'agent', sessionId: 'session', group, accessToken: '', log }
+const input = { env: {}, ownerUserId: 'owner', agentUserId: 'agent', sessionId: 'session', group, seated: true, accessToken: '', log }
 
 describe('the selected folder follows the successful group admission', () => {
   beforeEach(() => {
@@ -28,10 +28,10 @@ describe('the selected folder follows the successful group admission', () => {
     calls.join.mockResolvedValue({ status: 'joined' })
   })
 
-  it('mounts and then records the successful choice under this owner and group', async () => {
-    expect(await joinBirthGroup(input)).toBe('group')
+  it('mounts and then records the successful choice under this owner and group; the mint already seated it', async () => {
+    expect(await recordBirthSeat(input)).toBe('group')
+    expect(calls.join).not.toHaveBeenCalled()
     expect(calls.mount).toHaveBeenCalledExactlyOnceWith({}, { chatId: 'group', ...folder })
-    expect(calls.join.mock.invocationCallOrder[0]).toBeLessThan(calls.mount.mock.invocationCallOrder[0]!)
     expect(calls.mount.mock.invocationCallOrder[0]).toBeLessThan(calls.settings.mock.invocationCallOrder[0]!)
     const [, owner, , , edit] = calls.settings.mock.calls[0]!
     expect(owner).toBe('owner')
@@ -39,19 +39,15 @@ describe('the selected folder follows the successful group admission', () => {
   })
 
   it('leaves group folders alone when the Agent has no explicit folder or awaits group approval', async () => {
-    await joinBirthGroup({ ...input, group: { chatId: 'group', asTask: true } })
-    calls.join.mockResolvedValue({ status: 'pending_approval' })
-    expect(await joinBirthGroup(input)).toBe('')
+    await recordBirthSeat({ ...input, group: { chatId: 'group', asTask: true } })
+    expect(await recordBirthSeat({ ...input, seated: false })).toBe('')
     expect(calls.mount).not.toHaveBeenCalled()
     expect(calls.settings).not.toHaveBeenCalled()
   })
 
-  it('discards the folder intent on refusal, including a later retry of group admission', async () => {
+  it('a join an older client recorded as refused: the retry joins again and refuses again, the folder stays unsaved', async () => {
     calls.join.mockRejectedValueOnce(new Error('group is full'))
-    expect(await joinBirthGroup(input)).toBe('')
-    expect(calls.clear).toHaveBeenCalledExactlyOnceWith('session')
-    const cache = calls.update.mock.calls[0]![1].cache
-    expect(Object.values(cache)).toEqual([{ chatId: 'group', asTask: true, reason: 'group is full' }])
+    const cache = { sessionpage_birth_group_join_failed: { chatId: 'group', asTask: true, folder, reason: 'group is full' } }
     calls.roster.mockResolvedValue({ gugu_user_id: 'agent', cache })
     await retrySessionpageBirthGroupJoin('session', {}, { userId: 'owner', accessToken: '' }, log)
     expect(calls.mount).not.toHaveBeenCalled()
@@ -60,7 +56,7 @@ describe('the selected folder follows the successful group admission', () => {
 
   it('keeps the seat and retries an unsuccessful mount without remembering it early', async () => {
     calls.mount.mockRejectedValueOnce(new Error('mount unavailable'))
-    expect(await joinBirthGroup(input)).toBe('group')
+    expect(await recordBirthSeat(input)).toBe('group')
     expect(calls.settings).not.toHaveBeenCalled()
     calls.roster.mockResolvedValue({ gugu_user_id: 'agent', cache: calls.update.mock.calls[0]![1].cache })
     await retrySessionpageBirthGroupJoin('session', {}, { userId: 'owner', accessToken: '' }, log)

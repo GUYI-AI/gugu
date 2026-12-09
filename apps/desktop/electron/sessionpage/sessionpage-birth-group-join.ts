@@ -1,12 +1,12 @@
-// An agent born in a chat (`session_spawn` chat_id, an App's spawnAgent chat) joins that chat once, right after its
-// identity is minted (`chat.add_group_agent`, as its owner, so the group's rules decide).
+// An agent born in a chat (`session_spawn` chat_id, an App's spawnAgent chat, a new agent in a group) is admitted there
+// by its own mint (identity.provision_agent_in_chat: the mint and `chat.add_group_agent` in one transaction), before its
+// session exists; a chat that refuses it fails the creation (session-birth-identity.ts). What is left here, after the
+// identity landed in its seat: save the folder the creator picked for that chat.
 //
-// Before: any error was logged and dropped, and the session ran on outside its group; every later message there failed
-// with group_member_not_found. Now:
-//   · a transaction the database rolled back for concurrency (40P01 deadlock, 40001 serialization) is retried on the
-//     same schedule as the identity mint itself — add_group_agent replays as `already_member`, so a retry is safe;
-//   · a join that still fails is kept on the agent's roster row (so it survives a restart) and announced, and the session
-//     page shows it as a condition with a retry (`birthGroupJoin` / `retryBirthGroupJoin` on the shell port).
+// A save that fails, or a join recorded by an older client that minted first and joined afterwards, is kept on the
+// agent's roster row (so it survives a restart) and announced, and the session page shows it as a condition with a
+// retry (`birthGroupJoin` / `retryBirthGroupJoin` on the shell port). The retry joins (idempotent: `already_member`) and
+// saves again; a transaction the database rolled back for concurrency (40P01, 40001) is retried on a short schedule.
 import { errorSentence } from '@gugu/session-shared'
 import { LAST_AGENT_MOUNT_SETTING, mountGroupFolder, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
 import { updateUserSettingsKey, type SettingsTableClient } from '@gugu/core/cloud/userSettings'
@@ -73,11 +73,16 @@ async function attemptJoin(
   }
 }
 
-/** Publish only an explicit picker choice, after both the identity and the seat exist. Mount writes are idempotent. */
+/** The session page's retry: join (idempotent), then save the folder. */
 async function admitAndMount(accessToken: string, ownerUserId: string, group: BirthGroup, agentUserId: string, log: ReturnType<typeof createLogger>) {
   const admission = await attemptJoin(accessToken, ownerUserId, group, agentUserId, log)
   if ('reason' in admission) return { seated: false, pending: { chatId: group.chatId, asTask: group.asTask, reason: admission.reason } }
-  if (!admission.seated || !group.folder) return { seated: admission.seated, pending: null }
+  return mountAfterAdmission(accessToken, ownerUserId, group, admission.seated, log)
+}
+
+/** Publish only an explicit picker choice, after both the identity and the seat exist. Mount writes are idempotent. */
+async function mountAfterAdmission(accessToken: string, ownerUserId: string, group: BirthGroup, seated: boolean, log: ReturnType<typeof createLogger>) {
+  if (!seated || !group.folder) return { seated, pending: null }
   const { deviceId, path } = group.folder
   const identity = makeIdentityClient(accessToken)
   try {
@@ -110,19 +115,23 @@ async function settle(
   return join
 }
 
-/** The first join, run by provisioning once the identity has landed. Returns the chat the agent now sits in ('' = none). */
-export async function joinBirthGroup(input: {
+/**
+ * Run by provisioning once the identity has landed, already admitted by its mint (`seated`; false = queued for the chat's
+ * approval). Saves the picked folder. Returns the chat the agent now sits in ('' = none).
+ */
+export async function recordBirthSeat(input: {
   env: NodeJS.ProcessEnv
   accessToken: string
   ownerUserId: string
   sessionId: string
   agentUserId: string
   group: BirthGroup | null | undefined
+  seated: boolean
   log: ReturnType<typeof createLogger>
 }): Promise<string> {
   const { group } = input
   if (!group) return ''
-  const answer = await admitAndMount(input.accessToken, input.ownerUserId, group, input.agentUserId, input.log)
+  const answer = await mountAfterAdmission(input.accessToken, input.ownerUserId, group, input.seated, input.log)
   if (group.folder) {
     const { clearBirthFolder } = await import('@main/core/sessions/session-birth-group')
     clearBirthFolder(input.sessionId)

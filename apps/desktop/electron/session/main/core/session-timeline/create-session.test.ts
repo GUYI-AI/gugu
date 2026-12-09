@@ -125,6 +125,7 @@ vi.mock('@main/core/sessions/operations/createSession', () => ({
     return { success: true, data: {} };
   },
   commitCreateSession: () => { state.commitCount++; return {}; },
+  creationAdmitted: async () => ({ success: true, data: undefined }),
   finalizeCreateSession: () => { state.finalizeCount++; return { session: {} }; },
 }));
 
