@@ -10,7 +10,7 @@ import { validateAgentAvatarFile } from './agentAvatar'
 import { replacedAgentAvatarPath, setOwnedAgentAvatar } from '@gugu/core/cloud/agentAvatar'
 import { i18n } from '@/i18n'
 
-import { DISPLAY_IDENTITY_SELECT, readAgentProfileTypes, readDisplayIdentities, readOwnedDisplayIdentities, readRequiredDisplayIdentities } from './identityReadAdapter'
+import { DISPLAY_IDENTITY_SELECT, readDisplayIdentities, readOwnedDisplayIdentities, readRequiredDisplayIdentities } from './identityReadAdapter'
 import type {
   AcceptFriendRequestResult,
   ContactGroup,
@@ -35,7 +35,7 @@ function updateOwnedAgentRow(agentUserId: string, payload: Record<string, unknow
   return identity().from('users').update(dbPayload(payload)).eq('id', agentUserId).eq('type', 'agent').select(DISPLAY_IDENTITY_SELECT)
 }
 // @@@no-email-select (#635) - email is PII and MUST NOT be fetched for peers. identity.users RLS is
-// @@@1761 device_id:云 agent 判定(isCloudAgentMarked)需要——好友的云 agent 无 agent_type 富化,只有 'cloud:' 前缀可判
+// @@@1761 device_id:云 agent 判定(isCloudAgentMarked)需要——'cloud:' 前缀可判(引擎 agent_type 是 presence 的,不在联系人上)
 
 // @@@1752 — last_message_at 仅为分批合并后的客户端重排而 select（DB 排序在 chunk 间无意义）。
 type ContactOverrideRow = {
@@ -55,11 +55,6 @@ type ContactGroupRow = {
 type ContactGroupMemberRow = {
   group_id: string
   contact_user_id: string
-}
-
-type AgentProfileRow = {
-  id: string
-  agent_type: 'codex' | 'claude-code' | null
 }
 
 type ContactUserRow = ContactUser & { local_path?: string | null }
@@ -170,30 +165,6 @@ function normalizePublicGroupInviteRow(row: PublicGroupInviteRpcRow): PublicGrou
 
 function firstRpcRow<T>(data: T | T[] | null): T | null {
   return Array.isArray(data) ? data[0] ?? null : data
-}
-
-async function enrichAgentMetadata(users: ContactUser[], currentUserId: string): Promise<ContactUser[]> {
-  const ownedAgentIds = new Set(users
-    .filter((user) => user.type === 'agent' && user.owner_user_id === currentUserId)
-    .map((user) => user.id))
-
-  if (ownedAgentIds.size === 0) return users
-
-  const profileById = new Map(
-    (await readAgentProfileTypes(currentUserId, [...ownedAgentIds]) as AgentProfileRow[])
-      .map((profile) => [profile.id, profile]),
-  )
-
-  return users.map((user) => {
-    const contact = user as ContactUserRow
-    const profile = profileById.get(user.id)
-    if (!profile && (!ownedAgentIds.has(contact.id) || !contact.local_path)) return contact
-    return {
-      ...contact,
-      ...(profile ? { agent_type: profile.agent_type } : {}),
-      project_path: contact.local_path ?? null,
-    }
-  })
 }
 
 // 按群号加群的可穷举结局。RPC 抛的是稳定 ASCII 标识(❌ 不是给人看的话),UI 据此选自己的文案。
@@ -384,10 +355,12 @@ export const contactsService = {
         .map((row) => [row.target_id, row.alias]),
     )
 
-    return enrichAgentMetadata([...usersById.values()].map((user) => ({
+    // My agents' project is their local path; the engine (agent_type) is presence's (@@@agent-engine), not a contact field.
+    return [...usersById.values()].map((user) => ({
       ...user,
       alias: aliasById.get(user.id) ?? null,
-    })), userId)
+      ...(user.type === 'agent' && user.owner_user_id === userId ? { project_path: (user as ContactUserRow).local_path ?? null } : {}),
+    }))
   },
 
   /** Agents owned by somebody else are contacts only while both sides share an active group. */
@@ -397,7 +370,7 @@ export const contactsService = {
    *  search keys run server-side in the SECURITY DEFINER RPC `identity.search_users`, which reads
    *  email only to EQUALITY-match a whitelisted full address and never returns it. Substring/wildcard
    *  email probes match nothing (#635 stays enforced); exact-email discovery stays working (#2030). */
-  async searchUsers(query: string, currentUserId: string): Promise<ContactUser[]> {
+  async searchUsers(query: string): Promise<ContactUser[]> {
     const q = query.trim()
     if (!q) return []
     // p_query is a bound parameter (not a PostgREST filter), so the `*`→`%` translation that made
@@ -405,7 +378,7 @@ export const contactsService = {
     const { data, error }: PostgrestSingleResponse<{ id?: unknown }[]> = await identityDb.rpc('search_users', { p_query: q })
     if (error) throw new Error(messageForUser(error), { cause: error })
     // The RPC only discovers candidates. The approved adapter owns complete display rows.
-    return enrichAgentMetadata(await readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? '')), 'contacts'), currentUserId)
+    return readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? '')), 'contacts')
   },
 
   async setAgentPublic(agentUserId: string, agentPublic: boolean): Promise<ContactUser> {

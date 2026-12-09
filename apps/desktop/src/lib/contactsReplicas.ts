@@ -14,9 +14,9 @@ import { replica, type Replica } from './replica'
  * @@@journal-fed — a list the account log keeps current (store/contacts: its events, and a skipped stretch read whole)
  * is `fresh: Infinity`, as the devices model: the link coming back, or one more surface showing it, reads nothing.
  */
-export type ContactRelation = Pick<ContactUser, 'id' | 'alias' | 'agent_type' | 'project_path'>
+export type ContactRelation = Pick<ContactUser, 'id' | 'alias' | 'project_path'>
 
-const relationOf = ({ id, alias, agent_type, project_path }: ContactUser): ContactRelation => ({ id, alias, agent_type, project_path })
+const relationOf = ({ id, alias, project_path }: ContactUser): ContactRelation => ({ id, alias, project_path })
 
 /** Friends and own agents: the relation columns; the identity columns live in the IM library. */
 export const contactRelations = replica({
@@ -82,7 +82,7 @@ export const userSearch = replica({
   scope: 'account',
   keep: 0,
   read: async (owner: string, query: string): Promise<ContactUser[]> => {
-    const found = await contactsService.searchUsers(query, owner)
+    const found = await contactsService.searchUsers(query)
     await (await openedImRepository(owner)).putIdentities(found)
     return found
   },

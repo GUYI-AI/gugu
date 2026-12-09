@@ -163,7 +163,7 @@ function AgentDetail({
   onRequest?: () => void
   commonGroup: ContactGroupChat | null
 }) {
-  const shownName = useShownAgentName({ name: contact.display_name, agentType: contact.agent_type, createdAt: contact.created_at ?? undefined })
+  const shownName = useShownAgentName({ name: contact.display_name, createdAt: contact.created_at ?? undefined })
 
   const { user } = useAuth()
   const { t: tAgents } = useTranslation('agents')
@@ -363,7 +363,7 @@ export function ContactDetail({
   onSetAgentPublic: (agentId: string, agentPublic: boolean) => Promise<void>
   onSetAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
 }) {
-  const shownName = useShownAgentName({ name: contact ? displayName(contact) : ct('panel.contactDetail'), agentType: contact?.agent_type, createdAt: contact?.type === 'agent' ? contact.created_at ?? undefined : undefined })
+  const shownName = useShownAgentName({ name: contact ? displayName(contact) : ct('panel.contactDetail'), createdAt: contact?.type === 'agent' ? contact.created_at ?? undefined : undefined })
 
   const { user } = useAuth()
   const commonAgentGroup = contact?.type === 'agent' ? commonGroupForAgent(contact.id, groupChats) : null

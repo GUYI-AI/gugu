@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { contactsService } from '@/lib/contacts'
-import { readAgentProfileTypes } from '@/lib/identityReadAdapter'
 import { friendRequestEntries, friendRequestStatusKey } from '@/lib/messages/requestHistory'
 
 const fetchRows = vi.hoisted(() => vi.fn<(input: RequestInfo | URL) => Promise<Response>>())
@@ -58,27 +57,5 @@ describe('received friend requests', () => {
     const entry = friendRequestEntries(received, []).find(item => item.request.id === 'to-agent')!
     expect(entry.direction).toBe('received')
     expect(friendRequestStatusKey(entry)).toBeNull()
-  })
-})
-
-describe('agent profile types', () => {
-  it('reads the owner profiles once and returns only the listed agents', async () => {
-    const listed = Array.from({ length: 530 }, (_, index) => `agent-${index}`)
-    const profiles = [...listed, 'archived-agent'].map(id => ({ id, agent_type: 'codex' }))
-    fetchRows.mockResolvedValue(Response.json(profiles, { headers: { 'Content-Range': `0-${profiles.length - 1}/${profiles.length}` } }))
-
-    const rows = await readAgentProfileTypes(me, listed)
-
-    expect(fetchRows).toHaveBeenCalledTimes(1)
-    const [url] = urls()
-    expect(url.pathname.endsWith('/agent_profiles')).toBe(true)
-    expect(url.searchParams.get('owner_id')).toBe(`eq.${me}`)
-    expect(url.searchParams.has('id')).toBe(false)
-    expect(rows.map(row => row.id)).toEqual(listed)
-  })
-
-  it('throws when the server returns fewer rows than it counted', async () => {
-    fetchRows.mockResolvedValue(Response.json([{ id: 'agent-0', agent_type: 'codex' }], { headers: { 'Content-Range': '0-0/1001' } }))
-    await expect(readAgentProfileTypes(me, ['agent-0'])).rejects.toThrow('agent_profiles read returned 1 of 1001 rows')
   })
 })

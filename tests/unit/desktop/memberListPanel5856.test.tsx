@@ -24,7 +24,7 @@ import type { ChatContextValue } from '../../../apps/desktop/src/store/chatConte
 import { createNode, createReactHarness, displayIdentity, renderWithAppProviders, typeInto } from '../../support/testHarness'
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { setAgentDisplayStatusOverride, clearAgentDisplayStatusOverrides } from '../../support/agentDisplayStatusTestDouble'
-import { setAgentModelNameOverride, clearAgentModelNameOverrides } from '../../support/agentModelNameTestDouble'
+import { setAgentModelNameOverride, setAgentEngineOverride, clearAgentModelNameOverrides } from '../../support/agentModelNameTestDouble'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { announceRoomChange } from '../../../apps/desktop/src/lib/roomChanges'
 import { announceTopicLineChange } from '../../../apps/desktop/src/lib/topicLineChanges'
@@ -214,22 +214,21 @@ describe('MemberListPanel —— agent 行的引擎/模型', () => {
     expect(row.textContent).not.toContain('stale-id')
   })
 
-  it('client 恒为 null 的真实形状下,引擎从联系人档的 agent_type 兜住', async () => {
-    await renderPanel(collab([agentItem('a1')]), [
-      { id: 'a1', agent_type: 'claude-code' } as ContactUser,
-    ])
+  it('client 恒为 null 的真实形状下,引擎读 presence 的 agent_type(@@@agent-engine)', async () => {
+    setAgentEngineOverride('a1', 'claude-code')
+    await renderPanel(collab([agentItem('a1')]))
     const row = harness.container.querySelector('[data-member-row="a1"]') as HTMLElement
     // 显示的是产品里那个名字(Claude),❌ 不是 agent_type 的机器值 claude-code。
     expect(row.querySelector('[data-agent-meta="engine"]')?.textContent).toBe('Claude')
   })
 
-  it('联系人档只覆盖主人自己的 agent:别人的 agent 不在通讯录里,引擎那一格照样空着', async () => {
-    await renderPanel(collab([agentItem('a1')]), [
-      { id: 'someone-elses-agent', agent_type: 'codex' } as ContactUser,
-    ])
+  it('presence 还没到:引擎那一格空着,❌ 默认成某个引擎', async () => {
+    setAgentEngineOverride('someone-elses-agent', 'codex')
+    await renderPanel(collab([agentItem('a1')]))
     const row = harness.container.querySelector('[data-member-row="a1"]') as HTMLElement
     expect(row.querySelector('[data-agent-meta="engine"]')).toBeNull()
     expect(row.textContent).not.toContain('Codex')
+    expect(row.textContent).not.toContain('Claude')
   })
 
 

@@ -13,6 +13,9 @@ import {
 // 桌面与手机同一条路,所以这里 mock 的是那条云端 lib,不是 window.electronAPI。
 const fetchAgentHarnessModels = vi.fn()
 const location = vi.hoisted(() => ({ cloud: false }))
+// The engine is presence's (@@@agent-engine): 'pending' until its read answers.
+const engine = vi.hoisted(() => ({ value: 'claude-code' as string }))
+vi.mock('../../../../apps/desktop/src/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () => engine.value }))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: 'owner-model-test' } }) }))
 vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), useRetiredAssistant: () => ({ state: 'value', value: { agentId: location.cloud ? 'agent-model-test' : null, provisionDeviceId: null }, stale: false, error: null }) }))
 vi.mock('../../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [{ device_id: 'device-1', is_current_device: !location.cloud }] }) }))
@@ -76,7 +79,6 @@ const agent = {
   avatar: null,
   bio: null,
   type: 'agent',
-  agent_type: 'claude-code',
   device_id: 'device-1',
 } satisfies ContactUser
 
@@ -92,6 +94,7 @@ const catalog = [{
 
 beforeEach(() => {
   location.cloud = false
+  engine.value = 'claude-code'
   queryClient.clear()
   followRendererSession('SIGNED_IN', 'owner-1')
   harness = createReactHarness()
@@ -313,7 +316,8 @@ describe('AgentAiModelPane', () => {
     fetchPlatformModelCatalog.mockResolvedValue([
       { id: 'glm-5.3', displayName: 'GLM-5.3', protocols: ['openai-responses'], enabled: true, creditMultipliers: {}, reasoningEfforts: null },
     ])
-    await harness.render(createNode(AgentAiModelPane, { agent: { ...agent, agent_type: 'copilot' } }))
+    engine.value = 'copilot'
+    await harness.render(createNode(AgentAiModelPane, { agent }))
     await waitForCondition(() => harness.container.querySelectorAll('option').length === 2, 'copilot options did not load')
     expect([...harness.container.querySelectorAll('option')].map((o) => o.getAttribute('value')))
       .toContain('platform:glm-5.3')
@@ -363,12 +367,30 @@ describe('AgentAiModelPane', () => {
   })
 
   it('does not ask for the catalog when the engine cannot speak a platform protocol', async () => {
-    await harness.render(createNode(AgentAiModelPane, { agent: { ...agent, agent_type: 'gugu-cloud' } }))
+    engine.value = 'gugu-cloud'
+    await harness.render(createNode(AgentAiModelPane, { agent }))
     await waitForCondition(
       () => harness.container.textContent?.includes('不支持咕咕提供的模型') === true,
       'no-platform explanation did not render',
     )
     expect(fetchPlatformModelCatalog).not.toHaveBeenCalled()
     expect(harness.container.querySelectorAll('option').length).toBe(1)
+  })
+})
+
+describe('the engine comes from presence', () => {
+  it('before presence answers: no engine is chosen, nothing is asked for it, and no save can go out; once it answers, the engine’s menu', async () => {
+    engine.value = 'pending'
+    await harness.render(createNode(AgentAiModelPane, { agent }))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(harness.container.querySelector('select'), 'no picker to save from').toBeNull()
+    expect(fetchAgentHarnessModels, 'no harness asked for a guessed engine').not.toHaveBeenCalled()
+    expect(fetchPlatformModelCatalog, 'no catalog asked for a guessed protocol').not.toHaveBeenCalled()
+    expect(setAgentModelSelection).not.toHaveBeenCalled()
+
+    engine.value = 'claude-code'
+    await harness.render(createNode(AgentAiModelPane, { agent }))
+    await waitForCondition(() => harness.container.querySelector('select') !== null, 'the picker after the engine arrived')
+    expect(fetchAgentHarnessModels).toHaveBeenCalledWith('device-1', 'claude', true)
   })
 })

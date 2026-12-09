@@ -1,3 +1,5 @@
+import { getAgentPresenceSnapshot } from '../../lib/agentPresenceStore'
+import type { AgentType } from '@gugu/core/shared/types/chat'
 import { isImeComposing } from '@/lib/ime'
 import { metadataSeparator } from '@/i18n/format'
 import { useCallback, useDeferredValue, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
@@ -92,7 +94,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   useState(() => { void reload() })
 
   const model = useMemo(() => pickerModel({ contacts, currentUserId, retiredAssistantId, devices, live,
-    recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied }),
+    recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied, agentTypeOf: presenceAgentType }),
   [contacts, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied])
   const { sources } = model
   const labelOf = (source: PickerSource): string => {
@@ -314,6 +316,12 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
         : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}<div className="flex items-center gap-2" data-picker-confirm-actions="">{besideConfirm}{confirmButton()}</div></div>}
     </div>
   )
+}
+
+/** The engine a search by type matches: presence's, as far as it has been read (the rows on screen look at it). */
+function presenceAgentType(agentId: string): AgentType | null {
+  const payload = getAgentPresenceSnapshot(agentId)?.payload
+  return payload && payload.accountStatus !== 'removed' ? payload.agentType : null
 }
 
 /** 一行:主文字是这个成员在群里显示的名字;Agent 后面是 harness 图标与状态点,任务(或项目)降为淡色。 */

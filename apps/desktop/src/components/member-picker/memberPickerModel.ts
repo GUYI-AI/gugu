@@ -1,6 +1,6 @@
-import type { Device } from '@gugu/core/shared/types/chat'
+import type { AgentType, Device } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { getAgentTypeLabel, isAgentType, isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
+import { getAgentTypeLabel, isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@gugu/core/shared/sessionProject'
 import { deviceSessionsOf, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { ContactSearchField } from '../../lib/contactSearch'
@@ -69,8 +69,10 @@ const folderName = (path: string | null | undefined) => {
 const stamp = (entry: PickerEntry) => ({ id: entry.contact.id, activityMs: entry.lastAt || activityMs(null, entry.contact.created_at) })
 const byRecent = (a: PickerEntry, b: PickerEntry) => compareByRecentActivity(stamp(a), stamp(b))
 
-export function pickerModel({ contacts, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true }: {
+export function pickerModel({ contacts, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true, agentTypeOf }: {
   contacts: ContactUser[]
+  /** An agent's engine as presence has it (@@@agent-engine); null = not read yet: the agent has no engine to match. */
+  agentTypeOf: (agentId: string) => AgentType | null
   currentUserId: string | null
   /** The retired personal assistant never starts again, so it is no one to add to a group (gugu-dev#2318). */
   retiredAssistantId?: string | null
@@ -129,7 +131,7 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
         ['task', entry.session],
         ['project', entry.project],
         ['device', section?.displayLabel ?? null],
-        ['type', isAgentType(contact.agent_type) ? getAgentTypeLabel(contact.agent_type) : null],
+        ['type', ((type) => (type ? getAgentTypeLabel(type) : null))(agentTypeOf(contact.id))],
       ]
     },
   }

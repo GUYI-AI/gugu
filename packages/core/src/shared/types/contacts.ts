@@ -22,9 +22,8 @@ export interface ContactUser {
   session_lifecycle_revision?: number
   created_at?: string | null
   updated_at?: string | null
-  // @@@1289 含 'gugu-cloud'（云 agent 固定标记）+ 六款 CLI engine —— AgentType 已涵盖；UI 显示为「云端 Agent」。
-  agent_type?: AgentType | null
-  // @@@1761 'cloud:' 前缀 = 云 agent 运行时标记（isCloudAgentMarked 判定用；agent_type 只富化自有 agent）
+  // An agent's engine is not a contact field: it is presence's `agentType` (@@@agent-engine), read where it is shown.
+  // @@@1761 'cloud:' 前缀 = 云 agent 运行时标记（isCloudAgentMarked 判定用）
   device_id?: string | null
   project_path?: string | null
 }

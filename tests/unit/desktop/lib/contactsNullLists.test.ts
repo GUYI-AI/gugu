@@ -66,34 +66,34 @@ describe('discoverable group searches', () => {
 })
 
 it('still returns owned agents when the friendships query returns a null JSON body', async () => {
-  respondWithNull('active_friendships', { active_users: [agent], contact_overrides: [], agent_profiles: [] })
-  await expect(contactsService.getContacts(ownerId)).resolves.toEqual([{ ...agent, alias: null }])
-  expect(fetchLists).toHaveBeenCalledTimes(4)
+  respondWithNull('active_friendships', { active_users: [agent], contact_overrides: [] })
+  await expect(contactsService.getContacts(ownerId)).resolves.toEqual([{ ...agent, alias: null, project_path: null }])
+  expect(fetchLists).toHaveBeenCalledTimes(3)
 })
 
-it('keeps the owned agent working directory when the profile has no engine metadata', async () => {
+it('an owned agent\'s project is its working directory, with no read of agent profiles', async () => {
   const placedAgent = { ...agent, device_id: 'machine', local_path: '/work/owned-agent' }
-  respondWithNull('active_friendships', { active_users: [placedAgent], contact_overrides: [], agent_profiles: [] })
+  respondWithNull('active_friendships', { active_users: [placedAgent], contact_overrides: [] })
   await expect(contactsService.getContacts(ownerId)).resolves.toEqual([
     { ...placedAgent, alias: null, project_path: '/work/owned-agent' },
   ])
 })
 
 it('still returns contacts without aliases when the overrides query returns a null JSON body', async () => {
-  respondWithNull('contact_overrides', { active_friendships: [], active_users: [agent], agent_profiles: [] })
-  await expect(contactsService.getContacts(ownerId)).resolves.toEqual([{ ...agent, alias: null }])
-  expect(fetchLists).toHaveBeenCalledTimes(4)
+  respondWithNull('contact_overrides', { active_friendships: [], active_users: [agent] })
+  await expect(contactsService.getContacts(ownerId)).resolves.toEqual([{ ...agent, alias: null, project_path: null }])
+  expect(fetchLists).toHaveBeenCalledTimes(3)
 })
 
 it('uses empty user search results when the RPC returns a null JSON body', async () => {
   respondWithNull('search_users')
-  await expect(contactsService.searchUsers('user', ownerId)).resolves.toEqual([])
+  await expect(contactsService.searchUsers('user')).resolves.toEqual([])
   expect(fetchLists).toHaveBeenCalledTimes(1)
 })
 
 it('keeps groups without members when the membership query returns a null JSON body', async () => {
   respondWithNull('contact_group_members', { contact_groups: [group] })
-  await expect(contactsService.getContactGroups(ownerId)).resolves.toEqual([{ ...group, contactIds: [] }])
+  await expect(contactsService.getContactGroups(ownerId)).resolves.toEqual([{ id: group.id, name: group.name, sort_order: group.sort_order, contactIds: [] }])
   expect(fetchLists).toHaveBeenCalledTimes(2)
 })
 

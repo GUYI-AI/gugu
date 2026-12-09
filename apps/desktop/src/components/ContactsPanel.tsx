@@ -738,7 +738,7 @@ export const ContactsPanel = memo(function ContactsPanel({
       ?? null,
     [contacts, selectedContactId, sharedGroupAgents]
   )
-  const selectedShownName = useShownAgentName({ name: selectedSidebarContact ? displayName(selectedSidebarContact) : '', agentType: selectedSidebarContact?.agent_type, createdAt: selectedSidebarContact?.type === 'agent' ? selectedSidebarContact.created_at ?? undefined : undefined })
+  const selectedShownName = useShownAgentName({ name: selectedSidebarContact ? displayName(selectedSidebarContact) : '', createdAt: selectedSidebarContact?.type === 'agent' ? selectedSidebarContact.created_at ?? undefined : undefined })
   const selectedSidebarGroup = useMemo(
     () => groupChats.find((g) => g.id === selectedSidebarGroupId) ?? null,
     [groupChats, selectedSidebarGroupId]

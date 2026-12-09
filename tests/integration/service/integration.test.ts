@@ -225,7 +225,7 @@ describe('Contacts Service', () => {
   })
 
   it('searchUsers with a query returns an array', async () => {
-    const results = await contactsService.searchUsers('alice', aliceId)
+    const results = await contactsService.searchUsers('alice')
     expect(Array.isArray(results), 'searchUsers should return an array').toBe(true)
     // Results should NOT contain the current user
     const selfInResults = results.some((u) => u.id === aliceId)
@@ -233,7 +233,7 @@ describe('Contacts Service', () => {
   })
 
   it('searchUsers with empty string returns empty array', async () => {
-    const results = await contactsService.searchUsers('', aliceId)
+    const results = await contactsService.searchUsers('')
     expect(results, 'empty query should return []').toEqual([])
   })
 })

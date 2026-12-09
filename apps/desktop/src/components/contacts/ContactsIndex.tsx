@@ -60,7 +60,7 @@ function ContactRow({ contact, currentUserId, selected, multiSelected, selection
   const shownStatus = useShownAgentStatus().status(contact.id, status) // #7199 宿主闲时收回着:不画睡团
   const isAnotherUsersAgent = contact.type === 'agent' && Boolean(contact.owner_user_id) && contact.owner_user_id !== currentUserId
   const canSelect = selectionMode && !isAnotherUsersAgent
-  const shownName = useShownAgentName({ name: displayName(contact), agentType: contact.agent_type, createdAt: !selectionMode && contact.type === 'agent' ? contact.created_at ?? undefined : undefined })
+  const shownName = useShownAgentName({ name: displayName(contact), createdAt: !selectionMode && contact.type === 'agent' ? contact.created_at ?? undefined : undefined })
   const hasRowMenu = canOpenMenu()
   const activate = canSelect ? onToggleSelection : onSelect
   function canOpenMenu() {

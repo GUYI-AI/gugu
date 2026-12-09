@@ -12,7 +12,7 @@ import { clickElement, contact, createNode, createReactHarness, displayIdentity,
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
 
 const createdAt = '2026-11-02T08:00:00.000Z'
-const agent = contact({ id: 'fresh-agent', display_name: 'Codex 5', type: 'agent', agent_type: 'codex', owner_user_id: 'user-1', created_at: createdAt })
+const agent = contact({ id: 'fresh-agent', display_name: 'Codex 5', type: 'agent', owner_user_id: 'user-1', created_at: createdAt })
 const providers = { contacts: { contacts: [agent] } }
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
