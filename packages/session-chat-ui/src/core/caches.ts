@@ -180,8 +180,8 @@ export type SharedCaches = {
    * The height an ```html-render page last reported, by source; undefined before it has run once. A reactive read:
    * a row measuring the page re-measures when its page reports (bounded LRU, 200 entries).
    */
-  htmlRenderHeight(source: string): number | undefined;
-  setHtmlRenderHeight(source: string, height: number): void;
+  htmlRenderHeight(source: string, width: number): number | undefined;
+  setHtmlRenderHeight(source: string, width: number, height: number): void;
 };
 
 // ── ParseCaches ───────────────────────────────────────────────────────────────
@@ -252,7 +252,7 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
   // Mermaid SVG LRU — keyed by source.
   const mermaidCache = new Map<string, string>();
 
-  // html-render page heights — keyed by source; one signal for all, since a page reports once per load or resize.
+  // A page wraps at the reader's width. Its measurements are reusable only at that width.
   const htmlRenderHeights = new Map<string, number>();
   const [htmlRenderReports, setHtmlRenderReports] = createSignal(0);
 
@@ -328,14 +328,15 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
       clearMathMeasure();
     },
 
-    htmlRenderHeight(source) {
+    htmlRenderHeight(source, width) {
       htmlRenderReports();
-      return htmlRenderHeights.get(source);
+      return htmlRenderHeights.get(`${Math.round(width)}\x00${source}`);
     },
 
-    setHtmlRenderHeight(source, height) {
-      if (htmlRenderHeights.get(source) === height) return;
-      lruSet(htmlRenderHeights, source, height, HTML_RENDER_HEIGHTS_MAX);
+    setHtmlRenderHeight(source, width, height) {
+      const key = `${width}\x00${source}`;
+      if (htmlRenderHeights.get(key) === height) return;
+      lruSet(htmlRenderHeights, key, height, HTML_RENDER_HEIGHTS_MAX);
       setHtmlRenderReports((n) => n + 1);
     },
   };

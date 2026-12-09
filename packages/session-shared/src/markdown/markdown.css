@@ -305,10 +305,8 @@
 .gg-md .gg-md-svg { display: block; max-width: 100%; height: auto; }
 .gg-md .gg-md-svg-failed { margin-bottom: 4px; font-size: 0.86em; color: var(--text-secondary); }
 /* A ```html-render page: the frame is as tall as its page, on the message's own background; the box keeps that height
-   (its min-height) while the frame is unmounted off screen, so nothing moves. A bubble's page has a width of its own
-   (HTML_RENDER_BUBBLE_WIDTH); the transcript's fills its row. Light, as its page is: the only pairing that keeps the
-   frame's canvas transparent (core/html-render/page.ts). */
-.gg-md:not(.gg-md--transcript) .gg-md-html-render { width: 300px; max-width: 100%; }
+   (its min-height) while the frame is unmounted off screen. The figure fills the markdown column. The light frame
+   keeps the canvas transparent with the page's light scheme (core/html-render/page.ts). */
 .gg-md-page { display: block; width: 100%; border: 0; background: transparent; color-scheme: light; }
 /* The expand button shows while the page is hovered or focused, always on touch. */
 .gg-md .gg-md-html-render__expand {
