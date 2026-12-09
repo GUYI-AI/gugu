@@ -39,6 +39,19 @@ export type PendingPrompt = {
 
 type NativeDelivery = { item: TranscriptMessage; sourceIds: ReadonlySet<string> };
 export type PendingMessageProjectionCache = WeakMap<TranscriptTurn, { inputs: readonly (PendingPrompt | undefined)[]; turn: TranscriptTurn; native?: readonly NativeDelivery[] }>;
+const landedInputs = new WeakMap<PendingMessageProjectionCache, Set<string>>();
+
+/**
+ * The inputs whose message a transcript already showed, kept to those still incoming. Once its message was there, a
+ * later history window without it does not bring the input back as a row of its own.
+ */
+function landedIn(cache: PendingMessageProjectionCache | undefined, incoming: readonly PendingPrompt[]): Set<string> {
+  if (!cache) return new Set();
+  const landed = landedInputs.get(cache) ?? new Set<string>();
+  landedInputs.set(cache, landed);
+  for (const id of landed) if (!incoming.some(input => input.id === id)) landed.delete(id);
+  return landed;
+}
 /** Whether `item` is the input by its ids: the one rule the timeline places a message by (session-record `echoOf`). */
 function isInput(item: TranscriptMessage, input: Pick<PendingPrompt, 'id' | 'text' | 'received'>): boolean {
   // Only a delivery the host received names itself by the messages in its envelope.
@@ -159,6 +172,7 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
   });
   const bindings = new Map<string, PendingPrompt>();
   const waiting: PendingPrompt[] = [];
+  const landed = landedIn(cache, incoming);
   for (const input of incoming) {
     // `isInput`, with a committed message's envelope read once (`native`) instead of on every streamed token.
     const ids = input.received ? sourceMessageIds(input.text) : [];
@@ -170,8 +184,8 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
       }
     };
     const match = locate() ?? (ids.length ? undefined : findPendingPromptEcho(input, all));
-    if (match) bindings.set(`${match.turnId}\0${match.itemId}`, input);
-    else waiting.push(input);
+    if (match) { bindings.set(`${match.turnId}\0${match.itemId}`, input); landed.add(input.id); }
+    else if (!landed.has(input.id)) waiting.push(input);
   }
   if (!bindings.size) return { committed, active, waiting };
   return { committed: committed.map(decorate), active: active ? decorate(active) : null, waiting };
