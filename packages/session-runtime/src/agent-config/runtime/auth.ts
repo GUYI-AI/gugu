@@ -199,6 +199,14 @@ export class AgentAuthManager {
     return `${this.invalidations}\u0000${authKey(input.providerId, input.connectionId)}\u0000${agentRunContextKey(input.runContext)}`;
   }
 
+  /**
+   * A usage reading that names the account (Antigravity's status line) can name a sign-in that was anonymous when its status
+   * was last read: the next status read probes again instead of reusing the anonymous one.
+   */
+  forgetSignIn(providerId: string): void {
+    this.forgetRecentReadings(providerId);
+  }
+
   /** 作废这家的复用读数;已经在途的探测(开始在作废之前)探完也不许再存。 */
   private forgetRecentReadings(providerId: string): void {
     this.invalidations += 1;

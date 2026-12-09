@@ -102,7 +102,8 @@ export function quotaFromStatusLine(payload: AgyStatusLine, rowAccount: string |
     windows.push({
       ...known,
       usedPercent: clampPercent(Math.round((1 - remaining) * 1000) / 10),
-      ...(Number.isFinite(resetsAt) ? { resetsAt } : {}),
+      // A window with nothing used reports the epoch as its reset: there is none.
+      ...(Number.isFinite(resetsAt) && resetsAt > 0 ? { resetsAt } : {}),
     });
   }
   const unknown = Object.keys(quota).filter(id => !(id in ANTIGRAVITY_QUOTA_BUCKETS));

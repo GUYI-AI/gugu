@@ -202,6 +202,7 @@ export class AgentConfigRuntime {
     }
     const reading: SubscriptionUsageReading = result.success ? result.data
       : { kind: 'unavailable', reason: 'error', message: hostErrorMessage(result.error), readAt: Date.now() };
+    if (reading.kind === 'windows' && reading.account) this.auth.forgetSignIn(providerId);
     // One line per read, for every provider: which account, and what came back (windows, or why none).
     this.deps.logger.info('AgentConfigRuntime: subscription usage read', {
       providerId,

@@ -59,7 +59,26 @@ export const subscriptionUsage = replica({ name: 'subscriptionUsage', ...usageMo
  * and shown, with the time it was read, while the next one is on its way. It names the account its figures belong to:
  * `useSubscriptionUsage` shows a kept one only under that same account.
  */
-export const antigravitySubscriptionUsage = replica({ name: 'antigravitySubscriptionUsage', ...usageModel, persist: { maxBytes: 4096, maxEntries: 8 } });
+export const antigravitySubscriptionUsage = replica({
+  name: 'antigravitySubscriptionUsage',
+  ...usageModel,
+  read: async (_device: string, machine: Machine, providerId: string, connectionId: string | null) => {
+    const reading = await readUsage(machine, providerId, false, connectionId ?? undefined);
+    if (reading.kind === 'windows' && reading.account && connectionId !== null) nameRowAfterReading(machine, providerId, connectionId, reading.account);
+    return reading;
+  },
+  persist: { maxBytes: 4096, maxEntries: 8 },
+});
+
+/**
+ * A keychain sign-in names no account until agy's status line has (the host remembers it from then on). The row's sign-in
+ * is read again so it names that account: the figures are shown against it, stale or not, instead of hidden for good.
+ */
+function nameRowAfterReading(machine: Machine, providerId: string, connectionId: string, account: string): void {
+  const named = (status: AgentAuthStatus | undefined) => status?.kind === 'authenticated' && status.account?.trim().toLowerCase() === account.trim().toLowerCase();
+  if (!named(connectionDetails.peekValue(machine, providerId, connectionId)?.status)) void connectionDetails.refresh(machine, providerId, connectionId);
+  if (!named(connectionAvailability.peekValue(machine, providerId, connectionId))) void connectionAvailability.refresh(machine, providerId, connectionId);
+}
 
 function usageModelOf(providerId: string) {
   return providerId === 'antigravity' ? antigravitySubscriptionUsage : subscriptionUsage;
@@ -148,17 +167,24 @@ export function useSubscriptionPlan(machine: Machine, agentId: string, enabled =
   return useReplica(subscriptionPlan, enabled ? [machine, agentId] : null);
 }
 
+/** When this run of Gugu began: a reading read before it is a kept one. */
+const RUN_STARTED_AT = Date.now();
+
 /**
  * `account`: the account the row shows. Antigravity figures are shown only when they name that account. A row that names
- * none (a keychain sign-in) has nothing to hold a kept reading against: it shows only a fresh one, and otherwise waits
- * for the read on its way.
+ * none (a keychain sign-in) has nothing to hold a kept reading against: it shows only one read in this run, and otherwise
+ * waits for the read on its way.
  */
 export function useSubscriptionUsage(machine: Machine, agentId: string, connectionId: string | undefined, enabled: boolean, account?: string): Reading<SubscriptionUsageReading> {
   const usage = useReplica(usageModelOf(agentId), enabled ? [machine, agentId, connectionId ?? null] : null);
   if (agentId !== 'antigravity' || usage.state !== 'value' || usage.value.kind !== 'windows') return usage;
   const owner = usage.value.account?.trim().toLowerCase();
-  const shown = account ? owner === account.trim().toLowerCase() : !usage.stale;
-  return shown ? usage : UNKNOWN;
+  // No account to hold it against (a keychain sign-in agy has not named yet): only figures read while Gugu runs now, never
+  // a kept one from before, which may be another sign-in's. Past `fresh` they stay: a stale reading is replaced, not hidden.
+  if (!account) return usage.value.readAt >= RUN_STARTED_AT ? usage : UNKNOWN;
+  if (owner === account.trim().toLowerCase()) return usage;
+  // Another account's figures: said so, never shown and never a wait that does not end.
+  return { ...usage, value: { kind: 'unavailable', reason: 'account-mismatch', readAt: usage.value.readAt, replacesPrevious: true } };
 }
 
 /** 连接动作被主进程拒绝:带着线上的原始错误,界面认得的就按自己的语言写,不认得的照 `message` 显示。 */

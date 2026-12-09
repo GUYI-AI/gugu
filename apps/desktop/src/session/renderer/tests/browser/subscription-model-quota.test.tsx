@@ -1,4 +1,5 @@
 import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -155,7 +156,7 @@ it('uses the shared silver palette with theme-specific visible boundaries', asyn
 })
 
 it('lists an Antigravity group Google did not report, and a disabled window, without a figure', async () => {
-  control.reading = { kind: 'windows', readAt: 1_790_000_000_000, account: 'user@example.com', windows: [
+  control.reading = { kind: 'windows', readAt: Date.now(), account: 'user@example.com', windows: [
     { group: 'Gemini models', windowMinutes: 10_080, usedPercent: 100 },
     { group: 'Claude and GPT models', windowMinutes: 300, usedPercent: 0 },
   ], notReported: [{ group: 'Gemini models', windowMinutes: 300, disabled: true }, { group: 'Claude and GPT models', windowMinutes: 10_080 }] }
@@ -171,6 +172,25 @@ it('lists an Antigravity group Google did not report, and a disabled window, wit
   expect(popup()!.textContent).toContain('user@example.com')
 })
 
+it('keeps showing Antigravity figures read in this run on a row that names no account, and never a kept one', async () => {
+  // Read now: still shown once past `fresh` (a stale reading waits to be replaced, it is not hidden behind a skeleton).
+  control.reading = { kind: 'windows', readAt: Date.now(), account: 'user@example.com', windows: [{ group: 'Gemini models', windowMinutes: 300, usedPercent: 10 }] }
+  render(true, 'antigravity', null, true)
+  await until('the reading is shown', () => host.querySelectorAll('[role="meter"]').length === 1)
+  await act(() => queryClient.invalidateQueries({ refetchType: 'none' }))
+  await new Promise(resolve => setTimeout(resolve, 100))
+  expect(host.querySelectorAll('[role="meter"]')).toHaveLength(1)
+  expect(host.querySelector('[data-testid="model-quota-loading"]')).toBeNull()
+})
+
+it('does not show a kept Antigravity reading from before this run on a row that names no account', async () => {
+  control.reading = { kind: 'windows', readAt: 1_790_000_000_000, account: 'user@example.com', windows: [{ group: 'Gemini models', windowMinutes: 300, usedPercent: 10 }] }
+  render(true, 'antigravity', null, true)
+  await until('the reading is committed', () => control.reads.length === 1)
+  await new Promise(resolve => setTimeout(resolve, 200))
+  expect(host.querySelector('[role="meter"]')).toBeNull()
+})
+
 it('says why an Antigravity reading has no figures, instead of keeping the last ones', async () => {
   control.reading = { kind: 'unavailable', reason: 'account-mismatch', readAt: 1_790_000_000_000, replacesPrevious: true }
   // As the Settings row draws it: the row stays, its quota slot says why.
@@ -182,8 +202,11 @@ it('says why an Antigravity reading has no figures, instead of keeping the last 
 
 it('does not show Antigravity figures that name another account than the row', async () => {
   control.reading = { kind: 'windows', readAt: 1_790_000_000_000, account: 'other@example.com', windows: [{ group: 'Gemini models', windowMinutes: 300, usedPercent: 10 }] }
-  render(true, 'antigravity', 'user@example.com')
+  render(true, 'antigravity', 'user@example.com', true)
   await until('the reading is committed', () => control.reads.length === 1)
   await new Promise(resolve => setTimeout(resolve, 200))
   expect(host.querySelector('[role="meter"]')).toBeNull()
+  // Said, not an endless wait: the skeleton never stays for another account's figures.
+  expect(host.querySelector('[data-testid="model-quota-loading"]')).toBeNull()
+  expect(host.querySelector('[data-testid="model-quota-unavailable"]')).not.toBeNull()
 })
