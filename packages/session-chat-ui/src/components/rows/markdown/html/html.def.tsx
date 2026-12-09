@@ -118,7 +118,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
   const stream = useStreamAnimation();
   const theme = useTheme();
   const translate = useChatTranslator();
-  const shown = useViewShown();
+  const viewShown = useViewShown();
   let root!: HTMLDivElement;
   let lastPaint = -Infinity;
   hookLinkIconFallback();
@@ -157,7 +157,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
             setPageHeight: caches.setHtmlRenderHeight,
             popupContainer: () => commands().popupContainer?.(),
             onExpandedPage: dismiss => createRoot(dispose => {
-              createEffect(() => { if (!shown()) { dispose(); dismiss(); } });
+              createEffect(() => { if (!viewShown()) { dispose(); dismiss(); } });
               return dispose;
             }),
             openLink: (url) => void (commands().onOpenLink?.(url) || window.open(url, '_blank', 'noopener,noreferrer')),
