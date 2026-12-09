@@ -147,6 +147,8 @@ function makeSession(overrides: Partial<Session> = {}): Session {
   };
 }
 
+const preparedWorkspace = { path: '/workspace/project-1', workspaceId: 'workspace-1' };
+
 function makeSessionManager(pullRequestRepositoryUrl: string | null = null): ProjectSessionsStore {
   return new ProjectSessionsStore(
     'project-1',
@@ -168,13 +170,10 @@ describe('ProjectSessionsStore session lifecycle', () => {
     mocks.mountProject.mockResolvedValue(undefined);
     mocks.provisionWorkspace.mockResolvedValue({
       success: true,
-      data: {
-        path: '/tmp/workspace-1',
-        workspaceId: 'workspace-1',
-      },
+      data: preparedWorkspace,
     });
     mocks.createAndProvisionSession.mockResolvedValue({ stage: 'provision', result: {
-      success: true, data: { path: '/tmp/workspace-1', workspaceId: 'workspace-1' },
+      success: true, data: preparedWorkspace,
     } });
     mocks.viewStateRead.mockReturnValue(undefined);
   });
@@ -404,7 +403,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     const manager = makeSessionManager();
     const session = makeSession();
     const store = createUnprovisionedSession(session);
-    store.transitionToProvisioned('/tmp/workspace-1', 'workspace-1', {} as never);
+    store.transitionToProvisioned(preparedWorkspace.path, preparedWorkspace.workspaceId, {} as never);
     const viewModel = mocks.viewModels[0];
     manager.sessions.set(session.id, store);
     const subscriptions = vi.mocked(events.on).mock.calls as unknown as Array<
@@ -434,7 +433,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     const manager = makeSessionManager();
     const session = makeSession();
     const store = createUnprovisionedSession(session);
-    store.transitionToProvisioned('/tmp/workspace-1', 'workspace-1', {} as never);
+    store.transitionToProvisioned(preparedWorkspace.path, preparedWorkspace.workspaceId, {} as never);
     const viewModel = mocks.viewModels[0];
     manager.sessions.set(session.id, store);
     const subscriptions = vi.mocked(events.on).mock.calls as unknown as Array<
@@ -528,7 +527,15 @@ describe('ProjectSessionsStore session lifecycle', () => {
     expect(store.phase).toBe('provision-error');
     expect(store.failure).toEqual({ kind: 'raw', detail: '此刻连不上 Linux 2' });
 
-    // 「重试」= 再跑一次准备,这次答回来了。
+    // A successful mount broadcasts before the retry response that resumes the held start.
+    const provisioned = vi.mocked(events.on).mock.calls.find(([channel]) => channel === sessionProvisionedChannel)?.[1] as
+      (payload: { sessionId: string; projectId: string; path: string; workspaceId: string }) => void;
+    mocks.provisionWorkspace.mockImplementationOnce(async () => {
+      provisioned({ ...preparedWorkspace, sessionId: session.id, projectId: 'project-1' });
+      expect(store.state).toBe('unprovisioned');
+      expect(store.failure).toBeDefined();
+      return { success: true, data: preparedWorkspace };
+    });
     await manager.provisionSession(session.id);
     expect(store.state).toBe('provisioned');
     manager.dispose();
@@ -546,7 +553,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     // The host also broadcasts the provision it just answered.
     const provisioned = vi.mocked(events.on).mock.calls.find(([channel]) => channel === sessionProvisionedChannel)?.[1] as
       ((payload: { sessionId: string; projectId: string; path: string; workspaceId: string }) => void) | undefined;
-    provisioned?.({ sessionId: session.id, projectId: 'project-1', path: '/tmp/workspace-1', workspaceId: 'workspace-1' });
+    provisioned?.({ sessionId: session.id, projectId: 'project-1', ...preparedWorkspace });
     await vi.waitFor(() => expect(store.state).toBe('provisioned'));
 
     expect(provisioned).toBeDefined();
@@ -611,7 +618,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     } as never, { onOptimistic });
     await vi.waitFor(() => expect(onOptimistic).toHaveBeenCalledOnce());
     const pane = manager.provisionSession('new-task');
-    finish({ stage: 'provision', result: { success: true, data: { path: '/tmp/workspace-1', workspaceId: 'workspace-1' } } });
+    finish({ stage: 'provision', result: { success: true, data: preparedWorkspace } });
     await Promise.all([creating, pane]);
     expect(mocks.createAndProvisionSession).toHaveBeenCalledOnce();
     expect(mocks.provisionWorkspace).not.toHaveBeenCalled();

@@ -44,6 +44,7 @@ import {
   isUnregistered,
   type SessionPageStore,
 } from './session-store';
+import { hasWorkspaceFailure } from './session-page-guards';
 import { terminalRegistry } from './terminal-registry';
 import { workspaceRegistry } from './workspace-registry';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -199,6 +200,9 @@ export class ProjectSessionsStore {
       // double-transition if the renderer-driven RPC already completed first.
       onMachineEvent(machine, sessionProvisionedChannel, ({ sessionId, projectId: evtProjectId, path, workspaceId }) => {
         if (evtProjectId !== this.projectId) return;
+        // A local retry gets its answer after the host has resumed the held start. The earlier mount event alone
+        // would open the transcript with the previous attempt's failed rows.
+        if (this._provisionPromises.has(sessionId) && hasWorkspaceFailure(this.sessions.get(sessionId))) return;
         void this._doHandleProvisioned(sessionId, path, workspaceId);
       }),
       // spec idle-reclaim:回收停的是会话**进程**,界面原样留着 —— 会话挂起成「没准备」,视图模型(页签、聊天那份

@@ -14,6 +14,11 @@ const ports = vi.hoisted(() => ({
   startBindings: vi.fn(),
   startHosts: vi.fn(),
 }));
+const pages = observable.box<Array<{projectId: string; sessionId: string}>>([]);
+vi.mock('@renderer/app/sessions-on-screen', () => ({ sessionPagesOnScreen: () => pages.get() }));
+vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
+  getSessionPageStore: () => ({ state: 'unprovisioned', failure: { kind: 'raw', detail: 'directory missing' } }),
+}));
 const pageView = observable.box('session');
 const assistant = observable.box<{ id: string } | null>(null);
 vi.mock('@renderer/lib/stores/app-state', () => ({
@@ -66,16 +71,20 @@ it('tracks the active sidebar chat and moves the cursor before opening the creat
     await act(async () => root.render(<LeftSidebar />));
     expect(ports.startBindings).toHaveBeenCalledTimes(1);
     expect(ports.startHosts).toHaveBeenCalledTimes(1);
-    expect(ports.publishView).toHaveBeenLastCalledWith({ focusedChatId: 'group-1', groups: [], split: ['chat:group-1', 'session:session-1'], oneList: true });
+    expect(ports.publishView).toHaveBeenLastCalledWith({ focusedChatId: 'group-1', groups: [], explainedErrors: [], split: ['chat:group-1', 'session:session-1'], oneList: true });
     expect(ports.setAgentNameOnHover).toHaveBeenCalledExactlyOnceWith(true);
     expect(ports.revalidate).not.toHaveBeenCalled();
+
+    act(() => runInAction(() => pages.set([{ projectId: 'project-1', sessionId: 'session-1' }])));
+    expect(ports.publishView).toHaveBeenLastCalledWith(expect.objectContaining({ explainedErrors: ['agent-1'] }));
+    act(() => runInAction(() => pages.set([])));
 
     act(() => runInAction(() => assistant.set({ id: 'agent-1' })));
     expect(ports.setRetiredAssistant).toHaveBeenLastCalledWith('agent-1');
     expect(ports.revalidate).toHaveBeenCalledTimes(1);
 
     act(() => runInAction(() => pageView.set('chat')));
-    expect(ports.publishView).toHaveBeenLastCalledWith({ focusedChatId: 'dm-1', groups: [], split: ['chat:group-1', 'session:session-1'], oneList: true });
+    expect(ports.publishView).toHaveBeenLastCalledWith({ focusedChatId: 'dm-1', groups: [], explainedErrors: [], split: ['chat:group-1', 'session:session-1'], oneList: true });
 
     act(() => host.querySelector('button')!.click());
     expect(ports.cursorFromPointer).toHaveBeenCalledExactlyOnceWith({ kind: 'new-session' });
