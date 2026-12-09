@@ -1,6 +1,7 @@
 import { useCallback, useRef, type ComponentProps } from 'react'
 import { ChatComposer, type PromptEditorRef } from '@gugu/session-ui/react/components'
 import { useVoiceInput } from '@/lib/voice/use-voice-input'
+import './voice-chat-composer.css'
 import type { VoiceAccess } from '@/lib/voice/voice-access'
 import { createGatewayVoiceAccess } from '@/lib/voice/voice-models'
 

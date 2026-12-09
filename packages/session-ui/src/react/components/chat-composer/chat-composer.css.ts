@@ -493,7 +493,7 @@ export const toolbar = style({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  gap: '0.375rem',
+  gap: 0,
   paddingLeft: '0.625rem',
   paddingRight: '0.625rem',
   // 上边距归 0:编辑区的 paddingBottom 已经是两者之间的那道缝(模板的 gap-2)。
@@ -522,7 +522,7 @@ export const toolbarLeft = style({
   minWidth: 0,
   flexShrink: 1,
   alignItems: 'center',
-  gap: '0.375rem',
+  gap: 0,
 });
 // ⚠️ 只能用 globalStyle:vanilla-extract 的 `selectors` 要求 `&` 就是被选中的那个元素,
 //    `'& > *'` 选的是子元素,构建期直接判非法。
@@ -534,9 +534,8 @@ globalStyle(`${toolbarLeft} > *:not([role="status"])`, {
 export const toolbarRight = style({
   display: 'flex',
   alignItems: 'center',
-  // 与 toolbarLeft 同一个数:两组间距不等的话,一排读起来不是"左一组右一组",
-  // 而是"六个东西间距忽宽忽窄"(模板两组都是 gap-1.5)。
-  gap: '0.375rem',
+  // Same-row controls are separated by their own padding, not a second gap.
+  gap: 0,
   // 在最后一档之前**不让位**:让位就没有溢出信号,阶梯走不起来(见文件末尾)。
   // 到了最后一档才开可压缩,由模型名的 ellipsis 收尾。
   flexShrink: 0,

@@ -11,11 +11,12 @@
 [data-slot='voice-stop-glyph'] { width: 6px; height: 6px; border-radius: 1px; background: var(--fg); }
 [data-slot='voice-offline'] { position: absolute; left: 54px; right: 90px; background: var(--card); color: var(--text-secondary); font-size: var(--font-body); line-height: 20px; }
 [data-slot='composer'][data-voice-recording] [data-slot='composer-input'] { max-height: 176px; }
-[data-voice-microphone] { color: var(--text-secondary); position: relative; }
+[data-voice-microphone] { position: relative; }
 [data-voice-microphone][data-denied]::after { content: ''; position: absolute; height: 1px; width: 20px; background: currentColor; transform: rotate(45deg); }
 [data-slot='composer'][data-phone-capsule] [data-voice-microphone] {
-  grid-column: 3; grid-row: 3; justify-self: end; align-self: end; margin: 0 44px 6px 0;
+  grid-column: 3; grid-row: 3; justify-self: end; align-self: end; margin: 0 44px var(--phone-composer-action-bottom) 0;
   width: 36px; height: 44px; z-index: 1; padding: 8px;
+  transition-property: background-color, color, opacity, box-shadow;
 }
 /* The microphone's 44px mobile target ends 44px from the edge, 42px past the send target. Add that to every line
    state's end gutter instead of replacing it: the text never runs under the microphone, and the one-line and

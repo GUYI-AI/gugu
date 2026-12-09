@@ -1,0 +1,114 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
+import { SessionConversation } from '@/components/session-watch/SessionConversation'
+import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
+import { i18n } from '@/i18n'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@/i18n/registerMessagingCatalog'
+import '@gugu/session-ui/styles/global'
+import '@gugu/session-ui/theme/theme.css'
+import '@gugu/session-ui/theme/semantic.css'
+import '@gugu/session-ui/styles/base.css'
+import '@/styles/tokens.css'
+import '@renderer/index.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
+
+vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
+  const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble')
+  return { useAppSettingsKey: () => fakeAppSettings({ chatView: 'double' }) }
+})
+vi.mock('@/components/chat/useConversationOptions', () => ({ useConversationOptions: () => ({
+  props: { modelOptions: { test: { name: '测试模型' } }, selectedModel: 'test',
+    permissionModeOptions: { full: { name: '完全访问' } }, selectedPermissionMode: 'full' },
+  confirmation: null, steers: false,
+}) }))
+
+let harness: ReturnType<typeof createReactHarness>
+afterEach(() => {
+  harness?.cleanup()
+  document.documentElement.removeAttribute('data-phone-shell')
+  document.documentElement.removeAttribute('data-theme')
+})
+
+// Actual room and agent-private-chat hosts, not a redrawn composer. Data/model names are test fixtures.
+it.each([
+  { name: 'desktop-chat', phone: false, agent: false },
+  { name: 'desktop-agent', phone: false, agent: true },
+  { name: 'phone-chat', phone: true, agent: false },
+  { name: 'phone-agent', phone: true, agent: true },
+])('$name: keeps the microphone in the attachment family and aligned with Send', async ({ name, phone, agent }) => {
+  await page.viewport(phone ? 390 : 1000, phone ? 844 : 600)
+  await i18n.changeLanguage('zh-CN')
+  document.documentElement.dataset.theme = 'light'
+  if (phone) document.documentElement.setAttribute('data-phone-shell', '')
+  harness = createReactHarness()
+  harness.container.style.cssText = `width:${phone ? 390 : 900}px;height:${phone ? 800 : 500}px;display:flex;flex-direction:column;background:var(--bg);padding:8px`
+  await renderWithAppProviders(harness, agent ? <SessionConversation
+    timeline={emptyAgentWatchTimeline()} deviceId="microphone-fixture-device" sessionId={`microphone-${name}`}
+    agentName="测试智能体" harness="codex" nativeRecord sessionRuntime="acp" respondingItemId={null}
+    onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
+  /> : <ChatMessageComposer chatId={`microphone-${name}`} currentUserId="user-1" onSend={vi.fn(async () => {})} />, { contacts: {} })
+  const query = <T extends Element = HTMLElement>(selector: string) => harness.container.querySelector<T>(selector)!
+  await until('real composer and microphone mounted', () => !!query('[data-voice-microphone]') && !!query('[contenteditable]'))
+  const editor = query<HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }>('[contenteditable]')
+  const mic = query('[data-voice-microphone]')
+  const attach = query('[data-phone-attachment], [data-testid="chat-composer-attach-menu"], [data-slot="composer-actions-start"] button[aria-label="文件"]')
+  const send = query('button[aria-label="发送消息"]')
+  expect(attach).not.toBeNull()
+  expect(send).not.toBeNull()
+  const records = []
+  for (const lines of phone ? [1, 2, 4, 12] : [1]) {
+    editor.editor.commands.setContent(Array.from({ length: lines }, (_, n) => `<p>第 ${n + 1} 行文字</p>`).join(''))
+    await until('draft laid out', () => !!query('[data-slot="composer"][data-phone-multiline]') === (phone && lines > 1))
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const rect = (element: Element) => element.getBoundingClientRect()
+    const icon = mic.querySelector('svg')!, attachIcon = attach.querySelector('svg')!
+    const gaps = ['start', 'end'].flatMap(side => {
+      const buttons = [...query(`[data-slot="composer-actions-${side}"]`).querySelectorAll('button')]
+        .map(rect).filter(box => box.width > 0 && box.height > 0).sort((a, b) => a.left - b.left)
+      return buttons.slice(1).map((box, index) => box.left - buttons[index]!.right)
+    })
+    const measured = {
+      name, lines, gaps, stroke: icon.getAttribute('stroke-width'), path: icon.querySelector('path')?.getAttribute('d'),
+      radius: icon.querySelector('rect')?.getAttribute('rx'),
+      scrollHeight: query('[data-slot="composer-input"]').scrollHeight, clientHeight: query('[data-slot="composer-input"]').clientHeight,
+      mic: rect(mic).toJSON(), send: rect(send).toJSON(), attachment: rect(attach).toJSON(),
+      icon: rect(icon).toJSON(), attachIcon: rect(attachIcon).toJSON(),
+      micColor: getComputedStyle(mic).color, attachmentColor: getComputedStyle(attach).color,
+      alignment: rect(send).bottom - rect(mic).bottom, horizontalGap: rect(send).left - rect(mic).right,
+      input: rect(query('[data-slot="composer-input"]')).toJSON(),
+      startGap: getComputedStyle(query('[data-slot="composer-actions-start"]')).gap,
+      endGap: getComputedStyle(query('[data-slot="composer-actions-end"]')).gap,
+    }
+    records.push(measured)
+    if (import.meta.env.VITE_MICROPHONE_CAPTURE) {
+      await page.screenshot({ element: query('[data-slot="composer"]'), path: `__screenshots__/microphone/${import.meta.env.VITE_MICROPHONE_CAPTURE}/${name}-${lines}.png` })
+    }
+  }
+  console.info('MICROPHONE_MEASUREMENTS', JSON.stringify(records))
+  // Collect every real render before asserting: a red baseline must still deliver the complete comparison set.
+  for (const m of records) {
+    expect.soft(m.icon.width).toBe(phone && agent ? 16 : 18)
+    expect.soft(m.icon.width).toBe(m.attachIcon.width)
+    expect.soft(m.micColor).toBe(m.attachmentColor)
+    expect.soft(m.stroke).toBe('1.5')
+    expect.soft(m.path).toBe('M12 19v3m7-12v2a7 7 0 0 1-14 0v-2')
+    expect.soft(m.radius).toBe('3')
+    if (phone) {
+      expect.soft(m.alignment, `${m.lines} lines`).toBe(0)
+      expect.soft([m.mic.width, m.mic.height]).toEqual([44, 44])
+      expect.soft(m.horizontalGap).toBe(-2)
+      if (m.lines === 12) expect.soft(m.scrollHeight).toBeGreaterThan(m.clientHeight)
+    } else {
+      expect.soft(m.gaps).toEqual(m.gaps.map(() => 0))
+      expect.soft(m.startGap).toBe('0px')
+      expect.soft(m.endGap).toBe('0px')
+      expect.soft(m.horizontalGap).toBe(0)
+      expect.soft([m.mic.width, m.mic.height]).toEqual(agent ? [44, 44] : [32, 32])
+    }
+  }
+})
