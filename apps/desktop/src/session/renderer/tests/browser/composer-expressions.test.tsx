@@ -124,9 +124,9 @@ it('sends an ordinary picked PNG as an unmarked attachment even when both sticke
   transfer.items.add(photo)
   input.files = transfer.files
   input.dispatchEvent(new Event('change', { bubbles: true }))
-  await until('the normal composer shows a pending image', () => host.querySelectorAll('[data-slot="composer-attachment"]').length === 1)
+  await expect.poll(() => editor().element().querySelectorAll('[data-inline-image-id]').length, { timeout: 2_000 }).toBe(1)
   await submit().click()
-  await until('the regular attachment is sent once', () => attach.mock.calls.length === 1)
+  await expect.poll(() => attach.mock.calls.length, { timeout: 2_000 }).toBe(1)
   const [files, options] = attach.mock.calls[0]!
   expect(files).toHaveLength(1)
   expect(files[0]).toMatchObject({ name: 'ordinary.png', type: 'image/png' })
