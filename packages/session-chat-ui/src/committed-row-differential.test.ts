@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { SEGMENTERS, UNIT_REGISTRY } from './components/engine/unit-registry';
 import { createChatCaches } from './core/caches';
 import type { RenderUnit, SegmentCtx } from './core/units';
-import type { ChatMessage, TranscriptItem, TranscriptTurn } from './model';
+import type { TranscriptItem, TranscriptTurn } from './model';
 import { retainedActivityRows } from './state/agent-activity';
 import type { CommittedGroups } from './state/committed-groups';
 import { markHistoryReverted } from '@gugu/session-core/acp';
@@ -16,6 +16,7 @@ const start = Date.UTC(2026, 7, 15, 12);
 const day = 86_400_000;
 const messageId = (n: number) => '11111111-2222-4333-8444-' + String(n).padStart(12, '0');
 type Example = 'plain' | 'delivery' | 'send' | 'local-send' | 'local-file' | 'continued' | 'quiet';
+const variants: readonly Example[] = ['plain', 'delivery', 'send', 'local-send', 'local-file', 'continued', 'quiet'];
 
 function turn(n: number, kind: Example, startedAt = start + n * 3300): TranscriptTurn {
   const id = 'turn-' + n, userId = id + '-user', toolId = id + '-tool';
@@ -67,9 +68,50 @@ function rng(seed: number) {
   };
 }
 
+// History edits preserve the same seeded random draws; the exercise below runs host-only mutations separately.
+function editHistory(input: {
+  turns: TranscriptTurn[];
+  next: number;
+  index: number;
+  op: number;
+  step: number;
+  pick(n: number): number;
+}) {
+  let { turns, next } = input;
+  const { index, op, step, pick } = input;
+  const target = turns[index];
+  if (op === 0 && turns.length < 24) {
+    turns = [...turns, turn(next++, variants[pick(variants.length)])];
+  }
+  if (op === 1 && turns.length < 24) {
+    turns = [turn(next++, variants[pick(variants.length)], turns[0].startedAt! - (pick(3) + 1) * day), ...turns];
+  }
+  if (op === 2 && turns.length > 6) turns = turns.slice(0, Math.max(6, index));
+  if (op === 3) {
+    const status = pick(2) ? 'error' : 'done';
+    turns = turns.map(t => t !== target ? t : { ...t, items: t.items.map(it =>
+      it.kind === 'execute-tool-call' ? { ...it, status, outputText: 'output ' + step } : it) });
+  }
+  if (op === 14) {
+    turns = turns.map(t => t !== target ? t : { ...t, items: t.items.map((it): TranscriptItem =>
+      it.kind === 'message' && it.role === 'assistant' ? { ...it, text: 'Revision ' + step } : it) });
+  }
+  return { turns, next };
+}
+
+function editFold(op: number, target: TranscriptTurn, folds: Record<string, boolean>, rows: readonly RenderUnit[]) {
+  if (op === 4) {
+    const id = target.id + ':process';
+    folds[id] = !folds[id];
+  }
+  if (op === 5) {
+    const id = rows.flatMap(row => [row, ...(row.children ?? [])]).find(row => row.kind === 'tool-run')?.itemId;
+    if (id) folds[id] = !folds[id];
+  }
+}
+
 function exercise(style: 'agent' | 'process' | 'flat', seed: number) {
   const pick = rng(seed);
-  const variants: readonly Example[] = ['plain', 'delivery', 'send', 'local-send', 'local-file', 'continued', 'quiet'];
   const folds: Record<string, boolean> = Object.create(null);
   let latest = '';
   let version = 0;
@@ -133,21 +175,8 @@ function exercise(style: 'agent' | 'process' | 'flat', seed: number) {
     count[op]++;
     const index = pick(turns.length);
     const target = turns[index];
-    if (op === 0 && turns.length < 24) turns = [...turns, turn(next++, variants[pick(variants.length)])];
-    if (op === 1 && turns.length < 24) turns = [turn(next++, variants[pick(variants.length)], turns[0].startedAt! - (pick(3) + 1) * day), ...turns];
-    if (op === 2 && turns.length > 6) turns = turns.slice(0, Math.max(6, index));
-    if (op === 3) {
-      const newStatus = pick(2) ? 'error' : 'done';
-      turns = turns.map(t => t !== target ? t : { ...t, items: t.items.map(it => it.kind === 'execute-tool-call' ? { ...it, status: newStatus, outputText: 'output ' + step } : it) });
-    }
-    if (op === 4) {
-      const id = target.id + ':process';
-      folds[id] = !folds[id];
-    }
-    if (op === 5) {
-      const foldId = prior.flatMap(row => [row, ...(row.children ?? [])]).find(row => row.kind === 'tool-run')?.itemId;
-      if (foldId) folds[foldId] = !folds[foldId];
-    }
+    ({ turns, next } = editHistory({ turns, next, index, op, step, pick }));
+    editFold(op, target, folds, prior);
     if (op === 6) { version++; terminal = 'terminal ' + version; }
     if (op === 7) { actorType = actorType === 'agent' ? 'human' : 'agent'; directoryId = pick(2) ? actorId : 'user:remapped'; }
     if (op === 8) destination = destination === 'group' ? 'dm' : 'group';
@@ -156,8 +185,6 @@ function exercise(style: 'agent' | 'process' | 'flat', seed: number) {
     if (op === 11) approval = approval.size ? new Set() : new Set([target.id + '-tool']);
     if (op === 12) failures = failures.size ? new Set() : new Set([target.id + '-user']);
     if (op === 13) latest = latest ? '' : target.id;
-    if (op === 14) turns = turns.map(t => t !== target ? t : { ...t, items: t.items.map((it): TranscriptItem =>
-      it.kind === 'message' && it.role === 'assistant' ? { ...it, text: 'Revision ' + step } : it) });
     verify(`${style} seed=${seed} step=${step} op=${op} turn=${target.id}`);
   }
   expect(count.every(Boolean)).toBe(true);
