@@ -36,7 +36,8 @@ interface PickerModel {
   lastAt: ReadonlyMap<string, number>
   /** 一行出现在哪些来源里(搜索时给左栏计数、按来源收窄)。 */
   sourcesOf: (id: string) => string[]
-  searchFields: (contact: ContactUser) => [ContactSearchField, string | null][]
+  /** `agentTypeOf`: an agent's engine as presence has it (@@@agent-engine); null = not read: no engine to match. */
+  searchFields: (contact: ContactUser, agentTypeOf: (agentId: string) => AgentType | null) => [ContactSearchField, string | null][]
 }
 
 type AgentSession = { title: string; project: string | null; lastAt: number }
@@ -69,10 +70,8 @@ const folderName = (path: string | null | undefined) => {
 const stamp = (entry: PickerEntry) => ({ id: entry.contact.id, activityMs: entry.lastAt || activityMs(null, entry.contact.created_at) })
 const byRecent = (a: PickerEntry, b: PickerEntry) => compareByRecentActivity(stamp(a), stamp(b))
 
-export function pickerModel({ contacts, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true, agentTypeOf }: {
+export function pickerModel({ contacts, currentUserId, retiredAssistantId = null, devices, live, recentChats, now, withPeople = true }: {
   contacts: ContactUser[]
-  /** An agent's engine as presence has it (@@@agent-engine); null = not read yet: the agent has no engine to match. */
-  agentTypeOf: (agentId: string) => AgentType | null
   currentUserId: string | null
   /** The retired personal assistant never starts again, so it is no one to add to a group (gugu-dev#2318). */
   retiredAssistantId?: string | null
@@ -123,7 +122,7 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
       const section = sectionOf.get(id)
       return entry.contact.type === 'agent' ? (section ? [...keys, section.key] : keys) : [...keys, 'people']
     },
-    searchFields: (contact) => {
+    searchFields: (contact, agentTypeOf) => {
       const entry = entryOf.get(contact.id)
       if (!entry || contact.type !== 'agent') return []
       const section = sectionOf.get(contact.id)

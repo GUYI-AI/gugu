@@ -23,6 +23,6 @@ it('sending lists neither the retired assistant\'s chat nor the assistant itself
 
 it('a group\'s member candidates leave out the retired assistant', () => {
   const model = pickerModel({ contacts: [mine(ASSISTANT), mine(AGENT)], currentUserId: ME, retiredAssistantId: ASSISTANT,
-    devices: [], live: {}, recentChats: new Map(), now: Date.parse('2026-01-03T00:00:00Z'), agentTypeOf: () => null })
+    devices: [], live: {}, recentChats: new Map(), now: Date.parse('2026-01-03T00:00:00Z') })
   expect(model.agents.map((entry) => entry.contact.id)).toEqual([AGENT])
 })

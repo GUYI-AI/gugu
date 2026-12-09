@@ -1,5 +1,3 @@
-import { getAgentPresenceSnapshot } from '../../lib/agentPresenceStore'
-import type { AgentType } from '@gugu/core/shared/types/chat'
 import { isImeComposing } from '@/lib/ime'
 import { metadataSeparator } from '@/i18n/format'
 import { useCallback, useDeferredValue, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
@@ -11,6 +9,7 @@ import { ChevronLeft, X } from '@/lib/icons'
 import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { useLiveDeviceSessions,usePhoneSessionDirectory } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
+import { useAgentEngineTypes } from '../../hooks/useAgentModelName'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { formatCalendarDay } from '@/i18n/format'
@@ -94,7 +93,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   useState(() => { void reload() })
 
   const model = useMemo(() => pickerModel({ contacts, currentUserId, retiredAssistantId, devices, live,
-    recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied, agentTypeOf: presenceAgentType }),
+    recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied }),
   [contacts, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied])
   const { sources } = model
   const labelOf = (source: PickerSource): string => {
@@ -120,14 +119,20 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null)
   const lineWindowRef = useRef<GrowingListWindow | null>(null)
   const deferredQuery = useDeferredValue(query)
+  // @@@picker-engine-search — while the box has text, every candidate agent is looked at: its presence (the engine a
+  // search by type matches) is read through the one presence window when not fresh (@@@presence-fresh), and the hits
+  // follow as values arrive. An empty box or a closed picker looks at none of them beyond the rows on screen.
+  const searching = query.trim() !== ''
+  const candidateAgents = useMemo(() => (searching ? model.agents.map((entry) => entry.contact.id) : []), [searching, model])
+  const engines = useAgentEngineTypes(candidateAgents)
 
   const result = useMemo(() => searchContacts(deferredQuery, {
     people: model.people.map((entry) => entry.contact),
     agents: model.agents.map((entry) => entry.contact),
     groups: [],
     recentAt: model.lastAt,
-    extraFields: model.searchFields,
-  }), [deferredQuery, model])
+    extraFields: (contact) => model.searchFields(contact, (id) => engines[id] ?? null),
+  }), [deferredQuery, model, engines])
 
   const entryOf = useMemo(() => new Map([...model.people, ...model.agents].map((entry) => [entry.contact.id, entry])), [model])
   const selectionUnavailable = selected.some(id => !entryOf.has(id))
@@ -316,12 +321,6 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
         : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}<div className="flex items-center gap-2" data-picker-confirm-actions="">{besideConfirm}{confirmButton()}</div></div>}
     </div>
   )
-}
-
-/** The engine a search by type matches: presence's, as far as it has been read (the rows on screen look at it). */
-function presenceAgentType(agentId: string): AgentType | null {
-  const payload = getAgentPresenceSnapshot(agentId)?.payload
-  return payload && payload.accountStatus !== 'removed' ? payload.agentType : null
 }
 
 /** 一行:主文字是这个成员在群里显示的名字;Agent 后面是 harness 图标与状态点,任务(或项目)降为淡色。 */
