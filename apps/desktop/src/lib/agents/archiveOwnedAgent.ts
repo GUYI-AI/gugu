@@ -2,6 +2,7 @@ import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { archiveIdentity } from '@gugu/core/cloud/agentIdentityRemoval'
 import { agentSessionArchivalRpcArgs } from '@gugu/core/cloud/sessionArchival'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
+import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
 import { ASSISTANT_APP_ID, isRetiredAssistantAgent, pickAssistant } from '@gugu/core/shared/retiredAssistant'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { archiveTimestamp } from '@gugu/core/shared/sessionArchival'
@@ -16,23 +17,28 @@ import { getCurrentAuthUserId, identityDb } from '../supabase'
 import { i18n } from '../../i18n'
 
 type SessionTarget = { projectId: string; sessionId: string }
-type ArchiveTarget = { kind: 'session'; device: Device; session: SessionTarget } | { kind: 'retired' } | null
+type ArchiveToast = 'toast.archivedAgentIdentity' | 'toast.deletedAgent'
 export type AgentArchiveOptions = { removeSocialIdentity?: boolean }
 
 function host(device: Device) {
   return device.is_current_device ? rpcOn(null) : platform.kind === 'electron' ? rpcOn(device.device_id) : machineRpc(device.device_id)
 }
 
-/** The device my agent's task runs on, read from the cloud alone (no call to that device). null = no task host. */
-async function agentHostDevice(agentUserId: string): Promise<Device | null> {
+/** A device binding, not proof that the device currently has a live session. This never contacts the host. */
+async function registeredAgentDeviceId(agentUserId: string): Promise<string | null> {
   const owner = await getCurrentAuthUserId()
   const { data: agent, error }: PostgrestSingleResponse<{ device_id: string | null }> = await identityDb.from('users').select('id, device_id').eq('id', agentUserId).eq('owner_user_id', owner).eq('type', 'agent').single()
   if (error) throw error
   if (!agent.device_id) return null
   const { data: registered, error: deviceError } = await identityDb.from('gugu_devices').select('device_id').eq('user_id', owner).eq('device_id', agent.device_id).maybeSingle()
   if (deviceError) throw deviceError
-  if (!registered) return null
-  const device = (await chatService.listDevices({ includePhones: true, deviceIds: [agent.device_id] })).find((row) => row.device_id === agent.device_id)
+  return registered ? agent.device_id : null
+}
+
+async function agentHostDevice(agentUserId: string): Promise<Device | null> {
+  const deviceId = await registeredAgentDeviceId(agentUserId)
+  if (!deviceId) return null
+  const device = (await chatService.listDevices({ includePhones: true, deviceIds: [deviceId] })).find((row) => row.device_id === deviceId)
   if (!device) throw new Error('The task host could not be resolved; reconnect and retry.')
   return device
 }
@@ -43,18 +49,11 @@ async function sessionOnDevice(device: Device, agentUserId: string): Promise<Ses
     : await host(device).sessionTimeline.sessionOfAgent(agentUserId)
 }
 
-/** Only cloud-confirmed absence or retirement is "no runnable task". Offline hosts and failed readings still fail. */
-async function resolveAgentArchiveTarget(agentUserId: string): Promise<ArchiveTarget> {
-  // Retirement leaves the assistant's device registration and App binding as history. Its runtime will never answer;
-  // recognise that identity from the authoritative binding, never from its name, device label or an RPC timeout.
-  // Literal name and keys keep this caller visible to the release backend-contract reader.
+async function ownsRetiredAssistant(agentUserId: string): Promise<boolean> {
+  // Retirement leaves the device registration and App binding behind. Never infer retirement from a host timeout.
   const { data, error } = await identityDb.rpc('my_app_agent', { p_app_id: ASSISTANT_APP_ID })
   if (error) throw error
-  if (isRetiredAssistantAgent(agentUserId, pickAssistant(data)?.agentId)) return { kind: 'retired' }
-  const device = await agentHostDevice(agentUserId)
-  if (!device) return null
-  const session = await sessionOnDevice(device, agentUserId)
-  return session ? { kind: 'session', device, session } : null
+  return isRetiredAssistantAgent(agentUserId, pickAssistant(data)?.agentId)
 }
 
 /** The retired runtime cannot publish its archive. Use the same revisioned cloud lifecycle, retaining its identity. */
@@ -92,44 +91,84 @@ async function archiveRetiredAssistantInCloud(agentUserId: string): Promise<void
   archiveTimestamp(receipt.archived_at)
 }
 
-export async function archiveOwnedAgent(agentUserId: string, options: AgentArchiveOptions = {}): Promise<void> {
-  if (options.removeSocialIdentity !== undefined && typeof options.removeSocialIdentity !== 'boolean') throw new Error('removeSocialIdentity must be a boolean')
-  const target = await resolveAgentArchiveTarget(agentUserId)
-  if (target?.kind === 'retired') {
-    if (options.removeSocialIdentity === true) throw new Error('Archiving the retired assistant must keep its identity.')
-    await archiveRetiredAssistantInCloud(agentUserId)
-    return
-  }
-  const removeSocialIdentity = options.removeSocialIdentity ?? true
-  if (!target) {
-    if (!removeSocialIdentity) throw new Error(i18n.t('confirmations.archiveAgentNoTask', { ns: 'contacts' }))
-    await archiveIdentity(identityDb, agentUserId)
-    return
-  }
-  const { device, session } = target
+function archiveUnconfirmed(cause: unknown): never {
+  throw new Error(i18n.t('toast.archiveAgentUnconfirmed', { ns: 'contacts' }), { cause })
+}
+
+/** Host-only operation. Used for retained sessions and while explicitly uninstalling a reachable server. */
+async function archiveAgentOnDevice(agentUserId: string, device: Device, removeSocialIdentity: boolean): Promise<boolean> {
+  const session = await sessionOnDevice(device, agentUserId)
+  if (!session) return false
   const args = [session.projectId, session.sessionId, { withChildren: false, removeSocialIdentity }] as const
   const outcome = isPhoneDevice(device)
     ? await invokePhoneHost<ArchiveOutcome>(device.device_id, 'sessions.archiveSession', [...args])
     : await host(device).sessions.archiveSession(...args)
   if (outcome.unreached.length) throw new Error('The task host could not be reached; reconnect and retry.')
+  return true
 }
 
-/**
- * The chat list, contacts and agent settings archive an agent through the one archive confirmation (archive-session-flow
- * `confirmArchive`). A retired assistant keeps its identity; an orphan identity with no task uses the explicit removal path.
- */
-export async function confirmOwnedAgentArchive(agentUserId: string, name: string, archive: (id: string, options: AgentArchiveOptions) => Promise<void>): Promise<boolean> {
-  const target = await resolveAgentArchiveTarget(agentUserId)
+function isHostTimeout(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code
+  return error instanceof DeviceRpcTimeoutError
+    || error instanceof DeviceRpcChannelError && error.reason === 'unreachable'
+    || code === 'timeout' || code === 'host_call_timeout'
+}
+
+async function archiveKeepingIdentity(agentUserId: string): Promise<void> {
+  const device = await agentHostDevice(agentUserId)
+  if (device) {
+    try {
+      if (await archiveAgentOnDevice(agentUserId, device, false)) return
+    } catch (cause) {
+      if (device.is_online === false && isHostTimeout(cause)) {
+        throw new Error(i18n.t('toast.archiveAgentDeviceOffline', { ns: 'contacts' }), { cause })
+      }
+      throw cause
+    }
+  }
+  throw new Error(i18n.t('confirmations.archiveAgentNoTask', { ns: 'contacts' }))
+}
+
+export async function archiveOwnedAgent(agentUserId: string, options: AgentArchiveOptions = {}): Promise<void> {
+  if (options.removeSocialIdentity !== undefined && typeof options.removeSocialIdentity !== 'boolean') throw new Error('removeSocialIdentity must be a boolean')
+  const removeSocialIdentity = options.removeSocialIdentity ?? true
+  const retirement = ownsRetiredAssistant(agentUserId)
+  if (await (removeSocialIdentity ? retirement.catch(archiveUnconfirmed) : retirement)) {
+    if (options.removeSocialIdentity === true) throw new Error('Archiving the retired assistant must keep its identity.')
+    await archiveRetiredAssistantInCloud(agentUserId)
+    return
+  }
+  if (!removeSocialIdentity) return archiveKeepingIdentity(agentUserId)
+  // Only the validated cloud receipt authorizes success. The host reconciles it separately, even when offline.
+  await archiveIdentity(identityDb, agentUserId, true).catch(archiveUnconfirmed)
+}
+
+/** Uninstallation must still archive tasks on the host before removing its installation. Not the social archive action. */
+export async function archiveServerBoundAgent(agentUserId: string): Promise<void> {
+  if (await ownsRetiredAssistant(agentUserId)) throw new Error('Archiving the retired assistant must keep its identity.')
+  const device = await agentHostDevice(agentUserId)
+  if (!device || !(await archiveAgentOnDevice(agentUserId, device, true))) await archiveIdentity(identityDb, agentUserId, true)
+}
+
+async function archiveConfirmationMode(agentUserId: string): Promise<'keep' | 'choice' | 'only'> {
+  if (await ownsRetiredAssistant(agentUserId)) return 'keep'
+  return await registeredAgentDeviceId(agentUserId) ? 'choice' : 'only'
+}
+
+export async function confirmOwnedAgentArchive(agentUserId: string, name: string, archive: (id: string, options: AgentArchiveOptions) => Promise<void>): Promise<ArchiveToast | null> {
+  const identity = await archiveConfirmationMode(agentUserId).catch(archiveUnconfirmed)
+  const description = identity === 'keep' ? 'confirmations.archiveRetiredAssistant'
+    : identity === 'choice' ? 'confirmations.archiveAgent' : 'confirmations.archiveAgentNoTask'
   const choice = await new Promise<boolean | null>((resolve) => confirmArchive({
     childCount: 0,
-    description: i18n.t(target?.kind === 'retired' ? 'confirmations.archiveRetiredAssistant' : target ? 'confirmations.archiveAgent' : 'confirmations.archiveAgentNoTask', { ns: 'contacts', name }),
-    identity: target?.kind === 'retired' ? 'keep' : target ? 'choice' : 'only',
+    description: i18n.t(description, { ns: 'contacts', name }),
+    identity,
     proceed: (_withChildren, removeSocialIdentity) => resolve(removeSocialIdentity),
     onCancel: () => resolve(null),
   }))
-  if (choice === null) return false
+  if (choice === null) return null
   await archive(agentUserId, { removeSocialIdentity: choice })
-  return true
+  return choice ? 'toast.archivedAgentIdentity' : 'toast.deletedAgent'
 }
 
 /**

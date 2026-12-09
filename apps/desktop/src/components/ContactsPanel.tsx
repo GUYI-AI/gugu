@@ -801,9 +801,10 @@ export const ContactsPanel = memo(function ContactsPanel({
     const owned = isOwnedAgent(contact, user?.id)
     if (!owned && !(await confirmConversationAction('remove-contact', 'dm', name))) return
     try {
-      if (owned) { if (!(await confirmOwnedAgentArchive(contact.id, name, removeOwnedAgent))) return }
-      else await removeContact(contact.id)
-      toast(ct(owned ? 'toast.deletedAgent' : 'toast.deletedContact'), 'success')
+      const archived = owned ? await confirmOwnedAgentArchive(contact.id, name, removeOwnedAgent) : 'toast.deletedContact'
+      if (!archived) return
+      if (!owned) await removeContact(contact.id)
+      toast(ct(archived), 'success')
     } catch (error) {
       toast(
         owned ? ct('toast.deleteAgentFailed') : ct('toast.deleteContactFailed'),

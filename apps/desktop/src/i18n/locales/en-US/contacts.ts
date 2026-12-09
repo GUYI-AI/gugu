@@ -405,6 +405,9 @@ export default {
     "deleteAgentFailed": "Could not archive agent",
     "deleteContactFailed": "Could not delete contact",
     "deletedAgent": "Agent archived",
+    "archiveAgentDeviceOffline": "The device is offline. Try again when it is back online.",
+    "archiveAgentUnconfirmed": "Could not confirm the archive with the server. Check your connection and try again.",
+    "archivedAgentIdentity": "Archived. The device will stop it when it comes online.",
     "deletedContact": "Contact deleted",
     "leaveFailed": "Could not leave group chat",
     "leftGroup": "Left group chat"

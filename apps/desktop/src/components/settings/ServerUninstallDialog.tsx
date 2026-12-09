@@ -1,4 +1,4 @@
-import { archiveOwnedAgent } from '@/lib/archiveOwnedAgent'
+import { archiveServerBoundAgent } from '@/lib/archiveOwnedAgent'
 import { HistoryBatchJob } from '@renderer/features/session-history/history-batch-job'
 import { rpcOn } from '@renderer/lib/ipc'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -35,7 +35,7 @@ const errorMessage = (error: unknown) => String((error as { message?: unknown } 
 
 async function archiveServerSessions(deviceId: string, listBoundAgents: DevicesContextValue['listBoundAgents']): Promise<void> {
   const host = rpcOn(deviceId)
-  await archiveInBatches(await listBoundAgents(deviceId), agent => archiveOwnedAgent(agent.id, { removeSocialIdentity: true }))
+  await archiveInBatches(await listBoundAgents(deviceId), agent => archiveServerBoundAgent(agent.id))
   // The host still knows its active tasks when identity archival committed but the host action did not.
   await archiveInBatches(await host.sessions.getSessions(), async (session) => {
     const outcome = await host.sessions.archiveSession(session.projectId, session.id, { removeSocialIdentity: true })
