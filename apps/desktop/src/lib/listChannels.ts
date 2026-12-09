@@ -45,7 +45,7 @@ export type LineEvent =
   | { kind: 'reread_group'; group_id: string }
 
 export type TopicPort<Handle> = {
-  subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void, options: { onSubscribed: () => void }) => Handle
+  subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void, options: { onSubscribed: () => void; onFell?: () => void }) => Handle
   unsubscribe: (handle: Handle) => void
 }
 
@@ -177,6 +177,9 @@ type ListChannels = {
  * subscribed (first time and after every reconnect) one read of the rows it covers: the direct conversations for
  * `user:`, the group and its topics for a head (list_rows carries my seat in each). There is no read before: a read
  * then would miss what arrives until the subscription stands.
+ * @@@read-on-fall — a channel that stood and fell (the connection closed: a phone resumed from the background) reads the
+ * same rows at once too. Its rejoin waits for a new connection and the joins of a large account answer over seconds; the
+ * rows are current from this read, and the read when it stands again covers what came in between.
  */
 export function attachListChannels<Handle>(
   viewerId: string,
@@ -199,6 +202,7 @@ export function attachListChannels<Handle>(
     handles.set(topic, names.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
       // One bus per topic: every listener hears the subscription; the first one re-reads.
       onSubscribed: index === 0 ? () => apply([covered()], []) : () => undefined,
+      ...(index === 0 ? { onFell: () => apply([covered()], []) } : {}),
     })))
   }
   const close = (topic: string) => {

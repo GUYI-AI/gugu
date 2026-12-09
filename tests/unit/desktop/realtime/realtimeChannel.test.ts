@@ -495,6 +495,20 @@ describe('realtime channel registry', () => {
     expect(fakeChannel.subscribe).toHaveBeenCalledTimes(1)
     expect(lateSubscribed).toHaveBeenCalledTimes(1)
   })
+  it('tells a listener once when its subscription that stood falls, not when a join is refused before it stood', async () => {
+    const fell = vi.fn()
+    subscribePrivateUserEventBus('user-1', 'chat_meta_changed', vi.fn(), { onFell: fell })
+    await flushAuthQueue()
+    fakeChannel._subscribe('CHANNEL_ERROR', new Error('refused'))
+    expect(fell).not.toHaveBeenCalled()
+    fakeChannel._subscribe('SUBSCRIBED')
+    fakeChannel._subscribe('CHANNEL_ERROR')
+    fakeChannel._subscribe('CHANNEL_ERROR') // the rejoin failing again is the same fall
+    expect(fell).toHaveBeenCalledTimes(1)
+    fakeChannel._subscribe('SUBSCRIBED')
+    fakeChannel._subscribe('CHANNEL_ERROR')
+    expect(fell).toHaveBeenCalledTimes(2)
+  })
 })
 // @@@stale-subscription-watchdog (#840)
 describe('stale subscription watchdog', () => {

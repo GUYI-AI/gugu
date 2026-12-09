@@ -141,6 +141,72 @@ describe('which channels the list is on', () => {
     channels.stop()
   })
 
+  // @@@read-on-fall: a phone resumed from the background finds its connection closed; every channel falls at once. The
+  // rows are read then, in one wave, not group by group as each rejoin is answered over the next seconds.
+  it('a channel that falls re-reads what it covers at once, and again when it stands', () => {
+    const open = new Map<string, { onSubscribed: () => void; onFell?: () => void }>()
+    const applied: LineEvent[][] = []
+    const channels = attachListChannels(ME, {
+      // The first listener of each topic is the one that reads (the head's `head`, my channel's `call`).
+      subscribe: (topic, event, _onEvent, options) => { if (!open.has(topic)) open.set(topic, options); return `${topic}#${event}` },
+      unsubscribe: () => undefined,
+    }, events => applied.push(events), () => ['d-1'])
+    channels.groups(['g-1'])
+    open.get('chat:g-1:head')!.onFell!()
+    open.get('user:u-me')!.onFell!()
+    expect(applied).toEqual([[{ kind: 'reread_group', group_id: 'g-1' }], [{ kind: 'reread', chat_ids: ['d-1'] }]])
+    open.get('chat:g-1:head')!.onSubscribed()
+    expect(applied.at(-1)).toEqual([{ kind: 'reread_group', group_id: 'g-1' }])
+    channels.stop()
+  })
+
+  /** No read issued for 30 ms: the projection's waves have settled. */
+  const quiet = async () => {
+    let seen = -1
+    while (seen !== calls.length) { seen = calls.length; await new Promise(resolve => setTimeout(resolve, 30)) }
+  }
+
+  it('every group falling at once is one wave of list_rows over all of them, in parallel calls of at most 200; each rejoin still reads its group', async () => {
+    const groups = Array.from({ length: 250 }, (_, index) => `g-${index + 1}`)
+    rowsByKey.set('active_members', [...groups.map(id => seat(id, ME)), seat('d-1', ME), seat('d-1', PEER)])
+    rowsByKey.set('chats', [...groups.map(id => chatRow(id, 'group')), chatRow('d-1', 'dm')])
+    rowsByKey.set('rpc:list_rows', [...groups.map(id => listRow(id, 1, 1)), listRow('d-1', 1, null)])
+    const subscriptions = new Map<string, { onSubscribed: () => void; onFell?: () => void }>()
+    const projection = createChatProjection(ME)
+    const detach = projection.attach({
+      subscribe: () => () => undefined,
+      cursor: () => '5',
+      signal,
+      publish: async () => undefined,
+      topics: {
+        subscribe: (topic: string, event: string, _onEvent: unknown, options: { onSubscribed: () => void; onFell?: () => void }) => {
+          if (!subscriptions.has(topic)) subscriptions.set(topic, options)
+          return `${topic}#${event}`
+        },
+        unsubscribe: () => undefined,
+      },
+    } as never)
+    await projection.hydrate('5', signal())
+    for (const { onSubscribed } of subscriptions.values()) onSubscribed()
+    await quiet()
+    calls.length = 0
+
+    // A foreground return over a connection that stayed open: nothing falls, nothing is read.
+    await quiet()
+    expect(lineReads()).toEqual([])
+
+    for (const { onFell } of subscriptions.values()) onFell?.()
+    await vi.waitFor(() => expect(lineReads().flat()).toHaveLength(251))
+    expect(lineReads().map(ids => ids.length).sort((a, b) => a - b)).toEqual([51, 200])
+    expect(new Set(lineReads().flat())).toEqual(new Set([...groups, 'd-1']))
+
+    // The rejoins answer one by one: each group's read when it stands again still goes out (what came in between).
+    calls.length = 0
+    subscriptions.get('chat:g-7:head')!.onSubscribed()
+    await vi.waitFor(() => expect(lineReads()).toEqual([['g-7']]))
+    detach()
+  })
+
   // The projection attached before the list is read (as the app starts): the head channels follow the rows however they
   // arrive. A regression of #4182 joined no head at startup, so a group whose row never changed missed its messages.
   const attached = (projection: ReturnType<typeof createChatProjection>) => {

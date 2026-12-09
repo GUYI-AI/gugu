@@ -42,6 +42,8 @@ export type PrivateTopicHandle = {
 
 type PrivateUserEventBusOptions = {
   onSubscribed?: () => void
+  /** The subscription stood and fell (its connection closed): once per fall, before the rejoin. */
+  onFell?: () => void
 }
 
 type InternalRealtimeChannelRegistryEntry = RealtimeChannelRegistryEntry & {
@@ -68,6 +70,7 @@ type PrivateTopicBus = {
   status: RealtimeChannelStatus
   listeners: Map<string, Map<number, (payload: unknown) => void>>
   onSubscribed: Map<number, () => void>
+  onFell: Map<number, () => void>
 }
 
 const registry = new Map<string, InternalRealtimeChannelRegistryEntry>()
@@ -166,6 +169,7 @@ export function subscribePrivateTopic(
   listeners.set(listenerId, onEvent)
   bus.listeners.set(eventName, listeners)
   if (options.onSubscribed) bus.onSubscribed.set(listenerId, options.onSubscribed)
+  if (options.onFell) bus.onFell.set(listenerId, options.onFell)
   if (bus.status === 'subscribed') {
     queueMicrotask(() => {
       if (bus.onSubscribed.get(listenerId) === options.onSubscribed) options.onSubscribed?.()
@@ -181,6 +185,7 @@ export function unsubscribePrivateTopic(handle: PrivateTopicHandle): void {
   listeners?.delete(handle.listenerId)
   if (listeners?.size === 0) bus.listeners.delete(handle.eventName)
   bus.onSubscribed.delete(handle.listenerId)
+  bus.onFell.delete(handle.listenerId)
   if (privateTopicListenerCount(bus) > 0) return
   if (bus.channel) unsubscribeAuthenticatedRealtimeChannel(bus.channel)
   privateTopicBuses.delete(handle.topic)
@@ -195,6 +200,7 @@ function getOrCreatePrivateTopicBus(topic: string): PrivateTopicBus {
     status: 'authenticating',
     listeners: new Map<string, Map<number, (payload: unknown) => void>>(),
     onSubscribed: new Map<number, () => void>(),
+    onFell: new Map<number, () => void>(),
   }
   privateTopicBuses.set(topic, bus)
   subscribeAuthenticatedRealtimeChannel(
@@ -207,6 +213,7 @@ function getOrCreatePrivateTopicBus(topic: string): PrivateTopicBus {
         const current = privateTopicBuses.get(topic)
         if (current !== bus) return
         if (status === 'SUBSCRIBED' || String(status).endsWith('.SUBSCRIBED')) return
+        if (status === 'CHANNEL_ERROR' && current.status === 'subscribed') current.onFell.forEach((callback) => callback())
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') current.status = 'error'
         if (status === 'CLOSED') current.status = 'closed'
       },
