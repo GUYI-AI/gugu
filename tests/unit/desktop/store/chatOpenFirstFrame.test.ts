@@ -65,6 +65,7 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
     fetchMessageOverlays: vi.fn(async () => new Map()),
     getOtherMembersReadSeqs: vi.fn(async () => ({})),
     archiveChat: vi.fn(async () => '1'),
+    removeGroupMember: vi.fn(async (): Promise<string | null> => '2'),
     deleteMessage: vi.fn(async () => {}),
     toggleReaction: vi.fn(async () => {}),
     createGroupChat: vi.fn(async () => { throw new Error('noop') }),
@@ -177,11 +178,11 @@ function Probe() {
   return null
 }
 let select: (id: string | null) => void = () => { throw new Error('store not mounted') }
-let listActions: Pick<ChatContextValue, 'chats' | 'deleteChat'>
+let listActions: Pick<ChatContextValue, 'chats' | 'deleteChat' | 'leaveGroup'>
 let followCurrent: ChatContextValue['setFollowingTail']
 function Selector() {
   select = useChatStore('setActiveChatId').setActiveChatId
-  listActions = useChatStore('chats', 'deleteChat')
+  listActions = useChatStore('chats', 'deleteChat', 'leaveGroup')
   followCurrent = useChatStore('setFollowingTail').setFollowingTail
   return null
 }
@@ -439,6 +440,34 @@ describe('打开会话的第一帧', () => {
       // The answer's list version is the row's tombstone now, as the `list archived` it stands for (@@@list-v).
       expect(projectionStub.applied).toEqual([{ kind: 'gone', chat_id: 'chatA', archived: true, seat: 'kept', list_v: '1' }])
     } finally { harness.cleanup() }
+  })
+
+  it('leaving a group applies its answer as the list event my seat left by, and an answer without a list version fails loudly', async () => {
+    network.resolve()
+    projectionStub.rows = [{ ...chatA, kind: 'group' }, chatB]
+    const harness = await mount()
+    try {
+      await act(async () => { await listActions.leaveGroup('chatA') })
+      expect(projectionStub.applied).toEqual([{ kind: 'gone', chat_id: 'chatA', archived: false, seat: 'gone', list_v: '2' }])
+      projectionStub.applied = []
+      vi.mocked(chatService.removeGroupMember).mockResolvedValueOnce(null)
+      await act(async () => { await expect(listActions.leaveGroup('chatB')).rejects.toThrow('answered no list version') })
+      expect(projectionStub.applied).toEqual([])
+      expect(listActions.chats.map((row) => row.id)).toContain('chatB')
+    } finally { harness.cleanup() }
+  })
+
+  it('an archive answered after the account is gone changes nothing of its list', async () => {
+    network.resolve()
+    projectionStub.rows = [{ ...chatA, kind: 'group' }, chatB]
+    const harness = await mount()
+    const answer = deferred<string>()
+    vi.mocked(chatService.archiveChat).mockImplementationOnce(() => answer.promise)
+    const archiving = listActions.deleteChat('chatA', true)
+    await harness.cleanup()
+    answer.resolve('1')
+    await archiving
+    expect(projectionStub.applied).toEqual([])
   })
 
   it('盘上有这条会话的窗:网络还没回,第一帧就画出盘上的内容', async () => {

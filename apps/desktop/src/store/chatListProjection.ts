@@ -300,15 +300,24 @@ export function useChatProjectionBinding(deps: {
     await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false, preserveMissingActive: true })
   }, [publish, repositoryRef, requestSeqRef])
 
-  /** A conversation my own call took out of my list (archive, leave): the `list` event its answer stands for, applied
-   * now as of the seat's list version it answered (@@@list-v). */
-  const leftList = useCallback(async (accountId: string, event: Extract<LineEvent, { kind: 'gone' }>) => {
+  /**
+   * A conversation my own call took out of my list (archive: my seat kept; leave: my seat gone): the call answers my seat's
+   * list version, and its `list` event is applied now as of it, so a read still in flight does not bring the row back
+   * (@@@list-v). `live` false once the answer is in (the account was switched): nothing is applied, and false is returned.
+   */
+  const leftList = useCallback(async (accountId: string | null, chatId: string, seat: 'kept' | 'gone', answer: Promise<string | null>, live: () => boolean = () => true) => {
+    const listV = await answer
+    if (listV === null) throw new Error(`${chatId}: my own archive or leave answered no list version`)
+    if (!live()) return false
+    if (!accountId) return true
+    const event: Extract<LineEvent, { kind: 'gone' }> = { kind: 'gone', chat_id: chatId, archived: seat === 'kept', seat, list_v: listV }
     const binding = ownerRef.current
     if (!binding || binding.accountId !== accountId) throw new Error('Conversation projection is not attached')
     const rows = await binding.owner.applyChannel([event], readProjectionCursor(repositoryRef.current), currentAuthSessionSignal())
-    if (rows === null || ownerRef.current !== binding) return
+    if (rows === null || ownerRef.current !== binding) return true
     await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false, preserveMissingActive: false,
       revokedMembership: binding.owner.isMembershipRevoked })
+    return true
   }, [publish, repositoryRef, requestSeqRef])
 
   const attach = useCallback((accountId: string, subscribe: ChatProjectionAttachment['subscribe']) => {

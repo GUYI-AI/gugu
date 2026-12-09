@@ -653,22 +653,16 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     cache.delete(chatId)
     if (activeChatIdRef.current === chatId) setActiveChatId(null)
   }, [list, dropTextDraft, dropDraftAttachments, cache, setActiveChatId, userId])
-  // Archiving or leaving answers my seat's list version: the row is gone as of it, as its `list` event will say, so a
-  // read still in flight does not bring it back (@@@list-v).
+  // Archiving or leaving answers my seat's list version, applied as the `list` event it stands for (chatListProjection leftList).
   const deleteChat = useCallback(async (chatId: string, persist = false) => {
-    if (persist) {
-      const listV = await (chatsRef.current.find((chat) => chat.id === chatId)?.kind === 'topic' ? topicService.archiveTopic(chatId) : chatService.archiveChat(chatId))
-      if (imRepositoryScope.disposed) return
-      if (userId) await chatProjection.leftList(userId, { kind: 'gone', chat_id: chatId, archived: true, seat: 'kept', list_v: listV })
-    }
+    const archive = () => (chatsRef.current.find((chat) => chat.id === chatId)?.kind === 'topic' ? topicService.archiveTopic(chatId) : chatService.archiveChat(chatId))
+    if (persist && !await chatProjection.leftList(userId, chatId, 'kept', archive(), () => !imRepositoryScope.disposed)) return
     removeLocalChat(chatId)
   }, [chatsRef, imRepositoryScope.disposed, removeLocalChat, chatProjection, userId])
   // #901 退出群聊：共同 RPC 确认移除本人席位后，再本地清理。
   const leaveGroup = useCallback(async (chatId: string) => {
     if (!userId) throw new Error('Not authenticated')
-    const listV = await chatService.removeGroupMember(chatId, userId)
-    if (listV === null) throw new Error('remove_group_member_as answered no list version for my own seat')
-    await chatProjection.leftList(userId, { kind: 'gone', chat_id: chatId, archived: false, seat: 'gone', list_v: listV })
+    await chatProjection.leftList(userId, chatId, 'gone', chatService.removeGroupMember(chatId, userId))
     removeLocalChat(chatId)
   }, [userId, removeLocalChat, chatProjection])
   const setChatNotificationLevel = useCallback(async (chatId: string, level: NotificationLevel) => {
