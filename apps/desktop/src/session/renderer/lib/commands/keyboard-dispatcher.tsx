@@ -3,7 +3,7 @@ import { detectPlatform, matchesKeyboardEvent, parseHotkey, type Hotkey } from '
 import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
-import { effectiveAliases } from '@shared/effective-hotkey';
+import { effectiveAliases, sameShortcut } from '@shared/effective-hotkey';
 import { isImeComposing } from '@/lib/ime';
 import { COMMANDS, getEffectiveHotkey, isHostCommandId, type CommandId, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts';
 import { isEmbedVisible, subscribeEmbedVisibility } from '@renderer/lib/portal-container';
@@ -108,6 +108,10 @@ function dispatchIn(event: KeyboardEvent, source: KeySource): boolean {
         event.key === binding.character && !event.metaKey && (!event.ctrlKey || event.getModifierState('AltGraph'));
     });
     if (!match) continue;
+    // A pop-out shares the opener's registry, so a tab there can claim the same chord before Close Window does.
+    // For a window-originated Close chord, leave it to the window command. Distinct tab bindings still work.
+    if (id === 'session.tabClose' && keyView && keyView !== window &&
+      sameShortcut(typeof match === 'string' ? match : null, getEffectiveHotkey('app.closeWindow', overrides))) continue;
     if (def.workspaceShortcut && (source === 'aux' || source === 'terminal' || typing || inEditor || start?.isContentEditable ||
       aModalIsOpen() || event.composedPath().some(node => isDom(node, 'Element') &&
         node.matches('[role="textbox"], [role="combobox"], [role="dialog"], [role="alertdialog"], [role="menu"], [cmdk-root], [data-slot="popover-content"], [data-slot="popover-popup"]')))) continue;

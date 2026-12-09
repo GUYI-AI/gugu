@@ -9,6 +9,7 @@ import type { CommandProvider } from '@renderer/lib/commands/types';
 import { setEmbedVisible } from '@renderer/lib/portal-container';
 import { useTabShortcuts } from '@renderer/features/tabs/hooks/useTabShortcuts';
 import { dismissOpenModal } from '@renderer/lib/modal/modal-open';
+import { bridgeHotkeys } from '@renderer/lib/aux-document';
 
 const saved = vi.hoisted(() => ({ keyboard: {} as Record<string, string | null> }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings(saved.keyboard) } });
@@ -232,6 +233,35 @@ describe('⌘W over a modal', () => {
     dismissOpenModal();
     expect(escape).toHaveBeenCalledOnce();
     expect(escape.mock.results[0]!.value).toBe('Escape');
+  });
+});
+
+describe('the shared Close shortcut across windows', () => {
+  it('closes the focused pop-out while the main window still gives its tab priority', async () => {
+    const closeTab = vi.fn();
+    const closeWindow = vi.fn();
+    provide({ scopeId: 'session-sub', getCommands: () => [{ id: 'session.tabClose', execute: closeTab }] });
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.closeWindow', execute: closeWindow }] });
+
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const popOut = frame.contentWindow!;
+    const disconnect = bridgeHotkeys(popOut.document);
+    try {
+      popOut.document.body.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'w', view: popOut, bubbles: true, cancelable: true,
+        metaKey: modKey === 'Meta', ctrlKey: modKey === 'Control',
+      }));
+      expect(closeWindow).toHaveBeenCalledOnce();
+      expect(closeTab).not.toHaveBeenCalled();
+
+      focus('pane');
+      await pressMod('w');
+      expect(closeTab).toHaveBeenCalledOnce();
+      expect(closeWindow).toHaveBeenCalledOnce();
+    } finally {
+      disconnect();
+      frame.remove();
+    }
   });
 });
 
