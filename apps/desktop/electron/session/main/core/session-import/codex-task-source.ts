@@ -84,6 +84,23 @@ async function indexCodexRollouts(root: string): Promise<Map<string, string[]>> 
   return index;
 }
 
+/** Codex migration 0030 adds thread_source without a backfill. Use Codex's own
+ * legacy interactive thread/list sources where the new classification is absent. */
+function readInteractiveThreads(database: Database.Database): IndexedTask[] {
+  const columns = new Set((database.pragma('table_info(threads)') as { name: string }[]).map(({ name }) => name));
+  const hasThreadSource = columns.has('thread_source');
+  const legacySources = ['cli', 'vscode', '{"custom":"atlas"}', '{"custom":"chatgpt"}'];
+  const legacy = ['source IN (?, ?, ?, ?)'];
+  if (hasThreadSource) legacy.push('thread_source IS NULL');
+  if (columns.has('attached_thread_parent_id')) legacy.push('attached_thread_parent_id IS NULL');
+  if (database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'thread_spawn_edges'").get()) {
+    legacy.push('NOT EXISTS (SELECT 1 FROM thread_spawn_edges WHERE child_thread_id = threads.id)');
+  }
+  const eligibility = hasThreadSource ? `thread_source = 'user' OR (${legacy.join(' AND ')})` : legacy.join(' AND ');
+  return database.prepare(`SELECT id, title, cwd, rollout_path, updated_at FROM threads
+    WHERE archived = 0 AND (${eligibility}) ORDER BY updated_at DESC, id`).all(...legacySources) as IndexedTask[];
+}
+
 /** A closed WAL database may need sidecars even for a read-only connection.
  * Read that case in a disposable directory, never create sidecars in the source.
  * A live WAL remains SQLite's authority; never ignore it with immutable=1. */
@@ -113,20 +130,7 @@ async function readSessionIndex(path: string): Promise<IndexedTask[]> {
     }
     database = new Database(readable, { readonly: true, fileMustExist: true });
     database.pragma('query_only = ON');
-    const columns = new Set((database.pragma('table_info(threads)') as { name: string }[]).map(({ name }) => name));
-    const hasThreadSource = columns.has('thread_source');
-    // Codex migration 0030 adds thread_source without a backfill. Use the legacy
-    // interactive session sources from Codex's own thread/list defaults for those rows.
-    const legacySources = ['cli', 'vscode', '{"custom":"atlas"}', '{"custom":"chatgpt"}'];
-    const legacy = ['source IN (?, ?, ?, ?)'];
-    if (hasThreadSource) legacy.push('thread_source IS NULL');
-    if (columns.has('attached_thread_parent_id')) legacy.push('attached_thread_parent_id IS NULL');
-    if (database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'thread_spawn_edges'").get()) {
-      legacy.push('NOT EXISTS (SELECT 1 FROM thread_spawn_edges WHERE child_thread_id = threads.id)');
-    }
-    const eligibility = hasThreadSource ? `thread_source = 'user' OR (${legacy.join(' AND ')})` : legacy.join(' AND ');
-    return database.prepare(`SELECT id, title, cwd, rollout_path, updated_at FROM threads
-      WHERE archived = 0 AND (${eligibility}) ORDER BY updated_at DESC, id`).all(...legacySources) as IndexedTask[];
+    return readInteractiveThreads(database);
   } finally {
     database?.close();
     if (temporary) await rm(temporary, { recursive: true, force: true });
