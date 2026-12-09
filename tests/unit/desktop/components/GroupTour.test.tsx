@@ -103,7 +103,7 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
       await frames()
       expect(card()!.dataset.testid).toBe('group-tour-build-step-name')
       expect(card()!.textContent).toContain('2 / 3')
-      expect(card()!.textContent).toContain('起好后点「下一步」')
+      expect(card()!.textContent).toContain('起好后点「下一步」。')
       // The whole sheet stays clickable; both the name field and Next are inside the ring.
       const nameRing = document.querySelector('.product-tour-ring rect')!
       expect(['x', 'y', 'width', 'height'].map((attr) => nameRing.getAttribute(attr))).toEqual(['435', '255', '430', '232'])
@@ -217,7 +217,7 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
     let h = await mount()
     try {
       await waitForCondition(() => card()?.dataset.testid === 'group-tour-inside-step-agent', 'inside card shown')
-      expect(card()!.textContent).not.toContain('结束引导')
+      expect(card()!.querySelector('[data-testid="group-tour-inside-skip"]')?.textContent).toBe('结束引导')
     } finally { h.cleanup() }
     io.state = { buildEnded: false, insideSeen: true }
     h = await mount()

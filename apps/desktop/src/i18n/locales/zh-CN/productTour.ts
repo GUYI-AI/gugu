@@ -37,7 +37,7 @@ export default {
     },
     "resizeSidebar": {
       "title": "调整会话列表宽度",
-      "body": "拖这条边可以调宽窄"
+      "body": "拖这条边可以调宽窄。"
     },
     "contacts": {
       "title": "联系人：找到协作者",
@@ -56,7 +56,7 @@ export default {
     "endGuide": "结束引导",
     "build": {
       "menu": { "title": "先建一个群", "body": "点 +，选「新建群聊」。" },
-      "name": { "title": "起个群名", "body": "按要做的事起名，之后随时能改。起好后点「下一步」" },
+      "name": { "title": "起个群名", "body": "按要做的事起名，之后随时能改。起好后点「下一步」。" },
       "members": { "title": "拉人进群", "body": "选好智能体或联系人后，点「创建群聊」。不选人也能直接创建。" }
     },
     "inside": {

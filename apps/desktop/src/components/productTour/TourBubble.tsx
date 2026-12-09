@@ -59,8 +59,9 @@ export function TourBubble({
   return (
     <Popover.Root open modal={false} onOpenChange={onOpenChange}>
       <Popover.Portal>
+        {/* 12px corners + the rotated 12px arrow's overhang: stay on the straight edge. */}
         <Popover.Positioner anchor={reference} side={side} align={align} alignOffset={alignOffset} sideOffset={sideOffset} collisionPadding={collisionPadding}
-          collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'start' }} className={positionerClassName}>
+          arrowPadding={16} collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'start' }} className={positionerClassName}>
           <Popover.Popup ref={popupRef} className="product-tour-bubble" role="dialog" aria-labelledby={`${id}title`} aria-describedby={total > 1 ? `${id}progress` : undefined} initialFocus={initialFocus} finalFocus={finalFocus} data-testid={testId}>
             <Popover.Arrow className="product-tour-arrow" />
             {total > 1 && <div className="product-tour-kicker" id={`${id}progress`} aria-label={t('stepAria', { current, total })}>

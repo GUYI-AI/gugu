@@ -4,6 +4,7 @@ import { page, userEvent } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { SettingsNav } from '@/components/settings/SettingsNav';
+import { TourBubble } from '@/components/productTour/TourBubble';
 import type { AuthUser } from '@/store/auth';
 import { SETTINGS_SECTIONS, type ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels';
 import { i18n } from '@/i18n';
@@ -72,6 +73,37 @@ afterEach(() => {
 });
 
 describe('settings navigation hierarchy and interaction (#7333)', () => {
+  it.each([
+    { side: 'right', align: 'start', x: 80, y: 80, width: 200, height: 700 },
+    { side: 'left', align: 'end', x: 900, y: 80, width: 200, height: 700 },
+    { side: 'bottom', align: 'start', x: 80, y: 100, width: 1000, height: 80 },
+    { side: 'top', align: 'end', x: 80, y: 650, width: 1000, height: 80 },
+  ] as const)('keeps the shared tour arrow clear of rounded corners for $side/$align on a large target', async (target) => {
+    const anchor = { getBoundingClientRect: () => new DOMRect(target.x, target.y, target.width, target.height) };
+    await renderWithAppProviders(harness, <TourBubble anchor={anchor} side={target.side} align={target.align}
+      sideOffset={12} collisionPadding={12} initialFocus={false} finalFocus={false}
+      testId="tour-corner-regression" buttonTestIdPrefix="tour-corner-regression"
+      current={2} total={4} title="操作提示" body="目标很高或很宽，箭头仍应连在卡片的直边上。" onSkip={vi.fn()} onNext={vi.fn()} />);
+    const card = document.querySelector<HTMLElement>('[data-testid="tour-corner-regression"]')!;
+    const arrow = card.querySelector<HTMLElement>('.product-tour-arrow')!;
+    await until('the tour is positioned and its transition is finished', () =>
+      arrow.dataset.side === target.side && card.getBoundingClientRect().width > 0 &&
+      card.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'));
+    const bubble = card.getBoundingClientRect();
+    const tip = arrow.getBoundingClientRect();
+    const radius = Number.parseFloat(getComputedStyle(card).borderTopLeftRadius);
+    expect(radius).toBeGreaterThan(0);
+    const vertical = target.side === 'left' || target.side === 'right';
+    // Measure the rotated arrow's real footprint, not its unrotated 12px layout box.
+    expect(vertical ? tip.top - bubble.top : tip.left - bubble.left).toBeGreaterThanOrEqual(radius);
+    expect(vertical ? bubble.bottom - tip.bottom : bubble.right - tip.right).toBeGreaterThanOrEqual(radius);
+    const gap = target.side === 'right' ? bubble.left - anchor.getBoundingClientRect().right
+      : target.side === 'left' ? anchor.getBoundingClientRect().left - bubble.right
+      : target.side === 'bottom' ? bubble.top - anchor.getBoundingClientRect().bottom
+      : anchor.getBoundingClientRect().top - bubble.bottom;
+    expect(gap).toBeGreaterThanOrEqual(0);
+  });
+
   it('help in settings preserves resume progress and owns the only settings feedback entry', async () => {
     tourFixture.value = { step: 'contacts', status: 'skipped' };
     await renderWithAppProviders(harness, <SettingsPanel initialSection="help" onClose={vi.fn()} />, { auth: user, contacts: {} });
