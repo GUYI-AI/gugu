@@ -1,7 +1,7 @@
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
 import { sendAddressesOf, type SendAddresses } from '@gugu/session-core/session-record/send-addresses';
-import { normalizeMessage } from '../components/rows/message/message.def';
+import { normalizeMessage } from './message-presentation';
 import { keepUnchangedUnits, type RenderUnit, type SegmentCtx } from '../core/units';
 import type { ChatMessage } from '../model';
 import type { DisplayTurnGroup, Seam, Segmenters, UnitDefs } from './flatten';

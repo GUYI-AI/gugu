@@ -24,7 +24,8 @@ import { sessionConditionUnitDef } from '@session-chat/components/rows/boundary/
 import { backgroundTasksUnitDef } from '@session-chat/components/rows/background-tasks/background-tasks.def';
 import { sessionNoticeUnitDef } from '@session-chat/components/rows/boundary/session-notice.def';
 import { daySeparatorUnitDef } from '@session-chat/components/rows/day-separator/day-separator.def';
-import { messageFromItem, messageUnitDef } from '@session-chat/components/rows/message/message.def';
+import { messageUnitDef } from '@session-chat/components/rows/message/message.def';
+import { messageFromItem } from '@session-chat/state/message-presentation';
 import { fileChangeSummaryUnitDef } from '@session-chat/components/rows/file-change-summary/file-change-summary.def';
 import { turnOutputsUnitDef } from '@session-chat/components/rows/turn-outputs/turn-outputs.def';
 import { agentSendToUnitDef } from '@session-chat/components/rows/agent-send/agent-send.def';

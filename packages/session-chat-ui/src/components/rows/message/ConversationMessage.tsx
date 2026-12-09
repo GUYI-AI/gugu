@@ -1,5 +1,6 @@
 /** @jsxImportSource solid-js */
-import { PasswordRequestCard, passwordRequest, passwordCardHeight } from './PasswordRequestCard';
+import { PasswordRequestCard, passwordCardHeight } from './PasswordRequestCard';
+import { passwordRequest } from '@session-chat/state/message-presentation';
 import { conversationSpeaker, messageReplyReference } from '@session-chat/state/conversation-density';
 import { For, Show, createMemo } from 'solid-js';
 import { conversationHeaderLayout } from './conversation-header-layout';
