@@ -30,7 +30,6 @@ import { readInterface, writeInterface } from '@/lib/viewStateTable';
  */
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
-vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSampleProject: () => ({ shown: false, settled: true, owner: null }) }));
 // The column's own contents have their own tests (inner-sidebar.test.tsx): here it is a face filling its slot.
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
   const { createElement } = await import('react');

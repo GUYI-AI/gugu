@@ -29,9 +29,7 @@ export type ScreenBlockContent =
   | { kind: 'app'; tabKind: string }
   | { kind: 'chat'; chatId: string }
   /** 一个对话里的一张 App 页(那个对话的那张,或为它的一个文件开的),从那个对话的页签条上拿出来单独占一块。 */
-  | { kind: 'chat-app'; chatId: string; tabKind: string; itemId?: string; title: string }
-  /** 示例项目(#709):打包在 app 里的一个项目的样子,只有一份。 */
-  | { kind: 'sample-project' };
+  | { kind: 'chat-app'; chatId: string; tabKind: string; itemId?: string; title: string };
 
 /** 能单独开成一扇窗的:会话、App、一个对话(群、话题、私聊)。 */
 export type WindowableContent = Extract<ScreenBlockContent, { kind: 'session' | 'app' | 'chat' }>;
@@ -64,8 +62,6 @@ export function contentKey(content: ScreenBlockContent): string {
       return blockKey.chat(content.chatId);
     case 'chat-app':
       return blockKey.chatApp(content.chatId, content.tabKind, content.itemId);
-    case 'sample-project':
-      return blockKey.sampleProject();
   }
 }
 
@@ -174,14 +170,17 @@ export class ScreenLayoutStore {
   restore(snapshot: ScreenLayoutSnapshot): void {
     // 同一条会话、同一个 App 只在一组的一块里:读回来的记录里重了,留先出现的那块(这屏的先读)。
     const seen = new Set<string>();
-    const current = readGroup(snapshot, seen);
-    if (!current) return;
+    let current = readGroup(snapshot, seen);
     const parked = (Array.isArray(snapshot.parked) ? snapshot.parked : []).flatMap((group) => {
       const read = readGroup(group, seen);
       // A group (two blocks or more) stays a group; one block is kept only as an entry's screen saved as such.
       const entryScreen = read?.entry && group && Object.keys(group.blocks ?? {}).length === 1;
-      return read && (read.entries.length > 1 || entryScreen) ? [read] : [];
+      const retiredCompanion = Object.values(group.blocks ?? {}).some((block: { kind?: string }) => block?.kind === 'sample-project');
+      return read && (read.entries.length > 1 || entryScreen || retiredCompanion) ? [read] : [];
     });
+    // Retired-only screens must not hide real groups parked behind them.
+    current ??= parked.shift() ?? null;
+    if (!current) return;
     this.blocks.replace(current.entries);
     this.layout = current.layout;
     for (const id of [current, ...parked].flatMap((group) => group.entries.map(([blockId]) => blockId))) {
@@ -590,7 +589,7 @@ function readGroup(
   for (const key of mine) seen.add(key);
   const ids = entries.map(([id]) => id);
   const focused = snapshot.focused && ids.includes(snapshot.focused) ? snapshot.focused : paneOrder(layout)[0];
-  return { entries, layout, focused, ...(typeof snapshot.entry === 'string' ? { entry: snapshot.entry } : {}) };
+  return { entries, layout, focused, ...(typeof snapshot.entry === 'string' && snapshot.entry !== 'sample-project' ? { entry: snapshot.entry } : {}) };
 }
 
 /** 一组里的每一块装的东西(contentKey),从左上到右下。 */
@@ -623,8 +622,6 @@ function isBlockContent(value: unknown): value is ScreenBlockContent {
       return typeof block.chatId === 'string';
     case 'chat-app':
       return typeof block.chatId === 'string' && typeof block.tabKind === 'string' && typeof block.title === 'string';
-    case 'sample-project':
-      return true;
     default:
       return false;
   }

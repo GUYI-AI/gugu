@@ -19,10 +19,8 @@ const io = vi.hoisted(() => ({
   finishFirstRun: vi.fn(async () => '2026-10-24T00:00:00Z'),
   writeOccupation: vi.fn(),
   writeFirstRunHarness: vi.fn(),
-  enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject, useSampleProjectWaiting: () => false }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: {} }))
 // The terminal step's own content is not this file's subject: a stand-in drawn in the shared frame, as the real one is.
 vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunTerminal', async () => {
@@ -111,13 +109,10 @@ describe('desktop product lifetime across the first-run tour', () => {
     expect(document.querySelector('[data-testid="first-run-step-count"]')?.textContent).toBe('4 / 4')
     expect(document.querySelector('[data-testid^="assistant-intro-"]')).toBeNull()
     expect(io.finishFirstRun).not.toHaveBeenCalled()
-    expect(io.enrollSampleProject).not.toHaveBeenCalled()
     await clickElement(document.querySelector('[data-testid="first-run-tour-skip"]')!)
     await waitForCondition(() => !document.querySelector('[data-testid="first-run-tour-choice"]'), 'choice dismissed')
 
     expect(io.finishFirstRun).toHaveBeenCalledOnce()
-    expect(io.enrollSampleProject).toHaveBeenCalledWith('owner-1')
-    expect(io.enrollSampleProject.mock.invocationCallOrder[0]).toBeLessThan(io.finishFirstRun.mock.invocationCallOrder[0]!)
     expect(sessionMount()).toBe(mount)
     expect(mount.isConnected).toBe(true)
     expect(mount.firstElementChild).toBe(content)
@@ -133,17 +128,14 @@ describe('desktop product lifetime across the first-run tour', () => {
     expect(mount.firstElementChild).toBe(content)
     expect(entry.mounts).toBe(1)
   })
-  // #709 最后一页(问导览)两个出口都给新账号记上示例项目,在「走完」之前记。
-  it.each(['first-run-tour-start', 'first-run-tour-skip'])('%s enrolls the sample project before finishing', async (choice) => {
+  // Both exits keep the product mounted and record completion without sample content.
+  it.each(['first-run-tour-start', 'first-run-tour-skip'])('%s records first-run completion without enrolling sample content', async (choice) => {
     await harness.render(createNode(FirstRunGate, {
       user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },
     }, createNode(EmdashSessionFrame)))
     await waitForCondition(() => !!document.querySelector('[data-testid="first-run-tour-choice"]'), 'tour choice shown')
-    expect(io.enrollSampleProject).not.toHaveBeenCalled()
     await clickElement(document.querySelector(`[data-testid="${choice}"]`)!)
     await waitForCondition(() => io.finishFirstRun.mock.calls.length === 1, 'finished')
-    expect(io.enrollSampleProject).toHaveBeenCalledWith('owner-1')
-    expect(io.enrollSampleProject.mock.invocationCallOrder[0]).toBeLessThan(io.finishFirstRun.mock.invocationCallOrder[0]!)
   })
 
   // Every step is drawn in one frame (owner 12-05): the count, the title and the bottom row are the frame's, in the same

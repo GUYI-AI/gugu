@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react'
-import { TOUR_STEPS, type TourStepId } from '../../lib/productTour'
+import { SIDEBAR_TOUR_STEPS, type SidebarTourStep } from '../../lib/productTour'
 import { readPanelToggle } from '../../lib/panelToggles'
 import { isElementVisible } from '@/lib/elementVisibility'
 import { readMobileShell } from '@/hooks/useMobileShell'
@@ -27,17 +27,16 @@ export const visible = (el: Element | null): el is HTMLElement => {
 }
 /** The task page's one-list sidebar (left-sidebar). */
 export const SIDEBAR = '[data-region="left-sidebar"]'
-const usesSessionList = (step: TourStepId) => step === 'tasks' || step === 'group' || step === 'chats'
+const usesSessionList = (step: SidebarTourStep) => step === 'chats'
 const RESIZE_EDGE = '[data-sidebar-resize-handle]'
-const OPEN_MENU_ENTRIES: Partial<Record<TourStepId, string>> = {
-  group: '[data-testid="sidebar-create-create-group"]',
+const OPEN_MENU_ENTRIES: Partial<Record<SidebarTourStep, string>> = {
   contacts: `[data-testid="${AUTOMATION_TEST_IDS.sidebarContactsNav}"]`,
   apps: `[data-testid="${AUTOMATION_TEST_IDS.sidebarAppsNav}"]`,
   assistant: '[data-dock-app="gugu-assistant"] button',
   settings: `[data-testid="${AUTOMATION_TEST_IDS.sidebarSettingsNav}"]`,
 }
 
-function findTarget(step: TourStepId): Target | null {
+function findTarget(step: SidebarTourStep): Target | null {
   if (usesSessionList(step) && readPanelToggle('list:sessions')?.open === false) return null
   // When a guided control opens a menu, the real next action takes over the spotlight.
   const selector = OPEN_MENU_ENTRIES[step]
@@ -49,11 +48,6 @@ function findTarget(step: TourStepId): Target | null {
     if (!visible(sidebar) || readPanelToggle('list:sessions')?.open === false) return null
     const edge = sidebar.closest('[data-workspace-shell]')?.querySelector(RESIZE_EDGE) ?? null
     return visible(edge) ? { element: edge } : null
-  }
-  if (step === 'tasks' || step === 'group') {
-    // 第 1 步是「创建智能体」;第 2 步只挖出它旁边的「+」(新建群聊在它的菜单里)。
-    const entry = document.querySelector(`${SIDEBAR} [data-testid="${step === 'tasks' ? 'sidebar-create-agent' : 'sidebar-create-menu'}"]`)
-    return visible(entry) ? { element: entry } : null
   }
   if (step === 'chats') {
     // The one list itself: its scroller holds every row (the conversations the shell draws into the list's slot, then the
@@ -68,12 +62,12 @@ function findTarget(step: TourStepId): Target | null {
 }
 
 /** 这一刻界面上找得到的步骤;找不到的那一步不出现,N 跟着少(规范 2.3)。「创建智能体」「对话」在「消息」里,能打开就算有。 */
-export function availableTourSteps(): TourStepId[] {
+export function availableTourSteps(): SidebarTourStep[] {
   // 收起的侧栏只剩一列头像,创建智能体和这一列的字都不在。先用原有控制器展开,不能指着收起时的样子。
   const resizeShown = !!findTarget('resizeSidebar')
   openSessionList()
   const sidebarShown = visible(document.querySelector(SIDEBAR))
-  return TOUR_STEPS.filter((step) => step === 'resizeSidebar' ? resizeShown : (usesSessionList(step) && sidebarShown) || !!findTarget(step))
+  return SIDEBAR_TOUR_STEPS.filter((step) => step === 'resizeSidebar' ? resizeShown : (usesSessionList(step) && sidebarShown) || !!findTarget(step))
 }
 
 /** Bring the sidebar the step points into on screen: a collapsed sidebar is unfolded by its own controller. */
@@ -151,9 +145,9 @@ export function useElementTarget<T extends Target>(key: string, find: () => T | 
     : { target: null, rect: null, measured: false }
 }
 
-export function useTourTarget(step: TourStepId): { target: Target | null; rect: DOMRect | null; measured: boolean } {
-  return useElementTarget(step, () => findTarget(step), {
-    prepare: () => { if (usesSessionList(step) && !findTarget(step)) openSessionList() },
-    pending: () => usesSessionList(step) && sidebarUnfolding(),
+export function useTourTarget(step: SidebarTourStep | null): { target: Target | null; rect: DOMRect | null; measured: boolean } {
+  return useElementTarget(step ?? 'group', () => step ? findTarget(step) : null, {
+    prepare: () => { if (step && usesSessionList(step) && !findTarget(step)) openSessionList() },
+    pending: () => !!step && usesSessionList(step) && sidebarUnfolding(),
   })
 }

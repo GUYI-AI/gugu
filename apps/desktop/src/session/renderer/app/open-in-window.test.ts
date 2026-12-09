@@ -196,7 +196,6 @@ describe('一个对话单独成窗(群、话题、私聊;刘威、yangchichi 12-
 
   it('拖到窗口外松手的那份带着标题:成窗的只认它是哪一样', () => {
     expect(windowableContent({ ...chat('g'), title: 'G' } as never)).toEqual(chat('g'));
-    expect(windowableContent({ kind: 'sample-project' })).toBeNull();
   });
 });
 

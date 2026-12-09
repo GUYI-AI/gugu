@@ -35,6 +35,7 @@ export function findGroupBuildTarget(): GroupBuildTarget | null {
 const INSIDE: Record<GroupInsideStep, string> = {
   // 群名下面那一行的「创建智能体」(内层侧栏的头)。
   agent: '[data-inner-head-create]',
+  task: '[data-testid="group-agent-creation-composer"]',
   mention: '[data-chat-composer-host]',
   // 消息下面的话题行;新群里还没有就跳过这一步(规范 2.3)。指最近的那一条。
   topic: '[data-testid="topic-anchor-row"]',
@@ -42,7 +43,21 @@ const INSIDE: Record<GroupInsideStep, string> = {
   details: '[data-testid="conversation-capsule"]',
 }
 
-export function findGroupInsideTarget(step: GroupInsideStep): Target | null {
+export function findGroupInsideTarget(step: GroupInsideStep, chatId?: string): Target | null {
+  if (step === 'agent' && chatId) {
+    const element = document.querySelector(`[data-inner-sidebar-chat="${CSS.escape(chatId)}"] ${INSIDE.agent}`)
+    return visible(element) ? { element } : null
+  }
+  if (step === 'task' && chatId) {
+    const element = document.querySelector(`[data-agent-creation-layer="${CSS.escape(chatId)}"] ${INSIDE.task}`)
+    return visible(element) ? { element } : null
+  }
+  if (chatId && (step === 'mention' || step === 'topic')) {
+    const scope = document.querySelector(`[data-chat-slot="${CSS.escape(chatId)}"]`)
+    const shown = [...(scope?.querySelectorAll(INSIDE[step]) ?? [])].filter(visible)
+    const element = step === 'topic' ? shown.at(-1) : shown[0]
+    return element ? { element } : null
+  }
   if (step === 'details') {
     const details = document.querySelector('[data-testid="conversation-card-details"]')
     if (visible(details)) return { element: details }

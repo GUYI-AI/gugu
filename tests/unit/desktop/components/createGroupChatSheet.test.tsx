@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { groupAvatarColorIndex } from '@gugu/core/shared/ui/groupAvatar'
+import { TOUR_GROUP_CREATED } from '../../../../apps/desktop/src/lib/productTourTask'
 import { CreateGroupChatSheet } from '../../../../apps/desktop/src/components/CreateGroupChatModal'
 import { contactsService } from '../../../../apps/desktop/src/lib/contacts'
 import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
@@ -62,4 +63,22 @@ it('passes selected members when creating a group', async () => {
   await clickElement(await alice())
   await clickElement(confirm())
   expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, id)
+})
+
+it('advances the guide only after the real create request succeeds, never on failure', async () => {
+  const create = vi.fn().mockRejectedValueOnce(new Error('creation failed')).mockResolvedValueOnce(id)
+  const created = vi.fn(), announced = vi.fn()
+  window.addEventListener(TOUR_GROUP_CREATED, announced)
+  try {
+    await renderWithAppProviders(h, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={created} />, { ...providers, chat: { chats: [], createGroupChat: create } })
+    await typeInto(q<HTMLInputElement>('create-group-name'), 'Real group')
+    await clickElement(q('create-group-next'))
+    await clickElement(document.querySelector<HTMLButtonElement>('[data-picker-confirm]')!)
+    expect(created).not.toHaveBeenCalled()
+    expect(announced).not.toHaveBeenCalled()
+    await clickElement(document.querySelector<HTMLButtonElement>('[data-picker-confirm]')!)
+    expect(created).toHaveBeenCalledExactlyOnceWith(id)
+    expect(announced).toHaveBeenCalledOnce()
+    expect((announced.mock.calls[0][0] as CustomEvent).detail).toEqual({ chatId: id })
+  } finally { window.removeEventListener(TOUR_GROUP_CREATED, announced) }
 })

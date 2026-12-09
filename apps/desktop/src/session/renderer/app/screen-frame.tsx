@@ -39,7 +39,6 @@ import { ChatTabMenuItems, chatTabHasActions } from '@renderer/features/chats/ch
 import { ChatPanes, ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
 import { openPanelItem } from '@renderer/features/chats/chat-tabs/chat-layouts';
 import { GroupAgentChatBody } from '@renderer/features/sessions/group-agent-creation';
-import { SampleProjectBlock } from '@renderer/features/sample-project/sample-project-block';
 import { screenLayout, type ScreenBlockContent } from './screen-layout';
 import { useScreenBlock } from './screen-block-context';
 import { getDraggedScreenContent, hasDraggedScreenContent } from '@renderer/lib/drag-screen-content';
@@ -145,7 +144,6 @@ const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) 
         <BlockFrame blockId={blockId} content={{ ...block, title: '' }} label={translate('screen.gripApp')}
           menu={block.kind === 'app' ? <AppGripMenu blockId={blockId} tabKind={block.tabKind} /> : undefined}>
           {block.kind === 'app' ? <AppBlock blockId={blockId} tabKind={block.tabKind} /> : null}
-          {block.kind === 'sample-project' ? <SampleProjectBlock blockId={blockId} /> : null}
           {block.kind === 'chat' ? <ChatBlock blockId={blockId} chatId={block.chatId} /> : null}
           {block.kind === 'chat-app' ? <ChatAppBlock blockId={blockId} content={block} /> : null}
         </BlockFrame>

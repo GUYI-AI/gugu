@@ -22,7 +22,7 @@ export function HelpSection() {
       {resume && <SettingsRow data-testid="help-tour-resume"
         title={t('help.resume', { current: TOUR_STEPS.indexOf(resume) + 1, total: TOUR_STEPS.length })}
         control={<ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />}
-        onClick={() => request({ mode: 'resume', step: resume })} />}
+        onClick={() => request({ mode: 'resume', step: resume, ...(tour.state === 'value' && tour.value?.chatId ? { chatId: tour.value.chatId } : {}) })} />}
       <SettingsRow data-testid="help-tour-restart" title={t('help.restart')}
         control={<ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />}
         onClick={() => request({ mode: 'restart' })} />

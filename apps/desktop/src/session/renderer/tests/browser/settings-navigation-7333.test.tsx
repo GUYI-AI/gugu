@@ -104,11 +104,28 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(gap).toBeGreaterThanOrEqual(0);
   });
 
+  it.each(['zh-CN', 'en-US'])('keeps the task prompt bubble off representative input bounds in %s', async (locale) => {
+    await i18n.changeLanguage(locale);
+    const input = new DOMRect(340, 540, 700, 180);
+    const prompt = i18n.t('group.inside.task.body', { ns: 'productTour' });
+    await renderWithAppProviders(harness, <TourBubble anchor={{ getBoundingClientRect: () => input }} side="top" align="start"
+      sideOffset={16} collisionPadding={12} initialFocus={false} finalFocus={false}
+      testId="tour-task-placement" buttonTestIdPrefix="tour-task-placement" current={5} total={14}
+      title={i18n.t('group.inside.task.title', { ns: 'productTour' })} body={prompt} onSkip={vi.fn()} />);
+    const card = document.querySelector<HTMLElement>('[data-testid="tour-task-placement"]')!;
+    await until('the shared bubble has settled above its input', () => card.getBoundingClientRect().width > 0
+      && card.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'));
+    const bubble = card.getBoundingClientRect();
+    expect(bubble.bottom).toBeLessThanOrEqual(input.top);
+    expect(card.textContent).toContain(locale === 'en-US' ? 'README.md' : '说明.md');
+    expect(card.querySelector('[data-testid="tour-task-placement-next"]')).toBeNull();
+  });
+
   it('help in settings preserves resume progress and owns the only settings feedback entry', async () => {
     tourFixture.value = { step: 'contacts', status: 'skipped' };
     await renderWithAppProviders(harness, <SettingsPanel initialSection="help" onClose={vi.fn()} />, { auth: user, contacts: {} });
     const card = document.querySelector<HTMLElement>('[data-settings-modal-card]')!;
-    await until('the help page shows the saved fifth tour step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('5 / 8') === true);
+    await until('the help page shows the saved eleventh tour step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('11 / 14') === true);
     expect(card.querySelector('[data-testid="settings-nav-help"]')?.getAttribute('aria-current')).toBe('page');
     expect(card.querySelectorAll('[data-testid="about-feedback"]')).toHaveLength(1);
     if (import.meta.env.VITE_HELP_SETTINGS_CAPTURE === '1') {
@@ -120,7 +137,7 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await until('About is selected after moving feedback', () => card.dataset.settingsSection === 'about');
     expect(card.querySelector('[data-testid="about-feedback"]')).toBeNull();
     await userEvent.click(card.querySelector<HTMLElement>('[data-testid="settings-nav-help"]')!);
-    await until('returning to help retains the original resume step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('5 / 8') === true);
+    await until('returning to help retains the original resume step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('11 / 14') === true);
   });
 
   it('subscriptions has one shell heading while its refresh action stays available', async () => {

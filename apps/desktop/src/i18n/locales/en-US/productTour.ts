@@ -23,14 +23,6 @@ export default {
       "title": "Gugu: your assistant",
       "body": "Click your avatar at the bottom left, then choose Gugu to share your schedule and to-dos."
     },
-    "tasks": {
-      "title": "Create agent",
-      "body": "Click Create agent and describe what you need in one line. New agents appear in the list on the left."
-    },
-    "group": {
-      "title": "Groups: one per project",
-      "body": "Click +, then New group chat to bring people, agents, devices and folders together."
-    },
     "chats": {
       "title": "Chats",
       "body": "Click a chat in the sidebar to open it. A red number means something needs your attention."
@@ -55,15 +47,40 @@ export default {
   "group": {
     "endGuide": "End guide",
     "build": {
-      "menu": { "title": "Start a group", "body": "Click +, then choose New group chat." },
-      "name": { "title": "Name the group", "body": "Name it after the work. You can change it anytime. When you’ve named it, click Next." },
-      "members": { "title": "Add members", "body": "Select agents or contacts, then click Create group chat. You can create it without selecting anyone." }
+      "menu": {
+        "title": "Start a group",
+        "body": "Click +, then choose New group chat."
+      },
+      "name": {
+        "title": "Name the group",
+        "body": "Name it after the work. You can change it anytime. When you’ve named it, click Next."
+      },
+      "members": {
+        "title": "Add members",
+        "body": "Select agents or contacts, then click Create group chat. You can create it without selecting anyone."
+      }
     },
     "inside": {
-      "agent": { "title": "Create an agent in the group", "body": "Click Create agent. It joins as a member, and anyone can @ it to give it work." },
-      "mention": { "title": "@ an agent to hand off work", "body": "Type @ in the message box, pick an agent, describe what needs doing, then click Send." },
-      "topic": { "title": "One topic per piece of work", "body": "Click the topic below the message to see its progress and discussion." },
-      "details": { "title": "Click the group name for details", "body": "Click the group name at the top, then Details. If the group name is on a tab, right-click the tab to open its card." }
+      "agent": {
+        "title": "Create an agent in the group",
+        "body": "Click Create agent. It joins as a member, and anyone can @ it to give it work."
+      },
+      "mention": {
+        "title": "@ an agent to hand off work",
+        "body": "Type @ in the message box, pick an agent, describe what needs doing, then click Send."
+      },
+      "topic": {
+        "title": "One topic per piece of work",
+        "body": "Click the topic below the message to see its progress and discussion."
+      },
+      "details": {
+        "title": "Click the group name for details",
+        "body": "Click the group name at the top, then Details. If the group name is on a tab, right-click the tab to open its card."
+      },
+      "task": {
+        "title": "Choose a folder and send a task",
+        "body": "Read through this folder and write a guide explaining what is in it and what each part does. Save it as README.md."
+      }
     },
     "doneTitle": "Group tour complete",
     "doneBody": "To see it again: Settings → Help & tour.",

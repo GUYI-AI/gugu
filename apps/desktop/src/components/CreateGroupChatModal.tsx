@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { TOUR_GROUP_CREATED } from '@/lib/productTourTask'
 import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/lib/ime'
 import { X } from '@/lib/icons'
@@ -40,7 +41,9 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
   const create = async (ids: string[]) => {
     setCreating(true)
     try {
-      onCreated(await createGroupChat(name, ids, null, draft.chatId))
+      const chatId = await createGroupChat(name, ids, null, draft.chatId)
+      onCreated(chatId)
+      window.dispatchEvent(new CustomEvent(TOUR_GROUP_CREATED, { detail: { chatId } }))
     } catch (e) {
       toast(t('createGroup.failed'), 'error', messageForUser(e))
     } finally {
