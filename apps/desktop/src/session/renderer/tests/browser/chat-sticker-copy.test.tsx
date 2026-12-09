@@ -3,16 +3,18 @@ import { expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import type { Session } from '@supabase/supabase-js'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
-import { useMessageStickerImport } from '@/components/chat/sticker-library/useMessageStickerImport'
-import { Button } from '@/components/ui/Button'
+import { MsgMoreMenu } from '@/components/chat/MsgMoreMenu'
+import { AuthContext } from '@/store/auth'
+import '@/i18n/registerMessagingCatalog'
+import '@renderer/index.css'
+import '@/styles/tokens.css'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import '@/lib/replica' // Load the account-session listener before publishing the isolated fixture sign-in.
-import { mayCopyChatSticker } from '@/lib/stickers/stickerLibraryModels'
 import { applyLocalePreference } from '@/i18n/runtime'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
 const { rpc, original, authority } = vi.hoisted(() => ({ rpc: vi.fn(), original: vi.fn(), authority: vi.fn() }))
-vi.mock('@/lib/supabase', () => ({ identityDb: {
+vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), identityDb: {
   rpc: (op: string, args: Record<string, unknown>) => ({ abortSignal: (signal: AbortSignal) => rpc(op, args, signal) }),
 } }))
 vi.mock('@/lib/stickers/stickerWriteTransport', () => ({ stickerWriteDb: {
@@ -32,12 +34,12 @@ function mount() {
   applyLocalePreference('en-US', false)
   const id = crypto.randomUUID()
   publishRendererSession('SIGNED_IN', { user: { id }, access_token: 'fixture-only' } as Session)
-  function Action() {
-    const action = useMessageStickerImport(id, anchor, attachment, mayCopyChatSticker({ seq: 1, retracted_at: null }, false))
-    return <Button onClick={action.onSaveSticker}>Save as sticker</Button>
-  }
   const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
-  root.render(<Action />)
+  root.render(<AuthContext.Provider value={{ user: { id, email: 'fixture@example.invalid', nickname: 'Fixture' }, loading: false, status: 'authenticated',
+    updateUser() {}, async logout() { return { success: true } } }}>
+    <MsgMoreMenu x={30} y={30} content="" hasHoverBar isRetracted={false} onClose={() => {}} onReact={() => {}}
+      stickerSource={{ message: { id: anchor.messageId, chat_id: anchor.chatId, seq: 1, retracted_at: null }, media: attachment, streaming: false }} />
+  </AuthContext.Provider>)
   return () => { root.unmount(); host.remove(); publishRendererSession('SIGNED_OUT', null) }
 }
 async function grants(change: boolean) {
@@ -54,7 +56,7 @@ it('one click checks availability before reading the source on older servers', a
   rpc.mockReset().mockResolvedValue({ data: null, error: { code: 'PGRST202' } })
   const close = mount()
   try {
-    await page.getByRole('button', { name: 'Save as sticker' }).click()
+    await page.getByTestId('message-action-saveSticker').click()
     await until('availability error', () => notices.mock.calls.some(([note]) => /migration/.test(note.title)))
     expect(original).not.toHaveBeenCalled(); expect(authority).not.toHaveBeenCalled()
     expect(rpc.mock.calls.map(([op]) => op)).toEqual(['sticker_library_overview'])
@@ -65,7 +67,7 @@ it('rechecks the message and item after reading; a revoked grant never writes', 
   rpc.mockReset().mockResolvedValue({ data: overview, error: null })
   const close = mount()
   try {
-    await page.getByRole('button', { name: 'Save as sticker' }).click()
+    await page.getByTestId('message-action-saveSticker').click()
     await until('source revoked', () => notices.mock.calls.some(([note]) => /no longer available/.test(note.title)))
     expect(authority.mock.calls.map(([ref]) => ref)).toEqual([{ message_id: anchor.messageId }, { item_id: source.itemId }, { message_id: anchor.messageId }, { item_id: source.itemId }])
     expect(original).toHaveBeenCalledOnce()
@@ -86,7 +88,7 @@ it.each(['imported', 'duplicate'])('saves directly (%s); Undo is only given for 
   })
   const close = mount()
   try {
-    await page.getByRole('button', { name: 'Save as sticker' }).click()
+    await page.getByTestId('message-action-saveSticker').click()
     await until('one acknowledgement', () => notices.mock.calls.length === 1)
     expect(document.querySelector('[role=dialog]')).toBeNull()
     const note = notices.mock.calls[0]![0]

@@ -41,8 +41,6 @@ import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import { MessageActionRow } from './MessageActionBar'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
 import { MsgMoreMenu } from './MsgMoreMenu'
-import { mayCopyChatSticker } from '@/lib/stickers/stickerLibraryModels'
-import { useMessageStickerImport } from './sticker-library/useMessageStickerImport'
 import { PhoneTextSelection } from './PhoneTextSelection'
 import { bubbleMenuGestures, usePhoneMessageMenu } from './phoneMessageMenuState'
 import { canSourceTopic } from './topicAnchorModels' // @@@5856 与顶栏那颗按钮共用同一个判据,❌ 不再写第二份
@@ -158,8 +156,6 @@ export const MessageBubble = memo(function MessageBubble({
   const mediaAttachment = msg.content_type === 'attachment' && !msg.unreadable && !voiceAttachment
     ? parseAttachmentContent(msg.content, msg)
     : null
-  const stickerImport = useMessageStickerImport(user?.id, { messageId: msg.id, chatId: msg.chat_id }, mediaAttachment,
-    mayCopyChatSticker(msg, streaming))
   useEffect(() => {
     if (!showMenu && !showMoreMenu && !showEmojiPicker) return
     const closeFromSharedEvent = () => {
@@ -185,7 +181,7 @@ export const MessageBubble = memo(function MessageBubble({
     ...messageLinkActions(menuLink, (text) => void handleCopyText(text), close),
     onForward: () => { onForward(msg); close() },
     star: msg.seq > 0 ? msg : undefined,
-    onSaveSticker: stickerImport.onSaveSticker,
+    stickerSource: { message: msg, media: mediaAttachment, streaming },
     onDownload: mediaAttachment && mediaAttachment.source.kind !== 'gone' ? () => { void (album ? downloadSendFiles(album) : downloadAttachment(mediaAttachment.source, mediaAttachment.fileName)).catch((error) => toast(t('chatArea.downloadFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))); close() } : undefined,
     onDelete: () => { onDelete(msg.id); close() },
     onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
