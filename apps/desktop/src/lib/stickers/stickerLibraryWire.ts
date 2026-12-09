@@ -99,9 +99,8 @@ export function parseStickerFile(value: unknown, expectedId: string) {
 export function parseStickerUndoCopy(value: unknown, expectedId: string) {
   const { picture } = parseStickerFile(value, expectedId)
   const wire = row(value)
-  // A stock dev backend without the metadata migration has none of these four fields.
-  // A partially supplied or malformed schema must not silently lose metadata before delete.
-  if (['description', 'search_terms', 'usage_scenarios', 'image_text'].every(key => !Object.hasOwn(wire, key))) return { picture }
+  // A delete snapshot must retain all metadata, even when the stored values are empty.
+  if (['description', 'search_terms', 'usage_scenarios', 'image_text'].some(key => !Object.hasOwn(wire, key))) throw invalid()
   const field = (raw: unknown, max: number) => {
     if (typeof raw !== 'string' || [...raw].length > max) throw invalid()
     return raw

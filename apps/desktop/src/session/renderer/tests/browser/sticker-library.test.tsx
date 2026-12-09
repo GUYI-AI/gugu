@@ -68,7 +68,10 @@ function fakeLibrary() {
         return reply(output)
       }
       case 'check_my_sticker_imports': return reply(receipts.filter(row => (args.p_ids as string[]).includes(row.id)))
-      case 'read_my_sticker': return reply(items.find(row => row.id === args.p_id) ?? null)
+      case 'read_my_sticker': {
+        const row = items.find(item => item.id === args.p_id)
+        return reply(row ? { description: '', search_terms: [], usage_scenarios: [], image_text: '', ...row } : null)
+      }
       case 'mark_my_sticker_picked': {
         const row = items.find(row => row.id === args.p_id)
         if (row) row.last_picked_at = '2026-01-02T03:05:05.000Z'

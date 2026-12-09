@@ -107,10 +107,26 @@ it('reads all four descriptions with the original animation and sends them uncha
     thumbnail_b64: png, thumbnail_type: 'image/png', ...meta,
   }] }])
 })
-it('accepts an old metadata-free read but refuses partial descriptions before a delete', async () => {
-  const old = { id, name: label.name, added_at: added, picture_b64: png, picture_type: 'image/png' }
-  call.mockResolvedValueOnce(result(old)).mockResolvedValueOnce(result({ ...old, description: 'do not silently lose me' }))
-  expect(await readStickerUndoCopy('alice', id)).not.toHaveProperty('metadata')
+const undoRead = { id, name: label.name, added_at: added, picture_b64: png, picture_type: 'image/png' }
+const emptyMetadata = { description: '', search_terms: [], usage_scenarios: [], image_text: '' }
+
+it('accepts explicit empty metadata and distinguishes a missing sticker row', async () => {
+  call.mockResolvedValueOnce(result({ ...undoRead, ...emptyMetadata })).mockResolvedValueOnce(result(null))
+  expect((await readStickerUndoCopy('alice', id)).metadata).toEqual(emptyMetadata)
+  await expect(readStickerUndoCopy('alice', id)).rejects.toMatchObject({ code: 'gone' })
+})
+
+it.each(['all', 'description', 'search_terms', 'usage_scenarios', 'image_text'] as const)(
+  'rejects metadata missing %s before a delete', async missing => {
+    const wire: Record<string, unknown> = { ...undoRead, ...(missing === 'all' ? {} : emptyMetadata) }
+    delete wire[missing]
+    call.mockResolvedValueOnce(result(wire))
+    await expect(readStickerUndoCopy('alice', id)).rejects.toMatchObject({ code: 'invalidResponse' })
+    expect(call.mock.calls.map(x => x[0])).toEqual(['read_my_sticker'])
+  },
+)
+
+it.each(Object.keys(emptyMetadata))('rejects null for non-nullable metadata field %s', async key => {
+  call.mockResolvedValueOnce(result({ ...undoRead, ...emptyMetadata, [key]: null }))
   await expect(readStickerUndoCopy('alice', id)).rejects.toMatchObject({ code: 'invalidResponse' })
-  expect(call.mock.calls.map(x => x[0])).toEqual(['read_my_sticker', 'read_my_sticker'])
 })
