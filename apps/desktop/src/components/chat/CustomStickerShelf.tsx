@@ -78,7 +78,6 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { st
       addLabel={t('addSticker')} sendLabel={name => t('sendNow', { name })} add={query ? undefined : () => picker.current?.click()}
       send={send} manage={(item, x, y) => setMenu({ item, x, y })} disabled={action.busy || stale}
       renaming={renaming} renameLabel={t('rename')} closeRename={() => setRenaming(undefined)} rename={(item, name) => change(item, 'rename', name)} />}
-    {!query && !items.length && !initialLoading && !failed && <span role="status" className="sr-only">{t('empty')}</span>}
     {menu && <Menu x={menu.x} y={menu.y} minWidth={126} ariaLabel={t('menu')} onClose={() => setMenu(undefined)}>
       <MenuItem icon={<Pencil size={15} />} onClick={() => { setRenaming(menu.item.id); setMenu(undefined) }}>{t('rename')}</MenuItem>
       <MenuItem icon={<ArrowUp size={15} />} onClick={() => { change(menu.item, 'first'); setMenu(undefined) }}>{t('moveFirst')}</MenuItem>

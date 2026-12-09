@@ -7,6 +7,8 @@ import type { Session } from '@supabase/supabase-js'
 import { CustomStickerShelf } from '@/components/chat/CustomStickerShelf'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider } from '@/i18n'
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import { SearchField } from '@/components/ui/SearchField'
 import '@/i18n/registerMessagingCatalog'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { applyLocalePreference } from '@/i18n/runtime'
@@ -46,6 +48,7 @@ function fakeLibrary() {
         await readGate
         const matched = items.filter(row => args.p_view !== 'favorite' || row.favorite)
           .filter(row => args.p_view !== 'recent' || !!row.last_picked_at)
+          .filter(row => args.p_collection == null || args.p_collection === row.collection_id)
           .filter(row => [row.name, ...row.tags].join(' ').includes(String(args.p_query ?? '')))
         return reply({ items: matched, next: null })
       }
@@ -192,17 +195,59 @@ it('moves a sticker to the front from the nested composer menu without sending i
     await until('first sticker saved', () => !!fixture.root.querySelector('[aria-label="Send First"]'))
     await fixture.add(await raster('Second.png', 'blue'))
     await until('two stickers saved', () => remote.items.length === 2)
+    remote.items.find(row => row.name === 'Second')!.collection_id = '00000000-0000-4000-8000-000000000002'
   } finally { await fixture.close() }
 
   const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
   holder.style.cssText = 'position:absolute;top:420px;width:720px'
   const userId = 'test-sticker-library', sendAttachments = vi.fn(async () => undefined)
+  rpc.mockClear()
   publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
   try {
-    root.render(<LocalizationProvider><ChatMessageComposer chatId="library-nested" currentUserId={userId} personalStickerShelf
-      onSend={async () => {}} onSendAttachments={sendAttachments} /></LocalizationProvider>)
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-nested" currentUserId={userId} personalStickerShelf
+      onSend={async () => {}} onSendAttachments={sendAttachments} /></TooltipProvider></LocalizationProvider>)
     await page.getByTestId('chat-composer-expressions').click()
     const dialog = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    const emoji = dialog.getByRole('tab', { name: 'Emoji', exact: true })
+    const favorites = dialog.getByRole('tab', { name: 'Favorites', exact: true })
+    await expect.element(emoji).toHaveAttribute('aria-selected', 'true')
+    await expect.element(dialog.getByRole('heading', { name: 'All emoji' })).toBeVisible()
+    expect(dialog.getByRole('heading', { name: 'Recently used' }).elements()).toHaveLength(0)
+    const search = dialog.getByRole('button', { name: 'Search emoji or stickers' })
+    const searchField = dialog.getByRole('searchbox', { name: 'Search emoji or stickers' })
+    expect(searchField.elements()).toHaveLength(0)
+    await search.click()
+    await expect.element(searchField).toHaveFocus()
+    await searchField.fill('no emoji matches qzqz')
+    await expect.element(dialog.getByText('No matches')).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await expect.element(search).toHaveFocus()
+    expect(searchField.elements()).toHaveLength(0)
+    expect(dialog.getByRole('tab').elements()).toHaveLength(2)
+    expect(rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page')).toHaveLength(0)
+
+    const emojiButton = emoji.element() as HTMLButtonElement
+    emojiButton.focus()
+    await userEvent.keyboard('{End}')
+    await expect.element(favorites).toHaveFocus()
+    await expect.element(emoji).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Home}')
+    await expect.element(emoji).toHaveFocus()
+    await userEvent.keyboard('{ArrowRight}{Enter}')
+    await expect.element(favorites).toHaveAttribute('aria-selected', 'true')
+    await userEvent.hover(favorites)
+    await expect.element(page.getByText('Favorites', { exact: true })).toBeVisible()
+    await expect.element(dialog.getByRole('button', { name: 'Send First' })).toBeVisible()
+    await expect.element(dialog.getByRole('button', { name: 'Send Second' })).toBeVisible()
+    await search.click()
+    await expect.element(searchField).toHaveFocus()
+    const visibleSearch = searchField.element().closest('[data-slot="search-field"]')!.getBoundingClientRect()
+    const visibleGrid = dialog.element().querySelector('.gg-sticker-grid-window')!.getBoundingClientRect()
+    expect(visibleGrid.left).toBe(visibleSearch.left)
+    expect(visibleGrid.right).toBe(visibleSearch.right)
+    expect(visibleGrid.top - visibleSearch.bottom).toBe(8)
+    await userEvent.keyboard('{Escape}')
+    expect(rpc.mock.calls.some(([op,args]) => op === 'list_my_sticker_page' && args.p_view === 'all' && args.p_collection === null)).toBe(true)
     await dialog.getByRole('button', { name: 'Send Second' }).click({ button: 'right' })
     await page.getByRole('menu', { name: 'Sticker options' }).getByRole('menuitem', { name: 'Move to front' }).click()
     await until('both picker stays open and item moves first', () => dialog.elements().length > 0 &&
@@ -210,7 +255,7 @@ it('moves a sticker to the front from the nested composer menu without sending i
     expect(remote.items.find(row => row.name === 'Second')?.last_picked_at).toBeTruthy()
     expect(sendAttachments).not.toHaveBeenCalled()
   } finally { root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null) }
-})
+}, 15_000)
 
 it.each([392, 298])('keeps the measured grid stable from loading to 24 stickers at %i px', async width => {
   const remote = fakeLibrary()
@@ -227,8 +272,10 @@ it.each([392, 298])('keeps the measured grid stable from loading to 24 stickers 
     thumbnail_type: 'image/png', thumbnail_b64: bytes, picture_type: 'image/png', picture_b64: bytes,
     favorite: false, revision: 1, last_picked_at: null, added_at: time,
   })))
-  const draw = (query: string) => root.render(<CustomStickerShelf userId={userId} query={query}
-    onPickSticker={async () => true} onSent={() => {}} />)
+  const draw = (query: string) => root.render(<>
+    <div className="gg-sticker-search"><SearchField value={query} aria-label="Search stickers" readOnly /></div>
+    <CustomStickerShelf userId={userId} query={query} onPickSticker={async () => true} onSent={() => {}} />
+  </>)
   const rects = (selector: string) => [...host.querySelectorAll(selector)].slice(0, 8).map(node => {
     const { x, y, width, height } = node.getBoundingClientRect()
     return [x, y, width, height]
@@ -239,9 +286,17 @@ it.each([392, 298])('keeps the measured grid stable from loading to 24 stickers 
     await until('withheld reads display skeleton', () => host.querySelectorAll('[data-sticker-skeleton]').length === 16)
     const layout = rects('[data-sticker-loading]')
     const loading = rects('[data-sticker-skeleton]')
+    const search = host.querySelector('[data-slot="search-field"]')!.getBoundingClientRect()
+    const loadingViewport = host.querySelector<HTMLElement>('[data-sticker-loading]')!
+    expect(loadingViewport.getBoundingClientRect().width).toBe(width)
+    const gutter = loadingViewport.offsetWidth - loadingViewport.clientWidth
+    expect(gutter).toBeGreaterThan(0) // Chromium's classic track actually occupies layout in this case.
     const cols = loading.slice(0, 4)
     expect(new Set(cols.map(tile => tile[1])).size).toBe(1)
     expect(cols[0]![2]).toBeCloseTo(cols[0]![3]!, 1)
+    expect(cols[0]![0]).toBe(search.left)
+    expect(cols[3]![0]! + cols[3]![2]!).toBe(search.right)
+    expect(cols[0]![1]! - search.bottom).toBe(8)
     expect(host.querySelector('[data-library-card]')).toBeNull()
     release()
     await until('real sticker cells visible and skeleton replaced', () => !!host.querySelector('[data-tile="7"]'))
@@ -250,6 +305,25 @@ it.each([392, 298])('keeps the measured grid stable from loading to 24 stickers 
     const populated = rects('[data-tile]')
     expect(populated).toEqual(loading)
     expect(host.querySelectorAll('[data-tile]').length).toBeLessThan(25)
+    const long = host.querySelector<HTMLElement>('[data-sticker-window]')!
+    expect(long.scrollHeight).toBeGreaterThan(long.clientHeight)
+    expect(long.offsetWidth - long.clientWidth).toBe(gutter)
+    const tile = host.querySelector<HTMLElement>('[data-tile="3"]')!
+    const last = tile.getBoundingClientRect()
+    expect(document.elementFromPoint(last.right - 1, last.top + last.height / 2)?.closest('[data-tile]')).toBe(tile)
+    long.scrollBy({ top: 190 })
+    await until('classic scrollbar can scroll the real gallery', () => long.scrollTop > 0)
+    expect(host.querySelector('.gg-sticker-grid-window')!.getBoundingClientRect().right).toBe(search.right)
+
+    draw('Fixture 0')
+    await until('single matching item fits without overflow', () => {
+      const viewport = host.querySelector<HTMLElement>('[data-sticker-window]')
+      return !!viewport?.querySelector('[aria-label="Send Fixture 0"]') && viewport.clientHeight === viewport.scrollHeight
+    })
+    const short = host.querySelector<HTMLElement>('[data-sticker-window]')!
+    expect(short.offsetWidth - short.clientWidth).toBe(gutter)
+    expect(host.querySelector('.gg-sticker-grid-window')!.getBoundingClientRect().right).toBe(search.right)
+    expect(rects('[data-tile]')[0]).toEqual(loading[0])
 
     draw('nonexistent')
     await until('search miss is announced in the viewport', () => host.querySelector('[data-sticker-window] [role="status"]')?.textContent === 'No matching stickers')
@@ -275,8 +349,40 @@ it('renders a true empty shelf as one square dashed Add tile, not a trailing emp
     expect(fixture.root.querySelectorAll('[data-library-card]')).toHaveLength(1)
     expect(top).toBe(port.getBoundingClientRect().top)
     expect(left).toBe(port.getBoundingClientRect().left)
-    const status = fixture.root.querySelector('[role="status"]')
-    expect(status?.textContent).toBe('No stickers yet')
-    expect(status?.classList.contains('sr-only')).toBe(true)
+    expect(fixture.root.querySelector('[role="status"]')).toBeNull()
+    expect(button.getAttribute('aria-label')).toBe('Add sticker')
   } finally { await fixture.close() }
 })
+
+it('keeps the icon footer reachable in a narrow dark composer', async () => {
+  await page.viewport(350, 790)
+  document.documentElement.removeAttribute('data-phone-shell')
+  const theme = document.documentElement.dataset.theme
+  document.documentElement.dataset.theme = 'dark'
+  const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
+  holder.style.cssText = 'position:absolute;top:550px;width:100%'
+  const userId = 'test-sticker-footer-narrow'
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  try {
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" currentUserId={userId}
+      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+    await page.getByTestId('chat-composer-attach-menu').click()
+    await page.getByTestId('chat-composer-attach-expressions').click()
+    const picker = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    await expect.element(picker).toBeVisible()
+    const footer = picker.element().querySelector('[data-expression-footer]')!
+    const buttons = [...footer.querySelectorAll('button')]
+    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Search emoji or stickers', 'Emoji', 'Favorites'])
+    expect(buttons.map(button => button.querySelectorAll('svg').length)).toEqual([1, 1, 1])
+    const { left, right } = picker.element().getBoundingClientRect()
+    expect(left).toBeGreaterThanOrEqual(0)
+    expect(right).toBeLessThanOrEqual(350)
+    expect(buttons.map(button => button.getBoundingClientRect().height)).toEqual([44, 44, 44])
+    await expect.poll(() => getComputedStyle(buttons[1]!).backgroundColor).not.toBe(getComputedStyle(buttons[2]!).backgroundColor)
+  } finally {
+    root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null)
+    if (theme === undefined) delete document.documentElement.dataset.theme
+    else document.documentElement.dataset.theme = theme
+    await page.viewport(1600, 900)
+  }
+}, 15_000)

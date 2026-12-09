@@ -2,13 +2,22 @@
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji, sans-serif;
 }
 
+/* The same classic track is reserved beside the search and all grid states. The search doesn't scroll. */
+.gg-sticker-search,
+.gg-sticker-grid-viewport {
+  scrollbar-gutter: stable;
+}
+
+.gg-sticker-search {
+  margin-block-end: var(--spacing-sm);
+  overflow: hidden;
+}
+
 .gg-sticker-grid-viewport {
   --gg-sticker-gap: var(--spacing-xs, 4px);
-  inline-size: min(100%, 380px);
   block-size: min(21rem, 44dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
 }
 
 .gg-sticker-grid {
@@ -30,4 +39,9 @@
   min-inline-size: 0;
   min-block-size: 0;
   inline-size: 100%;
+}
+
+.gg-composer-expression-tab[aria-selected="true"] {
+  background: var(--muted);
+  color: var(--fg);
 }

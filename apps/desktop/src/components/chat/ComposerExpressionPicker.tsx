@@ -1,15 +1,18 @@
-import { lazy, Suspense, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { Tabs } from '@base-ui/react/tabs'
 import { useTranslation } from 'react-i18next'
 import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
 import { searchComposerEmoji } from '@gugu/core/shared/ui/stickerExpressions'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { Dialog } from '../ui/Dialog'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
-import { SegmentedTabs } from '../ui/SegmentedTabs'
+import { Heart, Search, Smile } from '@/lib/icons'
+import { Hint } from '../ui/Tooltip'
 import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
 import { StickerShelfLoading } from './sticker-library/StickerShelfLoading'
+import './sticker-library/stickerPicker.css'
 
 const Shelf = lazy(() => import('./CustomStickerShelf').then(m => ({ default: m.CustomStickerShelf })))
 type Tab = 'stickers' | 'emoji'
@@ -21,11 +24,14 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
   const { t, i18n } = useTranslation('messaging')
   const tr = (k: string) => t('composerExpressions.' + k)
   const enabled = !!shelfUserId && canStage
-  const [tab, setTab] = useState<Tab>(enabled ? 'stickers' : 'emoji'), [query, setQuery] = useState('')
+  const [tab, setTab] = useState<Tab>('emoji')
+  const [searchOpen, setSearchOpen] = useState(false), [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const [prefs] = useState(() => readExpressionPreferences(accountId))
   const recentPicks = useRef(prefs.recent)
   const id = useId(), search = useRef<HTMLInputElement>(null), emojiGrid = useRef<HTMLDivElement>(null), picked = useRef(false)
+  const searchAction = useRef<HTMLButtonElement>(null), defaultTab = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => { if (searchOpen) search.current?.focus() }, [searchOpen])
   const matches = new Set(searchComposerEmoji(query))
   const all = REACTIONS.filter(e => matches.has(e.emoji))
   const recent = query.trim() ? [] : prefs.recent.flatMap(key => {
@@ -61,23 +67,60 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
       {!items.length && <p role="status" className="col-span-full px-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{tr('empty')}</p>}
     </div>
   </section>
-  const body = <div className="flex min-h-0 flex-col gap-2 px-3 pb-3">
-    {enabled && <SegmentedTabs<Tab> value={tab} onChange={next => { setTab(next); setQuery(''); setActive(0) }} ariaLabel={tr('title')}
-      items={(['stickers', 'emoji'] as const).map(value => ({ value, label: tr(value), panelId: id + value }))} />}
-    <SearchField ref={search} maxLength={80} aria-label={tr('search')} placeholder={tr(tab === 'emoji' ? 'findEmoji' : 'findStickers')}
-      value={query} onChange={e => { setQuery(e.currentTarget.value); setActive(0) }}
-      onKeyDown={e => { if (e.key === 'ArrowDown' && tab === 'emoji') { e.preventDefault(); emojiGrid.current?.querySelector('button')?.focus() } }} />
-    <section id={id + tab} role={enabled ? 'tabpanel' : 'group'} aria-label={tr(tab)}>
-      {tab === 'stickers' && shelfUserId && enabled ? <Suspense fallback={<StickerShelfLoading label={tr('loading')} />}>
-        <Shelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} /></Suspense>
-        : <div ref={emojiGrid} role="toolbar" aria-label={tr('emoji')} onKeyDown={move} className="max-h-[min(21rem,44dvh)] overflow-y-auto">
-          {recent.length > 0 && section('recent', recent, 0)}
-          {section('all', all, recent.length)}
-        </div>}
-    </section>
+  const field = <SearchField ref={search} maxLength={80} aria-label={tr('search')} placeholder={tr(tab === 'emoji' ? 'findEmoji' : 'findStickers')}
+    value={query} onChange={e => { setQuery(e.currentTarget.value); setActive(0) }}
+    onKeyDown={e => {
+      if (e.key === 'Escape' && enabled) {
+        e.preventDefault(); e.stopPropagation()
+        setQuery(''); setActive(0); setSearchOpen(false)
+        searchAction.current?.focus()
+      } else if (e.key === 'ArrowDown' && tab === 'emoji') {
+        e.preventDefault(); emojiGrid.current?.querySelector('button')?.focus()
+      }
+    }} />
+  const emoji = <div ref={emojiGrid} role="toolbar" aria-label={tr('emoji')} onKeyDown={move}
+    className="max-h-[min(21rem,44dvh)] overflow-y-auto">
+    {recent.length > 0 && section('recent', recent, 0)}
+    {section('all', all, recent.length)}
   </div>
-  if (!mobile) return <PopoverContent side="top" sideOffset={8} align="start" role="dialog" initialFocus={search} finalFocus={() => !picked.current}
-    aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2"><PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}</PopoverContent>
+  const body = enabled ? <Tabs.Root value={tab} onValueChange={next => {
+    if ((next !== 'emoji' && next !== 'stickers') || next === tab) return
+    setTab(next); setQuery(''); setActive(0)
+  }}>
+    <div id={id + '-search'} hidden={!searchOpen} className="px-3">
+      <div className={tab === 'stickers' ? 'gg-sticker-search' : 'pb-2'}>{searchOpen && field}</div>
+    </div>
+    <Tabs.Panel value="emoji" className="px-3 pb-2">{emoji}</Tabs.Panel>
+    <Tabs.Panel value="stickers" className="px-3 pb-2">
+      <Suspense fallback={<StickerShelfLoading label={tr('loading')} />}>
+        <Shelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} />
+      </Suspense>
+    </Tabs.Panel>
+    <div className="flex items-center gap-2 border-t border-[var(--border)] px-2 py-2" data-expression-footer>
+      <Hint side="top" label={tr('search')}>
+        <Button ref={searchAction} variant="ghost" size="icon" aria-label={tr('search')} aria-controls={id + '-search'}
+          aria-expanded={searchOpen} onClick={() => searchOpen ? search.current?.focus() : setSearchOpen(true)}>
+          <Search size={18} aria-hidden="true" />
+        </Button>
+      </Hint>
+      <Tabs.List activateOnFocus={false} aria-label={tr('title')} className="flex items-center gap-1">
+        <Hint side="top" label={tr('emoji')}>
+          <Tabs.Tab ref={defaultTab} value="emoji" aria-label={tr('emoji')} render={<Button variant="ghost" size="icon"
+            className="gg-composer-expression-tab"><Smile size={18} aria-hidden="true" /></Button>} />
+        </Hint>
+        <Hint side="top" label={tr('favorites')}>
+          <Tabs.Tab value="stickers" aria-label={tr('favorites')} render={<Button variant="ghost" size="icon"
+            className="gg-composer-expression-tab"><Heart size={18} aria-hidden="true" /></Button>} />
+        </Hint>
+      </Tabs.List>
+    </div>
+  </Tabs.Root>
+    : <div className="flex min-h-0 flex-col gap-2 px-3 pb-3">{field}{emoji}</div>
+  if (!mobile) return <PopoverContent side="top" sideOffset={8} align="start" role="dialog"
+    initialFocus={enabled ? interaction => interaction === 'keyboard' ? defaultTab.current : false : search}
+    finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2">
+    <PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}
+  </PopoverContent>
   return <Sheet titleId={id + '-title'} mobileFitContent focusFrame onClose={onClose}>
     <Dialog.Header className="px-3 py-2" closeLabel={tr('close')}><Dialog.Title id={id + '-title'}>{tr('title')}</Dialog.Title></Dialog.Header>{body}</Sheet>
 }
