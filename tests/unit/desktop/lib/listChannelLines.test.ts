@@ -12,6 +12,7 @@ const calls: Array<{ key: string; ids?: readonly string[] }> = []
 const rowsByKey = new Map<string, Array<Record<string, unknown>>>()
 const failing = new Set<string>() // my_list for any of these ids fails (a backend read error); '*': the whole-list read
 const bodiless = new Set<string>() // my_list for any of these ids answers 200 with an empty body (no rows, no error); '*' too
+const slow = { wholeMs: 0, inFlight: 0, maxInFlight: 0 } // the whole-list read answers after wholeMs (0: at once)
 function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknown {
   const call: { key: string; ids?: readonly string[] } = { key, ids: args?.p_chat_ids }
   const chain: unknown = new Proxy(function noop() {} as unknown as object, {
@@ -24,6 +25,12 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
           if (key === 'rpc:my_list' && (call.ids ?? ['*']).some(id => bodiless.has(id))) return Promise.resolve({ data: null, error: null }).then(onFulfilled)
           const rows = rowsByKey.get(key) ?? []
           if (key === 'rpc:list_rosters') return Promise.resolve({ data: listRostersAnswer(rowsByKey.get('active_members') ?? [], call.ids, ME, id => id.startsWith('g-')), error: null }).then(onFulfilled)
+          if (key === 'rpc:my_list' && !call.ids && slow.wholeMs > 0) {
+            // The answer is what the server had when the read went out.
+            const answer = { data: myListAnswer(rowsByKey.get(key) as never, call.ids, rowsByKey.get('active_members') ?? [], ME), error: null }
+            slow.inFlight += 1; slow.maxInFlight = Math.max(slow.maxInFlight, slow.inFlight)
+            return new Promise(resolve => setTimeout(resolve, slow.wholeMs)).then(() => { slow.inFlight -= 1; return onFulfilled(answer) })
+          }
           if (key === 'rpc:my_list') return Promise.resolve({ data: myListAnswer(rows as never, call.ids, rowsByKey.get('active_members') ?? [], ME), error: null }).then(onFulfilled)
           const id = (row: Record<string, unknown>) => String(key === 'rpc:my_list' ? (row.chat as { id: string }).id : key === 'chats' ? row.id : row.chat_id)
           const scoped = call.ids && key !== 'contact_overrides' ? rows.filter(row => call.ids!.includes(id(row))) : rows
@@ -46,7 +53,7 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: async () => undefined, initializeMessages: () => undefined, retireClosedMessageAccount: async () => undefined }))
 const { createChatProjection, toProjectionOperations } = await import('../../../../apps/desktop/src/lib/chatProjection')
 const { attachListChannels, readHeadChannelEvent, readUserChannelEvent } = await import('../../../../apps/desktop/src/lib/listChannels')
-const { _resetConnectionOwnerForTesting, noteChannel, noteForeground, noteJoining, noteRequest, noteReturn, noteSocket } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
+const { _resetConnectionOwnerForTesting, noteChannel, noteForeground, noteJoining, noteRequest, noteReturn, noteSocket, onBack } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
 const { subscribeMessageArrivals } = await import('../../../../apps/desktop/src/lib/messageArrivals')
 const { subscribeRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
 
@@ -73,6 +80,7 @@ beforeEach(() => {
   calls.length = 0
   failing.clear()
   bodiless.clear()
+  Object.assign(slow, { wholeMs: 0, inFlight: 0, maxInFlight: 0 })
   rowsByKey.clear()
   rowsByKey.set('active_members', [seat('g-1', ME), seat('t-1', ME), seat('d-1', ME), seat('d-1', PEER)])
   rowsByKey.set('chats', [chatRow('g-1', 'group'), chatRow('t-1', 'topic', 'g-1'), chatRow('d-1', 'dm')])
@@ -666,6 +674,72 @@ describe('the whole list read on coming back and after each wave', () => {
     detach()
   })
 
+  // A whole read wanted while one is in flight is its own read: the one in flight was sent before what it is for.
+  it('a message sent after the read on the socket standing went out and before the joins stood is in its row after the wave', async () => {
+    bigAccount()
+    const projection = await started()
+    const { deliver, rowOf, joinAll, detach } = attachTo(projection)
+    await settle()
+    joinAll()
+    await settle()
+    const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+    const topics = [...new Set([...deliver.keys()].map(key => key.split('#')[0]!))]
+    slow.wholeMs = 15
+    noteSocket('close')
+    await sleep(10)
+    for (const topic of topics) noteJoining(topic)
+    noteSocket('open') // back: the whole read goes out
+    await sleep(2)
+    serverRow('g-007', { latest_seq: 2, head_seq: 2, preview: preview('g-007', 2, 'between'), first_unread: { message_id: 'g-007-m2', seq: 2 } })
+    await sleep(3)
+    for (const topic of topics) noteChannel(topic, 'stood') // the wave, while the back read is in flight
+    await sleep(60)
+    await settle()
+    expect(rowOf('g-007')).toMatchObject({ last_message_preview: 'between', first_unread: { message_id: 'g-007-m2', seq: 2 } })
+    detach()
+  })
+
+  // @@@up-is-back costs a [back] whole read beside the [wave] one. On a flapping link (Cell 3 g: three cuts in 9 s) the
+  // scheduler holds them to one in flight and one queued: at most two whole reads per settled reconnect. Time is 1/100:
+  // a whole read answers in 1.5 s, the socket stands again 1 s after a cut, cuts are 3 s apart.
+  it('a flapping link: three cuts in 9 s send at most two whole reads per reconnect, never two at once', async () => {
+    bigAccount()
+    const projection = await started()
+    const { deliver, joinAll, detach } = attachTo(projection)
+    await settle()
+    joinAll()
+    await settle()
+    const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+    const topics = [...new Set([...deliver.keys()].map(key => key.split('#')[0]!))]
+    let backs = 0
+    const stopBack = onBack(() => { backs += 1 })
+    slow.wholeMs = 15
+    calls.length = 0
+    // A cut; the socket stands again 1 s later ([back]); its joins are answered 0.5 s after that ([wave]).
+    const reconnect = async () => {
+      noteSocket('close')
+      await sleep(10)
+      for (const topic of topics) noteJoining(topic)
+      noteSocket('open')
+      await sleep(5)
+      for (const topic of topics) noteChannel(topic, 'stood')
+    }
+    await reconnect()
+    await sleep(60)
+    await settle()
+    const single = wholeReads()
+    calls.length = 0
+    for (let cut = 0; cut < 3; cut += 1) { await reconnect(); await sleep(20) }
+    await sleep(60)
+    await settle()
+    console.info(`[flap] one reconnect: ${single} whole reads; three cuts in 9 s: ${wholeReads()} whole reads, ${backs} backs, at most ${slow.maxInFlight} in flight`)
+    stopBack()
+    expect(single).toBe(2)
+    expect(wholeReads()).toBeLessThanOrEqual(2 * 3)
+    expect(slow.maxInFlight).toBe(1)
+    detach()
+  })
+
   // §12 D-10: a message sent to a quiet group after the list read went out and before the joins stood comes on no channel.
   it('a message between the read on coming back and the joins standing, in a group that stays quiet, is in its row after the wave', async () => {
     bigAccount()
@@ -745,6 +819,23 @@ describe('the whole list read on coming back and after each wave', () => {
   })
 
   // §12 A-2 / H-20: a read that did not read the whole list says nothing about what is not in it.
+  it('the read on coming back fails: its clock reads the whole list again, and what came while I was away is in its row', async () => {
+    bigAccount()
+    const projection = await started()
+    const { rowOf, detach } = attachTo(projection)
+    await settle()
+    serverRow('g-007', { latest_seq: 2, head_seq: 2, preview: preview('g-007', 2, 'while away'), first_unread: { message_id: 'g-007-m2', seq: 2 } })
+    failing.add('*')
+    noteReturn()
+    await settle()
+    expect(rowOf('g-007').last_message_preview).toBe('old')
+    failing.clear()
+    await new Promise(resolve => setTimeout(resolve, 1_100)) // the clock's first step
+    await settle()
+    expect(rowOf('g-007')).toMatchObject({ last_message_preview: 'while away', first_unread: { message_id: 'g-007-m2', seq: 2 } })
+    detach()
+  })
+
   it('a whole read that fails or answers without a whole list removes no row, on coming back and after a wave', async () => {
     bigAccount()
     const projection = await started()

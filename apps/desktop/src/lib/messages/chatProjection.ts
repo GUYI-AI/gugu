@@ -681,14 +681,18 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     const trigger = isSnapshot ? [...new Set(['hydrate', ...batch.trigger])] : [...batch.trigger]
     let listRequests = 0
     if (readsWhole) {
+      // @@@want-spent-at-send — a whole read is for what was before it went out: the want is spent when it is sent.
+      // One raised while it is in flight (a wave answered after the read on coming back went out) asks for its own read.
+      const wanted = wholeWanted
+      wholeWanted = false
       try {
         await readWholeList(batch.head, batchSignal)
       } catch (error) {
+        wholeWanted ||= wanted
         if (!batchSignal.aborted) snapshotClock.failed('snapshot')
         throw error
       }
       snapshotClock.answered('snapshot')
-      wholeWanted = false
       listRequests = 2
     } else if (planner.dirty.size === 0 && unpublished.size === 0) {
       // 排队期间上一批把这些键一起排掉了(共享脏位)⇒ 这一批无事可做。
