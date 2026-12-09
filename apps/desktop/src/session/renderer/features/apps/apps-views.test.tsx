@@ -56,7 +56,6 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
   useParams: () => ({ params: mocks.params, setParams: mocks.setParams }),
   useNavigate: () => ({ navigate: mocks.navigate }),
 }));
-vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: vi.fn() }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: { viewParamsStore: { get session() { return mocks.lastSession; } } } },
 }));
