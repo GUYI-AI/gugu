@@ -40,6 +40,8 @@ export async function bindBirthIdentity(input: {
   if (!identity.admission) throw new Error(`session ${input.sessionId} is already bound, so it cannot be created in a chat`);
   // Awaited at the creation's end; until then a refusal is not an unhandled rejection.
   identity.admission.catch(() => undefined);
+  // Seen full: the chat answers before anything is written, so a refusal fails the bind and leaves nothing to take back.
+  if (input.birthGroup.seenFull) await identity.admission;
   return { admitted: identity.admission };
 }
 

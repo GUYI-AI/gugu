@@ -18,7 +18,7 @@ import { createDeviceLinkHost } from './server/device-link-host'
 import { noteTunnelActivity } from '@gugu/core/cloud/remoteTunnel'
 import type { TunnelMachines } from './server/tunnel-machines'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
-import { refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
+import { awaitSessionpageCloudIdentity, refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
 import {
   setSessionAppBridge,
   setSessionLibraryMcpBridge,
@@ -233,9 +233,12 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     // #1800 资源库 → 技能:与 App 的技能同一条路(appSkills),各家原样挂。
     setSessionLibrarySkillBridge((sessionId) => emdash.emdashLibrarySkillsForSession(sessionId))
     // 专家带的 skill:这个 agent 挂着的那一个专家的,同一条路(appSkills)。读不到只缺席(capability-bundle 记日志)。
+    // A new agent's expert is put on when its identity is minted: read once that has landed (as appScopeOf does). A chat
+    // that refused the agent minted nothing, so nothing is read for it.
     setSessionExpertSkillBridge(async (agentUserId) => {
       const provider = authProvider()
       if (!provider) return []
+      await awaitSessionpageCloudIdentity(agentUserId)
       const { accessToken } = await requireRuntimeAuth(provider, 'expert skills')
       return expertSkillsForAgent({
         agentUserId,
