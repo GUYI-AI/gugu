@@ -549,6 +549,22 @@ describe('codex rollout 记录源', () => {
     expect(turn!.items[0]).toMatchObject({ content: [{ type: 'text', text: 'Say pong.' }] });
   });
 
+  it('joins a completed native citation count to its answer without putting source data in the timeline', async () => {
+    const line = (type: string, payload: Record<string, unknown>) => JSON.stringify({ type, payload });
+    const { root } = await stage([
+      line('event_msg', { type: 'task_started', turn_id: 'turn' }),
+      line('event_msg', { type: 'item_completed', item: { type: 'AgentMessage', id: 'reply',
+        memory_citation: { entries: [{ path: 'synthetic-source', lineStart: 1, lineEnd: 1, note: 'synthetic-note' }] } } }),
+      line('response_item', { type: 'message', role: 'assistant', id: 'reply', content: [{ type: 'output_text', text: 'Answer.' }] }),
+      line('event_msg', { type: 'task_complete', turn_id: 'turn' }),
+    ]);
+    const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), { sessionId: 'test' });
+    disposers.push(() => timeline.dispose());
+    const turns = timeline.getSnapshot().turns;
+    expect(turns[0]?.items).toMatchObject([{ role: 'assistant', text: 'Answer.', _meta: { guguMemoryCitationCount: 1 } }]);
+    expect(JSON.stringify(turns)).not.toMatch(/synthetic-(?:source|note)/);
+  });
+
   it('a rollout that writes no UserMessage item keeps the prompt as it is', async () => {
     const { root } = await stage([
       JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } }),

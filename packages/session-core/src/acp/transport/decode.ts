@@ -1,3 +1,4 @@
+import { memoryCountMeta } from '@gugu/core/local/codex-memory-display';
 /**
  * Pure ACP transport decoding into the host's domain vocabulary.
  * Wire versions, negotiated extensions, permission bodies and vendor fields are
@@ -629,7 +630,11 @@ function decodeStandardSessionUpdate(raw: unknown): NormalizedEvent {
         contentMode: 'append' as const,
       };
       if (update.sessionUpdate === 'agent_thought_chunk') return { kind: 'thinking', ...chunk };
-      if (update.sessionUpdate === 'agent_message_chunk') return { kind: 'message', role: 'assistant', ...chunk };
+      if (update.sessionUpdate === 'agent_message_chunk') {
+        const count = update._meta?.guguMemoryCitationCount;
+        const meta = typeof count === 'number' ? memoryCountMeta(count) : undefined;
+        return { kind: 'message', role: 'assistant', ...chunk, ...(meta ? { _meta: meta } : {}) };
+      }
       return {
         kind: 'message', role: 'user', ...chunk,
         ...revertFields(update._meta),

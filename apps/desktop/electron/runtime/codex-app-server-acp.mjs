@@ -27,6 +27,7 @@ import { memoizeSuccess, writeCodexModelCatalog } from './codex-model-catalog.mj
 // esbuild 把它打进 dist-electron/runtime;单测里 node 直接跑这份源码,所以写 `.ts` 全路径。
 import { spawnOwnedChild } from '../../../../packages/session-core/src/exec/owned-child.ts'
 import { planDirectSpawn } from '../../../../packages/session-core/src/exec/windows-launcher.ts'
+import { CodexReplyUpdates } from '../../../../packages/core/src/local/codex-memory-display.ts'
 import { codexReasoningText } from '../../../../packages/core/src/shared/reasoningText.mjs'
 import { isRenderableImage, mimeTypeFromName } from '../../../../packages/core/src/shared/imageMime.mjs'
 import { codexFilePatches } from '../../../../packages/session-core/src/acp/transport/codex-file-patches.ts'
@@ -154,6 +155,7 @@ const appPending = new Map()
 // #6830 Keep the most recent streamed part per item. Completion supplies the whole reasoning for models that emit no deltas.
 /** @type {Map<string, number>} */
 const streamedItems = new Map()
+const replies = new CodexReplyUpdates()
 // A null turnId marks a background task owned by the host.
 /** @type {Map<string, {turnId: string | null, processId: string, name: string}>} */
 const runningCommands = new Map()
@@ -1331,7 +1333,7 @@ function acpToolStatus(status, fallback) {
 
 // Replay must include an item ID. Without IDs the reducer concatenated separate answers as one message.
 // Give every historical item a stable id so the host keeps separate transcript rows.
-/** @typedef {{id?: RpcId, type?: string, text?: unknown, content?: unknown, status?: string, summary?: unknown}} HistoryItem */
+/** @typedef {{id?: RpcId, type?: string, text?: unknown, memoryCitation?: unknown, content?: unknown, status?: string, summary?: unknown}} HistoryItem */
 /** @param {HistoryItem} item @param {string} fallbackId @param {string | undefined} revertAnchor @param {boolean} steering */
 function replayItem(item, fallbackId, revertAnchor, steering) {
   if (subagents.replayItem(item)) return
@@ -1346,13 +1348,8 @@ function replayItem(item, fallbackId, revertAnchor, steering) {
     return
   }
   if (type === 'agentMessage') {
-    if (item.text) {
-      sessionUpdate({
-        sessionUpdate: 'agent_message_chunk',
-        messageId,
-        content: { type: 'text', text: String(item.text) },
-      })
-    }
+    const update = replies.complete(messageId, String(item.text ?? ''), item.memoryCitation)
+    if (update) sessionUpdate(update)
     return
   }
   if (type === 'reasoning') {
@@ -1675,11 +1672,8 @@ function clearNativeRetryOnOutput(method, params) {
 function dispatchNativeStream(method, params) {
   if (method === 'item/agentMessage/delta') {
     streamedItems.set(String(params.itemId ?? ''), 0)
-    sessionUpdate({
-      sessionUpdate: 'agent_message_chunk',
-      messageId: String(params.itemId),
-      content: { type: 'text', text: String(params.delta ?? '') },
-    })
+    const update = replies.delta(String(params.itemId), String(params.delta ?? ''))
+    if (update) sessionUpdate(update)
     return true
   }
   if (method === 'item/reasoning/textDelta' || method === 'item/reasoning/summaryTextDelta') {
@@ -1750,12 +1744,9 @@ function completeNativeItem(params) {
   const item = params.item ?? {}
   if (item.type === 'contextCompaction') return compactionUpdate(item, 'completed')
   const streamed = streamedItems.has(String(item.id ?? ''))
-  if (item.type === 'agentMessage' && item.text && !streamed) {
-    sessionUpdate({
-      sessionUpdate: 'agent_message_chunk',
-      messageId: String(item.id),
-      content: { type: 'text', text: String(item.text) },
-    })
+  if (item.type === 'agentMessage') {
+    const update = replies.complete(String(item.id), streamed ? '' : String(item.text ?? ''), item.memoryCitation)
+    if (update) sessionUpdate(update)
   }
   if (item.type === 'reasoning' && !streamed) sendWholeReasoning(item, String(item.id ?? ''))
   const terminal = codexTerminalUpdate(item, item.id, true)
@@ -1782,6 +1773,7 @@ function startNativeTurn(params) {
 }
 /** @param {NativeTurnNotice} params */
 function completeNativeTurn(params) {
+  for (const update of replies.flush()) sessionUpdate(update)
   publishBackgroundCommands(params)
   settleCompactedInsertions(params)
   if (!activeCycle || activeCycle.turnId === String(params.turn?.id)) {

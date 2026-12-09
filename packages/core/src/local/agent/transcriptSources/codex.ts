@@ -1,3 +1,4 @@
+import { codexMemoryEntryCount, codexReplyDisplay } from '../../codex-memory-display'
 import { codexReasoningText } from '../../../shared/reasoningText.mjs'
 import {
   asRecord,
@@ -40,7 +41,7 @@ function codexContext(entry: Record<string, unknown>, record: CodexRecord): Cont
 // 对话在 response_item 的 payload 中，以 input_text / output_text 区分收发。
 
 export type CodexRecordItem =
-  | { kind: 'text'; role: 'user' | 'assistant'; text: string; id?: string }
+  | { kind: 'text'; role: 'user' | 'assistant'; text: string; id?: string; memoryCount?: number }
   | { kind: 'thinking'; text: string; id?: string }
   | { kind: 'tool_call'; id: string; name: string; input: unknown; namespace?: string }
   | { kind: 'tool_result'; callId: string; output: unknown; failed: boolean }
@@ -70,6 +71,7 @@ export interface CodexRecord {
    * them (the handoff summary a compaction writes).
    */
   completedOutput?: string
+  completedMemoryCount?: number
   /** The id of the person's message Codex completed as an item of its turn (`item_completed` `UserMessage`). */
   completedInput?: string
 }
@@ -130,7 +132,12 @@ function readMessageItem(payload: Record<string, unknown>): CodexRecordItem | nu
   const text = blockTexts(payload.content).join('\n')
   if (text.trim().length === 0) return null
   const id = nonEmptyString(payload.id)
-  return role === 'assistant' || isUserText(text) ? { kind: 'text', role, text, ...(id ? { id } : {}) } : null
+  if (role === 'assistant') {
+    const reply = codexReplyDisplay(text, payload.memory_citation)
+    return reply.text || reply.count ? { kind: 'text', role, text: reply.text,
+      ...(reply.count ? { memoryCount: reply.count } : {}), ...(id ? { id } : {}) } : null
+  }
+  return isUserText(text) ? { kind: 'text', role, text, ...(id ? { id } : {}) } : null
 }
 
 /** A response_item function or custom tool call; an MCP tool gets its `mcp__<server>__<tool>` title. */
@@ -252,7 +259,11 @@ function readCompletedItem(record: CodexRecord, payload: Record<string, unknown>
     record.item = { kind: 'subagent', id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }
   } else if (!id) return
   else if (type === 'ContextCompaction') record.item = { kind: 'compaction', id }
-  else if (type === 'AgentMessage' || type === 'Reasoning') record.completedOutput = id
+  else if (type === 'AgentMessage' || type === 'Reasoning') {
+    record.completedOutput = id
+    const count = type === 'AgentMessage' ? codexMemoryEntryCount(item.memory_citation) : undefined
+    if (count !== undefined) record.completedMemoryCount = count
+  }
   else if (type === 'UserMessage') record.completedInput = id
 }
 

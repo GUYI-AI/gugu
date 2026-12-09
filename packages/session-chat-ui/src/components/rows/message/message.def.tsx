@@ -8,6 +8,7 @@ import { rowTranslator } from '../readable-label';
 import { ConversationMessage, conversationMessageHeight, isConversationMessage } from './ConversationMessage';
 import { StreamContext, createStreamAnimation } from '@session-chat/components/contexts/StreamContext';
 import { BlockStackView } from '@session-chat/components/primitives/BlockStackView';
+import { MemoryReference, memoryReferenceHeight } from './MemoryReference';
 import { CopyButton } from '@session-chat/components/primitives/CopyButton';
 import { proseLinesHeight } from '@session-chat/components/rows/markdown/html/layout';
 import type { StackLayout } from '@session-chat/core/compose';
@@ -213,7 +214,7 @@ export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: Mes
   if (usesUserMessageMeasurement(item)) return measureUserMessage(item, ctx, baseVars);
 
   // assistant / thought
-  const footer = (isFinalReply(item, ctx) ? vars.footerH : 0) + inputSendStatusHeight(item);
+  const footer = (isFinalReply(item, ctx) ? vars.footerH : 0) + inputSendStatusHeight(item) + memoryReferenceHeight(item);
   if (blocks.length === 0) {
     return ctx.theme.fonts.body.lineHeight + footer;
   }
@@ -289,6 +290,7 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
       <StreamContext.Provider value={props.data.streaming ? streamAnimation : null}>
         <Show when={stack()}>{(s) => <BlockStackView node={s()} />}</Show>
       </StreamContext.Provider>
+      <MemoryReference item={props.data} />
       <Show when={props.data.publicationFailed}><InputSendStatus item={props.data} right={0} top={0} /></Show>
       <Show when={showFooter()}>
         <div class={footerRow} style={{ height: `${props.vars.footerH}px` }}>
@@ -405,7 +407,7 @@ export const messageUnitDef = defineUnit<ChatMessage, MessageVars>({
     }
     if (item.role === 'user' || item.sentAttachment || item.sentAttachments || item.ownerNotification?.files?.length) return estimateUserMessage(item, ctx, baseVars);
     const lines = Math.max(1, Math.ceil(item.text.length / 60));
-    const footer = (isFinalReply(item, ctx) ? vars.footerH : 0) + inputSendStatusHeight(item);
+    const footer = (isFinalReply(item, ctx) ? vars.footerH : 0) + inputSendStatusHeight(item) + memoryReferenceHeight(item);
     return proseLinesHeight(lines, ctx.theme) + footer;
   },
 

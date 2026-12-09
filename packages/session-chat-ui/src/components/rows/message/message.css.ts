@@ -50,3 +50,5 @@ export const footerRow = style({
 
 /** 「你回答了：X」那一行:一行、不换行,高度是常量(measure 只返回它),❌ 让它随宽度变高。 */
 export const questionAnswerRow = style({ display: 'flex', alignItems: 'center', overflow: 'hidden', whiteSpace: 'nowrap', color: vars.fgMuted });
+
+export const memoryReferenceRow = style({ display: 'flex', alignItems: 'center', height: 24, color: vars.fgMuted, fontFamily: vars.fontSans, fontSize: vars.typeChromeTinyFontSize });

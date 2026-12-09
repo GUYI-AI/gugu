@@ -1,3 +1,4 @@
+import { codexReplyDisplay, memoryCountMeta } from '@gugu/core/local/codex-memory-display';
 import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -53,6 +54,7 @@ type Ordinals = {
    * only the outputs Codex completed: one with no item (the handoff summary a `/compact` turn writes) is `held` until
    * its turn says what it is: a completed compaction takes it as its summary; anything else lets it out at the turn's end.
    */
+  memoryCounts?: Record<string, number>;
   outputItems: boolean; completed: string[]; held: Array<{ id: string; entry: RecordEntry }>;
   /**
    * @@@codex-user-item - The person's message last read, until Codex says its id for it: Codex records the prompt
@@ -74,7 +76,8 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // 12: outputs are held until Codex completes them as items (`@@@codex-output-items`).
     // 13: messages carry Codex's own item ids (`@@@codex-user-item`).
     // 14: a native image generation keeps its original slot and explicit terminal status.
-    resumeVersion: 14,
+    // 15: assistant display rows contain no native memory envelopes. Re-read pre-projection cursors.
+    resumeVersion: 15,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
     watch: (failed) => new CodexRecordEvents({ ...locator, roots: threadRoots(locator) }, failed),
     continuesElsewhere: true,
@@ -135,9 +138,13 @@ function decodeCodexLine(
   if (codex.turnStart || codex.end) {
     ordinals.held = [];
     ordinals.completed = [];
+    delete ordinals.memoryCounts;
     ordinals.failedImageCalls = [];
   }
   const item = codex.item;
+  if (item?.kind === 'text' && item.role === 'assistant' && item.id && ordinals.memoryCounts && Object.hasOwn(ordinals.memoryCounts, item.id)) {
+    item.memoryCount = ordinals.memoryCounts[item.id];
+  }
   if (item?.kind === 'image_generation' && item.status === 'failed') {
     ordinals.failedImageCalls = [...ordinals.failedImageCalls, item.id];
   }
@@ -154,10 +161,15 @@ function decodeCodexLine(
 function decodeCodexCompletion(codex: CodexRecord, key: string, ordinals: Ordinals): RecordEntry[] | null {
   if (codex.completedOutput) {
     ordinals.outputItems = true;
+    const count = codex.completedMemoryCount;
+    if (count !== undefined) ordinals.memoryCounts = { ...ordinals.memoryCounts, [codex.completedOutput]: count };
     const own = ordinals.held.filter((held) => held.id === codex.completedOutput);
     if (own.length > 0) {
       ordinals.held = ordinals.held.filter((held) => held.id !== codex.completedOutput);
-      return own.map((held) => held.entry);
+      return own.map(({ entry }) => {
+        if (count === undefined || !entry.event || entry.event.kind !== 'message') return entry;
+        return { ...entry, event: { ...entry.event, _meta: memoryCountMeta(count) } };
+      });
     }
     ordinals.completed = [...ordinals.completed, codex.completedOutput];
     return [];
@@ -279,7 +291,7 @@ function finalAnswer(record: Record<string, unknown>, children: Record<string, C
   if (!child || !Array.isArray(payload.content)) return null;
   const text = payload.content.map((part: unknown) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('');
   const reply = /^Message Type: FINAL_ANSWER\n[\s\S]*?\nPayload:\n([\s\S]*)$/.exec(text)?.[1];
-  return reply === undefined ? null : { child, text: reply };
+  return reply === undefined ? null : { child, text: codexReplyDisplay(reply).text };
 }
 
 function decode(record: CodexRecord, key: string, locator: SessionRecordLocator): RecordEntry | null {
@@ -449,7 +461,8 @@ async function findRollout(root: string, matches: (name: string) => boolean): Pr
 function toEvent(item: CodexRecordItem, messageId: string, locator: SessionRecordLocator): NormalizedEvent {
   switch (item.kind) {
     case 'text':
-      return item.text ? { kind: 'message', role: item.role, messageId, text: item.text } : { kind: 'ignored' };
+      return item.text || item.memoryCount ? { kind: 'message', role: item.role, messageId, text: item.text,
+        ...(item.memoryCount ? { _meta: memoryCountMeta(item.memoryCount) } : {}) } : { kind: 'ignored' };
     case 'thinking':
       return item.text ? { kind: 'thinking', messageId, text: item.text } : { kind: 'ignored' };
     case 'subagent':
