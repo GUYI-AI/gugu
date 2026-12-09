@@ -48,3 +48,30 @@ it('every HTTP answer of a main-process client, 200 or 500, goes to the renderer
   await client.from('agent_scheduled_tasks').select('id').then(() => undefined, () => undefined)
   expect(net.sent).toHaveLength(3)
 })
+
+it('the retired-assistant binding read is a main-process client like the rest: its answer goes to the renderer', async () => {
+  const { isRetiredAssistantAgent } = await import('../../../../apps/desktop/electron/sessionpage/retired-assistant')
+  net.next = 'answer'
+  await isRetiredAssistantAgent({ accessToken: 'token' }, 'agent-1').catch(() => undefined)
+  expect(net.sent).toEqual(['app:cloud-answered'])
+})
+
+// One way for the desktop's main process to make a cloud client (electron/supabase.ts): every answer is observed there.
+// The headless server (electron/server) has no renderer to tell.
+it('no main-process file builds a cloud client of its own outside the factory', async () => {
+  const { readdirSync, readFileSync, statSync } = await import('node:fs')
+  const { join, relative } = await import('node:path')
+  const root = new URL('../../../../apps/desktop/electron/', import.meta.url).pathname
+  const own: string[] = []
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name)
+      if (name === 'node_modules' || name === 'server') continue
+      if (statSync(path).isDirectory()) { walk(path); continue }
+      if (!/\.ts$/.test(name) || /\.test\.ts$/.test(name) || relative(root, path) === 'supabase.ts') continue
+      if (readFileSync(path, 'utf8').includes('createGuguSupabaseClient(')) own.push(relative(root, path))
+    }
+  }
+  walk(root)
+  expect(own).toEqual([])
+})
