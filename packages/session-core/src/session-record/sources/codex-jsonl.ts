@@ -142,9 +142,6 @@ function decodeCodexLine(
     ordinals.failedImageCalls = [];
   }
   const item = codex.item;
-  if (item?.kind === 'text' && item.role === 'assistant' && item.id && ordinals.memoryCounts && Object.hasOwn(ordinals.memoryCounts, item.id)) {
-    item.memoryCount = ordinals.memoryCounts[item.id];
-  }
   if (item?.kind === 'image_generation' && item.status === 'failed') {
     ordinals.failedImageCalls = [...ordinals.failedImageCalls, item.id];
   }
@@ -234,7 +231,13 @@ function codexChildEntries(
   } }, ...done];
 }
 
+function applyRecordedMemoryCount(item: CodexRecordItem | null, counts: Ordinals['memoryCounts']) {
+  if (item?.kind !== 'text' || item.role !== 'assistant' || !item.id || !counts) return;
+  if (Object.hasOwn(counts, item.id)) item.memoryCount = counts[item.id];
+}
+
 function decodeCodexItem(codex: CodexRecord, key: string, ordinals: Ordinals, released: RecordEntry[], locator: SessionRecordLocator): RecordEntry[] {
+  applyRecordedMemoryCount(codex.item, ordinals.memoryCounts);
   const entry = decode(codex, key, locator);
   const event = entry?.event;
   const output = codex.item?.kind === 'thinking' || (codex.item?.kind === 'text' && codex.item.role === 'assistant') ? codex.item : null;

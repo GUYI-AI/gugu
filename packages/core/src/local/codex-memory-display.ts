@@ -4,6 +4,7 @@
 const TAG = '<oai-mem-citation';
 const CLOSE = '</oai-mem-citation>';
 const MAX_BODY = 64 * 1024;
+type ReadStep = { end: number; text: string };
 
 export function codexMemoryEntryCount(citation: unknown): number | undefined {
   const entries = (citation as { entries?: unknown } | null)?.entries;
@@ -48,68 +49,95 @@ export class CodexReplyDisplay {
     let out = '';
     for (let at = 0; at < input.length;) {
       const c = input[at]!;
-      if (c === '<') {
-        const rest = input.slice(at);
-        if (!final && ((rest.length <= TAG.length && TAG.startsWith(rest)) || (rest.length < CLOSE.length && CLOSE.startsWith(rest)))) {
-          this.carry = rest; break;
-        }
-        if (rest.startsWith(TAG) && (rest.length === TAG.length || /[\s/>]/.test(rest[TAG.length]!))) {
-          if (!this.depth) this.literal = !!(this.fence || this.inline);
-          else this.literal = false;
-          this.depth++;
-          at += TAG.length;
-          continue;
-        }
-        if (rest.startsWith(CLOSE)) {
-          if (this.depth && --this.depth === 0) {
-            if (this.body !== null) {
-              // Preserve literal syntax examples, not arbitrary private content wrapped in a Markdown fence.
-              if (this.literal && /^>\s*(?:example|…|\.\.\.)?\s*$/.test(this.body)) out += TAG + this.body + CLOSE;
-              else this.count += countEntries(this.body);
-            }
-            this.body = '';
-          } else if (!this.depth && (this.fence || this.inline)) out += CLOSE;
-          at += CLOSE.length;
-          continue;
-        }
-        if (final && rest.startsWith('<oai-') && TAG.startsWith(rest)) break;
+      const step = this.readTag(input, at, final)
+        ?? (this.depth ? this.readPrivate(input, at, final) : this.readMarkdown(input, at, final));
+      if (step) {
+        out += step.text;
+        at = step.end;
+      } else {
+        this.noteProse(c);
+        out += c;
+        at++;
       }
-      if (this.depth && this.literal && this.body === '>' && (c === '`' || c === '~')) {
-        out += TAG + '>';
-        this.depth = 0;
-        this.body = '';
-      }
-      if (this.depth) {
-        const next = this.literal && this.body === '' && c === '>' ? at + 1 : input.indexOf('<', at + 1);
-        const end = next < 0 ? input.length : next;
-        if (this.body !== null) this.body = this.body.length + end - at <= MAX_BODY ? this.body + input.slice(at, end) : null;
-        at = end;
-        continue;
-      }
-      if (c === '`' || c === '~') {
-        let end = at + 1;
-        while (input[end] === c) end++;
-        const run = input.slice(at, end);
-        if (end === input.length && !final) { this.carry = run; break; }
-        if (this.lineStart && run.length >= 3 && !this.inline) {
-          if (!this.fence) this.fence = run;
-          else if (this.fence[0] === c && run.length >= this.fence.length) this.fence = '';
-        } else if (!this.fence && c === '`') {
-          if (!this.inline) this.inline = run;
-          else if (this.inline === run) this.inline = '';
-        }
-        this.lineStart = false;
-        out += run;
-        at = end;
-        continue;
-      }
-      if (c === '\n') { this.lineStart = true; this.indent = 0; this.inline = ''; }
-      else if (this.lineStart && c === ' ') this.lineStart = ++this.indent <= 3;
-      else this.lineStart = false;
-      out += c;
-      at++;
     }
     return out;
+  }
+
+  private defer(text: string, end: number): ReadStep {
+    this.carry = text;
+    return { text: '', end };
+  }
+
+  private readTag(input: string, at: number, final: boolean): ReadStep | undefined {
+    if (input[at] !== '<') return;
+    const rest = input.slice(at);
+    if (!final && (TAG.startsWith(rest) || (rest.length < CLOSE.length && CLOSE.startsWith(rest)))) {
+      return this.defer(rest, input.length);
+    }
+    if (rest.startsWith(TAG) && (rest.length === TAG.length || /[\s/>]/.test(rest[TAG.length]!))) {
+      this.literal = this.depth === 0 && !!(this.fence || this.inline);
+      this.depth++;
+      return { end: at + TAG.length, text: '' };
+    }
+    if (rest.startsWith(CLOSE)) return { end: at + CLOSE.length, text: this.closeTag() };
+    if (final && rest.startsWith('<oai-') && TAG.startsWith(rest)) return { end: input.length, text: '' };
+  }
+
+  private closeTag(): string {
+    if (this.depth === 0) return this.fence || this.inline ? CLOSE : '';
+    if (--this.depth !== 0) return '';
+    const body = this.body;
+    this.body = '';
+    if (body === null) return '';
+    // Preserve literal syntax examples, not arbitrary private content wrapped in a Markdown fence.
+    if (this.literal && /^>\s*(?:example|…|\.\.\.)?\s*$/.test(body)) return TAG + body + CLOSE;
+    this.count += countEntries(body);
+    return '';
+  }
+
+  private readPrivate(input: string, at: number, final: boolean): ReadStep {
+    const c = input[at]!;
+    if (this.literal && this.body === '>' && (c === '`' || c === '~')) {
+      this.depth = 0;
+      this.body = '';
+      const marker = this.readMarker(input, at, final);
+      return { end: marker.end, text: TAG + '>' + marker.text };
+    }
+    return this.readBody(input, at);
+  }
+
+  private readMarkdown(input: string, at: number, final: boolean): ReadStep | undefined {
+    return input[at] === '`' || input[at] === '~' ? this.readMarker(input, at, final) : undefined;
+  }
+
+  private readBody(input: string, at: number): ReadStep {
+    const next = this.literal && this.body === '' && input[at] === '>' ? at + 1 : input.indexOf('<', at + 1);
+    const end = next < 0 ? input.length : next;
+    if (this.body !== null) this.body = this.body.length + end - at <= MAX_BODY ? this.body + input.slice(at, end) : null;
+    return { end, text: '' };
+  }
+
+  private readMarker(input: string, at: number, final: boolean): ReadStep {
+    const c = input[at]!;
+    let end = at + 1;
+    while (input[end] === c) end++;
+    const run = input.slice(at, end);
+    if (end === input.length && !final) return this.defer(run, end);
+    if (this.lineStart && run.length >= 3 && !this.inline) {
+      if (!this.fence) this.fence = run;
+      else if (this.fence[0] === c && run.length >= this.fence.length) this.fence = '';
+    } else if (!this.fence && c === '`') {
+      if (!this.inline) this.inline = run;
+      else if (this.inline === run) this.inline = '';
+    }
+    this.lineStart = false;
+    return { end, text: run };
+  }
+
+  private noteProse(c: string) {
+    if (c === '\n') { this.lineStart = true; this.indent = 0; this.inline = ''; }
+    else if (this.lineStart && c === ' ') this.lineStart = ++this.indent <= 3;
+    else this.lineStart = false;
   }
 
   finish(citation?: unknown) {

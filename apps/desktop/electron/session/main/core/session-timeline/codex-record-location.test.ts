@@ -141,7 +141,7 @@ it.each(['0172', '0173'])('snapshot reads a compressed reported rollout without 
     .toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成']);
 });
 
-it('keeps a version-14 resume point when the reported location names the same physical file', async () => {
+it('resumes without rereading when the reported location names the same physical file', async () => {
   const root = await mkdtemp(join(tmpdir(), 'codex-resume-location-'));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const bytes = await readFile(new URL('./__fixtures__/codex-0173-directory-mismatch.jsonl', import.meta.url), 'utf8');
@@ -157,7 +157,6 @@ it('keeps a version-14 resume point when the reported location names the same ph
   await first.start({ onEntries: () => {}, onReset: () => {} });
   const point = await first.resumePoint?.({ remainingBytes: 2 * 1024 * 1024 });
   expect(point).not.toBeNull();
-  expect(point).toMatchObject({ data: { root: { data: { version: 14 } } } });
   first.stop();
   const resumed = createSessionRecordSource(after.locator);
   cleanups.push(() => resumed.stop());
@@ -165,6 +164,44 @@ it('keeps a version-14 resume point when the reported location names the same ph
   await resumed.start({ onEntries: entries => reread.push(...entries), onReset: reason => resets.push(reason) }, point!);
   expect(reread).toEqual([]);
   expect(resets).toEqual([]);
+});
+
+it('rejects a pre-projection Codex checkpoint and rebuilds the reply without its private trailer', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'codex-resume-memory-display-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, 'rollout-2026-12-03T00-00-00-memory-display-test.jsonl');
+  const line = (type: string, payload: object) => JSON.stringify({ type, payload });
+  await writeFile(path, [
+    line('event_msg', { type: 'task_started' }),
+    line('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text',
+      text: 'Answer.<oai-mem-citation><citation_entries>example:1-2|note=[synthetic]</citation_entries></oai-mem-citation>',
+    }] }),
+    line('event_msg', { type: 'task_complete' }),
+  ].join('\n') + '\n');
+  const location = locateSessionRecord({ provider: 'codex', providerSessionId: 'memory-display-test',
+    recordPath: path, env: { CODEX_HOME: root }, homeDir: root });
+  if (!location.supported) throw new Error(location.reason);
+  const first = createSessionRecordSource(location.locator);
+  cleanups.push(() => first.stop());
+  await first.start({ onEntries: () => {}, onReset: () => {} });
+  const point = await first.resumePoint?.({ remainingBytes: 2 * 1024 * 1024 });
+  if (!point) throw new Error('missing Codex resume point');
+  first.stop();
+
+  // A v14 archive might contain the raw reply. Even on the same file/inode/offset,
+  // the reader must reset its consumer and replay, not append to that old projection.
+  const old = point.data as { nativeChildren: 2; root: { data: { version: number } } };
+  expect(old).toMatchObject({ nativeChildren: 2, root: { data: { version: expect.any(Number) } } });
+  old.root.data.version = 14;
+  const resumed = createSessionRecordSource(location.locator);
+  cleanups.push(() => resumed.stop());
+  const reread: unknown[] = [], resets: unknown[] = [];
+  await resumed.start({ onEntries: entries => reread.push(...entries), onReset: reason => resets.push(reason) }, point);
+  expect(resets).toEqual(['source_replaced']);
+  expect(reread).toContainEqual(expect.objectContaining({
+    event: expect.objectContaining({ kind: 'message', text: 'Answer.', _meta: { guguMemoryCitationCount: 1 } }),
+  }));
+  expect(JSON.stringify(reread)).not.toMatch(/synthetic|oai-mem-citation/);
 });
 
 it('reads a reported fork tail with its history_base prefix in a legacy store', async () => {
