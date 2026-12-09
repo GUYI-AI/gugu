@@ -220,22 +220,26 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const queryPrompts = useCallback(async (query: string) => promptSlashItems(prompts, overrides, translateSessionMessage('chat.prompts'), query.trim().toLowerCase()), [prompts, overrides])
   const Composer = props.conversation ? AgentConversationComposer : ChatComposer
   const resumeDraft = () => { if (!mobile) scheduleComposerFocus('caret-move', { target: () => inputRef.current }) }
+  async function sendPickerSticker(read: (signal: AbortSignal) => Promise<File>, signal: AbortSignal) {
+    if (liveScope.current !== scope || signal.aborted || !delivery || !props.onSendAttachments) return false
+    await props.beforeSend?.()
+    if (liveScope.current !== scope || signal.aborted) return false
+    const file = await read(signal)
+    if (liveScope.current !== scope || signal.aborted) return false
+    // Both sticker sources send the authorized bytes as a normal attachment, with a presentation marker.
+    await props.onSendAttachments([file], { toUserIds: delivery.toUserIds, isWhisper: delivery.isWhisper, replyToMessageId: quoteContent?.messageId, isSticker: true })
+    if (liveScope.current === scope) resumeDraft()
+    return true
+  }
   const expressionPicker = expressionsOpen && <Suspense fallback={<span role="status">{t('composerExpressions.loading')}</span>}>
     <ExpressionPicker key={scope} mobile={mobile} shelfUserId={shelfOwner} accountId={currentUserId} canStage={!!props.onSendAttachments}
       onClose={() => setExpressionScope(null)}
       onEmoji={emoji => editorApiRef.current?.insertText(emoji, 'selection')}
-      onSticker={async (id, signal) => {
-        if (liveScope.current !== scope || signal.aborted || !delivery || !shelfOwner || !props.onSendAttachments) return false
-        await props.beforeSend?.()
-        if (liveScope.current !== scope || signal.aborted) return false
+      onPackSticker={chatId && currentUserId ? sendPickerSticker : undefined}
+      onSticker={(id, signal) => !shelfOwner ? Promise.resolve(false) : sendPickerSticker(async current => {
         const { stageStickerFile } = await import('@/lib/stickers/stickerLibraryRepository')
-        const file = await stageStickerFile(shelfOwner, id, signal)
-        if (liveScope.current !== scope || signal.aborted) return false
-        // Publish the authorized bytes as a group attachment. Never share the personal library reference.
-        await props.onSendAttachments([file], { toUserIds: delivery.toUserIds, isWhisper: delivery.isWhisper, replyToMessageId: quoteContent?.messageId, isSticker: true })
-        if (liveScope.current === scope) resumeDraft()
-        return true
-      }} />
+        return stageStickerFile(shelfOwner, id, current)
+      }, signal)} />
   </Suspense>
   return <SessionUiTheme theme={theme}>
     <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
