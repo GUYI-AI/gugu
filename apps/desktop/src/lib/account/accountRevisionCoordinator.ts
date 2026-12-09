@@ -100,10 +100,12 @@ export function createAccountRevisionCoordinator(
   source: AccountRevisionSource,
   scheduling?: AccountRevisionScheduling,
 ): AccountRevisionCoordinator {
-  // A whole read replaced the replay: every consumer reads what it keeps again before it takes the next operations.
+  // A whole read that replaced a replay (`again`: a stretch of operations was skipped) has every consumer read what it
+  // keeps again before it takes the next operations. The account's first whole read skipped nothing: no consumer missed
+  // an operation it would have taken, and each read its own surfaces when it mounted.
   const resnapshot = async (signal: AbortSignal, again: boolean) => {
     await source.resnapshot(signal, again)
-    for (const registration of registrations) {
+    if (again) for (const registration of registrations) {
       registration.consumed.clear()
       registration.resyncPending = true
     }

@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   ACCOUNT_REVISION_CURSOR_KEY,
   createAccountRevisionRuntime,
@@ -313,4 +313,42 @@ it('with no cursor yet, the first drain catches up by the whole list once (not a
   await runtime.whenIdle()
   expect(resnapshot.mock.calls.map(([, again]) => again)).toEqual([false])
   expect(syncSince.mock.calls[0]?.[0]).toBe('5')
+})
+
+// Which whole reads have consumers read again: the ones that replaced a replay, never the account's first.
+describe('a consumer reads again after a whole read only when operations were skipped', () => {
+  const far = RESNAPSHOT_AFTER_ROWS + 1500
+  const cases: Array<{ name: string; cursor: string | null; skipped?: Record<string, string>; gap?: boolean; head: number; resyncs: number }> = [
+    { name: 'no cursor yet (the first whole read)', cursor: null, head: 7, resyncs: 0 },
+    { name: 'far behind the head', cursor: '0', head: far, resyncs: 1 },
+    { name: 'the server no longer holds the rows after the cursor', cursor: '0', gap: true, head: 10, resyncs: 1 },
+    { name: 'a skipped stretch too long to replay', cursor: String(far), skipped: { chat_changed: '1' }, head: far, resyncs: 1 },
+  ]
+  it.each(cases)('$name', async ({ cursor, skipped, gap, head, resyncs }) => {
+    const repository = await openImRepository('revision-runtime-user', { adapter: createMemoryLocalSyncDb() })
+    onTestFinished(() => repository.close())
+    await repository.transaction(tx => {
+      if (cursor !== null) tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: cursor })
+      if (skipped) tx.putSyncState('account-revision-skipped', skipped)
+    })
+    const pages = endlessPages(() => head, 'chat_changed', { chat_id: 'c' })
+    const syncSince = vi.fn(async (from: string, limit: number) => {
+      if (gap && from === '0') throw new Error('revision gap after 0, first available 4000')
+      return pages(from, limit)
+    })
+    const resnapshot = vi.fn(async () => {
+      await repository.transaction(tx => { tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: String(head) }); tx.putSyncState('account-revision-skipped', {}) })
+    })
+    const coordinator = createAccountRevisionCoordinator(repository.accountId, repository, { syncSince, head: async () => String(head), subscribeWake: () => () => {}, resnapshot })
+    onTestFinished(() => coordinator.stop())
+    const resync = vi.fn()
+    coordinator.subscribe('chat_changed', () => {}, resync)
+
+    coordinator.start()
+    await coordinator.whenIdle()
+    await coordinator.whenIdle()
+
+    expect(resnapshot).toHaveBeenCalledTimes(1)
+    expect(resync).toHaveBeenCalledTimes(resyncs)
+  })
 })
