@@ -107,6 +107,22 @@ const subscribeTo = (event: string) => (listener: () => void) => {
   window.addEventListener(event, listener)
   return () => window.removeEventListener(event, listener)
 }
+export const SIDEBAR_CONVERSATION_TYPES = ['group', 'agent', 'human'] as const
+export const SIDEBAR_MESSAGE_FILTERS = ['mentions', 'unread'] as const
+export type SidebarFilter = (typeof SIDEBAR_CONVERSATION_TYPES)[number] | (typeof SIDEBAR_MESSAGE_FILTERS)[number]
+const NO_FILTERS: readonly SidebarFilter[] = []
+const FILTERS_KEY = '__GUGU_SIDEBAR_SELECTED_FILTERS__'
+const FILTERS_EVENT = 'gugu:sidebar-filters'
+const readFilters = () => read<readonly SidebarFilter[]>(FILTERS_KEY) ?? NO_FILTERS
+const subscribeFilters = subscribeTo(FILTERS_EVENT)
+export const useSidebarFilters = () => useSyncExternalStore(subscribeFilters, readFilters, () => NO_FILTERS)
+
+export function toggleSidebarFilter(filter: SidebarFilter) {
+  const current = readFilters()
+  const selected = current.includes(filter) ? current.filter(value => value !== filter) : [...current, filter]
+  write(FILTERS_KEY, FILTERS_EVENT, selected)
+}
+
 const subscribeSignals = subscribeTo(SIGNALS_EVENT)
 const subscribeView = subscribeTo(VIEW_EVENT)
 const subscribeNotifications = subscribeTo(NOTIFICATIONS_EVENT)
@@ -251,15 +267,19 @@ export function openOneListNeighbour(): boolean {
 export type OneListEndRow = { readonly id: string; readonly lit: () => boolean; readonly open: () => void }
 type OneListEnds = { readonly head: readonly OneListEndRow[]; readonly tail: readonly OneListEndRow[] }
 const ONE_LIST_ENDS_KEY = '__GUGU_SIDEBAR_ONE_LIST_ENDS__'
+const ONE_LIST_ENDS_EVENT = 'gugu:sidebar-one-list-ends'
 const NO_ENDS: OneListEnds = { head: [], tail: [] }
+const subscribeOneListEnds = subscribeTo(ONE_LIST_ENDS_EVENT)
 
 export function publishOneListEnds(ends: OneListEnds | null): void {
-  (window as unknown as Record<string, unknown>)[ONE_LIST_ENDS_KEY] = ends ?? undefined
+  write(ONE_LIST_ENDS_KEY, ONE_LIST_ENDS_EVENT, ends)
 }
 
 export function readOneListEnds(): OneListEnds {
   return read<OneListEnds>(ONE_LIST_ENDS_KEY) ?? NO_ENDS
 }
+
+export const useOneListEnds = () => useSyncExternalStore(subscribeOneListEnds, readOneListEnds, () => NO_ENDS)
 
 export type ShellChatDialog = 'create-group' | 'add-contact'
 export type ShellChatAction = ShellChatDialog | { kind: 'mark-read'; chatId: string }

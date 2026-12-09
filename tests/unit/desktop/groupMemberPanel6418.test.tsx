@@ -611,7 +611,7 @@ describe('source-group listen-mode authority boundaries', () => {
 
 const { useTopicScopedMemberProfile } = await import('../../../apps/desktop/src/hooks/useTopicScopedMemberProfile')
 const { followRendererSession, queryClient } = await import('../../../apps/desktop/src/lib/replica')
-const { openImRepository } = await import('../../../apps/desktop/src/lib/imRepository')
+const { openImRepository, provideImRepositoryOpener } = await import('../../../apps/desktop/src/lib/imRepository')
 const { createMemoryLocalSyncDb } = await import('../../../apps/desktop/src/lib/localSyncDb')
 const { ChatSettingsPanel } = await import('../../../apps/desktop/src/components/chat/ChatSettingsPanel')
 // #62 a topic is a main conversation: a card opened in it shows the topic's listen mode and writes to the topic; its Details
@@ -633,16 +633,19 @@ describe('a topic open as the main conversation', () => {
   const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
   let repository: Awaited<ReturnType<typeof openImRepository>>
   let unbindRosters = () => {}
+  let withdrawOpener = () => {}
   beforeEach(async () => {
     notifyManager.setScheduler((callback) => { callback() })
     followRendererSession('SIGNED_IN', 'owner-1')
     repository = await openImRepository('owner-1', { adapter: createMemoryLocalSyncDb() })
+    // The chat provider offers its opener to readers outside it (@@@one-opener).
+    withdrawOpener = provideImRepositoryOpener('owner-1', { open: async () => repository, now: () => repository })
     getSettings.mockResolvedValue({ id: 'topic-1', my_role: 'member', can_manage: false } as GroupChatSettings)
     const topic = topicCollab([agentItem('a1', { listen_mode: 'passive' })], [humanItem('owner-1', 'owner')])
     getGroupCollab.mockResolvedValue({ snapshot: topic, board: { scheduler: null, tasks: [], agentStates: [] } })
     unbindRosters = bindTestRosters('owner-1', (chatId) => rosterOf(chatId, topic))
   })
-  afterEach(() => { unbindRosters(); queryClient.clear(); repository.close() })
+  afterEach(() => { unbindRosters(); queryClient.clear(); withdrawOpener(); repository.close() })
 
   it('a card opened in a topic shows the topic\'s listen mode and writes it to the topic id', async () => {
     await harness.render(createNode(Probe, { mainTopicChatId: 'topic-1' }))

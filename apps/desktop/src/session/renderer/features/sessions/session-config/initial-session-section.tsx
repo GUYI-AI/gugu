@@ -1,5 +1,6 @@
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
+import { platformOptionId } from '@shared/platform-model-id';
 import { resolveInitialEffort } from '@shared/core/agents/create-efforts';
 import { rememberPickedEffort } from './last-live-effort';
 import { usePermissionMenu } from './use-permission-menu';
@@ -596,7 +597,7 @@ function useInitialSessionHarnessCatalog(
   const harnessCatalogState = harnessCatalog.state;
   const liveModelsCapability = harnessCatalogToModelsCapability(
     harnessCatalogState,
-    capabilities?.effort.kind === 'selectable' ? Object.keys(capabilities.effort.effortOptions) : []
+    capabilities?.effort?.kind === 'selectable' ? Object.keys(capabilities.effort.effortOptions) : []
   );
   // 不说 ACP 的 agent（amp / antigravity 等 15 家）永远拿不到活目录 —— 对它们，插件静态表
   // 就是原来那个唯一来源，照旧用。这不是「兜底」：那些 agent 从来没有第二个来源可退。
@@ -1285,11 +1286,13 @@ function useInitialSessionFastMode({
   // The default catalog's Fast option and thinking levels are facts about the model it was read on (`selected`): another
   // own model gets its own read, for Fast and for the levels the harness reports for it.
   const fastWanted = !unattended && agentOffersFastMode(capabilities);
-  const levelsWanted = harnessCatalogState.kind === 'ready' && harnessCatalogState.efforts.length > 0;
+  const levelsWanted = capabilities?.effort?.kind === 'model-catalog' || (harnessCatalogState.kind === 'ready' && harnessCatalogState.efforts.length > 0);
+  const routedTarget = capabilities?.effort?.kind === 'model-catalog'
+    ? (platformModel ? platformOptionId(platformModel) : selectedCustom ? model : null) : null;
   const targetCatalog = useTargetModelCatalog(
-    !selectedCustom && !platformModel && (fastWanted || levelsWanted) ? providerId : null,
+    routedTarget || (!selectedCustom && !platformModel && (fastWanted || levelsWanted)) ? providerId : null,
     sessionpageSurface,
-    harnessCatalogState.kind === 'ready' && harnessCatalogState.selected !== runtimeModel ? runtimeModel : null,
+    routedTarget ?? (harnessCatalogState.kind === 'ready' && harnessCatalogState.selected !== runtimeModel ? runtimeModel : null),
   );
   return {
     fastMode: unattended ? undefined : draftFastMode({ enabled: fastModeDraft, capabilities, modelId: model, platformModel, customSupported: customFastSupported, catalog: targetCatalog ?? harnessCatalogState }),
@@ -1327,8 +1330,8 @@ function initialSessionEffortOptions({
   // 活目录 → 插件声明 → 静态表三级合成,与手机新建页共用同一个 resolveCreateEfforts(shared),
   // ❌ 别在这里再展开一遍那三步 —— 两处各写一份就会漂。
   const effortsFor = (targetModel: string | null, targetPlatform: string | null) => resolveComposerTargetEfforts({
-    state: targetCatalog?.kind === 'ready' && targetModel && targetCatalog.selected === runtimeModelId(targetModel)
-      ? targetCatalog : harnessCatalogState,
+    state: (targetPlatform || customModelRefFromOption(targetModel)) && capabilities?.effort?.kind === 'model-catalog' ? targetCatalog ?? { kind: 'unknown' }
+      : targetCatalog?.kind === 'ready' && targetModel && targetCatalog.selected === runtimeModelId(targetModel) ? targetCatalog : harnessCatalogState,
     effortCapability: capabilities?.effort,
     staticModelsCapability,
     model: targetModel,

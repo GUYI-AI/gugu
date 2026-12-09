@@ -147,7 +147,7 @@ export const ModalRenderer = observer(function ModalRenderer() {
           )}
         >
           {/* @@@modal-surface: a modal this one asks for opens nested in it, above it. */}
-          <UiPortalContainerProvider zIndex="var(--z-modal)">
+          <UiPortalContainerProvider value={portalContainer} zIndex="var(--z-modal)">
             <ModalSurfaceProvider>
               {DisplayComponent && displayArgs ? <DisplayComponent key={lastRequestRef.current} {...displayArgs} /> : null}
             </ModalSurfaceProvider>

@@ -16,5 +16,5 @@ export function registerComposerModelCommand(trigger: HTMLButtonElement, open: (
     scopeId: 'session-sub',
     isActive: context => isCurrentComposerControl(trigger, context),
     getCommands: () => [{ id: 'session.switchModel', execute: open }],
-  });
+  }, trigger.ownerDocument);
 }

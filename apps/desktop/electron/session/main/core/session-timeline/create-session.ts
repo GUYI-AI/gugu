@@ -1,3 +1,4 @@
+import { platformModelIdFromOption } from '@shared/platform-model-id';
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
 import { customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { createFailureLogFields } from './create-failure-log-fields';
@@ -306,10 +307,14 @@ export async function createModels(
     const view = await resolveSessionView(agent, request.sessionView);
     if (!view.ok) return fail('session_view_rejected', view.message);
     const { listLocalModels, probeHarnessCatalogState } = await import('@main/core/agents/session-discovery');
+    const requestedModel = request.model?.trim() || null;
+    const platformId = requestedModel && platformModelIdFromOption(requestedModel);
+    const customRef = customModelRefFromOption(requestedModel);
+    const useRoutedCatalog = agent.capabilities?.effort?.kind === 'model-catalog' && Boolean(platformId || customRef);
     const [catalog, state] = await Promise.all([
       listLocalModels(request.harness, { transport: sessionRuntimeOfView(view.view) }),
       probeHarnessCatalogState(request.harness, sessionRuntimeOfView(view.view),
-        request.model?.trim() && !request.model.trim().startsWith('platform:') && !customModelRefFromOption(request.model) ? runtimeModelId(request.model.trim()) : undefined),
+        useRoutedCatalog ? requestedModel ?? undefined : !platformId && !customRef ? runtimeModelId(requestedModel) : undefined),
     ]);
     // 默认模型在这台机器上有没有凭据(#6264):远端创建框据此决定默认挪不挪到平台模型,与桌面同一个读数。
     const [selectedCredential, harnessAuth] = await Promise.all([
@@ -318,9 +323,7 @@ export async function createModels(
     ]);
     // 推理档与桌面 composer 同一个 resolver:活目录 → 插件声明 → 按模型查静态表;平台模型再与该模型
     // 在目录里认的档取交集(#6447)。
-    const requestedModel = request.model?.trim() || null;
-    const platformModel = !!requestedModel && requestedModel.startsWith('platform:');
-    const customRef = customModelRefFromOption(requestedModel);
+    const platformModel = !!platformId;
     const customRecords = await (await import('@main/core/agents/custom-models')).listCustomModels();
     const reviewConnection = customRef ? customRecords.find(record => record.id === customRef.connectionId) : undefined;
     // Claude on a gateway (a Gugu model or a connection): the host's reviewer decides, the one the session launches with.
@@ -343,7 +346,7 @@ export async function createModels(
       state,
       effortCapability: agent.capabilities?.effort,
       staticModelsCapability: agent.capabilities?.models,
-      model: platformModel ? null : (runtimeModelId(requestedModel) ?? catalog.selected),
+      model: useRoutedCatalog ? requestedModel : (runtimeModelId(requestedModel) ?? catalog.selected),
       platformModel: customEfforts ? { reasoningEfforts: customEfforts } : platformEffortFacts(
         platformModel ? requestedModel : null,
         catalog.models.map((m) => ({ id: m.id, reasoningEfforts: m.reasoning_efforts ?? null })),

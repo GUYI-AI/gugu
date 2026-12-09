@@ -15,6 +15,8 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
 import { useSessionViewContext, useWorkspaceSurface, useWorkspaceViewModel } from '@renderer/features/sessions/session-view-context';
 import { events, rpc } from '@renderer/lib/ipc';
+import { commandRegistry } from '@renderer/lib/commands/registry';
+import { useCommandDocument } from '@renderer/lib/commands/use-command-provider';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import {
@@ -22,7 +24,7 @@ import {
   normalizeBrowserUrl,
   normalizeBrowserZoomFactor,
 } from '@shared/browser';
-import { tabNavigationShortcutChannel } from '@shared/events/appEvents';
+import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
 import { browserFocusedChannel } from '@shared/events/browserEvents';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
@@ -315,6 +317,14 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
       if (focusedId === sessionBrowserId) onFocusedRef.current?.();
     });
   }, [sessionBrowserId]);
+
+  const commandDocument = useCommandDocument();
+  useEffect(() => {
+    if (!visible || !sessionBrowserId) return;
+    return events.on(browserAppShortcutChannel, ({ source, commandId }) => {
+      if (source.browserId === sessionBrowserId) commandRegistry.dispatch(commandId, undefined, commandDocument);
+    });
+  }, [commandDocument, sessionBrowserId, visible]);
 
   useEffect(() => {
     if (!visible || !sessionBrowserId || !onNavigateTab) return;

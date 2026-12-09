@@ -150,13 +150,23 @@ test('a lost admission ACK retains custody after permission revocation and a dup
   await assert.rejects(api('sessionTimeline.sessionSend', [{ ...input, clientRequestId: randomUUID() }], randomUUID()), { admission: 'rejected' })
 })
 
-test('unsupported steering is rejected before admission instead of becoming an ordinary queued task', async () => {
-  const store = { state: { jobs: {} } }, agent = { sessionId: randomUUID(), agentUserId: randomUUID() }
+test('an insert is admitted and stops the running turn, so it goes next: the phone agent takes nothing mid-reply', async () => {
+  const agent = { sessionId: randomUUID(), agentUserId: randomUUID() }
+  const store = { state: { jobs: { running: { id: 'running', agentUserId: agent.agentUserId, status: 'running', createdAt: new Date(0).toISOString() } } }, save: async () => {} }
   let admissions = 0
-  const api = createPhoneTaskApi({ ownerId: randomUUID(), store, findSession: () => agent, verifyAgent: async () => {}, admit: async () => { admissions++ } })
-  await assert.rejects(api('sessionTimeline.sessionSend', [{ conversationId: agent.sessionId, text: 'steer now', steerIfBusy: true, clientRequestId: randomUUID() }], randomUUID()), error => error.code === 'unsupported')
-  assert.equal(admissions, 0)
-  assert.deepEqual(store.state.jobs, {})
+  const interrupted = []
+  const api = createPhoneTaskApi({ ownerId: randomUUID(), store, findSession: () => agent, verifyAgent: async () => {},
+    admit: async input => { admissions++; store.state.jobs[input.id] = { ...input, status: 'queued', createdAt: new Date(1).toISOString() } },
+    interrupt: async target => { interrupted.push(target) }, publish: () => {} })
+  const input = { conversationId: agent.sessionId, text: 'steer now', steerIfBusy: true, clientRequestId: randomUUID() }
+  const result = await api('sessionTimeline.sessionSend', [input], randomUUID())
+  assert.equal(result.value.accepted, true)
+  assert.equal(admissions, 1)
+  assert.deepEqual(interrupted, [agent])
+  assert.equal(store.state.jobs[result.value.messageId].status, 'queued')
+  // A retry of the same input confirms custody and stops nothing more.
+  assert.deepEqual(await api('sessionTimeline.sessionSend', [input], randomUUID()), result)
+  assert.deepEqual(interrupted, [agent])
 })
 
 test('changes the model while a job is queued and returns the persisted selection', async () => {

@@ -129,21 +129,17 @@
 }
 
 /* @@@1238-titlebar-tokens — 无边框标题栏协调（#1238）。
-   macOS 原生交通灯需要比 60px rail 多一点横向呼吸；其他平台继续使用 60px rail。 */
+   折叠后的侧栏宽度与布局层 SIDEBAR_RAIL_PX 一致。 */
 :root {
   --titlebar-traffic-lights-width: 0px;
-  --sidebar-rail-width: 60px;
-  /* The sidebar's head band (sidebar-one-list-chrome): only where the window's controls sit at the sidebar's top. Windows'
-     and Linux's are in their own title bar row, so there it has nothing to hold. */
-  --sidebar-head-height: 0px;
+  --sidebar-rail-width: 68px;
+  --sidebar-head-height: calc(var(--block-toggle-top) + 28px);
 }
 :root[data-platform='mac'] {
-  --titlebar-traffic-lights-width: 60px;
-  --sidebar-rail-width: 68px;
-  /* Just the traffic lights: their top 14 (TRAFFIC_LIGHT_POSITION.y, window-chrome-native.ts) + 14 tall + 4 below, less the
-     5 the band starts down (--desktop-surface-inset). The fold row (search field open, the fold button on the rail) sits
-     right under them, ❌ under an empty strip (owner 11-24: the 40px band had nothing left in it). */
-  --sidebar-head-height: 27px;
+  /* The main window draws the native buttons with its right edge around 65pt. */
+  --titlebar-traffic-lights-width: 65px;
+  /* Expanded traffic lights end around 29pt. The 5px surface inset places the action row at 37px. */
+  --sidebar-head-height: 32px;
 }
 
 /* 最左侧列表头位于 rail 右边，仅为超出 rail 的交通灯宽度预留空间。 */
@@ -416,6 +412,7 @@
   --z-raised: 1;           /* 内容浮起：sticky 段头、卡片压住装饰层 */
   --z-float: 10;           /* 面板内抽屉/角标/覆盖面（backdrop 与内容同层，DOM 序定上下） */
   --z-overlay-local: 50;   /* 面板内浮层：emoji picker、斜杠命令、@ 提及 */
+  --z-sidebar-resize: 60;  /* Keeps the resize target above the sidebar content. */
   /* Workspace surfaces share a stacking context; only the fullscreen guest rises above its opaque pane. */
   --z-pane-resident: 10;
   /* Host controls drawn over a resident App page's corner (#1925: the collapse control beside a conversation). */

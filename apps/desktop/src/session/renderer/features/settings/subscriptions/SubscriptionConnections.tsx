@@ -684,7 +684,8 @@ function ConnectionOption({
   const detailsError = refreshFailure(reading)
   // 不切过去也看得到这个号还剩多少(10-30 owner):按连接读，与「订阅」行同一把键、同一份读数。
   // 没登录的号没有额度可读;API key 的余量只在厂商后台。
-  const usage = useSubscriptionUsage(machine, agent.id, connection.id, details?.status.kind === 'authenticated')
+  const usage = useSubscriptionUsage(machine, agent.id, connection.id, details?.status.kind === 'authenticated',
+    details?.status.kind === 'authenticated' ? details.status.account : undefined)
   const windows = usage.state === 'value' && usage.value.kind === 'windows' ? usage.value.windows : null
   const quota = windows ? remainingLine(windows, translate) : null
   const nearlyUsed = !!windows && windows.some((window) => window.usedPercent >= NEARLY_USED_PERCENT)

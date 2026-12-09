@@ -84,15 +84,20 @@ export function AppKeyboardShortcuts() {
   useCommandProvider({
     scopeId: 'app',
     getCommands: () => [
-      { id: 'app.focusNextPane', execute: () => cyclePane(1) },
-      { id: 'app.focusPreviousPane', execute: () => cyclePane(-1) },
       { id: 'app.quickSwitcher', execute: () => openPalette('') },
       { id: 'app.commandPalette', execute: () => openPalette('> ') },
       { id: 'app.searchPanel', execute: () => showGlobalSearch({}) },
       { id: 'app.globalSearch', execute: () => searchFromShortcut(taskOnScreen(currentSessionId)) },
+    ],
+  });
+  useCommandProvider({
+    scopeId: 'app',
+    getCommands: () => [
+      { id: 'app.focusNextPane', execute: () => cyclePane(1) },
+      { id: 'app.focusPreviousPane', execute: () => cyclePane(-1) },
       { id: 'app.toggleLeftSidebar', execute: toggleLeft },
       { id: 'app.zenMode', execute: () => toggleZenMode() },
     ],
-  });
+  }, 'window');
   return null;
 }

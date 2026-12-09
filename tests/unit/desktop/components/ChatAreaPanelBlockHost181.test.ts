@@ -9,7 +9,7 @@ import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaP
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition, unread } from '../../../support/testHarness'
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
-import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
+import { openImRepository, provideImRepositoryOpener, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { chatTabSlotKey, InChatSlot, installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { isFolderItem } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-panel-item'
@@ -58,6 +58,7 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
 
 let harness: ReturnType<typeof createReactHarness>
 let repository: AccountImRepository
+let withdrawOpener = () => {}
 let actions: HTMLElement
 let title: HTMLElement
 
@@ -69,6 +70,8 @@ beforeEach(async () => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
   harness = createReactHarness()
   repository = await openImRepository('user-1', { adapter: createMemoryLocalSyncDb() })
+  // The chat provider offers its opener to readers outside it (@@@one-opener).
+  withdrawOpener = provideImRepositoryOpener('user-1', { open: async () => repository, now: () => repository })
   getImRepositoryMock.mockReset()
   getImRepositoryMock.mockResolvedValue(repository)
   actions = document.body.appendChild(document.createElement('span'))
@@ -77,7 +80,7 @@ beforeEach(async () => {
 
 afterEach(() => { unbindRooms();
   vi.unstubAllGlobals()
-  repository.close()
+  withdrawOpener(); repository.close()
   harness.cleanup()
   actions.remove()
   title.remove()

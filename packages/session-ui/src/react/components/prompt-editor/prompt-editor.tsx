@@ -54,6 +54,7 @@ import type {
   PromptEditorProps,
   PromptEditorRef,
   RenderMentionIcon,
+  SubmitChord,
 } from './types';
 import * as styles from './prompt-editor.css';
 import { FileMark } from '../../../file-mark';
@@ -348,13 +349,13 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [notifyDocumentClear]);
 
   // Stable submit callback that reads the doc from the current editor.
-  const handleSubmitFromKeymap = useCallback(() => {
+  const handleSubmitFromKeymap = useCallback((chord: SubmitChord = 'enter') => {
     const ed = editorRef.current;
     if (!ed) return;
-    const text = serializeDoc(ed.state.doc);
     if (!onSubmitRef.current) return;
+    const text = serializeDoc(ed.state.doc);
     if (clearOnSubmitRef.current) clearDocument(ed);
-    onSubmitRef.current(text);
+    onSubmitRef.current(text, chord);
   }, [clearDocument]);
 
   const mentionExtension = useMemo(() => buildMentionExtension(

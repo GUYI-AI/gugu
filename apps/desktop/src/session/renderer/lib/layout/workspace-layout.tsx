@@ -39,6 +39,7 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
     workspaceRootRef,
     setWorkspaceWidth,
     setLeftWidth,
+    toggleLeft,
     dragLeftEdge,
     releaseLeftEdge,
   } = useWorkspaceLayoutContext();
@@ -76,15 +77,18 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
       <PanelSlot track={track} id="list" className="z-40" edge={
         <PanelResizeHandle
           ariaLabel={translate('session.resizeSidebar')}
+          isSidebar
+          hitWidth={16}
           anchor={`${edges}-list`}
           // #2548 the sidebar as one list draws no line on its edge: hovering it only shows the resize cursor.
-          className="hover:bg-transparent"
+          className="z-[var(--z-sidebar-resize)] hover:bg-transparent"
           // A drag starts from where the edge is now (the rail, or mid-animation).
           getSize={() => track.drawn('list')}
           minSize={SIDEBAR_MIN_WIDTH_PX}
           maxSize={maxSidebarWidth}
           onSize={(size) => setLeftWidth(size)}
           onSizeCommit={(size) => setLeftWidth(size, { persist: true })}
+          onToggle={toggleLeft}
           onDraggingChange={setIsResizing}
           // #2548 the whole sidebar follows the pointer (text fading with it) and snaps to the nearer state on release
           // (mock v18 拖边缘), ❌ the half-the-minimum threshold that collapsed it mid-drag.
@@ -112,6 +116,10 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
         {mainContent}
       </div>
       <PanelResizeDragGuard anchor={`${edges}-list`} />
+      {isResizing && (
+        // Keep the pointer in the renderer across native window-drag regions until release.
+        <div aria-hidden className="absolute inset-0 z-[var(--z-sidebar-resize)] cursor-col-resize [-webkit-app-region:no-drag]" />
+      )}
       {/* 左侧栏开关的控制器(快捷键、「消息」再点一下都走它);按钮本身 #2548 起在一张表侧栏的头一行。 */}
       <ShellSidebarToggle />
     </div>

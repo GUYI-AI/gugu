@@ -158,16 +158,12 @@ export const imSelectors = {
   syncState: (key: string) => (snapshot: ImRepositorySnapshot) => snapshot.sync_state.find((row) => row.key === key)?.value,
 }
 
-// The account's repository once the chat provider has opened it, for readers that live outside the provider (read
-// models). The provider still opens and closes it; this only hands out the one that is open.
-type OpenedSlot = {
-  promise: Promise<AccountImRepository>
-  resolve: (repository: AccountImRepository) => void
-  reject: (error: unknown) => void
-  repository: AccountImRepository | null
-  failed: boolean
-}
-const openedRepositories = new Map<string, OpenedSlot>()
+// @@@one-opener - readers outside the chat provider (read models) reach the account's repository through the provider's own
+// opener: it shares an open on its way and, after a failed open, opens again on the next call. Keyed by account: a reader
+// only ever gets its own account's repository, and waits while no provider has offered that account yet.
+type ImRepositoryOpener = { open: () => Promise<AccountImRepository>; now: () => AccountImRepository | null }
+const openers = new Map<string, ImRepositoryOpener>()
+const waitingForOpener = new Map<string, Set<() => void>>()
 const closedAccounts = new Set<string>()
 const openingAccounts = new Map<string, Set<Promise<void>>>()
 const accountDrains = new Map<string, Set<() => Promise<void>>>()
@@ -190,35 +186,31 @@ export async function eraseClosedImAccount(accountId: string, suppliedAdapter?: 
   finally { if (!suppliedAdapter) adapter.close() }
 }
 
-function openedSlot(accountId: string): OpenedSlot {
-  let slot = openedRepositories.get(accountId)
-  if (!slot) {
-    let resolve!: (repository: AccountImRepository) => void
-    let reject!: (error: unknown) => void
-    const promise = new Promise<AccountImRepository>((done, fail) => { resolve = done; reject = fail })
-    promise.catch(() => undefined) // a failed open is reported to whoever waits; nobody waiting is not an error
-    slot = { promise, resolve, reject, repository: null, failed: false }
-    openedRepositories.set(accountId, slot)
-  }
-  return slot
+/** The chat provider offers its opener for its account; the returned function withdraws it. */
+export function provideImRepositoryOpener(accountId: string, opener: ImRepositoryOpener): () => void {
+  openers.set(accountId, opener)
+  const waiting = waitingForOpener.get(accountId)
+  waitingForOpener.delete(accountId)
+  waiting?.forEach((wake) => wake())
+  return () => { if (openers.get(accountId) === opener) openers.delete(accountId) }
 }
 
 /** The account's repository if it is open now (for a first frame), else null: `openedImRepository` waits for it. */
 export function openImRepositoryNow(accountId: string): AccountImRepository | null {
-  return openedRepositories.get(accountId)?.repository ?? null
+  return openers.get(accountId)?.now() ?? null
 }
 
-/** The account's open repository; waits while the provider is still opening it, and fails if that open failed. */
-export function openedImRepository(accountId: string): Promise<AccountImRepository> {
-  return openedSlot(accountId).promise
-}
-
-function publishOpened(repository: AccountImRepository): void {
-  const previous = openedRepositories.get(repository.accountId)
-  if (previous?.repository || previous?.failed) openedRepositories.delete(repository.accountId)
-  const slot = openedSlot(repository.accountId)
-  slot.repository = repository
-  slot.resolve(repository)
+/** The account's open repository, through the provider's opener: a failed open fails this call, and the next call opens again. */
+export async function openedImRepository(accountId: string): Promise<AccountImRepository> {
+  for (;;) {
+    const opener = openers.get(accountId)
+    if (opener) return opener.open()
+    await new Promise<void>((resolve) => {
+      const waiting = waitingForOpener.get(accountId) ?? new Set<() => void>()
+      waiting.add(resolve)
+      waitingForOpener.set(accountId, waiting)
+    })
+  }
 }
 
 export async function openImRepository(
@@ -259,13 +251,9 @@ export async function openImRepository(
     options.loaded?.(repository)
     await options.initialize?.(repository)
     if (closedAccounts.has(accountId)) { repository.close(); throw new Error('Closed account repository cannot be opened') }
-    publishOpened(repository)
     return repository
   } catch (error) {
     if (options.adapter === undefined) adapter?.close()
-    // Readers waiting for this account's repository learn that it did not open (a later open replaces this answer).
-    const slot = openedSlot(accountId)
-    if (!slot.repository) { slot.failed = true; slot.reject(error) }
     throw error
   } finally { finishOpening(); openings.delete(opening); if (!openings.size) openingAccounts.delete(accountId) }
 }
@@ -350,7 +338,6 @@ function createAccountRepository(
       if (closed) return
       closed = true
       subscriptions.clear()
-      if (openedRepositories.get(accountId)?.repository === repository) openedRepositories.delete(accountId)
       void writeChain.finally(() => {
         const drains = accountDrains.get(accountId); drains?.delete(closeAndDrain)
         if (!drains?.size) accountDrains.delete(accountId)

@@ -276,7 +276,7 @@ final class GuguIOSTaskScheduler {
                             } else { rows[id]?.removeValue(forKey: "queueEdit") }
                         } else if kind == "delete" { rows[id]?["status"] = "cancelled" }
                         else {
-                            guard action["steers"] as? Bool != true, rows[id]?["queueEdit"] == nil else { throw Self.failure("queue_update_failed", "Finish queued editing before sending now") }
+                            guard rows[id]?["queueEdit"] == nil else { throw Self.failure("queue_update_failed", "Finish queued editing before sending now") }
                             ordered = [id] + ordered.filter { $0 != id }; interrupt = true
                             originalTarget = self.running?.sessionId == session ? self.running?.jobId : nil
                         }

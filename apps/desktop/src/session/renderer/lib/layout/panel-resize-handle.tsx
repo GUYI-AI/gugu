@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { cn } from '@renderer/utils/utils';
 
 /**
@@ -21,6 +21,7 @@ interface PanelResizeHandleProps {
   onSize: (size: number) => void;
   /** 松手:最终宽度,调用方负责持久化。拖不收起,拖到 minSize 就停住(收起有各自的钮,或 `follow`)。 */
   onSizeCommit: (size: number) => void;
+  onToggle?: () => void;
   onDraggingChange?: (dragging: boolean) => void;
   /**
    * #2548 a panel that collapses to a rail instead of away: no collapse threshold mid-drag. Every move hands over the raw
@@ -32,6 +33,8 @@ interface PanelResizeHandleProps {
   className?: string;
   /** The anchor name its drag guard is placed by (PanelResizeDragGuard). */
   anchor?: string;
+  hitWidth?: number;
+  isSidebar?: boolean;
 }
 
 /**
@@ -51,13 +54,17 @@ export function PanelResizeHandle({
   maxSize,
   onSize,
   onSizeCommit,
+  onToggle,
   onDraggingChange,
   follow,
   ariaLabel,
   className,
   anchor,
+  hitWidth = HIT_STRIP_PX,
+  isSidebar,
 }: PanelResizeHandleProps) {
-  const dragRef = useRef<{ pointerId: number; startX: number; startSize: number } | null>(null);
+  const activeDrag = useRef<AbortController | null>(null);
+  useEffect(() => () => activeDrag.current?.abort(), []);
 
   const clampSize = (size: number) => Math.max(minSize, Math.min(maxSize(), size));
 
@@ -67,17 +74,49 @@ export function PanelResizeHandle({
     return next;
   };
 
-  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
-    onDraggingChange?.(false);
-    if (follow) {
-      follow.onRelease();
-      return;
-    }
-    onSizeCommit(clampSize(drag.startSize + event.clientX - drag.startX));
+  const beginDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || activeDrag.current) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const host = handle.ownerDocument.defaultView;
+    if (!host) return;
+    const { pointerId, clientX: startX } = event;
+    const startSize = getSize();
+    let lastX = startX;
+    const controller = new AbortController();
+    activeDrag.current = controller;
+
+    const finish = (endX = lastX) => {
+      controller.abort();
+      activeDrag.current = null;
+      if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
+      onDraggingChange?.(false);
+      if (follow) follow.onRelease();
+      else onSizeCommit(clampSize(startSize + endX - startX));
+    };
+
+    // The window keeps receiving events over the workspace even if the moving handle loses pointer capture.
+    const options = { capture: true, signal: controller.signal };
+    host.addEventListener('pointermove', (move) => {
+      if (move.pointerId !== pointerId) return;
+      if ((move.buttons & 1) === 0) {
+        finish();
+        return;
+      }
+      lastX = move.clientX;
+      if (follow) follow.onMove(startSize + lastX - startX);
+      else applyDelta(lastX - startX, startSize);
+    }, options);
+    host.addEventListener('pointerup', (up) => {
+      if (up.pointerId === pointerId) finish(up.clientX);
+    }, options);
+    host.addEventListener('pointercancel', (cancel) => {
+      if (cancel.pointerId === pointerId) finish();
+    }, options);
+    host.addEventListener('blur', () => finish(), { signal: controller.signal });
+    // Synthetic events used by the renderer tests have no native pointer to capture.
+    if (event.isTrusted) handle.setPointerCapture?.(pointerId);
+    onDraggingChange?.(true);
   };
 
   return (
@@ -85,38 +124,24 @@ export function PanelResizeHandle({
       role="separator"
       aria-orientation="vertical"
       aria-label={ariaLabel}
+      aria-keyshortcuts={onToggle ? 'Enter' : undefined}
       tabIndex={0}
       data-panel-resize-handle=""
+      data-sidebar-resize-handle={isSidebar || undefined}
       className={cn(
         // 与面板同档 z-40,靠 DOM 序压过它:同档后挂载者在上。不抬的话骑在边界上的命中带
         // 有一半被面板盖住,能抓的只剩 2px。
-        'absolute inset-y-0 z-40 cursor-col-resize outline-none transition-colors hover:bg-border/60',
+        'absolute inset-y-0 z-40 touch-none cursor-col-resize outline-none transition-colors hover:bg-border/60',
         className
       )}
-      style={{ width: HIT_STRIP_PX, right: -HIT_STRIP_PX / 2, anchorName: anchor } as CSSProperties}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        dragRef.current = {
-          pointerId: event.pointerId,
-          startX: event.clientX,
-          startSize: getSize(),
-        };
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-        onDraggingChange?.(true);
-      }}
-      onPointerMove={(event) => {
-        const drag = dragRef.current;
-        if (!drag || drag.pointerId !== event.pointerId) return;
-        if (follow) {
-          follow.onMove(drag.startSize + event.clientX - drag.startX);
+      style={{ width: hitWidth, right: -hitWidth / 2, anchorName: anchor } as CSSProperties}
+      onPointerDown={beginDrag}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && onToggle) {
+          event.preventDefault();
+          if (!event.repeat) onToggle();
           return;
         }
-        applyDelta(event.clientX - drag.startX, drag.startSize);
-      }}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      onKeyDown={(event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
         const delta = event.key === 'ArrowRight' ? KEYBOARD_STEP_PX : -KEYBOARD_STEP_PX;
@@ -141,7 +166,7 @@ export function PanelResizeHandle({
  */
 export function PanelResizeDragGuard({ anchor }: { anchor: string }) {
   // The handle's own box (its anchor), wherever its slot's edge is drawn: one geometry, ❌ a second copy of the edge.
-  const style = { positionAnchor: anchor, left: 'anchor(left)', width: HIT_STRIP_PX } as CSSProperties;
+  const style = { positionAnchor: anchor, left: 'anchor(left)', width: 'anchor-size(width)' } as CSSProperties;
   return (
     <div
       aria-hidden

@@ -393,6 +393,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   useAccountStartBeat(userId, {
     getImRepository, getRevisionCoordinator, coordinatorRef: revisionCoordinatorRef, registrationsRef: revisionRegistrationsRef,
     paintLocal, loadChats, clearChats: list.clear, setChatsLoad,
+    repositoryRef: imRepositoryRef,
   })
 
   useEffect(() => {

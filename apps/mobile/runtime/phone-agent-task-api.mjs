@@ -29,7 +29,6 @@ const inputText = (input) => {
 export function createPhoneTaskApi({ ownerId, store, models, timelines, actions, findSession, verifyAgent, admit, publish, interrupt }) {
   const admitting = new Map()
   const send = async (input, requestId) => {
-    if (input.steerIfBusy) throw failure('unsupported', '手机任务当前不支持立即插话，请保留排队消息或取消后再发送')
     if (input.annotations !== undefined && !turnAnnotationSchema.array().safeParse(input.annotations).success) throw failure('invalid_args', '评论无效')
     const annotations = input.annotations ?? []
     if (typeof input.text !== 'string') throw failure('invalid_args', '请先填写任务内容')
@@ -51,6 +50,7 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
       if (pending.fingerprint !== fingerprint) throw new SessionInputAdmissionError('原消息尚在确认，不能更换内容', 'uncertain', 'invalid_args')
       return pending.result
     }
+    let fresh = false
     const result = (async () => {
       const existing = store.state.jobs[id]
       if (existing) {
@@ -63,12 +63,24 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
         const agent = findSession(sessionId)
         await verifyAgent(agent.agentUserId)
         // The person's words; the files sent with them are linked in them (`fileLinkLines`).
+        fresh = true
         await admit({ id, agentUserId: agent.agentUserId, clientMessageId: clientId, inputFingerprint: fingerprint, prompt: text.trim(), ...(annotations.length ? { annotations: structuredClone(annotations) } : {}), route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' } })
       }
       return { accepted: true, messageId: id, admission: 'accepted' }
     })()
     admitting.set(id, { fingerprint, result })
-    try { return await result } finally { admitting.delete(id) }
+    let admitted
+    try { admitted = await result } finally { admitting.delete(id) }
+    // An insert: the phone agent takes nothing mid-reply, so its running turn stops and this input goes next (send now on
+    // the waiting input it just became). It is already in custody, so a failed stop is logged, not reported as a failed send.
+    // Once, on its first admission: a retry of the same input confirms custody and stops nothing (as the iOS host).
+    if (fresh && input.steerIfBusy) await interruptForInsert(sessionId, id)
+    return admitted
+  }
+  const interruptForInsert = async (sessionId, id) => {
+    if (store.state.jobs[id]?.status !== 'queued') return
+    await changePhoneConversationQueue({ store, agent: findSession(sessionId), action: { kind: 'send-now', id }, interrupt, publish })
+      .catch(error => console.error('phone task: interrupt for an insert failed', error))
   }
   const options = async (agent) => {
     const catalog = await models.catalog()

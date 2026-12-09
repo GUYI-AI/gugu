@@ -66,7 +66,7 @@ interface Window {
     /** 重新向 main 问一次(宿主语言运行期变化时用)。 */
     readSystemLanguages?: () => readonly string[]
   }
-  // @@@822 frameless 自绘标题栏的窗口控制桥(Windows/Linux);Mac/web 下为 undefined。
+  // @@@822 frameless 桌面窗口控制桥，Web 下为 undefined。
   desktopWindow?: {
     minimize: () => void
     maximize: () => void
@@ -77,6 +77,7 @@ interface Window {
     isMaximizedSync: () => boolean
     /** Windows 标题栏菜单的编辑 / 缩放 / 全屏命令(清单见 electron/window-menu-commands.ts)。 */
     runMenuCommand?: (command: import('../shared/window-menu-commands').WindowMenuCommand) => void
+    setSidebarProgress?: (progress: number) => void
     getChromeLabels?: () => {
       minimize: string
       maximize: string
