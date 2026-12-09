@@ -9,6 +9,7 @@ import type { Session } from '@supabase/supabase-js'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { publishRendererSession } from '@/lib/sessionPublication'
+import { rendererLogger } from '@/lib/log'
 import '@/lib/replica'
 import '@/i18n/registerMessagingCatalog'
 import '@renderer/index.css'
@@ -119,7 +120,7 @@ it('measures open-to-painted and first-page scroll for a synthetic 500-sticker s
       // The actual trigger owns dismiss and focus; let Base UI finish unmounting before the next warm run.
       trigger.click(); await until(() => !document.querySelector('[data-library-card]'))
     }
-    console.info('STICKER_PROFILE ' + JSON.stringify({ count: rows.length, cold: metrics[0], warm: metrics.slice(1), originals, ua: navigator.userAgent }))
+    rendererLogger('sticker-profile').info({ count: rows.length, cold: metrics[0], warm: metrics.slice(1), originals, ua: navigator.userAgent }, 'Sticker panel profile')
     expect(originals).toBe(0)
   } finally { root.unmount(); host.remove(); publishRendererSession('SIGNED_OUT', null) }
 }, 90000)
