@@ -84,7 +84,6 @@ import { notifyCommittedTurn } from '@renderer/lib/session-output-observers';
 import { containsUserPrompt, describeFailureCause, failedTurnId, lifeFailureError, pendingPersistentFork, queuedPromptTurn } from './acp-chat-store-helpers';
 import * as editRevert from './acp-chat-store-edit';
 import * as historyWindow from './acp-chat-store-history';
-import { seekOlderHistory } from './seek-older-history';
 import * as queue from './acp-chat-store-queue';
 import * as settings from './acp-chat-store-settings';
 
@@ -2219,10 +2218,13 @@ export class AcpChatStore {
     if (mode.kind === 'anchor') {
       const holds = (turns: readonly TranscriptTurn[]) => turns.some(turn => turn.items.some(item => mode.itemId === item.id || mode.itemId.startsWith(`${item.id}:`)));
       const current = () => !this._disposed && generation === this._historyGeneration && this.chatState.scroll.get() === mode;
-      if (!holds(history.state.turns)) {
-        const found = await seekOlderHistory(() => current() && history.hasOlder, () => history.older(), holds);
-        if (!found && current() && !holds(history.state.turns)) this.chatState.scroll.set({ kind: 'tail' });
+      let found = holds(history.state.turns);
+      for (let pages = 0; !found && pages < 3 && current() && history.hasOlder; pages++) {
+        const page = await history.older();
+        found = holds(page);
+        if (!page.length) break;
       }
+      if (!found && current() && !holds(history.state.turns)) this.chatState.scroll.set({ kind: 'tail' });
     }
     if (this._disposed || generation !== this._historyGeneration) return;
     this._historyDrawn = true;

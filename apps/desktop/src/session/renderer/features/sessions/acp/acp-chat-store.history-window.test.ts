@@ -133,8 +133,12 @@ describe('what the list reads off the store', () => {
       expect(turns).toHaveLength(350);
       expect(store.chatState.scroll.get()).toEqual(present ? anchor : { kind: 'tail' });
       expect(store.canLoadOlderHistory).toBe(true);
-      await store.loadOlderHistory();
-      expect(older).toHaveBeenCalledTimes(4);
+      // Each subsequent manual request reads the next page all the way to the first turn.
+      for (let pages = 0; pages < 18; pages++) expect(await store.loadOlderHistory()).toHaveLength(100);
+      expect(older).toHaveBeenCalledTimes(21);
+      expect(turns[0]?.id).toBe('older-0');
+      expect(turns).toHaveLength(2150);
+      expect(store.canLoadOlderHistory).toBe(false);
     } finally { store.dispose(); }
   });
 

@@ -42,7 +42,7 @@ import type {
   TimelineTurnStore,
   TurnPatch
 } from './contract';
-import { READ_TO_TURNS, TIMELINE_SEGMENT_TURNS, TIMELINE_SUBAGENT_STEPS, TIMELINE_SUBAGENT_TEXT } from './contract';
+import { TIMELINE_SEGMENT_TURNS, TIMELINE_SUBAGENT_STEPS, TIMELINE_SUBAGENT_TEXT } from './contract';
 
 type PublishedSubagent = {
   source: readonly ToolNode[];
@@ -1668,6 +1668,9 @@ const RESIDENT_TURNS = 64;
 const HOLD_TURNS = 256;
 /** Stored turns read beside the ones asked for (`storedTurns`): a joined turn or a journal end across the cut. */
 const EDGE_TURNS = 8;
+/** How many turns one read back to a turn gathers before it answers with what it has (`getOlder`'s `until`). */
+const READ_TO_TURNS = 1024;
+
 /** How many of `sorted` (ascending) are below `value`. */
 function countBelow(sorted: readonly number[], value: number): number {
   let low = 0;
