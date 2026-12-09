@@ -429,15 +429,16 @@ export function restWriteError(what, status, body) {
  * 发送者自己没权限仍是 RLS 的 42501,不会走到这里。把这种拒绝还原成给 agent 看得懂的一句,其余原样抛。
  */
 async function recipientRefusal(error, chatId, deps) {
-  // 附件走 attachments 函数:同一个拒绝变成 HTTP 400 { error: 'recipient_not_member', details } (gugu-supabase#242),
-  // 悄悄话的变成 400 invalid、原文照带。
+  // The direct DB refusal has GW001 and the recipient in DETAIL. Attachments exposes the
+  // same information through its existing recipient_not_member response.
   const viaAttachments = error instanceof AttachmentsError
-  // 悄悄话的收件人由 chat.enforce_whisper_rule 判,仍是 23514「A whisper goes to a member of this chat: <id> is not a member of <chat>」。
-  const whisper = error?.code === '23514' || (viaAttachments && error.code === 'invalid')
-    ? /A whisper goes to a member of this chat: (\S+) is not a member of/.exec(error.message) : null
-  const notMember = error?.hint === 'recipient_not_member' || (viaAttachments && error.code === 'recipient_not_member')
-  if (!notMember && !whisper) return error
-  const ids = whisper ? [whisper[1]] : String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
+  const notMember = error?.code === 'GW001' || error?.hint === 'recipient_not_member'
+    || (viaAttachments && error.code === 'recipient_not_member')
+  // Mixed-version servers still send the precise old membership message for whispers.
+  const oldWhisper = !notMember && (error?.code === '23514' || (viaAttachments && error.code === 'invalid'))
+    ? /^A whisper goes to a member of this chat: (\S+) is not a member of \S+$/.exec(error.message) : null
+  if (!notMember && !oldWhisper) return error
+  const ids = oldWhisper ? [oldWhisper[1]] : String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
   return new Error(`Recipients are not members of chat ${chatId}: ${ids.join(', ')}. ${await addressableMembers(chatId, deps)}`)
 }
 /** Who a refused send can go to instead, so the agent corrects the address from the refusal itself rather than guessing. */

@@ -255,13 +255,13 @@ describe('to a member of a chat: a whisper in the person\'s name, from this App 
     expect(rpcs).toEqual([]);
   });
 
-  // 摩擦单 F78(S22):移出群的 agent 是 not-found(App 把它从关注者里清掉),不是 denied。谁收得到由库判(gugu-supabase #84 的
-  // 悄悄话规则,check_violation):App 这边不再先查一遍成员,库的报错照原样映射。
-  it('F78: whoever the database refuses is not-found, in the database\'s words', async () => {
-    const LEFT = '88888888-8888-4888-8888-888888888888';
-    const refusal = `A whisper goes to a member of this chat: ${LEFT} is not a member of ${GROUP}`;
-    rpcError = { code: '23514', message: refusal };
-    await expect(send('dinner-vote', { to: `user:${LEFT}`, text: 'your move' })).rejects.toMatchObject({ code: 'not-found', message: refusal });
+  it.each([
+    ['GW001', 'membership refusal independent of message text', 'not-found'],
+    ['23514', `A whisper goes to a member of this chat: ${AGENT} is not a member of ${GROUP}`, 'not-found'],
+    ['23514', 'new row violates unrelated check constraint', 'failed'],
+  ])('F78: maps only a membership refusal (%s) to not-found', async (code, message, expected) => {
+    rpcError = { code, message };
+    await expect(send('dinner-vote', { to: `user:${AGENT}`, text: 'your move' })).rejects.toMatchObject({ code: expected, message });
   });
 
   // 摩擦单 F79(统筹 07:49):群里的人一样收得到,仍是悄悄话、标明来自这个 App。
