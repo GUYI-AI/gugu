@@ -4380,6 +4380,9 @@ function watchPresence(current) {
 function showDoc(entry) {
   reveal()
   document.body.classList.remove('gone', 'json-dirty', 'binary')
+  const badge = $('doc-status')
+  badge.textContent = ''
+  delete badge.dataset.status
   $('doc-sync').textContent = ''
   document.body.dataset.state = 'doc'
   $('doc-title').textContent = entry.name
