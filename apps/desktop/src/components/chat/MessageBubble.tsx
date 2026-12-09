@@ -253,8 +253,8 @@ export const MessageBubble = memo(function MessageBubble({
   const showSender = (isGroup || !!msg.via_webhook) && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
   // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。Agent 卡 自己绘制时间。
   const showTime = !hideTime && !card
-  const inlineText = msg.content_type === 'text' && !standaloneMessageEmoji(msg, streaming) && !parseQuotedContent(msg.content ?? '')?.replyText
-  const timeInline = !!failure || !!placeholder || inlineText
+  const timeInline = !!failure || !!placeholder
+    || (msg.content_type === 'text' && !standaloneMessageEmoji(msg, streaming) && !parseQuotedContent(msg.content ?? '')?.replyText)
   const timestamp = messageTimestamp(msg, streaming)
   const replyQuote = msg.reply_to_message_id && showReplyQuote ? (isGroup ? <MessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : <DirectMessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} />) : null
   return (
