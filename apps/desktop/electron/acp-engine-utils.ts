@@ -3,7 +3,7 @@ import { guguMcpToolScope } from './mcp/password-native-identity'
 import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
 import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } from './projectFilePublication'
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
-import { registerGuguWebSearchTool, type SessionWebSearch } from './mcp/gugu-web-search-tool'
+import { registerGuguWebSearchTool, type SessionWebSearch, type SessionWebSearchSource } from './mcp/gugu-web-search-tool'
 import { GENERATE_VIDEO_TOOL, type SessionVideoGeneration } from './mcp/gugu-video-generation'
 import { GENERATE_IMAGE_TOOL, type SessionImageGeneration } from './mcp/gugu-image-generation'
 import { TRANSCRIBE_AUDIO_TOOL, type SessionAudioTranscription } from './mcp/gugu-audio-transcription'
@@ -145,13 +145,14 @@ export function providerEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env
 }
 
-type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run' | 'models'> & {
+type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run'> & {
   run(input: Parameters<SessionVideoGeneration['run']>[0], signal: AbortSignal): ReturnType<SessionVideoGeneration['run']>
-  models(signal: AbortSignal): ReturnType<SessionVideoGeneration['models']>
 }
-type BoundImageGeneration = Omit<SessionImageGeneration, 'run' | 'models'> & {
+type BoundImageGeneration = Omit<SessionImageGeneration, 'run'> & {
   run(input: Parameters<SessionImageGeneration['run']>[0], signal: AbortSignal): ReturnType<SessionImageGeneration['run']>
-  models(signal: AbortSignal): ReturnType<SessionImageGeneration['models']>
+}
+type BoundAudioTranscription = Omit<SessionAudioTranscription, 'run'> & {
+  run(file: File, diarize: boolean, signal: AbortSignal): ReturnType<SessionAudioTranscription['run']>
 }
 
 interface GuguMcpContextBase {
@@ -195,7 +196,7 @@ export type GuguMcpContext = GuguMcpContextBase & (
       agentId: string
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
-      transcribeAudio?: SessionAudioTranscription
+      transcribeAudio?: BoundAudioTranscription
       generateVideo?: BoundVideoGeneration
       generateImage?: BoundImageGeneration
       resolveFile?: (ref: FileRef, actorId: string, options?: Pick<FileContext, 'progress' | 'signal'>) => Promise<ResolvedFile>
@@ -327,6 +328,16 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
     return trackRequest(widgetGetOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, widgetId), 'widget_get')
   })
   registerPasswordBetaTools(server, getContext, trackRequest, grantSignal)
+  // What tools/list serves now, and so what catalog_list calls native: one rule for both (a tool this session cannot
+  // use is in neither).
+  const lists = (name: string) => {
+    if (!listedTools.has(name) || registeredTools(server)[name]?.enabled !== true) return false
+    const latest = getContext()
+    if (name === TRANSCRIBE_AUDIO_TOOL) return latest.kind === 'social' && latest.transcribeAudio?.available() === true
+    if (name === GENERATE_VIDEO_TOOL) return latest.kind === 'social' && latest.generateVideo?.available() === true
+    if (name === GENERATE_IMAGE_TOOL) return latest.kind === 'social' && latest.generateImage?.available() === true
+    return true
+  }
   // Last: catalog_list's description names the families of every tool registered above that only the catalog holds.
   registerGuguCatalogTools(server, async (name) => {
     const context = getContext()
@@ -339,19 +350,12 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   }, async () => {
     const context = getContext()
     return context.grantKey ? await appsFor(context)?.skills(context.grantKey) ?? [] : []
-  }, listedTools)
+  }, listedTools, lists)
   switchGuguTools(server, off)
   liveGuguServers.add(server)
   const closed = server.server.onclose
   server.server.onclose = () => { liveGuguServers.delete(server); closed?.() }
-  serveToolsList(server, getContext, (name: string) => {
-    if (!listedTools.has(name) || registeredTools(server)[name]?.enabled !== true) return false
-    const latest = getContext()
-    if (name === TRANSCRIBE_AUDIO_TOOL) return latest.kind === 'social' && latest.transcribeAudio?.available() === true
-    if (name === GENERATE_VIDEO_TOOL) return latest.kind === 'social' && latest.generateVideo?.available() === true
-    if (name === GENERATE_IMAGE_TOOL) return latest.kind === 'social' && latest.generateImage?.available() === true
-    return true
-  })
+  serveToolsList(server, getContext, lists)
   return server
 }
 
@@ -401,7 +405,7 @@ type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: str
   next?: ProjectFileReplacement, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
 
 export interface BuildSocialBridgeDeps {
-  webSearch?: SessionWebSearch
+  webSearch?: SessionWebSearchSource
   transcribeAudio?: SessionAudioTranscription
   generateVideo?: SessionVideoGeneration
   generateImage?: SessionImageGeneration
@@ -463,15 +467,13 @@ export async function buildSocialBridge(
       ...(transcription ? { transcribeAudio: {
         available: transcription.available,
         run: async (file: File, diarize: boolean, signal: AbortSignal) => {
-          await getBoundAuth(signal)
-          const bytes = await transcription.run(file, diarize, signal)
+          const bytes = await transcription.run(file, diarize, getBoundAuth, signal)
           await getBoundAuth(signal)
           return bytes
         },
       } } : {}),
       ...(video ? { generateVideo: {
         available: video.available,
-        models: (signal) => video.models(getBoundAuth, signal),
         run: async (input, signal) => {
           const artifact = await video.run(input, getBoundAuth, signal)
           await getBoundAuth(signal)
@@ -480,7 +482,6 @@ export async function buildSocialBridge(
       } satisfies BoundVideoGeneration } : {}),
       ...(image ? { generateImage: {
         available: image.available,
-        models: (signal) => image.models(getBoundAuth, signal),
         run: async (input, signal) => {
           const picture = await image.run(input, getBoundAuth, signal)
           await getBoundAuth(signal)
@@ -490,8 +491,7 @@ export async function buildSocialBridge(
       ...(deps.webSearch ? { webSearch: {
         available: deps.webSearch.available,
         run: async (query: string, signal: AbortSignal) => {
-          await getBoundAuth(signal)
-          const output = await deps.webSearch!.run(query, signal)
+          const output = await deps.webSearch!.run(query, getBoundAuth, signal)
           await getBoundAuth(signal)
           return output
         },

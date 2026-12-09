@@ -16,6 +16,10 @@ export declare function opensAsStoredText(
 ): boolean
 export declare function workspaceUploadKind(
   fileName: string,
+  bytes: Uint8Array,
+): { kind: 'document'; contentType: string; text: string } | { kind: 'file'; why: string }
+export declare function workspaceTextKind(
+  fileName: string,
   mimeType: string | null | undefined,
   bytes: Uint8Array,
 ): { kind: 'document'; contentType: string; text: string } | { kind: 'file'; why: string }

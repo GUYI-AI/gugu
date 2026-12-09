@@ -12,6 +12,7 @@ import { revokeAppProgramAccess } from '../../sessions/app-session-calls';
 import { projectionSources, type ProjectionHost, type ProjectionDriver } from '../../../../../../src/session/app-runtime/projection-source';
 import type { BridgeCaller } from '../app-bridge';
 import type { ProjectionInput, ProjectionSourceEvent, ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import type { ProjectionPresentation } from '@shared/extensions/projection-presentation';
 
 app.setPath('userData', process.env.GUGU_USER_DATA_DIR!);
 process.on('uncaughtException', error => { process.stderr.write(String(error) + '\n'); app.exit(1); });
@@ -109,14 +110,24 @@ void app.whenReady().then(async () => {
   });
   const target = { id: `fixture-window:${source.id}`, revision: 1 };
   let picture!: { sequence: number; width: number; height: number; target: typeof target };
-  const publisher = await a.runtime.create(driver(source, async () => {
+  // Viewers ask for the next picture as soon as they show one, and a presentation belongs to the one picture it was made
+  // for. So, like Computer Use, the source decorates every picture it publishes, one capture or decoration at a time.
+  let decoration: Omit<ProjectionPresentation, 'frame'> | null = null;
+  let queue = Promise.resolve();
+  const serial = (work: () => Promise<void>) => { const next = queue.then(work); queue = next.catch(() => undefined); return next; };
+  const decorate = (value: Omit<ProjectionPresentation, 'frame'> | null) => serial(async () => {
+    decoration = value;
+    await publisher.present(value && { ...value, frame: picture });
+  });
+  const publisher = await a.runtime.create(driver(source, () => serial(async () => {
     const image = await source.webContents.capturePage();
     assert.equal(image.isEmpty(), false, 'The painted source must produce a capture');
     const { width, height } = image.getSize();
     captures++;
     const sequence = await publisher.publish({ width, height, target, mime: 'image/png', data: image.toPNG().toString('base64') });
     picture = { sequence, width, height, target };
-  }));
+    if (decoration) await publisher.present({ ...decoration, frame: picture });
+  })));
   const second = await b.runtime.create(driver(other, async () => {}));
   const packets: ProjectionHostPacket[] = [];
   const viewer = new BrowserWindow({ show: false, width: 500, height: 500, webPreferences: {
@@ -152,7 +163,7 @@ void app.whenReady().then(async () => {
     assert.equal(await viewer.webContents.executeJavaScript('document.querySelector("img").naturalWidth > 0 && !document.querySelector("textarea").disabled'), true);
   });
   await check('native-painted-feedback-and-resize', async () => {
-    await publisher.present({ frame: picture, targetLabel: 'Fixture window', cursor: { x: 64, y: 48, click: 'fixture-click' },
+    await decorate({ targetLabel: 'Fixture window', cursor: { x: 64, y: 48, click: 'fixture-click' },
       action: { id: 'fixture-action', label: 'Fixture action', phase: 'running' } });
     const visible = () => viewer.webContents.executeJavaScript(`(() => {
       const layer = document.querySelector('[data-projection-presentation]');
@@ -176,9 +187,9 @@ void app.whenReady().then(async () => {
           && document.querySelector('[data-projection-action]').dataset.phase === 'running';
       })()`));
     }
-    await publisher.present({ frame: picture, cursor: { x: 64, y: 48 } });
+    await decorate({ cursor: { x: 64, y: 48 } });
     await until(() => viewer.webContents.executeJavaScript('document.querySelector("[data-projection-action]").hidden'));
-    await publisher.present(null);
+    await decorate(null);
     await until(() => viewer.webContents.executeJavaScript('document.querySelector("[data-projection-presentation]").hidden'));
   });
   await check('native-unicode-once-and-fixture-routing', async () => {
@@ -203,11 +214,10 @@ void app.whenReady().then(async () => {
   });
   await check('native-app-revocation', async () => {
     const snapshot = await value(source);
-    const generation = packets[0]!.generation;
-    await bridge.call(page, 'projectionSend', { watchId: (await viewer.webContents.executeJavaScript('window.fixtureWatchId')) as string,
-      packet: { type: 'input', generation, frame: 1, sequence: 100, input: { kind: 'key', action: 'down', key: 'Shift' } } });
-    await bridge.call(page, 'projectionSend', { watchId: (await viewer.webContents.executeJavaScript('window.fixtureWatchId')) as string,
-      packet: { type: 'input', generation, frame: 1, sequence: 101, input: { kind: 'pointer', action: 'down', button: 'left', x: 0.5, y: 0.5 } } });
+    // Pressed in the viewer, which names the picture it is showing: the pictures keep coming, so a fixed frame is stale.
+    const [width, height] = viewer.getContentSize();
+    viewer.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', x: Math.round(width! / 2), y: Math.round(height! / 2), clickCount: 1 });
+    viewer.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Shift' });
     await until(() => source.webContents.executeJavaScript('held.key && held.mouse'));
     service.setPermissionGranted(a.caller.extensionId, 'agents:tools', false);
     await assert.rejects(publisher.publish({ width: 1, height: 1, mime: 'image/png', data: 'YQ==' }), /revoked/);

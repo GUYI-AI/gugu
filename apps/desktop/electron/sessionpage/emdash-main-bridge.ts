@@ -168,6 +168,7 @@ export {
   // 同一个 sessionpagePlatformCatalog,于是 agent 查到的和用户看到的是同一次计算。
   setPlatformModelCatalogResolver,
   setCustomModelEffortResolver,
+  setAccountToolModelsResolver,
   // 那道门本身(composer 从 `agents.modelCatalog` 读它的答案,platform-model-catalog-hook.ts)。
   setPlatformModelGate,
   // @@@sessionpage TASKPAGE-FUSION — register the PTY-divert hook + teardown so a session-page codex TUI

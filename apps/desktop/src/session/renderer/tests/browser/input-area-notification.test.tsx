@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { notificationAudience } from '@/components/chat/notificationAudience'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
+import { followRendererSession } from '@/lib/replica'
 import { ownSettings } from '@/lib/ownSettings'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -27,9 +29,24 @@ vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await origina
     return { user_id: userId, scope, config: account.row, version: account.writes.length }
   } }))
 
-async function mount(roster: GroupAgentItem[] | null = agents) {
+// Presentation fixture: the backend contract tests compare these IDs with recorded calls and wakes.
+const audienceRpc = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/supabase', async original => ({
+  ...await original<typeof import('@/lib/supabase')>(),
+  chatDb: { rpc: audienceRpc },
+}))
+
+async function mount(roster: GroupAgentItem[] | null = agents, quote?: React.ComponentProps<typeof ChatMessageComposer>['quoteContent']) {
+  const active = roster?.filter(agent => agent.listen_mode === 'active').map(agent => agent.id) ?? []
+  audienceRpc.mockImplementation(async (name: string, args: { p_to_user_ids: string[] | null; p_reply_to_message_id: string | null }) => {
+    if (name !== 'preview_message_notifications') throw new Error('Unexpected RPC: ' + name)
+    const addressed = args.p_to_user_ids ?? (args.p_reply_to_message_id ? [members[2].id] : null)
+    return { data: { directed: !!addressed, everyone: false, everyoneAccepted: false,
+      activeIds: active, agentIds: members.map(member => member.id), rawActiveCount: active.length,
+      blockedCount: 0, recipientIds: addressed ?? active }, error: null }
+  })
   await renderWithAppProviders(harness, <LocalizationProvider><ChatMessageComposer chatId="notification-room" currentUserId="user-1"
-    isGroupChat groupMembers={members} groupAgents={roster} groupNotificationRules={{creatorId:'user-1',levels:Object.fromEntries(members.map(member=>[member.id,'all']))}} onSend={send} /></LocalizationProvider>)
+    isGroupChat groupMembers={members} groupAgents={roster} quoteContent={quote} onSend={send} /></LocalizationProvider>)
 }
 async function type(text = 'hello') {
   const input = page.getByTestId('chat-composer')
@@ -39,6 +56,8 @@ async function type(text = 'hello') {
 const label = () => page.getByTestId('composer-notification').element().querySelector('.composer-notification-label')!
 
 beforeEach(async () => {
+  followRendererSession('SIGNED_IN', 'user-1')
+  audienceRpc.mockClear()
   preferences = readDevicePreferences()
   writeDevicePreferences({ composerListeningHint: true, composerMentionHint: true, composerListeningIntroSeen: false })
   account.row = { composerNotificationIntro: 'seen' }; account.writes = []; ownSettings.set(['user'], account.row)
@@ -68,6 +87,7 @@ it.each([894, 480, 358])('uses five or three visible avatars without overflow at
 })
 it('opens a bounded list, inserts its row as a real mention, and preserves structural send recipients', async () => {
   await mount(); const input = await type()
+  await expect.element(page.getByTestId('composer-notification')).toBeVisible()
   await userEvent.click(label())
   const list = page.getByTestId('composer-notification-list')
   await until('list opens', () => list.elements().length === 1)
@@ -75,7 +95,7 @@ it('opens a bounded list, inserts its row as a real mention, and preserves struc
   expect(box.clientHeight).toBeLessThanOrEqual(252)
   await list.getByRole('button', { name: '只通知 Agent 2', exact: true }).click()
   await until('member inserted', () => input.element().querySelector('[data-mention-id="notification-agent-2"]') !== null)
-  expect(label().textContent).toBe('只通知 Agent 2')
+  await expect.element(page.getByText('只通知 Agent 2', { exact: true }).first()).toBeVisible()
   await until('list closes after mentioning', () => list.elements().length === 0)
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
   await until('sent to the selected member', () => send.mock.calls.length === 1)
@@ -91,7 +111,8 @@ it('lets an avatar mention its own person, and one token deletion restores the a
 })
 it('opens all agents when none are listening, and Escape closes the list', async () => {
   await mount(agents.map(agent => ({ ...agent, listen_mode: 'passive' }))); await type()
-  expect(label().textContent).toBe('不通知智能体，@ 谁通知谁')
+  await expect.element(page.getByText('不通知智能体，@ 谁通知谁', { exact: true })).toBeVisible()
+  await expect.element(page.getByTestId('composer-notification')).toBeVisible()
   await userEvent.click(label())
   await until('passive list', () => page.getByTestId('composer-notification-list').elements().length === 1)
   expect(page.getByTestId('composer-notification-list').element().querySelectorAll('button')).toHaveLength(7)
@@ -187,4 +208,32 @@ it.each(['zh-CN', 'en-US'] as const)('lays the %s explanation diagram out from i
   expect(Math.abs(centre(message) - (line.top + line.height / 2))).toBeLessThanOrEqual(1)
   expect(Math.abs(centre(targets[0]) - (line.top + line.height / 4))).toBeLessThanOrEqual(1)
   expect(Math.abs(centre(targets[1]) - (line.top + line.height * 3 / 4))).toBeLessThanOrEqual(1)
+})
+
+it('previews inherited recipients and submits a self-reply without explicit mentions', async () => {
+  await mount(agents, { messageId: 'my-message', senderName: 'Me', content: '@Agent 2',
+    source: { sender_user_id: 'user-1', to_user_ids: [members[2].id], is_whisper: false } })
+  await type('hello')
+  await expect.element(page.getByText('只通知 Agent 2', { exact: true }).first()).toBeVisible()
+  expect(audienceRpc).toHaveBeenCalledWith('preview_message_notifications', {
+    p_chat_id: 'notification-room', p_reply_to_message_id: 'my-message', p_to_user_ids: null,
+  })
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await until('reply sent', () => send.mock.calls.length === 1)
+  expect(send.mock.calls[0][1]).toMatchObject({ replyToMessageId: 'my-message', toUserIds: [] })
+})
+
+it('keeps sending available when the backend has no preview RPC', async () => {
+  await mount()
+  const missing = { code: 'PGRST202', message: 'Missing preview RPC' }
+  audienceRpc.mockResolvedValue({ data: null, error: missing })
+  await type('hello')
+  await until('missing RPC recorded', () => {
+    const reading = notificationAudience.peek('notification-room', null, null)
+    return reading.state !== 'unknown' && reading.error?.message === missing.message
+  })
+  expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await until('sent without a preview', () => send.mock.calls.length === 1)
+  expect(send.mock.calls[0][1]).toMatchObject({ toUserIds: [] })
 })

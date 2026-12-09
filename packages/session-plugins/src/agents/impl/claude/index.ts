@@ -208,6 +208,7 @@ export const plugin = definePlugin(
           // (code.claude.com/docs/en/troubleshoot-install「OAuth login fails in WSL2, SSH, or containers」:
           // `claude auth login` 从标准输入读贴回来的码)。
           headlessArgs: ['auth', 'login'],
+          logoutArgs: ['auth', 'logout'],
           // CLI 打开浏览器走 `$BROWSER`(2.1.293:没设才用 `open`)。登录窗口自己摆链接和「打开授权页」,
           // 由人决定什么时候打开 ⇒ 让它执行的是 `true`,什么都不开。
           env: { BROWSER: 'true' },
@@ -381,7 +382,7 @@ export const provider = registerPluginBehavior(plugin, {
       if (!/Invalid value for config option model/i.test(cause.message ?? '')
         || models.kind !== 'selectable' || !models.userAllowlist) return undefined;
       const { file, pointer } = models.userAllowlist;
-      return `你的 ~/${file} ${pointer.slice(1).split('/').filter(Boolean).join('.')} 排除了该模型。`;
+      return { key: 'chat.modelExcludedByUserAllowlist', params: { setting: `~/${file} ${pointer.slice(1).split('/').filter(Boolean).join('.')}` } };
     },
     /**
      * ❌ 不用 ACP 的 `session/fork`:0.75.1 起它是**存储级**动作(0.81.1 的 `unstable_forkSession` 仍是 SDK forkSession + importSessionToStore) —— 只在 project 目录里分出

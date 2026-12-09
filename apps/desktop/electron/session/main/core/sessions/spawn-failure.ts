@@ -81,7 +81,7 @@ function toRuntimeUpgradeRequirement(error: SessionRuntimeCompatibilityError): R
     supportedFloor: error.supportedFloor,
     executable: error.probe?.executable ?? null,
     ...(error.unsupportedFrom ? { unsupportedFrom: error.unsupportedFrom } : {}),
-    ...(error.unsupportedHint ? { unsupportedHint: error.unsupportedHint } : {}),
+    ...(error.unsupportedHintKey ? { unsupportedHintKey: error.unsupportedHintKey } : {}),
   };
 }
 

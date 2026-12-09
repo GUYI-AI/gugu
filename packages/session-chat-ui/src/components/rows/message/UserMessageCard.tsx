@@ -35,6 +35,7 @@ import { CONVERSATION_EXPAND_H, conversationBubbleKey, conversationCanCollapse, 
 import { UserMessageEditor } from './UserMessageEditor';
 import { SentMessageBodies, sentBodiesLayout } from './SentMessageBodies';
 import { InputSendStatus } from './InputSendStatus';
+import { rvAttributes, saidMarker } from '@session-chat/state/rv-marker';
 import { messageEditorMetrics } from './message-editor-metrics';
 import {
   attachmentStrip,
@@ -137,9 +138,8 @@ function useUserMessageContent(
   // chunk would re-parse the reply and remount its settled blocks (and lose a selection in them).
   const parse = (ctx: MeasureCtx) => (props.data.streaming ? ctx.caches.parseBlocksStreaming : ctx.caches.parseBlocks)(props.data.id, props.data.text);
 
-  // An agent reply drawn in this card streams as it does in AssistantRender: its new text fades in, its code highlights
-  // as each block settles. Read once at mount, as there: a row mounted for a committed message never animates.
-  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true, () => mCtx()?.caches.settledBlockCount(props.data.id) ?? 0);
+  // An agent reply drawn in this card streams as it does in AssistantRender: its new text fades in. Read once at mount, as there: a row mounted for a committed message never animates.
+  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true);
 
   /** What the agent sent to people is drawn by the host's MessageBody in slots (`SentMessageBodies`), not as text here. */
   const sent = createMemo(() => {
@@ -348,6 +348,7 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
     <div
       ref={setMenuRoot}
       data-user-card={props.data.id}
+      {...rvAttributes(saidMarker(props.data))}
       data-conversation-bubble-key={props.conversation ? conversationBubbleKey(props.data) : undefined}
       data-user-card-expandable={props.conversation && !isExpanded() && isOverflowing() ? 'true' : undefined}
       class={`${card({ state: isOverflowing() && !isExpanded() ? 'overflowing' : 'static', current: isGenerating() })} ${userCardGroup}`}

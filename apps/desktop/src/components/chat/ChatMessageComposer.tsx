@@ -194,8 +194,9 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     enabled: !mobile && !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
     editor: editorApiRef, input: inputRef })
   const notification = useComposerNotification({ enabled: !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
-    text, chatId, currentUserId, members: groupMembers, mentionMembers: members, agents: props.groupAgents, rules: props.groupNotificationRules,
-    mentionIds: activeTargets.map(target => target.userId), reply: quoteContent ? { messageId: quoteContent.messageId, senderId: quoteContent.source?.sender_user_id } : null,
+    text, chatId, currentUserId, members: groupMembers, mentionMembers: members, agents: props.groupAgents,
+    mentionIds: activeTargets.map(target => target.userId), replyId: quoteContent?.messageId,
+    sendsAttachments: !!props.onSendAttachments && (attachments.length > 0 || !!annotationDraft?.items.some(item => item.kind === 'browser')),
     annotations: annotationDraft?.items })
   const editorOptions = { inputTestId: AUTOMATION_TEST_IDS.chatComposer,
     inputRef: receiveInput, clearOnSubmit: false, enterBehavior: mobile ? 'newline' as const : 'submit' as const, emptyHint: hint,

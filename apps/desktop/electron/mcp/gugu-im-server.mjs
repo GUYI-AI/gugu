@@ -23,7 +23,7 @@ import { tokenizeMarkdownMath } from '../../../../packages/core/src/shared/markd
 import { findRosterNameHits } from '../../../../packages/core/src/shared/rosterNameMatching.mjs'
 import { findMentionSpans } from '../../../../packages/core/src/shared/mentionToken.mjs'
 import { EXTENSION_ARCHIVE_MIME, resolveAttachmentMimeType } from '../../../../packages/core/src/shared/imageMime.mjs'
-import { fileStoreDirectory, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
+import { fileStoreDirectory, recordFileOrigin, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
 import { ATTACHMENT_PENDING_WAIT_MS, AttachmentUploadPendingError, fileRefKey, isFileIntegrityError } from '@gugu/core/shared/fileResolver'
 import { TYPED_ID_KINDS, decodeIdentityAddress, decodeTypedId, encodeTypedId } from '../../../../packages/core/src/shared/typedId.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../../packages/core/src/shared/idPrefix'
@@ -42,7 +42,7 @@ import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelS
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
-import { GENERATE_VIDEO_TOOL, MEDIA_MODELS_TOOL, mediaModelsArgs, videoGenerationArgs } from './gugu-video-generation'
+import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
 import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
@@ -1035,7 +1035,7 @@ export async function groupDataFileOf(context, { chatId, filePath, fileName, ite
   const { size } = await uploadTarget('app_install', args)
   const kind = size > WORKSPACE_TEXT_MAX_BYTES
     ? { kind: 'file', why: `over the ${WORKSPACE_TEXT_MAX_BYTES / 1024 / 1024} MiB of a live text file` }
-    : workspaceUploadKind(name, null, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
+    : workspaceUploadKind(name, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
   if (kind.kind !== 'document') throw new Error(`the data file ${name} was not made: ${kind.why}`)
   const item = await putFile(args, deps, { chatId: chat, folder: folder ?? null, label: 'app_install' })
   return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: false }
@@ -2707,8 +2707,7 @@ async function documentUploadBytes(label, args) {
   const { size } = await uploadTarget(label, args)
   if (size > WORKSPACE_TEXT_MAX_BYTES) return null
   const bytes = await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES)
-  const contentType = resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type)
-  return workspaceUploadKind(resolveUploadName(args), contentType, new Uint8Array(bytes)).kind === 'document' ? bytes : null
+  return workspaceUploadKind(resolveUploadName(args), new Uint8Array(bytes)).kind === 'document' ? bytes : null
 }
 
 // gugu_file:send-file-as-owner = 字节经 attachments/upload 直传 OSS,再由 attachments/share 以 owner 名义发出;send-file 走声明路径
@@ -2720,9 +2719,19 @@ async function uploadForSend(args, deps, requestId, send) {
   const endpoint = await deps.attachmentsEndpoint()
   // Bind the permit to this send and its bytes. A separate send of the same file has its own message request ID.
   const sha = await blobSha256(bytes)
+  await rememberOrigin(deps, sha, (await uploadTarget('message_send_as_owner', args)).target)
   const request_id = await contentRequestId('send', requestId, deps.context.agentId, String(args.friend_user_id), sha, String(bytes.size))
   return withUploadedAttachment(endpoint, { bytes, name: fileName, contentType, sha256: sha },
     { chat_id: null, as: deps.context.agentId, request_id }, (stagingKey) => send({ endpoint, fileName, contentType, stagingKey }))
+}
+
+/**
+ * A file sent from this computer stays where it is: this machine reads its bytes there (`file-origins`), as it reads a
+ * file a person sent from it, and never fetches them back. A session with no gugu home has no such record to keep.
+ */
+async function rememberOrigin(deps, sha256, path) {
+  const home = String(deps.context.guguHome ?? '').trim()
+  if (home) await recordFileOrigin(home, sha256, path)
 }
 
 /**
@@ -2827,6 +2836,8 @@ async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }
   const bytes = documentBytes ? new Uint8Array(documentBytes) : await uploadBlob(label, args, local.contentType)
   // Hashing reads the whole file on this computer: a failure there is the file's (file_unreadable), never the upload's.
   const sha256 = await readUploadFile(local.target, () => blobSha256(bytes instanceof Blob ? bytes : new Blob([bytes])))
+  // A live text document is not these bytes once written: only a stored file is read from where it is.
+  if (!documentBytes) await rememberOrigin(deps, sha256, local.target)
   const keep = args.temporary === true ? { keep: 'temporary' } : {}
   return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType, sha256 }, { chat_id: chatId, as: deps.context.agentId },
     (stagingKey) => placeAttachment(endpoint, local.next
@@ -2927,28 +2938,17 @@ async function generateImage({ prompt, size = '1024x1024', image_path, model, op
     next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
 }
 
-async function generateVideo({ prompt, durationSeconds, chat_id, model, options }, deps) {
-  const { agentId, generateVideo: adapter } = deps.context
+async function generateVideo({ prompt, durationSeconds, model, options }, deps) {
+  const { generateVideo: adapter } = deps.context
   const callId = currentGuguToolInvocation()
   if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
-  // The service makes the video and puts it in a chat folder itself, so it arrives even when this computer is offline by
-  // then. Without chat_id that folder is the agent's private chat with its owner; the agent shares the file from there.
-  const chatId = chat_id === undefined ? await openOwnerDirectChat(deps) : await requireChat({ chat_id }, deps)
-  const members = await memberRowsOfMyChat(chatId, deps)
-  if (!members.some(member => String(member.user_id) === agentId)) {
-    throw new Error('generate_video: the agent must be a member of the destination chat')
-  }
+  // A video is a file the agent made: the service makes it and puts it in the agent's private chat with its owner itself,
+  // so it arrives even when this computer is offline by then. The agent shares it onward with message_send file.
+  const chatId = await openOwnerDirectChat(deps)
   return adapter.run(
     { chatId, callId, prompt, durationSeconds, model, options },
     deps.signal ?? new AbortController().signal,
   )
-}
-
-/** The generation models this person can call, with one call's price estimate and the default — the service's list, as it is. */
-async function mediaModels({ modality }, deps) {
-  const adapter = modality === 'image' ? deps.context.generateImage : deps.context.generateVideo
-  if (!adapter?.available()) throw new Error(`${modality === 'image' ? 'Image' : 'Video'} generation is unavailable for this session`)
-  return JSON.stringify(await adapter.models(deps.signal ?? new AbortController().signal))
 }
 
 async function transcribeAudio({ audioRef, diarize = false }, deps) {
@@ -3445,7 +3445,7 @@ export const TOOL_DEFS = [
   {
     name: GENERATE_IMAGE_TOOL,
     writer: true,
-    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: media_models.',
+    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with output_modalities image.',
     schema: imageGenerationArgs,
     handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
   },
@@ -3453,15 +3453,9 @@ export const TOOL_DEFS = [
     name: GENERATE_VIDEO_TOOL,
     writer: true,
     structuredOutput: true,
-    description: 'Generate a video from a text prompt. Use when the user asks for video generation. The service makes it and puts it in a chat folder itself, so it arrives even if this computer goes offline meanwhile: chat_id\'s folder, or without chat_id your private chat with your owner. Returns its file link; share it elsewhere with message_send file. Models and prices: media_models.',
+    description: 'Generate a video from a text prompt. Use when the user asks for video generation. The service makes it and puts it in your private chat with your owner itself, so it arrives even if this computer goes offline meanwhile. Returns its file link; share it elsewhere with message_send file. Models and prices: session_list_models with output_modalities video.',
     schema: videoGenerationArgs,
     handler: (args, deps) => generateVideo(videoGenerationArgs.parse(args), deps),
-  },
-  {
-    name: MEDIA_MODELS_TOOL,
-    description: 'List the generation models you can use for generate_video (modality video) or generate_image (modality image): each id, its name, one call\'s estimated price in CNY (price_basis says for what; null when it cannot be estimated), the default, and max_price_cny, the per-call cap above which a call is refused. These are not session models: session_list_models lists those.',
-    schema: mediaModelsArgs,
-    handler: (args, deps) => mediaModels(mediaModelsArgs.parse(args), deps),
   },
   {
     name: TRANSCRIBE_AUDIO_TOOL,

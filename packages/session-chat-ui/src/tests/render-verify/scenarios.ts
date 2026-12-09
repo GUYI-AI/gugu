@@ -6,9 +6,10 @@ import type { TranscriptItem, TranscriptTurn } from '@session-chat/model';
 import type { Scenario } from './driver';
 
 const FIRST = '帮我看一下这个项目的目录结构。';
-const userTurn = (id: string, messageId: string, text: string, extra: Partial<TranscriptTurn> = {}): TranscriptTurn => ({
+/** `itemId`: the record's own id for the message (a native record names it its own way; the client id rides in _meta). */
+const userTurn = (id: string, messageId: string, text: string, extra: Partial<TranscriptTurn> = {}, itemId = messageId): TranscriptTurn => ({
   id, seq: 0, initiator: 'user', startedAt: Date.parse('2026-12-05T03:00:00Z'),
-  items: [{ kind: 'message', role: 'user', id: messageId, seq: 0, text, _meta: { guguClientMessageId: messageId } } as TranscriptItem],
+  items: [{ kind: 'message', role: 'user', id: itemId, seq: 0, text, _meta: { guguClientMessageId: messageId } } as TranscriptItem],
   ...extra,
 });
 const bash = (id: string, seq: number): TranscriptItem => ({ kind: 'execute-tool-call', id, seq,
@@ -38,12 +39,13 @@ const firstMessageHistoryBeforeLive: Scenario = {
   steps: [
     { note: 'host shows the first message as pending (held)', promise: [{ id: 's2:creation:0', text: FIRST }],
       apply: ({ state }) => state.session.setPendingPrompt({ id: 's2:creation:0', text: FIRST, sentAt: Date.now(), held: true }), frames: 6 },
+    // Held for several frames: in #3877 the page drew this window long enough for a person to see it twice.
     { note: 'a history read carries the running turn', promise: [{ id: 's2:creation:0', text: FIRST }],
-      apply: ({ state }) => state.transcript.history.seed([userTurn('s2:turn:0', 's2:creation:0', FIRST)]), frames: 1 },
+      apply: ({ state }) => state.transcript.history.seed([userTurn('s2:turn:0', 's2:creation:0', FIRST, {}, 'native-s2-0')]), frames: 6 },
     { note: 'the live snapshot attaches the same turn',
       apply: ({ state }) => {
         state.transcript.history.seed([]);
-        state.transcript.activeTurn.set(userTurn('s2:turn:0', 's2:creation:0', FIRST));
+        state.transcript.activeTurn.set(userTurn('s2:turn:0', 's2:creation:0', FIRST, {}, 'native-s2-0'));
       }, frames: 12 },
   ],
 };

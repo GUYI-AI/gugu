@@ -33,6 +33,7 @@
     "./session-record/native-read": "./src/session-record/native-read.ts",
     "./session-record/owner-notifications": "./src/session-record/owner-notifications.ts",
     "./session-record/runtime-turn": "./src/session-record/runtime-turn.ts",
+    "./session-record/inserts": "./src/session-record/inserts.ts",
     "./session-record/held-turn": "./src/session-record/held-turn.ts",
     "./session-record/transport-trim": "./src/session-record/transport-trim.ts",
     "./session-record/tool-input-summary": "./src/session-record/tool-input-summary.ts",
@@ -97,5 +98,8 @@
   },
   "optionalDependencies": {
     "fsevents": "2.3.3"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.0"
   }
 }

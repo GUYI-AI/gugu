@@ -255,6 +255,7 @@ export {
   requireRuntimeAuth,
   runtimeAuthFromSupabaseTokens,
   userIdFromSupabaseAccessToken,
+  loginSessionIdFromSupabaseAccessToken,
   type RefreshingRuntimeAuthProviderInput,
   type RuntimeAuth,
   type RuntimeAuthProvider

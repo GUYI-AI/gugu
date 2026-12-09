@@ -638,6 +638,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   heartbeatRowSources: () => heartbeatRowSources,
   deviceLabelOption,
   localCapabilitiesOnce,
+  localDeviceId,
   createDeviceSessionpageBridge,
   onLocalAgentRosterRemoved,
   claimFreeCreditsForOwner,
@@ -702,7 +703,7 @@ const teamPaymentCheckout = registerTeamPaymentHost({
 })
 registerAuthLinkIpcHandlers({ mainWindow: () => state.mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
 const {
-  remoteFileTempRoot, remoteFileOpenDirectories, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,
+  remoteFileTempRoot, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,
 } = installDesktopFileHost({
   readAuth,
   requireAuth,
@@ -1117,7 +1118,6 @@ function stopDesktopOwnedResources(): Promise<void> {
   return runDesktopOwnedShutdown({
     projectionDeviceRuntime,
     reportShutdownPhase,
-    remoteFileOpenDirectories,
     setLocalSessionActionDispatcher,
     state,
     deviceActionsRuntimeInstance,

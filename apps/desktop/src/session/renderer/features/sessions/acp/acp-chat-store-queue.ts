@@ -46,7 +46,8 @@ export function queuedPromptEdit(store: QueueHost): AcpChatStore['queuedPromptEd
 
 /** The host's waiting rows, in the order they go. */
 function hostedPrompts(store: QueueHost): QueuedPrompt[] {
-  return (sessionLifeView(store.runtimeSessionId)?.pending.items ?? []).filter(row => waitingInQueue(row)).map(row => ({
+  const view = sessionLifeView(store.runtimeSessionId);
+  return (view?.pending.items ?? []).filter(row => waitingInQueue(row, view!.hold)).map(row => ({
     id: row.messageId, text: row.text, origin: 'manual' as const, createdAt: row.sentAt ?? 0, updatedAt: row.sentAt ?? 0,
     ...(row.annotations?.length ? { annotations: [...row.annotations] } : {}),
     ...(row.queueEdit ? { queueEdit: row.queueEdit } : {}),
@@ -137,7 +138,7 @@ export function reorderQueuedPrompts(store: QueueHost, ids: string[]): void {
   if (changed(order.runtime)) void change(store, { kind: 'reorder', ids: order.runtime });
 }
 
-/** `steers`: this harness takes a message mid-reply (#6574), so it goes into the running turn; otherwise it goes next and the running turn is cancelled. */
-export function sendQueuedPromptNow(store: AcpChatStore, id: string, opts: { steers: boolean }): void {
-  void store._messageAction(id, () => changeSessionQueue(store.runtimeSessionId, { kind: 'send-now', id, steers: opts.steers }));
+/** Goes now: into the running turn where the harness takes one (#6574), else that turn stops first (the host decides). */
+export function sendQueuedPromptNow(store: AcpChatStore, id: string): void {
+  void store._messageAction(id, () => changeSessionQueue(store.runtimeSessionId, { kind: 'send-now', id }));
 }

@@ -31,6 +31,14 @@ it('keeps the native record identity with session metadata for the central reade
   } finally { await rt.dispose(); }
 });
 
+it('a cancel bound to a turn of a session with no live cell stopped nothing; an unbound one still succeeds', async () => {
+  const rt = new AcpRuntime(makeAcpHarness().deps);
+  try {
+    expect(await rt.cancelTurn('gone', 'turn-1')).toEqual({ success: true, data: { alreadyEnded: true } });
+    expect(await rt.cancelTurn('gone')).toEqual({ success: true, data: null });
+  } finally { await rt.dispose(); }
+});
+
 it('ignores a mismatched record identity without failing session open (#2075)', async () => {
   const warn = vi.fn();
   const h = makeAcpHarness();
@@ -428,6 +436,45 @@ describe('session startup boundaries', () => {
       const draft = { rev: 7, input: { text: 'still editing' } };
       expect(rt.setPromptDraft(sessionId, draft)).toMatchObject({ success: true });
       expect(live.states.draft.snapshot().data).toMatchObject({ rev: draft.rev, text: draft.input.text });
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('starts the first turn at the reported level when a stored choice is outside the model catalog', async () => {
+    const h = startupSettingsHarness();
+    const plugin = h.deps.agentHost.get('claude')!;
+    vi.spyOn(h.deps.agentHost, 'get').mockReturnValue({
+      ...plugin, capabilities: { ...plugin.capabilities, effort: { kind: 'model-catalog' } },
+    });
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'stale-effort', configOptions: startupSettingsConfig() });
+    const rt = new AcpRuntime(h.deps);
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'stale-effort', effort: 'max',
+        initialQueue: [{ text: 'first with the current model', origin: 'manual' }],
+      }))).resolves.toMatchObject({ success: true });
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption.mock.calls.map(([call]) => call.configId)).not.toContain('reasoning_effort');
+      expect(JSON.stringify(rt.getChatHistory('stale-effort'))).toContain('effort-unavailable');
+    } finally { await rt.dispose(); }
+  });
+
+  it('does not report an unavailable effort when the retry confirms the original selection', async () => {
+    const h = startupSettingsHarness();
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'confirmed-level', configOptions: startupSettingsConfig() });
+    h.agent.setSessionConfigOption.mockRejectedValueOnce(new Error('timeout'));
+    const rt = new AcpRuntime(h.deps);
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'confirmed-level', effort: 'medium',
+        initialQueue: [{ text: 'first after confirming the requested level', origin: 'manual' }],
+      }))).resolves.toMatchObject({ success: true });
+      await h.agent.called('prompt');
+      const efforts = h.agent.setSessionConfigOption.mock.calls
+        .map(([request]) => request).filter(request => request.configId === 'reasoning_effort');
+      expect(efforts.map(request => request.value)).toEqual(['medium', 'medium']);
+      expect(JSON.stringify(rt.getChatHistory('confirmed-level'))).not.toContain('effort-unavailable');
     } finally {
       await rt.dispose();
     }
@@ -2399,7 +2446,7 @@ describe('AcpRuntime session manager', () => {
   it('explains when Claude user availableModels excludes the selected platform model', async () => {
     const h = makeAcpHarness();
     const provider = h.deps.agentHost.resolveAcp('claude');
-    if (!provider) throw new Error('test provider missing'); provider.behavior.explainError = () => '你的 ~/.claude/settings.json availableModels 排除了该模型。';
+    if (!provider) throw new Error('test provider missing'); provider.behavior.explainError = () => ({ key: 'chat.modelExcludedByUserAllowlist', params: { setting: '~/.claude/settings.json availableModels' } });
     const rt = new AcpRuntime(h.deps);
     h.agent.newSession.mockResolvedValueOnce({
       sessionId: 'session-claude-model-rejected',
@@ -2420,7 +2467,7 @@ describe('AcpRuntime session manager', () => {
     expect(isOk(result)).toBe(true);
     // 那句解释是这条行唯一能让用户自己修好问题的线索 —— 它必须跟着进 detail。
     expect(JSON.stringify(rt.getChatHistory('conv-claude-model-rejected')))
-      .toContain('你的 ~/.claude/settings.json availableModels 排除了该模型');
+      .toContain('"explanation":{"key":"chat.modelExcludedByUserAllowlist","params":{"setting":"~/.claude/settings.json availableModels"}}');
   });
 
   // 会话内换平台模型、活会话没报那一条 ⇒ 渲染层走 reload(model-switch-plan)。启动注入若真漏了那条模型,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createSessionTimeline, type SessionRecordSourceEvents, type SessionTimeline } from '@gugu/session-core/session-record'
 import { settlementFromWire, type LeanPage, type RecordCursor, type TimelineAfterResult, type TimelineSnapshot } from '@gugu/session-core/session-record/contract'
 import { turnHeld } from '@gugu/session-core/session-record/held-turn'
+import type { HeldInsert } from '@gugu/session-core/session-record/inserts'
 import { trimAfterResultForTransport, trimOlderForTransport, trimSnapshotForTransport } from '@gugu/session-core/session-record/transport-trim'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { emptyAgentWatchTimeline, type AgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
@@ -73,6 +74,8 @@ async function world(record: HarnessRecord, form: Form, seed: number) {
   let failing = 0
   const subscriptions = new Map<string, () => void>()
   let cache: AgentWatchTimeline | null = null
+  let held: HeldInsert[] = []
+  let holds = 0
   let readers = 0
   let live: TranscriptTurn | null = null
   let lives = 0
@@ -210,6 +213,11 @@ async function world(record: HarnessRecord, form: Form, seed: number) {
       else if (does === 2) live = { ...live!, items: [...rows.slice(0, -1), row(rows.length - 1, `${(rows.at(-1) as { text: string }).text} more`)] }
       else live = { id: live?.id ?? `live-${++lives}`, seq: 1_000_000 + lives, initiator: 'user', items: [...rows, row(rows.length, 'said')] }
       host.syncActiveTurn(live)
+    }],
+    // The host holds a message while no turn runs for it, or lets go of the ones it held: a turn of its own comes and goes.
+    [4, () => {
+      held = held.length > 0 ? [] : [{ insert: { id: `held-${++holds}`, text: 'held by the host', sentAt: 97 }, place: null }]
+      host.syncInserts(held)
     }],
     // The next answers do not come.
     [2, () => { failing += 1 + pick(4) }],

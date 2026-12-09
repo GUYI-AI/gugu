@@ -6,6 +6,7 @@ import { awaitFact, awaitPending } from '../../../../../tests/support/awaitFact'
 import { SessionRecordNotFoundError } from './shared';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCodexJsonlSource } from './codex-jsonl';
+import { createGuguJournalSource } from './gugu-journal';
 import { createSessionTimeline } from '../timeline';
 import { HOST_PROMPT_HASH, sentPromptDigest } from '../../acp/native-prompt';
 import type { WatchEvent } from '../../services/fs-watch/api';
@@ -76,16 +77,28 @@ const live = (id: string, native: string, prompt: string, startedAt: number, ...
 } as TranscriptTurn);
 const texts = (turns: readonly TranscriptTurn[]) => turns.map(turn => turn.items.flatMap(item => item.kind === 'message' ? [item.text] : []));
 
-/** A timeline of a session whose record is not written yet, with every state it publishes. */
-async function awaitingTimeline(s: Awaited<ReturnType<typeof setup>>, sessionId: string) {
+/**
+ * A timeline of a session whose record is not written yet, with every state it publishes. `commit`: its host writes a
+ * turn its runtime ended to the journal, as it drew it (`session-journal.ts`).
+ */
+async function awaitingTimeline(s: Awaited<ReturnType<typeof setup>>, sessionId: string, journaled = false) {
   const onError = vi.fn();
-  const timeline = await createSessionTimeline(createCodexJsonlSource(s.locator), { sessionId, onError });
+  const journalRoot = await mkdtemp(join(tmpdir(), 'codex-record-events-journal-'));
+  cleanups.push(() => rm(journalRoot, { recursive: true, force: true }));
+  const journalFile = join(journalRoot, `${sessionId}.jsonl`);
+  await writeFile(journalFile, '');
+  const commit = (turn: TranscriptTurn) => appendFile(journalFile, JSON.stringify({ id: `${turn.id}@${turn.startedAt ?? 0}`, at: turn.startedAt ?? 0,
+    turn: { ...turn, outcome: { kind: 'done' }, endedAt: (turn.startedAt ?? 0) + 1 }, recorded: true }) + '\n');
+  const journal = createGuguJournalSource({ harness: 'gugu', providerSessionId: sessionId, roots: [journalRoot] });
+  const timeline = await createSessionTimeline(createCodexJsonlSource(s.locator), { sessionId, onError, ...(journaled ? { journal } : {}) });
   cleanups.push(() => timeline.dispose());
   const published: string[][][] = [];
   cleanups.push(timeline.subscribe(timeline.getSnapshot().cursor, () => published.push(texts(timeline.getSnapshot().turns))));
   const shows = (step: string, expected: string[][]) => awaitFact(step, () =>
     JSON.stringify(texts(timeline.getSnapshot().turns)) === JSON.stringify(expected) ? true : undefined);
-  return { timeline, published, shows, onError };
+  const ended = (step: string, count: number) => awaitFact(step, () =>
+    timeline.getSnapshot().turns.filter(turn => turn.outcome?.kind === 'done').length === count ? true : undefined);
+  return { timeline, published, shows, ended, commit, onError };
 }
 
 describe('a Codex record not written yet', () => {
@@ -113,44 +126,50 @@ describe('a Codex record not written yet', () => {
     expect(poll.mock.calls.filter(([, ms]) => ms !== 60_000)).toEqual([]);
   });
 
-  it('shows the runtime turn at once and the record in its place, with every directory notification lost', async () => {
+  it('shows the runtime turn at once and the journaled turn in its place, with every directory notification lost', async () => {
     directoryDelivery.enabled = false;
     const s = await setup();
-    const { timeline, published, shows, onError } = await awaitingTimeline(s, 'codex-live-first');
+    const { timeline, published, ended, commit, onError } = await awaitingTimeline(s, 'codex-live-first', true);
     expect(timeline.getSnapshot().turns).toEqual([]);
 
     timeline.syncActiveTurn(live('S:turn:1', 'turn', 'Reply in two parts.', 1));
     expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply in two parts.']]);
 
     await s.create(meta + turnLines('turn', 'Reply in two parts.', 'First part.', 'Second part.'));
-    // The runtime's turn grows: that is what looks for the record, not a file notification and not a clock.
-    timeline.syncActiveTurn(live('S:turn:1', 'turn', 'Reply in two parts.', 1, 'First part.'));
+    const whole = live('S:turn:1', 'turn', 'Reply in two parts.', 1, 'First part.', 'Second part.');
+    timeline.syncActiveTurn(whole);
+    await commit(whole);
     timeline.syncActiveTurn(null);
-    await shows('the record in place of the runtime turn', [['Reply in two parts.', 'First part.', 'Second part.']]);
-    // The record's copy, under the name the runtime gave the turn (`@@@turn-identity`).
+    await ended('the turn as its host journaled it', 1);
+    // One turn, under the name the runtime gave it: the record's copy of it is not drawn beside it.
+    expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply in two parts.', 'First part.', 'Second part.']]);
     expect(timeline.getSnapshot().turns[0]).toMatchObject({ id: 'S:turn:1', outcome: { kind: 'done' } });
-    // Never no turn and never two: the runtime's turn stayed until the record held it.
+    // Never no turn and never two: the runtime's turn stayed until the journal held it.
     expect(published.length).toBeGreaterThan(0);
     expect(published.filter(state => state.length !== 1)).toEqual([]);
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it('keeps the ended runtime turn while its record is not written at all, and for as long', async () => {
+  it('keeps the ended runtime turn while its journal line is not written, and for as long', async () => {
     directoryDelivery.enabled = false;
     const s = await setup();
-    const { timeline, published } = await awaitingTimeline(s, 'codex-end-first');
-    timeline.syncActiveTurn(live('S:turn:1', 'turn', 'Reply.', 1, 'Done.'));
+    const { timeline, published, ended, commit } = await awaitingTimeline(s, 'codex-end-first', true);
+    const first = live('S:turn:1', 'turn', 'Reply.', 1, 'Done.');
+    timeline.syncActiveTurn(first);
     timeline.syncActiveTurn(null);
-    // Read to now, and there is still no record: the turn the person saw stays.
+    // Read to now, and neither the record nor the journal has it: the turn the person saw stays.
     await timeline.catchUp();
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply.', 'Done.']]);
     expect(timeline.getSnapshot().turns[0]!.outcome).toBeUndefined();
 
+    // The record's copy alone changes nothing: the turn is the one its host drew.
     await s.create(meta + turnLines('turn', 'Reply.', 'Done.'));
+    await timeline.catchUp();
+    expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply.', 'Done.']]);
+    await commit(first);
     timeline.syncActiveTurn(live('S:turn:2', 'next', 'Next.', 2));
-    // The record's copy ended the turn; the runtime's never did. It keeps the runtime's name.
-    await awaitFact('the first turn from its record', () => timeline.getSnapshot().turns[0]?.outcome?.kind === 'done' ? true : undefined);
+    await ended('the first turn from the journal', 1);
     expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply.', 'Done.'], ['Next.']]);
     expect(timeline.getSnapshot().turns[0]).toMatchObject({ id: 'S:turn:1', outcome: { kind: 'done' } });
     expect(published.filter(state => state.length === 0)).toEqual([]);
@@ -159,34 +178,46 @@ describe('a Codex record not written yet', () => {
   it('keeps both of two turns opened by the same words', async () => {
     directoryDelivery.enabled = false;
     const s = await setup();
-    const { timeline, shows } = await awaitingTimeline(s, 'codex-same-words');
-    timeline.syncActiveTurn(live('S:turn:A', 'a', 'continue', 1));
+    const { timeline, ended, commit } = await awaitingTimeline(s, 'codex-same-words', true);
+    const a = live('S:turn:A', 'a', 'continue', 1, 'one');
+    timeline.syncActiveTurn(a);
     await s.create(meta + turnLines('a', 'continue', 'one'));
+    await commit(a);
     timeline.syncActiveTurn(null);
-    await shows('the first turn from its record', [['continue', 'one']]);
+    await ended('the first turn journaled', 1);
+    expect(texts(timeline.getSnapshot().turns)).toEqual([['continue', 'one']]);
     timeline.syncActiveTurn(live('S:turn:B', 'b', 'continue', 2));
     expect(texts(timeline.getSnapshot().turns)).toEqual([['continue', 'one'], ['continue']]);
     await appendFile(s.file, turnLines('b', 'continue', 'two'));
+    const b = live('S:turn:B', 'b', 'continue', 2, 'two');
+    timeline.syncActiveTurn(b);
+    await commit(b);
     timeline.syncActiveTurn(null);
-    await shows('both turns from the record', [['continue', 'one'], ['continue', 'two']]);
+    await ended('both turns journaled', 2);
+    expect(texts(timeline.getSnapshot().turns)).toEqual([['continue', 'one'], ['continue', 'two']]);
   });
 
   it('keeps the first of two turns opened by the same words when the second starts before the first was read', async () => {
     directoryDelivery.enabled = false;
     const s = await setup();
-    const { timeline, shows } = await awaitingTimeline(s, 'codex-same-words-queued');
-    // Each record line carries its agent's clock, as a real rollout does: that is what tells the turns apart here.
+    const { timeline, shows, ended, commit } = await awaitingTimeline(s, 'codex-same-words-queued', true);
+    // Each record line carries its agent's clock, as a real rollout does.
     const stamped = (lines: string, at: number) => lines.trimEnd().split('\n')
       .map(one => JSON.stringify({ timestamp: new Date(at).toISOString(), ...JSON.parse(one) }) + '\n').join('');
     const T = Date.UTC(2026, 10, 24, 12, 0, 0);
     timeline.syncActiveTurn(live('S:turn:A', 'a', 'continue', T));
     await s.create(meta + stamped(turnLines('a', 'continue', 'one'), T + 200));
+    await commit(live('S:turn:A', 'a', 'continue', T, 'one'));
     timeline.syncActiveTurn(live('S:turn:B', 'b', 'continue', T + 9_000));
-    // The record, read only now, has the first turn whole; the second is the runtime's.
-    await shows('the first turn from its record beside the running second', [['continue', 'one'], ['continue']]);
+    // The journal, read only now, has the first turn whole; the second is the runtime's.
+    await shows('the first turn journaled beside the running second', [['continue', 'one'], ['continue']]);
     await appendFile(s.file, stamped(turnLines('b', 'continue', 'two'), T + 9_300));
+    const b = live('S:turn:B', 'b', 'continue', T + 9_000, 'two');
+    timeline.syncActiveTurn(b);
+    await commit(b);
     timeline.syncActiveTurn(null);
-    await shows('both turns from the record', [['continue', 'one'], ['continue', 'two']]);
+    await ended('both turns journaled', 2);
+    expect(texts(timeline.getSnapshot().turns)).toEqual([['continue', 'one'], ['continue', 'two']]);
   });
 
   it('goes on awaiting a file whose first line is still being written', async () => {
@@ -195,10 +226,10 @@ describe('a Codex record not written yet', () => {
     await s.create(meta.slice(0, 20));
     const { timeline, shows, onError } = await awaitingTimeline(s, 'codex-partial-first-line');
     expect(timeline.getSnapshot().turns).toEqual([]);
-    timeline.syncActiveTurn(live('S:turn:1', 'turn', 'Say hello.', 1));
     await timeline.catchUp();
+    expect(timeline.getSnapshot().turns).toEqual([]);
     await appendFile(s.file, meta.slice(20) + turnLines('turn', 'Say hello.', 'Hello.'));
-    timeline.syncActiveTurn(null);
+    await timeline.catchUp();
     await shows('the record read once its first line was whole', [['Say hello.', 'Hello.']]);
     expect(onError).not.toHaveBeenCalled();
   });

@@ -173,9 +173,9 @@ export function customModelEfforts(
 ): string[] | null {
   const catalog = entry?.effortCatalog;
   const options = harnessEffort?.kind === 'selectable' ? harnessEffort.effortOptions : undefined;
-  if (!options || !customModelThinks(entry)) return null;
+  if ((!options && harnessEffort?.kind !== 'model-catalog') || !customModelThinks(entry)) return null;
   const declared = entry?.efforts ?? (catalog?.kind === 'found' ? catalog.efforts : null);
-  const levels = declared?.filter((id) => id.toLowerCase() !== 'default' && Object.hasOwn(options, id)) ?? [];
+  const levels = declared?.filter((id) => id.toLowerCase() !== 'default' && (!options || Object.hasOwn(options, id))) ?? [];
   return levels.length ? levels : null;
 }
 

@@ -25,7 +25,7 @@ import { SessionInputQueue } from '@/components/chat/SessionInputQueue';
 import { sessionLifeView } from '@renderer/features/sessions/stores/session-life-views';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { rpcOn } from '@renderer/lib/ipc';
-import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
+import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@gugu/session-ui/styles/global';
 import '@gugu/session-ui/theme/theme.css';
 import '@gugu/session-ui/theme/semantic.css';
@@ -231,7 +231,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
         onEditQueuedPrompt={(id, text) => { void store.editQueuedPrompt(id, text); }}
         onDeleteQueuedPrompt={id => store.deleteQueuedPrompt(id)}
         onReorderQueuedPrompts={ids => store.reorderQueuedPrompts(ids)}
-        onSendQueuedPromptNow={id => store.sendQueuedPromptNow(id, { steers: false })} />
+        onSendQueuedPromptNow={id => store.sendQueuedPromptNow(id)} />
     </MessageProvider>;
   });
   composerRoot.render(<Compose />);
@@ -259,13 +259,8 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
         .filter(el => ids.includes(el.dataset.agentConversationMessage!));
       const tray = [...host.querySelectorAll<HTMLElement>('[data-native-input-id]')]
         .filter(el => ids.includes(el.dataset.nativeInputId!));
-      // A folded tray stands for its first row by its tag (@@@queue-tray): that row is shown, the others are not.
       const band = [...host.querySelectorAll<HTMLElement>('[data-queued-prompt-id]')]
-        .filter(el => ids.includes(el.dataset.queuedPromptId!))
-        .map(el => {
-          const tray = el.closest<HTMLElement>('[data-slot="composer-queued-prompts"]')!;
-          return tray.hasAttribute('data-open') || el.parentElement!.firstElementChild !== el ? el : tray.querySelector<HTMLElement>(':scope > button')!;
-        });
+        .filter(el => ids.includes(el.dataset.queuedPromptId!));
       const geometry = (els: HTMLElement[]) => els.map(el => ({ id: el.dataset.agentConversationMessage ?? el.dataset.nativeInputId ?? el.dataset.queuedPromptId,
         visible: visible(el), rect: el.getBoundingClientRect().toJSON() }));
       const frame = { case: name, phase, label: eventLabel, frame: ++frameSerial, raf: performance.now(), qId: knownQ?.id ?? null, qStarted,
@@ -400,8 +395,7 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
       const second = await takeIn('another local input');
       await until('both host rows are in the queue', () => store.queuedPrompts.length === 4);
       const queueRow = (id: string) => host.querySelector<HTMLElement>(`[data-queued-prompt-id="${id}"]`)!;
-      await openQueueTray(host);
-      const drag = async (from: string, to: string) => userEvent.dragAndDrop(queueRow(from), queueRow(to));
+      const drag = async (from: string, to: string) => userEvent.dragAndDrop(queueRow(from).querySelector<HTMLButtonElement>('button[draggable]')!, queueRow(to));
       await drag('legacy-2', 'legacy-1');
       await until('legacy reorder reaches its runtime through the host', () => session.changeQueuePromptOrder.mock.calls.length === 1);
       expect(session.changeQueuePromptOrder).toHaveBeenCalledWith(['legacy-2', 'legacy-1']);
@@ -431,7 +425,6 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
       const queueRow = (id: string) => host.querySelector<HTMLElement>(`[data-queued-prompt-id="${id}"]`)!;
       const action = (id: string, title: string) => [...queueRow(id).querySelectorAll<HTMLButtonElement>('button')]
         .find(button => button.title === title)!;
-      await openQueueTray(host);
       const t = i18n.getFixedT('zh-CN', 'session');
       await input.fill('保留的草稿');
       const edit = [...queueRow(q!.id).querySelectorAll<HTMLButtonElement>('button')]
@@ -457,14 +450,13 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
         row: hostRow(q!.id), editor: editorApiRef.current?.getText(), edit: store.queuedPromptEdit,
       }), ({ row }) => row?.text === 'edited queued input' && !row.queueEdit);
       expect(store.draftText).toBe('保留的草稿');
-      await userEvent.dragAndDrop(queueRow(third.id), queueRow(second.id));
+      await userEvent.dragAndDrop(queueRow(third.id).querySelector<HTMLButtonElement>('button[draggable]')!, queueRow(second.id));
       await until('drag changes the host order', () => life.pending.items.map(row => row.messageId).join() === [q!.id, third.id, second.id].join());
-      await userEvent.click([...queueRow(second.id).querySelectorAll<HTMLButtonElement>('button')].find(button => button.getAttribute('aria-haspopup') === 'menu')!);
-      await userEvent.click(page.getByRole('menuitem', { name: t('composer.deleteQueuedPrompt') }));
+      await userEvent.click(action(second.id, t('composer.deleteQueuedPrompt')));
       await until('delete removes only the selected host row', () => !hostRow(second.id));
       await userEvent.click(action(q!.id, t('composer.sendNowCancelsTurn')));
       await until('send now reaches the host', () => queueCalls.some(call => call.kind === 'send-now' && call.id === q!.id));
-      expect(queueCalls.at(-1)).toEqual({ kind: 'send-now', id: q!.id, steers: false });
+      expect(queueCalls.at(-1)).toEqual({ kind: 'send-now', id: q!.id });
       expect(hostRow(third.id)?.state).toBe('queued');
       q = { ...q!, text: 'edited queued input' };
       sentNow = true;
@@ -505,11 +497,3 @@ it.each(cases)('%s: record each actual paint boundary before Q starts', async (n
     expect(violations, 'an already-sent input never becomes a composer queue entry').toEqual([]);
   }
 });
-
-/** The queue tray opens only by hand (@@@queue-tray): open it before acting on its rows. */
-async function openQueueTray(host: HTMLElement) {
-  const tab = host.querySelector<HTMLButtonElement>('[data-slot="composer-queued-prompts"] > button')!;
-  if (tab.getAttribute('aria-expanded') !== 'true') await userEvent.click(tab);
-  await until('the queue tray is open', () => tab.getAttribute('aria-expanded') === 'true');
-  await untilStable('the queue tray has opened', () => tab.parentElement!.getBoundingClientRect().height);
-}

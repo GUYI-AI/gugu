@@ -138,10 +138,10 @@ function selfNamedArgumentHint(args: unknown, path: PropertyKey[]): string | nul
  * #7317 实测:让 agent「用我的电脑计算器按 6+6+6+6+6」,它在目录里搜 computer、screen、mouse、mac,一次也没碰到
  * 早就在它工具列表里的 device_actions,于是自己写 osascript、或把浏览器的鼠标当成电脑控制。
  */
-function ownListedTools(server: McpServer, listedTools: ReadonlySet<string>): Array<{ name: string; description: string; inputSchema: Tool['inputSchema'] }> {
+function ownListedTools(server: McpServer, lists: (name: string) => boolean): Array<{ name: string; description: string; inputSchema: Tool['inputSchema'] }> {
   const registered = (server as unknown as { _registeredTools: Record<string, RegisteredTool> })._registeredTools
   return Object.entries(registered)
-    .filter(([name, tool]) => listedTools.has(name) && tool.enabled && !name.startsWith('catalog_'))
+    .filter(([name]) => lists(name) && !name.startsWith('catalog_'))
     .map(([name, tool]) => advertisedTool(name, tool) as { name: string; description: string; inputSchema: Tool['inputSchema'] })
 }
 
@@ -204,8 +204,15 @@ const callOf = (name: string, schema: Tool['inputSchema']): string => {
   return `${name}(${params.join(', ')})`
 }
 
-/** Register last: catalog_list's description names the families of the tools registered before it. */
-export function registerGuguCatalogTools(server: McpServer, source: CatalogSource, leftOut?: CatalogLeftOut, skills?: CatalogSkills, listedTools = GUGU_LISTED_TOOLS): void {
+/**
+ * Register last: catalog_list's description names the families of the tools registered before it.
+ * `listedTools` says which tools are this server's own rather than the catalog's; `lists` says which of them tools/list
+ * serves right now (serveToolsList's own predicate), so a tool this session cannot use is not called native here either.
+ */
+export function registerGuguCatalogTools(server: McpServer, source: CatalogSource, leftOut?: CatalogLeftOut, skills?: CatalogSkills,
+  listedTools: ReadonlySet<string> = GUGU_LISTED_TOOLS,
+  lists: (name: string) => boolean = (name) => listedTools.has(name)
+    && (server as unknown as { _registeredTools: Record<string, RegisteredTool> })._registeredTools[name]?.enabled === true): void {
   const descriptions = { catalog_list: catalogListDescription(catalogFamilies(server, listedTools)), catalog_call: CATALOG_CALL_DESCRIPTION }
   for (const [name, description] of Object.entries(descriptions)) assertMcpToolDescriptionWithinBudget(name, description)
   const lookup = async (name: string) =>
@@ -213,8 +220,7 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
   const find = async (name: string): Promise<CatalogTool> => {
     const entry = await lookup(name)
     // #6634 问题 14 W-21: Claude, having installed through catalog_call, sent catalog_list and catalog_call through it too.
-    const own = (server as unknown as { _registeredTools: Record<string, RegisteredTool> })._registeredTools[name]
-    if (!entry && listedTools.has(name) && own?.enabled !== false) throw new Error(`${name} is one of your own tools, not a catalog entry: call it directly`)
+    if (!entry && lists(name)) throw new Error(`${name} is one of your own tools, not a catalog entry: call it directly`)
     const retired = entry ? null : retiredToolRefusal(name)
     if (retired) throw new Error(retired)
     if (!entry) {
@@ -250,7 +256,7 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
       const visible = [...unlistedTools(server, listedTools), ...await source()]
         .filter(tool => searched || tool.listed !== false)
       // …and so do 咕咕's own listed tools (#7317).
-      const own = searched ? ownListedTools(server, listedTools).map(tool => ({ ...tool, listed: false })) : []
+      const own = searched ? ownListedTools(server, lists).map(tool => ({ ...tool, listed: false })) : []
       const toolEntries = [...visible, ...own].map((tool) => ({
         row: { call: callOf(tool.name, tool.inputSchema), about: firstSentence(tool.description), ...(tool.listed === false ? { native: true } : {}) },
         text: `${tool.name} ${tool.description}`,

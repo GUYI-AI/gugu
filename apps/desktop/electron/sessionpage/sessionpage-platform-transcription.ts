@@ -1,30 +1,30 @@
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
-import { withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import {
   TRANSCRIPTION_ROUTE, transcriptionMarkdown, type SessionAudioTranscription,
 } from '../mcp/gugu-audio-transcription'
-import { credentialForRuntimeRequest, platformSpendBlockedForSession, platformToolRelayForSession } from './sessionpage-platform-model'
+import { accountToolsAvailable, accountToolsTicket } from './account-tools-ticket'
 import { gatewayRefusal, platformToolFailure } from './platform-tool-failure'
 
 const MODEL = 'gpt-transcribe'
 const DIARIZATION_MODEL = 'gpt-4o-transcribe-diarize'
 const modelFor = (diarize: boolean) => diarize ? DIARIZATION_MODEL : MODEL
 
-export function platformAudioTranscriptionForSession(sessionId: string): SessionAudioTranscription {
-  const relay = (...models: string[]) => platformToolRelayForSession(sessionId, TRANSCRIPTION_ROUTE, models)
+/** transcribe_audio on the account tools ticket (gugu-dev#2548): every session on any harness, one fixed model per mode. */
+export function platformAudioTranscription(): SessionAudioTranscription {
   return {
-    available: (diarize) => !!(diarize === undefined ? relay(MODEL, DIARIZATION_MODEL) : relay(modelFor(diarize))),
-    run: async (file, diarize, requestSignal) => {
+    available: accountToolsAvailable,
+    run: async (file, diarize, authenticate, requestSignal) => {
       const model = modelFor(diarize)
-      if (!relay(model)) throw new Error('The current platform session does not grant this transcription mode')
-      const blocked = platformSpendBlockedForSession(sessionId)
-      if (blocked) throw new Error(blocked)
       const signal = anySignal([requestSignal, AbortSignal.timeout(120_000)])
+      const ticket = await accountToolsTicket(await authenticate(signal), signal)
+      if (!ticket.callableRoutes[TRANSCRIPTION_ROUTE]?.includes(model)) {
+        throw platformToolFailure(`This account cannot transcribe${diarize ? ' with speaker labels' : ''}.`, 'not-charged',
+          diarize ? 'Try again without diarize.' : 'Transcription is not available on this plan.')
+      }
+      if (ticket.spendBlocked) throw new Error(ticket.spendBlocked)
       signal.throwIfAborted()
-      const token = await withinCredentialDeadline(credentialForRuntimeRequest(sessionId))
-      const baseUrl = relay(model)
-      if (!baseUrl) throw new Error('Platform transcription access is no longer available')
+      const { token, relayUrl: baseUrl } = ticket
       const body = new FormData()
       body.set('file', file)
       body.set('model', model)

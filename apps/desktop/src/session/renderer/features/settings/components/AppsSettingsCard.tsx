@@ -52,7 +52,6 @@ import { appAgentStatus, appDataBytes, marketChanged, marketEntry, marketInstall
 import { revokedPermissions } from './NotificationSettingsCard';
 import { AgentMarketContent, type AgentMarketFilter } from '@renderer/features/apps/panel/agent-market-content';
 import { AddConnectorButton, ConnectorMarketPage } from '@renderer/features/apps/panel/connector-market-page';
-import { AddSkillButton } from '@renderer/features/apps/installed/InstalledSkills';
 import { DesktopAppMarket } from '@renderer/features/apps/panel/desktop-app-market';
 import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
 import { MarketDetailConfirmations } from '@renderer/features/apps/panel/market-detail-dialog';
@@ -999,7 +998,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       </MarketRailRow>
     </MarketRailList>
   );
-  const add = tab === 'connectors' && !detail ? <AddConnectorButton /> : tab === 'skills' ? <AddSkillButton /> : undefined;
+  const add = tab === 'connectors' && !detail ? <AddConnectorButton /> : undefined;
 
   const header = (aside?: ReactNode) => (
     <PageHeader sticky title={translate('apps.tabMarket')} aside={aside} />

@@ -18,6 +18,7 @@ import { getPlugin } from '../../agents/plugin-registry';
 import { resolveSessionParent } from '../session-family';
 import { attachAgentToSession, type InternalSessionRelations } from '../attach-agent-to-session';
 import { archiveSession } from '../archiveSession';
+import { bindBirthIdentity, withdrawRefusedCreation } from '../session-birth-identity';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { recordDeliveredSessionDirectMessage, sendMessage } from '../sendMessage';
 import { storedParent } from '../utils';
@@ -142,7 +143,8 @@ function childStartupOf(input: ChildSessionInput, prompt: string) {
 
 type SessionAttachment = Parameters<typeof attachAgentToSession>[0];
 type ChildSessionInput = Pick<SessionAttachment, 'projectId' | 'workspaceId' | 'provider' | 'inheritPlatformModelFrom' | 'birthGroup'> & {
-  /** ACP creation that needs its identity at once (an App spawn): bind it before the row exists. */
+  /** ACP creation that needs its identity at once (an App spawn): bind it before the row exists. A creation in a chat
+   *  always does (attachAgentToSession admits it there first). */
   bindIdentityFirst?: boolean;
   ledger: ReturnType<typeof createStageLedger>;
   transport: SessionRuntime;
@@ -165,7 +167,7 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
   const effort = input.thinking !== undefined ? await resolveChildEffort(input, input.thinking) : undefined;
   const prompt = withActivitySource(input.prompt, input.sourceLink);
   // spec session-graph: an explicit title is the child's addressable name; otherwise the provider supplies its default.
-  const title = input.bindIdentityFirst ? await sessionNameFor(provider, input.title) : input.title?.trim() || undefined;
+  const title = input.bindIdentityFirst || input.birthGroup ? await sessionNameFor(provider, input.title) : input.title?.trim() || undefined;
   const { sessionId, messageId, initialPrompt, initialQueue } = childStartupOf(input, prompt);
   signal?.throwIfAborted();
   const attach = () => attachAgentToSession({
@@ -188,7 +190,17 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
     runtime: transport,
     deferStart: true,
   }, db, input.relations);
-  const created = input.bindIdentityFirst && transport === 'acp'
+  // Created in a chat: bound there now; the chat answers while the engine starts, and the answer is awaited below.
+  const birth = input.birthGroup
+    ? await bindBirthIdentity({
+      sessionId, providerId: provider, projectId, workspaceId: input.workspaceId, displayName: title!, runtime: transport,
+      birthGroup: input.birthGroup,
+    }).catch((error: unknown) => {
+      ledger.settle({ outcome: 'failed' });
+      throw error;
+    })
+    : null;
+  const created = input.bindIdentityFirst && transport === 'acp' && !birth
     ? bindIdentityThenCreate(
       async () => {
         const cwd = (await resolveWorkspace(projectId, input.workspaceId))?.path;
@@ -238,6 +250,13 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
   if (!resolveSession(projectId, sessionId)) throw new Error('spawned session is not mounted');
   // The child and its delegation are already durable. MCP can return the id while the runtime starts.
   const started = startSpawnedSession(projectId, session, transport);
+  if (birth) {
+    await birth.admitted.catch(async (error: unknown) => {
+      await withdrawRefusedCreation(projectId, sessionId);
+      ledger.settle({ outcome: 'failed' });
+      throw error;
+    });
+  }
   if (input.awaitStart) await started;
   ledger.settle({ sessionId });
   return row;

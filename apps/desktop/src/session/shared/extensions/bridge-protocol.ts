@@ -223,7 +223,8 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // on a Gugu server, the task's page). An older host only releases the lease and leaves the page open.
 // 79 (session-app-pages): `gugu.pages.acquire({ tab })` lends that browser tab of the calling task (session_list_tabs'
 // tab_id), or fails; never another tab in its place. An older host ignores `tab` and lends the task's usual page.
-export const EXTENSION_API_VERSION = 79;
+// 80 (folder-terminals): `files.terminalOffer` / `files.openTerminal({ workspace })` for a group folder.
+export const EXTENSION_API_VERSION = 80;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -1110,6 +1111,8 @@ export const BRIDGE_VERBS = {
   /** 「用 VS Code 打开」: the programs of this computer a file can be opened in, and opening it in one. */
   filesOpenInApps: { needs: 'files:read', only: 'page' },
   filesOpenIn: { needs: 'files:read', gesture: true, only: 'page' },
+  filesTerminalOffer: { needs: 'files:read', only: 'page' },
+  filesOpenTerminal: { needs: 'files:read', gesture: true, only: 'page' },
   /** A `files.download` under way stopped: what it had saved goes. */
   filesDownloadStop: { needs: null, only: 'page' },
   /**

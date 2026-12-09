@@ -6,6 +6,7 @@ import { CONVERSATION_PREVIEW_MAX_H } from '@session-chat/components/engine/row-
 import type { MeasureCtx } from '@session-chat/core/define';
 import { defineUnit, type RenderUnit, type UnitDef } from '@session-chat/core/units';
 import * as styles from './process-steps.css';
+import { paragraphAttributes } from '@session-chat/state/rv-marker';
 
 type ProcessSteps = { id: string; live: boolean; units: readonly RenderUnit[] };
 type Registry = Record<string, UnitDef<unknown, Record<string, number>>>;
@@ -70,7 +71,7 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
           <For each={props.data.units}>{unit => {
             const def = () => registry()[unit.kind];
             const inset = () => unit.chrome?.insetX ?? 0;
-            return <div data-process-step data-item-id={unit.itemId} data-row-kind={unit.kind}
+            return <div data-process-step data-item-id={unit.itemId} data-row-kind={unit.kind} {...paragraphAttributes(unit.rvParagraph)}
               classList={{ 'msg-src-flash': commands().flashMessageId === unit.itemId }}
               style={{ 'padding-top': `${unit.gapBefore}px`, 'padding-inline': `${inset()}px` }}>
               <Dynamic component={def().Render} data={unit.data} vars={def().vars ?? {}}

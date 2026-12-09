@@ -371,7 +371,7 @@ export function ChatRoot(props: ChatRootProps) {
     { equals: (a, b) => a.length === b.length && a.every((turn, index) => turn === b[index]) });
 
   // Assemble the full ChatCaches bundle from context (shared) + state (parse).
-  // Leaf components (Code.tsx, Diff.tsx) consume this via useCaches().
+  // Leaf components (the html block, Diff.tsx) consume this via useCaches().
   // Memo so it recomputes when the model swaps (new parseCaches).
   const caches = createMemo<ChatCaches>(() => ({
     ...props.context.sharedCaches,
@@ -393,7 +393,6 @@ export function ChatRoot(props: ChatRootProps) {
   const contentClass = () => props.contentClass ?? DEFAULT_CONTENT_CLASS;
   const commands = () => ({
     ...props.commands?.(),
-    isLatestTurn: (turnId: string) => latestTurnId() === turnId,
   });
   const editingMessage = () => commands().editingMessage;
   const [composerPlacement, setComposerPlacementSignal] = createSignal<ComposerPlacement>(
@@ -974,6 +973,20 @@ export function ChatRoot(props: ChatRootProps) {
     return [...at].sort((a, b) => a[1] - b[1]).map(([id]) => id);
   }, [], { equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]) });
 
+  /**
+   * Places the rows on screen where the virtualizer has their units. A row mounts as soon as its unit appears, before
+   * the virtualizer is sized for it (a committed rebuild empties it first), so placement waits for whoever sizes it:
+   * the count sync for new units, commit() for a new visible range.
+   */
+  const placeRows = () => {
+    const pt = padTop();
+    for (const id of untrack(visibleRowIds)) {
+      const el = rowEls.get(id);
+      const idx = untrack(() => unitIndexById(id));
+      if (el && idx >= 0) placeRow(el, virt.top(idx) + pt);
+    }
+  };
+
   // lastVisibleStart/End: mirrors of the last derived visible range, used by
   // the idle prefetch slice (which runs outside the reactive scheduler).
   let lastVisibleStart = 0;
@@ -1052,6 +1065,7 @@ export function ChatRoot(props: ChatRootProps) {
         if (us.at(i)?.id !== before) virt.setSize(i, seed(i));
       }
       virt.setCount(us.length, seed);
+      placeRows();
       sizedCommittedLength = committedLength;
       sizedActiveIds = [];
       for (let i = committedLength; i < us.length; i++) sizedActiveIds.push(us.at(i)?.id);
@@ -1509,12 +1523,7 @@ export function ChatRoot(props: ChatRootProps) {
     writeVisible(nextVisible);
 
     // Row positions — only write what actually changed.
-    const pt = padTop();
-    for (const id of untrack(visibleRowIds)) {
-      const el = rowEls.get(id);
-      const idx = untrack(() => unitIndexById(id));
-      if (el && idx >= 0) placeRow(el, virt.top(idx) + pt);
-    }
+    placeRows();
 
     frame.lastLayout = next;
   }
@@ -2140,8 +2149,6 @@ export function ChatRoot(props: ChatRootProps) {
         class={unitRowWrapper}
         ref={(el) => {
           rowEls.set(rowId, el);
-          // Seed the placement; commit() reconciles on each frame.
-          placeRow(el, virt.top(untrack(unitIndex)) + padTop());
           onCleanup(() => { if (rowEls.get(rowId) === el) rowEls.delete(rowId); });
         }}
         data-index={String(unitIndex())}

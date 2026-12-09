@@ -89,6 +89,8 @@ export type RenderUnit<D = unknown> = {
   conversationUtterance?: string;
   /** Agent conversation block ownership; process steps and reply keep one chronological owner. */
   conversationProcessOwner?: string;
+  /** The paragraph (段落) this row draws part of, for render-verify (state/rv-marker.ts `ParagraphMarker`). */
+  rvParagraph?: { id: string; open: boolean };
   /** Nested measured rows owned by a bounded native viewport. */
   children?: readonly RenderUnit[];
   /** The fold toggles this unit is emitted behind, outermost first (set only under `revealAllFolds`). */
@@ -190,17 +192,6 @@ export type SegmentCtx = {
   isBubbleExpanded?: (bubbleKey: string) => boolean;
   /** Emit everything behind process headers and tool runs as if open (in-conversation find). */
   revealAllFolds?: boolean;
-  /**
-   * 用户在被停止的收尾行上按过「丢弃」。为 true 时这一轮**只留用户那条指令**，
-   * agent 写到一半的输出与收尾行本身都不再进入这一档 —— 上游 stopped-run 的 Discard
-   * 删掉的正是那条被取消的助手消息。
-   *
-   * ⚠️ 它记在**视图状态**里（与折叠同一套 per-id 开关），因此作用域是「这一次看」：
-   * 重开会话会从 provider 重放，那一轮会回来。这不是遗漏 —— ACP 里没有删除 turn 的动词
-   * （agent 面九个方法读过，`forkSession` 也只按会话整条分叉），所以任何本地实现都到不了
-   * 「模型也忘了」。上游的独立用法给的正是这个语义：discard = 把它从**你自己的列表**里拿掉。
-   */
-  isTurnDiscarded?: (turnId: string) => boolean;
 };
 
 // ── UnitDef ───────────────────────────────────────────────────────────────────

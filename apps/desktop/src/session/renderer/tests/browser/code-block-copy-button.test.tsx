@@ -31,20 +31,25 @@ const crosses = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right
 
 it('keeps the copy button off every code line of a chat bubble', async () => {
   const host = bubble('Copy this:\n```python\nprint("hello from code-copy")\ntotal = sum(range(10))\n```');
-  await until('the code block and its copy button are drawn', () => host.querySelectorAll('[data-streamdown="code-block-body"] pre code > span').length === 2 && host.querySelector('[data-streamdown="code-block-copy-button"]') !== null);
-  const button = host.querySelector('[data-streamdown="code-block-copy-button"]')!.getBoundingClientRect();
-  for (const line of host.querySelectorAll('[data-streamdown="code-block-body"] pre code > span')) {
-    expect(crosses(button, line.getBoundingClientRect()), line.textContent ?? '').toBe(false);
-  }
+  await until('the code block is coloured and its copy button drawn', () => host.querySelector('.gg-md-code pre code span[style*="--shiki-light"]') !== null && host.querySelector('.gg-md-code [data-gg-copy][aria-label]') !== null);
+  const button = host.querySelector('.gg-md-code [data-gg-copy]')!.getBoundingClientRect();
+  expect(button.width).toBeGreaterThan(0);
+  // Each drawn line box of the code (its tokens are spans, one line may be several).
+  const code = document.createRange();
+  code.selectNodeContents(host.querySelector('.gg-md-code pre code')!);
+  const lines = [...code.getClientRects()];
+  expect(lines.length).toBeGreaterThanOrEqual(2);
+  for (const line of lines) expect(crosses(button, line), JSON.stringify(line)).toBe(false);
 });
 
 it('leaves a one-word block its language beside the button', async () => {
   const host = bubble('```bash\nls\n```');
-  await until('the code block and its copy button are drawn', () => host.querySelector('[data-streamdown="code-block-copy-button"]') !== null);
-  const header = host.querySelector('[data-streamdown="code-block-header"]')!;
+  await until('the code block and its copy button are drawn', () => host.querySelector('.gg-md-code [data-gg-copy][aria-label]') !== null);
+  const header = host.querySelector('.gg-md-code-head')!;
   const label = document.createRange();
-  label.selectNodeContents(header);
-  const button = host.querySelector('[data-streamdown="code-block-copy-button"]')!.getBoundingClientRect();
+  label.selectNodeContents(header.querySelector('span')!);
+  const button = host.querySelector('.gg-md-code [data-gg-copy]')!.getBoundingClientRect();
+  expect(label.getBoundingClientRect().width).toBeGreaterThan(0);
   expect(header.textContent).toContain('bash');
   expect(crosses(button, label.getBoundingClientRect())).toBe(false);
 });

@@ -339,8 +339,9 @@ export async function resolveLocalDeviceId(options: ResolveLocalDeviceIdOptions)
  * 第一次解析出来先登记一次心跳再交出去:create_owned_agent、会话页身份供给拿它当参数,云端得先有这一行。
  * 同一 owner 并发的第一次合成一发。解析不出(没登录、网络)⇒ null,调用方响亮失败;下一次重来。
  * A caller admitting a send can ask for the hardware read failure separately from the missing registration.
+ * `owner`: a caller bound to one account (the device runtime host) gets null while another account is signed in.
  */
-export type LocalDeviceIdResolver = (options?: { reportUnreadable?: true }) => Promise<string | null>
+export type LocalDeviceIdResolver = (options?: { reportUnreadable?: true; owner?: string }) => Promise<string | null>
 
 export function createLocalDeviceIdResolver(options: {
   getAuth: () => Promise<{ accessToken?: string | null; userId?: string | null } | null>
@@ -350,23 +351,24 @@ export function createLocalDeviceIdResolver(options: {
   deviceActions?: DeviceActionsSource
   label?: () => string
   env?: NodeJS.ProcessEnv
+  machineIdentifier?: DeviceMachineIdentifier
   warn: (message: string) => void
 }): LocalDeviceIdResolver {
   const env = options.env ?? process.env
   const byOwner = new Map<string, Promise<string>>()
-  return async ({ reportUnreadable } = {}) => {
+  return async ({ reportUnreadable, owner } = {}) => {
     try {
       const auth = await options.getAuth()
-      if (!auth?.accessToken || !auth.userId) return null
+      if (!auth?.accessToken || !auth.userId || (owner !== undefined && auth.userId !== owner)) return null
       const userId = auth.userId
       let resolving = byOwner.get(userId)
       if (!resolving) {
         const heartbeatClient = options.heartbeatClient(auth.accessToken)
         resolving = (async () => {
-          const deviceId = await resolveLocalDeviceId({ userId, heartbeatClient, env })
+          const deviceId = await resolveLocalDeviceId({ userId, heartbeatClient, env, machineIdentifier: options.machineIdentifier })
           // @@@5912 心跳不再顺手做 legacy 行清理(清理归宿主的周期闸),这里是一次性的登记写。
           await syncDeviceHeartbeat(heartbeatClient, {
-            userId, deviceId, capabilities: options.capabilities,
+            userId, deviceId, capabilities: options.capabilities, machineIdentifier: options.machineIdentifier,
             ...(options.sessionDigest ? { sessionDigest: options.sessionDigest } : {}),
             ...(options.deviceActions ? { deviceActions: options.deviceActions } : {}),
             ...(options.label ? { label: options.label } : {}),

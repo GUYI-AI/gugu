@@ -363,15 +363,26 @@ function text(r: unknown): string {
 }
 
 describe('generate_video', () => {
-  const chatId = '00000000-0000-4000-8000-000000000001'
-  const args = { chat_id: chatId, prompt: 'A paper boat drifting across a pond', durationSeconds: 5 }
+  const dm = '00000000-0000-4000-8000-0000000000d1'
+  const args = { prompt: 'A paper boat drifting across a pond', durationSeconds: 5 }
   const artifact = {
     type: 'artifact.ready', kind: 'video', index: 0, fileRef: { item_id: W_NEW },
     filename: 'boat.mp4', mimeType: 'video/mp4', durationSeconds: 5,
   }
+  /** The agent's private chat with its owner, as open_dm answers it (opened when there is none). */
+  function withOwnerChat(h: ReturnType<typeof harness>) {
+    const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
+    const opened: unknown[] = []
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'open_dm') { opened.push(body); return dm }
+      return baseRestRpc(name, body, profile)
+    }
+    return opened
+  }
 
-  test('forwards transport call identity and returns the video receipt to the conversation', async () => {
+  test('the video always goes to the private chat with the owner, with the transport call identity', async () => {
     const h = harness(['agent-1'])
+    const opened = withOwnerChat(h)
     const run = vi.fn(async () => artifact)
     const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
     try {
@@ -379,61 +390,36 @@ describe('generate_video', () => {
         name: 'generate_video', arguments: args, _meta: { 'claudecode/toolUseId': 'toolu_video_1' },
       })
       expect(result.isError).toBeFalsy()
+      expect(opened).toEqual([{ p_target_user_id: 'agent-1' }])
       expect(result.structuredContent).toEqual(artifact)
       expect(JSON.parse(text(result))).toEqual({ ...artifact, link: `gugu-file://${W_NEW}` })
       expect(run).toHaveBeenCalledWith({
-        chatId, callId: JSON.stringify(['claude', 'toolu_video_1']), prompt: args.prompt, durationSeconds: 5,
+        chatId: dm, callId: JSON.stringify(['claude', 'toolu_video_1']), prompt: args.prompt, durationSeconds: 5,
       }, expect.any(AbortSignal))
     } finally {
       await client.close()
     }
   })
 
-  test('without chat_id the video goes to the private chat with the owner, opened if there is none', async () => {
+  test('passes the chosen model and options through', async () => {
     const h = harness(['agent-1'])
-    const dm = '00000000-0000-4000-8000-0000000000d1'
-    const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
-    const opened: unknown[] = []
-    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
-      if (name === 'open_dm') { opened.push(body); return dm }
-      return baseRestRpc(name, body, profile)
-    }
-    const run = vi.fn(async () => artifact)
-    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
-    try {
-      const { chat_id: _chat, ...withoutChat } = args
-      const result = await client.callTool({ name: 'generate_video', arguments: withoutChat, _meta: { 'claudecode/toolUseId': 'toolu_video_dm' } })
-      expect(result.isError).toBeFalsy()
-      expect(opened).toEqual([{ p_target_user_id: 'agent-1' }])
-      expect(run).toHaveBeenCalledWith(expect.objectContaining({ chatId: dm }), expect.any(AbortSignal))
-      expect(JSON.parse(text(result))).toMatchObject({ link: `gugu-file://${W_NEW}` })
-    } finally {
-      await client.close()
-    }
-  })
-
-  test('passes the chosen model and options through, and lists media models from the service', async () => {
-    const h = harness(['agent-1'])
+    withOwnerChat(h)
     const run = vi.fn(async () => ({ ...artifact, model: 'video-cheap', price_cny: 0.58 }))
-    const listing = { modality: 'video', models: [{ id: 'video-cheap', name: 'Cheap', tagline: '', price_cny: 0.58 }], default: 'video-cheap' }
-    const models = vi.fn(async () => listing)
-    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run, models } })
+    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
     try {
       const result = await client.callTool({ name: 'generate_video', arguments: { ...args, model: 'video-cheap', options: { ratio: '9:16' } } })
       expect(result.structuredContent).toMatchObject({ model: 'video-cheap', price_cny: 0.58 })
       expect(run).toHaveBeenCalledWith(expect.objectContaining({ model: 'video-cheap', options: { ratio: '9:16' } }), expect.any(AbortSignal))
-      const listed = await client.callTool({ name: 'media_models', arguments: { modality: 'video' } })
-      expect(JSON.parse(text(listed))).toEqual(listing)
-      expect(models).toHaveBeenCalledWith(expect.any(AbortSignal))
     } finally {
       await client.close()
     }
   })
 
-  test.each([false, true])('does not submit without the session grant or chat membership (%s)', async (available) => {
-    const h = harness(['owner-1'])
+  test('does not submit when video generation is unavailable', async () => {
+    const h = harness(['agent-1'])
+    withOwnerChat(h)
     const run = vi.fn()
-    const client = await connect({ ...h.deps, generateVideo: { available: () => available, run } })
+    const client = await connect({ ...h.deps, generateVideo: { available: () => false, run } })
     try {
       const result = await client.callTool({ name: 'generate_video', arguments: args })
       expect(result.isError).toBe(true)
@@ -860,7 +846,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(harness().deps)
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'media_models', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
+      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
       'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
@@ -2767,6 +2753,16 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       .rejects.toThrow(/^file_put: file is the file's link alone \(gugu-file:\/\/[^)]+\); the moment you read it goes in stamp$/)
     expect(next).not.toHaveProperty('version')
     expect(h.commitBodies).toEqual([])
+  })
+
+  test('file_put of a stored file: this machine reads it where it is afterwards (file-origins), never fetching it back', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-origin-'))
+    const picture = join(dir, 'chart.png'), bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+    writeFileSync(picture, bytes)
+    await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: picture }, h.deps)
+    const sha = createHash('sha256').update(bytes).digest('hex')
+    expect(JSON.parse(readFileSync(join(fixtureRoot, 'file-origins', sha), 'utf8'))).toEqual({ path: picture })
   })
 
   // A topic has no folder of its own: its files are its source chat's. An agent only holds the topic's id, so a replacement

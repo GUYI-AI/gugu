@@ -148,13 +148,11 @@ it('offers copying for selected text on Android and keeps its handle adjustments
 it('leaves the Android context-menu event available if the text range disappears after the press', async () => {
   const android = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
   const { text } = await mountMessage();
-  const onRangeError = (event: ErrorEvent) => {
-    if (event.error?.name !== 'IndexSizeError') return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  };
+  // Recorded, not swallowed: the menu handler must not throw to leave the event alone.
+  const errors: unknown[] = [];
+  const onError = (event: ErrorEvent) => { errors.push(event.error); event.preventDefault(); };
   const onContextMenu = vi.fn();
-  window.addEventListener('error', onRangeError, true);
+  window.addEventListener('error', onError, true);
   document.body.addEventListener('contextmenu', onContextMenu);
   try {
     const range = document.createRange();
@@ -165,11 +163,12 @@ it('leaves the Android context-menu event available if the text range disappears
     selection.removeAllRanges();
     const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     text.dispatchEvent(event);
+    expect(errors).toEqual([]);
     expect(event.defaultPrevented).toBe(false);
     expect(onContextMenu).toHaveBeenCalledExactlyOnceWith(event);
   } finally {
     android.mockRestore();
-    window.removeEventListener('error', onRangeError, true);
+    window.removeEventListener('error', onError, true);
     document.body.removeEventListener('contextmenu', onContextMenu);
   }
 });

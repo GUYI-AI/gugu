@@ -167,7 +167,7 @@ vi.mock('@gugu/core/cloud/attachmentsApi', async (importOriginal) => {
         [current!.owner, key, createHash('sha256').update(bytes).digest('hex'), bytes.byteLength, args.content_type ?? 'application/octet-stream'])
       await db.query('RESET role')
       // The function's registration: a text file the shared classifier makes a document is placed as one (registerStaged).
-      const kind = args.file_name ? workspaceUploadKind(String(args.file_name), String(args.content_type ?? ''), bytes) : null
+      const kind = args.file_name ? workspaceUploadKind(String(args.file_name), bytes) : null
       if (kind?.kind === 'document') {
         await db.query('UPDATE chat.file_blob_uploads SET document=$2 WHERE staging_key=$1', [key, { text: kind.text, content_type: kind.contentType }])
       }

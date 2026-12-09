@@ -20,7 +20,7 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
     else if (editorApiRef) editorApiRef.current = handle
   }, [editorApiRef])
   const submitting = useRef(false)
-  const send = async (text: string, working = false) => {
+  const send = async (text: string, working = false, chord: 'enter' | 'alternate' = 'enter') => {
     if (submitting.current) return
     submitting.current = true
     try {
@@ -31,12 +31,12 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
       if (host.disabled || host.canSubmit === false) return
       const submit = (dictating ? host.isWorking : working) ? host.onSubmitWhileWorking : host.onSubmit
       if (!submit) return
-      await submit(value)
+      await submit(value, chord)
       if (dictating && host.editorOptions?.clearOnSubmit !== false && editor.current?.getText() === value) editor.current.clear()
     } finally { submitting.current = false }
   }
   return <ChatComposer {...props} editorApiRef={receive}
     editorOptions={{ ...props.editorOptions, ...(voice.recording || voice.busy ? { clearOnSubmit: false } : {}) }}
-    onSubmit={text => send(text)} onSubmitWhileWorking={props.onSubmitWhileWorking ? text => send(text, true) : undefined}
+    onSubmit={text => send(text)} onSubmitWhileWorking={props.onSubmitWhileWorking ? (text, chord) => send(text, true, chord) : undefined}
     voice={{ ...voice, send: () => { void send(editor.current?.getText() ?? '', !!props.isWorking) } }} />
 }

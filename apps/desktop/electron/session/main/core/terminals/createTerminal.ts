@@ -5,9 +5,9 @@ import { terminals } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import type { TerminalShellId } from '@shared/core/terminals/terminal-settings';
 import type { CreateTerminalParams, Terminal } from '@shared/core/terminals/terminals';
-import { resolveSession } from '../projects/utils';
 import { appSettingsService } from '../settings/settings-service';
 import { mapTerminalRowToTerminal } from './core';
+import { resolveTerminalScope } from './terminal-scope';
 
 async function resolveCreateTerminalShell(
   params: CreateTerminalParams,
@@ -23,12 +23,14 @@ async function resolveCreateTerminalShell(
 export async function createTerminal(params: CreateTerminalParams): Promise<Terminal> {
   const { id: terminalId, initialSize = { cols: 80, rows: 24 } } = params;
 
-  const session = resolveSession(params.projectId, params.sessionId);
-  if (!session) {
-    throw new Error('Session not mounted');
+  const scope = await resolveTerminalScope(params.sessionId);
+  const shell = await resolveCreateTerminalShell(params, scope.provider.kind);
+  if (scope.open) {
+    const terminal: Terminal = { id: terminalId, projectId: params.projectId, sessionId: params.sessionId, name: params.name, shellId: shell };
+    await scope.provider.spawnTerminal(terminal, initialSize, { shell });
+    scope.open.set(terminalId, terminal);
+    return terminal;
   }
-
-  const shell = await resolveCreateTerminalShell(params, session.terminals.kind);
   const [row] = await db
     .insert(terminals)
     .values({
@@ -44,7 +46,7 @@ export async function createTerminal(params: CreateTerminalParams): Promise<Term
 
   const terminal = mapTerminalRowToTerminal(row);
   await withCompensation({
-    action: () => session.terminals.spawnTerminal(terminal, initialSize, { shell }),
+    action: () => scope.provider.spawnTerminal(terminal, initialSize, { shell }),
     compensate: async () => {
       await db.delete(terminals).where(eq(terminals.id, row.id)).execute();
     },

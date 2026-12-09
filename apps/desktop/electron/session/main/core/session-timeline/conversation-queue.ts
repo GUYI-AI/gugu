@@ -4,8 +4,10 @@ import type { SessionpageQueueAction } from '@gugu/session-core/session-record/c
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
 import { editedConversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 import { sessionLife } from '@main/core/sessions/session-life';
+import { waitingMessage } from '@shared/core/sessions/session-life';
 
-/** The person's waiting messages the host holds: changed in place; send now inserts one (it goes next). */
+/** The person's waiting messages the host holds (`waitingMessage`): changed in place; send now inserts one (it goes next;
+ * one the person's stop held lets the stop go: session-life starts for it). */
 async function changeHostQueue(sessionId: string, action: SessionpageQueueAction, hosted: ReadonlyMap<string, string>): Promise<boolean> {
   const life = sessionLife();
   if (action.kind === 'reorder') return life.reviseQueued(sessionId, { kind: 'order', messageIds: action.ids });
@@ -42,26 +44,45 @@ export async function changeConversationQueue(sessionId: string, action: Session
   }
   const target = { sessionId, id: prompt.id };
   if (action.kind === 'delete') return requireSuccess(client.deleteQueuedPrompt(target));
-  if (action.steers) return requireSuccess(client.steerQueuedPrompt(target));
+  if (sessionLife().takesMidReply(sessionId)) return requireSuccess(client.steerQueuedPrompt(target));
   await requireSuccess(client.changeQueuePromptOrder({ sessionId, ids: [prompt.id, ...prompts.filter(item => item.id !== prompt.id).map(item => item.id)] }));
-  if (state.isGenerating) await requireSuccess(client.cancelTurn({ sessionId }));
+  if (state.isGenerating && state.activeTurnId) await requireSuccess(client.cancelTurn({ sessionId, turnId: state.activeTurnId }));
 }
 
 /** The action names the host's waiting rows: changed there (true); none of them: the runtime's own queue (false). */
 async function changedHostRows(sessionId: string, action: SessionpageQueueAction): Promise<boolean> {
-  const hosted = new Map(sessionLife().read(sessionId).pending.items.filter(item => item.waits && item.state === 'queued').map(item => [item.messageId, item.text]));
+  const view = sessionLife().read(sessionId);
+  const hosted = new Map(view.pending.items.filter(item => waitingMessage(item, view.hold)).map(item => [item.messageId, item.text]));
   const ids = action.kind === 'reorder' ? action.ids : [action.id];
   if (!ids.some(id => hosted.has(id))) return false;
   if (!ids.every(id => hosted.has(id))) throw new Error('The queue changed; reload it before reordering');
+  // The turn running before the row moves: the only one send now may stop (the row may open the next one itself).
+  const turnId = action.kind === 'send-now' ? await runningTurn(sessionId) : null;
   if (!await changeHostQueue(sessionId, action, hosted)) throw new Error('The queued message already went');
-  if (action.kind === 'send-now' && !action.steers) await cancelWorkingTurn(sessionId);
+  if (action.kind === 'send-now') await makeRoomForInsert(sessionId, action.id, turnId);
   return true;
 }
 
-/** Send now on an agent that takes nothing mid-reply: its turn ends, and the inserted message goes at that idle. */
-async function cancelWorkingTurn(sessionId: string): Promise<void> {
-  if (!(await readAcpSessionState(sessionId))?.isGenerating) return;
-  const result = await (await getAcpRuntimeClient()).cancelTurn({ sessionId });
+/** An inserted message (Enter while the agent works, or send now): it goes into the running turn where the agent takes one
+ * mid-reply; otherwise that turn is stopped and the message goes at the idle (interrupt and send). One rule for every surface.
+ * The turn stopped is the one the message still waits behind, asked of the session life in the tick the stop is sent: a turn
+ * that ended meanwhile has already let the message go, and the turn it opened is never stopped. */
+export async function makeRoomForInsert(sessionId: string, messageId: string, turnId?: string | null): Promise<void> {
+  // Read before the check: the turn the message waits behind is this one or none (the runtime ignores it once it ended).
+  const turn = turnId === undefined ? await runningTurn(sessionId) : turnId;
+  if (!sessionLife().insertWaitsBehindTurn(sessionId, messageId)) return;
+  await cancelTurn(sessionId, turn);
+}
+
+async function runningTurn(sessionId: string): Promise<string | null> {
+  const state = await readAcpSessionState(sessionId);
+  return state?.isGenerating ? state.activeTurnId : null;
+}
+
+/** Stops that turn only: a cancel that arrives after it ended stops nothing. */
+async function cancelTurn(sessionId: string, turnId: string | null): Promise<void> {
+  if (turnId === null) return;
+  const result = await (await getAcpRuntimeClient()).cancelTurn({ sessionId, turnId });
   if (!result.success) throw new Error(typeof result.error === 'string' ? result.error : JSON.stringify(result.error));
 }
 

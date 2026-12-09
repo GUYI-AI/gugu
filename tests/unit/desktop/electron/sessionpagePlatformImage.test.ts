@@ -1,34 +1,29 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-const { fetch, relay, credential, held, invoke, spendBlocked } = vi.hoisted(() => ({
-  spendBlocked: vi.fn<(_session: string) => string | undefined>(),
+const { fetch, ticket, invoke } = vi.hoisted(() => ({
   fetch: vi.fn<(_url: string, _init?: RequestInit) => Promise<Response>>(),
-  relay: vi.fn<(_session: string, _route: string, _models: string[]) => string | undefined>(),
-  credential: vi.fn<() => Promise<string>>(),
-  held: vi.fn<() => unknown>(),
+  ticket: vi.fn<(_auth: unknown, _signal: AbortSignal) => Promise<unknown>>(),
   invoke: vi.fn<(_auth: unknown, _body: Record<string, unknown>, _signal: AbortSignal) => Promise<Record<string, unknown>>>(),
 }))
 
 vi.mock('@gugu/core/shared/egress', () => ({ egress: { fetch } }))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({ invokeMediaModelAccess: invoke }))
-vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model', () => ({
-  credentialForRuntimeRequest: credential, platformToolRelayForSession: relay, heldPlatformModelForSession: held,
-  platformSpendBlockedForSession: spendBlocked,
+vi.mock('../../../../apps/desktop/electron/sessionpage/account-tools-ticket', () => ({
+  accountToolsTicket: ticket, accountToolsAvailable: () => true,
 }))
 
-import { platformImageGenerationForSession } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-image'
+import { platformImageGeneration } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-image'
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])
 const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16])
 const signal = () => new AbortController().signal
 const auth = async () => ({ userId: 'owner', accessToken: 'test-token' })
-const tool = () => platformImageGenerationForSession('session-id')
+const tool = () => platformImageGeneration()
 const RELAY = 'https://staging.example.test/'
-/** The ticket's routes: alphabetical, as the service writes them, so their first model is not the default. */
-const granting = (routes: Record<string, string[]>) => {
-  held.mockReturnValue({ modelCapability: { platformCallableRoutes: routes } })
-  relay.mockImplementation((_session, route, models) => models.some(model => routes[route]?.includes(model)) ? RELAY : undefined)
-}
+/** The account tools ticket's routes: alphabetical, as the service writes them, so their first model is not the default. */
+const granting = (routes: Record<string, string[]>, spendBlocked?: string) => ticket.mockResolvedValue({
+  id: 'ticket-id', owner: 'owner', token: 'fixture-token', relayUrl: RELAY, callableRoutes: routes, search: null, spendBlocked,
+})
 const listing = (fields: Record<string, unknown> = {}) => invoke.mockResolvedValue({
   modality: 'image', default: 'MiniMax-H3-Image', max_price_cny: 1,
   models: [{ id: 'MiniMax-H3-Image', name: 'H3', tagline: '', price_cny: 0.16 }, { id: 'A-dear-image', name: 'Dear', tagline: '', price_cny: 3 },
@@ -39,7 +34,6 @@ const picture = () => fetch.mockResolvedValue(Response.json({ data: [{ b64_json:
 
 beforeEach(() => {
   vi.resetAllMocks()
-  credential.mockResolvedValue('fixture-token')
 })
 
 describe('platform image generation', () => {
@@ -73,12 +67,11 @@ describe('platform image generation', () => {
     granting({ '/v1/images/generations': ['MiniMax-H3-Image', 'A-dear-image', 'B-unpriced-image', 'C-other'] })
     listing()
     await expect(tool().run({ prompt: 'p', size: '1024x1024', model: 'A-dear-image' }, auth, signal()))
-      .rejects.toThrow(/^Image model A-dear-image is estimated at ¥3, above the per-call cap of ¥1\. This was not charged\. Call media_models/)
+      .rejects.toThrow(/^Image model A-dear-image is estimated at ¥3, above the per-call cap of ¥1\. This was not charged\. Call session_list_models/)
     await expect(tool().run({ prompt: 'p', size: '1024x1024', model: 'B-unpriced-image' }, auth, signal()))
       .rejects.toThrow('cannot be estimated, and calls here are capped at ¥1')
     await expect(tool().run({ prompt: 'p', size: '1024x1024', model: 'C-other' }, auth, signal()))
       .rejects.toThrow('choose one of: MiniMax-H3-Image, A-dear-image, B-unpriced-image')
-    expect(credential).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
 
     listing({ max_price_cny: null })
@@ -112,22 +105,21 @@ describe('platform image generation', () => {
     granting({ '/v1/images/generations': ['MiniMax-H3-Image'] })
     listing()
     await expect(tool().run({ prompt: 'p', size: '1024x1024', image: { bytes: PNG, contentType: 'image/png' } }, auth, signal()))
-      .rejects.toThrow('This session cannot change pictures with MiniMax-H3-Image. This was not charged. Leave image_path out')
+      .rejects.toThrow('This account cannot change pictures with MiniMax-H3-Image. This was not charged. Leave image_path out')
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  test('no image route on the ticket: unavailable, refused before the service, a credential or a request', async () => {
+  test('no image route on the ticket: listed, but refused before any request, naming the model', async () => {
     granting({})
-    expect(tool().available()).toBe(false)
-    await expect(tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())).rejects.toThrow('does not grant image generation')
-    expect(invoke).not.toHaveBeenCalled()
-    expect(credential).not.toHaveBeenCalled()
+    listing()
+    expect(tool().available()).toBe(true)
+    await expect(tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())).rejects.toThrow('This account cannot draw pictures with MiniMax-H3-Image')
     expect(fetch).not.toHaveBeenCalled()
   })
 
   test('an account with no credit to spend hears the gateway\'s sentence before anything is sent (gugu-dev#2368)', async () => {
-    granting({ '/v1/images/generations': ['MiniMax-H3-Image'], '/v1/images/edits': ['MiniMax-H3-Image'] })
-    spendBlocked.mockReturnValue('咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。')
+    granting({ '/v1/images/generations': ['MiniMax-H3-Image'], '/v1/images/edits': ['MiniMax-H3-Image'] },
+      '咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。')
     await expect(tool().run({ prompt: 'p', size: '1024x1024', image: { bytes: PNG, contentType: 'image/png' } }, auth, signal())).rejects.toThrow(/^咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。$/)
     expect(invoke).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
