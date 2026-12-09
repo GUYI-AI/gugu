@@ -50,7 +50,11 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
   readDisplayIdentities: async (ids: readonly string[]) => ids.map((id) => displayIdentity(id, { display_name: `name-${id}`, type: 'human' })),
 }))
-vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: async () => undefined, initializeMessages: () => undefined, retireClosedMessageAccount: async () => undefined }))
+const stored = vi.hoisted(() => ({ writes: [] as Array<Record<string, unknown>> }))
+vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({
+  ingestMessages: async (_account: string, batch: { writes: Array<Record<string, unknown>> }) => { stored.writes.push(...batch.writes); return [] },
+  initializeMessages: () => undefined, retireClosedMessageAccount: async () => undefined,
+}))
 const { createChatProjection, toProjectionOperations } = await import('../../../../apps/desktop/src/lib/chatProjection')
 const { attachListChannels, readHeadChannelEvent, readUserChannelEvent } = await import('../../../../apps/desktop/src/lib/listChannels')
 const { _resetConnectionOwnerForTesting, noteChannel, noteForeground, noteJoining, noteRequest, noteReturn, noteSocket, onBack } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
@@ -96,6 +100,23 @@ async function started() {
   return projection
 }
 const row = (rows: Awaited<ReturnType<ReturnType<typeof createChatProjection>['applyChannel']>>, id: string) => rows!.find(item => item.id === id)!
+
+// What the message store may keep comes from these cells (one path; the account log writes nothing to it): leaving
+// a conversation says "no seat" for it; archiving it keeps my seat, and with it the history.
+describe('the message store hears my seat from the cells', () => {
+  const seats = (chatId: string) => stored.writes.flatMap(write => {
+    const access = (write as { type?: string; access?: { chatId: string; ownMember?: boolean } }).access
+    return write.type === 'chatAccess' && access?.chatId === chatId && access.ownMember !== undefined ? [access.ownMember] : []
+  })
+  it('a conversation I left says no seat; one archived says nothing about my seat', async () => {
+    const projection = await started()
+    stored.writes.length = 0
+    await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: true, seat: 'kept' }], '5', signal())
+    await projection.applyChannel([{ kind: 'gone', chat_id: 'd-1', archived: false, seat: 'gone' }], '5', signal())
+    expect(seats('g-1')).toEqual([])
+    expect(seats('d-1')).toEqual([false])
+  })
+})
 
 describe('channel payloads → list-line events', () => {
   it('a topic\'s head goes to the topic\'s line, as of the group\'s head_seq; @all and mine are read off the event', () => {

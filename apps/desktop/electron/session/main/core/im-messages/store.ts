@@ -4,11 +4,11 @@ import { messageStoreOperations, requireId, type ChatAccessRow, type MessageStor
 import { encodeRest, restore, reusingStatements, type MessageSqlDatabase, type StoredMessage } from './message-row'
 
 type AccessRecord = { chat_id: string; source_chat_id: string | null; own_member: number | null; membership_revoked: number;
-  archived: number; membership_revision: string | null; chat_revision: string | null; view_v: number | null }
+  membership_revision: string | null; chat_revision: string | null; view_v: number | null }
 
 const accessRow = (row: AccessRecord): ChatAccessRow => ({ chatId: row.chat_id, sourceChatId: row.source_chat_id,
   ownMember: row.own_member === null ? null : row.own_member === 1, membershipRevoked: row.membership_revoked === 1,
-  archived: row.archived === 1, membershipRevision: row.membership_revision, chatRevision: row.chat_revision,
+  membershipRevision: row.membership_revision, chatRevision: row.chat_revision,
   viewV: row.view_v ?? null })
 
 /** The session SQLite adapter of the shared message store contract: storage only, every rule is in the contract. */
@@ -91,24 +91,18 @@ function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): Messa
       return row && accessRow(row)
     },
     putAccess(row) {
-      run(`INSERT INTO im_message_chats(account_id,chat_id,source_chat_id,own_member,membership_revoked,archived,
-        membership_revision,chat_revision,view_v) VALUES (?,?,?,?,?,?,?,?,?)
+      run(`INSERT INTO im_message_chats(account_id,chat_id,source_chat_id,own_member,membership_revoked,
+        membership_revision,chat_revision,view_v) VALUES (?,?,?,?,?,?,?,?)
         ON CONFLICT(account_id,chat_id) DO UPDATE SET source_chat_id=excluded.source_chat_id,own_member=excluded.own_member,
-        membership_revoked=excluded.membership_revoked,archived=excluded.archived,membership_revision=excluded.membership_revision,
+        membership_revoked=excluded.membership_revoked,membership_revision=excluded.membership_revision,
         chat_revision=excluded.chat_revision,view_v=excluded.view_v`,
       row.chatId, row.sourceChatId, row.ownMember === null ? null : Number(row.ownMember), Number(row.membershipRevoked),
-      Number(row.archived), row.membershipRevision, row.chatRevision, row.viewV)
+      row.membershipRevision, row.chatRevision, row.viewV)
     },
     accessChildren: sourceChatId => (all('SELECT * FROM im_message_chats WHERE account_id=? AND source_chat_id=?',
       sourceChatId) as AccessRecord[]).map(accessRow),
-    throughRevision: () => (get('SELECT through_revision FROM im_message_accounts WHERE account_id = ?') as
-      { through_revision: string } | undefined)?.through_revision ?? null,
-    setThroughRevision(revision) {
-      run(`INSERT INTO im_message_accounts(account_id, through_revision) VALUES (?, ?)
-        ON CONFLICT(account_id) DO UPDATE SET through_revision=excluded.through_revision`, revision)
-    },
     clear() {
-      for (const table of ['im_messages', 'im_message_tombstones', 'im_message_accounts', 'im_message_chats', 'im_message_ranges', 'im_message_overlays']) {
+      for (const table of ['im_messages', 'im_message_tombstones', 'im_message_chats', 'im_message_ranges', 'im_message_overlays']) {
         run(`DELETE FROM ${table} WHERE account_id = ?`)
       }
     },
@@ -141,7 +135,6 @@ export function createImMessageStore(database: MessageSqlDatabase) {
     hiddenIds: (accountId: string, messages: readonly MessageKey[]) => account(accountId).hiddenIds(messages),
     windows: (accountId: string, chatIds: string[], limit: number): MessageItem[] => account(accountId).windows(chatIds, limit),
     page: (accountId: string, options: ImMessagePage) => account(accountId).page(options),
-    throughRevision: (accountId: string) => account(accountId).throughRevision(),
     coverage: (accountId: string, chatId: string) => account(accountId).coverage(chatId),
     clearAccount: (accountId: string) => account(accountId).clear(),
     /** Native trusted-deletion receiver only; never included in the RPC controller. */

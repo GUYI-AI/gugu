@@ -25,7 +25,6 @@ const io = vi.hoisted(() => {
 
 vi.mock('@/lib/topics', () => ({ topicService: { listTopicsOfChat: io.list } }))
 vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }))
-vi.mock('@/lib/imRepository', () => ({ openImRepositoryNow: () => null }))
 vi.mock('@/lib/messageIngest', () => ({ ingestMessages: io.store }))
 vi.mock('@/lib/replica', () => ({
   replica: () => ({ at: () => ({ set: io.set }), refresh: io.refresh, isFetching: io.fetching }),
@@ -115,6 +114,19 @@ describe('useTopicsOfChat', () => {
     expect(io.state.listing).toEqual([updated])
     expect(io.set).toHaveBeenCalledTimes(1)
     expect(io.store).toHaveBeenCalledTimes(1)
+  })
+
+  // @@@watcher-topics: a topic's own read tells the message store what it answered; a failed read tells it nothing.
+  it('a topic read answered without the topic tells the store it is gone; a failed read writes nothing', async () => {
+    await render('g')
+    io.list.mockResolvedValueOnce([])
+    await publish('g', { kind: 'row', topicId: 't' })
+    expect(io.store).toHaveBeenCalledExactlyOnceWith('account', { writes: [{ type: 'topicList', sourceChatId: 'g', topics: [], asked: 't' }] })
+    expect(io.state.listing).toEqual([])
+    io.store.mockClear()
+    io.list.mockRejectedValueOnce(new Error('list_topics_of_chat answered without rows'))
+    await publish('g', { kind: 'row', topicId: 'u' })
+    expect(io.store).not.toHaveBeenCalled()
   })
 
   it('refreshes the whole source when its read is in flight or a topic refresh fails', async () => {

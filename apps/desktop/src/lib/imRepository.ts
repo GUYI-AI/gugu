@@ -605,7 +605,7 @@ export function outboxMessagePosition(repository: AccountImRepository, record: O
 /** A confirmed send: the authoritative message, written where messages are read. */
 export async function confirmSentMessage(repository: AccountImRepository, record: OutboxRecord, message: MessageItem): Promise<MessageItem> {
   if (message.id !== record.clientMessageId) throw new Error(`outbox ack id mismatch: ${record.clientMessageId} != ${message.id}`)
-  await ingestMessages(repository.accountId, { writes: [{ type: 'put', message }], revisions: [] })
+  await ingestMessages(repository.accountId, { writes: [{ type: 'put', message }] })
   return message
 }
 

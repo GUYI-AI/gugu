@@ -164,7 +164,7 @@ it('removes a hidden hit from cached and fresh search results on this device', a
   await render('first search', false)
   expect(host.textContent).toContain(hidden.content)
   await act(async () => {
-    await ingestMessages('me-1', { writes: [{ type: 'delete', chatId: GROUP, id: hidden.id }], revisions: [] })
+    await ingestMessages('me-1', { writes: [{ type: 'delete', chatId: GROUP, id: hidden.id }] })
     announceMessageGone(GROUP, undefined, { accountId: 'me-1', messageId: hidden.id })
   })
   await settle()

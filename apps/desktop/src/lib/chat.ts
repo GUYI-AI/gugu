@@ -428,7 +428,7 @@ export const chatService = {
   },
 
   async deleteMessage(messageId: string, chatId: string, userId: string): Promise<void> {
-    await ingestMessages(userId, { writes: [{ type: 'delete', chatId, id: messageId }], revisions: [] })
+    await ingestMessages(userId, { writes: [{ type: 'delete', chatId, id: messageId }] })
   },
 
   async getMessageById(messageId: string, userId: string): Promise<MessageItem | null> {
@@ -443,7 +443,7 @@ export const chatService = {
     if (!msg) return null
     const item = messageItemFromRow(msg as RawMessageRow, userId)
     if (!item) return null
-    const [stored] = await ingestMessages(userId, { writes: [{ type: 'put', message: item }], revisions: [] })
+    const [stored] = await ingestMessages(userId, { writes: [{ type: 'put', message: item }] })
     return stored?.type === 'put' ? stored.message : null
   },
 

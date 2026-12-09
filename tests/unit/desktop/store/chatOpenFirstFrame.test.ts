@@ -83,8 +83,7 @@ vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
     openConversation: vi.fn(async (viewerId: string, chatId: string) => {
       const rows = await chatService.getMessages(chatId, viewerId, 'initialLoad', 30)
       const latest = Math.max(0, ...rows.map(row => row.seq))
-      await ingestMessages(viewerId, { writes: rows.map(message => ({ type: 'put' as const, message })), revisions: [],
-        // As the real answer: a full page reaches back to its oldest row, a short one to the start.
+      await ingestMessages(viewerId, { writes: rows.map(message => ({ type: 'put' as const, message })),         // As the real answer: a full page reaches back to its oldest row, a short one to the start.
         ranges: latest ? [{ chatId, threadRootId: null, fromSeq: rows.length < 30 ? 1 : Math.min(...rows.map(row => row.seq)), toSeq: latest, ev: latest }] : [] })
       return { ev: latest, latestSeq: latest, room: { roster: 0, settings: 0, sessions: 0, announcements: 0 },
         reads: await chatService.getOtherMembersReadSeqs(chatId, viewerId) }
@@ -152,7 +151,7 @@ const { topicService } = await import('../../../../apps/desktop/src/lib/topics')
 const { createMemoryLocalSyncDb } = await import('../../../../apps/desktop/src/lib/localSyncDb')
 const { ingestMessages, readMessagePage } = await import('../../../../apps/desktop/src/lib/messageIngest')
 // Seeds go through the message store's own entry: a page (no revision) or an account arrival (a revision).
-const seed = (rows: MessageItem[]) => ingestMessages('user1', { writes: rows.map(message => ({ type: 'put' as const, message })), revisions: [] })
+const seed = (rows: MessageItem[]) => ingestMessages('user1', { writes: rows.map(message => ({ type: 'put' as const, message })) })
 /**
  * A new message on its conversation's channel, numbered by its seq (the mocked open answers ev = the latest seq).
  * It is delivered, not landed: the row reaches the store through its write queue, whose IndexedDB steps run on

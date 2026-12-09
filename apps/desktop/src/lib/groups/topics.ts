@@ -98,7 +98,9 @@ export const topicService = {
       ? { p_source_chat_id: sourceChatId, p_topic_chat_id: topicChatId }
       : { p_source_chat_id: sourceChatId })
     if (error) throw new Error(error.message)
-    return (data ?? []).flatMap(raw => {
+    // A topic left out of an answer is gone (@@@watcher-topics): only a real answer may leave one out.
+    if (!Array.isArray(data)) throw new Error('list_topics_of_chat answered without rows')
+    return data.flatMap(raw => {
       const chatId = text(raw.chat_id)
       const sourceMessageId = text(raw.source_message_id)
       if (!chatId || !sourceMessageId) return []

@@ -324,7 +324,7 @@ test('a confirmed send lands in the message store, main and thread streams apart
     const ids = async (threadRootId: string | null) => (await ingestModule.readMessagePage('account-a',
       { chatId: 'chat-1', threadRootId, limit: 10 })).rows.map((row: { id: string }) => row.id)
     const repository = await repositoryModule.openImRepository('account-a')
-    await ingestModule.ingestMessages('account-a', { writes: [{ type: 'put', message: mainOne }], revisions: [] })
+    await ingestModule.ingestMessages('account-a', { writes: [{ type: 'put', message: mainOne }] })
     for (const message of [mainTwo, thread]) {
       await repositoryModule.confirmSentMessage(repository, repositoryModule.outboxMessagePosition(repository, outboxFor(message)), message)
     }

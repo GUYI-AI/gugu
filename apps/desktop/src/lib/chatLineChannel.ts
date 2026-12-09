@@ -95,7 +95,7 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
 async function land(line: ChatLine, span: { from: number; to: number; events: readonly NumberedEvent[] }): Promise<void> {
   const { chatId, userId } = line
   const messages = span.events.flatMap(event => event.kind === 'message' ? [event.message] : [])
-  await ingestMessages(userId, { writes: messages.map(channelMessageWrite), revisions: [], channel: { chatId, from: span.from, to: span.to } })
+  await ingestMessages(userId, { writes: messages.map(channelMessageWrite), channel: { chatId, from: span.from, to: span.to } })
   for (const message of messages) if (!message.message || message.message.retracted_at) announceMessageGone(chatId, message.seq)
   const root = line.threadRootId()
   const held = [...messageWindow(userId, chatId) ?? [], ...root ? messageWindow(userId, chatId, root) ?? [] : []]

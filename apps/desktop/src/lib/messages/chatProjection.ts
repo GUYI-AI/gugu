@@ -71,7 +71,7 @@ import { rendererLogger } from '../log'
 import { chatDb, identityDb } from '../supabase'
 import { composerCardLine } from '../composerCardCopy'
 import { ingestMessages } from '../messageIngest'
-import { messageAccessWrites } from '../messageRevisionWrites'
+import { messageAccessWrites } from './messageAccessWrites'
 import { forgetArchivedGroups, noteGroupArchived } from '../archivedGroupsRead'
 import { messagePreviewLines } from '../messagePreviews'
 import { applyAttention } from '../listRowAttention'
@@ -706,7 +706,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const chat = cache.get(key)?.value as { kind?: unknown; status?: unknown } | null | undefined
       if (chat?.kind === 'group') noteGroupArchived(key.slice('chat:'.length), chat.status === 'archived')
     }
-    await ingestMessages(viewerId, { writes: messageAccessWrites(cache, viewerId, keys), revisions: [] })
+    await ingestMessages(viewerId, { writes: messageAccessWrites(cache, viewerId, keys) })
     // A newer queued batch owns these unread keys. Publishing this older snapshot
     // would mistake an unobserved conversation for a removed one.
     if ([...planner.dirty.values()].some((stamp) => compareStamp(stamp, batch.head) > 0)) return null
@@ -1096,7 +1096,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       followRows = next => channels.groups(groups(next))
       followRows(rows)
       // The same user: channel carries what only I see of a message's content (@@@my-copies): into the store.
-      const copies = attachMyCopies(viewerId, topics, writes => ingestMessages(viewerId, { writes, revisions: [] }))
+      const copies = attachMyCopies(viewerId, topics, writes => ingestMessages(viewerId, { writes }))
       const stop = subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
         await published(await owner.advance(toProjectionOperations(operations), cursor(), signal()))
       }, async () => {

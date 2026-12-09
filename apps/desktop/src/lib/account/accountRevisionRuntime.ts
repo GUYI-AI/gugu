@@ -1,8 +1,6 @@
 import type { ImRepositoryTransaction, AccountImRepository } from '../imRepository'
 import { imSelectors } from '../imRepository'
 import { rendererLogger } from '../log'
-import { ingestMessages } from '../messageIngest'
-import { messageRevisionWrites } from '../messageRevisionWrites'
 import { ACCOUNT_REVISION_CURSOR_KEY } from '../accountRevisionCursor'
 import type { AccountRevisionOperation } from '../accountRevisionOperations'
 
@@ -195,8 +193,6 @@ export function createAccountRevisionRuntime(
     if (!currentRun(runGeneration)) return cursor
 
     const lastRevision = page.operations[page.operations.length - 1]!.revision
-    await ingestMessages(accountId, () => messageRevisionWrites(accountId, page.operations, lastRevision))
-    if (!currentRun(runGeneration)) return cursor
     const committed: Array<() => void> = []
     await repository.transaction((transaction) => {
       if (!currentRun(runGeneration)) return

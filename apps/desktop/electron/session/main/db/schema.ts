@@ -44,11 +44,6 @@ export const imMessages = sqliteTable('im_messages', {
   stream: index('im_messages_stream').on(table.accountId, table.chatId, table.threadRootId, table.seq),
 }));
 
-export const imMessageAccounts = sqliteTable('im_message_accounts', {
-  accountId: text('account_id').primaryKey().notNull(),
-  throughRevision: text('through_revision').notNull(),
-});
-
 /** Permanent native deletion fence; ordinary cache clearing never removes it. */
 export const imMessageRetiredAccounts = sqliteTable('im_message_retired_accounts', {
   accountId: text('account_id').primaryKey().notNull(),
@@ -63,7 +58,6 @@ export const imMessageChats = sqliteTable('im_message_chats', {
   membershipRevoked: integer('membership_revoked').notNull().default(0),
   membershipRevision: text('membership_revision'),
   chatRevision: text('chat_revision'),
-  archived: integer('archived').notNull().default(0),
   viewV: integer('view_v'),
 }, table => ({
   key: primaryKey({ columns: [table.accountId, table.chatId] }),

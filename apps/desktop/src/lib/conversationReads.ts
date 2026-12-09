@@ -52,8 +52,7 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
   const tail: ImMessageRange[] = latest === null || latestSeq === 0 ? [] : [{ chatId, threadRootId: null,
     fromSeq: latest.length < OPEN_LATEST ? 1 : Math.min(...shown.map(message => message.seq), latestSeq), toSeq: latestSeq, ev }]
   return {
-    batch: { writes: [{ type: 'chatAccess', access: { chatId, viewV } }, ...[...changed, ...latest ?? []].map(channelMessageWrite)], revisions: [],
-      verified: sent.map(range => ({ ...range, ev })), ranges: tail },
+    batch: { writes: [{ type: 'chatAccess', access: { chatId, viewV } }, ...[...changed, ...latest ?? []].map(channelMessageWrite)],       verified: sent.map(range => ({ ...range, ev })), ranges: tail },
     opened: { ev, latestSeq, viewV, room, reads },
     // Everyone the rows draw (senders, replied-to authors, addressees): their identity cells (@@@identity-cell).
     people: rows(raw.people, `${what} people`).map(person => identityFromRow(person)),
@@ -109,5 +108,5 @@ export async function refreshStoredRange(viewerId: string, range: ImMessageRange
   const { data, error } = await chatDb.rpc('changed_in', { p_chat_id: range.chatId, p_from_seq: range.fromSeq, p_to_seq: range.toSeq, p_since_ev: range.ev })
   if (error) throw new Error(error.message)
   const changed = rows(data, 'changed_in answer').map(row => messageFromChannelRow(row, viewerId))
-  await ingestMessages(viewerId, { writes: changed.map(channelMessageWrite), revisions: [], verified: [{ ...range, ev }] })
+  await ingestMessages(viewerId, { writes: changed.map(channelMessageWrite), verified: [{ ...range, ev }] })
 }
