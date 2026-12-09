@@ -11,6 +11,7 @@ import { teamErrorCopy } from './copy'
 import type { CurrentTeamContext, TeamApi, TeamProfile } from './types'
 import { refreshFailure, retryOf, useReplica } from '@/lib/replica'
 import { teamSession } from './replicas'
+import type { CapSeatObservation } from './operations'
 import './catalog'
 import './team.css'
 
@@ -28,7 +29,13 @@ interface TeamSessionState {
   retry: () => void
 }
 const SessionContext = createContext<TeamSessionState>({ status: 'personal', retry() {} })
+const CapObservationContext = createContext<Map<string, CapSeatObservation> | null>(null)
 export const useTeamSession = () => useContext(SessionContext)
+export const useTeamCapSeatObservations = () => useContext(CapObservationContext)
+
+function capAuthorityKey(context?: CurrentTeamContext) {
+  return context && JSON.stringify([context.team_id, context.member_id, context.member_identity_id, context.membership_revision, context.role])
+}
 /** Team reads are account replicas: no team data survives an identity switch (the replica leaves with the account). */
 export function TeamProvider({ user, children }: { user: AuthUser; children: ReactNode }) {
   const { updateUser } = useAuth()
@@ -36,6 +43,15 @@ export function TeamProvider({ user, children }: { user: AuthUser; children: Rea
   // Read while this account is marked a team member (an identity switch takes the reading with the account).
   const reading = useReplica(teamSession, teamMarked ? [] : null)
   const data = reading.state === 'value' ? reading.value : undefined
+  const capScope = capAuthorityKey(data?.context)
+  const capPolicy = useRef<{ owner: string; scope: string | undefined; floors: Map<string, CapSeatObservation> }>({
+    owner: user.id, scope: capScope, floors: new Map(),
+  })
+  // A lost acknowledgement remains unresolved across Settings sections. It
+  // is never carried across a different team principal, seat or permission.
+  if (!teamMarked || capPolicy.current.owner !== user.id || (capScope && capPolicy.current.scope !== capScope)) {
+    capPolicy.current = { owner: user.id, scope: capScope, floors: new Map() }
+  }
   const failure = refreshFailure(reading)
   // Canonical team profile owns its display email; the internal Auth principal email is never shown. Projected once per
   // profile as read (by content: every re-read answers a new object), so a later self edit is not overwritten by a poll.
@@ -53,7 +69,9 @@ export function TeamProvider({ user, children }: { user: AuthUser; children: Rea
   const state: TeamSessionState = !teamMarked ? { status: 'personal', retry() {} }
     : { status: failure ? 'error' : data ? 'ready' : 'loading', ...data,
       error: failure ?? undefined, retry: retryOf(reading) ?? (() => {}) }
-  return <SessionContext.Provider value={state}>{children}</SessionContext.Provider>
+  return <SessionContext.Provider value={state}>
+    <CapObservationContext.Provider value={capPolicy.current.floors}>{children}</CapObservationContext.Provider>
+  </SessionContext.Provider>
 }
 
 export function TeamAccessGate({ children }: { children: ReactNode }) {

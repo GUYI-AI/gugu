@@ -1,0 +1,39 @@
+.gg-team-workbench { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; gap: var(--spacing-md); }
+.gg-team-workbench > header { flex: none; padding: 0 var(--spacing-sm); }
+.gg-team-workbench h1 { margin: 0; font-size: var(--font-title); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.gg-team-workbench h2, .gg-team-workbench h3 { margin: 0; font-size: var(--font-body); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.gg-team-workbench header p, .gg-team-workbench [role=tabpanel] > p { margin: var(--spacing-xs) 0; color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
+.gg-team-workbench [role=tablist] { display: flex; flex-wrap: wrap; }
+.gg-team-workbench > [role=tabpanel] { min-height: 0; flex: 1; overflow-y: auto; }
+.gg-team-workbench > [role=tabpanel] > .gg-team-settings { min-height: min-content; }
+.gg-team-workspace-panes { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--spacing-md); align-items: start; }
+@media (max-width: 860px) { .gg-team-workspace-panes { grid-template-columns: minmax(0, 1fr); } }
+.gg-team-workspace-panel { display: flex; min-width: 0; flex-direction: column; gap: var(--spacing-md); margin-block-end: var(--spacing-md);
+  padding: var(--spacing-md); border: 1px solid var(--border-color); border-radius: var(--radius-surface); background: var(--card); }
+.gg-team-workspace-panel-head { display: flex; justify-content: space-between; gap: var(--spacing-sm); flex-wrap: wrap; }
+.gg-team-workspace-actions, .gg-team-workspace-crumbs, .gg-team-workspace-pager { display: flex; align-items: center; gap: var(--spacing-xs); flex-wrap: wrap; }
+.gg-team-workspace-pager { justify-content: space-between; }
+.gg-team-workspace-state { color: var(--muted-fg); font-size: var(--font-body); margin-block: var(--spacing-md); }
+.gg-team-workspace-list { list-style: none; padding: 0; margin: 0; }
+.gg-team-workspace-list > li { display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; padding-block: var(--spacing-xs); border-bottom: 1px solid var(--border-color); }
+.gg-team-workspace-list > li:last-child { border-bottom: 0; }
+.gg-team-workspace-list > li > button:first-child { width: 100%; min-width: 0; justify-content: flex-start; text-align: start; line-height: var(--lh-body); height: auto; min-height: 38px; }
+.gg-team-workspace-list strong, .gg-team-workspace-list small, .gg-team-workbench time { display: block; overflow-wrap: anywhere; }
+.gg-team-workspace-list small, .gg-team-workspace-pager > span, .gg-team-workbench time { color: var(--muted-fg); font-size: var(--font-caption); }
+.gg-team-workspace-label { flex: 1; min-width: 0; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.gg-team-workspace-audit { font-size: var(--font-caption); }
+.gg-team-workspace-list time { text-align: end; font-variant-numeric: tabular-nums; }
+.gg-team-workspace-input { width: 100%; min-width: 0; padding: var(--spacing-sm); font: inherit; color: var(--fg); background: var(--input-bg);
+  border: 1px solid var(--border-color); border-radius: var(--radius-control); }
+.gg-team-workspace-person { display: flex; align-items: center; gap: var(--spacing-sm); flex: 1; min-width: 0; }
+.gg-team-window { width: auto; }
+.gg-team-workspace-search > [role=status]:not(:empty) { display: block; margin-block-start: var(--spacing-xs); color: var(--muted-fg); font-size: var(--font-caption); }
+.gg-team-workspace-audit-refs summary { color: var(--muted-fg); cursor: pointer; font-size: var(--font-caption); margin-block-start: var(--spacing-xs); }
+
+.gg-team-workspace-branch { display: flex; min-width: 0; flex-direction: column; gap: var(--spacing-sm); margin-block-start: var(--spacing-sm); }
+.gg-team-workspace-child-branch { padding-inline-start: var(--spacing-md); border-inline-start: 1px solid var(--border-color); }
+.gg-team-workspace-path { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-xs); list-style: none; padding: 0; margin: 0 0 var(--spacing-sm); }
+.gg-team-workspace-path li { display: flex; align-items: center; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.gg-team-workspace-path li + li::before { content: "/"; color: var(--muted-fg); margin-inline-end: var(--spacing-xs); }
+.gg-team-workspace-path li button { min-width: 0; white-space: normal; text-align: start; }
+.gg-team-workspace-current-unit { background: var(--muted); }

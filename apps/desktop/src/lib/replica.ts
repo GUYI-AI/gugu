@@ -97,6 +97,8 @@ type Definition<A extends unknown[], V> = {
   refreshOnFocus?: boolean
   /** `refresh` shares a read already on its way instead of cancelling it (for reads that are retried and polled). */
   refreshJoinsRead?: boolean
+  /** A shown reread can require one observed refresh result and refuse a second fetch on failure. */
+  rereadStopsOnRefreshFailure?: boolean
   /** Read again this often while a surface shows it (ms); a function (value, failure, arguments) decides per entry (false = not now). */
   refreshEvery?: number | ((value: NoInfer<V> | undefined, error: Error | null, ...args: Later<A>) => number | false)
   /**
@@ -775,8 +777,10 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       if (model.isShown(...args)) {
         await model.refresh(...args)
         const state = queryClient.getQueryState(k)
+        if (definition.rereadStopsOnRefreshFailure && state?.error) throw state.error
         // Use the refresh result even at fresh:0, where it is already stale; reading again doubles the request.
         if (state?.data !== undefined && !state.isInvalidated) return state.data as V
+        if (definition.rereadStopsOnRefreshFailure) throw new Error('Fresh replica read unavailable')
       }
       // @@@write-over-read Start afresh; an earlier read cannot overwrite this result, and the latest reread wins.
       const hash = hashKey(k)

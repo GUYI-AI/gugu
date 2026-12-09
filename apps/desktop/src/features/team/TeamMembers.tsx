@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReplicaPages } from '@/lib/replicaPages'
 import { IconButton } from '@/components/ui/IconButton'
@@ -15,14 +16,16 @@ import type { TeamMember } from './types'
 export type TeamMemberCommand = 'email' | 'disable' | 'resend' | 'revoke'
 
 /** A member row's ⋯: what this administrator may do to this member, as one menu. Email, disable, resend and revoke open their dialogs. */
-export function TeamMemberMenu({ member, onCap, onCommand, onChanged, onError }: {
-  member: TeamMember; onCap?: () => void; onCommand: (action: TeamMemberCommand) => void
+export function TeamMemberMenu({ member, onCap, onCommand, onChanged, onError, capLocator, capOnly = false }: {
+  member: Pick<TeamMember, 'id' | 'name' | 'role' | 'state' | 'revision'>; capOnly?: boolean; capLocator?: string
+  onCap?: (trigger: HTMLButtonElement | null) => void; onCommand: (action: TeamMemberCommand) => void
   onChanged: () => Promise<void>; onError: (message: string) => void
 }) {
   const { t } = useTranslation('team'), session = useTeamSession(), api = useTeamApi(), key = useTeamCommandKey()
+  const capTrigger = useRef<HTMLButtonElement>(null)
   const intent = useTeamDisableIntent(member.id), role = session.context?.role, active = member.state === 'active'
-  const canManage = member.role !== 'superadmin' && (role === 'superadmin' || (role === 'admin' && member.role === 'member'))
-  const canRole = active && role === 'superadmin' && member.role !== 'superadmin' && !intent.pending
+  const canManage = !capOnly && member.role !== 'superadmin' && (role === 'superadmin' || (role === 'admin' && member.role === 'member'))
+  const canRole = !capOnly && active && role === 'superadmin' && member.role !== 'superadmin' && !intent.pending
   const canEmail = active && canManage && !intent.pending, canRestore = canManage && member.state === 'disabled' && !intent.pending
   const canDisable = canManage && (intent.pending || active), invited = canManage && member.state === 'invited'
   const above = Boolean(onCap) || canRole || canEmail || canRestore || invited
@@ -37,9 +40,9 @@ export function TeamMemberMenu({ member, onCap, onCommand, onChanged, onError }:
   }
   if (!above && !canDisable) return null
   return <DropdownMenu.Root>
-    <DropdownMenu.Trigger render={<IconButton size="sm" aria-label={t('manageMember', { name: member.name })}><MoreHorizontal /></IconButton>} />
+    <DropdownMenu.Trigger render={<IconButton ref={capTrigger} size="sm" aria-label={capLocator ? t('capManageLocated', { name: member.name, locator: capLocator }) : t('manageMember', { name: member.name })}><MoreHorizontal /></IconButton>} />
     <DropdownMenu.Content>
-      {onCap && <MenuItem onClick={onCap}>{t('setCap')}</MenuItem>}
+      {onCap && <MenuItem onClick={() => onCap(capTrigger.current)}>{t('setCap')}</MenuItem>}
       {canRole && <MenuItem onClick={() => { void update('role') }}>{t(member.role === 'admin' ? 'revokeAdmin' : 'appointAdmin')}</MenuItem>}
       {canEmail && <MenuItem onClick={() => onCommand('email')}>{t('changeLoginEmail')}</MenuItem>}
       {canRestore && <MenuItem onClick={() => { void update('restore') }}>{t('restore')}</MenuItem>}

@@ -2,7 +2,8 @@ import { readTeamTopupQuote, readTeamTopupOrder } from '../../../shared/team-top
 import type { Session } from '@supabase/supabase-js'
 import { TeamApiError, teamStopReason } from './errors'
 import * as read from './readers'
-import type { TeamApi, TeamChoice, TeamRevocation, TeamSignInResult } from './types'
+import type { TeamApi, TeamCapActor, TeamChoice, TeamRevocation, TeamSignInResult } from './types'
+import { exactTeamCapReceipt } from './operations'
 import { captureInvitationFailure, readInvitation } from './invitation-receipt'
 
 export interface TeamRequest {
@@ -13,6 +14,8 @@ export interface TeamRequest {
   signal?: AbortSignal
   /** Only the isolated Google proof exchange overrides the current actor token. Never logged. */
   authorization?: string
+  /** This one-seat command has no transport retry; this local actor is not a wire parameter. */
+  capActor?: TeamCapActor
 }
 export type TeamTransport = (request: TeamRequest) => Promise<unknown>
 
@@ -161,17 +164,21 @@ export function createTeamApi(transport: TeamTransport): TeamApi {
     async summary(signal) { return read.summary(await billing('summary', undefined, 'GET', signal)) },
     async directorySummary(input, signal) { return read.directorySummary(await billing('directory', input, 'GET', signal)) },
     async topupOrders(input, signal) { return read.topupOrders(await billing('orders', input, 'GET', signal)) },
-    async setCaps(members, idempotency_key) {
+    async setCaps(members, idempotency_key, attempt) {
       if (!members.length || new Set(members.map(member => member.member_id)).size !== members.length) throw new TeamApiError('invalid_request')
-      const row = read.object(await billing('set_caps', { members, idempotency_key }, 'POST'), 'set_caps')
+      if (attempt && (members.length !== 1 || attempt.actor.role === 'member')) throw new TeamApiError('invalid_request')
+      const row = read.object(await call({ endpoint: 'team-billing', method: 'POST', action: 'set_caps', body: { members, idempotency_key },
+        signal: attempt?.signal, capActor: attempt?.actor }), 'set_caps')
       const results = read.list(row.members, 'members')
       const expected = new Set(members.map(member => member.member_id))
       if (results.length !== expected.size || results.some(value => !expected.delete(read.text(read.object(value, 'cap result').member_id, 'member_id')))) throw new TeamApiError('invalid_response')
-      return { members: results.map(value => { const member = read.object(value, 'cap result'); return {
+      const parsed = results.map(value => { const member = read.object(value, 'cap result'); return {
         member_id: read.text(member.member_id, 'member_id'), cap_credits: read.nullableCredits(member.cap_credits, 'cap_credits'),
         used_credits: read.credits(member.used_credits, 'used_credits'), revision: read.revision(member.revision, 'revision'),
         stop_reason: member.stop_reason === null ? null : teamStopReason(member.stop_reason) ?? (() => { throw new TeamApiError('invalid_response') })(),
-      } }) }
+      } })
+      if (attempt && !exactTeamCapReceipt(members[0], parsed)) throw new TeamApiError('invalid_response')
+      return { members: parsed }
     },
   }
 }

@@ -1,8 +1,8 @@
-import { replica, valueOf } from '@/lib/replica'
+import { readSignal, replica, valueOf } from '@/lib/replica'
 import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-topup'
 import { TeamApiError } from './errors'
 import { teamApi } from './runtime'
-import type { CurrentTeamContext, TeamMemberState, TeamProfile } from './types'
+import type { CurrentTeamContext, TeamDirectorySummary, TeamMemberState, TeamProfile } from './types'
 
 /** Every team read: a change the team makes (a member, a cap, a top-up) reads them all again (`refreshTag(TEAM)`). */
 export const TEAM = 'team'
@@ -31,11 +31,12 @@ export const teamSession = replica({
 export const teamDirectoryPage = replica({
   name: 'teamDirectoryPage',
   scope: 'account',
+  rereadStopsOnRefreshFailure: true,
   tags: [TEAM],
   read: async (_owner, teamId: string, _revision: number, _role: string, search: string, cursor: string | null) => {
-    const page = await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 50 })
+    const page = await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 50 }, readSignal())
     if (page.team_id !== teamId) throw new TeamApiError('team_identity_required')
-    return page
+    return { ...page, requestCursor: cursor }
   },
   refreshEvery: 30_000,
 })
@@ -96,12 +97,19 @@ export const teamTopupOrder = replica({
  * The member-state pages follow the directory's periodic read instead of keeping a timer: when a directory read brings a
  * different roster (a seat accepted, disabled or restored elsewhere), they are read again. Returns its stop.
  */
+function directoryRosterStamp(page: TeamDirectorySummary | undefined): string | undefined {
+  if (!page) return undefined
+  return JSON.stringify([page.total_count, page.members.map(row => [row.id, row.identity_id, row.membership_revision, row.role])])
+}
+
 export function followDirectory(teamId: string): () => void {
-  const seen = new Map(teamDirectoryPage.entries(teamId).map(entry => [JSON.stringify(entry.args), valueOf(entry.reading)]))
+  const seen = new Map(teamDirectoryPage.entries(teamId).map(entry => [JSON.stringify(entry.args), directoryRosterStamp(valueOf(entry.reading))]))
   return teamDirectoryPage.subscribe([teamId], entry => {
-    const key = JSON.stringify(entry.args), value = valueOf(entry.reading)
-    if (value === undefined || seen.get(key) === value) return
-    const known = seen.has(key); seen.set(key, value)
-    if (known) void teamMembersPage.refresh(teamId)
+    if (entry.fetching) return
+    const key = JSON.stringify(entry.args), stamp = directoryRosterStamp(valueOf(entry.reading))
+    const previous = seen.get(key)
+    if (stamp === undefined || previous === stamp) return
+    seen.set(key, stamp)
+    if (previous !== undefined) void teamMembersPage.refresh(teamId)
   })
 }

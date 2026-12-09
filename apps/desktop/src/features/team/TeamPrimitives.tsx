@@ -25,13 +25,21 @@ export function TeamReadingState({ reading }: { reading: Reading<unknown> }) {
   </div>
 }
 
-export function TeamDialog({ title, children, actions, onClose, initialFocus }: { title: string; children: ReactNode; actions?: ReactNode; onClose: () => void; initialFocus?: RefObject<HTMLElement | null> }) {
+export function TeamDialog({ title, children, actions, onClose, initialFocus, busy = false, finalFocus }: {
+  title: string; children: ReactNode; actions?: ReactNode; onClose: () => void; initialFocus?: RefObject<HTMLElement | null>
+  finalFocus?: () => HTMLElement | null; busy?: boolean
+}) {
   const { t } = useTranslation('team')
-  return <Dialog.Root open onOpenChange={open => { if (!open) onClose() }}>
-    <Dialog.Portal><Dialog.Backdrop className="gg-team-dialog-backdrop" /><Dialog.Viewport className="gg-team-dialog-viewport"><Dialog.Popup className="gg-team-dialog" initialFocus={initialFocus}>
+  return <Dialog.Root open disablePointerDismissal={busy} onOpenChange={(open, details) => {
+    if (open) return
+    if (busy) details.cancel()
+    else onClose()
+  }}>
+    <Dialog.Portal><Dialog.Backdrop className="gg-team-dialog-backdrop" /><Dialog.Viewport className="gg-team-dialog-viewport"><Dialog.Popup
+      className="gg-team-dialog" initialFocus={initialFocus} finalFocus={finalFocus} aria-busy={busy || undefined}>
       <UiPortalContainerProvider zIndex="var(--z-settings-modal)">
       <div className="gg-team-dialog-heading"><Dialog.Title>{title}</Dialog.Title>
-        <IconButton aria-label={t('close')} onClick={onClose}><X size={18} /></IconButton>
+        <IconButton aria-label={t('close')} disabled={busy} onClick={onClose}><X size={18} /></IconButton>
       </div>
       <div className="gg-team-dialog-body">{children}</div>
       {actions && <div className="gg-team-dialog-actions">{actions}</div>}
@@ -40,8 +48,8 @@ export function TeamDialog({ title, children, actions, onClose, initialFocus }: 
   </Dialog.Root>
 }
 
-export function TeamCheckbox({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean }) {
-  return <Button variant="ghost" className="gg-team-checkbox" role="checkbox" aria-checked={checked} aria-label={label}
+export function TeamCheckbox({ checked, onChange, label, disabled = false, buttonRef }: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean; buttonRef?: RefObject<HTMLButtonElement | null> }) {
+  return <Button ref={buttonRef} variant="ghost" className="gg-team-checkbox" role="checkbox" aria-checked={checked} aria-label={label}
     disabled={disabled} onClick={() => onChange(!checked)}>
     <span data-checked={checked || undefined}>{checked && <Check size={12} />}</span>
   </Button>
