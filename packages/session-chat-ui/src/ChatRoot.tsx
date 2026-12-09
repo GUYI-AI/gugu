@@ -61,7 +61,7 @@ import type { ChatCommands, ScrollToItemOptions } from './commands';
 import { CachesContext } from './components/contexts/CachesContext';
 import { CommandsContext } from './components/contexts/CommandsContext';
 import { DebugContext } from './components/contexts/debug-context';
-import { ThemeContext } from './components/contexts/ThemeContext';
+import { chatThemeStyle, ThemeContext } from './components/contexts/ThemeContext';
 import { TurnStateContext } from './components/contexts/TurnStateContext';
 import { createFrameScheduler } from './components/engine/frame-scheduler';
 import { createTweenRegistry } from './components/engine/tween-registry';
@@ -71,7 +71,6 @@ import { CONVERSATION_PREVIEW_MAX_H } from './components/engine/row-metrics';
 import { UnitRow } from './components/engine/UnitRow';
 import { conversationBubbleKey, latestConversationBubbleId } from './components/rows/message/conversation-body';
 import type { ChatCaches } from './core/caches';
-import type { ThemeVarKey } from './core/config';
 import type { MeasureCtx } from './core/define';
 import { itemBlockInView, keepMounted, overscanRange, sizedRows } from './chat-root/chat-root-geometry';
 import type { FrameState } from './chat-root/frame-state';
@@ -119,7 +118,6 @@ import {
   olderPageLoading, olderPageLoadingDot,
 } from './chat-root.css';
 import './chat-fonts.css';
-import { vars } from './styles/theme.css';
 
 // Centered content column. The scroll container stays full width (so the
 // scrollbar sits at the viewport edge) while rows are measured and laid out
@@ -380,15 +378,7 @@ export function ChatRoot(props: ChatRootProps) {
 
   // CSS vars — set once at creation time (color changes are CSS-variable themed).
   // The theme is read reactively: `ChatContext.setLayout` swaps it and bumps measureEpoch (#4874).
-  const scrollElStyle = (() => {
-    const tv = props.context.theme.themeVars;
-    const style: Record<string, string> = {};
-    for (const k of Object.keys(tv) as ThemeVarKey[]) {
-      const ref = String(vars[k as keyof typeof vars]);
-      style[ref.startsWith('var(') ? ref.slice(4, -1) : ref] = tv[k];
-    }
-    return style;
-  })();
+  const scrollElStyle = chatThemeStyle(props.context.theme);
   const theme = () => props.context.theme;
   const contentClass = () => props.contentClass ?? DEFAULT_CONTENT_CLASS;
   const commands = () => ({
