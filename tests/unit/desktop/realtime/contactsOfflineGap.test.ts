@@ -50,11 +50,16 @@ function Capture() { store = useContactsStore(); return null }
 const request: FriendRequest = { id: 'req-1', sender_id: 'stranger', receiver_id: authUser.id, status: 'pending', message: null, created_at: '2026-12-09T00:00:00Z' } as FriendRequest
 let received: FriendRequest[] = []
 let head = 0
-/** The server's log: one `friend_requests_changed` at each revision up to the head. */
+/** Entries the server's log carries at given revisions; every other revision up to the head is a `friend_requests_changed`. */
+let logged = new Map<number, { event: string; payload: unknown }>()
 const syncSince = vi.fn(async (cursor: string, limit: number): Promise<AccountRevisionPage> => {
   const first = Number(cursor) + 1
   const last = Math.min(head, first + limit - 1)
-  return { operations: Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => ({ revision: String(first + i), event: 'friend_requests_changed', payload: null })), hasMore: last < head }
+  return { operations: Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => ({ revision: String(first + i), ...(logged.get(first + i) ?? { event: 'friend_requests_changed', payload: null }) })), hasMore: last < head }
+})
+const allReads = () => ({
+  relations: readsOf(contactsServiceMock.getContacts), groups: readsOf(contactsServiceMock.getContactGroups),
+  received: readsOf(contactsServiceMock.getReceivedRequests), sent: readsOf(contactsServiceMock.getSentRequests),
 })
 const readsOf = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.length
 const cleanups: Array<() => void> = []
@@ -67,6 +72,7 @@ beforeEach(() => {
   for (const fn of Object.values(contactsServiceMock)) fn.mockReset()
   received = []
   head = 0
+  logged = new Map()
   syncSince.mockClear()
   contactsServiceMock.getContacts.mockResolvedValue([])
   contactsServiceMock.getContactGroups.mockResolvedValue([])
@@ -119,16 +125,45 @@ it('offline too long to replay: the whole read has every contacts list read agai
   const coordinator = await online(async (repository) => {
     await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: String(far) }))
   })
-  const before = { relations: readsOf(contactsServiceMock.getContacts), requests: readsOf(contactsServiceMock.getReceivedRequests) }
+  const before = allReads()
 
   await offlineWhile(coordinator, () => { received = [request]; head = far })
 
   expect(syncSince).not.toHaveBeenCalled() // past the bound: no page is replayed
-  expect(readsOf(contactsServiceMock.getContacts)).toBeGreaterThan(before.relations)
-  expect(readsOf(contactsServiceMock.getReceivedRequests)).toBeGreaterThan(before.requests)
   expect(store?.friendRequests.map(entry => entry.request.id)).toEqual(['req-1'])
-  // Residue (named): each consumer's resync reads its lists, and three of the four read both of these, so a whole read
-  // costs three reads of each instead of one.
-  expect(readsOf(contactsServiceMock.getContacts) - before.relations).toBe(3)
-  expect(readsOf(contactsServiceMock.getReceivedRequests) - before.requests).toBe(3)
+  // @@@contacts-one-consumer: one whole read reads each contacts list exactly once, the contact groups included.
+  const after = allReads()
+  expect({ relations: after.relations - before.relations, groups: after.groups - before.groups, received: after.received - before.received, sent: after.sent - before.sent })
+    .toEqual({ relations: 1, groups: 1, received: 1, sent: 1 })
+})
+
+const work = { id: 'tag-work', name: 'Work', sort_order: 0, contactIds: ['friend-a'] }
+const groupEntry = (group: { id: string; name: string; sort_order: number; contactIds: string[] } | null, id = group?.id ?? 'tag-work') =>
+  ({ event: 'friendship_changed', payload: { change: 'contact_group', group_id: id, tombstone: group === null,
+    group: group && { id: group.id, name: group.name, sort_order: group.sort_order, member_ids: group.contactIds } } })
+
+it('a contact group change carries its value: the cell is written from it, and nothing is read', async () => {
+  contactsServiceMock.getContactGroups.mockResolvedValue([work])
+  const coordinator = await online(async () => { throw new Error('unexpected whole read') })
+  expect(store?.groups).toEqual([work])
+  const before = allReads()
+
+  logged.set(1, groupEntry({ ...work, name: 'Work (renamed)', contactIds: ['friend-a', 'friend-b'] }))
+  logged.set(2, groupEntry({ id: 'tag-new', name: 'New', sort_order: 0, contactIds: [] }))
+  await offlineWhile(coordinator, () => { head = 2 })
+
+  expect(store?.groups).toEqual([{ ...work, name: 'Work (renamed)', contactIds: ['friend-a', 'friend-b'] }, { id: 'tag-new', name: 'New', sort_order: 0, contactIds: [] }])
+  expect(allReads(), 'the event wrote the cell: no list was read').toEqual(before)
+})
+
+it('a contact group tombstone takes the group out, and nothing is read', async () => {
+  contactsServiceMock.getContactGroups.mockResolvedValue([work, { id: 'tag-home', name: 'Home', sort_order: 1, contactIds: [] }])
+  const coordinator = await online(async () => { throw new Error('unexpected whole read') })
+  const before = allReads()
+
+  logged.set(1, groupEntry(null, 'tag-work'))
+  await offlineWhile(coordinator, () => { head = 1 })
+
+  expect(store?.groups.map(group => group.id)).toEqual(['tag-home'])
+  expect(allReads()).toEqual(before)
 })

@@ -552,9 +552,9 @@ export const contactsService = {
       memberMap.set(row.group_id, ids)
     }
 
-    return ((groups ?? []) as ContactGroupRow[]).map((group) => ({
-      ...group,
-      contactIds: memberMap.get(group.id) ?? [],
+    return ((groups ?? []) as ContactGroupRow[]).map(({ id, name, sort_order }) => ({
+      id, name, sort_order,
+      contactIds: memberMap.get(id) ?? [],
     }))
   },
 
@@ -575,8 +575,8 @@ export const contactsService = {
       .single()
 
     if (error) throw new Error(messageForUser(error), { cause: error })
-    const row = data as ContactGroupRow
-    return { ...row, contactIds: [] }
+    const { sort_order } = data as ContactGroupRow
+    return { id, name: name.trim(), sort_order, contactIds: [] }
   },
 
   async renameContactGroup(groupId: string, name: string): Promise<void> {

@@ -47,14 +47,12 @@ export interface AcceptFriendRequestResult {
   created: boolean
 }
 
+/** One of my contact labels: the value the account log carries for it (friendship_changed, change 'contact_group'). */
 export interface ContactGroup {
   id: string
-  owner_user_id: string
   name: string
   sort_order: number
   contactIds: string[]
-  created_at: string
-  updated_at: string
 }
 
 export interface ContactGroupChat {

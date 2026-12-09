@@ -1,3 +1,4 @@
+import type { ContactGroup } from '@gugu/core/shared/types/contacts'
 // The shape of one account revision operation and the pure readers of its payload, shared by the revision runtime's
 // message writes and the coordinator. No runtime imports: it sits below both.
 export type AccountRevisionOperation = {
@@ -33,6 +34,26 @@ export function readAliasChange(payload: unknown): { alias: string | null } | nu
   if (raw?.change !== 'alias') return null
   if (raw.alias !== null && typeof raw.alias !== 'string') throw new Error('an alias change requires its alias')
   return { alias: raw.alias }
+}
+
+/**
+ * A change to one of my contact groups (friendship_changed, change 'contact_group') carries the group as the change left
+ * it; null (with a tombstone): the group is gone. The event writes the cell, it is not a hint to read. Null: not this kind.
+ */
+export function readContactGroupChange(payload: unknown): { groupId: string; group: ContactGroup | null } | null {
+  const raw = payload as { change?: unknown; group_id?: unknown; group?: unknown; tombstone?: unknown } | null
+  if (raw?.change !== 'contact_group') return null
+  if (typeof raw.group_id !== 'string' || !raw.group_id) throw new Error('a contact group change requires its group_id')
+  if (raw.group === null) {
+    if (raw.tombstone !== true) throw new Error('a contact group without a value must be a tombstone')
+    return { groupId: raw.group_id, group: null }
+  }
+  const group = raw.group as { id?: unknown; name?: unknown; sort_order?: unknown; member_ids?: unknown } | undefined
+  if (!group || group.id !== raw.group_id || typeof group.name !== 'string' || typeof group.sort_order !== 'number'
+    || !Array.isArray(group.member_ids) || !group.member_ids.every((id) => typeof id === 'string')) {
+    throw new Error('a contact group change carries a malformed group')
+  }
+  return { groupId: raw.group_id, group: { id: raw.group_id, name: group.name, sort_order: group.sort_order, contactIds: group.member_ids as string[] } }
 }
 
 /**

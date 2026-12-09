@@ -30,10 +30,14 @@ export const contactRelations = replica({
   },
 })
 
-/** The account's contact labels (groups of contacts, ≠ group chats). No event of its own: read again when shown. */
+/**
+ * The account's contact labels (groups of contacts, ≠ group chats). Journal-fed: each change arrives with its value
+ * (friendship_changed, change 'contact_group'; `placeContactGroup`), so it is read only on mount and on a skipped stretch.
+ */
 export const contactGroups = replica({
   name: 'contactGroups',
   scope: 'account',
+  fresh: Infinity,
   read: (owner: string): Promise<ContactGroup[]> => contactsService.getContactGroups(owner),
 })
 
@@ -83,6 +87,19 @@ export const userSearch = replica({
     return found
   },
 })
+
+/**
+ * One group's value from the account log into the list: replaced where it stands, gone on null, or placed after the last
+ * group of its sort order (the read orders by sort order, then creation: a new group is the newest).
+ */
+export function placeContactGroup(current: readonly ContactGroup[], groupId: string, group: ContactGroup | null): ContactGroup[] {
+  const at = current.findIndex((each) => each.id === groupId)
+  if (group === null) return at < 0 ? [...current] : current.filter((each) => each.id !== groupId)
+  if (at >= 0 && current[at]!.sort_order === group.sort_order) return current.map((each, index) => (index === at ? group : each))
+  const rest = current.filter((each) => each.id !== groupId)
+  const after = rest.findIndex((each) => each.sort_order > group.sort_order)
+  return after < 0 ? [...rest, group] : [...rest.slice(0, after), group, ...rest.slice(after)]
+}
 
 /**
  * Read again for an event that must be consumed: rejects when the read fails, so the account revision coordinator keeps

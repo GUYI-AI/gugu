@@ -48,7 +48,7 @@ beforeEach(async () => {
 })
 afterEach(() => { harness.cleanup(); vi.useRealTimers() })
 
-it('the link going down and coming back reads none of the lists the log keeps; the labels, which it does not, read again', async () => {
+it('the link going down and coming back reads none of the lists the log keeps, the contact labels included', async () => {
   act(() => noteSocket('open'))
   await harness.render(createNode(Contacts, {}))
   await settle()
@@ -58,7 +58,7 @@ it('the link going down and coming back reads none of the lists the log keeps; t
   expect(currentLink()).toBe('down')
   act(() => { noteOs(true); noteSocket('open') })
   await settle()
-  expect(reads).toEqual({ relations: 1, requests: 1, joinRequests: 1, labels: 2 })
+  expect(reads).toEqual({ relations: 1, requests: 1, joinRequests: 1, labels: 1 })
 })
 
 it('one more surface showing them reads nothing; an event of the log reads its list again', async () => {
