@@ -129,36 +129,43 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
           : machine ? `${labelOf(machine)} · ${translate('groupAgent.chooseFolder')}` : translate('groupAgent.chooseFolder')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className={searchableMenuClassName} finalFocus={finalFocus}>
+      <DropdownMenu.Content side="top" align="start" className={cn(searchableMenuClassName, 'flex flex-col overflow-clip')} finalFocus={finalFocus}>
         {menuShowsSearch(folders.length) && <MenuSearch
+          className="static shrink-0"
           value={search}
           onChange={setSearch}
           placeholder={translate('groupAgent.chooseFolder')}
           empty={Boolean(query) && visible.length === 0}
           noResults={translate('groupAgent.noFoldersMatch')}
         />}
-        {visible.map((folder) => (
-          <MenuItem
-            key={JSON.stringify([folder.deviceId, folder.path])}
-            className="items-start [&>svg]:h-5"
-            icon={<Folder size={14} />}
-            title={folder.path}
-            checked={sameFolder(choice, folder)}
-            disabled={!available(folder)}
-            shortcut={!available(folder) ? translate('session.deviceOffline') : undefined}
-            onClick={() => onPick(folder)}
-          >
-            <span className="block whitespace-normal wrap-anywhere">{folderName(folder.path)}</span>
-            <span className="block whitespace-normal wrap-anywhere text-[length:var(--font-caption)] text-(--em-foreground-muted)">
-              {labelOf(folder.deviceId)}
-              {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
-            </span>
-          </MenuItem>
-        ))}
+        {/* Only the rows own the scrollbar; the search and action dividers keep the full surface width. */}
+        <div role="presentation" className="min-h-0 overflow-x-hidden overflow-y-auto">
+          {visible.map((folder) => {
+            const offline = !available(folder);
+            return (
+              <MenuItem
+                key={JSON.stringify([folder.deviceId, folder.path])}
+                className="items-start [&>svg]:h-5"
+                icon={<Folder size={14} />}
+                title={folder.path}
+                checked={sameFolder(choice, folder)}
+                disabled={offline}
+                shortcut={offline ? translate('session.deviceOffline') : undefined}
+                onClick={() => onPick(folder)}
+              >
+                <span className="block whitespace-normal wrap-anywhere">{folderName(folder.path)}</span>
+                <span className={cn('block whitespace-normal wrap-anywhere text-[length:var(--font-caption)]', !offline && 'text-(--em-foreground-muted)')}>
+                  {labelOf(folder.deviceId)}
+                  {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
+                </span>
+              </MenuItem>
+            );
+          })}
+        </div>
         {/* The folder says its computer, so there is no computer picker beside it: another folder is browsed on the computer
             picked here, and a computer is added here too (owner 12-03, one menu). Pinned under the list: however many
             folders there are, a new one is always one click away. */}
-        <div className={folders.length ? pinnedMenuFooterClassName : undefined}>
+        <div className={cn('static shrink-0', folders.length > 0 && pinnedMenuFooterClassName)}>
           <MenuSubmenu icon={folders.length ? <span aria-hidden /> : undefined} label={translate(folders.length ? 'groupAgent.otherFolder' : 'groupAgent.chooseFolderMenu')} data-testid="group-agent-other-folder">
             <ComposerMachineRows ids={composerDeviceIds(localDeviceId, locale)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} onAdd={onAddMachine} />
           </MenuSubmenu>
