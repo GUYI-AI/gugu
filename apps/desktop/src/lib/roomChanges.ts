@@ -18,3 +18,24 @@ export function subscribeRoomChanges(listener: Listener): () => void {
 export function announceRoomChange(viewerId: string, chatId: string, kind: RoomKind, v: number): void {
   for (const listener of listeners) listener(viewerId, chatId, kind, v)
 }
+
+const opening = new Map<string, Promise<void>>()
+const openingKey = (viewerId: string, chatId: string) => `${viewerId}/${chatId}`
+
+/**
+ * @@@room-open-first — an open conversation says its room versions once its open answers (open_chat's `room`). A surface
+ * that reads a kind by its version waits for that answer (`roomOpened`), so its read is as of a known version, never one
+ * the open is about to move past. `settle` once the open's versions are said (or the open failed).
+ */
+export function roomOpening(viewerId: string, chatId: string): () => void {
+  let settle!: () => void
+  const answered = new Promise<void>(resolve => { settle = resolve })
+  const key = openingKey(viewerId, chatId)
+  opening.set(key, answered)
+  return () => { if (opening.get(key) === answered) opening.delete(key); settle() }
+}
+
+/** The open of this conversation still to answer, if one is on its way. */
+export function roomOpened(viewerId: string, chatId: string): Promise<void> | undefined {
+  return opening.get(openingKey(viewerId, chatId))
+}

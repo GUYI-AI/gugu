@@ -17,7 +17,7 @@ import { attachConversationChannel, LIST_MOMENTS, channelMessageWrite, type Numb
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import type { TopicPort } from './listChannels'
 import { userChannel } from './chatChannelNames'
-import { announceRoomChange } from './roomChanges'
+import { announceRoomChange, roomOpening } from './roomChanges'
 import { reconcileMemberReadSeqs } from '../store/chatRealtimeMutations'
 
 const log = rendererLogger('chat/line')
@@ -53,12 +53,17 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
     .then(seqs => reconcileMemberReadSeqs(chatId, seqs, line))
   const channel = attachConversationChannel(chatId, userId, topics, {
     open: async () => {
-      const opened = await line.open()
-      const others = Object.fromEntries(Object.entries(opened.reads).filter(([member]) => member !== userId))
-      reconcileMemberReadSeqs(chatId, others, line)
-      // The roster version the open is as of: the roster cell reads the room if it does not hold that version.
-      announceRoomChange(userId, chatId, 'roster', opened.room.roster)
-      return opened
+      const settle = roomOpening(userId, chatId)
+      try {
+        const opened = await line.open()
+        const others = Object.fromEntries(Object.entries(opened.reads).filter(([member]) => member !== userId))
+        reconcileMemberReadSeqs(chatId, others, line)
+        // The versions the open is as of: the roster cell reads the room if it does not hold its version, and the work
+        // board (@@@board-version) if it does not hold the tasks version.
+        announceRoomChange(userId, chatId, 'roster', opened.room.roster)
+        announceRoomChange(userId, chatId, 'tasks', opened.room.tasks)
+        return opened
+      } finally { settle() }
     },
     land: span => land(line, span),
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),

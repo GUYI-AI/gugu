@@ -639,7 +639,7 @@ describe('a topic open as the main conversation', () => {
     repository = await openImRepository('owner-1', { adapter: createMemoryLocalSyncDb() })
     getSettings.mockResolvedValue({ id: 'topic-1', my_role: 'member', can_manage: false } as GroupChatSettings)
     const topic = topicCollab([agentItem('a1', { listen_mode: 'passive' })], [humanItem('owner-1', 'owner')])
-    getGroupCollab.mockResolvedValue({ snapshot: topic })
+    getGroupCollab.mockResolvedValue({ snapshot: topic, board: { scheduler: null, tasks: [], agentStates: [] } })
     unbindRosters = bindTestRosters('owner-1', (chatId) => rosterOf(chatId, topic))
   })
   afterEach(() => { unbindRosters(); queryClient.clear(); repository.close() })
@@ -647,7 +647,7 @@ describe('a topic open as the main conversation', () => {
   it('a card opened in a topic shows the topic\'s listen mode and writes it to the topic id', async () => {
     await harness.render(createNode(Probe, { mainTopicChatId: 'topic-1' }))
     await settle()
-    expect(getGroupCollab).toHaveBeenCalledWith('topic-1', rosterOf('topic-1', topicCollab([agentItem('a1', { listen_mode: 'passive' })], [humanItem('owner-1', 'owner')])))
+    expect(getGroupCollab).toHaveBeenCalledWith('topic-1', rosterOf('topic-1', topicCollab([agentItem('a1', { listen_mode: 'passive' })], [humanItem('owner-1', 'owner')])), undefined)
     expect(result?.profile.member.listenMode).toBe('passive')
     expect(result?.editControls).not.toBe(groupEdit)
     await act(async () => { await result?.editControls?.onChangeListenMode?.('active') })

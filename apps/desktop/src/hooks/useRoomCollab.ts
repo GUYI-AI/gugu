@@ -6,11 +6,12 @@ import { openedImRepository, openImRepositoryNow, readRosterSeats, type AccountI
 import { rendererLogger } from '../lib/log'
 import { replica, useReplica } from '../lib/replica'
 import { onRosterCells, rosterCell } from '../lib/rosterChanges'
+import { roomOpened, subscribeRoomChanges } from '../lib/roomChanges'
+import type { GroupWorkBoard } from '../lib/rosterSnapshot'
 import { rosterSnapshot } from '../lib/rosterSnapshot'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { withTimeout } from '../lib/withTimeout'
 import { useAuth } from '../store/auth'
-import { useChatStore } from '../store/chatContext'
 import { useRoomAuthorityRevision } from './useRoomAuthorityRevision'
 
 const groupCollabLog = rendererLogger('chat/group-collab')
@@ -32,6 +33,33 @@ const storedSnapshot = (repository: AccountImRepository, chatId: string) => {
  * this viewer still takes part must be confirmed first. A room with no seat for me is a conclusion (this viewer no longer
  * takes part), not a fault: `GroupCollabEmptyError`.
  */
+/**
+ * @@@board-version — a room's work board (its tasks, the scheduler's state of them, its agents' work states and outputs)
+ * is one room kind, `tasks`, with one version (delivery contract §3): read once per version, not once per drawing. The
+ * version comes from the room's open (open_chat) and its channel's `room`; a read waits for an open on its way
+ * (@@@room-open-first). A board read with no version known (the conversation not open) is read again on the first
+ * version said. A drawing for new seats (@@@roster-cell-port) draws them over the board held.
+ */
+const boards = new Map<string, { v: number | null; board: GroupWorkBoard }>()
+const boardVersions = new Map<string, number>()
+// The version each board read on its way is as of (null: none known when it began).
+const boardReading = new Map<string, Array<number | null>>()
+const olderThan = (v: number) => (at: number | null) => at === null || at < v
+const boardKey = (owner: string, chatId: string) => `${owner}/${chatId}`
+subscribeRoomChanges((viewerId, chatId, kind, v) => {
+  if (kind !== 'tasks') return
+  const key = boardKey(viewerId, chatId)
+  if ((boardVersions.get(key) ?? -1) >= v) return
+  boardVersions.set(key, v)
+  const held = boards.get(key)
+  const behind = (held && olderThan(v)(held.v)) || (boardReading.get(key) ?? []).some(olderThan(v))
+  if (!behind) return
+  boards.delete(key)
+  // A drawing whose board read is on its way, as of an older version, reads once more when it answers (the replica's
+  // refresh); that read is not held either.
+  void groupRoster.refresh(chatId)
+})
+
 export const groupRoster = replica({
   name: 'groupRoster',
   scope: 'account',
@@ -39,8 +67,20 @@ export const groupRoster = replica({
     const roster = await rosterCell(owner, chatId)
     try {
       if (!roster) throw new GroupCollabEmptyError()
-      const { snapshot } = await withTimeout(chatService.getGroupCollab(chatId, roster), GROUP_COLLAB_LOAD_TIMEOUT_MS, i18n.t('group.collab.loadTimeout', { ns: 'messaging' }))
-      return snapshot
+      await roomOpened(owner, chatId)
+      const key = boardKey(owner, chatId)
+      const v = boardVersions.get(key) ?? null
+      const held = boards.get(key)
+      const reading = boardReading.get(key) ?? []
+      if (!held) boardReading.set(key, [...reading, v])
+      try {
+        const { snapshot, board } = await withTimeout(chatService.getGroupCollab(chatId, roster, held?.board), GROUP_COLLAB_LOAD_TIMEOUT_MS, i18n.t('group.collab.loadTimeout', { ns: 'messaging' }))
+        // A newer version said while this board was read leaves it unheld: the next drawing reads that version.
+        if (!held && (boardVersions.get(key) ?? null) === v) boards.set(key, { v, board })
+        return snapshot
+      } finally {
+        if (!held) { const left = [...(boardReading.get(key) ?? [])]; left.splice(left.indexOf(v), 1); if (left.length) boardReading.set(key, left); else boardReading.delete(key) }
+      }
     } catch (error) {
       if (error instanceof GroupCollabEmptyError && kind === 'topic') groupCollabLog.info({ chatId }, 'group collab empty topic roster')
       else groupCollabLog.error({ chatId, error }, 'group collab load failed; keeping the shown roster')
@@ -57,8 +97,9 @@ export const groupRoster = replica({
   merge: reconcileGroupCollabSnapshot,
 })
 
-// @@@roster-cell-port: a room drawn whose cell was set or emptied is drawn again from it (its work board read with it;
-// the seats are the cell's, not a read of members). One still being read takes the cell in that read.
+// @@@roster-cell-port: a room drawn whose cell was set or emptied is drawn again from it, over the work board held
+// (@@@board-version: new seats read no board; the seats are the cell's, not a read of members). One still being read
+// takes the cell in that read.
 onRosterCells((_viewerId, chatIds) => {
   const moved = new Set(chatIds)
   for (const { args, reading } of groupRoster.entries()) if (reading.state !== 'unknown' && moved.has(args[0])) void groupRoster.refresh(...args)
@@ -84,7 +125,6 @@ export type RoomCollabError = 'not-participant' | 'failed' | null
  */
 export function useRoomCollab(chatId: string | null, chatKind: RoomKind, sourceChatId: string | null = null, openNonce = 0, refreshRelated?: () => unknown) {
   const { user } = useAuth()
-  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   const reading = useReplica(groupRoster, chatId ? [chatId, chatKind] : null)
   const reload = useCallback(() => {
     if (!chatId) return Promise.resolve()
@@ -93,7 +133,7 @@ export function useRoomCollab(chatId: string | null, chatKind: RoomKind, sourceC
     return groupRoster.refresh(chatId)
   }, [chatId, refreshRelated])
   useEffect(() => { if (chatId && openNonce) void reload() }, [chatId, openNonce, reload])
-  const authorityRevision = useRoomAuthorityRevision({ chatId, sourceChatId, isRoom: !!chatId, userId: user?.id ?? null, loadGroupCollab: reload, subscribeAccountRevision })
+  const authorityRevision = useRoomAuthorityRevision({ chatId, sourceChatId, isRoom: !!chatId, userId: user?.id ?? null, loadGroupCollab: reload })
   const failure = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
   const error: RoomCollabError = !failure ? null : failure instanceof GroupCollabEmptyError && chatKind === 'topic' ? 'not-participant' : 'failed'
   const snapshot = reading.state === 'value' && error !== 'not-participant' ? reading.value : null

@@ -12,7 +12,7 @@ import { chatService } from '../../../../apps/desktop/src/lib/chat'
 import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { DevicesContext, type DevicesContextValue } from '../../../../apps/desktop/src/store/devicesContext'
-import type { AccountRevisionListener } from '../../../../apps/desktop/src/lib/accountRevisionCoordinator'
+import { announceRoomChange } from '../../../../apps/desktop/src/lib/roomChanges'
 import { announceRosterChanges } from '../../../../apps/desktop/src/lib/rosterChanges'
 import { presentationOfDisplayStatus } from '../../../support/agentDisplayStatusTestDouble'
 import { captureOpenedChats } from '../../../support/openedChats'
@@ -243,31 +243,19 @@ describe('ChatAreaPanel agent activity placement', () => {
   })
 
   it('coalesces a burst of collab triggers into a single refetch (#597)', async () => {
-    // A group-open used to fire one full getGroupCollab PER trigger (realtime event ×3 + onSubscribed +
-    // local event), storming the backend. They now funnel through one coalesced settle-delayed refetch:
-    // a whole burst collapses to ONE extra getGroupCollab, on top of the single immediate open-load.
+    // A group-open used to fire one full getGroupCollab PER trigger, storming the backend. They now funnel through one
+    // coalesced settle-delayed refetch: a whole burst of the room's settings moving collapses to ONE extra drawing.
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      let onChange: AccountRevisionListener = () => {}
-      // 认领可以是一个 event 或一组(revision-dispatch:按 registration 派发)。
-      const subscribeAccountRevision = vi.fn((events: string | readonly string[], listener: typeof onChange) => {
-        const claimed = typeof events === 'string' ? [events] : [...events]
-        if (claimed.includes('group_collab_changed')) onChange = listener
-        return () => undefined
-      })
       vi.mocked(chatService.getGroupCollab).mockClear()
 
       await renderWithAppProviders(harness, createNode(ChatAreaPanel, { openNonce: 0 }), {
-        chat: { createTopic: topicServiceMock.createTopic, getImRepository: getImRepositoryMock, subscribeAccountRevision, activeChatId: 'chat-1', activeChat: chat({ id: 'chat-1', kind: 'group', name: 'Ops' }), messages: [] },
+        chat: { createTopic: topicServiceMock.createTopic, getImRepository: getImRepositoryMock, activeChatId: 'chat-1', activeChat: chat({ id: 'chat-1', kind: 'group', name: 'Ops' }), messages: [] },
       })
       const afterOpen = vi.mocked(chatService.getGroupCollab).mock.calls.length
       expect(afterOpen).toBeGreaterThanOrEqual(1)
 
-      const operation = { revision: '1', event: 'group_collab_changed', payload: { chat_id: 'chat-1' } }
-      onChange([operation])
-      onChange([operation])
-      onChange([operation])
-      onChange([operation])
+      for (const v of [1, 2, 3, 4]) announceRoomChange('owner-1', 'chat-1', 'settings', v)
       // Nothing fires synchronously — the coalesce holds a single pending refetch.
       expect(vi.mocked(chatService.getGroupCollab).mock.calls.length).toBe(afterOpen)
 

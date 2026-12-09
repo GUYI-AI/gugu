@@ -408,7 +408,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     const snapshot = collab([], role ? [humanItem('owner-1', { role })] : [])
     getGroupCollab.mockImplementation(async (id) => {
       if (id === 'topic-2' || !role) throw new GroupCollabEmptyError()
-      return { snapshot, identities: identitiesFor(snapshot) }
+      return { snapshot, identities: identitiesFor(snapshot), board: { scheduler: null, tasks: [], agentStates: [] } }
     })
     const values = new Map<string, number | null>([['source-1', 9], ['topic-1', null], ['topic-2', 4]])
     const read = (id: string) => ({ ...settingsRow(values.get(id) ?? null, values.get(id) ?? values.get('source-1') ?? 5), id, can_manage: id !== 'topic-2' && (role === 'owner' || role === 'admin') })

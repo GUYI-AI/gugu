@@ -55,7 +55,7 @@ import {
 } from './chatMessageRevalidation'
 import { uploadCanonicalGroupAvatar } from './chatCanonicalStorage'
 import { writeIdempotentChatMessage } from './chatMessageWriter'
-import { rosterSnapshot, type GroupAgentStateRow } from './rosterSnapshot'
+import { rosterSnapshot, type GroupAgentStateRow, type GroupWorkBoard } from './rosterSnapshot'
 import type { RosterValue } from './messages/chatProjectionAlgebra'
 import { requireThreadCapableChat } from './chatThreadGate'
 import { addGroupAgent, type GroupAgentJoinOutcome, groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
@@ -165,7 +165,8 @@ function deviceRpcClient(): DeviceRpcClient {
 export type DeviceBoundAgent = { id: string; display_name: string; avatar: string | null }
 
 /** A room as drawn: its roster cell's seats with its work board (@@@roster-snapshot). */
-export type GroupCollabLoad = { snapshot: GroupCollabSnapshot }
+/** The room as drawn, and the work board it was drawn with (held by the caller until the room's `tasks` version moves). */
+export type GroupCollabLoad = { snapshot: GroupCollabSnapshot; board: GroupWorkBoard }
 
 /**
  * 名册读到 0 行。@@@5856 这**不是**加载故障:来源会话成员读得到话题参与者,0 行只在话题里已经没有在册的
@@ -393,9 +394,16 @@ export const chatService = {
    * who sits in the room is the cell's, read and written by the chat projection only — this reads no member and writes
    * nothing. A roster with no seats: this viewer no longer takes part (a topic), `GroupCollabEmptyError`.
    */
-  async getGroupCollab(chatId: string, roster: RosterValue): Promise<GroupCollabLoad> {
+  /** The room drawn from its roster's seats and its work board: `held` when the caller holds a current one, read otherwise. */
+  async getGroupCollab(chatId: string, roster: RosterValue, held?: GroupWorkBoard): Promise<GroupCollabLoad> {
     // @@@5856: in a topic no seat is a steady state, not a fault (see GroupCollabEmptyError).
     if (roster.seats.length === 0) throw new GroupCollabEmptyError()
+    const board = held ?? await chatService.readWorkBoard(chatId)
+    return { snapshot: rosterSnapshot(chatId, roster.seats, board), board }
+  },
+
+  /** A room's work board: its scheduler, tasks and agents' work states, three reads in one wave. */
+  async readWorkBoard(chatId: string): Promise<GroupWorkBoard> {
     const collabChatDb = dataClient.schema('chat')
     const [schedulerResult, tasksResult, agentStatesResult] = await Promise.all([
       collabChatDb
@@ -426,7 +434,7 @@ export const chatService = {
     const tasks = (read('group_tasks', tasksResult) ?? []) as GroupTaskItem[]
     const agentStates = (read('group_agent_states', agentStatesResult) ?? []) as GroupAgentStateRow[]
     const scheduler = read('group_scheduler_states', schedulerResult) as GroupSchedulerState | null
-    return { snapshot: rosterSnapshot(chatId, roster.seats, { scheduler, tasks, agentStates }) }
+    return { scheduler, tasks, agentStates }
   },
 
   async getGroupChatSettings(chatId: string): Promise<GroupChatSettings> {

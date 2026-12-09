@@ -307,6 +307,7 @@ function relationOperationKeys(event: string, entityId: string | null): EntityKe
     // 这些 event 不投影进会话列表(有各自的属主面),但必须被承认 —— 承认为「零键」
     // 与「未知 event」是两件事,后者响亮失败。presence 的属主是 agentPresenceStore(用户频道上的
     // agent_presence_changed);S1c 起修订流不再写 presence_changed,之前写下的行只承认、不读。
+    // group_collab_changed 同理:服务端仍为已发布的客户端写它,本客户端的工作板跟房间的 tasks 版本(@@@board-version)。
     case 'presence_changed':
     case 'group_collab_changed':
     case 'group_invitations_changed':
