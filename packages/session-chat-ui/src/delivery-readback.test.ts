@@ -8,13 +8,13 @@ import { connectDeliveredMessagePresentation } from '@renderer/lib/chat/delivere
 import { createChatContext, createChatState, createChatView, type TranscriptTurn } from './index';
 import { messageFromItem } from './components/rows/message/message.def';
 import { presentedMessage } from './state/delivery-presentation';
-import { flattenTier } from './state/flatten';
+import { flattenTier, projectTier } from './state/flatten';
 import { prepareTierTurns } from './state/flatten-tier-parts';
 import type { SegmentCtx } from './core/units';
 
 vi.mock('./state/flatten', async load => {
   const actual = await load<typeof import('./state/flatten')>();
-  return { ...actual, flattenTier: vi.fn(actual.flattenTier) };
+  return { ...actual, flattenTier: vi.fn(actual.flattenTier), projectTier: vi.fn(actual.projectTier) };
 });
 vi.mock('./state/flatten-tier-parts', async load => {
   const actual = await load<typeof import('./state/flatten-tier-parts')>();
@@ -97,7 +97,8 @@ it('publishes readbacks by frame and updates only matching rows of a settled tra
   const onError = vi.fn();
   let stop: (() => void) | undefined;
   try {
-    expect(vi.mocked(flattenTier).mock.calls.some(([items, ctx]) => items.length === turns.length && !ctx.active)).toBe(true);
+    expect(vi.mocked(projectTier).mock.calls.some(([groups, ctx, , , , , pass]) => groups.length === turns.length && !ctx.active && pass)).toBe(true);
+    vi.mocked(projectTier).mockClear();
     vi.mocked(flattenTier).mockClear();
     vi.mocked(prepareTierTurns).mockClear();
     stop = connectDeliveredMessagePresentation(state, load, onError);
@@ -115,6 +116,7 @@ it('publishes readbacks by frame and updates only matching rows of a settled tra
     expect(publish).toHaveBeenCalledTimes(2);
     expect(captions).toEqual([['Preview', 'Original caption'], ['Preview', 'Original caption']]);
     for (let i = 0; i < 8; i++) expect(state.session.state.deliveredMessage(idOf(i))?.attachments?.[0].name).toBe('original.png');
+    expect(projectTier).not.toHaveBeenCalled();
     expect(vi.mocked(flattenTier).mock.calls.filter(([items]) => items.length === turns.length)).toHaveLength(0);
     expect(vi.mocked(prepareTierTurns).mock.calls.filter(([items]) => items.length === turns.length)).toHaveLength(0);
     // Appending a genuine new input can segment that input. Its later readback must not revisit history.
@@ -127,6 +129,7 @@ it('publishes readbacks by frame and updates only matching rows of a settled tra
     ] }]);
     await drainPromises();
     expect(load).toHaveBeenCalledTimes(9);
+    vi.mocked(projectTier).mockClear();
     vi.mocked(flattenTier).mockClear();
     vi.mocked(prepareTierTurns).mockClear();
     nextSource.resolve(original(addedId));
@@ -134,6 +137,7 @@ it('publishes readbacks by frame and updates only matching rows of a settled tra
     runFrame();
     expect(state.session.state.deliveredMessage(addedId)?.text).toBe('Original caption');
     expect(publish).toHaveBeenCalledTimes(3);
+    expect(projectTier).not.toHaveBeenCalled();
     expect(flattenTier).not.toHaveBeenCalled();
     expect(prepareTierTurns).not.toHaveBeenCalled();
     expect(captions).toEqual([['Preview', 'Original caption'], ['Preview', 'Original caption']]);

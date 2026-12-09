@@ -619,7 +619,7 @@ export type ToolRunItem = {
   kind: 'tool-run';
   id: string;
   turnId: string;
-  /** 已经成句的摘要。由 flatten 用宿主的 translator 拼好，行里只画。 */
+  /** The localized summary, resolved when the row is displayed, measured or searched. */
   label: string;
   /** 折进去的行数。 */
   stepCount: number;
