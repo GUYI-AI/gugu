@@ -716,7 +716,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (userId) await chatProjection.readRows(userId, chatIds)
     return chatsRef.current.filter(chat => chatIds.includes(chat.id))
   }, [chatProjection, chatsRef, userId])
-  const line = useChatLine(activeChatId, conversations, chats, subscribeAccountRevision)
+  const line = useChatLine(activeChatId, conversations, chats)
   messagesRef.current = line.messages
   loadingMessagesRef.current = line.loadingMessages
   hasMoreOlderRef.current = line.hasMoreOlder
