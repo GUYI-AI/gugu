@@ -5,7 +5,7 @@ import { prepareSticker, safeStickerName, STICKER_IMPORT_ACCEPT } from '@/lib/st
 import { splitStickerTags, stickerLibraryFault, trimmedStickerLabel, type StickerCollection, type StickerLibraryFault } from '@/lib/stickers/stickerLibraryModels'
 import { reconcileStickerImport, stickerOwnerSignal } from '@/lib/stickers/stickerLibraryRepository'
 import { addImportFiles, executeImport, type ImportRow, type QueueLimit } from './stickerImportPlan'
-import { StickerCollectionSelect, StickerTextFields } from './StickerLibraryFields'
+import { StickerTextFields } from './StickerLibraryFields'
 import { StickerImage } from './StickerImage'
 import { secondaryText } from './stickerLibraryStyles'
 
@@ -46,7 +46,7 @@ function ImportControls({ running, pending, unknown, onConfirm, onReconcile, onC
   </div>
 }
 
-export function StickerImportPanel({ userId, initialFiles, initialPreview, fixedSource, beforeCommit, collections, onComplete }: ImportProps) {
+export function StickerImportPanel({ userId, initialFiles, initialPreview, fixedSource, beforeCommit, onComplete }: ImportProps) {
   const { t } = useTranslation('stickerLibrary')
   const input = useRef<HTMLInputElement>(null)
   const controller = useRef<AbortController | null>(null)
@@ -58,7 +58,6 @@ export function StickerImportPanel({ userId, initialFiles, initialPreview, fixed
   const [limit, setLimit] = useState<QueueLimit>()
   const [fault, setFault] = useState<StickerLibraryFault>()
   const [running, setRunning] = useState(false)
-  const [collectionId, setCollectionId] = useState<string | null>(null)
   const unknown = rows.filter(row => row.status === 'unknown')
   const queued = rows.filter(row => row.status === 'queued')
   const completed = rows.length - queued.length - rows.filter(row => row.status === 'working').length
@@ -108,7 +107,7 @@ export function StickerImportPanel({ userId, initialFiles, initialPreview, fixed
     setOpenId(null)
     try {
       await executeImport(userId, queued, { signal, beforeCommit, report: (id, status) => edit(id, { status }),
-        prepareFields: row => ({ name: trimmedStickerLabel(row.name) || safeStickerName(row.file.name), tags: splitStickerTags(row.tagInput), collectionId }),
+        prepareFields: row => ({ name: trimmedStickerLabel(row.name) || safeStickerName(row.file.name), tags: splitStickerTags(row.tagInput), collectionId: null }),
       })
     } finally { if (!signal.aborted) onComplete() }
   })
@@ -133,7 +132,6 @@ export function StickerImportPanel({ userId, initialFiles, initialPreview, fixed
       <span className={secondaryText}>{t('dropHere')}</span>
       <span className={secondaryText}>{t('formats')}</span>
     </div>}
-    <StickerCollectionSelect value={collectionId} collections={collections} disabled={running} onChange={setCollectionId} />
     {limit && <p role="alert" className={secondaryText}>{t(limit)}</p>}
     {fault && <p role="alert" className={secondaryText}>{t(`faults.${fault}`)}</p>}
     {rows.length > 0 && <>

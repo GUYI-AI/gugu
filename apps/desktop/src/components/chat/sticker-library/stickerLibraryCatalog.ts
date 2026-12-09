@@ -1,6 +1,7 @@
 import { registerLocaleNamespace } from '@/i18n/runtime'
 
 const english = {
+  moveFirst: 'Move to front', saved: 'Saved to stickers', alreadySaved: 'Already in your stickers', undo: 'Undo', undone: 'Save undone', sendNow: 'Send {{name}}',
   title: 'My sticker library', scope: 'Private to this account · synced across devices',
   stagesDraft: 'Picking adds an image to this draft. It does not send it.',
   browse: 'Browse', manage: 'Manage', import: 'Import images', selectFiles: 'Choose images', refresh: 'Refresh', back: 'Back to library',
@@ -21,7 +22,7 @@ const english = {
   done: 'Done', close: 'Close', save: 'Save', cancel: 'Cancel', remove: 'Remove', status: 'Status', chooseCollection: 'Choose a collection',
   importNotice: 'Review these images before uploading to your account. Nothing is sent to the conversation.',
   importRights: 'Only import images you have permission to use.',
-  formats: 'PNG, JPEG, WebP or GIF · up to 4 MiB each · animations become still images',
+  formats: 'PNG, JPEG, GIF or WebP · up to 4 MiB · animations up to 20 frames / 2 seconds.',
   dropHere: 'Drop images here or choose files', maxQueue: 'Up to 60 images per selection. Extra files were not added.',
   maxQueuedBytes: 'At most 64 MiB per import queue. Extra files were not added.',
   copyImage: 'Save to my sticker library', sourceRead: 'Reading the authorized image…',
@@ -32,11 +33,12 @@ const english = {
   reconcile: 'Checking the library without uploading again…',
   reviewMissing: 'Upload could not be verified. Check the library before starting a new import.',
   statuses: {
-    queued: 'Ready for review', working: 'Preparing and uploading…', imported: 'Added', duplicate: 'Duplicate image at import time',
+    busy: 'Other images are being prepared. Try again shortly.', animated: 'This animation cannot be saved. Shorten or resize it, or export a still PNG and try again.', queued: 'Ready for review', working: 'Preparing and uploading…', imported: 'Added', duplicate: 'Duplicate image at import time',
     full: 'Library limit reached', invalid: 'Could not import', format: 'Unsupported or unreadable image', size: 'Image exceeds the size limit',
     pixels: 'Image exceeds the pixel limit', unknown: 'Upload not confirmed', notFound: 'Still unconfirmed; no receipt found. Not retried.',
   },
   faults: {
+    deliveryUnavailable: 'Sticker messages aren’t available on this server. Nothing was sent.',
     revoked: 'Your current account cannot access this library. Check your sign-in.',
     offline: 'Could not reach your library. No new changes have been confirmed.',
     requiresMigration: 'This server needs the sticker-library migration. Your existing files have not been changed.',
@@ -52,6 +54,7 @@ const english = {
   },
 }
 const chinese = {
+  moveFirst: '移到最前', saved: '已存为表情包', alreadySaved: '已在表情包中', undo: '撤销', undone: '已撤销保存', sendNow: '发送{{name}}',
   title: '我的表情图库', scope: '当前账号私有 · 跨设备同步',
   stagesDraft: '点选只会将图片添加到草稿，不会发送。',
   browse: '浏览', manage: '管理', import: '导入图片', selectFiles: '选择图片', refresh: '刷新', back: '返回图库',
@@ -72,7 +75,7 @@ const chinese = {
   done: '完成', close: '关闭', save: '保存', cancel: '取消', remove: '移除', status: '状态', chooseCollection: '选择收藏夹',
   importNotice: '检查这些图片后再上传到当前账号。本操作不会向会话发送消息。',
   importRights: '仅导入你有权使用的图片。',
-  formats: '支持 PNG、JPEG、WebP 和 GIF · 每张最大 4 MiB · 动图将转换为静态图片',
+  formats: 'PNG、JPEG、GIF 或 WebP，每张不超过 4 MiB。动图最多 20 帧、2 秒。',
   dropHere: '拖入图片或选择文件', maxQueue: '每次最多处理 60 张。多选的文件未加入队列。',
   maxQueuedBytes: '导入队列最多 64 MiB。超出的文件未加入。',
   copyImage: '保存到我的表情图库', sourceRead: '正在读取有权访问的原图…',
@@ -83,11 +86,12 @@ const chinese = {
   reconcile: '正在核对图库，不会重新上传…',
   reviewMissing: '未能确认是否上传。请检查图库后再发起新的导入。',
   statuses: {
-    queued: '待确认', working: '处理并上传中…', imported: '已添加', duplicate: '导入时图库已有同一张图片',
+    busy: '正在处理其他图片，请稍后重试。', animated: '无法保存此动图。请裁短、缩小，或导出为静态 PNG 后重试。', queued: '待确认', working: '处理并上传中…', imported: '已添加', duplicate: '导入时图库已有同一张图片',
     full: '已达图库容量上限', invalid: '无法导入', format: '图片格式不支持或内容无法读取', size: '图片超过大小限制',
     pixels: '图片超过像素限制', unknown: '上传结果未确认', notFound: '仍未确认；没有找到上传回执，未重新上传',
   },
   faults: {
+    deliveryUnavailable: '此服务器尚不支持独立表情包消息，未发送。',
     revoked: '当前账号无权访问图库，请检查登录状态。',
     offline: '无法连接图库，未确认任何新变化。',
     requiresMigration: '服务器需要安装图库迁移。已有文件未发生更改。',

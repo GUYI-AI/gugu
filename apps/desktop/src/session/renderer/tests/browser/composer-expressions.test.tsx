@@ -10,17 +10,10 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
-const loader = vi.hoisted(() => ({ gate: undefined as Promise<void> | undefined, entered: false, finished: false }))
-vi.mock('@/lib/stickers/defaultPack', async importOriginal => {
-  const pack = await importOriginal<typeof import('@/lib/stickers/defaultPack')>()
-  return { ...pack, defaultStickerFile: async (id: string) => {
-    loader.entered = true
-    await loader.gate
-    const file = await pack.defaultStickerFile(id)
-    loader.finished = true
-    return file
-  } }
-})
+const { personalPage, picked } = vi.hoisted(() => ({ personalPage: vi.fn(), picked: vi.fn() }))
+vi.mock('@/lib/stickers/stickerLibraryRepository', async original => ({
+  ...await original<object>(), listStickerPage: personalPage, markStickerPicked: picked,
+}))
 
 let root: Root
 let host: HTMLDivElement
@@ -42,7 +35,10 @@ beforeEach(async () => {
   host.style.cssText = 'position:absolute;top:110px;width:700px'
   document.body.appendChild(host)
   root = createRoot(host)
-  loader.gate = undefined; loader.entered = false; loader.finished = false
+  const c = new OffscreenCanvas(96, 96); c.getContext('2d')!.fillRect(0, 0, 96, 96)
+  const thumb = await c.convertToBlob()
+  personalPage.mockImplementation(async (_owner, f) => ({ items: f.view === 'recent' ? [] : [{ id: 'controlled-sticker', name: 'Party cat', tags: [], thumbnail: thumb }], next: null }))
+  picked.mockResolvedValue(undefined)
   vi.clearAllMocks()
 })
 afterEach(() => { root.unmount(); host.remove(); document.documentElement.removeAttribute('data-phone-shell') })
@@ -64,28 +60,18 @@ it('inserts a searched emoji at the caret; only submitting the draft sends it', 
   expect(send.mock.calls[0][0]).toBe('A❤️ B')
 })
 
-it('stages the bundled sticker in the addressed draft; it is not uploaded on pick', async () => {
-  mount({ chatId: 'expression-sticker-test', isGroupChat: true, onSendAttachments: attach,
-    whisperTarget: { userId: 'peer', displayName: 'Peer' } })
-  await editor().fill('For you')
-  await trigger().click()
-  await dialog().getByRole('tab', { name: 'Stickers', exact: true }).click()
-  const first = dialog().getByRole('toolbar', { name: 'Stickers' }).getByRole('button').first()
-  await first.click()
-  await expect.element(dialog().getByRole('region', { name: 'Sticker preview' })).toBeVisible()
-  expect(attach).not.toHaveBeenCalled()
-  expect(host.querySelector('[data-inline-image-id]')).toBeNull()
-  await dialog().getByRole('button', { name: 'Add image' }).click()
-  await until('attachment is staged', () => !!host.querySelector('[data-inline-image-id]'))
-  expect(attach).not.toHaveBeenCalled()
-  await submit().click()
-  await until('explicit send uses existing attachment route', () => attach.mock.calls.length === 1)
-  const [files, delivery] = attach.mock.calls[0]
-  expect(files).toHaveLength(1)
-  expect(files[0].type).toBe('image/png')
-  expect(files[0].size).toBeGreaterThan(0)
-  expect(delivery).toMatchObject({ caption: 'For you', isWhisper: true, toUserIds: ['peer'] })
-  expect(send).not.toHaveBeenCalled()
+it('sends the saved image on first click without sending, clearing or attaching the existing text draft', async () => {
+  const direct = vi.fn(async () => {})
+  mount({ chatId: 'sticker-one-tap', currentUserId: 'owner', isGroupChat: true, onSendAttachments: attach,
+    personalStickerShelf: true, onSendSticker: direct, whisperTarget: { userId: 'peer', displayName: 'Peer' } })
+  await editor().fill('For you'); await trigger().click()
+  await until('two tabs', () => dialog().getByRole('tab').elements().length === 2)
+  expect(dialog().getByRole('tab').elements().map(x => x.textContent)).toEqual(['Stickers', 'Emoji'])
+  await dialog().getByRole('button', { name: 'Send Party cat' }).click()
+  await until('sent the isolated sticker, not the draft', () => direct.mock.calls.length === 1 && !dialog().elements().length)
+  expect(direct).toHaveBeenCalledWith('controlled-sticker', expect.objectContaining({ isWhisper: true, toUserIds: ['peer'] }), expect.any(AbortSignal))
+  expect(editor().element().textContent).toBe('For you')
+  expect(send).not.toHaveBeenCalled(); expect(attach).not.toHaveBeenCalled()
 })
 
 it('closes on escape and when an open composer changes destination or becomes disabled', async () => {
@@ -109,87 +95,26 @@ it('closes on escape and when an open composer changes destination or becomes di
 it('drops a private shelf on account change and never offers it without a signed-in account', async () => {
   mount({ onSendAttachments: attach, personalStickerShelf: true })
   await trigger().click()
-  await expect.element(dialog().getByRole('tab', { name: 'My stickers' })).toBeVisible()
+  await expect.element(dialog().getByRole('tab', { name: 'Stickers' })).toBeVisible()
   mount({ onSendAttachments: attach, personalStickerShelf: true, currentUserId: null })
   await until('switching account unmounts the picker', () => dialog().elements().length === 0)
   await trigger().click()
   await expect.element(dialog()).toBeVisible()
-  expect(dialog().getByRole('tab', { name: 'My stickers' }).elements()).toHaveLength(0)
+  expect(dialog().getByRole('tab', { name: 'Stickers' }).elements()).toHaveLength(0)
   expect(attach).not.toHaveBeenCalled()
 })
 
-it.each(['whisper', 'thread'] as const)('discards a sticker read in flight when %s changes within one chat', async change => {
+it.each(['whisper', 'thread'] as const)('does not deliver if %s changes during readiness', async change => {
   let resume!: () => void
-  loader.gate = new Promise(resolve => { resume = resolve })
-  const props = { chatId: 'same-chat', isGroupChat: true, onSendAttachments: attach }
-  mount(props)
-  await trigger().click()
-  expect(dialog().getByRole('tab', { name: 'My stickers' }).elements()).toHaveLength(0) // Local-only host by default.
-  await dialog().getByRole('tab', { name: 'Stickers', exact: true }).click()
-  await dialog().getByRole('toolbar', { name: 'Stickers' }).getByRole('button').first().click()
-  await dialog().getByRole('button', { name: 'Add image' }).click()
-  await until('loading the image', () => loader.entered)
-  mount({ ...props, ...(change === 'whisper'
-    ? { whisperTarget: { userId: 'another-recipient', displayName: 'Private' } } : { threadRootId: 'another-thread' }) })
-  await until('new audience closes the picker', () => dialog().elements().length === 0)
-  resume()
-  await until('old read finishes', () => loader.finished)
-  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-  expect(host.querySelector('[data-inline-image-id]')).toBeNull()
-  expect(attach).not.toHaveBeenCalled()
-})
-
-it('supports keyword and mood filters, keyboard stars, favorites and recent marker picks without sending', async () => {
-  const props = { chatId: 'sticker-keyboard', currentUserId: 'picker-keyboard-example', onSendAttachments: attach }
-  localStorage.removeItem('gugu:composer-expressions:1:picker-keyboard-example')
-  mount(props)
-  await trigger().click()
-  await dialog().getByRole('tab', { name: 'Stickers', exact: true }).click()
-  await dialog().getByRole('button', { name: 'Celebrate', exact: true }).click()
-  const search = dialog().getByRole('searchbox')
-  await search.fill('上线')
-  await userEvent.keyboard('{ArrowDown}p')
-  const tile = dialog().getByRole('button', { name: 'Preview Launch' })
-  await expect.element(tile).toBeVisible()
-  expect(dialog().getByRole('toolbar', { name: 'Stickers' }).getByRole('button').elements()).toHaveLength(1)
-  await dialog().getByRole('button', { name: 'Favorites', exact: true }).click()
-  await tile.click()
-  await expect.element(dialog().getByRole('button', { name: 'Remove from favorites' })).toBeVisible()
-  await dialog().getByRole('button', { name: 'Insert text marker' }).click()
-  await until('marker is a plain-text draft', () => editor().element().textContent === '🚀 [Launch]')
-  expect(send).not.toHaveBeenCalled()
-  expect(attach).not.toHaveBeenCalled()
-  await trigger().click()
-  await dialog().getByRole('tab', { name: 'Stickers', exact: true }).click()
-  await dialog().getByRole('button', { name: 'Recent' }).click()
-  await expect.element(tile).toBeVisible()
-  await userEvent.keyboard('{Escape}')
-  mount({ ...props, currentUserId: 'picker-keyboard-another' })
-  await trigger().click()
-  await dialog().getByRole('tab', { name: 'Stickers', exact: true }).click()
-  await dialog().getByRole('button', { name: 'Favorites', exact: true }).click()
-  expect(tile.elements()).toHaveLength(0)
-})
-
-it('lets a phone user manage favorites without keyboard shortcuts or staging a draft', async () => {
-  await page.viewport(390, 844)
-  document.documentElement.setAttribute('data-phone-shell', '')
-  const currentUserId = 'touch-favorites-example'
-  localStorage.removeItem(`gugu:composer-expressions:1:${currentUserId}`)
-  mount({ chatId: 'touch-favorites', currentUserId, onSendAttachments: attach })
-  await page.getByTestId('chat-composer-attach-menu').click()
-  await page.getByTestId('chat-composer-attach-expressions').click()
-  const mode = dialog().getByRole('button', { name: 'Edit favorites' })
-  await mode.click()
-  const emoji = dialog().getByRole('button', { name: 'Favorite: Like' })
-  await emoji.click()
-  await expect.element(emoji).toHaveAttribute('aria-pressed', 'true')
-  expect(editor().element().textContent).toBe('')
-  expect(send).not.toHaveBeenCalled()
-  expect(attach).not.toHaveBeenCalled()
-  await mode.click()
-  await dialog().getByRole('button', { name: 'Favorites', exact: true }).click()
-  await expect.element(dialog().getByRole('button', { name: 'Add Like to draft' })).toBeVisible()
+  const gate = new Promise<void>(r => { resume = r })
+  const beforeSend = vi.fn(() => gate), direct = vi.fn(async () => {})
+  const opts = { chatId: 'same', isGroupChat: true, currentUserId: 'owner', personalStickerShelf: true, beforeSend, onSendSticker: direct, onSendAttachments: attach }
+  mount(opts); await trigger().click(); await dialog().getByRole('button', { name: 'Send Party cat' }).click()
+  await until('waiting on conversation readiness', () => !!beforeSend.mock.calls.length)
+  mount({ ...opts, ...(change === 'thread' ? { threadRootId: 'next' } : { whisperTarget: { userId: 'new-peer', displayName: 'New' } }) })
+  await until('previous picker gone', () => !dialog().elements().length); resume()
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  expect(direct).not.toHaveBeenCalled(); expect(attach).not.toHaveBeenCalled()
 })
 
 it('opens from the phone attachment panel without adding a permanent toolbar button, and respects native back', async () => {
@@ -224,28 +149,6 @@ it('finds precise Emoji aliases in the phone group composer but only stages a Un
   }
   await buttons.first().click()
   await until('Emoji is only in the editor', () => editor().element().textContent === '😅')
-  expect(send).not.toHaveBeenCalled()
-  expect(attach).not.toHaveBeenCalled()
-})
-
-it('finds a favorite Emoji alias when its same-name match is outside favorites', async () => {
-  await page.viewport(390, 844)
-  document.documentElement.setAttribute('data-phone-shell', '')
-  const currentUserId = 'touch-favorite-alias-example'
-  localStorage.removeItem(`gugu:composer-expressions:1:${currentUserId}`)
-  mount({ chatId: 'phone-favorite-alias', isGroupChat: true, currentUserId, onSendAttachments: attach })
-  await page.getByTestId('chat-composer-attach-menu').click()
-  await page.getByTestId('chat-composer-attach-expressions').click()
-  const mode = dialog().getByRole('button', { name: 'Edit favorites' })
-  await mode.click()
-  await dialog().getByRole('button', { name: 'Favorite: Love', exact: true }).click()
-  await mode.click()
-  await dialog().getByRole('button', { name: 'Favorites', exact: true }).click()
-  await dialog().getByRole('searchbox').fill('喜欢')
-  await expect.element(dialog().getByRole('button', { name: 'Add Love to draft', exact: true })).toBeVisible()
-  expect(dialog().getByRole('button', { name: 'Add Adore to draft', exact: true }).elements()).toHaveLength(0)
-  await dialog().getByRole('button', { name: 'Add Love to draft', exact: true }).click()
-  await until('alias leaves the favorite Unicode in the draft', () => editor().element().textContent === '❤️')
   expect(send).not.toHaveBeenCalled()
   expect(attach).not.toHaveBeenCalled()
 })

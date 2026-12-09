@@ -1,3 +1,4 @@
+import { MAX_FILE_BYTES } from './stickerLimits'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { attachmentFileRef, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 
@@ -25,12 +26,12 @@ export type StickerOverview = {
 export type StickerMutationResult = 'ok' | 'conflict' | 'invalid' | 'missing' | 'full' | 'nameTaken'
 export type StickerUploadResult = { id: string; status: 'imported' | 'duplicate' | 'full' | 'invalid'; existingId?: string }
 
-export type StickerLibraryFault = 'revoked' | 'offline' | 'requiresMigration' | 'invalidResponse' | 'uncertain' | 'gone' | 'sourceChanged'
+export type StickerLibraryFault = 'revoked' | 'offline' | 'requiresMigration' | 'invalidResponse' | 'uncertain' | 'gone' | 'sourceChanged' | 'deliveryUnavailable'
 export class StickerLibraryError extends Error {
   constructor(readonly code: StickerLibraryFault) { super(code) }
 }
 export function stickerLibraryFault(error: unknown): StickerLibraryFault {
-  return error instanceof StickerLibraryError ? error.code : 'offline'
+  return error instanceof StickerLibraryError ? error.code : error instanceof Error && error.message === 'sticker-delivery-unavailable' ? 'deliveryUnavailable' : 'offline'
 }
 
 export function trimmedStickerLabel(value: string, limit = 64): string {
@@ -44,18 +45,17 @@ export function splitStickerTags(text: string) {
 }
 
 export function stickerSourceIsEligible(meta: ParsedAttachment | null | undefined) {
-  return !!meta && meta.source.kind === 'item' && !!attachmentFileRef(meta.source) &&
+  return !!meta && meta.source.kind === 'item' && meta.sizeBytes >= 0 && meta.sizeBytes <= MAX_FILE_BYTES && !!attachmentFileRef(meta.source) &&
     (/^image\/(?:png|jpeg|webp|gif)$/i.test(meta.mimeType) || /\.(png|jpe?g|webp|gif)$/i.test(meta.fileName))
 }
 
 export type ChatStickerAnchor = { chatId: string; messageId: string }
 
-/** The release opt-in enables only the shortcut. It never grants access; fresh source checks are still mandatory. */
+/** This only enables the shortcut; fresh source checks are still mandatory. */
 export function mayCopyChatSticker(
-  releaseFlag: unknown,
   message: Pick<MessageItem, 'seq' | 'retracted_at' | 'is_whisper' | 'thread_root_id' | 'unreadable'>,
   streaming: boolean,
 ) {
-  return releaseFlag === '1' && !streaming && message.seq > 0 && !message.retracted_at &&
+  return !streaming && message.seq > 0 && !message.retracted_at &&
     !message.unreadable && !message.is_whisper && !message.thread_root_id
 }

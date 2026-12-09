@@ -159,7 +159,7 @@ export const MessageBubble = memo(function MessageBubble({
     ? parseAttachmentContent(msg.content, msg)
     : null
   const stickerImport = useMessageStickerImport(user?.id, { messageId: msg.id, chatId: msg.chat_id }, mediaAttachment,
-    mayCopyChatSticker(import.meta.env.VITE_GUGU_CHAT_STICKER_COPY, msg, streaming))
+    mayCopyChatSticker(msg, streaming))
   useEffect(() => {
     if (!showMenu && !showMoreMenu && !showEmojiPicker) return
     const closeFromSharedEvent = () => {
@@ -401,7 +401,6 @@ export const MessageBubble = memo(function MessageBubble({
         : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false))} />}
       {phone.selecting && phone.source && <PhoneTextSelection source={phone.source} onDone={() => phone.setSelecting(false)} onComment={hasWords ? (words) => commentOn(bubbleRef.current!.getBoundingClientRect(), words) : undefined} />}
 
-      {stickerImport.dialog}
     </div></ReplyFailureRecovery>
   )
 })

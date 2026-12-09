@@ -26,88 +26,74 @@ const source = { kind: 'item', itemId: 'controlled-raster' } as const
 const attachment: ParsedAttachment = { kind: 'image', source, fileName: 'Cat from chat.png', mimeType: 'image/png', sizeBytes: 100 }
 const overview = { count: 0, max_count: 240, bytes: 0, max_bytes: 25165824, duplicates: 0, favorites: 0, recent: 0, collections: [] }
 
-function CopyAction({ ownerId, flag }: { ownerId: string; flag?: string }) {
-  const action = useMessageStickerImport(ownerId, anchor, attachment, mayCopyChatSticker(flag, { seq: 1, retracted_at: null }, false))
-  return <>
-    {action.onSaveSticker && <Button onClick={action.onSaveSticker}>Review chat image</Button>}
-    {action.dialog}
-  </>
-}
-
-function mount(flag?: string) {
+const { notices } = vi.hoisted(() => ({ notices: vi.fn() }))
+vi.mock('@/lib/notices', () => ({ notify: notices }))
+function mount() {
   applyLocalePreference('en-US', false)
-  const ownerId = crypto.randomUUID()
-  publishRendererSession('SIGNED_IN', { user: { id: ownerId }, access_token: 'fixture-only' } as Session)
-  const holder = document.body.appendChild(document.createElement('div'))
-  const style = document.head.appendChild(document.createElement('style'))
-  style.textContent = `
-    [data-slot=dialog-viewport] { position:fixed; inset:0; display:grid; place-items:center; pointer-events:none; }
-    [data-slot=dialog-popup] { max-width:460px; pointer-events:auto; background:#fff; padding:12px; }
-    [data-slot=dialog-backdrop] { position:fixed; inset:0; }
-  `
-  const root = createRoot(holder)
-  root.render(<CopyAction ownerId={ownerId} flag={flag} />)
-  return () => {
-    root.unmount()
-    holder.remove()
-    style.remove()
-    publishRendererSession('SIGNED_OUT', null)
+  const id = crypto.randomUUID()
+  publishRendererSession('SIGNED_IN', { user: { id }, access_token: 'fixture-only' } as Session)
+  function Action() {
+    const action = useMessageStickerImport(id, anchor, attachment, mayCopyChatSticker({ seq: 1, retracted_at: null }, false))
+    return <Button onClick={action.onSaveSticker}>Save as sticker</Button>
   }
+  const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
+  root.render(<Action />)
+  return () => { root.unmount(); host.remove(); publishRendererSession('SIGNED_OUT', null) }
 }
-
-it('uses the rollout opt-in and does not even fetch original bytes on an unavailable gallery backend', async () => {
-  authority.mockReset()
-  original.mockReset()
-  rpc.mockReset().mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'not installed' } })
-  const close = mount('1')
+async function grants(change: boolean) {
+  const canvas = new OffscreenCanvas(80, 40); canvas.getContext('2d')!.fillRect(0, 0, 60, 30)
+  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
+  const revision = { chat_id: anchor.chatId, item_id: source.itemId, sha256: 'a'.repeat(64), size_bytes: bytes.length, file_name: attachment.fileName,
+    content_type: 'image/png', source: 'managed-object' }
+  let allowed = true
+  authority.mockReset().mockImplementation(async () => allowed ? { status: 'ready', revision } : { status: 'expired' })
+  original.mockReset().mockResolvedValue({ status: 'ready', revision, async *stream() { yield bytes; if (change) allowed = false }, dispose: async () => {} })
+}
+it('one click checks availability before reading the source on older servers', async () => {
+  notices.mockClear(); original.mockClear(); authority.mockClear()
+  rpc.mockReset().mockResolvedValue({ data: null, error: { code: 'PGRST202' } })
+  const close = mount()
   try {
-    await page.getByRole('button', { name: 'Review chat image' }).click()
-    try {
-      await expect.poll(() => document.body.textContent, { timeout: 6000 }).toMatch(/needs the sticker-library migration/i)
-    } catch (error) {
-      throw new Error(`Unsupported-backend UI: ${document.body.textContent?.trim()} (RPCs: ${rpc.mock.calls.map(([name]) => name)})`, { cause: error })
-    }
-    expect(authority).not.toHaveBeenCalled()
-    expect(original).not.toHaveBeenCalled()
-    expect(rpc.mock.calls.map(([name]) => name)).toEqual(['sticker_library_overview'])
+    await page.getByRole('button', { name: 'Save as sticker' }).click()
+    await until('availability error', () => notices.mock.calls.some(([note]) => /migration/.test(note.title)))
+    expect(original).not.toHaveBeenCalled(); expect(authority).not.toHaveBeenCalled()
+    expect(rpc.mock.calls.map(([op]) => op)).toEqual(['sticker_library_overview'])
   } finally { close() }
 })
-
-it('through the actual opt-in dialog reads granted refs and refuses upload after authorization goes away', async () => {
-  authority.mockReset()
-  original.mockReset()
-  rpc.mockReset().mockImplementation(async name => name === 'sticker_library_overview'
-    ? { data: overview, error: null } : { data: null, error: { code: 'unexpected', message: 'write should not run' } })
-  const canvas = new OffscreenCanvas(80, 40)
-  canvas.getContext('2d')!.fillRect(0, 0, 60, 30)
-  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
-  const revision = { chat_id: anchor.chatId, item_id: source.itemId, sha256: 'single-fixture-version', size_bytes: bytes.length,
-    file_name: attachment.fileName, content_type: 'image/png', source: 'managed-object' }
-  let visible = true
-  authority.mockImplementation(async (ref: { message_id?: string }) => !visible && ref.message_id
-    ? { status: 'gone', sha256: null } : { status: 'ready', revision })
-  original.mockResolvedValue({ status: 'ready', revision,
-    async *stream() { yield bytes }, dispose: async () => undefined,
-  })
-  const close = mount('1')
+it('rechecks the message and item after reading; a revoked grant never writes', async () => {
+  notices.mockClear(); await grants(true)
+  rpc.mockReset().mockResolvedValue({ data: overview, error: null })
+  const close = mount()
   try {
-    await page.getByRole('button', { name: 'Review chat image' }).click()
-    try {
-      await expect.poll(() => document.querySelector<HTMLImageElement>('[data-slot=dialog-popup] img')?.naturalWidth ?? 0,
-        { timeout: 6000 }).toBeGreaterThan(0)
-    } catch (error) {
-      throw new Error(`Granted-source UI: ${document.body.textContent?.trim()} (RPCs: ${rpc.mock.calls.map(([name]) => name)}, ACL: ${authority.mock.calls.length})`, { cause: error })
-    }
-    expect(authority.mock.calls.map(([ref]) => ref)).toEqual([{ message_id: anchor.messageId }, { item_id: source.itemId }])
+    await page.getByRole('button', { name: 'Save as sticker' }).click()
+    await until('source revoked', () => notices.mock.calls.some(([note]) => /no longer available/.test(note.title)))
+    expect(authority.mock.calls.map(([ref]) => ref)).toEqual([{ message_id: anchor.messageId }, { item_id: source.itemId }, { message_id: anchor.messageId }, { item_id: source.itemId }])
     expect(original).toHaveBeenCalledOnce()
-    expect(rpc.mock.calls.some(([name]) => name === 'import_my_sticker_batch')).toBe(false)
-    visible = false
-    await page.getByRole('button', { name: 'Upload 1 image', exact: true }).click()
-    await until('the same message is newly refused, not silently added', () => !!document.body.textContent?.includes('no longer available to copy'))
-    expect(authority.mock.calls.map(([ref]) => ref)).toEqual([
-      { message_id: anchor.messageId }, { item_id: source.itemId }, { message_id: anchor.messageId }, { item_id: source.itemId },
-    ])
-    expect(rpc.mock.calls.some(([name]) => name === 'import_my_sticker_batch')).toBe(false)
-    expect(document.querySelector('[data-slot=dialog-popup] img')).toBeNull()
+    expect(rpc.mock.calls.map(([op]) => op)).toEqual(['sticker_library_overview'])
+  } finally { close() }
+})
+it.each(['imported', 'duplicate'])('saves directly (%s); Undo is only given for a new insertion', async outcome => {
+  notices.mockClear(); await grants(false)
+  let inserted = ''
+  rpc.mockReset().mockImplementation((op, args) => {
+    if (op === 'sticker_library_overview') return { data: overview, error: null }
+    if (op === 'import_my_sticker_batch') {
+      inserted = args.p_items[0].id
+      return { data: [{ id: inserted, status: outcome, ...(outcome === 'duplicate' && { existing_id: crypto.randomUUID() }) }], error: null }
+    }
+    if (op === 'remove_my_sticker') return { data: 'ok', error: null }
+    throw new Error('Unexpected RPC')
+  })
+  const close = mount()
+  try {
+    await page.getByRole('button', { name: 'Save as sticker' }).click()
+    await until('one acknowledgement', () => notices.mock.calls.length === 1)
+    expect(document.querySelector('[role=dialog]')).toBeNull()
+    const note = notices.mock.calls[0]![0]
+    if (outcome === 'imported') {
+      expect(note.action.label).toBe('Undo'); note.action.onClick()
+      await until('undo acknowledged', () => notices.mock.calls.some(([n]) => n.title === 'Save undone'))
+      expect(rpc.mock.calls.find(([op]) => op === 'remove_my_sticker')?.[1]).toEqual({ p_id: inserted, p_revision: 1 })
+    } else { expect(note.action).toBeUndefined(); expect(note.title).toMatch(/Already/) }
   } finally { close() }
 })

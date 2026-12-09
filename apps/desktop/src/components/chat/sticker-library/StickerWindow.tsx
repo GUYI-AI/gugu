@@ -1,0 +1,103 @@
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import type { StickerLibraryItem } from '@/lib/stickers/stickerLibraryModels'
+import { StickerThumbnailCache } from '@/lib/stickers/stickerThumbnailCache'
+import { Plus } from '@/lib/icons'
+
+const COLUMNS = 4, ROW = 96
+type Tiles = { items: readonly StickerLibraryItem[]; disabled: boolean; more: boolean; loading: boolean
+  addLabel: string; sendLabel: (name: string) => string; add?: () => void; send: (item: StickerLibraryItem) => void
+  manage: (item: StickerLibraryItem) => void; loadMore: () => void }
+
+/** Lifetime is the open, owner-scoped library, not a process cache. Only a visible thumbnail is decoded.
+ * Sharing bitmap promises also deduplicates StrictMode replay and fast scroll-out/scroll-in. */
+function Thumbnail({ file, cache }: { file: Blob; cache: StickerThumbnailCache }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [unavailable, setUnavailable] = useState(false)
+  useEffect(() => {
+    const holder = cache.acquire(file)
+    let live = true, timer: ReturnType<typeof setTimeout> | undefined
+    const stop = () => clearTimeout(timer)
+    void holder.frames.then(frames => {
+      if (!live) return
+      const draw = (index: number) => {
+        if (!live || !canvas.current || !frames.length) return
+        const ctx = canvas.current.getContext('2d'), frame = frames[index]!
+        if (!ctx) return
+        const scale = Math.min(96 / frame.image.width, 96 / frame.image.height)
+        const w = frame.image.width * scale, h = frame.image.height * scale
+        ctx.clearRect(0, 0, 96, 96); ctx.drawImage(frame.image, (96 - w) / 2, (96 - h) / 2, w, h)
+        if (frames.length > 1 && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+          timer = setTimeout(() => draw((index + 1) % frames.length), frame.ms)
+      }
+      const visible = () => { stop(); if (!document.hidden) draw(0) }
+      onVisibility = visible
+      document.addEventListener('visibilitychange', visible)
+      draw(0)
+    }).catch(() => { if (live) setUnavailable(true) })
+    let onVisibility: (() => void) | undefined
+    return () => {
+      live = false; stop(); holder.release()
+      if (onVisibility) document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [file, cache])
+  return unavailable ? <span aria-hidden>□</span> : <canvas ref={canvas} width={96} height={96} aria-hidden className="aspect-square w-4/5 object-contain" />
+}
+
+export function StickerWindow({ items, disabled, more, loading, addLabel, sendLabel, add, send, manage, loadMore }: Tiles) {
+  const port = useRef<HTMLDivElement>(null)
+  const [cache] = useState(() => new StickerThumbnailCache())
+  const [view, setView] = useState({ y: 0, height: 0 })
+  const [focused, setFocused] = useState(0)
+  const nextFocus = useRef<number | undefined>(undefined)
+  const count = items.length + Number(!!add), rows = Math.ceil(count / COLUMNS)
+  const top = Math.max(0, Math.min(rows, Math.floor(view.y / ROW)))
+  const end = Math.min(rows, Math.ceil((view.y + view.height) / ROW))
+  useLayoutEffect(() => {
+    const el = port.current!
+    const resize = new ResizeObserver(entries => setView(v => ({ ...v, height: entries[0]!.contentRect.height })))
+    resize.observe(el)
+    return () => resize.disconnect()
+  }, [])
+  useEffect(() => () => cache.dispose(), [cache])
+  useEffect(() => { if (!loading && more && end + 1 >= rows) loadMore() }, [end, rows, loading, more, loadMore])
+  useLayoutEffect(() => {
+    if (nextFocus.current === undefined) return
+    const b = port.current?.querySelector<HTMLButtonElement>('[data-tile="' + nextFocus.current + '"]')
+    if (b) { nextFocus.current = undefined; b.focus({ preventScroll: true }) }
+  }, [view, focused])
+  const keydown = (e: KeyboardEvent) => {
+    const tile = (e.target as HTMLElement).closest<HTMLElement>('[data-tile]')
+    if (!tile || e.altKey || e.ctrlKey || e.metaKey) return
+    const i = Number(tile.dataset.tile)
+    const next = ({ ArrowDown: i + COLUMNS, ArrowUp: i - COLUMNS, ArrowRight: i + 1, ArrowLeft: i - 1,
+      Home: 0, End: count - 1 } as Record<string, number>)[e.key]
+    if (next == null || !port.current) return
+    e.preventDefault()
+    const index = Math.max(0, Math.min(count - 1, next))
+    const y = Math.floor(index / COLUMNS) * ROW, el = port.current
+    if (y < el.scrollTop) el.scrollTop = y
+    else if (y + ROW > el.scrollTop + view.height) el.scrollTop = y + ROW - view.height
+    nextFocus.current = index; setFocused(index); setView(v => ({ ...v, y: el.scrollTop }))
+  }
+  const active = focused >= top * COLUMNS && focused < end * COLUMNS ? focused : top * COLUMNS
+  return <div ref={port} data-sticker-window="" role="toolbar" aria-label={addLabel} onKeyDown={keydown}
+    onScroll={e => { const y = e.currentTarget.scrollTop; setView(v => ({ ...v, y })) }}
+    className="h-[min(21rem,44dvh)] overflow-y-auto overscroll-contain">
+    <div className="relative" style={{ height: rows * ROW }}>
+      <div className="absolute inset-x-0 grid grid-cols-4" style={{ top: top * ROW }}>
+        {Array.from({ length: Math.max(0, Math.min(end * COLUMNS, count) - top * COLUMNS) }, (_, n) => {
+          const index = top * COLUMNS + n, item = items[index - Number(!!add)]
+          return <button type="button" key={item?.id ?? 'add'} data-tile={index} data-library-card=""
+            disabled={disabled} tabIndex={index === active ? 0 : -1} onFocus={() => setFocused(index)}
+            title={item?.name ?? addLabel} aria-label={item ? sendLabel(item.name) : addLabel}
+            onClick={() => item ? send(item) : add?.()}
+            onContextMenu={item ? e => { e.preventDefault(); manage(item) } : undefined}
+            className="m-0.5 flex min-w-0 items-center justify-center rounded-[var(--radius-control)] hover:bg-[var(--hover)] focus-visible:outline-2"
+            style={{ height: ROW - 4 }}>
+            {item ? <Thumbnail file={item.thumbnail} cache={cache} /> : <Plus aria-hidden />}
+          </button>
+        })}
+      </div>
+    </div>
+  </div>
+}

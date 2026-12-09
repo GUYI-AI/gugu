@@ -3,7 +3,7 @@ import { MAX_LIBRARY_FILES_PER_PICK, STICKER_RPC_BATCH, stickerLibraryFault, typ
 import { uploadStickerBatch, type StickerUpload } from '@/lib/stickers/stickerLibraryRepository'
 
 const MAX_QUEUE_BYTES = 64 * 1024 * 1024
-export type ImportStatus = 'queued' | 'working' | StickerUploadResult['status'] | 'format' | 'size' | 'pixels' | 'unknown' | 'notFound'
+export type ImportStatus = 'queued' | 'working' | StickerUploadResult['status'] | 'format' | 'size' | 'pixels' | 'animated' | 'busy' | 'unknown' | 'notFound'
 export type ImportRow = { id: string; file: File; name: string; tagInput: string; status: ImportStatus }
 export type QueueLimit = 'maxQueue' | 'maxQueuedBytes'
 

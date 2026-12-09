@@ -2,6 +2,8 @@ import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
   "composerExpressions": {
+    "findStickers": "Search stickers",
+    "findEmoji": "Search emoji",
     "editFavorites": "Edit favorites",
     "editFavoritesHint": "Tap an expression to add it to or remove it from favorites. Nothing is added to the draft.",
     "editFavoriteItem": "Favorite: {{name}}",
@@ -926,7 +928,7 @@ export default {
     "agentOwnerTag": "{{owner}}'s agent",
     "agentOwner": "{{owner}}'s agent",
     "actions": {
-      "saveSticker": "Save to my sticker library",
+      "saveSticker": "Save as sticker",
       "copy": "Copy",
       "copyLink": "Copy link",
       "openLink": "Open in Gugu browser",

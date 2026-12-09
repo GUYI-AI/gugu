@@ -2,6 +2,8 @@ import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
   "composerExpressions": {
+    "findStickers": "搜索表情包",
+    "findEmoji": "搜索表情",
     "editFavorites": "管理收藏",
     "editFavoritesHint": "点选表情以添加或取消收藏，不会加入草稿。",
     "editFavoriteItem": "收藏状态：{{name}}",
@@ -24,7 +26,7 @@ export default {
     "unfavorite": "取消收藏",
     "title": "表情与贴纸",
     "emoji": "表情",
-    "stickers": "贴纸",
+    "stickers": "表情包",
     "personal": "我的贴纸",
     "search": "搜索表情或贴纸",
     "empty": "没有匹配结果",
@@ -922,7 +924,7 @@ export default {
     "agentOwnerTag": "{{owner}} 的智能体",
     "agentOwner": "{{owner}} 的智能体",
     "actions": {
-      "saveSticker": "保存到我的表情图库",
+      "saveSticker": "存为表情包",
       "copy": "复制",
       "copyLink": "复制链接",
       "openLink": "在咕咕浏览器中打开",

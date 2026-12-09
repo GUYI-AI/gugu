@@ -100,12 +100,14 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const activeTargets = activeMentionPicks(text, mentionTargets, members)
   const { sending, handleSend } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason }, draft, members, activeTargets, inputRef, mobile)
   const [expressionScope, setExpressionScope] = useState<string | null>(null)
-  // Any audience change discards pending sticker reads instead of silently staging into a new draft.
+  // Never deliver an in-flight sticker to another account, conversation, thread, or whisper audience.
   const shelfOwner = props.personalStickerShelf && chatId ? currentUserId : null
   const scope = JSON.stringify([currentUserId, chatId, props.threadRootId, privatePeer, quoteContent?.messageId,
     activeTargets.map(target => target.userId), !!props.onSendAttachments, shelfOwner])
   const expressionsEnabled = !disabled && !hidden && !takenOver && !sending
   const expressionsOpen = expressionsEnabled && expressionScope === scope
+  const liveScope = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => { liveScope.current = expressionsOpen ? scope : undefined; return () => { liveScope.current = undefined } }, [scope, expressionsOpen])
   useLayoutEffect(() => { setExpressionScope(null) }, [scope, expressionsEnabled])
   const openExpressions = () => setExpressionScope(scope)
   const receiveInput = useCallback((element: HTMLElement | null) => { inputRef.current = element }, [])
@@ -222,7 +224,15 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     <ExpressionPicker key={scope} mobile={mobile} shelfUserId={shelfOwner} accountId={currentUserId} canStage={!!props.onSendAttachments}
       onClose={() => setExpressionScope(null)}
       onEmoji={emoji => { editorApiRef.current?.insertText(emoji, 'selection'); resumeDraft() }}
-      onFile={file => { const staged = enqueueFiles([file]).length > 0; if (staged) resumeDraft(); return staged }} />
+      onSticker={async (id, signal) => {
+        if (liveScope.current !== scope || signal.aborted || !delivery) return false
+        if (!props.onSendSticker) throw new Error('sticker-delivery-unavailable')
+        await props.beforeSend?.()
+        if (liveScope.current !== scope || signal.aborted) return false
+        await props.onSendSticker(id, { toUserIds: delivery.toUserIds, isWhisper: delivery.isWhisper, replyToMessageId: quoteContent?.messageId }, signal)
+        if (liveScope.current === scope) resumeDraft()
+        return true
+      }} />
   </Suspense>
   return <SessionUiTheme theme={theme}>
     <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>

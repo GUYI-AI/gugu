@@ -21,16 +21,15 @@ const signal = new AbortController().signal
 beforeEach(() => { resolve.mockReset(); blob.mockReset(); metadata.mockReset().mockResolvedValue(record) })
 
 it('keeps the shortcut off by default and excludes unsent, withdrawn and restricted timeline scopes even when enabled', () => {
-  for (const flag of [undefined, false, 'false', 1, 'true', '0']) expect(mayCopyChatSticker(flag, { seq: 1, retracted_at: null }, false)).toBe(false)
-  expect(mayCopyChatSticker('1', { seq: 1, retracted_at: null }, false)).toBe(true)
+  expect(mayCopyChatSticker({ seq: 1, retracted_at: null }, false)).toBe(true)
   for (const fact of [
     { seq: 0 },
     { seq: 1, retracted_at: '2026-01-02T03:04:05Z' },
     { seq: 1, is_whisper: true },
     { seq: 1, thread_root_id: 'private-topic' },
     { seq: 1, unreadable: 'withheld' },
-  ]) expect(mayCopyChatSticker('1', { retracted_at: null, ...fact }, false)).toBe(false)
-  expect(mayCopyChatSticker('1', { seq: 1, retracted_at: null }, true)).toBe(false)
+  ]) expect(mayCopyChatSticker({ retracted_at: null, ...fact }, false)).toBe(false)
+  expect(mayCopyChatSticker({ seq: 1, retracted_at: null }, true)).toBe(false)
 })
 
 it('accepts only ordinary managed image items, not URLs, sealed attachments, or task paths', async () => {
