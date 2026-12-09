@@ -104,8 +104,10 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const text = selection ?? message.text;
       const { carried, file, quotedFiles, unavailable } = messageFiles(message, current.sessionId, clicked, selection);
       if (!text.trim() && !quotedFiles.length) return;
-      const range = selection !== undefined && Capacitor.getPlatform() === 'android'
-        ? root.ownerDocument.getSelection()?.getRangeAt(0).cloneRange() : undefined;
+      const live = selection !== undefined && Capacitor.getPlatform() === 'android' ? root.ownerDocument.getSelection() : null;
+      // The range was let go after the press: the system keeps the event.
+      if (live && !live.rangeCount) return;
+      const range = live?.getRangeAt(0).cloneRange();
       event.preventDefault();
       event.stopPropagation();
       // Android's handles stay with the system: Copy reads the adjusted selection.
