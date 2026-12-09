@@ -11,7 +11,6 @@
 import { observable, runInAction } from 'mobx';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 import type { LifeView } from '@/session/shared/core/sessions/session-life';
 import type { SessionInput } from '@/lib/session/sessionInput';
 import { host, installAcpChatStoreHost } from './acp-chat-store.test-host';
