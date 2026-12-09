@@ -3151,7 +3151,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const privateUrl = 'https://private-gallery.invalid/image'
     let profile: Record<string, unknown> | undefined = { id: 'agent-1', type: 'agent', owner_user_id: 'owner-1' }
     let account = 'owner-1'
-    let gallery = [{ id, name: 'Cat', private_url: privateUrl, thumbnail_b64: png }]
+    const gallery = [{ id, name: 'Cat', private_url: privateUrl, thumbnail_b64: png }]
     const get = h.deps.restGet
     const origin = h.deps.restRpc
     const requests: string[] = []

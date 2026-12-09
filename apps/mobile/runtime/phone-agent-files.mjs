@@ -72,6 +72,15 @@ async function placeEntry(entry, { cloud, store, agent, bytes, contentType, chec
   await store.save()
 }
 
+async function readSavedPicture(access, chatId, saved) {
+  if ((await access.facts(chatId))?.kind !== 'group') throw new Error('Saved stickers send only as ordinary group images')
+  if (typeof saved.callId !== 'string' || !saved.callId) throw new Error('Saved sticker delivery needs a tool invocation')
+  const picture = await saved.load()
+  const bytes = new Uint8Array(await picture.arrayBuffer())
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  return { file: { name: picture.name, size: picture.size, groups: [], mime_type: picture.type, sha256: hash, artifact_id: `sticker-content:${hash}` }, bytes }
+}
+
 /**
  * @@@one-file-put - message_send's file_path on the phone: the same placement as the desktop's (file_put's): the file goes
  * into the chat's folder (附件 unless folder says otherwise), then the message names it by reference. Its outbox entry
@@ -86,16 +95,7 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     const recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(access.userId)) : []
     await access.beforeWrite(id, recipients)
     const { replyToMessageId: replyTo, threadRootId } = await access.replyTarget(args.reply_to_message_id, id)
-    if (saved && (await access.facts(id))?.kind !== 'group') throw new Error('Saved stickers send only as ordinary group images')
-    let source
-    if (saved) {
-      if (typeof saved.callId !== 'string' || !saved.callId) throw new Error('Saved sticker delivery needs a tool invocation')
-      const picture = await saved.load()
-      const bytes = new Uint8Array(await picture.arrayBuffer())
-      const hash = createHash('sha256').update(bytes).digest('hex')
-      source = { file: { name: picture.name, size: picture.size, groups: [], mime_type: picture.type, sha256: hash, artifact_id: `sticker-content:${hash}` }, bytes }
-    } else source = await artifact(args.file_path)
-    const { file, bytes } = source
+    const { file, bytes } = saved ? await readSavedPicture(access, id, saved) : await artifact(args.file_path)
     const groups = [...new Set([...(job.usedGroups ?? []), ...file.groups])]
     await authorize(groups, file)
     const name = args.file_name?.trim() || file.name || basename(file.file_path)

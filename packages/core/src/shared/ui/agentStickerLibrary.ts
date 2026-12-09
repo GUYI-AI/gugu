@@ -6,8 +6,13 @@ const record = (value: unknown): ObjectRow => {
   return value as ObjectRow
 }
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const hasControlCharacter = (value: string) => [...value].some(char => {
+  const code = char.charCodeAt(0)
+  return code < 32 || code === 127
+})
 const stickerLabel = (value: unknown): value is string => typeof value === 'string' &&
-  value.length > 0 && [...value].length <= 64 && !/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value)
+  value.length > 0 && [...value].length <= 64 && !hasControlCharacter(value) &&
+  !/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value)
 export function assertActiveStickerOwner(row: unknown, agent: string, owner: string) {
   const entry = row && typeof row === 'object' ? (row as ObjectRow) : null
   if (!agent || !owner || !entry || entry.id !== agent || entry.type !== 'agent' || entry.owner_user_id !== owner) {
@@ -15,10 +20,19 @@ export function assertActiveStickerOwner(row: unknown, agent: string, owner: str
   }
 }
 
+function readStickerCursor(raw: unknown) {
+  const cursor = record(raw)
+  if (typeof cursor.before_id !== 'string' || !idPattern.test(cursor.before_id) ||
+      typeof cursor.before_at !== 'string' || !Number.isFinite(Date.parse(cursor.before_at))) {
+    throw new Error('Invalid personal sticker page cursor')
+  }
+  return { before_at: cursor.before_at, before_id: cursor.before_id }
+}
+
 export async function agentStickerRows(rpc: StickerRpc, query = '', firstPage = false) {
   if (typeof query !== 'string' || [...query].length > 64) throw new Error('Search with at most 64 characters')
   const matches = new Map<string, string>()
-  let cursor: ObjectRow | null = null
+  let cursor: ReturnType<typeof readStickerCursor> | null = null
   const cursors = new Set<string>()
   // The owner RPC caps the library at 240 (and its wire page separately).
   for (let page = 0; page < 240; page++) {
@@ -33,11 +47,7 @@ export async function agentStickerRows(rpc: StickerRpc, query = '', firstPage = 
     }
     if (matches.size > 240) throw new Error('Invalid personal sticker list limit')
     if (firstPage || result.next === null) return { matches, more: result.next !== null }
-    cursor = record(result.next)
-    if (typeof cursor.before_id !== 'string' || !idPattern.test(cursor.before_id) ||
-        typeof cursor.before_at !== 'string' || !Number.isFinite(Date.parse(cursor.before_at))) {
-      throw new Error('Invalid personal sticker page cursor')
-    }
+    cursor = readStickerCursor(result.next)
     const key = JSON.stringify([cursor.before_at, cursor.before_id])
     if (cursors.has(key) || result.items.length === 0) throw new Error('Invalid personal sticker pagination')
     cursors.add(key)
