@@ -40,8 +40,11 @@ export type LineEvent =
     activity?: { at: string | null; revision: string } }
   /** An event numbered `head_seq` on this group's head channel; one past the last seen re-reads the group's lines. */
   | { kind: 'head_gap'; group_id: string; head_seq: number }
-  /** Re-read these lines; `seq`: what changed is that one message (deleted or recalled), so a row past it may skip. */
-  | { kind: 'reread'; chat_ids: readonly string[]; seq?: number; topic_of?: string }
+  /**
+   * Re-read these lines; `seq`: what changed is that one message (deleted or recalled), so a row past it may skip.
+   * `refused`: an event about them was outside the contract (@@@refused-event): their rosters, if held, are read too.
+   */
+  | { kind: 'reread'; chat_ids: readonly string[]; seq?: number; topic_of?: string; refused?: true }
   /** This conversation left my list (@@@list-kinds): drop its row, and my seat when `seat` is gone; nothing to read. */
   | { kind: 'gone'; chat_id: string; archived: boolean; seat: 'gone' | 'kept' }
   /** A group's roster changed (to version `v`): read it again. */
@@ -203,19 +206,35 @@ type ListChannels = {
   stop: () => void
 }
 
-/** Subscribe `user:<me>` now and the head channels `groups` names. `apply` gets each event's lines. */
+/** The conversations a refused event names, as far as it can be read (a head's group always); none: the whole list. */
+function refusedIds(payload: unknown, groupId: string | null): string[] | null {
+  const raw = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {}
+  const ids = [groupId ?? raw.chat_id, raw.topic_id].filter((id): id is string => typeof id === 'string' && !!id)
+  return ids.length ? [...new Set(ids)] : null
+}
+
+/**
+ * Subscribe `user:<me>` now and the head channels `groups` names. `apply` gets each event's lines.
+ * @@@refused-event — an event outside the contract is said loudly and is not dropped: what it was about is no longer
+ * known to be current. The conversations it names are read again (`reread` with `refused`); one naming none readable,
+ * the whole list (`readAll`).
+ */
 export function attachListChannels<Handle>(
   viewerId: string,
   topics: TopicPort<Handle>,
   apply: (events: LineEvent[], arrivals: PushedArrival[]) => void,
+  readAll: (why: string) => void,
 ): ListChannels {
   const handles = new Map<string, Handle[]>()
-  const deliver = (read: () => LineEvent[], arrival: () => PushedArrival | null, topic: string, event: string) => {
+  const deliver = (read: () => LineEvent[], arrival: () => PushedArrival | null, topic: string, event: string, refused: () => string[] | null) => {
     let events: LineEvent[]
     let arrived: PushedArrival | null
     try { events = read(); arrived = arrival() } catch (error) {
       // A payload outside the contract is a defect on one side of it: say so loudly.
       log.error({ topic, event, error: String(error) }, 'list channel event rejected')
+      const ids = refused()
+      if (ids) apply([{ kind: 'reread', chat_ids: ids, refused: true }], [])
+      else readAll('refused')
       return
     }
     if (events.length > 0 || arrived) apply(events, arrived ? [arrived] : [])
@@ -230,7 +249,7 @@ export function attachListChannels<Handle>(
   }
   const userTopic = userChannel(viewerId)
   open(userTopic, USER_EVENTS, (event, payload) => deliver(() => readUserChannelEvent(event, payload, viewerId),
-    () => readMessageArrival('user', event, payload, viewerId), userTopic, event))
+    () => readMessageArrival('user', event, payload, viewerId), userTopic, event, () => refusedIds(payload, null)))
   return {
     groups(groupIds) {
       const wanted = new Set(groupIds.map(headChannel))
@@ -239,7 +258,7 @@ export function attachListChannels<Handle>(
         const topic = headChannel(groupId)
         if (handles.has(topic)) continue
         open(topic, HEAD_EVENTS, (event, payload) => deliver(() => readHeadChannelEvent(groupId, event, payload, viewerId),
-          () => readMessageArrival('head', event, payload, viewerId), topic, event))
+          () => readMessageArrival('head', event, payload, viewerId), topic, event, () => refusedIds(payload, groupId)))
       }
     },
     stop() { for (const topic of [...handles.keys()]) close(topic) },

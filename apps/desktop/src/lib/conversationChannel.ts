@@ -95,13 +95,15 @@ type ConversationPorts = {
  * held (not opened yet, or a failed read dropped it), the link coming back opens the conversation instead of waiting.
  */
 /** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
-const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<boolean> | undefined }>()
+const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<boolean> | undefined; refused: (error: unknown) => void }>()
 /** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
 export const heldConversationEv = (viewerId: string, chatId: string): number | null => attached.get(`${viewerId}:${chatId}`)?.held() ?? null
 /** Settles when an attached conversation's first open has answered (or failed, or it was stopped); at once if not attached. */
 export const conversationOpened = (viewerId: string, chatId: string): Promise<void> => attached.get(`${viewerId}:${chatId}`)?.opened ?? Promise.resolve()
 /** After the first open settles, restore a failed subscribed cursor; other refreshes keep their page read. */
 export const reopenConversation = (viewerId: string, chatId: string): Promise<boolean> | undefined => attached.get(`${viewerId}:${chatId}`)?.reopen()
+/** @@@refused-event — something about this conversation was outside the contract: an open one is no longer current. */
+export const refuseConversation = (viewerId: string, chatId: string, error: unknown): void => attached.get(`${viewerId}:${chatId}`)?.refused(error)
 
 export function attachConversationChannel<Handle>(chatId: string, viewerId: string, topics: TopicPort<Handle>,
   ports: ConversationPorts): { stop: () => void; reopen: () => void } {
@@ -212,6 +214,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
     let event: ConversationEvent
     try { event = readConversationEvent(chatId, name, payload, viewerId) } catch (error) {
       log.error({ chatId, event: name, error: String(error) }, 'conversation channel event rejected')
+      refused(error)
       return
     }
     if (event.kind === 'read') { if (event.user_id !== viewerId) ports.read(event.user_id, event.last_read_seq); return }
@@ -224,8 +227,11 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   let subscribedOnce = false
   const key = `${viewerId}:${chatId}`
   const reopen = () => subscribedOnce ? serial(async () => { pending.clear(); held = null; await open() }) : Promise.resolve()
+  // @@@refused-event — what it carried is not in the store: the number held no longer says it is current. As a failed
+  // read: the number is dropped and the conversation is opened again on its clock.
+  const refused = (error: unknown) => { void serial(() => Promise.reject(error)) }
   const entry = { held: () => held, opened, reopen: () => subscribedOnce
-    ? opened.then(() => held === null ? reopen().then(() => true) : false) : undefined }
+    ? opened.then(() => held === null ? reopen().then(() => true) : false) : undefined, refused }
   attached.set(key, entry)
   /**
    * Bring the conversation current: read it from the number held (what the channel carried while it was down), or open
@@ -305,6 +311,10 @@ export function attachMyCopies<Handle>(viewerId: string, topics: TopicPort<Handl
     let writes: ImMessageWrite[]
     try { writes = readMyCopy(name, payload, viewerId) } catch (error) {
       log.error({ event: name, error: String(error) }, 'user channel copy rejected')
+      // @@@refused-event — the copy is not in the store: an open conversation it names is opened again; one not open
+      // reads its newest page when it is.
+      const chatId = payload && typeof payload === 'object' ? (payload as { chat_id?: unknown }).chat_id : undefined
+      if (typeof chatId === 'string') refuseConversation(viewerId, chatId, error)
       return
     }
     if (writes.length) void ingest(writes).catch((error: unknown) => log.error({ event: name, error: String(error) }, 'user channel copy not stored'))

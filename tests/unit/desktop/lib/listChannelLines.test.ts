@@ -178,7 +178,7 @@ describe('which channels the list is on', () => {
     const channels = attachListChannels(ME, {
       subscribe: (topic, event, _onEvent, options) => { if (event === 'head' && topic.startsWith('chat:')) open.set(topic, options); return `${topic}#${event}` },
       unsubscribe: (handle: string) => { if (handle.endsWith('#head')) open.delete(handle.slice(0, -'#head'.length)) },
-    }, events => applied.push(events))
+    }, events => applied.push(events), () => { throw new Error("no whole read here") })
     channels.groups(['g-1'])
     expect([...open.keys()]).toEqual(['chat:g-1:head'])
     open.get('chat:g-1:head')!.onSubscribed()
@@ -892,6 +892,26 @@ describe('the whole list read on coming back and after each wave', () => {
     expect(announced).toEqual(['d-1-m2', 'd-1-m3', 'd-1-m3'])
     stop()
     second.detach()
+  })
+
+  // @@@refused-event
+  it('an event outside the contract is read again, not dropped: what it names, or the whole list when it names nothing', async () => {
+    bigAccount()
+    const projection = await started()
+    const { deliver, joinAll, detach } = attachTo(projection)
+    await settle()
+    joinAll()
+    await settle()
+    calls.length = 0
+    deliver.get('chat:g-005:head#head')!({ chat_id: 'g-005', head_seq: 3, seq: 3, message_id: 'm', preview: {} }) // no calls
+    await settle()
+    expect(idReads()).toEqual([['g-005']])
+    expect(calls.filter(call => call.key === 'rpc:list_rosters').map(call => call.ids)).toEqual([['g-005']])
+    expect(wholeReads()).toBe(0)
+    deliver.get('user:u-me#self')!({ kind: 'read', value: 4, version: 2 }) // no chat_id
+    await settle()
+    expect(wholeReads()).toBe(1)
+    detach()
   })
 
   // §12 A-2 / H-20: a read that did not read the whole list says nothing about what is not in it.

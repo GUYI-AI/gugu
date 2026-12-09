@@ -843,7 +843,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           for (const id of event.chat_ids) reread.add(id)
           // A topic's seats changing comes as its row on the group's head (no `roster` for a topic): its roster, if
           // held, is read again with it.
-          if (event.topic_of) for (const id of event.chat_ids) if (cache.get(entityKey('roster', id))?.value) rosters.add(id)
+          if (event.topic_of || event.refused) for (const id of event.chat_ids) if (cache.get(entityKey('roster', id))?.value) rosters.add(id)
           continue
         }
         if (event.kind === 'gone') {
@@ -1066,7 +1066,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           if (signal().aborted) return
           log.error({ events: events.map(event => event.kind), error: String(error) }, 'list channel events failed')
         })
-      })
+      }, why => { void readWholeNow(why) })
       // @@@back-read — what the rows are now is one read of my whole list (my_list), at two moments:
       // - the app came back (@@@back): at once, beside the reconnect, not behind the joins;
       // - a wave of joins holding a list channel (my `user:` or a group's head) was answered (@@@wave: each socket open,

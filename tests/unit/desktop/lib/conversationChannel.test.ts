@@ -197,7 +197,8 @@ describe('a conversation\'s channel', () => {
     expect(r.ports.read.mock.calls).toEqual([[A, 4]])
   })
 
-  it('a payload outside the contract is rejected loudly and changes nothing', async () => {
+  // @@@refused-event
+  it('a payload outside the contract is rejected loudly, lands nothing, and the conversation is opened again on its clock', async () => {
     const r = rig()
     r.bus.subscribed(); await settle()
     r.emit('message', { ev: 6, row: { ...row(6, 6), chat_id: 'elsewhere' } })
@@ -205,6 +206,12 @@ describe('a conversation\'s channel', () => {
     await settle()
     expect(r.landed).toEqual([])
     expect(r.ports.room).not.toHaveBeenCalled()
+    expect(r.ports.failed).toHaveBeenCalled()
+    expect(heldConversationEv(B, CHAT)).toBeNull()
+    await new Promise(resolve => setTimeout(resolve, 1_100)) // the clock's first step
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    expect(heldConversationEv(B, CHAT)).toBe(5)
+    r.stop()
   })
 
   it('opens again when what I see of it changed beyond its events (view_v), then lands from the new number', async () => {
@@ -251,6 +258,23 @@ describe('what reaches only me on user:', () => {
     expect(readMyCopy('sent', { seq: 4, chat_id: 'd-1', preview: { content_type: 'text', preview: 'sent by my agent' },
       message_id: 'm-18', agent_sender: { id: null, name: 'Sample Agent' } }, A))
       .toEqual([{ type: 'agentSender', chatId: 'd-1', id: 'm-18', agent_sender: { id: null, name: 'Sample Agent' } }])
+  })
+
+  // @@@refused-event
+  it('a copy outside the contract leaves the open conversation it names not current: opened again on its clock', async () => {
+    const r = rig()
+    r.bus.subscribed(); await settle()
+    const bus = topicBus()
+    const ingest = vi.fn(async () => [])
+    const stop = attachMyCopies(B, bus.port, ingest)
+    bus.emit(`user:${B}`, 'call', { chat_id: CHAT, ev: 4, row: 'not a row', reason: 'named', preview: {} })
+    await settle()
+    expect(ingest).not.toHaveBeenCalled()
+    expect(heldConversationEv(B, CHAT)).toBeNull()
+    await new Promise(resolve => setTimeout(resolve, 1_100)) // the clock's first step
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    stop()
+    r.stop()
   })
 
   it('listens on user: for call and sent only', async () => {
