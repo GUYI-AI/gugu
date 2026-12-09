@@ -1,12 +1,13 @@
+import { useContext, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReplicaPages } from '@/lib/replicaPages'
 import { IconButton } from '@/components/ui/IconButton'
-import { DropdownMenu, MenuItem, MenuSeparator } from '@/components/ui/Menu'
+import { ContextMenu, DropdownMenu, MenuItem, MenuSeparator } from '@/components/ui/Menu'
 import { MoreHorizontal } from '@/lib/icons'
 import { teamMembersPage } from './replicas'
 import { useTeamApi, useTeamSession } from './context'
 import { teamErrorCopy } from './copy'
-import { TeamDialog, TeamReadingState } from './TeamPrimitives'
+import { TeamDialog, TeamReadingState, TeamPanelStyle } from './TeamPrimitives'
 import { TeamDisableDialog, TeamEmailDialog, TeamInviteDialog, TeamRevokeInvitationDialog } from './TeamMemberCommands'
 import { useTeamCommandKey } from './operations'
 import { useTeamDisableIntent } from './disableIntents'
@@ -15,11 +16,12 @@ import type { TeamMember } from './types'
 export type TeamMemberCommand = 'email' | 'disable' | 'resend' | 'revoke'
 
 /** A member row's ⋯: what this administrator may do to this member, as one menu. Email, disable, resend and revoke open their dialogs. */
-export function TeamMemberMenu({ member, onCap, onCommand, onChanged, onError }: {
-  member: TeamMember; onCap?: () => void; onCommand: (action: TeamMemberCommand) => void
+export function TeamMemberMenu({ member, onCap, onCommand, onChanged, onError, row }: {
+  member: TeamMember; row?: ReactElement; onCap?: () => void; onCommand: (action: TeamMemberCommand) => void
   onChanged: () => Promise<void>; onError: (message: string) => void
 }) {
   const { t } = useTranslation('team'), session = useTeamSession(), api = useTeamApi(), key = useTeamCommandKey()
+  const glass = useContext(TeamPanelStyle) ? 'gg-team-glass' : undefined
   const intent = useTeamDisableIntent(member.id), role = session.context?.role, active = member.state === 'active'
   const canManage = member.role !== 'superadmin' && (role === 'superadmin' || (role === 'admin' && member.role === 'member'))
   const canRole = active && role === 'superadmin' && member.role !== 'superadmin' && !intent.pending
@@ -35,10 +37,8 @@ export function TeamMemberMenu({ member, onCap, onCommand, onChanged, onError }:
       await onChanged()
     } catch (cause) { onError(teamErrorCopy(cause, t)) }
   }
-  if (!above && !canDisable) return null
-  return <DropdownMenu.Root>
-    <DropdownMenu.Trigger render={<IconButton size="sm" aria-label={t('manageMember', { name: member.name })}><MoreHorizontal /></IconButton>} />
-    <DropdownMenu.Content>
+  if (!above && !canDisable) return row ?? null
+  const items = <>
       {onCap && <MenuItem onClick={onCap}>{t('setCap')}</MenuItem>}
       {canRole && <MenuItem onClick={() => { void update('role') }}>{t(member.role === 'admin' ? 'revokeAdmin' : 'appointAdmin')}</MenuItem>}
       {canEmail && <MenuItem onClick={() => onCommand('email')}>{t('changeLoginEmail')}</MenuItem>}
@@ -46,8 +46,12 @@ export function TeamMemberMenu({ member, onCap, onCommand, onChanged, onError }:
       {invited && <MenuItem onClick={() => onCommand('resend')}>{t('resendInvitation')}</MenuItem>}
       {invited && <MenuItem danger onClick={() => onCommand('revoke')}>{t('revokeInvitation')}</MenuItem>}
       {canDisable && <>{above && <MenuSeparator />}<MenuItem danger onClick={() => onCommand('disable')}>{t(intent.pending ? 'checkDisable' : 'disable')}</MenuItem></>}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+  </>
+  return row ? <ContextMenu.Root><ContextMenu.Trigger render={row} /><ContextMenu.Content className={glass}>{items}</ContextMenu.Content></ContextMenu.Root>
+    : <DropdownMenu.Root>
+      <DropdownMenu.Trigger render={<IconButton size="sm" aria-label={t('manageMember', { name: member.name })}><MoreHorizontal /></IconButton>} />
+      <DropdownMenu.Content className={glass}>{items}</DropdownMenu.Content>
+    </DropdownMenu.Root>
 }
 
 /** The dialog a menu command opens. Disabling hands work to one of the team's active members, read once it opens. */

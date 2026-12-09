@@ -14,7 +14,7 @@ import { ModelSection } from './settings/ModelSection'
 import { UsageSection } from './usage/UsageSection'
 import { hasTeamAccountMarker } from '@/features/team/accountKind'
 import { useTeamSession } from '@/features/team/context'
-import { TeamPage } from '@/features/team/TeamPage'
+import { TeamMobilePage } from '@/features/team/TeamMobilePage'
 import { PermissionsSection } from './settings/PermissionsSection'
 import { SettingsDetailNavigation, type SettingsDetailState } from './settings/SettingsDetailNavigation'
 import { usePanelScroll } from '@/hooks/usePanelScroll'
@@ -95,14 +95,14 @@ export function SettingsPanel({
   const teamAccount = hasTeamAccountMarker(user), teamName = useTeamSession().context?.team_name
   const { t } = useTranslation('main')
   const platformSections = mobile ? MOBILE_SECTIONS_FOR_PLATFORM : DESKTOP_SECTIONS_FOR_PLATFORM
-  const sections = settingsSectionsForAccount(platformSections, user)
+  const sections = settingsSectionsForAccount(platformSections, user, mobile)
 
   // @@@1507 初始 section 可由调用方指定(如侧栏「额度」直接开到 quota);缺省 account。
   const [internalSection, setInternalSection] = useState<ActiveSection>(initialSection)
   const requestedSection = section ?? internalSection
   const marketConnections = mobile && (requestedSection === 'connectors' || requestedSection === 'channels')
-  const destination = teamAccount && requestedSection === 'subscriptions' ? 'team' : marketConnections ? 'apps' : requestedSection
-  const unsupportedSection = (destination === 'team' && !teamAccount)
+  const destination = teamAccount && requestedSection === 'subscriptions' ? (mobile ? 'team' : 'account') : marketConnections ? 'apps' : requestedSection
+  const unsupportedSection = (destination === 'team' && (!teamAccount || !mobile))
     || ((AVAILABILITY_GATED_SECTIONS.includes(destination) || isAssistantSettingsSection(destination)) && !sections.includes(destination))
     || (destination === 'phone' && !platform.capabilities.phoneDevice && !platform.capabilities.phoneAgentHost)
   const activeSection = unsupportedSection ? 'account' : destination
@@ -129,7 +129,7 @@ export function SettingsPanel({
     switch (activeSection) {
       case 'prompts': return <div><SessionSettingsSection section="prompts" /></div>
       case 'account':  return <AccountSection user={user} updateUser={updateUser} logout={logout} mobile={mobile} />
-      case 'team': return <TeamPage />
+      case 'team': return mobile ? <TeamMobilePage /> : null
       case 'general':  return <GeneralSection />
       case 'data-import': return <Suspense fallback={null}><DataImportSection onClose={() => onClose?.()} /></Suspense>
       case 'devices':  return <DevicesSection onUpgrade={() => selectSection(membershipSettingsSection(mobile))} />

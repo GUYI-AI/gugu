@@ -1,18 +1,18 @@
 import { useEffect } from 'react'
 
-type TeamSection = 'overview' | 'directory' | 'usage' | 'search' | 'members' | 'credits'
+export type TeamSection = 'members' | 'credits' | 'usage'
 const TEAM_NAVIGATION_EVENT = 'gugu:open-team'
 function isTeamSection(value: unknown): value is TeamSection {
-  return typeof value === 'string' && ['overview', 'directory', 'usage', 'search', 'members', 'credits'].includes(value)
+  return typeof value === 'string' && ['members', 'credits', 'usage'].includes(value)
 }
-export function openTeamPage(section: TeamSection = 'overview') {
+export function openTeamPage(section: TeamSection = 'members') {
   window.dispatchEvent(new CustomEvent(TEAM_NAVIGATION_EVENT, { detail: { section } }))
 }
 export function useTeamNavigation(onOpen: (section: TeamSection) => void) {
   useEffect(() => {
     const open = (event: Event) => {
       const section = (event as CustomEvent<{ section?: unknown }>).detail?.section
-      onOpen(isTeamSection(section) ? section : 'overview')
+      onOpen(isTeamSection(section) ? section : 'members')
     }
     window.addEventListener(TEAM_NAVIGATION_EVENT, open)
     return () => window.removeEventListener(TEAM_NAVIGATION_EVENT, open)

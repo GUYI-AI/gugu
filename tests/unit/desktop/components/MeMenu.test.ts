@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 // 界面减法 #51: the far-left rail is gone; my avatar at the foot of the sidebar (a MeSlot the session page leaves) opens my
 // menu, which holds the rail's places: 联系人, 市场, the dock's Apps, 设置.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MeHost } from '../../../../apps/desktop/src/components/me/MeMenu'
 import { ME_SLOT_PREFIX } from '../../../../apps/desktop/src/components/me/MeSlot'
+import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { act } from 'react'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
+
+const teamMenu = vi.hoisted(() => ({ current: null as null | { label: string; balance: string; note: null } }))
+vi.mock('../../../../apps/desktop/src/features/team/menuCredits', () => ({ useTeamMenuCredits: () => teamMenu.current }))
+import '../../../../apps/desktop/src/features/team/catalog'
+beforeEach(() => { teamMenu.current = null })
 
 installShellSlots()
 const auth = { id: 'u1', email: 'u@e.com', nickname: 'Yang' }
@@ -81,5 +87,33 @@ describe('剩余积分 in my menu', () => {
     expect(menuCredits({ state: 'value', balance: 14.25, power: null } as never)).toBe(formatCredits(14.25))
     expect(menuCredits({ state: 'value', balance: null, power: null } as never)).toBeNull()
     expect(menuCredits({ state: 'unknown', balance: null, power: null } as never)).toBeUndefined()
+  })
+})
+
+
+describe('the independent team destination', () => {
+  it('offers no team entry to a personal account', async () => {
+    const { harness } = await renderMe()
+    try {
+      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
+      expect([...document.querySelectorAll('.gg-me-row')].some(row => row.textContent === '团队')).toBe(false)
+    } finally { harness.cleanup() }
+  })
+  it('opens Members from Team and My usage from View usage, not the removed Settings team page', async () => {
+    teamMenu.current = { label: '团队积分', balance: '1,236', note: null }
+    const events: unknown[] = [], settings = vi.fn(), onTeam = (event: Event) => events.push((event as CustomEvent).detail)
+    window.addEventListener('gugu:open-team', onTeam)
+    window.addEventListener(UI_EVENTS.openSettings, settings)
+    const { harness } = await renderMe()
+    try {
+      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
+      await clickElement([...document.querySelectorAll<HTMLElement>('.gg-me-row')].find(row => row.textContent === '团队')!)
+      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
+      await clickElement(byTestId('sidebar-usage')!)
+      expect(events).toEqual([{ section: 'members' }, { section: 'usage' }])
+      expect(settings).not.toHaveBeenCalled()
+    } finally {
+      harness.cleanup(); window.removeEventListener('gugu:open-team', onTeam); window.removeEventListener(UI_EVENTS.openSettings, settings)
+    }
   })
 })

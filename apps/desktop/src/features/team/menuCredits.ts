@@ -14,8 +14,7 @@ export function useTeamMenuCredits(open: boolean) {
   const ready = session.status === 'ready' && context ? context : null
   const directory = useReplica(teamDirectoryPage, open && ready ? [ready.team_id, ready.membership_revision, ready.role, '', null] : null)
   if (session.status === 'personal') return null
-  const admin = context?.role !== 'member'
-  return { label: t('teamCredits'), action: t(admin ? 'title' : 'viewUsage'), section: admin ? 'team' : 'usage',
+  return { label: t('teamCredits'),
     balance: directory.state === 'value' ? formatCredits(directory.value.team_balance_credits) : directory.state === 'unknown' ? undefined : null,
     note: context && context.cap_credits !== null ? t('myMonth', { used: formatCredits(context.used_credits), cap: formatCredits(context.cap_credits) }) : null }
 }

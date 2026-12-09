@@ -26,6 +26,7 @@ import { UpdateBanner } from '../components/UpdateBanner'
 import { WindowControls } from '../components/WindowControls'
 import { MOBILE_TABS, SIDEBAR_TABS, type SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { useTeamSession } from '@/features/team/context'
+import { TeamPanelHost } from '@/features/team/TeamPanel'
 import { useTeamNavigation } from '@/features/team/navigation'
 import { hasTeamAccountMarker } from '@/features/team/accountKind'
 import { AgentWatchPage, AgentWatchRoot } from '@/mobile/agent-watch/AgentWatchPage'
@@ -1159,6 +1160,7 @@ function renderMainShell(view: ShellView) {
 
       {renderShellBody(view)}
 
+      {!mobile && <TeamPanelHost />}
       <ResourceMonitorHost />
       <CustomModelRouteRepairHost />
       {renderDirectChatPicker(view)}
@@ -1468,8 +1470,8 @@ function InnerLayout({
     shellTab, activeChatId, focusComposerForUserEntry,
   }), [setActiveTab, shellTab, activeChatId, focusComposerForUserEntry, mobile])
   useTeamNavigation(useCallback((section) => {
-    if (team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')
-  }, [team.status, openSettingsSection]))
+    if (mobile && team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')
+  }, [mobile, team.status, openSettingsSection]))
 
   useRememberedAssistantTab(activeTab, setActiveTab)
   const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({

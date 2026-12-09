@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { i18n } from '@/i18n'
 import { TeamProvider, TeamAccessGate } from '@/features/team/context'
+import { TeamPage } from '@/features/team/TeamPage'
 import { TeamInviteDialog } from '@/features/team/TeamInviteDialog'
 import { createTeamApi, type TeamTransport } from '@/features/team/api'
 import { createTeamInviteIntentStore } from '@/features/team/inviteIntentStore'
@@ -190,4 +191,20 @@ it('shows a running request as running, never as an unconfirmed result', async (
     .toEqual([['关闭', true], ['发送邀请', true]])
   answer({ ok: true, data: teamInvitationFixture() })
   await until('the receipt is shown', () => document.querySelector('.gg-team-dialog [role=status]')?.textContent === '邮件服务器已接收，请向成员确认是否收到。')
+})
+
+
+it('invites once from the pending-tab inline email using the existing durable receipt flow', async () => {
+  const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: true, data: teamInvitationFixture() })
+  const fixture = mockTeamApi('admin', { invite: createTeamApi(transport).invite })
+  harness = createReactHarness(); teamApiDouble.current = fixture
+  await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate><TeamPage /></TeamAccessGate></TeamProvider>, { auth: teamUser })
+  await until('team rows load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
+  await userEvent.click(page.getByRole('tab', { name: /^待加入/ }))
+  await userEvent.fill(page.getByRole('textbox', { name: '成员邮箱', exact: true }), 'Member@example.test')
+  await userEvent.keyboard('{Enter}')
+  await until('the existing receipt is shown', () => document.querySelector('.gg-team-dialog [role=status]')?.textContent === '邮件服务器已接收，请向成员确认是否收到。')
+  expect(transport).toHaveBeenCalledOnce()
+  expect(transport.mock.calls[0][0].body?.email).toBe('Member@example.test')
+  assertNoCapabilityOutsideMemory()
 })

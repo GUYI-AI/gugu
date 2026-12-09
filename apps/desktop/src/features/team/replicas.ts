@@ -53,6 +53,22 @@ export const teamMembersPage = replica({
     teamApi.members({ state, cursor: cursor ?? undefined, limit: 50 }),
 })
 
+/** Panel pagination shares the same validated adapters but asks for exactly ten rows, never synthetic offsets. */
+export const teamPanelDirectoryPage = replica({
+  name: 'teamPanelDirectoryPage', scope: 'account', tags: [TEAM],
+  read: async (_owner, teamId: string, _revision: number, _role: string, search: string, cursor: string | null) => {
+    const page = await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 10 })
+    if (page.team_id !== teamId) throw new TeamApiError('team_identity_required')
+    return page
+  }, refreshEvery: 30_000,
+})
+export const teamPanelMembersPage = replica({
+  name: 'teamPanelMembersPage', scope: 'account', tags: [TEAM],
+  read: (_owner, _teamId: string, state: Exclude<TeamMemberState, 'provisioning'>, cursor: string | null) =>
+    teamApi.members({ state, cursor: cursor ?? undefined, limit: 10 }),
+  refreshEvery: 30_000,
+})
+
 /** One page of the member's own usage this period; page by cursor (null = the first). */
 export const teamUsagePage = replica({
   name: 'teamUsagePage',

@@ -1,6 +1,12 @@
 import { registerLocaleNamespace } from '@/i18n'
 
 const zh = {
+  selectPage: '选择本页成员',
+  creditsUsage: '积分与用量', my: '我的', memberRole: '角色', monthCredits: '本月积分',
+  pagePrevious: '上一页', pageNext: '下一页', pageRange: '{{start}}–{{end}}', pageTotal: '{{start}}–{{end}}，共 {{count}} 人',
+  bulkTooMany: '一次最多设置 100 人，请减少选择。', inviteInline: '输入同事的邮箱，回车发邀请',
+  recentTopups: '最近充值', memberMonthlyUsage: '按成员的本月用量', noTopups: '还没有充值记录',
+
   topupPresets: '充值档位', topupCredits: '{{count}} 积分', topupAmount: '自定义积分', topupHint: '1 积分等于 1 元面额，100 至 100,000 积分，限整数。',
   topupInvalid: '请输入 100 至 100,000 的整数。', rate95: '95 折', rate90: '9 折', coupon: '优惠码', applyCoupon: '使用', removeCoupon: '移除',
   couponAccepted: '优惠码 {{code}} 已优惠 {{amount}}', topupSaved: '已省 {{amount}}', paymentMethod: '支付方式', alipay: '支付宝', wxpay: '微信支付',
@@ -76,6 +82,12 @@ const zh = {
   myMonth: '我本月 {{used}} / {{cap}}',
 }
 const en: Record<keyof typeof zh, string> = {
+  selectPage: 'Select members on this page',
+  creditsUsage: 'Credits & usage', my: 'My', memberRole: 'Role', monthCredits: 'Monthly credits',
+  pagePrevious: 'Previous page', pageNext: 'Next page', pageRange: '{{start}}–{{end}}', pageTotal: '{{start}}–{{end}}, {{count}} people total',
+  bulkTooMany: 'Select at most 100 people to set their limits at once.', inviteInline: 'Enter a colleague’s email and press Enter to invite',
+  recentTopups: 'Recent top-ups', memberMonthlyUsage: 'Monthly usage by member', noTopups: 'No top-ups yet',
+
   topupPresets: 'Credit packages', topupCredits: '{{count}} credits', topupAmount: 'Custom credits', topupHint: 'Each credit has a CNY 1 face value. Enter 100–100,000 whole credits.',
   topupInvalid: 'Enter a whole number from 100 to 100,000.', rate95: '5% off', rate90: '10% off', coupon: 'Promotional code', applyCoupon: 'Apply', removeCoupon: 'Remove',
   couponAccepted: '{{code}} saves {{amount}}', topupSaved: 'You save {{amount}}', paymentMethod: 'Payment method', alipay: 'Alipay', wxpay: 'WeChat Pay',

@@ -39,13 +39,13 @@ function inviteOutcome(receipt: TeamInvitationReceipt, hasLink: boolean) {
     : reason === 'smtp_rejected' && hasLink ? 'inviteMailRejected' as const : 'inviteMailFailed' as const
 }
 /** Adds a member, or with `resend` sends an invited seat a new invitation at once; both answer with the same receipt view. */
-export function TeamInviteDialog({ resend, onClose, onSaved }: { resend?: TeamMember; onClose: () => void; onSaved: () => Promise<void> }) {
+export function TeamInviteDialog({ resend, initialEmail, onClose, onSaved }: { resend?: TeamMember; initialEmail?: string; onClose: () => void; onSaved: () => Promise<void> }) {
   const { t } = useTranslation('team'), api = useTeamApi(), session = useTeamSession(), { user } = useAuth()
   const store = useMemo(() => createTeamInviteIntentStore(browserStorage(), session.context?.team_id ?? '', user?.id ?? ''), [session.context?.team_id, user?.id])
   const initial = useMemo(() => {
     if (resend) return { email: resend.email, unavailable: false }
-    try { return { email: store.active()?.email ?? '', unavailable: false } } catch { return { email: '', unavailable: true } }
-  }, [store, resend])
+    try { return { email: initialEmail ?? store.active()?.email ?? '', unavailable: false } } catch { return { email: '', unavailable: true } }
+  }, [store, resend, initialEmail])
   const [email, setEmail] = useState(initial.email), [result, setResult] = useState<TeamInvitation | null>(null)
   const [settled, setSettled] = useState<TeamInvitationReceipt | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
@@ -87,7 +87,7 @@ export function TeamInviteDialog({ resend, onClose, onSaved }: { resend?: TeamMe
     } finally { setBusy(false) }
   }
   // A resend starts from the Invited menu itself; its dialog only shows the answer (or the unknown command it left).
-  const start = useRef(Boolean(resend) && !stored.intent)
+  const start = useRef((Boolean(resend) || Boolean(initialEmail)) && !stored.intent)
   useEffect(() => { if (start.current) { start.current = false; void send() } })
   const close = () => { if (!busy) onClose() }
   return <TeamDialog title={t(resend ? 'resendInvitation' : 'invite')} onClose={close} actions={<>

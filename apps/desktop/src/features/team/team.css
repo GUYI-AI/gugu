@@ -105,3 +105,76 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-choice-avatar[data-tone="10"] { --team-choice-avatar: var(--avatar-group-text-10); }
 .gg-team-choice-avatar[data-tone="11"] { --team-choice-avatar: var(--avatar-group-text-11); }
 .gg-team-choice-avatar[data-tone="12"] { --team-choice-avatar: var(--avatar-group-text-12); }
+
+/* Independent desktop team page. The existing phone Settings page keeps its own layout above. */
+.gg-team-panel { display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: var(--bg); }
+.gg-team-nav { width: 216px; flex-shrink: 0; padding: 24px 12px; }
+.gg-team-nav h2 { margin: 0 12px 24px; font-size: var(--font-body); font-weight: var(--font-weight-semibold); }
+.gg-team-name { margin: 0 12px 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-medium); }
+.gg-team-nav button { width: 100%; justify-content: flex-start; gap: 10px; height: 36px; margin-block: 2px; }
+.gg-team-nav button[aria-current=page] { background: var(--selected); }
+.gg-team-nav button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-team-nav-label { margin: 24px 12px 8px; font-size: var(--font-caption); color: var(--muted-fg); }
+.gg-team-panel-content { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 8px 8px 8px 0; border: 1px solid var(--border-color); border-radius: var(--radius-surface); background: var(--card); position: relative; overflow: hidden; }
+.gg-team-panel-heading { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; height: 72px; padding: 16px 24px; }
+.gg-team-panel-heading h2 { margin: 0; font-size: var(--font-title); font-weight: var(--font-weight-semibold); }
+.gg-team-page { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; padding-inline: 24px; }
+.gg-team-toolbar { display: flex; align-items: center; gap: 16px; padding: 8px 0 16px; flex-shrink: 0; }
+.gg-team-toolbar .gg-segtabs { flex: 1; min-width: 0; }
+.gg-team-toolbar .gg-segtab { flex: 1; justify-content: center; white-space: nowrap; padding-inline: 8px; }
+.gg-team-toolbar [data-slot=search-field], .gg-team-toolbar form { flex: 1; min-width: 0; }
+.gg-team-toolbar form input { width: 100%; }
+.gg-team-toolbar h3, .gg-team-recent-topups h3 { margin: 0; font-size: var(--font-body); font-weight: var(--font-weight-medium); }
+.gg-team-bulk { display: flex; align-items: center; gap: 8px; padding-block: 4px 8px; }
+.gg-team-bulk span { flex: 1; }
+.gg-team-page > .gg-team-error { margin: 0; padding-block: 8px; }
+.gg-team-table-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.gg-team-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--font-body); }
+.gg-team-table th { position: sticky; top: 0; z-index: 1; background: var(--card); color: var(--muted-fg); text-align: left; font-weight: var(--font-weight-regular); height: 36px; }
+.gg-team-table th, .gg-team-table td { padding: 8px; border: 0; border-bottom: 1px solid var(--border-color); }
+.gg-team-table td { height: 56px; }
+.gg-team-table .gg-team-usage-column { width: 180px; }
+.gg-team-table .gg-team-role-column { width: 100px; }
+.gg-team-table .gg-team-select { width: 36px; padding-inline: 0; }
+.gg-team-table .gg-team-actions { width: 40px; padding-inline: 0; }
+.gg-team-table tr[tabindex] { cursor: pointer; }
+.gg-team-table tr[tabindex]:hover { background: var(--hover); }
+.gg-team-person { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.gg-team-person > div { min-width: 0; }
+.gg-team-person strong, .gg-team-person span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-team-person strong { font-weight: var(--font-weight-medium); }
+.gg-team-person span { color: var(--muted-fg); font-size: var(--font-caption); }
+.gg-team-table .gg-team-member-usage { width: 100%; flex-direction: row; align-items: center; gap: 8px; }
+.gg-team-table .gg-team-member-usage > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.gg-team-table progress { width: 64px; height: 4px; flex-shrink: 0; }
+.gg-team-pagination { flex-shrink: 0; display: flex; align-items: center; min-height: 52px; gap: 8px; border-top: 1px solid var(--border-color); font-size: var(--font-caption); color: var(--muted-fg); }
+.gg-team-pagination > span { flex: 1; }
+.gg-team-credit-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 24px; padding-bottom: 24px; margin-bottom: 16px; border-bottom: 1px solid var(--border-color); }
+.gg-team-credit-summary .gg-team-balance { align-items: start; }
+.gg-team-credit-summary .gg-team-balance button { display: block; padding: 0; height: auto; }
+.gg-team-recent-topups > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gg-team-recent-topups .gg-team-state { min-height: 80px; }
+.gg-team-usage-scroll { flex: 1; min-height: 0; overflow: auto; padding: 0 24px 24px; }
+.gg-team-usage-scroll .gg-settings-surface { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.gg-team-usage-scroll .na-stats { border-bottom: 1px solid var(--border-color); padding-bottom: 24px; }
+.gg-team-usage-scroll .na-stat { padding: 0 16px; }
+.gg-team-usage-scroll .na-stat:first-child { padding-left: 0; }
+.gg-team-usage-scroll .na-icon-badge { display: none; }
+/* The approved panel alone uses translucent overlays; shared global surfaces and mobile are unchanged. */
+.gg-team-glass, .gg-team-drawer { --team-overlay-surface: color-mix(in oklab, var(--card) 88%, transparent); background: var(--team-overlay-surface) !important; backdrop-filter: blur(24px); box-shadow: var(--shadow-lift); }
+.gg-team-drawer { position: absolute; z-index: 2; right: 0; top: -72px; bottom: 0; width: min(400px, 100%); padding: 24px; border-left: 1px solid var(--border-color); overflow: auto; }
+.gg-team-drawer > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
+.gg-team-drawer h3 { margin: 0; font-size: var(--font-title); overflow: hidden; text-overflow: ellipsis; }
+.gg-team-drawer .gg-team-value-row { align-items: center; word-break: break-word; }
+.gg-team-inline-cap form { display: grid; gap: 12px; padding-block: 12px; }
+.gg-team-inline-cap form > div:last-child { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 1100px) {
+  .gg-team-nav { width: 64px; padding-inline: 8px; }
+  .gg-team-nav h2, .gg-team-name, .gg-team-nav-label, .gg-team-nav button span { display: none; }
+  .gg-team-nav button { justify-content: center; padding: 8px; }
+  .gg-team-nav > div:last-child { margin-top: 24px; }
+  .gg-team-toolbar { gap: 12px; }
+  .gg-team-page { padding-inline: 16px; }
+}
+
+.gg-team-credit-summary:not([data-admin]) { grid-template-columns: minmax(0, 1fr); }
