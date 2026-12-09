@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Menu, MenuItem } from '@/components/ui/Menu'
@@ -12,7 +12,7 @@ import { markStickerPicked, updateSticker } from '@/lib/stickers/stickerLibraryR
 import { applyStickerChange, refreshStickerLibrary, stickerCursorKey, stickerLibraryPage } from '@/lib/stickers/stickerLibraryReplica'
 import { StickerWindow } from './sticker-library/StickerWindow'
 import { StickerShelfLoading } from './sticker-library/StickerShelfLoading'
-import { deleteStickerWithUndo, savePickedSticker } from './sticker-library/stickerShelfMutations'
+import { deleteStickerWithUndo, savePickedStickers } from './sticker-library/stickerShelfMutations'
 import { useStickerLibraryAction } from './sticker-library/useStickerLibraryAction'
 import './sticker-library/stickerLibraryCatalog'
 
@@ -21,7 +21,35 @@ type TileMenu = { item: StickerLibraryItem; x: number; y: number }
 
 export function CustomStickerShelf(props: Props) {
   const term = useDebounce(props.query.trim().slice(0, STICKER_MAX_QUERY), 150)
-  return <ShelfFeed key={JSON.stringify([props.userId, term])} {...props} query={term} stale={props.query.trim() !== term} />
+  const picker = useRef<HTMLInputElement>(null)
+  const importAction = useStickerLibraryAction()
+  const save = (files: readonly File[]) => void importAction.run(async () => {
+    await savePickedStickers(props.userId, files, undefined, () => refreshStickerLibrary(props.userId))
+  })
+  useEffect(() => {
+    const input = picker.current
+    const panel = input?.closest<HTMLElement>('[role="tabpanel"]') ?? input?.parentElement
+    const scope = input?.closest<HTMLElement>('[role="dialog"]') ?? panel
+    if (!panel || !scope) return
+    const paste = (event: ClipboardEvent) => {
+      // The heart panel must be active and focus inside this picker, never the chat composer.
+      if (!panel.getClientRects().length || !scope.contains(document.activeElement) ||
+          !(event.target instanceof Node) || !scope.contains(event.target)) return
+      const files = Array.from(event.clipboardData?.files ?? [])
+      if (!files.length) return // Plain text keeps the native search-field paste.
+      event.preventDefault(); event.stopPropagation()
+      if (!importAction.busy) save(files)
+    }
+    scope.addEventListener('paste', paste)
+    return () => scope.removeEventListener('paste', paste)
+  })
+  return <>
+    <input ref={picker} type="file" accept={STICKER_IMPORT_ACCEPT} multiple hidden data-testid="sticker-file-picker" onChange={event => {
+      const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''
+      if (files.length) save(files)
+    }} />
+    <ShelfFeed key={JSON.stringify([props.userId, term])} {...props} query={term} stale={props.query.trim() !== term} add={() => picker.current?.click()} />
+  </>
 }
 
 function useStickerGallery(userId: string, query: string) {
@@ -36,11 +64,10 @@ function useStickerGallery(userId: string, query: string) {
   return { gallery, initialLoading, failed, items }
 }
 
-function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { stale: boolean }) {
+function ShelfFeed({ userId, query, onPickSticker, onSent, stale, add }: Props & { stale: boolean; add: () => void }) {
   const { t } = useTranslation(['stickerLibrary', 'messaging'])
   const [menu, setMenu] = useState<TileMenu>()
   const [renaming, setRenaming] = useState<string>()
-  const picker = useRef<HTMLInputElement>(null)
   const action = useStickerLibraryAction()
   const { gallery, initialLoading, failed, items } = useStickerGallery(userId, query)
   const refresh = () => refreshStickerLibrary(userId)
@@ -65,17 +92,13 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { st
     } else action.setNotice({ result })
   })
   return <>
-    <input ref={picker} type="file" accept={STICKER_IMPORT_ACCEPT} hidden data-testid="sticker-file-picker" onChange={event => {
-      const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''
-      if (file) void action.run(async () => { if (await savePickedSticker(userId, file)) refresh() })
-    }} />
     {failed && failed.state !== 'unknown' && <p role="alert">{t('faults.' + stickerLibraryFault(failed.error))}
       {failed.retry && <Button variant="ghost" size="sm" onClick={failed.retry}>{t('retry')}</Button>}</p>}
     {action.notice && <p role="alert">{t('fault' in action.notice ? 'faults.' + action.notice.fault : 'mutations.' + action.notice.result)}</p>}
     {initialLoading && !failed ? <StickerShelfLoading label={t('messaging:composerExpressions.loading')} />
       : <StickerWindow items={items} more={!!gallery.more && !failed} loading={gallery.loadingMore}
       loadMore={gallery.more ?? undefined} emptyResults={query && !items.length && !failed ? t('emptyResults') : undefined}
-      addLabel={t('addSticker')} sendLabel={name => t('sendNow', { name })} add={query ? undefined : () => picker.current?.click()}
+      addLabel={t('addSticker')} sendLabel={name => t('sendNow', { name })} add={query ? undefined : add}
       send={send} manage={(item, x, y) => setMenu({ item, x, y })} disabled={action.busy || stale}
       renaming={renaming} renameLabel={t('rename')} closeRename={() => setRenaming(undefined)} rename={(item, name) => change(item, 'rename', name)} />}
     {menu && <Menu x={menu.x} y={menu.y} ariaLabel={t('menu')} onClose={() => setMenu(undefined)}>

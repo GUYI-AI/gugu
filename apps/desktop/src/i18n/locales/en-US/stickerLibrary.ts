@@ -1,4 +1,7 @@
 export default {
+  restore: { missing: 'This sticker is no longer recoverable.', expired: 'The 7-day recovery period ended.', conflict: 'This sticker changed. Refresh the list.', full: 'Your library is full.', duplicate: 'This image is already in your library.' },
+  batchResult: 'Saved {{saved}} · Already saved {{duplicates}} · Failed {{failed}}',
+  batchLimit: 'Choose up to 60 images at a time.',
   moveFirst: 'Move to front', addSticker: 'Add sticker', rename: 'Rename', delete: 'Delete', menu: 'Sticker options',
   saved: 'Saved to stickers', alreadySaved: 'Already in your stickers', deleted: 'Sticker deleted',
   undo: 'Undo', deleteUndone: 'Sticker restored', undone: 'Save undone', sendNow: 'Send {{name}}',

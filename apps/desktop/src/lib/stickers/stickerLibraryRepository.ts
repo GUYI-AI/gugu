@@ -8,7 +8,7 @@ import {
   STICKER_RPC_BATCH, StickerLibraryError, stickerLibraryFault, type StickerLibraryCursor, type StickerLibraryFilter,
   type StickerLibraryItem, type StickerMeta, type StickerMutationResult,
 } from './stickerLibraryModels'
-import { parseStickerFile, parseStickerOverview, parseStickerPage, parseStickerReceipts, parseStickerUpload, stickerBase64 } from './stickerLibraryWire'
+import { parseStickerRestore, parseStickerFile, parseStickerOverview, parseStickerPage, parseStickerReceipts, parseStickerUpload, stickerBase64 } from './stickerLibraryWire'
 import { stickerWriteDb } from './stickerWriteTransport'
 
 let account = getRendererSession()?.user.id
@@ -122,4 +122,8 @@ export function removeSticker(owner: string, base: Pick<StickerLibraryItem, 'id'
 }
 export function writeStickerCollection(owner: string, change: { id: string; revision: number | null; name: string | null; delete: boolean }, signal?: AbortSignal) {
   return mutate(stickerWriteDb.rpc('write_my_sticker_collection', { p_id: change.id, p_revision: change.revision, p_name: change.name, p_delete: change.delete }), owner, signal)
+}
+
+export async function restoreSticker(owner: string, base: { id: string; revision: number }, local?: AbortSignal) {
+  return parseStickerRestore(await writeRpc(stickerWriteDb.rpc('restore_my_sticker', { p_id: base.id, p_revision: base.revision }), owner, local), base.id)
 }

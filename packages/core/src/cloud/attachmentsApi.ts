@@ -916,6 +916,8 @@ export async function forwardAttachment(endpoint: AttachmentsEndpoint, args: For
 }
 
 export interface ShareArgs {
+  /** Supported by attachments/share; only validated personal sticker sends set this marker. */
+  is_sticker?: boolean
   item_id: string
   /**
    * Sent as a file that refuses every change: in the same chat, a writable file is sent as a read-only copy of it; in

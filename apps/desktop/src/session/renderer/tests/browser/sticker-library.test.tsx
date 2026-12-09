@@ -37,6 +37,7 @@ type Remote = { id: string; name: string; tags: string[]; collection_id: string 
 const reply = (data: unknown) => ({ data, error: null })
 function fakeLibrary() {
   const items: Remote[] = []
+  const deleted: Remote[] = []
   const receipts: { id: string; status: string }[] = []
   let dropAcknowledgement = false
   let releaseReads: (() => void) | undefined
@@ -83,8 +84,16 @@ function fakeLibrary() {
         const i = items.findIndex(row => row.id === args.p_id)
         if (i < 0) return reply('missing')
         if (items[i]!.revision !== args.p_revision) return reply('conflict')
-        items.splice(i, 1)
+        const [removed] = items.splice(i, 1)
+        deleted.push({ ...removed!, revision: removed!.revision + 1 })
         return reply('ok')
+      }
+      case 'restore_my_sticker': {
+        const index = deleted.findIndex(item => item.id === args.p_id)
+        if (index < 0) return reply({ id: args.p_id, status: 'missing' })
+        if (deleted[index]!.revision !== args.p_revision) return reply({ id: args.p_id, status: 'conflict' })
+        const [item] = deleted.splice(index, 1); items.push({ ...item!, revision: item!.revision + 1 })
+        return reply({ id: args.p_id, status: 'restored' })
       }
       default: throw new Error('unsupported test path')
     }
@@ -121,10 +130,10 @@ async function mountLibrary() {
       root.remove()
       publishRendererSession('SIGNED_OUT', null)
     },
-    add: async (file: File) => {
+    add: async (file: File | File[]) => {
       await page.getByRole('button', { name: 'Add sticker', exact: true }).click()
       // Only the OS file selection is mocked. The change event drives actual normalize/read/write.
-      const transfer = new DataTransfer(); transfer.items.add(file)
+      const transfer = new DataTransfer(); (Array.isArray(file) ? file : [file]).forEach(file => transfer.items.add(file))
       const input = root.querySelector<HTMLInputElement>('[data-testid="sticker-file-picker"]')!
       input.files = transfer.files
       input.dispatchEvent(new Event('change', { bubbles: true }))
@@ -165,7 +174,7 @@ it('adds immediately using local text, keeps one-tap send, renames in place and 
     expect(undo.label).toBe('Undo'); undo.onClick(); undo.onClick()
     await until('original rendition and name restored', () => remote.items.length === 1)
     expect(remote.items[0]).toMatchObject({ name: 'Office cat', picture_b64: before.picture_b64, thumbnail_b64: before.thumbnail_b64 })
-    expect(remote.items[0]!.id).not.toBe(before.id)
+    expect(remote.items[0]!.id).toBe(before.id)
     expect(fixture.picked).toHaveBeenCalledTimes(1)
   } finally { await fixture.close(); vi.unstubAllGlobals() }
 })
@@ -176,7 +185,7 @@ it('reconciles a one-click import without resending and rejects invalid input', 
   try {
     remote.loseNextAck()
     await fixture.add(await raster('Dog.png', 'navy'))
-    await until('receipt shows completed import', () => notices.mock.calls.some(([notice]) => /Saved to stickers/.test(notice.title)))
+    await until('receipt shows completed import', () => notices.mock.calls.some(([notice]) => /Saved 1/.test(notice.title)))
     expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(1)
     expect(rpc.mock.calls.filter(([op]) => op === 'check_my_sticker_imports')).toHaveLength(1)
     expect(remote.items[0]?.name).toBe('Dog')
@@ -467,4 +476,47 @@ it('opens again on the stickers it showed last, without the loading tiles, while
     expect(loading).not.toContain(true)
     release()
   } finally { again.unmount(); host.remove(); await fixture.close() }
+})
+
+it('pastes several image/files only inside the active favorites panel, with one batch notice', async () => {
+  const remote = fakeLibrary(); notices.mockClear()
+  const fixture = await mountLibrary()
+  try {
+    const first = await raster('First.png', '#ef3251'), second = await raster('Second.png', '#14b0e1')
+    const data = new DataTransfer(); data.items.add(first); data.items.add(second)
+    data.items.add(new File(['not pixels'], 'broken.png', { type: 'image/png' }))
+    const add = fixture.root.querySelector<HTMLButtonElement>('button[aria-label="Add sticker"]')!
+    add.focus()
+    const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })
+    add.dispatchEvent(paste)
+    expect(paste.defaultPrevented).toBe(true)
+    await until('two pasted images confirmed', () => remote.items.length === 2 && notices.mock.calls.length === 1)
+    expect(notices.mock.calls[0]![0].title).toMatch(/Saved 2.*Already saved 0.*Failed 1/)
+    const outside = document.body.appendChild(document.createElement('textarea'))
+    outside.focus(); const composerPaste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })
+    outside.dispatchEvent(composerPaste); expect(composerPaste.defaultPrevented).toBe(false); outside.remove()
+    const plain = new DataTransfer(); plain.setData('text/plain', 'search this')
+    add.focus(); const plainPaste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: plain })
+    add.dispatchEvent(plainPaste); expect(plainPaste.defaultPrevented).toBe(false)
+    expect(fixture.picked).not.toHaveBeenCalled()
+  } finally { await fixture.close() }
+})
+
+it('multi-select uses the same batch path and undo restores the same deleted row', async () => {
+  const remote = fakeLibrary(); notices.mockClear()
+  let fixture = await mountLibrary()
+  try {
+    const image = await raster('Restart.png', '#008d92')
+    await fixture.add([image, image])
+    await until('single new image and duplicate reported', () => remote.items.length === 1 && notices.mock.calls.length === 1)
+    expect(notices.mock.calls[0]![0].title).toMatch(/Saved 1.*Already saved 1.*Failed 0/)
+    const id = remote.items[0]!.id
+    await page.getByRole('button', { name: 'Send Restart' }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+    await until('deleted server row', () => remote.items.length === 0)
+    const undo = notices.mock.calls.find(([notice]) => notice.title === 'Sticker deleted')?.[0].action
+    expect(undo.label).toBe('Undo'); undo.onClick()
+    await until('same row restored after remount', () => remote.items[0]?.id === id)
+    expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(2)
+  } finally { await fixture.close() }
 })

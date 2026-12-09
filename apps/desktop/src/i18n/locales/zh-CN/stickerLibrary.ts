@@ -1,6 +1,9 @@
 import type english from '../en-US/stickerLibrary'
 
 export default {
+  restore: { missing: '这张表情已无法恢复。', expired: '已超过 7 天恢复期限。', conflict: '表情已变更，请刷新列表。', full: '表情库已满。', duplicate: '表情库里已有这张图片。' },
+  batchResult: '新增 {{saved}} 张 · 重复 {{duplicates}} 张 · 失败 {{failed}} 张',
+  batchLimit: '每次最多选择 60 张图片。',
   moveFirst: '移到最前', addSticker: '添加表情包', rename: '改名', delete: '删除', menu: '表情包选项',
   saved: '已存为表情包', alreadySaved: '已在表情包中', deleted: '已删除表情包',
   undo: '撤销', deleteUndone: '已恢复表情包', undone: '已撤销保存', sendNow: '发送{{name}}',

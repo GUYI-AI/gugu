@@ -105,7 +105,7 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     const messageId = saved ? stableId('phone-saved-sticker', agent.agentUserId, job.id, saved.callId)
       : stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '')
     store.state.fileOutbox ??= {}
-    const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, threadRootId, readOnly: args.read_only === true, sendGroup }
+    const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, threadRootId, readOnly: args.read_only === true, sendGroup, isSticker: !!saved }
     if (saved && JSON.stringify([entry.artifactId, entry.chatId, entry.recipients, entry.caption, entry.replyToMessageId, entry.threadRootId])
       !== JSON.stringify([file.artifact_id, id, recipients, caption, replyTo, threadRootId])) {
       throw new Error('The saved-sticker invocation was already used with different content or destination')
@@ -126,6 +126,7 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     if (due.length) {
       const messages = await sendAttachments(await cloud.attachmentEndpoint(), 'share', due.map(({ entry, messageId, id }) => ({ item_id: entry.itemId, message_id: messageId, chat_id: id,
         sender_user_id: agent.agentUserId, to_user_ids: entry.recipients, reply_to_message_id: entry.replyToMessageId, thread_root_id: entry.threadRootId ?? null,
+        ...(entry.isSticker ? { is_sticker: true } : {}),
         ...(entry.caption.trim() ? { caption: entry.caption } : {}),
         ...(entry.sendGroup ? { send_group_id: entry.sendGroup.id, send_group_size: entry.sendGroup.size } : {}) })))
       due.forEach(({ messageId }, index) => {

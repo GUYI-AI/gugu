@@ -24,6 +24,7 @@ export type StickerOverview = {
   collections: StickerCollection[]
 }
 export type StickerMutationResult = 'ok' | 'conflict' | 'invalid' | 'missing' | 'full' | 'nameTaken'
+export type StickerRestoreResult = { status: 'restored' | 'missing' | 'conflict' | 'full' | 'duplicate' | 'expired'; id: string }
 export type StickerUploadResult = { id: string; status: 'imported' | 'duplicate' | 'full' | 'invalid'; existingId?: string }
 
 export type StickerLibraryFault = 'revoked' | 'offline' | 'requiresMigration' | 'invalidResponse' | 'uncertain' | 'gone' | 'sourceChanged'

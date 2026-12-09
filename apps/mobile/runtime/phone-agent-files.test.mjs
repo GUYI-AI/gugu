@@ -90,7 +90,7 @@ test('phone Agent sends only its current owner’s unique saved name through the
   const id = '22456789-abcd-4567-8765-123456789abc'
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII='
   const privateUrl = 'https://private-gallery.invalid/image'
-  const items = [{ id, name: 'Cat', thumbnail_b64: png, private_url: privateUrl }]
+  const items = [{ id, name: 'Cat', revision: 1, thumbnail_b64: png, private_url: privateUrl }]
   const readOps = []
   fx.cloud.rpc = async (schema, op, args) => {
     if (op === 'chat_facts') return [{ kind: 'group', group_prompt: null }]
@@ -105,18 +105,19 @@ test('phone Agent sends only its current owner’s unique saved name through the
     emit: () => {}, authorize: async () => {} })
   assert(!tools.some(tool => tool.name === 'message_react'))
   const run = (name, callId, args) => tools.find(tool => tool.name === name).execute(callId, args)
-  assert.deepEqual((await run('sticker_catalog', 'list', {})).details, { names: ['Cat'], more: false })
-  const sent = await run('message_send', 'image', { chat_id: chatId, sticker_name: 'Cat', text: 'Look' })
+  assert.deepEqual((await run('sticker_catalog', 'list', {})).details, { candidates: [{ id, name: 'Cat', description: '', usage_scenarios: [], revision: 1 }], more: false })
+  const sent = await run('message_send', 'image', { chat_id: chatId, sticker_id: id, text: 'Look' })
   assert.equal(sent.details.file, `gugu-file://${placedId}`)
   for (const value of [id, png, privateUrl]) assert(!JSON.stringify(sent).includes(value))
   const place = fx.requests.find(([url]) => route(url) === 'place')
   assert.equal(JSON.parse(place[1].body).folder, '附件')
   const share = fx.requests.find(([url]) => route(url) === 'share')
   assert.equal(JSON.parse(share[1].body).files[0].sender_user_id, agent.agentUserId)
+  assert.equal(JSON.parse(share[1].body).files[0].is_sticker, true)
   items.push({ id: '33456789-abcd-4567-8765-123456789abc', name: 'Cat' })
   await assert.rejects(run('message_send', 'dup', { chat_id: chatId, sticker_name: 'Cat' }), /Multiple stickers/)
   const before = readOps.length
-  await assert.rejects(run('sticker_catalog', 'choose-owner', { owner_id: 'b' }), /only a name search/)
+  await assert.rejects(run('sticker_catalog', 'choose-owner', { owner_id: 'b' }), /only a search query/)
   profile = { ...profile, owner_user_id: 'other-owner' }
   await assert.rejects(run('sticker_catalog', 'foreign', {}), /not bound/)
   await assert.rejects(run('message_send', 'foreign-image', { chat_id: chatId, sticker_name: 'Cat' }), /not bound/)

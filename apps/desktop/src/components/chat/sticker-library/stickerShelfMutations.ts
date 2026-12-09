@@ -1,58 +1,73 @@
 import { i18n } from '@/i18n'
 import { notify } from '@/lib/notices'
 import { prepareSticker, safeStickerName, StickerShelfError } from '@/lib/stickers/customStickerImage'
-import { stickerLibraryFault, type StickerLibraryItem } from '@/lib/stickers/stickerLibraryModels'
-import { removeSticker, stageStickerFile, stickerOwnerSignal, updateSticker, writeOneSticker } from '@/lib/stickers/stickerLibraryRepository'
+import { MAX_LIBRARY_FILES_PER_PICK, stickerLibraryFault, type StickerLibraryItem } from '@/lib/stickers/stickerLibraryModels'
+import { removeSticker, restoreSticker, stickerOwnerSignal, writeOneSticker } from '@/lib/stickers/stickerLibraryRepository'
 
 const text = (key: string) => i18n.t(key, { ns: 'stickerLibrary' })
 function restoredNotice(key: string, success: boolean) { notify({ title: text(key), tier: success ? 'success' : 'warning' }) }
 
-export async function savePickedSticker(owner: string, file: File) {
-  const signal = stickerOwnerSignal(owner)
-  try {
-    const prepared = await prepareSticker(file)
-    signal.throwIfAborted()
-    const read = window.electronAPI?.recognizeStickerText
-    // Bounded normalized pixels only. Browsers and unsupported hosts have no local vision provider.
-    const words = read ? await read(new Uint8Array(await prepared.picture.arrayBuffer())).catch(() => null) : null
-    signal.throwIfAborted()
-    const label = words?.replace(/\s+/g, ' ').trim()
-    const receipt = await writeOneSticker(owner, { ...prepared, name: label ? safeStickerName(label) : prepared.name,
-      id: crypto.randomUUID(), tags: [], collectionId: null }, signal)
-    const saved = receipt.status === 'imported'
-    restoredNotice(saved ? 'saved' : receipt.status === 'duplicate' ? 'alreadySaved' : 'mutations.' + receipt.status, saved)
-    return saved
-  } catch (error) {
-    if (signal.aborted) return false
-    restoredNotice(error instanceof StickerShelfError ? 'statuses.' + error.code : 'faults.' + stickerLibraryFault(error), false)
-    return false
+export async function savePickedStickers(owner: string, files: readonly File[], local?: AbortSignal, onSaved = () => {}) {
+  const signal = stickerOwnerSignal(owner, local)
+  const saved: { id: string; revision: number }[] = []
+  let duplicates = 0, failed = Math.max(0, files.length - MAX_LIBRARY_FILES_PER_PICK)
+  const reasons = new Set<string>(failed ? [text('batchLimit')] : [])
+  for (const file of files.slice(0, MAX_LIBRARY_FILES_PER_PICK)) {
+    if (signal.aborted) break
+    try {
+      // Serial decoding keeps the existing bounded decoder queue available to the composer.
+      const prepared = await prepareSticker(file)
+      signal.throwIfAborted()
+      const read = window.electronAPI?.recognizeStickerText
+      const words = read ? await read(new Uint8Array(await prepared.picture.arrayBuffer())).catch(() => null) : null
+      signal.throwIfAborted()
+      const label = words?.replace(/\s+/g, ' ').trim()
+      const receipt = await writeOneSticker(owner, { ...prepared, name: label ? safeStickerName(label) : prepared.name,
+        id: crypto.randomUUID(), tags: [], collectionId: null }, signal)
+      if (receipt.status === 'imported') { saved.push({ id: receipt.id, revision: 1 }); onSaved() }
+      else if (receipt.status === 'duplicate') duplicates++
+      else { failed++; reasons.add(text('mutations.' + receipt.status)) }
+    } catch (error) {
+      if (signal.aborted) break
+      failed++
+      reasons.add(text(error instanceof StickerShelfError ? 'statuses.' + error.code : 'faults.' + stickerLibraryFault(error)))
+    }
   }
+  // An old account's notice/undo must never surface in a newly signed-in account.
+  if (signal.aborted) return saved.length
+  let used = false
+  notify({ title: i18n.t('batchResult', { ns: 'stickerLibrary', saved: saved.length, duplicates, failed }) +
+    (reasons.size ? ' ' + [...reasons].join(' ') : ''), tier: failed ? 'warning' : 'success', duration: 8000,
+    ...(saved.length ? { action: { label: text('undo'), onClick: () => {
+      if (used) return
+      used = true
+      void (async () => {
+        try {
+          const current = stickerOwnerSignal(owner)
+          for (const item of saved) {
+            const result = await removeSticker(owner, item, current)
+            if (result !== 'ok') throw new Error(result)
+            onSaved()
+          }
+          restoredNotice('undone', true); onSaved()
+        } catch (error) { restoredNotice('faults.' + stickerLibraryFault(error), false) }
+      })()
+    } } } : {}) })
+  return saved.length
 }
 
-/** Undo restores this exact rendition, not a recompressed file, and never replaces another device's new copy. */
+/** Durable server tombstone: no private pixels retained in the notice, no re-upload or new ID. */
 export async function deleteStickerWithUndo(owner: string, item: StickerLibraryItem, local: AbortSignal, onRestored: () => void) {
-  // Capture only the selected private item and keep its small validated derivatives in this notice, never on disk.
-  const picture = await stageStickerFile(owner, item.id, local)
   const result = await removeSticker(owner, item, local)
   if (result !== 'ok') return result
   let used = false
-  const restore = async () => {
-    try {
-      const signal = stickerOwnerSignal(owner)
-      const id = crypto.randomUUID()
-      const receipt = await writeOneSticker(owner, { ...item, id, picture }, signal)
-      if (receipt.status === 'imported') {
-        if (item.favorite) await updateSticker(owner, { id, revision: 1 }, item, signal)
-        restoredNotice('deleteUndone', true); onRestored()
-      } else {
-        const exists = receipt.status === 'duplicate'
-        restoredNotice(exists ? 'alreadySaved' : 'mutations.' + receipt.status, exists)
-        if (exists) onRestored()
-      }
-    } catch (error) { restoredNotice('faults.' + stickerLibraryFault(error), false) }
-  }
   notify({ title: text('deleted'), tier: 'success', duration: 8000, action: { label: text('undo'), onClick: () => {
-    if (!used) { used = true; void restore() }
+    if (used) return
+    used = true
+    void restoreSticker(owner, { id: item.id, revision: item.revision + 1 }).then(receipt => {
+      restoredNotice(receipt.status === 'restored' ? 'deleteUndone' : 'restore.' + receipt.status, receipt.status === 'restored')
+      onRestored()
+    }).catch(error => restoredNotice('faults.' + stickerLibraryFault(error), false))
   } } })
   return result
 }

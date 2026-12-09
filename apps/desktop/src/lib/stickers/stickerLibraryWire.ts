@@ -2,7 +2,7 @@ import { imagePixelSize } from '@gugu/core/shared/imagePixelSize'
 import { MAX_STICKER_BYTES, MAX_THUMBNAIL_BYTES, THUMB_EDGE } from './stickerLimits'
 import {
   STICKER_MAX_COLLECTIONS, STICKER_MAX_TAGS, STICKER_PAGE_SIZE, StickerLibraryError,
-  type StickerCollection, type StickerLibraryItem, type StickerOverview, type StickerPage, type StickerUploadResult,
+  type StickerRestoreResult, type StickerCollection, type StickerLibraryItem, type StickerOverview, type StickerPage, type StickerUploadResult,
 } from './stickerLibraryModels'
 
 const invalid = () => new StickerLibraryError('invalidResponse')
@@ -114,4 +114,10 @@ export function parseStickerReceipts(value: unknown, ids: string[]): StickerUplo
   const results = within(value, ids.length).map(raw => uploadReceipt(raw, ids))
   if (new Set(results.map(result => result.id)).size !== results.length) throw invalid()
   return results
+}
+
+export function parseStickerRestore(value: unknown, expectedId: string): StickerRestoreResult {
+  const item = row(value)
+  if (id(item.id) !== expectedId || !['restored', 'missing', 'conflict', 'full', 'duplicate', 'expired'].includes(String(item.status))) throw invalid()
+  return { id: expectedId, status: item.status as StickerRestoreResult['status'] }
 }
