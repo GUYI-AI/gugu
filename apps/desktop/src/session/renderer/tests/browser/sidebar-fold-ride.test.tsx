@@ -163,12 +163,12 @@ it('opens the Messages menu and restores its default label when all filters are 
   await expect.element(remove('@Me|@我')).toBeVisible();
   await option(/Unread|未读/).click();
   await expect.element(remove('Unread|未读')).toBeVisible();
-  await option(/Group chats|群聊/).click();
-  await option(/Agent chats|Agent 单聊/).click();
+  await option(/Groups|群聊/).click();
+  await option(/Agents|智能体/).click();
   expect(state()).toEqual(['mentions', 'unread', 'group', 'agent']);
   await userEvent.keyboard('{Escape}');
-  await remove('Group chats|群聊').click();
-  await remove('Agent chats|Agent 单聊').click();
+  await remove('Groups|群聊').click();
+  await remove('Agents|智能体').click();
   await remove('Unread|未读').click();
   await remove('@Me|@我').click();
   expect(state()).toEqual([]);
