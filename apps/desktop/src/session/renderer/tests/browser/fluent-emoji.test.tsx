@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cdp, page, userEvent } from 'vitest/browser'
+import { act, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { fluentEmojiAsset } from '@gugu/session-chat-ui/fluent-emoji-assets'
 import { FluentEmoji } from '@/components/chat/FluentEmoji'
 import { MessageBody } from '@/components/chat/MessageBody'
@@ -328,4 +330,85 @@ it('decoration also reaches the visible plain-text excerpt reply, not the quoted
   expect(harness.container.querySelectorAll(inlineStill)).toHaveLength(1)
   expect(harness.container.querySelector('.gg-fluent-emoji-inline')?.textContent).toBe('👏')
   expect(harness.container.textContent).toContain(reply)
+})
+
+it('keeps the three already-loaded stills visible on every frame of a streaming reply', async () => {
+  await page.viewport(760, 480)
+  harness = createReactHarness()
+  const first = '一条回复 😀 with ❤️ and 👏'
+  let append!: (next: string) => void
+  function Stream() {
+    const [content, setContent] = useState(first)
+    append = setContent
+    return body(content, false, true)
+  }
+  await renderWithAppProviders(harness, <Stream />)
+  const container = harness.container
+  await until('all three original images painted', () => container.querySelectorAll(inlineStill + '[data-ready]').length === 3)
+  const state = (at: number, frame: number) => ({
+    frame, at,
+    glyphs: [...container.querySelectorAll<HTMLImageElement>(inlineStill)].map(image => ({
+      unicode: image.nextElementSibling!.textContent,
+      fallback: getComputedStyle(image.nextElementSibling!).opacity !== '0',
+      visible: getComputedStyle(image).visibility === 'visible',
+      decoded: image.complete && image.naturalWidth > 0,
+    })),
+  })
+  const frames = [state(performance.now(), 0)]
+  const startingImages = [...container.querySelectorAll(inlineStill)]
+  let checkContent = true
+  await new Promise<void>(resolve => {
+    const sample = (at: number) => {
+      const frame = frames.length
+      // Write the actual chat body inside every third rendering opportunity, with two recovery observations between chunks.
+      if (frame % 3 === 1) {
+        const chunk = (frame + 2) / 3
+        const suffix = ' more'.repeat(chunk)
+        act(() => flushSync(() => append(first + suffix)))
+        checkContent &&= (container.querySelector('.gg-md')?.textContent ?? '') === first + suffix
+      }
+      frames.push(state(at, frame))
+      if (frame === 90) resolve()
+      else requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  })
+  expect(checkContent).toBe(true)
+  expect(startingImages.every(image => !image.isConnected)).toBe(true)
+  expect(frames.every(frame => frame.glyphs.map(glyph => glyph.unicode).join('') === '😀❤️👏')).toBe(true)
+  const flashes = frames.filter(frame => frame.glyphs.some(glyph => glyph.fallback || !glyph.visible))
+  expect(flashes.map(frame => frame.frame)).toEqual([])
+  expect(frames.every(frame => frame.glyphs.every(glyph => glyph.decoded))).toBe(true)
+})
+
+it('does not add a decorative standalone emoji image to the real rich clipboard', async () => {
+  const glyph = '🫣'
+  await motion('reduce')
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, body(glyph))
+  const container = harness.container
+  await until('standalone image visible', () => !!container.querySelector('[data-fluent-size="large"] img[data-ready]'))
+  const icon = container.querySelector('[data-fluent-size="large"]')!
+  await page.getByText(glyph, { exact: true }).click()
+  const chromium = cdp() as unknown as Cdp
+  const { targetInfo } = await chromium.send('Target.getTargetInfo', {}) as { targetInfo: { browserContextId?: string } }
+  const { browserContextId } = targetInfo
+  expect(browserContextId).toBeDefined()
+  await chromium.send('Browser.grantPermissions', {
+    origin: window.location.origin, browserContextId, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'],
+  })
+  try {
+    expect(selectText(icon).trim()).toBe(glyph)
+    await userEvent.keyboard('{ControlOrMeta>}c{/ControlOrMeta}')
+    expect((await navigator.clipboard.readText()).trim()).toBe(glyph)
+    const items = await navigator.clipboard.read()
+    const htmlItem = items.find(item => item.types.includes('text/html'))
+    expect(htmlItem).toBeDefined()
+    const html = await (await htmlItem!.getType('text/html')).text()
+    const parsed = new DOMParser().parseFromString(html, 'text/html')
+    expect(parsed.body.textContent?.trim()).toBe(glyph)
+    expect([...parsed.images].map(image => image.getAttribute('src'))).toEqual([])
+  } finally {
+    await chromium.send('Browser.resetPermissions', { browserContextId })
+  }
 })

@@ -17,6 +17,7 @@
   grid-area: 1 / 1;
 }
 
+.gg-fluent-emoji-image { user-select: none; }
 .gg-fluent-emoji-image[data-ready] ~ [data-fluent-unicode] { opacity: 0; }
 
 .gg-fluent-emoji > .gg-fluent-emoji-image {
@@ -45,7 +46,6 @@
   transform: translate(-50%, -50%);
   object-fit: contain;
   pointer-events: none;
-  user-select: none;
 }
 
 @media (forced-colors: active) {
