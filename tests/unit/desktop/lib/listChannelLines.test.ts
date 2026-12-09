@@ -557,6 +557,49 @@ describe('the whole list read on coming back and after each wave', () => {
     detach()
   })
 
+  it('a conversation opened on a socket that stands is a wave with no list in it: no list read', async () => {
+    bigAccount()
+    const projection = await started()
+    const { joinAll, detach } = attachTo(projection)
+    await settle()
+    joinAll()
+    await settle()
+    calls.length = 0
+    noteJoining('chat:d-1') // the registry joins the open conversation's channel
+    noteChannel('chat:d-1', 'stood')
+    await settle()
+    expect(calls.filter(call => call.key === 'rpc:my_list')).toEqual([])
+    detach()
+  })
+
+  // @@@two-reads-new-group: the row appears by its own read; what came before its head stood comes by the wave's read.
+  it('a group new to my list: one read by id, then one whole read when its join is answered, which brings a message sent before it', async () => {
+    bigAccount()
+    const projection = await started()
+    const { deliver, rowOf, joinAll, detach } = attachTo(projection)
+    await settle()
+    joinAll()
+    await settle()
+    calls.length = 0
+    rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-new', ME)])
+    rowsByKey.set('chats', [...rowsByKey.get('chats')!, chatRow('g-new', 'group')])
+    rowsByKey.set('rpc:my_list', [...rowsByKey.get('rpc:my_list')!, listRow('g-new', 1, 1)])
+    deliver.get('user:u-me#list')!({ chat_id: 'g-new', kind: 'joined' })
+    await settle()
+    expect(rowOf('g-new').last_message_preview).toBe('old')
+    expect(deliver.has('chat:g-new:head#head')).toBe(true)
+    expect(idReads()).toEqual([['g-new']])
+    expect(wholeReads()).toBe(0)
+    serverRow('g-new', { latest_seq: 2, head_seq: 2, preview: preview('g-new', 2, 'before the join'), first_unread: { message_id: 'g-new-m2', seq: 2 } })
+    noteJoining('chat:g-new:head') // the registry joins its head on the socket that stands
+    noteChannel('chat:g-new:head', 'stood')
+    await settle()
+    expect(wholeReads()).toBe(1)
+    expect(idReads()).toEqual([['g-new']])
+    expect(rowOf('g-new')).toMatchObject({ last_message_preview: 'before the join', first_unread: { message_id: 'g-new-m2', seq: 2 } })
+    detach()
+  })
+
   it('coming back reads the whole list at once, before any join; the same return said twice reads once; offline reads nothing', async () => {
     bigAccount()
     const projection = await started()

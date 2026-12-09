@@ -97,8 +97,34 @@ describe('connection owner', () => {
     expect(waves).toBe(0)
     noteChannel('chat:g2:head', 'timed-out')
     expect(waves).toBe(1)
-    noteChannel('chat:g3:head', 'stood') // a channel joining on a socket that stands is no wave
+    noteChannel('chat:g3:head', 'stood') // an answer for a topic no wave holds
     expect(waves).toBe(1)
+  })
+
+  // @@@wave: a join that goes out while the socket stands is a wave too — of one, or part of the wave not yet answered.
+  it('a channel joined, or fallen and rejoined, while the socket stands is a wave of one; one joined during a wave joins it', () => {
+    const waves: string[][] = []
+    onWave((topics) => { waves.push([...topics].sort()) })
+    noteJoining('user:me')
+    noteSocket('open')
+    noteChannel('user:me', 'stood')
+    expect(waves).toEqual([['user:me']])
+    noteJoining('chat:g1:head') // a group new to my list
+    noteJoining('chat:c1') // a conversation opened before the group's join is answered: the same wave
+    noteChannel('chat:g1:head', 'stood')
+    expect(waves).toHaveLength(1)
+    noteChannel('chat:c1', 'stood')
+    expect(waves.at(-1)).toEqual(['chat:c1', 'chat:g1:head'])
+    noteChannel('chat:g1:head', 'fell') // the server dropped this one channel; the socket stands and Phoenix rejoins it
+    expect(waves).toHaveLength(2)
+    noteChannel('chat:g1:head', 'stood')
+    expect(waves.at(-1)).toEqual(['chat:g1:head'])
+    noteSocket('close') // a close fells every channel: no wave of one each, the open's wave holds them all
+    noteSocket('open')
+    noteChannel('user:me', 'stood'); noteChannel('chat:g1:head', 'stood')
+    expect(waves).toHaveLength(3)
+    noteChannel('chat:c1', 'stood')
+    expect(waves.at(-1)).toEqual(['chat:c1', 'chat:g1:head', 'user:me'])
   })
 
   it('a fall does not answer the wave; a topic let go (or needing a new channel) is not waited for', () => {

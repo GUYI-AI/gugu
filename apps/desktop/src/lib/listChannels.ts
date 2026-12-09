@@ -163,7 +163,7 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
       }
       throw new Error(`${what} has an unknown kind: ${String(raw.kind)}`)
     case 'list': {
-      // joined: the row is new to me, read it; the others say it left my list.
+      // joined: the row is new to me, read it (@@@two-reads-new-group); the others say it left my list.
       const kind = text(raw, 'kind', what)
       if (kind === 'joined') return [{ kind: 'reread', chat_ids: [chatId] }]
       if (kind === 'left' || kind === 'removed' || kind === 'archived') return [{ kind: 'gone', chat_id: chatId, archived: kind === 'archived' }]

@@ -1024,9 +1024,14 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       })
       // @@@back-read — what the rows are now is one read of my whole list (my_list), at two moments:
       // - the app came back (@@@back): at once, beside the reconnect, not behind the joins;
-      // - a wave of joins was answered (each socket open, the first one included): a channel carries changes only from
-      //   when it stands, so what came between an earlier read and the joins standing is in this read.
-      // A socket that stayed open has no wave, and the read on coming back is the only one. Each row of an answer is
+      // - a wave of joins holding a list channel (my `user:` or a group's head) was answered (@@@wave: each socket open,
+      //   and a channel joined or rejoined while the socket stands — a wave of one): a channel carries changes only from
+      //   when it stands, so what came between an earlier read and the joins standing is in this read. A wave of
+      //   conversation channels only has no list behind it: no list read.
+      // @@@two-reads-new-group — a group new to my list is read twice, for two things: the `list joined` read by id
+      //   (listChannels) makes its row appear before its head is joined; this read, after that join is answered,
+      //   brings what was sent between that read and the join. Neither covers the other; keep both.
+      // Each row of an answer is
       // taken as of its numbers (@@@list-order, @@@seat-order), so neither read takes a row back. A back while the read
       // of an earlier back has not answered is the same return: it joins that read.
       let backRead: Promise<void> | null = null
@@ -1041,7 +1046,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       }
       const readBack = (trigger: string) => { backRead ??= readWholeNow(trigger).finally(() => { backRead = null }) }
       const stopBack = onBack(() => { listClock.back(); readBack('back') })
-      const stopWave = onWave(() => { void readWholeNow('wave') })
+      const listTopic = (topic: string) => topic === userChannel(viewerId) || (topic.startsWith('chat:') && topic.endsWith(':head'))
+      const stopWave = onWave((topics) => { if (topics.some(listTopic)) void readWholeNow('wave') })
       // A start: with no stored list the snapshot read is the whole read; with one, it is read at once, as on coming back.
       readOnStart = () => readBack('start')
       if (snapshotAt !== null) readOnStart()

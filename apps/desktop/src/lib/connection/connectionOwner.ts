@@ -25,8 +25,10 @@
 //   answer within the join timeout). Refused counts as answered; fell and timed-out wait for Phoenix's rejoin.
 //
 // Events: `link up` / `link down`, each once per change; `channel (topic, state)` on each join answer or fall;
-// `wave answered` (`onWave`): every topic this process holds was joined again when the socket opened, and the wave is
-// answered when each of those joins has stood, been refused or timed out; `back` (`onBack`): the app came back — the
+// `wave answered` (`onWave`, with the topics it joined): a wave is the joins going out together — every topic this
+// process holds when the socket opens; a channel subscribed, or fallen and rejoined, while it stands is a wave of one, or
+// joins the wave not yet answered. It is answered when each of its joins has stood, been refused or timed out (@@@wave);
+// `back` (`onBack`): the app came back — the
 // person returned to it, the system resumed it, the OS came online — while the link is not down.
 // @@@back — `back` is the one place that says "came back"; it is not focus. A window taking focus is frequent and says
 // nothing about what was missed, so it only checks the socket (a heartbeat); `back` is when reads that do not need the
@@ -59,10 +61,20 @@ let evidence: 'none' | 'answered' | 'failed' = 'none'
 let link: Link = 'up'
 const listeners = new Set<LinkListener>()
 let probe: (why: 'back' | 'focus') => void = () => {}
-// Topics the registry holds (joining or joined), and the joins of the current wave not yet answered.
+// Topics the registry holds (joining or joined); the current wave's topics, and those of them not yet answered.
 const held = new Set<string>()
-let wave: Set<string> | null = null
-const waveListeners = new Set<() => void>()
+let wave: { topics: Set<string>; waiting: Set<string> } | null = null
+const waveListeners = new Set<(topics: readonly string[]) => void>()
+
+/** `topics` go out in the current wave (a new one if none is waiting). */
+function joinWave(topics: Iterable<string>): void {
+  wave ??= { topics: new Set(), waiting: new Set() }
+  for (const topic of topics) { wave.topics.add(topic); wave.waiting.add(topic) }
+}
+
+function answered(topic: string): void {
+  if (wave?.waiting.delete(topic) && wave.waiting.size === 0) answerWave()
+}
 const backListeners = new Set<() => void>()
 
 function back(): void {
@@ -118,8 +130,9 @@ export function noteSocket(state: 'open' | 'close'): void {
     socketStanding = true
     evidence = 'none'
     settle()
-    wave = new Set(held) // Phoenix joins every channel of the socket again on open
-    if (wave.size === 0) answerWave()
+    wave = null
+    joinWave(held) // Phoenix joins every channel of the socket again on open
+    if (wave!.waiting.size === 0) answerWave()
     return
   }
   // A reconnect attempt that fails closes again: the evidence gathered since the socket fell still holds.
@@ -163,29 +176,38 @@ export function onLink(listener: LinkListener): () => void {
 export function noteChannel(topic: string, state: ChannelState): void {
   channels.set(topic, state)
   channelListeners.forEach((listener) => listener(topic, state))
-  if (state !== 'fell' && wave?.delete(topic) && wave.size === 0) answerWave()
+  if (state === 'fell') {
+    // Fallen on a socket that still stands (the server dropped this one channel): Phoenix rejoins it there, a wave of one.
+    // A socket closing fells its channels before it opens again, where they go out in the open's wave.
+    if (socketStanding && held.has(topic)) joinWave([topic])
+    return
+  }
+  answered(topic)
 }
 
-/** The registry is joining `topic` (a new channel, or one replaced); it stays held until `forgetChannel`. */
+/** The registry is joining `topic` (a new channel, or one replaced); it stays held until `forgetChannel`. While the socket
+ * stands the join goes out now: a wave of one, or part of the wave not yet answered. */
 export function noteJoining(topic: string): void {
   held.add(topic)
+  if (socketStanding) joinWave([topic])
 }
 
 /** No join of `topic` will come on this socket: the registry let it go, or it needs a new channel (closed by the server,
  * or its token never reached the socket) that it makes later, which notes it joining again. No answer is awaited from it. */
 export function forgetChannel(topic: string): void {
   held.delete(topic)
-  if (wave?.delete(topic) && wave.size === 0) answerWave()
+  answered(topic)
 }
 
 function answerWave(): void {
+  const topics = [...wave!.topics]
   wave = null
-  log.info({ listeners: waveListeners.size }, 'wave answered')
-  waveListeners.forEach((listener) => listener())
+  log.info({ topics: topics.length, listeners: waveListeners.size }, 'wave answered')
+  waveListeners.forEach((listener) => listener(topics))
 }
 
-/** Called each time a wave of joins is answered (once per socket open). */
-export function onWave(listener: () => void): () => void {
+/** Called with its topics each time a wave of joins is answered (@@@wave). */
+export function onWave(listener: (topics: readonly string[]) => void): () => void {
   waveListeners.add(listener)
   return () => { waveListeners.delete(listener) }
 }
