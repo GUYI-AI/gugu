@@ -4,13 +4,12 @@ export default {
   "composerExpressions": {
     "findStickers": "Search stickers",
     "findEmoji": "Search emoji",
-    "all": "All",
-    "recent": "Recent",
+    "empty": "No matches",
+    "all": "All emoji",
+    "recent": "Recently used",
     "title": "Emoji & stickers",
     "emoji": "Emoji",
-    "stickers": "Stickers",
-    "search": "Search emoji or stickers",
-    "empty": "No matches",
+    "favorites": "Favorites",
     "add": "Add {{name}} to draft",
     "close": "Close",
     "loading": "Loading…"

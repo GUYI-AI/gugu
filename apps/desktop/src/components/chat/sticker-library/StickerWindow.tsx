@@ -3,10 +3,8 @@ import type { StickerLibraryItem } from '@/lib/stickers/stickerLibraryModels'
 import { StickerThumbnailCache } from '@/lib/stickers/stickerThumbnailCache'
 import { Plus } from '@/lib/icons'
 import { Button } from '@/components/ui/Button'
-import './stickerPicker.css'
-
-const COLUMNS = 4, ROW = 96
 type Tiles = { items: readonly StickerLibraryItem[]; disabled: boolean; more: boolean; loading: boolean
+  emptyResults?: string
   addLabel: string; sendLabel: (name: string) => string; add?: () => void; send: (item: StickerLibraryItem) => void
   manage: (item: StickerLibraryItem, x: number, y: number) => void; loadMore?: () => void
   renaming?: string; renameLabel?: string; closeRename?: () => void; rename?: (item: StickerLibraryItem, value: string) => void
@@ -47,23 +45,34 @@ function Thumbnail({ id, file, cache }: { id: string; file: Blob; cache: Sticker
   return unavailable ? <span aria-hidden>□</span> : <canvas ref={canvas} width={96} height={96} aria-hidden className="aspect-square w-4/5 object-contain" />
 }
 
-export function StickerWindow({ items, disabled, more, loading, addLabel, sendLabel, add, send, manage, loadMore, renaming, renameLabel, closeRename, rename }: Tiles) {
-  const port = useRef<HTMLDivElement>(null)
+export function StickerWindow({ items, disabled, more, loading, emptyResults, addLabel, sendLabel, add, send, manage, loadMore, renaming, renameLabel, closeRename, rename }: Tiles) {
+  const port = useRef<HTMLDivElement>(null), grid = useRef<HTMLDivElement>(null)
   const [cache] = useState(() => new StickerThumbnailCache())
-  const [view, setView] = useState({ y: 0, height: 0 })
+  const [view, setView] = useState({ y: 0, height: 0, pitch: 0, gap: 0, columns: 1 })
   const [focused, setFocused] = useState(0)
   const nextFocus = useRef<number | undefined>(undefined)
-  const count = items.length + Number(!!add), rows = Math.ceil(count / COLUMNS)
-  const top = Math.max(0, Math.min(rows, Math.floor(view.y / ROW)))
-  const end = Math.min(rows, Math.ceil((view.y + view.height) / ROW))
+  const { columns } = view
+  const count = items.length + Number(!!add), rows = Math.ceil(count / columns)
+  const top = view.pitch ? Math.max(0, Math.min(rows, Math.floor(view.y / view.pitch))) : 0
+  const end = view.pitch ? Math.min(rows, Math.ceil((view.y + view.height) / view.pitch)) : 0
   useLayoutEffect(() => {
-    const el = port.current!
-    const resize = new ResizeObserver(entries => setView(v => ({ ...v, height: entries[0]!.contentRect.height })))
+    const el = port.current!, gridElement = grid.current!
+    const measure = (width: number, height: number) => {
+      // CSS owns the responsive tracks for both the real and the loading grid.
+      const style = getComputedStyle(gridElement)
+      const columns = style.gridTemplateColumns.split(' ').length
+      const gap = Number.parseFloat(style.columnGap)
+      setView({ y: el.scrollTop, height, columns, gap, pitch: (width + gap) / columns })
+    }
+    measure(el.clientWidth, el.clientHeight)
+    const resize = new ResizeObserver(([entry]) => {
+      if (entry) measure(entry.contentRect.width, entry.contentRect.height)
+    })
     resize.observe(el)
     return () => resize.disconnect()
   }, [])
   useEffect(() => () => cache.dispose(), [cache])
-  useEffect(() => { if (!loading && more && end + 1 >= rows) loadMore?.() }, [end, rows, loading, more, loadMore])
+  useEffect(() => { if (view.pitch && !loading && more && end + 1 >= rows) loadMore?.() }, [end, rows, loading, more, loadMore, view.pitch])
   useLayoutEffect(() => {
     if (nextFocus.current === undefined) return
     const b = port.current?.querySelector<HTMLButtonElement>('[data-tile="' + nextFocus.current + '"]')
@@ -82,30 +91,30 @@ export function StickerWindow({ items, disabled, more, loading, addLabel, sendLa
       }
       return
     }
-    const next = ({ ArrowDown: i + COLUMNS, ArrowUp: i - COLUMNS, ArrowRight: i + 1, ArrowLeft: i - 1,
+    const next = ({ ArrowDown: i + columns, ArrowUp: i - columns, ArrowRight: i + 1, ArrowLeft: i - 1,
       Home: 0, End: count - 1 } as Record<string, number>)[e.key]
     if (next == null || !port.current) return
     e.preventDefault()
     const index = Math.max(0, Math.min(count - 1, next))
-    const y = Math.floor(index / COLUMNS) * ROW, el = port.current
+    const y = Math.floor(index / columns) * view.pitch, el = port.current
     if (y < el.scrollTop) el.scrollTop = y
-    else if (y + ROW > el.scrollTop + view.height) el.scrollTop = y + ROW - view.height
+    else if (y + view.pitch - view.gap > el.scrollTop + view.height) el.scrollTop = y + view.pitch - view.gap - view.height
     nextFocus.current = index; setFocused(index); setView(v => ({ ...v, y: el.scrollTop }))
   }
-  const active = focused >= top * COLUMNS && focused < end * COLUMNS ? focused : top * COLUMNS
+  const active = focused >= top * columns && focused < end * columns ? focused : top * columns
   // Only the measured scroll geometry varies at runtime. Tokens/CSS own the row surface.
   const geometry = {
-    '--gugu-sticker-row': `${ROW}px`,
-    '--gugu-sticker-extent': `${rows * ROW}px`,
-    '--gugu-sticker-window-y': `${top * ROW}px`,
+    '--gugu-sticker-extent': `${Math.max(0, rows * view.pitch - view.gap)}px`,
+    '--gugu-sticker-window-y': `${top * view.pitch}px`,
   } as CSSProperties
   return <div ref={port} data-sticker-window="" role="toolbar" aria-label={addLabel} onKeyDown={keydown} style={geometry}
     onScroll={e => { const y = e.currentTarget.scrollTop; setView(v => ({ ...v, y })) }}
-    className="h-[min(21rem,44dvh)] overflow-y-auto overscroll-contain">
+    className="gg-sticker-grid-viewport">
+    {emptyResults && <p role="status" className="px-1 py-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{emptyResults}</p>}
     <div className="gg-sticker-grid-extent relative">
-      <div className="gg-sticker-grid-window absolute inset-x-0 grid grid-cols-4">
-        {Array.from({ length: Math.max(0, Math.min(end * COLUMNS, count) - top * COLUMNS) }, (_, n) => {
-          const index = top * COLUMNS + n, item = items[index - Number(!!add)]
+      <div ref={grid} className="gg-sticker-grid gg-sticker-grid-window absolute inset-x-0">
+        {Array.from({ length: Math.max(0, Math.min(end * columns, count) - top * columns) }, (_, n) => {
+          const index = top * columns + n, item = items[index - Number(!!add)]
           if (item && renaming === item.id) return <form key={item.id} data-library-card=""
             className="gg-sticker-grid-tile flex flex-col items-center justify-center rounded-[var(--radius-control)]" onSubmit={e => {
               e.preventDefault()
@@ -124,7 +133,7 @@ export function StickerWindow({ items, disabled, more, loading, addLabel, sendLa
             title={item?.name ?? addLabel} aria-label={item ? sendLabel(item.name) : addLabel}
             onClick={() => item ? send(item) : add?.()}
             onContextMenu={item ? e => { e.preventDefault(); e.stopPropagation(); if (!disabled) manage(item, e.clientX, e.clientY) } : undefined}
-            className="gg-sticker-grid-tile min-h-0 min-w-0 px-0 max-[719px]:min-h-0">
+            className={`gg-sticker-grid-tile min-h-0 min-w-0 px-0 max-[719px]:min-h-0${item ? '' : ' border-dashed border-[var(--border)]'}`}>
             {item ? <Thumbnail id={item.id} file={item.thumbnail} cache={cache} /> : <Plus aria-hidden />}
           </Button>
         })}

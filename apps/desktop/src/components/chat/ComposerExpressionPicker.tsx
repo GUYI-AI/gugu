@@ -1,14 +1,17 @@
 import { lazy, Suspense, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { Tabs } from '@base-ui/react/tabs'
 import { useTranslation } from 'react-i18next'
 import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
 import { searchComposerEmoji } from '@gugu/core/shared/ui/stickerExpressions'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { Dialog } from '../ui/Dialog'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
-import { SegmentedTabs } from '../ui/SegmentedTabs'
+import { Heart, Smile } from '@/lib/icons'
+import { Hint } from '../ui/Tooltip'
 import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
+import { StickerShelfLoading } from './sticker-library/StickerShelfLoading'
 import './sticker-library/stickerPicker.css'
 
 const Shelf = lazy(() => import('./CustomStickerShelf').then(m => ({ default: m.CustomStickerShelf })))
@@ -21,15 +24,18 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
   const { t, i18n } = useTranslation('messaging')
   const tr = (k: string) => t('composerExpressions.' + k)
   const enabled = !!shelfUserId && canStage
-  const [tab, setTab] = useState<Tab>(enabled ? 'stickers' : 'emoji'), [query, setQuery] = useState('')
+  const [tab, setTab] = useState<Tab>('emoji')
+  const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const [prefs] = useState(() => readExpressionPreferences(accountId))
   const recentPicks = useRef(prefs.recent)
-  const id = useId(), search = useRef<HTMLInputElement>(null), emojiGrid = useRef<HTMLDivElement>(null), picked = useRef(false)
-  const matches = new Set(searchComposerEmoji(query))
-  const all = REACTIONS.filter(e => matches.has(e.emoji))
-  const recent = query.trim() ? [] : prefs.recent.flatMap(key => {
-    const item = all.find(e => 'emoji:' + e.emoji === key)
+  const id = useId(), emojiGrid = useRef<HTMLDivElement>(null), picked = useRef(false)
+  const defaultTab = useRef<HTMLButtonElement>(null), emojiSearch = useRef<HTMLInputElement>(null)
+  const emojiQuery = enabled ? '' : query.trim()
+  const matches = emojiQuery ? new Set(searchComposerEmoji(emojiQuery)) : null
+  const all = matches ? REACTIONS.filter(item => matches.has(item.emoji)) : REACTIONS
+  const recent = emojiQuery ? [] : prefs.recent.flatMap(key => {
+    const item = REACTIONS.find(e => 'emoji:' + e.emoji === key)
     return item ? [item] : []
   })
   const total = recent.length + all.length
@@ -40,7 +46,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     event.preventDefault()
     emojiGrid.current?.querySelectorAll('button')[Math.max(0, Math.min(active + delta[event.key]!, total - 1))]?.focus()
   }
-  const section = (group: 'recent' | 'all', items: typeof all, start: number) => <section aria-labelledby={id + group}>
+  const section = (group: 'recent' | 'all', items: typeof REACTIONS, start: number) => <section aria-labelledby={id + group}>
     <h3 id={id + group} className="px-1 pb-1 pt-2 text-[length:var(--font-caption)] font-medium text-[var(--muted-fg)]">{tr(group)}</h3>
     <div className="grid grid-cols-9">
       {items.map((item, n) => {
@@ -61,23 +67,50 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
       {!items.length && <p role="status" className="col-span-full px-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{tr('empty')}</p>}
     </div>
   </section>
-  const body = <div className="flex min-h-0 flex-col gap-2 px-3 pb-3">
-    {enabled && <SegmentedTabs<Tab> value={tab} onChange={next => { setTab(next); setQuery(''); setActive(0) }} ariaLabel={tr('title')}
-      items={(['stickers', 'emoji'] as const).map(value => ({ value, label: tr(value), panelId: id + value }))} />}
-    <SearchField ref={search} maxLength={80} aria-label={tr('search')} placeholder={tr(tab === 'emoji' ? 'findEmoji' : 'findStickers')}
-      value={query} onChange={e => { setQuery(e.currentTarget.value); setActive(0) }}
-      onKeyDown={e => { if (e.key === 'ArrowDown' && tab === 'emoji') { e.preventDefault(); emojiGrid.current?.querySelector('button')?.focus() } }} />
-    <section id={id + tab} role={enabled ? 'tabpanel' : 'group'} aria-label={tr(tab)}>
-      {tab === 'stickers' && shelfUserId && enabled ? <Suspense fallback={<span role="status">{tr('loading')}</span>}>
-        <Shelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} /></Suspense>
-        : <div ref={emojiGrid} role="toolbar" aria-label={tr('emoji')} onKeyDown={move} className="max-h-[min(21rem,44dvh)] overflow-y-auto">
-          {recent.length > 0 && section('recent', recent, 0)}
-          {section('all', all, recent.length)}
-        </div>}
-    </section>
+  const emoji = <div ref={emojiGrid} role="toolbar" aria-label={tr('emoji')} onKeyDown={move}
+    className="max-h-[min(21rem,44dvh)] overflow-y-auto">
+    {recent.length > 0 && section('recent', recent, 0)}
+    {section('all', all, recent.length)}
   </div>
-  if (!mobile) return <PopoverContent side="top" sideOffset={8} align="start" role="dialog" initialFocus={search} finalFocus={() => !picked.current}
-    aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2"><PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}</PopoverContent>
+  const body = enabled ? <Tabs.Root value={tab} onValueChange={next => {
+    if ((next !== 'emoji' && next !== 'stickers') || next === tab) return
+    setTab(next); setQuery(''); setActive(0)
+  }}>
+    <Tabs.Panel value="emoji" className="px-3 pb-2">{emoji}</Tabs.Panel>
+    <Tabs.Panel value="stickers" className="px-3 pb-2">
+      <div className="gg-sticker-search">
+        <SearchField maxLength={80} aria-label={tr('findStickers')} placeholder={tr('findStickers')} value={query}
+          onChange={event => setQuery(event.currentTarget.value)} />
+      </div>
+      <Suspense fallback={<StickerShelfLoading label={tr('loading')} />}>
+        <Shelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} />
+      </Suspense>
+    </Tabs.Panel>
+    <Tabs.List activateOnFocus={false} aria-label={tr('title')} data-expression-footer
+      className="flex items-center gap-1 border-t border-[var(--border)] px-2 py-2">
+      <Hint side="top" label={tr('emoji')}>
+        <Tabs.Tab ref={defaultTab} value="emoji" aria-label={tr('emoji')} render={<Button variant="ghost" size="icon"
+          className="gg-composer-expression-tab"><Smile size={18} aria-hidden="true" /></Button>} />
+      </Hint>
+      <Hint side="top" label={tr('favorites')}>
+        <Tabs.Tab value="stickers" aria-label={tr('favorites')} render={<Button variant="ghost" size="icon"
+          className="gg-composer-expression-tab"><Heart size={18} aria-hidden="true" /></Button>} />
+      </Hint>
+    </Tabs.List>
+  </Tabs.Root>
+    : <div className="flex min-h-0 flex-col gap-2 px-3 pb-3">
+      <SearchField ref={emojiSearch} maxLength={80} aria-label={tr('findEmoji')} placeholder={tr('findEmoji')}
+        value={query} onChange={event => { setQuery(event.currentTarget.value); setActive(0) }}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown') { event.preventDefault(); emojiGrid.current?.querySelector('button')?.focus() }
+        }} />
+      <div role="group" aria-label={tr('emoji')}>{emoji}</div>
+    </div>
+  if (!mobile) return <PopoverContent side="top" sideOffset={8} align="start" role="dialog"
+    initialFocus={interaction => !enabled ? emojiSearch.current : interaction === 'keyboard' ? defaultTab.current : false}
+    finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2">
+    <PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}
+  </PopoverContent>
   return <Sheet titleId={id + '-title'} mobileFitContent focusFrame onClose={onClose}>
     <Dialog.Header className="px-3 py-2" closeLabel={tr('close')}><Dialog.Title id={id + '-title'}>{tr('title')}</Dialog.Title></Dialog.Header>{body}</Sheet>
 }
