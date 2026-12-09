@@ -27,9 +27,18 @@ export async function readOwnedDisplayIdentities(ownerUserId: string, signal: Ab
 export async function readDeviceDisplayIdentities(deviceId: string): Promise<DisplayIdentity[]> {
   return readActiveDisplayIdentities(identityDb.from('users').select(DISPLAY_IDENTITY_SELECT).is('removed_at', null).eq('type', 'agent').eq('device_id', deviceId).order('display_name'))
 }
-/** Agent types of the given owned agents only: an archived or removed agent's profile is never read. */
+/**
+ * Agent types of the given owned agents: one read of the owner's profiles, kept to `agentIds`, so an
+ * archived or removed agent's profile never reaches the caller. A read the server cut short (PostgREST
+ * `max_rows`) throws instead of returning part of the list.
+ */
 export async function readAgentProfileTypes(ownerId: string, agentIds: readonly string[]): Promise<{ id: string; agent_type: 'codex' | 'claude-code' | null }[]> {
-  return fetchInChunks([...agentIds], async (chunk) => { const { data, error } = await identityDb.from('agent_profiles').select('id, agent_type').eq('owner_id', ownerId).in('id', chunk); if (error) throw new Error(error.message); return data ?? [] })
+  const { data, error, count } = await identityDb.from('agent_profiles').select('id, agent_type', { count: 'exact' }).eq('owner_id', ownerId)
+  if (error) throw new Error(error.message)
+  const rows = (data ?? []) as { id: string; agent_type: 'codex' | 'claude-code' | null }[]
+  if (count !== null && count > rows.length) throw new Error(`agent_profiles read returned ${rows.length} of ${count} rows`)
+  const wanted = new Set(agentIds)
+  return rows.filter((row) => wanted.has(row.id))
 }
 /** #7348 首次引导走到哪:本人那一行的 onboarded_at(null = 还没走完)。读不到 = throw,门口如实说读不到。 */
 export async function readOwnOnboardedAt(userId: string, signal: AbortSignal = currentAuthSessionSignal()): Promise<string | null> { const { data, error } = await identityDb.from('users').select('onboarded_at').eq('id', userId).abortSignal(signal).single(); if (error) throw new Error(error.message); return (data as { onboarded_at: string | null }).onboarded_at }
