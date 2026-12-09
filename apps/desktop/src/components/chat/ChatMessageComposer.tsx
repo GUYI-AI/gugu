@@ -1,5 +1,5 @@
 import { VoiceChatComposer as ChatComposer } from './VoiceChatComposer'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { AnnotationTray } from '@renderer/features/sessions/annotations/annotation-tray'
@@ -28,9 +28,10 @@ import { ComposerAttachButton } from './ComposerAttachButton'
 import { PhoneAttachPanel } from './PhoneAttachPanel'
 import { PhoneRecentPhotos } from './PhoneRecentPhotos'
 import { compressImage, sendsCompressed, type ImageSource } from '@/lib/files/compressImage'
+import { Popover } from '../ui/Popover'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { Camera, Check, Image, Paperclip } from '@/lib/icons'
+import { Camera, Check, Image, Paperclip, Smile } from '@/lib/icons'
 import { useComposerVerbTakeover } from './useComposerVerbTakeover'
 import { ChatComposerContextBands } from './ChatComposerContextBands'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
@@ -45,6 +46,8 @@ import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slas
 import './group-mention-hint.css'
 export type { ComposerAttachAction } from './ComposerAttachButton'
 export type { ChatMessageComposerProps } from './chatComposerModels'
+
+const ExpressionPicker = lazy(() => import('./ComposerExpressionPicker'))
 
 const EMPTY_MEMBERS: NonNullable<ChatMessageComposerProps['groupMembers']> = []
 const EMPTY_STATUSES: NonNullable<ChatMessageComposerProps['agentStatuses']> = {}
@@ -96,6 +99,17 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     agentStatuses, messages, replyToMessageId: quoteContent?.messageId, enabled: !whisperTarget })
   const activeTargets = activeMentionPicks(text, mentionTargets, members)
   const { sending, handleSend } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason }, draft, members, activeTargets, inputRef, mobile)
+  const [expressionScope, setExpressionScope] = useState<string | null>(null)
+  // Never deliver an in-flight sticker to another account, conversation, thread, or whisper audience.
+  const shelfOwner = props.personalStickerShelf && chatId ? currentUserId : null
+  const scope = JSON.stringify([currentUserId, chatId, props.threadRootId, privatePeer, quoteContent?.messageId,
+    activeTargets.map(target => target.userId), !!props.onSendAttachments, shelfOwner])
+  const expressionsEnabled = !disabled && !hidden && !takenOver && !sending
+  const expressionsOpen = expressionsEnabled && expressionScope === scope
+  const liveScope = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => { liveScope.current = expressionsOpen ? scope : undefined; return () => { liveScope.current = undefined } }, [scope, expressionsOpen])
+  useLayoutEffect(() => { setExpressionScope(null) }, [scope, expressionsEnabled])
+  const openExpressions = () => setExpressionScope(scope)
   const receiveInput = useCallback((element: HTMLElement | null) => { inputRef.current = element }, [])
   const enqueueFiles = useCallback((files: File[], recentPhotoId?: string) => {
     const picked = fileSelection.choose(files)
@@ -205,6 +219,24 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const { value: prompts, overrides } = usePromptLibrary()
   const queryPrompts = useCallback(async (query: string) => promptSlashItems(prompts, overrides, translateSessionMessage('chat.prompts'), query.trim().toLowerCase()), [prompts, overrides])
   const Composer = props.conversation ? AgentConversationComposer : ChatComposer
+  const resumeDraft = () => { if (!mobile) scheduleComposerFocus('caret-move', { target: () => inputRef.current }) }
+  const expressionPicker = expressionsOpen && <Suspense fallback={<span role="status">{t('composerExpressions.loading')}</span>}>
+    <ExpressionPicker key={scope} mobile={mobile} shelfUserId={shelfOwner} accountId={currentUserId} canStage={!!props.onSendAttachments}
+      onClose={() => setExpressionScope(null)}
+      onEmoji={emoji => editorApiRef.current?.insertText(emoji, 'selection')}
+      onSticker={async (id, signal) => {
+        if (liveScope.current !== scope || signal.aborted || !delivery || !shelfOwner || !props.onSendAttachments) return false
+        await props.beforeSend?.()
+        if (liveScope.current !== scope || signal.aborted) return false
+        const { stageStickerFile } = await import('@/lib/stickers/stickerLibraryRepository')
+        const file = await stageStickerFile(shelfOwner, id, signal)
+        if (liveScope.current !== scope || signal.aborted) return false
+        // Publish the authorized bytes as an ordinary image. Never share the personal library reference.
+        await props.onSendAttachments([file], { toUserIds: delivery.toUserIds, isWhisper: delivery.isWhisper, replyToMessageId: quoteContent?.messageId })
+        if (liveScope.current === scope) resumeDraft()
+        return true
+      }} />
+  </Suspense>
   return <SessionUiTheme theme={theme}>
     <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
       <div {...hintEvents} title={disabledReason} data-chat-composer-host="" data-mobile-group={mobile && isGroupChat || undefined} data-sending={sending} hidden={hidden || takenOver}>
@@ -232,13 +264,20 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
             ? <IconButton shape="pill" size="md" title={t('composer.attach')} aria-label={t('composer.attach')} aria-expanded={attachOpen} disabled={disabled} data-testid="chat-composer-attach-menu"
           data-phone-attachment=""
                 onClick={() => { inputRef.current?.blur(); setAttachOpen((open) => !open) }}><Paperclip /></IconButton>
-            : <ComposerAttachButton glyph={attachGlyph} actions={attachMenu} disabled={disabled} mobile={mobile} onPickFile={() => fileInputRef.current?.click()} />}
+            : <><ComposerAttachButton glyph={attachGlyph} actions={attachMenu} disabled={disabled} mobile={mobile} onPickFile={() => fileInputRef.current?.click()} />
+              <Popover.Root open={expressionsOpen} onOpenChange={open => setExpressionScope(open && expressionsEnabled ? scope : null)}>
+                <Popover.Trigger disabled={!expressionsEnabled} render={<IconButton shape="pill" size="md" title={t('composerExpressions.title')}
+                  aria-label={t('composerExpressions.title')} data-testid="chat-composer-expressions"><Smile /></IconButton>} />
+                {expressionPicker}
+              </Popover.Root></>}
           className={inChatSlot ? sessionComposerDockedWidthClassName : undefined} />
+        {mobile && expressionPicker}
         {draftPreview.panel}
         {mobile && attachOpen && <PhoneAttachPanel onClose={() => setAttachOpen(false)} entries={[
           { id: 'photos', label: t('composer.photos'), icon: <Image />, onSelect: () => photoInputRef.current?.click() },
           { id: 'camera', label: t('composer.camera'), icon: <Camera />, onSelect: () => cameraInputRef.current?.click() },
           { id: 'file', label: t('composer.file'), icon: <Paperclip />, onSelect: () => fileInputRef.current?.click() },
+          { id: 'expressions', label: t('composerExpressions.emoji'), icon: <Smile />, disabled: !expressionsEnabled, onSelect: openExpressions },
         ]}>
           {!hidden && !disabled && <PhoneRecentPhotos key={chatId} selected={new Set(attachments.flatMap(item => item.recentPhotoId ? [item.recentPhotoId] : []))}
             onSelect={(photo, file) => enqueueImages([file], 'photo', photo.id)}

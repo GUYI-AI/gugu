@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next'
-import { Copy, Download, ExternalLink, FolderOpen, GitFork, Globe, MessageSquare, Pencil, Reply, Share, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
+import { Copy, Download, ExternalLink, FolderOpen, GitFork, Image, Globe, MessageSquare, Pencil, Reply, Share, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
 import { confirmDanger } from '../../lib/confirmDanger'
 
 export type MessageActionTarget = {
@@ -26,6 +26,7 @@ export type MessageActionTarget = {
   onStar?: (starred: boolean) => void
   onDelete?: () => void
   onDownload?: () => void
+  onSaveSticker?: () => void
   /** A chat folder's file, opened in its tab: the folder it is in, with it picked. */
   onShowInFolder?: () => void
   /** 提供则有「多选」;不提供则隐藏。 */
@@ -88,6 +89,7 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
   // Opening or saving a file is often why its message menu was opened. Keep both actions visible.
   add('openFile', ExternalLink, target.onOpenFile, needsMessage)
   add('download', Download, target.onDownload, needsMessage, 'chatArea.filePreview.download')
+  add('saveSticker', Image, target.onSaveSticker, needsMessage)
   add('showInFolder', FolderOpen, target.onShowInFolder, {}, 'chatArea.filePreview.showInFolder')
   add('editMessage', Pencil, target.onEditMessage)
   add('forkTask', GitFork, target.onForkSession, more)

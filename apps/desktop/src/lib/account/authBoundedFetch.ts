@@ -110,7 +110,8 @@ async function waitForRecovery(recovery: Promise<string | null>, signals: AbortS
   finally { signal.removeEventListener('abort', onAbort) }
 }
 
-export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch): Promise<Response> {
+export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch,
+  dispatch: 'normal' | 'once' = 'normal'): Promise<Response> {
   const path = requestPath(input)
   if (path.startsWith('/auth/v1/')) {
     const timeout = AbortSignal.timeout(AUTH_NETWORK_TIMEOUT_MS)
@@ -135,11 +136,17 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
       .catch((error: unknown) => {
         throw deadline?.aborted && !sessionBoundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
       })
-  const response = await send(init, boundary)
+  const response = await send(dispatch === 'once' ? { ...init, redirect: 'error' } : init, boundary)
 
   const sent = bearerOf(init?.headers)
   if (!recoverRejectedAccessToken || !sent || !isUserAccessToken(sent) || input instanceof Request) return response
   if (!(await isRejectedTokenResponse(input, response))) return response
+  // A command acknowledgement can be lost after commit. This opt-in path may
+  // renew credentials for later reads, but it never dispatches that body again.
+  if (dispatch === 'once') {
+    if (!boundary.aborted) void recoverRejectedAccessToken(sent).catch(() => {})
+    return response
+  }
   const next = await waitForRecovery(recoverRejectedAccessToken(sent),
     [...(callerSignal ? [callerSignal] : []), boundary, ...(deadline ? [deadline] : [])]).catch((error: unknown) => {
     throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error

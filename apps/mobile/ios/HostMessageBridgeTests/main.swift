@@ -77,6 +77,16 @@ private final class Fixture {
         let cached = try f.invoke(reopened, "message_send", args)
         try require(cached["ok"] as? Bool == true && f.sendIDs.count == 2, "Completed outbox replay wrote again")
         cases.append("lost_ACK_preserves_thread_and_Android_stable_ID_without_automatic_replay")
+        let unsupportedStickers: [[String: Any]] = [["sticker_id": "twemoji14-1:like", "sticker_format": "image"], ["sticker_name": "Saved cat"],
+                                                   ["reuse_sticker_from": "msg:\(f.source)"]]
+        for fields in unsupportedStickers {
+            var requested = args
+            for (key, value) in fields { requested[key] = value }
+            let unsupported = try f.invoke(reopened, "message_send", requested)
+            try require(unsupported["code"] as? String == "unsupported_sticker" && f.sendIDs.count == 2,
+                        "An unsupported sticker must not send its caption as text")
+        }
+        cases.append("unsupported_sticker_caption_is_not_published")
         f.sourceMember = false
         let revoked = try f.invoke(reopened, "message_send", args)
         try require(revoked["code"] as? String == "not_granted" && f.sendIDs.count == 2, "Revoked source membership leaked saved result")

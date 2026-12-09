@@ -1,0 +1,16 @@
+.gg-composer-emoji-glyph {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji, sans-serif;
+}
+
+.gg-sticker-grid-extent {
+  block-size: var(--gugu-sticker-extent);
+}
+
+.gg-sticker-grid-window {
+  inset-block-start: var(--gugu-sticker-window-y);
+}
+
+.gg-sticker-grid-tile {
+  margin: var(--spacing-xs);
+  block-size: calc(var(--gugu-sticker-row) - 2 * var(--spacing-xs));
+}

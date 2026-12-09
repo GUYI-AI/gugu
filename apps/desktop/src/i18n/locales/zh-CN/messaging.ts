@@ -1,6 +1,20 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "composerExpressions": {
+    "findStickers": "搜索表情包",
+    "findEmoji": "搜索表情",
+    "all": "全部",
+    "recent": "最近",
+    "title": "表情与表情包",
+    "emoji": "表情",
+    "stickers": "表情包",
+    "search": "搜索表情或表情包",
+    "empty": "没有匹配结果",
+    "add": "将「{{name}}」加入草稿",
+    "close": "关闭",
+    "loading": "载入中…"
+  },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
   "agent": {
@@ -889,6 +903,7 @@ export default {
     "agentOwnerTag": "{{owner}} 的智能体",
     "agentOwner": "{{owner}} 的智能体",
     "actions": {
+      "saveSticker": "存为表情包",
       "copy": "复制",
       "copyLink": "复制链接",
       "openLink": "在咕咕浏览器中打开",
