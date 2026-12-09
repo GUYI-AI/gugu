@@ -42,7 +42,7 @@ export function ChatDetailsQuickActions({ chatId, isGroup, sourceChatId }: {
       </Popover.Root>
       {isGroup ? <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger render={<DetailsTile icon={<Hash />} label={t('history.tabs.topics')} testId="chat-details-topics" mark={<TopicAttention calls={topicCalls} unread={false} />} />} />
-        <DropdownMenu.Content className={`w-[320px] max-w-[min(320px,var(--available-width))] ${searchableMenuClassName}`} align="end">
+        <DropdownMenu.Content className={searchableMenuClassName} align="end">
           <GroupTopicsRows chatId={chatId} />
         </DropdownMenu.Content>
       </DropdownMenu.Root> : null}

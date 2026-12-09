@@ -129,7 +129,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
           : machine ? `${labelOf(machine)} · ${translate('groupAgent.chooseFolder')}` : translate('groupAgent.chooseFolder')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className={cn("w-60 max-w-[calc(100vw-2rem)]", searchableMenuClassName)} finalFocus={finalFocus}>
+      <DropdownMenu.Content side="top" align="start" className={searchableMenuClassName} finalFocus={finalFocus}>
         {menuShowsSearch(folders.length) && <MenuSearch
           value={search}
           onChange={setSearch}
@@ -137,24 +137,26 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
           empty={Boolean(query) && visible.length === 0}
           noResults={translate('groupAgent.noFoldersMatch')}
         />}
-        {visible.map((folder) => (
-          <MenuItem
-            key={JSON.stringify([folder.deviceId, folder.path])}
-            className="items-start [&>svg]:h-5"
-            icon={<Folder size={14} />}
-            title={folder.path}
-            checked={sameFolder(choice, folder)}
-            disabled={!available(folder)}
-            shortcut={!available(folder) ? translate('session.deviceOffline') : undefined}
-            onClick={() => onPick(folder)}
-          >
-            <span className="block whitespace-normal wrap-anywhere">{folderName(folder.path)}</span>
-            <span className="block whitespace-normal wrap-anywhere text-[length:var(--font-caption)] text-(--em-foreground-muted)">
-              {labelOf(folder.deviceId)}
-              {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
-            </span>
-          </MenuItem>
-        ))}
+        {visible.map((folder) => {
+          const name = folderName(folder.path);
+          const computer = labelOf(folder.deviceId);
+          const subtitle = sameFolder(lastUsed, folder) && lastUsedLabel ? `${computer} · ${lastUsedLabel}` : computer;
+          return (
+            <MenuItem
+              key={JSON.stringify([folder.deviceId, folder.path])}
+              className="items-start [&>svg]:h-5"
+              icon={<Folder size={14} />}
+              title={folder.path}
+              checked={sameFolder(choice, folder)}
+              disabled={!available(folder)}
+              shortcut={!available(folder) ? translate('session.deviceOffline') : undefined}
+              onClick={() => onPick(folder)}
+            >
+              <span className="block truncate" title={name}>{name}</span>
+              <span className="block truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)" title={subtitle}>{subtitle}</span>
+            </MenuItem>
+          );
+        })}
         {/* The folder says its computer, so there is no computer picker beside it: another folder is browsed on the computer
             picked here, and a computer is added here too (owner 12-03, one menu). Pinned under the list: however many
             folders there are, a new one is always one click away. */}

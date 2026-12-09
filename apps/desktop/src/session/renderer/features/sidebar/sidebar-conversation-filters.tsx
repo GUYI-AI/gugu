@@ -60,7 +60,7 @@ function FilterControls() {
             </Button>
           }
         />
-        <DropdownMenu.Content align="start" sideOffset={3} aria-label={label} className="min-w-40">
+        <DropdownMenu.Content align="start" sideOffset={3} aria-label={label}>
           {groups.map((group, index) => (
             <Fragment key={group.label}>
               {index > 0 && <DropdownMenuSeparator />}

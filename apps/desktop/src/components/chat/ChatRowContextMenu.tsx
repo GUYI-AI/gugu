@@ -90,7 +90,7 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
       data-testid={`conversation-row-${item.id}`}
       onClick={() => { menu.onClose(); onAction(item.id) }}>{menuTableLabel(item.label)}</MenuItem>
   }
-  return <Menu {...menu} minWidth={200}>
+  return <Menu {...menu}>
     {items.filter(item => !item.fold && !item.danger).map(row)}
     {items.some(item => item.fold) ? <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="conversation-row-more">{items.filter(item => item.fold).map(row)}</MenuFold> : null}
     {items.some(item => item.danger) && <MenuSeparator />}

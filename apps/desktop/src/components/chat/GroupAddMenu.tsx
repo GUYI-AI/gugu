@@ -33,7 +33,7 @@ export function GroupAddMenu({ chatId, canAddMembers, onNewAgent = () => newAgen
     <DropdownMenu.Root modal={false}>
       <AddTrigger render={(trigger) => <DropdownMenu.Trigger render={trigger} />} size={size} className={className} labeled={labeled} />
       {/* The menu closing ❌ hands focus back to the 「+」: the picker it opened has taken it (and Escape with it). */}
-      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} className="min-w-40" finalFocus={false}>
+      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} finalFocus={false}>
         {canAddMembers ? <MenuItem icon={<UserPlus size={16} />} data-testid="group-add-members" onClick={() => openGroupMemberPicker(chatId)}>{t('group.memberList.addMembers')}</MenuItem> : null}
         {canNewAgent ? <MenuItem icon={<SquarePen size={16} />} data-testid="group-add-new-agent" onClick={onNewAgent}>{t('group.memberList.newAgent')}</MenuItem> : null}
       </DropdownMenu.Content>
