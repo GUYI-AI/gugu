@@ -9,8 +9,9 @@
 //   行里点名而缓存里没有的(人)再走同一套族读 ⇒ ≤2 波。
 // - **增量**(`advance`)= journal 命名哪个实体就只读那个实体 ⇒ ≤2 波实体读(I5)。
 //   预览里有块引用时,另读一次引用说明(有上界,走看的人自己的 RLS),发数与波数照记进同一本账。
-// 会话列表的云端取数只有这一条路(I7):从前冷启另走 `chatListLoader` 的 8 波串行链,
-// 那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
+// 渲染层会话列表的云端取数只有这一条路(I7):恢复布局点名的会话也是按 id 走 `applyChannel` 的 reread
+// (@@@restored-layout)。从前冷启另走 `chatListLoader` 的 8 波串行链,那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
+// 主进程的 app-given.ts 另读一次 my_list + list_rosters(App 的 given 名单,无渲染层可借),不在这个属主之内。
 
 import { readerSignal } from '../readLedger'
 import { readCallPreview } from '../listCallPreview'
@@ -19,7 +20,6 @@ import type { ChatItem, ChatMessagePosition, GroupMemberRole, NotificationLevel 
 import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import {
   assemble,
-  batchFamilyKeys,
   compareListRows,
   reassemble,
   touchedChats,
@@ -143,7 +143,7 @@ export type ChatProjection = {
   readWhole: (cursor: string, signal: AbortSignal, again: boolean) => Promise<{ rows: ChatItem[]; revision: string }>
   /** 接到 revision 派发上:认领哪些 event、payload 怎么变成键、批怎么合成,全在本域(I7)。 */
   attach: (attachment: ChatProjectionAttachment) => () => void
-  /** Once per owner lifetime: authoritative facts for ids named by the restored layout; failures are not retried. */
+  /** The rows a restored layout names and the list holds none for, read by id through `applyChannel` (@@@restored-layout). */
   readRestoredLayoutMemberships: (chatIds: readonly string[], cursor: string, signal: AbortSignal) => Promise<ChatItem[] | null>
   current: () => ChatItem[]
   /** 已投影出的身份 —— 交给 applyFetchedChatList,与行**一起**登记(#4314)。 */
@@ -347,7 +347,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     heads.set(groupId, headSeq)
     return known !== undefined
   }
-  const restoredMembershipReads = new Set<string>()
   const ledger: ChatProjectionLedgerEntry[] = []
   // 调度:`open` = 已折进、还没开跑的那一批(开跑即关批);`inflight` = 在跑/已排队那次的结果;
   // `tail` 把推进串行化(并发推进会让同一个键被两发,违 I2)且永不 reject —— 它只承载次序。
@@ -971,47 +970,12 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     },
 
     readRestoredLayoutMemberships(chatIds, cursor, signal) {
-      assertRevision(cursor, 'restored layout cursor')
-      const candidates = [...new Set(chatIds)].filter(id => !restoredMembershipReads.has(id))
-      for (const id of candidates) restoredMembershipReads.add(id)
-      if (candidates.length === 0) return Promise.resolve(null)
-      // Share the owner's serialization and family reader, but not the journal's dirty/retry queue.
-      const read = async (): Promise<ChatItem[] | null> => {
-        signal.throwIfAborted()
-        const ids = candidates.map(id => membershipId(id, viewerId)).filter(id => !cache.has(entityKey('membership', id)))
-        // The conversation row too: one archived while this app was closed (a closed topic) is gone for everyone.
-        const chatIds = candidates.filter(id => !cache.has(entityKey('chat', id)))
-        if (ids.length === 0 && chatIds.length === 0) return null
-        const batches = batchFamilyKeys('membership', ids), chatBatches = batchFamilyKeys('chat', chatIds), startedAt = Date.now()
-        const facts = { trigger: ['restored-layout'], revisions: [cursor, cursor] as [string, string], keysDirty: ids.length + chatIds.length,
-          requestsByFamily: { membership: batches.length, chat: chatBatches.length }, requests: batches.length + chatBatches.length, waves: 1 }
-        try {
-          const [reads, chatReads] = await Promise.all([
-            Promise.all(batches.map(batch => readers.membership(batch, signal, () => {}, () => {}))),
-            Promise.all(chatBatches.map(batch => readers.chat(batch, signal, () => {}, () => {}))),
-          ])
-          signal.throwIfAborted()
-          const cells = [...batches.flatMap((batch, index) => batch.map(id => {
-            const value = (reads[index]!.get(id) ?? null) as Cell['value']
-            const observed = (value as MembershipValue | null)?.personal_state_observed_revision
-            if (observed) assertRevision(observed, 'restored membership observation')
-            return [entityKey('membership', id), { value, stamp: observed && compareStamp(observed, cursor) > 0 ? observed : cursor }] as const
-          })), ...chatBatches.flatMap((batch, index) => batch.map(id =>
-            [entityKey('chat', id), { value: (chatReads[index]!.get(id) ?? null) as Cell['value'], stamp: cursor }] as const))]
-          merge(cells)
-          // These reads only settle removal authority; a live row's other cells may still be unread.
-          for (const [key] of cells) unpublished.delete(key)
-          setRows(rows.filter(row => !owner.isConversationDeleted(row.id) && !owner.isMembershipRevoked(row.id) && !owner.isConversationArchived(row.id)))
-          record({ ...facts, ms: Date.now() - startedAt, ok: true })
-          return rows
-        } catch (error) {
-          record({ ...facts, ms: Date.now() - startedAt, ok: false, error: String(error), ...(signal.aborted ? { aborted: true } : {}) })
-          throw error
-        }
-      }
-      const pending = tail.then(read, read)
-      tail = pending.then(() => {}, () => {})
-      return pending
+      // @@@restored-layout — an id the restored layout names and the list holds no row for is read as any row is
+      // (`reread`, the one path, I7): its row, its conversation and my seat in one read; not listed ⇒ my seat is gone.
+      // A row read once (listed or a tombstone) holds a cell, so a later check reads nothing for it.
+      const unread = [...new Set(chatIds)].filter(id => !cache.has(entityKey('line', id)))
+      if (unread.length === 0) return Promise.resolve(null)
+      return owner.applyChannel([{ kind: 'reread', chat_ids: unread }], cursor, signal)
     },
 
     current: () => rows,
@@ -1151,7 +1115,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       forgetArchivedGroups()
       heads.clear()
       topicListsBehind.clear()
-      restoredMembershipReads.clear()
       cache = new Map()
       rosters.clear()
       rosterCells.clear()

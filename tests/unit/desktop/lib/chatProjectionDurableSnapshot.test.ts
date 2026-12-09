@@ -207,13 +207,14 @@ describe('warm start adopts the stored list', () => {
     rowsByKey.set('rpc:my_list', kind === 'archived'
       ? lines.map(line => line.chat.id === 'g-1' ? { ...line, chat: { ...line.chat, status: 'archived' } } : line)
       : lines.filter(line => line.chat.id !== 'g-1'))
-    if (kind === 'archived') rowsByKey.set('chats', (rowsByKey.get('chats') as Array<Record<string, unknown>>).map(row => row.id === 'g-1' ? { ...row, status: 'archived' } : row))
     await projection.readRestoredLayoutMemberships(['g-1', 'g-1'], '10', signal())
     expect(projection.isMembershipRevoked('g-1')).toBe(kind !== 'archived')
     expect(projection.isConversationArchived('g-1')).toBe(kind === 'archived')
-    expect(calls.map(call => [call.key, call.ids])).toEqual([['rpc:my_list', ['g-1']], ['chats', ['g-1']]])
+    // @@@restored-layout: the id is read as any row is (reread): its row with my seat and the conversation, and the
+    // group's roster beside it; the conversation table is not read (the row carries its status).
+    expect(calls.map(call => [call.key, call.ids])).toEqual([['rpc:my_list', ['g-1']], ['rpc:list_rosters', ['g-1']]])
     await projection.readRestoredLayoutMemberships(['g-1'], '10', signal())
-    expect(calls).toHaveLength(2)
+    expect(calls, 'a row read once holds a cell: nothing is read again').toHaveLength(2)
   })
 
   it('a failed restored-id read retains the unknown block and is not retried on publication or unrelated journal work', async () => {
