@@ -64,14 +64,14 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
     getMessageById: vi.fn(async () => null),
     fetchMessageOverlays: vi.fn(async () => new Map()),
     getOtherMembersReadSeqs: vi.fn(async () => ({})),
-    archiveChat: vi.fn(async () => {}),
+    archiveChat: vi.fn(async () => '1'),
     deleteMessage: vi.fn(async () => {}),
     toggleReaction: vi.fn(async () => {}),
     createGroupChat: vi.fn(async () => { throw new Error('noop') }),
     _callCountsBySource: {} as Record<string, number>,
   },
 }))
-vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: { archiveTopic: vi.fn(async () => {}) } }))
+vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: { archiveTopic: vi.fn(async () => '1') } }))
 // open_chat stands on the same network gate and the same rows as the page reads: it answers the conversation's rows
 // (the stored tail through the latest one) and lands them in the store as the real reader does.
 vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
@@ -218,7 +218,7 @@ describe('打开会话的第一帧', () => {
     shell.visibleChat = null
     shell.foreground = new EventTarget()
     coordinatorFactory.mockClear()
-    vi.mocked(topicService.archiveTopic).mockReset().mockResolvedValue(undefined)
+    vi.mocked(topicService.archiveTopic).mockReset().mockResolvedValue('1')
     vi.mocked(chatService.archiveChat).mockClear()
     network = deferred<void>()
     vi.mocked(chatService.getMessages).mockClear().mockImplementation(async (id) => { await network.promise; return messagesByChat[id] ?? [] })
@@ -404,6 +404,8 @@ describe('打开会话的第一帧', () => {
       await act(async () => { await listActions.deleteChat('chatA', true) })
       expect(chatService.archiveChat).toHaveBeenCalledWith('chatA')
       expect(topicService.archiveTopic).not.toHaveBeenCalled()
+      // The answer's list version is the row's tombstone now, as the `list archived` it stands for (@@@list-v).
+      expect(projectionStub.applied).toEqual([{ kind: 'gone', chat_id: 'chatA', archived: true, seat: 'kept', list_v: '1' }])
     } finally { harness.cleanup() }
   })
 

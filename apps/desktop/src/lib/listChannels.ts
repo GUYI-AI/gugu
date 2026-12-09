@@ -5,11 +5,13 @@
  *
  * What each event means for a line:
  * - head channel `head`: a public message in the group or one of its topics (`topic_id`): news, with the preview,
- *   as of its `head_seq`. `row`: re-read that line. Both first check the group's head_seq for a gap.
+ *   as of its `head_seq`. `row`: that line's shared half as of its `head_seq` (`line`), or, with none, re-read that
+ *   line. Both first check the group's head_seq for a gap.
  * - `user:` `call`: a message calling me, with the preview (a direct conversation takes it; a group's comes from its
  *   head). Every call is also news (listRowAttention). `head` (no head_seq): a direct conversation's new message that does not call me. `sent`: my agent's message
  *   for me; a whisper I sent changes no list row. `self`: my seat from any device (read, pin, mute, activity). `list`, `row`:
- *   re-read that line.
+ *   my whole row (`row`), or, with none, re-read that line or drop it. `self`, `list` and `row` are as of my seat's
+ *   `list_v` (@@@list-v).
  * The channels carry changes only. What the rows are now comes from reading my whole list (chatProjection
  * @@@back-read), not from each channel when it stands.
  */
@@ -31,22 +33,27 @@ export type LineEvent =
   /** My agent's message for me (not a whisper). A group's head channel carries it too; a direct conversation only this. */
   | { kind: 'sent'; chat_id: string; seq: number; message_id: string; preview: Preview | null }
   /** My read position in this conversation. */
-  | { kind: 'read'; chat_id: string; last_read_seq: number; version: number }
+  | { kind: 'read'; chat_id: string; last_read_seq: number; version: number; list_v: string }
   /**
    * My seat changed (from any of my devices): pin or mute at the seat's `settings_version` (a read moves only its
    * `version`); my activity in a native conversation at its own revision.
    */
-  | { kind: 'seat'; chat_id: string; settings_version?: number; is_pinned?: boolean; notification_level?: string
+  | { kind: 'seat'; chat_id: string; list_v: string; settings_version?: number; is_pinned?: boolean; notification_level?: string
     activity?: { at: string | null; revision: string } }
+  /** My whole list row as my_list gives it, with its people: written as a read of it would be, nothing read. */
+  | { kind: 'row'; chat_id: string; list_v: string; row: Record<string, unknown>; people: readonly unknown[] }
+  /** A group's or topic's shared half as of `head_seq`: written into a line I hold, keeping what is mine (§1). */
+  | { kind: 'line'; chat_id: string; head_seq: number; line: Record<string, unknown>; topic_of?: string }
   /** An event numbered `head_seq` on this group's head channel; one past the last seen re-reads the group's lines. */
   | { kind: 'head_gap'; group_id: string; head_seq: number }
   /**
    * Re-read these lines; `seq`: what changed is that one message (deleted or recalled), so a row past it may skip.
    * `refused`: an event about them was outside the contract (@@@refused-event): their rosters, if held, are read too.
+   * `list_v`: my channel's, about one conversation.
    */
-  | { kind: 'reread'; chat_ids: readonly string[]; seq?: number; topic_of?: string; refused?: true }
+  | { kind: 'reread'; chat_ids: readonly string[]; seq?: number; topic_of?: string; refused?: true; list_v?: string }
   /** This conversation left my list (@@@list-kinds): drop its row, and my seat when `seat` is gone; nothing to read. */
-  | { kind: 'gone'; chat_id: string; archived: boolean; seat: 'gone' | 'kept' }
+  | { kind: 'gone'; chat_id: string; archived: boolean; seat: 'gone' | 'kept'; list_v: string }
   /** A group's roster changed (to version `v`): read it again. */
   | { kind: 'roster'; chat_id: string; v: number }
 
@@ -72,6 +79,26 @@ function count(raw: Record<string, unknown>, field: string, what: string): numbe
   const value = raw[field]
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`${what} requires a numeric ${field}`)
   return value
+}
+/** My seat's version (@@@list-v): a decimal string, compared as a big integer. My channel's events, my_list's rows and the
+ * calls that take a conversation out of my list (archive, leave) carry it. */
+export function listVersion(raw: Record<string, unknown>, what: string): string {
+  const value = raw.list_v
+  if (typeof value !== 'string' || !/^(0|[1-9]\d*)$/.test(value)) throw new Error(`${what} requires list_v`)
+  return value
+}
+/**
+ * The value a `row` or `list joined` carries (§2, §3): my whole row, or `read: true` (left out: read the line). `row`
+ * with neither: my_list has no row for it now.
+ */
+function carriedRow(raw: Record<string, unknown>, chatId: string, listV: string, what: string): LineEvent | 'read' | null {
+  if (raw.row === undefined) return raw.read === true ? 'read' : null
+  if (raw.read !== undefined) throw new Error(`${what} carries both a row and read`)
+  const row = record(raw.row, `${what} row`)
+  if (row.id !== chatId) throw new Error(`${what} row names another conversation`)
+  if (listVersion(row, `${what} row`) !== listV) throw new Error(`${what} row is at another list_v`)
+  if (raw.people !== undefined && !Array.isArray(raw.people)) throw new Error(`${what} people is malformed`)
+  return { kind: 'row', chat_id: chatId, list_v: listV, row, people: (raw.people as unknown[] | undefined) ?? [] }
 }
 
 /** A head's `calls`: whom the message calls — `*` for everyone, or user ids; always present. */
@@ -135,7 +162,14 @@ export function readHeadChannelEvent(groupId: string, event: string, payload: un
   const chatId = typeof raw.topic_id === 'string' && raw.topic_id ? raw.topic_id : groupId
   const gap: LineEvent = { kind: 'head_gap', group_id: groupId, head_seq: headSeq }
   const topicOf = chatId !== groupId ? { topic_of: groupId } : {}
-  if (event === 'row') return [gap, { kind: 'reread', chat_ids: [chatId], ...(raw.seq === undefined ? {} : { seq: count(raw, 'seq', what) }), ...topicOf }]
+  if (event === 'row') {
+    if (raw.line === undefined) return [gap, { kind: 'reread', chat_ids: [chatId], ...(raw.seq === undefined ? {} : { seq: count(raw, 'seq', what) }), ...topicOf }]
+    // A deleted or recalled message carries no value; a value left out says read (§1).
+    if (raw.seq !== undefined || raw.read !== undefined) throw new Error(`${what} carries a line with seq or read`)
+    const line = record(raw.line, `${what} line`)
+    if (line.id !== chatId) throw new Error(`${what} line names another conversation`)
+    return [gap, { kind: 'line', chat_id: chatId, head_seq: headSeq, line, ...topicOf }]
+  }
   if (event !== 'head') throw new Error(`unknown head channel event: ${event}`)
   return [gap, {
     kind: 'news', chat_id: chatId, order: headSeq, seq: count(raw, 'seq', what), message_id: text(raw, 'message_id', what),
@@ -170,31 +204,44 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
       // My agent's message for me: the row comes on the conversation's channel, my agent's name only here.
       return [{ kind: 'sent', chat_id: chatId, seq: count(raw, 'seq', what), message_id: text(raw, 'message_id', what),
         preview: record(raw.preview, `${what} preview`) }]
-    case 'self':
-      if (raw.kind === 'read') return [{ kind: 'read', chat_id: chatId, last_read_seq: count(raw, 'value', what), version: count(raw, 'version', what) }]
+    case 'self': {
+      const listV = listVersion(raw, what)
+      if (raw.kind === 'read') return [{ kind: 'read', chat_id: chatId, last_read_seq: count(raw, 'value', what), version: count(raw, 'version', what), list_v: listV }]
       if (raw.kind === 'pin') {
         if (typeof raw.value !== 'boolean') throw new Error(`${what} pin requires a boolean value`)
-        return [{ kind: 'seat', chat_id: chatId, settings_version: count(raw, 'settings_version', what), is_pinned: raw.value }]
+        return [{ kind: 'seat', chat_id: chatId, list_v: listV, settings_version: count(raw, 'settings_version', what), is_pinned: raw.value }]
       }
-      if (raw.kind === 'mute') return [{ kind: 'seat', chat_id: chatId, settings_version: count(raw, 'settings_version', what), notification_level: text(raw, 'value', what) }]
+      if (raw.kind === 'mute') return [{ kind: 'seat', chat_id: chatId, list_v: listV, settings_version: count(raw, 'settings_version', what), notification_level: text(raw, 'value', what) }]
       if (raw.kind === 'activity') {
         if (raw.value !== null && typeof raw.value !== 'string') throw new Error(`${what} activity requires a time or null`)
         const revision = typeof raw.version === 'number' && Number.isSafeInteger(raw.version) ? String(raw.version)
           : typeof raw.version === 'string' && /^(0|[1-9]\d*)$/.test(raw.version) ? raw.version : null
         if (revision === null) throw new Error(`${what} activity requires its revision`)
-        return [{ kind: 'seat', chat_id: chatId, activity: { at: raw.value, revision } }]
+        return [{ kind: 'seat', chat_id: chatId, list_v: listV, activity: { at: raw.value, revision } }]
       }
       throw new Error(`${what} has an unknown kind: ${String(raw.kind)}`)
+    }
     case 'list': {
-      // joined: the row is new to me, read it (@@@two-reads-new-group); the others say it left my list (@@@list-kinds).
+      // joined: the row is new to me, its value or read (@@@two-reads-new-group); the others say it left my list
+      // (@@@list-kinds).
       const kind = text(raw, 'kind', what)
-      if (kind === 'joined') return [{ kind: 'reread', chat_ids: [chatId] }]
+      const listV = listVersion(raw, what)
+      if (kind === 'joined') {
+        const carried = carriedRow(raw, chatId, listV, what)
+        if (carried === null) throw new Error(`${what} joined carries neither a row nor read`)
+        return [carried === 'read' ? { kind: 'reread', chat_ids: [chatId], list_v: listV } : carried]
+      }
       const leaves = Object.hasOwn(LEAVES_MY_LIST, kind) ? LEAVES_MY_LIST[kind] : undefined
       if (!leaves) throw new Error(`${what} has an unknown kind: ${kind}`)
-      return [{ kind: 'gone', chat_id: chatId, ...leaves }]
+      return [{ kind: 'gone', chat_id: chatId, ...leaves, list_v: listV }]
     }
-    case 'row':
-      return [{ kind: 'reread', chat_ids: [chatId], ...(raw.seq === undefined ? {} : { seq: count(raw, 'seq', what) }) }]
+    case 'row': {
+      // R5–R7: my whole row; none and no read: my_list lists it no more, as a read finding nothing (my seat with it).
+      const listV = listVersion(raw, what)
+      const carried = carriedRow(raw, chatId, listV, what)
+      if (carried === null) return [{ kind: 'gone', chat_id: chatId, archived: false, seat: 'gone', list_v: listV }]
+      return [carried === 'read' ? { kind: 'reread', chat_ids: [chatId], list_v: listV, ...(raw.seq === undefined ? {} : { seq: count(raw, 'seq', what) }) } : carried]
+    }
     default:
       throw new Error(`unknown user channel event: ${event}`)
   }

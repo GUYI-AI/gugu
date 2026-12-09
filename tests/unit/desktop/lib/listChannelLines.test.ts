@@ -61,6 +61,8 @@ const { _resetConnectionOwnerForTesting, noteChannel, noteForeground, noteJoinin
 const { subscribeMessageArrivals } = await import('../../../../apps/desktop/src/lib/messageArrivals')
 const { onRosterCells, rosterCell, subscribeRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
 const { announceRoomChange } = await import('../../../../apps/desktop/src/lib/roomChanges')
+const { subscribeTopicLineChanges } = await import('../../../../apps/desktop/src/lib/topicLineChanges')
+const { readArchivedGroups } = await import('../../../../apps/desktop/src/lib/archivedGroupsRead')
 
 const ME = 'u-me'
 const PEER = 'u-peer'
@@ -112,8 +114,8 @@ describe('the message store hears my seat from the cells', () => {
   it('a conversation I left says no seat; one archived says nothing about my seat', async () => {
     const projection = await started()
     stored.writes.length = 0
-    await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: true, seat: 'kept' }], '5', signal())
-    await projection.applyChannel([{ kind: 'gone', chat_id: 'd-1', archived: false, seat: 'gone' }], '5', signal())
+    await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: true, seat: 'kept', list_v: '1' }], '5', signal())
+    await projection.applyChannel([{ kind: 'gone', chat_id: 'd-1', archived: false, seat: 'gone', list_v: '1' }], '5', signal())
     expect(seats('g-1')).toEqual([])
     expect(seats('d-1')).toEqual([false])
   })
@@ -136,25 +138,26 @@ describe('channel payloads → list-line events', () => {
   })
   it('my channel: a whisper I sent and a pin change no line; read, list and row do', () => {
     expect(readUserChannelEvent('sent', { chat_id: 'd-1', ev: 3, row: { id: 'm', seq: 3, is_whisper: true } }, ME)).toEqual([])
-    // Pin and mute are as of the seat's settings version (its read version rides along, unchanged).
-    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2, settings_version: 4 }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', settings_version: 4, is_pinned: true }])
-    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'mute', value: 'none', version: 2, settings_version: 5 }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', settings_version: 5, notification_level: 'none' }])
-    expect(() => readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2 }, ME)).toThrow('settings_version')
-    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'read', value: 7, version: 2 }, ME)).toEqual([{ kind: 'read', chat_id: 'd-1', last_read_seq: 7, version: 2 }])
-    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['g-2'] }])
+    // Pin and mute carry the seat's settings version (its read version rides along, unchanged); every `self` its list_v.
+    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2, settings_version: 4, list_v: '7' }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', list_v: '7', settings_version: 4, is_pinned: true }])
+    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'mute', value: 'none', version: 2, settings_version: 5, list_v: '8' }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', list_v: '8', settings_version: 5, notification_level: 'none' }])
+    expect(() => readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2, list_v: '7' }, ME)).toThrow('settings_version')
+    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'read', value: 7, version: 2, list_v: '9' }, ME)).toEqual([{ kind: 'read', chat_id: 'd-1', last_read_seq: 7, version: 2, list_v: '9' }])
+    // joined with its value left out (the size rule, the per-commit cap): read it.
+    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined', list_v: '3', read: true }, ME)).toEqual([{ kind: 'reread', chat_ids: ['g-2'], list_v: '3' }])
     // @@@list-kinds: the row left my list, nothing to read; left and removed take my seat with it, the others keep it.
-    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'left' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: false, seat: 'gone' }])
-    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'removed' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: false, seat: 'gone' }])
-    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'archived' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: true, seat: 'kept' }])
-    expect(readUserChannelEvent('list', { chat_id: 'd-2', kind: 'closed' }, ME)).toEqual([{ kind: 'gone', chat_id: 'd-2', archived: false, seat: 'kept' }])
-    expect(readUserChannelEvent('list', { chat_id: 'd-2', kind: 'offline' }, ME)).toEqual([{ kind: 'gone', chat_id: 'd-2', archived: false, seat: 'kept' }])
-    expect(() => readUserChannelEvent('list', { chat_id: 'g-2', kind: 'vanished' }, ME)).toThrow('unknown kind')
-    expect(() => readUserChannelEvent('list', { chat_id: 'g-2', kind: 'toString' }, ME)).toThrow('unknown kind')
-    expect(readUserChannelEvent('row', { chat_id: 'd-1' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'] }])
+    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'left', list_v: '4' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: false, seat: 'gone', list_v: '4' }])
+    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'removed', list_v: '4' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: false, seat: 'gone', list_v: '4' }])
+    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'archived', list_v: '4' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: true, seat: 'kept', list_v: '4' }])
+    expect(readUserChannelEvent('list', { chat_id: 'd-2', kind: 'closed', list_v: '4' }, ME)).toEqual([{ kind: 'gone', chat_id: 'd-2', archived: false, seat: 'kept', list_v: '4' }])
+    expect(readUserChannelEvent('list', { chat_id: 'd-2', kind: 'offline', list_v: '4' }, ME)).toEqual([{ kind: 'gone', chat_id: 'd-2', archived: false, seat: 'kept', list_v: '4' }])
+    expect(() => readUserChannelEvent('list', { chat_id: 'g-2', kind: 'vanished', list_v: '4' }, ME)).toThrow('unknown kind')
+    expect(() => readUserChannelEvent('list', { chat_id: 'g-2', kind: 'toString', list_v: '4' }, ME)).toThrow('unknown kind')
+    expect(readUserChannelEvent('row', { chat_id: 'd-1', list_v: '5', read: true }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'], list_v: '5' }])
     // aa5b596 channel samples, step 20: activity carries its revision.
-    expect(readUserChannelEvent('self', { chat_id: 'n-1', kind: 'activity', value: '2026-11-29T10:30:00Z', version: 41 }, ME))
-      .toEqual([{ kind: 'seat', chat_id: 'n-1', activity: { at: '2026-11-29T10:30:00Z', revision: '41' } }])
-    expect(() => readUserChannelEvent('self', { chat_id: 'n-1', kind: 'activity', value: '2026-11-29T10:30:00Z', version: null }, ME)).toThrow('revision')
+    expect(readUserChannelEvent('self', { chat_id: 'n-1', kind: 'activity', value: '2026-11-29T10:30:00Z', version: 41, list_v: '6' }, ME))
+      .toEqual([{ kind: 'seat', chat_id: 'n-1', list_v: '6', activity: { at: '2026-11-29T10:30:00Z', revision: '41' } }])
+    expect(() => readUserChannelEvent('self', { chat_id: 'n-1', kind: 'activity', value: '2026-11-29T10:30:00Z', version: null, list_v: '6' }, ME)).toThrow('revision')
     // Sample step 18: my agent's message carries only its layer; my own whisper's copy carries its row.
     expect(readUserChannelEvent('sent', { seq: 4, chat_id: 'd-1', preview: { content_type: 'text', preview: 'sent by my agent' },
       message_id: 'm-4', agent_sender: { id: null, name: 'Sample Agent' } }, ME))
@@ -273,12 +276,12 @@ describe('list lines from channel events', () => {
   it('a read: to the tail clears the row in place; short of it, one my_list for that row', async () => {
     const projection = await started()
     await projection.applyChannel([news('g-1', 5, 2, 'a'), news('g-1', 6, 3, 'b')], '5', signal())
-    let rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3, version: 9 }], '5', signal())
+    let rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3, version: 9, list_v: '1' }], '5', signal())
     expect(row(rows, 'g-1')).toMatchObject({ first_unread: null, calls: 0, first_call: null })
     expect(calls).toEqual([])
     await projection.applyChannel([news('d-1', 2, 2, 'x'), news('d-1', 3, 3, 'y')], '5', signal())
-    rowsByKey.set('rpc:my_list', [listRow('d-1', 3, null, { first_unread: { message_id: 'd-1-m3', seq: 3 } })])
-    rows = await projection.applyChannel([{ kind: 'read', chat_id: 'd-1', last_read_seq: 2, version: 9 }], '5', signal())
+    rowsByKey.set('rpc:my_list', [listRow('d-1', 3, null, { membership: { ...seat('d-1', ME), list_v: '1' }, first_unread: { message_id: 'd-1-m3', seq: 3 } })])
+    rows = await projection.applyChannel([{ kind: 'read', chat_id: 'd-1', last_read_seq: 2, version: 9, list_v: '1' }], '5', signal())
     expect(lineReads()).toEqual([['d-1']])
     expect(row(rows, 'd-1')).toMatchObject({ first_unread: { message_id: 'd-1-m3', seq: 3 } })
   })
@@ -286,7 +289,7 @@ describe('list lines from channel events', () => {
   it('my read moves my seat: the next message from someone else is unread again, over the store\'s own read of the row', async () => {
     const projection = await started()
     await projection.applyChannel([news('g-1', 5, 2, 'a'), news('g-1', 6, 3, 'b')], '5', signal())
-    let rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3, version: 9 }], '5', signal())
+    let rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3, version: 9, list_v: '1' }], '5', signal())
     expect(row(rows, 'g-1')).toMatchObject({ last_read_seq: 3, read_state_version: 9, first_unread: null })
     // The store read the row to 3 itself (its optimistic tuple, one version past the seat it read).
     const local = { ...row(rows, 'g-1')!, read_state_version: 10 }
@@ -301,7 +304,7 @@ describe('list lines from channel events', () => {
     rowsByKey.set('rpc:my_list', [listRow('g-1', 5, 4, { preview: preview('g-1', 3, 'last I can see'),
       first_unread: { message_id: 'g-1-m3', seq: 3 }, calls: 1 }), listRow('t-1', 1, 4), listRow('d-1', 1, null)])
     const projection = await started()
-    const rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3, version: 9 }], '5', signal())
+    const rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3, version: 9, list_v: '1' }], '5', signal())
     expect(row(rows, 'g-1')).toMatchObject({ first_unread: null, calls: 0, first_call: null })
     expect(calls).toEqual([])
   })
@@ -351,7 +354,7 @@ describe('list lines from channel events', () => {
   it('a conversation that left my list on my channel is dropped as it says, with no read', async () => {
     const projection = await started()
     calls.length = 0
-    const rows = await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: false, seat: 'gone' }], '5', signal())
+    const rows = await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: false, seat: 'gone', list_v: '1' }], '5', signal())
     expect(rows!.some(chat => chat.id === 'g-1')).toBe(false)
     expect(calls).toEqual([])
   })
@@ -359,7 +362,7 @@ describe('list lines from channel events', () => {
   it('I delete a conversation from my list on another device: `closed` takes its row off this list, my seat and its messages stay', async () => {
     const projection = await started()
     calls.length = 0
-    const rows = await projection.applyChannel(readUserChannelEvent('list', { chat_id: 'd-1', kind: 'closed' }, ME), '5', signal())
+    const rows = await projection.applyChannel(readUserChannelEvent('list', { chat_id: 'd-1', kind: 'closed', list_v: '1' }, ME), '5', signal())
     expect(rows!.some(chat => chat.id === 'd-1')).toBe(false)
     expect(projection.isMembershipRevoked('d-1')).toBe(false)
     expect(calls).toEqual([])
@@ -462,20 +465,20 @@ describe('list lines from channel events', () => {
     expect(entry.waves).toBeLessThanOrEqual(2)
   })
 
-  it('pin and mute from another device land in my seat with no request; an older version does not undo them', async () => {
+  it('pin and mute from another device land in my seat with no request; an older list version does not undo them', async () => {
     const projection = await started()
-    const rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', settings_version: 2, is_pinned: true }, { kind: 'seat', chat_id: 'g-1', settings_version: 3, notification_level: 'none' }], '5', signal())
+    const rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', list_v: '1', settings_version: 2, is_pinned: true }, { kind: 'seat', chat_id: 'g-1', list_v: '2', settings_version: 3, notification_level: 'none' }], '5', signal())
     expect(row(rows, 'g-1')).toMatchObject({ is_pinned: true, notification_level: 'none', is_muted: true })
-    expect(await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', settings_version: 2, is_pinned: false }], '5', signal())).toBeNull()
+    expect(await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', list_v: '1', settings_version: 2, is_pinned: false }], '5', signal())).toBeNull()
     expect(row(projection.current(), 'g-1')).toMatchObject({ is_pinned: true })
     expect(calls).toEqual([])
   })
 
   it('my activity from another device lands in my seat with no request; an older activity does not undo a newer one', async () => {
     const projection = await started()
-    const rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', activity: { at: '2026-11-29T10:05:00Z', revision: '41' } }], '5', signal())
+    const rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', list_v: '2', activity: { at: '2026-11-29T10:05:00Z', revision: '41' } }], '5', signal())
     expect(row(rows, 'd-1')).toMatchObject({ native_personal_activity_at: '2026-11-29T10:05:00Z' })
-    await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', activity: { at: '2026-11-29T09:00:00Z', revision: '40' } }], '5', signal())
+    await projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', list_v: '1', activity: { at: '2026-11-29T09:00:00Z', revision: '40' } }], '5', signal())
     expect(row(projection.current(), 'd-1')).toMatchObject({ native_personal_activity_at: '2026-11-29T10:05:00Z' })
     expect(calls).toEqual([])
   })
@@ -490,8 +493,13 @@ describe('list lines from channel events', () => {
       listRow('d-1', latest, null, { membership: seat('d-1', ME, 3) })])
     rowsByKey.set('active_members', [seat('g-1', ME), seat('t-1', ME), seat('d-1', ME, 3), seat('d-1', PEER)])
     const projection = await started()
-    expect(readUserChannelEvent('row', { chat_id: 'd-1', seq: deleted }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'], seq: deleted }])
-    await projection.applyChannel(readUserChannelEvent('row', { chat_id: 'd-1', seq: deleted }, ME), '5', signal())
+    // The deletion moved my seat's list version: the server's row is at it now.
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 1, 4), listRow('t-1', 1, 4),
+      listRow('d-1', latest, null, { membership: { ...seat('d-1', ME, 3), list_v: '1' } })])
+    // R5 with its row left out (read: true): the seq rule decides whether to read, as before the row carried values.
+    const payload = { chat_id: 'd-1', seq: deleted, list_v: '1', read: true }
+    expect(readUserChannelEvent('row', payload, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'], list_v: '1', seq: deleted }])
+    await projection.applyChannel(readUserChannelEvent('row', payload, ME), '5', signal())
     expect(lineReads()).toEqual(reads)
   })
 
@@ -523,6 +531,177 @@ describe('list lines from channel events', () => {
 })
 
 // @@@message-arrivals
+// @@@list-v — contract v3: my channel's `row` and `list joined` carry my whole row, a group's head `row` the line's shared
+// half (§1–§3). Each is written as a read of it would be, with no read, as of its version: head_seq per group, list_v
+// per seat (§4). A read that is older than what an event applied is old as a whole.
+describe('list events carry their value (contract v3)', () => {
+  const SHARED = ['id', 'kind', 'status', 'public_id', 'name', 'avatar_url', 'created_at', 'source_chat_id', 'next_message_seq',
+    'pinned_message_id', 'latest_seq', 'head_seq', 'preview'] as const
+  /** What my_list answers for this row with my seat at `listV`: the value my channel carries. */
+  const myRow = (listed: Record<string, unknown>, listV: string) => {
+    const answer = myListAnswer([{ ...listed, membership: { ...(listed.membership as object), list_v: listV } }] as never, undefined,
+      rowsByKey.get('active_members') ?? [], ME)
+    return { row: answer.rows[0] as Record<string, unknown>, people: answer.people }
+  }
+  /** The row's shared half, null keys absent (§0). */
+  const sharedOf = (listed: Record<string, unknown>) => Object.fromEntries(Object.entries(myRow(listed, '0').row)
+    .filter(([key, value]) => (SHARED as readonly string[]).includes(key) && value != null))
+  const headRow = (payload: Record<string, unknown>) => readHeadChannelEvent('g-1', 'row', { chat_id: 'g-1', ...payload }, ME)
+  const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+  it('R3 a group renamed: its line is written from the head row with no read, and my unread stays', async () => {
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 2, 4, { preview: preview('g-1', 2, 'call'), calls: 1, first_unread: { message_id: 'g-1-m2', seq: 2 } }),
+      listRow('t-1', 1, 4), listRow('d-1', 1, null)])
+    const projection = await started()
+    const line = { ...sharedOf(listRow('g-1', 2, 5, { preview: preview('g-1', 2, 'call') })), name: 'Renamed' }
+    const rows = await projection.applyChannel(headRow({ head_seq: 5, line }), '5', signal())
+    expect(calls).toEqual([])
+    expect(row(rows, 'g-1')).toMatchObject({ name: 'Renamed', calls: 1, first_unread: { message_id: 'g-1-m2', seq: 2 }, last_message_preview: 'call' })
+  })
+
+  it('a line at or below the head_seq held changes nothing; a line I do not hold is not made, and nothing is read', async () => {
+    const projection = await started()
+    const rows = await projection.applyChannel(headRow({ head_seq: 4, line: { ...sharedOf(listRow('g-1', 1, 4)), name: 'Old news' } }), '5', signal())
+    expect(rows === null || row(rows, 'g-1').name === 'g-1').toBe(true)
+    const topic = { ...sharedOf(listRow('t-9', 1, 5)), id: 't-9', source_chat_id: 'g-1' }
+    const after = await projection.applyChannel(headRow({ topic_id: 't-9', head_seq: 5, line: topic }), '5', signal())
+    expect((after ?? projection.current()).some(item => item.id === 't-9')).toBe(false)
+    expect(calls).toEqual([])
+  })
+
+  it('a key the line leaves out is null now; a line archived leaves my list; neither reads', async () => {
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 1, 4, { chat: { ...chatRow('g-1', 'group'), avatar_url: '/a.png' } }), listRow('t-1', 1, 4), listRow('d-1', 1, null)])
+    const projection = await started()
+    expect(row(projection.current(), 'g-1')).toMatchObject({ avatar: '/a.png' })
+    let rows = await projection.applyChannel(headRow({ head_seq: 5, line: sharedOf(listRow('g-1', 1, 5)) }), '5', signal())
+    expect(row(rows, 'g-1').avatar).toBeNull()
+    rows = await projection.applyChannel(headRow({ head_seq: 6, line: { ...sharedOf(listRow('g-1', 1, 6)), status: 'archived' } }), '5', signal())
+    expect(rows!.some(item => item.id === 'g-1')).toBe(false)
+    expect(readArchivedGroups().has('g-1')).toBe(true) // #2548: said for whoever lists it from another source
+    expect(calls).toEqual([])
+  })
+
+  it('everyone\'s newest message is not the one my line shows (I hid it): my line is read (§6)', async () => {
+    const projection = await started()
+    const line = sharedOf(listRow('g-1', 2, 5, { preview: preview('g-1', 2, 'hidden from me') }))
+    await projection.applyChannel(headRow({ head_seq: 5, line }), '5', signal())
+    expect(lineReads()).toEqual([['g-1']])
+  })
+
+  it('R2 a topic\'s seats changed: its roster, when held, is read; its line is not', async () => {
+    const projection = await started()
+    await projection.applyChannel([{ kind: 'roster', chat_id: 't-1', v: 1 }], '5', signal())
+    calls.length = 0
+    const topic = sharedOf(listRow('t-1', 1, 5))
+    await projection.applyChannel(headRow({ topic_id: 't-1', head_seq: 5, line: topic }), '5', signal())
+    expect(calls.map(call => call.key)).toEqual(['rpc:list_rosters'])
+  })
+
+  it('a topic\'s line on its group\'s head is that topic\'s row for the group\'s topic list (@@@topic-lines)', async () => {
+    const projection = await started()
+    const deliver = new Map<string, (payload: unknown) => void>()
+    const detach = projection.attach({ subscribe: () => () => undefined, cursor: () => '5', signal, publish: async () => undefined,
+      topics: { subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void) => { deliver.set(`${topic}#${event}`, onEvent); return `${topic}#${event}` },
+        unsubscribe: () => undefined } } as never)
+    const said: unknown[] = []
+    const stop = subscribeTopicLineChanges((_viewer, groupId, change) => { said.push([groupId, change]) })
+    try {
+      deliver.get('chat:g-1:head#row')!({ chat_id: 'g-1', topic_id: 't-1', head_seq: 5, line: { ...sharedOf(listRow('t-1', 1, 5)), name: 'Topic renamed' } })
+      await vi.waitFor(() => expect(said).toContainEqual(['g-1', { kind: 'row', topicId: 't-1' }]))
+    } finally { stop(); detach() }
+  })
+
+  it('R5–R7 my channel\'s row is my row: written with no read', async () => {
+    const projection = await started()
+    const carried = myRow(listRow('d-1', 3, null, { preview: preview('d-1', 2, 'before the recall') }), '1')
+    const rows = await projection.applyChannel(readUserChannelEvent('row', { chat_id: 'd-1', seq: 3, list_v: '1', ...carried }, ME), '5', signal())
+    expect(calls).toEqual([])
+    expect(row(rows, 'd-1')).toMatchObject({ last_message_preview: 'before the recall', peer_user_id: PEER })
+  })
+
+  it('a row left out (read: true) is read; none and no read takes the row off my list with my seat, reading nothing', async () => {
+    const projection = await started()
+    rowsByKey.set('rpc:my_list', [listRow('d-1', 1, null, { membership: { ...seat('d-1', ME), list_v: '1' }, preview: preview('d-1', 1, 'read again') })])
+    let rows = await projection.applyChannel(readUserChannelEvent('row', { chat_id: 'd-1', list_v: '1', read: true }, ME), '5', signal())
+    expect(lineReads()).toEqual([['d-1']])
+    expect(row(rows, 'd-1')).toMatchObject({ last_message_preview: 'read again' })
+    calls.length = 0
+    rows = await projection.applyChannel(readUserChannelEvent('row', { chat_id: 'd-1', list_v: '2' }, ME), '5', signal())
+    expect(rows!.some(item => item.id === 'd-1')).toBe(false)
+    expect(projection.isMembershipRevoked('d-1')).toBe(true)
+    expect(calls).toEqual([])
+  })
+
+  it('list joined carries the new row: it is on my list with no my_list read (the group\'s roster is read beside it)', async () => {
+    const projection = await started()
+    rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-2', ME)])
+    const carried = myRow(listRow('g-2', 1, 1, { preview: preview('g-2', 1, 'welcome') }), '1')
+    const rows = await projection.applyChannel(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined', list_v: '1', ...carried }, ME), '5', signal())
+    expect(lineReads()).toEqual([])
+    expect(row(rows, 'g-2')).toMatchObject({ last_message_preview: 'welcome' })
+  })
+
+  it('an event at or below my seat\'s list version is old; a read at that version wins the tie', async () => {
+    const projection = await started()
+    await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', list_v: '2', settings_version: 1, is_pinned: true }], '5', signal())
+    const older = myRow(listRow('g-1', 1, 4, { preview: preview('g-1', 1, 'older row') }), '2')
+    expect(await projection.applyChannel(readUserChannelEvent('row', { chat_id: 'g-1', list_v: '2', ...older }, ME), '5', signal())).toBeNull()
+    expect(row(projection.current(), 'g-1')).toMatchObject({ is_pinned: true, last_message_preview: 'old' })
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 1, 4, { membership: { ...seat('g-1', ME), is_pinned: true, list_v: '2' }, preview: preview('g-1', 1, 'the read') })])
+    const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
+    expect(row(rows, 'g-1')).toMatchObject({ is_pinned: true, last_message_preview: 'the read' })
+  })
+
+  it('a row read behind the line the head applied is not taken, its conversation with it', async () => {
+    const projection = await started()
+    await projection.applyChannel(headRow({ head_seq: 5, line: { ...sharedOf(listRow('g-1', 1, 5)), name: 'Renamed' } }), '5', signal())
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 1, 4)]) // read before the rename: head_seq 4, the old name
+    const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
+    expect(row(rows ?? projection.current(), 'g-1')).toMatchObject({ name: 'Renamed' })
+  })
+
+  it('a conversation and my seat read again at the same cursor take the newer read', async () => {
+    const projection = await started()
+    rowsByKey.set('rpc:my_list', [listRow('g-1', 1, 4, { chat: { ...chatRow('g-1', 'group'), name: 'Read again' },
+      membership: { ...seat('g-1', ME, 3), version: 2, list_v: '1' } })])
+    const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
+    expect(row(rows, 'g-1')).toMatchObject({ name: 'Read again', last_read_seq: 3 })
+  })
+
+  it('a read in flight when my row left the list does not bring it back', async () => {
+    const projection = await started()
+    slow.wholeMs = 20
+    const whole = projection.readWhole('5', signal(), true) // out now: it lists g-1 at list version 0
+    await sleep(5)
+    const gone = projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: false, seat: 'gone', list_v: '1' }], '5', signal())
+    await Promise.all([whole, gone])
+    expect(projection.current().some(item => item.id === 'g-1')).toBe(false)
+    expect(projection.isMembershipRevoked('g-1')).toBe(true)
+  })
+
+  it('a row joined while a whole read that does not list it is in flight stays on my list', async () => {
+    const projection = await started()
+    slow.wholeMs = 20
+    const whole = projection.readWhole('5', signal(), true) // out now: g-2 is not mine yet
+    await sleep(5)
+    rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-2', ME)])
+    const carried = myRow(listRow('g-2', 1, 1, { preview: preview('g-2', 1, 'welcome') }), '1')
+    const joined = projection.applyChannel(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined', list_v: '1', ...carried }, ME), '5', signal())
+    await Promise.all([whole, joined])
+    expect(row(projection.current(), 'g-2')).toMatchObject({ last_message_preview: 'welcome' })
+    expect(projection.isMembershipRevoked('g-2')).toBe(false)
+  })
+
+  it('a payload outside the v3 contract fails loudly', () => {
+    expect(() => readUserChannelEvent('self', { chat_id: 'd-1', kind: 'read', value: 7, version: 2 }, ME)).toThrow('list_v')
+    expect(() => readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined', list_v: '1' }, ME)).toThrow('neither a row nor read')
+    expect(() => readUserChannelEvent('row', { chat_id: 'd-1', list_v: '1', row: { id: 'd-2', list_v: '1' } }, ME)).toThrow('another conversation')
+    expect(() => readUserChannelEvent('row', { chat_id: 'd-1', list_v: '2', row: { id: 'd-1', list_v: '1' } }, ME)).toThrow('another list_v')
+    expect(() => headRow({ head_seq: 5, seq: 3, line: { id: 'g-1' } })).toThrow('with seq or read')
+    expect(() => headRow({ head_seq: 5, line: { id: 'g-2' } })).toThrow('another conversation')
+  })
+})
+
 describe('what a channel event announces', () => {
   const preview = { id: 'm-3', chat_id: 't-1', seq: 3, created_at: '2026-11-29T10:00:00Z', content_type: 'attachment', preview: 'vote.guguext',
     sender_user_id: 'peer', client_message_id: null, send_group_size: 2 }
@@ -811,9 +990,9 @@ describe('the whole list read on coming back and after each wave', () => {
     const projection = await started()
     const { rowOf, detach } = attachTo(projection)
     await settle()
-    await projection.applyChannel([{ kind: 'read', chat_id: 'g-010', last_read_seq: 2, version: 2 }], '5', signal())
+    await projection.applyChannel([{ kind: 'read', chat_id: 'g-010', last_read_seq: 2, version: 2, list_v: '1' }], '5', signal())
     expect(rowOf('g-010').first_unread).toBeNull()
-    noteReturn() // the server has not committed my read yet: seat version 1, g-010 unread
+    noteReturn() // the server has not committed my read yet: list version 0, g-010 unread (@@@list-v: old as a whole)
     await settle()
     expect(rowOf('g-010')).toMatchObject({ first_unread: null, last_read_seq: 2 })
     detach()

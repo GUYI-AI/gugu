@@ -30,7 +30,6 @@ export interface ChatItem {
   id: string
   native_personal_activity_at?: string | null
   native_personal_activity_revision?: string
-  personal_state_observed_revision?: string
   /** Hidden on this device (chatModels.applyConversationHides); never from the server. */
   hidden?: boolean
   public_id?: number | null

@@ -17,6 +17,7 @@ import {
 } from '@gugu/core/cloud/devices'
 import { markLocalDevice } from './device-labels'
 import { dataClient, chatDb, identityDb, getCurrentAuthUserId } from './supabase'
+import { listVersion } from './listChannels'
 import {
   parseAttachmentContent, type AttachmentKind, type AttachmentSource
 } from '@gugu/core/shared/ui/attachmentModels'
@@ -623,8 +624,10 @@ export const chatService = {
   },
 
   // @@@remove-member - Generic remove (manager removing a member, or an owner taking their own agent out); for agents this also cleans up group_agent_states.
-  async removeGroupMember(chatId: string, userId: string): Promise<void> {
-    await (await currentGroupAdmin()).remove(chatId, userId)
+  // The removed seat's list version (@@@list-v); none when the seat is not a human's (another's agent).
+  async removeGroupMember(chatId: string, userId: string): Promise<string | null> {
+    const row = await (await currentGroupAdmin()).remove(chatId, userId)
+    return row.list_v === null ? null : listVersion(row, 'remove_group_member_as')
   },
 
   /**
@@ -638,7 +641,7 @@ export const chatService = {
   },
 
   /** Archive the group globally; hiding a row is local to the device (useLocalConversationHiding). */
-  async archiveChat(chatId: string) { await (await currentGroupAdmin()).archive(chatId) },
+  async archiveChat(chatId: string): Promise<string> { return listVersion(await (await currentGroupAdmin()).archive(chatId), 'archive_group_as') },
 
   /**
    * Find or create a DM chat between the current user and a target user.

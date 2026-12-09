@@ -6,7 +6,8 @@ import { chat } from '../../../support/testHarness'
 const unread = { message_id: 'next', seq: 13 } satisfies ChatMessagePosition
 
 describe('mergeFetchedChatsPreservingActiveLocal', () => {
-  it('keeps a locally newer read tuple and resolved peer on a fetched inactive direct row', () => {
+  // A row the list publishes is never older than the one held (its list version, @@@list-v): its peer is the server's.
+  it('keeps a locally newer read tuple on a fetched inactive direct row; the fetched peer stands', () => {
     const fetched = Object.freeze(chat({
       peer_user_id: null, last_read_seq: 9,
       read_state_version: 2, calls: 8, first_unread: null,
@@ -18,7 +19,7 @@ describe('mergeFetchedChatsPreservingActiveLocal', () => {
 
     const [merged] = mergeFetchedChatsPreservingActiveLocal([fetched], [local], 'different-chat')
     expect(merged).toMatchObject({
-      peer_user_id: 'known-peer', last_read_seq: 12,
+      peer_user_id: null, last_read_seq: 12,
       read_state_version: 3, calls: 2,
     })
     expect(merged?.first_unread).toBe(unread)

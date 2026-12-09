@@ -29,6 +29,9 @@ it('a topic list answered without a body is a failed read, and an archive requir
     rpc.mockResolvedValueOnce({ error: null, data })
     await expect(topicService.archiveTopic('topic')).rejects.toThrow('database did not confirm topic deletion')
   }
+  // The receipt carries my seat's list version after it (@@@list-v); one without it is not a receipt.
   rpc.mockResolvedValueOnce({ error: null, data: { chat_id: 'topic', status: 'archived' } })
-  await expect(topicService.archiveTopic('topic')).resolves.toBeUndefined()
+  await expect(topicService.archiveTopic('topic')).rejects.toThrow('list_v')
+  rpc.mockResolvedValueOnce({ error: null, data: { chat_id: 'topic', status: 'archived', list_v: '12' } })
+  await expect(topicService.archiveTopic('topic')).resolves.toBe('12')
 })

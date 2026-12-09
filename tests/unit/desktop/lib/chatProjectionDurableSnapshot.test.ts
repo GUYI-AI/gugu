@@ -205,7 +205,7 @@ describe('warm start adopts the stored list', () => {
       ? { ...line, membership: { ...line.membership, conversation_deleted_at: '2026-11-19T00:00:00Z' } } : line))
     const rows = kind === 'personal-delete'
       ? await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '10', signal())
-      : await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: false, seat: 'gone' }], '10', signal())
+      : await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: false, seat: 'gone', list_v: '1' }], '10', signal())
     expect(rows!.map(row => row.id)).not.toContain('g-1')
     // Not listed any more, either way: my seat is gone (SPEC §2.1); the reason is the list event's, not the read's.
     expect(projection.isMembershipRevoked('g-1')).toBe(true)
@@ -323,9 +323,9 @@ describe('identity publication ordering', () => {
       // Pinned on another device: if the list holds no seat for it, the event reads the row, which carries the seat.
       const lines = rowsByKey.get('rpc:my_list') as Array<{ chat: { id: string }; membership: Record<string, unknown> }>
       rowsByKey.set('rpc:my_list', lines.map(line => line.chat.id === 'd-1'
-        ? { ...line, membership: { ...line.membership, is_pinned: true, version: 2 } } : line))
+        ? { ...line, membership: { ...line.membership, is_pinned: true, version: 2, list_v: '1' } } : line))
       rowsByKey.set('active_members', [seat('d-1', PEER), { ...seat('d-1', VIEWER), is_pinned: true, version: 2 }])
-      const rows = await f.projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', settings_version: 2, is_pinned: true }], '10', signal())
+      const rows = await f.projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', list_v: '1', settings_version: 2, is_pinned: true }], '10', signal())
       await f.publish(rows!)
       expect(f.label()).toBe('hello')
       expect(f.held()[PEER]!.avatar).toBe('/new.png')

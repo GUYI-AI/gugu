@@ -15,7 +15,7 @@ const chat: ChatValue = {
 }
 const member: MembershipValue = {
   chat_id: chatId, user_id: viewer, last_read_seq: 4, version: 3, settings_version: 0, notification_level: 'all',
-  is_pinned: false, updated_at: messageAt, joined_at: chat.created_at, inbox_published: true, role: 'owner',
+  is_pinned: false, updated_at: messageAt, joined_at: chat.created_at, inbox_published: true, role: 'owner', list_v: '0',
 }
 const line: LineValue = {
   chat_id: chatId, preview: { chat_id: chatId, created_at: messageAt, preview: 'visible preview', notice: null, send_group_size: 2 },

@@ -45,6 +45,7 @@ import {
   shareRows,
   shareObject,
   splitKey,
+  splitMembershipId,
   type Cell,
   type EntityFamily,
   type EntityKey,
@@ -75,7 +76,7 @@ import { messageAccessWrites } from './messageAccessWrites'
 import { forgetArchivedGroups, noteGroupArchived } from '../archivedGroupsRead'
 import { messagePreviewLines } from '../messagePreviews'
 import { applyAttention } from '../listRowAttention'
-import { attachListChannels, type LineEvent, type PushedArrival, type TopicPort } from '../listChannels'
+import { attachListChannels, listVersion, type LineEvent, type PushedArrival, type TopicPort } from '../listChannels'
 import { announceMessageArrivals } from '../messageArrivals'
 import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import { announceRosterCells, announceRosterChanges, bindRosterCells, rosterChanges, type RosterChange } from '../rosterChanges'
@@ -282,7 +283,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       if (family === 'line') readLines.push(id)
       else noteJoined(family, id, previous, cell)
     }
-    lineReadsAsOfSeat(readLines)
     noteReadHeads(readLines)
   }
   /** What a joined cell of these families changes beside the cache: the identity index, a room's seats, a peer's chats. */
@@ -303,20 +303,47 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     if (family === 'chat') linkPeer(id, (cell.value as ChatValue | null)?.peer_user_id)
   }
   /**
-   * @@@seat-read — a line read against an older seat than the one held (my read landed after the server answered) is
-   * taken as of the held seat, as a `read` event takes it; short of what it shows, the server's answer stands until the
-   * read reaches the server and comes back on my channel.
+   * @@@list-v — my row of each conversation is as of my seat's `list_v` (contract v3 §4): every event about my seat on my
+   * channel (`self`, `list`, `row`) and every row read carries it. `listVersions` is the last one applied, kept after the
+   * row is dropped (the tombstone). An event at or below it is old; a row read below it is old as a whole (its line, its
+   * conversation, my seat), so a read still in flight never takes back what a newer event did; on a tie the read wins.
+   * A read that does not list a conversation carries no number: it drops the row only if no event about my seat was
+   * applied since the read went out (`sent`).
    */
-  const lineReadsAsOfSeat = (readLines: readonly string[]): void => {
-    for (const id of readLines) {
-      const key = entityKey('line', id)
-      const cell = cache.get(key)!
-      const value = cell.value as LineValue | null
-      const seat = cache.get(entityKey('membership', membershipId(id, viewerId)))?.value as MembershipValue | null | undefined
-      if (!value || value.origin !== 'read' || value.seat_version === undefined || !seat || seat.version <= value.seat_version) continue
-      const next = lineAfterRead(value, seat.last_read_seq)
-      if (next && next !== value) cache.set(key, { value: { ...next, seat_version: seat.version } as unknown as Cell['value'], stamp: cell.stamp })
+  const listVersions = new Map<string, string>()
+  /** True, and the version noted, when `listV` is newer than what was applied for this conversation. */
+  const admitEvent = (chatId: string, listV: string): boolean => {
+    const applied = listVersions.get(chatId)
+    if (applied !== undefined && BigInt(listV) <= BigInt(applied)) return false
+    listVersions.set(chatId, listV)
+    return true
+  }
+  /** A read's cells without the rows it may not take (@@@list-v): a row whole or not at all. */
+  const admitRead = (cells: Array<readonly [EntityKey, Cell]>, sent: ReadonlyMap<string, string>): Array<readonly [EntityKey, Cell]> => {
+    const refused = new Set<string>()
+    const taken = new Map<string, string>()
+    for (const [key, cell] of cells) {
+      const { family, id } = splitKey(key)
+      if (family !== 'membership') continue
+      const { chatId, userId } = splitMembershipId(id)
+      if (userId !== viewerId) continue
+      const seat = cell.value as MembershipValue | null
+      const applied = listVersions.get(chatId)
+      if (seat ? applied !== undefined && BigInt(seat.list_v) < BigInt(applied) : applied !== sent.get(chatId)) refused.add(chatId)
+      else if (seat) taken.set(chatId, seat.list_v)
     }
+    // A line the held one outranks (@@@list-order) keeps its conversation as well: the row is taken whole or not at all.
+    for (const [key, cell] of cells) {
+      const { family, id } = splitKey(key)
+      if (family === 'line' && cache.has(key) && joinCell(cache.get(key), cell) !== cell) refused.add(id)
+    }
+    for (const [chatId, listV] of taken) if (!refused.has(chatId)) listVersions.set(chatId, listV)
+    if (refused.size === 0) return cells
+    return cells.filter(([key]) => {
+      const { family, id } = splitKey(key)
+      const chatId = family === 'membership' ? splitMembershipId(id).chatId : family === 'override' && id.startsWith('group/') ? id.slice('group/'.length) : id
+      return !((family === 'line' || family === 'chat' || family === 'membership' || family === 'override') && refused.has(chatId))
+    })
   }
   /** A read line of a group or topic is as of the group's head channel number (@@@head-gap). */
   const noteReadHeads = (readLines: readonly string[]): void => {
@@ -416,22 +443,22 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     ids: readonly string[] | null, signal: AbortSignal, onReferenceRead: Parameters<FamilyReader>[2], alongside: Parameters<FamilyReader>[3],
   ): Promise<{ lines: Map<string, unknown>; revision: string }> => {
     const answer = await readMyList(ids, signal)
-    const previews = await previewValues(answer.rows.map(row => row.preview ? { ...row.preview, chat_id: row.id } : null), signal, () => onReferenceRead())
+    const previews = await previewValues(answer.rows.map(rowPreview), signal, () => onReferenceRead())
     const byChat = new Map<string, unknown>()
-    for (const [index, row] of answer.rows.entries()) {
-      byChat.set(row.id, lineValue(lineRowOf(row), previews[index]!))
-      alongside('chat', row.id, chatValueOfRow(row))
-      alongside('membership', membershipId(row.id, viewerId), membershipValue({
-        ...row, chat_id: row.id, user_id: viewerId, inbox_published_at: row.created_at,
-        personal_state_observed_revision: answer.personal_state_observed_revision,
-      }))
-      if (row.peer_user_id) alongside('override', row.peer_user_id, { alias: row.peer_alias ?? null })
-      if (row.kind === 'group') alongside('override', `group/${row.id}`, { alias: row.alias ?? null })
-    }
+    for (const [index, row] of answer.rows.entries()) byChat.set(row.id, rowCells(row, previews[index]!, alongside))
     // An asked conversation the answer does not list: my seat in it is gone (SPEC §2.1); why is the list event's to say.
     for (const id of ids ?? []) if (!byChat.has(id)) alongside('membership', membershipId(id, viewerId), null)
     carryPeople(answer.people, alongside)
+    // The answer's account revision is what the cursor moves to after a whole read (readWhole), not a seat's order (@@@list-v).
     return { lines: ids ? indexExact(ids, byChat) : byChat, revision: answer.personal_state_observed_revision }
+  }
+  /** One my_list row (read, or carried by my channel): its line, and beside it its conversation, my seat and the aliases. */
+  const rowCells = (row: MyListRow, preview: PreviewValue | null, alongside: Parameters<FamilyReader>[3]): LineValue => {
+    alongside('chat', row.id, chatValueOfRow(row))
+    alongside('membership', membershipId(row.id, viewerId), membershipValue({ ...row, chat_id: row.id, user_id: viewerId, inbox_published_at: row.created_at }))
+    if (row.peer_user_id) alongside('override', row.peer_user_id, { alias: row.peer_alias ?? null })
+    if (row.kind === 'group') alongside('override', `group/${row.id}`, { alias: row.alias ?? null })
+    return lineValue(lineRowOf(row), preview)
   }
 
   /**
@@ -558,6 +585,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         batches.map((batch) => [family, batch] as const))
       let extraDepth = 0
       const carried: CarriedRead[] = []
+      const sent = new Map(listVersions)
       planner = planned.next
       let results: ReadonlyArray<readonly [EntityFamily, Map<string, unknown>]>
       try {
@@ -578,7 +606,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         return failWith(err)
       }
       const { cells, settled } = projectionWaveCells(results, carried, cursor)
-      merge(cells)
+      merge(admitRead(cells, sent))
       // 请求过但一个批都没提到的键(理论上不该有)也要出在途表,否则它会被永久扣住。
       planner = settleWave(planner, [...settled, ...claimed])
       for (const key of claimed) listClock.answered(key)
@@ -624,6 +652,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * becomes a tombstone. The people both answers name come with them (@@@identity-cell).
    */
   const readWholeList = async (cursor: string, signal: AbortSignal): Promise<void> => {
+    const sent = new Map(listVersions)
     const carried: CarriedRead[] = []
     const [{ lines, revision }, { rooms: rosters, people }] = await Promise.all([
       readListRows(null, signal, () => {}, (family, id, value) => carried.push([family, id, value])),
@@ -640,7 +669,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       }
     }
     const { cells, settled } = projectionWaveCells([['line', lines]], carried, cursor)
-    merge(cells)
+    merge(admitRead(cells, sent))
     planner = observeKeys(planner, cache, missingDependencies(cache, viewerId, settled), cursor)
     wholeRevision = revision
   }
@@ -779,7 +808,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       assertRevision(cursor, 'projection cursor')
       adoptDurable(cursor)
       // The preview the server computed for each event that carries one; the reference lines it names are read here.
-      const previews = await previewValues(events.map(event => event.kind === 'news' || event.kind === 'call' || event.kind === 'sent' ? event.preview : null), signal)
+      const previews = await previewValues(events.map(event => event.kind === 'news' || event.kind === 'call' || event.kind === 'sent' ? event.preview
+        : event.kind === 'row' ? rowPreview(event.row as MyListRow) : event.kind === 'line' ? rowPreview(event.line as MyListRow) : null), signal)
       signal.throwIfAborted()
       const reread = new Set<string>()
       const rosters = new Set<string>()
@@ -799,6 +829,42 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         unpublished.add(key)
       }
       for (const [index, event] of events.entries()) {
+        // About my seat on my channel: an event at or below the version applied is old (@@@list-v).
+        const about = event.kind === 'reread' ? (event.list_v === undefined ? null : { chatId: event.chat_ids[0]!, listV: event.list_v })
+          : 'list_v' in event ? { chatId: event.chat_id, listV: event.list_v } : null
+        if (about && !admitEvent(about.chatId, about.listV)) continue
+        if (event.kind === 'row') {
+          // My whole row: what a read of it would settle, nothing read (§2, §3).
+          const carried: CarriedRead[] = []
+          const value = rowCells(event.row as MyListRow, previews[index]!, (family, id, cell) => carried.push([family, id, cell]))
+          carryPeople(peopleOf(event.people as unknown[], event.row.peer_user_id ? [String(event.row.peer_user_id)] : [], 'my channel row'),
+            (family, id, cell) => carried.push([family, id, cell]))
+          const { cells } = projectionWaveCells([['line', new Map([[event.chat_id, value]])]], carried, cursor)
+          merge(cells)
+          planner = settleCarriedReads(planner, [['line', event.chat_id, value], ...carried], cursor)
+          reread.delete(event.chat_id)
+          // A room new to my list reads its roster (@@@roster-cell), as its read would.
+          if (kindOf(event.chat_id) !== 'dm' && !cache.has(entityKey('roster', event.chat_id))) rosters.add(event.chat_id)
+          continue
+        }
+        if (event.kind === 'line') {
+          // The shared half of a line I hold, as of the group's head_seq: mine stays (§1); archived, its conversation
+          // leaves the list as a read of it would (#2548 is said in startBatch). A line I do not hold is not made here
+          // (it comes with `list joined`). The preview is everyone's newest: where mine differs (I hid it, or
+          // my history starts after it), my line is read (§6).
+          const state = line(event.chat_id)
+          const chat = cache.get(entityKey('chat', event.chat_id))?.value as ChatValue | null | undefined
+          if (event.topic_of && cache.get(entityKey('roster', event.chat_id))?.value) rosters.add(event.chat_id)
+          if (!state || !chat || reread.has(event.chat_id) || event.head_seq <= state.order) continue
+          const preview = previews[index] ?? null
+          if ((preview?.seq ?? null) !== (state.preview?.seq ?? null)) { reread.add(event.chat_id); continue }
+          const chatKey = entityKey('chat', event.chat_id)
+          cache.set(chatKey, { value: chatValueOfRow({ ...event.line, id: event.chat_id } as MyListRow) as unknown as Cell['value'], stamp: cache.get(chatKey)!.stamp })
+          // Unpublished, the conversation is what startBatch reads an archive from (#2548).
+          unpublished.add(chatKey)
+          write(event.chat_id, { ...state, preview, latest_seq: Number(event.line.latest_seq), order: event.head_seq, origin: 'event' })
+          continue
+        }
         if (event.kind === 'roster') {
           // A version already held (the read after this change answered first) reads nothing.
           const held = (cache.get(entityKey('roster', event.chat_id))?.value as RosterValue | null | undefined)?.v
@@ -839,12 +905,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           const current = cache.get(key)
           const seat = current?.value as MembershipValue | null | undefined
           if (!current || !seat) { reread.add(event.chat_id); continue }
-          // Pin and mute are as of the seat's settings version: an older one changes nothing.
-          if (event.settings_version !== undefined && event.settings_version < seat.settings_version) continue
-          // My activity has its own revision; an older one than the seat holds changes nothing.
-          const activity = event.activity && (seat.native_personal_activity_revision === undefined
-            || BigInt(event.activity.revision) > BigInt(seat.native_personal_activity_revision)) ? event.activity : null
-          const next: MembershipValue = { ...seat, ...(event.settings_version === undefined ? {} : { settings_version: event.settings_version }),
+          const activity = event.activity
+          const next: MembershipValue = { ...seat, list_v: event.list_v, ...(event.settings_version === undefined ? {} : { settings_version: event.settings_version }),
             ...(event.is_pinned === undefined ? {} : { is_pinned: event.is_pinned }),
             ...(event.notification_level === undefined ? {} : { notification_level: event.notification_level as MembershipValue['notification_level'] }),
             ...(activity ? { native_personal_activity_at: activity.at, native_personal_activity_revision: activity.revision } : {}) }
@@ -867,8 +929,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           const key = entityKey('membership', membershipId(event.chat_id, viewerId))
           const current = cache.get(key)
           const seat = current?.value as MembershipValue | null | undefined
-          if (current && seat && event.version > seat.version) {
-            const next: MembershipValue = { ...seat, version: event.version, last_read_seq: Math.max(seat.last_read_seq, event.last_read_seq) }
+          if (current && seat) {
+            const next: MembershipValue = { ...seat, list_v: event.list_v, version: event.version, last_read_seq: event.last_read_seq }
             cache.set(key, { value: next as unknown as Cell['value'], stamp: current.stamp })
             unpublished.add(key)
           }
@@ -975,6 +1037,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           if (event.kind === 'news' && event.topic_of) announceTopicLineChange(viewerId, event.topic_of, { kind: 'message', topicId: event.chat_id,
             messageId: event.message_id, createdAt: String(event.preview.created_at ?? '') })
           else if (event.kind === 'reread' && event.topic_of) for (const id of event.chat_ids) announceTopicLineChange(viewerId, event.topic_of, { kind: 'row', topicId: id })
+          // A topic's line value (made, renamed, archived, a seat) is its row too: the group's topic list reads that topic.
+          else if (event.kind === 'line' && event.topic_of) announceTopicLineChange(viewerId, event.topic_of, { kind: 'row', topicId: event.chat_id })
           if (event.kind === 'reread') for (const id of event.chat_ids) announceMessageGone(id, event.seq)
         }
         for (const groupId of topicListsBehind) announceTopicLineChange(viewerId, groupId, { kind: 'all' })
@@ -1011,11 +1075,11 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       //   and a channel joined or rejoined while the socket stands — a wave of one): a channel carries changes only from
       //   when it stands, so what came between an earlier read and the joins standing is in this read. A wave of
       //   conversation channels only has no list behind it: no list read.
-      // @@@two-reads-new-group — a group new to my list is read twice, for two things: the `list joined` read by id
-      //   (listChannels) makes its row appear before its head is joined; this read, after that join is answered,
-      //   brings what was sent between that read and the join. Neither covers the other; keep both.
+      // @@@two-reads-new-group — a group new to my list: `list joined` carries its row (listChannels), so it appears
+      //   before its head is joined, with no read; this read, after that join is answered, brings what was sent between
+      //   that row and the join (one read; `joined` with `read: true` reads its row first, as before).
       // Each row of an answer is
-      // taken as of its numbers (@@@list-order, @@@seat-order), so neither read takes a row back. A back while the read
+      // taken as of its numbers (@@@list-order, @@@list-v), so no read takes a row back. A back while the read
       // of an earlier back has not answered is the same return: it joins that read.
       let backRead: Promise<void> | null = null
       const readWholeNow = (trigger: string): Promise<void> => {
@@ -1116,12 +1180,7 @@ function projectionWaveCells(
   for (const [family, byId] of [...results, ...carried.map(([family, id, value]) => [family, new Map([[id, value]])] as const)]) {
     for (const [id, value] of byId) {
       const key = entityKey(family, id)
-      // A read can observe a personal action newer than the wake requesting
-      // it. Preserve that authority against a delayed older receipt.
-      const observed = family === 'membership' ? (value as MembershipValue | null)?.personal_state_observed_revision : undefined
-      if (observed) assertRevision(observed, 'personal membership observation')
-      const stamp = observed && compareStamp(observed, cursor) > 0 ? observed : cursor
-      cells.push([key, { value: (value ?? null) as Cell['value'], stamp }])
+      cells.push([key, { value: (value ?? null) as Cell['value'], stamp: cursor }])
       settled.push(key)
     }
   }
@@ -1144,6 +1203,11 @@ type MyListRow = Record<string, unknown> & {
   preview?: Record<string, unknown>; latest_call?: Record<string, unknown>; latest_call_is_preview?: boolean
 }
 type MyListAnswer = { rows: MyListRow[]; people: Identity[]; personal_state_observed_revision: string }
+
+/** A list row's preview in list_chat_previews' shape (previewValues): its conversation named. */
+function rowPreview(row: { id: string; preview?: Record<string, unknown> }): Record<string, unknown> | null {
+  return row.preview ? { ...row.preview, chat_id: row.id } : null
+}
 
 /** A read's people[]: identity cells (@@@identity-cell). Every id `named` must be among them, or the read failed. */
 function peopleOf(raw: unknown[], named: Iterable<string>, read: string): Identity[] {
@@ -1202,7 +1266,7 @@ function chatValueOfRow(row: MyListRow): ChatValue {
 function lineRowOf(row: MyListRow): Record<string, unknown> {
   const call = row.latest_call_is_preview && row.preview ? { ...row.preview, message_id: row.preview.id } : row.latest_call
   return {
-    chat_id: row.id, latest_seq: row.latest_seq, head_seq: row.head_seq ?? null, calls: row.calls, seat_version: row.version,
+    chat_id: row.id, latest_seq: row.latest_seq, head_seq: row.head_seq ?? null, calls: row.calls,
     first_unread: row.first_unread ?? null, first_call: row.first_call ?? null, latest_call: call ? { ...call, chat_id: row.id } : null,
   }
 }
@@ -1222,7 +1286,7 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
     conversation_deleted_at: typeof row.conversation_deleted_at === 'string' ? row.conversation_deleted_at : null,
     native_personal_activity_at: typeof row.native_personal_activity_at === 'string' ? row.native_personal_activity_at : null,
     native_personal_activity_revision: typeof row.native_personal_activity_revision === 'string' ? row.native_personal_activity_revision : undefined,
-    personal_state_observed_revision: typeof row.personal_state_observed_revision === 'string' ? row.personal_state_observed_revision : undefined,
+    list_v: listVersion(row, `my seat in ${String(row.chat_id)}`),
     historical_only: row.historical_only === true,
     role: typeof row.role === 'string' ? (row.role as GroupMemberRole) : null,
   }
@@ -1257,14 +1321,13 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
     first_call: position(row.first_call, 'first_call'),
     ...(row.latest_call === undefined ? {} : { latest_call: readCallPreview(row.latest_call, chatId) }),
     preview, latest_seq: latest, order: head ?? latest, seen_seq: latest, origin: 'read',
-    ...(typeof row.seat_version === 'number' ? { seat_version: row.seat_version } : {}),
   }
 }
 
 /**
  * @@@seat-read — a line as of my read cursor `lastReadSeq`: read to the newest message it shows clears its unread in place;
- * short of that, what is left unread is not known here (null: read the row). One rule for a `read` event and for a line
- * read against an older seat than the one held.
+ * short of that, what is left unread is not known here (null: read the row). A read against an older seat than the one
+ * held is old as a whole (@@@list-v), so only a `read` event comes here.
  */
 function lineAfterRead(state: LineValue, lastReadSeq: number): LineValue | null {
   // latest_seq is only an upper bound (it counts whispers I cannot see), so the newest I can see is what the row shows
@@ -1287,6 +1350,7 @@ async function previewValues(
   const lines = await messagePreviewLines(shown.flatMap(row => row ? [{
     preview: typeof row.preview === 'string' ? row.preview : null,
     source: typeof row.preview_source === 'string' ? row.preview_source : null,
+    truncated: row.preview_source_truncated === true,
   }] : []), signal, onReferenceRead)
   let next = 0
   return shown.map(row => {

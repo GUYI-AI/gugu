@@ -128,7 +128,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
     // My own agent: it stays in the group it lives in, when that is another group I am in (agentHomeGroup).
     const home = isGroup && ownsAgent(profile) ? agentHomeGroup(profile.id, readChatSummaries() ?? new Map()) : null
     if (!(await ask(isGroup && ownsAgent(profile) ? removeOwnAgentPrompt(profile.displayName, home && home.chatId !== chatId ? home.name : null) : { title, description, confirmLabel: title }))) return
-    await runMutation(() => chatService.removeGroupMember(chatId, profile.id))
+    await runMutation(async () => { await chatService.removeGroupMember(chatId, profile.id) })
   }, [ask, chatId, isGroup, ownsAgent, runMutation, t, topicRemovalHint, topicRemovalLabel])
 
   const editControlsFor = useCallback((profile: MemberProfileCardModel): MemberProfileEditControls | undefined => {

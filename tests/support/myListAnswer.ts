@@ -1,5 +1,5 @@
 /**
- * chat.my_list's answer for a test's list rows (each { chat, membership, latest_seq, head_seq, first_unread, calls,
+ * chat.my_list's answer for a test's list rows (each { chat, membership (with its list_v), latest_seq, head_seq, first_unread, calls,
  * first_call, preview, latest_call? }): the asked rows (all without ids), each with its direct conversation's peer — the
  * other seat in `seats` — and that peer in people[]. A deleted conversation is not listed (the server's seat rule).
  */
@@ -15,6 +15,8 @@ export function myListAnswer(rows: readonly Row[], ids: readonly string[] | unde
       ...conversation, peer_user_id: peer, role: membership.role, notification_level: membership.notification_level,
       is_pinned: membership.is_pinned, last_read_seq: membership.last_read_seq, version: membership.version,
       native_personal_activity_at: membership.native_personal_activity_at, native_personal_activity_revision: membership.native_personal_activity_revision,
+      // My seat's list version (@@@list-v): a test moves it with the events it applies to that seat.
+      list_v: String(membership.list_v ?? 0),
       ...line, ...(preview ? { preview } : {}),
     }]
   })

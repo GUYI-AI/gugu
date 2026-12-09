@@ -20,6 +20,7 @@ import {
   type ChatProjection, type ChatProjectionAttachment,
 } from '../lib/chatProjection'
 import { shareRows } from '../lib/chatProjectionAlgebra'
+import type { LineEvent } from '../lib/listChannels'
 import { presentChatMessage } from '../lib/chatNotificationPresentation'
 import { unknownMemberName } from '../lib/memberFallbackName'
 import { rendererLogger } from '@/lib/log'
@@ -299,6 +300,17 @@ export function useChatProjectionBinding(deps: {
     await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false, preserveMissingActive: true })
   }, [publish, repositoryRef, requestSeqRef])
 
+  /** A conversation my own call took out of my list (archive, leave): the `list` event its answer stands for, applied
+   * now as of the seat's list version it answered (@@@list-v). */
+  const leftList = useCallback(async (accountId: string, event: Extract<LineEvent, { kind: 'gone' }>) => {
+    const binding = ownerRef.current
+    if (!binding || binding.accountId !== accountId) throw new Error('Conversation projection is not attached')
+    const rows = await binding.owner.applyChannel([event], readProjectionCursor(repositoryRef.current), currentAuthSessionSignal())
+    if (rows === null || ownerRef.current !== binding) return
+    await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false, preserveMissingActive: false,
+      revokedMembership: binding.owner.isMembershipRevoked })
+  }, [publish, repositoryRef, requestSeqRef])
+
   const attach = useCallback((accountId: string, subscribe: ChatProjectionAttachment['subscribe']) => {
     const owner = ownerFor(accountId)
     return owner.attach({
@@ -314,5 +326,5 @@ export function useChatProjectionBinding(deps: {
   }, [ownerFor, publish, repositoryRef, requestSeqRef])
 
   // Keep subscriptions stable across renders (#4314).
-  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows, readWhole }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows, readWhole])
+  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows, readWhole, leftList }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, readRows, readWhole, leftList])
 }

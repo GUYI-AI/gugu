@@ -23,14 +23,17 @@ type ChatProjectionStub = {
   /** 覆盖冷启快照(默认交 rows)。 */
   hydrateImpl: null | (() => Promise<unknown[]>)
   hydrateCalls: number
+  /** The events the store handed the projection itself (an archive or leave answer as its `list` event). */
+  applied: unknown[]
   reset(): void
 }
 
 export function createChatProjectionStub(): ChatProjectionStub {
   const stub: ChatProjectionStub = {
     rows: [], identityRows: [], revoked: new Set(),
-    advanceImpl: null, hydrateImpl: null, hydrateCalls: 0,
+    advanceImpl: null, hydrateImpl: null, hydrateCalls: 0, applied: [],
     reset() {
+      stub.applied = []
       stub.rows = []
       stub.identityRows = []
       stub.revoked = new Set()
@@ -68,6 +71,8 @@ export function chatProjectionModuleStub(read: () => ChatProjectionStub) {
         const rows = stub.advanceImpl ? await stub.advanceImpl() : stub.rows
         if (rows !== null) await publish(rows)
       }),
+      // A channel's events (and the archive or leave answer applied as its `list` event): nothing changed here.
+      applyChannel: async (events: readonly unknown[]) => { read().applied.push(...events); return null },
       current: () => read().rows,
       identities: () => read().identityRows,
       isMembershipRevoked: (chatId: string) => read().revoked.has(chatId),
