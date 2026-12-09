@@ -23,7 +23,7 @@ function arrival(id: string, fields: Partial<MessageArrival> = {}): MessageArriv
   return {
     id, chat_id: id, seq: 1, sender_user_id: null, created_at: '2026-01-01T00:00:00.000Z',
     content_type: 'attachment', client_message_id: null, preview: 'board.guguext', send_group_id: null,
-    send_group_size: null, thread: false, calls: false,
+    send_group_size: null, sameSend: false, calls: false,
     ...fields,
   }
 }

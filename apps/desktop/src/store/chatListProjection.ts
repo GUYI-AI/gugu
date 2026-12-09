@@ -92,43 +92,19 @@ async function applyFetchedChatList(
 }
 
 const log = rendererLogger('chat-notification')
-/** Live notification identities belong to the signed-in account. A main-line message can be forgotten once
- * its read position covers it: shouldNotify will then reject every later copy. A legacy thread has no such
- * position, and another file from the same send may arrive beyond it. Keep those identities for this account session. */
-export function createNotificationHistory() {
-  const chats = new Map<string, { readSeq: number; sends: Map<string, number | null> }>()
-  return (chat: ChatItem, message: MessageArrival): boolean => {
-    let history = chats.get(chat.id)
-    if (!history) {
-      history = { readSeq: chat.last_read_seq, sends: new Map() }
-      chats.set(chat.id, history)
-    }
-    if (chat.last_read_seq > history.readSeq) {
-      history.readSeq = chat.last_read_seq
-      for (const [id, seq] of history.sends) {
-        if (seq !== null && seq <= history.readSeq) history.sends.delete(id)
-      }
-    }
-    const id = message.send_group_id ? `send:${message.send_group_id}` : message.id
-    if (history.sends.has(id)) return false
-    history.sends.set(id, message.send_group_id || message.thread ? null : message.seq)
-    return true
-  }
-}
 /** #3416 How long a banner waits for its pictures before going out without them (they are then refreshed, silently). */
 const PRESENTATION_BUDGET_MS = 1200
 
-/** A message my list's channels announced (@@@message-arrivals), with its list row already published. */
+/** A message my list's channels announced (@@@message-arrivals, once: @@@announced-mark), with its list row already published. */
 export async function notifyForArrival(
   accountId: string,
   chat: ChatItem,
   message: MessageArrival,
-  context: { claimNotification: ReturnType<typeof createNotificationHistory>; onScreen: (chatId: string) => boolean; notificationsEnabled: boolean; soundEnabled: boolean; isCurrent?: () => boolean; peerName?: string | null },
+  context: { onScreen: (chatId: string) => boolean; notificationsEnabled: boolean; soundEnabled: boolean; isCurrent?: () => boolean; peerName?: string | null },
 ): Promise<void> {
   if (!platform.capabilities.notifications) return
   if (!shouldNotify({ kind: 'message', accountId, chat, message },
     { enabled: context.notificationsEnabled, onScreen: context.onScreen(chat.id) })) return
-  if (!context.claimNotification(chat, message)) return
   const payload = { ...createChatNotificationPayload({ ...chat,
     last_message_preview: (sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.preview, last_message_notice: parseSystemNotice(message) }))
       || i18n.t('chatList.newMessage', { ns: 'messaging' }) }, i18n.t('brand.name', { ns: 'main' }), context.peerName), silent: !context.soundEnabled }

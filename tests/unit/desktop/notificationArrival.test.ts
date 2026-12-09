@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createChatNotificationPayload, shouldNotify, type MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 
-import { createNotificationHistory, notifyForArrival } from '../../../apps/desktop/src/store/chatListProjection'
+import { notifyForArrival } from '../../../apps/desktop/src/store/chatListProjection'
 
 const { showNotification } = vi.hoisted(() => ({ showNotification: vi.fn<(payload: { body: string }) => Promise<void>>().mockResolvedValue(undefined) }))
 vi.mock('../../../apps/desktop/src/platform', () => ({ platform: { capabilities: { notifications: true }, showNotification } }))
@@ -13,7 +13,7 @@ beforeEach(() => showNotification.mockClear())
 
 const chat = (over: Partial<ChatItem> = {}) => ({ id: 'c-1', kind: 'group', is_muted: false, last_read_seq: 4, ...over }) as ChatItem
 const arrival = (over: Partial<MessageArrival> = {}): MessageArrival => ({ id: 'm', chat_id: 'c-1', seq: 5, sender_user_id: 'peer',
-  created_at: 'x', content_type: 'text', client_message_id: null, preview: 'hi', send_group_id: null, send_group_size: null, thread: false, calls: true, ...over })
+  created_at: 'x', content_type: 'text', client_message_id: null, preview: 'hi', send_group_id: null, send_group_size: null, sameSend: false, calls: true, ...over })
 const decide = (c: ChatItem, a: MessageArrival, onScreen = false) => shouldNotify({ kind: 'message', chat: c, message: a, accountId: 'me' }, { enabled: true, onScreen })
 
 describe('a chat banner from an arrival', () => {
@@ -28,8 +28,8 @@ describe('a chat banner from an arrival', () => {
     expect(decide(chat({ last_read_seq: 5 }), arrival())).toBe(false)
     expect(decide(chat(), arrival(), true)).toBe(false)
   })
-  it('a thread reply has no read position of its own: the main line\'s does not silence it', () => {
-    expect(decide(chat({ last_read_seq: 9 }), arrival({ thread: true }))).toBe(true)
+  it('a later file of a send already announced rings no second banner', () => {
+    expect(decide(chat(), arrival({ seq: 6, send_group_id: 'batch', sameSend: true }))).toBe(false)
   })
 })
 
@@ -43,32 +43,11 @@ describe('a chat banner\'s title', () => {
 })
 
 describe('delivery of chat notifications', () => {
-  const deliver = (claimNotification: ReturnType<typeof createNotificationHistory>, message: MessageArrival, row = chat(), accountId = 'me') =>
-    notifyForArrival(accountId, row, message, { claimNotification, onScreen: () => false, notificationsEnabled: true, soundEnabled: true })
-
-  it('shows each distinct message once even with simultaneous or out-of-order replay', async () => {
-    const claim = createNotificationHistory()
-    const first = arrival()
-    const second = arrival({ id: 'other', seq: 6, preview: 'second' })
-    await Promise.all([deliver(claim, second), deliver(claim, first), deliver(claim, first), deliver(claim, second)])
-    expect(showNotification.mock.calls.map(([payload]) => payload.body)).toEqual(['second', 'hi'])
-  })
-
-  it('keeps a grouped send together and lets a second signed-in account notify independently', async () => {
-    const claim = createNotificationHistory()
-    const grouped = arrival({ send_group_id: 'batch', send_group_size: 2 })
-    await deliver(claim, grouped)
-    await deliver(claim, { ...grouped, id: 'part-2', seq: 6 }, chat({ last_read_seq: 5 }))
-    await deliver(createNotificationHistory(), grouped, chat(), 'another-member')
-    expect(showNotification).toHaveBeenCalledTimes(2)
-  })
-
-  it('only claims eligible arrivals and keeps thread replies independent of the main read position', async () => {
-    const claim = createNotificationHistory()
-    const thread = arrival({ id: 'thread-message', thread: true })
-    await deliver(claim, thread, chat({ is_muted: true }))
-    await deliver(claim, thread)
-    await deliver(claim, thread, chat({ last_read_seq: 10 }))
-    expect(showNotification).toHaveBeenCalledTimes(1)
+  // Which arrivals are new is the projection's mark (@@@announced-mark); the exit shows what passes shouldNotify.
+  it('shows a banner for an arrival that calls me, and none for one that does not', async () => {
+    const deliver = (message: MessageArrival) => notifyForArrival('me', chat(), message, { onScreen: () => false, notificationsEnabled: true, soundEnabled: true })
+    await deliver(arrival())
+    await deliver(arrival({ id: 'quiet', seq: 6, calls: false }))
+    expect(showNotification.mock.calls.map(([payload]) => payload.body)).toEqual(['hi'])
   })
 })

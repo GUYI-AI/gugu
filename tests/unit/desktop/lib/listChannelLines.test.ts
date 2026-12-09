@@ -530,12 +530,12 @@ describe('what a channel event announces', () => {
     const head = { chat_id: 'g-1', topic_id: 't-1', head_seq: 9, seq: 3, message_id: 'm-3', sender_user_id: 'peer', created_at: 'x', preview }
     expect(readMessageArrival('head', 'head', { ...head, calls: ['*'] }, ME)).toEqual({ id: 'm-3', chat_id: 't-1', seq: 3, sender_user_id: 'peer',
       created_at: '2026-11-29T10:00:00Z', content_type: 'attachment', client_message_id: null, preview: 'vote.guguext', send_group_id: null,
-      send_group_size: 2, thread: false, calls: true })
+      send_group_size: 2, calls: true })
     expect(readMessageArrival('head', 'head', { ...head, calls: ['other'] }, ME)).toMatchObject({ calls: false })
     expect(readMessageArrival('head', 'head', { ...head, calls: [ME], preview: { ...preview, send_group_id: 'sg' } }, ME)).toMatchObject({ send_group_id: 'sg' })
     expect(readMessageArrival('head', 'row', { chat_id: 'g-1', head_seq: 10 }, ME)).toBeNull()
     const call = { chat_id: 'g-1', ev: 4, reason: 'named', row: { id: 'm-3', seq: 3, thread_root_id: 'root', send_group_id: 'sg' }, preview }
-    expect(readMessageArrival('user', 'call', call, ME)).toMatchObject({ calls: true, thread: true, send_group_id: 'sg' })
+    expect(readMessageArrival('user', 'call', call, ME)).toMatchObject({ calls: true, send_group_id: 'sg' })
     expect(readMessageArrival('user', 'head', { chat_id: 'd-1', seq: 3, message_id: 'm-3', sender_user_id: ME, created_at: 'x', preview }, ME))
       .toMatchObject({ calls: false })
     expect(readMessageArrival('user', 'sent', { chat_id: 'd-1', seq: 3, message_id: 'm-3', agent_sender: { name: 'a' }, preview }, ME)).toBeNull()
@@ -835,6 +835,33 @@ describe('the whole list read on coming back and after each wave', () => {
     await settle()
     expect(announced).toEqual(['g-002-m2'])
     expect(rowOf('g-002')).toMatchObject({ last_message_preview: 'once', first_unread: { message_id: 'g-002-m2', seq: 2 }, calls: 0 })
+    stop()
+    detach()
+  })
+
+  // @@@announced-mark — only a push announces, once per message; one banner per send.
+  it('announces a pushed message once, by whichever channel comes first; a read announces nothing', async () => {
+    bigAccount(id => id === 'g-003' ? listRow(id, 4, 4, { first_unread: { message_id: 'g-003-m2', seq: 2 } }) : listRow(id, 1, 1))
+    const projection = await started()
+    const { deliver, joinAll, detach } = attachTo(projection)
+    const announced: Array<{ id: string; sameSend: boolean }> = []
+    const stop = subscribeMessageArrivals((_account, arrivals) => announced.push(...arrivals.map(({ id, sameSend }) => ({ id, sameSend }))))
+    await settle()
+    joinAll()
+    await settle()
+    expect(announced).toEqual([]) // the cold start's backlog (g-003, 3 unread) came by reads
+    const head = (seq: number, extra: Record<string, unknown> = {}) => ({ chat_id: 'g-001', head_seq: seq, seq, message_id: `g-001-m${seq}`,
+      sender_user_id: PEER, created_at: 'x', preview: { ...preview('g-001', seq, 'hi'), ...extra }, calls: [ME] })
+    const call = (seq: number) => ({ chat_id: 'g-001', ev: seq, reason: 'named', row: { id: `g-001-m${seq}`, seq }, preview: preview('g-001', seq, 'hi') })
+    deliver.get('user:u-me#call')!(call(2))
+    deliver.get('chat:g-001:head#head')!(head(2))
+    deliver.get('chat:g-001:head#head')!(head(2)) // pushed again after a rejoin
+    await settle()
+    expect(announced).toEqual([{ id: 'g-001-m2', sameSend: false }])
+    // Five files in one send: each is announced (an App package among them still counts), one banner.
+    for (let seq = 3; seq <= 7; seq += 1) deliver.get('chat:g-001:head#head')!(head(seq, { send_group_id: 'send-1', send_group_size: 5 }))
+    await settle()
+    expect(announced.slice(1)).toEqual([3, 4, 5, 6, 7].map(seq => ({ id: `g-001-m${seq}`, sameSend: seq > 3 })))
     stop()
     detach()
   })

@@ -75,8 +75,9 @@ import { messageAccessWrites } from './messageAccessWrites'
 import { forgetArchivedGroups, noteGroupArchived } from '../archivedGroupsRead'
 import { messagePreviewLines } from '../messagePreviews'
 import { applyAttention } from '../listRowAttention'
-import { attachListChannels, type LineEvent, type TopicPort } from '../listChannels'
+import { attachListChannels, type LineEvent, type PushedArrival, type TopicPort } from '../listChannels'
 import { announceMessageArrivals } from '../messageArrivals'
+import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import { announceRosterChanges, rosterChanges, type RosterChange } from '../rosterChanges'
 import { announceTopicLineChange } from '../topicLineChanges'
 import { announceMessageGone } from '../messageGone'
@@ -1041,7 +1042,22 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         for (const groupId of topicListsBehind) announceTopicLineChange(viewerId, groupId, { kind: 'all' })
         topicListsBehind.clear()
       }
-      const channels = attachListChannels(viewerId, topics, (events, arrivals) => {
+      // @@@announced-mark — what my channels have announced, per conversation: the highest seq a push announced and the
+      // send it belonged to. Only a push advances it; no read touches it, so what a read brings is never announced
+      // (coming back, a wave's read, a cold start's backlog), and a push the read already brought still is, once.
+      // The same message by two channels (a group's head and my `call`), or pushed again, is not new: it is dropped
+      // here. A later file of a send already announced is announced (an App package in it still counts) but as
+      // `sameSend`: one banner per send.
+      const announced = new Map<string, { seq: number; send: string | null }>()
+      const announceable = (arrivals: readonly PushedArrival[]): MessageArrival[] => arrivals.flatMap((arrival) => {
+        const mark = announced.get(arrival.chat_id)
+        if (mark && arrival.seq <= mark.seq) return []
+        const sameSend = !!arrival.send_group_id && arrival.send_group_id === mark?.send
+        announced.set(arrival.chat_id, { seq: arrival.seq, send: arrival.send_group_id ?? mark?.send ?? null })
+        return [{ ...arrival, sameSend }]
+      })
+      const channels = attachListChannels(viewerId, topics, (events, pushed) => {
+        const arrivals = announceable(pushed)
         // @@@message-arrivals — announced once the rows they change are published.
         owner.applyChannel(events, cursor(), signal()).then(published).then(() => {
           announceMessageArrivals(viewerId, arrivals)

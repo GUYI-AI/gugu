@@ -321,10 +321,27 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect(ids(await reader.windows(account, ['watched-gone', 'watched-kept', 'seated'], 10))).toEqual(['seated', 'watched-kept'])
     await reader.ingest(account, batch(message('late', 'late', 2, { chat_id: 'watched-gone' })))
     expect((await reader.page(account, { chatId: 'watched-gone', limit: 10 })).rows).toEqual([])
-    // Listed again (unarchived), it takes rows again.
+    // Listed again, it takes rows again.
     await reader.ingest(account, { writes: [{ type: 'topicList', sourceChatId: 'source', topics: ['watched-gone', 'watched-kept'], asked: null }] })
     await reader.ingest(account, batch(message('back', 'back', 3, { chat_id: 'watched-gone' })))
     expect(ids((await reader.page(account, { chatId: 'watched-gone', limit: 10 })).rows)).toEqual(['back'])
+  })
+
+  // A group archived archives its topics with it (no entry opens them; archival is one-way): its topic list answers [],
+  // the same rule as a deletion, while the group keeps my seat and its own history.
+  it('an archived group\'s whole topic list answers none: its watched topics go; the group and a topic I hold a seat in stay', async () => {
+    await setup()
+    await store.ingest(account, { writes: [
+      { type: 'chatAccess', access: { chatId: 'source', ownMember: true, revision: '5' } },
+      { type: 'topicList', sourceChatId: 'source', topics: ['watched', 'seated'], asked: null },
+      { type: 'chatAccess', access: { chatId: 'seated', sourceChatId: 'source', ownMember: true, revision: '5' } },
+      ...['source', 'watched', 'seated'].map(chat_id => ({ type: 'put' as const, message: message(chat_id, 'orchid', 1, { chat_id }) })),
+    ] })
+    // Archived: my seat in the group is still mine.
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'source', ownMember: true, revision: '6' } }] })
+    expect(await store.ingest(account, { writes: [{ type: 'topicList', sourceChatId: 'source', topics: [], asked: null }] }))
+      .toEqual([{ type: 'deleteChat', chatId: 'watched' }])
+    expect(ids(await rig.reopen().windows(account, ['source', 'watched', 'seated'], 10))).toEqual(['seated', 'source'])
   })
 
   it('one topic asked and answered without it removes that topic alone; an answer naming another topic is refused', async () => {

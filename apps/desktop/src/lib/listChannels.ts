@@ -83,7 +83,10 @@ function callsMe(calls: unknown, viewerId: string, what: string): boolean {
  * rows say it calls me (a head's `calls`; a `call` always). My agent's `sent` calls no one and, in a group, its head
  * announces it already. Any other event announces none.
  */
-export function readMessageArrival(channel: 'head' | 'user', event: string, payload: unknown, viewerId: string): MessageArrival | null {
+/** An arrival as a channel event carries it; whether it is new, and its send's first, is the projection's mark (@@@announced-mark). */
+export type PushedArrival = Omit<MessageArrival, 'sameSend'>
+
+export function readMessageArrival(channel: 'head' | 'user', event: string, payload: unknown, viewerId: string): PushedArrival | null {
   const what = `${channel} channel ${event} arrival`
   const raw = record(payload, what)
   if (channel === 'head' ? event !== 'head' : event !== 'call' && event !== 'head') return null
@@ -97,7 +100,6 @@ export function readMessageArrival(channel: 'head' | 'user', event: string, payl
     // Files sent at once share it (one banner for them all): a call's row carries it, a head's preview too.
     send_group_id: typeof row?.send_group_id === 'string' ? row.send_group_id : typeof preview.send_group_id === 'string' ? preview.send_group_id : null,
     send_group_size: typeof size === 'number' && Number.isSafeInteger(size) ? size : null,
-    thread: typeof row?.thread_root_id === 'string' && !!row.thread_root_id,
     calls: event === 'call' || (channel === 'head' && callsMe(raw.calls, viewerId, what)) }
 }
 
@@ -205,12 +207,12 @@ type ListChannels = {
 export function attachListChannels<Handle>(
   viewerId: string,
   topics: TopicPort<Handle>,
-  apply: (events: LineEvent[], arrivals: MessageArrival[]) => void,
+  apply: (events: LineEvent[], arrivals: PushedArrival[]) => void,
 ): ListChannels {
   const handles = new Map<string, Handle[]>()
-  const deliver = (read: () => LineEvent[], arrival: () => MessageArrival | null, topic: string, event: string) => {
+  const deliver = (read: () => LineEvent[], arrival: () => PushedArrival | null, topic: string, event: string) => {
     let events: LineEvent[]
-    let arrived: MessageArrival | null
+    let arrived: PushedArrival | null
     try { events = read(); arrived = arrival() } catch (error) {
       // A payload outside the contract is a defect on one side of it: say so loudly.
       log.error({ topic, event, error: String(error) }, 'list channel event rejected')
