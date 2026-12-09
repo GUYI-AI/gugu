@@ -46,7 +46,7 @@ export async function changeConversationQueue(sessionId: string, action: Session
   if (action.kind === 'delete') return requireSuccess(client.deleteQueuedPrompt(target));
   if (action.steers) return requireSuccess(client.steerQueuedPrompt(target));
   await requireSuccess(client.changeQueuePromptOrder({ sessionId, ids: [prompt.id, ...prompts.filter(item => item.id !== prompt.id).map(item => item.id)] }));
-  if (state.isGenerating) await requireSuccess(client.cancelTurn({ sessionId }));
+  if (state.isGenerating && state.activeTurnId) await requireSuccess(client.cancelTurn({ sessionId, turnId: state.activeTurnId }));
 }
 
 /** The action names the host's waiting rows: changed there (true); none of them: the runtime's own queue (false). */
@@ -56,15 +56,24 @@ async function changedHostRows(sessionId: string, action: SessionpageQueueAction
   const ids = action.kind === 'reorder' ? action.ids : [action.id];
   if (!ids.some(id => hosted.has(id))) return false;
   if (!ids.every(id => hosted.has(id))) throw new Error('The queue changed; reload it before reordering');
+  const cancels = action.kind === 'send-now' && !action.steers;
+  // The turn running before the row moves: the only one send now may stop (the row may open the next one itself).
+  const turnId = cancels ? await runningTurn(sessionId) : null;
   if (!await changeHostQueue(sessionId, action, hosted)) throw new Error('The queued message already went');
-  if (action.kind === 'send-now' && !action.steers) await cancelWorkingTurn(sessionId);
+  if (cancels) await cancelTurn(sessionId, turnId);
   return true;
 }
 
-/** Send now on an agent that takes nothing mid-reply: its turn ends, and the inserted message goes at that idle. */
-async function cancelWorkingTurn(sessionId: string): Promise<void> {
-  if (!(await readAcpSessionState(sessionId))?.isGenerating) return;
-  const result = await (await getAcpRuntimeClient()).cancelTurn({ sessionId });
+async function runningTurn(sessionId: string): Promise<string | null> {
+  const state = await readAcpSessionState(sessionId);
+  return state?.isGenerating ? state.activeTurnId : null;
+}
+
+/** Send now on an agent that takes nothing mid-reply: the turn it waited behind ends, and it goes at that idle. Only that
+ * turn: a cancel that arrives after it ended stops nothing. */
+async function cancelTurn(sessionId: string, turnId: string | null): Promise<void> {
+  if (turnId === null) return;
+  const result = await (await getAcpRuntimeClient()).cancelTurn({ sessionId, turnId });
   if (!result.success) throw new Error(typeof result.error === 'string' ? result.error : JSON.stringify(result.error));
 }
 

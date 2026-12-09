@@ -9,7 +9,7 @@ const prompt = (id: string, origin = 'manual') => ({ id, text: id, origin, hidde
 beforeEach(() => {
   vi.clearAllMocks();
   for (const method of Object.values(mocks.client)) method.mockResolvedValue({ success: true });
-  mocks.read.mockResolvedValue({ isGenerating: true, queuedPrompts: [prompt('a'), prompt('hidden', 'communication'), prompt('b')] });
+  mocks.read.mockResolvedValue({ isGenerating: true, activeTurnId: 't1', queuedPrompts: [prompt('a'), prompt('hidden', 'communication'), prompt('b')] });
   mocks.life.read.mockReturnValue({ pending: { items: [] } });
   mocks.life.reviseQueued.mockReturnValue(true);
 });
@@ -36,7 +36,7 @@ it('steers through the existing runtime operation without cancelling the current
 it('moves a non-steering prompt first and then cancels the running turn', async () => {
   await changeConversationQueue('s', { kind: 'send-now', id: 'b', steers: false });
   expect(mocks.client.changeQueuePromptOrder).toHaveBeenCalledWith({ sessionId: 's', ids: ['b', 'a', 'hidden'] });
-  expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's' });
+  expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
 });
 
 it('refuses stale, duplicate, hidden and malformed writes', async () => {
@@ -73,7 +73,20 @@ describe('messages waiting in the host queue', () => {
     expect(mocks.life.reviseQueued).toHaveBeenLastCalledWith('s', { kind: 'insert', messageId: 'h2' });
     expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
     await changeConversationQueue('s', { kind: 'send-now', id: 'h1', steers: false });
-    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's' });
+    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
+  });
+
+  it('a turn that ended before the message moved is not stopped: the turn the message opens goes on', async () => {
+    mocks.read.mockResolvedValue({ isGenerating: false, activeTurnId: null, queuedPrompts: [] });
+    await changeConversationQueue('s', { kind: 'send-now', id: 'h1', steers: false });
+    expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
+  });
+
+  it('the turn stopped is the one running before the row moved, never one the row opened', async () => {
+    // The row goes as it moves; the runtime then reports the turn it opened.
+    mocks.life.reviseQueued.mockImplementation(() => { mocks.read.mockResolvedValue({ isGenerating: true, activeTurnId: 't2', queuedPrompts: [] }); return true; });
+    await changeConversationQueue('s', { kind: 'send-now', id: 'h1', steers: false });
+    expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
   });
 
   it('refuses a message that already went, and an order mixing host rows with runtime entries', async () => {

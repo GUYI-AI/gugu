@@ -69,7 +69,7 @@ import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
 import { harnessWorkerHost } from '@main/harness-worker-host';
 import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './session-meta';
 import { withSessionBrowserEnv } from '../../pty/server-browser-env';
-import { cancelAppSessionCalls } from '../../sessions/app-session-calls';
+import { cancelAppSessionCalls, snapshotAppSessionCalls } from '../../sessions/app-session-calls';
 
 
 import { withTerminalOutputNegotiation } from './terminal-output-negotiation';
@@ -733,6 +733,16 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
   return {
     ...client,
     cancelTurn: async (input, meta) => {
+      if (input.turnId !== undefined) {
+        // A cancel bound to a turn: the calls and waits there are now, stopped only once the runtime says it stopped
+        // that turn. Those a later turn opens are not in the snapshot; a turn that had ended stops nothing.
+        const { snapshotHumanToolWaits } = await import('../../asks/human-tool-wait');
+        const calls = snapshotAppSessionCalls(input.sessionId);
+        const waits = snapshotHumanToolWaits(input.sessionId);
+        const result = await client.cancelTurn(input, meta);
+        if (result.success && !result.data?.alreadyEnded) { calls(); waits(); }
+        return result;
+      }
       // Snapshot the current calls before any async cleanup. A later turn's calls
       // must not be cancelled when this interruption eventually finishes.
       cancelAppSessionCalls(input.sessionId);
