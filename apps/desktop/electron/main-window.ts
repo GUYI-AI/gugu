@@ -1,4 +1,3 @@
-import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 // The main window, split out of main.ts: building the BrowserWindow from the remembered window state, its close-to-tray,
 // zoom, navigation, crash and maximize listeners, the aux-window policy, and the first load.
 import { app, BrowserWindow, screen, type Tray } from 'electron'
