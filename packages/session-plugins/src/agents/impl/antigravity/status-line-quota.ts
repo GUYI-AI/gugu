@@ -7,7 +7,8 @@ import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import type { AgentAuthContext, AgentAuthStatus, SubscriptionUsageReading, SubscriptionUsageWindow } from '@gugu/session-core/agents/plugins';
 import { log } from '@gugu/session-shared/logger';
 import { clampPercent, finiteNumber, usageUnavailable } from '../../helpers/subscription';
-import { createAgyProbeRoot } from './acp-tier';
+import { accountFingerprint, createAgyProbeRoot } from './acp-tier';
+import { rememberAgyAccount } from './account-memory';
 
 /**
  * Antigravity quota, as agy itself reports it to a custom status line.
@@ -61,12 +62,19 @@ export async function readAntigravityStatusLineQuota(
   ctx: AgentAuthContext, signIn: AgentAuthStatus, timeoutMs = TIMEOUT_MS,
 ): Promise<SubscriptionUsageReading> {
   let payload: AgyStatusLine;
+  const generation = ctx.env.GEMINI_HOME?.trim() ? await accountFingerprint(ctx) : null;
   try {
     payload = await captureStatusLine(ctx, timeoutMs);
   } catch (error) {
     return failed(error instanceof Error ? error.message : String(error));
   }
-  return quotaFromStatusLine(payload, signIn.kind === 'authenticated' ? signIn.account : undefined);
+  const reading = quotaFromStatusLine(payload, signIn.kind === 'authenticated' ? signIn.account : undefined);
+  // The row of a keychain sign-in names this account from now on, while the sign-in stays the same (./account-memory.ts).
+  if (reading.kind === 'windows' && reading.account) {
+    await rememberAgyAccount(ctx, generation, reading.account)
+      .catch((error: unknown) => log.warn('Antigravity account could not be remembered', { error }));
+  }
+  return reading;
 }
 
 /**

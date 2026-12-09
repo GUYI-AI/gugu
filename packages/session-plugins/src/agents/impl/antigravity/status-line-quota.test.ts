@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentAuthContext, AgentAuthStatus } from '@gugu/session-core/agents/plugins';
@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureExecutable } from '../../../../../../tests/support/fixtureExecutable';
 import { quotaFromStatusLine, readAntigravityStatusLineQuota } from './status-line-quota';
 import { readAntigravityUsage } from './subscription';
+import { rememberedAgyAccount } from './account-memory';
+import { antigravityCliAuthStatus } from './auth';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
@@ -50,7 +52,7 @@ if (env.FAKE_AGY_MODE === 'ok') {
 setInterval(() => {}, 1000);
 `;
 
-async function fixture(options: { email?: string; mode?: string; quota?: unknown } = {}) {
+async function fixture(options: { email?: string; mode?: string; quota?: unknown; ssh?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'agy-quota-test-'));
   roots.push(root);
   const home = join(root, '.gemini');
@@ -65,7 +67,7 @@ async function fixture(options: { email?: string; mode?: string; quota?: unknown
   const ctx = {
     cli,
     env: {
-      ...process.env, HOME: root, GEMINI_HOME: home, FAKE_AGY_LOG: log, FAKE_AGY_TYPED: typed,
+      ...process.env, HOME: root, GEMINI_HOME: home, FAKE_AGY_LOG: log, FAKE_AGY_TYPED: typed, SSH_CONNECTION: options.ssh ? '127.0.0.1 1 127.0.0.1 2' : '',
       FAKE_AGY_EMAIL: options.email ?? ROW, FAKE_AGY_MODE: options.mode ?? 'ok', FAKE_AGY_QUOTA: JSON.stringify(options.quota ?? QUOTA),
     },
     fsFollowsConfigRoot: true,
@@ -114,6 +116,17 @@ describe.skipIf(process.platform === 'win32')('Antigravity quota comes from agyâ
     await expect(readFile(typed, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('remembers the account agy named only for as long as the same sign-in lasts', async () => {
+    // A generation exists here (file storage); for a Secret Service sign-in there is none and nothing is kept.
+    const { ctx, home } = await fixture({ ssh: true, email: ROW });
+    await expect(readAntigravityUsage(ctx, plan, signedIn())).resolves.toMatchObject({ kind: 'windows', account: ROW });
+    await expect(rememberedAgyAccount(ctx)).resolves.toBe(ROW);
+    const token = join(home, 'antigravity-cli', 'antigravity-oauth-token');
+    await writeFile(token, JSON.stringify({ token: { refresh_token: 'someone-else' } }));
+    await utimes(token, new Date(), new Date(Date.now() + 5_000));
+    await expect(rememberedAgyAccount(ctx)).resolves.toBeUndefined();
+  });
+
   it('gives the reason and no stale figure when agy fails', async () => {
     const { ctx } = await fixture({ mode: 'exit' });
     await expect(readAntigravityUsage(ctx, plan, signedIn(ROW))).resolves.toMatchObject({
@@ -154,5 +167,38 @@ describe('Antigravity status-line payload', () => {
   it('compares accounts without regard to case, and accepts a row that names none', () => {
     expect(quotaFromStatusLine({ email: 'Row-Account@Example.test', quota: QUOTA }, ROW)).toMatchObject({ kind: 'windows' });
     expect(quotaFromStatusLine({ email: ROW, quota: QUOTA }, undefined)).toMatchObject({ kind: 'windows', account: ROW });
+  });
+});
+
+describe('Antigravity sign-in on macOS follows agy: the keychain first, the token file as its fallback', () => {
+  async function root() {
+    const dir = await mkdtemp(join(tmpdir(), 'agy-auth-test-'));
+    roots.push(dir);
+    return dir;
+  }
+  const fileOf = (email: string) => JSON.stringify({ token: { refresh_token: 'r' }, id_token_email: email });
+
+  it('does not name the token fileâ€™s account when agy signs in through the keychain', async () => {
+    const dir = await root();
+    const ctx = {
+      cli: join(dir, 'agy'), env: { HOME: dir, GEMINI_HOME: join(dir, '.gemini') }, fsFollowsConfigRoot: true,
+      fs: { read: vi.fn(async (path: string) => path.endsWith('antigravity-oauth-token') ? fileOf('file-account@example.test') : null) },
+      exec: vi.fn().mockResolvedValue({ stdout: 'keychain: "login"', stderr: '' }),
+    } as unknown as AgentAuthContext;
+    const status = await antigravityCliAuthStatus(ctx, 'darwin');
+    expect(status).toMatchObject({ kind: 'authenticated', credentialKind: 'subscription' });
+    expect(status).not.toMatchObject({ account: 'file-account@example.test' });
+  });
+
+  it('reads the token file of a saved account, which forces file storage, without asking the keychain', async () => {
+    const dir = await root();
+    const ctx = {
+      cli: join(dir, 'agy'), env: { HOME: dir, GEMINI_HOME: join(dir, '.gemini'), AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', SSH_CONNECTION: '127.0.0.1 1 127.0.0.1 2' },
+      fsFollowsConfigRoot: true,
+      fs: { read: vi.fn(async (path: string) => path.endsWith('antigravity-oauth-token') ? fileOf('saved@example.test') : null) },
+      exec: vi.fn().mockRejectedValue(new Error('keychain must not be asked')),
+    } as unknown as AgentAuthContext;
+    await expect(antigravityCliAuthStatus(ctx, 'darwin')).resolves.toMatchObject({ kind: 'authenticated', account: 'saved@example.test' });
+    expect(ctx.exec).not.toHaveBeenCalled();
   });
 });
