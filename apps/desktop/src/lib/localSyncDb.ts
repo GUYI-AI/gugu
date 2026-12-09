@@ -498,14 +498,20 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       // Validate user-authored data first; never discard an invalid unsent message.
       const outbox = raw.outbox.map((row) => validateCurrentRow('outbox', row, accountId))
       // @@@row-level-cache - server-derived rows are a cache: one row an older build wrote in a shape this build rejects
-      // drops that row only. Everything else stays the first frame; dropping the revision cursor makes the account snapshot
-      // rebuild the dropped rows behind it. (Discarding the whole cache emptied the list after updates until the snapshot.)
+      // drops that row only. Everything else stays the first frame. The row leaves the database with the revision cursor, so
+      // the whole list read (@@@whole-list) runs behind this start and the next start does not meet the row again.
       const dropped: DroppedRow[] = []
+      const removed: LocalImDbOperation[] = [{ type: 'delete', store: 'sync_state', key: [accountId, ACCOUNT_REVISION_CURSOR_KEY] }]
       const rows = Object.fromEntries(IM_STORE_NAMES.map((name) => [name, name === 'outbox' ? outbox : raw[name].flatMap((row) => {
-        try { return [validateCurrentRow(name, row, accountId)] } catch (error) { dropped.push(droppedRow(name, row, error)); return [] }
+        try { return [validateCurrentRow(name, row, accountId)] } catch (error) {
+          dropped.push(droppedRow(name, row, error))
+          removed.push({ type: 'delete', store: name, key: KEY_PATHS[name].map(field => (row as unknown as Record<string, string>)[field]!) })
+          return []
+        }
       })])) as Record<ImStoreName, LocalImRow[]>
       if (dropped.length === 0) return rows
-      cacheLog.error({ accountId, count: dropped.length, dropped: dropped.slice(0, 20) }, 'dropped local IM rows this build rejects; rebuilding them from the account snapshot')
+      cacheLog.error({ accountId, count: dropped.length, dropped: dropped.slice(0, 20) }, 'dropped local IM rows this build rejects; reading the whole list again')
+      await this.commit(removed)
       return { ...rows, sync_state: rows.sync_state.filter((row) => row.key !== ACCOUNT_REVISION_CURSOR_KEY) }
     },
     async commit(operations) {
