@@ -52,7 +52,7 @@ type Row = 'none' | 'queued' | 'dispatching' | 'gone';
 const NEXT: Record<Row, Row | null> = { none: 'queued', queued: 'dispatching', dispatching: 'gone', gone: null };
 const ORDER: readonly Row[] = ['none', 'queued', 'dispatching', 'gone'];
 
-/** A fact placed in the decoded stream: the op that carries its line, and the reset that drops it if a rewind does. */
+/** A fact placed in the decoded stream: its first and last ops, and the reset that drops it if a rewind does. */
 type Placed = SaidFact & { from: number; at: number; droppedAt: number;
   /** When its line was written (the record's timestamp). */
   time: number };
@@ -64,7 +64,7 @@ type Sent = { fact: Placed; text: string; sentAt: number;
 function place(record: DecodedRecord): { facts: Placed[]; sent: Sent[] } {
   const rows = record.lines.map((line) => JSON.parse(line) as { uuid?: string; timestamp?: string; message?: { content?: unknown }; attachment?: { prompt?: unknown } });
   const facts = claudeEvidence(record.lines).flatMap((fact) => {
-    // Its line is in once its last entry is: the reader can draw one line's parts from separate entries (#4661).
+    // A line is complete at its last entry, but the reader can draw earlier parts separately (#4661).
     const holds = (i: number) => { const op = record.ops[i]!; return !isReset(op) && !!fact.uuid && op.key.includes(fact.uuid); };
     const first = record.ops.findIndex((_, i) => holds(i));
     if (first < 0) return [];
@@ -172,19 +172,23 @@ async function update(m: Model, r: Real): Promise<void> {
  * attachment when it steers a running turn) is written when the agent takes it in (12-08 juma3 ST2/SX2, dc28fb3f): the
  * host has handed it over by then (dispatching).
  */
-const readable = (m: Model, sent: readonly Sent[], total: number) =>
-  Math.min(total, ...sent.flatMap((s, i) => (m.rows[i] === 'none' || m.rows[i] === 'queued' ? [s.fact.at] : []))) - m.read;
+const readLimit = (m: Model, sent: readonly Sent[], total: number) =>
+  Math.min(total, ...sent.flatMap((s, i) => (m.rows[i] === 'none' || m.rows[i] === 'queued' ? [s.fact.from] : [])));
 
 class Read implements fc.AsyncCommand<Model, Real> {
   constructor(readonly n: number) {}
   check = () => true;
   async run(m: Model, r: Real) {
-    let n = Math.min(this.n, readable(m, r.sent, r.record.ops.length));
-    if (n <= 0) return;
-    while (r.record.glued.has(m.read + n) && m.read + n < r.record.ops.length) n += 1;
-    const batch = kept(r.record.ops.slice(m.read, m.read + n), m.read, r.skip);
+    const limit = readLimit(m, r.sent, r.record.ops.length);
+    let end = Math.min(m.read + this.n, limit);
+    if (end <= m.read) return;
+    // A reset and its entries arrive together. If they cross the dispatch boundary, leave the whole batch unread.
+    while (end < limit && r.record.glued.has(end)) end += 1;
+    while (end > m.read && r.record.glued.has(end)) end -= 1;
+    if (end === m.read) return;
+    const batch = kept(r.record.ops.slice(m.read, end), m.read, r.skip);
     if (batch.length) r.push(batch);
-    m.read += n;
+    m.read = end;
     await update(m, r);
   }
   toString = () => `read(${this.n})`;
@@ -248,12 +252,61 @@ class Host implements fc.AsyncCommand<Model, Real> {
   toString = () => `host#${this.d}`;
 }
 
+async function readWholeShape(record: DecodedRecord, skip: ReadonlySet<number>) {
+  const whole = await createSessionTimeline(handFedSource(record.locator, kept(record.ops, 0, skip)).source, timelineOptions('claude'));
+  try {
+    const turns = whole.getSnapshot({ limit: 500 }).turns;
+    return { skip, turnIds: turns.map((turn) => turn.id),
+      takenIn: turns.map((turn, i) => i > 0 && (turn.items.find((item) => item.kind === 'message' && item.role === 'user') as { text: string } | undefined)?.text.trimStart().startsWith('<gugu_delivery') === true) };
+  } finally { whole.dispose(); }
+}
+
+async function openScenario(name: string, record: DecodedRecord, facts: Placed[], sent: Sent[], lost: number,
+  shape: Awaited<ReturnType<typeof readWholeShape>>) {
+  const fed = handFedSource(record.locator);
+  const timeline = await createSessionTimeline(fed.source, timelineOptions('claude'));
+  // The lost delivery's fact is not in this run's record: the truth never holds it.
+  const said = lost < 0 ? facts : facts.filter((f) => f !== sent[lost]!.fact);
+  const real: Real = { name, record, facts: said, sent, push: fed.push, timeline, previous: [], cache: new WeakMap(), shown: [], ...shape };
+  const model: Model = { read: 0, rows: sent.map(() => 'none'), runtime: 0, lost };
+  return { model, real };
+}
+
 const CORPUS = [
   ...['claude-fancy-crowd.jsonl', 'claude-fancy-question.jsonl', 'claude-fancy-rewind.jsonl', 'claude-merged-delivery-4661.jsonl'].map((n) => join(RECORDS, n)),
   ...['claude-session.jsonl', 'claude-steered-session.jsonl', 'claude-rewound-session.jsonl', 'claude-revert-resend.jsonl', 'claude-revert-noresend.jsonl', 'claude-final-fragments.jsonl'].map((n) => join(FIXTURES, n)),
 ];
 
 describe('render-verify v2 state layer: said', () => {
+  it('does not read a delivery fragment before dispatch or acknowledge it before the last fragment', async () => {
+    const name = 'claude-fancy-crowd.jsonl';
+    const record = await decodeRecord('claude', join(RECORDS, name), name);
+    const { facts, sent } = place(record);
+    // The shrunk RV_SEED=-1482013322 example reaches the first fragment of this four-op line before queueing it.
+    const delivery = sent[2]!;
+    expect(delivery.fact).toMatchObject({ uuid: 'crow-0010', from: 9, at: 12 });
+    const { model, real } = await openScenario(name, record, facts, sent, -1, await readWholeShape(record, new Set()));
+    try {
+      await fc.asyncModelRun(() => ({ model, real }), [
+        new Read(2), new Host(0), new Host(1), new Host(0), new Read(3), new Read(5), new Host(2),
+      ]);
+      expect(model.rows[2]).toBe('queued');
+      expect(model.read).toBe(delivery.fact.from);
+      await new Read(1).run(model, real);
+      expect(model.read).toBe(delivery.fact.from);
+
+      await new Host(3).run(model, real);
+      await new Host(2).run(model, real);
+      await new Read(1).run(model, real);
+      expect(model.read).toBe(delivery.fact.from + 1);
+      expect(model.rows[2]).toBe('dispatching');
+      expect(new Host(2).ready(model, real)).toBe(false);
+      await new Read(delivery.fact.at - delivery.fact.from).run(model, real);
+      expect(model.read).toBe(delivery.fact.at + 1);
+      expect(new Host(2).ready(model, real)).toBe(true);
+    } finally { real.timeline.dispose(); }
+  });
+
   for (const path of CORPUS) {
     const name = path.split('/').at(-1)!;
     it(name, { timeout: 120_000 }, async () => {
@@ -264,15 +317,8 @@ describe('render-verify v2 state layer: said', () => {
       const losable = sent.flatMap((s, i) => !!s.fact.uuid && !s.fact.rewound && facts.filter((f) => f.line === s.fact.line).length === 1 ? [i] : []);
       const skipOf = (lost: number) => new Set(lost < 0 ? [] : record.ops.flatMap((op, k) => !isReset(op) && op.key.includes(sent[lost]!.fact.uuid!) ? [k] : []));
       // The record's turns read whole, per choice of lost delivery (a lost line that opened a turn leaves no such turn).
-      const shapes = new Map<number, { skip: ReadonlySet<number>; turnIds: string[]; takenIn: boolean[] }>();
-      for (const lost of [-1, ...losable]) {
-        const skip = skipOf(lost);
-        const whole = await createSessionTimeline(handFedSource(record.locator, kept(record.ops, 0, skip)).source, timelineOptions('claude'));
-        const wholeTurns = whole.getSnapshot({ limit: 500 }).turns;
-        shapes.set(lost, { skip, turnIds: wholeTurns.map((turn) => turn.id),
-          takenIn: wholeTurns.map((turn, i) => i > 0 && (turn.items.find((item) => item.kind === 'message' && item.role === 'user') as { text: string } | undefined)?.text.trimStart().startsWith('<gugu_delivery') === true) });
-        whole.dispose();
-      }
+      const shapes = new Map<number, Awaited<ReturnType<typeof readWholeShape>>>();
+      for (const lost of [-1, ...losable]) shapes.set(lost, await readWholeShape(record, skipOf(lost)));
       await fc.assert(fc.asyncProperty(
         losable.length ? fc.option(fc.constantFrom(...losable), { nil: -1 }) : fc.constant(-1),
         fc.commands([
@@ -282,14 +328,8 @@ describe('render-verify v2 state layer: said', () => {
           ...(sent.length ? [fc.nat({ max: sent.length - 1 }).map((d) => new Host(d))] : []),
         ], { maxCommands: 40 }),
         async (lost, commands) => {
-          const { skip, turnIds, takenIn } = shapes.get(lost)!;
-          const fed = handFedSource(record.locator);
-          const timeline = await createSessionTimeline(fed.source, timelineOptions('claude'));
+          const { model, real } = await openScenario(name, record, facts, sent, lost, shapes.get(lost)!);
           try {
-            // The lost delivery's fact is not in this run's record: the truth never holds it.
-            const said = lost < 0 ? facts : facts.filter((f) => f !== sent[lost]!.fact);
-            const real: Real = { name, record, facts: said, sent, push: fed.push, timeline, previous: [], cache: new WeakMap(), shown: [], turnIds, takenIn, skip };
-            const model: Model = { read: 0, rows: sent.map(() => 'none'), runtime: 0, lost };
             await fc.asyncModelRun(() => ({ model, real }), commands);
             // Then everything lands: the host sends the rest, the record is read to its end.
             // Queue what is left (a line can carry several deliveries: all are queued before the record holds it), then
@@ -317,8 +357,8 @@ describe('render-verify v2 state layer: said', () => {
               }
             }
             await new Read(record.ops.length).run(model, real);
-            while (model.runtime < turnIds.length) await new Runtime().run(model, real);
-          } finally { timeline.dispose(); }
+            while (model.runtime < real.turnIds.length) await new Runtime().run(model, real);
+          } finally { real.timeline.dispose(); }
         },
       ), runSettings(100));
     });
