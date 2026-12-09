@@ -65,7 +65,7 @@ function sampleTurns(length: number): TranscriptTurn[] {
     const id = 'turn-' + seq;
     const steps = seq < 2 || seq === length - 1 ? Array.from({ length: 12 }, (_, i) => ({
       kind: 'execute-tool-call' as const, id: id + '-step-' + i, toolCallId: id + '-step-' + i,
-      seq: i * 2 + 1, parentToolCallId: null, title: 'Read ' + i, command: 'cat file-' + i,
+      seq: i * 2 + 1, title: 'Read ' + i, command: 'cat file-' + i,
       status: 'running' as const, outputText: 'line of command output\n'.repeat(30),
     })).flatMap((tool, i): TranscriptTurn['items'] => [tool, { id: id + '-note-' + i,
       kind: 'message', role: 'assistant', seq: i * 2 + 2, text: 'Checkpoint ' + i }]) : [];

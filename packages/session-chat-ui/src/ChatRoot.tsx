@@ -89,7 +89,7 @@ import { activeTurnWithInputs, endedDelivery, latestVisibleTurnId, pendingPrompt
 import { isEmptyAgentTurn } from './state/turn-fold';
 import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
-  displayTurnGroups, flattenTier, lastConversationMessage, projectTier, type GroupPlanCache,
+  createGroupPlanCache, displayTurnGroups, flattenTier, lastConversationMessage, projectTier,
   isDeliveredFromAgent,
   makeUnitsView,
   announcedDayKey,
@@ -620,10 +620,10 @@ export function ChatRoot(props: ChatRootProps) {
     reseed: boolean;
   };
 
-  const planCache = createMemo<GroupPlanCache>(() => {
+  const planCache = createMemo(() => {
     state();
     props.context.theme.layout;
-    return { projections: new WeakMap(), groups: new WeakMap() };
+    return createGroupPlanCache();
   });
   const committedGroups = createMemo(() => displayTurnGroups(projectedCommitted(), {
     active: false, settled: true, latestTurnId: committedLatestTurnId(),

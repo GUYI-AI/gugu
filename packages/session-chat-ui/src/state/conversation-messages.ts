@@ -92,7 +92,7 @@ export function conversationMessages(turns: readonly TranscriptTurn[], cache?: C
     return entry.result = { ...turn, items: turn.items.map(item => project(item, turn)) };
   });
 
-  function project(item: TranscriptTurn['items'][number], turn: TranscriptTurn): TranscriptTurn['items'][number] {
+  function project(item: TranscriptTurn['items'][number], turn: TranscriptTurn): TranscriptTurn['items'][number] & Pick<ChatMessage, 'conversationReply'> {
     if (item.kind !== 'message') return item;
     const data = { ...item, sourceItemId: messageReferenceId(turn, item.id) };
     const native = readMessageQuote(data.text);

@@ -1,11 +1,10 @@
 import { readCommittedGroup, type CachePass } from './committed-groups';
 import { decorateConversationDensity, lastConversationMessage } from './conversation-density';
-import type { ConversationProjectionCache } from './conversation-messages';
 import { conversationOutput } from './conversation-process';
 import { sentMessagesOf } from './sent-replies';
 import { turnOutputs } from './turn-outputs';
 import { planConversationSegments } from './conversation-segments';
-import { isSubagentChild, planEmitOps, prepareTierTurns, toolRunRow, type EmitOp } from './flatten-tier-parts';
+import { isSubagentChild, planEmitOps, prepareTierTurns, toolRunRow, type EmitOp, type TierPlanCache } from './flatten-tier-parts';
 import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomingActivity, outgoingActivity, pendingActivity,
   type AgentActivityEvent, type AgentActivityGroup } from './agent-activity';
 /**
@@ -89,10 +88,13 @@ export type DisplayTurnGroup = {
   foldRun?: TurnFoldRun; run: readonly TranscriptTurn[]; opened: OpenedEntry[]; openedItems: ReadonlySet<ChatItem>;
   rewound?: ChatItem; latestMember?: string;
 };
-export type GroupPlanCache = { projections: ConversationProjectionCache; groups: WeakMap<TranscriptTurn, DisplayTurnGroup> };
+export type GroupPlanCache = TierPlanCache & { groups: WeakMap<TranscriptTurn, DisplayTurnGroup> };
+export function createGroupPlanCache(): GroupPlanCache {
+  return { projections: new WeakMap(), joins: new WeakMap(), prepared: new WeakMap(), groups: new WeakMap() };
+}
 
 export function displayTurnGroups(input: readonly TranscriptTurn[], ctx: GroupPlanContext, prevDayKey?: string, cache?: GroupPlanCache) {
-  const { turns, rewoundMarks } = prepareTierTurns(input, ctx, cache?.projections);
+  const { turns, rewoundMarks } = prepareTierTurns(input, ctx, cache);
   const latestTurnId = ctx.latestTurnId ?? turns.at(-1)?.id;
   const hidden = turns.map(turn => !ctx.active && turn.id !== latestTurnId && isEmptyAgentTurn(turn));
   const turnItems: ChatItem[][] = turns.map((turn, index) => hidden[index]

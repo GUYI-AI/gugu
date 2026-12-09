@@ -30,7 +30,7 @@ it.each([
 
 it('keeps unrelated turns across edits and invalidates surviving quotes on prepend, removal and source changes', () => {
   const turn = (id: string, text: string, sentReplyTo?: string): TranscriptTurn => ({
-    id, seq: 0, initiator: 'agent', items: [{ kind: 'message', seq: 0, role: 'assistant', id, text, sentReplyTo } as ChatMessage],
+    id, seq: 0, initiator: 'agent', items: [{ kind: 'message', seq: 0, role: 'assistant', id, text, ...(sentReplyTo ? { sentReplyTo } : {}) }],
   });
   const cache: ConversationProjectionCache = new WeakMap();
   const reply = turn('reply', 'reply', 'source');
