@@ -24,6 +24,7 @@ const attach = vi.fn<NonNullable<ChatMessageComposerProps['onSendAttachments']>>
 const trigger = () => page.getByTestId('chat-composer-expressions')
 const editor = () => page.getByTestId('chat-composer')
 const dialog = () => page.getByRole('dialog', { name: 'Emoji & stickers' })
+const favorites = () => dialog().getByRole('tab', { name: 'Favorites', exact: true })
 const submit = () => page.getByRole('button', { name: 'Send message', exact: true })
 function mount(props: Partial<ChatMessageComposerProps> = {}) {
   const owner = props.currentUserId === undefined ? 'expressions-owner' : props.currentUserId
@@ -55,7 +56,7 @@ it('inserts a searched emoji at the caret; only submitting the draft sends it', 
   await userEvent.keyboard('{End}{ArrowLeft}{ArrowLeft}')
   await trigger().click()
   await expect.element(dialog()).toBeVisible()
-  expect(dialog().getByRole('tab', { name: 'Stickers', exact: true }).elements()).toHaveLength(0)
+  expect(dialog().getByRole('tab', { name: 'Favorites', exact: true }).elements()).toHaveLength(0)
   const search = dialog().getByRole('searchbox')
   await search.fill('love')
   await userEvent.keyboard('{ArrowDown}{Enter}')
@@ -73,14 +74,14 @@ it('inserts a searched emoji at the caret; only submitting the draft sends it', 
 it('hides the empty recent section and shows Unicode picks there on reopen', async () => {
   mount({ currentUserId: 'emoji-history-owner', chatId: 'emoji-history-chat' })
   await trigger().click()
-  await expect.element(dialog().getByRole('heading', { name: 'All', exact: true })).toBeVisible()
-  expect(dialog().getByRole('region', { name: 'Recent', exact: true }).elements()).toHaveLength(0)
+  await expect.element(dialog().getByRole('heading', { name: 'All emoji', exact: true })).toBeVisible()
+  expect(dialog().getByRole('region', { name: 'Recently used', exact: true }).elements()).toHaveLength(0)
   await dialog().getByRole('searchbox').fill('love')
   await dialog().getByRole('button', { name: 'Add Love to draft', exact: true }).click()
   await expect.element(dialog()).toBeVisible()
   await userEvent.keyboard('{Escape}')
   await trigger().click()
-  const recent = dialog().getByRole('region', { name: 'Recent' })
+  const recent = dialog().getByRole('region', { name: 'Recently used', exact: true })
   await expect.element(recent.getByRole('button', { name: 'Add Love to draft', exact: true })).toBeVisible()
   expect(send).not.toHaveBeenCalled()
 })
@@ -90,7 +91,8 @@ it('sends the saved image on first click without sending, clearing or attaching 
     personalStickerShelf: true, whisperTarget: { userId: 'peer', displayName: 'Peer' } })
   await editor().fill('For you'); await trigger().click()
   await until('two tabs', () => dialog().getByRole('tab').elements().length === 2)
-  expect(dialog().getByRole('tab').elements().map(x => x.textContent)).toEqual(['Stickers', 'Emoji'])
+  expect(dialog().getByRole('tab').elements().map(x => x.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites'])
+  await favorites().click()
   await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await until('sent the isolated sticker, not the draft', () => attach.mock.calls.length === 1 && !dialog().elements().length)
   expect(stage).toHaveBeenCalledWith('owner', 'controlled-sticker', expect.any(AbortSignal))
@@ -101,7 +103,7 @@ it('sends the saved image on first click without sending, clearing or attaching 
 
 it('sends one ordinary public image with no gallery reference, caption or pending draft text', async () => {
   mount({ chatId: 'public-group', isGroupChat: true, currentUserId: 'owner', personalStickerShelf: true, onSendAttachments: attach })
-  await editor().fill('not part of this message'); await trigger().click()
+  await editor().fill('not part of this message'); await trigger().click(); await favorites().click()
   await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await until('one normal image', () => attach.mock.calls.length === 1 && !dialog().elements().length)
   const [files, options] = attach.mock.calls[0]!
@@ -114,7 +116,7 @@ it('sends one ordinary public image with no gallery reference, caption or pendin
 it('does not enqueue a group file when reading the selected sticker is refused', async () => {
   stage.mockRejectedValueOnce(new Error('permission denied'))
   mount({ chatId: 'denied-group', isGroupChat: true, currentUserId: 'owner', personalStickerShelf: true, onSendAttachments: attach })
-  await trigger().click(); await dialog().getByRole('button', { name: 'Send Party cat' }).click()
+  await trigger().click(); await favorites().click(); await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await expect.element(dialog().getByRole('alert')).toBeVisible()
   expect(attach).not.toHaveBeenCalled(); expect(picked).not.toHaveBeenCalled()
 })
@@ -140,12 +142,12 @@ it('closes on escape and when an open composer changes destination or becomes di
 it('drops a private shelf on account change and never offers it without a signed-in account', async () => {
   mount({ onSendAttachments: attach, personalStickerShelf: true })
   await trigger().click()
-  await expect.element(dialog().getByRole('tab', { name: 'Stickers' })).toBeVisible()
+  await expect.element(dialog().getByRole('tab', { name: 'Favorites' })).toBeVisible()
   mount({ onSendAttachments: attach, personalStickerShelf: true, currentUserId: null })
   await until('switching account unmounts the picker', () => dialog().elements().length === 0)
   await trigger().click()
   await expect.element(dialog()).toBeVisible()
-  expect(dialog().getByRole('tab', { name: 'Stickers' }).elements()).toHaveLength(0)
+  expect(dialog().getByRole('tab', { name: 'Favorites' }).elements()).toHaveLength(0)
   expect(attach).not.toHaveBeenCalled()
 })
 
@@ -154,7 +156,7 @@ it.each(['whisper', 'thread'] as const)('does not deliver if %s changes during r
   const gate = new Promise<void>(r => { resume = r })
   const beforeSend = vi.fn(() => gate)
   const opts = { chatId: 'same', isGroupChat: true, currentUserId: 'owner', personalStickerShelf: true, beforeSend, onSendAttachments: attach }
-  mount(opts); await trigger().click(); await dialog().getByRole('button', { name: 'Send Party cat' }).click()
+  mount(opts); await trigger().click(); await favorites().click(); await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await until('waiting on conversation readiness', () => !!beforeSend.mock.calls.length)
   mount({ ...opts, ...(change === 'thread' ? { threadRootId: 'next' } : { whisperTarget: { userId: 'new-peer', displayName: 'New' } }) })
   await until('previous picker gone', () => !dialog().elements().length); resume()
@@ -207,5 +209,9 @@ it('uses the full Chinese label for the phone sheet and screen-reader search', a
   await page.getByTestId('chat-composer-attach-expressions').click()
   const sheet = page.getByRole('dialog', { name: '表情与表情包', exact: true })
   await expect.element(sheet).toBeVisible()
-  await expect.element(sheet.getByRole('searchbox', { name: '搜索表情或表情包', exact: true })).toBeVisible()
+  const emoji = sheet.getByRole('tab', { name: '表情', exact: true })
+  await expect.element(emoji).toHaveAttribute('aria-selected', 'true')
+  expect(sheet.getByRole('searchbox').elements()).toHaveLength(0)
+  await sheet.getByRole('tab', { name: '收藏', exact: true }).click()
+  await expect.element(sheet.getByRole('searchbox', { name: '搜索表情包', exact: true })).toBeVisible()
 })
