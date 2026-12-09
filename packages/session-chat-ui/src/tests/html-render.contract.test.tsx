@@ -1,7 +1,6 @@
 /** @jsxImportSource solid-js */
 import { CachesContext } from '@session-chat/components/contexts/CachesContext';
 import { CommandsContext } from '@session-chat/components/contexts/CommandsContext';
-import { CommandsContext } from '@session-chat/components/contexts/CommandsContext';
 import { ThemeContext } from '@session-chat/components/contexts/ThemeContext';
 import { htmlBlockDef } from '@session-chat/components/rows/markdown/html/html.def';
 import { htmlRenderDocument, keepHtmlRenderPage } from '@session-chat/core/html-render/page';
