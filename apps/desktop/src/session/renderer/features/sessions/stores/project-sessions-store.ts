@@ -40,11 +40,11 @@ import {
   createUnregisteredSession,
   isProvisioned,
   isRegistered,
-  hasWorkspaceFailure,
   isUnprovisioned,
   isUnregistered,
   type SessionPageStore,
 } from './session-store';
+import { hasWorkspaceFailure } from './session-page-guards';
 import { terminalRegistry } from './terminal-registry';
 import { workspaceRegistry } from './workspace-registry';
 import { translateSessionMessage } from '@renderer/localization/locale-store';

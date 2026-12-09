@@ -528,7 +528,16 @@ describe('ProjectSessionsStore session lifecycle', () => {
     expect(store.phase).toBe('provision-error');
     expect(store.failure).toEqual({ kind: 'raw', detail: '此刻连不上 Linux 2' });
 
-    // 「重试」= 再跑一次准备,这次答回来了。
+    // A successful mount broadcasts before the retry response that resumes the held start.
+    const provisioned = vi.mocked(events.on).mock.calls.find(([channel]) => channel === sessionProvisionedChannel)?.[1] as
+      (payload: { sessionId: string; projectId: string; path: string; workspaceId: string }) => void;
+    mocks.provisionWorkspace.mockImplementationOnce(async () => {
+      const data = { path: '/tmp/workspace-1', workspaceId: 'workspace-1' };
+      provisioned({ ...data, sessionId: session.id, projectId: 'project-1' });
+      expect(store.state).toBe('unprovisioned');
+      expect(store.failure).toBeDefined();
+      return { success: true, data };
+    });
     await manager.provisionSession(session.id);
     expect(store.state).toBe('provisioned');
     manager.dispose();
