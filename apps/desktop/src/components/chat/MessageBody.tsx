@@ -19,6 +19,8 @@ import { QuestionCardView } from './QuestionCardView'
 import type { MentionRender } from './useMentionRender'
 import { WidgetBubble } from './WidgetBubble'
 import { MessageAnnotationCards } from './MessageAnnotationCards'
+import { StandaloneFluentEmoji } from './FluentEmoji'
+import { standaloneMessageEmoji } from './fluentEmojiMessage'
 
 /**
  * What one message says, drawn by its content_type: card, question, widget, attachment (voice / media), text.
@@ -29,6 +31,7 @@ type MessageBodyProps = {
   message: MessageItem
   /** Phone layout. */
   compact: boolean
+  streaming?: boolean
   isGroup: boolean
   senderName: string
   /** Cards render their own timestamp and its actions. */
@@ -51,7 +54,10 @@ export function MessageBody(props: MessageBodyProps) {
   // @@@pending-agent-card - a card on its way is drawn as the card it will be (its type, when known, is its engine).
   const pending = props.message.local_agent_card
   if (pending) return <PendingAgentCardView messageId={props.message.id} text={props.message.content ?? ''} time={props.time} agentType={typeof pending === 'string' ? pending : undefined} />
-  const body = <MessageBodyContent {...props} album={album} />
+  const emoji = standaloneMessageEmoji(props.message, props.streaming)
+  const body = emoji
+    ? <StandaloneFluentEmoji unicode={emoji.unicode} asset={emoji.asset} />
+    : <MessageBodyContent {...props} album={album} />
   if (!annotations?.length) return body
   // Comments sent without words are the whole message: no empty text under them.
   const words = props.message.content_type !== 'text' || !!props.message.content?.trim()
