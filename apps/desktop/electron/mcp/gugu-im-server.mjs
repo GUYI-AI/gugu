@@ -413,12 +413,13 @@ async function restInsert(context, table, row, profile = 'chat', fetchImpl = egr
   })
   if (!res.ok) throw restWriteError(`INSERT ${table}`, res.status, await res.text())
 }
-/** A refused write keeps PostgREST's code / hint / details, so a caller can tell one refusal from another. */
+/** Keep PostgREST's structured refusal fields separate from the HTTP error summary. */
 export function restWriteError(what, status, body) {
   const error = new Error(`${what} → ${status} ${body}`)
   try {
     const parsed = JSON.parse(body)
     for (const key of ['code', 'hint', 'details']) if (typeof parsed?.[key] === 'string') error[key] = parsed[key]
+    if (typeof parsed?.message === 'string') error.dbMessage = parsed.message
   } catch { /* not JSON: the raw text above is all there is */ }
   error.status = status
   return error
@@ -435,8 +436,10 @@ async function recipientRefusal(error, chatId, deps) {
   const notMember = error?.code === 'GW001' || error?.hint === 'recipient_not_member'
     || (viaAttachments && error.code === 'recipient_not_member')
   // Mixed-version servers still send the precise old membership message for whispers.
-  const oldWhisper = !notMember && (error?.code === '23514' || (viaAttachments && error.code === 'invalid'))
-    ? /^A whisper goes to a member of this chat: (\S+) is not a member of \S+$/.exec(error.message) : null
+  const legacyMessage = viaAttachments && error.code === 'invalid' ? error.message
+    : error?.code === '23514' ? error.dbMessage : undefined
+  const oldWhisper = !notMember && typeof legacyMessage === 'string'
+    ? /^A whisper goes to a member of this chat: (\S+) is not a member of \S+$/.exec(legacyMessage) : null
   if (!notMember && !oldWhisper) return error
   const ids = oldWhisper ? [oldWhisper[1]] : String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
   return new Error(`Recipients are not members of chat ${chatId}: ${ids.join(', ')}. ${await addressableMembers(chatId, deps)}`)

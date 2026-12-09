@@ -4423,6 +4423,18 @@ describe('message_send whisper (#6835)', () => {
     expect(h.calls.inserts).toHaveLength(0)
   })
 
+  test('does not reuse the whisper hint for a different 23514 refusal', async () => {
+    const h = harness(['agent-1', 'alice'])
+    const message = 'New row violates an unrelated check'
+    h.deps.restInsert = async () => {
+      throw restWriteError('INSERT messages', 400, JSON.stringify({ code: '23514', message }))
+    }
+    const r = await send(h, { whisper: true, to_user_ids: ['user:carol'] })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toContain(message)
+    expect(text(r)).not.toContain('Recipients are not members')
+  })
+
   // 悄悄话合不合法(正好一人、不是自己、本 chat 成员)由库的写入口判(gugu-supabase #84);
   // 工具 ❌ 另判一份,只把库的原话交给模型。
   test.each([
