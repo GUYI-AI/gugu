@@ -91,13 +91,14 @@ vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
   }
 })
 // The connection owner (@@@connection-owner): the test says when the link is back and when a channel stands.
-const owner = vi.hoisted(() => ({ link: new Set<(link: 'up' | 'down') => void>(), channel: new Set<(topic: string, state: string) => void>() }))
+const owner = vi.hoisted(() => ({ link: new Set<(link: 'up' | 'down') => void>(), channel: new Set<(topic: string, state: string) => void>(), back: new Set<() => void>() }))
 vi.mock('../../../../apps/desktop/src/lib/connection/connectionOwner', () => ({
   linkUp: () => true,
+  currentLink: () => 'up',
   onLink: (listener: (link: 'up' | 'down') => void) => { owner.link.add(listener); return () => owner.link.delete(listener) },
   onChannel: (listener: (topic: string, state: string) => void) => { owner.channel.add(listener); return () => owner.channel.delete(listener) },
   noteChannel: () => undefined,
-  onBack: () => () => undefined,
+  onBack: (listener: () => void) => { owner.back.add(listener); return () => owner.back.delete(listener) },
   onWave: () => () => undefined,
 }))
 vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({
@@ -257,13 +258,14 @@ describe('打开会话的第一帧', () => {
     await seed([msgA1])
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
-      expect(vi.mocked(openConversation)).not.toHaveBeenCalled()
+      // Opened with the link not down: read at once, not behind the join (@@@back-read's conversation moment).
+      await vi.waitFor(() => expect(vi.mocked(openConversation)).toHaveBeenCalledTimes(1), WAIT)
       const next = message({ id: 'topic-page-2', chat_id: 'chatA', seq: 2 })
       messagesByChat.chatA = [msgA1, next]
       await act(async () => { await scopedLines.get('chatA')!.refreshMessages() })
       expect(chatService.getMessages).toHaveBeenCalledWith('chatA', 'user1', 'initialLoad', 30)
       expect(scopedLines.get('chatA')!.messages.map(row => row.id)).toEqual(['msgA1', 'topic-page-2'])
-      expect(openConversation).not.toHaveBeenCalled()
+      expect(openConversation).toHaveBeenCalledTimes(1)
     } finally { await harness.cleanup() }
   })
 
@@ -289,7 +291,7 @@ describe('打开会话的第一帧', () => {
     }
   })
 
-  it('the link coming back catches up the open channel, the events channel standing resumes the journal, a foreground does neither', async () => {
+  it('coming back (the owner\'s back) catches up the open channel, the events channel standing resumes the journal, a foreground does neither', async () => {
     shell.native = true
     network.resolve()
     const harness = await mount()
@@ -312,21 +314,22 @@ describe('打开会话的第一帧', () => {
       await act(async () => { shell.foreground.dispatchEvent(new Event('foreground')); window.dispatchEvent(new Event('online')) })
       expect(revisionCoordinatorMock.resume, 'focus and raw online are not the owner\'s link').not.toHaveBeenCalled()
       expect(conversationEventsSince).not.toHaveBeenCalled()
-      await act(async () => { owner.link.forEach((listener) => listener('up')) })
+      // Coming back reads what does not need the socket at once: the open conversation's events and the account drain.
+      await act(async () => { owner.back.forEach((listener) => listener()) })
       expect(conversationEventsSince).toHaveBeenCalledTimes(1)
-      expect(revisionCoordinatorMock.resume).not.toHaveBeenCalled()
-      await act(async () => { owner.channel.forEach((listener) => listener('gugu:user:user1:events', 'stood')) })
       expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
+      await act(async () => { owner.channel.forEach((listener) => listener('gugu:user:user1:events', 'stood')) })
+      expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(2)
       await settled()
       // The conversation catches up from its event number and keeps the current message window.
       expect(chatService.getMessages).not.toHaveBeenCalled()
       expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1'])
     } finally { await harness.cleanup() }
     window.dispatchEvent(new Event('gugu:ios-push-reconcile'))
-    owner.link.forEach((listener) => listener('up'))
+    owner.back.forEach((listener) => listener())
     owner.channel.forEach((listener) => listener('gugu:user:user1:events', 'stood'))
     expect(revisionCoordinatorMock.wake).toHaveBeenCalledTimes(1)
-    expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
+    expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(2)
     expect(conversationEventsSince).toHaveBeenCalledTimes(1)
   })
 
