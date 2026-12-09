@@ -168,7 +168,7 @@ export async function confirmOwnedAgentArchive(agentUserId: string, name: string
   }))
   if (choice === null) return null
   await archive(agentUserId, { removeSocialIdentity: choice })
-  return choice ? 'toast.archivedAgentIdentity' : 'toast.deletedAgent'
+  return identity === 'choice' && choice ? 'toast.archivedAgentIdentity' : 'toast.deletedAgent'
 }
 
 /**

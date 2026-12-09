@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
+import enContacts from '@/i18n/locales/en-US/contacts'
+import zhContacts from '@/i18n/locales/zh-CN/contacts'
 
 const mocks = vi.hoisted(() => ({
   agent: { device_id: 'retired-host', removed_at: null, session_archived_at: null, session_lifecycle_revision: 3 } as { device_id: string | null; removed_at: string | null; session_archived_at: string | null; session_lifecycle_revision: number },
@@ -95,6 +97,11 @@ describe('owned agent cloud removal', () => {
 
     await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).resolves.toBe('toast.archivedAgentIdentity')
 
+    expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'choice' }))
+    expect([zhContacts.toast.archivedAgentIdentity, enContacts.toast.archivedAgentIdentity]).toEqual([
+      '已归档。设备离线时，会在上线后停止它。',
+      'Archived. If the device is offline, it will stop the agent when it reconnects.',
+    ])
     expect(mocks.rpc).toHaveBeenCalledWith('archive_user', { p_user_id: 'ordinary', p_remove_social_identity: true })
     expect(mocks.listDevices).not.toHaveBeenCalled()
     expect(mocks.phone).not.toHaveBeenCalled()
@@ -179,9 +186,15 @@ describe('owned agent archive host authority', () => {
     expect(mocks.rpcOn).not.toHaveBeenCalled()
   })
 
-  it('keeps the cloud-only route for an agent with no device binding', async () => {
+  it('confirms and reports archive without device wording when there is no device binding', async () => {
     mocks.agent.device_id = null
-    await archiveOwnedAgent('orphan')
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
+
+    await expect(confirmOwnedAgentArchive('orphan', 'Test agent', archiveOwnedAgent)).resolves.toBe('toast.deletedAgent')
+
+    expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'only' }))
+    expect(mocks.rpc).toHaveBeenCalledWith('archive_user', { p_user_id: 'orphan', p_remove_social_identity: true })
+    expect(mocks.listDevices).not.toHaveBeenCalled()
     expect(mocks.rpcOn).not.toHaveBeenCalled()
   })
 
