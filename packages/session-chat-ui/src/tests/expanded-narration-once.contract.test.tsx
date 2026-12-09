@@ -140,7 +140,7 @@ describe.each([390, 900])('expanded text appears once at width %s', width => {
 it.each([390, 900])('keeps an expanded background action/status and measures its painted height at %s', async width => {
   const source = { kind: 'execute-tool-call' as const, id: 'background', toolCallId: 'background', seq: 1,
     command: 'echo ' + 'long-background-argument '.repeat(30), title: 'background fixture', status: 'done' as const,
-    backgroundTaskId: 'task', backgroundTaskDone: false };
+    backgroundTaskId: 'task' };
   const data = conversationStepData(source, defaultChatTranslator);
   const reading = await renderAndMeasureUnit(conversationStepUnitDef, data,
     makeContractCtx({ width, isCollapsed: () => true }), host => {
