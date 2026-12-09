@@ -53,10 +53,14 @@ async function normalizeSticker(file: File): Promise<PreparedSticker> {
     try { return { name, ...await prepareMotion(file.slice(0, file.size, type), header.buffer, frames, size, { full: MAX_STICKER_BYTES, thumb: MAX_THUMBNAIL_BYTES }) } }
     catch { throw new StickerShelfError('animated') }
   }
+  return { name, ...await prepareStill(file.slice(0, file.size, type)) }
+}
+
+async function prepareStill(input: Blob) {
   let picture: Blob, thumbnail: Blob
   let bitmap: ImageBitmap | undefined
   try {
-    bitmap = await createImageBitmap(file.slice(0, file.size, type))
+    bitmap = await createImageBitmap(input)
     const image = bitmap
     const raster = async (edge: number, quality: number, square = false) => staticStickerRaster(
       (await scaleBitmap(image, { fit: 'edge', max: edge, type: 'image/webp', quality }, square)).blob)
@@ -69,8 +73,7 @@ async function normalizeSticker(file: File): Promise<PreparedSticker> {
   // A canvas lacking a WebP encoder may produce PNG instead. Both are safe raster outputs.
   if (!['image/webp', 'image/png'].includes(picture.type) || !['image/webp', 'image/png'].includes(thumbnail.type) || !picture.size || picture.size > MAX_STICKER_BYTES
     || !thumbnail.size || thumbnail.size > MAX_THUMBNAIL_BYTES) throw new StickerShelfError('size')
-  // Rendering uses plain text, and attachments only use a leaf filename. Strip direction overrides and path separators.
-  return { name, picture, thumbnail }
+  return { picture, thumbnail }
 }
 
 export function safeStickerName(raw: string) {

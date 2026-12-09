@@ -49,7 +49,8 @@ function firstPainted() {
   return old && old.complete && old.naturalWidth > 0
 }
 async function traverse(total: number) {
-  let prev = await frame(), first = prev, peak = 0, clicks = 0, clickPage = ''
+  const first = await frame()
+  let prev = first, peak = 0, clicks = 0, clickPage = ''
   const intervals: number[] = [], seen = new Set<string>()
   for (;;) {
     const port = document.querySelector<HTMLElement>('[data-sticker-window], [role=list][aria-describedby]')
@@ -105,7 +106,8 @@ it('measures open-to-painted and first-page scroll for a synthetic 500-sticker s
       const port = scroll!, distance = Math.min(240, port.scrollHeight - port.clientHeight)
       expect(distance).toBeGreaterThan(0)
       const frames: number[] = []
-      let last = await frame(), initial = last
+      const initial = await frame()
+      let last = initial
       while (last - initial < 1200) {
         const elapsed = last - initial
         port.scrollTop = Math.round(distance * (1 - Math.cos(elapsed / 1200 * 2 * Math.PI)) / 2)

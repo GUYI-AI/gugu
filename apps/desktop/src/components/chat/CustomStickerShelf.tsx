@@ -22,12 +22,7 @@ export function CustomStickerShelf(props: Props) {
   return <ShelfFeed key={JSON.stringify([props.userId, term])} {...props} query={term} stale={props.query.trim() !== term} />
 }
 
-function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { stale: boolean }) {
-  const { t } = useTranslation('stickerLibrary')
-  const [menu, setMenu] = useState<TileMenu>()
-  const [renaming, setRenaming] = useState<string>()
-  const picker = useRef<HTMLInputElement>(null)
-  const action = useStickerLibraryAction()
+function useStickerGallery(userId: string, query: string) {
   const gallery = useReplicaPages(stickerLibraryPage, [userId, 'all', query], page => stickerCursorKey(page.next))
   const recent = useReplica(stickerLibraryPage, query ? null : [userId, 'recent', '', null])
   const loading = gallery.first.state === 'unknown' || gallery.loadingMore || (!query && recent.state === 'unknown')
@@ -36,6 +31,16 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { st
   if (recent.state === 'value') for (const item of recent.value.items) ordered.set(item.id, item)
   for (const page of gallery.pages) for (const item of page.items) ordered.set(item.id, item)
   const items = [...ordered.values()]
+  return { gallery, loading, failed, items }
+}
+
+function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { stale: boolean }) {
+  const { t } = useTranslation('stickerLibrary')
+  const [menu, setMenu] = useState<TileMenu>()
+  const [renaming, setRenaming] = useState<string>()
+  const picker = useRef<HTMLInputElement>(null)
+  const action = useStickerLibraryAction()
+  const { gallery, loading, failed, items } = useStickerGallery(userId, query)
   const refresh = () => refreshStickerLibrary(userId)
   const send = (item: StickerLibraryItem) => void action.run(async signal => {
     signal.throwIfAborted()
