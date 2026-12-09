@@ -190,10 +190,10 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
   // Composer-only renders must not republish commands and remeasure history.
   const commands = useMemo(() => conversationCommands(hostCommands), [hostCommands]);
   useEffect(() => {
-    if (!props.state?.session?.setDeliveredMessages) return;
-    return connectDeliveredMessagePresentation(props.state, async id => {
+    if (!props.state?.session?.publishDeliveredMessages) return;
+    return connectDeliveredMessagePresentation(props.state, async (id, signal) => {
       const [{ chatService }, { getCurrentAuthUserId }] = await Promise.all([import('@/lib/chat'), import('@/lib/supabase')]);
-      return chatService.getMessageById(id, await getCurrentAuthUserId());
+      return chatService.getMessageById(id, await getCurrentAuthUserId(), signal);
     }, (messageId, error) => rendererLogger('chat/delivery-presentation').warn({ messageId, error }, 'Could not load original attachment message'));
   }, [props.state]);
   const hasComposerContent = !!composerContent;

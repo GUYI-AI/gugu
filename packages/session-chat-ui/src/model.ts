@@ -110,6 +110,8 @@ export type ChatMessage = {
   at?: number;
   /** Parsed Gugu delivery metadata; populated by the message unit, never by ordinary transcript producers. */
   guguDelivery?: DeliveryReading;
+  /** Resolved when a consumer draws, measures or searches this delivery row. */
+  readDeliveryContent?: () => Pick<ChatMessage, 'text' | 'attachments' | 'guguDelivery'> | undefined;
   /** Native input provenance survives presentation normalization, including non-owner steers. */
   _meta?: import('@gugu/session-core/acp/client').TranscriptMessage['_meta'];
   /**

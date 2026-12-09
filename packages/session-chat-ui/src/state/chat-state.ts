@@ -34,6 +34,7 @@ import type { TerminalState } from '@gugu/session-core/acp/client';
  */
 
 import { batch, createMemo, createRoot, createSignal } from 'solid-js';
+import { createStore } from 'solid-js/store';
 import type { BackgroundCommandEntry } from '@session-chat/lib/background-command-roster';
 import type { SubagentRosterEntry } from '@session-chat/lib/subagent-roster';
 import type { ChatContext } from '../chat-context';
@@ -102,7 +103,7 @@ export type ChatSessionState = {
    * 转录把它画成列表末尾的一行,见 `BackgroundTasksItem`。
    */
   setBackgroundTasks(sessions: BackgroundTasks): void;
-  setDeliveredMessages(messages: ReadonlyMap<string, DeliveryMessagePresentation>): void;
+  publishDeliveredMessages(updates: ReadonlyMap<string, DeliveryMessagePresentation>): void;
   /** The host's drawn size of one sent message's MessageBody slot (`onMessageBodyMount`); rows re-measure with it. */
   setBodySize(messageId: string, size: BodySize): void;
   /** What the host read of a chat file a message links (`onFileLinksShown`), each time it changes: its pills are built with it. */
@@ -136,7 +137,7 @@ export type ChatSessionSnapshot = {
   readonly condition: SessionCondition | null;
   /** 见 `setBackgroundTasks`。 */
   readonly backgroundTasks: BackgroundTasks;
-  readonly deliveredMessages?: ReadonlyMap<string, DeliveryMessagePresentation>;
+  deliveredMessage(id: string): DeliveryMessagePresentation | undefined;
   /** Last drawn size of a sent message's slot; kept with the conversation so a remounted view measures it at once. */
   bodySize(messageId: string): BodySize | undefined;
   /** What the host read of the chat files messages link, by link; kept with the conversation like `bodySize`. */
@@ -342,7 +343,7 @@ function sameBackgroundTasks(a: BackgroundTasks, b: BackgroundTasks): boolean {
 }
 
 function createSessionState(transcript: TranscriptApi): ChatSessionState {
-  const [deliveredMessages, setDeliveredMessages] = createSignal<ReadonlyMap<string, DeliveryMessagePresentation>>(new Map());
+  const [deliveries, writeDelivery] = createStore<Record<string, DeliveryMessagePresentation | undefined>>(Object.create(null));
   const [bodySizes, setBodySizes] = createSignal<ReadonlyMap<string, BodySize>>(new Map());
   const [fileReadings, setFileReadings] = createSignal<ReadonlyMap<string, FileReading>>(new Map());
   const [permissions, setPermissions] = createSignal<readonly AcpPermissionRequest[]>([]);
@@ -393,7 +394,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
       return condition();
     },
     get nativePublicationFailures() { return nativePublicationFailures(); },
-    get deliveredMessages() { return deliveredMessages(); },
+    deliveredMessage: id => deliveries[id],
     bodySize: (messageId) => bodySizes().get(messageId),
     get fileReadings() { return fileReadings(); },
     get backgroundTasks() {
@@ -415,7 +416,9 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     setTurnStarting,
     setCondition,
     setBackgroundTasks,
-    setDeliveredMessages,
+    publishDeliveredMessages(updates) {
+      batch(() => { for (const [id, presentation] of updates) writeDelivery(id, presentation); });
+    },
     setBodySize: (messageId, size) => {
       const known = bodySizes().get(messageId);
       if (known && known.width === size.width && known.height === size.height) return;
