@@ -11,7 +11,7 @@ import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reaso
  * 转发给联系人 tab:打开 ShareAgentModal(与通讯录「分享」同一个弹层,给好友发入群邀请)。
  *
  * 对外分享 tab (external link / QR):
- *   - 「开启对外分享」→ 通讯录 setAgentPublic(公开 = 铸咕咕号,号随之进通讯录)。
+ *   - 「开启 / 关闭对外分享」→ 通讯录 setAgentPublic(true/false),与通讯录名片的「设为公开 / 非公开」同一个动作(公开 = 铸咕咕号,号随之进通讯录)。
  *   - 链接与 QR 都是这只 agent 的个人短码 /j/?<咕咕号>(qrPayload.ts createGuguQrUrl),与名片海报同一个码。
  */
 
@@ -41,37 +41,37 @@ function FwdPanel({ contacts, agent }: { contacts: ContactUser[]; agent: Contact
 }
 
 /** 对外分享 tab content — 设计稿 lines 1084-1088。
- *  开启时 setAgentPublic(公开 = 铸咕咕号);号到了就是个人短码链接 + QR。咕咕号每次渲染从通讯录读
- *  (开启后由 putIdentities 更新),与 AgentShareHost 的名片同一份数据。 */
+ *  公开与否、咕咕号每次渲染都从通讯录读(setAgentPublic 之后由 putIdentities 更新),与 AgentShareHost 的名片同一份数据;
+ *  开关两个方向都走 setAgentPublic。公开且号到了就是个人短码链接 + QR。 */
 export function ExtPanel({ agent }: { agent: ContactUser }) {
   const { t } = useTranslation('agents')
   const { contacts, setAgentPublic } = useContactsStore()
-  const number = contacts.find((c) => c.id === agent.id)?.gugu_number ?? agent.gugu_number
+  const current = contacts.find((c) => c.id === agent.id) ?? agent
+  const number = current.gugu_number
   const shareUrl = typeof number === 'number' && Number.isInteger(number) && number > 0
     ? createGuguQrUrl(createContactQrPayload(number))
     : null
-  const [isPublic, setIsPublic] = useState(agent.agent_public === true)
-  const [enabling, setEnabling] = useState(false)
+  const isPublic = current.agent_public === true
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
 
   const qrReading = useQrCode(shareUrl && isPublic ? shareUrl : null, 132)
   const qr = qrReading.state === 'value' ? qrReading.value : null
 
-  const handleEnable = useCallback(async () => {
-    if (enabling) return
-    setEnabling(true)
+  const togglePublic = useCallback(async () => {
+    if (saving) return
+    setSaving(true)
     setError(null)
     try {
       // 公开 = 铸咕咕号;走通讯录的同一个动作,号随之进通讯录,下面的链接就地出现(与名片浮层同一条路)。
-      await setAgentPublic(agent.id, true)
-      setIsPublic(true)
+      await setAgentPublic(agent.id, !isPublic)
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('settings.share.enableFailed'))
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
-      setEnabling(false)
+      setSaving(false)
     }
-  }, [agent.id, enabling, setAgentPublic, t])
+  }, [agent.id, isPublic, saving, setAgentPublic])
 
   const handleCopy = useCallback(async () => {
     if (!shareUrl) return
@@ -89,8 +89,8 @@ export function ExtPanel({ agent }: { agent: ContactUser }) {
 
   if (!isPublic) return (
     <div className={asClass.shareExt}>
-      <Button className="w-full" variant="primary" onClick={() => void handleEnable()} disabled={enabling}>
-        {enabling ? t('settings.share.enabling') : t('settings.share.enable')}
+      <Button className="w-full" variant="primary" onClick={() => void togglePublic()} disabled={saving}>
+        {saving ? t('settings.share.enabling') : t('settings.share.enable')}
       </Button>
       {error && <div role="alert" className={asClass.shareError}>{error}</div>}
     </div>
@@ -121,7 +121,10 @@ export function ExtPanel({ agent }: { agent: ContactUser }) {
           {copied ? t('settings.share.copied') : t('settings.share.copy')}
         </Button>
       </div>
-      {error && <div className={asClass.shareError}>{error}</div>}
+      <Button className="w-full" variant="secondary" data-testid="agent-share-disable" onClick={() => void togglePublic()} disabled={saving}>
+        {t('settings.share.disable')}
+      </Button>
+      {error && <div role="alert" className={asClass.shareError}>{error}</div>}
     </div>
   )
 }

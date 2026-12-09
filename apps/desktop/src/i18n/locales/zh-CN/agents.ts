@@ -164,8 +164,8 @@ export default {
     "share": {
       "copied": "已复制",
       "copy": "复制",
+      "disable": "关闭对外分享",
       "enable": "开启对外分享",
-      "enableFailed": "开启对外分享失败",
       "enabling": "开启中…",
       "external": "对外分享",
       "forward": "转发给联系人",
