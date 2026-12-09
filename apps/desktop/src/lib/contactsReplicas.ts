@@ -11,6 +11,8 @@ import { replica, type Replica } from './replica'
  * The contacts domain's lists (@@@client-state-model, PR 2): one replica each, account scope, not kept across restarts
  * (they grow with the account). Each read publishes the identities it names into the IM library before it answers, so a
  * row is never shown without its identity.
+ * @@@journal-fed — a list the account log keeps current (store/contacts: its events, and a skipped stretch read whole)
+ * is `fresh: Infinity`, as the devices model: the link coming back, or one more surface showing it, reads nothing.
  */
 export type ContactRelation = Pick<ContactUser, 'id' | 'alias' | 'agent_type' | 'project_path'>
 
@@ -20,6 +22,7 @@ const relationOf = ({ id, alias, agent_type, project_path }: ContactUser): Conta
 export const contactRelations = replica({
   name: 'contactRelations',
   scope: 'account',
+  fresh: Infinity,
   read: async (owner: string): Promise<ContactRelation[]> => {
     const data = await contactsService.getContacts(owner)
     await (await openedImRepository(owner)).putIdentities(data)
@@ -27,7 +30,7 @@ export const contactRelations = replica({
   },
 })
 
-/** The account's contact labels (groups of contacts, ≠ group chats). */
+/** The account's contact labels (groups of contacts, ≠ group chats). No event of its own: read again when shown. */
 export const contactGroups = replica({
   name: 'contactGroups',
   scope: 'account',
@@ -40,6 +43,7 @@ type ContactRequests = { received: FriendRequest[]; sent: FriendRequest[]; invit
 export const contactRequests = replica({
   name: 'contactRequests',
   scope: 'account',
+  fresh: Infinity,
   read: async (owner: string): Promise<ContactRequests> => {
     const [received, sent, invitations] = await Promise.all([
       contactsService.getReceivedRequests(owner),
@@ -59,6 +63,7 @@ export const contactRequests = replica({
 export const groupJoinRequests = replica({
   name: 'groupJoinRequests',
   scope: 'account',
+  fresh: Infinity,
   keep: 60_000,
   read: async (owner: string, _managedGroups: string): Promise<ManagedGroupJoinRequest[]> => {
     const rows = await listManagedGroupJoinRequests()
