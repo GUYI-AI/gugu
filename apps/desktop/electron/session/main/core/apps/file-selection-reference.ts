@@ -1,6 +1,7 @@
 import type { AppFileRef } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionChatFolder } from '@shared/extensions/bridge-protocol';
 import type { FileReference } from '@shared/extensions/file-selection';
+import { isAbsoluteMachinePath } from '../files/path-utils';
 
 /**
  * A file a page has a selection in, named the way the conversation's readers can open it — by where the file lives, not
@@ -31,8 +32,9 @@ export async function fileReferenceOf(ref: AppFileRef, here: {
   return folder ? { name: `${name} · ${folder.machine}`, target: joined(folder.path, ref.id) } : null;
 }
 
-/** A path inside a folder, written with that folder's own separator (another machine may be Windows). */
+/** Outside files are already named; a relative path uses the folder's own separator. */
 function joined(root: string, inside: string): string {
+  if (isAbsoluteMachinePath(inside)) return inside;
   const sep = root.includes('\\') && !root.includes('/') ? '\\' : '/';
   return `${root.replace(/[\\/]+$/, '')}${sep}${inside.replace(/^[\\/]+/, '').replace(/[\\/]/g, sep)}`;
 }
