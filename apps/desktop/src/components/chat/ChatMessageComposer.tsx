@@ -231,8 +231,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
         const { stageStickerFile } = await import('@/lib/stickers/stickerLibraryRepository')
         const file = await stageStickerFile(shelfOwner, id, signal)
         if (liveScope.current !== scope || signal.aborted) return false
-        // Publish the authorized bytes as an ordinary image. Never share the personal library reference.
-        await props.onSendAttachments([file], { toUserIds: delivery.toUserIds, isWhisper: delivery.isWhisper, replyToMessageId: quoteContent?.messageId })
+        // Publish the authorized bytes as a group attachment. Never share the personal library reference.
+        await props.onSendAttachments([file], { toUserIds: delivery.toUserIds, isWhisper: delivery.isWhisper, replyToMessageId: quoteContent?.messageId, isSticker: true })
         if (liveScope.current === scope) resumeDraft()
         return true
       }} />

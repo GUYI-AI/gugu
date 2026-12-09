@@ -226,6 +226,7 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
       id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, to_user_ids: args.to_user_ids, thread_root_id: args.thread_root_id ?? null,
       content: `[附件] ${item.name} (${item.type})\n[Size] ${item.size}\n[Kind] ${item.type.startsWith('image/') ? 'image' : 'file'}`,
       content_type: 'attachment', file_item_id: args.item_id, file_blob_id: null,
+      ...(args.is_sticker === true ? { is_sticker: true } : {}),
     }
     calls.inserts.push(['messages', row])
     return new Response(JSON.stringify({ message: row }))
@@ -3136,10 +3137,11 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     try {
       expect(JSON.parse(text(await run('sticker_catalog')))).toEqual({ names: ['Cat'], more: false })
       const sent = text(await run('message_send', { chat_id, sticker_name: 'Cat', text: 'Look', to_user_ids: [] }))
-      expect(JSON.parse(sent)).toMatchObject({ status: 'sent', file: `gugu-file://${W_NEW}` })
+      expect(JSON.parse(sent)).toMatchObject({ status: 'sent', file: `gugu-file://${W_NEW}`, is_sticker: true,
+        file_name: 'sticker.png', mime_type: 'image/png', size_bytes: expect.any(Number) })
       for (const value of [id, png, privateUrl]) expect(sent).not.toContain(value)
       expect(h.placeBodies).toMatchObject([{ file_name: 'sticker.png', folder: '附件', as_user_id: 'agent-1', chat_id }])
-      expect(h.shareBodies).toMatchObject([{ item_id: W_NEW, sender_user_id: 'agent-1', chat_id, caption: 'Look' }])
+      expect(h.shareBodies).toMatchObject([{ item_id: W_NEW, sender_user_id: 'agent-1', chat_id, caption: 'Look', is_sticker: true }])
       gallery.push({ id: otherId, name: 'Cat', private_url: privateUrl, thumbnail_b64: png })
       expect(text(await run('message_send', { chat_id, sticker_name: 'Cat', to_user_ids: [] }))).toContain('Multiple stickers')
       const before = requests.length
@@ -3171,13 +3173,15 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       if (name !== 'sticker_reshare_as') return invoke(name, body, profile)
       if (!allowed) throw new Error('The destination audience cannot be proven to share the source visibility')
       submissions.push(body)
-      return [{ id: body.p_message_id, chat_id, sender_user_id: 'agent-1', file_item_id: W_FILE }]
+      return [{ id: body.p_message_id, chat_id, sender_user_id: 'agent-1', file_item_id: W_FILE, content_type: 'attachment', is_sticker: true,
+        content: '[附件] test.png (image/png)\n[Size] 32\n[Kind] image' }]
     }
     const client = await connect(h.deps)
     const send = (args: Record<string, unknown>) => client.callTool({ name: 'message_send', arguments: { chat_id, reuse_sticker_from: `msg:${source}`, ...args } })
     try {
       const granted = JSON.parse(text(await send({ text: 'Reuse this', to_user_ids: [] })))
-      expect(granted).toMatchObject({ status: 'sent', file: `gugu-file://${W_FILE}` })
+      expect(granted).toMatchObject({ status: 'sent', file: `gugu-file://${W_FILE}`, is_sticker: true,
+        file_name: 'test.png', mime_type: 'image/png', size_bytes: 32 })
       expect(submissions[0]).toMatchObject({ p_chat_id: chat_id, p_source_message_id: source, p_sender_user_id: 'agent-1', p_caption: 'Reuse this' })
       expect(text(await send({ whisper: true }))).toMatch(/main-timeline reply/)
       allowed = false

@@ -26,7 +26,7 @@ function prepareAll(files: File[], endpoint: Promise<AttachmentsEndpoint>, scope
 /** What the send says beside its files, carried by the last one: the typed caption and the comments. */
 type Words = { caption?: string; annotations?: TurnAnnotation[] }
 
-function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'], words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean }, sendGroup?: SendGroup) {
+function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'], words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; threadRootId?: string | null; isThreadRoot?: boolean; isSticker?: true }, sendGroup?: SendGroup) {
   const preview = acquireFilePreview(file)
   const previewUrl = preview.url
   const message: MessageItem = {
@@ -45,6 +45,7 @@ function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'],
       caption: words?.caption,
     }),
     content_type: 'attachment',
+    ...(args.isSticker ? { is_sticker: true } : {}),
     reply_to_message_id: args.replyToMessageId ?? null,
     thread_root_id: args.threadRootId ?? null,
     is_thread_root: !!args.isThreadRoot,
@@ -74,6 +75,7 @@ type BatchArgs = {
   replyToMessageId?: string | null
   threadRootId?: string | null
   isThreadRoot?: boolean
+  isSticker?: true
   caption?: string
   annotations?: TurnAnnotation[]
   /** The files among them sent read-only: the commit makes each a file nobody can change. */
@@ -105,6 +107,7 @@ function sendGroupsOf(count: number): (SendGroup | undefined)[] {
  */
 export async function sendAttachmentBatch(args: BatchArgs): Promise<string | undefined> {
   if (!args.files.length) return undefined
+  if (args.isSticker && args.files.length !== 1) throw new Error('A sticker send takes one attachment')
   if (args.threadRootId != null || args.isThreadRoot === true) await requireThreadCapableChat(args.chatId, 'sendAttachmentBatch')
   await Promise.all(args.files.map(sniffFileMimeType))
   // The text is the message's, written under all of it: it rides on the last file, whatever kind it is.
@@ -175,6 +178,7 @@ async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, p
       ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
       ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size } : {}),
       ...(args.readOnly?.has(file) ? { read_only: true } : {}),
+      ...(row.message.is_sticker ? { is_sticker: true } : {}),
     }, timing, undefined, uploadAgain)
   } catch (error) {
     rendererLogger('chat/send').error({ chatId: args.chatId, messageId: row.message.id, error: String(error) }, 'attachment send failed')

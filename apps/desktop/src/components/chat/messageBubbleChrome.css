@@ -49,6 +49,7 @@
   user-select: none;
 }
 .msg-time[data-mine] { color: var(--text-on-bubble-muted); }
+[data-message-sticker] > .msg-time { color: var(--muted-fg); }
 .msg-time[data-inline] { position: absolute; right: 12px; bottom: 5px; }
 .msg-time:not([data-inline]) { display: flex; align-self: flex-end; margin-top: 2px; }
 /* 时间(和回复标记)在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */

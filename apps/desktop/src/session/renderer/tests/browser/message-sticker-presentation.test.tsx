@@ -1,0 +1,121 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
+import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels'
+import { openFrameDecoder } from '@/lib/stickers/stickerMotion'
+import { createReactHarness, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@/styles/tokens.css'
+import '@renderer/index.css'
+
+const files = vi.hoisted(() => new Map<string, string>())
+vi.mock('@gugu/core/cloud/config', async original => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
+vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () => 'codex' }))
+vi.mock('@/lib/attachmentBytes', async original => ({
+  ...(await original<object>()),
+  useAttachmentObjectUrl: (_source: unknown, variant: string, _enabled: boolean, _metadata: unknown, id: string) =>
+    ({ status: files.has(id) ? 'ready' : 'loading', objectUrl: files.get(id), variant, retry: () => undefined }),
+}))
+
+const { MessageBubble } = await import('@/components/chat/MessageBubble')
+const staticImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII='
+// Two 8×8 lossless red/blue frames at 140ms each, generated for the test; no real sticker art.
+const motion = 'data:image/webp;base64,UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABwAAQU5JTQYAAAD/////AABBTk1GKAAAAAAAAAAAAAcAAAcAAIwAAAJWUDhMDwAAAC8HwAEABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAcAAAcAAIwAAABWUDhMDwAAAC8HwAEABxDR//4HIqL/AQA='
+let harness: ReturnType<typeof createReactHarness>
+afterEach(() => { harness?.cleanup(); files.clear() })
+
+function picture(id: string, is_sticker?: boolean, animated = false) {
+  return messageItemFromRow({
+    id, chat_id: 'room', sender_user_id: 'me', seq: 1, content_type: 'attachment',
+    file_item_id: 'group-file-' + id, content: attachmentEnvelope(animated ? 'pigeon.webp' : 'pigeon.png', 140, animated ? 'image/webp' : 'image/png'),
+    is_sticker, reply_to_message_id: 'previous', reply_to_content: 'The quoted message.',
+    reply_to_sender_user_id: 'peer', created_at: '2026-12-10T01:30:00Z',
+  }, 'me')!
+}
+
+const bubble = '[data-testid="message-bubble-action-target"]'
+const image = '[data-testid="message-attachment-image"]'
+
+it.each([
+  { small: false, theme: 'light', animated: false },
+  { small: true, theme: 'dark', animated: true },
+] as const)('draws fixed-size sticker artwork but leaves ordinary photos and adjacent text intact ($theme)', async ({ small, theme, animated }) => {
+  const width = small ? 390 : 1100
+  await page.viewport(width, 800)
+  harness = createReactHarness()
+  harness.container.dataset.theme = theme
+  harness.container.className = 'gugu-skin emlight'
+  harness.container.style.cssText = 'position:fixed;top:60px;left:0;width:' + width + 'px'
+  const marked = { ...picture('marked', true, animated), reactions: [{ emoji: '👍', count: 1, my_reaction: false }] }
+  const onReaction = vi.fn(), onQuote = vi.fn(), onForward = vi.fn(), onDelete = vi.fn()
+  const props = { isGroup: true, compactMobile: small, onReaction, onQuote, onForward, onDelete }
+  files.set(marked.id, animated ? motion : staticImage)
+  files.set('original', staticImage)
+
+  await renderWithAppProviders(harness, <>
+    <div id="marked"><MessageBubble msg={marked} {...props} /></div>
+    <div id="original"><MessageBubble msg={picture('original')} {...props} /></div>
+    <div id="next"><MessageBubble msg={message({ id: 'next', is_mine: true, content: 'Adjacent words must remain as a normal text message.' })} {...props} /></div>
+  </>)
+  await until('Chromium decodes both attachment images', () => [ ...harness.container.querySelectorAll<HTMLImageElement>(image) ].filter(img => img.complete && img.naturalWidth > 0).length === 2)
+  const markedBubble = harness.container.querySelector<HTMLElement>('#marked ' + bubble)!
+  const ordinary = harness.container.querySelector<HTMLElement>('#original ' + bubble)!
+  const next = harness.container.querySelector<HTMLElement>('#next ' + bubble)!
+  const imageEl = markedBubble.querySelector<HTMLImageElement>(image)!
+  const rect = imageEl.getBoundingClientRect()
+  expect([Math.round(rect.width), Math.round(rect.height)]).toEqual([104,104])
+  expect(markedBubble.dataset.messageSticker).toBe('true')
+  expect(markedBubble.hasAttribute('data-bubble-tail')).toBe(false)
+  expect(getComputedStyle(markedBubble).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+  expect(getComputedStyle(ordinary).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+  expect(getComputedStyle(next).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+  expect(next.textContent).toContain('Adjacent words must remain')
+  const time = markedBubble.querySelector<HTMLElement>('[data-message-time]')!
+  expect(time.textContent?.trim()).toBeTruthy()
+  expect(time.hasAttribute('data-inline')).toBe(false)
+  expect(time.getBoundingClientRect().top).toBeGreaterThanOrEqual(rect.bottom)
+  expect(markedBubble.querySelector('[data-chat-reply-quote] button')).not.toBeNull()
+  const reaction = harness.container.querySelector<HTMLButtonElement>('#marked [data-message-reactions] button')!
+  expect(reaction).not.toBeNull()
+  reaction.click()
+  expect(onReaction).toHaveBeenCalledWith('marked', '👍')
+  imageEl.closest('button')!.focus()
+  expect(document.activeElement).toBe(imageEl.closest('button'))
+  if (!small) {
+    await until('the focused sticker reveals its action rail', () => !!harness.container.querySelector('#marked [data-action="reply"]'))
+    const reply = harness.container.querySelector<HTMLButtonElement>('#marked [data-action="reply"]')!
+    reply.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(onQuote).toHaveBeenCalledWith(marked)
+  } else {
+    // Read back the exact source displayed by the browser and decode its two frames, not a first-frame PNG stand-in.
+    const decoder = await openFrameDecoder(await (await fetch(imageEl.currentSrc)).blob())
+    try {
+      expect(decoder.tracks.selectedTrack?.frameCount).toBe(2)
+      const surface = new OffscreenCanvas(8, 8).getContext('2d')!
+      const pixels = []
+      for (const frameIndex of [0, 1]) {
+        const { image: frame } = await decoder.decode({ frameIndex, completeFramesOnly: true })
+        surface.drawImage(frame, 0, 0)
+        pixels.push(Array.from(surface.getImageData(3, 3, 1, 1).data))
+        frame.close()
+      }
+      expect(pixels).toEqual([[255, 0, 0, 255], [0, 0, 255, 255]])
+    } finally { decoder.close() }
+  }
+})
+
+it('keeps the sticker target and failed send controls while its bytes are not ready', async () => {
+  await page.viewport(390, 800)
+  harness = createReactHarness()
+  harness.container.style.width = '390px'
+  const msg = { ...picture('failed', true), local_send_state: 'failed' as const, local_send_error: 'fixture upload failed' }
+  await renderWithAppProviders(harness, <MessageBubble msg={msg} compactMobile sendState="failed" onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />)
+  await until('the failed sticker keeps a bounded placeholder', () => !!harness.container.querySelector('.chat-inline-image--pending'))
+  const target = harness.container.querySelector<HTMLElement>(bubble)!
+  expect(target.dataset.messageSticker).toBe('true')
+  expect(Math.round(target.querySelector('.chat-inline-image--pending')!.getBoundingClientRect().height)).toBe(104)
+  await page.getByTestId('message-send-failed').click()
+  await expect.element(page.getByTestId('message-send-retry')).toBeVisible()
+  await expect.element(page.getByTestId('message-send-discard')).toBeVisible()
+})
