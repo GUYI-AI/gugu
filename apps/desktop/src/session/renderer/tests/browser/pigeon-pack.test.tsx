@@ -43,7 +43,7 @@ async function open() {
   await expect.element(picker()).toBeVisible()
 }
 
-it('offers the ordered, virtualized local pack without Favorites and sends exact ordinary image bytes by keyboard', async () => {
+it('offers the ordered, virtualized local pack without Favorites and sends one marked attachment with the exact image bytes by keyboard', async () => {
   const send = vi.fn<NonNullable<ChatMessageComposerProps['onSendAttachments']>>(async () => 'queued-image')
   const original = await (await fetch(item.picture!)).arrayBuffer()
   mounted = mount({ onSendAttachments: send, whisperTarget: { userId: 'pigeon-peer', displayName: 'Synthetic peer' } })
@@ -74,14 +74,14 @@ it('offers the ordered, virtualized local pack without Favorites and sends exact
   await userEvent.keyboard('{Home}')
   await expect.element(first).toHaveFocus()
   await userEvent.keyboard('{Enter}')
-  await until('ordinary image queued once', () => send.mock.calls.length === 1)
+  await until('the pack image is queued exactly once', () => send.mock.calls.length === 1)
   const [[file], options] = send.mock.calls[0]!
   expect(file!.name).toBe(item.name + '.png')
   expect(file!.type).toBe('image/png')
   expect(file!.size).toBe(original.byteLength)
   const hash = async (bytes: ArrayBuffer) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
   expect(await hash(await file!.arrayBuffer())).toEqual(await hash(original))
-  expect(options).toEqual({ toUserIds: ['pigeon-peer'], isWhisper: true, replyToMessageId: undefined })
+  expect(options).toEqual({ toUserIds: ['pigeon-peer'], isWhisper: true, replyToMessageId: undefined, isSticker: true })
   await expect.element(picker()).not.toBeInTheDocument()
 }, 15_000)
 

@@ -90,8 +90,8 @@ it('sends the saved image on first click without sending, clearing or attaching 
   mount({ chatId: 'sticker-one-tap', currentUserId: 'owner', isGroupChat: true, onSendAttachments: attach,
     personalStickerShelf: true, whisperTarget: { userId: 'peer', displayName: 'Peer' } })
   await editor().fill('For you'); await trigger().click()
-  await until('two tabs', () => dialog().getByRole('tab').elements().length === 2)
-  expect(dialog().getByRole('tab').elements().map(x => x.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites'])
+  await until('the three expression tabs are shown', () => dialog().getByRole('tab').elements().length === 3)
+  expect(dialog().getByRole('tab').elements().map(x => x.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
   await favorites().click()
   await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await until('sent the isolated sticker, not the draft', () => attach.mock.calls.length === 1 && !dialog().elements().length)
@@ -110,6 +110,29 @@ it('sends one public attachment marked for presentation with no gallery referenc
   expect(files).toHaveLength(1); expect(files[0]).toBeInstanceOf(File); expect(files[0]!.type).toBe('image/png')
   expect(options).toEqual({ isWhisper: false, toUserIds: [], replyToMessageId: undefined, isSticker: true })
   expect(editor().element().textContent).toBe('not part of this message')
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('sends an ordinary picked PNG as an unmarked attachment even when both sticker shelves are enabled', async () => {
+  mount({ chatId: 'ordinary-group-image', currentUserId: 'owner', isGroupChat: true, personalStickerShelf: true, onSendAttachments: attach })
+  await editor().fill('An ordinary image caption')
+  const canvas = new OffscreenCanvas(8, 8)
+  canvas.getContext('2d')!.fillRect(0, 0, 8, 8)
+  const photo = new File([await canvas.convertToBlob()], 'ordinary.png', { type: 'image/png' })
+  const input = host.querySelector<HTMLInputElement>('input[type=file][multiple]:not([accept])')!
+  const transfer = new DataTransfer()
+  transfer.items.add(photo)
+  input.files = transfer.files
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+  await until('the normal composer shows a pending image', () => host.querySelectorAll('[data-slot="composer-attachment"]').length === 1)
+  await submit().click()
+  await until('the regular attachment is sent once', () => attach.mock.calls.length === 1)
+  const [files, options] = attach.mock.calls[0]!
+  expect(files).toHaveLength(1)
+  expect(files[0]).toMatchObject({ name: 'ordinary.png', type: 'image/png' })
+  expect(options).toMatchObject({ isWhisper: false, toUserIds: [], caption: 'An ordinary image caption' })
+  expect(options).not.toHaveProperty('isSticker')
+  expect(stage).not.toHaveBeenCalled()
   expect(send).not.toHaveBeenCalled()
 })
 
