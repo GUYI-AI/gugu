@@ -112,11 +112,14 @@ describe('channel payloads → list-line events', () => {
     expect(() => readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2 }, ME)).toThrow('settings_version')
     expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'read', value: 7, version: 2 }, ME)).toEqual([{ kind: 'read', chat_id: 'd-1', last_read_seq: 7, version: 2 }])
     expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['g-2'] }])
-    // Left, removed, archived: the row left my list, nothing to read (an archived group says so).
-    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'left' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: false }])
-    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'removed' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: false }])
-    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'archived' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: true }])
+    // @@@list-kinds: the row left my list, nothing to read; left and removed take my seat with it, the others keep it.
+    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'left' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: false, seat: 'gone' }])
+    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'removed' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: false, seat: 'gone' }])
+    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'archived' }, ME)).toEqual([{ kind: 'gone', chat_id: 'g-2', archived: true, seat: 'kept' }])
+    expect(readUserChannelEvent('list', { chat_id: 'd-2', kind: 'closed' }, ME)).toEqual([{ kind: 'gone', chat_id: 'd-2', archived: false, seat: 'kept' }])
+    expect(readUserChannelEvent('list', { chat_id: 'd-2', kind: 'offline' }, ME)).toEqual([{ kind: 'gone', chat_id: 'd-2', archived: false, seat: 'kept' }])
     expect(() => readUserChannelEvent('list', { chat_id: 'g-2', kind: 'vanished' }, ME)).toThrow('unknown kind')
+    expect(() => readUserChannelEvent('list', { chat_id: 'g-2', kind: 'toString' }, ME)).toThrow('unknown kind')
     expect(readUserChannelEvent('row', { chat_id: 'd-1' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'] }])
     // aa5b596 channel samples, step 20: activity carries its revision.
     expect(readUserChannelEvent('self', { chat_id: 'n-1', kind: 'activity', value: '2026-11-29T10:30:00Z', version: 41 }, ME))
@@ -318,8 +321,17 @@ describe('list lines from channel events', () => {
   it('a conversation that left my list on my channel is dropped as it says, with no read', async () => {
     const projection = await started()
     calls.length = 0
-    const rows = await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: false }], '5', signal())
+    const rows = await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: false, seat: 'gone' }], '5', signal())
     expect(rows!.some(chat => chat.id === 'g-1')).toBe(false)
+    expect(calls).toEqual([])
+  })
+
+  it('I delete a conversation from my list on another device: `closed` takes its row off this list, my seat and its messages stay', async () => {
+    const projection = await started()
+    calls.length = 0
+    const rows = await projection.applyChannel(readUserChannelEvent('list', { chat_id: 'd-1', kind: 'closed' }, ME), '5', signal())
+    expect(rows!.some(chat => chat.id === 'd-1')).toBe(false)
+    expect(projection.isMembershipRevoked('d-1')).toBe(false)
     expect(calls).toEqual([])
   })
 

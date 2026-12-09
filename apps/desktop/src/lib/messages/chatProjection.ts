@@ -830,8 +830,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           continue
         }
         if (event.kind === 'gone') {
-          // Out of my list (left, removed, archived): my seat and its line are gone as of now, no read (SPEC §2.1).
-          for (const key of [entityKey('line', event.chat_id), entityKey('membership', membershipId(event.chat_id, viewerId))]) {
+          // Out of my list: its line is gone as of now, and my seat when the event says so (@@@list-kinds); no read (SPEC §2.1).
+          const seat = entityKey('membership', membershipId(event.chat_id, viewerId))
+          for (const key of event.seat === 'gone' ? [entityKey('line', event.chat_id), seat] : [entityKey('line', event.chat_id)]) {
             const current = cache.get(key)
             if (current?.value === null) continue
             cache.set(key, { value: null, stamp: current?.stamp ?? cursor })

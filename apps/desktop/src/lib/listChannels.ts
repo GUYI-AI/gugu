@@ -42,8 +42,8 @@ export type LineEvent =
   | { kind: 'head_gap'; group_id: string; head_seq: number }
   /** Re-read these lines; `seq`: what changed is that one message (deleted or recalled), so a row past it may skip. */
   | { kind: 'reread'; chat_ids: readonly string[]; seq?: number; topic_of?: string }
-  /** This conversation left my list (I left, was removed, or it was archived): drop its row, nothing to read. */
-  | { kind: 'gone'; chat_id: string; archived: boolean }
+  /** This conversation left my list (@@@list-kinds): drop its row, and my seat when `seat` is gone; nothing to read. */
+  | { kind: 'gone'; chat_id: string; archived: boolean; seat: 'gone' | 'kept' }
   /** A group's roster changed (to version `v`): read it again. */
   | { kind: 'roster'; chat_id: string; v: number }
 
@@ -102,6 +102,24 @@ export function readMessageArrival(channel: 'head' | 'user', event: string, payl
 }
 
 /** One event of `chat:<group>:head`. */
+/**
+ * @@@list-kinds — a `list` event on user:<me> other than `joined` (gugu-supabase 20261208100500): the conversation left my
+ * list, and whether my seat in it went too. A seat gone lets the message store drop the conversation; a seat kept keeps
+ * it readable (its history stays, as it does on the server).
+ * - left / removed: I left, or was removed: row and seat gone.
+ * - archived: the conversation was archived (a dissolved group, a closed topic): row gone, seat kept.
+ * - closed: a direct conversation closed for me (I deleted it from my list, or its agent was removed): row gone, seat kept.
+ * - offline: my archived agent's direct conversation: row gone, seat kept.
+ * Any other kind is a defect on one side of the contract: rejected loudly.
+ */
+const LEAVES_MY_LIST: Record<string, { archived: boolean; seat: 'gone' | 'kept' }> = {
+  left: { archived: false, seat: 'gone' },
+  removed: { archived: false, seat: 'gone' },
+  archived: { archived: true, seat: 'kept' },
+  closed: { archived: false, seat: 'kept' },
+  offline: { archived: false, seat: 'kept' },
+}
+
 export function readHeadChannelEvent(groupId: string, event: string, payload: unknown, viewerId: string): LineEvent[] {
   const what = `head channel ${event}`
   const raw = record(payload, what)
@@ -163,11 +181,12 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
       }
       throw new Error(`${what} has an unknown kind: ${String(raw.kind)}`)
     case 'list': {
-      // joined: the row is new to me, read it (@@@two-reads-new-group); the others say it left my list.
+      // joined: the row is new to me, read it (@@@two-reads-new-group); the others say it left my list (@@@list-kinds).
       const kind = text(raw, 'kind', what)
       if (kind === 'joined') return [{ kind: 'reread', chat_ids: [chatId] }]
-      if (kind === 'left' || kind === 'removed' || kind === 'archived') return [{ kind: 'gone', chat_id: chatId, archived: kind === 'archived' }]
-      throw new Error(`${what} has an unknown kind: ${kind}`)
+      const leaves = Object.hasOwn(LEAVES_MY_LIST, kind) ? LEAVES_MY_LIST[kind] : undefined
+      if (!leaves) throw new Error(`${what} has an unknown kind: ${kind}`)
+      return [{ kind: 'gone', chat_id: chatId, ...leaves }]
     }
     case 'row':
       return [{ kind: 'reread', chat_ids: [chatId], ...(raw.seq === undefined ? {} : { seq: count(raw, 'seq', what) }) }]

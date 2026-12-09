@@ -180,7 +180,7 @@ describe('warm start adopts the stored list', () => {
       ? { ...line, membership: { ...line.membership, conversation_deleted_at: '2026-11-19T00:00:00Z' } } : line))
     const rows = kind === 'personal-delete'
       ? await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '10', signal())
-      : await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: false }], '10', signal())
+      : await projection.applyChannel([{ kind: 'gone', chat_id: 'g-1', archived: false, seat: 'gone' }], '10', signal())
     expect(rows!.map(row => row.id)).not.toContain('g-1')
     // Not listed any more, either way: my seat is gone (SPEC §2.1); the reason is the list event's, not the read's.
     expect(projection.isMembershipRevoked('g-1')).toBe(true)
