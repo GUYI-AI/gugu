@@ -18,8 +18,8 @@ export async function writeOneSticker(owner: string, sticker: StickerUpload, sig
   return receipt
 }
 
-export async function savePickedSticker(owner: string, file: File, local: AbortSignal) {
-  const signal = stickerOwnerSignal(owner, local)
+export async function savePickedSticker(owner: string, file: File) {
+  const signal = stickerOwnerSignal(owner)
   try {
     const prepared = await prepareSticker(file)
     signal.throwIfAborted()
@@ -34,8 +34,8 @@ export async function savePickedSticker(owner: string, file: File, local: AbortS
     restoredNotice(saved ? 'saved' : receipt.status === 'duplicate' ? 'alreadySaved' : 'mutations.' + receipt.status, saved)
     return saved
   } catch (error) {
-    if (!(error instanceof StickerShelfError) || signal.aborted) throw error
-    restoredNotice('statuses.' + error.code, false)
+    if (signal.aborted) return false
+    restoredNotice(error instanceof StickerShelfError ? 'statuses.' + error.code : 'faults.' + stickerLibraryFault(error), false)
     return false
   }
 }

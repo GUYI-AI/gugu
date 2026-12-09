@@ -78,7 +78,7 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { st
   return <>
     <input ref={picker} type="file" accept={STICKER_IMPORT_ACCEPT} hidden data-testid="sticker-file-picker" onChange={event => {
       const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''
-      if (file) void action.run(async signal => { if (await savePickedSticker(userId, file, signal)) refresh() })
+      if (file) void action.run(async signal => { if (await savePickedSticker(userId, file) && !signal.aborted) refresh() })
     }} />
     {feed.error && <p role="alert">{t('faults.' + feed.error)} <Button variant="ghost" size="sm" onClick={() => void load(feed.cursor)}>{t('retry')}</Button></p>}
     {action.notice && <p role="alert">{t('fault' in action.notice ? 'faults.' + action.notice.fault : 'mutations.' + action.notice.result)}</p>}

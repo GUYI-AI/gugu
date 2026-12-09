@@ -5,20 +5,28 @@ import { expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import type { Session } from '@supabase/supabase-js'
 import { CustomStickerShelf } from '@/components/chat/CustomStickerShelf'
+import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
+import { LocalizationProvider } from '@/i18n'
+import '@/i18n/registerMessagingCatalog'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { applyLocalePreference } from '@/i18n/runtime'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
-vi.mock('@/lib/supabase', () => ({ identityDb: {
+vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), identityDb: {
   rpc: (op: string, args: Record<string, unknown>) => ({ abortSignal: (signal: AbortSignal) => rpc(op, args, signal) }),
+  from: (table: string) => {
+    if (table !== 'user_settings') throw Error('Unexpected isolated test table')
+    const read = { select: () => read, eq: () => read, maybeSingle: async () => ({ data: null, error: null }) }
+    return read
+  },
 } }))
 vi.mock('@/lib/stickers/stickerWriteTransport', () => ({ stickerWriteDb: {
   rpc: (op: string, args: Record<string, unknown>) => ({ retry: () => ({ setHeader: () => ({ abortSignal: (signal: AbortSignal) => rpc(op, args, signal) }) }) }),
 } }))
 
 const { notices } = vi.hoisted(() => ({ notices: vi.fn() }))
-vi.mock('@/lib/notices', () => ({ notify: notices }))
+vi.mock('@/lib/notices', async original => ({ ...await original<object>(), notify: notices }))
 
 type Remote = { id: string; name: string; tags: string[]; collection_id: string | null; thumbnail_type: string
   thumbnail_b64: string; picture_b64: string; picture_type: string; favorite: boolean; revision: number; last_picked_at: string | null; added_at: string }
@@ -162,4 +170,34 @@ it('reconciles a one-click import without resending and rejects invalid input', 
     await until('reported validation failure', () => notices.mock.calls.some(([notice]) => /Unsupported or unreadable/.test(notice.title)))
     expect(remote.items).toHaveLength(1); expect(fixture.picked).not.toHaveBeenCalled()
   } finally { await fixture.close() }
+})
+
+it('moves a sticker to the front from the nested composer menu without sending it', async () => {
+  await page.viewport(1600, 900)
+  document.documentElement.removeAttribute('data-phone-shell')
+  const remote = fakeLibrary()
+  const fixture = await mountLibrary()
+  try {
+    await fixture.add(await raster('First.png', 'red'))
+    await until('first sticker saved', () => !!fixture.root.querySelector('[aria-label="Send First"]'))
+    await fixture.add(await raster('Second.png', 'blue'))
+    await until('two stickers saved', () => remote.items.length === 2)
+  } finally { await fixture.close() }
+
+  const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
+  holder.style.cssText = 'position:absolute;top:420px;width:720px'
+  const userId = 'test-sticker-library', sendAttachments = vi.fn(async () => undefined)
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  try {
+    root.render(<LocalizationProvider><ChatMessageComposer chatId="library-nested" currentUserId={userId} personalStickerShelf
+      onSend={async () => {}} onSendAttachments={sendAttachments} /></LocalizationProvider>)
+    await page.getByTestId('chat-composer-expressions').click()
+    const dialog = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    await dialog.getByRole('button', { name: 'Send Second' }).click({ button: 'right' })
+    await page.getByRole('menu', { name: 'Sticker options' }).getByRole('menuitem', { name: 'Move to front' }).click()
+    await until('both picker stays open and item moves first', () => dialog.elements().length > 0 &&
+      document.querySelector('[data-sticker-window] [data-tile="1"]')?.getAttribute('aria-label') === 'Send Second')
+    expect(remote.items.find(row => row.name === 'Second')?.last_picked_at).toBeTruthy()
+    expect(sendAttachments).not.toHaveBeenCalled()
+  } finally { root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null) }
 })
