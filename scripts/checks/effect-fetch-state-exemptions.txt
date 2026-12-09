@@ -14,6 +14,7 @@ components/chat/DocumentPreviewContent.tsx: effect-flow(render) - renders the pp
 components/chat/DocumentPreviewContent.tsx: effect-flow(render) - renders the xlsx bytes in hand into its viewer
 components/chat/MessageFilePreview.tsx: effect-flow(lifecycle) - reads the bytes this opening shows once (readOnce; each opening reads again) and releases them when it closes
 components/chat/PdfPreview.tsx: effect-flow(render) - renders the pdf bytes in hand with pdf.js
+components/chat/sticker-library/StickerWindow.tsx: effect-flow(render) - decodes the supplied bounded thumbnail Blob into its visible canvas; local state only says the decoder could not render it
 components/chat/messageActionModules.tsx: effect-flow(code) - loads a code chunk for a secondary surface, not data
 components/imageAnnotate/AnnotateEditor.tsx: effect-flow(render) - opens the annotation editor: decodes the viewer item's original bytes into its canvas
 components/preview/HtmlPreviewFrame.tsx: effect-flow(lifecycle) - registers a preview URL for the editor buffer in hand and releases it on cleanup

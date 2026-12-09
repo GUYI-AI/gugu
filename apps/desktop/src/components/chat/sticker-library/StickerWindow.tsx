@@ -8,7 +8,7 @@ import './stickerPicker.css'
 const COLUMNS = 4, ROW = 96
 type Tiles = { items: readonly StickerLibraryItem[]; disabled: boolean; more: boolean; loading: boolean
   addLabel: string; sendLabel: (name: string) => string; add?: () => void; send: (item: StickerLibraryItem) => void
-  manage: (item: StickerLibraryItem, x: number, y: number) => void; loadMore: () => void
+  manage: (item: StickerLibraryItem, x: number, y: number) => void; loadMore?: () => void
   renaming?: string; renameLabel?: string; closeRename?: () => void; rename?: (item: StickerLibraryItem, value: string) => void
 }
 
@@ -63,7 +63,7 @@ export function StickerWindow({ items, disabled, more, loading, addLabel, sendLa
     return () => resize.disconnect()
   }, [])
   useEffect(() => () => cache.dispose(), [cache])
-  useEffect(() => { if (!loading && more && end + 1 >= rows) loadMore() }, [end, rows, loading, more, loadMore])
+  useEffect(() => { if (!loading && more && end + 1 >= rows) loadMore?.() }, [end, rows, loading, more, loadMore])
   useLayoutEffect(() => {
     if (nextFocus.current === undefined) return
     const b = port.current?.querySelector<HTMLButtonElement>('[data-tile="' + nextFocus.current + '"]')
