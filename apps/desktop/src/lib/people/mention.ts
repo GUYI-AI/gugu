@@ -44,7 +44,7 @@ export function buildGroupRosterCandidates(
   // 名册 = 「可以按名字点名的人」。身份没解析出来的成员没有名字,就不在这个集合里 —— 这不是容错,是定义。
   // 从前这里用 `?? ''` 冒充名字,而空名字会让提及判据的正则退化成「匹配任何裸 @」:一条
   // 「约 @ 3点」就把消息静默投给了这个成员,是 agent 的话还会白跑一轮任务。#1624 已写明解析失败绝不用
-  // 占位值冒充,而这里的值比显示更严重 —— 它是投递依据。身份的来源见 replaceGroupRoster(名册与身份同事务发布)。
+  // 占位值冒充,而这里的值比显示更严重 —— 它是投递依据。身份的来源:名册读(list_rosters)带回的 people,与座位同一波进身份格(@@@roster-cell、@@@identity-cell)。
   const members = [...snapshot.humans, ...snapshot.agents.filter((agent) => agent.account_status !== 'removed')]
   return members.flatMap((member) => {
     const name = identities[member.id]?.display_name

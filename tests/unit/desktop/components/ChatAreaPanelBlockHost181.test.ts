@@ -2,6 +2,7 @@
 // gugu-dev#181 群聊画在会话页一块里(blockHost):块的页签条就是头 —— 这里不画群聊头,头上那排图标画进页签条右端那一格,
 // The title slot keeps the conversation name; the shared members action owns its count in every layout.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindRoomsFor } from '../../../support/rosterCells'
 import { act } from 'react'
 import { composerSlotClass, composerSlotInnerClass } from '@gugu/session-chat-ui/composer-layout'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
@@ -60,7 +61,9 @@ let repository: AccountImRepository
 let actions: HTMLElement
 let title: HTMLElement
 
+let unbindRooms = () => {}
 beforeEach(async () => {
+  unbindRooms = bindRoomsFor(['user-1'])
   // The assertions use Chinese labels; persist the same locale that settings writes read.
   setLocalePreference('zh-CN')
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -72,7 +75,7 @@ beforeEach(async () => {
   title = document.body.appendChild(document.createElement('span'))
 })
 
-afterEach(() => {
+afterEach(() => { unbindRooms();
   vi.unstubAllGlobals()
   repository.close()
   harness.cleanup()

@@ -1,4 +1,5 @@
 import { rendererLogger } from './log'
+import type { RosterValue } from './messages/chatProjectionAlgebra'
 
 /** One seat of a room that came, left, or changed role or listen mode. */
 export type RosterChange = { chatId: string; memberId: string; left: boolean }
@@ -22,6 +23,41 @@ export function announceRosterChanges(viewerId: string, changes: readonly Roster
   if (!changes.length) return
   for (const listener of listeners) {
     try { listener(viewerId, changes) } catch (error) { log.error({ error: String(error) }, 'roster change listener failed') }
+  }
+}
+
+/** A room's roster cell: its seats, or `null` — the room was asked and not answered (I have no seat in it). */
+export type RosterCell = RosterValue | null
+const cellPorts = new Map<string, (chatId: string) => Promise<RosterCell>>()
+const cellListeners = new Set<(viewerId: string, chatIds: readonly string[]) => void>()
+
+/**
+ * @@@roster-cell-port — the surfaces that show a room's seats (groupRoster) take them from the chat projection's roster
+ * cell (@@@roster-cell), the one reader and writer of seats: a cell held is answered at once; one not held is read
+ * through the projection (list_rosters by id), where the open's roster version (@@@room-changes) reads it too — the
+ * same key in the same planner, one read. A failed read rejects and stays on the projection's clock.
+ */
+export function bindRosterCells(viewerId: string, read: (chatId: string) => Promise<RosterCell>): () => void {
+  cellPorts.set(viewerId, read)
+  return () => { if (cellPorts.get(viewerId) === read) cellPorts.delete(viewerId) }
+}
+
+export function rosterCell(viewerId: string, chatId: string): Promise<RosterCell> {
+  const read = cellPorts.get(viewerId)
+  if (!read) return Promise.reject(new Error(`No chat projection holds rosters for ${viewerId}`))
+  return read(chatId)
+}
+
+/** Roster cells set or emptied (a first read included), said once the rows they belong to are published. */
+export function onRosterCells(listener: (viewerId: string, chatIds: readonly string[]) => void): () => void {
+  cellListeners.add(listener)
+  return () => { cellListeners.delete(listener) }
+}
+
+export function announceRosterCells(viewerId: string, chatIds: readonly string[]): void {
+  if (!chatIds.length) return
+  for (const listener of cellListeners) {
+    try { listener(viewerId, chatIds) } catch (error) { log.error({ error: String(error) }, 'roster cell listener failed') }
   }
 }
 

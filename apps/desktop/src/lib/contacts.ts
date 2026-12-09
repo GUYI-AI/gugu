@@ -3,7 +3,7 @@ import { archiveOwnedAgent, type AgentArchiveOptions } from './archiveOwnedAgent
 import { updateDisplayAlias } from './displayOverrides'
 import { messageForUser } from './userFacingError'
 import { dbPayload } from '@gugu/core/cloud/supabase'
-import { fetchInChunks, compareIsoDescNullsLast } from '@gugu/core/shared/inChunks'
+import { compareIsoDescNullsLast } from '@gugu/core/shared/inChunks'
 import { dataClient, identityDb, chatDb, getCurrentAuthUserId } from './supabase'
 import { fallbackChatName } from '@gugu/core/shared/ui/chatModels'
 import { validateAgentAvatarFile } from './agentAvatar'
@@ -29,7 +29,6 @@ const FRIEND_REQUEST_SELECT = 'id, sender_id, receiver_id, message, status, crea
 const FRIEND_REQUEST_HISTORY_LIMIT = 100
 
 const identity = () => dataClient.schema('identity')
-const chat = () => dataClient.schema('chat')
 
 /** Update an owned agent's editable identity fields. */
 function updateOwnedAgentRow(agentUserId: string, payload: Record<string, unknown>) {
@@ -114,45 +113,15 @@ type DiscoverableGroupRpcRow = {
   creator_name: string | null
 }
 
-async function normalizeAcceptFriendRequestResult(data: AcceptFriendRequestRow | AcceptFriendRequestRow[] | null): Promise<AcceptFriendRequestResult> {
+function normalizeAcceptFriendRequestResult(data: AcceptFriendRequestRow | AcceptFriendRequestRow[] | null): AcceptFriendRequestResult {
   const row = firstRpcRow(data)
   const chatId = row?.chat_id ?? null
-  const memberCount = chatId ? requireChatMemberCount(await loadChatMemberIds([chatId]), chatId) : null
   return {
     chatId,
     name: row?.name ?? null,
     kind: row?.kind ?? null,
     created: Boolean(row?.created),
-    member_count: memberCount,
   }
-}
-
-async function loadChatMemberIds(chatIds: string[]): Promise<Map<string, string[]>> {
-  if (chatIds.length === 0) return new Map()
-  // @@@exact-member-count - UI labels this as an exact member count, so avoid paginated
-  // row-counting. Tally per chat_id client-side.
-  // @@@1752 — chunked like #1666 (unbounded chat id list in one `.in()` → ~8KB GET URL → net::ERR_FAILED).
-  const data = await fetchInChunks(chatIds, async (chunk) => {
-    const { data: rows, error } = await chat()
-      .from('active_members')
-      .select('chat_id, user_id, joined_at')
-      .in('chat_id', chunk)
-      .order('joined_at', { ascending: true })
-      .order('user_id', { ascending: true })
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    return (rows as { chat_id: string; user_id: string }[] | null) ?? []
-  })
-  const members = new Map<string, string[]>(chatIds.map((id) => [id, []]))
-  for (const row of data) {
-    members.get(row.chat_id)?.push(row.user_id)
-  }
-  return members
-}
-
-function requireChatMemberCount(members: Map<string, string[]>, chatId: string): number {
-  const ids = members.get(chatId)
-  if (!ids) throw new Error(`Missing members for chat ${chatId}`)
-  return ids.length
 }
 
 function requirePositivePublicId(publicId: number): number {
@@ -651,7 +620,7 @@ export const contactsService = {
       p_request_id: requestId,
     })
     if (error) throw new Error(messageForUser(error), { cause: error })
-    return await normalizeAcceptFriendRequestResult(data)
+    return normalizeAcceptFriendRequestResult(data)
   },
 
   /** Reject a received friend request. */

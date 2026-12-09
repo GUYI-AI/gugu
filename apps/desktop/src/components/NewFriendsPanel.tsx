@@ -231,7 +231,7 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
     acceptRequest,
     rejectRequest,
   } = useContactsStore()
-  const { refreshChats } = useChatStore('refreshChats')
+  const { refreshChats, rosterIds } = useChatStore('refreshChats', 'rosterIds')
 
   // Tab state: 'f' = 好友 (Friends), 'a' = Agent — mirrors prototype #reqtabs data-reqtab values
   const [activeTab, setActiveTab] = useState<'f' | 'a' | 'g'>('f')
@@ -264,13 +264,13 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
   const acceptFriendRequest = async (requestId: string) => {
     const result = await acceptRequest(requestId)
     if (result.kind !== 'group' || !result.chatId) return
-    if (result.member_count == null) throw new Error('Accepted request returned chatId without member count')
     onOpenGroupChat?.({
       id: result.chatId,
       kind: result.kind,
       name: resolveOrLoud(result.name, `accepted group request ${result.chatId}`),
       avatar_url: null,
-      member_count: result.member_count,
+      // Its seats are its roster cell's, as in the contacts list (contactGroupChatsOf): ❌ a read of members here.
+      member_count: rosterIds[result.chatId]?.length ?? 0,
       is_muted: false,
     })
   }

@@ -78,7 +78,8 @@ import { applyAttention } from '../listRowAttention'
 import { attachListChannels, type LineEvent, type PushedArrival, type TopicPort } from '../listChannels'
 import { announceMessageArrivals } from '../messageArrivals'
 import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
-import { announceRosterChanges, rosterChanges, type RosterChange } from '../rosterChanges'
+import { announceRosterCells, announceRosterChanges, bindRosterCells, rosterChanges, type RosterChange } from '../rosterChanges'
+import { subscribeRoomChanges } from '../roomChanges'
 import { announceTopicLineChange } from '../topicLineChanges'
 import { announceMessageGone } from '../messageGone'
 import { attachMyCopies } from '../conversationChannel'
@@ -249,6 +250,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   const rosters = new Map<string, RosterValue>()
   // Seats that moved in rosters read again, said once the rows are published (@@@roster-changes).
   const rosterMoves: RosterChange[] = []
+  // Roster cells set or emptied since the last publication (@@@roster-cell-port).
+  const rosterCells = new Set<string>()
   const unpublished = new Set<EntityKey>()
   const identitiesById = new Map<string, DisplayIdentity>()
   // A projection read may replace only the identity it started from. Other readers
@@ -295,6 +298,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const before = previous?.value as RosterValue | null | undefined
       if (before && cell.value) rosterMoves.push(...rosterChanges(id, before.seats, (cell.value as RosterValue).seats))
       if (cell.value) rosters.set(id, cell.value as RosterValue); else rosters.delete(id)
+      rosterCells.add(id)
     }
     if (family === 'chat') linkPeer(id, (cell.value as ChatValue | null)?.peer_user_id)
   }
@@ -641,6 +645,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     setRows(snapshot ? shareRows(held?.rows() ?? rows, next) : next)
     unpublished.clear()
     announceRosterChanges(viewerId, rosterMoves.splice(0))
+    announceRosterCells(viewerId, [...rosterCells])
+    rosterCells.clear()
     return rows
   }
 
@@ -1109,6 +1115,23 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         listClock.back()
         snapshotClock.back()
       })
+      // @@@room-changes: a roster version said by an open conversation (its open's answer, its `room` event) is the
+      // same event as a group head's `roster`: read only when the cell does not hold that version.
+      const stopRooms = subscribeRoomChanges((viewer, chatId, kind, v) => {
+        if (viewer !== viewerId || kind !== 'roster') return
+        owner.applyChannel([{ kind: 'roster', chat_id: chatId, v }], cursor(), signal()).then(published).catch((error: unknown) => {
+          if (signal().aborted) return
+          log.error({ chatId, error: String(error) }, 'room roster read failed')
+        })
+      })
+      // @@@roster-cell-port: a surface asking for a cell not held reads it here (any version is newer than none).
+      const unbindRosters = bindRosterCells(viewerId, async (chatId) => {
+        const key = entityKey('roster', chatId)
+        if (!cache.has(key)) await owner.applyChannel([{ kind: 'roster', chat_id: chatId, v: 0 }], cursor(), signal()).then(published)
+        const cell = cache.get(key)
+        if (!cell) throw new Error(`roster of ${chatId} was not read`)
+        return cell.value as RosterValue | null
+      })
       followRows = next => channels.groups(groups(next))
       followRows(rows)
       // The same user: channel carries what only I see of a message's content (@@@my-copies): into the store.
@@ -1120,7 +1143,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         owner.reset()
         await published(await owner.hydrate(cursor(), signal()))
       })
-      return () => { followRows = null; retrigger = () => {}; readOnStart = null; stopBack(); stopWave(); stopClocks(); stop(); channels.stop(); copies() }
+      return () => { followRows = null; retrigger = () => {}; readOnStart = null; stopBack(); stopWave(); stopClocks(); stopRooms(); unbindRosters(); stop(); channels.stop(); copies() }
     },
     reset() {
       listClock.stop()
@@ -1131,6 +1154,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       restoredMembershipReads.clear()
       cache = new Map()
       rosters.clear()
+      rosterCells.clear()
       chatsByUser.clear()
       unpublished.clear()
       identitiesById.clear()

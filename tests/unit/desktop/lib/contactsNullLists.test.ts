@@ -103,3 +103,14 @@ it('uses an empty contacts group list when the groups query returns a null JSON 
   expect(fetchLists).toHaveBeenCalledTimes(2)
 })
 
+// Accepting a request that makes a group reads no members: the group's seats are its roster cell's, read by the chat
+// projection when the group joins my list (@@@roster-cell), and the count drawn is that cell's.
+it('accepting a request that makes a group asks only the accept: no read of the group\'s members', async () => {
+  const asked: string[] = []
+  fetchLists.mockImplementation(async input => {
+    asked.push(new URL(String(input)).pathname.split('/').at(-1)!)
+    return Response.json([{ chat_id: 'g-new', name: 'Trio', kind: 'group', created: true }])
+  })
+  await expect(contactsService.acceptRequest('req-1')).resolves.toEqual({ chatId: 'g-new', name: 'Trio', kind: 'group', created: true })
+  expect(asked).toEqual(['accept_friend_request_by_id'])
+})

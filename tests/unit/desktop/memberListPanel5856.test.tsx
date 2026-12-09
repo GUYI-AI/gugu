@@ -55,6 +55,7 @@ vi.mock('../../../apps/desktop/src/lib/topics', () => ({
 const { chatService, GroupCollabEmptyError } = await import('../../../apps/desktop/src/lib/chat')
 const { topicService } = await import('../../../apps/desktop/src/lib/topics')
 const { MemberListPanelFixture: MemberListPanel } = await import('../../support/MemberListPanelFixture')
+const { fixtureLoad } = await import('../../support/rosterCells')
 const { AgentFloodSystemNotice } = await import('../../../apps/desktop/src/components/chat/AgentFloodSystemNotice')
 
 const getGroupCollab = vi.mocked(chatService.getGroupCollab)
@@ -124,7 +125,7 @@ async function renderPanel(
   snapshot: GroupCollabSnapshot,
   contacts: ContactUser[] = [],
 ) {
-  getGroupCollab.mockResolvedValue({ snapshot, identities: identitiesFor(snapshot) })
+  getGroupCollab.mockResolvedValue(fixtureLoad(snapshot, identitiesFor(snapshot)))
   await renderWithAppProviders(
     harness,
     createNode(MemberListPanel, { chatId: 'chat-1', chatKind: 'group', head }),
@@ -156,9 +157,9 @@ describe('MemberListPanel archived members', () => {
   it('filters a naming placeholder by the real identity name', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-11-02T08:00:00.000Z')
-    getGroupCollab.mockResolvedValue({ snapshot: collab([agentItem('fresh')]), identities: [displayIdentity('fresh', {
+    getGroupCollab.mockResolvedValue(fixtureLoad(collab([agentItem('fresh')]), [displayIdentity('fresh', {
       type: 'agent', display_name: 'Codex 5', created_at: '2026-11-02T08:00:00.000Z',
-    })] })
+    })]))
     await renderWithAppProviders(harness, createNode(MemberListPanel, { chatId: 'chat-1', chatKind: 'group', head }), { contacts: {} })
     const search = harness.container.querySelector<HTMLInputElement>('[data-testid="member-list-search"]')!
     await typeInto(search, 'Codex 5')
@@ -308,7 +309,7 @@ function settingsRow(threshold: number | null, effective: number | null) {
 
 async function renderThresholdSetting(threshold: number | null, effective: number | null) {
   const snapshot = collab([agentItem('a1')], [humanItem('owner-1', { role: 'owner' })])
-  getGroupCollab.mockResolvedValue({ snapshot, identities: identitiesFor(snapshot) })
+  getGroupCollab.mockResolvedValue(fixtureLoad(snapshot, identitiesFor(snapshot)))
   getSettings.mockResolvedValue(settingsRow(threshold, effective))
   await renderWithAppProviders(
     harness,
@@ -351,7 +352,7 @@ describe('@@@5856 收一格数量线草稿', () => {
 describe('@@@5856 话题里的 agent 数量线', () => {
   it.each(['topic', 'group'] as const)('成员面板不再含阈值设置：%s', async (chatKind) => {
     const snapshot = collab([agentItem('a1')], [humanItem('owner-1', { role: 'owner' })])
-    getGroupCollab.mockResolvedValue({ snapshot, identities: identitiesFor(snapshot) })
+    getGroupCollab.mockResolvedValue(fixtureLoad(snapshot, identitiesFor(snapshot)))
     await renderWithAppProviders(harness,
       createNode(MemberListPanel, { chatId: 'chat-1', chatKind, head }),
       { auth: { id: 'owner-1' } },
@@ -466,7 +467,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     })
     values.set('source-1', 7)
     await act(async () => {
-      announceRoomChange('viewer', 'source-1', 'settings')
+      announceRoomChange('viewer', 'source-1', 'settings', 2)
     })
     expect(inputs()[0]).toBe(input)
     expect(document.activeElement).toBe(input)
@@ -518,7 +519,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     })
     values.set('source-1', 6)
     await act(async () => {
-      announceRoomChange('viewer', 'source-1', 'settings')
+      announceRoomChange('viewer', 'source-1', 'settings', 2)
     })
     expect(inputs()[0].value).toBe('6')
     expect(updateSettings).not.toHaveBeenCalled()
@@ -536,7 +537,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
       ? new Promise((resolve) => { resolveSettings = resolve })
       : read(id))
     await act(async () => {
-      announceRoomChange('viewer', 'source-1', 'settings')
+      announceRoomChange('viewer', 'source-1', 'settings', 2)
     })
     await change(inputs()[0], '12')
     expect(inputs()[0].value).toBe('12')

@@ -5,17 +5,13 @@ import type { CreateTopicInput } from './topics'
 import type { DiskFile } from './attachmentsEndpoint'
 import type {
   ChatItem,
-  GroupAgentItem,
-  GroupCollabSnapshot,
-  GroupMemberItem,
-  GroupSchedulerState,
   MessageItem,
 } from '@gugu/core/shared/types/chat'
 import { identityFromRow, profileFromRow, type Identity, type Profile } from './displayIdentity'
 import { recordImTransaction } from './perfCounters'
 import { clearMessageWindows } from './messageWindows'
 import { assertIdentityClosure } from './identityClosure'
-import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
+import type { RosterSeat } from './messages/chatProjectionAlgebra'
 import { rendererLogger } from './log'
 import { initializeMessages, ingestMessages, retireClosedMessageAccount } from './messageIngest'
 import { messageWindow } from './messageWindows'
@@ -39,6 +35,7 @@ export type IdentityPublication = readonly unknown[] | (() => readonly unknown[]
 export type RosterPublication = () => ReadonlyMap<string, { readonly seats: ReadonlyArray<{ user_id: string; role: string | null; type: string; listen_mode: string | null }> }>
 // The roster value each repository last stored per room: a publication writes only the rosters that changed since.
 const storedRosters = new WeakMap<AccountImRepository, Map<string, unknown>>()
+const sweptRosters = new WeakSet<AccountImRepository>()
 let heldRosterIds: Readonly<Record<string, readonly string[]>> = {}
 const repositoryLog = rendererLogger('im/repository')
 
@@ -494,9 +491,18 @@ export async function replaceChatRowsAndIdentities(
     // A room's seats are its roster's: rewritten when the roster changed, dropped with the room's row.
     const changedRosters = [...rosters?.() ?? []].filter(([chatId, roster]) => stored.get(chatId) !== roster)
     const dropped = new Set([...changes.deleted, ...changedRosters.map(([chatId]) => chatId)])
-    if (dropped.size > 0) for (const row of repository.snapshot().membership) {
-      if (dropped.has(row.chatId)) transaction.delete('membership', [repository.accountId, row.chatId, row.identityId])
+    // @@@roster-upgrade — the first publication of an open repository also drops what an older client's second roster
+    // writer left: seats of a room with no row in my list (a topic roster it stored) and removed-agent tombstones (no
+    // roster cell has them). What remains is a stored roster of a room in my list, rewritten when its cell is read.
+    const sweep = rosters !== undefined && !sweptRosters.has(repository)
+    const listed = sweep ? new Set(imSelectors.chatRowsById(repository.snapshot()).keys()) : null
+    if (listed) { for (const id of changes.deleted) listed.delete(id); for (const chat of changes.changed) listed.add(chat.id) }
+    if (dropped.size > 0 || listed) for (const row of repository.snapshot().membership) {
+      if (dropped.has(row.chatId) || (listed && (!listed.has(row.chatId) || row.value.account_status === 'removed'))) {
+        transaction.delete('membership', [repository.accountId, row.chatId, row.identityId])
+      }
     }
+    if (sweep) sweptRosters.add(repository)
     for (const [chatId, roster] of changedRosters) {
       for (const seat of roster.seats) transaction.putMembership(chatId, seat.user_id, { role: seat.role, type: seat.type, account_status: null, listen_mode: seat.listen_mode })
       written.set(chatId, roster)
@@ -510,88 +516,18 @@ export function readChatRows(repository: AccountImRepository): ChatItem[] {
   return imSelectors.chats(repository.snapshot())
 }
 
-/** Publish a group roster with the identities it needs as one snapshot. */
-export async function replaceGroupRoster(
-  repository: AccountImRepository,
-  chatId: string,
-  snapshot: GroupCollabSnapshot,
-  identities: readonly unknown[],
-): Promise<void> {
-  const members = [...snapshot.humans, ...snapshot.agents]
-  // 名册里的每个成员都必须带身份;被删除的 agent(account_status 'removed')是墓碑,按定义没有身份行,读侧会剪掉。
-  assertIdentityClosure(`group roster ${chatId}`, members.filter((member) => member.account_status !== 'removed').map((member) => member.id), identities)
-  await repository.transaction((transaction) => {
-    for (const row of repository.snapshot().membership) {
-      if (row.chatId === chatId) transaction.delete('membership', [repository.accountId, chatId, row.identityId])
-    }
-    for (const member of members) {
-      transaction.putMembership(chatId, member.id, {
-        role: member.role,
-        type: member.type,
-        account_status: member.account_status,
-        listen_mode: member.type === 'agent' ? (member as GroupAgentItem).listen_mode : null,
-      })
-    }
-    // 成员行和它们的身份写在同一个事务里 —— 与 replaceChatRowsAndIdentities 同构。分开写就会有一段
-    // 「行已落库、身份还没有」的窗口,而那段窗口正是下游拿空名字当 @ 匹配 key 的时机。
-    for (const identity of identities) transaction.putIdentity(identity)
-  })
-}
-
 /**
- * 名册里「身份缺席的活跃成员」不进本地库:getGroupCollab 对 identity.users 缺行的成员是**有意保留**的(记
- * [resolve-fail #1624] 日志、类型按 human),内存名册照显、本地持久化却会被 replaceGroupRoster 的闭包断言整份
- * 拒掉 —— 那条断言是给「调用方忘了交身份」的 tripwire,不该由它来替上游的数据缺口做决定。所以由调用方在这里
- * **明确地**剪掉这些成员再写:剪掉了谁在日志里可查,与冷启动投影(assemble 只带有身份的成员)是同一条规则。
- * 被删除的 agent(account_status 'removed')是墓碑、按定义没有身份行,原样保留。
+ * The stored copy of a room's roster cell (@@@roster-cell), as its seats: the first frame of a room surface before the
+ * cell is held. Written by the chat projection only (replaceChatRowsAndIdentities).
  */
-export function persistableGroupRoster(chatId: string, snapshot: GroupCollabSnapshot, identities: readonly unknown[]): GroupCollabSnapshot {
-  const present = new Set<string>()
-  for (const identity of identities) {
-    const id = (identity as { id?: unknown } | null)?.id
-    if (typeof id === 'string') present.add(id)
-  }
-  const keep = (member: GroupMemberItem | GroupAgentItem) => present.has(member.id) || member.account_status === 'removed'
-  const dropped = [...snapshot.humans, ...snapshot.agents].filter((member) => !keep(member)).map((member) => member.id)
-  if (dropped.length === 0) return snapshot
-  repositoryLog.warn({ chatId, dropped }, 'group roster members without identity are not persisted locally')
-  return { ...snapshot, humans: snapshot.humans.filter(keep), agents: snapshot.agents.filter(keep) }
-}
-
-export function readGroupRoster(repository: AccountImRepository, chatId: string): GroupCollabSnapshot | null {
-  const snapshot = repository.snapshot()
-  const memberships = snapshot.membership.filter((row) => row.chatId === chatId)
-  if (memberships.length === 0) return null
-  const humans: GroupMemberItem[] = []
-  const agents: GroupAgentItem[] = []
-  for (const membership of memberships) {
-    const member = membership.value
-    const base: GroupMemberItem = {
-      id: membership.identityId,
-      role: member.role as GroupMemberItem['role'],
-      type: member.type as GroupMemberItem['type'],
-      account_status: member.account_status as GroupMemberItem['account_status'],
-    }
-    if (base.type === 'agent') {
-      agents.push({
-        ...base,
-        type: 'agent',
-        client: null,
-        model_source: null,
-        tools: [],
-        permission_scope: null,
-        current_task_id: null,
-        current_task_title: null,
-        last_action: null,
-        last_active_at: null,
-        // @@@5856 ❗ 不走裸 cast:本机缓存里还躺着升级前写的 'adaptive'。裸 cast 会让它成为
-        // 一个被当成 ListenMode 用的非法值 ⇒ 成员面板 SWR 首帧的档位开关读错这些 agent,
-        // 直到权威快照合并回来。跟 resolveListenModeDefault 用同一把尺。
-        listen_mode: resolveListenModeDefault(typeof member.listen_mode === 'string' ? member.listen_mode : null),
-      })
-    } else humans.push(base)
-  }
-  return { scheduler: emptyScheduler(chatId), humans, agents, sessions: [] }
+export function readRosterSeats(repository: AccountImRepository, chatId: string): RosterSeat[] | null {
+  const seats = repository.snapshot().membership.filter((row) => row.chatId === chatId).map((row): RosterSeat => ({
+    user_id: row.identityId,
+    role: (row.value.role ?? null) as RosterSeat['role'],
+    type: String(row.value.type),
+    listen_mode: typeof row.value.listen_mode === 'string' ? row.value.listen_mode : null,
+  }))
+  return seats.length ? seats : null
 }
 
 /** The place a new row keeps in its conversation until it is confirmed (stored with its outbox write). */
@@ -617,17 +553,6 @@ export async function takeLegacyOutboxRecords(repository: AccountImRepository, t
   const rows = imSelectors.outbox(repository.snapshot()).filter((row) => row.senderUserId === repository.accountId)
   for (const row of rows) if (!row.dependencyDiscarded) await take(row)
   if (rows.length) await repository.transaction((transaction) => { for (const row of rows) transaction.delete('outbox', [repository.accountId, row.clientMessageId]) })
-}
-
-function emptyScheduler(chatId: string): GroupSchedulerState {
-  return {
-    chat_id: chatId,
-    paused: false,
-    queue_count: 0,
-    blocked_count: 0,
-    summary: null,
-    updated_at: new Date(0).toISOString(),
-  }
 }
 
 function validateOperations(accountId: string, operations: readonly LocalImDbOperation[]): void {

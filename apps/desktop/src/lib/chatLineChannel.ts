@@ -56,15 +56,17 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
       const opened = await line.open()
       const others = Object.fromEntries(Object.entries(opened.reads).filter(([member]) => member !== userId))
       reconcileMemberReadSeqs(chatId, others, line)
+      // The roster version the open is as of: the roster cell reads the room if it does not hold that version.
+      announceRoomChange(userId, chatId, 'roster', opened.room.roster)
       return opened
     },
     land: span => land(line, span),
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
     read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq)),
-    room: (kind: RoomKind) => {
+    room: (kind: RoomKind, v: number) => {
       // Who is in the conversation decides whose read rings count; every kind is read again by the surfaces showing it.
       if (kind === 'roster') void readMembers().catch((error: unknown) => log.error({ chatId, error: String(error) }, 'roster re-read failed'))
-      announceRoomChange(userId, chatId, kind)
+      announceRoomChange(userId, chatId, kind, v)
     },
     failed: line.failed,
     ...LIST_MOMENTS,

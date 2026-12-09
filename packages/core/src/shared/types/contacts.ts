@@ -45,7 +45,6 @@ export interface AcceptFriendRequestResult {
   name: string | null
   kind: 'group' | null
   created: boolean
-  member_count: number | null
 }
 
 export interface ContactGroup {

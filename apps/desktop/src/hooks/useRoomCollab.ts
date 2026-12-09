@@ -1,11 +1,12 @@
 import { useCallback, useEffect } from 'react'
-import type { GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
-import { chatService, GroupCollabEmptyError, type GroupCollabLoad } from '../lib/chat'
+import { chatService, GroupCollabEmptyError } from '../lib/chat'
 import { reconcileGroupCollabSnapshot } from '../lib/groupCollabSnapshot'
-import { openedImRepository, openImRepositoryNow, persistableGroupRoster, readGroupRoster, replaceGroupRoster } from '../lib/imRepository'
+import { openedImRepository, openImRepositoryNow, readRosterSeats, type AccountImRepository } from '../lib/imRepository'
 import { rendererLogger } from '../lib/log'
 import { replica, useReplica } from '../lib/replica'
+import { onRosterCells, rosterCell } from '../lib/rosterChanges'
+import { rosterSnapshot } from '../lib/rosterSnapshot'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { withTimeout } from '../lib/withTimeout'
 import { useAuth } from '../store/auth'
@@ -19,42 +20,48 @@ const GROUP_COLLAB_LOAD_TIMEOUT_MS = 9000
 
 type RoomKind = 'group' | 'topic'
 
+const storedSnapshot = (repository: AccountImRepository, chatId: string) => {
+  const seats = readRosterSeats(repository, chatId)
+  return seats ? rosterSnapshot(chatId, seats, null) : undefined
+}
+
 /**
- * A room's roster (群**和话题**都有自己的 chat_members, @@@5856): who is in it, roles, listen modes, the scheduler.
- * The IM library's local copy is the first source for a group; a topic's is not, because whether this viewer still
- * takes part must be confirmed first. Each read publishes identities before the roster: once the roster is shown, @
- * mentions resolve names through identitiesById (mention.ts), so a roster ahead of its identities could not @ a new member.
- * A topic roster with no rows is a conclusion (this viewer no longer takes part), not a fault: `GroupCollabEmptyError`.
+ * A room as drawn (群**和话题**都有自己的座位, @@@5856): who sits in it — its roster cell's seats (@@@roster-cell-port:
+ * the chat projection reads and writes seats, nothing here does) — with its work board (the scheduler, tasks, agents'
+ * work states: getGroupCollab). A group's first frame is the stored copy of its cell; a topic's is not, because whether
+ * this viewer still takes part must be confirmed first. A room with no seat for me is a conclusion (this viewer no longer
+ * takes part), not a fault: `GroupCollabEmptyError`.
  */
 export const groupRoster = replica({
   name: 'groupRoster',
   scope: 'account',
-  read: async (owner: string, chatId: string, kind: RoomKind): Promise<GroupCollabSnapshot> => {
-    const repository = await openedImRepository(owner)
-    // A malformed local copy is not a cloud transient: it fails this read loudly, ❌ read around it from the cloud.
-    if (kind !== 'topic') readGroupRoster(repository, chatId)
-    let load: GroupCollabLoad
+  read: async (owner: string, chatId: string, kind: RoomKind) => {
+    const roster = await rosterCell(owner, chatId)
     try {
-      load = await withTimeout(chatService.getGroupCollab(chatId), GROUP_COLLAB_LOAD_TIMEOUT_MS, i18n.t('group.collab.loadTimeout', { ns: 'messaging' }))
+      if (!roster) throw new GroupCollabEmptyError()
+      const { snapshot } = await withTimeout(chatService.getGroupCollab(chatId, roster), GROUP_COLLAB_LOAD_TIMEOUT_MS, i18n.t('group.collab.loadTimeout', { ns: 'messaging' }))
+      return snapshot
     } catch (error) {
       if (error instanceof GroupCollabEmptyError && kind === 'topic') groupCollabLog.info({ chatId }, 'group collab empty topic roster')
       else groupCollabLog.error({ chatId, error }, 'group collab load failed; keeping the shown roster')
       throw error
     }
-    const { snapshot, identities } = load
-    // A failed local write is logged and the roster still shows: what is on screen does not depend on the local copy (#5610).
-    await replaceGroupRoster(repository, chatId, persistableGroupRoster(chatId, snapshot, identities), identities)
-      .catch((error: unknown) => groupCollabLog.error({ chatId, error }, 'write group roster repository failed'))
-    return snapshot
   },
-  // The library already open (the chat list draws from it): the local copy is there for the room's first frame.
+  // The library already open (the chat list draws from it): the stored cell is there for the room's first frame.
   local: (owner, chatId, kind) => {
     if (kind === 'topic') return undefined
     const now = openImRepositoryNow(owner)
-    return now ? readGroupRoster(now, chatId) ?? undefined : openedImRepository(owner).then((repository) => readGroupRoster(repository, chatId) ?? undefined)
+    return now ? storedSnapshot(now, chatId) : openedImRepository(owner).then((repository) => storedSnapshot(repository, chatId))
   },
   // Effective membership comes from the backend projection, including removals; survivors keep the order they were drawn in.
   merge: reconcileGroupCollabSnapshot,
+})
+
+// @@@roster-cell-port: a room drawn whose cell was set or emptied is drawn again from it (its work board read with it;
+// the seats are the cell's, not a read of members). One still being read takes the cell in that read.
+onRosterCells((_viewerId, chatIds) => {
+  const moved = new Set(chatIds)
+  for (const { args, reading } of groupRoster.entries()) if (reading.state !== 'unknown' && moved.has(args[0])) void groupRoster.refresh(...args)
 })
 
 // An identity that changed may be a member of a roster on screen: read those again.

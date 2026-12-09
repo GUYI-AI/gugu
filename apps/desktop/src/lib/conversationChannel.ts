@@ -80,8 +80,8 @@ type ConversationPorts = {
   /** The numbered events after `ev` (events_since); `truncated` when there are more than it gives. */
   eventsSince: (ev: number) => Promise<{ events: NumberedEvent[]; truncated: boolean }>
   read: (userId: string, lastReadSeq: number) => void
-  /** Room information of this kind moved past what the open read: read it again. */
-  room: (kind: RoomKind) => void
+  /** Room information of this kind moved past what the open read (to `v`): read it again. */
+  room: (kind: RoomKind, v: number) => void
   /** Something outside the contract or a failed read: said loudly; the conversation is opened again on its next use. */
   failed: (error: unknown) => void
   /** The app came back (the connection owner's @@@back); returns the stop. */
@@ -221,7 +221,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
     if (!rooms) { earlyRooms.push({ room, v }); return }
     if (v <= rooms[room]) return
     rooms[room] = v
-    ports.room(room)
+    ports.room(room, v)
   }
 
   const onEvent = (name: string, payload: unknown) => {

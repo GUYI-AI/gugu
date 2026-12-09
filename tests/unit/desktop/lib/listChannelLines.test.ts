@@ -59,7 +59,8 @@ const { createChatProjection, toProjectionOperations } = await import('../../../
 const { attachListChannels, readHeadChannelEvent, readUserChannelEvent } = await import('../../../../apps/desktop/src/lib/listChannels')
 const { _resetConnectionOwnerForTesting, noteChannel, noteForeground, noteJoining, noteRequest, noteReturn, noteSocket, onBack } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
 const { subscribeMessageArrivals } = await import('../../../../apps/desktop/src/lib/messageArrivals')
-const { subscribeRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+const { onRosterCells, rosterCell, subscribeRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+const { announceRoomChange } = await import('../../../../apps/desktop/src/lib/roomChanges')
 
 const ME = 'u-me'
 const PEER = 'u-peer'
@@ -949,5 +950,63 @@ describe('the whole list read on coming back and after each wave', () => {
     expect(projection.current().map(item => item.id).sort()).toEqual(before)
     expect(before).toHaveLength(321)
     detach()
+  })
+})
+
+// @@@roster-cell-port — the room surfaces take seats from these cells: a topic opened cold reads its roster once (its
+// open's version and the surface asking are one key in one planner), and a seat added while it is open moves the cell,
+// said once, with nothing else writing seats.
+describe('room seats from the roster cell', () => {
+  const rosterReads = (id: string) => calls.filter(call => call.key === 'rpc:list_rosters' && call.ids?.includes(id)).length
+  const attachQuiet = (projection: ReturnType<typeof createChatProjection>) => projection.attach({
+    subscribe: () => () => undefined, cursor: () => '5', signal, publish: async () => undefined,
+    topics: { subscribe: (topic: string, event: string) => `${topic}#${event}`, unsubscribe: () => undefined },
+  } as never)
+
+  it('a topic opened cold: the open\'s roster version and the members page asking read the topic\'s roster once', async () => {
+    const projection = await started()
+    const detach = attachQuiet(projection)
+    try {
+      announceRoomChange(ME, 't-1', 'roster', 1)
+      const cell = await rosterCell(ME, 't-1')
+      await vi.waitFor(() => expect(rosterReads('t-1')).toBe(1))
+      expect(cell?.seats.map(seat => seat.user_id)).toEqual([ME])
+      // Held now: asked again, or its version said again, it reads nothing.
+      announceRoomChange(ME, 't-1', 'roster', 1)
+      await rosterCell(ME, 't-1')
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(rosterReads('t-1')).toBe(1)
+    } finally { detach() }
+  })
+
+  it('a member added while the room is open: the cell moves on the roster version, said once, and the cell lists them', async () => {
+    const projection = await started()
+    const detach = attachQuiet(projection)
+    const cells: string[][] = []
+    const moves: string[] = []
+    const stopCells = onRosterCells((_viewer, ids) => cells.push([...ids]))
+    const stopMoves = subscribeRosterChanges((_viewer, changes) => moves.push(...changes.map(change => `${change.chatId}:${change.memberId}`)))
+    try {
+      expect((await rosterCell(ME, 'g-1'))?.seats.map(seat => seat.user_id)).toEqual([ME]) // held from the whole read
+      expect(rosterReads('g-1')).toBe(0)
+      rowsByKey.get('active_members')!.push(seat('g-1', PEER))
+      announceRoomChange(ME, 'g-1', 'roster', 2)
+      await vi.waitFor(() => expect(moves).toEqual([`g-1:${PEER}`]))
+      expect(cells).toEqual([['g-1']])
+      expect(rosterReads('g-1')).toBe(1)
+      expect((await rosterCell(ME, 'g-1'))?.seats.map(seat => seat.user_id)).toEqual([ME, PEER])
+      // The head's `roster` for the same version, arriving after: held, nothing read or said again.
+      await projection.applyChannel([{ kind: 'roster', chat_id: 'g-1', v: 2 }], '5', signal())
+      expect(rosterReads('g-1')).toBe(1)
+      expect(moves).toEqual([`g-1:${PEER}`])
+    } finally { stopCells(); stopMoves(); detach() }
+  })
+
+  it('a room I have no seat in answers null, not a read error', async () => {
+    const projection = await started()
+    const detach = attachQuiet(projection)
+    try {
+      expect(await rosterCell(ME, 'g-gone')).toBeNull()
+    } finally { detach() }
   })
 })

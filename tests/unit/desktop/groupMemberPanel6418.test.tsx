@@ -29,6 +29,7 @@ import { removeDeviceSessions, updateDeviceSessions } from '../../../apps/deskto
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { readViewState } from '../../../apps/desktop/src/lib/viewStateTable'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
+import { bindTestRosters, rosterOf } from '../../support/rosterCells'
 
 const shell = vi.hoisted(() => ({ mobile: false }))
 vi.mock('../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: () => shell.mobile, readMobileShell: () => shell.mobile }))
@@ -55,6 +56,7 @@ vi.mock('../../../apps/desktop/src/lib/identityReadAdapter', () => ({
 
 const { chatService } = await import('../../../apps/desktop/src/lib/chat')
 const { MemberListPanelFixture: MemberListPanel } = await import('../../support/MemberListPanelFixture')
+const { fixtureLoad } = await import('../../support/rosterCells')
 const { MemberListPanel: ControlledMemberListPanel } = await import('../../../apps/desktop/src/components/chat/MemberListPanel')
 
 const getGroupCollab = vi.mocked(chatService.getGroupCollab)
@@ -103,7 +105,7 @@ beforeEach(() => {
   // The view-state table is keyed by the signed-in account: a fresh one per case keeps one case's search words out of the next.
   publishRendererSession('SIGNED_IN', { user: { id: `view-${viewAccount++}` } } as never)
   getSettings.mockResolvedValue(authority())
-  getGroupCollab.mockResolvedValue({ snapshot: SNAPSHOT, identities: IDENTITIES })
+  getGroupCollab.mockResolvedValue(fixtureLoad(SNAPSHOT, IDENTITIES))
   listJoinRequests.mockResolvedValue([])
 })
 afterEach(() => {
@@ -630,19 +632,22 @@ describe('a topic open as the main conversation', () => {
   }
   const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
   let repository: Awaited<ReturnType<typeof openImRepository>>
+  let unbindRosters = () => {}
   beforeEach(async () => {
     notifyManager.setScheduler((callback) => { callback() })
     followRendererSession('SIGNED_IN', 'owner-1')
     repository = await openImRepository('owner-1', { adapter: createMemoryLocalSyncDb() })
     getSettings.mockResolvedValue({ id: 'topic-1', my_role: 'member', can_manage: false } as GroupChatSettings)
-    getGroupCollab.mockResolvedValue({ snapshot: topicCollab([agentItem('a1', { listen_mode: 'passive' })], [humanItem('owner-1', 'owner')]), identities: [] })
+    const topic = topicCollab([agentItem('a1', { listen_mode: 'passive' })], [humanItem('owner-1', 'owner')])
+    getGroupCollab.mockResolvedValue({ snapshot: topic })
+    unbindRosters = bindTestRosters('owner-1', (chatId) => rosterOf(chatId, topic))
   })
-  afterEach(() => { queryClient.clear(); repository.close() })
+  afterEach(() => { unbindRosters(); queryClient.clear(); repository.close() })
 
   it('a card opened in a topic shows the topic\'s listen mode and writes it to the topic id', async () => {
     await harness.render(createNode(Probe, { mainTopicChatId: 'topic-1' }))
     await settle()
-    expect(getGroupCollab).toHaveBeenCalledWith('topic-1')
+    expect(getGroupCollab).toHaveBeenCalledWith('topic-1', rosterOf('topic-1', topicCollab([agentItem('a1', { listen_mode: 'passive' })], [humanItem('owner-1', 'owner')])))
     expect(result?.profile.member.listenMode).toBe('passive')
     expect(result?.editControls).not.toBe(groupEdit)
     await act(async () => { await result?.editControls?.onChangeListenMode?.('active') })

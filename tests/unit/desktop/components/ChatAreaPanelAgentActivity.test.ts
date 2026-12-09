@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindRoomsFor } from '../../../support/rosterCells'
 import { readComposer } from '../../../support/composerEditor'
 import { act, createElement } from 'react'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
@@ -112,7 +113,9 @@ vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => ({
 let harness: ReturnType<typeof createReactHarness>
 let repository: AccountImRepository
 
+let unbindRooms = () => {}
 beforeEach(async () => {
+  unbindRooms = bindRoomsFor(['user-1', 'viewer-1', 'owner-1'])
   harness = createReactHarness()
   presenceMock.status = 'idle'
   presenceMock.recentActions = []
@@ -124,7 +127,7 @@ beforeEach(async () => {
   getImRepositoryMock.mockResolvedValue(repository)
 })
 
-afterEach(() => {
+afterEach(() => { unbindRooms();
   repository.close()
   harness.cleanup()
 })
