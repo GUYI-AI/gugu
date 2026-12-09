@@ -228,14 +228,14 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
     dialog.append(close);
     (host.popupContainer?.() ?? box.ownerDocument.body).append(backdrop);
     const large = mountPage(dialog, null, source, host, clampHtmlRenderHeight(opening()), ({ height }) => (large.frame.height = String(clampHtmlRenderHeight(height))));
-    let unregister: (() => void) | undefined;
+    let unregister = () => {};
     shut = () => {
-      unregister?.();
+      unregister();
       large.unmount();
       backdrop.remove();
       shut = null;
     };
-    unregister = host.onExpandedPage?.(() => shut?.());
+    unregister = host.onExpandedPage?.(() => shut?.()) ?? unregister;
     const leave = () => (shut?.(), expand.focus());
     backdrop.addEventListener('click', (click) => click.target === backdrop && leave());
     // Escape is the open dialog's own key: focus starts on its close button, so the key reaches it.
