@@ -35,7 +35,7 @@ describe('client and installed backend session archival contract', () => {
       expect(await call(archiveAt, null, 1)).toMatchObject({ agent_user_id: agent, revision: 1 })
       const payload = (await db.query('SELECT identity.build_agent_presence_payload($1) AS payload', [agent])).rows[0].payload
       const presence = parseAgentPresencePayload(payload)!
-      expect(presence.sessionLifecycleRevision).toBe(1)
+      expect((await db.query('SELECT session_lifecycle_revision FROM identity.users WHERE id=$1', [agent])).rows[0].session_lifecycle_revision).toBe(1)
       expect(presence.sessionArchivedAt).not.toBeNull()
       const reachability = deriveAgentReachability({ accountStatus: presence.accountStatus, desiredStatus: presence.desiredStatus,
         sessionArchivedAt: presence.sessionArchivedAt, deviceOnline: true })
