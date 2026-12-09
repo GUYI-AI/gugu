@@ -100,7 +100,6 @@ import { planModelSwitch } from '@renderer/features/sessions/session-config/mode
 import { findSessionHostBridge } from '@renderer/lib/electron-api';
 import { SessionReloadConfirm } from '@renderer/features/sessions/session-reload-confirm';
 import { lastLiveEffort, pickedEffort, rememberLiveEffort, rememberPickedEffort } from '@renderer/features/sessions/session-config/last-live-effort';
-import { requestSendQueuedPromptNow } from './send-queued-prompt-now-flow';
 import { requestSessionReload } from '@renderer/features/sessions/request-session-reload';
 import {
   confirmReasonFor,
@@ -373,28 +372,20 @@ export const ComposerForStore = observer(function ComposerForStore({
     ? customModelFastSupported(customReading.value.find(({ id }) => id === runningCustomModel.connectionId), runningCustomModel.modelId, agents?.find((agent) => agent.id === providerId))
     : false;
 
-  // 这家能不能插话(#6574):插不了的,插入就是先停当前这一轮(宿主按同一份声明做),照「回复进行中直接发送前询问」先问。
+  // 这家能不能插话(#6574):插不了的,插入就先停当前这一轮,由宿主按同一份能力声明执行。
   const sendNowSteers = agentSteersActiveAcpTurn(providerCapabilities);
   // 运行中:Enter 插入,Cmd/Ctrl+Enter 排队。
   const handleSubmitWhileWorking = useCallback(
-    (value: string, chord: 'enter' | 'alternate') => {
-      if (chord === 'alternate') return handleSubmit(value);
-      requestSendQueuedPromptNow({ cancelsTurn: !sendNowSteers, send: () => { void handleSubmit(value, true); } });
-    },
-    [sendNowSteers, handleSubmit]
+    (value: string, chord: 'enter' | 'alternate') => handleSubmit(value, chord === 'enter'),
+    [handleSubmit]
   );
   const queuedPrompts = useMemo(
     () => store.queuedPrompts.map((prompt) => ({ ...prompt, sendNowSteers })),
     [store.queuedPrompts, sendNowSteers]
   );
   const handleSendQueuedPromptNow = useCallback(
-    (id: string) => {
-      requestSendQueuedPromptNow({
-        cancelsTurn: store.affordances.canCancel && !sendNowSteers,
-        send: () => store.sendQueuedPromptNow(id),
-      });
-    },
-    [store, sendNowSteers]
+    (id: string) => store.sendQueuedPromptNow(id),
+    [store]
   );
 
   // 载入期输入框里那句占位话归谁 —— 判据在 `startup-placeholder.ts`。

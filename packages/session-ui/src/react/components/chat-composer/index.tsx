@@ -508,7 +508,7 @@ async function submitComposerText(text: string, chord: SubmitChord, props: ChatC
   // Attachment-only sends are valid for both images and ordinary files.
   if (!text.trim() && attachmentCount === 0 && hostCanSubmit !== true) return;
   // While the agent is actively working, route to the host's conflict handler
-  // (e.g. queueing or a cancel-and-send confirmation) instead of submitting.
+  // (for example, enqueueing or interrupting the turn) instead of submitting.
   if (isWorking && !onSubmitWhileWorking) return;
   if (!isWorking && (disabled || !canSubmit)) return;
   const submit = isWorking ? (value: string) => onSubmitWhileWorking!(value, chord) : onSubmit;

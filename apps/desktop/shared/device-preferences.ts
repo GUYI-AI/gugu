@@ -28,7 +28,6 @@ export type DevicePreferences = {
   /** The chat notification makes a sound. */
   chatSound: boolean
   meetingReminder: boolean
-  confirmBeforeCancelAndSend: boolean
   composerListeningHint: boolean
   composerMentionHint: boolean
   /** null = not initialized yet; existing installations start on, fresh installations off. */
@@ -48,7 +47,6 @@ export const DEVICE_PREFERENCES_FACTORY: DevicePreferences = {
   chatMessages: true,
   chatSound: true,
   meetingReminder: true,
-  confirmBeforeCancelAndSend: false,
   composerListeningHint: true,
   composerMentionHint: true,
   groupDetailsEntryHint: null,
@@ -140,11 +138,6 @@ export const STORED_PREFERENCES = {
     key: 'gugu.composer.listening-intro-seen',
     read: (raw) => ({ composerListeningIntroSeen: raw === 'true' }),
     write: (p) => String(p.composerListeningIntroSeen),
-  },
-  confirmBeforeCancelAndSend: {
-    key: 'gugu.confirm-before-cancel-and-send',
-    read: (raw) => ({ confirmBeforeCancelAndSend: raw !== 'false' }),
-    write: (p) => String(p.confirmBeforeCancelAndSend),
   },
 } satisfies Record<string, StoredRule>
 

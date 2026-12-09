@@ -22,7 +22,6 @@ import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-
 import { useTerminalEnabled } from '@renderer/features/settings/use-terminal-enabled'
 import { HelpImproveSettingGroup } from '../HelpImprove'
 import { AndroidChatBatteryGuidance } from './AndroidChatBatteryGuidance'
-import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { useGroupDetailsEntryHint } from '../../lib/messages/groupDetailsEntryHint'
 import { VOICE_INPUT_LANGUAGES } from '../../../shared/device-preferences'
 
@@ -86,7 +85,6 @@ export function GeneralSection() {
   const groupDetailsEntryHint = useGroupDetailsEntryHint()
   const themeLabel = t('settings.general.theme')
   const themeChoices = THEME_OPTIONS.map(value => ({ value, label: t(`settings.general.${value}`) }))
-  const confirmSendLabel = translateSessionMessage('settings.confirmBeforeCancelAndSend')
 
   return (
     <SettingsPage>
@@ -123,14 +121,6 @@ export function GeneralSection() {
           )}
         />
       </SettingsGroup>
-
-      {platform.kind === 'capacitor' && <SettingsGroup>
-        <SettingsRow title={confirmSendLabel} control={<Toggle
-          ariaLabel={confirmSendLabel}
-          checked={devicePreferences.confirmBeforeCancelAndSend}
-          onChange={confirmBeforeCancelAndSend => writeDevicePreferences({ confirmBeforeCancelAndSend })}
-        />} />
-      </SettingsGroup>}
 
       <SettingsGroup title={t('settings.general.composerHints')}>
         {COMPOSER_HINTS.map(key => {

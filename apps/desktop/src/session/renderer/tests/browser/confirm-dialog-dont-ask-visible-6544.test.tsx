@@ -7,8 +7,8 @@
  * 写成 false:从此归档不再确认,「连同子会话一起归档」的勾选也跟着再没机会出现。
  *
  * 真 Chromium、真 CSS、真组件:要判的是排版算出来的位置,只有真引擎给得出。弹窗宽度照 modal-registry
- * 里 `confirmActionModal` 的 `size: 'xs'`(modal-renderer 的 `sm:max-w-xs`)。两个调用方(归档、
- * 回合中直接发送)× 中英两种语言;中文那两格本来就放得下,是这条判据的阴性对照。
+ * 里 `confirmActionModal` 的 `size: 'xs'`(modal-renderer 的 `sm:max-w-xs`)。中文归档原本就放得下,
+ * 是排版判据的阴性对照。
  */
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -52,9 +52,9 @@ afterEach(async () => {
 });
 
 type Cell = {
-  confirmLabelKey: 'session.archiveTaskConfirm' | 'chat.cancelAndSend' | 'session.closeSessionOnly';
+  confirmLabelKey: 'session.archiveTaskConfirm' | 'session.closeSessionOnly';
   cancelLabelKey?: 'session.closeSessionAndTabs';
-  dontAskAgainKey?: 'session.archiveDontAskAgain' | 'chat.cancelAndSendDontAskAgain';
+  dontAskAgainKey?: 'session.archiveDontAskAgain';
   variant: 'default' | 'destructive';
   scopeLabelKey?: 'session.archiveSessionWithChildrenOne';
 };
@@ -65,11 +65,6 @@ const ARCHIVE: Cell = {
   variant: 'default',
 };
 const ARCHIVE_WITH_CHILD: Cell = { ...ARCHIVE, scopeLabelKey: 'session.archiveSessionWithChildrenOne' };
-const SEND_NOW: Cell = {
-  confirmLabelKey: 'chat.cancelAndSend',
-  dontAskAgainKey: 'chat.cancelAndSendDontAskAgain',
-  variant: 'destructive',
-};
 
 async function mountDialog(locale: 'en-US' | 'zh-CN', cell: Cell) {
   await i18n.changeLanguage(locale);
@@ -123,9 +118,7 @@ function expectInside(inner: HTMLElement, outer: HTMLElement, what: string) {
 const CELLS: Array<[string, 'en-US' | 'zh-CN', Cell]> = [
   ['archive, English', 'en-US', ARCHIVE],
   ['archive with a child session, English', 'en-US', ARCHIVE_WITH_CHILD],
-  ['send now mid-turn, English', 'en-US', SEND_NOW],
   ['archive, Chinese', 'zh-CN', ARCHIVE],
-  ['send now mid-turn, Chinese', 'zh-CN', SEND_NOW],
 ];
 
 it.each(CELLS)('%s: the whole "don\'t ask again" checkbox stays inside the dialog', async (_name, locale, cell) => {
