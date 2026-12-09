@@ -14,6 +14,9 @@ import { sessionKeyboardNav } from './session-keyboard-nav';
 import { publishSidebarChatView } from '@/lib/sidebarChatsBridge';
 import { SidebarOneListEmpty } from './sidebar-one-list-empty';
 import { useNativeConversationChat } from '@/hooks/useNativeConversationChat';
+import { sessionPagesOnScreen } from '@renderer/app/sessions-on-screen';
+import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
+import { hasWorkspaceFailure } from '@renderer/features/sessions/stores/session-page-guards';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { SidebarOneList } from './sidebar-one-list';
 import { innerSidebarChat } from './inner-sidebar';
@@ -132,13 +135,20 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
   const focusedChatId = currentView === 'chat' ? viewedChatId : innerChatId ?? viewedChatId;
   // 拼在一屏的几组:壳画的「对话」也把同一组的几行并在一处。
   const joinedGroups = sidebarStore.joinedGroups;
+  // The open page already explains its workspace failure. Other agents and off-screen failures keep their marks.
+  const explainedErrors = sessionPagesOnScreen().flatMap(({ projectId, sessionId }) => {
+    if (!hasWorkspaceFailure(getSessionPageStore(projectId, sessionId))) return [];
+    const agentId = sessionAgentBindings.bindingFor(sessionId)?.agentUserId;
+    return agentId ? [agentId] : [];
+  }).join('\n');
   // 并排着的几块:壳画的行(内层侧栏的话题)给「取消并排」认这一份(同会话页自己的行)。
   const splitKey = screenLayout.splitKeys.join('\n');
   // oneList: the desktop one list is mounted. The phone never mounts this sidebar, so the shell's shared components
   // (chat list, composer verbs, rail) read it to tell the desktop list from the phone.
   React.useEffect(
-    () => publishSidebarChatView({ focusedChatId, groups: joinedGroups, split: splitKey ? splitKey.split('\n') : [], oneList: true }),
-    [focusedChatId, joinedGroups, splitKey]
+    () => publishSidebarChatView({ focusedChatId, groups: joinedGroups, split: splitKey ? splitKey.split('\n') : [],
+      explainedErrors: explainedErrors ? explainedErrors.split('\n') : [], oneList: true }),
+    [focusedChatId, joinedGroups, splitKey, explainedErrors]
   );
 
   return (

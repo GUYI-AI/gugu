@@ -55,9 +55,12 @@ function rowAgentStatus(
   identities: Readonly<Record<string, { type: 'human' | 'agent' }>>,
   statuses: Record<string, AgentDisplayStatus>,
   shown: ShownAgentStatus,
+  explainedErrors?: readonly string[],
 ): AgentDisplayStatus | undefined {
   if (!chatIsAgent(chat, identities[chat.peer_user_id ?? ''])) return undefined
-  return shown.status(chat.peer_user_id, statuses[chat.peer_user_id ?? ''] ?? 'pending')
+  const status = statuses[chat.peer_user_id ?? ''] ?? 'pending'
+  if (status === 'error' && chat.peer_user_id && explainedErrors?.includes(chat.peer_user_id)) return undefined
+  return shown.status(chat.peer_user_id, status)
 }
 
 interface ChatListPanelProps {
@@ -295,7 +298,7 @@ export function ChatListPanel({
         oneList={oneList}
         joinPos={join?.pos}
         joinOnScreen={join?.onScreen}
-        agentStatus={rowAgentStatus(chat, identitiesById, agentStatuses, shownAgent)}
+        agentStatus={rowAgentStatus(chat, identitiesById, agentStatuses, shownAgent, inSidebar ? sidebarView.explainedErrors : undefined)}
         isActive={chat.id === selectedRowId}
         mobile={mobile}
         draft={drafts[chat.id]}
