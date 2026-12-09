@@ -202,7 +202,7 @@ export class AgentConfigRuntime {
     }
     const reading: SubscriptionUsageReading = result.success ? result.data
       : { kind: 'unavailable', reason: 'error', message: hostErrorMessage(result.error), readAt: Date.now() };
-    if (reading.kind === 'windows' && reading.account) this.auth.forgetSignIn(providerId);
+    this.forgetSignInNamedBy(providerId, reading);
     // One line per read, for every provider: which account, and what came back (windows, or why none).
     this.deps.logger.info('AgentConfigRuntime: subscription usage read', {
       providerId,
@@ -225,6 +225,11 @@ export class AgentConfigRuntime {
 
   private readonly lastUsage = new Map<string, UsageReading>();
   private readonly usageRevisions = new Map<string, number>();
+  /** A reading that names the account can name a sign-in last read as anonymous: the next status read probes again. */
+  private forgetSignInNamedBy(providerId: string, reading: SubscriptionUsageReading): void {
+    if (reading.kind === 'windows' && reading.account) this.auth.forgetSignIn(providerId);
+  }
+
   private readonly usageRequests = new Map<string, ReturnType<AgentConfigRuntimeDeps['agentHost']['readSubscriptionUsage']>>();
 
   markAuthExpired(providerId: string, connectionId?: string): Promise<Result<void, AgentConfigAuthError>> {
