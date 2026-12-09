@@ -192,13 +192,15 @@ void app.whenReady().then(async () => {
     const witnessed = await captureColorWitness({ capture: capturePng, rgb: sourceRgb, until, expected: [190, 40, 26] });
     sourceWitness = { attempts: witnessed.attempts, firstRgb: witnessed.firstRgb, rgb: witnessed.rgb };
     mark('source-capture-witnessed');
-    assert.equal(await capture(witnessed.data), 2);
+    // The viewer asks for the next picture after each one it shows, so pictures keep coming: the red one is the first
+    // painted at or after the witnessed capture, and every later picture is red too.
+    const witnessedSequence = await capture(witnessed.data);
     phase = 'second-paint';
-    await until(() => paints.some(paint => paint.sequence === 2));
-    const second = paints.find(paint => paint.sequence === 2)!;
+    await until(() => paints.some(paint => paint.sequence >= witnessedSequence));
+    const second = paints.find(paint => paint.sequence >= witnessedSequence)!;
     for (const [channel, wanted] of [190, 40, 26].entries()) assert.ok(Math.abs(second.rgb[channel]! - wanted) < 12, JSON.stringify({ second, decoded, sourceCaptures, sourceWitness }));
-    assert.equal(second.rtpTimestamp, encoded.get(2));
-    assert.equal(pixels.length, 2); assert.equal(pixels[0], pixels[1]);
+    assert.equal(second.rtpTimestamp, encoded.get(second.sequence));
+    assert.ok(pixels.length >= 2); assert.ok(pixels.every(lease => lease === pixels[0]));
     const ownershipPicture = await source.webContents.capturePage();
     const ownership = await probeFeedOwnership(runtime, page, context,
       { width: 128, height: 96, mime: 'image/png', data: ownershipPicture.toPNG().toString('base64') },
@@ -214,7 +216,7 @@ void app.whenReady().then(async () => {
     await until(() => stopped && [...feeds.values()][0]!.lease.signal.aborted);
     await signals.dispose();
     assert.ok(disconnected > 0); assert.equal(inputCalls, 1);
-    process.stdout.write('PROJECTION_PIPELINE_RESULT=' + JSON.stringify({ passed: true, ownership, device, paints, decoded, sourceCaptures, sourceWitness, inputCalls, reused: pixels[0] === pixels[1],
+    process.stdout.write('PROJECTION_PIPELINE_RESULT=' + JSON.stringify({ passed: true, ownership, device, paints, decoded, sourceCaptures, witnessedSequence, sourceWitness, inputCalls, reused: pixels[0] === pixels[1],
       home: process.env.GUGU_HOME, userData: app.getPath('userData'), electron: process.versions.electron }) + '\n');
   }, async () => {
     mark('cleanup-entered');

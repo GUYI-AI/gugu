@@ -76,13 +76,14 @@ export class ProjectionPresentationState {
   private revision = 0;
   private picture: ProjectionPicture | null = null;
   private presentation: ProjectionPresentation | null = null;
+  private applied: ProjectionPresentation | null = null;
 
   constructor(private readonly sourceId: string, private readonly changed: (value: ProjectionPresentation | null) => void) {}
 
   connect(generation: string): void {
     this.generation = generation;
     this.revision = 0;
-    this.picture = this.presentation = null;
+    this.picture = this.presentation = this.applied = null;
     this.changed(null);
   }
 
@@ -103,6 +104,12 @@ export class ProjectionPresentationState {
   close(): void { this.connect(''); }
 
   private apply(): void {
-    this.changed(this.picture && this.presentation && sameProjectionPicture(this.picture, this.presentation.frame) ? this.presentation : null);
+    const { picture, presentation, applied } = this;
+    if (picture && presentation && sameProjectionPicture(picture, presentation.frame)) this.applied = presentation;
+    // A watched source sends its next picture as soon as one is shown, and that picture's decoration can arrive before
+    // the picture is painted: the painted picture keeps its own decoration until then.
+    else if (!(picture && presentation && applied && presentation.frame.sequence > picture.sequence
+      && sameProjectionPicture(picture, applied.frame))) this.applied = null;
+    this.changed(this.applied);
   }
 }
