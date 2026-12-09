@@ -3,7 +3,7 @@ import { createRPCController } from '@shared/lib/ipc/rpc';
 import { generateSessionName } from './name-generation/generateSessionName';
 import { getProjectWorkspaces } from './operations/getProjectWorkspaces';
 import { sessionService } from './session-service';
-import { admitFirstMessages } from './session-life-creation';
+import { admitFirstMessages, startAfterWorkspace } from './session-life-creation';
 
 /**
  * Admits the creation turns, then mounts the workspace for the page. The first message is queued before any wait, as a
@@ -11,7 +11,9 @@ import { admitFirstMessages } from './session-life-creation';
  */
 async function provisionWorkspace(sessionId: string) {
   await admitFirstMessages(sessionId);
-  return sessionService.provisionWorkspace(sessionId);
+  const result = await sessionService.provisionWorkspace(sessionId);
+  if (result.success) startAfterWorkspace(sessionId);
+  return result;
 }
 
 /** One device crossing for creation, admission of the first turn and workspace preparation. */

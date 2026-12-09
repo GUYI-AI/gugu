@@ -1,9 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { CreateSessionParams } from '@shared/core/sessions/create-session';
 
-const calls = vi.hoisted(() => ({ create: vi.fn(), provision: vi.fn(), admit: vi.fn() }));
+const calls = vi.hoisted(() => ({ create: vi.fn(), provision: vi.fn(), admit: vi.fn(), restart: vi.fn() }));
 vi.mock('./session-service', () => ({ sessionService: { createSession: calls.create, provisionWorkspace: calls.provision } }));
-vi.mock('./session-life-creation', () => ({ admitFirstMessages: calls.admit }));
+vi.mock('./session-life-creation', () => ({ admitFirstMessages: calls.admit, startAfterWorkspace: calls.restart }));
 vi.mock('./name-generation/generateSessionName', () => ({ generateSessionName: vi.fn() }));
 vi.mock('./operations/getProjectWorkspaces', () => ({ getProjectWorkspaces: vi.fn() }));
 import { createAndProvision } from './create-controller';
@@ -41,4 +41,12 @@ it('reports a preparation exception as an existing task, preserving the actual r
   expect(calls.create).toHaveBeenCalledOnce();
   // Its first turn was queued before the workspace was asked for; its start reports the workspace for itself.
   expect(calls.admit).toHaveBeenCalledExactlyOnceWith('new-task');
+  expect(calls.restart).not.toHaveBeenCalled();
+});
+
+it('tells the session its workspace is mounted, so a start that failed for want of it is tried again', async () => {
+  const { sessionCreateController } = await import('./create-controller');
+  await sessionCreateController.provisionWorkspace('new-task');
+  expect(calls.provision.mock.invocationCallOrder[0]).toBeLessThan(calls.restart.mock.invocationCallOrder[0]);
+  expect(calls.restart).toHaveBeenCalledExactlyOnceWith('new-task');
 });

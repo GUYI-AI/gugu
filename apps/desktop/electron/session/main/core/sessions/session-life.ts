@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   Attempt, AuthEpoch, Effect, Event, Gen, Hold, InterruptEvent, Life,
   PendingView, Receipt, RunStageEffect, Seq, SerializedError, StageOut, StageResult,
+  StageName,
 } from '@gugu/core/local/session-life/types';
 import type { Logger } from '@gugu/session-shared/logger';
 import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryResult } from '@shared/core/sessions/session-life';
@@ -547,6 +548,16 @@ export class SessionLife {
       started.push(sessionId);
     }
     return started;
+  }
+
+  /** What one session's start failed for at `stage` is there again (its workspace mounts): it starts again, as after an outage. */
+  startAfterRepair(sessionId: string, stage: StageName): boolean {
+    if (this.account === null || this.leaving || this.quitting) return false;
+    const { life } = this.entry(sessionId);
+    if (life.kind !== 'failed' || life.hold.reason !== 'start-failed' || life.hold.stage !== stage) return false;
+    if (!shouldStartAfterOutage(life, this.ports.store(sessionId).pending(sessionId))) return false;
+    this.send(sessionId, { k: 'start', origin: 'retry' });
+    return true;
   }
 
   /**
