@@ -65,10 +65,10 @@ it('does not replace an unavailable source with transport paths or update a disp
   dispose = () => { stop(); state.dispose(); context.dispose(); };
   state.transcript.history.seed([turn]);
   await expect.poll(() => load.mock.calls.length).toBe(1);
+  stop();
   finish(null);
   await Promise.resolve();
   expect(state.session.state.deliveredMessage(id)).toBeUndefined();
-  stop();
   const next = connectDeliveredMessagePresentation(state, load, vi.fn());
   await expect.poll(() => load.mock.calls.length).toBe(2);
   next();

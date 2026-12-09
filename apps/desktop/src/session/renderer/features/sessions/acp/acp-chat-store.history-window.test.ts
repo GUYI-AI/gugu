@@ -113,6 +113,28 @@ describe('what the list reads off the store', () => {
     side.store.dispose();
   });
 
+  it.each([false, true])('restores a saved item after three older pages only when found (present=%s)', async present => {
+    const { store, internals } = makeStore();
+    const turns = [turn('first-page', 100)];
+    const older = vi.fn(async () => {
+      const previous = turn('earlier-' + turns.length, turns[0]!.seq - 1);
+      if (present && turns.length === 3) previous.items.push({ kind: 'message', id: 'former-running-item', seq: 1, role: 'user', text: 'saved' });
+      turns.unshift(previous);
+      return [previous];
+    });
+    internals._history = { state: { turns, terminals: [] }, open: async () => {}, hasOlder: true, older, close() {} };
+    try {
+      const anchor = { kind: 'anchor', itemId: 'former-running-item:self', edge: 'top', offset: 0 } as const;
+      store.chatState.scroll.set(anchor);
+      await internals._openHistory(internals._historyGeneration);
+      expect(older).toHaveBeenCalledTimes(3);
+      expect(store.chatState.scroll.get()).toEqual(present ? anchor : { kind: 'tail' });
+      expect(store.canLoadOlderHistory).toBe(true);
+      await store.loadOlderHistory();
+      expect(older).toHaveBeenCalledTimes(4);
+    } finally { store.dispose(); }
+  });
+
   it('historyEpoch is the history generation: starting the history over moves it, reading a page does not', async () => {
     const { store, internals } = pagedSideChat(250);
     const epoch = store.historyEpoch;

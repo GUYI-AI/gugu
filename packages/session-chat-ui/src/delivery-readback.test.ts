@@ -50,9 +50,13 @@ function transcript(length: number, deliveries: number): TranscriptTurn[] {
 }
 
 function stubView() {
-  let frames: FrameRequestCallback[] = [];
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
-  vi.stubGlobal('cancelAnimationFrame', () => {});
+  const frames = new Map<number, FrameRequestCallback>();
+  let nextFrame = 0;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frames.set(++nextFrame, callback);
+    return nextFrame;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
   vi.stubGlobal('requestIdleCallback', () => 1);
   vi.stubGlobal('cancelIdleCallback', () => {});
   class Observer { observe() {} unobserve() {} disconnect() {} }
@@ -63,8 +67,8 @@ function stubView() {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
     { font: '', measureText: (text: string) => ({ width: text.length * 7 }) } as unknown as RenderingContext);
   return () => {
-    const due = frames;
-    frames = [];
+    const due = [...frames.values()];
+    frames.clear();
     for (const callback of due) callback(performance.now());
   };
 }
@@ -139,7 +143,7 @@ it('publishes readbacks by frame and updates only matching rows of a settled tra
   }
 });
 it('settles unavailable, unsuitable, failed and stalled reads once and keeps draining the transcript', async () => {
-  stubView();
+  const runFrame = stubView();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const summary = vi.spyOn(console, 'info').mockImplementation(() => {});
   const context = createChatContext({ locale: () => 'en-US' });
@@ -168,10 +172,49 @@ it('settles unavailable, unsuitable, failed and stalled reads once and keeps dra
       phase: 'settled', requested: 8, queued: 0, inFlight: 0, cached: 0, resolved: 3,
       unavailable: 1, mismatched: 1, unpresentable: 1, timedOut: 1, failed: 1,
     });
-    state.transcript.history.seed([...turns]);
-    await drainPromises();
-    expect(load).toHaveBeenCalledTimes(8);
+    stop(); // The three successes have settled but their frame has not run.
+    const afterRemount = vi.fn(async (id: string) => original(id));
+    const detach = connectDeliveredMessagePresentation(state, afterRemount, errors);
+    try {
+      state.transcript.history.seed([...turns]);
+      await drainPromises();
+      runFrame();
+      expect(afterRemount).not.toHaveBeenCalled();
+      expect(state.session.state.deliveredMessage(idOf(7))?.text).toBe('Original caption');
+    } finally { detach(); }
   } finally {
     stop(); state.dispose(); context.dispose(); vi.useRealTimers();
+  }
+});
+it('shares one in-flight read across hosts and retries only an interrupted read on remount', async () => {
+  const runFrame = stubView();
+  const context = createChatContext({ locale: () => 'en-US' });
+  const state = createChatState(context);
+  state.transcript.history.seed(transcript(1, 1));
+  const pending = Promise.withResolvers<MessageItem>();
+  const first = vi.fn((_id: string, _signal: AbortSignal) => pending.promise);
+  const second = vi.fn(async (id: string) => original(id));
+  const errors = vi.fn();
+  const left = connectDeliveredMessagePresentation(state, first, errors);
+  const right = connectDeliveredMessagePresentation(state, second, errors);
+  let later: (() => void) | undefined;
+  try {
+    await drainPromises();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+    const signal = first.mock.calls[0]![1];
+    left();
+    expect(signal.aborted).toBe(false);
+    right();
+    expect(signal.aborted).toBe(true);
+    later = connectDeliveredMessagePresentation(state, second, errors);
+    pending.resolve({ ...original(idOf(0)), content: 'obsolete' });
+    await drainPromises();
+    runFrame();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(state.session.state.deliveredMessage(idOf(0))?.text).toBe('Original caption');
+    expect(errors).not.toHaveBeenCalled();
+  } finally {
+    left(); right(); later?.(); state.dispose(); context.dispose();
   }
 });

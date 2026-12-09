@@ -34,12 +34,40 @@ export function originalMessagePresentation(message: MessageItem): DeliveryMessa
 // Bound historical reads per mounted session so one cold transcript cannot start thousands of requests together.
 const MAX_ATTACHMENT_READS = 4;
 
-/** The task page and both DM hosts resolve the same source ID with the current person's permissions. */
-export function connectDeliveredMessagePresentation(state: ChatState, load: (id: string, signal: AbortSignal) => Promise<MessageItem | null>, onError: (id: string, error: unknown) => void): () => void {
-  const requested = new Set<string>();
+type LoadMessage = (id: string, signal: AbortSignal) => Promise<MessageItem | null>;
+type ReadError = (id: string, error: unknown) => void;
+
+function sessionReads() {
+  return {
+    requested: new Set<string>(),
+    ready: new Map<string, DeliveryMessagePresentation>(),
+    counts: { cached: 0, resolved: 0, unavailable: 0, mismatched: 0, unpresentable: 0, timedOut: 0, failed: 0 },
+    active: undefined as { hosts: number; stop: () => void } | undefined,
+  };
+}
+const readsByState = new WeakMap<ChatState, ReturnType<typeof sessionReads>>();
+
+/** The task page and both DM hosts share one reader and its terminal outcomes for this ChatState. */
+export function connectDeliveredMessagePresentation(state: ChatState, load: LoadMessage, onError: ReadError): () => void {
+  const reads = readsByState.get(state) ?? sessionReads();
+  readsByState.set(state, reads);
+  const active = reads.active ??= { hosts: 0, stop: observeDeliveries(state, reads, load, onError) };
+  active.hosts++;
+  let attached = true;
+  return () => {
+    if (!attached) return;
+    attached = false;
+    if (--active.hosts === 0) {
+      active.stop();
+      reads.active = undefined;
+    }
+  };
+}
+
+function observeDeliveries(state: ChatState, reads: ReturnType<typeof sessionReads>, load: LoadMessage, onError: ReadError): () => void {
+  const { requested, ready, counts } = reads;
   const queue: string[] = [];
-  const ready = new Map<string, DeliveryMessagePresentation>();
-  const counts = { cached: 0, resolved: 0, unavailable: 0, mismatched: 0, unpresentable: 0, timedOut: 0, failed: 0 };
+  const unfinished = new Set<string>();
   const lifetime = new AbortController();
   let live = true, next = 0, workers = 0, frame: number | null = null;
 
@@ -48,6 +76,8 @@ export function connectDeliveredMessagePresentation(state: ChatState, load: (id:
     state.session.publishDeliveredMessages(ready);
     ready.clear();
   };
+  // A view can close between a successful read and the frame that publishes it.
+  if (ready.size) frame = requestAnimationFrame(publish);
   const report = (phase: 'settled' | 'disposed') => rendererLogger('chat/delivery-presentation').info({
     phase, requested: requested.size, queued: queue.length - next, inFlight: workers, ...counts,
   }, 'Transcript attachment read outcomes');
@@ -73,6 +103,8 @@ export function connectDeliveredMessagePresentation(state: ChatState, load: (id:
           if (error instanceof DOMException && error.name === 'TimeoutError') counts.timedOut++;
           else counts.failed++;
           onError(id, error);
+        } finally {
+          unfinished.delete(id);
         }
       }
     } finally {
@@ -93,7 +125,10 @@ export function connectDeliveredMessagePresentation(state: ChatState, load: (id:
           if (!id || requested.has(id) || !hasAttachmentDeliveryHints(segment.body)) continue;
           requested.add(id);
           if (untrack(() => state.session.state.deliveredMessage(id))) counts.cached++;
-          else queue.push(id);
+          else {
+            unfinished.add(id);
+            queue.push(id);
+          }
         }
       }
       while (next < queue.length && workers < MAX_ATTACHMENT_READS) void drain();
@@ -106,6 +141,7 @@ export function connectDeliveredMessagePresentation(state: ChatState, load: (id:
     lifetime.abort();
     if (frame !== null) cancelAnimationFrame(frame);
     if (workers) report('disposed');
+    for (const id of unfinished) requested.delete(id);
   };
 }
 

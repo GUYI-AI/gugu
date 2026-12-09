@@ -713,7 +713,9 @@ describe('#980 打开一条没在跑的会话', () => {
     const parse = store.chatState.parseCaches;
     const blocks = parse.parseBlocks('s0-m', 'a **parsed** reply');
     expect(parse.parseBlocks('s0-m', 'a **parsed** reply'), 'kept while the transcript is').toBe(blocks);
+    store.chatState.scroll.set({ kind: 'anchor', itemId: 'former-running-item', edge: 'top', offset: 0 });
     store.releaseTranscript();
+    expect(store.chatState.scroll.get()).toEqual({ kind: 'tail' });
     expect(committedIds(store)).toEqual([]);
     expect(parse.parseBlocks('s0-m', 'a **parsed** reply'), 'parsed again: the old blocks were let go').not.toBe(blocks);
     store.dispose();

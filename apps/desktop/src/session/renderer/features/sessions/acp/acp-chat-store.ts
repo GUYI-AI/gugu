@@ -84,6 +84,7 @@ import { notifyCommittedTurn } from '@renderer/lib/session-output-observers';
 import { containsUserPrompt, describeFailureCause, failedTurnId, lifeFailureError, pendingPersistentFork, queuedPromptTurn } from './acp-chat-store-helpers';
 import * as editRevert from './acp-chat-store-edit';
 import * as historyWindow from './acp-chat-store-history';
+import { seekOlderHistory } from './seek-older-history';
 import * as queue from './acp-chat-store-queue';
 import * as settings from './acp-chat-store-settings';
 
@@ -1131,6 +1132,7 @@ export class AcpChatStore {
       return;
     }
     this._transcriptReleased = true;
+    this.chatState.scroll.set({ kind: 'tail' });
     this.chatState.session.setPendingMessages([]);
     this._resetHistoryState();
     this._history?.close();
@@ -2207,8 +2209,7 @@ export class AcpChatStore {
 
   /**
    * Reads the timeline and draws it. A reader who had scrolled up (`chatState.scroll` holds their row) comes back to
-   * that row (@@@anchor-page): the pages down to it are read before the first draw, so the view never shows the end of
-   * the newest page and jumps later. A row no longer in the record leaves the reader at the end.
+   * that row when it is in the bounded opening window. A missing or more distant anchor opens at the tail.
    */
   private async _openHistory(generation: number): Promise<void> {
     const history = this._history!;
@@ -2216,13 +2217,11 @@ export class AcpChatStore {
     await history.open();
     const mode = this.chatState.scroll.get();
     if (mode.kind === 'anchor') {
-      const holds = () => history.state.turns.some(turn => turn.items.some(item => mode.itemId === item.id || mode.itemId.startsWith(`${item.id}:`)));
-      while (!holds() && !this._disposed && generation === this._historyGeneration) {
-        if (!history.hasOlder) {
-          this.chatState.scroll.set({ kind: 'tail' });
-          break;
-        }
-        await history.older();
+      const holds = (turns: readonly TranscriptTurn[]) => turns.some(turn => turn.items.some(item => mode.itemId === item.id || mode.itemId.startsWith(`${item.id}:`)));
+      const current = () => !this._disposed && generation === this._historyGeneration && this.chatState.scroll.get() === mode;
+      if (!holds(history.state.turns)) {
+        const found = await seekOlderHistory(() => current() && history.hasOlder, () => history.older(), holds);
+        if (!found && current() && !holds(history.state.turns)) this.chatState.scroll.set({ kind: 'tail' });
       }
     }
     if (this._disposed || generation !== this._historyGeneration) return;

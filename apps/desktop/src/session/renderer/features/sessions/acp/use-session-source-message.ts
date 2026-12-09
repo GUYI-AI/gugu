@@ -5,6 +5,7 @@ import type { ChatView, TranscriptTurn } from '@gugu/session-chat-ui';
 import { takeSessionReveal } from '@/hooks/useSourceMessageReveal';
 import { revealSourceMessage, SOURCE_MESSAGE_FLASH_MS } from '@/lib/sourceMessageReveal';
 import { UI_EVENTS } from '@/lib/uiEvents';
+import { seekOlderHistory } from './seek-older-history';
 import { parseMessageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
 
 type SourceStore = {
@@ -81,7 +82,8 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
       missing.current();
       return;
     }
-    const valid = () => request.current === token && latest.current === current && view.current === currentView;
+    const epoch = current.historyEpoch;
+    const valid = () => request.current === token && latest.current === current && view.current === currentView && current.historyEpoch === epoch;
     const within = (chat: SourceStore['chatState']) => {
       const state = chat.transcript.state;
       return resolveConversationMessageReference([...state.committedTurns, ...(state.activeTurnSnapshot ? [state.activeTurnSnapshot] : [])], reference, current.sessionId);
@@ -98,12 +100,7 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
       load: async () => {
         // The message as its host knows it: a session's own by its reference, one delivered from a chat by its id.
         const until = source?.kind === 'session' ? source.itemId : source?.kind === 'chat' ? `msg:${source.messageId}` : reference;
-        // Read back until the message is held: a host that reads to it answers once, any other a page at a time.
-        while (valid() && current.canLoadOlderHistory) {
-          const turns = await loadOlder(until);
-          if (showLoaded()) return;
-          if (!turns.length) break;
-        }
+        if (await seekOlderHistory(() => valid() && current.canLoadOlderHistory, () => loadOlder(until), showLoaded)) return;
         throw new Error('Original session message is unavailable');
       },
       current: valid,
