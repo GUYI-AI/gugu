@@ -45,6 +45,7 @@ export {
   setSessionAdmissionPreparation,
   connectionLocal,
   readCurrentActivityInput,
+  readCurrentOwnerPanelInput,
   disposeEmdashModule,
   emdashRpcRouter,
   // @@@sessionpage TASKPAGE-FUSION — control-channel entries: the host injects a new ACP turn into a

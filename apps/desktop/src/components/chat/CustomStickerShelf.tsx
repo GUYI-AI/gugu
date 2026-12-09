@@ -8,11 +8,12 @@ import { useReplica } from '@/lib/replica'
 import { useReplicaPages } from '@/lib/replicaPages'
 import { STICKER_IMPORT_ACCEPT } from '@/lib/stickers/customStickerImage'
 import { STICKER_MAX_QUERY, stickerLibraryFault, trimmedStickerLabel, type StickerLibraryItem } from '@/lib/stickers/stickerLibraryModels'
+import { notify } from '@/lib/notices'
 import { markStickerPicked, updateSticker } from '@/lib/stickers/stickerLibraryRepository'
 import { applyStickerChange, refreshStickerLibrary, stickerCursorKey, stickerLibraryPage } from '@/lib/stickers/stickerLibraryReplica'
 import { StickerWindow } from './sticker-library/StickerWindow'
 import { StickerShelfLoading } from './sticker-library/StickerShelfLoading'
-import { deleteStickerWithUndo, savePickedStickers } from './sticker-library/stickerShelfMutations'
+import { deleteStickerWithUndo, enqueuePickedStickers } from './sticker-library/stickerShelfMutations'
 import { useStickerLibraryAction } from './sticker-library/useStickerLibraryAction'
 import './sticker-library/stickerLibraryCatalog'
 
@@ -22,10 +23,12 @@ type TileMenu = { item: StickerLibraryItem; x: number; y: number }
 export function CustomStickerShelf(props: Props) {
   const term = useDebounce(props.query.trim().slice(0, STICKER_MAX_QUERY), 150)
   const picker = useRef<HTMLInputElement>(null)
-  const importAction = useStickerLibraryAction()
-  const save = (files: readonly File[]) => void importAction.run(async () => {
-    await savePickedStickers(props.userId, files, undefined, () => refreshStickerLibrary(props.userId))
-  })
+  const { t } = useTranslation('stickerLibrary')
+  const save = (files: readonly File[]) => {
+    const owner = props.userId
+    void enqueuePickedStickers(owner, files, () => refreshStickerLibrary(owner)).catch(error =>
+      notify({ title: t('faults.' + stickerLibraryFault(error)), tier: 'warning' }))
+  }
   useEffect(() => {
     const input = picker.current
     const panel = input?.closest<HTMLElement>('[role="tabpanel"]') ?? input?.parentElement
@@ -38,7 +41,7 @@ export function CustomStickerShelf(props: Props) {
       const files = Array.from(event.clipboardData?.files ?? [])
       if (!files.length) return // Plain text keeps the native search-field paste.
       event.preventDefault(); event.stopPropagation()
-      if (!importAction.busy) save(files)
+      save(files)
     }
     scope.addEventListener('paste', paste)
     return () => scope.removeEventListener('paste', paste)

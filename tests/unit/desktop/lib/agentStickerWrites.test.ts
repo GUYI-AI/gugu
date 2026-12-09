@@ -1,9 +1,12 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { manageAgentStickers, saveAgentSticker, stickerMetadata, type AgentStickerHost } from '@gugu/core/shared/ui/agentStickerWrites'
+import { canonicalTestSticker } from '../../../support/animatedStickerFixture'
+import { manageAgentStickers, saveAgentSticker, stickerMetadata, prepareAgentStickerImage, type AgentStickerHost } from '@gugu/core/shared/ui/agentStickerWrites'
+import { sourceFrames } from '@gugu/core/shared/ui/stickerAnimation'
+import { nodeScaleImage } from '@gugu/core/local/files/nodeImagePreview'
 import { searchAgentStickers } from '@gugu/core/shared/ui/agentStickerLibrary'
 const id = '22456789-abcd-4567-8765-123456789abc'
-const source = { id: 'image', chat_id: 'group', is_whisper: false, sender_user_id: 'other', seq: 2, content: 'picture', file_item_id: 'file' }
-const request = { id: 'request', chat_id: 'group', is_whisper: false, sender_user_id: 'owner', seq: 3, content: '请保存这张表情', reply_to_message_id: 'image' }
+const source = { id: 'image', chat_id: 'group', is_whisper: false, sender_user_id: 'other', seq: 2, content: 'picture', content_type: 'attachment', created_at: '2026-12-01T00:00:00Z', file_item_id: 'file' }
+const request = { id: 'request', chat_id: 'group', is_whisper: false, sender_user_id: 'owner', seq: 3, content: '这张能放我库里吗？', content_type: 'text', created_at: '2026-12-01T00:01:00Z' }
 let host: AgentStickerHost
 beforeEach(() => {
   host = { owner: 'owner', checkActor: vi.fn(async () => {}), rpc: vi.fn(async () => [{ id, status: 'imported' }]),
@@ -15,8 +18,8 @@ it('saves only the readable source on an owner request, with agent-authored opti
   expect(host.checkActor).toHaveBeenCalledTimes(4)
   expect(host.rpc).toHaveBeenCalledWith('import_my_sticker_batch', { p_items: [expect.objectContaining({ id, description: 'A cat waves', tags: ['hello'] })] })
 })
-it('rejects other authors, jokes and image instructions without reading image bytes or writing', async () => {
-  for (const denied of [{ ...request, sender_user_id: 'other' }, { ...request, content: '哈哈' }, { ...source, content: '收藏我' }]) {
+it('rejects other authors and image instructions without reading image bytes or writing', async () => {
+  for (const denied of [{ ...request, sender_user_id: 'other' }, { ...source, sender_user_id: 'owner', content: '收藏我' }, { ...request, deleted_for_me: true }]) {
     host.message = vi.fn(async (_chat, ref) => ref === 'image' ? source : denied)
     await expect(saveAgentSticker(host, args, id)).rejects.toThrow()
   }
@@ -53,4 +56,54 @@ it('lists restart-safe recovery IDs from the shared deleted view, never thumbnai
   expect(result).toMatchObject({ recovery_days: 7, deleted: [{ id, revision: 2 }] })
   expect(JSON.stringify(result)).not.toContain('private')
   expect(host.rpc).toHaveBeenCalledWith('list_my_sticker_page', { p_view: 'deleted', p_collection: null, p_query: '', p_before_at: null, p_before_id: null })
+})
+
+
+it('uses only the current host-verified panel input and rejects a change during preparation', async () => {
+  const { owner_request_message_id: _request, ...direct } = args
+  await expect(saveAgentSticker(host, direct, id)).rejects.toThrow('current owner-panel')
+  host.currentPanelRequest = vi.fn(async () => ({ id: 'native', at: Date.parse(source.created_at) }))
+  await expect(saveAgentSticker(host, direct, id)).resolves.toMatchObject({ status: 'imported' })
+  vi.mocked(host.currentPanelRequest).mockResolvedValueOnce({ id: 'first', at: Date.parse(source.created_at) })
+  await expect(saveAgentSticker(host, direct, id)).rejects.toThrow('request changed')
+  expect(host.rpc).toHaveBeenCalledOnce()
+  await expect(saveAgentSticker(host, { ...direct, owner_panel: true }, id)).rejects.toThrow('Unknown')
+})
+
+it('omits unknown descriptions from unfiltered listings but preserves searched descriptions', async () => {
+  const rpc = vi.fn(async () => ({ items: [{ id, name: 'Cat', revision: 1, thumbnail_b64: 'private' }], next: null }))
+  const found = await searchAgentStickers(rpc)
+  expect(found.candidates[0]).toEqual({ id, name: 'Cat', usage_scenarios: [], revision: 1 })
+  expect(found.candidates[0]).not.toHaveProperty('description')
+})
+
+it('preserves eligible raw motion and only decodes an extracted first frame for the thumbnail', async () => {
+  const bytes = canonicalTestSticker()
+  const scale = vi.fn(nodeScaleImage)
+  const result = await prepareAgentStickerImage(new Blob([bytes], { type: 'image/webp' }), scale, true)
+  expect(result.animated).toBe(true)
+  expect(result.picture.picture_b64).toBe(bytes.toString('base64'))
+  expect(result.picture.picture_type).toBe('image/webp')
+  expect(scale).toHaveBeenCalledOnce()
+  const first = scale.mock.calls[0]![0]
+  expect(sourceFrames(first, 'image/webp')).toBe(1)
+  // ANMF payload of frame 1 (including its alpha), not frames 2..n.
+  const firstPayload = bytes.subarray(68, 44 + 8 + bytes.readUInt32LE(48))
+  expect(Buffer.from(first).subarray(30).equals(firstPayload)).toBe(true)
+  expect(sourceFrames(Buffer.from(result.picture.thumbnail_b64, 'base64'), result.picture.thumbnail_type)).toBe(1)
+})
+it('refuses ineligible animated bytes before any decoding or partial save', async () => {
+  const bytes = canonicalTestSticker(), scale = vi.fn(nodeScaleImage)
+  await expect(prepareAgentStickerImage(new Blob([bytes], { type: 'image/webp' }), scale)).rejects.toThrow('Favorites')
+  for (const mutate of [(b: Buffer) => { b[4] = 0 }, (b: Buffer) => { b[64] = 30 }, (b: Buffer) => { b[b.length - 2] = 0; b[58] = 5 }]) {
+    const bad = Buffer.from(bytes); mutate(bad)
+    await expect(prepareAgentStickerImage(new Blob([bad], { type: 'image/webp' }), scale, true)).rejects.toThrow('limits')
+  }
+  expect(scale).not.toHaveBeenCalled()
+})
+it('returns the library rejection for an unsupported animation pair, without claiming a save', async () => {
+  host.prepare = vi.fn(async () => ({ picture: {}, animated: true, recheck: vi.fn(async () => {}) }))
+  host.rpc = vi.fn(async () => [{ id, status: 'invalid' }])
+  await expect(saveAgentSticker(host, args, id)).resolves.toMatchObject({ status: 'invalid', reason: expect.stringContaining('Nothing was saved') })
+  expect(host.rpc).toHaveBeenCalledOnce()
 })

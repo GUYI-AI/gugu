@@ -42,6 +42,7 @@ function fakeLibrary() {
   let dropAcknowledgement = false
   let releaseReads: (() => void) | undefined
   let readGate: Promise<void> | undefined
+  let importGate: Promise<void> | undefined
   rpc.mockReset().mockImplementation(async (name: string, args: Record<string, unknown>) => {
     switch (name) {
       case 'sticker_library_overview': return reply({ count: items.length, max_count: 240, bytes: 1000, max_bytes: 25165824,
@@ -55,6 +56,7 @@ function fakeLibrary() {
         return reply({ items: matched, next: null })
       }
       case 'import_my_sticker_batch': {
+        await importGate
         const input = args.p_items as Remote[]
         const output = input.map(row => {
           const exact = items.find(x => x.picture_b64 === row.picture_b64)
@@ -98,7 +100,11 @@ function fakeLibrary() {
       default: throw new Error('unsupported test path')
     }
   })
-  return { items, loseNextAck: () => { dropAcknowledgement = true },
+  return { items, holdImports: () => {
+    let release!: () => void
+    importGate = new Promise<void>(resolve => { release = resolve })
+    return () => { release(); importGate = undefined }
+  }, loseNextAck: () => { dropAcknowledgement = true },
     holdReads: () => {
       readGate = new Promise<void>(resolve => { releaseReads = resolve })
       return () => { releaseReads?.(); readGate = undefined }
@@ -491,7 +497,7 @@ it('pastes several image/files only inside the active favorites panel, with one 
     add.dispatchEvent(paste)
     expect(paste.defaultPrevented).toBe(true)
     await until('two pasted images confirmed', () => remote.items.length === 2 && notices.mock.calls.length === 1)
-    expect(notices.mock.calls[0]![0].title).toMatch(/Saved 2.*Already saved 0.*Failed 1/)
+    expect(notices.mock.calls[0]![0].title).toMatch(/^Saved 2, Failed to save 1\. Unsupported/)
     const outside = document.body.appendChild(document.createElement('textarea'))
     outside.focus(); const composerPaste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })
     outside.dispatchEvent(composerPaste); expect(composerPaste.defaultPrevented).toBe(false); outside.remove()
@@ -509,7 +515,7 @@ it('multi-select uses the same batch path and undo restores the same deleted row
     const image = await raster('Restart.png', '#008d92')
     await fixture.add([image, image])
     await until('single new image and duplicate reported', () => remote.items.length === 1 && notices.mock.calls.length === 1)
-    expect(notices.mock.calls[0]![0].title).toMatch(/Saved 1.*Already saved 1.*Failed 0/)
+    expect(notices.mock.calls[0]![0].title).toMatch(/^Saved 1, Already saved 1$/)
     const id = remote.items[0]!.id
     await page.getByRole('button', { name: 'Send Restart' }).click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
@@ -519,4 +525,31 @@ it('multi-select uses the same batch path and undo restores the same deleted row
     await until('same row restored after remount', () => remote.items[0]?.id === id)
     expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(2)
   } finally { await fixture.close() }
+})
+
+
+it('queues a second paste behind the in-flight one; neither batch shows a zero count', async () => {
+  const remote = fakeLibrary(); notices.mockClear()
+  const fixture = await mountLibrary()
+  const release = remote.holdImports()
+  const paste = async (name: string, color: string) => {
+    const files = new DataTransfer()
+    files.items.add(await raster(name, color))
+    const add = fixture.root.querySelector<HTMLButtonElement>('button[aria-label="Add sticker"]')!
+    add.focus()
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: files })
+    add.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  }
+  const writes = () => rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch').length
+  try {
+    await paste('First.png', '#ef3251')
+    await until('first batch waits for receipt', () => writes() === 1)
+    await paste('Second.png', '#14b0e1')
+    expect(writes()).toBe(1)
+    release()
+    await until('both batches are saved in order', () => remote.items.length === 2 && notices.mock.calls.length === 2)
+    expect(remote.items.map(item => item.name)).toEqual(['First', 'Second'])
+    expect(notices.mock.calls.map(([notice]) => notice.title)).toEqual(['Saved 1', 'Saved 1'])
+  } finally { release(); await fixture.close() }
 })

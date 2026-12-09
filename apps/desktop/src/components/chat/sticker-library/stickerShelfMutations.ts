@@ -7,6 +7,18 @@ import { removeSticker, restoreSticker, stickerOwnerSignal, writeOneSticker } fr
 const text = (key: string) => i18n.t(key, { ns: 'stickerLibrary' })
 function restoredNotice(key: string, success: boolean) { notify({ title: text(key), tier: success ? 'success' : 'warning' }) }
 
+// Scoped to the sign-in generation, not a shelf mount: closing the picker must not drop queued files.
+const importQueues = new WeakMap<AbortSignal, Promise<number>>()
+export async function enqueuePickedStickers(owner: string, files: readonly File[], onSaved: () => void) {
+  const generation = stickerOwnerSignal(owner)
+  const previous = importQueues.get(generation)
+  const pending = (previous?.catch(() => 0) ?? Promise.resolve()).then(() =>
+    generation.aborted ? 0 : savePickedStickers(owner, files, generation, onSaved))
+  importQueues.set(generation, pending)
+  try { return await pending }
+  finally { if (importQueues.get(generation) === pending) importQueues.delete(generation) }
+}
+
 export async function savePickedStickers(owner: string, files: readonly File[], local?: AbortSignal, onSaved = () => {}) {
   const signal = stickerOwnerSignal(owner, local)
   const saved: { id: string; revision: number }[] = []
@@ -35,9 +47,15 @@ export async function savePickedStickers(owner: string, files: readonly File[], 
   }
   // An old account's notice/undo must never surface in a newly signed-in account.
   if (signal.aborted) return saved.length
+  const countText = (key: string, count: number) => i18n.t(key, { ns: 'stickerLibrary', count })
+  const summary = [
+    saved.length ? countText('batchSaved', saved.length) : '',
+    duplicates ? countText('batchDuplicate', duplicates) : '',
+    failed ? countText('batchFailed', failed) : '',
+  ].filter(Boolean).join(text('batchSeparator'))
+  if (!summary) return 0
   let used = false
-  notify({ title: i18n.t('batchResult', { ns: 'stickerLibrary', saved: saved.length, duplicates, failed }) +
-    (reasons.size ? ' ' + [...reasons].join(' ') : ''), tier: failed ? 'warning' : 'success', duration: 8000,
+  notify({ title: summary + (reasons.size ? ' ' + [...reasons].join(' ') : ''), tier: failed ? 'warning' : 'success', duration: 8000,
     ...(saved.length ? { action: { label: text('undo'), onClick: () => {
       if (used) return
       used = true

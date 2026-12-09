@@ -20,54 +20,11 @@ export function assertActiveStickerOwner(row: unknown, agent: string, owner: str
   }
 }
 
-function readStickerCursor(raw: unknown) {
-  const cursor = record(raw)
-  if (typeof cursor.before_id !== 'string' || !idPattern.test(cursor.before_id) ||
-      typeof cursor.before_at !== 'string' || !Number.isFinite(Date.parse(cursor.before_at))) {
-    throw new Error('Invalid personal sticker page cursor')
-  }
-  return { before_at: cursor.before_at, before_id: cursor.before_id }
-}
-
-export async function agentStickerRows(rpc: StickerRpc, query = '', firstPage = false) {
-  if (typeof query !== 'string' || [...query].length > 64) throw new Error('Search with at most 64 characters')
-  const matches = new Map<string, string>()
-  let cursor: ReturnType<typeof readStickerCursor> | null = null
-  const cursors = new Set<string>()
-  // The owner RPC caps the library at 240 (and its wire page separately).
-  for (let page = 0; page < 240; page++) {
-    const result = record(await rpc('list_my_sticker_page', {
-      p_view: 'all', p_query: query, p_before_at: cursor?.before_at ?? null, p_before_id: cursor?.before_id ?? null,
-    }))
-    if (!Array.isArray(result.items) || result.items.length > 24) throw new Error('Invalid personal sticker page')
-    for (const raw of result.items) {
-      const { id, name } = record(raw)
-      if (typeof id !== 'string' || !idPattern.test(id) || !stickerLabel(name)) throw new Error('Invalid personal sticker listing')
-      matches.set(id, name)
-    }
-    if (matches.size > 240) throw new Error('Invalid personal sticker list limit')
-    if (firstPage || result.next === null) return { matches, more: result.next !== null }
-    cursor = readStickerCursor(result.next)
-    const key = JSON.stringify([cursor.before_at, cursor.before_id])
-    if (cursors.has(key) || result.items.length === 0) throw new Error('Invalid personal sticker pagination')
-    cursors.add(key)
-  }
-  throw new Error('Personal sticker search did not finish')
-}
-
-export async function readAgentSticker(rpc: StickerRpc, name: string): Promise<File> {
-  if (!stickerLabel(name) || name.trim() !== name) throw new Error('Give an exact sticker name from sticker_catalog')
-  let selectedId: string
-  if (idPattern.test(name)) selectedId = name
-  else {
-    const { matches } = await agentStickerRows(rpc, name)
-    const ids = [...matches].filter(([, label]) => label === name).map(([id]) => id)
-    if (ids.length !== 1) throw new Error(ids.length ? 'Multiple stickers have that name; nothing was sent' : 'No sticker with that exact name')
-    selectedId = ids[0]!
-  }
+export async function readAgentSticker(rpc: StickerRpc, selectedId: string): Promise<File> {
+  if (!idPattern.test(selectedId)) throw new Error('Choose a personal sticker_id from sticker_catalog')
   const raw = record(await rpc('read_my_sticker', { p_id: selectedId }))
-  const { id, name: currentName, picture_type: mime, picture_b64: b64 } = raw
-  if (id !== selectedId || (!idPattern.test(name) && currentName !== name)) throw new Error('The sticker changed during selection; list it again')
+  const { id, picture_type: mime, picture_b64: b64 } = raw
+  if (id !== selectedId) throw new Error('The sticker changed during selection; list it again')
   if ((mime !== 'image/png' && mime !== 'image/webp') || typeof b64 !== 'string' || b64.length > 349528 ||
       b64.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw new Error('Invalid saved sticker bytes')
   const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
@@ -78,14 +35,13 @@ export async function readAgentSticker(rpc: StickerRpc, name: string): Promise<F
   return new File([bytes], mime === 'image/png' ? 'sticker.png' : 'sticker.webp', { type: mime })
 }
 
-export function stickerNameForSend(args: Record<string, unknown>) {
+export function stickerIdForSend(args: Record<string, unknown>) {
   if (args.sticker_format !== undefined) throw new Error('message_send: built-in stickers are no longer available')
-  if (args.sticker_id !== undefined && (typeof args.sticker_id !== 'string' || !idPattern.test(args.sticker_id) || args.sticker_name !== undefined)) throw new Error('message_send: use one personal sticker_id from sticker_catalog')
-  const selected = args.sticker_id ?? args.sticker_name
+  const selected = args.sticker_id
   if (selected === undefined) return undefined
-  if (!stickerLabel(selected)) throw new Error('message_send: use a saved sticker name')
+  if (typeof selected !== 'string' || !idPattern.test(selected)) throw new Error('message_send: use a personal sticker_id from sticker_catalog')
   if (args.whisper === true || ['reuse_sticker_from', 'file', 'file_path', 'files', 'file_name', 'mime_type', 'folder', 'stamp', 'temporary', 'read_only'].some(key => args[key] !== undefined)) {
-    throw new Error('message_send: use sticker_name by itself as an ordinary group image, without whisper or file options')
+    throw new Error('message_send: use sticker_id by itself as an ordinary group image, without whisper or file options')
   }
   return selected
 }
@@ -99,7 +55,7 @@ export async function searchAgentStickers(rpc: StickerRpc, query = '') {
     return { candidates: page.items.map(raw => {
       const row = record(raw)
       if (typeof row.id !== 'string' || !idPattern.test(row.id) || !stickerLabel(row.name) || !Number.isSafeInteger(row.revision) || (row.revision as number) < 1) throw new Error('Invalid sticker candidate')
-      return { id: row.id, name: row.name, description: '', usage_scenarios: [], revision: row.revision }
+      return { id: row.id, name: row.name, usage_scenarios: [], revision: row.revision }
     }), more: page.next !== null }
   }
   if (terms.length > 12 || terms.some(term => [...term].length > 80)) throw new Error('Use up to 12 search terms of 80 characters')
