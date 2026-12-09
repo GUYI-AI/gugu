@@ -26,10 +26,11 @@ import { AcpTranscriptParser } from '../../../../session-core/src/acp/reducer/pa
 import type { NormalizedEvent } from '../../../../session-core/src/acp/reducer/normalized-event';
 import type { RecordEntry } from '../../../../session-core/src/session-record/contract';
 import { createSessionTimeline } from '../../../../session-core/src/session-record/timeline';
+import { drawnWith, InsertPlaces } from '../../../../session-core/src/session-record/inserts';
 import { splitActiveTurn } from '../../../../session-core/src/session-record/runtime-turn';
 import { handFedSource, timelineOptions } from '../../../../session-core/tooling/render-verify/hand-fed';
 import { projectSessionPendingDeliveries } from '../../../../../apps/desktop/src/lib/agents/pendingSessionDeliveries';
-import type { LifeView } from '../../../../../apps/desktop/src/session/shared/core/sessions/session-life';
+import { lifeInserts, type LifeView } from '../../../../../apps/desktop/src/session/shared/core/sessions/session-life';
 
 // ── The page's rows (flattenTier with one row per item, as folded-page.test.ts lays a conversation out) ────────────
 const segmenters = new Proxy({}, { get: (_t, kind: string) => ({ kind, segment: (item: unknown) => [unit(kind, item as never, item as never, { key: 'self' })] }) }) as Record<string, ItemSegmenter>;
@@ -129,6 +130,11 @@ export class World {
   readonly parser = new AcpTranscriptParser({ sessionId: timelineOptions('claude').sessionId, newTurnReference: (() => { let n = 0; return () => `ref:${n++}`; })() });
   readonly fed = handFedSource({ harness: 'claude', providerSessionId: 'rv-exhaustive', roots: [] } as never);
   timeline!: Awaited<ReturnType<typeof createSessionTimeline>>;
+  /** The host's own side, as `session-inserts.ts` and `session-journal.ts` keep it: where each message sent to the
+   * session stands, and every turn the runtime ended, written as it was drawn. */
+  readonly places = new InsertPlaces();
+  readonly journal = handFedSource({ harness: 'gugu', providerSessionId: 'rv-exhaustive', roots: [] } as never);
+  readonly journaled: RecordEntry[] = [];
   /** What the record will hold for this turn (written at H), in the order the runtime saw it. */
   readonly record: NormalizedEvent[] = [];
   /** Each group delivery's row at the host, by its number. */
@@ -154,7 +160,7 @@ export class World {
 
   constructor(readonly variant: Variant) {}
   async start() {
-    this.timeline = await createSessionTimeline(this.fed.source, timelineOptions('claude'));
+    this.timeline = await createSessionTimeline(this.fed.source, { ...timelineOptions('claude'), journal: this.journal.source });
     // The record holds the prompt from the start (its own entry below), not again at H.
     this.live(PROMPT, false);
     const named = this.variant.recordNamesTurn ? this.parser.activeTurn!.id.slice(`${timelineOptions('claude').sessionId}:`.length) : 'rec-turn-0';
@@ -187,8 +193,10 @@ export class World {
       case 'X': case 'Z': {
         this.clock += 1_000;
         this.ending = letter === 'X' ? 'turn_aborted' : 'turn_failed';
+        this.hold();
         this.parser.settleTurn(letter === 'X' ? { kind: 'cancelled' } : { kind: 'error' }, this.clock);
         this.timeline.syncActiveTurn(null);
+        this.journalEnded();
         return;
       }
       case 'B': {
@@ -200,7 +208,7 @@ export class World {
         this.push([{ reset: 'source_replaced' }, ...(kept as RecordEntry[])]);
         return;
       }
-      case 'E': this.clock += 1_000; this.parser.endTurn(this.clock); this.timeline.syncActiveTurn(null); return;
+      case 'E': this.hold(); this.clock += 1_000; this.parser.endTurn(this.clock); this.timeline.syncActiveTurn(null); this.journalEnded(); return;
       case 'H': return this.handOverToRecord();
       default: return this.applyPersonInput(letter);
     }
@@ -324,11 +332,28 @@ export class World {
    * as its projection draws them, and my message while it is on its way (the sender's own copy). */
   snapshot(): { turns: TranscriptTurn[]; running: string | null; pending: PendingPrompt[]; sending: PendingPrompt | null } {
     if (this.reopened) return { turns: this.reopened, running: null, pending: projectSessionPendingDeliveries([], this.hostView(), this.reopened), sending: null };
-    const turns = this.timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
+    const turns = this.timelineTurns();
     this.previous = projectSessionPendingDeliveries(this.previous, this.hostView(), turns);
     const sending: PendingPrompt | null = this.mine === 'sending' ? { id: 'm1', text: MINE, sentAt: this.sentAt, delivery: { state: 'sending' },
       ...(this.variant.picture ? { attachments: PICTURE } : {}) } as PendingPrompt : null;
     return { turns, running: this.parser.activeTurn?.id ?? null, pending: this.previous, sending };
+  }
+  /** The host places each row it holds now against the turn that runs (`session-inserts.ts`). */
+  private hold() { this.places.hold(lifeInserts(this.hostView()), this.parser.activeTurn as never); }
+  /** The turn the runtime just ended goes to the journal as drawn (`journalCommittedTurn`), then is over for the places. */
+  private journalEnded() {
+    const turn = this.parser.history.at(-1)!;
+    const { terminals: _terminals, ...drawn } = drawnWith(turn as never, this.places.list());
+    const entry = { key: `gugu:${turn.id}@${turn.startedAt ?? 0}`, at: turn.startedAt ?? this.clock, committed: drawn, recorded: true } as RecordEntry;
+    this.journaled.push(entry);
+    this.journal.push([entry] as never);
+    this.places.ended();
+  }
+  /** The timeline's turns as its host feeds it: the inserts where they stand (live-feed.ts `syncInserts`), then the read. */
+  timelineTurns(): TranscriptTurn[] {
+    this.hold();
+    this.timeline.syncInserts(this.places.list());
+    return this.timeline.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
   }
   page(): Seen[] {
     // The chain ChatRoot runs on what the host hands it (`snapshot`).
@@ -339,7 +364,8 @@ export class World {
   /** The record's turns as a page opened now reads them (no runtime). */
   private async recordTurns(): Promise<TranscriptTurn[]> {
     const fed = handFedSource({ harness: 'claude', providerSessionId: 'rv-exhaustive', roots: [] } as never, this.pushed as never);
-    const opened = await createSessionTimeline(fed.source, timelineOptions('claude'));
+    const journal = handFedSource({ harness: 'gugu', providerSessionId: 'rv-exhaustive', roots: [] } as never, this.journaled as never);
+    const opened = await createSessionTimeline(fed.source, { ...timelineOptions('claude'), journal: journal.source });
     const turns = opened.getSnapshot({ limit: 500 }).turns as unknown as TranscriptTurn[];
     opened.dispose();
     return turns;
