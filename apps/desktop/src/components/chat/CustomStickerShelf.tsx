@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Menu, MenuItem } from '@/components/ui/Menu'
+import { ArrowUp, Pencil, Trash } from '@/lib/icons'
 import { useDebounce } from '@renderer/lib/hooks/useDebounce'
 import { useReplica } from '@/lib/replica'
 import { useReplicaPages } from '@/lib/replicaPages'
@@ -76,9 +77,9 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { st
       renaming={renaming} renameLabel={t('rename')} closeRename={() => setRenaming(undefined)} rename={(item, name) => change(item, 'rename', name)} />
     {!items.length && !loading && !failed && <p role="status">{t(query ? 'emptyResults' : 'empty')}</p>}
     {menu && <Menu x={menu.x} y={menu.y} minWidth={126} ariaLabel={t('menu')} onClose={() => setMenu(undefined)}>
-      <MenuItem onClick={() => { setRenaming(menu.item.id); setMenu(undefined) }}>{t('rename')}</MenuItem>
-      <MenuItem onClick={() => { change(menu.item, 'first'); setMenu(undefined) }}>{t('moveFirst')}</MenuItem>
-      <MenuItem danger onClick={() => { change(menu.item, 'delete'); setMenu(undefined) }}>{t('delete')}</MenuItem>
+      <MenuItem icon={<Pencil size={15} />} onClick={() => { setRenaming(menu.item.id); setMenu(undefined) }}>{t('rename')}</MenuItem>
+      <MenuItem icon={<ArrowUp size={15} />} onClick={() => { change(menu.item, 'first'); setMenu(undefined) }}>{t('moveFirst')}</MenuItem>
+      <MenuItem danger icon={<Trash size={15} />} onClick={() => { change(menu.item, 'delete'); setMenu(undefined) }}>{t('delete')}</MenuItem>
     </Menu>}
   </>
 }

@@ -6,7 +6,6 @@ export default {
     "findEmoji": "搜索表情",
     "all": "全部",
     "recent": "最近",
-    "emptyRecent": "还没有最近使用的表情。",
     "title": "表情与表情包",
     "emoji": "表情",
     "stickers": "表情包",

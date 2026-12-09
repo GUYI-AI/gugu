@@ -58,7 +58,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
           <span aria-hidden className="gg-composer-emoji-glyph">{item.emoji}</span>
         </Button>
       })}
-      {!items.length && <p role="status" className="col-span-full px-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{tr(group === 'recent' ? 'emptyRecent' : 'empty')}</p>}
+      {!items.length && <p role="status" className="col-span-full px-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{tr('empty')}</p>}
     </div>
   </section>
   const body = <div className="flex min-h-0 flex-col gap-2 px-3 pb-3">
@@ -71,7 +71,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
       {tab === 'stickers' && shelfUserId && enabled ? <Suspense fallback={<span role="status">{tr('loading')}</span>}>
         <Shelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} /></Suspense>
         : <div ref={emojiGrid} role="toolbar" aria-label={tr('emoji')} onKeyDown={move} className="max-h-[min(21rem,44dvh)] overflow-y-auto">
-          {!query.trim() && section('recent', recent, 0)}
+          {recent.length > 0 && section('recent', recent, 0)}
           {section('all', all, recent.length)}
         </div>}
     </section>

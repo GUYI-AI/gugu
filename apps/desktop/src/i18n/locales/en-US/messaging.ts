@@ -6,7 +6,6 @@ export default {
     "findEmoji": "Search emoji",
     "all": "All",
     "recent": "Recent",
-    "emptyRecent": "No recent picks yet.",
     "title": "Emoji & stickers",
     "emoji": "Emoji",
     "stickers": "Stickers",

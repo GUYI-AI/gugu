@@ -70,11 +70,11 @@ it('inserts a searched emoji at the caret; only submitting the draft sends it', 
   expect(send.mock.calls[0][0]).toBe('A❤️❤️ B')
 })
 
-it('keeps recent Unicode picks separate from All on reopen', async () => {
+it('hides the empty recent section and shows Unicode picks there on reopen', async () => {
   mount({ currentUserId: 'emoji-history-owner', chatId: 'emoji-history-chat' })
   await trigger().click()
-  await expect.element(dialog().getByRole('heading', { name: 'Recent' })).toBeVisible()
   await expect.element(dialog().getByRole('heading', { name: 'All', exact: true })).toBeVisible()
+  expect(dialog().getByRole('region', { name: 'Recent', exact: true }).elements()).toHaveLength(0)
   await dialog().getByRole('searchbox').fill('love')
   await dialog().getByRole('button', { name: 'Add Love to draft', exact: true }).click()
   await expect.element(dialog()).toBeVisible()
