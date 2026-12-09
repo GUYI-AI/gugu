@@ -323,6 +323,10 @@ export function platformEffortFacts(
  *                   (平台模型:再与该模型在目录里认的档位取交集)
  */
 export function resolveCreateEfforts(input: CreateEffortsInput): ResolvedModelEfforts | null {
+  if (input.platformModel && input.effortCapability?.kind === 'model-catalog') {
+    // A native account's default model is a different route, even when its display name matches.
+    if (!input.model || input.state.kind !== 'ready' || input.state.targetModel !== input.model) return null;
+  }
   const effortOptions =
     input.effortCapability?.kind === 'selectable'
       ? (input.effortCapability as { effortOptions: ResolvedModelEfforts['options'] }).effortOptions

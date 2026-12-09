@@ -106,6 +106,7 @@ type AgentEffortOption = {
 };
 
 export type AgentEffortCapability =
+  | { kind: 'model-catalog' }
   | { kind: 'none' }
   | {
       kind: 'selectable';

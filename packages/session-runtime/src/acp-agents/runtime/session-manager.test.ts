@@ -441,6 +441,25 @@ describe('session startup boundaries', () => {
     }
   });
 
+  it('starts the first turn at the reported level when a stored choice is outside the model catalog', async () => {
+    const h = startupSettingsHarness();
+    const plugin = h.deps.agentHost.get('claude')!;
+    vi.spyOn(h.deps.agentHost, 'get').mockReturnValue({
+      ...plugin, capabilities: { ...plugin.capabilities, effort: { kind: 'model-catalog' } },
+    });
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'stale-effort', configOptions: startupSettingsConfig() });
+    const rt = new AcpRuntime(h.deps);
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'stale-effort', effort: 'max',
+        initialQueue: [{ text: 'first with the current model', origin: 'manual' }],
+      }))).resolves.toMatchObject({ success: true });
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption.mock.calls.map(([call]) => call.configId)).not.toContain('reasoning_effort');
+      expect(JSON.stringify(rt.getChatHistory('stale-effort'))).toContain('effort-unavailable');
+    } finally { await rt.dispose(); }
+  });
+
   it('reasserts the reported effort before draining prompts when the requested effort fails', async () => {
     const h = startupSettingsHarness();
     h.agent.newSession.mockResolvedValueOnce({ sessionId: 'effort-recovery', configOptions: startupSettingsConfig() });

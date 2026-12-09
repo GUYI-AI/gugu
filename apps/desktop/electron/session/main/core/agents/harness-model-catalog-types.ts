@@ -119,6 +119,8 @@ export type HarnessCatalogState = (
     kind: 'ready';
     models: HarnessModelChoice[];
     selected: string | null;
+    /** Routed selection whose provider and model this snapshot verified. */
+    targetModel?: string;
     efforts: HarnessModelChoice[];
     selectedEffort: string | null;
     /** Native Fast option for this snapshot's selected model only. */
@@ -248,7 +250,7 @@ export type ProbePlatformCredentials = {
  * `scratchDir` 是这一趟专用的临时目录:要落盘的文档写在这里,探完由这边整目录删掉。
  * 声明支持却生成不出来就**抛**;没装解析器同样抛。只有明确的 platform-unsupported 读数可跳过。
  */
-export type ProbePlatformEnvResolver = (pluginId: string, scratchDir: string) => Promise<ProbePlatformCredentials>;
+export type ProbePlatformEnvResolver = (pluginId: string, scratchDir: string, model?: string, providerName?: string) => Promise<ProbePlatformCredentials>;
 
 export interface HarnessCatalogLookup {
   /** 此刻手上最好的那份。可能是陈的 —— `refreshing` 会说。 */

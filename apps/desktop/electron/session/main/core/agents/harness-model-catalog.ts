@@ -41,6 +41,8 @@ import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
  * ❌ 没有「退回静态表」这条路。harness 没装 / 没登录 / 起不来时，就是**没有模型可选**，
  * 界面据此不渲染选择器（owner 拍板）。列一张用户根本跑不了的模型表，正是咕咕红线里的 fake。
  */
+import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { platformModelIdFromOption, platformModelIdFromRuntimeOption } from '@shared/platform-model-id';
 import { StringDecoder } from 'node:string_decoder';
 import { parseCodexPreparation, type CodexPreparation } from '@gugu/core/local/codex-initialize.mjs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -513,7 +515,7 @@ async function probeOnce(
  * ## 第二趟只取档位,❌ 不取模型清单
  *
  * 占位凭据钉的是一个不存在的模型 id,由它得出的「模型清单」是**仪器造出来的**,不是读数。
- * 档位不同:`thought_level` 是引擎的固有属性,与哪个模型、有没有登录都无关。
+ * 针对具体模型的目录单独探测;匿名读数不能代替该模型的档位。
  * ⇒ 只把 efforts 挂回 `auth-required`,`kind` 保持不变 —— 「没登录」这条事实必须留着,
  *   否则界面没法解释为什么没有 BYOK 模型可选。
  *
@@ -526,6 +528,28 @@ export async function probeHarnessModelCatalog(
   onPreparation?: (progress: CodexPreparation | null) => void,
   connectionId?: string
 ): Promise<HarnessCatalogState> {
+  const platformId = model && platformModelIdFromOption(model);
+  const custom = customModelRefFromOption(model);
+  const routedId = platformId || custom?.modelId;
+  if (model && routedId) {
+    const connection = custom ? (await (await import('./custom-models')).listCustomModels())
+      .find(entry => entry.id === custom.connectionId) : undefined;
+    if (custom && !connection) return { kind: 'unavailable', reason: 'The model connection is unavailable' };
+    const dir = await mkdtemp(join(tmpdir(), 'gugu-model-probe-route-'));
+    try {
+      const credentials = await resolveProbePlatformEnv(pluginId, dir, routedId, connection?.name);
+      if (credentials.skipReason) return { kind: 'unsupported' };
+      const state = await probeOnce(pluginId, leg, credentials, undefined, onPreparation);
+      if (state.kind !== 'ready') return state;
+      const matches = connection
+        ? state.selected === `${connection.name}\\${routedId}`
+        : state.selected && platformModelIdFromRuntimeOption(state.selected, [routedId]) === routedId;
+      if (!matches) return { kind: 'unavailable', reason: `The bridge did not report the requested model '${routedId}'` };
+      return { ...state, targetModel: model };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
   const first = await probeOnce(pluginId, leg, null, model, onPreparation, connectionId);
   // The placeholder pass exists only to read the levels. A harness that already listed them signed out (Claude's
   // bridge answers `session/new` with every level, gugu-dev#1859) has nothing left for it: ❌ a second cold start.

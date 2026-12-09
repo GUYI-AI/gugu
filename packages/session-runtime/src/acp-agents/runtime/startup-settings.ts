@@ -386,6 +386,13 @@ async function applyInitialEffort(
     });
     return ok(null);
   }
+  const levels = record.cell.config.efforts;
+  if (deps.agentHost.get(input.providerId)?.capabilities.effort?.kind === 'model-catalog'
+      && !levels.available.some(option => option.id === effort)) {
+    const detail = `The current model does not offer effort '${effort}'`;
+    deps.logger.warn(detail, { sessionId: input.sessionId, selected: levels.selected });
+    return ok(levels.selected ? { code: 'effort-unavailable', detail, effectiveValue: levels.selected } : null);
+  }
   let result: Result<LiveSettingApplyResult, AcpSetModelOptionError>;
   try {
     result = await record.cell.setConfigOption('effort', effort, { startupOnly: true });
