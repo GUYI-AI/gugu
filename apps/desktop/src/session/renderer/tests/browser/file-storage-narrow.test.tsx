@@ -55,3 +55,14 @@ it.each([360, 1000])('explains the group access consequence before cloud deletio
   expect(confirmation.textContent).not.toContain('·');
   await page.screenshot({ path: `__screenshots__/file-storage-confirm-${width}.png` });
 });
+
+it('leaves a gap between a class\'s size and its file count in the legend', async () => {
+  await renderWithAppProviders(harness, <FileStorageDashboard />);
+  await until('the overview renders', () => harness.container.querySelector('[data-testid="file-storage-legend-kept"]') !== null);
+  for (const name of ['temporary', 'image', 'kept']) {
+    const legend = harness.container.querySelector(`[data-testid="file-storage-legend-${name}"]`)!;
+    const size = legend.querySelector('b')!.getBoundingClientRect();
+    const count = legend.lastElementChild!.getBoundingClientRect();
+    expect(count.left - size.right, name).toBeGreaterThanOrEqual(3);
+  }
+});
