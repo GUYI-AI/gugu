@@ -116,6 +116,12 @@ interface SheetProps {
   zIndex?: number | string
 }
 
+function sheetInteraction(backgroundInteractive: boolean) {
+  return backgroundInteractive
+    ? { modal: false, ariaModal: undefined, backdropPointerEvents: 'none' } as const
+    : { modal: true, ariaModal: true, backdropPointerEvents: undefined } as const
+}
+
 export function Sheet({
   open = true, onClosed, onClose, onEscape, children,
   desktopWidth = 'min(420px, 100%)',
@@ -160,8 +166,9 @@ export function Sheet({
       height: viewport.viewportHeight,
     } : {}),
   }
+  const interaction = sheetInteraction(backgroundInteractive)
   const backdropStyle: CSSProperties = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }),
-    pointerEvents: backgroundInteractive ? 'none' : undefined }
+    pointerEvents: interaction.backdropPointerEvents }
   const desktopStyle: CSSProperties = {
     width: desktopWidth, maxWidth: '100%',
     background: 'var(--card)',
@@ -179,7 +186,7 @@ export function Sheet({
   return (
     <Dialog.Root
       open={open}
-      modal={!backgroundInteractive}
+      modal={interaction.modal}
       onOpenChangeComplete={(next) => { if (!next) onClosed?.() }}
       disablePointerDismissal={!closeOnBackdrop}
       onOpenChange={(open, details) => {
@@ -207,7 +214,7 @@ export function Sheet({
           <Dialog.Popup
             ref={setPopup}
             className={cn('gg-sheet-content', sheetContentMotion)}
-            aria-modal={backgroundInteractive ? undefined : true}
+            aria-modal={interaction.ariaModal}
             initialFocus={focusFrame ? { current: popup } : undefined}
             finalFocus={finalFocus}
             {...(titleId ? { 'aria-labelledby': titleId } : {})}
