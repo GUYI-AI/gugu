@@ -468,6 +468,14 @@ export function guguLink(target: Exclude<GuguLinkTarget, { kind: 'server-login' 
   }
 }
 
+/** The same four inline pill subjects in a sent message and an editable draft. */
+export function linkPillTarget(href: string) {
+  const short = parseShortRef(href)
+  if (short) return short.kind === 'session' ? { kind: 'session' as const, sessionId: short.id } : { kind: 'msg' as const, prefix: short.id }
+  const target = parseGuguLink(href)
+  return target?.kind === 'file' || target?.kind === 'chat' || target?.kind === 'session' ? target : null
+}
+
 type LinkTargetOwner = { id: string; contributes: { tabs: readonly { name: string }[] } }
 type LinkTarget = Exclude<GuguLinkTarget, { kind: 'server-login' }>
 

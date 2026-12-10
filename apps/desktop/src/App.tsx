@@ -16,6 +16,7 @@ import { ShareIntakeHost } from './mobile/share-intake/ShareIntakeHost'
 import { AgentPresencePrewarm } from './components/AgentPresencePrewarm'
 import { AgentStatusFeedBridge } from './components/AgentStatusFeedBridge'
 import { ImagePreviewProvider } from './components/ImagePreviewProvider'
+import { ComposerLinkNames } from './components/chat/ComposerLinkNames'
 import { AndroidChatBackgroundWatch } from './mobile/AndroidChatBackgroundWatch'
 import { FullScreenLoader } from './components/FullScreenLoader'
 import { FirstRunGate } from './components/firstRun/FirstRunGate'
@@ -79,23 +80,25 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
 
   return (
     <ChatProvider active={effectsActive}>
-      <ImagePreviewProvider>
-        {/* 兜底(#5610 §2.5):主界面 render 抛错降成「这个界面出错了」,ChatProvider 与下面的宿主照常活着。洞不在这里修。 */}
-        <ShellErrorBoundary>
-          <MainLayout
-            user={user}
-            effectsActive={effectsActive}
-            onShellCommitted={onShellCommitted}
-          />
-        </ShellErrorBoundary>
-        <KeyboardDispatcher />
-        <AgentPresencePrewarm />
-        <AgentStatusFeedBridge />
-        <ShareIntakeHost active={effectsActive} />
-        <AndroidChatBackgroundWatch active={effectsActive} />
-        <ReleaseNotesOpener />
-        <AppModalHost />
-      </ImagePreviewProvider>
+      <ComposerLinkNames account={user.id}>
+        <ImagePreviewProvider>
+          {/* 兜底(#5610 §2.5):主界面 render 抛错降成「这个界面出错了」,ChatProvider 与下面的宿主照常活着。洞不在这里修。 */}
+          <ShellErrorBoundary>
+            <MainLayout
+              user={user}
+              effectsActive={effectsActive}
+              onShellCommitted={onShellCommitted}
+            />
+          </ShellErrorBoundary>
+          <KeyboardDispatcher />
+          <AgentPresencePrewarm />
+          <AgentStatusFeedBridge />
+          <ShareIntakeHost active={effectsActive} />
+          <AndroidChatBackgroundWatch active={effectsActive} />
+          <ReleaseNotesOpener />
+          <AppModalHost />
+        </ImagePreviewProvider>
+      </ComposerLinkNames>
     </ChatProvider>
   )
 }

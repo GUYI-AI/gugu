@@ -1,0 +1,182 @@
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { ChatComposer, PromptLinkResolverContext, type ContextMentionProvider, type PromptEditorRef, type PromptLinkResolver } from '@gugu/session-ui/react/components'
+import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@/styles/tokens.css'
+import '@renderer/index.css'
+
+const id = '11111111-2222-4333-8444-555555555555'
+const file = 'gugu-file://' + id + '?stamp=2026-12-10T01%3A22%3A30Z#range=销售!B2:D4'
+const group = 'gugu-chat://' + id
+const message = 'gugu-beta://chat/' + id + '/message/22222222-1111-4333-8444-555555555555'
+const session = 'gugu://session/task-139'
+const unavailable = 'gugu-file://a1111111-2222-4333-8444-555555555555'
+const thrown = 'gugu-file://b1111111-2222-4333-8444-555555555555'
+
+let root: Root | null = null
+let host: HTMLDivElement | null = null
+
+afterEach(() => {
+  root?.unmount()
+  host?.remove()
+  root = null
+  host = null
+  vi.restoreAllMocks()
+})
+
+async function mount(resolve: PromptLinkResolver, mentionProvider?: ContextMentionProvider) {
+  const api: { current: PromptEditorRef | null } = { current: null }
+  const submitted: string[] = []
+  host = document.createElement('div')
+  host.className = 'gugu-skin'
+  host.style.width = 'min(680px, 100vw)'
+  document.body.append(host)
+  root = createRoot(host)
+  root.render(
+    <SessionLocalizationProvider>
+      <PromptLinkResolverContext.Provider value={resolve}>
+        <ChatComposer editorApiRef={api} mentionProvider={mentionProvider} editorOptions={{ messageChat: id }} onSubmit={(text) => { submitted.push(text) }} />
+      </PromptLinkResolverContext.Provider>
+    </SessionLocalizationProvider>,
+  )
+  await until('real composer mounted', () => api.current !== null && host?.querySelector('[contenteditable=true]') != null)
+  const editable = host.querySelector<HTMLElement>('[contenteditable=true]')!
+  return { editor: api.current!, editable, submitted }
+}
+
+function paste(input: HTMLElement, text: string) {
+  const data = new DataTransfer()
+  data.setData('text/plain', text)
+  input.focus()
+  input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+}
+
+const mod = () => /Mac/.test(navigator.platform) ? 'Meta' : 'Control'
+const chord = (key: string) => '{' + mod() + '>}' + key + '{/' + mod() + '}'
+
+async function clipboardText(input: HTMLElement): Promise<string> {
+  await userEvent.keyboard(chord('a'))
+  const data = new DataTransfer()
+  input.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }))
+  return data.getData('text/plain')
+}
+
+const names: Record<string, string> = { [file]: '验收报告.md', [group]: '研发群', [message]: '听澜：修好了', [session]: '验证手机版' }
+const resolved: PromptLinkResolver = async (ref) => names[ref.href] ?? null
+const pills = (input: HTMLElement) => [...input.querySelectorAll('[data-mention-kind=file]')]
+
+describe('Gugu links in the real composer editor', () => {
+  it.each([390, 900])('paste draws the existing file atom, but copy and submit use the exact URL at %i px', async (width) => {
+    await page.viewport(width, 680)
+    const { editor, editable, submitted } = await mount(resolved)
+    paste(editable, '先看 ' + file + '。')
+    await until('existing mention atom renders', () => pills(editable).length === 1)
+    expect(pills(editable)[0]!.textContent).toBe(names[file])
+    expect(editable.querySelector('a')).toBeNull()
+    expect(editor.getText()).toBe('先看 ' + file + '。')
+    expect(await clipboardText(editable)).toBe('先看 ' + file + '。')
+    await userEvent.keyboard('{Enter}')
+    await until('original text was sent', () => submitted.length === 1)
+    expect(submitted).toEqual(['先看 ' + file + '。'])
+  })
+
+  it('restores all four subjects and ordinary URL and email remain plain, including explicit Markdown around a Gugu link', async () => {
+    const { editor, editable } = await mount(resolved)
+    const original = file + '\n[原标签](' + group + ') ' + message + '\n' + session + ' https://example.com/page me@example.com'
+    editor.setText(original)
+    await until('all four atom names restored', () => pills(editable).length === 4)
+    expect(pills(editable).map(pill => pill.textContent)).toEqual([names[file], names[group], names[message], names[session]])
+    expect(editable.textContent).toContain('https://example.com/page me@example.com')
+    expect(editable.querySelector('a')).toBeNull()
+    expect(editor.getText()).toBe(original)
+    editor.setText(original)
+    expect(pills(editable)).toHaveLength(4)
+  })
+
+  it('does not freeze ordinary mention metadata when a draft also has a named link', async () => {
+    let pending = true
+    const provider: ContextMentionProvider = {
+      search: async () => [],
+      resolve: (target, name) => ({ id: target, label: target, kind: 'file', name, pending }),
+    }
+    const { editor, editable } = await mount(resolved, provider)
+    const original = '@[local.md](/workspace/local.md) ' + file
+    editor.setText(original)
+    await until('both mentions draw, one pending', () => pills(editable).length === 2 && pills(editable)[0]!.hasAttribute('data-mention-pending'))
+    pending = false
+    editor.setText(original)
+    await until('ordinary mention reflects the latest metadata', () => pills(editable).length === 2 && !pills(editable)[0]!.hasAttribute('data-mention-pending'))
+    expect(editor.getText()).toBe(original)
+  })
+
+  it('keeps forbidden, deleted and failed lookups as original editable text', async () => {
+    const resolve = vi.fn<PromptLinkResolver>(async (ref) => {
+      if (ref.href === thrown) throw new Error('fixture request failed')
+      return null
+    })
+    const { editor, editable } = await mount(resolve)
+    const original = unavailable + ' ' + thrown
+    paste(editable, original)
+    await until('both references were asked', () => resolve.mock.calls.length === 2)
+    expect(pills(editable)).toHaveLength(0)
+    expect(editable.textContent).toBe(original)
+    expect(editor.getText()).toBe(original)
+  })
+
+  it('does not replace a URL after the user manually changes its text while the request is pending', async () => {
+    const name = Promise.withResolvers<string>()
+    const resolve = vi.fn<PromptLinkResolver>(() => name.promise)
+    const { editor, editable } = await mount(resolve)
+    paste(editable, file)
+    await until('reader is in flight', () => resolve.mock.calls.length === 1)
+    await userEvent.keyboard('{Backspace}')
+    name.resolve(names[file]!)
+    await new Promise<void>(done => requestAnimationFrame(() => done()))
+    expect(editor.getText()).toBe(file.slice(0, -1))
+    expect(pills(editable)).toHaveLength(0)
+  })
+
+  it('keeps a URL that the author extends while the old name is still in flight', async () => {
+    const name = Promise.withResolvers<string>()
+    const resolve = vi.fn<PromptLinkResolver>(() => name.promise)
+    const { editor, editable } = await mount(resolve)
+    paste(editable, file)
+    await until('reader is in flight', () => resolve.mock.calls.length === 1)
+    await userEvent.keyboard('5')
+    name.resolve(names[file]!)
+    await new Promise<void>(done => requestAnimationFrame(() => done()))
+    expect(editor.getText()).toBe(file + '5')
+    expect(pills(editable)).toHaveLength(0)
+  })
+
+  it('press puts the caret after the atom without opening it; Backspace removes it and undo restores it', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const { editor, editable } = await mount(resolved)
+    paste(editable, file)
+    await until('atom available', () => pills(editable).length === 1)
+    await userEvent.click(pills(editable)[0]!, { position: { x: 32, y: 8 } })
+    await userEvent.keyboard('!')
+    expect(editor.getText()).toBe(file + '!')
+    expect(open).not.toHaveBeenCalled()
+    editor.setText('前 ' + file)
+    await until('new draft atom', () => pills(editable).length === 1 && editor.getText() === '前 ' + file)
+    editor.focus('end')
+    // Backspace is an independent user gesture rather than part of the editor's 500 ms history group.
+    await new Promise<void>(done => setTimeout(done, 550))
+    await userEvent.keyboard('{Backspace}')
+    expect(editor.getText()).toBe('前 ')
+    await userEvent.keyboard(chord('z'))
+    expect(editor.getText()).toBe('前 ' + file)
+    expect(pills(editable)).toHaveLength(1)
+  })
+
+  it('an undo removes the pasted URL, rather than undoing the name decoration first', async () => {
+    const { editor, editable } = await mount(resolved)
+    paste(editable, file)
+    await until('named paste available', () => pills(editable).length === 1)
+    await userEvent.keyboard(chord('z'))
+    expect(editor.getText()).toBe('')
+  })
+})

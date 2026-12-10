@@ -1,23 +1,18 @@
 import { lazy, type ComponentPropsWithoutRef, type MouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
-import { widgetMessagePreview } from '@gugu/core/shared/ui/widgetModels'
 import { refreshFailure, replica, useReplica } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { readableTopic } from '../../lib/readableTopic'
 import { messageById } from '../../lib/messageById'
 import { useChatStore } from '../../store/chatContext'
-import { quotedContentView } from '../chat/quotedContent'
-import { quoteSummary } from '../chat/quoteSummary'
 import { GroupFileName } from './GroupFileName'
 import { MentionPill } from './MentionPill'
 import { linkPillTarget } from './linkPills'
+import { linkPillMessageName, linkPillMessageSender } from './linkPillMessageName'
 import { linkedFileReading, unreadableFileLabel } from './linkedFileReading'
 import { groupFileLink, parseGroupFileLink, parseShortRef, storedMessageLink } from '@gugu/core/shared/ui/guguLink'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messagesByIdPrefix } from '../../lib/messageIdPrefix'
-import { shownMemberName } from '../../lib/memberFallbackName'
-import type { DisplayIdentity } from '../../lib/displayIdentity'
 import { followLink } from '../../lib/guguLinks'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
 import { Bot, ListChecks, MessageSquare, Reply, User, Users } from '@/lib/icons'
@@ -102,7 +97,7 @@ function MessagePrefixPill({ href, onClick: _unresolved, children, rest, account
   if (!found) return <>{children}</>
   return <SeveralPill href={href} icon={MESSAGE_MARK} title={t('linkPill.severalMessages', { count: found.length, prefix: `msg:${prefix}` })}
     label={t('linkPill.messages', { count: found.length })}
-    choices={found.map((row) => ({ key: row.id, label: messageLabel(row, t, identities[row.sender_user_id ?? '']?.display_name), open: () => openMessage(row) }))} />
+    choices={found.map((row) => ({ key: row.id, label: linkPillMessageName(row, t, identities[row.sender_user_id ?? '']?.display_name), open: () => openMessage(row) }))} />
 }
 
 /** Several a short id names: the same pill as one, saying how many; it opens the candidates (owner 2026-11-16: one look). */
@@ -131,15 +126,6 @@ function openMessage(row: MessageItem): void {
   else followLink(storedMessageLink(row.chat_id, row.id))
 }
 
-/** A message as a pill names it: `sender: its first words`. */
-/** A message link names who said it the way the bubble does: a removed sender keeps its name, marked removed (#4028). */
-const senderOf = (identity: DisplayIdentity | undefined): string | undefined => identity && shownMemberName(identity.display_name, identity.removed_at)
-
-function messageLabel(row: MessageItem, t: ReturnType<typeof useTranslation<'messaging'>>['t'], sender: string | undefined): string {
-  const words = quoteSummary(parseAttachmentContent(row.content)?.fileName ?? quotedContentView(widgetMessagePreview(row.content) ?? row.content).text)
-  return sender ? t('linkPill.message', { sender, words }) : words
-}
-
 function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProps & { accountId: string; chatId: string; messageId?: string }) {
   const { t } = useTranslation('messaging')
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
@@ -153,7 +139,7 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
     const unavailable = refreshFailure(reading) !== null || (reading.state === 'value' && !row)
     // A failed refresh keeps a previously read message's name, greyed.
     const label = row
-      ? messageLabel(row, t, row.sender_user_id ? senderOf(identitiesById[row.sender_user_id]) : undefined)
+      ? linkPillMessageName(row, t, linkPillMessageSender(identitiesById[row.sender_user_id ?? '']))
       : unavailable ? t('linkPill.messageUnavailable') : children
     const open: DrawProps['onClick'] = row?.file_item_id ? (event) => { event.preventDefault(); openMessage(row) } : onClick
     return { label, icon: unavailable ? null : MESSAGE_MARK, unavailable, open }

@@ -223,7 +223,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     editor: editorApiRef, input: inputRef })
   const notification = useComposerNotification({ enabled: plan.canSubmit && !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
     chatId, members: groupMembers, agents: props.groupAgents, plan, recipients, fileLookupFailed })
-  const editorOptions = { inputTestId: AUTOMATION_TEST_IDS.chatComposer,
+  const editorOptions = { inputTestId: AUTOMATION_TEST_IDS.chatComposer, messageChat: chatId ?? undefined,
     inputRef: receiveInput, clearOnSubmit: false, enterBehavior: mobile ? 'newline' as const : 'submit' as const, emptyHint: hint,
     onMentionMenuOpenChange: setMentionMenuOpen }
   // `/`: the person's prompts and their Apps' (prompt-slash-items.ts, the session composer's same list) — the chat's `/` had nothing.
