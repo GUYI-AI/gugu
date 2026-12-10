@@ -228,7 +228,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     annotations: annotationDraft?.items })
   const editorOptions = { inputTestId: AUTOMATION_TEST_IDS.chatComposer,
     inputRef: receiveInput, clearOnSubmit: false, enterBehavior: mobile ? 'newline' as const : 'submit' as const, emptyHint: hint,
-    onMentionMenuOpenChange: setMentionMenuOpen }
+    onMentionMenuOpenChange: setMentionMenuOpen, anchorMentionsToComposer: !!isGroupChat && !props.conversation }
   // `/`: the person's prompts and their Apps' (prompt-slash-items.ts, the session composer's same list) — the chat's `/` had nothing.
   const { value: prompts, overrides } = usePromptLibrary()
   const queryPrompts = useCallback(async (query: string) => promptSlashItems(prompts, overrides, translateSessionMessage('chat.prompts'), query.trim().toLowerCase()), [prompts, overrides])

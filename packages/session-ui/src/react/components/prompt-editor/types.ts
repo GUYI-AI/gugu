@@ -209,6 +209,8 @@ export interface PromptEditorProps {
   onMentionInsert?: (item: MentionItem) => void;
   /** Reports whether the mention picker is visible. */
   onMentionMenuOpenChange?: (open: boolean) => void;
+  /** Dock the @ menu above the chat composer surface, not above its caret. */
+  anchorMentionsToComposer?: boolean;
   /**
    * Preferred: typed provider for @ mention suggestions.
    * When both `mentionProvider` and `queryMentions` are provided,

@@ -21,6 +21,7 @@ import { createPortal } from 'react-dom';
 import * as styles from './combobox-popup.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
 import { GrowingList, type GrowingListWindow } from '../growing-list/growing-list';
+import { popupPosition, usePopupEdge } from './combobox-position';
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -70,6 +71,8 @@ interface ComboboxPopupProps {
   items: ComboboxPopupItem[];
   /** Caret-position anchor. Popup renders nothing when null or empty. */
   anchorRect: DOMRect | null;
+  /** Optional surface whose top is flush with the bottom of the menu. */
+  above?: HTMLElement | null;
   onSelect(item: ComboboxPopupItem): void;
   /** Text shown when items is empty but anchorRect is set. Omit to hide popup when empty. */
   emptyLabel?: string;
@@ -126,6 +129,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
     {
       items,
       anchorRect,
+      above,
       onSelect,
       emptyLabel,
       header,
@@ -147,6 +151,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
     const listboxId = id ?? fallbackId;
     const portalContainer = useUiPortalContainerOrBody();
     const zIndex = useUiPopupZIndex();
+    const edge = usePopupEdge(above, portalContainer.ownerDocument);
 
     /**
      * 列表**内容**变了才把高亮拨回第一条。
@@ -248,22 +253,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
     if (!anchorRect) return null;
     if (items.length === 0 && !emptyLabel) return null;
 
-    // Position above or below the caret depending on available space.
-    const spaceBelow = window.innerHeight - anchorRect.bottom;
-    const spaceAbove = anchorRect.top;
-    const openAbove = spaceBelow < 200 && spaceAbove > spaceBelow;
-
-    const style: React.CSSProperties = openAbove
-      ? {
-          position: 'fixed',
-          left: anchorRect.left,
-          bottom: window.innerHeight - anchorRect.top + 4,
-        }
-      : {
-          position: 'fixed',
-          left: anchorRect.left,
-          top: anchorRect.bottom + 4,
-        };
+    const style = popupPosition(anchorRect, portalContainer.ownerDocument.defaultView?.innerHeight ?? 0, edge);
 
     const popup = (
       <div
