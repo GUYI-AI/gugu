@@ -50,6 +50,10 @@
   min-height: 40px;
   margin: 0;
 }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) {
+  color: var(--muted-fg);
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-voice-microphone] > svg { translate: none; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] { border-width: 4px 2px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > :is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) > svg {
   width: 24px;

@@ -252,6 +252,9 @@ it.each([
   expect(compact.height).toBe(48)
   expect(u.send()).toBeNull()
   const paperclip = u.attach()
+  expect(getComputedStyle(u.mic.querySelector('svg')!).translate).toBe('none')
+  const muted = theme === 'dark' ? 'rgb(161, 161, 161)' : 'rgb(104, 105, 107)'
+  for (const button of [u.mic, paperclip!, u.expression()]) expect(getComputedStyle(button).color).toBe(muted)
   await setText(u.editor, one)
   expect(u.attach()).toBe(paperclip)
   expect(u.send()).not.toBeNull()
