@@ -74,6 +74,7 @@ export function chatProjectionModuleStub(read: () => ChatProjectionStub) {
       // A channel's events (and the archive or leave answer applied as its `list` event): nothing changed here.
       applyChannel: async (events: readonly unknown[]) => { read().applied.push(...events); return null },
       current: () => read().rows,
+      holdsWhole: () => true,
       identities: () => read().identityRows,
       isMembershipRevoked: (chatId: string) => read().revoked.has(chatId),
       memberReadSeqs: () => undefined,

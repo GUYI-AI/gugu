@@ -181,10 +181,11 @@ export function useChatProjectionBinding(deps: {
   /** 屏幕上真正可见的最大 seq(已落地的窗口消息);确认不得越过它。 */
   visibleSeqOf: (chatId: string) => number
   list: ChatListWriter
+  setChatsLoad: (state: 'idle') => void
   /** 当前选中被权威地撤销了 —— store 自己决定怎么清空那一侧的状态。 */
   onActiveRevoked: (chatId: string) => void
 }) {
-  const { ledger, repositoryRef, getRepository, chatsRef, activeChatIdRef, requestSeqRef, list, onActiveRevoked, canAcknowledge, visibleSeqOf } = deps
+  const { ledger, repositoryRef, getRepository, chatsRef, activeChatIdRef, requestSeqRef, list, setChatsLoad, onActiveRevoked, canAcknowledge, visibleSeqOf } = deps
   const ownerRef = useRef<{ accountId: string; owner: ChatProjection } | null>(null)
 
   const ownerFor = useCallback((accountId: string): ChatProjection => {
@@ -205,6 +206,7 @@ export function useChatProjectionBinding(deps: {
     identities: IdentityPublication,
     options: { requestSeq: number; notify: boolean; preserveMissingActive?: boolean; revokedMembership?: (chatId: string) => boolean },
   ): Promise<void> {
+    const whole = ownerRef.current?.owner.holdsWhole() === true // as of `fetched`, before any wait
     const repository = await getRepository()
     const accountId = repository.accountId
     const isCurrent = () => repositoryRef.current?.accountId === accountId
@@ -247,6 +249,8 @@ export function useChatProjectionBinding(deps: {
     })
     // An on-screen read this publication made is mine alone until the server has it: stored as a patch is.
     list.accept(accountId, shareRows(current, acknowledged), acknowledged.filter((row, index) => row !== merged[index]))
+    // @@@list-read — the list is read once a whole list is published, whoever read it (a caller's failed read is not the last word).
+    if (whole) setChatsLoad('idle')
     const removalFacts = () => {
       const binding = ownerRef.current
       if (binding?.accountId === accountId) publishChatRemovalFacts(accountId, id =>
@@ -264,7 +268,7 @@ export function useChatProjectionBinding(deps: {
     for (const persist of pendingReads) persist()
     if (revokeMissingActive && activeChatId && activeChatId !== selectedChatId) onActiveRevoked(activeChatId)
     if (revokeSelected && selectedChatId) onActiveRevoked(selectedChatId)
-  }, [ledger, activeChatIdRef, canAcknowledge, visibleSeqOf, chatsRef, getRepository, onActiveRevoked, list, repositoryRef, requestSeqRef])
+  }, [ledger, activeChatIdRef, canAcknowledge, visibleSeqOf, chatsRef, getRepository, onActiveRevoked, list, repositoryRef, requestSeqRef, setChatsLoad])
 
   /** 冷启快照:一次整表读 + 缺的人走与增量同一套族读 ⇒ ≤2 波(spec I7,没有第二条拉取路)。 */
   const hydrate = useCallback((accountId: string) => ownerFor(accountId)

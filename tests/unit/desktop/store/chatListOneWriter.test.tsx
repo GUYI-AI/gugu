@@ -56,7 +56,7 @@ describe('a change of mine against a read already in flight', () => {
     const deps: Parameters<typeof useChatProjectionBinding>[0] = {
       ledger: createChatListProjectionLedger(), repositoryRef, getRepository: async () => repo, chatsRef: list.ref,
       activeChatIdRef: { current: null }, requestSeqRef: { current: 0 }, notifications: { chatMessages: false, sound: false },
-      canAcknowledge: () => true, visibleSeqOf: () => 0, list: list.writer, onActiveRevoked: vi.fn(),
+      canAcknowledge: () => true, visibleSeqOf: () => 0, list: list.writer, setChatsLoad: vi.fn(), onActiveRevoked: vi.fn(),
     }
     function Shell() { binding = useChatProjectionBinding(deps); return null }
     await harness.render(<Shell />)

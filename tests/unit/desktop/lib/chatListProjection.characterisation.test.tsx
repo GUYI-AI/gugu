@@ -65,6 +65,7 @@ describe('chat list projection publication', () => {
       canAcknowledge: () => true,
       visibleSeqOf: () => 4,
       list: list.writer,
+      setChatsLoad: vi.fn(),
       onActiveRevoked: vi.fn(),
     }
     function Shell() {

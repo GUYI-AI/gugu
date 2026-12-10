@@ -146,6 +146,8 @@ export type ChatProjection = {
   /** The rows a restored layout names and the list holds none for, read by id through `applyChannel` (@@@restored-layout). */
   readRestoredLayoutMemberships: (chatIds: readonly string[], cursor: string, signal: AbortSignal) => Promise<ChatItem[] | null>
   current: () => ChatItem[]
+  /** The rows are the whole list (read, or adopted from the stored one), not only conversations read one by one. */
+  holdsWhole: () => boolean
   /** 已投影出的身份 —— 交给 applyFetchedChatList,与行**一起**登记(#4314)。 */
   identities: () => DisplayIdentity[]
   /** The rooms' rosters held (@@@roster-cell): stored beside the list, where every surface reads seats. */
@@ -385,6 +387,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * 那时任何一次 wake 都要顺带把快照重建起来 —— 增量只认识 journal 命名的键,建不出整张列表。
    */
   let snapshotAt: string | null = null
+  // Stays true while the whole list is read again (`snapshotAt` does not): the rows held are still a whole list.
+  let whole = false
   // @@@back-read — the whole list is wanted again (the app came back, a wave of joins was answered) and not read yet.
   // Kept until a whole read succeeds, so the snapshot clock's retry reads it again (no second clock).
   let wholeWanted = false
@@ -417,6 +421,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     for (const row of durable.rows) linkPeer(row.id, row.peer_user_id)
     setRows(shareRows(held?.rows() ?? [], [...durable.rows].sort(compareListRows)))
     snapshotAt = cursor
+    whole = true
     log.info({ head: cursor, chats: rows.length }, 'chat projection adopted the stored list')
     readOnStart?.()
   }
@@ -714,6 +719,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     if ([...planner.dirty.values()].some((stamp) => compareStamp(stamp, batch.head) > 0)) return null
     // 快照成功 ⇒ 这个游标上有了完整快照;失败时 runWaves 已经抛出,这行不会执行(戳不前进)。
     if (isSnapshot) snapshotAt = batch.head
+    if (readsWhole) whole = true
     return readsWhole ? republish(true) : keys.length > 0 ? republish() : null
   }
 
@@ -1008,6 +1014,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     },
 
     current: () => rows,
+    holdsWhole: () => whole,
     identities: identitySnapshot,
     rosters: () => rosters,
     isMembershipRevoked(chatId) {
@@ -1161,6 +1168,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       inflight = null
       tail = Promise.resolve()
       snapshotAt = null
+      whole = false
       wholeRevision = null
     },
   }

@@ -237,7 +237,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   // 一条通知的代价与账号里有多少会话无关。绑定的三件事在 chatProjectionBinding.ts。
   const chatProjection = useChatProjectionBinding({
     ledger: projectionRef.current, repositoryRef: imRepositoryRef, getRepository: getImRepository,
-    chatsRef, activeChatIdRef, requestSeqRef: listRequestSeqRef, list, onActiveRevoked, canAcknowledge: canAcknowledgeOpenChat, visibleSeqOf: visibleSeqOfChat,
+    chatsRef, activeChatIdRef, requestSeqRef: listRequestSeqRef, list, setChatsLoad, onActiveRevoked, canAcknowledge: canAcknowledgeOpenChat, visibleSeqOf: visibleSeqOfChat,
     notifications: { chatMessages: devicePreferences.chatMessages, sound: devicePreferences.chatSound },
   })
 
