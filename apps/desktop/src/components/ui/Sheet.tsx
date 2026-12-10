@@ -104,6 +104,8 @@ interface SheetProps {
   titleId?: string
   /** Dismiss when the backdrop is clicked. Default true. */
   closeOnBackdrop?: boolean
+  /** Keep the scrim and outside dismissal, but let the underlying surface handle the same tap. */
+  backgroundInteractive?: boolean
   /** Add the standard scrim when this sheet opens inside another dialog. */
   dimNested?: boolean
   /**
@@ -121,7 +123,7 @@ export function Sheet({
   desktopHeight,
   mobileHeight = '85dvh', fullScreenMobile = false, mobileFitContent = false,
   testId, ariaLabel, finalFocus, focusFrame = false, titleId,
-  closeOnBackdrop = true, dimNested = false, zIndex: zIndexProp,
+  closeOnBackdrop = true, backgroundInteractive = false, dimNested = false, zIndex: zIndexProp,
 }: SheetProps) {
   const { t } = useTranslation()
   const mobile = useMobileShell()
@@ -158,7 +160,8 @@ export function Sheet({
       height: viewport.viewportHeight,
     } : {}),
   }
-  const backdropStyle = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }) }
+  const backdropStyle: CSSProperties = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }),
+    pointerEvents: backgroundInteractive ? 'none' : undefined }
   const desktopStyle: CSSProperties = {
     width: desktopWidth, maxWidth: '100%',
     background: 'var(--card)',
@@ -176,6 +179,7 @@ export function Sheet({
   return (
     <Dialog.Root
       open={open}
+      modal={!backgroundInteractive}
       onOpenChangeComplete={(next) => { if (!next) onClosed?.() }}
       disablePointerDismissal={!closeOnBackdrop}
       onOpenChange={(open, details) => {
@@ -203,7 +207,7 @@ export function Sheet({
           <Dialog.Popup
             ref={setPopup}
             className={cn('gg-sheet-content', sheetContentMotion)}
-            aria-modal="true"
+            aria-modal={backgroundInteractive ? undefined : true}
             initialFocus={focusFrame ? { current: popup } : undefined}
             finalFocus={finalFocus}
             {...(titleId ? { 'aria-labelledby': titleId } : {})}

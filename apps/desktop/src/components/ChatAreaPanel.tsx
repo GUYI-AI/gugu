@@ -5,8 +5,9 @@ import { viewAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useMessageQuote } from '@/hooks/useMessageQuote'
 import { GroupRenameContext, useChatCommands } from './chat/use-chat-commands'
-import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } from 'react'
+import { useState, useRef, useEffect, useCallback, useMemo, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { isDom } from '@shared/dom-realm'
 import { useTranslation } from 'react-i18next'
 import type { FlowListHandle } from '@/lib/flowList'
 import { ChevronLeft, MessageCircle } from '@/lib/icons'
@@ -110,6 +111,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { user, status: authStatus } = useAuth()
   const surfaceTab = useImPageTab(imPage), surfaceVisible = surfaceTab === 'chats' && !hidden; usePresentedUnreadEntry(unreadEntry, surfaceVisible)
   const surfaceElement = useRef<HTMLDivElement>(null)
+  const emptyMessageViewport = useRef<HTMLDivElement>(null)
+  const dismissMobileComposer = useRef<(() => void) | null>(null)
   const [showHeaderMenu, setShowHeaderMenu] = useState(false)
   useChatSearch(activeChatId, surfaceVisible && !!activeChatId, surfaceElement)
   const filePreviewCloseRef = useRef<() => void>(() => {})
@@ -149,6 +152,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const moreButtonRef = useRef<HTMLButtonElement>(null)
   // @@@chat-view-window (#461) - 消息列表(lib/flowList.ts)自己管滚动位置;这是它的命令式句柄(定位 / 贴底)。
   const listRef = useRef<FlowListHandle | null>(null)
+
   // #1708 来源消息跳转高亮：被点的消息 id（闪一下后清空）。
   const [flashMessageId, setFlashMessageId] = useState<string | null>(null)
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -249,6 +253,16 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
     viewportKey, remember: true, navigate: surfaceVisible, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
   })
+
+  const onMessageAreaTap = (event: MouseEvent<HTMLDivElement>) => {
+    const viewport = scrollerRef.current ?? emptyMessageViewport.current
+    if (!viewport || !isDom(event.target, 'Node') || !viewport.contains(event.target)) return
+    const selection = viewport.ownerDocument.getSelection()
+    if (selection && !selection.isCollapsed && viewport.contains(selection.anchorNode)) return
+    // A click follows a tap, not a scroll or long press. Never consume the
+    // event: the same tap may be opening a link or toggling a reaction.
+    dismissMobileComposer.current?.()
+  }
 
   // #1708 来源消息(群右栏工作区 App 的 gugu.showMessage):不在加载段里的先按锚点载进来,再定位 + 闪烁;载不到 → fail-loud toast。
   const showMessage = useSourceMessageReveal({
@@ -505,7 +519,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           position: 'relative',
         }}
       >
-        {filePreview.beside(<ChatPaneContent chatId={activeChat.id} inPane={inBlock && !mobile} data-testid="session-chat-panel" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
+        {filePreview.beside(<ChatPaneContent chatId={activeChat.id} inPane={inBlock && !mobile} data-testid="session-chat-panel"
+          onClickCapture={mobile && surfaceVisible ? onMessageAreaTap : undefined} className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
         {opener.overlay}
         <div
           style={{
@@ -550,9 +565,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
            console error 被移除后,契约收进这一个 rows===0 分支;不挂空 rows 的列表,
            首条消息落库 rows>0 时列表正常挂载。 */
         loadingMessages || activeAgentActivity ? (
-          <div data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages ? t('chatArea.loadingMessages') : null}</div>
+          <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages ? t('chatArea.loadingMessages') : null}</div>
         ) : (
-          <div style={mobile && isRoomChatSurface ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
+          <div ref={emptyMessageViewport} style={mobile && isRoomChatSurface ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
             {mobile && isRoomChatSurface ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
           </div>
         )
@@ -631,6 +646,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         <div data-chat-composer="" hidden={selectMode} className={mobile && blockHost ? `${sessionComposerDockBandClassName} pt-3` : undefined} style={{ padding: mobile ? (blockHost ? undefined : '8px var(--phone-composer-inline-pad, 16px) max(8px, env(safe-area-inset-bottom))') : 0, flexShrink: 0 }}>
         {chrome?.composerHeader}{phoneRoomControls}
         <ChatMessageComposer
+          mobileDismissRef={mobile ? dismissMobileComposer : undefined}
           onSend={async (content, opts) => {
             await sendMessage(content, opts)
           }}
