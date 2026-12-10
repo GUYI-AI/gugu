@@ -5,9 +5,8 @@ import { viewAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useMessageQuote } from '@/hooks/useMessageQuote'
 import { GroupRenameContext, useChatCommands } from './chat/use-chat-commands'
-import { useState, useRef, useEffect, useCallback, useMemo, type MouseEvent, type ReactNode } from 'react'
+import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { isDom } from '@shared/dom-realm'
 import { useTranslation } from 'react-i18next'
 import type { FlowListHandle } from '@/lib/flowList'
 import { ChevronLeft, MessageCircle } from '@/lib/icons'
@@ -53,7 +52,7 @@ import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerContr
 import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
 import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
 import { ChatHeaderActions } from './chat/ChatHeaderActions'
-import { useMessageListViewport } from './chat/useMessageListViewport'
+import { useChatAreaMessageViewport } from './chat/useChatAreaMessageViewport'
 import { sessionComposerDockBandClassName } from '../session/renderer/features/sessions/session-composer-styles'
 import { GroupTabContent } from './appSlot/GroupTabContent'
 import { useChatOpener } from './appSlot/useChatOpener'
@@ -111,8 +110,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { user, status: authStatus } = useAuth()
   const surfaceTab = useImPageTab(imPage), surfaceVisible = surfaceTab === 'chats' && !hidden; usePresentedUnreadEntry(unreadEntry, surfaceVisible)
   const surfaceElement = useRef<HTMLDivElement>(null)
-  const emptyMessageViewport = useRef<HTMLDivElement>(null)
-  const dismissMobileComposer = useRef<(() => void) | null>(null)
   const [showHeaderMenu, setShowHeaderMenu] = useState(false)
   useChatSearch(activeChatId, surfaceVisible && !!activeChatId, surfaceElement)
   const filePreviewCloseRef = useRef<() => void>(() => {})
@@ -152,7 +149,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const moreButtonRef = useRef<HTMLButtonElement>(null)
   // @@@chat-view-window (#461) - 消息列表(lib/flowList.ts)自己管滚动位置;这是它的命令式句柄(定位 / 贴底)。
   const listRef = useRef<FlowListHandle | null>(null)
-
   // #1708 来源消息跳转高亮：被点的消息 id（闪一下后清空）。
   const [flashMessageId, setFlashMessageId] = useState<string | null>(null)
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -248,21 +244,11 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
   const onHistoryError = useCallback((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'), [toast])
-  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail } = useMessageListViewport({
+  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, emptyMessageViewport, dismissMobileComposer, onMessageAreaTap } = useChatAreaMessageViewport({
     line: { messages, messageWindow, unreadEntry, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
     chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
     viewportKey, remember: true, navigate: surfaceVisible, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
   })
-
-  const onMessageAreaTap = (event: MouseEvent<HTMLDivElement>) => {
-    const viewport = scrollerRef.current ?? emptyMessageViewport.current
-    if (!viewport || !isDom(event.target, 'Node') || !viewport.contains(event.target)) return
-    const selection = viewport.ownerDocument.getSelection()
-    if (selection && !selection.isCollapsed && viewport.contains(selection.anchorNode)) return
-    // A click follows a tap, not a scroll or long press. Never consume the
-    // event: the same tap may be opening a link or toggling a reaction.
-    dismissMobileComposer.current?.()
-  }
 
   // #1708 来源消息(群右栏工作区 App 的 gugu.showMessage):不在加载段里的先按锚点载进来,再定位 + 闪烁;载不到 → fail-loud toast。
   const showMessage = useSourceMessageReveal({
