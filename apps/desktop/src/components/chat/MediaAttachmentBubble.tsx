@@ -25,7 +25,7 @@ import { SentMessageSurface } from './sentMessageSurface'
 import { useNearViewport } from './useNearViewport'
 import { originalSize, validSize } from './originalSize'
 import { useImageFileNow } from './useImageFileNow'
-import { inlineImageStyle } from './inlineImageBox'
+import { fitInline, inlineImageStyle } from './inlineImageBox'
 import { ExpiredAttachmentCard } from './ExpiredAttachmentCard'
 import { Markdown } from '../markdown/Markdown'
 import './mediaAttachmentBubble.css'
@@ -181,6 +181,8 @@ function InlineImage({ meta: sent, messageId, chatId, isMine }: InlineImageProps
         data-testid={AUTOMATION_TEST_IDS.messageAttachmentImage} data-image-viewer-src={objectUrl}
         src={objectUrl}
         alt={meta.fileName}
+        // A viewBox gives a ratio, not an intrinsic width for the shrink-to-fit bubble. Size the decoded image itself.
+        onLoad={imageStyle ? undefined : ({ currentTarget: image }) => { image.width = fitInline(image.naturalWidth, image.naturalHeight).width }}
         className={arrived ? 'chat-inline-image chat-inline-image--arrived' : 'chat-inline-image'}
         style={imageStyle ? { position: 'absolute', inset: 0, width: '100%', height: '100%' } : undefined}
         // The sending row's own preview paints with its bubble (as before); fetched thumbnails decode off the main thread.

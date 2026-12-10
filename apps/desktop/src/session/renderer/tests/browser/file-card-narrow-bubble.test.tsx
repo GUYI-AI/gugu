@@ -10,6 +10,7 @@ import { i18n } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels';
 import { FILE_ROW } from '@gugu/session-shared/file-row';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
@@ -39,19 +40,19 @@ beforeAll(async () => {
 });
 afterEach(() => harness?.cleanup());
 
-async function renderAttachment(content: string, selector: string, listWidth: number, isMine: boolean) {
+async function renderAttachment(content: string, selector: string, listWidth: number, isMine: boolean, compactMobile = false, fileItemId?: string) {
   harness = createReactHarness();
   harness.container.style.width = `${listWidth}px`;
   await renderWithAppProviders(
     harness,
     createNode(MessageBubble, {
-      msg: message({ id: `msg-${++messageSeq}`, sender_user_id: 'sender-1', created_at: '2026-10-16T09:41:00.000Z', content_type: 'attachment', content, is_mine: isMine }),
+      msg: message({ id: `msg-${++messageSeq}`, sender_user_id: 'sender-1', created_at: '2026-10-16T09:41:00.000Z', content_type: 'attachment', content, is_mine: isMine, file_item_id: fileItemId }),
       onReaction: vi.fn(),
       memberReadSeqs: {},
       onQuote: vi.fn(),
       onForward: vi.fn(),
       onDelete: vi.fn(),
-      compactMobile: false,
+      compactMobile,
       isGroup: true,
       memberProfile: lin,
       memberProfiles: { 'sender-1': lin },
@@ -91,6 +92,26 @@ describe('attachments in a narrow message list', () => {
       });
     }
   }
+});
+
+describe('a captioned SVG without declared pixel dimensions', () => {
+  it.each([false, true])('draws the viewBox-only image in the group bubble (compactMobile=%s)', async (compactMobile) => {
+    const picture = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100"><rect width="160" height="100" fill="#468"/></svg>';
+    const blob = new Blob([picture.padEnd(5009)], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(blob);
+    try {
+      imageView.current = { status: 'ready', objectUrl: url };
+      const content = attachmentEnvelope('drawing.svg', blob.size, blob.type, 'An illustration');
+      await renderAttachment(content, 'img.chat-inline-image', compactMobile ? 360 : 720, false, compactMobile, 'drawing-item');
+      const image = harness.container.querySelector<HTMLImageElement>('img.chat-inline-image')!;
+      await image.decode();
+      await expect.poll(() => image.getBoundingClientRect().height).toBeGreaterThan(0);
+      const box = image.getBoundingClientRect();
+      expect(harness.container.textContent).toContain('An illustration');
+      expect(image.src).toBe(url);
+      expect(box.width / box.height).toBeCloseTo(1.6, 1);
+    } finally { URL.revokeObjectURL(url); }
+  });
 });
 
 describe('a file in a message is the task page file row', () => {

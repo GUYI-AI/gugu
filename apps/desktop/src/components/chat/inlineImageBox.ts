@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 /** 与 .chat-inline-image 的上限一致:按宽高先留出画出来的那么大。 */
 const INLINE_MAX = 280
 
-function fitInline(width: number, height: number): { width: number; height: number } {
+export function fitInline(width: number, height: number): { width: number; height: number } {
   const scale = Math.min(1, INLINE_MAX / width, INLINE_MAX / height)
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
