@@ -31,7 +31,11 @@ async function sourceDocument(path: string): Promise<{ text: string; identity: s
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
 }
 
-/** Prepared journal contains paths/hashes/identity only. Files move; OAuth is never copied. */
+/**
+ * Prepared journal contains paths/hashes/identity only. Files move; OAuth is never copied. A journal left by an earlier
+ * run is settled first: committed, its leftovers are removed; not committed, its moves are undone and the plan is made
+ * again from the credentials as they are now (a session refreshes them and a sign-in replaces them meanwhile).
+ */
 export async function reconcileCodexNativeReference(options: {
   sourceRoot: string; managedRoot: string; stateRoot: string;
   vaultRoot(id: string): string; rows(): Promise<CodexReferenceRow[]>;
@@ -51,11 +55,10 @@ export async function reconcileCodexNativeReference(options: {
   });
   if (!source) return false;
   const native = await sourceDocument(join(source, 'auth.json'));
-  if (!native?.identity) {
-    if (journal) throw new Error('Native Codex account changed during credential migration; retry with the original account');
-    return false;
-  }
-  const sourceFile = await realpath(join(source, 'auth.json'));
+  if (!native?.identity && !journal) return false;
+  const sourceFile = await realpath(join(source, 'auth.json')).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null; throw error;
+  });
   const owned = await Promise.all([options.managedRoot, stateRoot].map(async root => {
     await mkdir(root, { recursive: true, mode: 0o700 });
     const canonical = await realpath(root);
@@ -69,77 +72,106 @@ export async function reconcileCodexNativeReference(options: {
       throw new Error('Credential migration cannot traverse a directory link');
     }
     const target = await realpath(path).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-    if (target === sourceFile) throw new Error('Gugu credential migration cannot modify the native credential authority');
+    if (target !== null && target === sourceFile) throw new Error('Gugu credential migration cannot modify the native credential authority');
   };
-  if (!journal) {
-    const rows = await options.rows();
-    const selected = rows.find(row => row.isDefault)?.accountId ?? 'native';
-    const op = randomUUID();
-    const aliases = new Set<string>();
-    const retained = new Map<string, { id: string; name: string }>();
-    let defaultId = selected;
-    const moves: Move[] = [];
-    const reference = rows.find(row => row.accountId === 'native')?.meta?.harnessConnection?.nativeOAuth;
-    const live = await document(join(options.managedRoot, 'auth.json'));
-    const known = new Map<string, string>();
-    for (const row of rows.filter(row => row.accountId !== 'native' && !row.meta?.harnessConnection?.removed && row.meta?.harnessConnection?.kind === 'account')) {
-      const saved = await document(join(options.vaultRoot(row.accountId), 'auth.json'));
-      if (saved?.identity && !known.has(saved.identity)) known.set(saved.identity, row.accountId);
-    }
-    let liveOwner = reference ? 'managed-live' : 'native';
-    try {
-      const recorded = JSON.parse(await readFile(join(stateRoot, 'managed-live-account.json'), 'utf8')) as { connectionId?: string; identity?: string; boundForLogin?: true };
-      if (live && (recorded.boundForLogin || recorded.identity === codexAuthIdentity(JSON.parse(live.text))) && recorded.connectionId !== 'native'
-        && rows.some(row => row.accountId === recorded.connectionId)) {
-        liveOwner = recorded.connectionId!;
-        if (live.identity) known.set(live.identity, liveOwner);
+  const committed = async (entry: Journal) =>
+    (await options.rows()).find(row => row.accountId === 'native')?.meta?.harnessConnection?.nativeOAuth?.operationId === entry.commit.operationId;
+  const undo = async (entry: Journal) => {
+    for (const move of [...entry.moves].reverse()) {
+      const staged = await document(move.destination);
+      if (!staged) continue;
+      await verifyOwned(move.path); await verifyOwned(move.destination);
+      const newer = await document(move.path);
+      if (digest(staged.text) !== move.hash || newer && !move.discard && newer.identity !== staged.identity) {
+        throw new Error('Codex migration could not restore its staged credentials; the journal was retained');
       }
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    if (live?.identity && known.has(live.identity)) liveOwner = known.get(live.identity)!;
-    if (!reference && selected === 'native' && liveOwner !== 'native') defaultId = liveOwner;
-    const candidates = [
-      { id: liveOwner, path: join(options.managedRoot, 'auth.json') },
-      ...rows.filter(row => row.meta?.harnessConnection?.kind !== 'api-key').map(row => ({ id: row.accountId, path: join(options.vaultRoot(row.accountId), 'auth.json') })),
-      { id: 'native', path: join(stateRoot, 'native', '.codex', 'auth.json') },
-    ];
-    for (const candidate of candidates) {
-      const value = await document(candidate.path);
-      if (!value?.identity) continue;
-      await verifyOwned(candidate.path);
-      if (value.identity === native.identity) {
-        if (candidate.id !== 'native' && candidate.id !== 'managed-live') aliases.add(candidate.id);
-        if (selected === candidate.id) defaultId = 'native';
-      } else if (candidate.id !== 'native') {
-        continue;
-      } else if (!known.has(value.identity)) {
-        // Keep an independent Gugu sign-in once, preferring the live managed generation.
-        const id = `local-${digest(value.identity).slice(0, 32)}`;
-        const destination = join(options.vaultRoot(id), 'auth.json');
-        if (!moves.some(move => move.destination === destination && !move.discard)) {
-          const existing = await document(destination);
-          if (existing && digest(existing.text) !== digest(value.text)) throw new Error('Independent Codex sign-in already has different credentials; retry after selecting its account');
-          retained.set(id, { id, name: 'Codex account' });
-          if (candidate.path === join(options.managedRoot, 'auth.json') && selected === 'native') defaultId = id;
-          moves.push({ path: candidate.path, destination, hash: digest(value.text), discard: false });
-          continue;
-        }
-      }
-      moves.push({ path: candidate.path, destination: join(stateRoot, 'native-oauth-removed', op, `${moves.length}.json`), hash: digest(value.text), discard: true });
+      // A sign-in since then wrote this account again: the staged one is the older copy.
+      if (newer) await rm(move.destination);
+      else await rename(move.destination, move.path);
     }
-    if (aliases.has(defaultId)) defaultId = 'native';
-    const current = rows.find(row => row.accountId === 'native')?.meta?.harnessConnection?.nativeOAuth;
-    if (!moves.length && current?.root === source && current.identity === native.identity) return true;
-    journal = { version: 1, commit: { operationId: op, identity: native.identity, root: source, expected: rows,
-      aliases: [...aliases], retained: [...retained.values()], defaultId }, moves };
-    await mkdir(stateRoot, { recursive: true, mode: 0o700 });
-    const temporary = `${journalPath}.${op}`;
-    await writeFile(temporary, JSON.stringify(journal), { mode: 0o600, flag: 'wx' });
-    await rename(temporary, journalPath);
-    await options.checkpoint?.('prepared');
+    await rm(journalPath);
+  };
+  const finish = async (entry: Journal) => {
+    for (const move of entry.moves.filter(move => move.discard)) {
+      await verifyOwned(move.destination);
+      const value = await document(move.destination);
+      if (value && digest(value.text) !== move.hash) throw new Error('Quarantined Codex credentials changed; cleanup was deferred');
+      await rm(move.destination, { force: true });
+      await options.checkpoint?.('removed');
+    }
+    await rm(journalPath);
+  };
+  if (journal) {
+    if (journal.version !== 1 || !Array.isArray(journal.moves)) throw new Error('Codex credential migration journal is not readable');
+    await (await committed(journal) ? finish(journal) : undo(journal));
   }
-  if (journal.version !== 1 || journal.commit.root !== source || journal.commit.identity !== native.identity
-    || !Array.isArray(journal.moves)) throw new Error('Codex credential migration journal does not match the native account');
+  if (!native?.identity) return false;
+  const rows = await options.rows();
+  const selected = rows.find(row => row.isDefault)?.accountId ?? 'native';
+  const op = randomUUID();
+  const aliases = new Set<string>();
+  const retained = new Map<string, { id: string; name: string }>();
+  let defaultId = selected;
+  const moves: Move[] = [];
+  const reference = rows.find(row => row.accountId === 'native')?.meta?.harnessConnection?.nativeOAuth;
+  const live = await document(join(options.managedRoot, 'auth.json'));
+  const known = new Map<string, string>();
+  for (const row of rows.filter(row => row.accountId !== 'native' && !row.meta?.harnessConnection?.removed && row.meta?.harnessConnection?.kind === 'account')) {
+    const saved = await document(join(options.vaultRoot(row.accountId), 'auth.json'));
+    if (saved?.identity && !known.has(saved.identity)) known.set(saved.identity, row.accountId);
+  }
+  let liveOwner = reference ? 'managed-live' : 'native';
+  try {
+    const recorded = JSON.parse(await readFile(join(stateRoot, 'managed-live-account.json'), 'utf8')) as { connectionId?: string; identity?: string; boundForLogin?: true };
+    if (live && (recorded.boundForLogin || recorded.identity === codexAuthIdentity(JSON.parse(live.text))) && recorded.connectionId !== 'native'
+      && rows.some(row => row.accountId === recorded.connectionId)) {
+      liveOwner = recorded.connectionId!;
+      if (live.identity) known.set(live.identity, liveOwner);
+    }
+  } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  if (live?.identity && known.has(live.identity)) liveOwner = known.get(live.identity)!;
+  if (!reference && selected === 'native' && liveOwner !== 'native') defaultId = liveOwner;
+  const candidates = [
+    { id: liveOwner, path: join(options.managedRoot, 'auth.json') },
+    ...rows.filter(row => row.meta?.harnessConnection?.kind !== 'api-key').map(row => ({ id: row.accountId, path: join(options.vaultRoot(row.accountId), 'auth.json') })),
+    { id: 'native', path: join(stateRoot, 'native', '.codex', 'auth.json') },
+  ];
+  for (const candidate of candidates) {
+    const value = await document(candidate.path);
+    if (!value?.identity) continue;
+    await verifyOwned(candidate.path);
+    if (value.identity === native.identity) {
+      if (candidate.id !== 'native' && candidate.id !== 'managed-live') aliases.add(candidate.id);
+      if (selected === candidate.id) defaultId = 'native';
+    } else if (candidate.id !== 'native') {
+      continue;
+    } else if (!known.has(value.identity)) {
+      // Keep an independent Gugu sign-in once, preferring the live managed generation.
+      const id = `local-${digest(value.identity).slice(0, 32)}`;
+      const destination = join(options.vaultRoot(id), 'auth.json');
+      if (!moves.some(move => move.destination === destination && !move.discard)) {
+        const existing = await document(destination);
+        if (existing && digest(existing.text) !== digest(value.text)) throw new Error('Independent Codex sign-in already has different credentials; retry after selecting its account');
+        retained.set(id, { id, name: 'Codex account' });
+        if (candidate.path === join(options.managedRoot, 'auth.json') && selected === 'native') defaultId = id;
+        moves.push({ path: candidate.path, destination, hash: digest(value.text), discard: false });
+        continue;
+      }
+    }
+    moves.push({ path: candidate.path, destination: join(stateRoot, 'native-oauth-removed', op, `${moves.length}.json`), hash: digest(value.text), discard: true });
+  }
+  if (aliases.has(defaultId)) defaultId = 'native';
+  const current = rows.find(row => row.accountId === 'native')?.meta?.harnessConnection?.nativeOAuth;
+  if (!moves.length && current?.root === source && current.identity === native.identity) return true;
+  journal = { version: 1, commit: { operationId: op, identity: native.identity, root: source, expected: rows,
+    aliases: [...aliases], retained: [...retained.values()], defaultId }, moves };
+  // Refused while a session works, before anything is written.
   await options.beforeMove();
+  await mkdir(stateRoot, { recursive: true, mode: 0o700 });
+  const temporary = `${journalPath}.${op}`;
+  await writeFile(temporary, JSON.stringify(journal), { mode: 0o600, flag: 'wx' });
+  await rename(temporary, journalPath);
+  await options.checkpoint?.('prepared');
   for (const move of journal.moves) {
     await verifyOwned(move.path);
     await mkdir(dirname(move.destination), { recursive: true, mode: 0o700 });
@@ -158,27 +190,10 @@ export async function reconcileCodexNativeReference(options: {
   try { await options.commit(journal.commit); }
   catch (error) {
     // A registry CAS rejection publishes nothing. Restore staged files so a new attempt can prepare fresh metadata.
-    const committed = (await options.rows()).find(row => row.accountId === 'native')?.meta?.harnessConnection?.nativeOAuth?.operationId === journal.commit.operationId;
-    if (!committed) {
-      for (const move of [...journal.moves].reverse()) {
-        await verifyOwned(move.path); await verifyOwned(move.destination);
-        const staged = await document(move.destination);
-        if (!staged) continue;
-        if (digest(staged.text) !== move.hash || await document(move.path)) throw new Error('Codex migration could not restore its staged credentials; the journal was retained');
-        await rename(move.destination, move.path);
-      }
-      await rm(journalPath);
-    }
+    if (!await committed(journal)) await undo(journal);
     throw error;
   }
   await options.checkpoint?.('committed');
-  for (const move of journal.moves.filter(move => move.discard)) {
-    await verifyOwned(move.destination);
-    const value = await document(move.destination);
-    if (value && digest(value.text) !== move.hash) throw new Error('Quarantined Codex credentials changed; cleanup was deferred');
-    await rm(move.destination, { force: true });
-    await options.checkpoint?.('removed');
-  }
-  await rm(journalPath);
+  await finish(journal);
   return true;
 }

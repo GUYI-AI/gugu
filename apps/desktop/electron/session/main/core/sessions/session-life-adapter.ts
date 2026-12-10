@@ -4,6 +4,7 @@ import type {
 import type { AcpStartStage } from '@gugu/session-core/acp';
 import type { SessionMessage, SessionMessageDelivery } from '@shared/core/sessions/sessions';
 import type { QueuedPromptEdit } from '@gugu/session-core/acp/client';
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import type { AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader';
 import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
 
@@ -57,6 +58,19 @@ export interface LegAdapter {
 
 export type LegStartStep = Readonly<{ at: AcpStartStage; since: number }>;
 
+/**
+ * A person's own words only. A delivery has a sender to answer to, and a chat-page first turn is the session's reason
+ * to exist: its landed message is what the run renders, so without it the session could not start again.
+ */
+export function discardable(row: PendingRow): boolean {
+  // The person's words whatever row kind their path writes: a side fork's `ordinary`, a session's `session-direct` send.
+  return (row.kind === 'ordinary' || row.message.delivery?.origin === 'manual') && row.turn.kind === 'prompt';
+}
+
+/** It goes now, into the running turn or after stopping it. A `/compact` never does: it waits for that turn to end. */
+export const isInserted = ({ message }: Pick<PendingRow, 'message'>): boolean =>
+  message.delivery?.steerIfBusy === true && CONTEXT_COMMAND.exec(message.text)?.[1] !== 'compact';
+
 /** What the life reducer reads of a session's rows: their states, and which waiting rows may go in mid-reply. A person's
  * message (queue) and a personal DM wait for the agent unless inserted; other deliveries go in where the harness takes them. */
 export function pendingView(rows: readonly PendingRow[]): PendingView {
@@ -64,9 +78,10 @@ export function pendingView(rows: readonly PendingRow[]): PendingView {
   return {
     queued: queued.map(row => row.seq),
     dispatching: rows.filter(row => row.state === 'dispatching').map(row => row.seq),
-    inserted: queued.filter(row => row.message.delivery?.steerIfBusy).map(row => row.seq),
+    inserted: queued.filter(isInserted).map(row => row.seq),
     eager: queued.filter(row => !row.message.delivery?.queue && !isHumanDmDelivery(row.message.text)).map(row => row.seq),
     editing: queued.filter(row => row.message.delivery?.queueEdit).map(row => row.seq),
+    ownIds: Object.fromEntries(rows.filter(row => (row.state === 'queued' || row.state === 'dispatching') && discardable(row)).map(row => [row.seq, row.message.id])),
   }
 }
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react'
+import { act, cloneElement, type ReactElement, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Popover } from '@/components/ui/Popover'
@@ -24,14 +24,19 @@ vi.mock('react-i18next', async original => ({
   ...await original<object>(),
   useTranslation: () => ({ t: (key: string) => key }),
 }))
-vi.mock('@/mobile/chat/PhoneNavigationPicker', () => ({
-  PhoneNavigationPicker: ({ items, children }: { items: unknown[]; children: (items: unknown[]) => ReactNode }) => children(items),
+// The menu is Base UI's; here only what the room does with it matters: a row's press closes it, as a menu row does.
+vi.mock('@/mobile/chat/PhoneRoomMenu', () => ({
+  PhoneRoomMenu: ({ open, onOpenChange, control, children }: { open: boolean; onOpenChange: (open: boolean) => void; control: ReactElement<{ onClick?: () => void }>; children: ReactNode }) => <>
+    {cloneElement(control, { onClick: () => onOpenChange(!open) })}
+    {open ? <section data-sheet onClick={() => onOpenChange(false)}>{children}</section> : null}
+  </>,
+  PhoneMenuRows: <T,>({ items, children }: { items: T[]; children: (item: T) => ReactNode }) => items.map(children),
+  PhoneAgentMenuItem: ({ name, row, onClick }: { name: string; row: Record<string, string>; onClick: () => void }) => <button {...row} onClick={onClick}>{name}</button>,
 }))
 vi.mock('@/mobile/composer/PhoneComposerControls', () => ({
-  PhoneComposerControl: ({ label, testId, onClick }: { label: string; testId: string; onClick: () => void }) =>
+  PhoneComposerControl: ({ label, testId, onClick }: { label: string; testId: string; onClick?: () => void }) =>
     <button data-testid={testId} onClick={onClick}>{label}</button>,
   PhoneComposerControlRow: ({ children }: { children: ReactNode }) => children,
-  PhoneComposerSheet: ({ open, children }: { open: boolean; children: ReactNode }) => open ? <section data-sheet>{children}</section> : null,
 }))
 
 const profile: MemberProfileCardModel = {

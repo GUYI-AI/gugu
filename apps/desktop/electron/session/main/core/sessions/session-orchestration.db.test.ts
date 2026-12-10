@@ -873,7 +873,7 @@ describe('session orchestration', () => {
     it('refuses an App spawn into a group outside its folders, naming them', async () => {
       groupMounts('/repo/ws-1');
       await expect(spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'inspect', cwd: '/other', chat: 'chat-7' }))
-        .rejects.toThrow(/cwd \/other is not one of group chat-7's folders on this machine/);
+        .rejects.toThrow(/cwd \/other is not in any of group chat-7's folders on this machine/);
       expect(childRows()).toEqual([]);
     });
 
@@ -1718,24 +1718,35 @@ describe('session orchestration', () => {
       expect(workspaceOf(child.session_id)).toBe('workspace-p2');
     });
 
-    it('refuses a cwd outside the group\'s folders, naming them, before any child exists', async () => {
+    it('takes a folder inside one of the group\'s, named or the caller\'s own', async () => {
+      project2Root();
+      mocks.groupFolders.mockResolvedValue(['/work', '/repo']);
+      const named = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7', cwd: '/work/lanes/a' }) as { session_id: string };
+      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/work/lanes/a' });
+      expect(workspaceOf(named.session_id)).toBe('workspace-p2');
+      const own = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string };
+      expect(workspaceOf(own.session_id)).toBe('workspace-1');
+    });
+
+    it.each(['/elsewhere', '/repo/ws-10', '/repo/ws-1/../ws-2', '/repo'])('refuses %s, outside the group\'s folders, saying only how to get into them', async (cwd) => {
       mocks.groupFolders.mockResolvedValue(['/repo/ws-1']);
-      await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7', cwd: '/elsewhere' }))
-        .rejects.toThrow(/cwd \/elsewhere is not one of group chat-7's folders on this machine \("\/repo\/ws-1"\).*group_folder_add/);
+      const refused = runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7', cwd });
+      await expect(refused).rejects.toThrow(`cwd ${cwd} is not in any of group chat-7's folders on this machine ("/repo/ws-1"); pick one of them or a folder inside, or mount one with group_folder_add`);
+      await expect(refused).rejects.not.toThrow('not_in_any_chat');
       expect(childRows()).toEqual([]);
     });
 
     it('refuses a group with no folder here instead of the task workspace', async () => {
       mocks.groupFolders.mockResolvedValue([]);
       await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }))
-        .rejects.toThrow(/group chat-7 has no folder on this machine.*group_folder_add.*not_in_any_chat/);
+        .rejects.toThrow(/group chat-7 has no folder on this machine.*group_folder_add \([^)]*\)$/);
       expect(childRows()).toEqual([]);
     });
 
     it('asks for a cwd when the group has several folders and the caller works in none', async () => {
       mocks.groupFolders.mockResolvedValue(['/a', '/b']);
       await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }))
-        .rejects.toThrow('group chat-7 has 2 folders on this machine; pass cwd as one of "/a", "/b"');
+        .rejects.toThrow('group chat-7 has 2 folders on this machine; pass cwd in one of "/a", "/b"');
       expect(childRows()).toEqual([]);
     });
 

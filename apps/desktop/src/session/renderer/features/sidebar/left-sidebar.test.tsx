@@ -31,7 +31,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
 }));
 vi.mock('@renderer/lib/layout/layout-provider', () => ({
   useWorkspaceLayoutContext: () => ({ isLeftOpen: true }), useLeftRailLayout: () => false,
-  useSidebarProgressFollow: () => () => {}, sidebarRailTextOpacity: () => 1,
+  useSidebarProgressFollow: () => () => {}, sidebarRailTextOpacity: () => 1, SIDEBAR_MAX_WIDTH_PX: 520,
 }));
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({
   sessionAgentBindings: { start: ports.startBindings, bindingFor: () => ({ agentUserId: 'agent-1' }) },
@@ -60,8 +60,7 @@ vi.mock('./sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }))
 vi.mock('./rail-row-hint', () => ({ RailRowHint: () => null }));
 vi.mock('./sidebar-one-list-chrome', () => ({
   SidebarOneListTop: ({ onCreateAgent }: { onCreateAgent: () => void }) => <button type="button" onClick={onCreateAgent}>Create agent</button>,
-  LIST_GUTTER_RAIL_PX: 8, SidebarOneListHead: () => null, SidebarOneListFoot: () => null,
-  listFoldShift: vi.fn(), followListOffset: vi.fn(),
+  SidebarOneListHead: () => null, SidebarOneListFoot: () => null, followListOffset: vi.fn(), ONE_LIST_ROW_SIZE_PX: 52,
 }));
 
 const { LeftSidebar } = await import('./left-sidebar');

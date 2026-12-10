@@ -11,6 +11,7 @@ import { page, userEvent } from 'vitest/browser';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { ModalRenderer } from '@renderer/lib/modal/modal-renderer';
 import { showModal } from '@renderer/lib/modal/modal-provider';
+import { pressBack } from '@/components/ui/sheetStack';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import '@/styles/tokens.css';
@@ -81,4 +82,11 @@ it('finishing the modal with the keyboard leaves focus to where the action went,
   await frames(5);
   expect(document.activeElement).not.toBe(opener());
   expect(opener()!.matches(':focus-visible')).toBe(false);
+});
+
+// This sends the renderer bridge event; it does not exercise an Android or iOS system key.
+it('the native Back bridge dismisses the active confirmation and returns focus', async () => {
+  await openWithMouse();
+  pressBack();
+  await until('only the confirmation dismissed and returned focus', () => !modalStore.isOpen && document.activeElement === opener());
 });

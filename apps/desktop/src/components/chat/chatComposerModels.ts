@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ReplySource } from '@gugu/core/shared/replyDelivery'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
@@ -19,7 +19,7 @@ export interface ChatMessageComposerProps {
   onSendAttachments?: (files: File[], opts?: { toUserIds?: string[] | null; replyToMessageId?: string | null; isWhisper?: boolean; caption?: string; annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]; readOnly?: ReadonlySet<File>; isSticker?: true }) => Promise<string | undefined | void>
   quoteContent?: { messageId?: string; senderName: string; content: string; originalContent?: string | null; source?: ReplySource; attachment?: ParsedAttachment } | null
   onQuoteConsumed?: () => void
-  mentionToInsert?: { id: string; name: string } | null
+  mentionToInsert?: { id: string; name: string; keepSelection?: true } | null
   onMentionInserted?: () => void
   /** A credential-backed chat explicitly opts into the signed-in person's private library. */
   personalStickerShelf?: boolean
@@ -43,4 +43,8 @@ export interface ChatMessageComposerProps {
   onExitWhisper?: () => void
   hidden?: boolean
   entryActive?: boolean
+  /** The owning phone message surface can close this composer without touching its draft. */
+  mobileDismissRef?: Ref<() => void>
+  /** Lay out the phone transcript above the dock while an inline picker is open. */
+  onPhonePanelOpenChange?: (open: boolean) => void
 }

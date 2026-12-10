@@ -4,7 +4,8 @@ import { log } from '@main/lib/logger';
 import { hostPasswordVault } from '@main/core/password-vault/host-password-vault';
 import { GITHUB_PROVIDER_ID, moveGitHubTokensIntoVault, toGitHubAccount, type GitHubTokenVault } from './github-accounts';
 
-export const githubTokenVault: GitHubTokenVault = {
+/** Null on a gugu server: it has no vault (desktop-host-wiring.ts), so a token stays in its own encrypted store. */
+export const githubTokenVault: GitHubTokenVault | null = process.env.GUGU_SERVER_MODE === '1' ? null : {
   save: async (input, credentialId) => hostPasswordVault.save(input, credentialId),
 };
 
@@ -12,6 +13,7 @@ let moving: Promise<void> | null = null;
 
 /** Run the upgrade move once per process; a failure is logged and the next GitHub read tries again. */
 export function ensureGitHubTokensInVault(): Promise<void> {
+  if (!githubTokenVault) return Promise.resolve();
   moving ??= moveGitHubTokensIntoVault(providerAccountRegistry, githubTokenVault).then(
     (moved) => {
       if (moved) log.info(`Moved ${moved} GitHub token(s) into the password vault`);

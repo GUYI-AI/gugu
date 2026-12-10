@@ -30,7 +30,6 @@ interface SplitButtonProps {
   variant?: VariantProps<typeof buttonVariants>['variant'];
   size?: SplitButtonSize;
   className?: string;
-  dropdownContentClassName?: string;
   onValueChange?: (value: string) => void;
 }
 
@@ -50,7 +49,6 @@ export function SplitButton({
   variant = 'default',
   size = 'default',
   className,
-  dropdownContentClassName,
   onValueChange,
 }: SplitButtonProps) {
   const [selectedValue, setSelectedValue] = useState(defaultValue ?? actions[0]?.value);
@@ -86,7 +84,7 @@ export function SplitButton({
         >
           <ChevronDown className={iconSize} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className={cn('w-64', dropdownContentClassName)}>
+        <DropdownMenuContent align="end">
           <DropdownMenuRadioGroup
             value={selectedValue}
             onValueChange={(value) => {

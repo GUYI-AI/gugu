@@ -48,6 +48,7 @@ import {
   untrack,
   useContext,
 } from 'solid-js';
+import { HTML_RENDER_RETAIN_ROW } from '@session-chat/core/markdown/figures';
 import { useViewShown } from './view-visibility';
 import type { ChatContext } from './chat-context';
 import { conversationBackgroundOwner } from './state/conversation-background';
@@ -926,10 +927,27 @@ export function ChatRoot(props: ChatRootProps) {
     return -1;
   }
   let rowIdsWrite = -1;
+  const interactedRows = new Set<string>();
+  let retentionOwner: ChatState | undefined;
+  const retainPageRow = (event: Event) => {
+    const row = (event.target as Element).closest<HTMLElement>('[data-chat-rows] > [data-index]');
+    if (row?.closest('[data-chat-root]') !== outerEl) return;
+    const unit = units().at(Number(row?.dataset.index));
+    if (unit) interactedRows.add(unit.id);
+  };
   const visibleRowIds = createMemo<string[]>((previous) => {
     const write = visibleWrites();
     const us = units();
     const at = new Map<string, number>();
+    const owner = state();
+    const shown = viewShown();
+    if (retentionOwner !== owner || !shown) interactedRows.clear();
+    retentionOwner = owner;
+    for (const id of interactedRows) {
+      const i = unitIndexById(id);
+      if (i >= 0) at.set(id, i);
+      else interactedRows.delete(id);
+    }
     for (const i of visible()) {
       const id = us.at(i)?.id;
       if (id !== undefined) at.set(id, i);
@@ -1569,7 +1587,8 @@ export function ChatRoot(props: ChatRootProps) {
     commit(next, nextVisible);
     emitViewportProtection(nextVisible);
 
-    emitAtBottom(anchor().kind === 'tail' && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
+    // With nothing below the fold there is no bottom to go to, wherever the reader's anchor sits.
+    emitAtBottom((anchor().kind === 'tail' || maxScrollTop() <= SCROLL_END_EPSILON_PX) && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
     frame.lastTopUnitIndex = virt.findIndex(Math.max(0, frame.shadowScrollTop - pt));
 
     // Emit active-user-message visibility change when the state flips.
@@ -2167,6 +2186,8 @@ export function ChatRoot(props: ChatRootProps) {
               <div
                 ref={(el) => {
                   outerEl = el;
+                  el.addEventListener(HTML_RENDER_RETAIN_ROW, retainPageRow);
+                  onCleanup(() => el.removeEventListener(HTML_RENDER_RETAIN_ROW, retainPageRow));
                 }}
                 data-chat-root
                 data-chat-layout={theme().layout.preset}

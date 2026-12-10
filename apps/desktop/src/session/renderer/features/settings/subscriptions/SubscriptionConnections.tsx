@@ -198,10 +198,11 @@ export function SubscriptionConnections({
     const nativePayer = nativeDetails?.plan?.payer
     const nativeStatus = nativeDetails?.status
     const credentialKind = nativeStatus?.kind === 'authenticated' ? nativeStatus.credentialKind : undefined
-    // Coding Plan only lists the existing CLI connection when there is subscription evidence.
-    const nativeHasPlan = nativePayer !== 'api-key' && nativePayer !== 'custom-endpoint' && credentialKind !== 'api-key'
-      && (nativePayer === 'subscription' || credentialKind === 'subscription'
-        || (nativeStatus?.kind === 'unauthenticated' && nativeStatus.reason === 'expired'))
+    // Codex's verified ChatGPT login is independent of the model route's payer.
+    // Other providers still support plan-only evidence when their auth status has no credential kind.
+    const nativeHasPlan = credentialKind === 'subscription'
+      || (nativeStatus?.kind === 'unauthenticated' && nativeStatus.reason === 'expired')
+      || (agent.id !== 'codex' && credentialKind === undefined && nativePayer === 'subscription')
     return listed?.filter(connection => connection.id !== 'native' || nativeHasPlan)
   })()
   const empty = listed?.length === 0

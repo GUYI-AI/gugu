@@ -13,7 +13,7 @@ import { SearchField } from '@/components/ui/SearchField'
 import '@/i18n/registerMessagingCatalog'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { applyLocalePreference } from '@/i18n/runtime'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
 vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), identityDb: {
@@ -115,7 +115,7 @@ async function mountLibrary() {
   render.render(<CustomStickerShelf userId={session.user.id} query="" onPickSticker={picked} onSent={() => {}} />)
   await until('library can be imported into', () => !!root.querySelector('[data-library-card]'))
   return {
-    root, picked,
+    root, picked, unmount: () => render.render(null),
     close: async () => {
       render.unmount()
       root.remove()
@@ -131,6 +131,33 @@ async function mountLibrary() {
     },
   }
 }
+
+// First in the file on purpose: only the first picker of a page can still be waiting for its code.
+it('opens Favorites on its stickers the first time too: the composer reads the first page before the picker is opened', async () => {
+  await page.viewport(1600, 900)
+  const remote = fakeLibrary(), userId = 'test-sticker-first-open'
+  remote.items.push(...stickerFixtures(3))
+  const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
+  host.style.cssText = 'position:absolute;top:420px;width:720px'
+  applyLocalePreference('en-US', false)
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  let release = () => {}
+  const loading: boolean[] = []
+  const watch = new MutationObserver(() => loading.push(!!document.querySelector('[data-sticker-loading], span[role="status"]')))
+  try {
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-first-open" currentUserId={userId} personalStickerShelf
+      onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+    await until('both lists are read with the picker still closed', () => rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page').length === 2)
+    await Promise.all(rpc.mock.results.map(result => result.value))
+    release = remote.holdReads()
+    watch.observe(document.body, { childList: true, subtree: true })
+    await page.getByTestId('chat-composer-expressions').click()
+    const dialog = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    await dialog.getByRole('tab', { name: 'Favorites', exact: true }).click()
+    await expect.element(dialog.getByRole('button', { name: 'Send Fixture 0' })).toBeVisible()
+    expect(loading).not.toContain(true)
+  } finally { watch.disconnect(); release(); root.unmount(); host.remove(); publishRendererSession('SIGNED_OUT', null) }
+})
 
 it('adds immediately using local text, keeps one-tap send, renames in place and restores a removed image', async () => {
   const remote = fakeLibrary(); notices.mockClear()
@@ -218,7 +245,8 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     expect(dialog.getByRole('searchbox').elements()).toHaveLength(0)
     const searchField = dialog.getByRole('searchbox', { name: 'Search stickers' })
     expect(dialog.getByRole('tab').elements()).toHaveLength(2)
-    expect(rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page')).toHaveLength(0)
+    // Read while Emoji is still open, so Favorites opens drawn.
+    await until('the first page is on its way', () => rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page').length === 2)
 
     const emojiButton = emoji.element() as HTMLButtonElement
     emojiButton.focus()
@@ -232,6 +260,7 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     await expect.element(searchField).toBeVisible()
     const firstTile = (selector: string) => dialog.element().querySelector(selector)!.getBoundingClientRect().toJSON()
     await until('Favorites keeps the search visible while loading', () => !!dialog.element().querySelector('[data-sticker-skeleton]'))
+    await untilStable('the panel finished opening', () => firstTile('[data-sticker-skeleton]').x)
     const pendingTile = firstTile('[data-sticker-skeleton]')
     release()
     await expect.element(dialog.getByRole('button', { name: 'Send First' })).toBeVisible()
@@ -397,9 +426,9 @@ it('renders a true empty shelf as one square dashed Add tile, not a trailing emp
   } finally { await fixture.close() }
 })
 
-it.each([[350, false], [320, true]] as const)('fits the dark favorites picker into a %i px composer (phone sheet: %s)', async (width, phone) => {
+it.each([[350, false], [320, true]] as const)('fits the dark favorites picker into a %i px composer (phone shell marker: %s)', async (width, phoneShellMarker) => {
   await page.viewport(width, 790)
-  document.documentElement.toggleAttribute('data-phone-shell', phone)
+  document.documentElement.toggleAttribute('data-phone-shell', phoneShellMarker)
   const remote = fakeLibrary()
   remote.items.push(...stickerFixtures(7))
   const theme = document.documentElement.dataset.theme
@@ -411,10 +440,13 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
   try {
     root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" currentUserId={userId}
       personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
-    await page.getByTestId('chat-composer-attach-menu').click()
-    await page.getByTestId('chat-composer-attach-expressions').click()
-    const picker = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    const trigger = page.getByTestId('chat-composer-expressions')
+    await trigger.click()
+    // Both are narrow web viewports, so the picker is in-flow even without the shell marker.
+    const picker = page.getByRole('region', { name: 'Emoji & stickers', exact: true })
     await expect.element(picker).toBeVisible()
+    await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(page.getByRole('dialog', { name: 'Emoji & stickers', exact: true }).elements()).toHaveLength(0)
     const footer = picker.element().querySelector('[data-expression-footer]')!
     const buttons = [...footer.querySelectorAll('button')]
     expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites'])
@@ -443,3 +475,28 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
     await page.viewport(1600, 900)
   }
 }, 15_000)
+
+it('opens again on the stickers it showed last, without the loading tiles, while it reads them again', async () => {
+  const remote = fakeLibrary(), fixture = await mountLibrary()
+  const host = document.body.appendChild(document.createElement('div')), again = createRoot(host)
+  const shelf = (open: boolean) => open && <CustomStickerShelf userId="test-sticker-library" query="" onPickSticker={async () => true} onSent={() => {}} />
+  try {
+    await fixture.add(await raster('cat.png', '#147c22'))
+    await until('the sticker is shown', () => remote.items.length === 1 && !!fixture.root.querySelector('[data-tile="1"]'))
+    again.render(shelf(true))
+    await until('a second shelf shows it', () => !!host.querySelector('[data-tile="1"]'))
+    again.render(shelf(false)); fixture.unmount()
+    await until('no shelf is open', () => !document.querySelector('[data-sticker-window]'))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const release = remote.holdReads()
+    const loading: boolean[] = []
+    const watch = new MutationObserver(() => loading.push(!!host.querySelector('[data-sticker-loading]')))
+    watch.observe(host, { childList: true, subtree: true })
+    again.render(shelf(true))
+    await until('the shelf is drawn', () => host.childElementCount > 1)
+    expect(host.querySelector('[data-tile="1"]'), 'drawn while the read is still on its way').not.toBeNull()
+    watch.disconnect()
+    expect(loading).not.toContain(true)
+    release()
+  } finally { again.unmount(); host.remove(); await fixture.close() }
+})

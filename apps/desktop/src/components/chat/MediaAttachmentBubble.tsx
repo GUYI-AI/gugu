@@ -71,7 +71,7 @@ export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile,
   }, [changed, fileState, sourceKey])
   const upload = useAttachmentUploadProgress(messageId)
   const sticker = isStickerImage(message, sent)
-  const caption = meta.caption ? <Markdown trust="chat" content={meta.caption} message={message} onAccent={isMine && !sticker} /> : null
+  const caption = meta.caption ? <div className="contents" data-message-words><Markdown trust="chat" content={meta.caption} message={message} onAccent={isMine && !sticker} /></div> : null
   const fromMetadata = attachmentCardFromMetadata({ meta, messageId, isMine, box, caption, metadata, upload, t })
   if (fromMetadata) return fromMetadata
   const renderable = isRenderableImage(meta.fileName, meta.mimeType)
