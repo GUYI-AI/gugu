@@ -1,13 +1,22 @@
 import { FILE_LINK_IN_TEXT, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
-import { rendererLogger } from '../log'
 import { chatDb } from '../supabase'
+import { replica } from '../replica'
 
 type FileMakers = { created_by: string | null; updated_by: string | null }
 
-/** Everyone who made the chat files a message cites: each file's creator and last editor. */
-async function citedFileEditorIds(text: string, actorId: string): Promise<string[]> {
-  const itemIds = new Set([...text.matchAll(FILE_LINK_IN_TEXT)].flatMap(([href]) => parseGroupFileLink(href)?.itemId ?? []))
-  const editors = await Promise.all([...itemIds].map(async (itemId) => {
+/** File identity only: order, repeated citations, revision stamps and places do not change who made the file. */
+export function citedGroupFileIds(citations: readonly string[]): string[] {
+  const ids = new Set<string>()
+  for (const text of citations) for (const [href] of text.matchAll(FILE_LINK_IN_TEXT)) {
+    const file = parseGroupFileLink(href)
+    if (file) ids.add(file.itemId.toLowerCase())
+  }
+  return [...ids].sort()
+}
+
+/** Only reads editors. Membership and self-filtering belong to the current draft's delivery plan. */
+export async function readCitedFileEditors(itemIds: readonly string[], actorId: string): Promise<string[]> {
+  const editors = await Promise.all(itemIds.map(async (itemId) => {
     const item = await chatDb.rpc('workspace_get_as', { p_item_id: itemId, p_as_user_id: actorId }).select('created_by,updated_by').single<FileMakers>()
     if (item.error) throw item.error
     return [item.data.created_by, item.data.updated_by]
@@ -15,14 +24,9 @@ async function citedFileEditorIds(text: string, actorId: string): Promise<string
   return [...new Set(editors.flat().filter((id): id is string => !!id))]
 }
 
-/**
- * Who a group message that cites chat files and names no one goes to: the members, other than the sender, who made those
- * files. Every way such a message is sent asks this — the composer, its comments on files included.
- */
-export async function citeRecipientIds(chatId: string, text: string, senderId: string, memberIds: readonly string[]): Promise<string[]> {
-  const editors = await citedFileEditorIds(text, senderId).catch((error: unknown) => {
-    rendererLogger('chat/send').error({ chatId, error }, 'cited file editors unreadable')
-    return []
-  })
-  return editors.filter((id) => id !== senderId && memberIds.includes(id))
-}
+export const composerCitedEditors = replica({
+  name: 'composerCitedEditors', scope: 'account', keep: 0, refreshOnFocus: true, refreshJoinsRead: true,
+  // Send joins this read; let its bounded REST transport fail instead of waiting for browser reconnection.
+  networkMode: 'always',
+  read: (owner: string, itemIds: readonly string[]) => readCitedFileEditors(itemIds, owner),
+})

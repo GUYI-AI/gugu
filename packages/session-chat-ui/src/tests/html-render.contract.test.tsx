@@ -18,14 +18,14 @@ let root: HTMLDivElement | undefined;
 afterEach(() => { dispose?.(); root?.remove(); });
 
 describe('html-render page expand', () => {
-  it('opens the page over the window inside the chat root, and closes on Escape and on the close button', async () => {
+  it('promotes the existing frame to the top layer inside the chat root, and closes on Escape and the close button', async () => {
     const block = parseMarkdownToBlocks('t', '```html-render\n<div>bars</div>\n```')[0] as HtmlBlock;
     const ctx = makeContractCtx({ width: 480 });
     const measured = htmlBlockDef.measure(block, ctx);
     root = document.createElement('div');
     root.setAttribute('data-chat-root', '');
     root.style.position = 'relative';
-    document.body.appendChild(root);
+    document.body.append(root);
     const Render = htmlBlockDef.Render;
     dispose = render(() => (
       <ThemeContext.Provider value={() => ctx.theme}>
@@ -38,12 +38,15 @@ describe('html-render page expand', () => {
     const dialog = () => root!.querySelector('[role="dialog"]');
     await until('the page mounts in view', () => root!.querySelectorAll('iframe').length === 1);
     expect(dialog()).toBeNull();
+    const frame = root.querySelector('iframe')!;
 
     root.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!.click();
     expect(dialog()).not.toBeNull();
-    expect(getComputedStyle(dialog()!.parentElement!).position).toBe('fixed');
-    // Both frames are the same opaque sandbox, never one with more rights.
-    expect([...root.querySelectorAll('iframe')].map((frame) => frame.getAttribute('sandbox'))).toEqual(['allow-scripts', 'allow-scripts']);
+    expect(dialog()!.matches(':popover-open')).toBe(true);
+    expect(getComputedStyle(dialog()!).position).toBe('fixed');
+    expect(dialog()!.querySelector('iframe')).toBe(frame);
+    expect(root.querySelectorAll('iframe')).toHaveLength(1);
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
 
     // Escape inside the open dialog (focus starts on its close button).
     await until('the close button has focus', () => document.activeElement === dialog()?.querySelector('button[aria-label="Close"]'));
@@ -122,7 +125,7 @@ describe('html-render page near the viewport', () => {
       </ThemeContext.Provider>
     ), stack);
     const frame = () => stack.querySelector('iframe');
-    await until('the page reports its height', () => ctx.caches.htmlRenderHeight(block.figure!.source) === 316);
+    await until('the page reports its height', () => ctx.caches.htmlRenderHeight(block.figure!.source, 480) === 316);
     // The row re-measures from the report, as a transcript row does.
     setNode(htmlBlockDef.measure(block, ctx));
     const box = stack.querySelector<HTMLElement>('[data-block-id]')!;

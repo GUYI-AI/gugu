@@ -29,12 +29,12 @@
  * Kept: the bootstrap that themes the page before paint and reports its height and link clicks, the base sheet, the
  * height clamp. Changed: the page comes from the fence (srcdoc) instead of a published attachment, and its theme is the
  * same agent-facing tokens a ```svg figure reads (`svgPalette`: --fg, --muted, --c1 … --c6), not T3's palette.
- * Dropped: per-width measured heights, shortcut and image forwarding, contained scrollIntoView, file-preview scroll.
+ * Dropped: shortcut and image forwarding, contained scrollIntoView, file-preview scroll.
  */
 
 export const HTML_RENDER_LANGUAGE = 'html-render'
-/** The chat figure's preferred viewport; narrow bubbles can shrink it. html_preview uses this same width. */
-export const HTML_RENDER_BUBBLE_WIDTH = 300
+/** The example viewport used by html_preview when no width is supplied. */
+export const HTML_RENDER_PREVIEW_WIDTH = 300
 export const HTML_RENDER_MIN_HEIGHT = 80
 export const HTML_RENDER_MAX_HEIGHT = 2000
 /** Source bytes past this stay a code block. */
@@ -46,15 +46,19 @@ const HTML_RENDER_CSP = "default-src data: blob: https: 'unsafe-inline' 'unsafe-
 
 const OPEN_LINK_METHOD = 'ui/open-link'
 const SIZE_CHANGED_METHOD = 'ui/notifications/size-changed'
+const CONTROL_METHOD = 'gugu/html-render-control'
+
+export function readHtmlRenderControl(data: unknown): 'focus' | 'escape' | undefined {
+  if (!data || typeof data !== 'object' || !('method' in data) || data.method !== CONTROL_METHOD || !('action' in data)) return undefined
+  return data.action === 'focus' || data.action === 'escape' ? data.action : undefined
+}
 
 export function clampHtmlRenderHeight(height: number): number {
   return Math.min(HTML_RENDER_MAX_HEIGHT, Math.max(HTML_RENDER_MIN_HEIGHT, Math.ceil(height)))
 }
 
 /**
- * The height the fence's header declares (```html-render height=320), the page's height as html_preview measured it
- * before it was sent; undefined when the header names none. The first frame opens at it, so nothing jumps when the
- * page loads.
+ * A legacy fence's opening height (```html-render height=320). The loaded page reports its size at the reader's width.
  */
 export function readHtmlRenderDeclaredHeight(meta: string | null | undefined): number | undefined {
   const declared = /(?:^|\s)height=(\d+)(?:\s|$)/.exec(meta ?? '')?.[1]
@@ -89,12 +93,15 @@ export function keepHtmlRenderPage(frame: HTMLIFrameElement): () => void {
   return () => frame.removeEventListener('load', onLoad)
 }
 
-export function readHtmlRenderContentHeight(data: unknown): number | undefined {
+export function readHtmlRenderContentSize(data: unknown): { width: number; height: number } | undefined {
   if (typeof data !== 'object' || data === null) return undefined
   const { jsonrpc, method, params } = data as Record<string, unknown>
   if (jsonrpc !== '2.0' || method !== SIZE_CHANGED_METHOD) return undefined
-  const height = typeof params === 'object' && params !== null ? (params as { height?: unknown }).height : undefined
-  return typeof height === 'number' && Number.isFinite(height) && height > 0 ? height : undefined
+  if (typeof params !== 'object' || params === null) return undefined
+  const { width, height } = params as Record<string, unknown>
+  if (typeof width !== 'number' || !Number.isInteger(width) || width <= 0) return undefined
+  if (typeof height !== 'number' || !Number.isFinite(height) || height <= 0) return undefined
+  return { width, height }
 }
 
 /**
@@ -122,7 +129,7 @@ const BASE_CSS =
  * the host mixes its own from its text (accent is ink, border and surface faint washes of it; tokens.css). The chart
  * colours `--c1`…`--c6` stay the host's: they read on either fill. An own-message bubble paints its own text (light on a
  * dark fill in a light theme), so a page in it reads as the bubble's words do, as a fill inside that bubble is mixed
- * from its text (messageBubbleStyle.ts); the same page expanded over the window takes the window's.
+ * from its text (messageBubbleStyle.ts). The same live frame keeps that palette when expanded.
  */
 export function htmlRenderSurface(element: Element, hostPalette: Record<string, string>): Record<string, string> {
   return htmlRenderPalette(getComputedStyle(element).color, hostPalette)
@@ -156,12 +163,24 @@ export function htmlRenderRootCss(palette: Record<string, string>, fonts: { sans
 }
 
 /** The page's own height, as a script expression: what the bootstrap reports, and what html_preview measures. */
-export const HTML_RENDER_HEIGHT_EXPRESSION = 'Math.ceil(document.documentElement.scrollHeight>document.documentElement.clientHeight?document.documentElement.scrollHeight:document.documentElement.getBoundingClientRect().height)'
+export const HTML_RENDER_HEIGHT_EXPRESSION = `(() => {
+  const root = document.documentElement;
+  const overflowHeight = root.scrollHeight > root.clientHeight ? root.scrollHeight : 0;
+  // The root's scroll area excludes any horizontal scrollbar. Reserve that space as well as the content.
+  const scrollbarHeight = Math.max(0, innerHeight - root.clientHeight);
+  return Math.ceil(Math.max(root.getBoundingClientRect().height, overflowHeight) + scrollbarHeight);
+})()`
+
+// A focus inside an opaque iframe does not bubble to the host document. Report the reader entering or tapping the page;
+// the host still checks the source window and document.activeElement before retaining a row or closing a popover.
+const FRAME_CONTROL_SCRIPT = `var control=function(a){window.parent.postMessage({method:${JSON.stringify(CONTROL_METHOD)},action:a},"*");};
+window.addEventListener("focus",function(e){if(e.isTrusted)control("focus");});
+window.addEventListener("keydown",function(e){if(e.isTrusted&&e.key==="Escape"&&!e.defaultPrevented)control("escape");});`
 
 // Reports the page's height whenever it changes, and hands http(s) and Gugu link clicks to the host (the frame cannot navigate).
 // An in-page `#id` is this page's own fragment navigation (`:target`, `hashchange`): a srcdoc page resolves a bare `#id`
 // against the host's address, so the default click would load that into the frame instead.
-const BOOTSTRAP_SCRIPT = `(function(){if(window.parent===window)return;var n=0,h;document.addEventListener("click",function(e){var l=e.isTrusted?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u;if(!l)return;if(l.getAttribute("href").charAt(0)==="#"){e.preventDefault();location.replace(location.href.split("#")[0]+l.getAttribute("href"));return;}try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^(https?|gugu(-[a-z0-9-]+)?):$/.test(u.protocol))return;e.preventDefault();window.parent.postMessage({jsonrpc:"2.0",id:"gg-link-"+(++n),method:${JSON.stringify(OPEN_LINK_METHOD)},params:{url:u.href}},"*");},true);var z=function(){var v=${HTML_RENDER_HEIGHT_EXPRESSION};if(v===h)return;h=v;window.parent.postMessage({jsonrpc:"2.0",method:${JSON.stringify(SIZE_CHANGED_METHOD)},params:{height:v}},"*");};var o=window.ResizeObserver?new ResizeObserver(z):null;if(o)o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(o&&document.body)o.observe(document.body);z();});window.addEventListener("load",z);})();`
+const BOOTSTRAP_SCRIPT = `(function(){if(window.parent===window)return;var n=0,h,w;${FRAME_CONTROL_SCRIPT}document.addEventListener("click",function(e){var l=e.isTrusted?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u;if(!l)return;if(l.getAttribute("href").charAt(0)==="#"){e.preventDefault();location.replace(location.href.split("#")[0]+l.getAttribute("href"));return;}try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^(https?|gugu(-[a-z0-9-]+)?):$/.test(u.protocol))return;e.preventDefault();window.parent.postMessage({jsonrpc:"2.0",id:"gg-link-"+(++n),method:${JSON.stringify(OPEN_LINK_METHOD)},params:{url:u.href}},"*");},true);var z=function(){var v=${HTML_RENDER_HEIGHT_EXPRESSION};if(v===h&&innerWidth===w)return;h=v;w=innerWidth;window.parent.postMessage({jsonrpc:"2.0",method:${JSON.stringify(SIZE_CHANGED_METHOD)},params:{width:w,height:v}},"*");};var o=window.ResizeObserver?new ResizeObserver(z):null;if(o)o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(o&&document.body)o.observe(document.body);z();});window.addEventListener("load",z);window.addEventListener("resize",z);})();`
 
 function bootstrapMarkup(scan: string, rootCss: string): string {
   return [

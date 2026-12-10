@@ -24,7 +24,8 @@ vi.mock('@/platform', async (original) => {
   return { ...actual, platform: new Proxy(actual.platform, { get: (target, key, receiver) =>
     key === 'kind' && native.enabled ? 'capacitor' : Reflect.get(target, key, receiver) }) }
 })
-vi.mock('@renderer/lib/commands/use-command-provider', () => ({
+vi.mock('@renderer/lib/commands/use-command-provider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@renderer/lib/commands/use-command-provider')>()),
   useCommandProvider: ({ getCommands }: { getCommands: () => typeof commands.current }) => { commands.current = getCommands() },
 }))
 vi.mock('@/lib/shellTab', async (original) => ({ ...await original<object>(), useShellTabStore: () => ({ searchLeft: () => undefined }) }))
@@ -93,7 +94,18 @@ for (const [width, height] of [[390, 844], [1180, 820]] as const) {
     }
     expect(getComputedStyle(document.querySelector('[data-search-keyboard-hints]')!).display).toBe('none')
     await page.screenshot({ path: `__screenshots__/ipad-search-2069/after-${width}-keyboard.png` })
+    // Closing a full-screen page must not reveal a dimming layer between two undimmed pages.
+    const backdrop = document.querySelector<HTMLElement>('.gg-sheet-backdrop')!
+    const closingFill = new Promise<string>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!backdrop.hasAttribute('data-ending-style')) return
+        observer.disconnect()
+        resolve(getComputedStyle(backdrop).backgroundColor)
+      })
+      observer.observe(backdrop, { attributes: true, attributeFilter: ['data-ending-style'] })
+    })
     await userEvent.click(cancel)
+    expect(await closingFill).toBe('rgba(0, 0, 0, 0)')
     await until('touching Cancel leaves the search', () => !document.querySelector('[data-testid=global-search]'))
   })
 }

@@ -72,7 +72,7 @@ async function interruptSessionAgent(store: AcpChatStore, signal: AbortSignal): 
 export function VoiceCallControl({ store, eligible, anchor }: { store: AcpChatStore; eligible: boolean; anchor: HTMLElement }) {
   return <VoiceCallEntry key={store.runtimeSessionId} eligible={eligible} sessionId={store.runtimeSessionId}
     deviceId={null} panel={anchor.closest<HTMLElement>('[data-session-chat-surface]')} store={store}
-    send={(transcript, id) => sendThroughCustody(store, transcript, [], [], id)} />
+    send={(transcript, id) => sendThroughCustody(store, transcript, [], [], false, undefined, id)} />
 }
 
 export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef, send, store, turns }: {

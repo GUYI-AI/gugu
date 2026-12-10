@@ -49,7 +49,7 @@ import type { Reading } from '@/lib/replica'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { hostedInputIds } from './local-queued-inputs'
+import { hostedInputIds } from './hosted-input-ids'
 import { registerSessionTimelinePage } from './sessionTimelinePageRegistry'
 import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 
@@ -162,8 +162,10 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   }
   const send = async (text: string, annotations?: TurnAnnotation[], id?: string) => {
     beforeSend()
-    // Its copy waits in the queue until its host holds it when the agent works or messages wait before it.
-    await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text, queued: queuedInput, ...(id ? { id } : {}),
+    // Voice turns keep their caller-supplied ID and wait in the queue while the agent works.
+    await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text,
+      queued: id ? queuedInput : false, ...(id ? { id } : {}),
+      ...(!id && foregroundWorking ? { steerIfBusy: true as const } : {}),
       ...sessionInputBaseline(conversation.turns), ...(annotations?.length ? { annotations } : {}) })
   }
   // Identified agents share the group/avatar reading; transport only governs timeline access.

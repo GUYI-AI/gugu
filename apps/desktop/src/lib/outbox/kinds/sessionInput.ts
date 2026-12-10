@@ -199,8 +199,8 @@ export function setSessionInputEnqueueCheck(check: typeof beforeEnqueue): () => 
  * `id`: the message's id when it already has one (a new session's first message: `creationMessageId`). `folderChatId`:
  * where its held files go, when they were held before that was known.
  */
-export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations' | 'baseline' | 'afterTurnId'>
-  & { queued: boolean; id?: string; folderChatId?: string }): Promise<SessionInput> {
+export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations' | 'baseline' | 'afterTurnId' | 'steerIfBusy'>
+  & { queued: boolean; id?: string; folderChatId?: string }, onAccepted?: () => void): Promise<SessionInput> {
   const { id, folderChatId: given, ...send } = target
   return write(async () => {
     beforeEnqueue(send)
@@ -209,7 +209,7 @@ export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'ses
     const heldFiles = claimed.map(({ folderChatId: _folder, ...file }) => file)
     const folderChatId = claimed.find(file => file.folderChatId)?.folderChatId ?? (heldFiles.some(file => !file.inFolder) ? given : undefined)
     const item = await outbox().enqueue<SessionSend>(SESSION_INPUT, { ...send, ...(heldFiles.length ? { heldFiles } : {}), ...(folderChatId ? { folderChatId } : {}), createdAt: Date.now() },
-      id ? { id } : undefined)
+      { id, beforePublish: onAccepted })
     for (const file of heldFiles) unclaimed.delete(file.id)
     publishRows()
     return inputOf(item)

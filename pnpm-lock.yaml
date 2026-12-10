@@ -143,8 +143,8 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
       zcode-acp-server:
-        specifier: npm:@gugu-acp/zcode-acp@1.3.1
-        version: '@gugu-acp/zcode-acp@1.3.1(zod@4.6.7)'
+        specifier: npm:@gugu-acp/zcode-acp@1.3.2
+        version: '@gugu-acp/zcode-acp@1.3.2(zod@4.6.7)'
       zod:
         specifier: ^4.4.3
         version: 4.6.7
@@ -904,8 +904,8 @@ importers:
         specifier: ^8.13.1
         version: 8.13.1
       zcode-acp-server:
-        specifier: npm:@gugu-acp/zcode-acp@1.3.1
-        version: '@gugu-acp/zcode-acp@1.3.1(zod@4.6.7)'
+        specifier: npm:@gugu-acp/zcode-acp@1.3.2
+        version: '@gugu-acp/zcode-acp@1.3.2(zod@4.6.7)'
       zod:
         specifier: ^4.4.3
         version: 4.6.7
@@ -2464,8 +2464,8 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  '@gugu-acp/zcode-acp@1.3.1':
-    resolution: {integrity: sha512-+kU6tAlCiSKjen9YMZOE0QCCL9KfDxFGaL6qgwm6RuJBMMvmgaF9LYK8iTLvulDb0XD8qgiuyEGAVyPZ/IWkcA==}
+  '@gugu-acp/zcode-acp@1.3.2':
+    resolution: {integrity: sha512-MZqQoYqGq55p7k7F8/B3I2p4Fx53B4KZOndl5UXaWh49V0WZIJmJuKMBE2MeKW74K/HwmvSMFqJOxkde1dhWJw==}
     engines: {node: '>=22.0.0'}
     hasBin: true
     peerDependencies:
@@ -12486,7 +12486,7 @@ snapshots:
       cross-spawn: 7.1.2
       zod: 3.25.76
 
-  '@gugu-acp/zcode-acp@1.3.1(zod@4.6.7)':
+  '@gugu-acp/zcode-acp@1.3.2(zod@4.6.7)':
     dependencies:
       '@agentclientprotocol/sdk': 1.9.0(zod@4.6.7)
       ws: 8.23.1

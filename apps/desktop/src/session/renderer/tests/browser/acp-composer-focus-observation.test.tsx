@@ -3,7 +3,7 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { runInAction } from 'mobx'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { MessageProvider } from '@gugu/session-ui/react/components'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { registerSessionLocaleResources, translateSessionMessage } from '@renderer/localization/locale-store'
@@ -170,4 +170,54 @@ describe('composer auto-focus answers the layer leaving nav only as a request', 
     await frames(5)
     expect(document.activeElement).toBe(fileEditor)
   })
+})
+
+it('queues with Mod+Enter and inserts with Enter while the agent works', async () => {
+  await page.viewport(1100, 740)
+  await mountChat()
+  const current = store!
+  const editor = page.getByTestId('prompt-editor')
+  const draftAtAcceptance: (string | null)[] = []
+  const submit = vi.spyOn(current, 'submitPrompt')
+    .mockRejectedValueOnce(new Error('Disk write failed'))
+    .mockImplementation(async (_text, _attachments, _id, _annotations, _insert, onAccepted) => {
+      onAccepted?.()
+      draftAtAcceptance.push(editor.element().textContent)
+    })
+  runInAction(() => {
+    current.session = {
+      config: { current: () => ({
+        modelOptions: null, modeOptions: null, efforts: null, fastMode: null,
+        availableCommands: [], acceptsImagePrompts: false, canRevert: false,
+      }) },
+      sessionState: { current: () => ({
+        lifecycle: 'working', activeTurnId: 'active-turn', pendingPermissions: [], queuedPrompts: [],
+        lastStopReason: null, lastTurnOutcome: 'none', backgroundAgentCount: 0, backgroundCommandCount: 0,
+        isGenerating: true, canSubmit: true, canCancel: true,
+      }) },
+      usage: { current: () => null },
+      canSyncDraft: () => false,
+      dispose: () => {},
+    } as never
+  })
+  await until('the working composer offers Stop', () => !!host?.querySelector('[data-composer-action="stop"]'))
+
+  await editor.fill('Queue this prompt')
+  await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}')
+  await until('the first attempt reaches the failing send', () => submit.mock.calls.length === 1)
+  await frames(2)
+  expect(editor.element().textContent).toBe('Queue this prompt')
+
+  await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}')
+  await until('the queue shortcut submits and clears the draft', () =>
+    submit.mock.calls.length === 2 && editor.element().textContent === '')
+
+  await editor.fill('Insert this prompt')
+  await userEvent.keyboard('{Enter}')
+  await until('Enter submits the next draft', () => draftAtAcceptance.length === 2)
+  expect(draftAtAcceptance).toEqual(['', ''])
+  expect(submit.mock.calls.slice(1).map(([text, , , , insert]) => [text, insert])).toEqual([
+    ['Queue this prompt', false],
+    ['Insert this prompt', true],
+  ])
 })

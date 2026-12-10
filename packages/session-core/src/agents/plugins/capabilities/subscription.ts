@@ -77,6 +77,8 @@ export const subscriptionUsageUnavailableReasonSchema = z.enum([
   'not-read-yet',
   /** 问了，失败了(`message` 说为什么)。 */
   'error',
+  /** 厂商工具报的额度属于另一个账号，不是这一行显示的那个:不给数。 */
+  'account-mismatch',
 ]);
 export type SubscriptionUsageUnavailableReason = z.infer<typeof subscriptionUsageUnavailableReasonSchema>;
 
@@ -90,6 +92,10 @@ export const subscriptionUsageReadingSchema = z.discriminatedUnion('kind', [
     refreshError: z.string().optional(),
     /** 这家只在用户点「现在查」时才问(宿主按能力声明标上;界面据此给那一行「现在查」)。 */
     onDemand: z.boolean().optional(),
+    /** The account these figures belong to, as the vendor's own tool said it alongside them. */
+    account: z.string().optional(),
+    /** A group and window the vendor normally reports but left out this time (or reports as disabled): no figure, never another group's. */
+    notReported: z.array(z.object({ group: z.string(), windowMinutes: z.number().optional(), disabled: z.literal(true).optional() })).optional(),
   }),
   z.object({
     kind: z.literal('unavailable'),
@@ -99,6 +105,11 @@ export const subscriptionUsageReadingSchema = z.discriminatedUnion('kind', [
     message: z.string().optional(),
     readAt: z.number(),
     onDemand: z.boolean().optional(),
+    /**
+     * The figures read before this cannot be trusted to belong to the row's account any more: drop them instead of keeping
+     * them as the last good reading behind a refresh error.
+     */
+    replacesPrevious: z.literal(true).optional(),
   }),
 ]);
 export type SubscriptionUsageReading = z.infer<typeof subscriptionUsageReadingSchema>;
@@ -110,8 +121,11 @@ export type ISubscriptionBehavior = {
    * ❌ 再起一次同一个检查(gugu-dev#1874)。
    */
   readPlan(ctx: AgentAuthContext, signIn: AgentAuthStatus): Promise<SubscriptionPlanReading>;
-  /** 这一期还剩多少。可以联网、可以起这家自己的程序去问;拿到 `readPlan` 的结果，据此决定问不问。 */
-  readUsage(ctx: AgentAuthContext, plan: SubscriptionPlanReading): Promise<SubscriptionUsageReading>;
+  /**
+   * 这一期还剩多少。可以联网、可以起这家自己的程序去问;拿到 `readPlan` 的结果，据此决定问不问。
+   * `signIn` is the same reading the Settings row shows its account from: figures of another account are not this row's.
+   */
+  readUsage(ctx: AgentAuthContext, plan: SubscriptionPlanReading, signIn: AgentAuthStatus): Promise<SubscriptionUsageReading>;
 };
 
 /**

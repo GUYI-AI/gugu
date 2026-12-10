@@ -14,5 +14,5 @@ export function useChatSearch(chatId: string | null, enabled: boolean, surface: 
     surface: 'shell',
     isActive: (element) => enabled && !!chatId && isChatSearchTarget(surface.current, chatId, element),
     getCommands: () => !chatId ? [] : [{ id: 'app.find', execute: () => searchInChat(chatId) }],
-  })
+  }, 'window')
 }

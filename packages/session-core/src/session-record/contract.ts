@@ -695,7 +695,7 @@ export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
 export type AppMessageReceipt = { id: string; deferred?: true };
 /**
  * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
- * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: one of that group's folders on the computer it runs on.
+ * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: in one of that group's folders on the computer it runs on.
  */
 export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
   title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; cwd?: string; chat?: string; device?: string;
@@ -1434,5 +1434,6 @@ export type SessionpageQueueAction =
   | { kind: 'edit'; id: string; text: string; queueEdit?: { draftText: string; originalDraftText: string } | null }
   | { kind: 'delete'; id: string }
   | { kind: 'reorder'; ids: string[] }
-  | { kind: 'send-now'; id: string; steers: boolean };
+  /** Goes now: into the running turn where the agent takes it, else that turn stops first (the host decides). */
+  | { kind: 'send-now'; id: string };
 

@@ -130,7 +130,7 @@ export function SessionViewControl({
           {selectedLabel}
           <ChevronDown className="size-3 shrink-0 text-foreground-muted" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent className="w-auto min-w-32">
+        <DropdownMenuContent>
           <DropdownMenuRadioGroup
             value={value}
             onValueChange={(next) => {

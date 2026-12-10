@@ -106,6 +106,8 @@ jobs:
             while IFS= read -r file; do
               [ -n "$file" ] || continue
               case "$file" in
+                # The App interface reference ships in the client and is checked against its source.
+                docs/guides/apps/*) ;;
                 *.md|docs/*) continue ;;
               esac
               tests=true
@@ -149,9 +151,9 @@ jobs:
                   android=true
                   ;;
               esac
-              # The Swift mac helper and the script that compiles it also compile the helper in the Mac build.
+              # Build the macOS helper and window controls when their sources or build scripts change.
               case "$file" in
-                apps/desktop/native/mac-helper/*|scripts/build/build-mac-native.mjs)
+                apps/desktop/native/mac-helper/*|apps/desktop/native/mac-window-controls/*|scripts/build/build-mac-native.mjs|scripts/build/build-mac-window-controls.mjs)
                   desktop_mac=true
                   native=true
                   ;;

@@ -5,6 +5,7 @@ import { sameWidgetIdentity, widgetContext } from '@shared/extensions/widget-con
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { clipboard, ipcMain, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
@@ -22,6 +23,7 @@ import { appProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
 import {
   bridgeFailure,
+  type ChooseDeviceArgs,
   EXTENSION_API_VERSION,
   pageArgument,
   EXTENSION_BRIDGE_CHANNEL,
@@ -34,6 +36,7 @@ import {
   type ExtensionHostContext,
   type ExtensionHostEvent,
   type ExtensionContextOperator,
+  type ExtensionDevice,
   type ExtensionOperator,
   type ExtensionPageFrom,
   type ExtensionWorkspace,
@@ -47,7 +50,7 @@ import {
   callRefusal,
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
-import { APP_FOLDER_TERMINAL_OFFER_METHOD, type AppHostActionResult } from '@shared/extensions/host-actions';
+import { APP_CHOOSE_DEVICE_METHOD, APP_FOLDER_TERMINAL_OFFER_METHOD, type AppChooseDeviceAsk, type AppHostActionResult } from '@shared/extensions/host-actions';
 import { requireHost } from '../app-pages/bridge-host';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { APP_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
@@ -1109,6 +1112,20 @@ function personOperator(): ExtensionContextOperator {
   return guguNumber === undefined ? { kind: 'person' } : { kind: 'person', guguNumber };
 }
 
+/** API 81 The computer picked in each App's `<gugu-device-picker>`, as the window reports it; none: this computer. */
+let pickedDevices: Readonly<Record<string, ExtensionDevice>> = {};
+export function setPickedDevices(next: Readonly<Record<string, ExtensionDevice>>): void {
+  const previous = pickedDevices;
+  pickedDevices = next;
+  for (const [id, { extensionId }] of bindings) if (!isDeepStrictEqual(previous[extensionId], next[extensionId])) pushContext(id);
+}
+
+/** The person's pick is for the pages they work; a page an agent works stays on this computer (`callOnSessionMachine`). */
+function pickedDevice({ extensionId, operator }: SurfaceBinding): Pick<ExtensionHostContext, 'device'> {
+  const device = pickedDevices[extensionId];
+  return device && operator.kind === 'person' ? { device } : {};
+}
+
 function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | undefined): ExtensionHostContext {
   const capabilities = appsService().grantedCapabilities(binding.extensionId);
   const { locale, themeMode, themeColors, fullscreen } = requireHost().presentation();
@@ -1128,6 +1145,7 @@ function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | und
     // Absent stays absent: a tab opened from the entry rail has no file.
     ...(file ? { file } : {}),
     ...(binding.widget ? { widget: widgetContext(binding.widget, appsService().get(binding.extensionId).manifest.apiVersion) } : {}),
+    ...pickedDevice(binding),
     operator: binding.operator.kind === 'person' ? personOperator() : binding.operator,
     locale,
     themeMode: binding.themeMode ?? themeMode,
@@ -1706,6 +1724,17 @@ const pageDispatchHandlers = {
     // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
     const page = thePage(caller);
     return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref), embedderId: page.embedderId });
+  },
+  async chooseDevice(caller, args) {
+    const page = thePage(caller);
+    if (page.operator.kind === 'agent') throw Object.assign(new Error('A computer is picked only on a page the person works'), { code: 'unavailable' });
+    const { x, y, width, height, viewport } = args as Partial<ChooseDeviceArgs>;
+    const box = [x, y, width, height, viewport].map(Number);
+    if (!box.every(Number.isFinite) || box[4]! <= 0) throw Object.assign(new Error("chooseDevice takes the element's box and the page's width"), { code: 'invalid' });
+    const ask: AppChooseDeviceAsk = { x: box[0]!, y: box[1]!, width: box[2]!, height: box[3]!, viewport: box[4]!, extensionId: caller.extensionId, webContentsId: caller.pageId };
+    const { invokeInEmbedder } = await import('./app-bridge-relay');
+    await invokeInEmbedder(page.embedderId, APP_CHOOSE_DEVICE_METHOD, ask);
+    return undefined;
   },
   async clipboardWriteText(_caller, args) {
     // The gesture was judged at the door (`callRefusal`, on what the preload read).

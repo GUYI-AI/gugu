@@ -3,12 +3,12 @@
  * the summary row of a tool run (`toolRunRow`). They read only their arguments; `flattenTier` keeps the emitting state.
  */
 import { toolActivationNames } from '../lib/tool-activation';
-import { conversationMessages } from './conversation-messages';
-import { joinContinuedTurns } from './conversation-segments';
+import { conversationMessages, type ConversationProjectionCache } from './conversation-messages';
+import { joinContinuedTurns, type ContinuedTurnCache } from './conversation-segments';
 import { withSentReplies, withSettledSentReplies } from './sent-replies';
 import { agentSendOf, replyItems } from '@gugu/session-core/session-record/reply-process';
 import type { TranscriptSessionNotice } from '@gugu/session-core/acp';
-import type { SegmentCtx } from '@session-chat/core/units';
+import { presentedField, type SegmentCtx } from '@session-chat/core/units';
 import type { ChatItem, SyntheticItem, ToolRunItem, TranscriptTurn } from '@session-chat/model';
 import { tallyToolRun, toolRunCategory, toolRunLabel, toolRunNow } from '@session-chat/state/tool-run';
 
@@ -59,34 +59,37 @@ function withoutSentRepliesOfAgentSends(turn: TranscriptTurn): TranscriptTurn {
  * The turn pre-pass of `flattenTier`: sent replies joined in, continued turns merged (agent conversation), sent-reply
  * copies of agent sends dropped (session page), rewound marks taken out of their turns.
  */
-export function prepareTierTurns(input: readonly TranscriptTurn[], ctx: SegmentCtx): {
+type PreparedTurn = { turn: TranscriptTurn; rewound?: ChatItem };
+export type TierPlanCache = {
+  projections: ConversationProjectionCache;
+  joins: ContinuedTurnCache;
+  prepared: WeakMap<TranscriptTurn, PreparedTurn>;
+};
+
+export function prepareTierTurns(input: readonly TranscriptTurn[], ctx: Pick<SegmentCtx, 'agentConversation' | 'settled'>, cache?: TierPlanCache): {
   turns: readonly TranscriptTurn[];
-  sentReplyCalls: Set<string>;
   rewoundMarks: Map<string, ChatItem>;
 } {
   let turns: readonly TranscriptTurn[] = input;
   const sentReplies = ctx.settled ? withSettledSentReplies : withSentReplies;
   turns = turns.map(turn => sentReplies(turn, { allDestinations: ctx.agentConversation }));
   // A turn the agent opened because one of its own tasks finished continues the turn before it (#2587).
-  if (ctx.agentConversation) turns = joinContinuedTurns(conversationMessages(turns));
-  // One send, drawn once. On the session page the call itself is drawn as the agent's words (agent-send, below), so the
-  // reply copied out of it goes. In the agent conversation the copy is the reply bubble that carries the turn's process
-  // footer and the quote anchor, so there the call stays an ordinary tool call (`sentReplyCalls`).
-  const sentReplyCalls = new Set<string>();
-  if (ctx.agentConversation) for (const turn of turns) for (const item of turn.items) {
-    const call = item.kind === 'message' ? sentReplyCall(item.id) : undefined;
-    if (call !== undefined) sentReplyCalls.add(call);
-  }
-  else turns = turns.map(withoutSentRepliesOfAgentSends);
-  // The rewound mark is drawn once, after everything its turn drew; no other pass sees it as a turn item.
+  if (ctx.agentConversation) turns = joinContinuedTurns(conversationMessages(turns, cache?.projections), cache?.joins);
   const rewoundMarks = new Map<string, ChatItem>();
-  turns = turns.map((turn) => {
-    const mark = (turn.items as readonly ChatItem[]).find(isRewoundMark);
-    if (!mark) return turn;
-    rewoundMarks.set(turn.id, mark);
-    return { ...turn, items: turn.items.filter(item => item !== mark) };
+  turns = turns.map(turn => {
+    let ready = cache?.prepared.get(turn);
+    if (!ready) {
+      // On the session page the send call itself is drawn as the agent's words, not a second reply bubble.
+      const projected = ctx.agentConversation ? turn : withoutSentRepliesOfAgentSends(turn);
+      const rewound = (projected.items as readonly ChatItem[]).find(isRewoundMark);
+      ready = { turn: rewound ? { ...projected, items: projected.items.filter(item => item !== rewound) } : projected, rewound };
+      cache?.prepared.set(turn, ready);
+    }
+    // A rewind notice draws once at the end, outside the turn's process.
+    if (ready.rewound) rewoundMarks.set(ready.turn.id, ready.rewound);
+    return ready.turn;
   });
-  return { turns, sentReplyCalls, rewoundMarks };
+  return { turns, rewoundMarks };
 }
 
 /**
@@ -133,14 +136,14 @@ export function toolRunRow(rows: readonly ChatItem[], runId: string, turnId: str
   // 对话布局不接:owner 0 号图跑着的步骤组只说「跑了 5 条命令」,❌「正在跑 cd … && export PATH=…」原始命令(10-28)。
   const now = live && !ctx.agentConversation ? toolRunNow(rows) : null;
   const toolNames = rows.flatMap(row => 'toolCallId' in row || row.kind === 'tool-group' ? toolActivationNames(row) : row.kind === 'tool' ? [...(row.toolNames ?? [])] : []);
-  return {
+  return presentedField<ToolRunItem, 'label', Parameters<typeof toolRunLabel>>({
     kind: 'tool-run',
     id: runId,
     turnId,
-    label: toolRunLabel(tallyToolRun(rows, ctx.agentConversation), ctx.translate),
+    label: '',
     stepCount: rows.length,
     ...(toolNames.length ? { toolNames } : {}),
     ...(live ? { live: true as const } : {}),
     ...(now ? { now } : {}),
-  };
+  }, 'label', toolRunLabel, [tallyToolRun(rows, ctx.agentConversation), (ctx.rowPresentation ?? ctx).translate]);
 }

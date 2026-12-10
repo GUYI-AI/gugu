@@ -6,6 +6,7 @@ import { getAcpRuntimeClient } from '@main/core/acp/runtime-process/host';
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
 import { sendMessage } from '@main/core/sessions/sendMessage';
 import { sessionLife } from '@main/core/sessions/session-life';
+import { makeRoomForInsert } from './conversation-queue';
 import { nativePersonalInputContext } from '@main/core/sessions/native-publication-host';
 import type { Session } from '@shared/core/sessions/sessions';
 import {
@@ -77,6 +78,8 @@ export async function deliverSessionCancel(target: SessionWriteTarget): Promise<
   if (!sessionCancel) {
     throw new SessionWriteError('cancel_unavailable', '主进程还没接上「停止」这条通道');
   }
+  // The person's Stop from another device: what waits for the agent then waits for them, as on this one.
+  sessionLife().stopTurn(target.id);
   return { cancelled: await sessionCancel(target.id) };
 }
 
@@ -120,21 +123,24 @@ async function queueAcpSessionText(
 ): Promise<SessionTextReceipt> {
   const personalPublication = await nativePersonalInputContext({ sessionId: target.id, text, kind: 'session-direct', delivery: { origin: 'manual' } });
   admissionFence?.();
+  const messageId = clientMessageId ?? crypto.randomUUID();
   sessionLife().enqueue({
-    sessionId: target.id, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'session-direct',
+    sessionId: target.id, messageId, text: text.trim(), kind: 'session-direct',
     delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
       ...(annotations?.length ? { annotations } : {}), ...(pictureSizes ? { pictureSizes } : {}) },
     ...(personalPublication ? { personalPublication } : {}),
   });
+  // The message is in the host's custody either way; stopping the turn for it is a second act, so its failure is logged
+  // loudly and the message still goes at the next idle.
+  if (steerIfBusy) await makeRoomForInsert(target.id, messageId).catch((error: unknown) => log.error('session-write: interrupt for an insert failed', { sessionId: target.id, error: errorMessage(error) }));
   return { accepted: 'queued' };
 }
 
 async function sendTerminalSessionText(
   target: SessionWriteTarget,
-  { text, clientMessageId, attachments, annotations, steerIfBusy }: SessionTextInput,
+  { text, clientMessageId, attachments, annotations }: SessionTextInput,
   admissionFence: (() => void) | undefined,
 ): Promise<SessionTextReceipt> {
-  if (steerIfBusy) throw new SessionWriteError('unsupported_runtime', '终端任务不支持立即插话', 'rejected');
   if (attachments?.length) throw new SessionWriteError('unsupported_runtime', '终端任务不能回放图片附件', 'rejected');
   // A terminal agent reads one text: the comments go ahead of the person's words, as an ACP agent gets them.
   const body = [annotationPromptText(annotations), text.trim()].filter(Boolean).join('\n\n');

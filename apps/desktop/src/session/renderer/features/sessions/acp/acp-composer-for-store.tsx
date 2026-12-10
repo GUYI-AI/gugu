@@ -102,7 +102,6 @@ import { planModelSwitch } from '@renderer/features/sessions/session-config/mode
 import { findSessionHostBridge } from '@renderer/lib/electron-api';
 import { SessionReloadConfirm } from '@renderer/features/sessions/session-reload-confirm';
 import { lastLiveEffort, pickedEffort, rememberLiveEffort, rememberPickedEffort } from '@renderer/features/sessions/session-config/last-live-effort';
-import { requestSendQueuedPromptNow } from './send-queued-prompt-now-flow';
 import { requestSessionReload } from '@renderer/features/sessions/request-session-reload';
 import {
   confirmReasonFor,
@@ -206,7 +205,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 那一件的 chip 上写着为什么、能重试。
    */
   const sendWhenReady = useCallback(
-    async (value: string, deliver: (text: string, annotations?: TurnAnnotation[]) => void | Promise<void>) => {
+    async (value: string, deliver: (text: string, annotations: TurnAnnotation[] | undefined, onAccepted: () => void) => Promise<void>) => {
       if (sendingRef.current) return;
       sendingRef.current = true;
       const annotated = annotationDraft.items;
@@ -223,13 +222,16 @@ export const ComposerForStore = observer(function ComposerForStore({
           deliver: async (text, annotations) => {
             const ids = attachmentsRef.current.map(att => att.id);
             const files = await fileUploads.handOver(ids);
-            return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations);
+            return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations, () => {
+              const editor = editorApiRef.current;
+              if (editor?.getText() === value) editor.clear();
+              if (!editor && store.draftText === value) store.setDraftText('');
+            });
           },
           committed: () => flushSync(() => {
             annotationDraft.submitted(annotated);
             setAttachments([]);
             fileUploads.clear();
-            if (editorApiRef.current?.getText() === value) editorApiRef.current.clear();
           }),
         });
         // 只在本机发起时选择跟随；等待期间的上翻优先，提交完成不再改阅读位置。
@@ -241,20 +243,18 @@ export const ComposerForStore = observer(function ComposerForStore({
   );
 
   const handleSubmit = useCallback(
-    // The store's one send entry (custody; it toasts a failure); a send that cannot be kept goes back in the draft below.
-    // The quote card's quote leads the prompt as its source block (messageQuoteText); the card clears once that send is handed over.
-    (value: string) => {
+    // The draft and quote stay in the composer until the outbox accepts the send.
+    (value: string, insert = false) => {
       const id = store.draftSubmissionId, quote = getSessionQuote(store);
-      return sendWhenReady(value, (text, annotations) => {
-        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations);
-        consumeSessionQuote(store, quote);
-        return sent;
-      });
+      return sendWhenReady(value, (text, annotations, onAccepted) =>
+        store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations, insert, () => {
+          onAccepted();
+          consumeSessionQuote(store, quote);
+        })
+      );
     },
     [store, sendWhenReady]
   );
-
-  const handleSubmitWhileWorking = handleSubmit;
 
   const handleStop = useCallback(() => {
     onScrollToBottom?.();
@@ -379,29 +379,19 @@ export const ComposerForStore = observer(function ComposerForStore({
     ? customModelFastSupported(customReading.value.find(({ id }) => id === runningCustomModel.connectionId), runningCustomModel.modelId, agents?.find((agent) => agent.id === providerId))
     : false;
 
-  // 排队提示的「立即发送」:这家能插话就插进在跑的那一轮,插不了才取消再发(#6574)。
+  // 这家能不能插话(#6574):插不了的,插入就先停当前这一轮,由宿主按同一份能力声明执行。
   const sendNowSteers = agentSteersActiveAcpTurn(providerCapabilities);
+  // 运行中:Enter 插入,Cmd/Ctrl+Enter 排队。
+  const handleSubmitWhileWorking = useCallback(
+    (value: string, chord: 'enter' | 'alternate') => handleSubmit(value, chord === 'enter'),
+    [handleSubmit]
+  );
   const queuedPrompts = useMemo(
     () => store.queuedPrompts.map((prompt) => ({ ...prompt, sendNowSteers })),
     [store.queuedPrompts, sendNowSteers]
   );
   const handleSendQueuedPromptNow = useCallback(
-    (id: string) => {
-      requestSendQueuedPromptNow({
-        cancelsTurn: store.affordances.canCancel && !sendNowSteers,
-        send: () => store.sendQueuedPromptNow(id, { steers: sendNowSteers }),
-      });
-    },
-    [store, sendNowSteers]
-  );
-  // 能插话时「⋯」里另有的「立即发送」:不插话,取消当前回复再发,同一个确认框。
-  const handleCancelAndSendQueuedPrompt = useCallback(
-    (id: string) => {
-      requestSendQueuedPromptNow({
-        cancelsTurn: store.affordances.canCancel,
-        send: () => store.sendQueuedPromptNow(id, { steers: false }),
-      });
-    },
+    (id: string) => store.sendQueuedPromptNow(id),
     [store]
   );
 
@@ -1137,8 +1127,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         onDeleteQueuedPrompt={(id) => store.deleteQueuedPrompt(id)}
         onReorderQueuedPrompts={(ids) => store.reorderQueuedPrompts(ids)}
         onSendQueuedPromptNow={handleSendQueuedPromptNow}
-        onCancelAndSendQueuedPrompt={handleCancelAndSendQueuedPrompt}
-        queueTrayKey={store.sessionId}
         getPromptHistory={() => store.promptHistory()}
         editorApiRef={editorApiRef}
         // 与新建任务那个 composer 同一套装配(@@@composer-model-assembly);

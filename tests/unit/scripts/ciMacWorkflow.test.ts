@@ -178,9 +178,11 @@ describe('PR macOS path classification', () => {
   it.each([
     ['apps/desktop/session-tooling/node-deps/package-lock.json', 'false'],
     ['apps/desktop/native/mac-helper/Sources/GuguMacHelper/main.swift', 'true'],
+    ['apps/desktop/native/mac-window-controls/window-controls.mm', 'true'],
     ['apps/desktop/native/projection-media/encoder.go', 'false'], ['apps/desktop/native/projection-media/node/host.mjs', 'false'],
     ['scripts/build/build-mac-native.mjs', 'true'],
-  ])('%s is a full run that requires Mac without adding Android (Swift helper compiled: %s)', (file, native) => {
+    ['scripts/build/build-mac-window-controls.mjs', 'true'],
+  ])('%s is a full run that requires Mac without adding Android (native helpers compiled: %s)', (file, native) => {
     expect(classify([file]))
       .toEqual({ build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'false', tests: 'true', full: 'true', db: 'true', contract: 'true', native })
   })
@@ -218,6 +220,9 @@ describe('PR macOS path classification', () => {
   it('preserves documentation skips and combines mixed file lists', () => {
     expect(classify(['README.md', 'docs/guide.txt', '.github/actions/README.md']))
       .toEqual({ ...noBuilds, tests: 'false', full: 'false', db: 'false', contract: 'false' })
+    // The App interface reference ships in the client: its tests run.
+    expect(classify(['docs/guides/apps/agents/see.md']))
+      .toEqual({ ...noBuilds, tests: 'true', full: 'false', db: 'false', contract: 'false' })
     expect(classify(['apps/desktop/src/App.tsx', 'apps/mobile/src/main.ts', '.github/README.md', 'apps/desktop/native/README.md']))
       .toEqual({ ...noBuilds, tests: 'true', full: 'false', db: 'false', contract: 'false' })
     expect(classify(['apps/desktop/src/App.tsx', 'apps/desktop/native/projection-media/flv.go', 'apps/mobile/src/main.ts']))

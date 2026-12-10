@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Ellipsis, Trash2 } from '@/lib/icons';
 import { Sheet } from '@/components/ui/Sheet';
+import { SheetPopup, useBackLayer } from '@/components/ui/sheetStack';
 import { ModalClose } from '@/components/ui/ModalClose';
 import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface';
 import { Button } from '@renderer/lib/ui/button';
@@ -63,12 +64,14 @@ export function MarketDetailConfirmations({ children }: { children: ReactNode })
   const { translate } = useSessionMessages();
   const { active, enqueue, finish } = useMarketDetailQueue<Confirmation>();
   const request = active?.value;
+  const cancel = () => finish(false);
+  useBackLayer(cancel, !!request);
   return (
     <ConfirmContext.Provider value={{ ask: enqueue, confirming: !!request }}>
       {children}
       {request && (
-        <Dialog open onOpenChange={(open) => { if (!open) finish(false); }}>
-          <DialogContent className="rounded-2xl bg-background sm:max-w-[480px]" data-testid="market-detail-confirmation">
+        <Dialog open onOpenChange={(open) => { if (!open) cancel(); }}>
+          <DialogContent finalFocus className="rounded-2xl bg-background sm:max-w-[480px]" data-testid="market-detail-confirmation">
             <DialogHeader className="pb-4">
               <DialogTitle className="text-base font-semibold">{request.title}</DialogTitle>
             </DialogHeader>
@@ -76,7 +79,7 @@ export function MarketDetailConfirmations({ children }: { children: ReactNode })
               {request.description}
             </DialogDescription>
             <DialogFooter>
-              <Button variant="outline" onClick={() => finish(false)}>{translate('common.cancel')}</Button>
+              <Button variant="outline" onClick={cancel}>{translate('common.cancel')}</Button>
               <Button variant={request.variant ?? 'default'} onClick={() => finish(true)} data-testid="market-detail-confirm">{request.confirmLabel}</Button>
             </DialogFooter>
           </DialogContent>
@@ -94,10 +97,16 @@ export function MarketDetailDialog({ onClose, titleId, finalFocus, fixed, childr
   children: ReactNode;
 }) {
   const opener = useRef(typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const parent = useContext(SheetPopup);
+  const returnFocus = () => {
+    const source = opener.current;
+    // When both sheets were opened together, the opener was on the page below the market, not in it.
+    return source?.isConnected && (!parent || parent.contains(source)) ? source : (parent ?? false);
+  };
   return (
     <Sheet onClose={onClose} titleId={titleId} testId="market-detail-dialog" dimNested
       desktopWidth={fixed?.width ?? "min(704px, 100%)"} desktopHeight={fixed?.height} desktopMaxHeight="calc(100dvh - 32px)"
-      finalFocus={finalFocus ?? (() => opener.current?.isConnected ? opener.current : false)}>
+      finalFocus={finalFocus ?? returnFocus}>
       <div className={`relative flex min-h-0 flex-col ${fixed ? "h-full" : ""}`}>
         <ModalClose floating onClose={onClose} />
         <ModalSurfaceProvider>

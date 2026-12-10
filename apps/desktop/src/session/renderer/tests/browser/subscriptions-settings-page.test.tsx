@@ -5,6 +5,7 @@ import { page, userEvent } from 'vitest/browser';
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 import { SessionSettingsContent } from '@renderer/features/settings/components/SettingsPage';
 import { CustomModelsGroup } from '@/components/settings/CustomModelsGroup';
+import { connectionDetails } from '@renderer/features/settings/subscriptions/subscription-queries';
 
 import { GuguSubscriptionRow } from '@renderer/features/settings/subscriptions/GuguSubscriptionRow';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
@@ -125,7 +126,7 @@ const control = vi.hoisted(() => ({
   antigravity: false,
   nativePayer: undefined as 'api-key' | 'custom-endpoint' | undefined,
   /** The CLI's own login is a subscription sign-in (a ChatGPT / Claude account, as `codex login` writes it). */
-  nativeSubscription: false,
+  nativeCredentialKind: undefined as 'api-key' | 'subscription' | undefined,
   /** Signed in with no account name and no plan reader (CodeBuddy, Kimi): the plan reading is a bare `unknown`. */
   bareLogin: false,
   signInFixture: false,
@@ -154,7 +155,8 @@ vi.mock('@renderer/lib/open-web-link', async importOriginal => ({
   openExternalLinkInBrowser: (url: string) => { control.externalOpens.push(url); },
 }));
 
-vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
+vi.mock('@renderer/lib/acp/auth-login-binding', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@renderer/lib/acp/auth-login-binding')>()),
   AcpAuthLoginBinding: {
     create: async (input: (typeof control.starts)[number]) => {
       control.starts.push(input);
@@ -214,7 +216,9 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
         if (draft.authenticated && !connectionsOf(providerId).some(connection => connection.id === draft.connection.id)) connectionsOf(providerId).push(draft.connection);
         return { success: true, data: { kind: draft.authenticated ? 'authenticated' : 'unauthenticated' } };
       }
-      return { success: true, data: signedOut(connectionId) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' || (connectionId === 'native' && control.nativeSubscription) ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } };
+      const credentialKind = connectionId === 'native' && control.nativeCredentialKind
+        ? control.nativeCredentialKind : providerId === 'antigravity' || providerId === 'codex' && connectionId === 'native' ? 'subscription' : undefined;
+      return { success: true, data: signedOut(connectionId) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(credentialKind ? { credentialKind } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } };
     },
     cancelLogin: async ({ connectionId }: { connectionId: string }) => {
       control.endedAttempts.push(connectionId);
@@ -281,7 +285,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
       if (control.bareLogin) return { success: true, data: { payer: 'unknown' } };
       return { success: true, data: signedOut(connectionId) ? { payer: 'not-signed-in' } : { payer: 'subscription', plan: providerId === 'antigravity' ? 'Google AI Pro' : 'Claude Max 20x' } };
     },
-    readSubscriptionUsage: async ({ connectionId, force }: { connectionId?: string; force?: boolean }) => {
+    readSubscriptionUsage: async ({ providerId, connectionId, force }: { providerId?: string; connectionId?: string; force?: boolean }) => {
       if (force && connectionId) control.forcedUsage.push(connectionId);
       const answer = connectionId ? control.usageAnswerByConnection[connectionId] : undefined;
       const reads = connectionId ? control.usageReads[connectionId] = (control.usageReads[connectionId] ?? 0) + 1 : 0;
@@ -295,6 +299,8 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
         kind: 'windows',
         onDemand: true,
         readAt: Date.now(),
+        // Antigravity figures name the account they belong to; the row shows them only under that account.
+        ...(providerId === 'antigravity' ? { account: 'me@example.test' } : {}),
         windows: connectionId && control.usageByConnection[connectionId] ? control.usageByConnection[connectionId] : [
           { windowMinutes: 300, usedPercent: 18, resetsAt: Date.now() + 3_600_000 },
           { windowMinutes: 10_080, group: 'Fable', usedPercent: 92 },
@@ -328,7 +334,7 @@ beforeEach(() => {
   control.forcedUsage = [];
   control.origin = undefined;
   control.nativePayer = undefined;
-  control.nativeSubscription = false;
+  control.nativeCredentialKind = undefined;
   control.detectedPlan = false;
   control.antigravity = false;
   control.selected = '';
@@ -981,7 +987,7 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
   control.codex = true;
   control.signedOut = expired;
   control.expired = expired;
-  control.nativeSubscription = true;
+  control.nativeCredentialKind = 'subscription';
   control.connectionsByProvider[provider] = [{ id: 'native', kind: 'native', name: '', current: true }];
   root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>);
 
@@ -1094,6 +1100,38 @@ it.each(['api-key', 'custom-endpoint'] as const)('omits native %s connections fr
   expect(host.querySelector('[data-subscription-model="claude:native"]')).toBeNull();
 });
 
+
+it.each([
+  { credentialKind: 'subscription', payer: 'custom-endpoint', current: false },
+  { credentialKind: 'subscription', payer: 'api-key', current: false },
+  { credentialKind: 'subscription', payer: undefined, current: true },
+  { credentialKind: 'api-key', payer: 'api-key', current: false },
+] as const)('Coding Plan separates the native Codex $credentialKind login from $payer billing', async ({ credentialKind, payer, current }) => {
+  await setLocalePreference('zh-CN');
+  control.codex = true;
+  control.nativeCredentialKind = credentialKind;
+  control.nativePayer = payer;
+  control.connectionsByProvider.codex = [{ id: 'native', kind: 'native', name: '', current: true }];
+  control.connectionsByProvider.claude = [{ id: 'claude-control', kind: 'account', name: 'Control plan', current: true }];
+  root.render(<ModelsFixture />);
+  const card = () => host.querySelector('[data-testid="settings-coding-plans"]');
+  await until('the Coding Plan group is ready', () => !!card()?.querySelector('[data-subscription-model="claude:claude-control"]'));
+  await connectionDetails.refresh(null, 'codex', 'native');
+  expect(connectionDetails.peekValue(null, 'codex', 'native')).toMatchObject({
+    status: { kind: 'authenticated', credentialKind }, plan: { payer: payer ?? 'subscription' },
+  });
+  const row = () => card()?.querySelector('[data-subscription-model="codex:native"]');
+  await untilStable('the account rows settle', () => row()?.textContent ?? null);
+  if (credentialKind === 'api-key') {
+    expect(row()).toBeNull();
+    return;
+  }
+  expect(row()).not.toBeNull();
+  expect(row()?.textContent).toContain('ChatGPT · 来自终端');
+  if (payer) expect(row()?.textContent).toContain('me@example.test');
+  expect(row()?.querySelector('[data-testid="model-current-native"]')?.textContent ?? null).toBe(current ? '使用中' : null);
+  expect(row()?.querySelector('[data-testid="model-switch-native"]')).toBeNull();
+});
 
 it('shows the detected subscription of another installed harness in Coding Plan', async () => {
   control.detectedPlan = true;

@@ -9,23 +9,28 @@ import { PhoneMessageMenu } from './PhoneMessageMenu'
 import { useMessageStarActions } from './useMessageStarActions'
 import type { StarMessage } from '@/lib/messages/messageStar'
 import { menuLayout } from '../../session/shared/menu-table'
+import { useAuth } from '@/store/auth'
+import { messageStickerAction, type MessageStickerSource } from './sticker-library/messageStickerAction'
 /**
  * The hover menu, bubble context menu and phone long-press menu share message actions and quick reactions.
  * 桌面:指针处(`x/y`)/ 工具条 ⋯ 的菜单(不给 x/y:画成 `DropdownMenu.Content`,放在 ⋯ 那颗 Trigger 的 Root 里)。
  * 手机长按(`lift`):同一份动作,换成「气泡浮起 + 旁边窄列表」那一层(PhoneMessageMenu)。
  */
-export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, star, x, y }: { x?: number; y?: number } & MessageActionTarget & MessageMenuCapabilities & {
+export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, stickerSource, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, star, x, y }: { x?: number; y?: number } & Omit<MessageActionTarget, 'onSaveSticker'> & MessageMenuCapabilities & {
   star?: StarMessage
+  stickerSource?: MessageStickerSource
   onReact: (emoji: string) => void
   onClose: () => void
   /** 手机长按:被按的气泡、手指按下的高度;open=false 时播收起动画。 */
   lift?: { open: boolean; bubble: RefObject<HTMLElement | null>; touchY: number; mine: boolean }
 }) {
   const { t } = useTranslation('messaging')
+  const { user } = useAuth()
+  const onSaveSticker = messageStickerAction(user?.id, stickerSource)
   const [expanded, setExpanded] = useState(false)
   const { showReactions } = messageMenuModel({ hasHoverBar })
   const { starred, onStar } = useMessageStarActions(star)
-  const items = messageActionItems({ isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, starred, onStar }, t)
+  const items = messageActionItems({ isRetracted, content, hasSelection, onReply, onQuoteSelection, onCommentSelection, onCopy, onSelectText, onCopyLink, onOpenLink, onOpenLinkSystem, onForward, onDownload, onSaveSticker, onDelete, onSelect, onOpenTopic, onQuoteToComposer, onOpenFile, onEditMessage, onForkSession, starred, onStar }, t)
   // The message table's layout, the same rule as every object menu (menu-table.ts @@@menu-order): the phone draws it flat.
   const { top, more } = menuLayout(items)
   if (lift) {
@@ -50,6 +55,6 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, isRetracted, 
       </div>
   )
   return x !== undefined && y !== undefined
-    ? <Menu x={x} y={y} minWidth={0} ariaLabel={t('message.actions.more')} onClose={onClose}>{body}</Menu>
+    ? <Menu x={x} y={y} ariaLabel={t('message.actions.more')} onClose={onClose}>{body}</Menu>
     : <DropdownMenu.Content aria-label={t('message.actions.more')}>{body}</DropdownMenu.Content>
 }

@@ -176,7 +176,7 @@ export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, bloc
         {translate('marketDetail.otherDevices')}
         <ChevronDown className={open ? 'rotate-180' : undefined} aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="start" menu className="w-[min(360px,calc(100vw-2rem))] p-0" data-testid="market-detail-device-picker">
+      <PopoverContent align="start" menu className="w-[360px] min-w-0 max-w-[min(360px,calc(100vw-2rem))] p-0" data-testid="market-detail-device-picker">
         <PopoverTitle className="sr-only">{translate('marketDetail.otherDevices')}</PopoverTitle>
         {searchable && (
           <div className="border-b border-border p-3">

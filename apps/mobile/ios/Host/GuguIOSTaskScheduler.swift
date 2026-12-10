@@ -235,7 +235,11 @@ final class GuguIOSTaskScheduler {
                 let queuedIds = record["queuedIds"] as? [String] ?? [], target = record["targetJobId"] as? String
                 try self.store.transaction { state in
                     var rows = state["inputs"] as? [String: [String: Any]] ?? [:]
-                    for id in queuedIds where rows[id]?["sessionId"] as? String == sessionId && rows[id]?["status"] as? String == "queued" { rows[id]?["status"] = "cancelled" }
+                    // The person's stop holds their own waiting words, queued for them to send now or delete (drain skips them);
+                    // a delivery (it has a route) is not theirs to send or delete and is cancelled.
+                    for id in queuedIds where rows[id]?["sessionId"] as? String == sessionId && rows[id]?["status"] as? String == "queued" {
+                        if rows[id]?["route"] == nil { rows[id]?["held"] = true } else { rows[id]?["status"] = "cancelled" }
+                    }
                     state["inputs"] = rows
                 }
                 // Reconciliation retains the original job, never a newly running
@@ -276,7 +280,8 @@ final class GuguIOSTaskScheduler {
                             } else { rows[id]?.removeValue(forKey: "queueEdit") }
                         } else if kind == "delete" { rows[id]?["status"] = "cancelled" }
                         else {
-                            guard action["steers"] as? Bool != true, rows[id]?["queueEdit"] == nil else { throw Self.failure("queue_update_failed", "Finish queued editing before sending now") }
+                            guard rows[id]?["queueEdit"] == nil else { throw Self.failure("queue_update_failed", "Finish queued editing before sending now") }
+                            rows[id]?.removeValue(forKey: "held")
                             ordered = [id] + ordered.filter { $0 != id }; interrupt = true
                             originalTarget = self.running?.sessionId == session ? self.running?.jobId : nil
                         }
@@ -363,7 +368,7 @@ final class GuguIOSTaskScheduler {
         do {
             try check()
             let rows = try store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
-            guard let input = rows.values.filter({ $0["status"] as? String == "queued" }).sorted(by: { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) }).first,
+            guard let input = rows.values.filter({ $0["status"] as? String == "queued" && $0["held"] as? Bool != true }).sorted(by: { ($0["sequence"] as? Int ?? 0) < ($1["sequence"] as? Int ?? 0) }).first,
                   let id = input["id"] as? String, let agentId = input["agentId"] as? String, let prompt = input["prompt"] as? String,
                   let agent = try store.record("agents", id: agentId), input["contextEpoch"] as? String == agent["contextEpoch"] as? String else { return }
             let host = try self.host(agent), context = GuguHostContext(ownerId: binding.ownerId, installationId: binding.installationId, agentUserId: agentId,

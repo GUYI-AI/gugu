@@ -1,5 +1,5 @@
 /**
- * @@@onto-rail — the controls the sidebar keeps on its rail (the fold button, the 「+」, the bell) ride a fold from its first
+ * @@@onto-rail — the controls the sidebar keeps on its rail (the bell) ride a fold from its first
  * frame to its last, either way: in every frame each is one element, fully opaque and inside the list's drawn edge, moving
  * one way toward where it lands, and the landing (where the rows take the other layout) moves none of them.
  */
@@ -7,8 +7,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
-import { WorkspaceLayoutContextProvider, useSidebarProgressFollow, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
-import { followBelowRailRow, SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from '@renderer/features/sidebar/sidebar-one-list-chrome';
+import { SIDEBAR_MIN_WIDTH_PX, SIDEBAR_RAIL_PX, WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
+import { SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from '@renderer/features/sidebar/sidebar-one-list-chrome';
+import { SidebarConversationFilters } from '@renderer/features/sidebar/sidebar-conversation-filters';
+import { useSidebarFilters } from '@/lib/sidebarChatsBridge';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import '@/styles/tokens.css';
@@ -22,19 +24,23 @@ vi.mock('@renderer/features/settings/use-app-settings-key', () => ({ useAppSetti
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: () => {} }), useWorkspaceSlots: () => ({ pageView: 'home' }), isCurrentView: () => false }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { history: { canGoBack: false } } }));
 vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: () => {} }));
-vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => <div style={{ height: 32, borderRadius: 10, background: 'var(--hover)' }}>Search ⇧⌘F</div> }));
+vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => <button type="button" style={{ flexShrink: 0, width: 34, height: 34 }}>Search</button> }));
 
 let harness: ReturnType<typeof createReactHarness>;
 beforeEach(async () => { await page.viewport(1200, 800); localStorage.removeItem('gugu.taskpage.sidebarWidth'); });
 afterEach(() => { harness?.cleanup(); sidebarFolds.clear(); });
 
+function TestToggle() {
+  const { toggleLeft } = useWorkspaceLayoutContext();
+  return <button data-testid="test-toggle-sidebar" onClick={toggleLeft}>Toggle sidebar</button>;
+}
+
 function Column() {
   const { isLeftOpen } = useWorkspaceLayoutContext();
-  const belowRef = useSidebarProgressFollow<HTMLDivElement>(followBelowRailRow);
   return (
     <div data-region="left-sidebar" className="relative flex h-full flex-col">
       <SidebarOneListHead />
-      <div ref={belowRef} className="flex min-h-0 flex-1 flex-col"><SidebarOneListTop collapsed={!isLeftOpen} onCreateAgent={() => {}} /></div>
+      <div className="flex min-h-0 flex-1 flex-col"><SidebarOneListTop collapsed={!isLeftOpen} onCreateAgent={() => {}} /></div>
       <SidebarOneListFoot />
     </div>
   );
@@ -49,7 +55,7 @@ function fillShellSlots(root: HTMLElement) {
   me.innerHTML = '<div data-fake-me="" style="height:44px;width:44px"></div>';
 }
 
-const CONTROLS = { fold: '[data-testid="sidebar-fold"]', plus: '[data-testid="sidebar-create-menu"]', bell: '[data-testid="notification-toggle"]' } as const;
+const CONTROLS = { plus: '[data-testid="sidebar-create-menu"]', bell: '[data-testid="notification-toggle"]' } as const;
 type Name = keyof typeof CONTROLS;
 interface Sample { x: number; y: number; opacity: number; inside: boolean; node: number }
 
@@ -90,7 +96,7 @@ async function foldFrames(shell: HTMLElement) {
   drawn.observe(shell.querySelector<HTMLElement>('[data-panel-slot]')!);
   await new Promise(requestAnimationFrame);
   frames.length = 0;
-  await userEvent.click(shell.querySelector<HTMLElement>(CONTROLS.fold)!);
+  await userEvent.click(shell.querySelector<HTMLElement>('[data-testid="test-toggle-sidebar"]')!);
   let still = 0, last = before.edge;
   while (still < 10) {
     await new Promise(requestAnimationFrame);
@@ -104,12 +110,12 @@ async function foldFrames(shell: HTMLElement) {
   return { before, frames };
 }
 
-it('the fold button, the 「+」 and the bell ride a fold from the first frame, either way, and land without a jump', async () => {
+it('the plus and bell ride a fold from the first frame, either way, and land without a jump', async () => {
   harness = createReactHarness();
   await harness.render(
     <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
       <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
-        <WorkspaceLayout leftSidebar={<Column />} mainContent={<WorkspaceContentLayout titlebarSlot={null} mainPanel={<p>page</p>} />} />
+        <WorkspaceLayout leftSidebar={<Column />} mainContent={<WorkspaceContentLayout titlebarSlot={null} mainPanel={<TestToggle />} />} />
       </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
     </div>
   );
@@ -133,4 +139,69 @@ it('the fold button, the 「+」 and the bell ride a fold from the first frame, 
       expect(frames.findIndex((frame) => Math.abs(frame.controls[name]!.x - before.controls[name]!.x) > 0.5), `${direction} ${name}: moves in the first frames`).toBeLessThan(3);
     }
   }
+});
+
+function FilterProbe() {
+  const filters = useSidebarFilters();
+  return <output data-testid="sidebar-filter-state">{JSON.stringify(filters)}</output>;
+}
+
+it('opens the Messages menu and restores its default label when all filters are cleared', async () => {
+  harness = createReactHarness();
+  await harness.render(<SessionLocalizationProvider><SidebarConversationFilters /><FilterProbe /></SessionLocalizationProvider>);
+  const state = () => JSON.parse(page.getByTestId('sidebar-filter-state').element().textContent!);
+  const messages = page.getByRole('button', { name: /^(Messages|消息)$/ });
+  const trigger = page.getByRole('button', { name: /^(Conversation filters|会话筛选)$/ });
+  const option = (name: RegExp) => page.getByRole('menuitemcheckbox', { name });
+  const remove = (name: string) => page.getByRole('button', { name: new RegExp(`(?:Remove|取消).*(?:${name})`) });
+  expect(state()).toEqual([]);
+  expect(page.getByRole('button').elements()).toHaveLength(1);
+  await messages.getByText(/^(Messages|消息)$/).hover();
+  await option(/@Me|@我/).click();
+  await expect.element(messages).not.toBeInTheDocument();
+  await expect.element(trigger).toBeVisible();
+  await expect.element(remove('@Me|@我')).toBeVisible();
+  await option(/Unread|未读/).click();
+  await expect.element(remove('Unread|未读')).toBeVisible();
+  await option(/Groups|群聊/).click();
+  await option(/Agents|智能体/).click();
+  expect(state()).toEqual(['mentions', 'unread', 'group', 'agent']);
+  await userEvent.keyboard('{Escape}');
+  await remove('Groups|群聊').click();
+  await remove('Agents|智能体').click();
+  await remove('Unread|未读').click();
+  await remove('@Me|@我').click();
+  expect(state()).toEqual([]);
+  expect(page.getByRole('button').elements()).toHaveLength(1);
+  await expect.element(messages).toBeVisible();
+  await messages.getByText(/^(Messages|消息)$/).click();
+  await expect.element(option(/Unread|未读/)).toBeVisible();
+});
+
+it('never paints the filter chips while their row is shorter than its intrinsic height', async () => {
+  harness = createReactHarness();
+  let layout!: ReturnType<typeof useWorkspaceLayoutContext>;
+  function Probe() {
+    layout = useWorkspaceLayoutContext();
+    return null;
+  }
+  await harness.render(
+    <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
+      <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
+        <WorkspaceLayout leftSidebar={<SidebarConversationFilters />} mainContent={<Probe />} />
+      </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
+    </div>
+  );
+  const filters = harness.container.querySelector<HTMLElement>('[data-sidebar-filters]')!;
+  const controls = filters.firstElementChild!.firstElementChild!;
+  const clippedWhileVisible: number[] = [];
+  const frames = [0, 0.001, 0.499, 0.5, 0.501, ...Array.from({ length: 101 }, (_, index) => index / 100), 0.999, 1].sort((a, b) => a - b);
+  for (const progress of [...frames, ...frames.toReversed()]) {
+    layout.dragLeftEdge(SIDEBAR_RAIL_PX + progress * (SIDEBAR_MIN_WIDTH_PX - SIDEBAR_RAIL_PX), SIDEBAR_MIN_WIDTH_PX);
+    const rowHeight = filters.getBoundingClientRect().height;
+    const fullHeight = controls.getBoundingClientRect().height;
+    const opacity = Number(getComputedStyle(filters).opacity);
+    if (rowHeight < fullHeight - 0.1 && opacity > 0) clippedWhileVisible.push(progress);
+  }
+  expect(clippedWhileVisible).toEqual([]);
 });

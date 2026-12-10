@@ -349,7 +349,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
     const current = index === (history?.index ?? 0)
     const value = current ? item : page.state as PanelItem
     return page.kind === 'chat-panel' && value.kind && (!current || (!offerUnknown && !offerFolds))
-      ? [{ tabId, item: value, pageKey: `${tabId}:${index}`, current }] : []
+      ? [{ item: value, index, current }] : []
   })
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col" data-testid="group-app-slot" data-app-kind={kind} data-chat-tab={tabId}>
@@ -434,16 +434,16 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
             {/* What 「返回」 reaches stays as it was, hidden (G2) — a frame, unlike a desktop page, is not kept elsewhere. */}
             {frames.map((entry) => (
               <PhoneAppFrame
-                key={entry.pageKey}
+                key={groupPageSlot(chatId, tabId, entry.index)}
                 chatId={chatId}
                 kind={entry.item.kind!}
                 itemId={entry.item.itemId}
                 hidden={!entry.current}
-                viewState={history?.pages[Number(entry.pageKey.split(':').at(-1))]?.viewState}
+                viewState={history?.pages[entry.index]?.viewState}
                 navigation={entry.current ? navigation : { canBack: false, canForward: false }}
                 onNavigate={(delta) => entry.current && pane ? pane.go(tabId, delta) : Promise.resolve(false)}
                 onOpenWith={(detail) => onOpenWith(detail, tabId)}
-                tabId={groupPageSlot(chatId, entry.pageKey)}
+                tabId={groupPageSlot(chatId, tabId, entry.index)}
                 commandRef={entry.current ? frameCommand : undefined}
                 testId="group-app-frame"
                 missingTestId="group-app-slot-missing"

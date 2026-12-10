@@ -279,7 +279,7 @@ export interface ComposerAgentOption {
   badge?: string;
   /**
    * 这一行的动作(目前只有「安装」)。有 action 的行点下去走 `onAgentAction`,**不**变成当前
-   * 选中的 agent,弹层也不关 —— 没装的 agent 从前是个死行(点了什么都不发生,或者选中后在
+   * 选中的 agent —— 没装的 agent 从前是个死行(点了什么都不发生,或者选中后在
    * 会话启动时才炸),owner 要的是「点它带我去装」。
    */
   action?: {

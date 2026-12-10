@@ -403,7 +403,7 @@ export class AgentPluginHost {
     if (!ctx.success) return ctx;
     const plan = planFromAuth(await behavior.readPlan(ctx.data, signIn), signIn, false);
     if (plan.payer === 'not-signed-in') return ok({ kind: 'unavailable', reason: 'not-signed-in', readAt: Date.now() });
-    return ok(await behavior.readUsage(ctx.data, plan));
+    return ok(await behavior.readUsage(ctx.data, plan, signIn));
   }
 
   private subscriptionBehavior(providerId: string) {

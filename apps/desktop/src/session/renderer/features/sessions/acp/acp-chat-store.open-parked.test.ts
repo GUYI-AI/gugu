@@ -87,7 +87,7 @@ const life = vi.hoisted(() => ({
   viewed: new Set<string>(),
 }));
 type Failure = { at: string; message: string; cause: { name: string; message: string; data?: string } };
-type PendingRow = { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary'; sentAt?: number; discardable?: boolean; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown'; failure: string | null };
+type PendingRow = { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary'; sentAt?: number; discardable?: boolean; held?: true; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown'; failure: string | null };
 vi.mock('../stores/session-life-views', async () => {
   const { observable, runInAction } = await import('mobx');
   type View = { kind: string; hold: string | null; version: number; failure: Failure | null; resumes: boolean; pending: { items: PendingRow[]; count: number } };
@@ -713,7 +713,9 @@ describe('#980 打开一条没在跑的会话', () => {
     const parse = store.chatState.parseCaches;
     const blocks = parse.parseBlocks('s0-m', 'a **parsed** reply');
     expect(parse.parseBlocks('s0-m', 'a **parsed** reply'), 'kept while the transcript is').toBe(blocks);
+    store.chatState.scroll.set({ kind: 'anchor', itemId: 'former-running-turn:process:head', edge: 'top', offset: 0 });
     store.releaseTranscript();
+    expect(store.chatState.scroll.get()).toEqual({ kind: 'tail' });
     expect(committedIds(store)).toEqual([]);
     expect(parse.parseBlocks('s0-m', 'a **parsed** reply'), 'parsed again: the old blocks were let go').not.toBe(blocks);
     store.dispose();
@@ -856,7 +858,7 @@ describe('#980 打开一条没在跑的会话', () => {
 
     runInAction(() => store.submitPrompt('接着上次的来'));
 
-    expect(custody).toHaveBeenCalledWith(store, '接着上次的来', [], []);
+    expect(custody).toHaveBeenCalledWith(store, '接着上次的来', [], [], false, undefined);
     expect(life.start).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
     expect(host.storedReads).toBe(readsBefore);
@@ -1140,7 +1142,7 @@ describe('the first message keeps one place while its session starts', () => {
     await vi.waitFor(() => expect(store.affordances.isWorking).toBe(true));
     expect(store.affordances.canCancel).toBe(true);
 
-    life.pend(store.sessionId, 'dormant', [row('queued')], 'user-stop');
+    life.pend(store.sessionId, 'dormant', [{ ...row('queued'), held: true }], 'user-stop');
     await vi.waitFor(() => expect(queued(store)).toEqual([{ id: 'm-first', text: '说一句你好', locked: false }]));
     expect(drawnNext(store), 'not in the conversation: it waits').toBeNull();
     expect(store.affordances.isWorking).toBe(false);
@@ -1156,7 +1158,7 @@ describe('the first message keeps one place while its session starts', () => {
     create.mockImplementation(async () => liveSession());
     // A session the page itself starts on open (a persistent fork not yet forked): its stop still holds.
     const { store } = storeFor({ providerId: 'claude', forkFromProviderSessionId: 'prov-parent' });
-    life.pend(store.sessionId, 'dormant', [row('queued')], 'user-stop');
+    life.pend(store.sessionId, 'dormant', [{ ...row('queued'), held: true }], 'user-stop');
     store.bootstrap();
     await vi.waitFor(() => expect(queued(store).map(prompt => prompt.id)).toEqual(['m-first']));
     noStoppedTurn(store);

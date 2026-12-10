@@ -273,7 +273,7 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody.mock.calls[0]![0]).toBe(store);
     expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B',
       [{ ref: { type: 'attachment', id: 'image-1', name: 'photo.png', mimeType: 'image/png' } }],
-      annotations]);
+      annotations, false, undefined]);
     expect(session.revertSession.mock.invocationCallOrder[0]).toBeLessThan(custody.mock.invocationCallOrder[0]!);
     expect(committedIds(store)).toEqual(['s0']);
     expect(store.messageEdit).toBeNull();
@@ -290,7 +290,7 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody).not.toHaveBeenCalled();
     await store.sendMessageEdit('m1');
     expect(custody).toHaveBeenCalledTimes(1);
-    expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B', [], []]);
+    expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B', [], [], false, undefined]);
   });
 
   it('发送时重新检查忙态与空文本,双击发送只回退一次', async () => {

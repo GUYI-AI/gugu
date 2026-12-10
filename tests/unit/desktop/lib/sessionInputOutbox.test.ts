@@ -31,6 +31,30 @@ afterEach(() => { installed?.dispose(); installed = undefined; vi.useRealTimers(
 const rows = () => state().rows
 
 describe('native session input persistence', () => {
+  it('hands off the draft after persistence and before readers can see the pending input', async () => {
+    const storage = memoryOutboxStorage()
+    vi.spyOn(storage, 'write').mockRejectedValueOnce(new Error('Disk write failed'))
+    install({ storage, send: () => new Promise<void>(() => {}) })
+    const target = { deviceId: null, sessionId: 'agent', text: 'my draft', queued: true }
+    const accepted = vi.fn(() => ({ persisted: storage.rows.size, visible: rows().length }))
+    const handoffsAtPublication: number[] = []
+    const visible = () => { if (rows().length) handoffsAtPublication.push(accepted.mock.calls.length) }
+    state().listeners.add(visible)
+    try {
+      await expect(enqueueSessionInput(target, accepted)).rejects.toThrow('Disk write failed')
+      expect(accepted).not.toHaveBeenCalled()
+      expect(rows()).toEqual([])
+
+      await enqueueSessionInput(target, accepted)
+      expect(accepted).toHaveReturnedWith({ persisted: 1, visible: 0 })
+      expect(rows()).toMatchObject([{ text: target.text, queued: true }])
+      expect(handoffsAtPublication.length).toBeGreaterThan(0)
+      expect(handoffsAtPublication).not.toContain(0)
+    } finally {
+      state().listeners.delete(visible)
+    }
+  })
+
   it('honors an explicit custody acceptance even when a later operation reports an error', async () => {
     let attempts = 0
     install({ send: async () => { attempts++; throw new SessionInputAdmissionError('accepted, but notification failed', 'accepted', 'same-code') } })

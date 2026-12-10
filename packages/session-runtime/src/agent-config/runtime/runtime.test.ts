@@ -1218,6 +1218,34 @@ it('a failed refresh preserves the last successful figures and timestamp without
   await runtime.dispose();
 });
 
+it('a reading that refuses its figures replaces the last ones instead of keeping them as stale', async () => {
+  const usage = vi.fn(async (): Promise<SubscriptionUsageReading> => ({ kind: 'windows', readAt: 123, windows: [{ usedPercent: 42, windowMinutes: 300 }] }));
+  const { runtime } = makeRuntime({ subscriptionUsage: usage, usageRefresh: 'on-open' });
+  await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false);
+  const later = pastUsageReuseWindow();
+  usage.mockResolvedValue({ kind: 'unavailable', reason: 'error', readAt: 456, message: 'no account', replacesPrevious: true });
+  const read = await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false);
+  expect(read).toMatchObject({ data: { kind: 'unavailable', reason: 'error', readAt: 456, message: 'no account' } });
+  expect(read).not.toHaveProperty('data.windows');
+  later.mockRestore();
+  await runtime.dispose();
+});
+
+it('a usage reading that names the account makes the next sign-in read probe again', async () => {
+  const status = vi.fn(async (): Promise<AgentAuthStatus> => ({ kind: 'authenticated', credentialKind: 'subscription' }));
+  const usage = vi.fn(async (): Promise<SubscriptionUsageReading> => ({ kind: 'windows', readAt: 123, account: 'user@example.com', windows: [{ usedPercent: 42, windowMinutes: 300 }] }));
+  const { runtime } = makeRuntime({ authCheckStatus: status, subscriptionUsage: usage, usageRefresh: 'on-open' });
+  await runtime.refreshAuthStatus('claude', SELECTED_CLI);
+  const probes = status.mock.calls.length;
+  await runtime.refreshAuthStatus('claude', SELECTED_CLI);
+  expect(status.mock.calls.length).toBe(probes);
+  await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false);
+  const afterUsage = status.mock.calls.length;
+  await runtime.refreshAuthStatus('claude', SELECTED_CLI);
+  expect(status.mock.calls.length).toBe(afterUsage + 1);
+  await runtime.dispose();
+});
+
 it('a failed host refresh also preserves successful quota in its original connection only', async () => {
   const usage = vi.fn(async (): Promise<SubscriptionUsageReading> => ({ kind: 'windows', readAt: 123, windows: [{ usedPercent: 42, windowMinutes: 300 }] }));
   const { runtime } = makeRuntime({ subscriptionUsage: usage, usageRefresh: 'on-open' });

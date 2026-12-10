@@ -1131,6 +1131,7 @@ export class AcpChatStore {
       return;
     }
     this._transcriptReleased = true;
+    this.chatState.scroll.set({ kind: 'tail' });
     this.chatState.session.setPendingMessages([]);
     this._resetHistoryState();
     this._history?.close();
@@ -1289,14 +1290,14 @@ export class AcpChatStore {
 
   /**
    * Both sends take the one custody path (sender outbox → host session_pending), persisted session or side chat;
-   * the host decides whether the input runs now or queues.
+   * the host decides whether the input runs now or queues. `insert`: sent while the agent works to go now, not wait.
    */
-  async submitPrompt(text: string, attachments: AcpPromptAttachment[] = [], submissionId: string = crypto.randomUUID(), annotations: TurnAnnotation[] = []): Promise<void> {
+  async submitPrompt(text: string, attachments: AcpPromptAttachment[] = [], submissionId: string = crypto.randomUUID(), annotations: TurnAnnotation[] = [], insert = false, onAccepted?: () => void): Promise<void> {
     const failure = messageFailureNotice(['acp', machineRegistry.machineOf(this.runtimeSessionId) ?? 'local', this.runtimeSessionId, submissionId]);
     const attempt = failure.begin();
     try {
       if (this.reverting || this.messageEdit) throw new Error('A message is being edited; send or cancel the edit first');
-      await sendThroughCustody(this, text, attachments, annotations);
+      await sendThroughCustody(this, text, attachments, annotations, insert, onAccepted);
       attempt.succeeded();
     } catch (error) {
       // The one toast of a failed send; the caller keeps its words.
@@ -1384,8 +1385,8 @@ export class AcpChatStore {
 
   reorderQueuedPrompts(ids: string[]): void { queue.reorderQueuedPrompts(this, ids); }
 
-  /** `steers`:这家能插话(#6574)⇒ 交给运行时插进当前回合;否则挪到队首,在跑就取消当前回合。 */
-  sendQueuedPromptNow(id: string, opts: { steers: boolean }): void { queue.sendQueuedPromptNow(this, id, opts); }
+  /** 立即发送:能插话的家插进当前回合,否则先停当前回合(宿主判定)。 */
+  sendQueuedPromptNow(id: string): void { queue.sendQueuedPromptNow(this, id); }
 
   exportTranscript(kind: 'parsed' | 'raw'): void {
     void this._exportTranscript(kind);
@@ -2207,8 +2208,7 @@ export class AcpChatStore {
 
   /**
    * Reads the timeline and draws it. A reader who had scrolled up (`chatState.scroll` holds their row) comes back to
-   * that row (@@@anchor-page): the pages down to it are read before the first draw, so the view never shows the end of
-   * the newest page and jumps later. A row no longer in the record leaves the reader at the end.
+   * that row when it is in the bounded opening window. A missing or more distant anchor opens at the tail.
    */
   private async _openHistory(generation: number): Promise<void> {
     const history = this._history!;
@@ -2216,14 +2216,15 @@ export class AcpChatStore {
     await history.open();
     const mode = this.chatState.scroll.get();
     if (mode.kind === 'anchor') {
-      const holds = () => history.state.turns.some(turn => turn.items.some(item => mode.itemId === item.id || mode.itemId.startsWith(`${item.id}:`)));
-      while (!holds() && !this._disposed && generation === this._historyGeneration) {
-        if (!history.hasOlder) {
-          this.chatState.scroll.set({ kind: 'tail' });
-          break;
-        }
-        await history.older();
+      const holds = (turns: readonly TranscriptTurn[]) => turns.some(turn => turn.items.some(item => mode.itemId === item.id || mode.itemId.startsWith(`${item.id}:`)));
+      const current = () => !this._disposed && generation === this._historyGeneration && this.chatState.scroll.get() === mode;
+      let found = holds(history.state.turns);
+      for (let pages = 0; !found && pages < 3 && current() && history.hasOlder; pages++) {
+        const page = await history.older();
+        found = holds(page);
+        if (!page.length) break;
       }
+      if (!found && current() && !holds(history.state.turns)) this.chatState.scroll.set({ kind: 'tail' });
     }
     if (this._disposed || generation !== this._historyGeneration) return;
     this._historyDrawn = true;

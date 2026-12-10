@@ -15,6 +15,7 @@ import { TRANSCRIBE_AUDIO_TOOL, type SessionAudioTranscription } from './mcp/gug
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { makeIdentityClient } from './supabase'
+import { loadSessionpageCanonicalAgentIdentities } from './sessionpage/sessionpage-agent-identity'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
@@ -196,6 +197,7 @@ export type GuguMcpContext = GuguMcpContextBase & (
       agentId: string
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
+      canReadOwnedStickerLibrary?: (signal?: AbortSignal) => Promise<boolean>
       transcribeAudio?: BoundAudioTranscription
       generateVideo?: BoundVideoGeneration
       generateImage?: BoundImageGeneration
@@ -497,6 +499,16 @@ export async function buildSocialBridge(
         },
       } } : {}),
       getAccessToken: async (signal?: AbortSignal) => (await getBoundAuth(signal)).accessToken,
+      canReadOwnedStickerLibrary: async (signal?: AbortSignal) => {
+        const auth = await getBoundAuth(signal)
+        const identities = await loadSessionpageCanonicalAgentIdentities(auth, [agentUserId]).catch(() => {
+          signal?.throwIfAborted()
+          throw new Error('The current Agent’s sticker authorization could not be verified')
+        })
+        await getBoundAuth(signal)
+        // Canonical reads retain archived session cards; the sticker tool must not admit them.
+        return identities.some(identity => identity.id === agentUserId && identity.session_archived_at == null)
+      },
       ...(deps.resolveFile ? { resolveFile: (ref: FileRef, actorId: string, options?: Pick<FileContext, 'progress' | 'signal'>) => deps.resolveFile!(ref, { accountId: expectedOwnerUserId, actorId }, options) } : {}),
       ...(deps.publishFile ? { publishFile: async (...args: Parameters<ProjectFilePublish>) => {
         await getBoundAuth()

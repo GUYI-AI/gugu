@@ -110,6 +110,8 @@ export type ChatMessage = {
   at?: number;
   /** Parsed Gugu delivery metadata; populated by the message unit, never by ordinary transcript producers. */
   guguDelivery?: DeliveryReading;
+  /** Resolved when a consumer draws, measures or searches this delivery row. */
+  readDeliveryContent?: () => Pick<ChatMessage, 'text' | 'attachments' | 'guguDelivery'> | undefined;
   /** Native input provenance survives presentation normalization, including non-owner steers. */
   _meta?: import('@gugu/session-core/acp/client').TranscriptMessage['_meta'];
   /**
@@ -617,7 +619,7 @@ export type ToolRunItem = {
   kind: 'tool-run';
   id: string;
   turnId: string;
-  /** 已经成句的摘要。由 flatten 用宿主的 translator 拼好，行里只画。 */
+  /** The localized summary, resolved when the row is displayed, measured or searched. */
   label: string;
   /** 折进去的行数。 */
   stepCount: number;

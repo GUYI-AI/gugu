@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { Copy, Plus } from '@/lib/icons'
@@ -45,10 +45,11 @@ const createTargetsLabelStyle: CSSProperties = { ...settingsRowTitleStyle, margi
 
 const when = (iso: string | null) => (iso ? formatCalendarDay(iso, { withTime: true }) : null)
 
-export function GroupWebhookList({ webhooks, destination, head, bodyStyle, onOpen }: {
+export function GroupWebhookList({ scrollRef, webhooks, destination, head, bodyStyle, onOpen }: {
   webhooks: GroupWebhooksState
   destination: Destination
   head: Head
+  scrollRef?: Ref<HTMLDivElement>
   bodyStyle: CSSProperties
   onOpen: (webhookId: string) => void
 }) {
@@ -61,7 +62,7 @@ export function GroupWebhookList({ webhooks, destination, head, bodyStyle, onOpe
   return (
     <>
       {head(t('group.webhooks.title'))}
-      <div style={bodyStyle} data-testid="group-webhook-list">
+      <div ref={scrollRef} style={bodyStyle} data-testid="group-webhook-list">
         <p style={introStyle}>{'agentName' in destination ? t('group.webhooks.dmIntro') : t('group.webhooks.intro')}</p>
         {hooks === null ? null : hooks.length === 0 ? (
           <div style={emptyStyle}>

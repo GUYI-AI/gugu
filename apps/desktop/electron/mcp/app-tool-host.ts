@@ -247,6 +247,8 @@ async function shareInstalledApp(
   run: RunAppTool,
   share: ReturnType<typeof createCardSharer>,
 ) {
+  // A market App with no data file to prepare: its card goes into the chat before the install waits on the person.
+  if (market !== undefined && (action as { data?: InstallData }).data === undefined) return requestMarketAppInChat(action, market, run, share)
   const installed = await run(action) as InstallAnswer
   if (installed.installed !== true) return installed
   // 主人 10-05「私聊也是得有面板的」: private chats use the same data-file and card sequence.
@@ -278,6 +280,31 @@ async function shareInstalledApp(
     return pack()
   })
   return installedCardAnswer(current, prepared, lead, card)
+}
+
+/**
+ * `app_install { market, chat_id }`: the card first, then the install. An install that waits on the person (an approval
+ * in the agent's session, gone after its deadline) used to put nothing in the chat until it was answered, so a request
+ * nobody saw in time left no trace; now the App's card is there for the owner and the others, whatever the answer.
+ * The card is the market's own version, packed before anything is installed (`pack_market`); a failed fetch fails the
+ * call with nothing sent and nothing installed.
+ */
+async function requestMarketAppInChat(action: unknown, market: unknown, run: RunAppTool, share: ReturnType<typeof createCardSharer>) {
+  // The market owns its versions: a card of this version with other contents is left as it is (no repack callback).
+  const card = await share(await run({ action: 'pack_market', market }) as Packed, null)
+  const installed = await run(action) as InstallAnswer
+  if (installed.installed === true) {
+    const lead = installed.window === 'not-confirmed' ? `${INSTALLED_NOT_SHOWN_NOTE} ` : ''
+    return installedCardAnswer(installed, null, lead, card)
+  }
+  // Not installed (declined, unanswered, withdrawn): said as main said it, with where the card is.
+  if (card.message_id === undefined) return { ...installed, ...(card.note ? { next: card.note } : {}) }
+  return {
+    ...installed,
+    message_id: card.message_id,
+    next: 'Not installed on your owner\'s computer. Its card is in the chat (message_id): your owner can still install it from the card, '
+      + 'and so can the others there, each on their own computer. Do not send the card again.',
+  }
 }
 
 function installedCardAnswer(

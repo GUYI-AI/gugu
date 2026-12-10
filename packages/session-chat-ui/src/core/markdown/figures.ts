@@ -18,8 +18,9 @@ import {
   htmlRenderSurface,
   HTML_RENDER_NEAR_MARGIN,
   keepHtmlRenderPage,
-  readHtmlRenderContentHeight,
+  readHtmlRenderContentSize,
   readHtmlRenderLinkRequest,
+  readHtmlRenderControl,
 } from '@session-chat/core/html-render/page';
 import { subscribeHostTheme, svgFigure, svgPalette } from '@session-chat/core/svg/figure';
 
@@ -28,6 +29,7 @@ export type FigureHost = {
     diagram: string;
     diagramFailed: string;
     viewDiagram: string;
+    viewSvg?: string;
     page: string;
     expandPage: string;
     closePage: string;
@@ -39,12 +41,16 @@ export type FigureHost = {
   /** Null: the source is no diagram. */
   renderMermaid(source: string, signal?: AbortSignal): Promise<string | null>;
   /** The height a page last reported, so a box opens at it before its page loads. */
-  pageHeight(source: string): number | undefined;
-  setPageHeight(source: string, height: number): void;
+  pageHeight(source: string, width: number): number | undefined;
+  setPageHeight(source: string, width: number, height: number): void;
   /** A link clicked inside a page. */
   openLink(url: string): void;
+  /** A retained transcript can leave the screen without unmounting its rows. */
+  watchShown?(changed: (shown: boolean) => void): () => void;
   /** Opens a drawn diagram large (`drawn`: its `<svg>` on the page); without it a diagram is not a button. */
   viewMermaid?(chart: string, drawn: HTMLElement | null): void;
+  /** Opens the already themed SVG as an image, never as live SVG markup. */
+  viewSvg?(svg: string, drawn: HTMLImageElement): void;
 };
 
 const MAXIMIZE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>';
@@ -78,7 +84,7 @@ function sizePage(box: HTMLElement, height: number): void {
  * Every box at the size it will keep: a figure is its image, sized by its viewBox and coloured for the theme as it is
  * now (one that cannot be drawn shows its source), a page's box is as tall as its page last reported.
  */
-export function layFigures(root: HTMLElement, pageHeight: (source: string) => number | undefined, svgFailed?: FigureHost['labels']['svgFailed']): void {
+export function layFigures(root: HTMLElement, pageHeight: (source: string, box: HTMLElement) => number | undefined, svgFailed?: FigureHost['labels']['svgFailed']): void {
   for (const box of boxes(root, 'svg')) {
     const figure = svgFigure(sourceOf(box), svgPalette(document.documentElement));
     if (figure.ok) {
@@ -97,7 +103,7 @@ export function layFigures(root: HTMLElement, pageHeight: (source: string) => nu
       show(box, note);
     }
   }
-  for (const box of boxes(root, 'html-render')) sizePage(box, htmlRenderOpeningHeight(pageHeight(sourceOf(box)), declaredOf(box)));
+  for (const box of boxes(root, 'html-render')) sizePage(box, htmlRenderOpeningHeight(pageHeight(sourceOf(box), box), declaredOf(box)));
 }
 
 function drawMermaid(box: HTMLElement, host: FigureHost): () => void {
@@ -125,33 +131,48 @@ function drawMermaid(box: HTMLElement, host: FigureHost): () => void {
     idle = setTimeout(() => void host.renderMermaid(chart, abort.signal).then((svg) => abort.signal.aborted || draw(svg)), 0);
   }
   const view = host.viewMermaid;
-  if (!view) return () => (abort.abort(), clearTimeout(idle));
-  const open = (event: Event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    view(chart, box.querySelector<HTMLElement>('svg'));
-  };
-  const onKey = (event: KeyboardEvent) => (event.key === 'Enter' || event.key === ' ') && open(event);
-  box.setAttribute('role', 'button');
-  box.setAttribute('aria-label', host.labels.viewDiagram);
-  box.tabIndex = 0;
-  box.addEventListener('click', open);
-  box.addEventListener('keydown', onKey);
+  const unview = view && figureViewer(box, host.labels.viewDiagram, () => view(chart, box.querySelector<HTMLElement>('svg')));
   return () => {
     abort.abort();
     clearTimeout(idle);
-    box.removeEventListener('click', open);
+    unview?.();
+  };
+}
+
+function figureViewer(box: HTMLElement, label: string, open: () => void): () => void {
+  const activate = (event: Event) => {
+    if (box.hasAttribute('data-failed')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    open();
+  };
+  const onKey = (event: KeyboardEvent) => (event.key === 'Enter' || event.key === ' ') && activate(event);
+  box.setAttribute('role', 'button');
+  box.setAttribute('aria-label', label);
+  box.tabIndex = 0;
+  box.addEventListener('click', activate);
+  box.addEventListener('keydown', onKey);
+  return () => {
+    box.removeEventListener('click', activate);
     box.removeEventListener('keydown', onKey);
   };
 }
 
+/** The first time a page takes focus, its transcript row joins the existing mounted range. */
+export const HTML_RENDER_RETAIN_ROW = 'gugu-html-render-retain-row';
+
 /**
- * One frame of a page, before `before` in `parent`: themed from the surface it sits on (read again when the host theme
+ * One frame of a page, in its permanent `parent`: themed from the surface it sits on (read again when the host theme
  * flips, which reloads it), it reports the page's own height and opens its links in the host.
  * Ported from T3 Code `apps/web/src/components/chat/HtmlRenderFrame.tsx` and `HtmlRenderDialog.tsx`
  * (https://github.com/pingdotgg/t3code, MIT, Copyright (c) 2026 T3 Tools Inc.; full notice in core/html-render/page.ts).
  */
-function mountPage(parent: HTMLElement, before: Node | null, source: string, host: FigureHost, height: number, onHeight: (height: number) => void) {
+function mountPage(parent: HTMLElement, source: string, host: FigureHost, height: number, callbacks: {
+  size(size: { width: number; height: number }): void;
+  focus(): void;
+  escape(): void;
+  openLink(url: string): void;
+}) {
   // An opaque sandbox: scripts run, but the page reaches neither this window, its storage, popups nor top navigation.
   const frame = make('iframe', 'gg-md-page', { title: host.labels.page, sandbox: 'allow-scripts', height: String(height) });
   const load = () => {
@@ -162,13 +183,18 @@ function mountPage(parent: HTMLElement, before: Node | null, source: string, hos
   };
   const onMessage = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return;
-    const reported = readHtmlRenderContentHeight(event.data);
-    if (reported !== undefined) return onHeight(reported);
+    const reported = readHtmlRenderContentSize(event.data);
+    if (reported && reported.width === frame.clientWidth) return callbacks.size(reported);
+    if (frame === frame.ownerDocument.activeElement) {
+      const control = readHtmlRenderControl(event.data);
+      if (control === 'focus') return callbacks.focus();
+      if (control === 'escape') return callbacks.escape();
+    }
     const url = readHtmlRenderLinkRequest(event.data, frame);
-    if (url) host.openLink(url);
+    if (url) callbacks.openLink(url);
   };
-  parent.insertBefore(frame, before);
   load();
+  parent.append(frame);
   window.addEventListener('message', onMessage);
   const unkeep = keepHtmlRenderPage(frame);
   const untheme = subscribeHostTheme(load);
@@ -183,72 +209,141 @@ function mountPage(parent: HTMLElement, before: Node | null, source: string, hos
   };
 }
 
+/** The fill the transparent iframe inherits inline (the first painted ancestor, not the window's theme). */
+function pageBackground(box: HTMLElement): string {
+  for (let element: HTMLElement | null = box; element; element = element.parentElement) {
+    const color = getComputedStyle(element).backgroundColor;
+    // CSSOM serializes an alpha of zero as legacy rgba(..., 0) or the modern (... / 0).
+    if (color !== 'transparent' && !/^rgba\(.+,\s*0\)$|\/\s*0\)$/.test(color)) return color;
+  }
+  return 'var(--bg, Canvas)';
+}
+
+function pageExpansion(box: HTMLElement, wrapper: HTMLElement, host: FigureHost, reflow: () => void, retain: () => void) {
+  const events = wrapper.ownerDocument.defaultView!;
+  let listeners: AbortController | undefined;
+  const leave = (focus: boolean) => {
+    if (!wrapper.hasAttribute('popover')) return;
+    if (wrapper.matches(':popover-open')) wrapper.hidePopover();
+    for (const name of ['popover', 'role', 'aria-label', 'aria-modal']) wrapper.removeAttribute(name);
+    wrapper.style.removeProperty('--gg-md-page-background');
+    listeners?.abort();
+    reflow();
+    if (focus) expand.focus({ preventScroll: true });
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    leave(true);
+  };
+  // A manual popover's native backdrop paints but does not take pointer events. Capture outside hits before the
+  // underlying chat can take focus or act. Nothing is mounted behind (or over) the existing frame.
+  const outside = (event: Event) => {
+    if (wrapper.contains(event.target as Node)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.type === 'click') leave(true);
+  };
+  const expand = make('button', 'gg-md-html-render__expand', { type: 'button', 'aria-label': host.labels.expandPage, title: host.labels.expandPage });
+  expand.innerHTML = MAXIMIZE;
+  const close = make('button', 'gg-md-page-close', { type: 'button', 'aria-label': host.labels.closePage });
+  close.innerHTML = CLOSE;
+  const open = (event: Event) => {
+    event.stopPropagation();
+    wrapper.style.setProperty('--gg-md-page-background', pageBackground(box));
+    wrapper.setAttribute('role', 'dialog');
+    wrapper.setAttribute('aria-label', host.labels.page);
+    wrapper.setAttribute('aria-modal', 'true');
+    wrapper.setAttribute('popover', 'manual');
+    wrapper.showPopover();
+    retain();
+    listeners = new AbortController();
+    const options = { capture: true, passive: false, signal: listeners.signal };
+    events.addEventListener('keydown', onKey, options);
+    for (const type of ['pointerdown', 'click', 'wheel', 'touchmove']) events.addEventListener(type, outside, options);
+    close.focus({ preventScroll: true });
+  };
+  expand.addEventListener('click', open);
+  close.addEventListener('click', (event) => { event.stopPropagation(); leave(true); });
+  wrapper.append(close);
+  return { expand, leave, open: () => wrapper.hasAttribute('popover') };
+}
+
 function drawPage(box: HTMLElement, host: FigureHost): () => void {
   const source = sourceOf(box);
   const declared = declaredOf(box);
-  const opening = () => htmlRenderOpeningHeight(host.pageHeight(source), declared);
-  const expand = make('button', 'gg-md-html-render__expand', { type: 'button', 'aria-label': host.labels.expandPage, title: host.labels.expandPage });
-  expand.innerHTML = MAXIMIZE;
-  show(box, expand);
-
-  // The frame is mounted only while the box is near the viewport: a page loads just before it scrolls in and unloads
-  // once it is past, so a long chat runs no page it is not showing. The box keeps its height either way.
+  const opening = () => htmlRenderOpeningHeight(host.pageHeight(source, box.clientWidth), declared);
+  const wrapper = make('div', 'gg-md-page-dialog');
   let page: ReturnType<typeof mountPage> | null = null;
+  let interacted = false;
+  let visible = false;
+  let near = false;
+  const unload = () => { page?.unmount(); page = null; };
+  const restoreHeight = () => {
+    if (!near && !interacted) unload();
+    if (page) page.frame.height = box.dataset.height!;
+  };
+  const focus = () => {
+    if (interacted) return;
+    interacted = true;
+    box.dispatchEvent(new Event(HTML_RENDER_RETAIN_ROW, { bubbles: true }));
+  };
+  const popup = typeof wrapper.showPopover === 'function' ? pageExpansion(box, wrapper, host, restoreHeight, focus) : undefined;
+  show(box, wrapper, ...(popup ? [popup.expand] : []));
+  const size = ({ width, height: reported }: { width: number; height: number }) => {
+    if (!page) return;
+    const height = clampHtmlRenderHeight(reported);
+    page.frame.height = String(height);
+    if (popup?.open()) return; // Wide reports must not change the bubble or the list's scroll anchor.
+    host.setPageHeight(source, width, reported);
+    sizePage(box, height);
+  };
   const observer = new IntersectionObserver((entries) => {
-    const near = entries[entries.length - 1]!.isIntersecting;
+    if (!visible) return;
+    near = entries.at(-1)!.isIntersecting;
     if (!near) {
-      page?.unmount();
-      page = null;
+      // An enlarged page is already in use; movement of its inline anchor must not dismiss it.
+      if (!interacted) unload();
     } else if (!page) {
-      page = mountPage(box, expand, source, host, opening(), (reported) => {
-        host.setPageHeight(source, reported);
-        const height = htmlRenderOpeningHeight(reported, declared);
-        sizePage(box, height);
-        if (page) page.frame.height = String(height);
+      const height = opening();
+      sizePage(box, height);
+      page = mountPage(wrapper, source, host, height, {
+        size, focus,
+        escape: () => popup?.leave(true),
+        openLink: (url) => { popup?.leave(true); host.openLink(url); },
       });
     }
   }, { rootMargin: HTML_RENDER_NEAR_MARGIN });
-  observer.observe(box);
-
-  // The expanded page: over the whole window, in the chat root when there is one (it carries the theme's variables).
-  let shut: (() => void) | null = null;
-  expand.addEventListener('click', (event) => {
-    event.stopPropagation();
-    const backdrop = make('div', 'gg-md-page-backdrop', { role: 'presentation' });
-    const dialog = make('div', 'gg-md-page-dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-label': host.labels.page });
-    const close = make('button', 'gg-md-page-close', { type: 'button', 'aria-label': host.labels.closePage });
-    close.innerHTML = CLOSE;
-    backdrop.append(dialog);
-    dialog.append(close);
-    (box.closest('[data-chat-root]') ?? document.body).append(backdrop);
-    const large = mountPage(dialog, null, source, host, clampHtmlRenderHeight(opening()), (reported) => (large.frame.height = String(clampHtmlRenderHeight(reported))));
-    shut = () => {
-      large.unmount();
-      backdrop.remove();
-      shut = null;
-    };
-    const leave = () => (shut?.(), expand.focus());
-    backdrop.addEventListener('click', (click) => click.target === backdrop && leave());
-    // Escape is the open dialog's own key: focus starts on its close button, so the key reaches it.
-    dialog.addEventListener('keydown', (key) => key.key === 'Escape' && leave());
-    close.addEventListener('click', leave);
-    close.focus();
-  });
-
-  return () => {
-    observer.disconnect();
-    page?.unmount();
-    shut?.();
+  const shown = (show: boolean) => {
+    visible = show;
+    if (show) observer.observe(box);
+    else {
+      observer.disconnect();
+      near = interacted = false;
+      popup?.leave(false);
+      unload();
+    }
   };
+  const unwatch = host.watchShown?.(shown);
+  if (!unwatch) shown(true);
+  return () => { unwatch?.(); shown(false); };
 }
 
 /** Draws every figure under `root`; returns the undo (stops what is loading, unloads the pages). */
 export function drawFigures(root: HTMLElement, host: FigureHost): () => void {
-  const lay = () => layFigures(root, host.pageHeight, host.labels.svgFailed);
+  const lay = () => layFigures(root, (source, box) => host.pageHeight(source, box.clientWidth), host.labels.svgFailed);
   lay();
   const undo: (() => void)[] = [];
   // A figure's colours are the theme's when it was drawn: a light/dark flip draws it again.
   if (boxes(root, 'svg').length) undo.push(subscribeHostTheme(lay));
+  const viewSvg = host.viewSvg;
+  for (const box of boxes(root, 'svg')) {
+    if (viewSvg && !box.hasAttribute('data-failed')) undo.push(figureViewer(box, host.labels.viewSvg ?? host.labels.diagram, () => {
+      const image = box.querySelector<HTMLImageElement>('img.gg-md-svg');
+      if (image) viewSvg(decodeURIComponent(image.src.slice(image.src.indexOf(',') + 1)), image);
+    }));
+  }
   for (const box of boxes(root, 'mermaid')) undo.push(drawMermaid(box, host));
   for (const box of boxes(root, 'html-render')) undo.push(drawPage(box, host));
   return () => undo.forEach((stop) => stop());

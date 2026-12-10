@@ -5,6 +5,7 @@ import { log } from '@main/lib/logger';
 import {
   APP_INSTALL_DECLINE_OPTION,
   APP_INSTALL_OPTION,
+  appInstallAskOf,
   type AppInstallAsk,
   type AppConsentRequester,
   type AppInstallConsentRequest,
@@ -140,10 +141,81 @@ export async function askInstallInSession(
       if (!here) throw new Error('This Gugu server has no window and the agent has no session to ask in');
       return await here;
     }
+    if (result === 'timeout' && !request.removeVariant) rememberUnanswered(request.manifestDigest, sessionId, requestId);
     if (result === 'withdrawn' || result === 'timeout') return { outcome: result === 'timeout' ? 'timeout' : 'dismissed' };
     return { outcome: result.optionId === APP_INSTALL_OPTION ? 'confirmed' : 'declined' };
   } finally {
     // Answered on another surface (or ran out): the sheet here goes.
     void dependencies.closeWindow(requestId).catch(() => undefined);
+  }
+}
+
+/**
+ * The installs that ran out unanswered, by manifest fingerprint: whose request it was. The ask itself is gone (nothing
+ * waits, nothing can be approved late); this only says who to tell when the person installs that same manifest from the
+ * App's card afterwards. Kept in this process for a day, then forgotten — a restart forgets them too.
+ */
+const UNANSWERED_KEPT_MS = 24 * 60 * 60 * 1000;
+type Unanswered = { sessionId: string; requestId: string; at: number };
+const unanswered = new Map<string, Unanswered[]>();
+
+function rememberUnanswered(manifestDigest: string, sessionId: string, requestId: string, now = Date.now()): void {
+  for (const [digest, requests] of unanswered) {
+    const kept = requests.filter((request) => now - request.at < UNANSWERED_KEPT_MS);
+    if (kept.length > 0) unanswered.set(digest, kept);
+    else unanswered.delete(digest);
+  }
+  // One per session: asking again for the same manifest replaces its earlier request.
+  unanswered.set(manifestDigest, [...(unanswered.get(manifestDigest) ?? []).filter((request) => request.sessionId !== sessionId), { sessionId, requestId, at: now }]);
+}
+
+/** Tell a session the outcome of a request of its own that had run out: the durable result every late human answer uses. */
+async function tellSession(sessionId: string, requestId: string, result: unknown): Promise<void> {
+  const { reportHumanToolDelivery } = await import('../asks/human-tool-results');
+  reportHumanToolDelivery({ id: randomUUID(), requestId, sessionId, tool: 'app_install', messageId: randomUUID(), state: 'finished', result });
+}
+
+/**
+ * The person installed an App from its card in a chat, on a sheet that showed this manifest (`installed.manifestDigest`).
+ * An agent here may be waiting on them for the same install: `app_install { market, chat_id }` put that card in the chat
+ * and asks in its session. Their yes on the card is the answer to that ask too — the same manifest, on this computer — so
+ * it is settled the way every surface settles it (the session's `respond`, the first answer wins) and the agent's call goes
+ * on as the market's install. An ask about another manifest (the market's version moved on since the card) stays asked.
+ *
+ * An ask that had already run out is not answered — it is gone. The agent that made it is told the App is here now
+ * (owner 12-10: installing from the card it sent and having to tell it so by hand 「没啥道理」): a fact, never a late approval.
+ */
+export async function installedFromCard(
+  installed: { manifestDigest: string; id: string; name: string; version: string },
+  dependencies: { timeline: ConsentInSessionDependencies['timeline']; tell: typeof tellSession; now: () => number } = { timeline: defaults.timeline, tell: tellSession, now: Date.now },
+): Promise<void> {
+  const { manifestDigest } = installed;
+  const { hostAsks } = await import('../asks/host-asks');
+  const waiting = [...hostAsks].flatMap(([conversationId, asks]) =>
+    [...asks.values()].flatMap(({ request }) => {
+      const install = appInstallAskOf(request.origin)?.request;
+      return install && !install.removeVariant && install.manifestDigest === manifestDigest ? [{ conversationId, itemId: request.itemId }] : [];
+    })
+  );
+  if (waiting.length > 0) {
+    const { respond } = await dependencies.timeline();
+    for (const { conversationId, itemId } of waiting) {
+      const result = await respond({ conversationId, itemId, kind: 'permission', optionId: APP_INSTALL_OPTION, digest: manifestDigest, by: 'card' });
+      if (!result.ok) log.warn(`The install agreed to on the App's card did not answer the ask in session ${conversationId}: ${result.error.message}`);
+    }
+  }
+  const ranOut = (unanswered.get(manifestDigest) ?? []).filter((request) => dependencies.now() - request.at < UNANSWERED_KEPT_MS);
+  unanswered.delete(manifestDigest);
+  // A session answered just now has its own result; one asked again after running out is in `waiting`.
+  for (const { sessionId, requestId } of ranOut.filter((request) => !waiting.some((ask) => ask.conversationId === request.sessionId))) {
+    await dependencies.tell(sessionId, requestId, {
+      installed: true,
+      outcome: 'installed_from_card',
+      id: installed.id,
+      name: installed.name,
+      version: installed.version,
+      next: `Your earlier request to install ${installed.name} had run out unanswered. Your owner has now installed it on this computer from its card in the chat. `
+        + `catalog_call app_search { query: "${installed.id}" } says what it gives you; do not ask to install it again.`,
+    }).catch((error: unknown) => log.warn(`Session ${sessionId} was not told ${installed.id} was installed from its card: ${error instanceof Error ? error.message : String(error)}`));
   }
 }

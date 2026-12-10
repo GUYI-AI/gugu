@@ -54,6 +54,7 @@ import type {
   PromptEditorProps,
   PromptEditorRef,
   RenderMentionIcon,
+  SubmitChord,
 } from './types';
 import * as styles from './prompt-editor.css';
 import { FileMark } from '../../../file-mark';
@@ -348,13 +349,13 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [notifyDocumentClear]);
 
   // Stable submit callback that reads the doc from the current editor.
-  const handleSubmitFromKeymap = useCallback(() => {
+  const handleSubmitFromKeymap = useCallback((chord: SubmitChord = 'enter') => {
     const ed = editorRef.current;
     if (!ed) return;
-    const text = serializeDoc(ed.state.doc);
     if (!onSubmitRef.current) return;
+    const text = serializeDoc(ed.state.doc);
     if (clearOnSubmitRef.current) clearDocument(ed);
-    onSubmitRef.current(text);
+    onSubmitRef.current(text, chord);
   }, [clearDocument]);
 
   const mentionExtension = useMemo(() => buildMentionExtension(
@@ -570,15 +571,23 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     },
     insertText(text, position) {
       if (!editor) return;
+      if (position === 'selection') {
+        // The editor's model keeps its selection while a picker owns DOM focus.
+        // Insert literal text as one undoable edit; don't reparse the rest of the draft.
+        editor.view.dispatch(editor.state.tr.insertText(text).scrollIntoView());
+        return;
+      }
       editor.commands.insertContentAt(position === 'start' ? 0 : editor.state.doc.content.size,
         plainTextDoc(text, mentionProviderRef.current?.resolve).content);
     },
-    insertMention(item) {
+    insertMention(item, options) {
+      const chain = editor?.chain().focus();
+      if (editor && options?.keepSelection && !editor.state.selection.empty) chain?.setTextSelection(editor.state.selection.to);
       if (item.insertText !== undefined) {
-        editor?.chain().focus().insertContent(item.insertText).insertContent(' ').run();
+        chain?.insertContent(item.insertText).insertContent(' ').run();
         return;
       }
-      editor?.chain().focus().insertContent(mentionInsertContent(item)).run();
+      chain?.insertContent(mentionInsertContent(item)).run();
       onMentionInsertRef.current?.(item);
     },
     prependMention(item) {

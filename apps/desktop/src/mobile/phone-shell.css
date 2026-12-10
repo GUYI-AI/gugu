@@ -1,6 +1,10 @@
 /* Shared phone composer geometry lives with ChatComposer in session-ui. */
 /* The reference capsule has a ~12px screen gutter; remove the nested desktop inset. */
-[data-phone-shell] [data-chat-bottom-dock] { padding-inline: 12px; --phone-composer-inline-pad: 0px; }
+[data-phone-shell] [data-chat-bottom-dock] {
+  --phone-chat-dock-inline-inset: 12px;
+  padding-inline: var(--phone-chat-dock-inline-inset);
+  --phone-composer-inline-pad: 0px;
+}
 [data-phone-shell] {
   --phone-font-caption: calc((var(--font-caption) + var(--font-body)) / 2);
   --pane-pad-x: var(--spacing-lg);
@@ -101,6 +105,22 @@
   min-height: 56px;
   padding: var(--spacing-lg) 0;
   border: 0;
+}
+
+/* The device list's rows start at the page's left edge, like the search field and the tabs above them: their own inline
+   padding left an offline machine's name ("MacBook Air…") no room beside "Last online 1 hour ago". */
+[data-phone-shell] .gg-settings-device-row :is(.gg-device-summary[data-slot], .gg-device-expanded) {
+  padding-inline: 0;
+}
+/* A name still too long for its column takes a second line; it is not cut. */
+[data-phone-shell] .gg-settings-device-row .gg-device-identity strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Save ends where the fields above it end: the rows have no inline padding here. */
+[data-phone-shell] .gg-settings-group .gg-settings-card > div.gg-settings-actions {
+  padding-inline: 0;
 }
 
 [data-phone-shell] .gg-settings-row .gg-settings-row-title {

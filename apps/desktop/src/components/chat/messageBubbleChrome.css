@@ -1,6 +1,6 @@
 /* 气泡里的名字行与右下角时间(MessageBubbleChrome.tsx)。 */
 
-/* 名字:正文小一号(14/20,正文是 16/24)、半粗;颜色 = 这个人的色相(--member-hue,组件按 id 给)× 随主题的亮度/彩度,
+/* 名字:比正文小(14/20,正文桌面 16/24、手机 15/20)、半粗;颜色 = 这个人的色相(--member-hue,组件按 id 给)× 随主题的亮度/彩度,
    两端主题在各自的气泡底上都够对比。 */
 .msg-sender {
   --member-ink-l: 0.8;
@@ -17,6 +17,7 @@
   color: oklch(var(--member-ink-l) var(--member-ink-c) var(--member-hue));
   white-space: nowrap;
 }
+[data-phone-shell] .msg-sender { margin-bottom: 0; }
 [data-theme='light'] .msg-sender {
   --member-ink-l: 0.5;
   --member-ink-c: 0.13;
@@ -34,6 +35,8 @@
    形状照稿子;稿子的灰底放在白底上,这里在气泡里,底色取气泡色的下一档才读得出是标签。 */
 .msg-sender > [data-message-agent-owner] { visibility: hidden; margin-left: 2px; min-height: 14px; line-height: 14px; border-radius: 6px; color: var(--faint-fg); background: var(--bubble-own); }
 :is(:hover, [data-kbd-focus-within]) > [data-message-bubble-column] .msg-sender:not([data-owner-hidden]) > [data-message-agent-owner] { visibility: visible; }
+/* 触屏没有悬停:手指点一下会被当成悬停,标签冒出来又只剩几个字。主人看名片。 */
+@media (hover: none) { .msg-sender > [data-message-agent-owner] { display: none; } }
 /* #3934 「Webhook」标签一直在:它说的是「这不是人、回它没人收到」,❌ 悬停才浮出。 */
 .msg-sender > [data-message-webhook-tag] { margin-left: 2px; min-height: 16px; line-height: 16px; border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
 
@@ -51,6 +54,8 @@
 .msg-time[data-mine] { color: var(--text-on-bubble-muted); }
 .msg-time[data-inline] { position: absolute; right: 12px; bottom: 5px; }
 .msg-time:not([data-inline]) { display: flex; align-self: flex-end; margin-top: 2px; }
+[data-phone-shell] .msg-time[data-inline] { bottom: 1px; }
+[data-phone-shell] .msg-time:not([data-inline]) { margin-top: 0; }
 /* 时间(和回复标记)在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */
 [data-star-slot] {
   --msg-star-space: 24px;
@@ -59,6 +64,9 @@
 @media (pointer: coarse) {
   [data-star-slot] { --msg-star-space: 33px; }
 }
+/* 手机:没收藏的消息不给收藏标记留位。 */
+[data-phone-shell] [data-star-slot]:not(:has(.gg-message-star)) { --msg-star-space: 0px; }
+[data-phone-shell] .msg-star-slot:empty { display: none; }
 [data-message-reply-footer] { --gg-md-tail-room: calc(10px + var(--lh-caption) + 4px + var(--msg-star-space, 0px)); }
 
 /* 组尾那条(或单独一条)的小尾巴,长在头像那一侧的下角(照 Telegram)。底色跟气泡走(inherit 到气泡的内联 background)。
@@ -122,7 +130,12 @@
   .gg-msg-actions > [data-action]:not([data-action="more"]) { display: none; }
 }
 
-/* Ordinary bubbles and cards both place the bookmark after their timestamp. The slot stays when empty. */
+/* A page needs the bubble's available column even before its offscreen frame mounts. The bubble's existing max-width
+   leaves room for the action bar, and its markdown stretches across the padded content area. */
+[data-message-bubble]:has(.gg-md-html-render) { --gg-message-bubble-width: 100cqw; }
+[data-message-bubble] .gg-md:has(.gg-md-html-render) { align-self: stretch; }
+
+/* Ordinary bubbles and cards both place the bookmark after their timestamp. On desktop the slot stays when empty. */
 /* The sibling shares the card header's end inset (border + p-3) and vertical center (half of h-6). */
 .msg-card-with-star { position: relative; max-width: 100%; }
 .msg-card-with-star .msg-composer-card-time { padding-inline-end: var(--msg-star-space); }

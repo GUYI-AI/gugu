@@ -4,10 +4,9 @@ import { dirname, join } from 'node:path';
 import type { AgentAuthContext } from '@gugu/session-core/agents/plugins';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureExecutable } from '../../../../../../tests/support/fixtureExecutable';
-import { readAntigravityPlan, readAntigravityUsage } from './subscription';
+import { readAntigravityPlan } from './subscription';
 import { bindAgyTierObservation, tierNameFromAcpResponse } from './acp-tier';
 import { antigravityCliAuthStatus, execAntigravityCli } from './auth';
-import { installEnvironmentFetch } from '@gugu/core/shared/egress';
 
 const roots: string[] = [];
 afterEach(async () => { vi.unstubAllGlobals(); await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
@@ -169,65 +168,6 @@ describe('Antigravity subscription comes from the signed-in CLI ACP response', (
       payer: 'subscription', plan: 'Google AI', tierUnknown: true,
     });
     expect(vi.mocked(ctx.exec).mock.calls.some(([command]) => command === 'sqlite3')).toBe(false);
-  });
-
-  it('reads usage from the quota endpoint behind agy /usage, as agy, with the client agy ships', async () => {
-    const { ctx, root, transcript } = await fixture({ name: 'Google AI Pro' });
-    // Gugu's launcher in front of the executable; the executable carries a wrong and a right OAuth client.
-    const executable = join(root, 'antigravity');
-    await writeFile(executable, '\x7fELF fake agy 111111-aaaaaaaaaaaaaaaaaaaaaaaa.apps.googleusercontent.com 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n\0'
-      + '222222-bbbbbbbbbbbbbbbbbbbbbbbb.apps.googleusercontent.com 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h\n', { mode: 0o755 });
-    const launcher = join(root, 'agy-launcher');
-    await writeFile(launcher, `#!/bin/sh\n# gugu-release: 1.5.16\nexec '${executable}' "$@"\n`, { mode: 0o755 });
-    (ctx as { cli: string }).cli = launcher;
-    vi.mocked(ctx.exec).mockImplementation(async (command, args) => {
-      expect([command, args]).toEqual([executable, ['--version']]);
-      return { stdout: '1.5.24\n', stderr: '' };
-    });
-    vi.mocked(ctx.fs.read).mockImplementation(async path => path === '.gemini/jetski-standalone-oauth-token'
-      ? JSON.stringify({ token: { access_token: 'stale', refresh_token: 'refresh-a', expiry: '2026-01-01T00:00:00Z' } }) : null);
-    const requests: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
-    installEnvironmentFetch(async (_env, input, init) => {
-      const url = String(input);
-      const headers = Object.fromEntries(new Headers(init?.headers).entries());
-      requests.push({ url, headers, body: String(init?.body) });
-      if (url.endsWith('/token')) {
-        return new URLSearchParams(String(init?.body)).get('client_id')?.startsWith('222222')
-          ? Response.json({ access_token: 'fresh', expires_in: 3599 }) : Response.json({ error: 'invalid_client' }, { status: 401 });
-      }
-      if (headers.authorization !== 'Bearer fresh') return Response.json({}, { status: 401 });
-      if (url.endsWith(':loadCodeAssist')) return Response.json({ currentTier: { id: 'free-tier' }, paidTier: { id: 'g1-pro-tier' }, cloudaicompanionProject: 'project-1' });
-      return Response.json({ groups: [
-        { displayName: 'Gemini Models', buckets: [
-          { window: 'weekly', remainingFraction: 0.5, resetTime: '2026-12-13T13:40:38Z' },
-          { window: '5h', remainingFraction: 1, resetTime: '2026-12-06T18:40:38Z' },
-        ] },
-        { displayName: 'Claude and GPT models', buckets: [{ window: '5h', remainingFraction: 0 }, { window: 'weekly', disabled: true }] },
-      ] });
-    });
-    await expect(readAntigravityUsage(ctx, { payer: 'subscription', plan: 'Google AI Pro' })).resolves.toMatchObject({ kind: 'windows', windows: [
-      // The vendor lists weekly first; each group reads 5 hours, then weekly.
-      { group: 'Gemini Models', windowMinutes: 300, usedPercent: 0, resetsAt: Date.parse('2026-12-06T18:40:38Z') },
-      { group: 'Gemini Models', windowMinutes: 10_080, usedPercent: 50, resetsAt: Date.parse('2026-12-13T13:40:38Z') },
-      { group: 'Claude and GPT models', windowMinutes: 300, usedPercent: 100 },
-    ] });
-    const [load, summary] = requests.filter(request => request.url.includes('v1internal'));
-    // Without agy's User-Agent loadCodeAssist answers UNSUPPORTED_CLIENT and gives no project.
-    expect(load.headers['user-agent']).toMatch(/^antigravity\/1\.5\.24 (darwin|linux|windows)\/(arm64|amd64)$/);
-    expect(JSON.parse(load.body).metadata).toMatchObject({ ideType: 'ANTIGRAVITY', pluginType: 'GEMINI' });
-    expect(summary.url).toBe('https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary');
-    expect(JSON.parse(summary.body)).toEqual({ project: 'project-1' });
-    // The print-mode gate is never in the path: no agy run besides --version, no ACP server.
-    await expect(readFile(transcript)).rejects.toMatchObject({ code: 'ENOENT' });
-  });
-
-  it('says nothing about usage when agy has no stored sign-in', async () => {
-    const { ctx } = await fixture({ name: 'Google AI Pro' });
-    await expect(readAntigravityUsage(ctx, { payer: 'subscription', plan: 'Google AI Pro' }))
-      .resolves.toMatchObject({ kind: 'unavailable', reason: 'not-reported' });
-    await expect(readAntigravityUsage(ctx, { payer: 'not-signed-in' }))
-      .resolves.toMatchObject({ kind: 'unavailable', reason: 'not-signed-in' });
-    expect(ctx.exec).not.toHaveBeenCalled();
   });
 
   it.each(['linux', 'darwin'] as const)('does not start an ACP server when the CLI reports signed out (%s)', async platform => {

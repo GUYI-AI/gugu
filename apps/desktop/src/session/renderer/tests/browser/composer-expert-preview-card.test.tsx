@@ -77,6 +77,7 @@ describe('expert picker preview card', () => {
 
   it('sits right of the menu when there is room', async () => {
     await openAt('left:24px')
+    expect(menu()!.getBoundingClientRect().width).toBe(400)
     const box = await hoverCard('UI designer')
     expect(box.left).toBeGreaterThanOrEqual(menu()!.getBoundingClientRect().right)
     expect(box.right).toBeLessThanOrEqual(window.innerWidth)

@@ -48,8 +48,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   // stubGlobal/defineProperty 补丁不会被 restoreAllMocks 撤销,显式清掉,防跨用例污染
   vi.unstubAllGlobals()
-  delete (URL as Partial<typeof URL>).createObjectURL
-  delete (URL as Partial<typeof URL>).revokeObjectURL
   delete (navigator as { clipboard?: unknown }).clipboard
   delete (window as NativeBackWindow).__guguNativeBackHandled
 })
@@ -828,8 +826,8 @@ describe('ImagePreviewProvider', () => {
     const context: Pick<CanvasRenderingContext2D, 'drawImage'> = { drawImage }
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as CanvasRenderingContext2D)
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(receive => receive(encoded ? png : null))
-    const revokeObjectURL = vi.fn()
-    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clipboard-jpeg'), revokeObjectURL })
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:clipboard-jpeg')
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
     vi.stubGlobal('Image', class {
       naturalWidth = 320
       naturalHeight = 200

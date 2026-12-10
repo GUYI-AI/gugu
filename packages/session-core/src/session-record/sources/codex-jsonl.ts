@@ -1,3 +1,4 @@
+import { codexReplyText } from '@gugu/core/shared/reasoningText.mjs';
 import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -74,7 +75,8 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // 12: outputs are held until Codex completes them as items (`@@@codex-output-items`).
     // 13: messages carry Codex's own item ids (`@@@codex-user-item`).
     // 14: a native image generation keeps its original slot and explicit terminal status.
-    resumeVersion: 14,
+    // 15: replay pre-projection archives rather than reusing stored raw reply text.
+    resumeVersion: 15,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
     watch: (failed) => new CodexRecordEvents({ ...locator, roots: threadRoots(locator) }, failed),
     continuesElsewhere: true,
@@ -279,7 +281,7 @@ function finalAnswer(record: Record<string, unknown>, children: Record<string, C
   if (!child || !Array.isArray(payload.content)) return null;
   const text = payload.content.map((part: unknown) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('');
   const reply = /^Message Type: FINAL_ANSWER\n[\s\S]*?\nPayload:\n([\s\S]*)$/.exec(text)?.[1];
-  return reply === undefined ? null : { child, text: reply };
+  return reply === undefined ? null : { child, text: codexReplyText(reply) };
 }
 
 function decode(record: CodexRecord, key: string, locator: SessionRecordLocator): RecordEntry | null {

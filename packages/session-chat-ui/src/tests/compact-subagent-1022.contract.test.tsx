@@ -30,13 +30,14 @@ function recordedTurn(command = longCommand): TranscriptTurn {
   };
 }
 
-async function mount(conversation = true) {
+async function mount(conversation = true, setup?: (host: HTMLDivElement) => HTMLElement) {
   const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 72, agentConversation: conversation } });
   const state = createChatState(context);
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0;width:760px;height:600px';
   document.body.append(host);
-  const view = createChatView({ context, state, parent: host });
+  const popupLayer = setup?.(host);
+  const view = createChatView({ context, state, parent: host, commands: { popupContainer: () => popupLayer } });
   teardown.push(() => { view.dispose(); state.dispose(); context.dispose(); host.remove(); });
   state.session.setBackgroundTasks({ commands: [], subagents: collectSubagentRoster([recordedTurn()], null, 'Helper') });
   const pill = () => host.querySelector<HTMLElement>('[data-collapse-id="background-tasks:open"]');
@@ -65,6 +66,41 @@ describe('subagent compact progress (#1022)', () => {
     check();
   });
 
+  it('keeps the subagent panel hit-testable over the right HTML preview', async () => {
+    await page.viewport(1200, 800);
+    teardown.push(() => page.viewport(1280, 900));
+    const workspace = document.createElement('div');
+    const pane = document.createElement('div');
+    const popupLayer = document.createElement('div');
+    const preview = document.createElement('iframe');
+    preview.srcdoc = '<p>Right HTML preview</p>';
+    preview.style.cssText = 'position:fixed;inset:0 0 0 540px;width:calc(100vw - 540px);height:100vh;border:0';
+    pane.style.isolation = 'isolate';
+    popupLayer.className = 'emdark';
+    teardown.push(() => { workspace.remove(); popupLayer.remove(); });
+    const { panel } = await mount(true, host => {
+      host.style.width = '540px';
+      host.style.isolation = 'isolate';
+      host.className = 'emdark';
+      host.before(workspace, popupLayer);
+      workspace.append(pane, preview);
+      pane.append(host);
+      return popupLayer;
+    });
+    await until('the hover card is positioned', () => panel()?.style.visibility === 'visible');
+    const card = panel()!;
+    const bounds = card.getBoundingClientRect();
+    const x = bounds.right - 20, y = bounds.top + 20;
+    expect(x, 'probe is over the HTML pane').toBeGreaterThan(preview.getBoundingClientRect().left);
+    expect(x, 'probe is inside the viewport').toBeLessThan(window.innerWidth);
+    const hit = document.elementFromPoint(x, y);
+    expect(hit?.closest('[data-slot="subagent-hover-panel"]') === card, `hit target at (${x}, ${y}): ${hit?.localName}`).toBe(true);
+    expect(popupLayer.contains(card)).toBe(true);
+    const chat = workspace.querySelector('[data-chat-root]')!;
+    expect(getComputedStyle(card).fontFamily).toBe(getComputedStyle(chat).fontFamily);
+    expect(getComputedStyle(card).getPropertyValue('--chat-bg').trim()).toBe(getComputedStyle(chat).getPropertyValue('--chat-bg').trim());
+  });
+
   it('keeps the action whole, opens clipped details, and leaves short rows inert', async () => {
     const { panel, steps } = await mount();
     const action = steps()[1].querySelector<HTMLElement>('[data-slot="subagent-step-action"]');
@@ -80,6 +116,8 @@ describe('subagent compact progress (#1022)', () => {
     await until('long step opens', () => long.getAttribute('aria-expanded') === 'true');
     const full = steps()[1].querySelector<HTMLElement>('[data-slot="subagent-step-detail"]')!;
     expect(full.textContent).toBe(longCommand);
+    expect(long.textContent).not.toContain('long-command-argument-');
+    expect(steps()[1].textContent!.split('END1022')).toHaveLength(2);
     expect(full.getBoundingClientRect().height).toBeGreaterThan(parseFloat(getComputedStyle(full).lineHeight));
     const expandedRows = steps();
     for (let i = 1; i < expandedRows.length; i++) {

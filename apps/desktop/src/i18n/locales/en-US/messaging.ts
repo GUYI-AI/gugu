@@ -1,6 +1,20 @@
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "composerExpressions": {
+    "keyboard": "Show keyboard",
+    "findStickers": "Search stickers",
+    "findEmoji": "Search emoji",
+    "empty": "No matches",
+    "all": "All emoji",
+    "recent": "Recently used",
+    "title": "Emoji & stickers",
+    "emoji": "Emoji",
+    "favorites": "Favorites",
+    "add": "Add {{name}} to draft",
+    "close": "Close",
+    "loading": "Loading…"
+  },
   "humanDm": { "notFriends": "This person is not your friend yet.", "addFriend": "Add friend" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
   "agent": {
@@ -452,6 +466,8 @@ export default {
       "listeningTitle": "Actively listening · {{count}} notified",
       "mentionsTitle": "Only the {{count}} you mentioned",
       "directedTitle": "Only these {{count}} notified",
+      "pending": "Checking recipients…",
+      "error": "Couldn’t confirm recipients",
       "everyoneTitle": "Notify everyone",
       "passiveTitle": "No active listeners. Pick an agent to mention.",
       "withoutMentions": "Without mentions, notify {{count}} active listeners",
@@ -893,6 +909,7 @@ export default {
     "agentOwnerTag": "{{owner}}'s agent",
     "agentOwner": "{{owner}}'s agent",
     "actions": {
+      "saveSticker": "Save as sticker",
       "copy": "Copy",
       "copyLink": "Copy link",
       "openLink": "Open in Gugu browser",

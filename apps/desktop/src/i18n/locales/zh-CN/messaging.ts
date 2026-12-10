@@ -1,6 +1,20 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "composerExpressions": {
+    "keyboard": "显示键盘",
+    "findStickers": "搜索表情包",
+    "findEmoji": "搜索表情",
+    "empty": "没有匹配结果",
+    "all": "所有表情",
+    "recent": "最近使用",
+    "title": "表情与表情包",
+    "emoji": "表情",
+    "favorites": "收藏",
+    "add": "将「{{name}}」加入草稿",
+    "close": "关闭",
+    "loading": "载入中…"
+  },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
   "agent": {
@@ -449,6 +463,8 @@ export default {
       "listeningTitle": "主动收听，会通知（{{count}}）",
       "mentionsTitle": "只通知你 @ 的 {{count}} 个",
       "directedTitle": "只通知这 {{count}} 个",
+      "pending": "正在确认收件人…",
+      "error": "无法确认收件人",
       "everyoneTitle": "通知所有人",
       "passiveTitle": "没有主动收听的智能体，点一个 @ 它",
       "withoutMentions": "不 @ 时通知主动收听的 {{count}} 个",
@@ -889,6 +905,7 @@ export default {
     "agentOwnerTag": "{{owner}} 的智能体",
     "agentOwner": "{{owner}} 的智能体",
     "actions": {
+      "saveSticker": "存为表情包",
       "copy": "复制",
       "copyLink": "复制链接",
       "openLink": "在咕咕浏览器中打开",

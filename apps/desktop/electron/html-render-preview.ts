@@ -10,9 +10,8 @@ import { endPictures, keepPainting, pictureOf, showAtSize } from './sessionpage/
 import type { HtmlPreviewRequest, HtmlPreviewResult } from './mcp/gugu-html-preview-tool'
 
 /**
- * `html_preview`: an ```html-render page drawn off screen before it is sent, the way a chat draws it — the same document
- * (policy, theme tokens, base sheet), at the reader's width — so the agent sees it and gets the height to write into
- * the fence's header (```html-render height=N), the height the reader's frame opens at.
+ * `html_preview` paints the same document and theme tokens off screen at a sample width. The returned height
+ * describes that preview. The message measures its height at the reader's width.
  *
  * The page's own hidden window, as `app_check`'s pictures (extension-look-picture.ts): sandboxed, in an in-memory
  * session of its own, no navigation, no popups, no permissions.

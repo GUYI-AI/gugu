@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
   AgentAuthContext,
+  AgentAuthStatus,
   ISubscriptionBehavior,
   SubscriptionPlanReading,
   SubscriptionUsageReading,
@@ -12,13 +13,13 @@ import {
 } from '../../helpers/subscription';
 import { ANTIGRAVITY_CLI_SETTINGS_PATH, antigravityCliAuthStatus } from './auth';
 import { readAgyAcpTier, readCachedAgyTier } from './acp-tier';
-import { readAntigravityCloudQuota } from './cloud-quota';
+import { readAntigravityStatusLineQuota } from './status-line-quota';
 
 /**
  * Antigravity 的「订阅」读数(product spec)。读的是 `agy` 自己那条登录。
  *
- * 用量:直接问 agy 的 `/usage` 背后那个接口(见 ./cloud-quota.ts),不起 agy 的打印模式 —— 打印模式先过它自己的
- * 资格闸，被判地区不符的号直接退出，哪怕这个号在对话里照常能用。
+ * 用量:交互式 agy 交给 statusLine 的那份 JSON(见 ./status-line-quota.ts),账号与额度出自同一份快照;
+ * ❌ 打印模式(`agy usage` / `-p /usage`)—— 它先过自己的资格闸，被判地区不符的号直接退出，哪怕聊天照常能用。
  *
  * 套餐:优先读同一登录的 `agy acp` 的 `session/new._meta.antigravity.tier.name`(ACP 1.4+官方扩展),
  * 只握手、不开推理、不触发登录。旧 CLI 不提供此字段时，Antigravity 桌面版(IDE)的旧缓存仍作后备:
@@ -105,9 +106,10 @@ function tierFromUserStatus(value: string): { id: string; name: string; tierUnkn
 
 export async function readAntigravityUsage(
   ctx: AgentAuthContext,
-  plan: SubscriptionPlanReading
+  plan: SubscriptionPlanReading,
+  signIn: AgentAuthStatus
 ): Promise<SubscriptionUsageReading> {
   if (plan.payer === 'not-signed-in') return usageUnavailable('not-signed-in');
   if (plan.payer !== 'subscription') return usageUnavailable('not-reported');
-  return readAntigravityCloudQuota(ctx);
+  return readAntigravityStatusLineQuota(ctx, signIn);
 }

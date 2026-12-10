@@ -7,7 +7,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registerGuguHtmlPreviewTool, type HtmlPreviewRequest, type HtmlPreviewResult } from '../../../../apps/desktop/electron/mcp/gugu-html-preview-tool'
-import { HTML_RENDER_BUBBLE_WIDTH } from '@gugu/session-chat-ui/html-render'
+import { HTML_RENDER_PREVIEW_WIDTH } from '@gugu/session-chat-ui/html-render'
 
 vi.mock('electron', () => ({}))
 
@@ -31,15 +31,15 @@ async function connect(contentHeight = 316) {
 type Content = Array<{ type: string; text?: string; data?: string; mimeType?: string }>
 
 describe('html_preview', () => {
-  it('returns the picture and the fence header with the measured height, at the default width and light', async () => {
+  it('returns a picture and sample dimensions at the default width without requiring a fence height', async () => {
     const { client, requests } = await connect()
     const result = await client.callTool({ name: 'html_preview', arguments: { html: '<div>bars</div>' } })
     expect(result.isError).toBeFalsy()
     const content = result.content as Content
     expect(content[0]).toEqual({ type: 'image', data: 'AAAA', mimeType: 'image/jpeg' })
-    expect(content[1]!.text).toContain('```html-render height=316')
-    expect(JSON.parse(content[1]!.text!.split('\n')[0]!)).toEqual({ width: HTML_RENDER_BUBBLE_WIDTH, height: 316, contentHeight: 316, consoleMessages: [{ level: 'error', text: 'boom' }] })
-    expect(requests).toEqual([{ html: '<div>bars</div>', width: HTML_RENDER_BUBBLE_WIDTH, appearance: 'light' }])
+    expect(content[1]!.text).toContain('Send a plain html-render fence. Chat measures its height.')
+    expect(JSON.parse(content[1]!.text!.split('\n')[0]!)).toEqual({ width: HTML_RENDER_PREVIEW_WIDTH, height: 316, contentHeight: 316, consoleMessages: [{ level: 'error', text: 'boom' }] })
+    expect(requests).toEqual([{ html: '<div>bars</div>', width: HTML_RENDER_PREVIEW_WIDTH, appearance: 'light' }])
   })
 
   it('reads an absolute .html path, and says when the page is past what a chat frame shows', async () => {
@@ -50,7 +50,7 @@ describe('html_preview', () => {
     const { client, requests } = await connect(2600)
     const result = await client.callTool({ name: 'html_preview', arguments: { path: file, width: 390, appearance: 'dark' } })
     expect(requests).toEqual([{ html: '<p>from a file</p>', width: 390, appearance: 'dark' }])
-    expect((result.content as Content)[1]!.text).toContain('height=2000 The page is 2600 px; a chat frame is 80–2000 px.')
+    expect((result.content as Content)[1]!.text).toContain('The page is 2600 px; a chat frame is 80–2000 px.')
   })
 
   it('refuses both or neither of html and path, a relative or non-html path, and a page over 256 KB', async () => {

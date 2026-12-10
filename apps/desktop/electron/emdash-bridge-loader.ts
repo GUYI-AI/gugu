@@ -79,7 +79,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     emdashBridge.registerWebviewAttachPolicy()
     // F14 (L7-b) 列出来就得能用:会话 MCP server 建出来之前就定下 app_check 列不列。
     setAppCheckAvailable(emdashBridge.emdashExtensionCheckAvailable())
-    // 同理:guide_read apps-ui 的图只在能开隐藏页的地方有(咕咕 server 上那篇指南只有字)。
+    // 同理:guide_read apps/ui 的图只在能开隐藏页的地方有(咕咕 server 上那篇指南只有字)。
     const bridgeForPicture = emdashBridge
     setGuideLookPicture(bridgeForPicture.emdashExtensionCheckAvailable() ? () => bridgeForPicture.emdashLookPicture() : null)
     // @@@5301 同理,加载即注入:会话页 agent 通知的正文。不注入的后果是所有人收到英文兜底,

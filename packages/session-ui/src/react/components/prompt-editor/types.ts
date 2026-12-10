@@ -144,10 +144,10 @@ export interface PromptEditorRef {
   isEmpty(): boolean;
   /** Replace the editor contents with serialized plain text. */
   setText(text: string): void;
-  /** Insert serialized paragraphs at a document boundary without replacing existing content. */
-  insertText(text: string, position: 'start' | 'end'): void;
+  /** Insert serialized paragraphs at a boundary, or literal inline text over the current selection. */
+  insertText(text: string, position: 'start' | 'end' | 'selection'): void;
   /** Imperatively insert a mention node at the current cursor position. */
-  insertMention(item: MentionItem): void;
+  insertMention(item: MentionItem, options?: { keepSelection?: boolean }): void;
   /** Ensure a mention node exists at the start of the editor, replacing duplicates. */
   prependMention(item: MentionItem): void;
   /** Remove all mention nodes with the given id. */
@@ -200,8 +200,9 @@ export interface PromptEditorProps {
    * 裸文字。事件照旧冒泡,所以挂在外层的宿主 `onDrop` 仍然收得到,且只收到这一次。
    */
   hostDropTypes?: readonly string[];
-  /** Called when the user submits (Enter with no open suggestion). */
-  onSubmit?: (text: string) => void;
+  /** Called when the user submits (Enter with no open suggestion). `chord`: Mod+Enter asks for the host's other way to
+   * send (`alternate`). */
+  onSubmit?: (text: string, chord?: SubmitChord) => void;
   /** Transactional edits retain their document until the host acknowledges the save. */
   clearOnSubmit?: boolean;
   /** Called after a mention node is inserted. Raw insertText entries do not trigger this. */
@@ -247,3 +248,6 @@ export interface PromptEditorProps {
   onInlineImagesRemoved?: (ids: string[]) => void;
   className?: string;
 }
+
+/** How a send was asked for: Enter, or Mod+Enter (`alternate`). */
+export type SubmitChord = 'enter' | 'alternate';

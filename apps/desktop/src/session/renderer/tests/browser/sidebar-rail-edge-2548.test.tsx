@@ -1,15 +1,16 @@
 // GUYI-AI/gugu#2548: the one-list sidebar collapsed to its rail (界面减法: the window's leftmost column, no icon rail beside
 // it): the rail is painted over its whole occupied width in one colour, the reading surface starts right at its edge, and
-// that edge is the same one the expanded sidebar has. The fold button is in the row under the top band: expanded at the end of
-// the search field, on the rail on the avatars' axis, clear of the macOS traffic lights. The foot holds my avatar, 已安排, 会话历史 and the bell.
+// that edge is the same one the expanded sidebar has. The fold button is in the top band when expanded,
+// and on the avatars' axis under the macOS traffic lights when collapsed.
 import { afterEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { LeftSidebar } from '@renderer/features/sidebar/left-sidebar';
 import { WorkspaceLayout } from '@renderer/lib/layout/workspace-layout';
-import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
+import { SIDEBAR_MIN_WIDTH_PX, SIDEBAR_RAIL_PX, WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
+import { writeInterface } from '@/lib/viewStateTable';
 import '@/styles/tokens.css';
 import '@/components/sessionpage/EmdashSessionFrame.css';
 import '@/components/Sidebar.css';
@@ -29,10 +30,15 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => {
   return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
 });
 vi.mock('@renderer/features/sidebar/session-keyboard-nav', () => ({ sessionKeyboardNav: { cursor: null, syncCursorFromPointer: () => {} } }));
-// One stand-in row with a 40px avatar where the list's first row draws it, for the avatar case only (rowsDouble.avatar).
+// A stand-in first row with the shell's real slots, state and avatar geometry.
 const rowsDouble = vi.hoisted(() => ({ avatar: false }));
 vi.mock('@renderer/features/sidebar/sidebar-one-list', () => ({ SidebarOneList: () => (rowsDouble.avatar
-  ? <div className="gg-list-row"><span data-testid="row-avatar" style={{ display: 'block', width: 40, height: 40, borderRadius: 20, background: '#a66' }} /></div>
+  ? <div className="gg-list-row gg-row" data-selected="" tabIndex={0}>
+      <div className="gg-list-row-leading">
+        <span data-testid="row-avatar" style={{ display: 'block', width: 40, height: 40, borderRadius: 20, background: '#a66' }} />
+      </div>
+      <div className="gg-list-row-body"><span className="gg-list-row-title">A long conversation name that can be clipped</span></div>
+    </div>
   : null) }));
 vi.mock('@renderer/features/sidebar/sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }));
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
@@ -47,7 +53,9 @@ vi.mock('@/hooks/useNativeConversationChat', () => ({ useNativeConversationChat:
 let harness: ReturnType<typeof createReactHarness>;
 afterEach(() => {
   harness?.cleanup();
+  rowsDouble.avatar = false;
   sidebarFolds.clear(); // a fold is stored state: it must not be the next test's start
+  writeInterface('gugu.taskpage.sidebarWidth', undefined);
   delete document.documentElement.dataset.windowMaterial;
   delete document.documentElement.dataset.theme;
   delete document.documentElement.dataset.platform;
@@ -67,6 +75,33 @@ const surfaceEdge = (surface: HTMLElement) => {
   return { radius: style.borderTopLeftRadius, shadow: style.boxShadow, margin: style.marginLeft, border: style.borderLeftWidth };
 };
 
+function TestToggle() {
+  const { toggleLeft } = useWorkspaceLayoutContext();
+  return <button data-testid="test-toggle-sidebar" onClick={toggleLeft}>Toggle sidebar</button>;
+}
+
+function dragSidebarEdge(offset: number, delta: number, whileDragging?: () => void, release: 'pointerup' | 'pointermove' | 'move-after-lost-capture' = 'pointerup') {
+  const handle = document.querySelector<HTMLElement>('[data-sidebar-resize-handle]')!;
+  const box = handle.getBoundingClientRect();
+  const start = box.left + box.width / 2 + offset;
+  const y = box.top + box.height / 2;
+  expect(document.elementFromPoint(start, y)).toBe(handle);
+  const dispatch = (type: string, clientX: number, buttons: number, target: EventTarget = handle) => target.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons, clientX, clientY: y,
+  }));
+  dispatch('pointerdown', start, 1);
+  if (release === 'move-after-lost-capture') {
+    dispatch('pointermove', start + 16, 1);
+    dispatch('lostpointercapture', start + 16, 0);
+    dispatch('pointermove', start + delta, 1, document.body);
+  } else {
+    dispatch('pointermove', start + delta, 1);
+  }
+  whileDragging?.();
+  if (release === 'pointermove') dispatch('pointermove', start, 0, document.body);
+  else dispatch('pointerup', start + delta, 0, document.body);
+}
+
 it('collapsed, the rail is one colour over its whole width and meets the surface with the expanded edge', async () => {
   await page.viewport(1000, 700);
   document.documentElement.dataset.theme = 'light';
@@ -83,7 +118,7 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
             <div className="gugu-skin emlight" style={{ height: '100%' }}>
               <SessionLocalizationProvider>
                 <WorkspaceLayoutContextProvider>
-                  <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full bg-background">history</div>} />
+                  <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full bg-background"><TestToggle /></div>} />
                 </WorkspaceLayoutContextProvider>
               </SessionLocalizationProvider>
             </div>
@@ -95,7 +130,6 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   const aside = document.querySelector<HTMLElement>('[data-workspace-left-panel]')!;
   const surface = document.querySelector<HTMLElement>('[data-workspace-content-surface]')!;
   const expandedEdge = surfaceEdge(surface);
-  const fold = document.querySelector<HTMLElement>('[data-testid="sidebar-fold"]')!;
   const scheduled = document.querySelector<HTMLElement>('[data-testid="sidebar-scheduled"]')!;
   const history = document.querySelector<HTMLElement>('[data-testid="sidebar-session-history"]')!;
   const search = document.querySelector<HTMLElement>('[data-testid="sidebar-search-trigger"]')!;
@@ -103,38 +137,46 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   expect(lights, 'the mac tokens must be present').toBeGreaterThan(0);
   const inset = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--desktop-surface-inset'));
   expect(inset, 'the desktop shell tokens must be present').toBeGreaterThan(0);
-  // Expanded: the fold button ends the search row (no row of its own), 12 from the list's right edge, under the top band (one surface
-  // inset down, as tall as the traffic lights need); 已安排 · 会话历史 sit 4 apart in the foot, under the list.
   const panel = aside.getBoundingClientRect();
-  const middle = (element: HTMLElement) => element.getBoundingClientRect().top + element.getBoundingClientRect().height / 2;
-  expect(fold.getBoundingClientRect().right).toBe(panel.right - 12);
-  expect(middle(fold)).toBeCloseTo(middle(search));
-  expect(fold.getBoundingClientRect().left).toBeGreaterThanOrEqual(search.getBoundingClientRect().right);
-  // The traffic lights end at 28 (top 14 + 14 tall, TRAFFIC_LIGHT_POSITION): the field starts just under them, ❌ under an empty strip.
-  const lightsBottom = 28;
-  expect(search.getBoundingClientRect().top - panel.top).toBeGreaterThanOrEqual(lightsBottom + 4);
-  expect(search.getBoundingClientRect().top - panel.top).toBeLessThan(lightsBottom + 4 + 16);
+  const searchBox = search.getBoundingClientRect();
+  const createBox = aside.querySelector('[data-testid="sidebar-create-agent"]')!.getBoundingClientRect();
+  const plusBox = aside.querySelector('[data-testid="sidebar-create-menu"]')!.getBoundingClientRect();
+  expect(createBox.right).toBeLessThan(searchBox.left);
+  expect(searchBox.right).toBeCloseTo(plusBox.left);
+  expect(searchBox.top + searchBox.height / 2).toBeCloseTo(plusBox.top + plusBox.height / 2);
+  expect(document.querySelector('[data-testid="sidebar-fold"]')).toBeNull();
+  expect(document.querySelector('[data-sidebar-resize-handle]')!.getBoundingClientRect().width).toBe(16);
   expect(history.getBoundingClientRect().left - scheduled.getBoundingClientRect().right).toBe(4);
   const foot = document.querySelector<HTMLElement>('[data-sidebar-foot]')!;
   expect(foot.contains(history)).toBe(true);
   expect(document.querySelector('[data-region="sidebar-scroll"]')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(foot.getBoundingClientRect().top);
 
-  fold.click();
-  // The width lands in the frame loop; the row takes the rail's layout (the fold button alone, no search) with the rows' re-render after
-  // it (useLeftRailLayout), so the wait is for that commit, ❌ the width alone (a slow frame left the faded fold button beside search).
-  await expect.poll(() => document.querySelector('[data-testid="sidebar-search-trigger"]'), { timeout: 3000 }).toBeNull();
-  expect(aside.getBoundingClientRect().width).toBe(68);
-  // The rail: the fold button under the traffic lights, on the avatars' axis (x = 34); no search, 已安排 or 会话历史.
-  const railFold = document.querySelector<HTMLElement>('[data-testid="sidebar-fold"]')!;
-  const box = railFold.getBoundingClientRect();
-  expect(box.left + box.width / 2 - aside.getBoundingClientRect().left).toBe(34);
-  // Right under the traffic lights (they end at 28): the head band is just their height + 4.
-  expect(box.top - panel.top).toBeCloseTo(lightsBottom + 4);
-  // …and drawn: the fold button is not left in the faded search field's element.
-  expect(getComputedStyle(railFold.parentElement!).opacity).toBe('1');
-  for (const testId of ['sidebar-scheduled', 'sidebar-session-history', 'sidebar-search-trigger']) expect(document.querySelector(`[data-testid="${testId}"]`)).toBeNull();
+  const filters = aside.querySelector<HTMLElement>('[data-sidebar-filters]')!;
+  const scroll = aside.querySelector<HTMLElement>('[data-region="sidebar-scroll"]')!;
+  const openFilterHeight = filters.getBoundingClientRect().height;
+  const openListTop = scroll.getBoundingClientRect().top;
+  dragSidebarEdge(-6, 120 - panel.width, () => {
+    const height = filters.getBoundingClientRect().height;
+    expect(height).toBeGreaterThan(0);
+    expect(height).toBeLessThan(openFilterHeight);
+    expect(Number(filters.style.opacity)).toBeLessThan(1);
+    expect(openListTop - scroll.getBoundingClientRect().top).toBeCloseTo(openFilterHeight - height);
+  }, 'pointermove');
+  // Wait for the rail's animation to land as well as its expanded-only controls to leave.
+  await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBe(SIDEBAR_RAIL_PX);
+  expect(search.closest('[inert]')).not.toBeNull();
+  expect(search.parentElement!.style.opacity).toBe('0');
+  for (const testId of ['sidebar-scheduled', 'sidebar-session-history']) expect(document.querySelector(`[data-testid="${testId}"]`)).toBeNull();
 
   const rail = aside.getBoundingClientRect();
+  expect(rail.width).toBeGreaterThan(lights);
+  await expect.poll(() => aside.querySelector('[data-sidebar-filters]')).toBeNull();
+  expect(openListTop - scroll.getBoundingClientRect().top).toBeCloseTo(openFilterHeight);
+  const railPlus = aside.querySelector('[data-testid="sidebar-create-menu"]')!.getBoundingClientRect();
+  expect(railPlus.left + railPlus.width / 2).toBeCloseTo(rail.left + rail.width / 2);
+  expect(railPlus.top).toBeCloseTo(plusBox.top);
+  expect(railPlus.bottom).toBeLessThanOrEqual(scroll.getBoundingClientRect().top);
+
   for (const layer of [aside.closest('[data-panel-slot]')!, document.querySelector('[data-region="left-sidebar"]')!]) {
     const box = layer.getBoundingClientRect();
     expect([box.left, box.width]).toEqual([rail.left, rail.width]);
@@ -145,18 +187,29 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   const railColor = paintedAt(rail.left + 4, y);
   for (const x of [rail.left + 34, rail.right - 12, rail.right - 3]) expect(paintedAt(x, y)).toBe(railColor);
   expect(surfaceEdge(surface)).toEqual(expandedEdge);
+  dragSidebarEdge(6, 150, undefined, 'move-after-lost-capture');
+  await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBeGreaterThan(200);
+  await expect.poll(() => aside.querySelector('[data-sidebar-filters]')).not.toBeNull();
+
+  const handle = document.querySelector<HTMLElement>('[data-sidebar-resize-handle]')!;
+  handle.focus();
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => aside.getBoundingClientRect().width).toBe(SIDEBAR_RAIL_PX);
+  expect(document.activeElement).toBe(handle);
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => aside.getBoundingClientRect().width).toBeGreaterThan(200);
 });
 
 // A fold moves the names, the head's buttons and the top row each frame. A custom property written for that on the sidebar's
 // layer is inherited by every element under it, so the whole list restyled each frame (~37k elements with the rows mounted),
-// read or not. Each moving element gets its own style instead, and the names fade as one mask on the scroll box.
-it('a fold writes no custom property and swaps no class: the names fade as one mask on the scroll box', async () => {
+// read or not. The existing width and offset are enough; the text and row paint follow in CSS.
+it('a fold writes no custom property and swaps no class', async () => {
   await page.viewport(1000, 700);
   harness = createReactHarness();
   await harness.render(
     <SessionLocalizationProvider>
       <WorkspaceLayoutContextProvider>
-        <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full">history</div>} />
+        <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full"><TestToggle /></div>} />
       </WorkspaceLayoutContextProvider>
     </SessionLocalizationProvider>
   );
@@ -164,12 +217,10 @@ it('a fold writes no custom property and swaps no class: the names fade as one m
   const scroll = document.querySelector<HTMLElement>('[data-region="sidebar-scroll"]')!;
   expect(scroll.style.maskImage).toBe('');
   const written: string[] = [];
-  const masks: string[] = [];
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       const style = (record.target as HTMLElement).style;
       for (let index = 0; index < style.length; index++) if (style[index].startsWith('--')) written.push(style[index]);
-      if (record.target === scroll && scroll.style.maskImage) masks.push(scroll.style.maskImage);
     }
   });
   observer.observe(aside, { subtree: true, attributes: true, attributeFilter: ['style'] });
@@ -181,8 +232,8 @@ it('a fold writes no custom property and swaps no class: the names fade as one m
   trailing.className = 'gg-list-row-trailing';
   trailing.innerHTML = '<span class="gg-chat-row-muted">bell</span><span>other</span>';
   scroll.append(trailing);
-  document.querySelector<HTMLElement>('[data-testid="sidebar-fold"]')!.click();
-  await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBe(68);
+  document.querySelector<HTMLElement>('[data-testid="test-toggle-sidebar"]')!.click();
+  await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBe(SIDEBAR_RAIL_PX);
   observer.disconnect();
   expect([...new Set(written)]).toEqual([]);
   // The rail is the attribute alone under fixed rules: a class swap there restyled every row (rules ending in `*`, and an
@@ -192,54 +243,108 @@ it('a fold writes no custom property and swaps no class: the names fade as one m
   // The rule ends in the bell's own class; ❌ by tag (a span rule restyled every span in the rows).
   const [bell, other] = [...trailing.children].map((child) => getComputedStyle(child).display);
   expect([bell, other]).toEqual(['none', 'block']);
-  // The avatars' column stays; right of it the names' opacity, 0 on the rail.
-  expect(masks.length).toBeGreaterThan(2);
-  expect(scroll.style.maskImage).toMatch(/^linear-gradient\(to right, black 64px, color-mix\(in srgb, black 0(?:\.0+)?%, transparent\) 64px\)/);
+  expect(scroll.style.maskImage).toBe('');
   expect(getComputedStyle(document.querySelector('[data-testid="sidebar-create-agent"]')!.closest('[inert]')!).opacity).toBe('0');
-  document.querySelector<HTMLElement>('[data-testid="sidebar-fold"]')!.click();
+  document.querySelector<HTMLElement>('[data-testid="test-toggle-sidebar"]')!.click();
   await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBeGreaterThan(200);
   await expect.poll(() => scroll.style.maskImage, { timeout: 3000 }).toBe('');
 });
 
-// The rows move left through the fold (the gutter 14 → 8). The names' mask edge moves with them: had it stayed at the open
-// layout's 70, the first pixels of every name sat left of it, at full opacity, beside the avatars until the rail landed.
-it('through a fold the names\' mask edge moves with the rows, so no name shows left of it', async () => {
+it.each(['light', 'dark'])('%s: a held fold keeps the row tint rounded and the text fading independently', async (theme) => {
+  rowsDouble.avatar = true;
+  document.documentElement.dataset.theme = theme;
   await page.viewport(1000, 700);
   harness = createReactHarness();
+  harness.container.style.height = '700px';
   await harness.render(
-    <SessionLocalizationProvider>
-      <WorkspaceLayoutContextProvider>
-        <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full">history</div>} />
-      </WorkspaceLayoutContextProvider>
-    </SessionLocalizationProvider>
+    <div className="gugu-skin h-full">
+      <SessionLocalizationProvider>
+        <WorkspaceLayoutContextProvider>
+          <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full"><TestToggle /></div>} />
+        </WorkspaceLayoutContextProvider>
+      </SessionLocalizationProvider>
+    </div>
   );
-  const aside = document.querySelector<HTMLElement>('[data-workspace-left-panel]')!;
-  const scroll = document.querySelector<HTMLElement>('[data-region="sidebar-scroll"]')!;
-  const rows = scroll.firstElementChild as HTMLElement;
   const sidebar = document.querySelector<HTMLElement>('[data-region="left-sidebar"]')!;
-  // Each frame as painted: where the mask turns to the names' opacity, and how far the rows are moved left. The elements
-  // are this render's; the next frame is cancelled before the test returns, so no sample runs after the sidebar unmounts.
-  const frames: { edge: number; shift: number; rail: boolean }[] = [];
-  let pending = 0;
-  const sample = () => {
-    const edge = /^linear-gradient\(to right, black ([\d.]+)px/.exec(scroll.style.maskImage)?.[1];
-    const shift = /translateX\((-?[\d.]+)px/.exec(rows.style.transform)?.[1];
-    if (edge !== undefined) frames.push({ edge: Number(edge), shift: -Number(shift ?? 0), rail: sidebar.hasAttribute('data-sidebar-rail') });
-    pending = requestAnimationFrame(sample);
+  const slot = sidebar.closest<HTMLElement>('[data-panel-slot="list"]')!;
+  const scroll = sidebar.querySelector<HTMLElement>('[data-region="sidebar-scroll"]')!;
+  const row = scroll.querySelector<HTMLElement>('.gg-list-row')!;
+  const text = row.querySelector<HTMLElement>('.gg-list-row-body')!;
+  const rail = SIDEBAR_RAIL_PX;
+  dragSidebarEdge(0, SIDEBAR_MIN_WIDTH_PX - slot.getBoundingClientRect().width);
+  await expect.poll(() => slot.getBoundingClientRect().width, { timeout: 3000 }).toBeCloseTo(SIDEBAR_MIN_WIDTH_PX, 1);
+  const open = slot.getBoundingClientRect().width;
+  const fullRow = row.getBoundingClientRect().width;
+  const paint = () => getComputedStyle(row, '::after');
+  const labelOpacity = () => {
+    const rule = getComputedStyle(text).maskImage;
+    const id = /#([^"')]+)["']?\)$/.exec(rule)?.[1];
+    const labelMask = id && document.getElementById(id);
+    expect(labelMask && getComputedStyle(labelMask).maskType).toBe('alpha');
+    const shade = labelMask && labelMask.querySelector('rect')?.getAttribute('fill-opacity');
+    expect(shade).toBeTruthy();
+    return Number(shade);
   };
-  pending = requestAnimationFrame(sample);
-  try {
-    document.querySelector<HTMLElement>('[data-testid="sidebar-fold"]')!.click();
-    await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBe(68);
-    await expect.poll(() => frames.some((sampled) => sampled.rail), { timeout: 1000 }).toBe(true);
-  } finally {
-    cancelAnimationFrame(pending);
+  // The pseudo cannot receive clicks. Apply its clip to a throwaway box of the same size to test the actual round edge
+  // with Chromium hit testing, rather than parsing Chromium's serialized calc() string.
+  const expectPaintBounds = (expected: number) => {
+    const ink = paint();
+    const width = row.getBoundingClientRect().width;
+    expect(parseFloat(ink.width)).toBeCloseTo(width, 1);
+    const probe = document.createElement('div');
+    Object.assign(probe.style, {
+      position: 'fixed', left: '300px', top: '300px', width: `${width}px`, height: '52px',
+      zIndex: '10000', borderRadius: ink.borderTopRightRadius, clipPath: ink.clipPath,
+    });
+    document.body.append(probe);
+    const hit = (x: number, y: number) => document.elementFromPoint(300 + x, 300 + y) === probe;
+    try {
+      expect(hit(expected - 2, 26)).toBe(true);
+      expect(hit(expected + 1, 26)).toBe(false);
+      expect(hit(expected - 2, 1)).toBe(false);
+      expect(hit(expected - 2, 51)).toBe(false);
+    } finally {
+      probe.remove();
+    }
+  };
+
+  const rowShape = scroll.querySelector('clipPath rect')!;
+  await expect.poll(() => Number(rowShape.getAttribute('width'))).toBeCloseTo(fullRow, 1);
+  expectPaintBounds(fullRow);
+  expect(labelOpacity()).toBe(1);
+  await userEvent.keyboard('{Tab}');
+  row.focus();
+  expect(getComputedStyle(row).outlineStyle).toBe('solid');
+  for (const progress of [.75, .50, .25]) {
+    const from = slot.getBoundingClientRect().width;
+    const drawn = rail + (open - rail) * progress;
+    dragSidebarEdge(0, drawn - from, () => {
+      expect(slot.getBoundingClientRect().width).toBeCloseTo(drawn, 1);
+      const ink = paint();
+      const paintWidth = 52 + (fullRow - 52) * progress;
+      expectPaintBounds(paintWidth);
+      expect(ink.pointerEvents).toBe('none');
+      expect(ink.backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+      expect(getComputedStyle(row).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+      expect(labelOpacity()).toBeCloseTo(Math.max(0, progress * 2 - 1), 2);
+      const bounds = row.getBoundingClientRect();
+      expect(bounds.left + paintWidth).toBeLessThan(slot.getBoundingClientRect().right);
+      expect(document.elementFromPoint(bounds.left + 3, bounds.top + 26)).toBe(row);
+    });
+    const landed = progress >= 0.5 ? open : rail;
+    await expect.poll(() => slot.getBoundingClientRect().width, { timeout: 3000 }).toBeCloseTo(landed, 1);
   }
-  const moving = frames.filter((frame) => !frame.rail && frame.shift > 0.5);
-  expect(moving.length, 'frames with the rows moved left').toBeGreaterThan(2);
-  // The names start 70px in (gutter 14 + padding 6 + avatar 40 + gap 10), moved left by the rows' shift.
-  for (const frame of moving) expect(frame.edge).toBeCloseTo(70 - frame.shift, 1);
-  for (const frame of frames.filter((frame) => frame.rail)) expect(frame.edge).toBe(64);
+  expect(row.getBoundingClientRect().width).toBe(52);
+  expectPaintBounds(52);
+  expect(labelOpacity()).toBe(0);
+  // The whole scroll still has the vertical bottom fade; never a horizontal seam through the tint/leading slot.
+  expect(getComputedStyle(scroll).maskImage).toMatch(/^linear-gradient\(/);
+  expect(getComputedStyle(scroll).maskImage).not.toContain('to right');
+  row.dataset.join = 'first';
+  row.dataset.joinOn = '';
+  expect(getComputedStyle(row).boxShadow).not.toBe('none');
+  expect(getComputedStyle(row).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(getComputedStyle(row, '::before').pointerEvents).toBe('none');
 });
 
 it('through a fold the first row\'s avatar is never clipped: in every frame its visible box is its own box', async () => {
@@ -252,29 +357,29 @@ it('through a fold the first row\'s avatar is never clipped: in every frame its 
     await harness.render(
       <SessionLocalizationProvider>
         <WorkspaceLayoutContextProvider>
-          <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full">history</div>} />
+          <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full"><TestToggle /></div>} />
         </WorkspaceLayoutContextProvider>
       </SessionLocalizationProvider>
     );
     const aside = document.querySelector<HTMLElement>('[data-workspace-left-panel]')!;
     const scroll = document.querySelector<HTMLElement>('[data-region="sidebar-scroll"]')!;
     const avatar = document.querySelector<HTMLElement>('[data-testid="row-avatar"]')!;
-    const sidebar = document.querySelector<HTMLElement>('[data-region="left-sidebar"]')!;
-    // Each frame as painted: the avatar's box cut by the scroll box (it clips: overflow) and by the names' mask edge.
+    const slot = scroll.closest<HTMLElement>('[data-panel-slot="list"]')!;
+    // Each frame as painted: the avatar's box cut by the actual scroll and track windows.
     const frames: { width: number; height: number; own: { width: number; height: number }; moving: boolean }[] = [];
     let pending = 0;
     const sample = () => {
       const a = avatar.getBoundingClientRect(), box = scroll.getBoundingClientRect();
-      const edge = /^linear-gradient\(to right, black ([\d.]+)px/.exec(scroll.style.maskImage)?.[1];
-      const right = Math.min(a.right, box.right, edge === undefined ? Infinity : box.left + Number(edge));
+      const drawn = slot.getBoundingClientRect();
+      const right = Math.min(a.right, box.right, drawn.right);
       frames.push({ width: right - Math.max(a.left, box.left), height: Math.min(a.bottom, box.bottom) - Math.max(a.top, box.top),
-        own: { width: a.width, height: a.height }, moving: edge !== undefined && !sidebar.hasAttribute('data-sidebar-rail') });
+        own: { width: a.width, height: a.height }, moving: drawn.width > SIDEBAR_RAIL_PX && drawn.width < aside.getBoundingClientRect().width });
       pending = requestAnimationFrame(sample);
     };
     pending = requestAnimationFrame(sample);
     try {
-      document.querySelector<HTMLElement>('[data-testid="sidebar-fold"]')!.click();
-      await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBe(68);
+      document.querySelector<HTMLElement>('[data-testid="test-toggle-sidebar"]')!.click();
+      await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBe(SIDEBAR_RAIL_PX);
     } finally {
       cancelAnimationFrame(pending);
     }
@@ -295,7 +400,7 @@ it('the rail flips in the frame the list\'s layer takes the rail\'s width, both 
   await harness.render(
     <SessionLocalizationProvider>
       <WorkspaceLayoutContextProvider>
-        <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full">history</div>} />
+        <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full"><TestToggle /></div>} />
       </WorkspaceLayoutContextProvider>
     </SessionLocalizationProvider>
   );
@@ -313,11 +418,11 @@ it('the rail flips in the frame the list\'s layer takes the rail\'s width, both 
   observer.observe(slot, { subtree: true, attributes: true, attributeFilter: ['style', 'data-sidebar-rail'] });
   for (const [direction, rail] of [['collapse', true], ['expand', false]] as const) {
     batches.length = 0;
-    document.querySelector<HTMLElement>('[data-testid="sidebar-fold"]')!.click();
+    document.querySelector<HTMLElement>('[data-testid="test-toggle-sidebar"]')!.click();
     await expect.poll(() => sidebar.hasAttribute('data-sidebar-rail'), { timeout: 3000 }).toBe(rail);
     await new Promise(requestAnimationFrame);
     const flip = batches.findIndex((batch) => batch.flipped);
-    const narrow = batches.findIndex((batch) => (batch.width === '68px') === rail);
+    const narrow = batches.findIndex((batch) => (batch.width === `${SIDEBAR_RAIL_PX}px`) === rail);
     expect(flip, `${direction}: ${batches.map((batch) => `${batch.width}${batch.rail ? ' rail' : ''}`).join(' | ')}`).toBe(narrow);
   }
   observer.disconnect();
@@ -334,25 +439,25 @@ it('collapsed, the bell is in the rail\'s foot above my avatar', async () => {
       <div className="gugu-skin emlight" style={{ flex: 1, height: '100%' }}>
         <SessionLocalizationProvider>
           <WorkspaceLayoutContextProvider>
-            <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full bg-background">history</div>} />
+            <WorkspaceLayout leftSidebar={<LeftSidebar />} mainContent={<div className="h-full bg-background"><TestToggle /></div>} />
           </WorkspaceLayoutContextProvider>
         </SessionLocalizationProvider>
       </div>
     </div>
   );
   const aside = document.querySelector<HTMLElement>('[data-workspace-left-panel]')!;
-  const fold = document.querySelector<HTMLElement>('[data-testid="sidebar-fold"]')!;
+  const fold = document.querySelector<HTMLElement>('[data-testid="test-toggle-sidebar"]')!;
   const bells = () => [...document.querySelectorAll<HTMLElement>('[data-notification-slot="toggle"]')];
   const foot = document.querySelector<HTMLElement>('[data-sidebar-foot]')!;
   expect(bells()).toHaveLength(1);
   expect(foot.contains(bells()[0])).toBe(true);
 
   fold.click();
-  await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBe(68);
+  await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBe(SIDEBAR_RAIL_PX);
   expect(bells()).toHaveLength(1);
   const panel = aside.getBoundingClientRect();
   await expect.poll(() => foot.querySelector<HTMLElement>('[data-me-slot]')!.dataset.meSlot).toBe('rail');
   expect(bells()[0].getBoundingClientRect().bottom).toBeLessThanOrEqual(foot.querySelector<HTMLElement>('[data-me-slot]')!.getBoundingClientRect().top);
-  await expect.poll(() => Math.round(bells()[0].getBoundingClientRect().left + bells()[0].getBoundingClientRect().width / 2 - panel.left)).toBe(34);
+  await expect.poll(() => Math.round(bells()[0].getBoundingClientRect().left + bells()[0].getBoundingClientRect().width / 2 - panel.left)).toBe(SIDEBAR_RAIL_PX / 2);
 
 });

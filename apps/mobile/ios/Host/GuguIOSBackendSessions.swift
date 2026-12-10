@@ -129,7 +129,6 @@ extension GuguIOSNativeBackend {
     }
     func send(_ call: GuguIOSHostInvocation, _ result: @escaping (Any) -> Void, _ failed: @escaping (Error) -> Void) throws {
         let input = try input(call)
-        guard input["steerIfBusy"] as? Bool != true else { throw Self.failure("unsupported", "Native phone task does not support steering a running turn") }
         guard let text = input["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let raw = input["conversationId"] as? String else { throw Self.failure("invalid_args", "Task text and conversation are required") }
         if let files = input["files"] as? [Any], !files.isEmpty { throw Self.failure("unsupported", "Native private attachment adapter is not connected") }
@@ -145,9 +144,18 @@ extension GuguIOSNativeBackend {
         verify(row, binding: call.binding) { verified in self.queue.async {
             do {
                 _ = try verified.get()
-                try self.schedulerOrThrow().admit(agent: row, text: prompt, id: id, clientMessageId: client) { response in
+                let scheduler = try self.schedulerOrThrow()
+                scheduler.admit(agent: row, text: prompt, id: id, clientMessageId: client) { response in
                     switch response {
-                    case .success: result(["accepted": true, "messageId": id, "admission": "accepted"])
+                    case .success:
+                        // An insert: the phone agent takes nothing mid-reply, so its running turn stops and this one goes next
+                        // (send now on the waiting input it just became). The input is already in custody either way.
+                        if input["steerIfBusy"] as? Bool == true {
+                            scheduler.changeQueue(agent: row, action: ["kind": "send-now", "id": id], requestId: UUID().uuidString) { stopped in
+                                if case .failure(let error) = stopped { NSLog("gugu-ios-host: interrupt for an insert failed: %@", String(describing: error)) }
+                            }
+                        }
+                        result(["accepted": true, "messageId": id, "admission": "accepted"])
                     case .failure(let error): failed(error)
                     }
                 }

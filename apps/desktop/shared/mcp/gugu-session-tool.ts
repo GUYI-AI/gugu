@@ -193,7 +193,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
       source_link: sourceLinkSchema.optional(),
       title: z.string().min(1).describe('Short name; default automatic.').optional(),
       device: deviceSchema.describe(DEVICE_DESCRIPTION).optional(),
-      cwd: z.string().min(1).describe('The folder on that device the child works in: with a group, one of its folders there (group_folder_list); omit: yours when it is one, else its only one. Worktrees/subfolders go in prompt.').optional(),
+      cwd: z.string().min(1).describe('The folder on that device the child works in: with a group, one of its folders there (group_folder_list) or a folder inside one; omit: yours when it is in one, else its only one.').optional(),
       parent_session_id: sessionIdSchema.nullable().describe('session:<id>. Omit: you; null: root.').optional(),
       transport: z.enum(['acp', 'pty']).optional(),
       harness: z.string().describe('From session_list_harnesses; default: your sub-agent default.').optional(),

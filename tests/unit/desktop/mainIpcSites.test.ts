@@ -16,6 +16,7 @@ const EXTRACTED: Record<string, string> = {
   registerAppServicesIpcHandlers: './app-services-ipc.ts',
   registerDeviceFreeCreditsHost: './device-free-credits-host.ts',
   registerWebImageHost: './web-image-host.ts',
+  registerStickerTextIpc: './sticker-text-ipc.ts',
   installDesktopFileHost: './sessionpage/desktop-file-host.ts',
   registerTeamPaymentHost: './team-payment-host.ts',
   registerAuthLinkIpcHandlers: './app-services-ipc.ts',

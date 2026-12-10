@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentAuthContext, AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import { createAgyProbeRoot } from './acp-tier';
+import { rememberedAgyAccount } from './account-memory';
 import { ANTIGRAVITY_PROBE_LAUNCH_SCRIPT } from './session-bundle';
 import { jwtPayload, readJsonObject } from '../../helpers/subscription';
 
@@ -70,6 +71,9 @@ export async function antigravityCliAuthStatus(
     }
   }
 
+  const keychain = await keychainSignIn(ctx, platform);
+  if (keychain) return keychain;
+
   // Saved file credentials are authoritative about a saved sign-in, just like Codex's auth.json.
   // Reading status must not fetch the entire model catalog each time Settings opens.
   const stored = await readJsonObject(ctx, '.gemini/antigravity-cli/antigravity-oauth-token');
@@ -81,17 +85,27 @@ export async function antigravityCliAuthStatus(
     }
   }
   // agy's SSH mode deliberately bypasses the global keyring. Never fall through to another account.
-  if (ctx.env.SSH_CONNECTION?.trim()) return { kind: 'unauthenticated' };
-  if (platform === 'darwin') {
-    try {
-      await ctx.exec(SECURITY, ['find-generic-password', '-s', 'gemini', '-a', 'antigravity'], { timeout: 5_000 });
-      return { kind: 'authenticated', credentialKind: 'subscription' };
-    } catch (error) {
-      if ((error as { code?: unknown })?.code === KEYCHAIN_ITEM_NOT_FOUND) return { kind: 'unauthenticated' };
-      return { kind: 'unknown', message: `读钥匙串失败:${messageOf(error)}` };
-    }
-  }
+  if (ctx.env.SSH_CONNECTION?.trim() || platform === 'darwin') return { kind: 'unauthenticated' };
   return agyModelsAuthStatus(ctx, platform);
+}
+
+/**
+ * A native macOS sign-in: agy uses the login keychain whenever it is unlocked and its token file only as a fallback
+ * (agy 1.5.16 changelog: "when your login Keychain is unlocked, `agy` now reuses it and falls back to file-based token
+ * storage when locked"). The keychain item's existence is asked, never its secret; the account is the one agy last named
+ * for this same sign-in (./account-memory.ts). A saved account (file storage forced) and an SSH session use the file.
+ * null: not this case, or no keychain item; the token file decides.
+ */
+async function keychainSignIn(ctx: AgentAuthContext, platform: NodeJS.Platform): Promise<AgentAuthStatus | null> {
+  if (platform !== 'darwin' || ctx.env.SSH_CONNECTION?.trim() || ctx.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE?.trim()) return null;
+  try {
+    await ctx.exec(SECURITY, ['find-generic-password', '-s', 'gemini', '-a', 'antigravity'], { timeout: 5_000 });
+  } catch (error) {
+    if ((error as { code?: unknown })?.code === KEYCHAIN_ITEM_NOT_FOUND) return null;
+    return { kind: 'unknown', message: `读钥匙串失败:${messageOf(error)}` };
+  }
+  const account = await rememberedAgyAccount(ctx);
+  return { kind: 'authenticated', credentialKind: 'subscription', ...(account ? { account } : {}) };
 }
 
 /**

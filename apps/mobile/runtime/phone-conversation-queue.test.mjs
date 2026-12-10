@@ -31,7 +31,7 @@ test('native queue order changes without touching another agent slot', async () 
 
 test('send now interrupts only the verified target and preserves other queued messages', async () => {
   const fx = fixture()
-  await changePhoneConversationQueue({ ...fx.args, action: { kind: 'send-now', id: 'b', steers: false } })
+  await changePhoneConversationQueue({ ...fx.args, action: { kind: 'send-now', id: 'b' } })
   assert.deepEqual(Object.keys(fx.store.state.jobs), ['b', 'foreign', 'a'])
   assert.equal(fx.store.state.jobs.a.status, 'queued')
   assert.deepEqual(fx.stats(), { saves: 1, interrupts: 1 })

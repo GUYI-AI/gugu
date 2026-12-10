@@ -65,18 +65,18 @@ beforeEach(() => {
 });
 
 describe('#6574 立即发送交给宿主', () => {
-  it.each([true, false])('hands the host this message and whether this harness takes it mid-reply (steers: %s)', async (steers) => {
+  it('hands the host this message; the host decides insert or interrupt', async () => {
     const { store } = makeStore();
-    store.sendQueuedPromptNow('q-2', { steers });
+    store.sendQueuedPromptNow('q-2');
     await settle();
-    expect(changeQueue).toHaveBeenCalledExactlyOnceWith(store.runtimeSessionId, { kind: 'send-now', id: 'q-2', steers });
+    expect(changeQueue).toHaveBeenCalledExactlyOnceWith(store.runtimeSessionId, { kind: 'send-now', id: 'q-2' });
     expect(toasts).toEqual([]);
   });
 
   it('插话失败要说出来', async () => {
     const { store } = makeStore();
     changeQueue.mockRejectedValueOnce(new Error('The queued message already went'));
-    store.sendQueuedPromptNow('q-2', { steers: true });
+    store.sendQueuedPromptNow('q-2');
     await settle();
     expect(toasts.map((entry) => entry.title)).toEqual([translateSessionMessage('acpFailure.sendMessage')]);
   });
@@ -85,15 +85,15 @@ describe('#6574 立即发送交给宿主', () => {
 it('keeps one notice per queued message across failed retries and retires only its successful retry', async () => {
   const { store } = makeStore();
   changeQueue.mockRejectedValue(new Error('refused'));
-  store.sendQueuedPromptNow('q-1', { steers: true });
-  store.sendQueuedPromptNow('q-2', { steers: true });
+  store.sendQueuedPromptNow('q-1');
+  store.sendQueuedPromptNow('q-2');
   await settle();
   expect(visible.size).toBe(2);
-  store.sendQueuedPromptNow('q-1', { steers: true });
+  store.sendQueuedPromptNow('q-1');
   await settle();
   expect(visible.size).toBe(2);
   changeQueue.mockResolvedValue(undefined);
-  store.sendQueuedPromptNow('q-1', { steers: true });
+  store.sendQueuedPromptNow('q-1');
   await settle();
   expect(visible.size).toBe(1);
 });
