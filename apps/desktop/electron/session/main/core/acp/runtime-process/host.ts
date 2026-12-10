@@ -910,9 +910,21 @@ function exposeRendererWire(): () => void {
     },
     () => acpWorker.get(),
     (handle) =>
-      withTerminalOutputNegotiation(withValidation(acpApiContract, forwardController(acpApiContract, decorateRuntimeClient(handle.client)), runtimeWireValidationPolicy()), forwardController(acpRuntimeApiContract, handle.client)),
+      withTerminalOutputNegotiation(withValidation(acpApiContract, forwardController(acpApiContract, personStops(decorateRuntimeClient(handle.client))), runtimeWireValidationPolicy()), forwardController(acpRuntimeApiContract, handle.client)),
     { channel: ACP_WIRE_CHANNEL }
   );
+}
+
+/** A window's cancel is the person's Stop: what waits for the agent then waits for them (session-life `stopTurn`). */
+function personStops(client: AcpRuntimeClient): AcpRuntimeClient {
+  return {
+    ...client,
+    cancelTurn: async (input, meta) => {
+      const { sessionLife } = await import('@main/core/sessions/session-life');
+      sessionLife().stopTurn(input.sessionId);
+      return client.cancelTurn(input, meta);
+    },
+  };
 }
 
 function runtimeWireValidationPolicy() {

@@ -47,7 +47,7 @@ export function queuedPromptEdit(store: QueueHost): AcpChatStore['queuedPromptEd
 /** The host's waiting rows, in the order they go. */
 function hostedPrompts(store: QueueHost): QueuedPrompt[] {
   const view = sessionLifeView(store.runtimeSessionId);
-  return (view?.pending.items ?? []).filter(row => waitingInQueue(row, view!.hold)).map(row => ({
+  return (view?.pending.items ?? []).filter(row => waitingInQueue(row)).map(row => ({
     id: row.messageId, text: row.text, origin: 'manual' as const, createdAt: row.sentAt ?? 0, updatedAt: row.sentAt ?? 0,
     ...(row.annotations?.length ? { annotations: [...row.annotations] } : {}),
     ...(row.queueEdit ? { queueEdit: row.queueEdit } : {}),
