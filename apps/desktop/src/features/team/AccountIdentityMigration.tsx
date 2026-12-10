@@ -165,7 +165,7 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
     } finally { if (alive.current) { setBusy(false); setMigrating(false) } }
   }
   const canContinue = status && blockers && (!team || status.can_migrate_back)
-  return <><SettingsGroup presentation="summary"><SettingsRow title={title}
+  return <><SettingsGroup presentation="summary"><SettingsRow stack="wrap" title={title}
     description={t('summary')}
     control={<Button onClick={() => { void start() }} disabled={busy}>{title}</Button>} />
   </SettingsGroup>{open && <TeamDialog title={title} initialFocus={cancel} onClose={() => { if (!stopping && !migrating) close() }} actions={<>
