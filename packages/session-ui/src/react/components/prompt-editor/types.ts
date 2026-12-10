@@ -133,7 +133,7 @@ export interface CommandItem {
 
 export interface PromptEditorRef {
   /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
-  beginDictation(): { partial(text: string): void; append(text: string): void; restore(): void } | null;
+  beginDictation(placement?: 'end' | 'caret'): { partial(text: string): void; append(text: string): void; restore(): void } | null;
   /** Focus the editor, optionally moving the caret to a document boundary. */
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */

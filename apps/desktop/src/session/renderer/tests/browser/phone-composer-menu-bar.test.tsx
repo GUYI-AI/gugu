@@ -101,7 +101,7 @@ it('a picked recent photo swaps Attach for Send; removing it restores the picker
   setLocalePreference('zh-CN')
   document.documentElement.setAttribute('data-phone-shell', '')
   media.available = true
-  const photos = Array.from({ length: 12 }, (_, index) => ({
+  const photos = Array.from({ length: 16 }, (_, index) => ({
     id: String(index + 1), version: `photo-${index + 1}:1`, name: `photo-${index + 1}.png`, mime_type: 'image/png',
   }))
   media.list.mockResolvedValue(photos)
@@ -118,7 +118,8 @@ it('a picked recent photo swaps Attach for Send; removing it restores the picker
   const first = recent.getByRole('button', { name: photos[0].name })
   const staged = () => harness!.container.querySelectorAll('[data-slot="composer-attachment"]').length
   await until('the visible thumbnail is loaded', () => media.thumbnail.mock.calls.some(([id]) => id === '1'))
-  expect(media.thumbnail.mock.calls.some(([id]) => id === '12')).toBe(false)
+  await until('the final tile of row three is loaded', () => media.thumbnail.mock.calls.some(([id]) => id === '12'))
+  expect(media.thumbnail.mock.calls.some(([id]) => id === '13')).toBe(false)
   await first.click()
   await until('the photo is staged and attachment panel closes', () => staged() === 1 && !harness!.container.querySelector('[data-phone-attachment]'))
   await expect.element(recent).not.toBeInTheDocument()
@@ -130,4 +131,33 @@ it('a picked recent photo swaps Attach for Send; removing it restores the picker
   await paperclip.click()
   await expect.element(page.getByTestId('chat-composer-attach-photos')).toBeVisible()
   await expect.element(recent).not.toBeInTheDocument()
+})
+
+it.each([347, 390])('keeps three complete photo rows above the fixed 40px attachment bar at %spx', async width => {
+  await page.viewport(width, 844)
+  setLocalePreference('zh-CN')
+  document.documentElement.setAttribute('data-phone-shell', '')
+  media.available = true
+  media.list.mockResolvedValue(Array.from({ length: 20 }, (_, index) => ({
+    id: String(index + 1), version: `attachment-grid-${index + 1}`, name: `photo-${index + 1}.png`, mime_type: 'image/png',
+  })))
+  media.thumbnail.mockResolvedValue(null)
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false}>
+    <ChatMessageComposer chatId="photo-grid-geometry" currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+  </ChatBottomDock></LocalizationProvider>)
+  await page.getByTestId('chat-composer-attach-menu').click()
+  await until('photo grid', () => harness!.container.querySelectorAll('.gg-phone-recent-photo').length === 20)
+  const inPanel = (selector: string) => harness!.container.querySelector<HTMLElement>(selector)!
+  const box = (selector: string) => inPanel(selector).getBoundingClientRect()
+  const grid = inPanel('.gg-phone-recent-grid')
+  const tiles = [...grid.querySelectorAll('button')].map(tile => tile.getBoundingClientRect())
+  expect(getComputedStyle(grid).gap).toBe('2px')
+  expect(tiles.slice(0, 4).every(tile => tile.top === tiles[0].top)).toBe(true)
+  expect(tiles[11].bottom).toBeCloseTo(grid.getBoundingClientRect().bottom, 0)
+  expect(tiles[12].top).toBeGreaterThanOrEqual(grid.getBoundingClientRect().bottom)
+  const bar = box('.gg-phone-attach-bar')
+  expect(bar.height).toBe(40)
+  expect(bar.top).toBeCloseTo(grid.getBoundingClientRect().bottom, 0)
+  expect(box('[data-testid="chat-composer-attach-original"]').right).toBeGreaterThan(box('[data-testid="chat-composer-attach-file"]').right)
 })

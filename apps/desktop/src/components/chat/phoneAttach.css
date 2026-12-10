@@ -1,74 +1,71 @@
-/* 手机附件面板:占键盘的位置,从下面升起。 */
+/* The gallery scrolls by whole rows; its bottom bar never scrolls. */
 .gg-phone-attach {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  row-gap: 16px;
-  padding: 16px 12px;
-}
-.gg-phone-attach-tile.gg-phone-attach-tile {
-  height: auto;
-  min-height: 0;
+  display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 0;
-  font-size: var(--font-caption);
-  color: var(--text-secondary);
-  background: transparent;
+  block-size: 100%;
+  min-block-size: 0;
+  margin-inline: calc(-1 * var(--phone-chat-dock-inline-inset, 0px));
 }
-.gg-phone-attach-icon {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: var(--muted);
-  color: var(--fg);
+.gg-phone-attach-bar {
+  flex: none;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  margin-block-start: auto;
 }
-.gg-phone-attach-icon > svg { width: 26px; height: 26px; }
-.gg-phone-recent-photos { grid-column: 1 / -1; min-width: 0; container-type: inline-size; }
+.gg-phone-attach-bar > .gg-phone-attach-tile,
+.gg-phone-attach-bar > .gg-phone-attach-original {
+  height: 32px;
+  min-height: 32px;
+  gap: 8px;
+  padding: 0 8px;
+  font-size: 14px;
+}
+.gg-phone-attach-icon { color: var(--muted-fg); }
+.gg-phone-attach-icon > svg { display: block; width: 20px; height: 20px; }
+.gg-phone-recent-photos { flex: 1; min-height: 0; }
 .gg-phone-recent-grid {
+  height: 100%;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--spacing-xs);
-  max-height: min(30dvh, calc(50cqw - var(--spacing-xs)));
+  grid-auto-rows: calc((100% - 4px) / 3);
+  align-content: start;
+  gap: 2px;
+  padding-top: 2px;
   overflow-y: auto;
+  scrollbar-width: none;
+  scroll-snap-type: y mandatory;
+  scroll-padding-top: 2px;
 }
 .gg-phone-recent-photo {
   position: relative;
   display: grid;
   place-items: center;
-  aspect-ratio: 1;
+  min-height: 0;
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: 0;
   background: var(--muted);
   color: var(--muted-fg);
+  scroll-snap-align: start;
 }
-.gg-phone-recent-photo img { width: 100%; height: 100%; object-fit: cover; }
-.gg-phone-recent-photo[aria-pressed='true'] { outline: 2px solid var(--primary); outline-offset: -2px; }
+.gg-phone-recent-photo img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.gg-phone-recent-photo[aria-pressed='true'] { outline: 2px solid var(--live); outline-offset: -2px; }
 .gg-phone-recent-check {
   position: absolute;
-  inset: var(--spacing-xs) var(--spacing-xs) auto auto;
+  inset: 4px 4px auto auto;
   display: grid;
   place-items: center;
   width: 20px;
   height: 20px;
   border-radius: var(--radius-capsule);
-  background: var(--primary);
-  color: var(--primary-fg);
+  background: var(--live-light);
+  color: var(--color-white);
 }
 .gg-phone-recent-check > svg { width: 13px; height: 13px; }
-.gg-phone-attach-original.gg-phone-attach-original {
-  grid-column: 1 / -1;
-  justify-self: start;
-  gap: var(--spacing-sm);
-  padding: 0 var(--spacing-xs);
-  font-size: var(--font-caption);
-  color: var(--text-secondary);
-  background: transparent;
-}
-/* 和最近照片上的勾同一个圆:没勾是一圈描边,勾上填满。 */
+.gg-phone-attach-original { margin-inline-start: auto; color: var(--muted-fg); }
 .gg-phone-attach-original-mark {
   display: grid;
   place-items: center;
@@ -77,5 +74,5 @@
   border: 1.5px solid var(--border-strong);
   border-radius: var(--radius-capsule);
 }
-.gg-phone-attach-original[aria-pressed='true'] .gg-phone-attach-original-mark { border-color: var(--primary); background: var(--primary); color: var(--primary-fg); }
+.gg-phone-attach-original[aria-pressed='true'] .gg-phone-attach-original-mark { border-color: var(--live-light); background: var(--live-light); color: var(--color-white); }
 .gg-phone-attach-original-mark > svg { width: 12px; height: 12px; }

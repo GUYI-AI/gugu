@@ -293,7 +293,10 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
             { id: 'photos', label: t('composer.photos'), icon: <Image />, onSelect: () => photoInputRef.current?.click() },
             { id: 'camera', label: t('composer.camera'), icon: <Camera />, onSelect: () => cameraInputRef.current?.click() },
             { id: 'file', label: t('composer.file'), icon: <Paperclip />, onSelect: () => fileInputRef.current?.click() },
-          ]}>
+          ]} original={<Button variant="ghost" className="gg-phone-attach-original" aria-pressed={originalPick} data-testid="chat-composer-attach-original" onClick={() => setOriginalPick(current => !current)}>
+            <span className="gg-phone-attach-original-mark" aria-hidden>{originalPick && <Check />}</span>
+            {t('composer.originalPhotos')}
+          </Button>}>
             {!hidden && !disabled && <PhoneRecentPhotos key={chatId} selected={new Set(attachments.flatMap(item => item.recentPhotoId ? [item.recentPhotoId] : []))}
               onSelect={(photo, file) => enqueueImages([file], 'photo', photo.id)}
               onRemove={(photo) => {
@@ -301,10 +304,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
                 revokeAttachmentPreviewUrls(removed)
                 setAttachments(pending => pending.filter(item => item.recentPhotoId !== photo.id))
               }} />}
-            <Button variant="ghost" className="gg-phone-attach-original" aria-pressed={originalPick} data-testid="chat-composer-attach-original" onClick={() => setOriginalPick(current => !current)}>
-              <span className="gg-phone-attach-original-mark" aria-hidden>{originalPick && <Check />}</span>
-              {t('composer.originalPhotos')}
-            </Button>
           </PhoneAttachPanel> : expressionPicker}
         </PhoneComposerPanel>}
       </div>

@@ -549,8 +549,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [editor, editorDom]);
 
   useImperativeHandle(ref, () => ({
-    beginDictation() {
-      return editor ? beginDictation(editor) : null;
+    beginDictation(placement) {
+      return editor ? beginDictation(editor, placement) : null;
     },
     focus(position) {
       editor?.commands.focus(position);
