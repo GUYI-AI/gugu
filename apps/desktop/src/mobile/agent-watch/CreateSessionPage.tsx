@@ -43,9 +43,10 @@ import { guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { SessionpageRpcError, createSession, createPhoneSession, ensureAgentChatOn } from '../../components/session-watch/sessionpage-rpc'
+import { SessionpageRpcError, createSession, createPhoneSession, ensureAgentChatOn, machineRpc } from '../../components/session-watch/sessionpage-rpc'
 import { placeFolderFile, type FolderFileTarget } from '@/lib/attachmentsEndpoint'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
+import { openFolderProjectOnHost } from '@renderer/features/sessions/open-folder-project'
 import { enqueueSessionInput, holdTurnFile } from '@/lib/outbox/kinds/sessionInput'
 import { refreshFailure, useReplica } from '@/lib/replica'
 import { sessionCreateModels, sessionCreateOptions } from '@/lib/agentModelReplicas'
@@ -115,6 +116,16 @@ async function placeFolderFiles(files: readonly File[], to: FolderFileTarget, pl
   const failed = placing.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected')
   if (failed) throw failed.reason
   return files.map((file) => placed.get(file)!)
+}
+
+async function prepareDesktopFolder(deviceId: string, cwd: string) {
+  try {
+    const opened = await openFolderProjectOnHost(machineRpc(deviceId).projects, cwd)
+    return { projectId: opened.projectId, cwd: opened.folder.path }
+  } catch (error) {
+    if (error instanceof SessionpageRpcError) throw error
+    throw new SessionpageRpcError('project_open_failed', 'Could not open the selected folder')
+  }
 }
 
 /**
@@ -377,12 +388,15 @@ function CreateOnMachine({
       const sentAt = Date.now()
       let submittedPhoneRequest: SessionpageSessionCreateRequest | null = null
       try {
-        if ((phone || files.length) && !ownerId) throw new Error(tFlow('errors.signInToCreate'))
+        if (!ownerId) throw new Error(tFlow('errors.signInToCreate'))
         if (phoneAttempt && phoneAttempt.prompt !== text) throw new Error(tFlow('errors.sendOriginalFirst'))
         const originals = files.map((entry) => {
           if (!entry.file) throw new Error(translateSessionMessage('composer.attachmentUploadFailed'))
           return entry.file
         })
+        // An already created session keeps its first-turn destination on retry.
+        const awaiting = draftKey ? createdAwaitingFiles.get(draftKey) : undefined
+        const desktopFolder = !phone && cwd && !awaiting ? await prepareDesktopFolder(device.device_id, cwd) : undefined
         // A first turn that lands as a card in a chat (on a computer) takes its files into that chat's folder before the
         // session exists; one already there from a try that made no session is not placed again (the draft's record for
         // that chat). Any other first turn with files is sent once the session and its agent's DM exist: the session is
@@ -392,13 +406,11 @@ function CreateOnMachine({
           ? await placeFolderFiles(originals, { chatId: card, owner: ownerId! }, creationDraft ? creationDraft.cardFilesIn(card) : new Map())
           : []
         const later = originals.length > 0 && !card
-        // Created before, its first turn not sent yet (its files did not all go in): the same session, not another.
-        const awaiting = draftKey ? createdAwaitingFiles.get(draftKey) : undefined
         const request: SessionpageSessionCreateRequest = awaiting?.request ?? phoneAttempt ?? {
           ...(phone ? { clientRequestId: crypto.randomUUID() } : {}),
           // 手机任务宿主跑它自己报的那个工作区;电脑上不带 = 那台的任务工作区(或 cwd 那个文件夹)。
           ...(phone && options.projects[0] ? { projectId: options.projects[0].id } : {}),
-          ...(cwd ? { cwd } : {}),
+          ...desktopFolder,
           harness: selection.harness!,
           prompt: withFileLinkLines(text, cardFiles),
           // The host admits the first prompt under this id; the page's optimistic first bubble uses the same one.
