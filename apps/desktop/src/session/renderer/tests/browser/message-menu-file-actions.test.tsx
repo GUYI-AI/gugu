@@ -13,6 +13,8 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
+// No account is signed in here: the pictures stay undrawn, and nobody asks which computer holds them.
+vi.mock('@/lib/files/fileHost', async (original) => ({ ...(await original<object>()), unreadableHolder: async () => null }));
 vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () => 'codex' }));
 const { saved, downloadSendFiles } = vi.hoisted(() => {
   const saved: string[][] = [];
