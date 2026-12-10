@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   agentStatus: 'missing' as string,
+  terminalOnly: [] as string[],
   commitCount: 0, finalizeCount: 0,
   calls: [] as string[],
   createParams: [] as Array<{ projectId: string; sessionType?: string }>,
@@ -77,13 +78,13 @@ vi.mock('../sessions/platform-model-selection', () => ({ sessionPlatformModel: a
 vi.mock('@main/core/agents/agent-homes', () => ({ assertAgentHomeImportedForSession: state.legacyImportGuard }));
 vi.mock('@main/core/agents/controller', () => ({
   agentsController: {
-    list: async () => ['codex', 'kimi'].map((id) => ({
+    list: async () => ['codex', 'kimi', ...state.terminalOnly].map((id) => ({
       id,
       name: id === 'codex' ? 'Codex' : 'Kimi',
       status: state.agentStatus,
       capabilities: {
         acp: { kind: 'supported', liveSettings: { fast: { channel: 'acp-config-option', ack: 'ack-read-back' } } },
-        sessionViews: ['general', 'code'],
+        sessionViews: state.terminalOnly.includes(id) ? ['code'] : ['general', 'code'],
         permissionModes: ['plan', 'read-only', 'edit', 'full-access'],
       },
     })),
@@ -700,5 +701,16 @@ describe('autoReviewOffReason: why Auto mode is off on the create menu (#3940)',
       .toBe('taskConfig.reviewNativeUnavailable');
     expect(autoReviewOffReason({ ...signedOut, nativeReady: true, nativeReviewer: true, hostVerdict: false, hostReason: undefined }))
       .toBe('taskConfig.reviewUnavailable');
+  });
+});
+
+describe('which agents a phone can start', () => {
+  afterEach(() => { state.terminalOnly = []; });
+
+  it('offers an agent with a chat view although gugu reads no record of its own, and not one with only a terminal', async () => {
+    state.terminalOnly = ['terminal-only'];
+    const { harnessOptions } = await import('./create-session');
+    expect(Object.fromEntries((await harnessOptions()).map((option) => [option.id, option.watchable])))
+      .toEqual({ codex: true, kimi: true, 'terminal-only': false });
   });
 });

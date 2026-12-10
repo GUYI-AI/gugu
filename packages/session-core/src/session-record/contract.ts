@@ -953,8 +953,8 @@ export type SessionpageHarnessOption = {
    */
   permissionModes: SessionpagePermissionMode[];
   /**
-   * 手机端读得了这家的会话记录吗(= 宿主 `locate.ts` 的 provider → 记录格式表里有它)。
-   * 装了、也能起,但读侧不认它的记录格式 ⇒ 从手机建出来的会话手机上打不开。
+   * 手机端读得了这家的会话吗:宿主 `locate.ts` 的记录格式表里有它,或它给通用展示(记录就是咕咕自己的日志)。
+   * 装了、也能起,但只有终端展示、读侧又不认它的记录格式 ⇒ 从手机建出来的会话手机上打不开。
    * 照列不藏,标出来点不动 —— 与「没装」同一条口径。
    */
   watchable: boolean;
