@@ -42,6 +42,8 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const status = expiredCurrentAccount(connection.current, auth?.status) ?? details?.status;
   const signedIn = status?.kind === 'authenticated' ? status : undefined;
   const plan = details?.plan;
+  // A selected connection may be signed in while requests are billed outside its subscription.
+  const paysOutsidePlan = plan?.payer === 'api-key' || plan?.payer === 'custom-endpoint';
   const native = connection.kind === 'native';
   const provider = agent.id === 'antigravity' || agent.id === 'claude' ? agent.id : 'codex';
   const signedOut = status?.kind === 'unauthenticated';
@@ -51,9 +53,9 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
     ? <span role="alert" className="subscription-error block">{translate('customModels.statusReadFailed')}</span>
     // An unnamed row is titled by its plan (defaultName): the line then says only the product, not the plan twice.
     : <ConnectionLine id={connection.id} product={signInAccount(agent.id).product} plan={connection.name || provider === 'antigravity' ? planLabel(plan ?? undefined, translate) ?? undefined : undefined} native={native}
-      current={choosable && !!connection.current && !signedOut} signedOut={signedOut} expired={expired} />;
+      current={choosable && !!connection.current && !signedOut && !paysOutsidePlan} signedOut={signedOut} expired={expired} />;
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
-    account={signedIn?.account} plan={plan?.plan} enabled={!!signedIn && ['api-key', 'custom-endpoint'].every(payer => payer !== plan?.payer)}>
+    account={signedIn?.account} plan={plan?.plan} enabled={!!signedIn && !paysOutsidePlan}>
     {(quota, brand) => <SettingsRow data-subscription-model={`${agent.id}:${connection.id}`} data-coding-provider={agent.id === 'codex' ? 'chatgpt-subscription' : `${agent.id}-subscription`} leading={<AccountMark agent={agent.id} />}
       title={<InlineConnectionName name={connection.name || defaultName(brand)} busy={busy} editing={renaming} setEditing={setRenaming}
         onRename={name => onRename(connection.id, name)} />}
