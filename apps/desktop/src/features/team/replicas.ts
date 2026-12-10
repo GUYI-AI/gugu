@@ -77,7 +77,7 @@ export const teamSeatForegroundActivity = replica({
   name: 'teamSeatForegroundActivity', scope: 'account',
   read: (_owner, _teamId: string, _revision: number, seatIds: string[]) =>
     teamApi.memberForegroundActivity(seatIds, readSignal()),
-  keep: 60_000, refreshOnFocus: true, refreshEvery: value => value === null ? false : 30_000,
+  keep: 60_000, refreshOnFocus: true, refreshEvery: value => value === null ? false : 120_000,
 })
 export const teamSeatUsage = replica({
   name: 'teamSeatUsage', scope: 'account', tags: [TEAM],
