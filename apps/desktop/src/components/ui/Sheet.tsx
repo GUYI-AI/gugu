@@ -192,8 +192,9 @@ export function Sheet({
         <Dialog.Backdrop
           forceRender
           // A full-screen phone page has no surrounding surface to dim. Keep the input shield, not a scrim that flashes through its exit.
-          className={cn('gg-sheet-backdrop window-no-drag-region', sheetBackdropMotion, mobile && fullScreenMobile && 'bg-transparent')}
+          className={cn('gg-sheet-backdrop window-no-drag-region', sheetBackdropMotion, 'data-[sheet-mobile=true]:data-[sheet-fullscreen=true]:bg-transparent')}
           data-sheet-mobile={mobile ? 'true' : 'false'}
+          data-sheet-fullscreen={String(fullScreenMobile)}
           style={backdropStyle}
         />
         <Dialog.Viewport
