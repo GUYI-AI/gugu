@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { describe, expect, it } from 'vitest'
 import { HOST_ELEMENTS } from '../../../../apps/desktop/src/session/app-runtime/ui/ui-elements'
 import { EXTENSION_TOOL_CONFINEMENT_API_VERSION } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
 import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
-import { APP_GUIDE_PAGES, GUIDE_TOPIC_BYTE_BUDGET, GUIDE_TOPICS } from '../../../../apps/desktop/electron/mcp/gugu-guide-tool'
+import { APP_GUIDE_PAGES, GUIDE_TOPIC_BYTE_BUDGET, GUIDE_TOPICS, MOVED_TOPICS, registerGuguGuideTools } from '../../../../apps/desktop/electron/mcp/gugu-guide-tool'
 import { apiMembers, pageFiles, PAGES_DIR, readPage, tablesIn, topicOfPage, withTables } from './appGuideTables'
 
 // The App guide pages against the code they teach: their interface tables are what the code says, what the code offers is on
@@ -50,6 +53,29 @@ describe('App guide pages', () => {
         expect(pageFiles(), name).toContain(path)
       }
     }
+  })
+
+  it('guide_read refuses a name from before the tree with the pages that say it now', async () => {
+    const old = readdirSync(PAGES_DIR).filter((name) => name.startsWith('apps-')).map((name) => name.slice(0, -'.md'.length))
+    // Five were never files: the clients before the tree carried them.
+    expect(Object.keys(MOVED_TOPICS).sort()).toEqual([...old, 'apps-files', 'apps-fork', 'apps-page', 'apps-programs', 'apps-ui'].sort())
+    for (const name of old) {
+      const links = [...readFileSync(join(PAGES_DIR, `${name}.md`), 'utf8').matchAll(/\]\(([\w/-]+\.md)\)/g)].map(([, path]) => topicOfPage(path!))
+      expect(MOVED_TOPICS[name], name).toBe(links.join(', '))
+    }
+    const server = new McpServer({ name: 'guide', version: '1.0.0' })
+    registerGuguGuideTools(server)
+    const client = new Client({ name: 'agent', version: '1.0.0' })
+    const [near, far] = InMemoryTransport.createLinkedPair()
+    await Promise.all([server.connect(far), client.connect(near)])
+    const read = async (topic: string) => await client.callTool({ name: 'guide_read', arguments: { topic } }) as { isError?: boolean; content: { text: string }[] }
+    expect(await read('apps-fork')).toMatchObject({ isError: true, content: [{ text: 'apps-fork is gone: read apps/publish/fork, apps/publish/market' }] })
+    for (const name of Object.keys(MOVED_TOPICS)) {
+      const { isError, content } = await read(name)
+      expect(isError, name).toBe(true)
+      for (const topic of content[0]!.text.split(': read ')[1]!.split(', ')) expect((await read(topic)).isError, `${name} → ${topic}`).toBeFalsy()
+    }
+    await client.close()
   })
 
   it('every call and tool the words name is there', () => {

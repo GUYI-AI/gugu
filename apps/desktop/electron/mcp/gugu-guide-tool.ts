@@ -26,6 +26,38 @@ export const APP_GUIDE_PAGES: readonly { topic: string; about: string; text: str
 
 export const GUIDE_TOPICS: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = [...APP_GUIDE_PAGES, EXPERT_GUIDE]
 
+/**
+ * The names guides had before the tree, and the pages that say it now. An old name (a session's memory, an installed App's
+ * words) is refused with the new ones, never served.
+ */
+export const MOVED_TOPICS: Readonly<Record<string, string>> = {
+  'apps-agents': 'apps/agents/see',
+  'apps-agents-history': 'apps/agents/history',
+  'apps-bindings': 'apps/agents/binding, apps/ui/menus',
+  'apps-bindings-agent': 'apps/agents/binding',
+  'apps-cloud': 'apps/data/cloud, apps/agents/hand-over, apps/agents/follow',
+  'apps-credentials': 'apps/data/credentials',
+  'apps-editors': 'apps/data/text',
+  'apps-files': 'apps/data, apps/data/folder, apps/data/transfer, apps/data/live',
+  'apps-folder-rules': 'apps/data/rules',
+  'apps-fork': 'apps/publish/fork, apps/publish/market',
+  'apps-messages': 'apps/data/messages',
+  'apps-page': 'apps/ui/tab, apps/ui/menus, apps/agents/hand-over, apps/agents/notify',
+  'apps-page-files': 'apps/computer/browser-page',
+  'apps-page-presentation': 'apps/computer/browser-page',
+  'apps-picture-feedback': 'apps/computer/screen',
+  'apps-programs': 'apps/agents, apps/agents/follow, apps/computer, apps/computer/programs, apps/data/own',
+  'apps-projection': 'apps/computer/screen',
+  'apps-sessions': 'apps/agents/history',
+  'apps-settings': 'apps/ui/settings, apps, apps/agents, apps/computer/programs',
+  'apps-surface-decoration': 'apps/computer/surfaces',
+  'apps-task-messages': 'apps/computer/browser-page',
+  'apps-task-pages': 'apps/computer/browser-page, apps/computer/surfaces, apps/computer/programs',
+  'apps-ui': 'apps/ui, apps/ui/components, apps/ui/markdown, apps/publish/check, apps/publish/market',
+  'apps-widgets': 'apps/ui/widgets',
+  'apps-working-copy': 'apps/data/working-copy',
+}
+
 const GUIDE_DESCRIPTIONS = {
   // One tool for the index and the guides (MCP surface review 11-16: guide_topics was 7 calls in 454 sessions).
   guide_read: 'Read one how-to guide in full; without a topic, the guides there are, one line each.',
@@ -50,7 +82,7 @@ export function registerGuguGuideTools(server: McpServer): void {
     async ({ topic }) => {
       if (!topic) return { content: [{ type: 'text', text: JSON.stringify(GUIDE_TOPICS.map(({ topic, about }) => ({ topic, about }))) }] }
       const guide = GUIDE_TOPICS.find((entry) => entry.topic === topic)
-      if (!guide) throw new Error(`no guide named ${topic}; guide_read without a topic lists them`)
+      if (!guide) throw new Error(MOVED_TOPICS[topic] ? `${topic} is gone: read ${MOVED_TOPICS[topic]}` : `no guide named ${topic}; guide_read without a topic lists them`)
       if (guide.picture !== 'look' || !lookPicture) return { content: [{ type: 'text', text: guide.text }] }
       // The picture fails loudly into the answer, never silently: the text still stands on its own.
       const picture = await lookPicture().catch((error: unknown) => error instanceof Error ? error : new Error(String(error)))
