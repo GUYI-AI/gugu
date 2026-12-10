@@ -127,7 +127,7 @@ describe('creation keeps its navigation and draft ownership', () => {
     await harness.render(pageOn({ ...device, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
     expect(harness.container.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-    expect(harness.container.querySelector('[data-testid="agent-watch-create-folder"]')?.textContent).toBe('文件夹')
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-folder"] .gg-phone-composer-control-label')?.textContent).toBe('选择文件夹')
     expect(harness.container.querySelector('[data-testid="prompt-editor"]')).toBeNull()
     expect(rpc.machine).not.toHaveBeenCalled()
     expect(rpc.options).not.toHaveBeenCalled()

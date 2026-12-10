@@ -23,7 +23,7 @@ import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestB
 import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { agentConversationOf, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
-import { matchesSidebarFilters, oneListAgentRows, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes } from '../lib/sidebarOneList'
+import { matchesSidebarFilters, oneListAgentRows, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
 import { usePublishOneListAgentRows } from '../lib/innerSidebarBridge'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
 import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
@@ -147,7 +147,7 @@ export function ChatListPanel({
   const { chats: imChats, identitiesById, activeChatId, setActiveChatId, openUnreadChat, loadingChats, chatsLoadFailed, refreshChats, pinChat, hideConversation, setChatNotificationLevel, drafts } = useChatStore('chats', 'identitiesById', 'activeChatId', 'setActiveChatId', 'openUnreadChat', 'loadingChats', 'chatsLoadFailed', 'refreshChats', 'pinChat', 'hideConversation', 'setChatNotificationLevel', 'drafts')
   // The list read failed with nothing to show: that is a failure, not "no conversations" (same rule as the contacts sections).
   const listReadFailed = chatsLoadFailed && imChats.length === 0
-  const chats = useNativeAgentChats(imChats)
+  const chats = useNativeAgentChats(useLiveSidebarChats(imChats, identitiesById))
   useOwnedAgentEntries()
   const membershipProjection = useMemo(createChatMembershipProjection, [])
   const membership = membershipProjection(chats, identitiesById)
