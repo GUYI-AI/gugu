@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { expectComposerInkAligned } from './composer-icon-ink'
+import { expectDesktopMicrophoneLower } from './composer-icon-ink'
 import { ICON_BODIES, ICON_ATTRIBUTES } from '../../../../../../../packages/session-ui/src/icon-bodies'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
@@ -84,6 +84,7 @@ it.each([
       scrollHeight: query('[data-slot="composer-input"]').scrollHeight, clientHeight: query('[data-slot="composer-input"]').clientHeight,
       mic: rect(mic).toJSON(), send: rect(send).toJSON(), attachment: rect(attach).toJSON(),
       icon: rect(icon).toJSON(), attachIcon: rect(attachIcon).toJSON(),
+      micGlyphTranslate: getComputedStyle(icon).translate,
       micColor: getComputedStyle(mic).color, attachmentColor: getComputedStyle(attach).color,
       alignment: rect(send).bottom - rect(mic).bottom, horizontalGap: rect(send).left - rect(mic).right,
       input: rect(query('[data-slot="composer-input"]')).toJSON(),
@@ -98,7 +99,7 @@ it.each([
   if (!phone) {
     const emoji = query('[data-testid="chat-composer-expressions"]')
     expect(!!emoji).toBe(!agent)
-    await expectComposerInkAligned(query('[data-slot="composer-toolbar"]'), name, { paperclip: attach, emoji, mic })
+    await expectDesktopMicrophoneLower(query('[data-slot="composer-toolbar"]'), name, { paperclip: attach, emoji, mic })
   }
   // Collect every real render before asserting: a red baseline must still deliver the complete comparison set.
   for (const m of records) {
@@ -109,6 +110,7 @@ it.each([
     expect.soft(m.path).toBe('M12 19v3m7-12v2a7 7 0 0 1-14 0v-2')
     expect.soft(m.radius).toBe('3')
     if (phone) {
+      expect.soft(m.micGlyphTranslate).toBe('none')
       expect.soft(m.startGap).toBe('0px')
       expect.soft(m.endGap).toBe('0px')
       expect.soft(m.alignment, `${m.lines} lines`).toBe(0)

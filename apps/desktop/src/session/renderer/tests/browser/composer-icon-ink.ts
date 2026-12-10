@@ -51,11 +51,17 @@ async function readInk(toolbar: HTMLElement, icon: SVGElement, name: string) {
   }
 }
 
-export async function expectComposerInkAligned(toolbar: HTMLElement, name: string, buttons: Record<string, Element | null>) {
+export async function expectDesktopMicrophoneLower(toolbar: HTMLElement, name: string, buttons: Record<string, Element | null>) {
   const ink = Object.entries(buttons).map(([id, button]) => [id, button?.querySelector('svg')] as const)
   const measurements: Record<string, Awaited<ReturnType<typeof readInk>> | null> = {}
   for (const [id, icon] of ink) measurements[id] = icon ? await readInk(toolbar, icon, `${name}-${id}-ink`) : null
-  const centers = Object.values(measurements).flatMap(value => value ? [value.center] : [])
-  expect(centers.length).toBeGreaterThanOrEqual(2)
-  expect.soft(Math.max(...centers) - Math.min(...centers), `${name} ink: ${JSON.stringify(measurements)}`).toBeLessThanOrEqual(0.5)
+  const micInk = measurements.mic
+  const references = Object.entries(measurements).filter(([id, ink]) => id !== 'mic' && ink)
+  expect(micInk).toBeTruthy()
+  expect(references.length).toBeGreaterThan(0)
+  for (const [id, reference] of references) {
+    const offset = micInk!.center - reference!.center
+    // A one-device-pixel difference in rasterized edges can move the measured center by half a pixel.
+    expect.soft(Math.abs(offset - 1), `${name}: microphone offset from ${id} is ${offset}px`).toBeLessThanOrEqual(0.5 / micInk!.dpr)
+  }
 }
