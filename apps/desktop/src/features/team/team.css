@@ -213,7 +213,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-roster-filters { display: flex; flex: 1; justify-content: flex-end; min-width: 0; gap: 8px; }
 .gg-team-roster-filters [data-slot=search-field] { min-width: 0; width: 100%; max-width: 280px; background: var(--muted); border-color: transparent; }
 .gg-team-roster-filters [data-slot=search-field]:focus-within { border-color: var(--border-strong); }
-.gg-team-roster-toolbar:not(:has(.gg-segtabs)) .gg-team-roster-filters { justify-content: flex-start; }
+.gg-team-roster-toolbar[data-no-tabs=true] .gg-team-roster-filters { justify-content: flex-start; }
 .gg-team-filter-trigger { flex: 0 0 auto; min-width: 0; max-width: 146px; height: var(--control-h-lg); }
 .gg-team-filter-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-team-filter-inner { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
@@ -353,9 +353,9 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-roster[data-phone] .gg-team-table .gg-team-recent-column { flex: none; width: auto; font-size: var(--font-caption); }
 .gg-team-roster[data-phone] .gg-team-table .gg-team-select [role=checkbox] { min-width: 32px; }
 .gg-team-roster[data-phone] .gg-team-table .gg-team-person { min-width: 0; }
-.gg-team-roster[data-phone] .gg-team-table tr:has(.gg-team-person) td:not([class]) { flex: 1; }
+.gg-team-roster[data-phone] .gg-team-table tr[data-person] td:not([class]) { flex: 1; }
 .gg-team-roster[data-phone] .gg-team-table :is(.gg-team-dept-column,.gg-team-role-column) { display: none; }
-.gg-team-roster[data-phone] .gg-team-table tr:has(.gg-team-usage-column) .gg-team-agent-column { display: none; }
+.gg-team-roster[data-phone] .gg-team-table tr[data-usage=true] .gg-team-agent-column { display: none; }
 .gg-team-roster[data-phone] .gg-team-agent-cell { gap: 2px; flex-direction: column; text-align: right; }
 .gg-team-roster[data-phone] .gg-team-agent-cell .gg-team-agent-meter { width: 54px; }
 .gg-team-roster[data-phone] .gg-team-member-usage { flex-direction: column-reverse; align-items: flex-end; gap: 4px; }

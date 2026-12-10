@@ -151,10 +151,11 @@ function RosterContent({ context, phone = false, onDrawerChange }: { context: Cu
   const colCount = tab === 'active' ? admin ? 7 : 5 : 3
   const memberUsage = (row: ActiveSeat) => usage?.find(value => value.member_id === row.id)
   const bodyRow = (row: RosterSeat) => {
-    const active = row.state === 'active' ? row : null, amount = active && admin ? memberUsage(active) : undefined
+    const active = row.state === 'active' ? row : null, showUsage = active !== null && admin
+    const amount = showUsage ? memberUsage(active) : undefined
     const path = active ? departmentPath(nodes, active.unit_id) : []
     const action = commandFor(row)
-    const line: ReactElement = <tr key={row.id} className="gg-team-member" tabIndex={active ? 0 : undefined}
+    const line: ReactElement = <tr key={row.id} className="gg-team-member" data-person="" data-usage={showUsage} tabIndex={active ? 0 : undefined}
       onClick={event => {
         if (!active || (event.target as HTMLElement).closest('button,input,[role=menuitem]')) return
         focusRow.current = event.currentTarget; setDrawer(row.id)
@@ -170,7 +171,7 @@ function RosterContent({ context, phone = false, onDrawerChange }: { context: Cu
           {path.at(-1) ?? (active.unit_id === null ? t('unassignedDepartment') : '—')}</span></td>
         <td className="gg-team-role-column"><span className="gg-team-role" data-role={row.role} title={teamRoleLabel(row.role, t)}>{teamRoleLabel(row.role, t)}</span></td>
         <td className="gg-team-agent-column"><div className="gg-team-agent-cell"><b>{fmt.format(active.agent_counts.agent_count)}</b>{active.agent_counts.agent_count ? <AgentStatusBar counts={active.agent_counts} /> : <small>{t('noAgentsYet')}</small>}</div></td>
-        {admin && <td className="gg-team-usage-column">{amount ? <MemberUsage panel member={{ ...amount, name: row.name }} />
+        {showUsage && <td className="gg-team-usage-column">{amount ? <MemberUsage panel member={{ ...amount, name: row.name }} />
           : usageReading.state === 'unknown' ? <Unknown className="h-4 w-16" /> : '—'}</td>}
         <td className="gg-team-recent-column">
           {recentReading.state === 'unknown' || recentReading.state === 'error' ? <Unknown className="h-4 w-10" /> : recentLabel(row.id)}
@@ -190,7 +191,7 @@ function RosterContent({ context, phone = false, onDrawerChange }: { context: Cu
 
   const drawerUsage = drawerSeat && admin && usageReading.state === 'value' && !usageReading.error ? memberUsage(drawerSeat) : undefined
   return <div className="gg-team-page gg-team-roster" data-testid="team-page" data-section="members" data-phone={phone || undefined}>
-    <div className="gg-team-toolbar gg-team-roster-toolbar">
+    <div className="gg-team-toolbar gg-team-roster-toolbar" data-no-tabs={!admin}>
       {admin && <SegmentedTabs value={tab} onChange={changeTab} ariaLabel={t('memberList')}
         items={TABS.map(value => ({ value, label: `${t(value === 'pending' ? 'invited' : value)} ${currentCounts?.[value] === undefined ? '…' : fmt.format(currentCounts[value]!)}` }))} />}
       {tab === 'active' && <div className="gg-team-roster-filters">
