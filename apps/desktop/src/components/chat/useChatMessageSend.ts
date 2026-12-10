@@ -62,7 +62,8 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
   const fileLookupError = editors.state === 'unknown' ? null : editors.error
   const fileLookupFailed = !!fileLookupError
   // Retain the same key's confirmed authors during refresh. A settled failure contributes no file authors.
-  const fileAuthors = !plan.fileIds.length || fileLookupFailed ? [] : editors.state === 'value' ? editors.value : null
+  const fileAuthors = useMemo(() => !plan.fileIds.length || fileLookupFailed ? [] : editors.state === 'value' ? editors.value : null,
+    [plan.fileIds, fileLookupFailed, editors])
   const recipients = fileAuthors === null ? null : plan.recipients(fileAuthors)
   const handleSend = useCallback(async (value?: string) => {
     // Enter reaches this hook directly, including while an attachment is becoming a message.
@@ -182,7 +183,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       }
     }
     return send()
-  }, [draft, plan, planFor, fileAuthors, recipients, beforeSend, chatId, draftChatId, currentUserId, attachments, activeMentionTargets, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft, resolvedLocale])
+  }, [draft, plan, planFor, fileAuthors, fileLookupError, fileLookupFailed, recipients, beforeSend, chatId, draftChatId, currentUserId, attachments, activeMentionTargets, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft, resolvedLocale])
 
   return { sending, handleSend, plan, recipients, fileLookupFailed }
 }

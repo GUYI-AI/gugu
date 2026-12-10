@@ -11,18 +11,13 @@ type DeliveryInput = {
   canAttach: boolean; attachments: readonly File[]; annotations: readonly SessionAnnotation[]
 }
 
-/** One draft plan drives Send, dispatch and preview. The server still resolves reply inheritance and active listeners. */
-export function composeDraftDelivery(input: DeliveryInput) {
-  const typed = input.text.trim()
-  const words = withoutInlineImages(typed).trim()
-  const namedUsers = resolveMentionUserIds(typed, input.mentionIds, input.members, !!input.group)
-  const named = input.whisperId ? [input.whisperId] : namedUsers.length ? namedUsers :
-    input.group && !input.replyId ? resolveOpeningAgentCall(input.index, typed) : []
-  const files = [...input.attachments]
-  const citations = [typed]
+/** What the draft's annotations add to it: a page's screenshot to send, files cited, people whose words were commented on. */
+function annotationContents({ attachments, annotations }: Pick<DeliveryInput, 'attachments' | 'annotations'>) {
+  const files = [...attachments]
+  const citations: string[] = []
   const authors: string[] = []
   let needsAttachment = false
-  for (const item of input.annotations) {
+  for (const item of annotations) {
     switch (item.kind) {
       case 'browser': files.push(item.screenshot); needsAttachment = true; break
       case 'file': citations.push(item.file.target); break
@@ -31,12 +26,23 @@ export function composeDraftDelivery(input: DeliveryInput) {
       default: item satisfies never
     }
   }
+  return { files, citations, authors, needsAttachment }
+}
+
+/** One draft plan drives Send, dispatch and preview. The server still resolves reply inheritance and active listeners. */
+export function composeDraftDelivery(input: DeliveryInput) {
+  const typed = input.text.trim()
+  const words = withoutInlineImages(typed).trim()
+  const namedUsers = resolveMentionUserIds(typed, input.mentionIds, input.members, !!input.group)
+  const named = input.whisperId ? [input.whisperId] : namedUsers.length ? namedUsers :
+    input.group && !input.replyId ? resolveOpeningAgentCall(input.index, typed) : []
+  const { files, citations, authors, needsAttachment } = annotationContents(input)
   const route = needsAttachment && !input.canAttach ? 'unavailable'
     : files.length && input.canAttach ? 'attachments'
       : words || input.annotations.length ? 'text' : 'empty'
   const canSubmit = route === 'attachments' || route === 'text'
   const canCite = canSubmit && !named.length && input.group && !input.replyId && input.sender && input.chatId
-  const fileIds = canCite ? citedGroupFileIds(citations) : []
+  const fileIds = canCite ? citedGroupFileIds([typed, ...citations]) : []
   const replyId = input.replyId ?? null
   const isWhisper = !!input.whisperId
   function recipients(fileAuthors: readonly string[]) {
