@@ -43,7 +43,7 @@ import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/
 import { AGENT_AVATAR_MAX_BYTES, replacedAgentAvatarPath, setOwnedAgentAvatar } from '../../../../packages/core/src/cloud/agentAvatar'
 import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
-import { registerGuguTool } from './register-gugu-tool.mjs'
+import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
 import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
@@ -4082,6 +4082,13 @@ export function withFolderRulesPointer(error, tool) {
 export function createGuguImServer(getContext, deps = {}) {
   const server = new McpServer({ name: GUGU_MCP_SERVER_NAME, version: '0.3.0' })
   const state = deps.state ?? createSessionState()
+  describeToolFamilies(server, {
+    message: 'Send as your owner; invite people and agents to a group, and list those invitations.',
+    topic: 'Topics of a chat: open one from a message, list, delete; who is in one, bring others in.',
+    group: 'Groups: find, create, leave, settings, avatar, members and roles, join requests, webhooks, announcements, mounted folders.',
+    profile: 'Change your own profile; look someone up by their Gugu number.',
+    expert: 'Experts (reusable system prompts): find, read, write; put one on yourself.',
+  })
   for (const def of TOOL_DEFS) {
     const permissive = MESSAGE_WRITER_TOOLS.has(def.name)
     registerGuguTool(server, { ...def, permissive, preflight: permissive ? preflightGuguMessageArgs : undefined }, async (toolArgs, requestSignal) => {
