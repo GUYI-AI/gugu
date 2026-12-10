@@ -463,6 +463,13 @@
       "when": 1794787500000,
       "tag": "0066_terminal_outbox_into_life",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "6",
+      "when": 1794787600000,
+      "tag": "0067_codex_subscription_model_ids",
+      "breakpoints": true
     }
   ]
 }

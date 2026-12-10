@@ -303,20 +303,9 @@ export function customModelRefFromOption(value: string | undefined | null): Cust
   return parts ? { kind: 'custom', connectionId: parts[1]!, ...(parts[2] ? { modelId: parts[2] } : {}) } : null;
 }
 
-/** A model choice in a signed-in subscription vault. */
-export function subscriptionModelOptionId(connectionId: string, modelId: string): string {
-  return `subscription:${connectionId}:${modelId}`;
-}
-
-export function subscriptionModelRefFromOption(value: string | undefined | null) {
-  const match = /^subscription:([A-Za-z0-9_-]+):(.+)$/.exec(value ?? '');
-  return match ? { connectionId: match[1]!, modelId: match[2]! } : null;
-}
-
-/** Every process/display boundary reads a stored model through the same decoder. */
 export function runtimeModelId(value: string | undefined | null): string | undefined {
   const custom = customModelRefFromOption(value);
-  return custom ? custom.modelId : subscriptionModelRefFromOption(value)?.modelId ?? value ?? undefined;
+  return custom ? custom.modelId : value ?? undefined;
 }
 
 export type CustomModelUnavailableReason = 'protocol' | 'missing-key' | 'unsupported' | 'no-model';

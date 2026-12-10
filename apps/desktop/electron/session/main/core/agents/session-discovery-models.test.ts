@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { subscriptionModelOptionId, type CustomModelConnection } from '@gugu/session-core/models/custom-model'
+import { type CustomModelConnection } from '@gugu/session-core/models/custom-model'
 import { getPlugin } from './plugin-registry'
 import { listModelsFrom } from './session-discovery'
 
@@ -37,11 +37,11 @@ describe('child-agent catalog uses the Settings-native model policy', () => {
       expect(result.selected).toBeNull();
     }
   });
-  it('offers signed-in account models with their own IDs even when no API is configured', async () => {
-    const id = subscriptionModelOptionId('personal', 'kept')
+  it('offers signed-in account models by their native IDs when the Gugu catalog has the same model', async () => {
+    const id = 'kept'
     const result = await catalog([], 'acp', true)
     expect(result.models.map(model => model.id)).toEqual([id, 'platform:kept'])
-    expect(result.models[0]).toMatchObject({ description: 'ChatGPT Plus' })
+    expect(result.models[0]).toMatchObject({ description: 'ChatGPT Plus', subscription: true, source: 'harness' })
     expect(result.selected).toBe(id)
   })
   it('does not guess which API account to select when distinct saved configurations share a model ID', async () => {

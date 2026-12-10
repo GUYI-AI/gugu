@@ -4,7 +4,7 @@ import { customComposerOptions, ownModelTag } from './custom-model-options';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { subscriptionPlan } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { subscriptionPlans } from '@gugu/session-core/models/provider-presets';
-import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, subscriptionModelRefFromOption, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
+import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
 import { useMemo } from 'react';
 import { vendorName } from '@/i18n/vendorName';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
@@ -102,8 +102,7 @@ export function assembleComposerModelOptions(
   const visibleHarness = custom ? nativeModelMenuOptions(providerId, connections, harnessOptions) : harnessOptions;
   const optionsWithSubscriptions = visibleHarness ?? (harnessOptions && Object.fromEntries(
     Object.entries(harnessOptions).flatMap(([id, option]) => {
-      const account = subscriptionModelRefFromOption(id);
-      if (!account) return [];
+      if (!option.subscription) return [];
       return [[id, { ...option, tag: option.tag ?? ownModelTag('codex') }]];
     })
   ));

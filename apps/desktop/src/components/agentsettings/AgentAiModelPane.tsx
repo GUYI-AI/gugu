@@ -235,7 +235,8 @@ function ownModelOptions(harness: SessionpageSessionCreateModels | null, cloudOn
   const ownOptions: Record<string, ComposerModelOption> = {}
   if (!cloudOnly && harness?.harnessState === 'ready') {
     for (const model of harness.models) {
-      if (model.source === 'harness') ownOptions[model.id] = { name: model.name, description: model.description }
+      if (model.source === 'harness') ownOptions[model.id] = { name: model.name,
+        ...(model.subscription ? { subscription: true, tag: model.description } : { description: model.description }) }
     }
   }
   return ownOptions

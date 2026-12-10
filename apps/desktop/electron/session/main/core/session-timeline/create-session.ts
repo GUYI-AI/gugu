@@ -391,6 +391,7 @@ export async function createModels(
           name: m.name,
           ...(m.description ? { description: m.description } : {}),
           source: m.source,
+          ...(m.subscription ? { subscription: true } : {}),
           ...(m.credit_multiplier !== undefined ? { credit_multiplier: m.credit_multiplier } : {}),
           ...(m.requires_membership ? { requires_membership: true } : {}),
           ...(m.hidden ? { hidden: true } : {}),

@@ -38,9 +38,8 @@ describe('native Fast on a create draft', () => {
     fastMode: { configId: 'fast', selected: 'off', available: [{ id: 'on', name: 'On' }, { id: 'off', name: 'Off' }] } };
   const draft = { enabled: true, capabilities, platformModel: null, catalog };
 
-  it('is offered for the probed model whether it is named directly or through a subscription account', () => {
+  it('is offered only for the exact native model reported by the selected account', () => {
     expect(draftFastMode({ ...draft, modelId: 'gpt-6.2-sol' })).toBe(true);
-    expect(draftFastMode({ ...draft, modelId: 'subscription:acct_1:gpt-6.2-sol' })).toBe(true);
-    expect(draftFastMode({ ...draft, modelId: 'subscription:acct_1:gpt-6.2-astra' })).toBeUndefined();
+    expect(draftFastMode({ ...draft, modelId: 'gpt-6.2-astra' })).toBeUndefined();
   });
 });

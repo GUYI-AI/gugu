@@ -17,7 +17,7 @@ import {
 import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
 import type { SessionOptionGroup } from '@gugu/session-core/session-record/contract';
 import { withAutoReviewHint, type ReviewCostSource } from '../acp/auto-review-permission-hint';
-import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, runtimeModelId, subscriptionModelOptionId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { useReplica } from '@/lib/replica';
 import { customModels } from './custom-models';
 import { customComposerOptions } from './custom-model-options';
@@ -626,13 +626,13 @@ function codexModelDefault(
   options: ReturnType<typeof harnessCatalogToOptions>,
   lastStarted: Parameters<typeof resolveInitialModel>[2],
 ): string | null {
-  const remembered = lastStarted?.provider === 'codex' ? lastStarted.model : null;
+  const remembered = lastStarted?.provider === 'codex' ? lastStarted.model : undefined;
   if (remembered && options?.[remembered]) return remembered;
   const account = state.subscriptionGroups?.find(group => group.current);
   if (!account?.models.length) return null;
   const reported = state.kind === 'ready' ? state.selected : null;
   const model = account.models.find(model => model.id === reported) ?? account.models[0];
-  return subscriptionModelOptionId(account.connectionId, model.id);
+  return model.id;
 }
 
 function useInitialSessionCustomSelection({
@@ -679,7 +679,8 @@ function useInitialSessionHarnessLogin({
   // 的恢复路误改到平台。只对活目录 ready 的家问;其余家 modelId 为 null,hook 不发请求、恒 'unknown'。
   // ⚠️ 只取读数:登完之后的作废由抽屉那一行按 provider 前缀做(#6100),❌ 别在这里再留一把
   //    没人调的 refresh —— 上一版留着它,是因为登录终端曾经就在本文件里弹。
-  const scopedCodexModel = providerId === 'codex' && subscriptionModelRefFromOption(resolvedDefaultModel);
+  const scopedCodexModel = providerId === 'codex' && harnessCatalogState.subscriptionGroups?.some(group =>
+    group.current && group.models.some(model => model.id === resolvedDefaultModel));
   const nativeCredential = useHarnessModelCredential(
     providerId,
     harnessCatalogState.kind === 'ready' && !scopedCodexModel ? resolvedDefaultModel : null,

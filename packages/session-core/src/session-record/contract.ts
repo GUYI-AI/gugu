@@ -1001,6 +1001,8 @@ export type SessionpageSessionCreateModelChoice = {
   description?: string;
   /** 谁的额度：`harness` = 用户自己的 Key；`gugu` = 咕咕平台模型，按积分计费。 */
   source: 'harness' | 'gugu';
+  /** Display a subscription plan tag from the host, without carrying an account in the option id. */
+  subscription?: true;
   credit_multiplier?: number;
   /**
    * 只有 `gugu` 条目可能有:这个用户的会员档用不了它、要开会员(#7056)。旧宿主不带 ⇒ 缺席 = 能用。

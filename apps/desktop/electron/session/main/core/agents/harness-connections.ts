@@ -39,7 +39,7 @@ import {
   CLAUDE_CONNECTION_UNSET_ENV,
   CODEX_CONNECTION_UNSET_ENV,
 } from './harness-connection-launch';
-import { customModelRefFromOption, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { migrateCustomModelConnections } from './custom-models';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 import { loginShellEnv } from '@main/utils/userEnv';
@@ -113,10 +113,11 @@ export async function listHarnessConnections(providerId: string): Promise<Harnes
   migrateCustomModelConnections();
   await ensureNative(providerId);
   if (providerId === 'codex') await reconcileNativeCodex();
+  const current = providerId === 'codex' ? await defaultConnectionId('codex') : undefined;
   return (await registry.listAccounts(namespace(providerId)))
     .filter((row) => !row.meta?.harnessConnection?.removed && (row.meta?.harnessConnection?.kind !== 'api-key' || row.meta.credentialSource === 'vendor-key'))
     .map(row => {
-      const view = connectionView(row);
+      const view = connectionView(current ? { ...row, isDefault: row.accountId === current } : row);
       if (providerId !== 'antigravity') return view;
       return { ...view, ...view.id === 'native' ? { kind: 'account' as const } : {}, ...isNumberedName(providerId, view.name) ? { name: '' } : {} };
     });
@@ -184,7 +185,7 @@ export async function beginCodexAccountLogin(input: CreateHarnessConnection): Pr
 
 async function assertCodexReauthenticationIdle(connectionId: string): Promise<void> {
   const { assertSubscriptionSessionsIdle, liveSessions } = await import('@main/core/sessions/subscription-migration');
-  const live = liveSessions('codex', { connectionId, defaultId: await defaultConnectionId('codex') });
+  const live = (await defaultConnectionId('codex')) === connectionId ? liveSessions('codex') : [];
   assertSubscriptionSessionsIdle('codex', live, 'reauthenticate');
 }
 
@@ -618,8 +619,8 @@ async function resolveAccountHarnessConnection(
   providerId: Provider,
   input: HarnessConnectionInput,
 ): Promise<Partial<AgentRunContext>> {
-  const selectedModel = providerId === 'codex' ? sessionSubscriptionModel(input.sessionId, input.sourceSessionId) : null;
-  const requestedId = selectedModel?.connectionId ?? (!input.sessionId ? input.connectionId : undefined);
+  // A conversation (including a side chat) uses Settings' selection. Explicit IDs are for named account operations.
+  const requestedId = !input.sessionId && !(providerId === 'codex' && input.sourceSessionId) ? input.connectionId : undefined;
   const selectedId = providerId === 'codex' && requestedId ? canonicalCodexConnectionId(requestedId) : requestedId;
   const scope = namespace(providerId);
   if (isCodexAccountDraft(providerId, selectedId)) {
@@ -628,16 +629,14 @@ async function resolveAccountHarnessConnection(
     return { connectionId: selectedId, unsetEnv: [...CODEX_CONNECTION_UNSET_ENV],
       credentialHome: connectionHome('codex', selectedId), configRootEnv: { CODEX_HOME: root } };
   }
-  let account = await registry.getAccount(scope, selectedId);
-  const unavailableSelection = !account || account.meta?.harnessConnection?.removed || account.meta?.harnessConnection?.migratedTo;
-  if (selectedModel && unavailableSelection) {
-    throw new Error('The selected Codex subscription is no longer available');
-  }
+  let account = await registry.getAccount(scope, selectedId ?? (providerId === 'codex' ? await defaultConnectionId('codex') : undefined));
   if (account?.meta?.harnessConnection?.migratedTo) account = await registry.getAccount(scope, 'native');
-  if (!account) throw new Error(`The session’s subscription connection is unavailable (${scope}/${input.connectionId ?? 'default'})`);
-  const id = account.accountId;
-  const details = account.meta?.harnessConnection;
-  return providerId === 'codex' ? resolveCodexConnection(id, details, input) : resolveClaudeConnection(id, details, input);
+  if (!account || providerId === 'codex' && (account.meta?.harnessConnection?.removed ||
+      account.accountId !== 'native' && account.meta?.harnessConnection?.kind !== 'account')) {
+    throw new Error(`The session’s subscription connection is unavailable (${scope}/${input.connectionId ?? 'default'})`);
+  }
+  const { accountId, meta } = account;
+  return providerId === 'codex' ? resolveCodexConnection(accountId, meta?.harnessConnection, input) : resolveClaudeConnection(accountId, meta?.harnessConnection, input);
 }
 
 async function resolveClaudeConnection(
@@ -691,13 +690,6 @@ async function resolveCodexConnection(
   return { connectionId: id };
 }
 
-function sessionSubscriptionModel(sessionId: string | undefined, sourceSessionId: string | undefined) {
-  const read = (id: string | undefined) => id ? db.select({ config: sessions.config }).from(sessions)
-    .where(eq(sessions.id, id)).get() : undefined;
-  const row = read(sessionId) ?? read(sourceSessionId);
-  return subscriptionModelRefFromOption(row?.config?.model);
-}
-
 /** An event must be attributed to the account the session actually ran on, never a guess. */
 export async function sessionHarnessConnectionId(sessionId: string | undefined): Promise<string | undefined> {
   if (!sessionId) return undefined;
@@ -705,9 +697,7 @@ export async function sessionHarnessConnectionId(sessionId: string | undefined):
   if (!row) return undefined;
   const custom = customModelRefFromOption(row.config?.model);
   if (custom) return custom.connectionId;
-  const subscription = subscriptionModelRefFromOption(row.config?.model);
-  if (subscription) return subscription.connectionId;
-  // Sessions without a named connection use the default.
+  // Codex subscription and ordinary native sessions both use the account chosen in Settings.
   const { provider } = row;
   if (provider === 'codex' || provider === 'claude') return defaultConnectionId(provider);
   if (provider && (provider === 'antigravity' || vendorKeyOf(provider))) return await registry.getDefaultAccountId(namespace(provider)) ?? 'native';

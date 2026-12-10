@@ -1,4 +1,4 @@
-import { runtimeModelId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { concreteModelName, isPlaceholderModel, isUserFacingModelId } from '@gugu/session-core/acp/client';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import { log } from '@renderer/utils/logger';
@@ -164,9 +164,7 @@ function concreteHarnessModels(options: Record<string, ComposerModelOption>): Re
       const { description, ...rest } = option;
       const name = concreteModelName(description, names);
       if (!name) return [];
-      const subscription = subscriptionModelRefFromOption(id);
-      const same = concrete.find(([otherId, other]) => other.name === name
-        && subscriptionModelRefFromOption(otherId)?.connectionId === subscription?.connectionId);
+      const same = concrete.find(([, other]) => other.name === name);
       return [[id, same ? { ...same[1], hiddenFromPicker: true, aliasOf: same[0] } : { ...rest, name }]];
     })
   );

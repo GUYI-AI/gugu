@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model'
 import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins'
 import type { SessionOptionGroup, SessionpageSessionCreateModels } from '@gugu/session-core/session-record/contract'
 import type { SessionModelMenu } from '@main/core/session-timeline/session-model-menu'
@@ -87,12 +86,12 @@ describe('#6845 手机会话胶囊的模型那一档 = 桌面会话菜单', () =
 })
 
 describe('#6845 新建面(手机新建会话、无宿主 web 新建智能体)与桌面同一份装配', () => {
-  const subscribedTerra = subscriptionModelOptionId('personal', ownTerra.id)
+  const subscribedTerra = ownTerra.id
   const models: SessionpageSessionCreateModels = {
     harness: 'codex',
     transport: 'acp',
     models: [
-      { ...ownTerra, id: subscribedTerra, description: 'ChatGPT Plus', source: 'harness' },
+      { ...ownTerra, id: subscribedTerra, description: 'ChatGPT Plus', subscription: true, source: 'harness' },
       { id: 'platform:gpt-5.6-terra', name: 'GPT-5.6 Terra', source: 'gugu', credit_multiplier: 0.5 },
     ],
     selected: null,
@@ -200,7 +199,7 @@ describe('gd#2054 Settings owns managed native API models', () => {
         subscriptionGroups: [{ connectionId: 'personal', name: 'Personal', current: true, plan: 'ChatGPT Plus', models: native.available }] },
     }, { selected: platformModels[0].id, available: [{ id: platformModels[0].id, name: 'Gateway catalog' }] })
     const items = view.groups.flatMap(group => group.items)
-    expect(items.filter(item => item.subscriptionAccountId === 'personal').map(item => [item.name, item.tag]))
+    expect(items.filter(item => item.subscription).map(item => [item.name, item.tag]))
       .toEqual([['Running native model', 'ChatGPT Plus'], ['Native duplicate', 'ChatGPT Plus']])
     expect(items.some(item => item.name === 'Gateway catalog')).toBe(false)
     expect(view.selectedId).toBe(`platform:${platformModels[0].id}`)

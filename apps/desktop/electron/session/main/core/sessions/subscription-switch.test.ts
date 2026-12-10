@@ -208,3 +208,15 @@ it('account switches leave busy custom-model sessions and their side chats runni
   await switchSubscription('codex', 'work', {});
   expect(mocks.calls).toEqual(['select:codex:work']);
 });
+
+it('holds running, forked and resting Codex sessions with the same model as the active account', async () => {
+  summary('running');
+  summary('fork');
+  mocks.forks.set('fork', 'running');
+  mocks.resting = ['resting'];
+  mocks.models.set('running', 'gpt-6.2-sol');
+  mocks.models.set('resting', 'gpt-6.2-sol');
+  await switchSubscription('codex', 'next-connection', {});
+  expect(mocks.calls).toEqual(['stop:running', 'stop:resting', 'stop:fork', 'select:codex:next-connection',
+    'reclaimed:running', 'reclaimed:fork']);
+});

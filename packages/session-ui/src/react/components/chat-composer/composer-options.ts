@@ -114,8 +114,8 @@ export interface ComposerModelOption {
    * 不设 = 这条不属于任何分组,平铺在列表里。宿主自己决定怎么分组,composer 不从 id 猜。
    */
   groupLabel?: string;
-  /** Render this account's models under their supplied group label. */
-  subscriptionAccountId?: string;
+  /** This option comes from the active subscription, not the unscoped local catalog. */
+  subscription?: true;
   /**
    * **二级 = 厂商**(OpenAI / Anthropic / 智谱 …)。它**不做分组**,只做两件事:
    * 行内那枚 logo 的可读名,也是搜索框匹配的厂商名(顶上那排筛选块 owner 11-25 撤了)。
@@ -183,7 +183,7 @@ export interface ComposerModelItem {
   icon?: ReactNode;
   modelFeatures?: ComposerModelOption['modelFeatures'];
   groupLabel?: string;
-  subscriptionAccountId?: string;
+  subscription?: true;
   providerLabel?: string;
   /** 见 `ComposerModelOption` 上同名字段。 */
   tag?: string;

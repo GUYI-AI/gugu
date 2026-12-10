@@ -1,5 +1,5 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
-import { customModelRefFromOption, runtimeModelId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { makeObservable, observable, reaction, runInAction, toJS } from 'mobx';
 import { notify } from '@/lib/notices';
 import { match } from 'ts-pattern';
@@ -380,7 +380,7 @@ export class ProjectSessionsStore {
       createdAt: now,
       lastInteractedAt: now,
       ...(ic.permissionMode !== undefined && { permissionMode: ic.permissionMode }),
-      model: subscriptionModelRefFromOption(ic.model) ? ic.model : runtimeModelId(ic.model),
+      model: runtimeModelId(ic.model),
       customModel: customModelRefFromOption(ic.model) ?? undefined,
       effort: ic.effort,
       initialQueue: ic.initialQueue,

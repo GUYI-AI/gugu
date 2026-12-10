@@ -18,7 +18,6 @@ import { CreateSessionPage, CreateSessionSheet } from '@/mobile/agent-watch/Crea
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft'
 import type { SessionpageSessionCreateRequest } from '@gugu/session-core/session-record/contract'
-import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerAgentsCatalog'
@@ -112,11 +111,11 @@ const folderFile = (file: File) => ({ itemId: file.name, name: file.name })
 /** The turn's words with its files linked after them (`fileLinkLines`): here no words, only the links. */
 const links = (...files: File[]) => files.map(file => `[${file.name}](gugu-file://${file.name})`).join('\n')
 // #4561: Codex offers its directory only through the subscription in effect (rows carry its plan), never as bare native rows.
-const nativeModel = subscriptionModelOptionId('personal', 'native-model')
-const newModel = subscriptionModelOptionId('personal', 'new-model')
+const nativeModel = 'native-model'
+const newModel = 'new-model'
 const originalModels = {
   harness: 'codex', transport: 'acp', selected: nativeModel, selectedEffort: null, efforts: [],
-  harnessState: 'ready', harnessAuth: 'signed-in', selectedCredential: 'credentialed', models: [{ id: nativeModel, name: 'Native model', description: 'ChatGPT Plus', source: 'harness' }],
+  harnessState: 'ready', harnessAuth: 'signed-in', selectedCredential: 'credentialed', models: [{ id: nativeModel, name: 'Native model', description: 'ChatGPT Plus', subscription: true, source: 'harness' }],
 }
 beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
@@ -261,7 +260,7 @@ it('opening the new task model list refreshes the directory without re-probing t
   await page.elementLocator(document.querySelector<HTMLElement>(modelRow)!).click()
   await until('the explicitly selected model and its options have been read', () => fixture.models.mock.calls.some(([, , , model]) => model === nativeModel))
   fixture.models.mockClear().mockResolvedValue({
-    ...originalModels, models: [...originalModels.models, { id: newModel, name: 'New Model', description: 'ChatGPT Plus', source: 'harness' }],
+    ...originalModels, models: [...originalModels.models, { id: newModel, name: 'New Model', description: 'ChatGPT Plus', subscription: true, source: 'harness' }],
   })
   await page.elementLocator(modelButton()).click()
   await until('the new host model appears', () => !!document.querySelector(`[data-option-id="${newModel}"]`))

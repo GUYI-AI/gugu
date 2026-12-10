@@ -4,7 +4,11 @@ import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
 import { CODEX_NATIVE_AUTH_ROOT, requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs';
-import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import * as schema from '@main/db/schema';
+import { openPhysicalDatabase } from '@main/db/physical-connection';
+import { ProviderAccountRegistry } from '@main/core/provider-accounts/provider-account-registry';
+import { applyMigrations, bundledMigrations } from '@main/db/initialize';
 import { releaseNativeCodexAuthSources } from './codex-native-auth-source';
 
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', codexRoot: '', claudeRoot: '', lockedDraft: '', working: false }));
@@ -69,11 +73,21 @@ beforeEach(async () => {
   state.claudeRoot = join(state.home, 'gugu', 'agent-homes', 'claude', '.claude');
   vi.stubEnv('CODEX_HOME', join(state.home, 'terminal', '.codex'));
   vi.stubEnv('CLAUDE_CONFIG_DIR', join(state.home, 'terminal', '.claude'));
-  state.fixture = await openRegistryFixture('empty');
+  await resetFixture(false);
+});
+async function resetFixture(beforeCodexModelMigration: boolean) {
+  state.fixture?.close();
+  state.fixture = await openRegistryFixture('empty', beforeCodexModelMigration ? { through: '0066_terminal_outbox_into_life' } : undefined);
   state.fixture.sqlite.exec(`INSERT INTO projects (id, name, path) VALUES ('project', 'Project', '/repo');
     INSERT INTO sessions (id, project_id, provider, runtime, config)
     VALUES ('old', 'project', 'codex', 'pty', '{"version":"1","type":"pty"}');`);
-});
+}
+
+function migrateCodexModelIds() {
+  const migration = bundledMigrations().find(entry => entry.tag === '0067_codex_subscription_model_ids');
+  if (!migration) throw new Error('Missing 0067 Codex model migration');
+  applyMigrations(state.fixture!.sqlite, [migration]);
+}
 afterAll(releaseNativeCodexAuthSources);
 
 afterEach(async () => {
@@ -152,18 +166,18 @@ it('blocks reauthentication only while the target connection is in use and reche
   await writeAuthAt(vault(personal.id), chatgptAuth('personal'));
   await selectHarnessConnection('codex', personal.id);
   const input = { providerId: 'codex', kind: 'account' as const, reauthenticateConnectionId: work.id };
-  const runOn = (id: string) => state.fixture!.sqlite.prepare("UPDATE sessions SET agent_status = 'working', config = ? WHERE id = 'old'").run(
-    JSON.stringify({ version: '1', type: 'pty', model: subscriptionModelOptionId(id, 'same-model') }),
+  state.fixture!.sqlite.prepare("UPDATE sessions SET agent_status = 'working', config = ? WHERE id = 'old'").run(
+    JSON.stringify({ version: '1', type: 'pty', model: 'same-model' }),
   );
   state.working = true;
-  runOn(work.id);
+  await selectHarnessConnection('codex', work.id);
   await expect(beginCodexAccountLogin(input)).rejects.toMatchObject({ count: 1 });
-  runOn(personal.id);
+  await selectHarnessConnection('codex', personal.id);
   const attempt = await beginCodexAccountLogin(input);
   await resolveHarnessConnection('codex', { connectionId: attempt.id, forLogin: true });
   await writeAuthAt(vault(attempt.id), chatgptAuth('work', 'r2'));
 
-  runOn(work.id);
+  await selectHarnessConnection('codex', work.id);
   await expect(completeCodexAccountLogin(attempt.id)).rejects.toMatchObject({ count: 1 });
   expect(await readFile(join(vault(work.id), 'auth.json'), 'utf8')).toBe(chatgptAuth('work'));
   state.lockedDraft = dirname(vault(attempt.id));
@@ -202,15 +216,95 @@ it('keeps one row after three sign-ins and isolates two accounts that advertise 
     expect.objectContaining({ id: b, current: false }),
   ]);
 
-  const model = subscriptionModelOptionId(b!, 'same-model');
+  const model = 'same-model';
   state.fixture!.sqlite.prepare('UPDATE sessions SET config = ? WHERE id = ?').run(
     JSON.stringify({ version: '1', type: 'pty', model }), 'old',
   );
-  expect(await sessionAuth()).toMatchObject({ connectionId: b, token: 'access-bob-r1' });
-  expect(await sessionHarnessConnectionId('old')).toBe(b);
-  expect(await resolveHarnessConnection('codex')).toMatchObject({ connectionId: a });
-  const fork = await resolveHarnessConnection('codex', { sessionId: 'ephemeral-fork', sourceSessionId: 'old' });
-  expect(fork.connectionId).toBe(b);
+  expect(await sessionAuth()).toMatchObject({ connectionId: a, token: 'access-alice-r3' });
+  expect(await sessionHarnessConnectionId('old')).toBe(a);
+  const named = await resolveHarnessConnection('codex', { connectionId: b! });
+  expect((await requestNativeCodexAccess(named.credentialEnv!))?.accessToken).toBe('access-bob-r1');
+});
+
+it('uses the newly selected Codex subscription for a migrated old model choice and its side chat', async () => {
+  await resetFixture(true);
+  const first = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Codex 1' });
+  const second = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Codex 2' });
+  await writeAuthAt(vault(first.id), chatgptAuth('first-subscription'));
+  await writeAuthAt(vault(second.id), chatgptAuth('second-subscription'));
+  await selectHarnessConnection('codex', first.id);
+  const config = JSON.stringify({ version: '1', type: 'pty', model: 'gpt-6.2-sol', effort: 'high' });
+  state.fixture!.sqlite.prepare('UPDATE sessions SET config = ? WHERE id = ?')
+    .run(config.replace('gpt-6.2-sol', `subscription:${first.id}:gpt-6.2-sol`), 'old');
+  migrateCodexModelIds();
+  expect(await sessionAuth()).toMatchObject({ connectionId: first.id, token: 'access-first-subscription-r1' });
+
+  await selectHarnessConnection('codex', second.id);
+
+  expect(await sessionAuth()).toMatchObject({ connectionId: second.id, token: 'access-second-subscription-r1' });
+  expect(await sessionHarnessConnectionId('old')).toBe(second.id);
+  await expect(resolveHarnessConnection('codex', { sessionId: 'side-chat', sourceSessionId: 'old' }))
+    .resolves.toMatchObject({ connectionId: second.id });
+  const named = await resolveHarnessConnection('codex', { connectionId: first.id });
+  expect((await requestNativeCodexAccess(named.credentialEnv ?? {}))?.accessToken).toBe('access-first-subscription-r1');
+  expect(state.fixture!.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get('old')).toEqual({ config });
+});
+
+it.each(['missing row', 'migrated alias'] as const)('cold-resolves a persisted Codex model from a %s', async oldAccount => {
+  await resetFixture(true);
+  const terminal = process.env.CODEX_HOME!;
+  const duplicate = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Old duplicate' });
+  const current = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Current' });
+  await writeAuthAt(terminal, chatgptAuth('old-duplicate'));
+  await writeAuthAt(vault(current.id), chatgptAuth('current-subscription'));
+  const registry = state.fixture!.registry;
+  await registry.commitCodexNativeReference({
+    operationId: 'persisted-migration', root: terminal, identity: 'chatgpt:old-duplicate|ws',
+    expected: await registry.listAccounts('harness:codex'), aliases: [duplicate.id], retained: [], defaultId: current.id,
+  });
+  expect((await registry.getAccount('harness:codex', duplicate.id))?.meta?.harnessConnection)
+    .toMatchObject({ removed: true, migratedTo: 'native' });
+  const id = oldAccount === 'missing row' ? 'missing-account-id' : duplicate.id;
+  if (oldAccount === 'missing row') expect(await registry.getAccount('harness:codex', id)).toBeNull();
+  const model = `subscription:${id}:gpt-6.2-sol`;
+  state.fixture!.sqlite.prepare('UPDATE sessions SET config = ? WHERE id = ?').run(
+    JSON.stringify({ version: '1', type: 'pty', model }), 'old',
+  );
+
+  migrateCodexModelIds();
+  // Reload the persisted state with a fresh registry, before any session process or draft exists.
+  const original = state.fixture!;
+  const file = join(state.home, 'reopened.db');
+  await original.sqlite.backup(file);
+  original.close();
+  state.fixture = null;
+  const sqlite = openPhysicalDatabase(file);
+  const db = drizzle(sqlite, { schema });
+  state.fixture = { ...original, sqlite, db, registry: new ProviderAccountRegistry(db, original.secretStore), close: () => sqlite.close() };
+  await expect(sessionAuth()).resolves.toMatchObject({ connectionId: current.id, token: 'access-current-subscription-r1' });
+  expect(state.fixture.sqlite.prepare("SELECT json_extract(config, '$.model') AS model FROM sessions WHERE id = 'old'").get())
+    .toEqual({ model: 'gpt-6.2-sol' });
+  await expect(stat(join(vault(duplicate.id), 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await readFile(join(terminal, 'auth.json'), 'utf8')).toBe(chatgptAuth('old-duplicate'));
+});
+
+it('never revives a removed or foreign Codex connection while starting a subscription session', async () => {
+  const removed = await createHarnessConnection({ providerId: 'codex', kind: 'account' });
+  const current = await createHarnessConnection({ providerId: 'codex', kind: 'account' });
+  await writeAuthAt(vault(removed.id), chatgptAuth('removed'));
+  await writeAuthAt(vault(current.id), chatgptAuth('current'));
+  await selectHarnessConnection('codex', current.id);
+  await removeHarnessConnection('codex', removed.id);
+  const model = 'gpt-6.2-sol';
+  state.fixture!.sqlite.prepare('UPDATE sessions SET config = ? WHERE id = ?').run(
+    JSON.stringify({ version: '1', type: 'pty', model }), 'old',
+  );
+  await expect(sessionAuth()).resolves.toMatchObject({ connectionId: current.id, token: 'access-current-r1' });
+  await expect(resolveHarnessConnection('codex', { connectionId: removed.id })).rejects.toThrow('unavailable');
+  await expect(resolveHarnessConnection('codex', { connectionId: 'foreign' })).rejects.toThrow('unavailable');
+
+  await rm(join(vault(current.id), 'auth.json'));
+  await expect(sessionAuth()).resolves.toMatchObject({ connectionId: current.id, token: undefined });
 });
 
 it('uses only the committed default even when SQLite rejects a switch', async () => {
@@ -392,6 +486,8 @@ it('removes the current Codex account credentials and restores the same row on s
   const work = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Work' });
   await writeAuthAt(vault(work.id), chatgptAuth('work'));
   await selectHarnessConnection('codex', work.id);
+  const config = JSON.stringify({ version: '1', type: 'pty', model: 'gpt-6.2-sol', effort: 'high' });
+  state.fixture!.sqlite.prepare('UPDATE sessions SET config = ? WHERE id = ?').run(config, 'old');
   expect(await sessionAuth()).toMatchObject({ connectionId: work.id, token: 'access-work-r1' });
 
   await removeHarnessConnection('codex', work.id);
@@ -402,6 +498,8 @@ it('removes the current Codex account credentials and restores the same row on s
   await expect(stat(join(vault(work.id), 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect((await state.fixture!.registry.getAccount('harness:codex', work.id))?.meta?.harnessConnection?.removed).toBe(true);
   expect(await sessionHarnessConnectionId('old')).toBe('native');
+  expect(await sessionAuth()).toMatchObject({ connectionId: 'native', token: 'access-original-r1' });
+  expect(state.fixture!.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get('old')).toEqual({ config });
   // 原生那一份删不掉:它是 CLI 自己的配置。
   await expect(removeHarnessConnection('codex', 'native')).rejects.toThrow('cannot be removed');
   const attempt = await beginCodexAccountLogin({ providerId: 'codex', kind: 'account' });

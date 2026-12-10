@@ -358,19 +358,15 @@ export const agentsController = createRPCController({
       harnessVersion: mgr.get(id as DependencyId)?.version ?? null,
       ...(force ? { force: true } : {}),
     };
-    const lookup = await lookupHarnessModelCatalog(id, options);
-    if (id !== 'codex') return { ...lookup, gugu } satisfies AgentModelCatalogAnswer;
-    const { readCodexSubscriptionCatalogs } = await import('./codex-subscription-catalog');
-    const subscriptions = await readCodexSubscriptionCatalogs(options, false);
-    return { ...lookup, gugu, refreshing: lookup.refreshing || subscriptions.refreshing,
-      state: { ...lookup.state, subscriptionGroups: subscriptions.groups } } satisfies AgentModelCatalogAnswer;
+    const lookup = id === 'codex'
+      ? await (await import('./codex-subscription-catalog')).readCodexModelCatalog(options, false)
+      : await lookupHarnessModelCatalog(id, options);
+    return { ...lookup, gugu } satisfies AgentModelCatalogAnswer;
   },
   /** Disposable target read: it never replaces the default-model catalog/cache. */
   targetModelCatalog: async (id: string, leg: SessionpageLeg, model: string) => {
     if (!model.trim()) throw new Error('A target model is required');
     await catalogDependencyManager();
-    const { subscriptionModelRefFromOption } = await import('@gugu/session-core/models/custom-model');
-    const subscription = id === 'codex' ? subscriptionModelRefFromOption(model) : null;
-    return probeHarnessModelCatalog(id, leg, subscription?.modelId ?? model, undefined, subscription?.connectionId);
+    return probeHarnessModelCatalog(id, leg, model);
   },
 });

@@ -54,9 +54,10 @@ export type RegistryFixture = FixtureDb & {
 
 /** Open a fixture database with a real ProviderAccountRegistry on top of it. */
 export async function openRegistryFixture(
-  name: Parameters<typeof openFixture>[0] = 'empty'
+  name: Parameters<typeof openFixture>[0] = 'empty',
+  options?: Parameters<typeof openFixture>[1],
 ): Promise<RegistryFixture> {
-  const fixture = await openFixture(name);
+  const fixture = await openFixture(name, options);
   const secretStore = new InMemorySecretStore();
   const registry = new ProviderAccountRegistry(fixture.db, secretStore);
   return { ...fixture, registry, secretStore, vault: new InMemoryVault(secretStore) };
