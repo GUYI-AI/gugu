@@ -31,8 +31,13 @@ async function dashboardHandoffToken(): Promise<string | null> {
  * 网页版要先在点击当下同步占住新标签(领凭证要等网络,之后再 window.open 会被弹窗拦截),领到后再给它设地址。
  * ❌ 任务页那条 `rpc.app.openExternal`:网页版上它由服务器那台机器执行,开不到用户眼前(#7056)。
  */
+// 领凭证还没回来时再点:不再领、不再开。再领一个会把上一个顶掉(GoTrue 每人只留最新的一次性凭据),
+// 先开的那个标签页就会落到「登录已失效」。
+let opening = false
+
 export function openDashboard(section?: DashboardSection): void {
-  if (!billingLinksAvailable()) return
+  if (!billingLinksAvailable() || opening) return
+  opening = true
   const reserved = platform.kind === 'web' ? window.open('about:blank', '_blank') : null
   void dashboardHandoffToken().then((token) => {
     const url = dashboardUrl(section, token)
@@ -42,5 +47,5 @@ export function openDashboard(section?: DashboardSection): void {
     } else {
       window.open(url, '_blank', 'noopener,noreferrer')
     }
-  })
+  }).finally(() => { opening = false })
 }

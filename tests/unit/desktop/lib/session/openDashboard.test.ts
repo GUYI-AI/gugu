@@ -61,4 +61,29 @@ describe('openDashboard', () => {
     expect(tab.location.replace).toHaveBeenCalledWith('https://gugu.nextmind.space/dashboard/#handoff=h2')
     expect(open).toHaveBeenCalledTimes(1)
   })
+
+  it('a second click while the login is still being fetched asks for no second one and opens no second tab', async () => {
+    // Minting replaces the user's unused one-time login: a second mint would leave the first tab with a dead link.
+    for (const kind of ['electron', 'web']) {
+      shell.kind = kind
+      invoke.mockReset()
+      open.mockReset()
+      const tab = { opener: {} as unknown, location: { replace: vi.fn() } }
+      open.mockReturnValue(tab)
+      let answer!: (value: unknown) => void
+      invoke.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      openDashboard()
+      openDashboard('topup')
+      await settle()
+      expect(invoke).toHaveBeenCalledTimes(1)
+      answer({ data: { token_hash: 'h3' }, error: null })
+      await settle()
+      expect(open).toHaveBeenCalledTimes(1)
+      // Once it has opened, the next click works again.
+      invoke.mockResolvedValue({ data: { token_hash: 'h4' }, error: null })
+      openDashboard()
+      await settle()
+      expect(invoke).toHaveBeenCalledTimes(2)
+    }
+  })
 })
