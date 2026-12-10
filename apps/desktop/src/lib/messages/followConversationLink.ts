@@ -5,6 +5,7 @@ import { getCurrentAuthUserId } from '../supabase'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { parseGuguLink } from '@gugu/core/shared/ui/guguLink'
 import { notify } from '../notices'
+import { platform } from '../../platform'
 import { messageForUser } from '../userFacingError'
 import { parseSentAttachmentLink } from '@gugu/session-core/session-record/send-receipt'
 import type { SessionClickPlace } from '@shared/extensions/host-actions'
@@ -36,8 +37,12 @@ async function openMessageAttachment(messageId: string, chatId?: string): Promis
     openAttachmentImage(file.source, file.fileName)
   } else if (file.source.kind === 'item') {
     await openLinkTarget({ kind: 'file', itemId: file.source.itemId }, { message, fileName: file.fileName })
-  } else {
+  } else if (platform.capabilities.externalFileOpen) {
     const { openAttachmentInSystemApp } = await import('../attachmentBytes')
     await openAttachmentInSystemApp(file.source, file.fileName, chatDisplayName(message.chat_id))
+  } else {
+    // No system-open on this host (iOS): save the file, as the preview's Download does.
+    const { downloadAttachment } = await import('../attachmentBytes')
+    await downloadAttachment(file.source, file.fileName)
   }
 }
