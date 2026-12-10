@@ -85,6 +85,17 @@ export const teamSeatUsage = replica({
     sameTeam(await teamApi.memberUsageBatch(seatIds, readSignal()), teamId),
   keep: 60_000, refreshEvery: 30_000,
 })
+/** Each explicit cap edit reads fresh permissions and cap revisions for just that selection. */
+export const teamCapSelectionUsage = replica({
+  name: 'teamCapSelectionUsage', scope: 'account', keep: 0, networkMode: 'always',
+  read: async (_owner, teamId: string, _membershipRevision: number, _opening: string, seatIds: string[]) => {
+    try {
+      return sameTeam(await teamApi.memberUsageBatch(seatIds, readSignal()), teamId)
+    } catch (cause) {
+      throw cause instanceof Error ? cause : new TeamApiError('dependency_unavailable')
+    }
+  },
+})
 export const teamBirthGroups = replica({
   name: 'teamBirthGroups', scope: 'account', tags: [TEAM],
   read: async (_owner, teamId: string, _revision: number, memberId: string, page: number, archived: boolean) =>

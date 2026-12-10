@@ -1,5 +1,5 @@
 import { formatCalendarDate } from '@gugu/session-shared/format'
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/store/auth'
 import { Avatar } from '@/components/Avatar'
@@ -12,7 +12,7 @@ import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { Unknown } from '@/components/ui/Unknown'
 import { InfoTooltip } from '@/components/ui/Popover'
 import { Mail, UserPlus, Users } from '@/lib/icons'
-import { refreshTag, useReplica, valueOf, type Reading } from '@/lib/replica'
+import { refreshTag, UNKNOWN, useReplica, useReplicaFetching, valueOf } from '@/lib/replica'
 import { TeamApiError } from './errors'
 import { useTeamApi, useTeamSession } from './context'
 import { AgentStatusBar, MemberUsage, RosterMemberDrawer, RosterPager } from './TeamRosterParts'
@@ -21,7 +21,7 @@ import { TeamCheckbox, TeamDialog, TeamReadingState } from './TeamPrimitives'
 import { CapDialog } from './TeamCredits'
 import { TeamInviteDialog } from './TeamInviteDialog'
 import { TeamMemberCommandDialog, TeamMemberMenu, type TeamMemberCommand } from './TeamMembers'
-import { TEAM, teamDepartments, teamRosterPage, teamSeatForegroundActivity, teamSeatUsage } from './replicas'
+import { TEAM, teamCapSelectionUsage, teamDepartments, teamRosterPage, teamSeatForegroundActivity, teamSeatUsage } from './replicas'
 import { memberActivityLabel, nextMemberActivityTick } from './foregroundActivity'
 import { useTeamCommandKey } from './operations'
 import { teamErrorCopy, teamRoleLabel } from './copy'
@@ -417,22 +417,14 @@ function RosterCapDialog({ context, selected, onClose, onSaved }: {
   context: CurrentTeamContext; selected: SelectedSeat[]; onClose: () => void; onSaved: () => Promise<void>
 }) {
   const { t } = useTranslation('team')
-  // Explicit selection only, one fresh read of every selected seat, never one request per row.
-  const api = useTeamApi()
-  const [reading, setReading] = useState<Reading<Awaited<ReturnType<typeof api.memberUsageBatch>>>>({ state: 'unknown' })
-  const load = useCallback(async (signal?: AbortSignal) => {
-    setReading({ state: 'unknown' })
-    try {
-      const value = await api.memberUsageBatch(selected.map(seat => seat.id).sort(), signal)
-      if (value.team_id !== context.team_id) throw new TeamApiError('team_identity_required')
-      if (!signal?.aborted) setReading({ state: 'value', value, error: null, stale: false })
-    } catch (cause) {
-      if (!signal?.aborted) setReading({ state: 'error', error: cause instanceof Error ? cause : new TeamApiError('dependency_unavailable'),
-        retry: () => load() })
-    }
-  }, [api, selected, context.team_id])
-  useEffect(() => { const abort = new AbortController(); void load(abort.signal); return () => abort.abort() }, [load])
-  if (reading.state !== 'value') return <TeamDialog title={t('bulkCap')} onClose={onClose}><TeamReadingState reading={reading} /></TeamDialog>
+  // Don't reuse a prior opening's snapshot, even when the administrator selects the same seats again.
+  const opening = useId()
+  const args: [string, number, string, string[]] = [context.team_id, context.membership_revision, opening, selected.map(seat => seat.id).sort()]
+  const reading = useReplica(teamCapSelectionUsage, args)
+  const fetching = useReplicaFetching(teamCapSelectionUsage, args)
+  if (reading.state !== 'value') return <TeamDialog title={t('bulkCap')} onClose={onClose}>
+    <TeamReadingState reading={fetching ? UNKNOWN : reading} />
+  </TeamDialog>
   const names = new Map(selected.map(seat => [seat.id, seat.name]))
   return <CapDialog panel targets={reading.value.members.map(value => ({ ...value, name: names.get(value.member_id)! }))} onClose={onClose} onSaved={onSaved} />
 }
