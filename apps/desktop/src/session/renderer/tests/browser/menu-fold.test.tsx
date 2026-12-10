@@ -8,6 +8,7 @@ import { page, userEvent } from 'vitest/browser'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import { Menu, MenuFold, MenuItem } from '@/components/ui/Menu'
+import { TooltipProvider } from '@/components/ui/Tooltip'
 import { ComposerFolderPicker, type ComposerFolderPlace } from '@renderer/features/sessions/composer-device-folder-pickers'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { setLocalePreference } from '@/i18n'
@@ -88,16 +89,16 @@ function folderOptions(count: number) {
   return Array.from({ length: count }, (_, i) => ({ deviceId: 'local', path: `/work/folder-${i}` }))
 }
 
-async function mountFolderPicker(folders: ComposerFolderPlace[], available: (folder: ComposerFolderPlace) => boolean = () => true) {
+async function mountFolderPicker(folders: ComposerFolderPlace[], available: (folder: ComposerFolderPlace) => boolean = () => true, onPick = vi.fn()) {
   root?.unmount()
   folderHost?.remove()
   setLocalePreference('zh-CN')
   folderHost = document.body.appendChild(document.createElement('div'))
   folderHost.style.cssText = 'position:fixed;left:40px;bottom:40px'
   root = createRoot(folderHost)
-  root.render(<SessionLocalizationProvider><ComposerFolderPicker
-    folders={folders} choice={null} available={available} canBrowse={() => true} onPick={() => {}} onBrowse={() => {}} open
-  /></SessionLocalizationProvider>)
+  root.render(<TooltipProvider delay={0} closeDelay={0}><SessionLocalizationProvider><ComposerFolderPicker
+    folders={folders} choice={null} available={available} canBrowse={() => true} onPick={onPick} onBrowse={() => {}} open
+  /></SessionLocalizationProvider></TooltipProvider>)
   await expect.element(page.getByTestId('group-agent-other-folder')).toBeVisible()
   const popup = document.querySelector<HTMLElement>('[data-slot="dropdown-menu-content"]')!
   await vi.waitFor(() => expect(popup.getBoundingClientRect().width).toBeGreaterThan(0))
@@ -150,7 +151,7 @@ test('long folder picker scrolls only the rows and both dividers keep the full p
   await vi.waitFor(() => expect(countRows()).toBe(30))
 
   const first = popup.querySelector<HTMLElement>('[role="menuitemradio"]')!
-  const scroller = first.parentElement!
+  const scroller = popup.querySelector<HTMLElement>('[data-slot="folder-menu-list"]')!
   expectFullWidthFolderMenuEdges(popup, search, footer)
   expect.soft([search.offsetWidth, footer.offsetWidth]).toEqual(shortEdgeWidths)
   expect.soft(popup.offsetWidth - popup.clientWidth).toBe(0)
@@ -177,16 +178,30 @@ test('long folder picker scrolls only the rows and both dividers keep the full p
   expect(firstRect.bottom).toBeLessThanOrEqual(scrollerRect.bottom + 0.5)
 })
 
-test('offline folder name and computer subtitle have the same computed disabled color', async () => {
+test('offline folders keep their disabled color and hover details without choosing the folder', async () => {
+  const onPick = vi.fn()
   const popup = await mountFolderPicker([
     { deviceId: 'Offline computer', path: '/work/offline-folder' },
     { deviceId: 'local', path: '/work/online-folder' },
-  ], folder => folder.deviceId === 'local')
+  ], folder => folder.deviceId === 'local', onPick)
   const offline = popup.querySelector<HTMLElement>('[data-disabled][role="menuitemradio"]')!
   const available = popup.querySelector<HTMLElement>('[role="menuitemradio"]:not([data-disabled])')!
   const [name, subtitle] = offline.querySelector('.gg-menu-item-label')!.children
   expect(offline.textContent).toContain('离线')
+  expect(offline.getAttribute('aria-disabled')).toBe('true')
+  expect(popup.querySelector('[title]')).toBeNull()
   expect(getComputedStyle(name!).color).toBe(getComputedStyle(offline).color)
   expect(getComputedStyle(subtitle!).color).toBe(getComputedStyle(name!).color)
   expect(getComputedStyle(available.querySelector('.gg-menu-item-label')!.firstElementChild!).color).not.toBe(getComputedStyle(name!).color)
+  const wrapper = page.elementLocator(offline.parentElement!)
+  await userEvent.hover(wrapper)
+  const hint = await vi.waitFor(() => {
+    const node = document.querySelector<HTMLElement>('[data-slot="tooltip-content"]:not([data-ending-style])')
+    expect(node?.textContent).toContain('/work/offline-folder')
+    expect(node?.textContent).toContain('Offline computer')
+    return node!
+  })
+  await expect.element(page.elementLocator(hint)).toBeVisible()
+  await userEvent.click(wrapper)
+  expect(onPick).not.toHaveBeenCalled()
 })

@@ -208,7 +208,7 @@ vi.mock('@/components/ui/Menu', async (importOriginal) => {
       if (mocks.realMenus) return React.createElement(actual.MenuItem, props as React.ComponentProps<typeof actual.MenuItem>);
       const { children, shortcut, checked, onClick, disabled, title } = props;
       return React.createElement('button', {
-        type: 'button', role: 'menuitem', title, disabled, 'aria-checked': checked as boolean | undefined, onClick: disabled ? undefined : onClick,
+        type: 'button', role: 'menuitem', title, disabled, 'data-testid': props['data-testid'], 'aria-checked': checked as boolean | undefined, onClick: disabled ? undefined : onClick,
       }, children as React.ReactNode, shortcut as React.ReactNode);
     },
     MenuSearch: (props: Props) => mocks.realMenus ? React.createElement(actual.MenuSearch, props as React.ComponentProps<typeof actual.MenuSearch>) : React.createElement('input', { placeholder: props.placeholder }),
@@ -648,9 +648,9 @@ describe('NewSessionPage', () => {
     try {
       await renderPage();
       expect(container.querySelector('[data-testid="group-agent-device-trigger"]')).toBeNull();
-      const rows = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"][title]'));
+      const rows = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="group-agent-folder-option"]'));
       // Design review 12-06: the ones that can be used, then the offline one, dimmed, at the bottom (`usableFirst`).
-      expect(rows.map((row) => row.getAttribute('title'))).toEqual(['/work/gugu', '/srv/data', '/srv/asleep']);
+      expect(rows).toHaveLength(3);
       expect(rows.map((row) => Array.from(row.children, (line) => line.textContent))).toEqual([
         ['gugu', '本机'], ['data', 'mac1 B'], ['asleep', 'mac1 C · 上次用的'],
       ]);
@@ -856,7 +856,7 @@ describe('NewSessionPage', () => {
       await act(async () => { await vi.waitFor(() => expect(trigger()).toBe('本机 · gugu')); });
       expect(container.querySelector('[data-testid="group-agent-device-trigger"]')).toBeNull();
       // The group's folder: its name, then its computer under it.
-      const folder = container.querySelector<HTMLButtonElement>('[role="menuitem"][title="/work/gugu"]')!;
+      const folder = container.querySelector<HTMLButtonElement>('[data-testid="group-agent-folder-option"]')!;
       expect(Array.from(folder.children, (line) => line.textContent)).toEqual(['gugu', '本机']);
       const other = container.querySelector<HTMLElement>('[data-testid="group-agent-other-folder"]')!;
       expect(other.getAttribute('aria-label')).toBe('选其他文件夹…');
@@ -895,8 +895,8 @@ describe('NewSessionPage', () => {
       expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · first');
     });
     expect(openFolderProject).toHaveBeenLastCalledWith(null, '/work/first');
-    const rows = Array.from(container.querySelectorAll('[role="menuitem"][title]')).map((row) => row.getAttribute('title'));
-    expect(rows).toEqual(['/work/first', '/work/second']);
+    const rows = Array.from(container.querySelectorAll('[data-testid="group-agent-folder-option"]')).map(row => row.firstElementChild?.textContent);
+    expect(rows).toEqual(['first', 'second']);
     expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
   });
 
@@ -947,8 +947,8 @@ describe('NewSessionPage', () => {
     folderMemory.remember.mockClear();
     try {
       await renderPage();
-      const rows = Array.from(container.querySelectorAll('[role="menuitem"][title]'));
-      expect(rows.map((row) => row.getAttribute('title'))).toEqual(['/work/project-2']);
+      const rows = Array.from(container.querySelectorAll('[data-testid="group-agent-folder-option"]'));
+      expect(rows).toHaveLength(1);
       expect(rows[0]?.textContent).toBe('project-2本机 · 上次用的');
       await vi.waitFor(async () => {
         await act(async () => {});
@@ -994,7 +994,7 @@ describe('NewSessionPage', () => {
     });
     const trigger = () => document.querySelector<HTMLButtonElement>('[data-testid="group-agent-folder-trigger"]')!;
     const menu = () => document.querySelector<HTMLElement>('[data-slot="dropdown-menu-content"]');
-    const folderRow = () => document.querySelector<HTMLElement>('[role="menuitemradio"][title]');
+    const folderRow = () => document.querySelector<HTMLElement>('[data-testid="group-agent-folder-option"]');
     const click = async (element: HTMLElement) => { await act(async () => element.click()); };
     const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); };
     const pressSend = async () => { await act(async () => mocks.sessionFieldProps?.onSubmit?.()); await settle(); };

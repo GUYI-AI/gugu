@@ -139,7 +139,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
           noResults={translate('groupAgent.noFoldersMatch')}
         />}
         {/* Only the rows own the scrollbar; the search and action dividers keep the full surface width. */}
-        <div role="presentation" className="min-h-0 overflow-x-hidden overflow-y-auto">
+        <div role="presentation" data-slot="folder-menu-list" className="min-h-0 overflow-x-hidden overflow-y-auto">
           {visible.map((folder) => {
             const offline = !available(folder);
             return (
@@ -147,14 +147,15 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
                 key={JSON.stringify([folder.deviceId, folder.path])}
                 className="items-start [&>svg]:h-5"
                 icon={<Folder size={14} />}
-                title={folder.path}
+                data-testid="group-agent-folder-option"
+                tooltip={<><div>{folder.path}</div><div>{labelOf(folder.deviceId)}</div></>}
                 checked={sameFolder(choice, folder)}
                 disabled={offline}
                 shortcut={offline ? translate('session.deviceOffline') : undefined}
                 onClick={() => onPick(folder)}
               >
-                <span className="block whitespace-normal wrap-anywhere">{folderName(folder.path)}</span>
-                <span className={cn('block whitespace-normal wrap-anywhere text-[length:var(--font-caption)]', !offline && 'text-(--em-foreground-muted)')}>
+                <span className="block truncate">{folderName(folder.path)}</span>
+                <span className={cn('block truncate text-[length:var(--font-caption)]', !offline && 'text-(--em-foreground-muted)')}>
                   {labelOf(folder.deviceId)}
                   {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
                 </span>
