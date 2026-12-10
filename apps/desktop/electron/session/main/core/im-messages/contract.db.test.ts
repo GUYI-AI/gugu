@@ -18,7 +18,6 @@ type Store = {
   ingest(accountId: string, batch: ImMessageBatch): Promise<ImMessageWrite[]>
   windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]>
   page(accountId: string, page: ImMessagePage): Promise<{ rows: MessageItem[]; covered: boolean; ev: number | null }>
-  throughRevision(accountId: string): Promise<string | null>
   coverage(accountId: string, chatId: string): Promise<ImMessageCoverage>
   clearAccount(accountId: string): Promise<void>
 }
@@ -32,7 +31,6 @@ const subjects: [string, () => Promise<Rig>][] = [
       ingest: async (...args) => store.ingest(...args),
       windows: async (...args) => store.windows(...args),
       page: async (...args) => store.page(...args),
-      throughRevision: async (...args) => store.throughRevision(...args),
       coverage: async (...args) => store.coverage(...args),
       clearAccount: async (...args) => store.clearAccount(...args),
     })
@@ -55,7 +53,7 @@ const message = (id: string, content = 'orchid original', seq = 1, over: Partial
   delete row.local_send_state
   return row
 }
-const batch = (...messages: MessageItem[]): ImMessageBatch => ({ writes: messages.map(message => ({ type: 'put', message })), revisions: [] })
+const batch = (...messages: MessageItem[]): ImMessageBatch => ({ writes: messages.map(message => ({ type: 'put', message })) })
 const ids = (rows: MessageItem[]) => rows.map(row => row.id)
 
 describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
@@ -94,7 +92,7 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     await store.ingest(account, { writes: [
       { type: 'patch', chatId: 'chat-a', id: 'one', fields: { readers: ['agent-b'], delivered: true, reactions: [{ emoji: '👍', count: 1, my_reaction: true }] } },
       { type: 'patch', chatId: 'chat-a', id: 'absent', fields: { delivered: true } },
-    ], revisions: [] })
+    ] })
     const [row] = await store.windows(account, ['chat-a'], 5)
     expect(row).toMatchObject({ content: 'orchid edited', delivered: true, reactions: [{ emoji: '👍', count: 1, my_reaction: true }] })
     expect(row!.readers?.sort()).toEqual(['agent-a', 'agent-b'])
@@ -140,7 +138,7 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     const theirs = message('theirs', 'from another member', 2, { sender_user_id: 'other' })
     const rows = [mine, theirs, message('kept', 'still visible', 3)]
     await store.ingest(account, batch(...rows))
-    await store.ingest(account, { writes: [mine, theirs].map(row => ({ type: 'delete', chatId: row.chat_id, id: row.id })), revisions: [] })
+    await store.ingest(account, { writes: [mine, theirs].map(row => ({ type: 'delete', chatId: row.chat_id, id: row.id })) })
     const reopened = rig.reopen()
     await reopened.ingest(account, batch(...rows))
     expect(await reopened.hiddenIds(account, rows)).toEqual(['mine', 'theirs'])
@@ -148,66 +146,54 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect(await reopened.hiddenIds('other', rows)).toEqual([])
   })
 
-  it('commits deletion and progress together, rejects late writes, and skips already consumed revision writes', async () => {
+  it('a deletion rejects a late write of the same row', async () => {
     await setup()
-    await store.ingest(account, { ...batch(message('one')), throughRevision: '1' })
-    await store.ingest(account, { writes: [], revisions: [{ revision: '2', writes: [{ type: 'delete', chatId: 'chat-a', id: 'one' }] }], throughRevision: '2' })
-    expect(await store.throughRevision(account)).toBe('2')
-    expect(await store.windows(account, ['chat-a'], 10)).toEqual([])
+    await store.ingest(account, batch(message('one')))
+    await store.ingest(account, { writes: [{ type: 'delete', chatId: 'chat-a', id: 'one' }] })
     await store.ingest(account, batch(message('one', 'late network response')))
-    await store.ingest(account, { writes: [], revisions: [{ revision: '1', writes: [{ type: 'put', message: message('one') }] }], throughRevision: '1' })
     expect(await store.windows(account, ['chat-a'], 10)).toEqual([])
-    expect(await store.throughRevision(account)).toBe('2')
-    expect(await rig.reopen().throughRevision(account)).toBe('2')
+    expect(await rig.reopen().windows(account, ['chat-a'], 10)).toEqual([])
   })
 
-  it('rolls back rows and progress when a page fails, on disk and in what the next read sees', async () => {
+  it('rolls back rows when a batch fails, on disk and in what the next read sees', async () => {
     await setup()
-    await store.ingest(account, { ...batch(message('one')), throughRevision: '1' })
-    await expect(store.ingest(account, { writes: [], revisions: [
-      { revision: '2', writes: [{ type: 'put', message: message('one', 'violet revised') }] },
-      { revision: '3', writes: [{ type: 'put', message: { ...message('invalid-sequence'), seq: Number.NaN } }] },
-    ], throughRevision: '3' })).rejects.toThrow('Invalid message sequence')
+    await store.ingest(account, batch(message('one')))
+    await expect(store.ingest(account, batch(message('one', 'violet revised'), { ...message('invalid-sequence'), seq: Number.NaN })))
+      .rejects.toThrow('Invalid message sequence')
     for (const reader of [store, rig.reopen()]) {
       expect((await reader.windows(account, ['chat-a'], 10)).map(row => row.content)).toEqual(['orchid original'])
-      expect(await reader.throughRevision(account)).toBe('1')
     }
   })
 
-  it('ignores optimistic sequences, removes send state and claims a message on its first revision only', async () => {
+  it('ignores optimistic sequences and removes send state; two arrivals store the same row', async () => {
     await setup()
     expect(await store.ingest(account, batch({ ...message('optimistic'), seq: -1 }))).toEqual([])
     const row = message('confirmed')
-    const accepted = await store.ingest(account, batch({ ...row, local_send_state: 'sending' }))
-    expect(accepted, 'a page fetch stores the body without claiming it').toEqual([{ type: 'put', message: row }])
-    const page = (revision: string, message: MessageItem): ImMessageBatch => ({ writes: [], revisions: [{ revision, writes: [{ type: 'put', message }] }] })
-    expect(await store.ingest(account, page('1', row)), 'its first revision claims it').toEqual([{ type: 'put', message: row, claimed: true }])
-    expect(await store.ingest(account, page('2', row)), 'a later revision of a claimed message does not').toEqual([{ type: 'put', message: row }])
-    expect(await store.ingest(account, batch(row)), 'a later fetch keeps the claim').toEqual([{ type: 'put', message: row }])
-    expect(await rig.reopen().ingest(account, page('3', row)), 'the claim is durable').toEqual([{ type: 'put', message: row }])
+    expect(await store.ingest(account, batch({ ...row, local_send_state: 'sending' })), 'a page fetch stores the body').toEqual([{ type: 'put', message: row }])
+    expect(await store.ingest(account, batch(row)), 'a channel arrival stores the same row').toEqual([{ type: 'put', message: row }])
+    expect(await rig.reopen().ingest(account, batch(row)), 'and so does a later fetch, reopened').toEqual([{ type: 'put', message: row }])
   })
 
   it('isolates overlapping message IDs across accounts and clears only an explicitly logged out account', async () => {
     await setup()
-    await store.ingest(account, { ...batch(message('same')), throughRevision: '2' })
-    await store.ingest('account-b', { ...batch(message('same', 'zinnia private')), throughRevision: '3' })
+    await store.ingest(account, batch(message('same')))
+    await store.ingest('account-b', batch(message('same', 'zinnia private')))
     await store.clearAccount(account)
     for (const reader of [store, rig.reopen()]) {
-      expect(await reader.throughRevision(account)).toBe(null)
-      expect(await reader.throughRevision('account-b')).toBe('3')
       expect(await reader.windows(account, ['chat-a'], 40)).toEqual([])
       expect((await reader.windows('account-b', ['chat-a'], 40))[0]?.content).toBe('zinnia private')
     }
   })
 
-  it('removes an authoritative departed chat and blocks a late page until the chat is authoritatively restored', async () => {
+  it('removes a chat I left and blocks a late page until I hold a seat again', async () => {
     await setup()
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', ownMember: true } }] })
     await store.ingest(account, batch(message('one'), message('other', 'violet retained', 1, { chat_id: 'chat-b' })))
-    await store.ingest(account, { writes: [{ type: 'deleteChat', chatId: 'chat-a' }], revisions: [] })
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', ownMember: false } }] })
     await store.ingest(account, batch(message('late')))
     expect((await store.page(account, { chatId: 'chat-a', limit: 40 })).rows).toEqual([])
     expect(ids((await store.page(account, { chatId: 'chat-b', limit: 40 })).rows)).toEqual(['other'])
-    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', ownMember: true } }, { type: 'put', message: message('new') }], revisions: [] })
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', ownMember: true } }, { type: 'put', message: message('new') }] })
     expect(ids((await store.page(account, { chatId: 'chat-a', limit: 40 })).rows)).toEqual(['new'])
   })
 
@@ -249,76 +235,127 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
       { type: 'chatAccess', access: { chatId: 'source', ownMember: true } },
       { type: 'chatAccess', access: { chatId: 'observer', sourceChatId: 'source', ownMember: false } },
       { type: 'chatAccess', access: { chatId: 'participant', sourceChatId: 'source', ownMember: true } },
-    ], revisions: [] })
+    ] })
     await store.ingest(account, batch(...['source', 'observer', 'participant'].map(chat_id => message(chat_id, 'orchid history', 1, { chat_id }))))
-    const applied = await store.ingest(account, { writes: [], revisions: [
-      { revision: '20', writes: [{ type: 'deleteChat', chatId: 'source' }] },
-    ], throughRevision: '20' })
+    const applied = await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'source', ownMember: false } }] })
     expect(applied).toEqual([{ type: 'deleteChat', chatId: 'source' }, { type: 'deleteChat', chatId: 'observer' }])
     const reader = rig.reopen()
     expect(ids(await reader.windows(account, ['source', 'observer', 'participant'], 10))).toEqual(['participant'])
-    expect(await reader.throughRevision(account)).toBe('20')
     await reader.ingest(account, batch(message('late-observer', 'late', 2, { chat_id: 'observer' })))
     expect((await reader.page(account, { chatId: 'observer', limit: 40 })).rows).toEqual([])
     // A relation first learned after the departure must also reject a late page.
     await reader.ingest(account, { writes: [
       { type: 'chatAccess', access: { chatId: 'late-topic', sourceChatId: 'source', ownMember: false } },
       { type: 'put', message: message('late-topic-row', 'late', 1, { chat_id: 'late-topic' }) },
-    ], revisions: [] })
+    ] })
     expect((await reader.page(account, { chatId: 'late-topic', limit: 40 })).rows).toEqual([])
-    await reader.ingest(account, { writes: [{ type: 'deleteChat', chatId: 'participant' }], revisions: [] })
+    await reader.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'participant', ownMember: false } }] })
     expect(await reader.windows(account, ['participant'], 10)).toEqual([])
+    await expect(reader.ingest(account, { writes: [{ type: 'deleteChat', chatId: 'participant' }] })).rejects.toThrow('deleteChat is what the store applied')
   })
 
-  it('uses raw archival facts and rolls back access cleanup with a failing page, without treating unknown memberships as absent', async () => {
+  it('rolls back access cleanup with a failing batch, and does not treat an unknown membership as absent', async () => {
     await setup()
     await store.ingest(account, { writes: [
-      { type: 'chatAccess', access: { chatId: 'chat-a', sourceChatId: null } },
+      { type: 'chatAccess', access: { chatId: 'chat-a', sourceChatId: null, ownMember: true } },
       { type: 'put', message: message('kept') },
-    ], revisions: [] })
+    ] })
     await expect(store.ingest(account, { writes: [
-      { type: 'chatAccess', access: { chatId: 'chat-a', archived: true } },
+      { type: 'chatAccess', access: { chatId: 'chat-a', ownMember: false } },
       { type: 'put', message: { ...message('invalid'), seq: Number.NaN } },
-    ], revisions: [], throughRevision: '21' })).rejects.toThrow('Invalid message sequence')
-    expect(ids(await store.windows(account, ['chat-a'], 10))).toEqual(['kept'])
-    expect(await store.throughRevision(account)).toBeNull()
-    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', archived: true } }], revisions: [] })
-    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', ownMember: true } }, { type: 'put', message: message('late') }], revisions: [] })
-    expect(await store.windows(account, ['chat-a'], 10)).toEqual([])
+    ] })).rejects.toThrow('Invalid message sequence')
+    expect(ids(await rig.reopen().windows(account, ['chat-a'], 10))).toEqual(['kept'])
+    // A conversation fact with nothing about my seat removes nothing.
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-b', sourceChatId: null } }, { type: 'put', message: message('b', 'x', 1, { chat_id: 'chat-b' }) }] })
+    expect(ids(await store.windows(account, ['chat-b'], 10))).toEqual(['b'])
   })
 
-  it('ignores a stale topic-list membership after an explicit membership fact or revocation', async () => {
+  it('ignores an older seat fact after a newer one, in either direction', async () => {
     await setup()
     await store.ingest(account, { writes: [
-      { type: 'chatAccess', access: { chatId: 'participant', sourceChatId: 'source', ownMember: true, membershipRevoked: false, revision: '10' } },
+      { type: 'chatAccess', access: { chatId: 'source', ownMember: true, revision: '8' } },
+      { type: 'chatAccess', access: { chatId: 'participant', sourceChatId: 'source', ownMember: true, revision: '10' } },
       { type: 'put', message: message('owned-history', 'orchid', 1, { chat_id: 'participant' }) },
-    ], revisions: [] })
-    // The shared topic-list request began before this member joined, and its response arrives later.
+    ] })
+    // A read that began before I took this seat answers later; and I leave the source group: my own seat keeps it.
     await store.ingest(account, { writes: [
-      { type: 'chatAccess', access: { chatId: 'participant', sourceChatId: 'source', ownMember: false, revision: '9' } },
-      { type: 'deleteChat', chatId: 'source' },
-    ], revisions: [] })
+      { type: 'chatAccess', access: { chatId: 'participant', ownMember: false, revision: '9' } },
+      { type: 'chatAccess', access: { chatId: 'source', ownMember: false, revision: '9' } },
+    ] })
     expect(ids((await store.page(account, { chatId: 'participant', limit: 10 })).rows)).toEqual(['owned-history'])
-    await store.ingest(account, { writes: [], revisions: [{ revision: '11', writes: [{ type: 'deleteChat', chatId: 'participant' }] }] })
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'participant', ownMember: false, revision: '11' } }] })
     // An older positive list response must not reopen a conversation after a newer explicit departure.
     await store.ingest(account, { writes: [
       { type: 'chatAccess', access: { chatId: 'participant', sourceChatId: 'source', ownMember: true, revision: '10' } },
       { type: 'put', message: message('late-body', 'late', 2, { chat_id: 'participant' }) },
-    ], revisions: [] })
+    ] })
     expect((await store.page(account, { chatId: 'participant', limit: 10 })).rows).toEqual([])
   })
 
-  it('d5b: keeps an observer topic on an absent own membership, until its source membership is revoked', async () => {
+  it('d5b: keeps a watched topic on an absent own membership, until its source membership is revoked', async () => {
     await setup()
     await store.ingest(account, { writes: [
       { type: 'chatAccess', access: { chatId: 'source', ownMember: true, revision: '5' } },
-      { type: 'chatAccess', access: { chatId: 'observer', sourceChatId: 'source', ownMember: false, revision: '5' } },
+      { type: 'topicList', sourceChatId: 'source', topics: ['observer'], asked: null },
       { type: 'put', message: message('observer-history', 'orchid', 1, { chat_id: 'observer' }) },
-    ], revisions: [] })
-    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'observer', ownMember: false, revision: '6' } }], revisions: [] })
+    ] })
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'observer', ownMember: false, revision: '6' } }] })
     expect(ids((await store.page(account, { chatId: 'observer', limit: 10 })).rows)).toEqual(['observer-history'])
-    await store.ingest(account, { writes: [], revisions: [{ revision: '7', writes: [{ type: 'deleteChat', chatId: 'source' }] }] })
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'source', ownMember: false, revision: '7' } }] })
     expect((await store.page(account, { chatId: 'observer', limit: 10 })).rows).toEqual([])
+  })
+
+  // @@@watcher-topics
+  it('a whole topic list that leaves out a topic I watch removes its history; one listed, or one I hold a seat in, stays', async () => {
+    await setup()
+    await store.ingest(account, { writes: [
+      { type: 'chatAccess', access: { chatId: 'source', ownMember: true, revision: '5' } },
+      { type: 'topicList', sourceChatId: 'source', topics: ['watched-gone', 'watched-kept', 'seated'], asked: null },
+      { type: 'chatAccess', access: { chatId: 'seated', sourceChatId: 'source', ownMember: true, revision: '5' } },
+      ...['watched-gone', 'watched-kept', 'seated'].map(chat_id => ({ type: 'put' as const, message: message(chat_id, 'orchid', 1, { chat_id }) })),
+    ] })
+    // The topic list writes no seat: the seat the projection wrote stays mine.
+    const applied = await store.ingest(account, { writes: [{ type: 'topicList', sourceChatId: 'source', topics: ['watched-kept'], asked: null }] })
+    expect(applied).toEqual([{ type: 'deleteChat', chatId: 'watched-gone' }])
+    const reader = rig.reopen()
+    expect(ids(await reader.windows(account, ['watched-gone', 'watched-kept', 'seated'], 10))).toEqual(['seated', 'watched-kept'])
+    await reader.ingest(account, batch(message('late', 'late', 2, { chat_id: 'watched-gone' })))
+    expect((await reader.page(account, { chatId: 'watched-gone', limit: 10 })).rows).toEqual([])
+    // Listed again, it takes rows again.
+    await reader.ingest(account, { writes: [{ type: 'topicList', sourceChatId: 'source', topics: ['watched-gone', 'watched-kept'], asked: null }] })
+    await reader.ingest(account, batch(message('back', 'back', 3, { chat_id: 'watched-gone' })))
+    expect(ids((await reader.page(account, { chatId: 'watched-gone', limit: 10 })).rows)).toEqual(['back'])
+  })
+
+  // A group archived archives its topics with it (no entry opens them; archival is one-way): its topic list answers [],
+  // the same rule as a deletion, while the group keeps my seat and its own history.
+  it('an archived group\'s whole topic list answers none: its watched topics go; the group and a topic I hold a seat in stay', async () => {
+    await setup()
+    await store.ingest(account, { writes: [
+      { type: 'chatAccess', access: { chatId: 'source', ownMember: true, revision: '5' } },
+      { type: 'topicList', sourceChatId: 'source', topics: ['watched', 'seated'], asked: null },
+      { type: 'chatAccess', access: { chatId: 'seated', sourceChatId: 'source', ownMember: true, revision: '5' } },
+      ...['source', 'watched', 'seated'].map(chat_id => ({ type: 'put' as const, message: message(chat_id, 'orchid', 1, { chat_id }) })),
+    ] })
+    // Archived: my seat in the group is still mine.
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'source', ownMember: true, revision: '6' } }] })
+    expect(await store.ingest(account, { writes: [{ type: 'topicList', sourceChatId: 'source', topics: [], asked: null }] }))
+      .toEqual([{ type: 'deleteChat', chatId: 'watched' }])
+    expect(ids(await rig.reopen().windows(account, ['source', 'watched', 'seated'], 10))).toEqual(['seated', 'source'])
+  })
+
+  it('one topic asked and answered without it removes that topic alone; an answer naming another topic is refused', async () => {
+    await setup()
+    await store.ingest(account, { writes: [
+      { type: 'chatAccess', access: { chatId: 'source', ownMember: true, revision: '5' } },
+      { type: 'topicList', sourceChatId: 'source', topics: ['a', 'b'], asked: null },
+      ...['a', 'b'].map(chat_id => ({ type: 'put' as const, message: message(chat_id, 'orchid', 1, { chat_id }) })),
+    ] })
+    expect(await store.ingest(account, { writes: [{ type: 'topicList', sourceChatId: 'source', topics: [], asked: 'a' }] }))
+      .toEqual([{ type: 'deleteChat', chatId: 'a' }])
+    expect(ids(await store.windows(account, ['a', 'b'], 10))).toEqual(['b'])
+    await expect(store.ingest(account, { writes: [{ type: 'topicList', sourceChatId: 'source', topics: ['b'], asked: 'c' }] }))
+      .rejects.toThrow('A topic read answered another topic')
   })
 
   // @@@range-ev
@@ -327,7 +364,7 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2), message('m3', 'c', 3)),
       ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 2, ev: 5 }] })
     expect(await store.page(account, { chatId: 'chat-a', beforeSeq: 3, limit: 2 })).toMatchObject({ covered: true, ev: 5 })
-    await store.ingest(account, { writes: [], revisions: [], ranges: [{ chatId: 'chat-a', fromSeq: 3, toSeq: 3, ev: 9 }] })
+    await store.ingest(account, { writes: [], ranges: [{ chatId: 'chat-a', fromSeq: 3, toSeq: 3, ev: 9 }] })
     expect(await store.page(account, { chatId: 'chat-a', beforeSeq: 4, limit: 3 })).toMatchObject({ covered: true, ev: 5 })
     expect(await rig.reopen().page(account, { chatId: 'chat-a', beforeSeq: 4, limit: 3 })).toMatchObject({ covered: true, ev: 5 })
   })
@@ -354,10 +391,10 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
       { chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 4 },
       { chatId: 'chat-a', threadRootId: 'm1', fromSeq: 3, toSeq: 3, ev: 2 },
     ])
-    await store.ingest(account, { writes: [], revisions: [], verified: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 9 }] })
+    await store.ingest(account, { writes: [], verified: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 9 }] })
     expect((await store.coverage(account, 'chat-a')).ranges.map(range => range.ev)).toEqual([9, 2])
     // A span older than what is stored changes nothing.
-    await store.ingest(account, { writes: [], revisions: [], verified: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 3 }] })
+    await store.ingest(account, { writes: [], verified: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 3 }] })
     expect((await store.coverage(account, 'chat-a')).ranges.map(range => range.ev)).toEqual([9, 2])
   })
 
@@ -366,7 +403,7 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2), message('m3', 'c', 3), message('m9', 'i', 9)),
       ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 3, ev: 5 }] })
     expect(await store.page(account, { chatId: 'chat-a', afterSeq: 1, limit: 20 })).toMatchObject({ covered: false })
-    await store.ingest(account, { writes: [], revisions: [], ranges: [{ chatId: 'chat-a', fromSeq: 9, toSeq: 9, ev: 5 }] })
+    await store.ingest(account, { writes: [], ranges: [{ chatId: 'chat-a', fromSeq: 9, toSeq: 9, ev: 5 }] })
     expect(await store.page(account, { chatId: 'chat-a', afterSeq: 1, limit: 2 })).toMatchObject({ covered: true, ev: 5 })
     expect(await store.page(account, { chatId: 'chat-a', afterSeq: 8, limit: 20 })).toMatchObject({ rows: [{ id: 'm9' }], covered: true, ev: 5 })
   })
@@ -385,14 +422,14 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     await setup()
     // Rows stored before any view version are of no known view: the first one (an open's answer) drops them too.
     await store.ingest(account, { ...batch(message('old', 'a', 1)), ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 1, ev: 1 }] })
-    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 0 } }], revisions: [] })
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 0 } }] })
     expect(await store.coverage(account, 'chat-a')).toEqual({ viewV: 0, ranges: [] })
     await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2)), ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 2, ev: 4 }] })
     expect(await store.coverage(account, 'chat-a')).toMatchObject({ viewV: 0, ranges: [{ fromSeq: 1, toSeq: 2 }] })
     // The same version again changes nothing.
-    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 0 } }], revisions: [] })
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 0 } }] })
     expect(ids(await store.windows(account, ['chat-a'], 5))).toEqual(['m1', 'm2'])
-    const applied = await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 1 } }], revisions: [] })
+    const applied = await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 1 } }] })
     expect(applied).toEqual(expect.arrayContaining([{ type: 'delete', chatId: 'chat-a', id: 'm1' }, { type: 'delete', chatId: 'chat-a', id: 'm2' }]))
     expect(await rig.reopen().coverage(account, 'chat-a')).toEqual({ viewV: 1, ranges: [] })
     expect(await store.windows(account, ['chat-a'], 5)).toEqual([])
@@ -402,7 +439,7 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
   it('keeps which of my agents sent a message apart from the shared row, whichever arrives first', async () => {
     await setup()
     const agent = { id: 'agent-1', name: 'Helper' }
-    expect(await store.ingest(account, { writes: [{ type: 'agentSender', chatId: 'chat-a', id: 'm1', agent_sender: agent }], revisions: [] })).toEqual([])
+    expect(await store.ingest(account, { writes: [{ type: 'agentSender', chatId: 'chat-a', id: 'm1', agent_sender: agent }] })).toEqual([])
     await store.ingest(account, batch(message('m1', 'sent for me', 1, { sent_by_agent: true, agent_sender: null })))
     expect((await store.windows(account, ['chat-a'], 5))[0]).toMatchObject({ id: 'm1', agent_sender: agent })
     // A later copy of the shared row (an edit, a reaction) does not take it away.
@@ -410,9 +447,9 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect((await rig.reopen().page(account, { chatId: 'chat-a', limit: 5 })).rows[0]).toMatchObject({ content: 'edited', agent_sender: agent })
     // The other order: the row first, then my agent's name, which also republishes the row.
     await store.ingest(account, batch(message('m2', 'second', 2, { sent_by_agent: true, agent_sender: null })))
-    const [put] = await store.ingest(account, { writes: [{ type: 'agentSender', chatId: 'chat-a', id: 'm2', agent_sender: agent }], revisions: [] })
+    const [put] = await store.ingest(account, { writes: [{ type: 'agentSender', chatId: 'chat-a', id: 'm2', agent_sender: agent }] })
     expect(put).toMatchObject({ type: 'put', message: { id: 'm2', agent_sender: agent } })
-    await store.ingest(account, { writes: [{ type: 'delete', chatId: 'chat-a', id: 'm2' }], revisions: [] })
+    await store.ingest(account, { writes: [{ type: 'delete', chatId: 'chat-a', id: 'm2' }] })
     expect(ids(await store.windows(account, ['chat-a'], 5))).toEqual(['m1'])
   })
 })
@@ -426,8 +463,7 @@ describe('phone retention (indexeddb)', () => {
     const store = createLocalMessageStore({ indexedDb })
     const count = MAX_WINDOW + 5
     const rows = Array.from({ length: count }, (_, index) => message(`m${index + 1}`, 'orchid', index + 1))
-    await store.ingest(account, { writes: rows.map(row => ({ type: 'put', message: row })), revisions: [],
-      ranges: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: count, ev: 1 }] })
+    await store.ingest(account, { writes: rows.map(row => ({ type: 'put', message: row })),       ranges: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: count, ev: 1 }] })
     const reply = message('reply', 'orchid', count + 1, { thread_root_id: 'm1' })
     await store.ingest(account, batch(reply))
     store.close()

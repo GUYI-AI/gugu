@@ -17,8 +17,6 @@ const fakePayload: AgentPresencePayload = {
   recentActions: [],
   lastActionAt: null,
   lastInteractedAt: null,
-  windowTitle: null,
-  pid: null,
   deviceId: null,
   deviceStatus: 'online',
   hostRuntimeCapability: null,

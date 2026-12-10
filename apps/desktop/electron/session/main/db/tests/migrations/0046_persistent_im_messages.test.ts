@@ -8,9 +8,7 @@ import { createMemoryLocalSyncDb } from '../../../../../../src/lib/localSyncDb'
 import { confirmSentMessage, openImRepository } from '../../../../../../src/lib/imRepository'
 import { initializeMessages, ingestMessages, prefetchMessages } from '../../../../../../src/lib/messageIngest'
 import { clearMessageWindows, messageWindow } from '../../../../../../src/lib/messageWindows'
-import { createAccountRevisionRuntime, RESNAPSHOT_AFTER_ROWS, REVISION_PAGE_SIZE } from '../../../../../../src/lib/accountRevisionRuntime'
 import { createAccountRevisionCoordinator } from '../../../../../../src/lib/accountRevisionCoordinator'
-import { alignMessageStore } from '../../../../../../src/lib/messageStoreRecovery'
 import { chatService } from '../../../../../../src/lib/chat'
 import { fetchChatHistoryPage, restoreChatHistoryAnchor } from '../../../../../../src/store/chatWindowPublication'
 import type { ChatHistoryWindow } from '../../../../../../src/store/chatHistoryWindow'
@@ -110,12 +108,11 @@ INSERT INTO im_messages VALUES ('account', 'retained', '{"content":"retained bod
     // and idempotence were asserted above on its own historical schema.
     applyMigrations(sql, all.filter(entry => entry.tag > migration.tag))
     const store = createImMessageStore(sql)
-    store.ingest('account', { writes: [{ type: 'put', message: retained }], revisions: [], throughRevision: '12' })
+    store.ingest('account', { writes: [{ type: 'put', message: retained }] })
     sql.prepare('INSERT INTO kv(key,value) VALUES(?,?)').run('fts_version', 'obsolete')
     await initializeDatabase(sql)
     applyMigrations(sql, [migration])
     expect(store.page('account', { chatId: 'chat', limit: 10 }).rows).toEqual([retained])
-    expect(store.throughRevision('account')).toBe('12')
     expect(sql.prepare('SELECT value FROM kv WHERE key=?').get('existing-session-state')).toEqual({ value: 'kept' })
     expect(sql.pragma('foreign_key_check')).toEqual([])
   })
@@ -128,7 +125,7 @@ describe('0046 store', () => {
     delete value.file_item_id
     delete value.thread_root_id
     delete value.is_whisper
-    store.ingest('account', { writes: [{ type: 'put', message: { ...value, local_send_state: 'sending' } }], revisions: [] })
+    store.ingest('account', { writes: [{ type: 'put', message: { ...value, local_send_state: 'sending' } }] })
     expect(store.page('account', { chatId: 'chat', limit: 10 }).rows).toEqual([value])
     const row = fixture!.sqlite.prepare('SELECT * FROM im_messages').get() as Record<string, unknown>
     const rest = JSON.parse(String(row.rest))
@@ -140,16 +137,16 @@ describe('0046 store', () => {
   it('e6 refuses an uncovered interval while accepting known visible gaps', async () => {
     const store = await openStore()
     const rows = [...Array.from({ length: 50 }, (_, i) => message(i + 1)), ...Array.from({ length: 51 }, (_, i) => message(i + 80))]
-    store.ingest('account', { writes: rows.map(value => ({ type: 'put', message: value })), revisions: [], ranges: [
+    store.ingest('account', { writes: rows.map(value => ({ type: 'put', message: value })), ranges: [
       { chatId: 'chat', fromSeq: 1, toSeq: 50, ev: 1 }, { chatId: 'chat', fromSeq: 80, toSeq: 130, ev: 1 },
     ] })
     expect(store.page('account', { chatId: 'chat', beforeSeq: 80, limit: 30 })).toMatchObject({ covered: false })
     expect(store.page('account', { chatId: 'chat', beforeSeq: 110, limit: 30 })).toMatchObject({ covered: true })
     expect(store.page('account', { chatId: 'chat', beforeSeq: 51, limit: 60 })).toMatchObject({ covered: true })
-    store.ingest('account', { writes: [], revisions: [], ranges: [{ chatId: 'chat', fromSeq: 51, toSeq: 79, ev: 1 }] })
+    store.ingest('account', { writes: [], ranges: [{ chatId: 'chat', fromSeq: 51, toSeq: 79, ev: 1 }] })
     expect(store.page('account', { chatId: 'chat', beforeSeq: 80, limit: 30 }).covered).toBe(true)
     expect(fixture!.sqlite.prepare('SELECT from_seq,to_seq FROM im_message_ranges').all()).toEqual([{ from_seq: 1, to_seq: 130 }])
-    store.ingest('account', { writes: [{ type: 'truncateRange', chatId: 'chat' }], revisions: [] })
+    store.ingest('account', { writes: [{ type: 'truncateRange', chatId: 'chat' }] })
     expect(store.page('account', { chatId: 'chat', beforeSeq: 80, limit: 30 }).covered).toBe(false)
     store.clearAccount('account')
     expect(fixture!.sqlite.prepare('SELECT * FROM im_message_ranges').all()).toEqual([])
@@ -160,48 +157,38 @@ describe('0046 store', () => {
     store.ingest('account', { writes: [
       { type: 'chatAccess', access: { chatId: 'chat', ownMember: false, sourceChatId: 'source', revision: '1' } },
       ...Array.from({ length: 50 }, (_, i) => ({ type: 'put' as const, message: message(i + 1) })),
-    ], revisions: [], ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 50, ev: 1 }] })
-    store.ingest('account', { writes: [], revisions: [
-      { revision: '2', writes: [{ type: 'chatAccess', access: { chatId: 'chat', ownMember: true } }] },
-      { revision: '3', writes: [{ type: 'put', message: message(201) }] },
-    ], throughRevision: '3' })
+    ], ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 50, ev: 1 }] })
+    store.ingest('account', { writes: [{ type: 'chatAccess', access: { chatId: 'chat', ownMember: true, revision: '2' } }] })
+    store.ingest('account', { writes: [{ type: 'put', message: message(201) }] })
     expect(store.page('account', { chatId: 'chat', beforeSeq: 201, limit: 30 }).covered).toBe(false)
     expect(store.page('account', { chatId: 'chat', limit: 100 }).rows).toHaveLength(51)
   })
 })
 
 describe('0046 revision ingestion', () => {
-  it('e1/e7 commits one native revision page before its IDB cursor and consumes the delivery inbox to zero', async () => {
+  it('the account log writes nothing to the message store: a chat tombstone on it leaves the stored rows', async () => {
     const store = await openStore()
     const invoke = installStore(store)
-    const adapter = createMemoryLocalSyncDb()
-    const commit = vi.spyOn(adapter, 'commit')
-    const repository = await openImRepository('account', { adapter })
+    const repository = await openImRepository('account', { adapter: createMemoryLocalSyncDb() })
     await repository.transaction(tx => tx.putSyncState('account-revision-cursor', { revision: '0' }))
-    // The account stream's one message-store write: a chat deleted (messages come on the conversation channels).
-    store.ingest('account', { writes: [{ type: 'put', message: message(1) }], revisions: [], throughRevision: '0' })
+    store.ingest('account', { writes: [{ type: 'put', message: message(1) }] })
     let calls = 0
     const coordinator = createAccountRevisionCoordinator('account', repository, {
       syncSince: async () => ++calls === 1 ? { operations: [
         { revision: '1', event: 'chat_changed', payload: { chat_id: 'chat', tombstone: true } },
-        { revision: '2', event: 'presence_changed', payload: { agent_user_id: 'agent' } },
+        { revision: '2', event: 'chat_members_changed', payload: { chat_id: 'chat', user_id: 'account', kind: 'roster', tombstone: true } },
       ], hasMore: false } : { operations: [], hasMore: false },
-      head: async () => '2',
       subscribeWake: () => () => {},
       resnapshot: async () => { throw new Error('unexpected account snapshot') },
     })
-    coordinator.subscribe(['chat_changed', 'presence_changed'], async () => {
-      expect(store.page('account', { chatId: 'chat', limit: 10 }).rows).toHaveLength(0)
-      expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toHaveLength(2)
-    }, () => undefined)
+    coordinator.subscribe(['chat_changed', 'chat_members_changed'], async () => undefined, () => undefined)
     coordinator.start()
     await coordinator.whenIdle()
     coordinator.stop()
-    expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toEqual([])
-    expect(invoke.mock.calls.filter(([channel]) => channel === 'imMessages.ingest')).toHaveLength(1)
-    expect(store.throughRevision('account')).toBe('2')
-    const writes = commit.mock.calls.flatMap(([operations]) => operations)
-    expect(writes.filter(write => write.type === 'clearAccount')).toEqual([])
+    // What the store may keep follows the chat projection's cells and the topic lists (@@@watcher-topics), not the log.
+    expect(invoke.mock.calls.filter(([channel]) => channel === 'imMessages.ingest')).toEqual([])
+    expect(store.page('account', { chatId: 'chat', limit: 10 }).rows.map(row => row.id)).toEqual(['chat-1'])
+    expect(repository.snapshot().sync_state.find(row => row.key === 'account-revision-cursor')!.value).toEqual({ revision: '2' })
     repository.close()
   })
 
@@ -215,7 +202,7 @@ describe('0046 revision ingestion', () => {
       const chatId = random() % 2 ? 'chat' : 'other'
       const seq = random() % 180 + 1
       await ingestMessages('account', { writes: random() % 4 ? [{ type: 'put', message: message(seq, chatId) }]
-        : [{ type: 'delete', chatId, id: `${chatId}-${seq}` }], revisions: [] })
+        : [{ type: 'delete', chatId, id: `${chatId}-${seq}` }] })
       if (i % 9 === 0) {
         clearMessageWindows('account')
         initializeMessages('account')
@@ -235,90 +222,9 @@ describe('0046 revision ingestion', () => {
     await ingestMessages('account', 'clear')
     release(); await pending
     expect(messageWindow('account', 'chat')).toBeNull()
-    await expect(ingestMessages('account', { writes: [{ type: 'put', message: message(200) }], revisions: [] }))
+    await expect(ingestMessages('account', { writes: [{ type: 'put', message: message(200) }] }))
       .rejects.toMatchObject({ name: 'AbortError' })
     expect(store.windows('account', ['chat'], 120)).toEqual([])
-  })
-
-  it('e5 replays after a native commit and rejected IDB commit without resurrecting deleted rows', async () => {
-    const store = await openStore()
-    installStore(store)
-    const adapter = createMemoryLocalSyncDb()
-    const repository = await openImRepository('account', { adapter })
-    await repository.transaction(tx => tx.putSyncState('account-revision-cursor', { revision: '0' }))
-    store.ingest('account', { writes: [{ type: 'put', message: message(1) }], revisions: [], throughRevision: '0' })
-    const operations = [
-      { revision: '1', event: 'chat_changed', payload: { chat_id: 'chat', tombstone: true } },
-      { revision: '2', event: 'presence_changed', payload: { agent_user_id: 'agent' } },
-    ]
-    vi.spyOn(adapter, 'commit').mockRejectedValueOnce(new Error('crash before IDB cursor'))
-    const source = { syncSince: async () => ({ operations, hasMore: false }), head: async () => '2', subscribeWake: () => () => {}, resnapshot: async () => { throw new Error('unexpected account snapshot') }, }
-    const runtime = createAccountRevisionRuntime('account', repository, source)
-    runtime.start()
-    await expect(runtime.whenIdle()).rejects.toThrow('crash before IDB cursor')
-    runtime.stop()
-    expect(repository.snapshot().sync_state.find(row => row.key === 'account-revision-cursor')!.value).toEqual({ revision: '0' })
-    const secondConnection = new Database(fixture!.sqlite.name)
-    try {
-      const reopened = createImMessageStore(secondConnection)
-      installStore(reopened)
-      const replay = createAccountRevisionRuntime('account', repository, source)
-      replay.start()
-      await replay.whenIdle()
-      replay.stop()
-      expect(reopened.throughRevision('account')).toBe('2')
-      expect(reopened.page('account', { chatId: 'chat', limit: 10 }).rows.map(row => row.id)).toEqual([])
-      expect(repository.snapshot().sync_state.find(row => row.key === 'account-revision-cursor')!.value).toEqual({ revision: '2' })
-    } finally { secondConnection.close(); repository.close() }
-  })
-
-  it('starts a first upgrade at S without a historical sync and replays a retained T before publishing', async () => {
-    const store = await openStore()
-    installStore(store)
-    initializeMessages('account')
-    const syncSince = vi.fn(async () => ({ operations: [
-      { revision: '11', event: 'presence_changed', payload: { agent_user_id: 'agent' } },
-      { revision: '12', event: 'chat_changed', payload: { chat_id: 'chat', tombstone: true } },
-    ], hasMore: false }))
-    const signal = new AbortController().signal
-    await alignMessageStore('account', '10', { syncSince }, signal)
-    expect(syncSince).not.toHaveBeenCalled()
-    expect(store.throughRevision('account')).toBe('10')
-    await ingestMessages('account', { writes: [{ type: 'put', message: message(1) }], revisions: [] })
-    await alignMessageStore('account', '12', { syncSince }, signal)
-    expect(syncSince).toHaveBeenCalledExactlyOnceWith('10', REVISION_PAGE_SIZE, signal)
-    expect(messageWindow('account', 'chat')?.map(row => row.id) ?? []).toEqual([])
-    expect(store.throughRevision('account')).toBe('12')
-  })
-
-  it('clears rows and ranges only on an explicit server revision gap, keeping them on an ordinary offline failure', async () => {
-    const store = await openStore()
-    installStore(store)
-    initializeMessages('account')
-    await ingestMessages('account', { writes: [{ type: 'put', message: message(1) }], revisions: [],
-      throughRevision: '10', ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 50, ev: 1 }] })
-    const syncSince = vi.fn().mockRejectedValueOnce(new Error('Failed to fetch'))
-    const signal = new AbortController().signal
-    await expect(alignMessageStore('account', '12', { syncSince }, signal)).rejects.toThrow('Failed to fetch')
-    expect(store.throughRevision('account')).toBe('10')
-    expect(store.page('account', { chatId: 'chat', beforeSeq: 51, limit: 10 }).covered).toBe(true)
-    syncSince.mockRejectedValueOnce(new Error('revision gap after 10, first available 12'))
-    await alignMessageStore('account', '12', { syncSince }, signal)
-    expect(store.throughRevision('account')).toBe('12')
-    expect(store.page('account', { chatId: 'chat', beforeSeq: 51, limit: 10 })).toEqual({ rows: [], covered: false, ev: null })
-  })
-  it('starts over without replaying when the store is further behind than the replay bound', async () => {
-    const store = await openStore()
-    installStore(store)
-    initializeMessages('account')
-    await ingestMessages('account', { writes: [{ type: 'put', message: message(1) }], revisions: [],
-      throughRevision: '10', ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 50, ev: 1 }] })
-    const syncSince = vi.fn(async () => ({ operations: [], hasMore: false }))
-    const target = String(10 + RESNAPSHOT_AFTER_ROWS + 1)
-    await alignMessageStore('account', target, { syncSince }, new AbortController().signal)
-    expect(syncSince).not.toHaveBeenCalled()
-    expect(store.throughRevision('account')).toBe(target)
-    expect(store.page('account', { chatId: 'chat', beforeSeq: 51, limit: 10 })).toEqual({ rows: [], covered: false, ev: null })
   })
 })
 
@@ -392,7 +298,7 @@ describe('0046 network sources store before they return', () => {
   })
 
   it('e2 persists a server reaction on the canonical SQLite row rather than a view copy', async () => {
-    store.ingest('account', { writes: [{ type: 'put', message: messageItemFromRow(raw(), 'account')! }], revisions: [] })
+    store.ingest('account', { writes: [{ type: 'put', message: messageItemFromRow(raw(), 'account')! }] })
     network.reactions = [{ message_id: 'message-1', user_id: 'account', emoji: 'x' }]
     await loadMessageOverlays([{ id: 'message-1', chat_id: 'chat' }], 'account')
     expect(stored()[0]!.reactions).toEqual([{ emoji: 'x', count: 1, my_reaction: true }])

@@ -1,11 +1,8 @@
 import { useSyncExternalStore } from 'react'
+import { currentLink, onLink } from '../lib/connection/connectionOwner'
 
-const subscribe = (listener: () => void) => {
-  window.addEventListener('online', listener)
-  window.addEventListener('offline', listener)
-  return () => { window.removeEventListener('online', listener); window.removeEventListener('offline', listener) }
-}
-/** A local offline signal is not evidence that the remote machine is offline. */
+/** Not offline per the connection owner: only a down link is (unknown is not). A local offline signal is not evidence
+ * that the remote machine is offline. */
 export function useNetworkOnline(): boolean {
-  return useSyncExternalStore(subscribe, () => navigator.onLine, () => true)
+  return useSyncExternalStore(onLink, () => currentLink() !== 'down', () => true)
 }

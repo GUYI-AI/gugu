@@ -20,7 +20,7 @@ function harness() {
     hydrateUser: async (user: User) => ({ id: user.id, email: user.email!, nickname: '同一个人', bio: null,
       accountKind: user.app_metadata.gugu_account_kind }), publishSession: vi.fn(), writeMirror: vi.fn(async () => {}), clearMirror: async () => {},
     loadPersistedSession: async () => {}, getPersistedSessionState: () => ({ bootCandidate: null, warning: null }),
-    commitPersistedSession: vi.fn(async () => {}), clearPersistedSession: async () => {}, subscribeResume: () => () => {},
+    commitPersistedSession: vi.fn(async () => {}), clearPersistedSession: async () => {}, linkUp: () => true, subscribeLinkUp: () => () => {},
     prepareIdentityMigration: async () => { sequence.push('settle-old-connections') }, finishIdentityMigration: async () => { sequence.push('resume-conversation') },
   }
   const coordinator = new SessionCoordinator(deps); stops.push(coordinator.start())

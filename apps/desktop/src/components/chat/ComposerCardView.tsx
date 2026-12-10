@@ -59,7 +59,7 @@ export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, sen
   isGroup: boolean
   chatId: string
   senderName: string
-  /** 这个群现在的成员(随 chat_members_changed 更新):接手的 agent 坐进来了,卡上就没有「等待」。 */
+  /** 这个群现在的成员(随群的名单格更新,@@@roster-changes):接手的 agent 坐进来了,卡上就没有「等待」。 */
   memberProfiles?: Record<string, MemberProfileCardModel>
   /** 发出的时刻(卡头右上;群里自己发的那条没有名字时刻那一行)。 */
   time: ReactNode

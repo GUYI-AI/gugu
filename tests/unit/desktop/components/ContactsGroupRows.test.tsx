@@ -9,6 +9,7 @@ import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automation
 import { DevicesContext } from '../../../../apps/desktop/src/store/devicesContext'
 import type { DisplayIdentity } from '../../../../apps/desktop/src/lib/displayIdentity'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
+import { GroupChatRow } from '../../../../apps/desktop/src/components/contacts/ContactDetail'
 
 vi.mock('../../../../apps/desktop/src/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
@@ -19,8 +20,9 @@ afterEach(() => { harness.cleanup() })
 
 const identity = (id: string, type: 'human' | 'agent', display_name: string) => ({ id, type, display_name, avatar: null, owner_user_id: type === 'agent' ? 'someone' : null, device_id: null, created_at: null }) as unknown as DisplayIdentity
 const identities = [identity('owner-1', 'human', 'Owner'), identity('alice', 'human', 'Alice'), identity('coder', 'agent', 'Coder'), identity('review', 'agent', 'Review')]
-const chat = (id: string, name: string, members: string[], lastMessageAt: string | null, count = 0) => ({
-  id, name, kind: 'group', status: 'active', member_user_ids: members, created_at: '2026-11-01T00:00:00Z', last_message_at: lastMessageAt,
+const rosters: Record<string, string[]> = {}
+const chat = (id: string, name: string, members: string[], lastMessageAt: string | null, count = 0) => (rosters[id] = members, {
+  id, name, kind: 'group', status: 'active', created_at: '2026-11-01T00:00:00Z', last_message_at: lastMessageAt,
   last_message_preview: null, first_unread: count ? { message_id: 'unread-1', seq: 1 } : null, calls: count, first_call: null, is_pinned: false, is_muted: false,
 }) as unknown as ChatItem
 const chats = [
@@ -34,8 +36,8 @@ async function render({ mobile = false, groupChats = chats, onOpenGroupChat = vi
   const node = createElement(DevicesContext.Provider, { value: { devices: [device], loading: false, error: null, refresh: async () => {}, rename: async () => {}, remove: async () => {}, listBoundAgents: async () => [] } }, createNode(ContactsPanel, { mobile, onOpenGroupChat }))
   await renderWithAppProviders(harness, node, { shellTab: 'contacts',
     auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
-    contacts: { contacts: [], groupChats: groupChats.map((c) => ({ id: c.id, kind: 'group' as const, name: c.name, avatar_url: null, member_count: c.member_user_ids!.length, is_muted: false, member_user_ids: c.member_user_ids })) },
-    chat: { chats: groupChats, identitiesById: Object.fromEntries(identities.map((i) => [i.id, i])) },
+    contacts: { contacts: [], groupChats: groupChats.map((c) => ({ id: c.id, kind: 'group' as const, name: c.name, avatar_url: null, is_muted: false })) },
+    chat: { chats: groupChats, rosterIds: rosters, identitiesById: Object.fromEntries(identities.map((i) => [i.id, i])) },
   })
   if (mobile) {
     await clickElement([...harness.container.querySelectorAll('button')]
@@ -88,5 +90,21 @@ describe('contacts Groups page', () => {
     await render({ mobile: true, groupChats: [] })
     expect(harness.container.querySelector('[data-common-group-card]')).toBeNull()
     expect(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.contactsGroupEmptyAction}"]`)).toBeTruthy()
+  })
+})
+
+// @@@roster-cell — a group row (common groups, search) says how many sit in it from the roster cell, not from a count
+// copied onto the row: the cell moves, the row says the new number.
+describe('a group row counts its roster cell', () => {
+  it('says the length of the cell, and follows it', async () => {
+    const group = { id: 'desk', kind: 'group' as const, name: 'Desk', avatar_url: null, is_muted: false }
+    const draw = (seats: string[]) => renderWithAppProviders(harness, createNode(GroupChatRow, { group, selected: false, onSelect: () => {} }), {
+      chat: { chats, rosterIds: { desk: seats }, identitiesById: {} },
+    })
+    await draw(['owner-1', 'coder', 'review'])
+    expect(harness.container.textContent).toContain('3 位成员')
+    harness.cleanup(); harness = createReactHarness()
+    await draw(['owner-1', 'coder', 'review', 'alice'])
+    expect(harness.container.textContent).toContain('4 位成员')
   })
 })

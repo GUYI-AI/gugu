@@ -1,13 +1,13 @@
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   ACCOUNT_REVISION_CURSOR_KEY,
   createAccountRevisionRuntime,
-  RESNAPSHOT_AFTER_ROWS,
   REVISION_PAGE_SIZE,
   type AccountRevisionPage,
 } from '../../../../apps/desktop/src/lib/account/accountRevisionRuntime'
 import { createAccountRevisionCoordinator } from '../../../../apps/desktop/src/lib/account/accountRevisionCoordinator'
-import { imSelectors, openImRepository } from '../../../../apps/desktop/src/lib/imRepository'
+import { imSelectors, openImRepository, replaceChatRowsAndIdentities } from '../../../../apps/desktop/src/lib/imRepository'
+import { chat } from '../../../support/testHarness'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 
 const operation = { revision: '1', event: 'sample', payload: null }
@@ -20,7 +20,7 @@ async function openRepository() {
 
 const selectCursor = imSelectors.syncState(ACCOUNT_REVISION_CURSOR_KEY)
 
-it('coalesces a wake already covered by the in-flight page and publishes after commit', async ({ onTestFinished }) => {
+it('coalesces a wake already covered by the in-flight page and hands it to its handler once, before its cursor moves', async ({ onTestFinished }) => {
   const repository = await openRepository()
   onTestFinished(() => repository.close())
   const page = Promise.withResolvers<AccountRevisionPage>()
@@ -29,7 +29,6 @@ it('coalesces a wake already covered by the in-flight page and publishes after c
   let wake: ((head?: string | null) => void) | undefined
   const runtime = createAccountRevisionRuntime(repository.accountId, repository, {
     syncSince,
-    head: async () => '1',
     subscribeWake: (_account, onWake) => {
       wake = onWake
       return unsubscribe
@@ -37,8 +36,8 @@ it('coalesces a wake already covered by the in-flight page and publishes after c
     resnapshot: async () => { throw new Error('unexpected account snapshot') },
   })
   onTestFinished(() => runtime.stop())
-  const published = vi.fn(() => selectCursor(repository.snapshot()))
-  runtime.register(operation.event, () => published)
+  const handled = vi.fn(() => selectCursor(repository.snapshot()))
+  runtime.register(operation.event, handled)
 
   runtime.start()
   expect(wake).toBeDefined()
@@ -48,8 +47,8 @@ it('coalesces a wake already covered by the in-flight page and publishes after c
   await runtime.whenIdle()
 
   expect(syncSince).toHaveBeenCalledExactlyOnceWith('0', REVISION_PAGE_SIZE, expect.any(AbortSignal))
-  expect(published).toHaveBeenCalledTimes(1)
-  expect(published).toHaveReturnedWith({ revision: '1' })
+  expect(handled).toHaveBeenCalledTimes(1)
+  expect(handled).toHaveReturnedWith({ revision: '0' })
   expect(selectCursor(repository.snapshot())).toEqual({ revision: '1' })
 })
 
@@ -60,7 +59,7 @@ it('keeps the retry deadline through news and starts at the first delay on resum
   onTestFinished(() => repository.close())
   const syncSince = vi.fn<() => Promise<AccountRevisionPage>>().mockRejectedValue(new Error('offline'))
   const runtime = createAccountRevisionRuntime(repository.accountId, repository, {
-    syncSince, head: async () => '1', subscribeWake: () => () => {}, resnapshot: vi.fn(),
+    syncSince, subscribeWake: () => () => {}, resnapshot: vi.fn(),
   })
   onTestFinished(() => runtime.stop())
   const apply = vi.fn()
@@ -104,7 +103,6 @@ it('stopping during apply scheduling aborts the page and leaves its cursor uncom
   const unsubscribe = vi.fn()
   const runtime = createAccountRevisionRuntime(repository.accountId, repository, {
     syncSince: async () => ({ operations: [operation], hasMore: false }),
-    head: async () => '1',
     subscribeWake: () => unsubscribe,
     resnapshot: async () => { throw new Error('unexpected account snapshot') },
   }, 100, { beforeRequest: async () => {}, beforeApply })
@@ -124,7 +122,7 @@ it('stopping during apply scheduling aborts the page and leaves its cursor uncom
   expect(selectCursor(repository.snapshot())).toEqual({ revision: '0' })
 })
 
-// @@@bounded-catch-up — a page source that always has more: `head` rows after the cursor, `limit` a page.
+// @@@page-catch-up — a page source with `head` rows after the cursor, `limit` a page.
 function endlessPages(head: () => number, event = 'sample', payload: unknown = null) {
   return vi.fn(async (cursor: string, limit: number): Promise<AccountRevisionPage> => {
     const first = Number(cursor) + 1
@@ -134,52 +132,53 @@ function endlessPages(head: () => number, event = 'sample', payload: unknown = n
   })
 }
 
-it('reads the head first and takes the account snapshot instead of paging when it is past the bound', async ({ onTestFinished }) => {
+it('however far behind, the log is paged from the cursor: 9000 rows are 18 pages of 500, no whole read', async ({ onTestFinished }) => {
   const repository = await openRepository()
   onTestFinished(() => repository.close())
-  let head = 9000
-  const syncSince = endlessPages(() => head)
-  const resnapshot = vi.fn(async () => {
-    await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '9000' }))
-    head = 9003 // three more rows land while the snapshot is read; their broadcast wakes the runtime
-  })
-  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, head: async () => String(head), subscribeWake: () => () => {}, resnapshot })
+  const syncSince = endlessPages(() => 9000)
+  const resnapshot = vi.fn(async () => {})
+  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, subscribeWake: () => () => {}, resnapshot })
   onTestFinished(() => runtime.stop())
   const applied: string[] = []
   runtime.register('sample', (operation) => { applied.push(operation.revision) })
 
   runtime.start()
   await runtime.whenIdle()
-  expect(resnapshot).toHaveBeenCalledTimes(1)
-  expect(syncSince).not.toHaveBeenCalled()
+  expect(resnapshot).not.toHaveBeenCalled()
+  expect(syncSince).toHaveBeenCalledTimes(18)
+  expect(syncSince.mock.calls.every(([, limit]) => limit === REVISION_PAGE_SIZE)).toBe(true)
+  expect(applied).toHaveLength(9000)
+  expect(selectCursor(repository.snapshot())).toEqual({ revision: '9000' })
 
-  runtime.wake('9003')
+  // A wake whose head the cursor covers reads nothing; a return with no head asks one page.
+  runtime.wake('9000')
   await runtime.whenIdle()
-  expect(syncSince.mock.calls.map(([cursor]) => cursor)).toEqual(['9000'])
-  expect(applied).toEqual(['9001', '9002', '9003'])
-  expect(selectCursor(repository.snapshot())).toEqual({ revision: '9003' })
+  expect(syncSince).toHaveBeenCalledTimes(18)
+  runtime.resume()
+  await runtime.whenIdle()
+  expect(syncSince).toHaveBeenCalledTimes(19)
+  expect(resnapshot).not.toHaveBeenCalled()
 })
 
-it('replays page by page while the head is within the bound, and reads nothing when it is covered', async ({ onTestFinished }) => {
+// The list, its rows and messages come from the chat channels and the list read, not from this log: a log still paging
+// (here stuck on its second page) holds nothing of theirs back.
+it('while the log is still paging, the list read publishes its rows to the same store', async ({ onTestFinished }) => {
   const repository = await openRepository()
   onTestFinished(() => repository.close())
-  const syncSince = endlessPages(() => RESNAPSHOT_AFTER_ROWS)
-  const head = vi.fn(async () => String(RESNAPSHOT_AFTER_ROWS))
-  const resnapshot = vi.fn(async () => {})
-  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, head, subscribeWake: () => () => {}, resnapshot })
+  const pages = endlessPages(() => 9000)
+  const stuck = Promise.withResolvers<AccountRevisionPage>()
+  const syncSince = vi.fn((cursor: string, limit: number) => cursor === '0' ? pages(cursor, limit) : stuck.promise)
+  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, subscribeWake: () => () => {}, resnapshot: vi.fn() })
   onTestFinished(() => runtime.stop())
   runtime.register('sample', () => undefined)
 
   runtime.start()
+  await vi.waitFor(() => expect(syncSince).toHaveBeenCalledTimes(2))
+  expect(selectCursor(repository.snapshot())).toEqual({ revision: String(REVISION_PAGE_SIZE) })
+  await replaceChatRowsAndIdentities(repository, [chat({ id: 'g-1', kind: 'group', peer_user_id: null })], [])
+  expect([...imSelectors.chatRowsById(repository.snapshot()).keys()]).toEqual(['g-1'])
+  stuck.resolve({ operations: [], hasMore: false })
   await runtime.whenIdle()
-  expect(resnapshot).not.toHaveBeenCalled()
-  expect(syncSince).toHaveBeenCalledTimes(RESNAPSHOT_AFTER_ROWS / REVISION_PAGE_SIZE)
-  expect(selectCursor(repository.snapshot())).toEqual({ revision: String(RESNAPSHOT_AFTER_ROWS) })
-
-  runtime.resume()
-  await runtime.whenIdle()
-  expect(head).toHaveBeenCalledTimes(2)
-  expect(syncSince).toHaveBeenCalledTimes(RESNAPSHOT_AFTER_ROWS / REVISION_PAGE_SIZE)
 })
 
 it('takes the account snapshot when the server no longer holds the rows after the cursor', async ({ onTestFinished }) => {
@@ -192,7 +191,7 @@ it('takes the account snapshot when the server no longer holds the rows after th
   const resnapshot = vi.fn(async () => {
     await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '5000' }))
   })
-  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, head: async () => '10', subscribeWake: () => () => {}, resnapshot })
+  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, subscribeWake: () => () => {}, resnapshot })
   onTestFinished(() => runtime.stop())
 
   runtime.start()
@@ -210,12 +209,10 @@ it('a gap that outlives the snapshot goes to the retry backoff instead of snapsh
   onTestFinished(() => repository.close())
   // The snapshot lands at 4000 but the journal now starts at 4500: every read after it is still a gap.
   const syncSince = vi.fn(async (cursor: string) => { throw new Error(`revision gap after ${cursor}, first available 4500`) })
-  let head = '10'
   const resnapshot = vi.fn(async () => {
     await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '4000' }))
-    head = '4600'
   })
-  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, head: async () => head, subscribeWake: () => () => {}, resnapshot })
+  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, subscribeWake: () => () => {}, resnapshot })
   onTestFinished(() => runtime.stop())
 
   runtime.start()
@@ -236,12 +233,16 @@ it('a gap that outlives the snapshot goes to the retry backoff instead of snapsh
 it('a snapshot has every consumer read again once, before the operations that follow it', async ({ onTestFinished }) => {
   const repository = await openRepository()
   onTestFinished(() => repository.close())
-  const far = RESNAPSHOT_AFTER_ROWS + 1500 // past the bound: the drain reads the snapshot
+  const far = 9500
   let head = far
-  const syncSince = endlessPages(() => head, 'chat_changed', { chat_id: 'c' })
+  const pages = endlessPages(() => head, 'chat_changed', { chat_id: 'c' })
+  // The rows after the cursor are gone from the server: the drain reads the whole list.
+  const syncSince = vi.fn(async (cursor: string, limit: number) => {
+    if (cursor === '0') throw new Error('revision gap after 0, first available 4000')
+    return pages(cursor, limit)
+  })
   const coordinator = createAccountRevisionCoordinator(repository.accountId, repository, {
     syncSince,
-    head: async () => String(head),
     subscribeWake: () => () => {},
     resnapshot: async () => {
       await repository.transaction(tx => { tx.clear(); tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: String(far) }) })
@@ -261,4 +262,92 @@ it('a snapshot has every consumer read again once, before the operations that fo
   expect(order.filter(entry => entry === 'resync')).toHaveLength(1)
   expect(order.slice(order.indexOf('resync'))).toEqual(['resync', `op:${far + 1}`, `op:${far + 2}`])
   expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toEqual([])
+})
+
+// Coming back restarts a consumer's backoff too, not only the drain's: a consumer that failed while offline used to sit
+// out its 1–30 s delay after the network was back.
+it('resume retries a consumer waiting in its backoff at once', async ({ onTestFinished }) => {
+  vi.useFakeTimers()
+  onTestFinished(() => { vi.useRealTimers() })
+  const repository = await openRepository()
+  onTestFinished(() => repository.close())
+  let served = false
+  const coordinator = createAccountRevisionCoordinator(repository.accountId, repository, {
+    syncSince: async () => {
+      const operations = served ? [] : [{ revision: '1', event: 'chat_changed', payload: { chat_id: 'c' } }]
+      served = true
+      return { operations, hasMore: false }
+    },
+    subscribeWake: () => () => {},
+    resnapshot: vi.fn(),
+  })
+  onTestFinished(() => coordinator.stop())
+  const listener = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined)
+  coordinator.subscribe('chat_changed', listener, () => {})
+
+  coordinator.start()
+  await coordinator.whenIdle().catch(() => {})
+  expect(listener).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(300)
+  expect(listener).toHaveBeenCalledTimes(1)
+
+  coordinator.resume()
+  await vi.advanceTimersByTimeAsync(0)
+  await coordinator.whenIdle()
+  expect(listener).toHaveBeenCalledTimes(2)
+  expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toEqual([])
+})
+
+it('with no cursor yet, the first drain catches up by the whole list once (not again), then replays from its revision', async ({ onTestFinished }) => {
+  const repository = await openImRepository('revision-runtime-user', { adapter: createMemoryLocalSyncDb() })
+  onTestFinished(() => repository.close())
+  const syncSince = endlessPages(() => 7)
+  const resnapshot = vi.fn(async (_signal: AbortSignal, _again: boolean) => {
+    await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '5' }))
+  })
+  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, subscribeWake: () => () => {}, resnapshot })
+  onTestFinished(() => runtime.stop())
+  runtime.register('sample', () => undefined)
+
+  runtime.start()
+  await runtime.whenIdle()
+  expect(resnapshot.mock.calls.map(([, again]) => again)).toEqual([false])
+  expect(syncSince.mock.calls[0]?.[0]).toBe('5')
+})
+
+// Which whole reads have consumers read again: the ones that replaced a replay, never the account's first.
+describe('a consumer reads again after a whole read only when operations were skipped', () => {
+  const far = 9500
+  const cases: Array<{ name: string; cursor: string | null; skipped?: Record<string, string>; gap?: boolean; head: number; resyncs: number }> = [
+    { name: 'no cursor yet (the first whole read)', cursor: null, head: 7, resyncs: 0 },
+    { name: 'the server no longer holds the rows after the cursor', cursor: '0', gap: true, head: 10, resyncs: 1 },
+    { name: 'a skipped stretch the server no longer holds', cursor: String(far), skipped: { chat_changed: '1' }, gap: true, head: far, resyncs: 1 },
+  ]
+  it.each(cases)('$name', async ({ cursor, skipped, gap, head, resyncs }) => {
+    const repository = await openImRepository('revision-runtime-user', { adapter: createMemoryLocalSyncDb() })
+    onTestFinished(() => repository.close())
+    await repository.transaction(tx => {
+      if (cursor !== null) tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: cursor })
+      if (skipped) tx.putSyncState('account-revision-skipped', skipped)
+    })
+    const pages = endlessPages(() => head, 'chat_changed', { chat_id: 'c' })
+    const syncSince = vi.fn(async (from: string, limit: number) => {
+      if (gap && from === '0') throw new Error('revision gap after 0, first available 4000')
+      return pages(from, limit)
+    })
+    const resnapshot = vi.fn(async () => {
+      await repository.transaction(tx => { tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: String(head) }); tx.putSyncState('account-revision-skipped', {}) })
+    })
+    const coordinator = createAccountRevisionCoordinator(repository.accountId, repository, { syncSince, subscribeWake: () => () => {}, resnapshot })
+    onTestFinished(() => coordinator.stop())
+    const resync = vi.fn()
+    coordinator.subscribe('chat_changed', () => {}, resync)
+
+    coordinator.start()
+    await coordinator.whenIdle()
+    await coordinator.whenIdle()
+
+    expect(resnapshot).toHaveBeenCalledTimes(1)
+    expect(resync).toHaveBeenCalledTimes(resyncs)
+  })
 })

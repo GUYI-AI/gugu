@@ -56,7 +56,7 @@ afterEach(() => {
 
 async function startCoordinator(session: Session) {
   window.localStorage.setItem('sb-main', JSON.stringify(session))
-  const { supabase, mainAuthSessionStorage, MAIN_AUTH_STORAGE_KEY } = await import('../../../../apps/desktop/src/lib/supabase')
+  const { supabase, mainAuthSessionStorage } = await import('../../../../apps/desktop/src/lib/supabase')
   const { SessionCoordinator } = await import('../../../../apps/desktop/src/lib/sessionCoordinator')
   const { refreshSessionOnce } = await import('../../../../apps/desktop/src/lib/account/refreshSessionOnce')
   const coordinator = new SessionCoordinator({
@@ -71,11 +71,11 @@ async function startCoordinator(session: Session) {
     publishSession: () => {},
     writeMirror: async () => {},
     clearMirror: async () => {},
-    loadPersistedSession: async () => mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY),
+    loadPersistedSession: async () => mainAuthSessionStorage.read(),
     getPersistedSessionState: () => mainAuthSessionStorage.getState(),
     commitPersistedSession: (value, signal) => mainAuthSessionStorage.commit(value, signal),
     clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),
-    subscribeResume: () => () => {},
+    linkUp: () => true, subscribeLinkUp: () => () => {},
   })
   stopCoordinator = coordinator.start()
   return coordinator

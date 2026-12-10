@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react'
 const local = new Map<string, number>()
 const any = new Map<string, number>()
 const listeners = new Set<() => void>()
-// The account's revisions were skipped (@@@bounded-catch-up: a snapshot replaced the replay): any waiting file may have changed.
+// The account's revisions were skipped (a whole read replaced a replay the server no longer holds, @@@page-catch-up): any waiting file may have changed.
 let skipped = 0
 
 export function noteAttachmentChanged(messageId: string, from: 'local' | 'account'): void {

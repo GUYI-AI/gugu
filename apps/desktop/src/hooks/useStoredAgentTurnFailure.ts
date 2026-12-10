@@ -3,20 +3,21 @@ import { readStoredAgentTurnFailures, type StoredAgentTurnFailure, type StoredFa
 import { readAgentTurnFailureDismissals, writeAgentTurnFailureDismissals, type AgentTurnFailureDismissals } from '../lib/agents/agentTurnFailureDismissals'
 import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from '../lib/realtimeChannel'
 import { rendererLogger } from '../lib/log'
-import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
+import { retryDelayMs } from '../lib/connection/readClock'
 import { useAuth } from '../store/auth'
 import { replica, useReplica } from '../lib/replica'
 
 const log = rendererLogger('agent/stored-turn-failure')
 
-/** Agents' persisted turn failures per scope and agent set. Signal tier; a failed read is retried with backoff (1 s … 30 s). */
+/** Agents' persisted turn failures per scope and agent set. Signal tier; a failed read is retried on the read clock's
+ * delays while the link is up, and read again when it comes back (replica `readByLink`). */
 const storedAgentTurnFailures = replica({
   name: 'storedAgentTurnFailures',
   scope: 'account',
   read: async (_owner: string, scopeKey: string, idsKey: string): Promise<StoredAgentTurnFailure[]> =>
     (await readStoredAgentTurnFailures(JSON.parse(scopeKey) as StoredFailureScope, idsKey.split(','))).failures,
   retry: true,
-  retryDelay: (attempt) => Math.min(1_000 * 2 ** attempt, 30_000),
+  retryDelay: retryDelayMs,
   // Back in the app after having left (lib/foregroundReturn.ts): read again, ❌ on every focus (switching Gugu windows).
   refreshOnFocus: true,
 })
@@ -92,11 +93,7 @@ export function useStoredAgentTurnFailure(scope: StoredFailureScope | null, agen
       })
       refresh()
     }, { onSubscribed: subscribed })
-    const stopRecovered = subscribeBackendRecovered(refresh) // the backend came back: read the failure rows again
-    return () => {
-      unsubscribePrivateUserEventBus(handle)
-      stopRecovered()
-    }
+    return () => { unsubscribePrivateUserEventBus(handle) }
   }, [asks, userId, scopeKey, ids, changeDismissals])
 
   const dismiss = useCallback((commandId: string) => {

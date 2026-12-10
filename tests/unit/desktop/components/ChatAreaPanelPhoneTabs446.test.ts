@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Group Topics uses the shared anchored menu; the sidebar keeps its own pinned order.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindRoomsFor } from '../../../support/rosterCells'
 import { act, type ReactNode } from 'react'
 import { i18n } from '../../../../apps/desktop/src/i18n'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
@@ -55,7 +56,9 @@ let harness: ReturnType<typeof createReactHarness>
 let repository: AccountImRepository
 let opened: ReturnType<typeof captureOpenedChats>
 
+let unbindRooms = () => {}
 beforeEach(async () => {
+  unbindRooms = bindRoomsFor(['user-1'])
   queryClient.clear()
   harness = createReactHarness()
   opened = captureOpenedChats()
@@ -65,7 +68,7 @@ beforeEach(async () => {
   getImRepositoryMock.mockResolvedValue(repository)
 })
 
-afterEach(() => {
+afterEach(() => { unbindRooms();
   repository.close()
   harness.cleanup()
   opened.stop()

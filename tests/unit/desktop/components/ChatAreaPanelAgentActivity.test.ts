@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindRoomsFor } from '../../../support/rosterCells'
 import { readComposer } from '../../../support/composerEditor'
 import { act, createElement } from 'react'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
@@ -11,7 +12,8 @@ import { chatService } from '../../../../apps/desktop/src/lib/chat'
 import { openImRepository, provideImRepositoryOpener, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { DevicesContext, type DevicesContextValue } from '../../../../apps/desktop/src/store/devicesContext'
-import type { AccountRevisionListener } from '../../../../apps/desktop/src/lib/accountRevisionCoordinator'
+import { announceRoomChange } from '../../../../apps/desktop/src/lib/roomChanges'
+import { announceRosterChanges } from '../../../../apps/desktop/src/lib/rosterChanges'
 import { presentationOfDisplayStatus } from '../../../support/agentDisplayStatusTestDouble'
 import { captureOpenedChats } from '../../../support/openedChats'
 import { InitialResizeObserver } from '../../../support/initialResizeObserver'
@@ -112,7 +114,9 @@ let harness: ReturnType<typeof createReactHarness>
 let repository: AccountImRepository
 let withdrawOpener = () => {}
 
+let unbindRooms = () => {}
 beforeEach(async () => {
+  unbindRooms = bindRoomsFor(['user-1', 'viewer-1', 'owner-1'])
   harness = createReactHarness()
   presenceMock.status = 'idle'
   presenceMock.recentActions = []
@@ -126,8 +130,8 @@ beforeEach(async () => {
   getImRepositoryMock.mockResolvedValue(repository)
 })
 
-afterEach(() => {
-  withdrawOpener(); repository.close()
+afterEach(() => { unbindRooms(); withdrawOpener()
+  repository.close()
   harness.cleanup()
 })
 
@@ -242,31 +246,19 @@ describe('ChatAreaPanel agent activity placement', () => {
   })
 
   it('coalesces a burst of collab triggers into a single refetch (#597)', async () => {
-    // A group-open used to fire one full getGroupCollab PER trigger (realtime event ×3 + onSubscribed +
-    // local event), storming the backend. They now funnel through one coalesced settle-delayed refetch:
-    // a whole burst collapses to ONE extra getGroupCollab, on top of the single immediate open-load.
+    // A group-open used to fire one full getGroupCollab PER trigger, storming the backend. They now funnel through one
+    // coalesced settle-delayed refetch: a whole burst of the room's settings moving collapses to ONE extra drawing.
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      let onChange: AccountRevisionListener = () => {}
-      // 认领可以是一个 event 或一组(revision-dispatch:按 registration 派发)。
-      const subscribeAccountRevision = vi.fn((events: string | readonly string[], listener: typeof onChange) => {
-        const claimed = typeof events === 'string' ? [events] : [...events]
-        if (claimed.includes('group_collab_changed')) onChange = listener
-        return () => undefined
-      })
       vi.mocked(chatService.getGroupCollab).mockClear()
 
       await renderWithAppProviders(harness, createNode(ChatAreaPanel, { openNonce: 0 }), {
-        chat: { createTopic: topicServiceMock.createTopic, getImRepository: getImRepositoryMock, subscribeAccountRevision, activeChatId: 'chat-1', activeChat: chat({ id: 'chat-1', kind: 'group', name: 'Ops' }), messages: [] },
+        chat: { createTopic: topicServiceMock.createTopic, getImRepository: getImRepositoryMock, activeChatId: 'chat-1', activeChat: chat({ id: 'chat-1', kind: 'group', name: 'Ops' }), messages: [] },
       })
       const afterOpen = vi.mocked(chatService.getGroupCollab).mock.calls.length
       expect(afterOpen).toBeGreaterThanOrEqual(1)
 
-      const operation = { revision: '1', event: 'group_collab_changed', payload: { chat_id: 'chat-1' } }
-      onChange([operation])
-      onChange([operation])
-      onChange([operation])
-      onChange([operation])
+      for (const v of [1, 2, 3, 4]) announceRoomChange('owner-1', 'chat-1', 'settings', v)
       // Nothing fires synchronously — the coalesce holds a single pending refetch.
       expect(vi.mocked(chatService.getGroupCollab).mock.calls.length).toBe(afterOpen)
 
@@ -278,14 +270,10 @@ describe('ChatAreaPanel agent activity placement', () => {
     }
   })
 
-  it('re-reads topic settings for a source-group membership revision, ignoring other groups', async () => {
+  it('re-reads topic settings when my seat in the source group moves, ignoring other groups and other seats', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      let onChange: AccountRevisionListener = () => {}
-      const subscribeAccountRevision = (event: string | readonly string[], listener: AccountRevisionListener) => {
-        if (event === 'chat_members_changed') onChange = listener
-        return () => undefined
-      }
+      const subscribeAccountRevision = () => () => undefined
       await renderWithAppProviders(harness, createNode(ChatAreaPanel, {}), {
         auth: { id: 'viewer-1' },
         chat: { getImRepository: getImRepositoryMock, subscribeAccountRevision, setActiveChatId: vi.fn(), activeChatId: 'topic-1', activeChat: chat({ id: 'topic-1', kind: 'topic', source_chat_id: 'source-1' }), messages: [] },
@@ -293,17 +281,17 @@ describe('ChatAreaPanel agent activity placement', () => {
       const settings = vi.mocked(chatService.getGroupChatSettings)
       const before = settings.mock.calls.length
       await act(async () => {
-        onChange([{ revision: '1', event: 'chat_members_changed', payload: { chat_id: 'other-group', tombstone: false } }])
+        announceRosterChanges('viewer-1', [{ chatId: 'other-group', memberId: 'viewer-1', left: false }])
         await vi.advanceTimersByTimeAsync(350)
       })
       expect(settings).toHaveBeenCalledTimes(before)
       await act(async () => {
-        onChange([{ revision: 'other-reader', event: 'chat_members_changed', payload: { chat_id: 'source-1', user_id: 'another-user', tombstone: false, kind: 'own' } }])
+        announceRosterChanges('viewer-1', [{ chatId: 'source-1', memberId: 'another-user', left: false }])
         await vi.advanceTimersByTimeAsync(350)
       })
       expect(settings).toHaveBeenCalledTimes(before)
       await act(async () => {
-        onChange([{ revision: '2', event: 'chat_members_changed', payload: { chat_id: 'source-1', user_id: 'viewer-1', tombstone: false } }])
+        announceRosterChanges('viewer-1', [{ chatId: 'source-1', memberId: 'viewer-1', left: false }])
         await vi.advanceTimersByTimeAsync(350)
       })
       expect(settings).toHaveBeenCalledTimes(before + 1)

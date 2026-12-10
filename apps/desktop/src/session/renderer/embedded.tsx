@@ -8,6 +8,8 @@ import { MotionConfig } from 'framer-motion';
 // 会话页是独立文档,壳里装的垫片不跨文档:非安全上下文(http://<ip>)下 crypto.randomUUID 缺席会让这里启动即白。
 import '@/lib/insecure-context-shims';
 installLocalRendererDiagnostics();
+import { installConnectionSignals } from '@/lib/connection/connectionSignals';
+installConnectionSignals();
 import { hasEntryRoot, renderEntryRoot, unmountEntryRoot } from '@/lib/renderer-entry-root';
 import { chatListRestored } from '@/lib/chatSummariesBridge';
 import { installRemoteHostSessionpageBridges } from './features/remote-hosts/install-sessionpage-bridges';

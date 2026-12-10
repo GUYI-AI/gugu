@@ -3,23 +3,27 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 /** Facts already read by the chat projection or the shared topic list; never display-list differences. */
 export interface ImChatAccess {
   chatId: string
-  /** Existing account/projection cursor captured when the authoritative read began. */
+  /** The projection cell's stamp the fact is as of; a fact without one is as of its own arrival. */
   revision?: string
   sourceChatId?: string | null
+  /** My seat: written only by the chat projection, from my membership cell. */
   ownMember?: boolean
-  membershipRevoked?: boolean
-  archived?: boolean
   /** My view of the conversation's version (open_chat's view_v); a change drops its stored rows and coverage. */
   viewV?: number
 }
 
 export type ImMessageWrite =
-  /** claimed: set by the store on the put of the revision that first delivered this message (its notification claim). */
-  | { type: 'put'; message: MessageItem; claimed?: true }
+  | { type: 'put'; message: MessageItem }
   /** Overlay fields (receipts, reactions, blocks) applied to the stored row inside the write queue; absent row: nothing. */
   | { type: 'patch'; chatId: string; id: string; fields: Partial<MessageItem> }
   | { type: 'delete'; chatId: string; id: string }
+  /** What the store applied when a conversation's history went (never an input): its windows drop the chat. */
   | { type: 'deleteChat'; chatId: string }
+  /**
+   * A group's topics as its topic list answered them (@@@watcher-topics): every topic (`asked` null) or the one asked.
+   * A topic of that group I watch without a seat, and the answer leaves out, is gone: its history goes.
+   */
+  | { type: 'topicList'; sourceChatId: string; topics: string[]; asked: string | null }
   | { type: 'chatAccess'; access: ImChatAccess }
   | { type: 'truncateRange'; chatId: string }
   /** Which of my agents sent a message: kept by message id apart from the shared row, folded onto it when read. */
@@ -38,9 +42,6 @@ export interface ImMessageCoverage { viewV: number | null; ranges: ImMessageRang
 
 export interface ImMessageBatch {
   writes: ImMessageWrite[]
-  /** Parsed directly from the server's revision page, in revision order. */
-  revisions: { revision: string; writes: ImMessageWrite[] }[]
-  throughRevision?: string
   ranges?: ImMessageRange[]
   /**
    * Spans a read confirmed as of its event number (open_chat or changed_in answered what changed in them since their
@@ -80,7 +81,6 @@ export interface MessageStore {
   ingest(accountId: string, batch: ImMessageBatch): Promise<ImMessageWrite[]>
   windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]>
   page(accountId: string, page: ImMessagePage): Promise<ImMessagePageResult>
-  throughRevision(accountId: string): Promise<string | null>
   /** Every stored range of a chat, each stream's, with the event number it is as of; and the view version they are of. */
   coverage(accountId: string, chatId: string): Promise<ImMessageCoverage>
   clearAccount(accountId: string): Promise<void>

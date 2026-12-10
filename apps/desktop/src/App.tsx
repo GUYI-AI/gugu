@@ -13,7 +13,6 @@ import { setPresenceBusContext } from './lib/agentPresenceStore'
 import { ToastProvider } from './components/Toast'
 import { Tooltip } from './components/ui/Tooltip'
 import { ShareIntakeHost } from './mobile/share-intake/ShareIntakeHost'
-import { AgentPresencePrewarm } from './components/AgentPresencePrewarm'
 import { AgentStatusFeedBridge } from './components/AgentStatusFeedBridge'
 import { ImagePreviewProvider } from './components/ImagePreviewProvider'
 import { AndroidChatBackgroundWatch } from './mobile/AndroidChatBackgroundWatch'
@@ -69,8 +68,7 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
 
   useEffect(() => {
     // @@@3839 只交代**身份**。presence 缓存是按账号划界的,换人(含登出)时 store 自己清空;
-    // 「有哪些 agent 值得预热」由真正知道这件事的会话列表去说(prewarmAgentPresence),
-    // ❌ 不再从这里传一个恒为空、且 store 一个字都不读的 ownedAgentIds。
+    // ❌ 不再从这里传一个恒为空、且 store 一个字都不读的 ownedAgentIds:presence 由画它的界面订阅时去读。
     setPresenceBusContext({ currentUserId: effectsActive ? user.id : null })
     return () => {
       setPresenceBusContext({ currentUserId: null })
@@ -89,7 +87,6 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
           />
         </ShellErrorBoundary>
         <KeyboardDispatcher />
-        <AgentPresencePrewarm />
         <AgentStatusFeedBridge />
         <ShareIntakeHost active={effectsActive} />
         <AndroidChatBackgroundWatch active={effectsActive} />

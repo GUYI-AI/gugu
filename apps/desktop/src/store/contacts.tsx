@@ -3,8 +3,7 @@ import type { GroupInvitation } from '../lib/groupInvitations'
 import { rendererLogger } from '../lib/log'
 import { contactsService } from '../lib/contacts'
 import { contactGroupChatsOf, sharedGroupAgentsOf } from '../lib/contactGroupChats'
-import { contactGroups, contactRelations, contactRequests, groupJoinRequests, refreshStrictly, type ContactRelation } from '../lib/contactsReplicas'
-import { joinRequestIdentityIds } from '../lib/groupAgentJoin'
+import { contactGroups, contactRelations, contactRequests, groupJoinRequests, placeContactGroup, refreshStrictly, type ContactRelation } from '../lib/contactsReplicas'
 import { useReplica, useReplicaFetching } from '../lib/replica'
 import { useAuth } from './auth'
 import { useChatStore, useStoreValueBy } from './chatContext'
@@ -13,12 +12,12 @@ import { ContactsContext, ContactsHandleContext, type ContactsContextValue, type
 import { createSelectStore } from '../lib/selectStore'
 import type { ContactGroup, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
 import { readRequiredDisplayIdentities } from '../lib/identityReadAdapter'
-import type { DisplayIdentity } from '../lib/displayIdentity'
+import type { Identity, Profile } from '../lib/displayIdentity'
 import { managedGroupChats, type ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
-import { useIdentityLifecycle } from '../hooks/useIdentityLifecycle'
 import { friendRequestEntries } from '../lib/requestHistory'
 import { recordContactsRender } from '../lib/perfCounters'
 import { retiredAssistant } from '../lib/retiredAssistant'
+import { readAliasChange, readContactGroupChange, readIdentityRemoval, type AccountRevisionOperation } from '../lib/accountRevisionOperations'
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
 
@@ -31,8 +30,9 @@ const NO_JOIN_REQUESTS: ManagedGroupJoinRequest[] = []
 // 投影逐行沿用:这一行的内容(身份各格 + 关系四格)与上一次投影出的那个对象一样,就还是那个对象 —— 重拉整张通讯录时
 // 每个身份都会被重新 put 成新对象,按引用沿用不住。行组件(memo)凭引用知道「我这一行没变」:改一个 agent 的名字只重画那一行,❌ 整列。
 const lastProjected = new Map<string, ContactUser>()
-function projectContact(identity: DisplayIdentity, relation: ContactRelation): ContactUser {
-  const next: ContactUser = { ...identity, ...relation }
+/** A contact is its two cells and the relation. A profile not held yet leaves its fields absent: not read, ❌ null. */
+function projectContact(identity: Identity, profile: Profile | undefined, relation: ContactRelation): ContactUser {
+  const next: ContactUser = { ...profile, ...identity, ...relation }
   const previous = lastProjected.get(next.id)
   if (previous && sameFields(previous, next)) return previous
   lastProjected.set(next.id, next)
@@ -46,7 +46,7 @@ function sameFields(a: ContactUser, b: ContactUser): boolean {
 export function ContactsProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
   const { user: authenticatedUser } = useAuth()
   const userId = active ? authenticatedUser?.id ?? null : null
-  const { identitiesById, getImRepository, subscribeAccountRevision, refreshChats, loadingChats, chatsLoadFailed } = useChatStore('identitiesById', 'getImRepository', 'subscribeAccountRevision', 'refreshChats', 'loadingChats', 'chatsLoadFailed')
+  const { identitiesById, profilesById, getImRepository, subscribeAccountRevision, refreshChats, loadingChats, chatsLoadFailed } = useChatStore('identitiesById', 'profilesById', 'getImRepository', 'subscribeAccountRevision', 'refreshChats', 'loadingChats', 'chatsLoadFailed')
   // The lists are replicas (lib/contactsReplicas.ts): a reading each, read while signed in; the account boundary is theirs.
   const relationsReading = useReplica(contactRelations, userId ? [] : null)
   const groupsReading = useReplica(contactGroups, userId ? [] : null)
@@ -57,7 +57,9 @@ export function ContactsProvider({ children, active = true }: { children: React.
   // 通讯录(常驻、藏着时也挂着)不跟着每条消息重渲。
   const groupChats = useStoreValueBy((store) => contactGroupChatsOf(store.chats), (store) => contactGroupChatsOf(store.chats))
   // 群里别人的 agent(不是我的、也不在通讯录里):身份就在投影带回来的那份里。
-  const sharedGroupAgents = useMemo(() => sharedGroupAgentsOf(groupChats, identitiesById, userId), [groupChats, identitiesById, userId])
+  const rosterIds = useStoreValueBy((store) => store.rosterIds, (store) => [store.rosterIds])
+  const sharedGroupAgents = useMemo(() => sharedGroupAgentsOf(groupChats, rosterIds, identitiesById, userId)
+    .map((identity) => projectContact(identity, profilesById[identity.id], { id: identity.id })), [groupChats, rosterIds, identitiesById, profilesById, userId])
   // @@@6418 我管理的群收到的入群申请 —— 与好友申请同归「新的请求」。管理的群集合变了(新建群、被设为管理员、群解散)才重读;
   // 同一组群的其它字段变化不触发。错误单独记,❌ 连累好友申请那一路。
   const managedGroupKey = managedGroupChats(groupChats).map((group) => group.id).sort().join(',')
@@ -98,37 +100,55 @@ export function ContactsProvider({ children, active = true }: { children: React.
     if (!userId) return
 
     // A consumed revision rejects when its read fails (refreshStrictly): the coordinator keeps the event and retries it.
-    // @@@chat-projection I7 — 会话列表只有一个属主(chat store 的投影)。本域从前在这几条
-    // event 上**另跑一遍** `refreshChats()`,于是同一条通知有两条整表拉取路,派发还把它们串起来
-    // (#5394 的 40 环有一段就是这么来的)。现在联系人域只刷**自己拥有**的那几个面,
-    // 会话列表交给投影;`chats` 照旧从 chat store 的 context 读。
+    // @@@chat-projection I7 — 会话列表只有一个属主(chat store 的投影):本域只刷**自己拥有**的那几个面。
+    // @@@contacts-one-consumer — the contacts domain is one consumer of its four events: a batch (or a skipped stretch)
+    // reads each list it needs once, however many events name it. Events that carry their value (an alias, a contact
+    // group) write the cell and read nothing.
     // 入群申请也走这一条(gugu-supabase 给群主、管理员和发起人发 friend_requests_changed):同一个「新的请求」收件箱。
-    const handleRequestChange = () => Promise.all([
-      refreshStrictly(contactRelations),
-      refreshStrictly(contactRequests),
-      refreshStrictly(groupJoinRequests, managedGroupKeyRef.current),
-    ]).then(() => undefined)
-
-    const refreshFriendshipSurfaces = () => Promise.all([
-      refreshStrictly(contactRelations),
+    type Read = 'relations' | 'requests' | 'joinRequests' | 'retiredAssistant'
+    const readOnce = (reads: ReadonlySet<Read>) => Promise.all([...reads].map((read) => {
+      if (read === 'relations') return refreshStrictly(contactRelations)
+      if (read === 'requests') return refreshStrictly(contactRequests)
+      if (read === 'joinRequests') return refreshStrictly(groupJoinRequests, managedGroupKeyRef.current)
+      return retiredAssistant.refresh()
+    })).then(() => undefined)
+    const handleChanges = (operations: readonly AccountRevisionOperation[]) => {
+      const reads = new Set<Read>()
+      const aliases = new Map<string, string | null>()
+      const groups: Array<{ groupId: string; group: ContactGroup | null }> = []
+      for (const { event, payload } of operations) {
+        if (event === 'friend_requests_changed') { reads.add('relations'); reads.add('requests'); reads.add('joinRequests'); continue }
+        if (event === 'group_invitations_changed') { reads.add('requests'); continue }
+        if (event === 'agent_changed') {
+          // A removal: the rosters on screen that seat this identity read again (the identity cell is written from the event).
+          if (readIdentityRemoval(payload)) window.dispatchEvent(new CustomEvent(UI_EVENTS.identityInvalidated, { detail: { id: (payload as { agent_user_id: string }).agent_user_id } }))
+          // agent_provisions writes no revision; a new assistant adds a users row, so `agent_changed` is a hint to read it again.
+          reads.add('retiredAssistant'); reads.add('relations'); continue
+        }
+        const group = readContactGroupChange(payload)
+        if (group) { groups.push(group); continue }
+        const alias = readAliasChange(payload)
+        const contactId = (payload as { contact_user_id?: unknown } | null)?.contact_user_id
+        if (alias && typeof contactId === 'string') { aliases.set(contactId, alias.alias); continue }
+        // Any other friendship change (a friend added or gone): the contacts and the requests that led to it.
+        reads.add('relations'); reads.add('requests')
+      }
+      if (groups.length) contactGroups.at().set((current) => current && groups.reduce((list, { groupId, group }) => placeContactGroup(list, groupId, group), current))
+      if (aliases.size) contactRelations.at().set((current) => current?.map((contact) => aliases.has(contact.id) ? { ...contact, alias: aliases.get(contact.id)! } : contact))
+      return readOnce(reads)
+    }
+    // A skipped stretch: every list once (the contact groups too: their values in the stretch were not seen).
+    const resync = () => Promise.all([
+      readOnce(new Set<Read>(['relations', 'requests', 'joinRequests', 'retiredAssistant'])),
       refreshStrictly(contactGroups),
-      refreshStrictly(contactRequests),
     ]).then(() => undefined)
 
-    // @@@owned-agents-realtime (#671) - reload the owned-agent list when an agent is created/changed,
-    // including from another device. 那条新 agent 私聊由投影按键补齐,不再靠整表重拉。
-    // agent_provisions writes no revision; a new assistant adds a users row, so `agent_changed` is a hint to read it again.
-    const refreshAgentSurfaces = () => { void retiredAssistant.refresh(); return refreshStrictly(contactRelations) }
     // #6091 会话页「重命名 Agent」改名落在主进程 / 宿主(不经过这里的 updateAgentProfile),通讯录缓存着
     // display_name —— 收到广播就按 agent_changed 同一条路重拉,❌ 挂着旧名等 realtime 兜底。
     const handleOwnedAgentRenamed = () => { void contactRelations.refresh() }
     window.addEventListener(UI_EVENTS.ownedAgentRenamed, handleOwnedAgentRenamed)
     const unsubscribes = [
-      // Each of these reads its surfaces whole, so a skipped stretch of revisions (resync) is the same read.
-      subscribeAccountRevision('friend_requests_changed', handleRequestChange, handleRequestChange),
-      subscribeAccountRevision('group_invitations_changed', () => refreshStrictly(contactRequests), () => refreshStrictly(contactRequests)),
-      subscribeAccountRevision('friendship_changed', refreshFriendshipSurfaces, refreshFriendshipSurfaces),
-      subscribeAccountRevision('agent_changed', refreshAgentSurfaces, refreshAgentSurfaces),
+      subscribeAccountRevision(['friend_requests_changed', 'group_invitations_changed', 'friendship_changed', 'agent_changed'], handleChanges, resync),
     ]
 
     return () => {
@@ -136,16 +156,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
       for (const unsubscribe of unsubscribes) unsubscribe()
     }
   }, [userId, subscribeAccountRevision])
-
-  // The identities this domain names, all kept by the lifecycle prune: contacts, both ends of every friend request and the
-  // join requesters (their replicas write these identities; ❌ only the contacts — the prune then dropped request senders).
-  useIdentityLifecycle(userId, getImRepository, () => Promise.all([refreshStrictly(contactRelations), refreshChats({ preserveMissingActive: false, throwOnError: true })]),
-    () => {
-      const relations = contactRelations.peek()
-      const requests = contactRequests.peek()
-      if (relations.state !== 'value' || requests.state !== 'value') return null
-      return [...relations.value.map((relation) => relation.id), ...[...requests.value.received, ...requests.value.sent].flatMap((request) => [request.sender_id, request.receiver_id]), ...joinRequestIdentityIds(managedJoinRequests)]
-    })
 
   // ── Actions ────────────────────────────────────────────────────────────────
   const sendRequest = useCallback(
@@ -193,11 +203,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const renameGroup = useCallback(async (groupId: string, name: string) => {
     const entry = contactGroups.at()
     await contactsService.renameContactGroup(groupId, name)
-    entry.set((current) => current?.map((group) => (
-      group.id === groupId
-        ? { ...group, name: name.trim(), updated_at: new Date().toISOString() }
-        : group
-    )))
+    entry.set((current) => current?.map((group) => (group.id === groupId ? { ...group, name: name.trim() } : group)))
   }, [])
 
   const deleteGroup = useCallback(async (groupId: string) => {
@@ -307,7 +313,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const value = useMemo(() => {
     recordContactsRender()
     const requireIdentity = (id: string) => { const identity = identitiesById[id]; if (!identity) throw new Error(`Missing committed identity ${id}`); return identity }
-    const project = (rows: ContactRelation[]) => rows.map((relation) => projectContact(requireIdentity(relation.id), relation))
+    const project = (rows: ContactRelation[]) => rows.map((relation) => projectContact(requireIdentity(relation.id), profilesById[relation.id], relation))
     const withPeers = (rows: FriendRequest[]) => rows.map((request) => ({ ...request, sender: identitiesById[request.sender_id], receiver: identitiesById[request.receiver_id] }))
     return {
       contacts: project(contacts),
@@ -345,7 +351,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       removeContact,
     }
   }, [
-    contacts, identitiesById, sharedGroupAgents, groups, groupChats, receivedRequests, sentRequests,
+    contacts, identitiesById, profilesById, sharedGroupAgents, groups, groupChats, receivedRequests, sentRequests,
     groupInvitations, managedJoinRequests, groupJoinRequestsError, requestsStatus, requestsError, loadingContacts,
     loadingGroups, contactsStatus, groupChatsStatus, sendRequest, acceptRequest,
     rejectRequest, loadContacts, loadGroups, refreshAllRequests, loadGroupJoinRequests, createGroup, renameGroup,

@@ -14,7 +14,7 @@ import '@/styles/tokens.css';
 import '@renderer/lib/stores/app-state';
 
 const fixture = vi.hoisted(() => ({
-  assistant: { id: 'assistant-layer', display_name: 'Layer assistant', avatar: null, type: 'agent' as const, owner_user_id: 'owner-layer', agent_type: 'claude-code' as const },
+  assistant: { id: 'assistant-layer', display_name: 'Layer assistant', avatar: null, type: 'agent' as const, owner_user_id: 'owner-layer' },
 }));
 // Only external identity/presence/device reads are fixtures. Both dialogs, their
 // portals, styles and the look/model panes are the actual product components.

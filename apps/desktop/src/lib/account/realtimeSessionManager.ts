@@ -29,23 +29,34 @@ export function onRealtimeAuthPushed(listener: RealtimeAuthPushedListener): () =
   return () => authPushedListeners.delete(listener)
 }
 
-/**
- * @@@realtime-resume — back to the foreground, visible again, or online: a socket that is down reconnects now instead of at
- * its next backoff tick (up to 10 s after a long outage), with its backoff starting over. The step is the socket's own
- * reconnect (teardown, then connect; it stays down while the page is hidden), and the open socket rejoins its errored
- * channels, whose resubscribe re-reads the list lines (the list's messages come on those channels, not on the journal).
- * No channels means nothing is subscribed (signed out): nothing to reconnect. An expired token waits for its refresh
- * (@@@realtime-fresh-token).
- */
-export function reconnectRealtimeNow(): void {
-  const realtime = dataClient.realtime
-  if (realtime.getChannels().length === 0 || realtime.isConnected() || realtime.isConnecting() || pushedTokenExpired()) return
-  restartSocket()
+type PhoenixSocket = { connect: (params?: unknown) => void; teardown: (callback?: () => void) => void }
+const phoenixSocket = (): PhoenixSocket => (dataClient.realtime as unknown as { socketAdapter: { socket: PhoenixSocket } }).socketAdapter.socket
+let opening = false
+
+/** Teardown, then connect, with the reconnect backoff starting over. The connection owner's probe; a token push replacing
+ * a socket that joined with an expired token. Its connect is the owner's own: the gate lets it through. */
+export function restartRealtimeSocket(): void {
+  dataClient.realtime.reconnectTimer.reset()
+  phoenixSocket().teardown(() => {
+    opening = true
+    try { dataClient.realtime.connect() } finally { opening = false }
+  })
 }
 
-function restartSocket(): void {
-  dataClient.realtime.reconnectTimer.reset()
-  dataClient.realtime.reconnectTimer.callback()
+/**
+ * @@@socket-gate — the owner is the only one who opens the socket. Phoenix also connects on its own (the page becoming
+ * visible, `pageshow`, a subscribe on a closed socket), past the owner's clock and past an expired token. Every connect
+ * reaches the socket's own `connect`, so that is gated: the owner's own open (restartRealtimeSocket) goes; any other goes
+ * only when `free()` says nothing holds the socket (connectionSignals: the OS online, the token fresh, the clock not
+ * waiting). A page becoming visible is the owner's return (noteReturn), so nothing is lost.
+ */
+export function gateRealtimeConnect(free: () => boolean, held: () => void): void {
+  const socket = phoenixSocket()
+  const connect = socket.connect.bind(socket)
+  socket.connect = (params?: unknown) => {
+    if (opening || free()) connect(params)
+    else held()
+  }
 }
 
 /**
@@ -54,8 +65,19 @@ function restartSocket(): void {
  * 5.5 s, the socket given up only at the second unanswered heartbeat, 55.5 s). So the socket is not reopened on an
  * expired token; the refreshed token's push opens a new one, replacing any socket that joined with the expired token.
  */
-function pushedTokenExpired(): boolean {
+export function realtimeTokenExpired(): boolean {
   return !!pushed?.expiresAt && pushed.expiresAt * 1000 <= Date.now()
+}
+
+const tokenWanted = new Set<() => void>()
+/** The socket waits on an expired token: the session's owner is asked for a fresh one, whose push opens the socket. */
+export function wantFreshRealtimeToken(): void {
+  tokenWanted.forEach((listener) => listener())
+}
+/** Called each time the socket asks for a fresh token (`wantFreshRealtimeToken`). */
+export function onRealtimeTokenWanted(listener: () => void): () => void {
+  tokenWanted.add(listener)
+  return () => { tokenWanted.delete(listener) }
 }
 
 export async function ensureRealtimeAuth(): Promise<void> {
@@ -88,14 +110,14 @@ function pushRealtimeAuth(session: Session | null): Promise<void> {
     .catch(() => undefined)
     .then(async () => {
       if (pushed?.token === token) return
-      const replaceSocket = token !== null && pushedTokenExpired() && dataClient.realtime.getChannels().length > 0
+      const replaceSocket = token !== null && realtimeTokenExpired() && dataClient.realtime.getChannels().length > 0
       if (token) {
         await dataClient.realtime.setAuth(token)
       } else {
         await dataClient.realtime.setAuth()
       }
       pushed = { token, expiresAt: session?.expires_at ?? null }
-      if (replaceSocket) restartSocket()
+      if (replaceSocket) restartRealtimeSocket()
       authPushedListeners.forEach((listener) => listener())
     })
   return authQueue

@@ -1,5 +1,5 @@
 import type { AgentDisplayStatus, GroupAgentItem, GroupCollabSnapshot, GroupMemberItem, GroupMemberRole } from '@gugu/core/shared/types/chat'
-import type { DisplayIdentity } from '../lib/displayIdentity'
+import type { Identity } from '../lib/displayIdentity'
 import type { MemberProfileCardModel } from './MemberProfileCard'
 import type { Popover } from './ui/Popover'
 import { messageReferencedUserIds } from '../lib/messages/messageReferencedUserIds'
@@ -15,21 +15,21 @@ export type MemberProfileHandle = ReturnType<typeof Popover.createHandle<ActiveM
 export type MemberProfileOpener = { handle: MemberProfileHandle }
 
 export function agentOwnerDisplayName(
-  identity: DisplayIdentity,
-  identities: Readonly<Record<string, DisplayIdentity>>,
+  identity: Identity,
+  identities: Readonly<Record<string, Identity>>,
 ): string | null {
   if (identity.type !== 'agent' || !identity.owner_user_id) return null
   return identities[identity.owner_user_id]?.display_name ?? null
 }
 
-export function toIdentityProfile(identity: DisplayIdentity, role: GroupMemberRole = 'member', scope: 'direct' | 'group' = 'direct', agent?: GroupAgentItem, status?: AgentDisplayStatus, ownerDisplayName?: string | null): MemberProfileCardModel {
+// The bio is a profile-cell field: the card that shows it reads it there (MemberProfilePopover, @@@profile-cell).
+export function toIdentityProfile(identity: Identity, role: GroupMemberRole = 'member', scope: 'direct' | 'group' = 'direct', agent?: GroupAgentItem, status?: AgentDisplayStatus, ownerDisplayName?: string | null): MemberProfileCardModel {
   return {
     id: identity.id,
     guguNumber: identity.gugu_number,
     displayName: identity.display_name,
     removedAt: identity.removed_at,
     avatar: identity.avatar,
-    bio: identity.bio,
     email: null,
     type: identity.type,
     ownerUserId: identity.type === 'agent' ? identity.owner_user_id : undefined,
@@ -42,9 +42,9 @@ export function toIdentityProfile(identity: DisplayIdentity, role: GroupMemberRo
   }
 }
 
-export function toHumanProfile(member: GroupMemberItem, identity: DisplayIdentity): MemberProfileCardModel { return toIdentityProfile(identity, member.role, 'group') }
+export function toHumanProfile(member: GroupMemberItem, identity: Identity): MemberProfileCardModel { return toIdentityProfile(identity, member.role, 'group') }
 
-export function toAgentProfile(agent: GroupAgentItem, identity: DisplayIdentity, status?: AgentDisplayStatus, ownerDisplayName?: string | null): MemberProfileCardModel { return toIdentityProfile(identity, agent.role, 'group', agent, status, ownerDisplayName) }
+export function toAgentProfile(agent: GroupAgentItem, identity: Identity, status?: AgentDisplayStatus, ownerDisplayName?: string | null): MemberProfileCardModel { return toIdentityProfile(identity, agent.role, 'group', agent, status, ownerDisplayName) }
 
 /**
  * 名册成员的资料 + 消息引用到(发过言、被回复、被 @)但已不在名册的人(退群 / 被移出)的资料(#2383)。后者的身份由消息窗口写入时提交
@@ -53,7 +53,7 @@ export function toAgentProfile(agent: GroupAgentItem, identity: DisplayIdentity,
  */
 export function buildMemberProfileMap(
   snapshot: GroupCollabSnapshot | null,
-  identities: Readonly<Record<string, DisplayIdentity>>,
+  identities: Readonly<Record<string, Identity>>,
   agentStatuses: Record<string, AgentDisplayStatus> = {},
   messages: Parameters<typeof messageReferencedUserIds>[0] = [],
 ): Record<string, MemberProfileCardModel> {

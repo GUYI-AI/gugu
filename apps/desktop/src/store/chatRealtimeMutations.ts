@@ -26,14 +26,10 @@ export function patchChatRows(
   chats: ChatItem[],
   chatId: string,
   partial: Partial<ChatItem>,
-  expectedReadStateVersion?: number,
+  when?: (chat: ChatItem) => boolean,
 ): ChatItem[] {
   // A patch often writes what the row already says: that must not count as a new list for everyone subscribed to it.
-  return shareRows(chats, chats.map((chat) => {
-    if (chat.id !== chatId) return chat
-    if (expectedReadStateVersion !== undefined && (chat.read_state_version ?? 0) !== expectedReadStateVersion) return chat
-    return { ...chat, ...partial }
-  }))
+  return shareRows(chats, chats.map((chat) => chat.id !== chatId || (when && !when(chat)) ? chat : { ...chat, ...partial }))
 }
 
 /** A DM on screen is read whole (readsWholeChat); groups and topics only up to what is visible at the tail. */
@@ -141,22 +137,22 @@ function markChatReadUpTo(chatId: string, seq: number): void {
 }
 
 // @@@1888 — 一个话题的整窗落地(openThread 用):整窗替换但**保留乐观行**(seq<0 的在途发送,否则会吞掉发送失败态/重试
-// affordance);竞态守卫:仅当仍停留在同会话同话题;水位经 #1904 chokepoint ToLatest 推进。
+// affordance);竞态守卫:仅当仍停留在同会话同话题。它不碰列表行:话题的读位在话题流自己那里。
 export function applyThreadSnapshot(input: {
   chatId: string
   rootId: string
   msgs: MessageItem[]
-  chats: ChatItem[]
   activeChatId: () => string | null
   activeThreadRootId: () => string | null
   setThreadMessages: Dispatch<SetStateAction<MessageItem[]>>
-  patchChat: (chatId: string, partial: Partial<ChatItem>) => void
+  landed?: () => void
 }): void {
   if (input.activeChatId() !== input.chatId || input.activeThreadRootId() !== input.rootId) return
   input.setThreadMessages((prev) => {
     const optimistic = prev.filter((m) => m.seq < 0 && !input.msgs.some((s) => s.id === m.id))
     return optimistic.length ? [...input.msgs, ...optimistic] : input.msgs
   })
+  input.landed?.()
   // Thread reads use the stream-scoped owner. The legacy chat-level watermark must not
   // clear a mainline badge just because a thread has a higher global chat seq.
 }

@@ -1,6 +1,6 @@
-import type { Device } from '@gugu/core/shared/types/chat'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { getAgentTypeLabel, isAgentType, isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
+import type { AgentType, Device } from '@gugu/core/shared/types/chat'
+import { hasProfile, type ContactUser } from '@gugu/core/shared/types/contacts'
+import { getAgentTypeLabel, isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@gugu/core/shared/sessionProject'
 import { deviceSessionsOf, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { ContactSearchField } from '../../lib/contactSearch'
@@ -36,7 +36,8 @@ interface PickerModel {
   lastAt: ReadonlyMap<string, number>
   /** 一行出现在哪些来源里(搜索时给左栏计数、按来源收窄)。 */
   sourcesOf: (id: string) => string[]
-  searchFields: (contact: ContactUser) => [ContactSearchField, string | null][]
+  /** `agentTypeOf`: an agent's engine as presence has it (@@@agent-engine); null = not read: no engine to match. */
+  searchFields: (contact: ContactUser, agentTypeOf: (agentId: string) => AgentType | null) => [ContactSearchField, string | null][]
 }
 
 type AgentSession = { title: string; project: string | null; lastAt: number }
@@ -90,8 +91,8 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
       if (withPeople) people.push({ contact, lastAt: chatAt, session: null, project: null })
       continue
     }
-    // @@@1761 云 agent 不进群;别人的 agent 只有公开的能邀请(通讯录本来只给自己的)。
-    if (isCloudAgentMarked(contact) || contact.id === retiredAssistantId || !(contact.owner_user_id === currentUserId || contact.agent_public === true)) continue
+    // @@@1761 云 agent 不进群;别人的 agent 只有公开的能邀请(通讯录本来只给自己的)。资料还没读到 = 两样都不知道,先不列。
+    if (!hasProfile(contact) || isCloudAgentMarked(contact) || contact.id === retiredAssistantId || !(contact.owner_user_id === currentUserId || contact.agent_public === true)) continue
     const session = sessions.get(contact.id)
     agents.push({
       contact,
@@ -101,7 +102,7 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
     })
   }
   const entryOf = new Map([...people, ...agents].map((entry) => [entry.contact.id, entry]))
-  const sections = partitionContactsByDevice(agents.map((entry) => entry.contact), [], devices, currentUserId).sections.filter((section) => section.agents.length > 0)
+  const sections = partitionContactsByDevice(agents.map((entry) => entry.contact), [], {}, devices, currentUserId).sections.filter((section) => section.agents.length > 0)
   const sectionOf = new Map(sections.flatMap((section) => section.agents.map((agent) => [agent.id, section] as const)))
   const isRecent = (entry: PickerEntry) => entry.lastAt > now - RECENT_WINDOW_MS
   const sources: PickerSource[] = [
@@ -121,7 +122,7 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
       const section = sectionOf.get(id)
       return entry.contact.type === 'agent' ? (section ? [...keys, section.key] : keys) : [...keys, 'people']
     },
-    searchFields: (contact) => {
+    searchFields: (contact, agentTypeOf) => {
       const entry = entryOf.get(contact.id)
       if (!entry || contact.type !== 'agent') return []
       const section = sectionOf.get(contact.id)
@@ -129,7 +130,7 @@ export function pickerModel({ contacts, currentUserId, retiredAssistantId = null
         ['task', entry.session],
         ['project', entry.project],
         ['device', section?.displayLabel ?? null],
-        ['type', isAgentType(contact.agent_type) ? getAgentTypeLabel(contact.agent_type) : null],
+        ['type', ((type) => (type ? getAgentTypeLabel(type) : null))(agentTypeOf(contact.id))],
       ]
     },
   }

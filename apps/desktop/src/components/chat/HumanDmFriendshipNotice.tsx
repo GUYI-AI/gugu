@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import type { DisplayIdentity } from '@/lib/displayIdentity'
+import type { Identity } from '@/lib/displayIdentity'
 import { messageForUser } from '@/lib/userFacingError'
 import { useContactsStore } from '@/store/contactsContext'
 import { useToast } from '../toastContext'
@@ -12,7 +12,7 @@ type Props = {
   chatId: string
   kind: ChatItem['kind'] | undefined
   currentUserId: string | null
-  peer: DisplayIdentity | undefined
+  peer: Identity | undefined
 }
 
 /** Desktop and phone share this stream footer; an unread/failed contacts snapshot proves nothing. */

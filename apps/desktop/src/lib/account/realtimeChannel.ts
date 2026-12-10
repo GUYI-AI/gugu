@@ -1,5 +1,7 @@
 import { dataClient } from '../supabase'
 import { ensureRealtimeAuth, onRealtimeAuthPushed } from '../realtimeSessionManager'
+import { admitJoin, forgetChannel, noteChannel, noteJoining, onSocketOpen } from '../connection/connectionOwner'
+import { createReadClock } from '../connection/readClock'
 
 export type ManagedRealtimeChannel = ReturnType<typeof dataClient.channel>
 type ManagedRealtimeChannelFactory = () => ManagedRealtimeChannel
@@ -13,25 +15,10 @@ type RealtimeChannelStatus =
   | 'error'
   | 'closed'
 
-type RealtimeChannelRegistryEntry = {
-  id: string
-  label: string
-  status: RealtimeChannelStatus
-  lastError: string | null
-  createdAt: number
-  updatedAt: number
-  receivedBroadcastCount: number
-  lastBroadcastEvent: string | null
-  lastBroadcastPayloadJson: string | null
-  broadcastEventCounts: Record<string, number>
-  lastBroadcastPayloadJsonByEvent: Record<string, string>
-}
-
 type SubscribeAuthenticatedRealtimeChannelOptions = {
   shouldSubscribe?: () => boolean
   onSubscribed?: () => void
   onStatus?: (status: string, error?: Error) => void
-  reconnectWhenIdle?: boolean
 }
 
 export type PrivateTopicHandle = {
@@ -44,20 +31,16 @@ type PrivateUserEventBusOptions = {
   onSubscribed?: () => void
 }
 
-type InternalRealtimeChannelRegistryEntry = RealtimeChannelRegistryEntry & {
+type InternalRealtimeChannelRegistryEntry = {
+  id: string
+  label: string
+  status: RealtimeChannelStatus
+  lastError: string | null
   channel: ManagedRealtimeChannel
   createChannel: ManagedRealtimeChannelFactory
-  reconnectAttempt: number
-  reconnectTimer: ReturnType<typeof setTimeout> | null
-  subscribeWatchdogTimer: ReturnType<typeof setTimeout> | null
   shouldSubscribe: () => boolean
   onSubscribed: () => void
   onStatus: (status: string, error?: Error) => void
-  reconnectWhenIdle: boolean
-  debugEmitStatus: ((status: string, error?: Error) => void) | null
-  // @@@stale-subscription-watchdog (#840) - last time this channel received a broadcast event.
-  // The stale watchdog checks this; if too old while subscribed → force reconnect.
-  lastEventAt: number
 }
 
 /** One private Realtime topic (`gugu:user:<id>:events`, `user:<id>`, `chat:<id>`, `chat:<id>:head`): one physical
@@ -76,70 +59,29 @@ const privateTopicBuses = new Map<string, PrivateTopicBus>()
 let nextChannelId = 1
 let nextPrivateUserEventBusListenerId = 1
 
-const RECONNECT_DELAYS_MS = [1000, 2000, 5000, 10000, 30000]
-// @@@socket-owns-offline - while the socket is down, Phoenix keeps each channel and rejoins it once the socket reopens,
-// and anything pushed meanwhile waits in the socket's send buffer. A replacement channel made then only adds a leave and
-// a join to that buffer per attempt: 160 channels offline for minutes flushed thousands of them on return, and replies
-// to the real joins queued behind them. So a channel is replaced only over an open socket; until then its retry waits.
+// @@@one-channel-clock - a channel is on one clock at a time (SPEC §2.2/§2.3). Errored or timed out: Phoenix's, which
+// rejoins it on its own rejoin timer (1/2/5/10 s) and whenever the socket reopens, with its own 10 s join timeout. While
+// the socket is down, Phoenix keeps each channel and anything pushed waits in the socket's buffer, so this registry never
+// replaces a channel then. Closed by the server (CLOSED): Phoenix has dropped it, so it is replaced here, on the same steps
+// and only while the socket is open; a server that closes instead of answering the join is asked every 10 s, not in a loop. Whether
+// it may still be read is the server's answer to that join: a refused one is an errored channel, Phoenix's again. A channel
+// whose token never reached the socket (auth_error) is replaced when the credential is pushed. The socket opening replaces
+// both now.
 const socketOpen = (): boolean => dataClient.realtime.isConnected()
-const SUBSCRIBE_WATCHDOG_MS = 5000
-// @@@stale-subscription-watchdog (#840) - if a subscribed channel hasn't received any broadcast
-// event for this long, the backend (e.g. a stalled Logflare consumer) may have silently dropped
-// delivery while keeping the WebSocket alive. Force a reconnect to re-establish event flow +
-// the caller's onSubscribed callback fires → they re-fetch their snapshot.
-const STALE_SUBSCRIPTION_MS = 2 * 60 * 1000 // 2 min — generous; presence/chat channels get regular events
-const STALE_CHECK_INTERVAL_MS = 30 * 1000 // check every 30s
-// @@@dev-realtime-payload-debug - Payload snapshots prove recovery in YATU but must not ship in production memory.
-const SHOULD_RECORD_REALTIME_BROADCAST_DEBUG = import.meta.env.DEV
 
-onRealtimeAuthPushed(() => {
-  for (const [id, entry] of registry.entries()) {
-    if (entry.status === 'error' || entry.status === 'auth_error') {
-      retryNow(id)
-    }
-  }
-})
-
-// 网络回来:断网时 socket 自己发现不了(频道照样报 subscribed),要等一拍 25 s 的心跳没回音才断开重连 —— 手机断网 35 s
-// 再恢复实测:频道要 12–16 s 才报错重订。网络回来就问 socket 一句:断网时发出的那拍心跳还没回音 = 线已死,Phoenix 当场
-// 拆掉重连(sendHeartbeat 遇到未回的心跳就判超时);没有未回的就只是多发一拍心跳,活着的线不受影响。由事件驱动,❌ 定时器。
-// 还没订上的频道交给 retryNow:socket 已经通了才换新频道;还没通就等 socket 重连,Phoenix 会自己重订(@@@socket-owns-offline)。
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    void dataClient.realtime.sendHeartbeat()
-    for (const [id, entry] of registry.entries()) {
-      if (entry.status !== 'subscribed') retryNow(id)
-    }
-  })
+const closedByServer = (entry: InternalRealtimeChannelRegistryEntry | undefined): boolean =>
+  entry?.status === 'error' && entry.lastError === 'CLOSED'
+const closedClock = createReadClock<string>((id) => { if (closedByServer(registry.get(id))) retryNow(id) }, socketOpen, [1_000, 2_000, 5_000, 10_000])
+const replaceUnauthed = () => {
+  for (const [id, entry] of registry.entries()) if (entry.status === 'auth_error') retryNow(id)
 }
+onRealtimeAuthPushed(replaceUnauthed)
+onSocketOpen(() => { replaceUnauthed(); closedClock.back() })
 
-// @@@stale-subscription-watchdog (#840) - scan all subscribed channels once. If a channel hasn't
-// received any broadcast event for STALE_SUBSCRIPTION_MS, the backend (e.g. a stalled Logflare
-// consumer) may have silently dropped event delivery while keeping the WebSocket alive. Force a
-// reconnect to re-establish event flow + trigger onSubscribed (callers re-fetch their snapshot),
-// preventing permanent stale 启动中/离线. `now` is injectable so tests drive it deterministically.
-// Correct stall detection depends on lastEventAt being bumped on EVERY real event (see
-// markRealtimeChannelEvent + the layer-owned wildcard listener) — otherwise every channel would
-// look stale after STALE_SUBSCRIPTION_MS and churn-reconnect even while healthy.
-export function runStaleSubscriptionCheck(now: number = Date.now()): void {
-  for (const [id, entry] of registry.entries()) {
-    if (entry.status !== 'subscribed') continue
-    if (!entry.reconnectWhenIdle) continue
-    if (!entry.shouldSubscribe()) continue
-    if (entry.reconnectTimer) continue // already reconnecting
-    const staleFor = now - entry.lastEventAt
-    if (staleFor >= STALE_SUBSCRIPTION_MS) {
-      console.warn(
-        `[Realtime] ${entry.label} stale subscription (no events for ${Math.round(staleFor / 1000)}s), forcing reconnect`
-      )
-      setRegistryStatus(id, 'error', 'STALE_SUBSCRIPTION')
-      scheduleReconnect(id)
-    }
-  }
+/** A channel the server closed waits for an open socket to be replaced; the library no longer counts it as a channel. */
+export function closedChannelWaits(): boolean {
+  return [...registry.values()].some(closedByServer)
 }
-
-// Runs while any channel is registered: started by the first registration, stopped when the last one is removed.
-let staleWatchdogTimer: ReturnType<typeof setInterval> | undefined
 
 export function subscribePrivateUserEventBus(
   userId: string,
@@ -202,7 +144,6 @@ function getOrCreatePrivateTopicBus(topic: string): PrivateTopicBus {
     topic,
     {
       shouldSubscribe: () => privateTopicBuses.get(topic) === bus,
-      reconnectWhenIdle: false,
       onStatus: (status) => {
         const current = privateTopicBuses.get(topic)
         if (current !== bus) return
@@ -231,9 +172,6 @@ function createPrivateTopicPhysicalChannel(bus: PrivateTopicBus): ManagedRealtim
     const eventName = payload.event
     // Listeners receive the event's inner payload, matching the old per-event channel callbacks.
     const eventPayload = Object.prototype.hasOwnProperty.call(payload, 'payload') ? payload.payload : payload
-    if (SHOULD_RECORD_REALTIME_BROADCAST_DEBUG) {
-      recordRealtimeChannelBroadcast(channel, eventName, eventPayload)
-    }
     privateTopicBuses.get(topic)?.listeners.get(eventName)?.forEach((listener) => listener(eventPayload))
   })
   return channel
@@ -265,7 +203,6 @@ export function subscribeAuthenticatedRealtimeChannel(
     entry.shouldSubscribe = shouldSubscribe
     entry.onSubscribed = onSubscribed
     entry.onStatus = onStatus
-    entry.reconnectWhenIdle = options.reconnectWhenIdle ?? true
   }
   subscribeRegistryEntry(id, 'authenticating')
   return channel
@@ -274,67 +211,70 @@ export function subscribeAuthenticatedRealtimeChannel(
 function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus): void {
   const entry = registry.get(id)
   if (!entry) return
-  clearSubscribeWatchdog(id)
   setRegistryStatus(id, pendingStatus, entry.lastError)
   void ensureRealtimeAuth()
     .then(() => {
       const current = registry.get(id)
       if (!current || !current.shouldSubscribe() || current.status === 'closed') return
       setRegistryStatus(id, 'subscribing')
+      noteJoining(current.label)
       const channel = current.channel
-      startSubscribeWatchdog(id, channel)
       const handleSubscribeStatus = (status: string, error?: Error) => {
         const active = registry.get(id)
-        if (!active || active.channel !== channel) return
-        clearSubscribeWatchdog(id)
+        // The library has let go of a channel the server closed: what its unanswered join says later (a timeout) is nothing.
+        if (!active || active.channel !== channel || closedByServer(active)) return
         active.onStatus(status, error)
         if (status === 'SUBSCRIBED' || String(status).endsWith('.SUBSCRIBED')) {
-          clearReconnectTimer(id)
-          const subscribed = registry.get(id)
-          if (subscribed) {
-            subscribed.reconnectAttempt = 0
-            // @@@stale-subscription-watchdog (#840) - reset lastEventAt on (re)subscribe so the
-            // stale watchdog gives the fresh subscription a full grace period.
-            subscribed.lastEventAt = Date.now()
-          }
           setRegistryStatus(id, 'subscribed')
-          subscribed?.onSubscribed()
+          closedClock.answered(id)
+          noteChannel(current.label, 'stood')
+          registry.get(id)?.onSubscribed()
           return
-        }
-        if (error) {
-          setRegistryStatus(id, 'error', errorMessage(error))
-          console.error(`[Realtime] ${current.label} subscribe error`, error)
         }
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           const latestStatus = registry.get(id)?.status
           if (status === 'CLOSED' && (latestStatus === 'reconnecting' || latestStatus === 'closed')) return
+          // A join answered with an error over an open socket is the server refusing it; an error without that is the
+          // socket going away. Either way Phoenix rejoins it; one the server closed is ours to replace (@@@one-channel-clock).
+          const refused = status === 'CHANNEL_ERROR' && !!error && socketOpen()
           setRegistryStatus(id, 'error', status)
-          console.error(`[Realtime] ${current.label} subscribe status: ${status}`)
-          scheduleReconnect(id)
+          // Let go before it is said to have fallen: no join of it is awaited until its replacement's.
+          if (status === 'CLOSED') { forgetChannel(current.label); closedClock.failed(id) }
+          noteChannel(current.label, refused ? 'refused' : status === 'TIMED_OUT' ? 'timed-out' : 'fell')
+          console.error(`[Realtime] ${current.label} subscribe status: ${status}`, error ?? '')
         }
       }
-      const subscribing = registry.get(id)
-      if (subscribing) subscribing.debugEmitStatus = handleSubscribeStatus
-      // @@@stale-subscription-watchdog (#840): count every broadcast, in all builds, to avoid
-      // reconnecting healthy channels. Supabase also dispatches to callers' event listeners.
-      channel.on('broadcast', { event: '*' }, () => markRealtimeChannelEvent(channel))
+      gateJoins(channel, current.label)
       channel.subscribe(handleSubscribeStatus)
     })
     .catch((error: unknown) => {
       setRegistryStatus(id, 'auth_error', errorMessage(error))
+      forgetChannel(entry.label) // no join was sent; the token push replaces it
       console.error(`[Realtime] ${entry.label} auth error`, error)
-      scheduleReconnect(id)
     })
 }
 
 /** 交回的 promise 在这条退完(或退失败)时落定 —— 同名 topic 要等它退完再订(realtime-js 在那之前会把正在退的交回来)。 */
+/**
+ * @@@join-gate — every join of this channel goes through the owner's gate (`admitJoin`). Phoenix sends a join only from
+ * `Channel.rejoin()`, which three places call: `join()` (our subscribe), the socket's open for an errored channel, and the
+ * channel's rejoin timer after an error or a timeout (@supabase/phoenix 0.4.0 assets/js/phoenix/channel.js:46-53, 96-103,
+ * 292-297). This reaches past realtime-js (`channelAdapter.channel`); tests/unit/desktop/lib/joinGate.test.ts counts the
+ * joins at the socket, so a library that sends one another way fails it instead of passing the gate by.
+ */
+function gateJoins(channel: ManagedRealtimeChannel, topic: string): void {
+  const phoenix = (channel as unknown as { channelAdapter: { channel: { rejoin: (timeout?: number) => void } } }).channelAdapter.channel
+  const rejoin = phoenix.rejoin.bind(phoenix)
+  phoenix.rejoin = (timeout) => admitJoin(topic, () => rejoin(timeout))
+}
+
 export function unsubscribeAuthenticatedRealtimeChannel(channel: ManagedRealtimeChannel): Promise<void> {
   const id = channelIds.get(channel as object)
   if (id) {
-    clearReconnectTimer(id)
-    clearSubscribeWatchdog(id)
     setRegistryStatus(id, 'closed')
+    closedClock.forget(id)
     const entry = registry.get(id)
+    if (entry) forgetChannel(entry.label)
     const channelToRemove = entry?.channel ?? channel
     try {
       // @@@owner-handle-cleanup - owners may hold the original channel while recovery has swapped in a fresh physical channel; cleanup must remove the registry's current channel.
@@ -343,10 +283,6 @@ export function unsubscribeAuthenticatedRealtimeChannel(channel: ManagedRealtime
         .then((status) => {
           if (status === 'ok') {
             registry.delete(id)
-            if (registry.size === 0) {
-              clearInterval(staleWatchdogTimer)
-              staleWatchdogTimer = undefined
-            }
             return
           }
           markRemoveChannelFailure(id, entry?.label ?? id, status)
@@ -367,64 +303,11 @@ function markRemoveChannelFailure(id: string, label: string, error: unknown): vo
   setRegistryStatus(id, 'error', errorMessage(error))
 }
 
-export function listRealtimeChannelRegistry(): RealtimeChannelRegistryEntry[] {
-  return Array.from(registry.values()).map(publicRealtimeChannelEntry)
-}
-
-function publicRealtimeChannelEntry(entry: InternalRealtimeChannelRegistryEntry): RealtimeChannelRegistryEntry {
-  return {
-    id: entry.id,
-    label: entry.label,
-    status: entry.status,
-    lastError: entry.lastError,
-    createdAt: entry.createdAt,
-    updatedAt: entry.updatedAt,
-    receivedBroadcastCount: entry.receivedBroadcastCount,
-    lastBroadcastEvent: entry.lastBroadcastEvent,
-    lastBroadcastPayloadJson: entry.lastBroadcastPayloadJson,
-    broadcastEventCounts: { ...entry.broadcastEventCounts },
-    lastBroadcastPayloadJsonByEvent: { ...entry.lastBroadcastPayloadJsonByEvent },
-  }
-}
-
 export function _resetRealtimeChannelRegistryForTesting(): void {
-  for (const entry of registry.values()) {
-    if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer)
-    if (entry.subscribeWatchdogTimer) clearTimeout(entry.subscribeWatchdogTimer)
-  }
   registry.clear()
   privateTopicBuses.clear()
   nextChannelId = 1
   nextPrivateUserEventBusListenerId = 1
-  clearInterval(staleWatchdogTimer)
-  staleWatchdogTimer = undefined
-}
-
-/**
- * @@@stale-subscription-watchdog (#840) - dev-only hook for YATU. Forces a subscribed channel's
- * lastEventAt to now - STALE_SUBSCRIPTION_MS - 1, so the next watchdog tick (≤30s) detects it
- * as stale and triggers reconnect. This lets Elisa/guye verify the stale watchdog without
- * actually stopping backend event delivery (which would be hard to control in a test).
- *
- * Usage (browser console or YATU script):
- *   __guguSimulateStaleSubscription('gugu:user:...:events')
- *
- * Returns true if the channel was found and staled, false if not found or not subscribed.
- */
-export function _simulateStaleSubscriptionForTesting(labelOrId: string): boolean {
-  const entry = registry.get(labelOrId)
-    ?? Array.from(registry.values()).find((e) => e.label === labelOrId)
-  if (!entry || entry.status !== 'subscribed') return false
-  entry.lastEventAt = Date.now() - STALE_SUBSCRIPTION_MS - 1
-  console.warn(`[Realtime] DEV: simulated stale subscription for ${entry.label}`)
-  return true
-}
-
-// @@@stale-subscription-watchdog (#840) - runtime-guarded window exposure so CDP/YATU scripts can call
-// _simulateStaleSubscriptionForTesting from page.evaluate. Uses a runtime check (not import.meta.env.DEV,
-// which is stripped by Vite in production builds) so the hook works in packaged apps when explicitly enabled.
-if (import.meta.env.DEV || localStorage.getItem('__gugu_test_hooks') === '1') {
-  (globalThis as Record<string, unknown>).__guguSimulateStaleSubscription = _simulateStaleSubscriptionForTesting
 }
 
 function ensureRegistryEntry(
@@ -439,99 +322,19 @@ function ensureRegistryEntry(
   if (existing) return existing
   const id = `rt-${nextChannelId}`
   nextChannelId += 1
-  const now = Date.now()
   channelIds.set(channel as object, id)
-  staleWatchdogTimer ??= setInterval(() => runStaleSubscriptionCheck(), STALE_CHECK_INTERVAL_MS)
   registry.set(id, {
     id,
     label,
     status: 'authenticating',
     lastError: null,
-    createdAt: now,
-    updatedAt: now,
     channel,
     createChannel,
-    reconnectAttempt: 0,
-    reconnectTimer: null,
-    subscribeWatchdogTimer: null,
     shouldSubscribe,
     onSubscribed,
     onStatus,
-    reconnectWhenIdle: true,
-    debugEmitStatus: null,
-    lastEventAt: now,
-    receivedBroadcastCount: 0,
-    lastBroadcastEvent: null,
-    lastBroadcastPayloadJson: null,
-    broadcastEventCounts: {},
-    lastBroadcastPayloadJsonByEvent: {},
   })
   return id
-}
-
-// @@@stale-subscription-watchdog (#840) - bump the channel's lastEventAt on every received broadcast.
-// Cheap (no payload work) so it runs in ALL builds for ALL channels via the layer-owned wildcard
-// listener — this is what makes runStaleSubscriptionCheck a real stall detector rather than a blind
-// every-2min reconnect. Unknown channels (no registry entry) are ignored.
-function markRealtimeChannelEvent(channel: ManagedRealtimeChannel): void {
-  const id = channelIds.get(channel as object)
-  if (!id) return
-  const entry = registry.get(id)
-  if (entry) entry.lastEventAt = Date.now()
-}
-
-function recordRealtimeChannelBroadcast(
-  channel: ManagedRealtimeChannel,
-  eventName: string,
-  payload: unknown,
-): void {
-  const id = channelIds.get(channel as object)
-  if (!id) return
-  const entry = registry.get(id)
-  if (!entry) return
-  // @@@stale-subscription-watchdog (#840) - update lastEventAt on every received broadcast.
-  entry.lastEventAt = Date.now()
-  const payloadJson = stringifyRealtimePayloadForDebug(payload)
-  registry.set(id, {
-    ...entry,
-    receivedBroadcastCount: entry.receivedBroadcastCount + 1,
-    lastBroadcastEvent: eventName,
-    lastBroadcastPayloadJson: payloadJson,
-    broadcastEventCounts: { ...entry.broadcastEventCounts, [eventName]: (entry.broadcastEventCounts[eventName] ?? 0) + 1 },
-    lastBroadcastPayloadJsonByEvent: { ...entry.lastBroadcastPayloadJsonByEvent, [eventName]: payloadJson },
-    updatedAt: Date.now(),
-  })
-}
-
-function stringifyRealtimePayloadForDebug(payload: unknown): string {
-  try {
-    return (JSON.stringify(payload) as string | undefined) ?? 'null'
-  } catch (error) {
-    return `[unserializable:${errorMessage(error)}]`
-  }
-}
-
-export function debugEmitRealtimeChannelStatus(
-  idOrLabel: string,
-  status: string,
-  errorText?: string,
-): RealtimeChannelRegistryEntry {
-  const entry = registry.get(idOrLabel)
-    ?? Array.from(registry.values()).find((candidate) => candidate.label === idOrLabel)
-  if (!entry) throw new Error(`Realtime channel not found: ${idOrLabel}`)
-  if (status === 'auth_error') {
-    // @@@debug-auth-error-injection - Supabase does not emit this subscribe status; real auth failures enter the auth boundary catch.
-    setRegistryStatus(entry.id, 'auth_error', errorText ?? 'auth_error')
-    scheduleReconnect(entry.id)
-    const updated = registry.get(entry.id)
-    if (!updated) throw new Error(`Realtime channel disappeared after debug status: ${entry.label}`)
-    return publicRealtimeChannelEntry(updated)
-  }
-  if (!entry.debugEmitStatus) throw new Error(`Realtime channel has no active subscribe handler: ${entry.label}`)
-  entry.debugEmitStatus(status, errorText ? new Error(errorText) : undefined)
-  const updated = registry.get(entry.id)
-  if (!updated) throw new Error(`Realtime channel disappeared after debug status: ${entry.label}`)
-  return publicRealtimeChannelEntry(updated)
 }
 
 function setRegistryStatus(
@@ -545,62 +348,15 @@ function setRegistryStatus(
     ...entry,
     status,
     lastError,
-    updatedAt: Date.now(),
   })
-}
-
-function scheduleReconnect(id: string): void {
-  const entry = registry.get(id)
-  if (!entry || entry.reconnectTimer || !entry.shouldSubscribe()) return
-  const delay = RECONNECT_DELAYS_MS[Math.min(entry.reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)]
-  entry.reconnectAttempt += 1
-  entry.reconnectTimer = setTimeout(() => {
-    retryNow(id)
-  }, delay)
-}
-
-function clearReconnectTimer(id: string): void {
-  const entry = registry.get(id)
-  if (!entry?.reconnectTimer) return
-  clearTimeout(entry.reconnectTimer)
-  entry.reconnectTimer = null
-}
-
-function startSubscribeWatchdog(id: string, channel: ManagedRealtimeChannel): void {
-  clearSubscribeWatchdog(id)
-  const timer = setTimeout(() => {
-    const current = registry.get(id)
-    if (!current || current.channel !== channel || current.status !== 'subscribing' || !current.shouldSubscribe()) return
-    registry.set(id, { ...current, subscribeWatchdogTimer: null })
-    // A join sent while the socket is down goes out when it reopens (@@@socket-owns-offline).
-    if (!socketOpen()) return
-    setRegistryStatus(id, 'error', 'SUBSCRIBE_TIMEOUT')
-    console.error(`[Realtime] ${current.label} subscribe status: SUBSCRIBE_TIMEOUT`)
-    scheduleReconnect(id)
-  }, SUBSCRIBE_WATCHDOG_MS)
-  const current = registry.get(id)
-  if (!current || current.channel !== channel) {
-    clearTimeout(timer)
-    return
-  }
-  registry.set(id, { ...current, subscribeWatchdogTimer: timer })
-}
-
-function clearSubscribeWatchdog(id: string): void {
-  const entry = registry.get(id)
-  if (!entry?.subscribeWatchdogTimer) return
-  clearTimeout(entry.subscribeWatchdogTimer)
-  entry.subscribeWatchdogTimer = null
 }
 
 function retryNow(id: string): void {
   const current = registry.get(id)
   if (!current) return
-  clearReconnectTimer(id)
-  clearSubscribeWatchdog(id)
   // @@@closed-is-terminal - unsubscribe sets 'closed' synchronously before its async removeChannel
   if (current.status === 'closed' || !current.shouldSubscribe()) return
-  if (!socketOpen()) { scheduleReconnect(id); return } // @@@socket-owns-offline
+  if (!socketOpen()) return // the socket opening replaces it (@@@one-channel-clock)
   setRegistryStatus(id, 'reconnecting', current.lastError)
   void current.channel
     .unsubscribe()
@@ -615,7 +371,6 @@ function retryNow(id: string): void {
       registry.set(id, {
         ...latest,
         channel,
-        debugEmitStatus: null,
       })
       subscribeRegistryEntry(id, 'reconnecting')
     })

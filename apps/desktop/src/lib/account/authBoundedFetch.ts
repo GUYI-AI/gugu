@@ -3,6 +3,8 @@ import { chatSendTimings } from '../chatSendTiming'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
 import { observeLoginOtpFetch } from '../loginOtpTransport'
+import { noteRequest } from '../connection/connectionOwner'
+import { getRendererSession } from '../sessionPublication'
 
 // @@@clock-skew-guard-removed (#4935, owner 2026-09-04) — 这里曾有 #2755 的时钟偏移守卫:拿「响应被处理的时刻」减
 // 响应头 Date,两次一致就整屏锁死并指控用户电脑。它把页面挂起(合盖/App Nap/后台冻结)期间在路上的响应
@@ -20,10 +22,11 @@ export const REST_NETWORK_TIMEOUT_MS = 30_000
 // teardown 期对 chat_members/identity.users 的 REST 401 burst)。新登录换新 signal,新 generation 不受影响。
 // 唯一豁免:/auth/v1(GoTrue)。auth 面是边界自身的控制通道——登出 POST 发生在边界形成之后,重新登录
 // 发生在下一个 generation 建立之前,二者都必须跨代可达;数据面(/rest/v1、/storage/v1)才受边界约束。
+const requestUrl = (input: RequestInfo | URL): string => typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+
 function requestPath(input: RequestInfo | URL): string {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   try {
-    return new URL(url).pathname
+    return new URL(requestUrl(input)).pathname
   } catch {
     return ''
   }
@@ -39,9 +42,18 @@ async function fetchWithSignals(
     try { const timing = chatSendTimings.get(JSON.parse(init.body).p_message_id); if (timing) timing.http ??= performance.now() } catch { /* Diagnostics must not change request validation. */ }
   }
   // PostgREST reads the finite body after fetch resolves; keep that read inside the same deadline and signal cleanup.
-  return next(input, { ...init, signal: anySignal(signals) }).then(response =>
-    requestPath(input).startsWith('/rest/v1/') && response.body ? response.clone().arrayBuffer().then(() => response) : response)
+  // Every outcome is the connection owner's evidence (@@@connection-owner): an HTTP answer of any status says the link
+  // is up; a failure in the network (no connection, a deadline) says it is down. A request its caller or the session
+  // boundary stopped says nothing.
+  return next(input, { ...init, signal: anySignal(signals) }).then((response) => {
+    noteRequest('answered')
+    return requestPath(input).startsWith('/rest/v1/') && response.body ? response.clone().arrayBuffer().then(() => response) : response
+  }, (error: unknown) => {
+    if (!signals.some(signal => signal?.aborted && !isTimeout(signal.reason))) noteRequest('failed')
+    throw error
+  })
 }
+const isTimeout = (reason: unknown) => reason instanceof DOMException && reason.name === 'TimeoutError'
 
 // @@@rejected-token-recovery (#6338) — 服务端不认这张登录通行证时(换了签名章、被提前作废),数据面请求
 // 以前只会原样把 401 交回去,续期只按到期时间排程 ⇒ 在线用户要卡到通行证自然到期(最长一小时),重启也不好。
@@ -68,6 +80,33 @@ function isUserAccessToken(token: string): boolean {
   } catch {
     return false
   }
+}
+
+function withBearer(init: RequestInit | undefined, token: string): RequestInit {
+  const headers = new Headers(init?.headers)
+  headers.set('Authorization', `Bearer ${token}`)
+  return { ...init, headers }
+}
+
+// @@@no-expired-token — a request never leaves with a user token already past its expiry: it waits for the
+// coordinator's one renewal (the same single flight a rejected token joins) and goes out with the new token. When no
+// renewal can land now (its retry is backing off), the request fails here without leaving; its own retry clock reads
+// again. Expiry is the published session's `expires_at`, on the local clock (@@@local-clock-expiry), never the token's
+// server-stamped `exp`: a PC whose clock is off would otherwise hold every request.
+async function withUnexpiredBearer(init: RequestInit | undefined, recover: (token: string) => Promise<string | null>,
+  boundary: AbortSignal): Promise<RequestInit | undefined> {
+  const bearer = bearerOf(init?.headers)
+  if (!recoverRejectedAccessToken || !bearer || !publishedTokenExpired(bearer)) return init
+  const renewed = await recover(bearer)
+  if (boundary.aborted) throw new DOMException('Auth session ended during token renewal', 'AbortError')
+  if (!renewed || renewed === bearer) throw Object.assign(new Error('Access token expired and its renewal has not landed'), { name: 'ExpiredAccessTokenError' })
+  return withBearer(init, renewed)
+}
+
+/** The token is the published session's and that session is past its (local-clock) expiry. */
+function publishedTokenExpired(token: string): boolean {
+  const session = getRendererSession()
+  return session?.access_token === token && !!session.expires_at && session.expires_at * 1_000 <= Date.now()
 }
 
 // PostgREST / edge functions 用 401 说「这张证不认」;storage 用 400/403 + 描述 JWT 的正文。
@@ -136,9 +175,14 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
       .catch((error: unknown) => {
         throw deadline?.aborted && !sessionBoundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
       })
-  const response = await send(dispatch === 'once' ? { ...init, redirect: 'error' } : init, boundary)
+  const recover = (token: string) => waitForRecovery(recoverRejectedAccessToken!(token),
+    [...(callerSignal ? [callerSignal] : []), boundary, ...(deadline ? [deadline] : [])]).catch((error: unknown) => {
+    throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
+  })
+  const ready = input instanceof Request ? init : await withUnexpiredBearer(init, recover, boundary)
+  const response = await send(dispatch === 'once' ? { ...ready, redirect: 'error' } : ready, boundary)
 
-  const sent = bearerOf(init?.headers)
+  const sent = bearerOf(ready?.headers)
   if (!recoverRejectedAccessToken || !sent || !isUserAccessToken(sent) || input instanceof Request) return response
   if (!(await isRejectedTokenResponse(input, response))) return response
   // A command acknowledgement can be lost after commit. This opt-in path may
@@ -147,23 +191,18 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
     if (!boundary.aborted) void recoverRejectedAccessToken(sent).catch(() => {})
     return response
   }
-  const next = await waitForRecovery(recoverRejectedAccessToken(sent),
-    [...(callerSignal ? [callerSignal] : []), boundary, ...(deadline ? [deadline] : [])]).catch((error: unknown) => {
-    throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
-  })
+  const next = await recover(sent)
   // 换证期间会话没了(永久错误转登录页、登出):这条请求属于已结束的那一代,按边界的生命周期取消收场,
   // ❌ 不把 401 当数据失败交给登录页去报错(#7172)。
   if (boundary.aborted) throw new DOMException('Auth session ended during token recovery', 'AbortError')
   if (!next || next === sent) return response
-  const headers = new Headers(init?.headers)
-  headers.set('Authorization', `Bearer ${next}`)
   // 重发绑此刻的边界(同一个人换证不重建边界,#7408,这里就是原来那个;换了人的证上面已经拒了)。
   const retryBoundary = currentAuthSessionSignal()
-  return send({ ...init, headers }, retryBoundary)
+  return send(withBearer(init, next), retryBoundary)
 }
 
-// 秒级的网络抖动(Failed to fetch、503/520)仍由 postgrest-js 重试;超时这一种失败只留上层一层重试。
-// ⚠ 依赖 postgrest-js(2.103)executeWithRetry 对 code==='ABORT_ERR' 直接抛出、不重试 —— 升级 postgrest-js 时先看这条,
+// 渲染层的 postgrest-js 自带重试已关(withoutLibraryRetry),重试只在上层那一个钟。code 仍是 ABORT_ERR:没套 withoutLibraryRetry 的
+// PostgrestClient(2.103)对它也直接抛出、不重试 —— 升级 postgrest-js 时先看这条,
 // restRequestDeadline.test.ts 用真的 PostgrestClient 钉着它。name 是 TimeoutError:不是生命周期取消,照样响亮失败。
 function restDeadlineError(): Error {
   return Object.assign(new Error(`REST request timed out after ${REST_NETWORK_TIMEOUT_MS} ms`), { name: 'TimeoutError', code: 'ABORT_ERR' })

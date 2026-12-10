@@ -2,13 +2,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import {
   AGENT_PRESENCE_EVENT_WINDOW_MS,
+  agentPresenceChanged,
   getAgentPresenceSnapshot,
-  prewarmAgentPresence,
-  refreshObservedAgentPresence,
   setPresenceBusContext,
   subscribeAgentPresence,
   subscribeAgentPresenceChanges,
+  subscribeAgentPresenceRosters,
 } from '../../../../apps/desktop/src/lib/agentPresenceStore'
+import { announceRosterChanges } from '../../../../apps/desktop/src/lib/rosterChanges'
 
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
@@ -45,6 +46,12 @@ function response(results: Record<string, unknown>) {
   return { data: { results }, error: null }
 }
 
+/** Answers every asked id with a presence row. */
+function echo(updatedAt?: string, model?: string) {
+  return async (_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) =>
+    response(Object.fromEntries(p_agent_user_ids.map(id => [id, snapshot(id, updatedAt, model)])))
+}
+
 beforeEach(() => {
   rpc.mockReset()
   bus.unsubscribe.mockClear()
@@ -57,6 +64,27 @@ afterEach(() => {
   setPresenceBusContext({ currentUserId: null })
 })
 
+// An agent I could not see yet becomes visible when it takes a seat in a group I sit in: a roster cell moving (@@@roster-changes)
+// asks again for the agents not seen last time, and only those; another account's roster says nothing to this one.
+it('asks again for an unseen agent that took a seat; a seen one, one that left and another account are not asked', async () => {
+  rpc.mockResolvedValueOnce(response({ seen: snapshot('seen'), unseen: { status: 'unauthorized' } }))
+  const unsubscribe = ['seen', 'unseen'].map(id => subscribeAgentPresence(id, vi.fn()))
+  const stop = subscribeAgentPresenceRosters('fixture-owner')
+  try {
+    await vi.waitFor(() => expect(getAgentPresenceSnapshot('unseen')?.error).toBe('Agent presence is not viewable by current user'))
+    rpc.mockResolvedValueOnce(response({ unseen: snapshot('unseen') }))
+    announceRosterChanges('someone-else', [{ chatId: 'g-1', memberId: 'unseen', left: false }])
+    announceRosterChanges('fixture-owner', [{ chatId: 'g-1', memberId: 'unseen', left: true }, { chatId: 'g-1', memberId: 'seen', left: false }])
+    expect(rpc).toHaveBeenCalledTimes(1)
+    announceRosterChanges('fixture-owner', [{ chatId: 'g-1', memberId: 'unseen', left: false }])
+    await vi.waitFor(() => expect(getAgentPresenceSnapshot('unseen')).toMatchObject({ error: null, source: 'snapshot' }))
+    expect(rpc).toHaveBeenLastCalledWith('get_agent_presence_batch', { p_agent_user_ids: ['unseen'] })
+  } finally {
+    stop()
+    for (const off of unsubscribe) off()
+  }
+})
+
 it('settles one batched read per identity, retaining distinct errors and valid values', async () => {
   const ids = ['ready', 'missing', 'denied', 'not-found', 'unknown', 'malformed']
   rpc.mockResolvedValueOnce(response({
@@ -66,10 +94,11 @@ it('settles one batched read per identity, retaining distinct errors and valid v
     unknown: { status: 'unexpected' },
     malformed: { status: 'presence', presence: { agent_user_id: 'malformed' } },
   }))
-  prewarmAgentPresence(ids)
+  const unsubscribe = ids.map(id => subscribeAgentPresence(id, vi.fn()))
   await vi.waitFor(() => expect(getAgentPresenceSnapshot('ready')).toMatchObject({
     source: 'snapshot', error: null, payload: { modelName: 'Fixture model' },
   }))
+  for (const off of unsubscribe) off()
   expect(rpc).toHaveBeenCalledExactlyOnceWith('get_agent_presence_batch', { p_agent_user_ids: ids })
   expect(ids.slice(1).map(id => getAgentPresenceSnapshot(id)?.error)).toEqual([
     'Agent presence batch omitted missing',
@@ -80,7 +109,7 @@ it('settles one batched read per identity, retaining distinct errors and valid v
   ])
 })
 
-it('reads a change again after an earlier in-flight snapshot settles, so the older answer cannot stand for it', async () => {
+it('a change while a read is out: that answer is drawn, the cell is still not fresh and is read again', async () => {
   const id = 'racing'
   const started = Promise.withResolvers<void>()
   const pending = Promise.withResolvers<ReturnType<typeof response>>()
@@ -89,23 +118,24 @@ it('reads a change again after an earlier in-flight snapshot settles, so the old
   const unsubscribe = subscribeAgentPresence(id, vi.fn())
   try {
     await started.promise
-    const refresh = refreshObservedAgentPresence([id, id])
+    agentPresenceChanged([id, id])
     pending.resolve(response({ [id]: snapshot(id) }))
-    await refresh
-    expect(getAgentPresenceSnapshot(id)?.payload?.modelName).toBe('After the change')
+    await vi.waitFor(() => expect(getAgentPresenceSnapshot(id)?.payload?.modelName).toBe('After the change'))
     expect(rpc).toHaveBeenCalledTimes(2)
   } finally {
     unsubscribe()
   }
 })
 
-it("defers a cooled agent's change until a listener observes it again", async () => {
+it("a change to an agent nobody looks at only marks it; it is read when looked at again", async () => {
   const id = 'cooled'
   rpc.mockResolvedValueOnce(response({ [id]: snapshot(id) }))
   rpc.mockResolvedValueOnce(response({ [id]: snapshot(id, '2026-11-27T02:00:00Z', 'After subscribing') }))
-  prewarmAgentPresence([id])
+  const first = subscribeAgentPresence(id, vi.fn())
   await vi.waitFor(() => expect(getAgentPresenceSnapshot(id)?.source).toBe('snapshot'))
-  await refreshObservedAgentPresence([id])
+  first()
+  agentPresenceChanged([id])
+  await new Promise(resolve => setTimeout(resolve, AGENT_PRESENCE_EVENT_WINDOW_MS + 50))
   expect(rpc).toHaveBeenCalledOnce()
 
   const unsubscribe = subscribeAgentPresence(id, vi.fn())
@@ -115,6 +145,22 @@ it("defers a cooled agent's change until a listener observes it again", async ()
   } finally {
     unsubscribe()
   }
+})
+
+it('looking again at a fresh cell reads nothing, however long ago it was read', async () => {
+  vi.useFakeTimers()
+  try {
+    rpc.mockImplementation(echo())
+    const first = subscribeAgentPresence('fresh', vi.fn())
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    expect(rpc).toHaveBeenCalledOnce()
+    first()
+    await vi.advanceTimersByTimeAsync(60_000)
+    const again = subscribeAgentPresence('fresh', vi.fn())
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    expect(rpc).toHaveBeenCalledOnce()
+    again()
+  } finally { vi.useRealTimers() }
 })
 
 it('gathers a burst of agent_presence_changed events into one batched read per window', async () => {
@@ -172,23 +218,94 @@ it('one event naming several agents goes into the same window as the single-id e
   }
 })
 
-it('reads every observed agent again whenever the topic is (re)subscribed', async () => {
-  const id = 'resubscribed'
-  rpc.mockResolvedValueOnce(response({ [id]: snapshot(id) }))
-  rpc.mockResolvedValueOnce(response({ [id]: snapshot(id, '2026-11-27T02:00:00Z', 'Changed while away') }))
-  const unsubscribe = subscribeAgentPresence(id, vi.fn())
+// @@@presence-fresh, counted: 300 agents known, 10 on screen.
+it('back: exactly one batched read of the 10 on screen; scrolling to 10 others is one more; old values stay drawn meanwhile', async () => {
+  vi.useFakeTimers()
+  const ids = Array.from({ length: 300 }, (_, index) => `known-${index}`)
+  rpc.mockImplementation(echo('2026-11-27T01:00:00Z'))
   const stop = subscribeAgentPresenceChanges('fixture-owner')
   try {
     await vi.waitFor(() => expect(bus.topic).not.toBeNull())
-    await vi.waitFor(() => expect(getAgentPresenceSnapshot(id)?.source).toBe('snapshot'))
+    // Every one of the 300 was looked at once and read (in two requests of the server's 200).
+    for (const off of ids.map(id => subscribeAgentPresence(id, vi.fn()))) off()
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    expect(rpc.mock.calls.map(([, args]) => args.p_agent_user_ids.length)).toEqual([200, 100])
+    const onScreen = ids.slice(0, 10).map(id => subscribeAgentPresence(id, vi.fn()))
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    rpc.mockClear()
+
+    const answer = Promise.withResolvers<ReturnType<typeof response>>()
+    rpc.mockImplementationOnce(() => answer.promise)
     bus.topic?.onSubscribed?.()
-    await vi.waitFor(() => expect(getAgentPresenceSnapshot(id)?.payload?.modelName).toBe('Changed while away'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rpc, 'back reads at once, not after a window').toHaveBeenCalledExactlyOnceWith('get_agent_presence_batch', { p_agent_user_ids: ids.slice(0, 10) })
+    expect(getAgentPresenceSnapshot('known-0')?.payload?.modelName, 'the old value is drawn until the read answers').toBe('Fixture model')
+    answer.resolve(response(Object.fromEntries(ids.slice(0, 10).map(id => [id, snapshot(id, '2026-11-27T02:00:00Z', 'After back')]))))
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    expect(getAgentPresenceSnapshot('known-0')?.payload?.modelName).toBe('After back')
+    expect(rpc).toHaveBeenCalledOnce()
+
+    for (const off of onScreen) off()
+    const scrolled = ids.slice(100, 110).map(id => subscribeAgentPresence(id, vi.fn()))
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
     expect(rpc).toHaveBeenCalledTimes(2)
+    expect(rpc).toHaveBeenLastCalledWith('get_agent_presence_batch', { p_agent_user_ids: ids.slice(100, 110) })
+    for (const off of scrolled) off()
+    // Scrolling back to the first 10: read since the return, so fresh: nothing.
+    const backUp = ids.slice(0, 10).map(id => subscribeAgentPresence(id, vi.fn()))
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    expect(rpc).toHaveBeenCalledTimes(2)
+    for (const off of backUp) off()
   } finally {
     stop()
-    unsubscribe()
+    vi.useRealTimers()
   }
   expect(bus.unsubscribe).toHaveBeenCalledOnce()
+})
+
+it('back with 450 on screen: three requests of 200, 200 and 50, all sent in the same task', async () => {
+  vi.useFakeTimers()
+  const ids = Array.from({ length: 450 }, (_, index) => `wide-${index}`)
+  rpc.mockImplementation(echo())
+  const stop = subscribeAgentPresenceChanges('fixture-owner')
+  const offs = ids.map(id => subscribeAgentPresence(id, vi.fn()))
+  try {
+    await vi.waitFor(() => expect(bus.topic).not.toBeNull())
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    rpc.mockClear()
+    bus.topic?.onSubscribed?.()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rpc.mock.calls.map(([, args]) => args.p_agent_user_ids.length)).toEqual([200, 200, 50])
+    expect(rpc.mock.calls.flatMap(([, args]) => args.p_agent_user_ids)).toEqual(ids)
+  } finally {
+    stop()
+    for (const off of offs) off()
+    vi.useRealTimers()
+  }
+})
+
+it('five events in one window are one read; an event for an agent nobody looks at reads nothing', async () => {
+  vi.useFakeTimers()
+  rpc.mockImplementation(echo())
+  const stop = subscribeAgentPresenceChanges('fixture-owner')
+  const offs = ['five-a', 'five-b'].map(id => subscribeAgentPresence(id, vi.fn()))
+  const cooled = subscribeAgentPresence('five-cooled', vi.fn())
+  try {
+    await vi.waitFor(() => expect(bus.topic).not.toBeNull())
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    cooled()
+    rpc.mockClear()
+    for (const ids of [['five-a'], ['five-b'], ['five-a', 'five-b'], ['five-cooled'], ['five-a']]) {
+      bus.topic?.deliver({ agent_user_ids: ids })
+      await vi.advanceTimersByTimeAsync(40)
+    }
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('get_agent_presence_batch', { p_agent_user_ids: ['five-a', 'five-b'] })
+  } finally {
+    stop()
+    for (const off of offs) off()
+    vi.useRealTimers()
+  }
 })
 
 it('an unsubscribe before the topic module loads leaves no subscription behind', async () => {
@@ -198,4 +315,28 @@ it('an unsubscribe before the topic module loads leaves no subscription behind',
   second()
   expect(bus.subscribes).toBe(1)
   expect(bus.unsubscribe).toHaveBeenCalledOnce()
+})
+
+// @@@read-clock: a presence read that failed on the way waits on that agent's clock; a push naming the agent meanwhile
+// does not read it again, and the topic standing again clears the clock and reads at once.
+it('a failed read waits on its clock: a push does not read it, the clock does, and the topic standing again reads at once', async () => {
+  vi.useFakeTimers()
+  try {
+    rpc.mockResolvedValue({ data: null, error: { message: 'Failed to fetch' } })
+    const stop = subscribeAgentPresence('clocked', () => undefined)
+    const stopChanges = subscribeAgentPresenceChanges('fixture-owner')
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    agentPresenceChanged(['clocked'])
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    expect(rpc, 'a push does not read an agent on its clock').toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(rpc, 'the clock puts it in the window after 1 s').toHaveBeenCalledTimes(2)
+    rpc.mockResolvedValue(response({ clocked: snapshot('clocked') }))
+    bus.topic?.onSubscribed?.()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rpc, 'the topic standing again reads at once (one batch)').toHaveBeenCalledTimes(3)
+    expect(getAgentPresenceSnapshot('clocked')).toMatchObject({ source: 'snapshot', error: null })
+    stopChanges(); stop()
+  } finally { vi.useRealTimers() }
 })

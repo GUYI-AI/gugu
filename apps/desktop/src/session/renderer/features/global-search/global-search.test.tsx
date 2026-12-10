@@ -28,6 +28,7 @@ import { installPhoneImeDismiss } from '@/mobile/usePhoneImeDismiss'
 import { viewStateCache } from '@renderer/lib/stores/view-state-cache'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { AVATAR_PX } from '@/components/Avatar'
+import { noteOs } from '@/lib/connection/connectionOwner'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][] }))
 const starBus = vi.hoisted(() => vi.fn<typeof import('@/lib/realtimeChannel').subscribePrivateUserEventBus>())
@@ -78,8 +79,9 @@ let host: HTMLDivElement
 let root: Root
 let closed = 0
 function setNetwork(online: boolean) {
+  // The OS network state reaches the connection owner the way connectionSignals feeds it (no entry runs here).
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online })
-  window.dispatchEvent(new Event(online ? 'online' : 'offline'))
+  noteOs(online)
   onlineManager.setOnline(online)
 }
 // Synthetic identity only: no token, network, real account or profile.
@@ -162,7 +164,7 @@ it('removes a hidden hit from cached and fresh search results on this device', a
   await render('first search', false)
   expect(host.textContent).toContain(hidden.content)
   await act(async () => {
-    await ingestMessages('me-1', { writes: [{ type: 'delete', chatId: GROUP, id: hidden.id }], revisions: [] })
+    await ingestMessages('me-1', { writes: [{ type: 'delete', chatId: GROUP, id: hidden.id }] })
     announceMessageGone(GROUP, undefined, { accountId: 'me-1', messageId: hidden.id })
   })
   await settle()

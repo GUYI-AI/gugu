@@ -463,6 +463,20 @@
       "when": 1794787500000,
       "tag": "0066_terminal_outbox_into_life",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "6",
+      "when": 1794787600000,
+      "tag": "0067_drop_im_message_claimed_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "6",
+      "when": 1794874000000,
+      "tag": "0068_message_store_off_the_log",
+      "breakpoints": true
     }
   ]
 }

@@ -11,13 +11,25 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { authService, hydrateIdentityAuthUser } from '../../../apps/desktop/src/lib/auth'
-import { supabase } from '../../../apps/desktop/src/lib/supabase'
+import { chatDb, supabase } from '../../../apps/desktop/src/lib/supabase'
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { chatService } from '../../../apps/desktop/src/lib/chat'
 import { createChatProjection } from '../../../apps/desktop/src/lib/chatProjection'
 import { contactsService } from '../../../apps/desktop/src/lib/contacts'
 import type { ChatKind } from '@gugu/core/shared/types/chat'
 import { activateDbEnv } from '../../../scripts/build/build-env-preflight.mts'
+import type { RosterValue } from '../../../apps/desktop/src/lib/messages/chatProjectionAlgebra'
+
+/** A room's seats are its roster cell's (list_rosters, @@@roster-cell); getGroupCollab draws the work board over them. */
+async function roomRoster(chatId: string): Promise<RosterValue> {
+  const { data, error } = await chatDb.rpc('list_rosters', { p_chat_ids: [chatId] })
+  if (error) throw new Error(error.message)
+  const room = (data as { rooms: Array<{ chat_id: string; roster_v: number; seats: unknown[][] }> }).rooms.find((r) => r.chat_id === chatId)
+  if (!room) throw new Error(`list_rosters answered without ${chatId}`)
+  return { chat_id: chatId, v: Number(room.roster_v), seats: room.seats.map(([userId, role, type, listenMode]) => ({
+    user_id: String(userId), role: role as RosterValue['seats'][number]['role'], type: String(type), listen_mode: (listenMode ?? null) as string | null,
+  })) }
+}
 
 const CHAT_KINDS: ChatKind[] = ['dm', 'group']
 
@@ -162,13 +174,13 @@ describe('Chat Service', () => {
     ])
     expect(chatId, 'created group chat id is missing').toBeTruthy()
 
-    let snapshot = (await chatService.getGroupCollab(chatId)).snapshot
+    let snapshot = (await chatService.getGroupCollab(chatId, await roomRoster(chatId))).snapshot
     let joined = snapshot.agents.find((item) => item.id === agent.id)
     expect(joined, 'agent was not visible in group collab snapshot after group creation').toBeTruthy()
     expect(joined!.role, 'agent should join as member').toBe('member')
 
     await chatService.setGroupMemberRole(chatId, agent.id, 'admin')
-    snapshot = (await chatService.getGroupCollab(chatId)).snapshot
+    snapshot = (await chatService.getGroupCollab(chatId, await roomRoster(chatId))).snapshot
     joined = snapshot.agents.find((item) => item.id === agent.id)
     expect(joined?.role, 'agent role should update to admin').toBe('admin')
 
@@ -179,7 +191,7 @@ describe('Chat Service', () => {
     expect(directed?.to_user_ids, 'directed message should target the agent user id').toEqual([agent.id])
 
     await chatService.removeGroupMember(chatId, agent.id)
-    snapshot = (await chatService.getGroupCollab(chatId)).snapshot
+    snapshot = (await chatService.getGroupCollab(chatId, await roomRoster(chatId))).snapshot
     expect(snapshot.agents.some((item) => item.id === agent.id), 'agent should be removed from group').toBe(false)
 
     await chatService.archiveChat(chatId)
@@ -197,7 +209,7 @@ describe('Chat Service', () => {
     const agent = await chatService.createOwnedAgent(agentName, { deviceId: devices[0].device_id })
     const { chat_id: chatId } = await chatService.createGroupChat(groupName, aliceId, [agent.id])
 
-    const { snapshot } = await chatService.getGroupCollab(chatId)
+    const { snapshot } = await chatService.getGroupCollab(chatId, await roomRoster(chatId))
     expect(snapshot.agents.some((item) => item.id === agent.id), 'agent should join one-invited-member group').toBe(true)
 
     await chatService.archiveChat(chatId)
@@ -213,7 +225,7 @@ describe('Contacts Service', () => {
   })
 
   it('searchUsers with a query returns an array', async () => {
-    const results = await contactsService.searchUsers('alice', aliceId)
+    const results = await contactsService.searchUsers('alice')
     expect(Array.isArray(results), 'searchUsers should return an array').toBe(true)
     // Results should NOT contain the current user
     const selfInResults = results.some((u) => u.id === aliceId)
@@ -221,7 +233,7 @@ describe('Contacts Service', () => {
   })
 
   it('searchUsers with empty string returns empty array', async () => {
-    const results = await contactsService.searchUsers('', aliceId)
+    const results = await contactsService.searchUsers('')
     expect(results, 'empty query should return []').toEqual([])
   })
 })

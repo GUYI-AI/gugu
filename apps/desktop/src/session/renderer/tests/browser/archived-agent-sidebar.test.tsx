@@ -59,7 +59,7 @@ it.each([['keep', true], ['keep', false], ['remove', true], ['remove', false]] a
     const state = repository.snapshot()
     ui.container.style.cssText = 'width:360px;height:600px;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);'
     await renderWithAppProviders(ui, <><ChatListPanel mobile={!desktop} placement={desktop ? 'sidebar' : 'page'} /><PhoneAnchor /></>, {
-      auth: { id: owner }, chat: { chats: imSelectors.chats(state), identitiesById: imSelectors.identitiesById(state) },
+      auth: { id: owner }, chat: { chats: imSelectors.chats(state), identitiesById: imSelectors.identitiesById(state), profilesById: imSelectors.profilesById(state) },
     })
   }
   const rows = () => [...ui.container.querySelectorAll<HTMLElement>('[data-chat-row]')].map(el => el.dataset.chatRow)

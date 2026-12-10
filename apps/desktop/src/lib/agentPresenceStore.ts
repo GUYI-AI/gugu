@@ -2,7 +2,7 @@ import { recordPresenceBatch } from './perfCounters'
 import { desktopIpc } from '../platform/desktopIpc'
 import { rendererLogger } from './log'
 import type { DeviceCommandHolding } from '@gugu/core/cloud/deviceCommands'
-import { readMemberRosterRevision, type AccountRevisionEvent, type AccountRevisionListener, type AccountRevisionResync } from './accountRevisionCoordinator'
+import { subscribeRosterChanges } from './rosterChanges'
 import type { Readable } from './selectStore'
 // 渲染层**唯一**的那张 agent 状态表:键是 agentId,值是「关于这个 agent 我观测到什么」。
 // 会话列表、标题栏、头像、群成员、群汇总、会话里的运行条、composer 忙态 —— 全部读它,读法只有一种。
@@ -34,6 +34,7 @@ import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import type { AgentStatusReading, AgentStatusView } from '@gugu/core/shared/agentStatus'
 import type { ProviderBlocker, ProviderReviewGate } from './sessionpageAgentProjection'
 import { displayStatus, type LifeStatus } from '@/session/shared/core/sessions/session-life'
+import { createReadClock } from './connection/readClock'
 
 /**
  * 本机宿主按 agent 的流里这个 agent 的那一条(spec agent-status-writer「宿主按 agent 的流」):这台机器就是它的
@@ -66,17 +67,9 @@ export type AgentPresenceState = {
   error: string | null
   source: 'pending' | 'snapshot' | 'local-overlay'
   lastUpdatedAt: number
-  lastSnapshotAt: number | null
 }
 
 export type AgentPresenceListener = (state: AgentPresenceState) => void
-
-// 刚确认过的读数不值得再问一遍;比这更旧的在**重新订阅时**对账一次。
-// ⚠️ 这条不是「定期复查」,不在被删掉的那一类里:设备心跳不广播,所以一台机器恢复之后云端不会来通知。
-// 缓存里那份载荷会随时钟诚实地掉成「不在线」——而那恰恰是最该去问一次的时刻。删掉它的后果是
-// 一个活着的 agent 一直显示不在线,直到别的什么事凑巧触发一次拉取。
-// 它也不改变状态:它只决定**什么时候去问**,答案仍然只由宿主给。
-const REVALIDATE_AFTER_MS = 10_000
 
 // @@@3839 这个 store 持有的是**知识**,不是订阅。谁在看只决定两件事:谁会被通知,以及是否值得为这个
 // agent 花网络。观测过的 agent 不因视图卸载被遗忘 —— 展示态是 (payload, now) 的函数,而 payload 自带
@@ -95,14 +88,15 @@ type Entry = {
   state: AgentPresenceState
   listeners: Set<AgentPresenceListener>
   refCount: number
-  // @@@1947 in-flight 快照去重改存 promise:并发调用共享同一次拉取且**可等待**(权威对账要在快照
-  // 落地后读 entry.state,布尔式去重会让后到的调用者拿不到完成时机)。
-  snapshotPromise: Promise<void> | null
   holding: DeviceCommandHolding | null
-  // @@@3839 离屏期间收到的权威变更:只记「该重问」,不当场发请求 —— 没人在看的 agent 不值得占网络,
-  // 而重新订阅时先推缓存值再对账,所以这条延后不会让任何人看见 pending。
-  dirty: boolean
-  // @@@3839 冷却起点(最后一个订阅者离开、或预热建立的时刻)。TTL/容量淘汰只看它;null = 正被观察。
+  // @@@presence-fresh — the one mark: `stale` counts the times this cell stopped being fresh (created, a change named it,
+  // the channel came back), `readOf` is the `stale` its last answered read was asked at. Fresh ⇔ equal. A change that
+  // lands while a read is in flight bumps `stale`, so that read's answer is shown but does not make the cell fresh.
+  stale: number
+  readOf: number
+  // queued in the window or in flight: one read at a time per cell.
+  reading: boolean
+  // @@@3839 冷却起点(最后一个订阅者离开的时刻)。TTL/容量淘汰只看它;null = 正被观察。
   cooledAt: number | null
   /** 本机宿主按 agent 的流里的那一条。没有本机腿、或这台机器不是它的宿主时为 null。 */
   local: LocalAgentStatus | null
@@ -121,6 +115,7 @@ export function setPresenceBusContext(ctx: { currentUserId: string | null }): vo
   // `null → 某个身份` 是**激活**,不是换人:那一刻屏上已经确认过的状态仍然是这个人自己的,
   // 把它打回 pending 只会在启动时白闪一次(shell 提交发生在会话列表已经订阅之后)。
   const leftAnIdentity = previousUserId !== null
+  presenceClock.stop() // the clocks were the previous identity's reads
   for (const entry of [...entries.values()]) {
     if (leftAnIdentity) {
       // 没人看的直接丢。有人看的退回 pending —— 这正是 pending 唯一合法的场合:
@@ -132,36 +127,43 @@ export function setPresenceBusContext(ctx: { currentUserId: string | null }): vo
       entry.state = neverObservedAgentPresence(entry.agentUserId)
       entry.local = null
       entry.holding = null
-      entry.dirty = false
       notify(entry)
     }
-    if (ctx.currentUserId) void fetchSnapshot(entry)
+  }
+  if (ctx.currentUserId) cameBack()
+}
+
+/**
+ * These agents changed (a realtime `agent_presence_changed`, an unseen agent taking a seat, a local binding): each
+ * named cell stops being fresh. One someone is looking at goes into the current window's read; one nobody looks at is
+ * only marked, and read when it is looked at again (@@@presence-fresh).
+ */
+export function agentPresenceChanged(agentUserIds: readonly string[]): void {
+  for (const id of new Set(agentUserIds)) {
+    const entry = entries.get(id)
+    if (!entry) continue
+    entry.stale += 1
+    want(entry)
   }
 }
 
 /**
- * These agents changed (a realtime `agent_presence_changed`, an identity invalidation): the observed ones are read again,
- * in the batched read every mount uses; a cooled one is only marked, and read when someone observes it again.
+ * The channel that carries changes stood again (or this account became the viewer): what changed meanwhile was never
+ * said, so every cell stops being fresh, and the ones on screen are read at once, in one batch (more than 200 split by
+ * the server's limit, all sent together). Values stay drawn until their read answers.
  */
-export async function refreshObservedAgentPresence(agentUserIds: readonly string[]): Promise<void> {
-  const owner = accountContext.currentUserId
-  await Promise.all([...new Set(agentUserIds)].map(async (id) => {
-    const entry = entries.get(id)
-    if (!entry) return
-    // A snapshot already in flight may predate this change. Let it finish before
-    // fetching again or marking a cooled entry dirty, so it cannot consume this change.
-    if (entry.snapshotPromise) await entry.snapshotPromise
-    if (accountContext.currentUserId !== owner || entries.get(id) !== entry) return
-    if (entry.listeners.size === 0) entry.dirty = true
-    else await fetchSnapshot(entry, true)
-  }))
+function cameBack(): void {
+  for (const entry of entries.values()) entry.stale += 1
+  presenceClock.back()
+  for (const entry of entries.values()) want(entry)
+  flushWindow()
 }
 
 // @@@presence-window — an agent's presence changes reach its viewers as `agent_presence_changed {agent_user_ids}` on their
 // user topic (one event per committing transaction and viewer, at most 50 ids each), not through the account journal.
 // A burst (hundreds a second when a device with many agents reconnects) is gathered for one window and read in one
-// batch: the window opens with the first id and is not extended, so a steady stream still reads. Ids repeat across
-// adjacent events; the set keeps each once.
+// batch: the window opens with the first cell due and is not extended, so a steady stream still reads. The window is
+// the store's, not the topic's: a cell looked at for the first time joins the same window (`want`).
 export const AGENT_PRESENCE_EVENT_WINDOW_MS = 250
 
 function readAgentPresenceChanged(raw: unknown): string[] | null {
@@ -173,20 +175,12 @@ function readAgentPresenceChanged(raw: unknown): string[] | null {
 let presenceTopic: Promise<typeof import('./realtimeChannel')> | null = null
 
 /**
- * Listen to this account's `agent_presence_changed` events. Every (re)subscription reads all observed agents again: what
+ * Listen to this account's `agent_presence_changed` events. Every (re)subscription is a return (`cameBack`): what
  * changed while the topic was down was never delivered. The realtime module is loaded here, on subscribing, as the
  * network client is on reading (`presenceClient`): importing this table opens neither. Returns an unsubscribe.
  */
 export function subscribeAgentPresenceChanges(userId: string): () => void {
   const log = rendererLogger('agent-presence')
-  const pending = new Set<string>()
-  let timer: ReturnType<typeof setTimeout> | null = null
-  const flush = () => {
-    timer = null
-    const ids = [...pending]
-    pending.clear()
-    void refreshObservedAgentPresence(ids).catch((error: unknown) => log.error({ error, agents: ids.length }, 'Agent presence refresh failed'))
-  }
   let stopped = false
   let unlisten: (() => void) | null = null
   void (presenceTopic ??= import('./realtimeChannel')).then(({ subscribePrivateUserEventBus, unsubscribePrivateUserEventBus }) => {
@@ -197,60 +191,33 @@ export function subscribeAgentPresenceChanges(userId: string): () => void {
         log.error({}, 'Malformed agent_presence_changed event')
         return
       }
-      for (const id of ids) pending.add(id)
-      timer ??= setTimeout(flush, AGENT_PRESENCE_EVENT_WINDOW_MS)
-    }, { onSubscribed: () => { void rereadAllAgentPresence() } })
+      agentPresenceChanged(ids)
+    }, { onSubscribed: cameBack })
     unlisten = () => unsubscribePrivateUserEventBus(handle)
   }).catch((error: unknown) => log.error({ error }, 'Agent presence topic failed to open'))
   return () => {
     stopped = true
-    if (timer) clearTimeout(timer)
-    timer = null
-    pending.clear()
     unlisten?.()
   }
 }
 
 /**
- * 我在的一个群里成员变了(进群、换角色、挪读水位,`chat_members_changed`):先前问不到的 agent 可能此刻看得到了 ——
+ * 我在的一个群的名单变了(有人进群、换角色或听的档位,@@@roster-changes):先前问不到的 agent 可能此刻看得到了 ——
  * 它刚进了我在的群(审批过后才进群的 agent,卡上早已画着它)。服务端说「看不到」只是**那一刻**的事实,❌ 当成这个 agent
- * 的终态一直留着;但这条修订连每一次读水位都发,所以只重问上次没问到的(gugu-dev#181 80e)。
+ * 的终态一直留着;问得到的不用再问,所以只重问上次没问到的(gugu-dev#181 80e)。
  */
-async function recheckUnseenAgentPresence(memberIds: readonly string[]): Promise<void> {
-  await Promise.all([...new Set(memberIds)].map(async (id) => {
-    const entry = entries.get(id)
-    if (!entry || !entry.state.error) return
-    if (entry.listeners.size === 0) entry.dirty = true
-    // 还是看不到也是正常的答案(另一个成员挪了读水位),照旧记在这一条上,❌ 当成修订失败抛出去。
-    else await fetchSnapshot(entry)
-  }))
-}
-
 /**
- * Every agent this account keeps a state for may have changed unseen (its revisions were skipped): the observed ones are
- * read again now, in the same batched reads as a mount; the cooled ones are marked to be read when next observed.
+ * 一个 agent 进了我在的群,它的状态我才看得到(80e):一个房间的名单格变了(@@@roster-changes),就重问上次没问到的那几个
+ * 新坐进来或换了位子的。Presence itself arrives on the user topic (`subscribeAgentPresenceChanges`); a journal
+ * `presence_changed` row has no consumer and is only acknowledged. 返回一个退订。
  */
-async function rereadAllAgentPresence(): Promise<void> {
-  await Promise.all([...entries.values()].map((entry) => {
-    if (entry.listeners.size === 0) { entry.dirty = true; return undefined }
-    // A failed read stays on its entry (as a mount's does): an agent this account cannot see is an answer, not a retry.
-    return fetchSnapshot(entry)
-  }))
-}
-
-/**
- * The account journal still matters to this table for one event: `chat_members_changed` —— 一个 agent 进了我在的群,它的
- * 状态我才看得到(80e),成员变了就重问上次没问到的那几个。Presence itself arrives on the user topic
- * (`subscribeAgentPresenceChanges`); a journal `presence_changed` row has no consumer and is only acknowledged.
- * Skipped revisions may have hidden a membership change, so the resync reads every agent again. 返回一个退订。
- */
-export function subscribeAgentPresenceRevisions(
-  subscribe: (event: AccountRevisionEvent, listener: AccountRevisionListener, resync: AccountRevisionResync) => () => void,
-): () => void {
-  return subscribe('chat_members_changed', async (operations) => {
-    await recheckUnseenAgentPresence(operations.map((operation) => readMemberRosterRevision(operation.payload))
-      .flatMap((change) => (change.own || change.left || !change.memberId ? [] : [change.memberId])))
-  }, rereadAllAgentPresence)
+export function subscribeAgentPresenceRosters(viewerId: string): () => void {
+  return subscribeRosterChanges((viewer, changes) => {
+    if (viewer !== viewerId) return
+    // Only the ones not seen last time: "not viewable" was the answer of that moment (gugu-dev#181 80e); a seen one's
+    // presence says itself on the user topic.
+    agentPresenceChanged(changes.flatMap((change) => (!change.left && entries.get(change.memberId)?.state.error ? [change.memberId] : [])))
+  })
 }
 
 /**
@@ -265,7 +232,7 @@ export function setLocalAgentStatus(agentUserId: string, local: LocalAgentStatus
   if (!entry || sameLocal(entry.local, local)) return
   const bindingChanged = entry.local?.sessionId !== local?.sessionId
   entry.local = local
-  if (bindingChanged && entry.holding !== null) void fetchSnapshot(entry)
+  if (bindingChanged && entry.holding !== null) agentPresenceChanged([agentUserId])
   const projected = projectState(entry.state, Date.now(), entry.local, entry.holding)
   if (projected === entry.state) return
   entry.state = projected
@@ -291,7 +258,10 @@ export function subscribeAgentPresence(
   const entry = ensureEntry(agentUserId)
   entry.listeners.add(listener)
   entry.refCount += 1
-  if (entry.refCount === 1) revive(entry)
+  if (entry.refCount === 1) {
+    entry.cooledAt = null
+    want(entry)
+  }
   // Synchronous push so the caller doesn't have to special-case the first render.
   queueMicrotask(() => {
     if (entry.listeners.has(listener)) listener(entry.state)
@@ -326,7 +296,6 @@ export function neverObservedAgentPresence(agentUserId: string): AgentPresenceSt
     error: null,
     source: 'pending',
     lastUpdatedAt: Date.now(),
-    lastSnapshotAt: null,
   }
 }
 
@@ -347,34 +316,16 @@ export function agentPresenceReadable(agentUserId: string): Readable<AgentPresen
   return readable
 }
 
-// @@@3839 D — 让缓存在任何视图挂载**之前**就是暖的:会话列表一解析出它的 agent 成员就调这里,
-// 之后无论用户先点进哪个 tab,那些 agent 都已被观测过。预热只建立知识、不建立订阅,所以预热出来的
-// entry 一开始就是冷却态,照常受 TTL/容量约束。
-export function prewarmAgentPresence(agentUserIds: readonly string[]): void {
-  const now = Date.now()
-  for (const agentUserId of agentUserIds) {
-    if (!agentUserId) continue
-    const existing = entries.get(agentUserId)
-    if (existing) {
-      if (existing.cooledAt !== null) existing.cooledAt = now
-      continue
-    }
-    const entry = createEntry(agentUserId)
-    entry.cooledAt = now
-    void fetchSnapshot(entry)
-  }
-  evictCooledEntries()
-}
-
 function createEntry(agentUserId: string): Entry {
   const entry: Entry = {
     agentUserId,
     state: neverObservedAgentPresence(agentUserId),
     listeners: new Set(),
     refCount: 0,
-    snapshotPromise: null,
     holding: null,
-    dirty: false,
+    stale: 1,
+    readOf: 0,
+    reading: false,
     cooledAt: null,
     local: null,
   }
@@ -385,24 +336,7 @@ function createEntry(agentUserId: string): Entry {
 function ensureEntry(agentUserId: string): Entry {
   const existing = entries.get(agentUserId)
   if (existing) return existing
-  const entry = createEntry(agentUserId)
-  void fetchSnapshot(entry)
-  return entry
-}
-
-// @@@3839 第一个订阅者到达:只在**值得**时才对账(离屏期间来过权威变更,或这份读数已经不新鲜)。
-// 全程不碰 status:'pending' —— 这个 agent 已经被观测过了。
-// @@@5912 冷却期间不再「攒时间差」:离屏时设备下线会作为一次边沿进到 dirty,而不是等这里按时钟补算。
-function revive(entry: Entry): void {
-  entry.cooledAt = null
-  if (!entry.state.payload) return
-  // ⚠️ 新鲜度问的是「**上次听到服务端说话**是什么时候」,不是「上次动过这份 state」:
-  // lastUpdatedAt 会被本机叠加盖成 now,用它判新鲜会在最该问的时候判成「刚确认过」。
-  // 只有 lastSnapshotAt 是观测时刻。
-  if (entry.dirty || Date.now() - (entry.state.lastSnapshotAt ?? 0) >= REVALIDATE_AFTER_MS) {
-    entry.dirty = false
-    void fetchSnapshot(entry)
-  }
+  return createEntry(agentUserId)
 }
 
 // @@@3839 最后一个订阅者离开:停下为它花网络,但**留着已知的事实**。
@@ -413,6 +347,7 @@ function cool(entry: Entry): void {
 
 function dropEntry(entry: Entry): void {
   entries.delete(entry.agentUserId)
+  presenceClock.forget(entry.agentUserId)
 }
 
 // @@@3839 缓存必须有界,否则一个长会话里的 agent 知识只增不减。淘汰只碰没有订阅者的 entry:
@@ -497,106 +432,64 @@ function composeLocal(local: LocalAgentStatus, reading: AgentStatusView | null):
   return { reading: shown === reading?.status ? reading : shown && { status: shown, detail: null }, lifecycle: null }
 }
 
-// @@@3841 (#3839 的 E) 同一 tick 内的快照请求合成一次 RPC。
-//
-// 装在 fetchSnapshot **内部**而不是各调用点:这个 store 有 8 处会拉快照(激活、订阅、预热、对账、
-// revive…),把合并做成调用方的责任意味着漏掉任何一处就退回 N 次往返,而漏没漏没有任何东西会报错。
-// 装在这里,所有调用方自动受益,也没有第二条拉取路径需要维护。
-//
-// 上限与 identity.get_agent_presence_batch 的服务端上限一致;超了**分块**而不是截断——
-// 截断会让一批 id 从来没被问过,而调用方拿到的是一份看起来完整的答案。
+// @@@3841 (#3839 的 E) One read path: every cell that is due goes through `want` into one window and is read in one
+// batch. The cap is identity.get_agent_presence_batch's own; more is split into several requests sent together, never
+// truncated (a truncated batch leaves ids never asked while the caller holds an answer that looks whole).
 const BATCH_MAX_IDS = 200
 
-type BatchWaiter = {
-  entry: Entry
-  throwOnError: boolean
-  resolve: () => void
-  reject: (error: unknown) => void
-}
+const windowQueue = new Set<Entry>()
+let windowTimer: ReturnType<typeof setTimeout> | null = null
 
-let batchQueue: BatchWaiter[] = []
-let batchScheduled = false
+// @@@read-clock — a presence read that failed on the way (the request, not the answer) goes on that agent's clock. Only
+// the presence channel standing again clears the clocks (`cameBack`). An answer of "not viewable" or "not found" is an
+// answer, not a retry.
+const presenceClock = createReadClock<string>((agentUserId) => {
+  const entry = entries.get(agentUserId)
+  if (entry) want(entry)
+})
 let presenceClient: Promise<typeof import('./supabase')> | null = null
 
-function fetchSnapshot(entry: Entry, throwOnError = false): Promise<void> {
-  if (entry.snapshotPromise) return entry.snapshotPromise
-  const promise = new Promise<void>((resolve, reject) => {
-    batchQueue.push({ entry, throwOnError, resolve, reject })
-  })
-  if (!batchScheduled) {
-    batchScheduled = true
-    queueMicrotask(flushSnapshotBatch)
-  }
-  entry.snapshotPromise = promise
-  // 闩的释放必须在赋值之后挂(.finally 回调走微任务):若在 async 体内用 try/finally,body 在首个 await
-  // 前同步抛时 finally 会先于外层赋值执行,置 null 随即被已 settle 的 promise 覆盖 → 闩永久卡死,该
-  // agent 从此拉不到任何快照。带身份校验,不误清后来者。
-  const clear = () => {
-    if (entry.snapshotPromise === promise) entry.snapshotPromise = null
-  }
-  void promise.then(clear, clear)
-  return promise
+/** A cell is read when it is looked at and not fresh (@@@presence-fresh). */
+function want(entry: Entry): void {
+  if (entry.listeners.size === 0 || entry.reading || entry.readOf === entry.stale || presenceClock.waiting(entry.agentUserId)) return
+  entry.reading = true
+  windowQueue.add(entry)
+  windowTimer ??= setTimeout(flushWindow, AGENT_PRESENCE_EVENT_WINDOW_MS)
 }
 
-function flushSnapshotBatch(): void {
-  batchScheduled = false
-  const waiters = batchQueue
-  batchQueue = []
-  for (let i = 0; i < waiters.length; i += BATCH_MAX_IDS) {
-    void runSnapshotBatch(waiters.slice(i, i + BATCH_MAX_IDS))
-  }
+function flushWindow(): void {
+  if (windowTimer) clearTimeout(windowTimer)
+  windowTimer = null
+  const due = [...windowQueue]
+  windowQueue.clear()
+  for (let i = 0; i < due.length; i += BATCH_MAX_IDS) void runSnapshotBatch(due.slice(i, i + BATCH_MAX_IDS))
 }
 
-/** 一个 waiter 的收尾:只有明确要求抛的调用方才会拿到 rejection —— 其余照旧「记进 state 然后 resolve」,
- *  否则 `void fetchSnapshot(entry)` 这类调用点会变成 unhandled rejection。 */
-function settleWaiter(waiter: BatchWaiter, message: string | null): void {
-  if (message === null) {
-    waiter.resolve()
-    return
-  }
-  if (entries.get(waiter.entry.agentUserId) === waiter.entry) applyError(waiter.entry, message)
-  if (waiter.throwOnError) waiter.reject(new Error(message))
-  else waiter.resolve()
+/** The read is over for this cell; a change that came while it was out leaves it not fresh, so it is wanted again. */
+function settled(entry: Entry, asked: number | null): void {
+  entry.reading = false
+  if (entries.get(entry.agentUserId) !== entry) return
+  if (asked !== null) entry.readOf = asked
+  want(entry)
 }
 
-function readSnapshotPayload(waiter: BatchWaiter, results: Record<string, unknown>): AgentPresencePayload | null {
-  const agentUserId = waiter.entry.agentUserId
-  // 身份校验:批次在飞的时候 entry 可能已被换号清空或淘汰,那份答案不再属于任何人。
-  if (entries.get(agentUserId) !== waiter.entry) {
-    waiter.resolve()
-    return null
-  }
+function readSnapshotPayload(entry: Entry, results: Record<string, unknown>): AgentPresencePayload | string {
+  const agentUserId = entry.agentUserId
   const result = results[agentUserId]
   // 服务端契约要求「问了的每个 id 都有一条结果」。少了 key 不是 not_found —— 那是契约被破坏,
   // ❌ 不许猜成任何一种结局,fail loud。
-  if (!result || typeof result !== 'object') {
-    settleWaiter(waiter, `Agent presence batch omitted ${agentUserId}`)
-    return null
-  }
+  if (!result || typeof result !== 'object') return `Agent presence batch omitted ${agentUserId}`
   const status = (result as { status?: unknown }).status
-  if (status === 'unauthorized') {
-    settleWaiter(waiter, 'Agent presence is not viewable by current user')
-    return null
-  }
-  if (status === 'not_found') {
-    settleWaiter(waiter, `Agent presence not found: ${agentUserId}`)
-    return null
-  }
-  if (status !== 'presence') {
-    settleWaiter(waiter, `Unknown agent presence batch status for ${agentUserId}`)
-    return null
-  }
-  const payload = parseAgentPresencePayload({ presence: (result as { presence?: unknown }).presence })
-  if (!payload) {
-    settleWaiter(waiter, 'Invalid agent presence snapshot')
-    return null
-  }
-  return payload
+  if (status === 'unauthorized') return 'Agent presence is not viewable by current user'
+  if (status === 'not_found') return `Agent presence not found: ${agentUserId}`
+  if (status !== 'presence') return `Unknown agent presence batch status for ${agentUserId}`
+  return parseAgentPresencePayload({ presence: (result as { presence?: unknown }).presence }) ?? 'Invalid agent presence snapshot'
 }
 
-async function runSnapshotBatch(waiters: BatchWaiter[]): Promise<void> {
-  if (waiters.length === 0) return
-  const ids = waiters.map((waiter) => waiter.entry.agentUserId)
+async function runSnapshotBatch(due: Entry[]): Promise<void> {
+  const asked = due.map((entry) => [entry, entry.stale] as const)
+  const ids = due.map((entry) => entry.agentUserId)
+  const live = (entry: Entry) => entries.get(entry.agentUserId) === entry
   try {
     // Reading presence is platform-independent; initialize browser auth only for network I/O.
     const { dataClient } = await (presenceClient ??= import('./supabase'))
@@ -604,30 +497,28 @@ async function runSnapshotBatch(waiters: BatchWaiter[]): Promise<void> {
     const { data, error } = await dataClient
       .schema('identity')
       .rpc('get_agent_presence_batch', { p_agent_user_ids: ids })
-    if (error) {
-      for (const waiter of waiters) settleWaiter(waiter, error.message)
-      return
-    }
+    if (error) throw new Error(error.message)
+    for (const id of ids) presenceClock.answered(id)
     const results = readBatchResults(data)
-    if (!results) {
-      for (const waiter of waiters) settleWaiter(waiter, 'Invalid agent presence batch snapshot')
-      return
-    }
-    const ready: Array<{ waiter: BatchWaiter; payload: AgentPresencePayload }> = []
-    for (const waiter of waiters) {
-      const payload = readSnapshotPayload(waiter, results)
-      if (payload) ready.push({ waiter, payload })
-    }
-    const holdings = await readAgentHoldings(ready.map(({ payload }) => payload))
-    for (const { waiter, payload } of ready) {
-      if (entries.get(payload.agentUserId) === waiter.entry && shouldApplyAgentPresencePayload(waiter.entry.state.payload, payload)) {
-        waiter.entry.holding = holdings[payload.agentUserId] ?? null
-        applyPayload(waiter.entry, payload)
+    const answers = asked.map(([entry, at]) => ({ entry, at, answer: results ? readSnapshotPayload(entry, results) : 'Invalid agent presence batch snapshot' }))
+    const payloads = answers.flatMap(({ entry, answer }) => (live(entry) && typeof answer !== 'string' ? [answer] : []))
+    const holdings = await readAgentHoldings(payloads)
+    for (const { entry, at, answer } of answers) {
+      if (live(entry)) {
+        if (typeof answer === 'string') applyError(entry, answer)
+        else if (shouldApplyAgentPresencePayload(entry.state.payload, answer)) {
+          entry.holding = holdings[answer.agentUserId] ?? null
+          applyPayload(entry, answer)
+        }
       }
-      waiter.resolve()
+      settled(entry, at)
     }
   } catch (err) {
-    for (const waiter of waiters) settleWaiter(waiter, errorMessage(err))
+    for (const [entry] of asked) {
+      presenceClock.failed(entry.agentUserId)
+      if (live(entry)) applyError(entry, errorMessage(err))
+      settled(entry, null)
+    }
   }
 }
 
@@ -686,9 +577,7 @@ function applyPayload(entry: Entry, payload: AgentPresencePayload): void {
     error: null,
     source: 'snapshot',
     lastUpdatedAt: now,
-    lastSnapshotAt: now,
   }
-  entry.dirty = false
   if (changed) notify(entry)
 }
 

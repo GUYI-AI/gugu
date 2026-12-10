@@ -29,7 +29,7 @@ for (const mobile of [false, true]) it(`shares the agent's contact short link on
   expect(h.container.querySelector('.gg-as-share-act-ext')!.querySelectorAll('button')).toHaveLength(1)
   await page.getByRole('button', { name: '开启对外分享', exact: true }).click()
   expect(setAgentPublic).toHaveBeenCalledWith('a1', true)
-  // The store puts the minted identity back into contacts; the panel reads the number from there.
+  // The store puts the minted identity back into contacts; the settings hand the panel the contact as it is now.
   const minted = { ...agent, agent_public: true, gugu_number: 5551234 }
   await renderWithAppProviders(h, <AgentSharePane agent={minted} />, { auth: { id: 'u1' }, contacts: { contacts: [minted], setAgentPublic } })
   await page.getByRole('button', { name: '对外分享', exact: true }).click()
@@ -43,7 +43,7 @@ for (const mobile of [false, true]) it(`shares the agent's contact short link on
   expect(setAgentPublic).toHaveBeenLastCalledWith('a1', false)
   await until('the failure is shown', () => h.container.querySelector('[role="alert"]')?.textContent === 'set_agent_public denied')
   // Once the store holds the agent as private again, the panel offers to turn it on and no longer shows the link.
-  await renderWithAppProviders(h, <AgentSharePane agent={minted} />, { auth: { id: 'u1' }, contacts: { contacts: [{ ...minted, agent_public: false }], setAgentPublic } })
+  await renderWithAppProviders(h, <AgentSharePane agent={{ ...minted, agent_public: false }} />, { auth: { id: 'u1' }, contacts: { contacts: [], setAgentPublic } })
   await page.getByRole('button', { name: '对外分享', exact: true }).click()
   await until('the panel offers to enable again', () => !h.container.querySelector('[data-testid="agent-share-link"]'))
   expect(page.getByRole('button', { name: '开启对外分享', exact: true }).element()).toBeTruthy()

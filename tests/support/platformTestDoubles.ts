@@ -4,6 +4,7 @@ export function createCapacitorPlatformTestDouble() {
   return {
     kind: 'capacitor',
     subscribeAppForeground: () => () => {},
+    subscribeHostCloudAnswers: () => () => {},
     // As on the phone and the web, a picture goes to the browser clipboard.
     writeClipboardImage: writeBrowserClipboardImage,
     capabilities: {

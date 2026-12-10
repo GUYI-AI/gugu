@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
+import { QueryClient, QueryObserver, focusManager, onlineManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { recordSnapshotRefusal } from './perfCounters'
@@ -190,6 +190,30 @@ export const queryClient: QueryClient = new QueryClient({ defaultOptions: { quer
 export function readOnReturn(watch: (back: () => void) => () => void): void {
   focusManager.setEventListener((handleFocus) => watch(() => handleFocus()))
 }
+
+/**
+ * Replica reads follow the connection owner's link (@@@connection-owner), instead of react-query listening to the page's
+ * online/offline itself: `follow(set)` reports it. Down: every network read waits. Unknown: a read a surface asks for goes
+ * (opening it, a return to the app); polls and retries of network reads wait. Up: everything reads.
+ */
+type Link = 'up' | 'down' | 'unknown'
+let link: Link = 'up'
+export function readByLink(follow: (set: (next: Link) => void) => () => void): void {
+  onlineManager.setEventListener((setOnline) => follow((next) => {
+    if (next === link) return
+    const was = link
+    link = next
+    setOnline(next !== 'down')
+    // Unknown → up is a return (SPEC §2.3): a shown read that failed and did not retry while unknown reads now. (Down →
+    // up is react-query's own reconnect, which reads what is shown.)
+    if (was === 'unknown' && next === 'up') {
+      void queryClient.refetchQueries({ type: 'active', predicate: query => query.state.status === 'error' }, { cancelRefetch: false })
+    }
+    // react-query asks a query's interval only when its options change: ask every shown one again.
+    for (const query of queryClient.getQueryCache().getAll()) for (const observer of query.observers) observer.setOptions(observer.options)
+  }))
+}
+const scheduledReadsRun = () => link === 'up'
 
 /** Hear the returns `readOnReturn` reports (the same moment `refreshOnFocus` models read), for a follower outside React. */
 export function onReturn(listener: () => void): () => void {
@@ -678,18 +702,23 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
     ...(typeof definition.keep === 'function' ? {} : { gcTime: definition.keep ?? Infinity }),
     structuralSharing: written,
   })
-  const options = (key: QueryKey) => ({
-    queryKey: key,
-    staleTime: definition.fresh ?? 0,
-    gcTime: keepOf(key),
-    retry: typeof definition.retry === 'function' ? retryPolicyOf(definition.retry, key) : definition.retry ?? false,
-    ...(definition.retryDelay ? { retryDelay: definition.retryDelay } : {}),
-    ...(definition.refreshEvery ? { refetchInterval: refetchIntervalOf(definition.refreshEvery, key) } : {}),
-    refetchOnWindowFocus: definition.refreshOnFocus ? (definition.fresh === Infinity ? 'always' as const : true) : false,
-    networkMode: typeof definition.networkMode === 'function' ? definition.networkMode(...(key.slice(2) as Later<A>))
-      : definition.networkMode ?? (definition.scope === DEVICE ? 'always' : 'online'),
-    structuralSharing: read,
-  })
+  const options = (key: QueryKey) => {
+    const networkMode = typeof definition.networkMode === 'function' ? definition.networkMode(...(key.slice(2) as Later<A>))
+      : definition.networkMode ?? (definition.scope === DEVICE ? 'always' : 'online')
+    // A read of this device ('always') is not the link's; a network read's poll and retry run only while the link is up.
+    const gated = networkMode === 'online'
+    return {
+      queryKey: key,
+      staleTime: definition.fresh ?? 0,
+      gcTime: keepOf(key),
+      retry: retryPolicyOf(definition.retry ?? false, key, gated),
+      ...(definition.retryDelay ? { retryDelay: definition.retryDelay } : {}),
+      ...(definition.refreshEvery ? { refetchInterval: refetchIntervalOf(definition.refreshEvery, key, gated) } : {}),
+      refetchOnWindowFocus: definition.refreshOnFocus ? (definition.fresh === Infinity ? 'always' as const : true) : false,
+      networkMode,
+      structuralSharing: read,
+    }
+  }
   const key = (...args: A): QueryKey | null => {
     const owner = ownerOf(definition.scope)
     return owner ? [definition.name, owner, ...args] : null
@@ -806,12 +835,13 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
 }
 
 /** react-query asks the interval and the retry of the query; a definition asks them of the value shown, the failure and its arguments. */
-function refetchIntervalOf<A extends unknown[], V>(every: number | ((value: V | undefined, error: Error | null, ...args: A) => number | false), key: QueryKey) {
-  return typeof every === 'number' ? every
-    : (query: { state: { data: unknown; error: Error | null } }) => every(query.state.data as V | undefined, query.state.error, ...(key.slice(2) as A))
+function refetchIntervalOf<A extends unknown[], V>(every: number | ((value: V | undefined, error: Error | null, ...args: A) => number | false), key: QueryKey, gated: boolean) {
+  return (query: { state: { data: unknown; error: Error | null } }) => gated && !scheduledReadsRun() ? false
+    : typeof every === 'number' ? every : every(query.state.data as V | undefined, query.state.error, ...(key.slice(2) as A))
 }
-function retryPolicyOf<A extends unknown[]>(retry: (failures: number, error: Error, ...args: A) => boolean, key: QueryKey) {
-  return (failures: number, error: Error) => retry(failures, error, ...(key.slice(2) as A))
+function retryPolicyOf<A extends unknown[]>(retry: number | boolean | ((failures: number, error: Error, ...args: A) => boolean), key: QueryKey, gated: boolean) {
+  return (failures: number, error: Error) => (!gated || scheduledReadsRun())
+    && (typeof retry === 'function' ? retry(failures, error, ...(key.slice(2) as A)) : typeof retry === 'number' ? failures < retry : retry)
 }
 
 function readingOfState(state: { data: unknown; error: Error | null } | undefined, stale: boolean, key: QueryKey, previous = false): Reading<never> {

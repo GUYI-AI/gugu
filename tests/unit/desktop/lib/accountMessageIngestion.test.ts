@@ -8,7 +8,6 @@ import { ingestMessages } from '../../../../apps/desktop/src/lib/messageIngest'
 import { clearMessageWindows, initializeMessageWindows, messageWindow, publishMessageWindows, setMessageWindow } from '../../../../apps/desktop/src/lib/messageWindows'
 import { ChatWindowCache } from '../../../../apps/desktop/src/store/chatWindowCache'
 import { bindRepositoryMessageCache } from '../../../../apps/desktop/src/store/chatDiskWindow'
-import { messageRevisionWrites } from '../../../../apps/desktop/src/lib/messageRevisionWrites'
 
 // Account revisions reach the one message store (here its IndexedDB adapter, as on the phone; the desktop runs the same
 // contract over SQLite, see im-messages/contract.db.test.ts). A new message no longer comes this way: its conversation's
@@ -33,7 +32,6 @@ async function rig(initial: AccountRevisionOperation[] = []) {
   let wake!: (head?: string | null) => void
   const coordinator: AccountRevisionCoordinator = createAccountRevisionCoordinator('viewer', repository, {
     syncSince: async cursor => ({ operations: operations.filter(op => BigInt(op.revision) > BigInt(cursor)), hasMore: false }),
-    head: async () => operations.reduce((max, op) => BigInt(op.revision) > BigInt(max) ? op.revision : max, '0'),
     subscribeWake: (_account, onWake) => { wake = onWake; return () => undefined },
     resnapshot: async () => { throw new Error('unexpected account snapshot') },
   })
@@ -45,16 +43,19 @@ async function rig(initial: AccountRevisionOperation[] = []) {
   }
 }
 
-it('membership rejoin lets the store take a new body after the revoked interval', async () => {
+// What the store may keep follows my seat cell in the chat projection and the topic lists (@@@watcher-topics); the
+// account log's copy of my own leaving writes nothing to it.
+it('my own leaving on the account log writes nothing to the store', async () => {
   const r = await rig()
-  await r.send(membership('1', true), membership('2', false))
-  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('after-rejoin', 3) }], revisions: [] })
-  expect(stored()).toEqual(['after-rejoin'])
+  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('before', 1) }] })
+  await r.send(membership('1', true))
+  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('after', 3) }] })
+  expect(stored()).toEqual(['before', 'after'])
 })
 it('membership changes for another member do not revoke this account or refuse its messages', async () => {
   const r = await rig()
   await r.send(membership('1', true, 'peer'))
-  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('still-authorized', 2) }], revisions: [] })
+  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('still-authorized', 2) }] })
   expect(stored()).toEqual(['still-authorized'])
 })
 it('writes a confirmed send into the message store', async () => {
@@ -65,18 +66,17 @@ it('writes a confirmed send into the message store', async () => {
 })
 
 // Messages reach the store from the conversation channels (chat:<id>, delivery contract 6.1): what the account stream
-// still says about a message (a refreshed body, a deletion) is not a store write. Only a chat's tombstone is.
-it('the account stream writes no message bodies: a refresh or a deletion leaves the stored row, a tombstone removes the chat', async () => {
+// still says about a message or a chat (a refreshed body, a deletion, a tombstone) is not a store write.
+it('the account stream writes nothing to the store: a refresh, a deletion or a chat tombstone leaves the stored row', async () => {
   const r = await rig()
-  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('card') }], revisions: [] })
+  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('card') }] })
   await r.send(
     { revision: '1', event: 'chat_changed', payload: { chat_id: 'room', message_id: 'card', message: null } },
     { revision: '2', event: 'chat_changed', payload: { chat_id: 'room', message_id: 'card', message: { ...row('card'), content: 'edited' } } },
     { revision: '3', event: 'message_deleted', payload: { chat_id: 'room', entity_id: 'card' } },
+    { revision: '4', event: 'chat_changed', payload: { chat_id: 'room', tombstone: true } },
   )
   expect(messageWindow('viewer', 'room')).toMatchObject([{ id: 'card', content: row('card').content }])
-  expect(messageRevisionWrites('viewer', [{ revision: '4', event: 'chat_changed', payload: { chat_id: 'room', tombstone: true } }], '4').revisions)
-    .toMatchObject([{ revision: '4', writes: [{ type: 'deleteChat', chatId: 'room' }] }])
 })
 
 it('a store re-read of unchanged rows keeps the published rows and does not publish again', () => {

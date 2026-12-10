@@ -71,7 +71,7 @@ export const iosPlatform: AppPlatform = {
   subscribeAppForeground(listener, onError) {
     let active = true
     let remove: (() => Promise<void>) | undefined
-    void App.addListener('resume', () => { if (active) listener() }).then((handle) => {
+    void App.addListener('resume', () => { if (active) listener('resume') }).then((handle) => {
       if (active) remove = () => handle.remove()
       else void handle.remove().catch(onError)
     }, onError)
@@ -80,6 +80,8 @@ export const iosPlatform: AppPlatform = {
       if (remove) void remove().catch(onError)
     }
   },
+  // No process besides this one asks the backend for the sync path (@@@host-answers): nothing to say.
+  subscribeHostCloudAnswers: () => () => {},
   subscribeAppActive(listener) {
     let active = true
     let changed = false

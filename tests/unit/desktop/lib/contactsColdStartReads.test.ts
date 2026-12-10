@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { contactsService } from '@/lib/contacts'
-import { readAgentProfileTypes } from '@/lib/identityReadAdapter'
-import { IN_FILTER_CHUNK } from '@gugu/core/shared/inChunks'
 import { friendRequestEntries, friendRequestStatusKey } from '@/lib/messages/requestHistory'
 
 const fetchRows = vi.hoisted(() => vi.fn<(input: RequestInfo | URL) => Promise<Response>>())
@@ -31,6 +29,8 @@ const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? i
 const urls = (): URL[] => fetchRows.mock.calls.map(([input]) => urlOf(input))
 
 beforeEach(() => { fetchRows.mockReset() })
+// An answer with its exact count (PostgREST Content-Range), as a `count: 'exact'` read gets it.
+const counted = (rows: unknown[], total: number) => Response.json(rows, { headers: { 'Content-Range': `0-${Math.max(rows.length - 1, 0)}/${total}` } })
 
 describe('received friend requests', () => {
   it('reads requests to me and my agents in two requests with no receiver id list', async () => {
@@ -39,7 +39,7 @@ describe('received friend requests', () => {
     fetchRows.mockImplementation(async input => {
       const url = urlOf(input)
       if (!url.pathname.endsWith('/friend_requests')) throw new Error(`Unexpected read: ${url.pathname}`)
-      return Response.json(url.searchParams.get('status') === 'eq.pending' ? [toMyAgent] : [toMe])
+      return url.searchParams.get('status') === 'eq.pending' ? counted([toMyAgent], 1) : Response.json([toMe])
     })
 
     const received = await contactsService.getReceivedRequests(me)
@@ -62,29 +62,22 @@ describe('received friend requests', () => {
   })
 })
 
-describe('agent profile types', () => {
-  it('reads only the listed agents, in chunks, even when the owner has more profiles than the server row cap', async () => {
-    // The owner has 1,500 archived agents' profiles beyond the listed ones: more than PostgREST max_rows (1000).
-    const listed = Array.from({ length: IN_FILTER_CHUNK + 5 }, (_, index) => `agent-${index}`)
-    const all = [...listed, ...Array.from({ length: 1500 }, (_, index) => `archived-${index}`)]
-    fetchRows.mockImplementation(async input => {
-      const url = urlOf(input)
-      if (!url.pathname.endsWith('/agent_profiles')) throw new Error(`Unexpected read: ${url.pathname}`)
-      const filter = url.searchParams.get('id')
-      // A read without an id list would be answered as the server does: cut to max_rows, counted in full.
-      const ids = filter ? filter.slice('in.('.length, -1).split(',').map(id => id.replace(/"/g, '')) : all.slice(0, 1000)
-      const rows = ids.filter(id => all.includes(id)).map(id => ({ id, agent_type: 'codex' }))
-      return Response.json(rows, { headers: { 'Content-Range': `0-${rows.length - 1}/${filter ? rows.length : all.length}` } })
-    })
+// @@@pending-whole — the server's max_rows cuts an answer short without saying so: a pending read that got fewer rows
+// than its count fails, naming both numbers.
+describe('pending friend requests are read whole', () => {
+  const pending = (n: number) => Array.from({ length: n }, (_, i) => request(`p-${i}`, `sender-${i}`, me, 'pending', '2026-12-01T00:00:00Z'))
+  const answer = (rows: unknown[], total: number) => fetchRows.mockImplementation(async input =>
+    urlOf(input).searchParams.get('status') === 'eq.pending' ? counted(rows, total) : Response.json([]))
 
-    const rows = await readAgentProfileTypes(me, listed)
+  it('1,000 rows of 1,001 is a failure that names both numbers, received and sent', async () => {
+    answer(pending(1000), 1001)
+    await expect(contactsService.getReceivedRequests(me)).rejects.toThrow('received pending friend requests: the server returned 1000 of 1001 rows')
+    await expect(contactsService.getSentRequests(me)).rejects.toThrow('sent pending friend requests: the server returned 1000 of 1001 rows')
+    expect(urls().filter(url => url.searchParams.get('status') === 'eq.pending').every(url => url.searchParams.get('limit') === null)).toBe(true)
+  })
 
-    const sent = urls()
-    expect(sent).toHaveLength(2)
-    for (const url of sent) {
-      expect(url.searchParams.get('owner_id')).toBe(`eq.${me}`)
-      expect(url.searchParams.get('id')).toMatch(/^in\.\(/)
-    }
-    expect(rows.map(row => row.id).sort()).toEqual([...listed].sort())
+  it('as many rows as the count is the whole inbox', async () => {
+    answer(pending(1000), 1000)
+    expect(await contactsService.getReceivedRequests(me)).toHaveLength(1000)
   })
 })

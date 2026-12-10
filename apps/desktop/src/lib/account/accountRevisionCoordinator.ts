@@ -16,7 +16,6 @@ import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachme
 
 export {
   ACCOUNT_REVISION_EVENTS,
-  readMemberRosterRevision,
   readRevisionResourceKey,
 } from '../accountRevisionOperations'
 export type { AccountRevisionEvent } from '../accountRevisionOperations'
@@ -26,10 +25,9 @@ const coordinatorLog = rendererLogger('chat/account-revision')
 const OPERATION_VIEW_PREFIX = 'account-revision-operation:'
 const RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
 
-type InboxOperation = AccountRevisionOperation & { notify?: boolean; messageCommitted?: boolean }
-export type AccountRevisionListener = (operations: readonly InboxOperation[]) => void | Promise<void>
+export type AccountRevisionListener = (operations: readonly AccountRevisionOperation[]) => void | Promise<void>
 /**
- * The revisions between the cursor and the account snapshot were skipped (@@@bounded-catch-up): whatever this consumer
+ * The revisions between the cursor and the account snapshot were skipped (no longer on the server, @@@page-catch-up): whatever this consumer
  * keeps from them it reads again, all of it, the way it does when it mounts. Retried like a listener; the operations
  * after the snapshot come to the listener once it settles.
  */
@@ -82,7 +80,6 @@ export type AccountRevisionCoordinator = {
    * (按 revision 正序),而不是每类 event 各叫一次 —— 代价上界按批计,不按 event 数累加。
    */
   subscribe(events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync: AccountRevisionResync): () => void
-  retryPending(): void
   /** News waits for a pending retry. Returning online or to the foreground restarts it. */
   wake(head?: string): void
   resume(): void
@@ -91,7 +88,7 @@ export type AccountRevisionCoordinator = {
 
 type PendingOperation = {
   key: string
-  operation: InboxOperation
+  operation: AccountRevisionOperation
 }
 
 export function createAccountRevisionCoordinator(
@@ -100,10 +97,12 @@ export function createAccountRevisionCoordinator(
   source: AccountRevisionSource,
   scheduling?: AccountRevisionScheduling,
 ): AccountRevisionCoordinator {
-  // A snapshot replaced the replay: every consumer reads what it keeps again before it takes the next operations.
-  const resnapshot = async (signal: AbortSignal) => {
-    await source.resnapshot(signal)
-    for (const registration of registrations) {
+  // A whole read that replaced a replay (`again`: a stretch of operations was skipped) has every consumer read what it
+  // keeps again before it takes the next operations. The account's first whole read skipped nothing: no consumer missed
+  // an operation it would have taken, and each read its own surfaces when it mounted.
+  const resnapshot = async (signal: AbortSignal, again: boolean) => {
+    await source.resnapshot(signal, again)
+    if (again) for (const registration of registrations) {
       registration.consumed.clear()
       registration.resyncPending = true
     }
@@ -135,7 +134,6 @@ export function createAccountRevisionCoordinator(
   for (const event of ACCOUNT_REVISION_EVENTS) {
     runtime.register(event, (operation, transaction) => {
       transaction.putView(operationKey(operation.revision), operation)
-      return undefined
     })
   }
 
@@ -302,9 +300,14 @@ export function createAccountRevisionCoordinator(
         registrations.delete(registration)
       }
     },
-    retryPending: scheduleDispatch,
     wake: runtime.wake,
-    resume: runtime.resume,
+    // Coming back restarts every backoff from the first step, the drain's and each consumer's: a consumer that failed
+    // while offline would otherwise sit out its 1–30 s delay after the network is back.
+    resume() {
+      for (const registration of registrations) { registration.failures = 0; registration.retryAt = null }
+      runtime.resume()
+      scheduleDispatch()
+    },
     async whenIdle() {
       await runtime.whenIdle()
       await dispatchPromise
@@ -316,18 +319,16 @@ function operationKey(revision: string): string {
   return `${OPERATION_VIEW_PREFIX}${revision}`
 }
 
-function parsePendingOperation(value: unknown): InboxOperation {
+function parsePendingOperation(value: unknown): AccountRevisionOperation {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('account revision operation inbox is malformed')
   }
-  const operation = value as Partial<InboxOperation>
+  const operation = value as Partial<AccountRevisionOperation>
   if (typeof operation.revision !== 'string' || !/^[1-9]\d*$/.test(operation.revision)
     || typeof operation.event !== 'string' || !operation.event) {
     throw new Error('account revision operation inbox is malformed')
   }
-  return { revision: operation.revision, event: operation.event, payload: operation.payload,
-    ...(operation.notify !== undefined ? { notify: operation.notify === true } : {}),
-    ...(operation.messageCommitted !== undefined ? { messageCommitted: operation.messageCommitted === true } : {}) }
+  return { revision: operation.revision, event: operation.event, payload: operation.payload }
 }
 
 function compareRevision(left: string, right: string): number {

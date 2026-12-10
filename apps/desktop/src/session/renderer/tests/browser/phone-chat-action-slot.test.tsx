@@ -87,7 +87,7 @@ async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: bo
   writeExpressionPreferences('user-1', { recent: [] })
   harness = createReactHarness()
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg)'
-  const active = chat({ id: 'wechat-fixture-group', kind: 'group', name, member_user_ids: ['user-1','white','jun','eng','lin'] })
+  const active = chat({ id: 'wechat-fixture-group', kind: 'group', name })
   const people = [
     ['white', '白石', '麦克风那版稿子已经交给管理审了。', '22'],
     ['jun', '俊杰', '好，审过就进开发。', '26'],
@@ -121,7 +121,7 @@ async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: bo
     {phone ? <PhoneShell>{phonePage}</PhoneShell> : surface === 'im' ? im : agent}
   </LocalizationProvider></ThemeProvider>, {
     auth: { id: 'user-1', avatarUrl: '' },
-    contacts: {}, chat: { ...state, conversations, activeChat: active, activeChatId: active.id, chats: [active], identitiesById },
+    contacts: {}, chat: { ...state, conversations, activeChat: active, activeChatId: active.id, chats: [active], rosterIds: { [active.id]: ['user-1', 'white', 'jun', 'eng', 'lin'] }, identitiesById },
   })
   const root = harness.container
   await until('actual editor and microphone mount', () => !!root.querySelector('[data-slot="composer"] [contenteditable]') &&

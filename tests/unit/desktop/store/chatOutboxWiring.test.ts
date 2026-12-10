@@ -22,7 +22,6 @@ import {
 import type { OutboxRecord } from '../../../../apps/desktop/src/lib/imRepository'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { chat } from '../../../support/testHarness'
-import { bindBackendProbe, noteBackendAnswer } from '../../../../packages/core/src/cloud/backendReachability'
 const logError = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: logError }) }))
 vi.mock('../../../../apps/desktop/src/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: () => null }))
@@ -144,7 +143,7 @@ async function flushMicrotasks(rounds = 10): Promise<void> {
 let box: Outbox
 const outboxRows = () => (box.items() as OutboxItem<ChatSend>[]).map(recordOf)
 beforeEach(() => {
-  box = createOutbox({ storage: memoryStorage(), account: fakeAccount('owner-1'), online: () => () => {} })
+  box = createOutbox({ storage: memoryStorage(), account: fakeAccount('owner-1'), linkBack: () => () => {} })
   ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
 })
 afterEach(() => {
@@ -340,6 +339,37 @@ describe('committed outbound reconciliation', () => {
     })))
     expect(harness.messages()[0]?.content).toBe(row.content)
   })
+
+  // @@@one-list-writer — my send's preview is put on its row as of its message (next_message_seq), so an older server row
+  // does not take it back (mergeFetchedChatRow). A send that never landed puts nothing there, as before.
+  it('a send that never landed previews nothing on its row', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
+    const h = wiringHarness('never')
+    await h.wiring.enqueue(enqueueInput('never'))
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(h.messages()[0]).toMatchObject({ id: 'never', local_send_state: 'failed' })
+    expect(h.patchChat).not.toHaveBeenCalled()
+    h.wiring.dispose()
+  })
+
+  it('a landed send previews its row as of its message', async () => {
+    const row = persistedMessage('landed') // seq 42
+    vi.spyOn(chatService, 'sendMessage').mockResolvedValue(row)
+    const landed = wiringHarness(row.id)
+    await landed.wiring.enqueue(enqueueInput(row.id))
+    await vi.waitFor(() => expect(landed.patchChat).toHaveBeenCalledWith('chat-1', expect.objectContaining({ next_message_seq: 43, last_message_preview: expect.any(String) })))
+  })
+
+  it('a landed send leaves a row already past its message as it is', async () => {
+    const later = persistedMessage('past')
+    vi.spyOn(chatService, 'sendMessage').mockResolvedValue(later)
+    const past = wiringHarness(later.id, { chats: () => [chat({ id: 'chat-1', next_message_seq: 50, last_read_seq: 49 })] })
+    await past.wiring.enqueue(enqueueInput(later.id))
+    await vi.waitFor(() => expect(past.messages()[0]).toMatchObject({ id: later.id, seq: 42 }))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(past.patchChat.mock.calls.filter(([, partial]) => 'last_message_preview' in partial)).toEqual([])
+  })
 })
 
 describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1/C2)', () => {
@@ -386,7 +416,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     await harness.wiring.enqueue({ ...enqueueInput(row.id), beforeDeliver })
     expect(harness.messages()[0]).toMatchObject({ id: row.id, local_send_state: 'sending' })
     await vi.advanceTimersByTimeAsync(25_000)
-    expect(beforeDeliver).toHaveBeenCalledTimes(4) // 首发加 3 次重试,每次先过前置
+    expect(beforeDeliver).toHaveBeenCalledTimes(6) // 首发加 3 次重试,失败后重试钟在后台再发(1 s、2 s 两次);每次先过前置
     expect(send).not.toHaveBeenCalled()
     expect(harness.messages()[0]).toMatchObject({ local_send_state: 'failed', local_send_error: 'session not ready' })
     expect(harness.toast).not.toHaveBeenCalled()
@@ -396,7 +426,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     ready = true
     harness.wiring.retrySend(row.id)
     await vi.advanceTimersByTimeAsync(100)
-    expect(beforeDeliver).toHaveBeenCalledTimes(5)
+    expect(beforeDeliver).toHaveBeenCalledTimes(7)
     expect(send).toHaveBeenCalledTimes(1)
     await vi.waitFor(() => expect(harness.messages()[0]).toMatchObject({ seq: 42, local_send_state: null }))
   })
@@ -574,40 +604,6 @@ it('does not publish a native reply discarded while its source is still uploadin
   f.wiring.dispose()
 })
 
-it('sends a failed row again when the backend recovers, not while it kept answering', async () => {
-  vi.useFakeTimers()
-  const f = wiringHarness('outage-row')
-  const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('Failed to fetch'))
-  await f.wiring.enqueue(enqueueInput('outage-row'))
-  await vi.advanceTimersByTimeAsync(25_000)
-  expect(f.messages()[0]).toMatchObject({ id: 'outage-row', local_send_state: 'failed' })
-  expect(send).toHaveBeenCalledTimes(4)
-  send.mockImplementation(async (_chat, _sender, _content, id) => persistedMessage(id!))
-  noteBackendAnswer(true) // the backend kept answering: no recovery edge, no resend loop
-  await vi.advanceTimersByTimeAsync(10)
-  expect(send).toHaveBeenCalledTimes(4)
-  noteBackendAnswer(false)
-  noteBackendAnswer(true)
-  await vi.advanceTimersByTimeAsync(10)
-  expect(send).toHaveBeenCalledTimes(5)
-  await vi.waitFor(() => expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([])) // the read position a send advances is its own write
-  f.wiring.dispose()
-})
-
-it('a send that fails asks the beat to pull now, so an outage shorter than one beat is still seen', async () => {
-  const pull = vi.fn()
-  const unbind = bindBackendProbe(pull)
-  const f = wiringHarness('probe-row')
-  vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('Failed to fetch'))
-  vi.useFakeTimers()
-  try {
-    await f.wiring.enqueue(enqueueInput('probe-row'))
-    await vi.advanceTimersByTimeAsync(25_000)
-  } finally { vi.useRealTimers() }
-  await vi.waitFor(() => expect(pull).toHaveBeenCalledOnce())
-  unbind()
-  f.wiring.dispose()
-})
 it('a failed upload whose bytes this run holds is resent from its own row; after a reload the file must be selected again', async () => {
   const f = wiringHarness('upload-1')
   const row = { ...optimisticMessage('upload-1'), content_type: 'attachment' as const }
@@ -663,11 +659,11 @@ it('a native publication that keeps failing is shown failed and resent from its 
   await f.wiring.commitAttachment(native, { local: new File(['bytes'], 'plan.txt') }, nativeCommit(native.id, 'plan.txt'))
   await vi.advanceTimersByTimeAsync(25_000)
   expect(f.messages().find(m => m.id === native.id)).toMatchObject({ local_send_state: 'failed', local_send_retryable: true })
-  expect(publish).toHaveBeenCalledTimes(4)
+  expect(publish).toHaveBeenCalledTimes(6) // four attempts, then the retry clock's background resends at 1 s and 2 s
   publish.mockResolvedValue({ ...persistedMessage(native.id), content_type: 'attachment' })
   f.wiring.retrySend(native.id)
   await vi.advanceTimersByTimeAsync(10)
-  expect(publish).toHaveBeenCalledTimes(5)
+  expect(publish).toHaveBeenCalledTimes(7)
   await vi.waitFor(() => expect(f.messages().find(m => m.id === native.id)?.seq).toBe(42))
   f.wiring.dispose()
 })

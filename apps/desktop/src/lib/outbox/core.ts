@@ -10,12 +10,15 @@
 //   · one backoff (retries after 1 s, 4 s and 15 s, then failed) and one timeout per attempt (an AbortSignal);
 //   · a write is bound to the account it was enqueued under: only that account's drain sends it, with that account's
 //     credentials; another person signing in stops the drain and aborts what is in flight, the rows stay on disk;
-//   · a failed write that could not reach its target is sent again on its own when the backend recovers, the browser
-//     comes online, or its kind says its target became ready; a refused one waits for the person.
-// Drain triggers: enqueue, ack, a backoff timer, those recovery signals. Nothing polls.
+//   · a failed write that could not reach its target stays shown failed and is sent again on its own: on the one retry
+//     clock per write (SPEC §2.3: 1 / 2 / 5 / 10 / 30 s, waiting while the link is not up), at once when the link comes
+//     back, or when its kind says its target became ready; a refused one waits for the person. Every kind sends
+//     idempotently on the id, so a resend whose first answer was lost is harmless.
+// Drain triggers: enqueue, ack, a backoff timer, the clock, the link coming back. Nothing polls.
 
 import { flushSync } from 'react-dom'
-import { noteBackendRequestFailed, subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
+import { onLink } from '../connection/connectionOwner'
+import { createReadClock } from '../connection/readClock'
 import { rendererLogger } from '../log'
 
 export type OutboxState = 'queued' | 'sending' | 'waiting' | 'failed'
@@ -153,7 +156,7 @@ export interface Outbox {
 
 const log = rendererLogger('outbox')
 // Owner's rule: three automatic retries, about 1 s, 4 s and 15 s apart; then the write shows as not sent (and is still
-// sent again on its own when the network or its target comes back).
+// sent again on its own: on the retry clock, and when the link or its target comes back).
 const OUTBOX_BACKOFF_MS = [1_000, 4_000, 15_000] as const
 const OUTBOX_MAX_ATTEMPTS = OUTBOX_BACKOFF_MS.length + 1
 export const OUTBOX_TIMEOUT_MS = 20_000
@@ -166,7 +169,8 @@ export function createOutbox(deps: {
   now?: () => number
   setTimer?: (fn: () => void, ms: number) => unknown
   clearTimer?: (timer: unknown) => void
-  online?: (listener: () => void) => () => void
+  /** The link coming back (default: the connection owner's link going up). */
+  linkBack?: (listener: () => void) => () => void
 }): Outbox {
   const now = deps.now ?? (() => Date.now())
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
@@ -190,6 +194,14 @@ export function createOutbox(deps: {
   let writes: Promise<unknown> = Promise.resolve()
   let snapshot: readonly OutboxItem[] = []
   let disposed = false
+  // @@@outbox-clock — one clock key per failed unreachable write: its resend goes in the background (still shown failed).
+  const clock = createReadClock<string>((id) => {
+    const item = items.get(id)
+    if (!item || discarding.has(id) || item.state !== 'failed' || item.failure?.reason !== 'unreachable') return
+    items.set(id, { ...item, retryAt: 0 })
+    publish()
+    pump()
+  })
 
   const publish = () => {
     snapshot = [...items.values()].sort((a, b) => a.order - b.order)
@@ -211,12 +223,12 @@ export function createOutbox(deps: {
   const notify = (item: OutboxItem) => {
     try { kindOf(item)?.onState?.(item) } catch (error) { log.error({ error: String(error), kind: item.kind }, 'outbox onState failed') }
   }
-  /** Replace one row in memory and on disk, then tell its kind and the readers. */
-  const put = (item: OutboxItem): Promise<void> => {
+  /** Replace one row in memory and on disk, then tell its kind (unless it stays as it was shown) and the readers. */
+  const put = (item: OutboxItem, shownAlready = false): Promise<void> => {
     if (discarding.has(item.id)) return Promise.resolve()
     items.set(item.id, item)
     publish()
-    notify(item)
+    if (!shownAlready) notify(item)
     return persist(item.accountId, [item])
   }
 
@@ -251,6 +263,7 @@ export function createOutbox(deps: {
     for (const timer of timers.values()) clearTimer(timer)
     timers.clear()
     for (const id of [...waiters.keys()]) settle(id, { ok: false, error: new Error('account changed') })
+    clock.stop()
     items.clear()
     lastOrder = 0
     account = next
@@ -304,7 +317,7 @@ export function createOutbox(deps: {
         const blocker = item.dependsOn.map((id) => items.get(id)).find(Boolean)
         if (blocker) {
           if (item.state === 'failed') {
-            // Sent again only after what it follows: back to not due, the dependency's confirmation pumps it.
+            // Sent again only after what it follows: back to not due, the dependency's confirmation makes it due.
             items.set(item.id, { ...item, retryAt: undefined })
             continue
           }
@@ -326,10 +339,11 @@ export function createOutbox(deps: {
     }
   }
 
-  async function fail(item: OutboxItem, failure: OutboxFailure, gen: number): Promise<void> {
+  /** background: a resend of a row already shown failed that failed the same way — it stays as shown, so its kind is not told again. */
+  async function fail(item: OutboxItem, failure: OutboxFailure, gen: number, background = false): Promise<void> {
     if (!current(gen) || !items.has(item.id)) return
     const failed: OutboxItem = { ...item, state: 'failed', failure, retryAt: undefined }
-    await put(failed)
+    await put(failed, background)
     settle(item.id, { ok: false, error: new Error(failure.message) })
   }
 
@@ -366,6 +380,9 @@ export function createOutbox(deps: {
         return
       }
       items.delete(item.id)
+      clock.answered(item.id)
+      // What could not go because this one had not goes now; a refused one, or one that follows a discarded write, waits for the person.
+      for (const row of items.values()) if (row.state === 'failed' && row.failure?.reason === 'unreachable' && row.dependsOn.includes(item.id)) items.set(row.id, { ...row, retryAt: 0 })
       publish()
       await persist(item.accountId, [], [item.id])
       settle(item.id, { ok: true, value: result })
@@ -377,8 +394,8 @@ export function createOutbox(deps: {
     const attempts = live.attempts + 1
     log.warn({ kind: item.kind, id: item.id, attempts, reason: failure.reason, error: failure.message }, 'outbox write not confirmed')
     if (failure.reason !== 'unreachable' || background || attempts >= OUTBOX_MAX_ATTEMPTS) {
-      if (failure.reason === 'unreachable') noteBackendRequestFailed() // if the backend is down, its recovery sends this again
-      await fail({ ...live, attempts }, failure, gen)
+      await fail({ ...live, attempts }, failure, gen, background && failure.reason === 'unreachable')
+      if (failure.reason === 'unreachable' && current(gen)) clock.failed(item.id)
       pump() // what waited for it fails with it
       return
     }
@@ -396,7 +413,7 @@ export function createOutbox(deps: {
         due.push({ ...item, retryAt: 0 })
       }
     }
-    for (const item of due) items.set(item.id, item)
+    for (const item of due) { clock.forget(item.id); items.set(item.id, item) }
     if (due.length) publish()
     pump()
   }
@@ -447,12 +464,7 @@ export function createOutbox(deps: {
   }
 
   const stopAccount = deps.account.onChange((next) => switchAccount(next))
-  const stopRecovered = subscribeBackendRecovered(() => recover())
-  const stopOnline = (deps.online ?? ((listener) => {
-    if (typeof window === 'undefined') return () => {}
-    window.addEventListener('online', listener)
-    return () => window.removeEventListener('online', listener)
-  }))(() => recover())
+  const stopLinkBack = (deps.linkBack ?? ((listener) => onLink((link) => { if (link === 'up') listener() })))(() => recover())
   switchAccount(deps.account.current())
 
   return {
@@ -482,6 +494,7 @@ export function createOutbox(deps: {
     async retry(id) {
       const item = items.get(id)
       if (!item || item.state !== 'failed' || discarding.has(id)) return
+      clock.forget(id)
       await put({ ...item, state: 'queued', attempts: 0, failure: undefined, retryAt: undefined })
       pump()
     },
@@ -499,6 +512,7 @@ export function createOutbox(deps: {
       catch (error) { discarding.delete(id); pump(); throw error }
       discarding.delete(id)
       items.delete(id)
+      clock.forget(id)
       const failed = failedDependents()
       for (const row of failed) items.set(row.id, row)
       publish()
@@ -543,7 +557,7 @@ export function createOutbox(deps: {
       if (disposed) return
       switchAccount(null)
       disposed = true
-      stopAccount(); stopRecovered(); stopOnline()
+      stopAccount(); stopLinkBack()
     },
   }
 }

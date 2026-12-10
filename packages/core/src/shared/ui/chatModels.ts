@@ -301,17 +301,17 @@ export function mergeFetchedChatsPreservingActiveLocal(
 function mergeFetchedChatRow(fetched: ChatItem, local: ChatItem | undefined, activeChatId: string | null): ChatItem {
   if (local === fetched) return fetched
   let next = fetched
-  // @@@1618 — 不要让 getChats 偶发的瞬态 null 对端字段覆盖已解析的值。并发创建 agent 时,新 DM 的 chat_members
-  // 行尚未提交 → getChats 的成员解析(otherUserIdMap 等)滞后返回 peer_user_id=null,会把乐观/已解析的 peer 抹掉
-  // → 「direct chat profile missing peer_user_id」warn 刷屏 + 抽屉对端资料瞬态缺失(#1618)。dm 的对端不可变:
-  // fetched 缺 peer_user_id 而本地已有时,保留本地已解析的 peer_* / avatar(成员提交后下轮 getChats 自然带上)。
-  if (fetched.kind === 'dm' && !fetched.peer_user_id && local?.peer_user_id) {
-    next = {
-      ...next,
-      peer_user_id: local.peer_user_id,
-    }
+  // A pin or mute I set is held until the server's row shows the settings version my write committed.
+  if (local && (local.settings_version ?? 0) > (fetched.settings_version ?? 0)) {
+    next = { ...next, is_pinned: local.is_pinned, notification_level: local.notification_level, is_muted: local.is_muted,
+      settings_version: local.settings_version }
   }
-
+  // My sent message's preview is held until the server's row reaches it: a row behind it is older than what I show.
+  if (local && local.next_message_seq > fetched.next_message_seq) {
+    next = { ...next, next_message_seq: local.next_message_seq, last_message_preview: local.last_message_preview,
+      last_message_notice: local.last_message_notice, last_message_send_group_size: local.last_message_send_group_size,
+      last_message_at: local.last_message_at }
+  }
   return mergeFetchedReadState(next, fetched, local, activeChatId)
 }
 

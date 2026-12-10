@@ -66,13 +66,9 @@ async function main(): Promise<void> {
       }))
       return { operations, hasMore: first + count <= OPERATION_COUNT }
     },
-    head: async () => String(OPERATION_COUNT),
-    subscribeWake(_accountId, _onWake, onSubscribed) {
-      onSubscribed()
-      return () => undefined
-    },
-    // OPERATION_COUNT stays under RESNAPSHOT_AFTER_ROWS: this measures the replay, never the snapshot.
-    resnapshot: async () => { throw new Error('the throughput replay must not reach the snapshot bound') },
+    subscribeWake: () => () => undefined,
+    // This measures the replay, never the whole read.
+    resnapshot: async () => { throw new Error('the throughput replay must not reach the whole read') },
   }
   const coordinator = createAccountRevisionCoordinator('throughput-account', repository, source)
 

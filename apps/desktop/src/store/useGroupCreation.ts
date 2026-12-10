@@ -1,14 +1,14 @@
-import { useCallback, type Dispatch, type SetStateAction } from 'react'
-import { createOptimisticGroupChat, upsertChatRow } from '@gugu/core/shared/ui/chatModels'
-import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { useCallback } from 'react'
+import { createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
 import type { ToastType } from '../components/toastContext'
 import { i18n } from '../i18n'
 import { chatService } from '../lib/chat'
+import type { ListPatch } from './chatListState'
 
-export function useGroupCreation({ userId, loadChats, setChats, toast }: {
+export function useGroupCreation({ userId, loadChats, patchList, toast }: {
   userId: string | null
   loadChats: () => Promise<unknown>
-  setChats: Dispatch<SetStateAction<ChatItem[]>>
+  patchList: (change: ListPatch) => void
   toast: (message: string, type?: ToastType) => void
 }) {
   return useCallback(async (name: string, memberIds: string[], groupPrompt?: string | null, chatId?: string): Promise<string> => {
@@ -20,7 +20,7 @@ export function useGroupCreation({ userId, loadChats, setChats, toast }: {
       toast(i18n.t('createGroup.invitesSent', { ns: 'contacts', count: result.invitations.length }), 'success')
     }
     await loadChats()
-    setChats((prev) => upsertChatRow(prev, createOptimisticGroupChat(result.chat_id, name)))
+    patchList({ kind: 'add', row: createOptimisticGroupChat(result.chat_id, name) })
     return result.chat_id
-  }, [userId, loadChats, setChats, toast])
+  }, [userId, loadChats, patchList, toast])
 }

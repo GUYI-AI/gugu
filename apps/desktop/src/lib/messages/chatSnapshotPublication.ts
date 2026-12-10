@@ -1,9 +1,9 @@
 import type { Dispatch, SetStateAction } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { subscribeIdentities } from '../chatMessageWindowPublication'
-import type { IdentityDirectorySnapshot } from '../identityDirectoryBridge'
-import type { DisplayIdentity } from '../displayIdentity'
-import { imSelectors, readChatRows, replaceChatRowsAndIdentities, type IdentityPublication, type AccountImRepository } from '../imRepository'
+import type { IdentityDirectorySnapshot, ProfileDirectorySnapshot } from '../identityDirectoryBridge'
+import type { Identity } from '../displayIdentity'
+import { imSelectors, readChatRows, replaceChatRowsAndIdentities, type IdentityPublication, type AccountImRepository, type RosterPublication } from '../imRepository'
 import { rendererLogger } from '../log'
 
 const publicationLog = rendererLogger('im/first-frame')
@@ -18,10 +18,10 @@ function readCompleteCachedChats(repository: AccountImRepository): ChatItem[] {
 
 /**
  * The stored list and its people when it is a whole list (see @@@durable-snapshot). Null when a row lacks its people,
- * or when nothing is stored: an empty table cannot tell "no conversations" from "not written", and the keyset read
+ * or when nothing is stored: an empty table cannot tell "no conversations" from "not written", and the whole-list read
  * that settles it costs one request.
  */
-export function readDurableList(repository: AccountImRepository): { rows: ChatItem[]; identities: DisplayIdentity[] } | null {
+export function readDurableList(repository: AccountImRepository): { rows: ChatItem[]; identities: Identity[] } | null {
   const { chats, incomplete } = splitCachedChats(repository)
   return incomplete.length > 0 || chats.length === 0 ? null : { rows: chats, identities: Object.values(imSelectors.identitiesById(repository.snapshot())) }
 }
@@ -29,27 +29,24 @@ export function readDurableList(repository: AccountImRepository): { rows: ChatIt
 function splitCachedChats(repository: AccountImRepository): { chats: ChatItem[]; incomplete: string[] } {
   const identities = imSelectors.identitiesById(repository.snapshot())
   const incomplete: string[] = []
-  const chats = readChatRows(repository).filter((chat) => (chat.kind === 'group'
-    ? (chat.member_user_ids ?? []).every((id) => !!identities[id])
-    : !chat.peer_user_id || !!identities[chat.peer_user_id]) || (incomplete.push(chat.id), false))
+  const chats = readChatRows(repository).filter((chat) => !chat.peer_user_id || !!identities[chat.peer_user_id] || (incomplete.push(chat.id), false))
   return { chats, incomplete }
 }
 
-// @@@local-first-frame — the list and its people paint from the local store as soon as it is read, and the list counts as
+// @@@local-first-frame — the list, its people and the stored rosters paint from the local store as soon as it is read, and the list counts as
 // loaded from then on: names, topics and the open conversation draw from these rows. Whatever the account initialization
 // still waits on (a snapshot rebuild after an update, message alignment) runs behind this frame.
 export function paintLocalChats(repository: AccountImRepository, list: {
-  chatsRef: { current: ChatItem[] }
+  chatsRef: { readonly current: ChatItem[] }
   projection: { seedFromCache(chats: readonly ChatItem[]): void }
-  setChats: Dispatch<SetStateAction<ChatItem[]>>
+  paint: (rows: ChatItem[]) => void
   setChatsLoad: Dispatch<SetStateAction<'unread' | 'idle' | 'loading' | 'failed'>>
 }): void {
   const cached = readCompleteCachedChats(repository)
   // Nothing local (a new device): the account read is what the list waits for, so it shows loading, not "no conversations".
   if (cached.length === 0) { if (list.chatsRef.current.length === 0) list.setChatsLoad((state) => state === 'unread' ? 'loading' : state); return }
-  list.chatsRef.current = cached
   list.projection.seedFromCache(cached) // durable snapshot = 上一次会话的服务端投影 (#4314)
-  list.setChats(cached)
+  list.paint(cached)
   list.setChatsLoad((state) => state === 'unread' ? 'idle' : state)
 }
 
@@ -58,10 +55,13 @@ export function publishLocalFirstFrame(
   repository: AccountImRepository,
   isCurrent: () => boolean,
   onIdentities: (identities: IdentityDirectorySnapshot) => void,
+  onProfiles: (profiles: ProfileDirectorySnapshot) => void,
+  onRosters: (rosterIds: Readonly<Record<string, readonly string[]>>) => void,
   paint: (repository: AccountImRepository) => void,
 ): void {
   if (!isCurrent()) return
-  subscribeIdentities(repository, onIdentities) // people (incl. my own avatar) resolve from local rows too
+  subscribeIdentities(repository, onIdentities, onProfiles) // people (incl. my own avatar) resolve from local rows too
+  repository.subscribe(imSelectors.rosterIds, onRosters)
   paint(repository)
 }
 
@@ -70,6 +70,7 @@ export function publishChatSnapshot(
   chats: readonly ChatItem[] | (() => readonly ChatItem[]),
   identities: IdentityPublication,
   isConversationDeleted?: (id: string) => boolean,
+  rosters?: RosterPublication,
 ): Promise<void> {
-  return replaceChatRowsAndIdentities(repository, chats, identities, isConversationDeleted)
+  return replaceChatRowsAndIdentities(repository, chats, identities, isConversationDeleted, rosters)
 }

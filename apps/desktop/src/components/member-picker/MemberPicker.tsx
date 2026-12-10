@@ -9,6 +9,7 @@ import { ChevronLeft, X } from '@/lib/icons'
 import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { useLiveDeviceSessions,usePhoneSessionDirectory } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
+import { useAgentEngineTypes } from '../../hooks/useAgentModelName'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { formatCalendarDay } from '@/i18n/format'
@@ -118,14 +119,20 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null)
   const lineWindowRef = useRef<GrowingListWindow | null>(null)
   const deferredQuery = useDeferredValue(query)
+  // @@@picker-engine-search — while the box has text, every candidate agent is looked at: its presence (the engine a
+  // search by type matches) is read through the one presence window when not fresh (@@@presence-fresh), and the hits
+  // follow as values arrive. An empty box or a closed picker looks at none of them beyond the rows on screen.
+  const searching = query.trim() !== ''
+  const candidateAgents = useMemo(() => (searching ? model.agents.map((entry) => entry.contact.id) : []), [searching, model])
+  const engines = useAgentEngineTypes(candidateAgents)
 
   const result = useMemo(() => searchContacts(deferredQuery, {
     people: model.people.map((entry) => entry.contact),
     agents: model.agents.map((entry) => entry.contact),
     groups: [],
     recentAt: model.lastAt,
-    extraFields: model.searchFields,
-  }), [deferredQuery, model])
+    extraFields: (contact) => model.searchFields(contact, (id) => engines[id] ?? null),
+  }), [deferredQuery, model, engines])
 
   const entryOf = useMemo(() => new Map([...model.people, ...model.agents].map((entry) => [entry.contact.id, entry])), [model])
   const selectionUnavailable = selected.some(id => !entryOf.has(id))

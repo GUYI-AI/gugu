@@ -5,17 +5,13 @@ import type { CreateTopicInput } from './topics'
 import type { DiskFile } from './attachmentsEndpoint'
 import type {
   ChatItem,
-  GroupAgentItem,
-  GroupCollabSnapshot,
-  GroupMemberItem,
-  GroupSchedulerState,
   MessageItem,
 } from '@gugu/core/shared/types/chat'
-import { displayIdentityFromRow, type DisplayIdentity } from './displayIdentity'
+import { identityFromRow, profileFromRow, type Identity, type Profile } from './displayIdentity'
 import { recordImTransaction } from './perfCounters'
 import { clearMessageWindows } from './messageWindows'
 import { assertIdentityClosure } from './identityClosure'
-import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
+import type { RosterSeat } from './messages/chatProjectionAlgebra'
 import { rendererLogger } from './log'
 import { initializeMessages, ingestMessages, retireClosedMessageAccount } from './messageIngest'
 import { messageWindow } from './messageWindows'
@@ -35,13 +31,19 @@ import {
 type EntityValue = Record<string, unknown>
 /** Select identities in the serialized commit, after any earlier queued identity writes. */
 export type IdentityPublication = readonly unknown[] | (() => readonly unknown[])
+/** The rooms' rosters as the list holds them (@@@roster-cell), by room. */
+export type RosterPublication = () => ReadonlyMap<string, { readonly seats: ReadonlyArray<{ user_id: string; role: string | null; type: string; listen_mode: string | null }> }>
+// The roster value each repository last stored per room: a publication writes only the rosters that changed since.
+const storedRosters = new WeakMap<AccountImRepository, Map<string, unknown>>()
+const sweptRosters = new WeakSet<AccountImRepository>()
+let heldRosterIds: Readonly<Record<string, readonly string[]>> = {}
 const repositoryLog = rendererLogger('im/repository')
 
-export type IdentityRow = LocalImRow & { id: string; value: DisplayIdentity }
+export type IdentityRow = LocalImRow & { id: string; value: Identity }
+export type ProfileRow = LocalImRow & { id: string; value: Profile }
 export type ChatRow = LocalImRow & { id: string; value: ChatItem }
 type ChatRowChanges = { changed: readonly ChatItem[]; deleted: readonly string[] }
 export type MembershipRow = LocalImRow & { chatId: string; identityId: string; value: EntityValue }
-export type PresenceRow = LocalImRow & { identityId: string; value: EntityValue }
 export type OutboxRow = LocalImRow & { id: string; value: OutboxRecord }
 export type ViewRow = LocalImRow & { key: string; value: unknown }
 export type SyncStateRow = LocalImRow & { key: string; value: unknown }
@@ -89,9 +91,9 @@ export interface OutboxRecord {
 
 export interface ImRepositorySnapshot {
   identity: readonly IdentityRow[]
+  profile: readonly ProfileRow[]
   chat: readonly ChatRow[]
   membership: readonly MembershipRow[]
-  presence: readonly PresenceRow[]
   outbox: readonly OutboxRow[]
   view: readonly ViewRow[]
   sync_state: readonly SyncStateRow[]
@@ -107,7 +109,6 @@ export interface ImRepositoryTransaction {
   putChat(id: string, value: ChatItem): void
   putMembership(chatId: string, identityId: string, value: EntityValue): void
   readView(key: string): unknown
-  putPresence(identityId: string, value: EntityValue): void
   putView(key: string, value: unknown): void
   putSyncState(key: string, value: unknown): void
   delete(store: ImStoreName, key: IDBValidKey): void
@@ -117,7 +118,7 @@ export interface AccountImRepository {
   readonly accountId: string
   snapshot(): ImRepositorySnapshot
   transaction<T>(mutate: (transaction: ImRepositoryTransaction) => T | Promise<T>): Promise<T>
-  putIdentities(rows: readonly unknown[]): Promise<void>
+  putIdentities(rows: IdentityPublication): Promise<void>
   subscribe<T>(selector: Selector<T>, listener: Listener<T>): () => void
   reset(): Promise<void>
   close(): void
@@ -134,18 +135,22 @@ function fromTable<S extends ImStoreName, T>(store: S, derive: (rows: ImReposito
 }
 
 export const imSelectors = {
-  identitiesById: fromTable('identity', (rows) => Object.freeze(Object.fromEntries(
-    rows.map((row) => [row.id, row.value]),
-  )) as Readonly<Record<string, DisplayIdentity>>),
+  /** Who a person is wherever drawn: the identity cell (@@@identity-cell). */
+  identitiesById: fromTable('identity', (rows) => Object.freeze(Object.fromEntries(rows.map((row) => [row.id, row.value]))) as Readonly<Record<string, Identity>>),
+  /** What a profile view shows: the profile cell, held for people whose full row was read (@@@profile-cell). */
+  profilesById: fromTable('profile', (rows) => Object.freeze(Object.fromEntries(rows.map((row) => [row.id, row.value]))) as Readonly<Record<string, Profile>>),
   // List order is the projection's (activity, then id); it is sorted here, on a read, not stored per row — a stored
   // position would make one moved conversation rewrite every row below it.
   chats: fromTable('chat', (rows) => rows
     .map((row) => row.value)
     .sort(compareChatsByActivityDesc)),
   chatRowsById: fromTable('chat', (rows) => new Map(rows.map(row => [row.id, row.value]))),
-  membershipsForChat: (chatId: string) => fromTable('membership', (rows) =>
-    rows.filter((row) => row.chatId === chatId)),
-  presence: (snapshot: ImRepositorySnapshot) => snapshot.presence,
+  /** Who sits in each room, by the stored rosters (@@@roster-cell); a room never read has no entry. */
+  rosterIds: fromTable('membership', (rows): Readonly<Record<string, readonly string[]>> => {
+    const next: Record<string, string[]> = {}
+    for (const row of rows) (next[row.chatId] ??= []).push(row.identityId)
+    return heldRosterIds = replaceEqualDeep(heldRosterIds, next as Readonly<Record<string, readonly string[]>>)
+  }),
   outbox: (snapshot: ImRepositorySnapshot) => snapshot.outbox
     .map((row) => row.value)
     .sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt)),
@@ -310,7 +315,7 @@ function createAccountRepository(
       return run
     },
     putIdentities(rows) {
-      return this.transaction((transaction) => { for (const row of rows) transaction.putIdentity(row) })
+      return this.transaction((transaction) => { for (const row of typeof rows === 'function' ? rows() : rows) transaction.putIdentity(row) })
     },
     subscribe<T>(selector: Selector<T>, listener: Listener<T>) {
       ensureOpen()
@@ -356,6 +361,15 @@ function readTransactionView(key: string, operations: readonly LocalImDbOperatio
   return imSelectors.view(key)(stored)
 }
 
+const identityCells = memoizeByReference((rows: readonly IdentityRow[], _: undefined) => new Map(rows.map((row) => [row.id, row.value])))
+const profileCells = memoizeByReference((rows: readonly ProfileRow[], _: undefined) => new Map(rows.map((row) => [row.id, row.value])))
+const PROFILE_KEYS = ['bio', 'agent_public', 'desired_status', 'device_id', 'category', 'is_official', 'local_path', 'updated_at'] as const
+/** The profile cell a value carries: a full read has every profile field (null or not); people[] has none. */
+function profileFields(value: unknown): Profile | null {
+  if (!value || typeof value !== 'object' || !PROFILE_KEYS.every((key) => key in value)) return null
+  return profileFromRow(value)
+}
+
 function createTransaction(accountId: string, operations: LocalImDbOperation[], stored: ImRepositorySnapshot): ImRepositoryTransaction {
   const put = (store: ImStoreName, value: LocalImRow) => operations.push({ type: 'put', store, value })
   const removed = new Set<string>()
@@ -372,16 +386,19 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
       const id = value && typeof value === 'object' && 'id' in value ? value.id : undefined
       const previous = typeof id === 'string' ? imSelectors.identitiesById(stored)[id] : undefined
       if (previous && !cleared && !identityWrites.has(previous.id) && replaceEqualDeep(previous, value) === previous) return
-      // An identity the projection already parsed is kept as that object (parsing it again only makes an equal
-      // copy, see @@@one-row-object); a raw row becomes its parsed form.
-      const parsed = displayIdentityFromRow(value)
-      const identity = replaceEqualDeep(value, parsed) === value ? value as DisplayIdentity : parsed
+      // The identity cell, and the profile cell when the value carries one (a full read; people[] carries none). A cell
+      // equal to the stored one is not written: it stays the object it was.
+      const identity = identityFromRow(value)
+      const profile = profileFields(value)
       // Removal is terminal on the server (a removed identity is immutable), so a row without
       // removed_at is an older observation and cannot bring a removed identity back.
       if (!identity.removed_at && (previous?.removed_at || removed.has(identity.id))) return
       if (identity.removed_at) removed.add(identity.id)
       identityWrites.add(identity.id)
-      put('identity', { accountId, id: identity.id, value: identity })
+      const storedIdentity = identityCells(stored.identity, undefined).get(identity.id)
+      if (cleared || replaceEqualDeep(storedIdentity, identity) !== storedIdentity) put('identity', { accountId, id: identity.id, value: identity })
+      const storedProfile = profileCells(stored.profile, undefined).get(identity.id)
+      if (profile && (cleared || replaceEqualDeep(storedProfile, profile) !== storedProfile)) put('profile', { accountId, id: identity.id, value: profile })
     },
     putChat: (id, value) => put('chat', { accountId, id: nonEmpty(id, 'chat.id'), value }),
     putMembership: (chatId, identityId, value) => put('membership', {
@@ -391,23 +408,22 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
       value,
     }),
     readView: (key) => readTransactionView(key, operations, stored),
-    putPresence: (identityId, value) => put('presence', {
-      accountId,
-      identityId: nonEmpty(identityId, 'presence.identityId'),
-      value,
-    }),
     putView: (key, value) => put('view', { accountId, key: nonEmpty(key, 'view.key'), value }),
     putSyncState: (key, value) => put('sync_state', { accountId, key: nonEmpty(key, 'sync_state.key'), value }),
     delete: (store, key) => {
-      if (store === 'identity' && Array.isArray(key) && typeof key[1] === 'string') identityWrites.add(key[1])
+      if (store === 'identity' && Array.isArray(key) && typeof key[1] === 'string') {
+        identityWrites.add(key[1])
+        operations.push({ type: 'delete', store: 'profile', key })
+      }
       operations.push({ type: 'delete', store, key })
     },
   }
 }
 
-export async function replaceChatRows(repository: AccountImRepository, chats: readonly ChatItem[]): Promise<void> {
+/** Rows this device changed before the server says so (@@@one-list-writer): written, or removed, one by one. */
+export async function putChatRows(repository: AccountImRepository, changed: readonly ChatItem[], deleted: readonly string[]): Promise<void> {
   await repository.transaction((transaction) => {
-    writeChatRows(repository, transaction, chats)
+    writeChatRowChanges(repository, transaction, { changed, deleted })
   })
 }
 
@@ -415,10 +431,6 @@ export async function replaceChatRows(repository: AccountImRepository, chats: re
 // object the stored row came from has not changed, so it is not written again (no copy, no JSON comparison) —
 // the conversation list is handed over on every update, and only the rows that changed cost anything.
 const storedFrom = new WeakMap<object, ChatItem>()
-
-export function writeChatRows(repository: AccountImRepository, transaction: ImRepositoryTransaction, chats: readonly ChatItem[]): void {
-  writeChatRowChanges(repository, transaction, diffChatRows(imSelectors.chatRowsById(repository.snapshot()), chats))
-}
 
 /** Reference comparisons only; parsing and durable copies belong to the changed rows. */
 function diffChatRows(current: ReadonlyMap<string, ChatItem>, next: readonly ChatItem[]): ChatRowChanges {
@@ -442,143 +454,70 @@ function writeChatRowChanges(repository: AccountImRepository, transaction: ImRep
 }
 
 /**
- * The identities the stored account state still names: the account, the peers and members of the listed
- * conversations, their roster seats, the senders and addressees of their cached messages, and any the caller adds
- * (contacts). An identity outside this set is a leftover of a conversation that left the list.
+ * Drop the stored seats of the `dropped` rooms.
+ * @@@roster-upgrade — the first publication of an open repository (`sweep`) also drops what an older client's second
+ * roster writer left: seats of a room with no row in my list (a topic roster it stored) and removed-agent tombstones (no
+ * roster cell has them). What remains is a stored roster of a room in my list, rewritten when its cell is read.
  */
-export function referencedIdentityIds(repository: AccountImRepository, also: Iterable<string>): Set<string> {
-  const snapshot = repository.snapshot()
-  const listed = new Set(snapshot.chat.map(row => row.id))
-  const ids = new Set<string>([repository.accountId, ...also])
-  for (const { value } of snapshot.chat) {
-    if (value.peer_user_id) ids.add(value.peer_user_id)
-    for (const id of value.member_user_ids ?? []) ids.add(id)
+function dropSeats(repository: AccountImRepository, transaction: ImRepositoryTransaction, changes: ChatRowChanges, dropped: ReadonlySet<string>, sweep: boolean): void {
+  const listed = sweep ? new Set(imSelectors.chatRowsById(repository.snapshot()).keys()) : null
+  if (listed) { for (const id of changes.deleted) listed.delete(id); for (const chat of changes.changed) listed.add(chat.id) }
+  if (dropped.size > 0 || listed) for (const row of repository.snapshot().membership) {
+    if (dropped.has(row.chatId) || (listed && (!listed.has(row.chatId) || row.value.account_status === 'removed'))) {
+      transaction.delete('membership', [repository.accountId, row.chatId, row.identityId])
+    }
   }
-  for (const row of snapshot.membership) if (listed.has(row.chatId)) ids.add(row.identityId)
-  // Cached messages are the message store's windows (every platform), published per listed conversation.
-  for (const chatId of listed) for (const value of messageWindow(repository.accountId, chatId) ?? []) {
-    if (value.sender_user_id) ids.add(value.sender_user_id)
-    for (const id of value.to_user_ids ?? []) ids.add(id)
-  }
-  return ids
 }
 
-/** Drop the cached identities nothing names any more, so a reconnect re-reads only live ones. Returns how many left. */
-export async function pruneUnreferencedIdentities(repository: AccountImRepository, keep: ReadonlySet<string>): Promise<number> {
-  const stale = repository.snapshot().identity.filter(row => !keep.has(row.id))
-  if (stale.length) await repository.transaction((transaction) => {
-    for (const row of stale) transaction.delete('identity', [repository.accountId, row.id])
-  })
-  return stale.length
-}
-
-/** Publish the conversation list with the identities it needs as one snapshot. */
+/** Publish the conversation list with the identities it needs, and the rosters that changed, as one snapshot. */
 export async function replaceChatRowsAndIdentities(
   repository: AccountImRepository,
   chats: readonly ChatItem[] | (() => readonly ChatItem[]),
   identities: IdentityPublication,
   isConversationDeleted?: (id: string) => boolean,
+  rosters?: RosterPublication,
 ): Promise<void> {
+  const stored = storedRosters.get(repository) ?? new Map<string, unknown>()
+  storedRosters.set(repository, stored)
+  const written = new Map<string, unknown>()
   await repository.transaction((transaction) => {
     const people = typeof identities === 'function' ? identities() : identities
     // Evaluate inside the serialized write: an older queued snapshot cannot undo a confirmed deletion.
     const changes = diffChatRows(imSelectors.chatRowsById(repository.snapshot()),
       (typeof chats === 'function' ? chats() : chats).filter(chat => !isConversationDeleted?.(chat.id)))
-    for (const chat of changes.changed) {
-      assertIdentityClosure('conversation list', chat.member_user_ids ?? [], people)
-      if (chat.peer_user_id) assertIdentityClosure('conversation list', [chat.peer_user_id], people)
-    }
+    for (const chat of changes.changed) if (chat.peer_user_id) assertIdentityClosure('conversation list', [chat.peer_user_id], people)
     writeChatRowChanges(repository, transaction, changes)
     for (const identity of people) transaction.putIdentity(identity)
+    // A room's seats are its roster's: rewritten when the roster changed, dropped with the room's row.
+    const changedRosters = [...rosters?.() ?? []].filter(([chatId, roster]) => stored.get(chatId) !== roster)
+    const sweep = rosters !== undefined && !sweptRosters.has(repository)
+    dropSeats(repository, transaction, changes, new Set([...changes.deleted, ...changedRosters.map(([chatId]) => chatId)]), sweep)
+    if (sweep) sweptRosters.add(repository)
+    for (const [chatId, roster] of changedRosters) {
+      for (const seat of roster.seats) transaction.putMembership(chatId, seat.user_id, { role: seat.role, type: seat.type, account_status: null, listen_mode: seat.listen_mode })
+      written.set(chatId, roster)
+    }
+    for (const id of changes.deleted) written.set(id, undefined)
   })
+  for (const [chatId, roster] of written) { if (roster) stored.set(chatId, roster); else stored.delete(chatId) }
 }
 
 export function readChatRows(repository: AccountImRepository): ChatItem[] {
   return imSelectors.chats(repository.snapshot())
 }
 
-/** Publish a group roster with the identities it needs as one snapshot. */
-export async function replaceGroupRoster(
-  repository: AccountImRepository,
-  chatId: string,
-  snapshot: GroupCollabSnapshot,
-  identities: readonly unknown[],
-): Promise<void> {
-  const members = [...snapshot.humans, ...snapshot.agents]
-  // 名册里的每个成员都必须带身份;被删除的 agent(account_status 'removed')是墓碑,按定义没有身份行,读侧会剪掉。
-  assertIdentityClosure(`group roster ${chatId}`, members.filter((member) => member.account_status !== 'removed').map((member) => member.id), identities)
-  await repository.transaction((transaction) => {
-    for (const row of repository.snapshot().membership) {
-      if (row.chatId === chatId) transaction.delete('membership', [repository.accountId, chatId, row.identityId])
-    }
-    for (const member of members) {
-      transaction.putMembership(chatId, member.id, {
-        role: member.role,
-        type: member.type,
-        account_status: member.account_status,
-        listen_mode: member.type === 'agent' ? (member as GroupAgentItem).listen_mode : null,
-      })
-    }
-    // 成员行和它们的身份写在同一个事务里 —— 与 replaceChatRowsAndIdentities 同构。分开写就会有一段
-    // 「行已落库、身份还没有」的窗口,而那段窗口正是下游拿空名字当 @ 匹配 key 的时机。
-    for (const identity of identities) transaction.putIdentity(identity)
-  })
-}
-
 /**
- * 名册里「身份缺席的活跃成员」不进本地库:getGroupCollab 对 identity.users 缺行的成员是**有意保留**的(记
- * [resolve-fail #1624] 日志、类型按 human),内存名册照显、本地持久化却会被 replaceGroupRoster 的闭包断言整份
- * 拒掉 —— 那条断言是给「调用方忘了交身份」的 tripwire,不该由它来替上游的数据缺口做决定。所以由调用方在这里
- * **明确地**剪掉这些成员再写:剪掉了谁在日志里可查,与冷启动投影(assemble 只带有身份的成员)是同一条规则。
- * 被删除的 agent(account_status 'removed')是墓碑、按定义没有身份行,原样保留。
+ * The stored copy of a room's roster cell (@@@roster-cell), as its seats: the first frame of a room surface before the
+ * cell is held. Written by the chat projection only (replaceChatRowsAndIdentities).
  */
-export function persistableGroupRoster(chatId: string, snapshot: GroupCollabSnapshot, identities: readonly unknown[]): GroupCollabSnapshot {
-  const present = new Set<string>()
-  for (const identity of identities) {
-    const id = (identity as { id?: unknown } | null)?.id
-    if (typeof id === 'string') present.add(id)
-  }
-  const keep = (member: GroupMemberItem | GroupAgentItem) => present.has(member.id) || member.account_status === 'removed'
-  const dropped = [...snapshot.humans, ...snapshot.agents].filter((member) => !keep(member)).map((member) => member.id)
-  if (dropped.length === 0) return snapshot
-  repositoryLog.warn({ chatId, dropped }, 'group roster members without identity are not persisted locally')
-  return { ...snapshot, humans: snapshot.humans.filter(keep), agents: snapshot.agents.filter(keep) }
-}
-
-export function readGroupRoster(repository: AccountImRepository, chatId: string): GroupCollabSnapshot | null {
-  const snapshot = repository.snapshot()
-  const memberships = snapshot.membership.filter((row) => row.chatId === chatId)
-  if (memberships.length === 0) return null
-  const humans: GroupMemberItem[] = []
-  const agents: GroupAgentItem[] = []
-  for (const membership of memberships) {
-    const member = membership.value
-    const base: GroupMemberItem = {
-      id: membership.identityId,
-      role: member.role as GroupMemberItem['role'],
-      type: member.type as GroupMemberItem['type'],
-      account_status: member.account_status as GroupMemberItem['account_status'],
-    }
-    if (base.type === 'agent') {
-      agents.push({
-        ...base,
-        type: 'agent',
-        client: null,
-        model_source: null,
-        tools: [],
-        permission_scope: null,
-        current_task_id: null,
-        current_task_title: null,
-        last_action: null,
-        last_active_at: null,
-        // @@@5856 ❗ 不走裸 cast:本机缓存里还躺着升级前写的 'adaptive'。裸 cast 会让它成为
-        // 一个被当成 ListenMode 用的非法值 ⇒ 成员面板 SWR 首帧的档位开关读错这些 agent,
-        // 直到权威快照合并回来。跟 resolveListenModeDefault 用同一把尺。
-        listen_mode: resolveListenModeDefault(typeof member.listen_mode === 'string' ? member.listen_mode : null),
-      })
-    } else humans.push(base)
-  }
-  return { scheduler: emptyScheduler(chatId), humans, agents, sessions: [] }
+export function readRosterSeats(repository: AccountImRepository, chatId: string): RosterSeat[] | null {
+  const seats = repository.snapshot().membership.filter((row) => row.chatId === chatId).map((row): RosterSeat => ({
+    user_id: row.identityId,
+    role: (row.value.role ?? null) as RosterSeat['role'],
+    type: String(row.value.type),
+    listen_mode: typeof row.value.listen_mode === 'string' ? row.value.listen_mode : null,
+  }))
+  return seats.length ? seats : null
 }
 
 /** The place a new row keeps in its conversation until it is confirmed (stored with its outbox write). */
@@ -592,7 +531,7 @@ export function outboxMessagePosition(repository: AccountImRepository, record: O
 /** A confirmed send: the authoritative message, written where messages are read. */
 export async function confirmSentMessage(repository: AccountImRepository, record: OutboxRecord, message: MessageItem): Promise<MessageItem> {
   if (message.id !== record.clientMessageId) throw new Error(`outbox ack id mismatch: ${record.clientMessageId} != ${message.id}`)
-  await ingestMessages(repository.accountId, { writes: [{ type: 'put', message }], revisions: [] })
+  await ingestMessages(repository.accountId, { writes: [{ type: 'put', message }] })
   return message
 }
 
@@ -604,17 +543,6 @@ export async function takeLegacyOutboxRecords(repository: AccountImRepository, t
   const rows = imSelectors.outbox(repository.snapshot()).filter((row) => row.senderUserId === repository.accountId)
   for (const row of rows) if (!row.dependencyDiscarded) await take(row)
   if (rows.length) await repository.transaction((transaction) => { for (const row of rows) transaction.delete('outbox', [repository.accountId, row.clientMessageId]) })
-}
-
-function emptyScheduler(chatId: string): GroupSchedulerState {
-  return {
-    chat_id: chatId,
-    paused: false,
-    queue_count: 0,
-    blocked_count: 0,
-    summary: null,
-    updated_at: new Date(0).toISOString(),
-  }
 }
 
 function validateOperations(accountId: string, operations: readonly LocalImDbOperation[]): void {
@@ -703,7 +631,6 @@ function tableIndex(store: ImStoreName, rows: readonly LocalImRow[]): Map<string
 function keyForRow(store: ImStoreName, row: LocalImRow): IDBValidKey {
   const value = row as Record<string, unknown>
   if (store === 'membership') return [value.accountId as string, value.chatId as string, value.identityId as string]
-  if (store === 'presence') return [value.accountId as string, value.identityId as string]
   if (store === 'view' || store === 'sync_state') return [value.accountId as string, value.key as string]
   return [value.accountId as string, value.id as string]
 }

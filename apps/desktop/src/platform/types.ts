@@ -133,7 +133,12 @@ export interface AppPlatform {
    * ❌ 不要在页面或导航里再判断一次平台 —— 谁能列哪几行,只有宿主自己说了算。
    */
   systemPermissions: readonly SystemPermission[]
-  subscribeAppForeground: (listener: () => void, onError: (error: unknown) => void) => () => void
+  /** The app came to the foreground: `resume` = the system woke from sleep, or a phone app resumed; `focus` = a desktop
+   * window took focus (frequent). */
+  subscribeAppForeground: (listener: (why: 'focus' | 'resume') => void, onError: (error: unknown) => void) => () => void
+  /** Another process of this app on this device got an HTTP answer from the backend (@@@host-answers): the desktop's main
+   * process. A host with no such process says nothing. */
+  subscribeHostCloudAnswers: (listener: () => void) => () => void
   /**
    * App 此刻在不在前台 —— 订阅时先用当前值回调一次,之后每次变化再回调。
    *

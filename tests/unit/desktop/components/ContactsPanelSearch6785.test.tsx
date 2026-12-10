@@ -31,7 +31,7 @@ const people = [
   contact({ id: 'albot', display_name: 'Albot', type: 'agent', owner_user_id: 'owner-1', device_id: null }),
 ]
 const groups = [
-  { id: 'g1', kind: 'group' as const, name: 'Alpha Team', public_id: 208864, avatar_url: null, member_count: 2, is_muted: false, member_user_ids: ['owner-1', 'zs'] },
+  { id: 'g1', kind: 'group' as const, name: 'Alpha Team', public_id: 208864, avatar_url: null, is_muted: false },
 ]
 
 async function render(options: { mobile?: boolean; contacts?: Parameters<typeof contactsStore>[0] } = {}) {
@@ -39,7 +39,7 @@ async function render(options: { mobile?: boolean; contacts?: Parameters<typeof 
   await renderWithAppProviders(harness, createNode(Fragment, null, createNode(KeyboardDispatcher, null), createNode(ContactsPanel, { mobile: options.mobile ?? false, onOpenGroupChat })), { shellTab: 'contacts',
     auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
     contacts: { contacts: people, groupChats: groups, ...options.contacts },
-    chat: { chats: [] },
+    chat: { chats: [], rosterIds: { g1: ['owner-1', 'zs'] } },
   })
   return { onOpenGroupChat }
 }
@@ -65,7 +65,7 @@ describe('contacts search (desktop: box in the left column, results in the right
   it('finds by the real name while the opened agent shows the naming placeholder', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-11-02T08:00:00.000Z')
-    await render({ contacts: { contacts: [contact({ id: 'fresh', display_name: 'Codex 5', type: 'agent', agent_type: 'codex', owner_user_id: 'owner-1', created_at: '2026-11-02T08:00:00.000Z' })] } })
+    await render({ contacts: { contacts: [contact({ id: 'fresh', display_name: 'Codex 5', type: 'agent', owner_user_id: 'owner-1', created_at: '2026-11-02T08:00:00.000Z' })] } })
     await typeInto(input(), 'codex5')
     expect(titles()).toEqual(['Codex 5'])
     await press('Enter')
@@ -143,7 +143,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     await typeInto(input(), '109601')
     expect(results()?.textContent).toContain('用咕咕号 109601 查找')
     await press('Enter')
-    expect(searchUsers).toHaveBeenCalledWith('109601', 'owner-1')
+    expect(searchUsers).toHaveBeenCalledWith('109601')
   })
 
   it('ticks a person instead of opening them while picking people for a new group, and keeps the query', async () => {
@@ -231,6 +231,6 @@ describe('contacts search (phone home)', () => {
     expect(rowTitles()).toEqual(['用咕咕号 109601 查找'])
     expect(searchUsers).not.toHaveBeenCalled()
     await press('Enter')
-    expect(searchUsers).toHaveBeenCalledWith('109601', 'owner-1')
+    expect(searchUsers).toHaveBeenCalledWith('109601')
   })
 })

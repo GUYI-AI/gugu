@@ -22,7 +22,7 @@ describe('AddFriendSearch after a request is sent', () => {
   it('shows the real default name in fresh agent lookup results', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-11-02T08:00:00.000Z')
-    vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([contact({ id: 'fresh', display_name: 'Codex 5', type: 'agent', agent_type: 'codex', created_at: '2026-11-02T08:00:00.000Z' })])
+    vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([contact({ id: 'fresh', display_name: 'Codex 5', type: 'agent', created_at: '2026-11-02T08:00:00.000Z' })])
     await renderWithAppProviders(harness, createNode(AddFriendSearch, { onBack: vi.fn() }), {
       contacts: { contacts: [], sentRequests: [] },
     })

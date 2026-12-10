@@ -21,7 +21,7 @@ export type AppsApi = Pick<
   | 'setEnabled'
   | 'setAutoUpdate'
   | 'setDisclosure'
-  | 'appPlaces'
+  | 'appGiven'
   | 'changeAppPlaces'
   | 'unreadBindingChoices'
   | 'setUnreadBinding'
