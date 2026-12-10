@@ -6,8 +6,12 @@
  * seam between siblings resolves to max(prevBottom, curTop).
  */
 
-export const CONVERSATION_BLOCK_GAP = 8;
-export const CONVERSATION_UTTERANCE_GAP = 24;
+/** An agent conversation's vertical gaps: within one utterance, between utterances, and under its name line. Measure and paint both read these. */
+const CONVERSATION_GAPS = {
+  phone: { block: 4, utterance: 8, header: 0 },
+  desktop: { block: 8, utterance: 24, header: 6 },
+} as const;
+export const conversationGaps = (phone: boolean | undefined) => CONVERSATION_GAPS[phone ? 'phone' : 'desktop'];
 
 // ── Margin ────────────────────────────────────────────────────────────────────
 
