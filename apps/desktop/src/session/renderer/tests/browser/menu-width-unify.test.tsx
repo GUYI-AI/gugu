@@ -4,6 +4,7 @@ import { page, userEvent } from 'vitest/browser'
 import { GroupAddMenu } from '@/components/chat/GroupAddMenu'
 import { GroupFoldersPage } from '@/components/chat/GroupFoldersPage'
 import { DropdownMenu, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, MenuItem, MenuSearch, MenuSubmenu, useMenuSearch } from '@/components/ui/Menu'
+import { TooltipProvider } from '@/components/ui/Tooltip'
 import { setLocalePreference } from '@/i18n'
 import { ComposerFolderPicker } from '@renderer/features/sessions/composer-device-folder-pickers'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
@@ -15,8 +16,8 @@ import '@gugu/session-ui/theme/semantic.css'
 
 const local = 'qa-local'
 const remote = 'qa-remote'
-const longName = 'RepresentativeUnbrokenFolderNameForMeasuringWrappingAtTheFixedMenuWidth'
-const longDeviceName = 'RepresentativeUnbrokenComputerNameForMeasuringWrappingAtTheFixedSubmenuWidth'
+const longName = 'RepresentativeUnbrokenFolderNameForMeasuringClippingAtTheFixedMenuWidth'
+const longDeviceName = 'RepresentativeUnbrokenComputerNameForMeasuringClippingAtTheFixedSubmenuWidth'
 vi.mock('@/store/thisDevice', async original => ({ ...await original<object>(), useThisDeviceId: () => 'qa-local' }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [] }) }))
 vi.mock('@/store/contactsContext', async original => ({ ...await original<object>(), useContactList: () => [] }))
@@ -57,6 +58,25 @@ function textLineCount(label: Element): number {
   return tops.length
 }
 
+function assertClipped(label: Element) {
+  const text = label as HTMLElement
+  expect.soft(getComputedStyle(text).textOverflow).toBe('ellipsis')
+  expect.soft(text.scrollWidth).toBeGreaterThan(text.clientWidth)
+  expect.soft(textLineCount(text)).toBe(1)
+}
+
+const textLabel = (row: Element) => row.querySelector<HTMLElement>('.gg-menu-item-label')!
+const activeTooltip = () => document.querySelector<HTMLElement>('[data-slot="tooltip-content"]:not([data-ending-style])')
+
+async function expectTooltipText(text: string) {
+  const tip = await vi.waitFor(() => {
+    const node = activeTooltip()
+    expect(node?.textContent).toContain(text)
+    return node!
+  })
+  await expect.element(page.elementLocator(tip)).toBeVisible()
+}
+
 async function readPopup(from: Element, name: string) {
   const popup = from.closest<HTMLElement>('[role="menu"]')!
   await vi.waitFor(() => {
@@ -66,15 +86,6 @@ async function readPopup(from: Element, name: string) {
   await Promise.all(popup.getAnimations().map(animation => animation.finished))
   const width = popup.getBoundingClientRect().width
   if (capture) {
-    const rows = Array.from(popup.querySelectorAll('[role^="menuitem"]')).flatMap(row => {
-      const label = row.querySelector('.gg-menu-item-label') ?? row
-      const folderLines = row.getAttribute('role') === 'menuitemradio' && label.children.length === 2
-      const fields = folderLines ? Array.from(label.children) : [label]
-      return fields.map((field, index) => ({
-        text: field.textContent?.trim(), lines: textLineCount(field), field: folderLines && index ? 'subtitle' : 'label',
-      }))
-    })
-    console.info(`menu-wrap ${JSON.stringify({ name, width, rows })}`)
     await page.screenshot({ element: popup, path: `__screenshots__/menu-width-unify/${capture}/${name}.png` })
   }
   return { popup, width }
@@ -88,28 +99,32 @@ async function closeMenus() {
 
 it.each(['zh-CN', 'en-US'] as const)('actual folder, computer, group plus and row more have fixed widths (%s)', async locale => {
   setLocalePreference(locale)
-  root.render(<SessionLocalizationProvider>
+  root.render(<TooltipProvider delay={0} closeDelay={0}><SessionLocalizationProvider>
     <ComposerFolderPicker folders={[{ deviceId: local, path: '/work/notes' }, { deviceId: remote, path: `/very/long/${longName}` }]}
       choice={null} available={() => true} canBrowse={() => true} onPick={() => {}} onBrowse={() => {}} />
     <GroupAddMenu chatId="qa-group" canAddMembers />
     <GroupFoldersPage chatId="qa-group" agents={[]} ownerId={null} readOnly={false} onError={() => {}}
       mounts={{ state: 'value', value: [{ chatId: 'qa-group', deviceId: local, path: '/work/notes', createdAt: '2026-12-04' }], stale: false, error: null }} />
-  </SessionLocalizationProvider>)
+  </SessionLocalizationProvider></TooltipProvider>)
   await page.getByTestId('group-agent-folder-trigger').click()
   const browse = page.getByTestId('group-agent-other-folder')
   await expect.element(browse).toBeVisible()
   const folder = await readPopup(browse.element(), `${locale}-folder`)
   const longFolder = page.getByText(longName, { exact: true }).element()
   expect.soft(folder.width).toBe(240)
-  expect.soft(textLineCount(longFolder)).toBeGreaterThanOrEqual(2)
-  expect.soft(longFolder.hasAttribute('title')).toBe(false)
-  expect.soft(longFolder.closest('[role="menuitemradio"]')?.getAttribute('title')).toBe(`/very/long/${longName}`)
+  assertClipped(longFolder)
+  const folderRow = longFolder.closest<HTMLElement>('[role="menuitemradio"]')!
+  assertClipped(textLabel(folderRow).children[1]!)
+  expect.soft(folderRow.closest('[title]')).toBeNull()
+  await userEvent.hover(page.elementLocator(longFolder))
+  await expectTooltipText(`/very/long/${longName}`)
+  await expectTooltipText(longDeviceName)
   await userEvent.hover(browse)
   const computerRow = page.getByRole('menuitem', { name: longDeviceName, exact: true })
   await expect.element(computerRow).toBeVisible()
   const computer = await readPopup(computerRow.element(), `${locale}-computer-submenu`)
   expect.soft(computer.width).toBe(200)
-  expect.soft(textLineCount(computerRow.element())).toBeGreaterThanOrEqual(2)
+  assertClipped(textLabel(computerRow.element()))
   expect.soft(computerRow.element().querySelector('[title]')).toBeNull()
   await closeMenus()
 
@@ -127,24 +142,39 @@ it.each(['zh-CN', 'en-US'] as const)('actual folder, computer, group plus and ro
   await closeMenus()
 })
 
-it('the shared main menu shrinks only to fit a narrow viewport and leaves explicit titles alone', async () => {
+it('narrow menus clip only the label and use Gugu hints for long names and explicit explanations', async () => {
   await page.viewport(200, 480)
   host.style.left = '8px'; host.style.width = '160px'
-  const label = 'A very long menu option that wraps without needing an implicit tooltip'
-  root.render(<DropdownMenu.Root><DropdownMenu.Trigger>Open</DropdownMenu.Trigger>
+  const label = 'A very long menu option that needs its original full name on hover'
+  root.render(<TooltipProvider delay={0} closeDelay={0}><DropdownMenu.Root><DropdownMenu.Trigger>Open</DropdownMenu.Trigger>
     <DropdownMenu.Content align="start" className="whitespace-nowrap">
-      <MenuItem>{label}</MenuItem><MenuItem title="Existing explanation">Explicit title</MenuItem>
+      <MenuItem shortcut="Ctrl+K" checked submenu>{label}</MenuItem>
+      <MenuItem>Short</MenuItem><MenuItem title="Existing explanation">Explicit title</MenuItem>
     </DropdownMenu.Content>
-  </DropdownMenu.Root>)
+  </DropdownMenu.Root></TooltipProvider>)
   await page.getByRole('button', { name: 'Open' }).click()
-  const option = page.getByRole('menuitem', { name: label, exact: true })
+  const option = page.getByRole('menuitemradio', { name: label, exact: true })
   await expect.element(option).toBeVisible()
   const surface = await readPopup(option.element(), 'narrow-viewport')
   expect.soft(surface.width).toBe(184)
   expect.soft(surface.popup.getBoundingClientRect().right).toBeLessThanOrEqual(192)
-  expect.soft(textLineCount(option.element())).toBeGreaterThanOrEqual(2)
-  expect.soft(option.element().hasAttribute('title')).toBe(false)
-  await expect.element(page.getByRole('menuitem', { name: 'Explicit title' })).toHaveAttribute('title', 'Existing explanation')
+  const clipped = textLabel(option.element())
+  assertClipped(clipped)
+  expect.soft(surface.popup.querySelector('[title]')).toBeNull()
+  const marks = Array.from(option.element().children).slice(1)
+  expect.soft(marks).toHaveLength(3)
+  for (const mark of marks) {
+    expect.soft(getComputedStyle(mark).flexShrink).toBe('0')
+    expect.soft(mark.getBoundingClientRect().right).toBeLessThanOrEqual(surface.popup.getBoundingClientRect().right)
+  }
+  await userEvent.hover(page.elementLocator(clipped))
+  await expectTooltipText(label)
+  await userEvent.hover(page.getByText('Short', { exact: true }))
+  await vi.waitFor(() => expect(activeTooltip()).toBeNull())
+  await userEvent.hover(page.getByText('Explicit title', { exact: true }))
+  await expectTooltipText('Existing explanation')
+  await userEvent.hover(page.getByText('Short', { exact: true }))
+  await vi.waitFor(() => expect(activeTooltip()).toBeNull())
   await userEvent.keyboard('{Escape}')
   await expect.element(page.getByRole('button', { name: 'Open' })).toHaveFocus()
 })
@@ -166,7 +196,7 @@ it('the split dropdown submenu wrapper uses the same 200px width for a short opt
 })
 
 const shortOption = 'Short match'
-const longOption = 'RepresentativeUnbrokenGenericOptionThatMustWrapInsideEitherFixedMenuWidth'
+const longOption = 'RepresentativeUnbrokenGenericOptionThatMustClipInsideEitherFixedMenuWidth'
 const searchOptions = [longOption, shortOption, ...Array.from({ length: 9 }, (_, index) => `Option ${index}`)]
 
 function SearchWidthFixture({ nested }: { nested: boolean }) {
@@ -194,7 +224,7 @@ it.each([false, true])('searchable menu keeps its fixed tier as filtering change
   expect.soft(surface.width).toBe(expected)
   const long = page.getByRole('menuitem', { name: longOption, exact: true })
   await expect.element(long).toBeVisible()
-  expect.soft(textLineCount(long.element())).toBeGreaterThanOrEqual(2)
+  assertClipped(textLabel(long.element()))
   expect.soft(long.element().hasAttribute('title')).toBe(false)
   await input.fill(shortOption)
   const short = page.getByRole('menuitem', { name: shortOption, exact: true })
