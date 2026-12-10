@@ -41,11 +41,28 @@ it('saves multiple picks serially through one pipeline, announces once and undoe
   expect(mocks.remove.mock.calls.map(call => call[1].id)).toEqual(newIds)
 })
 
-it('caps a pick at the shared 60-image bound and reports the remainder', async () => {
-  expect(await savePickedStickers('owner', files(62))).toBe(60)
+it('caps even a pick of more than 240 files at 60 and reports the remainder', async () => {
+  expect(await savePickedStickers('owner', files(241))).toBe(60)
   expect(mocks.prepare).toHaveBeenCalledTimes(60)
   expect(mocks.notify).toHaveBeenCalledOnce()
-  expect(mocks.notify.mock.calls[0]![0].title).toContain('batchFailed{"ns":"stickerLibrary","count":2}')
+  expect(mocks.notify.mock.calls[0]![0].title).toContain('batchFailed{"ns":"stickerLibrary","count":181}')
+})
+
+it('skips an edited item but still undoes the other new items in the same batch', async () => {
+  await savePickedStickers('owner', files(2))
+  mocks.remove.mockResolvedValueOnce('conflict')
+  mocks.notify.mock.calls[0]![0].action.onClick()
+  await vi.waitFor(() => expect(mocks.notify).toHaveBeenCalledTimes(2))
+  expect(mocks.remove).toHaveBeenCalledTimes(2)
+  expect(mocks.notify.mock.lastCall?.[0]).toMatchObject({ tier: 'warning', title: expect.stringContaining('mutations.conflict') })
+})
+
+it('discards an old batch undo after account switch, even if the notice is still visible', async () => {
+  await savePickedStickers('owner', files(1))
+  mocks.signal.abort()
+  mocks.notify.mock.calls[0]![0].action.onClick()
+  expect(mocks.remove).not.toHaveBeenCalled()
+  expect(mocks.notify).toHaveBeenCalledOnce()
 })
 
 it('reports quota/offline failures in the batch without losing already saved images', async () => {

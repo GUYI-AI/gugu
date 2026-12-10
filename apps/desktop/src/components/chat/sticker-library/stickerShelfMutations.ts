@@ -57,18 +57,19 @@ export async function savePickedStickers(owner: string, files: readonly File[], 
   let used = false
   notify({ title: summary + (reasons.size ? ' ' + [...reasons].join(' ') : ''), tier: failed ? 'warning' : 'success', duration: 8000,
     ...(saved.length ? { action: { label: text('undo'), onClick: () => {
-      if (used) return
+      if (used || signal.aborted) return
       used = true
       void (async () => {
-        try {
-          const current = stickerOwnerSignal(owner)
-          for (const item of saved) {
-            const result = await removeSticker(owner, item, current)
-            if (result !== 'ok') throw new Error(result)
-            onSaved()
-          }
-          restoredNotice('undone', true); onSaved()
-        } catch (error) { restoredNotice('faults.' + stickerLibraryFault(error), false) }
+        let issue: string | undefined
+        for (const item of saved) {
+          if (signal.aborted) return
+          try {
+            const result = await removeSticker(owner, item, signal)
+            if (result === 'ok' && !signal.aborted) onSaved()
+            else issue ??= 'mutations.' + result
+          } catch (error) { issue ??= 'faults.' + stickerLibraryFault(error) }
+        }
+        if (!signal.aborted) restoredNotice(issue ?? 'undone', !issue)
       })()
     } } } : {}) })
   return saved.length

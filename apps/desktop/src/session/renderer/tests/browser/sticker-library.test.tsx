@@ -554,3 +554,59 @@ it('queues a second paste behind the in-flight one; neither batch shows a zero c
     expect(notices.mock.calls.map(([notice]) => notice.title)).toEqual(['Saved 1', 'Saved 1'])
   } finally { release(); await fixture.close() }
 })
+
+it.each(['light', 'dark'] as const)('routes real composer clipboard events to the focused %s destination', async theme => {
+  const remote = fakeLibrary(); notices.mockClear()
+  const html = document.documentElement
+  const previousTheme = html.dataset.theme
+  html.dataset.theme = theme
+  html.removeAttribute('data-phone-shell')
+  await page.viewport(1000, 720)
+  const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
+  holder.style.cssText = 'position:absolute;top:540px;left:180px;width:640px'
+  const userId = 'test-sticker-focus-' + theme
+  applyLocalePreference('en-US', false)
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  const paste = (element: HTMLElement, clipboardData: DataTransfer) => {
+    element.focus()
+    expect(document.activeElement).toBe(element)
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData })
+    element.dispatchEvent(event)
+    return event
+  }
+  try {
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId={'sticker-focus-' + theme} currentUserId={userId}
+      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+    await page.getByTestId('chat-composer-expressions').click()
+    const picker = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    const images = new DataTransfer()
+    images.items.add(await raster('From clipboard.png', '#a24cb5'))
+    expect(paste(picker.getByRole('tab', { name: 'Emoji', exact: true }).element() as HTMLElement, images).defaultPrevented).toBe(false)
+    expect(remote.items).toHaveLength(0)
+    await picker.getByRole('tab', { name: 'Favorites', exact: true }).click()
+    await expect.element(picker.getByRole('button', { name: 'Add sticker', exact: true })).toBeVisible()
+    const search = picker.getByRole('searchbox', { name: 'Search stickers' }).element() as HTMLInputElement
+    const plain = new DataTransfer(); plain.setData('text/plain', 'this stays a native search paste')
+    expect(paste(search, plain).defaultPrevented).toBe(false)
+    expect(paste(search, images).defaultPrevented).toBe(true)
+    await expect.element(picker.getByRole('button', { name: 'Send From clipboard' })).toBeVisible()
+    expect(remote.items).toHaveLength(1)
+    expect(notices.mock.calls.map(([notice]) => notice.title)).toEqual(['Saved 1'])
+    if (import.meta.env.VITE_STICKER_B_EVIDENCE === '1') {
+      await page.screenshot({ element: picker.element() as HTMLElement, path: `__screenshots__/sticker-library-b/favorites-${theme}.png` })
+    }
+
+    const editor = holder.querySelector<HTMLElement>('[contenteditable="true"]')!
+    const messageImage = new DataTransfer()
+    messageImage.items.add(await raster('Draft only.png', '#136b53'))
+    paste(editor, messageImage)
+    await until('image goes into the real composer draft instead', () =>
+      holder.querySelector('[data-slot="composer-attachment"]')?.getAttribute('title')?.includes('Draft only.png') === true)
+    expect(remote.items.map(item => item.name)).toEqual(['From clipboard'])
+  } finally {
+    root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null)
+    if (previousTheme === undefined) delete html.dataset.theme
+    else html.dataset.theme = previousTheme
+    await page.viewport(1600, 900)
+  }
+}, 15_000)
