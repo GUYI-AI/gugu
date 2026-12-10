@@ -580,10 +580,11 @@ it.each(['light', 'dark'] as const)('routes real composer clipboard events to th
       personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
     await page.getByTestId('chat-composer-expressions').click()
     const picker = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    const inactive = new DataTransfer()
+    inactive.items.add(await raster('Inactive tab.png', '#ed782a'))
+    paste(picker.getByRole('tab', { name: 'Emoji', exact: true }).element() as HTMLElement, inactive)
     const images = new DataTransfer()
     images.items.add(await raster('From clipboard.png', '#a24cb5'))
-    expect(paste(picker.getByRole('tab', { name: 'Emoji', exact: true }).element() as HTMLElement, images).defaultPrevented).toBe(false)
-    expect(remote.items).toHaveLength(0)
     await picker.getByRole('tab', { name: 'Favorites', exact: true }).click()
     await expect.element(picker.getByRole('button', { name: 'Add sticker', exact: true })).toBeVisible()
     const search = picker.getByRole('searchbox', { name: 'Search stickers' }).element() as HTMLInputElement
@@ -591,8 +592,11 @@ it.each(['light', 'dark'] as const)('routes real composer clipboard events to th
     expect(paste(search, plain).defaultPrevented).toBe(false)
     expect(paste(search, images).defaultPrevented).toBe(true)
     await expect.element(picker.getByRole('button', { name: 'Send From clipboard' })).toBeVisible()
-    expect(remote.items).toHaveLength(1)
+    expect(remote.items.map(item => item.name)).toEqual(['From clipboard'])
+    expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(1)
     expect(notices.mock.calls.map(([notice]) => notice.title)).toEqual(['Saved 1'])
+    const draftImages = () => holder.querySelectorAll('[data-inline-image-id], [data-slot="composer-attachment"]')
+    expect(draftImages()).toHaveLength(0)
     if (import.meta.env.VITE_STICKER_B_EVIDENCE === '1') {
       await page.screenshot({ element: picker.element() as HTMLElement, path: `__screenshots__/sticker-library-b/favorites-${theme}.png` })
     }
@@ -602,7 +606,8 @@ it.each(['light', 'dark'] as const)('routes real composer clipboard events to th
     messageImage.items.add(await raster('Draft only.png', '#136b53'))
     paste(editor, messageImage)
     await until('image goes into the real composer draft instead', () =>
-      holder.querySelector('[data-slot="composer-attachment"]')?.getAttribute('title')?.includes('Draft only.png') === true)
+      editor.querySelector('[data-inline-image-id]')?.getAttribute('title') === 'Draft only.png')
+    expect(draftImages()).toHaveLength(1)
     expect(remote.items.map(item => item.name)).toEqual(['From clipboard'])
   } finally {
     root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null)

@@ -87,7 +87,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
           onChange={event => setQuery(event.currentTarget.value)} />
       </div>
       <Suspense fallback={<StickerShelfLoading label={tr('loading')} />}>
-        <Shelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} />
+        <Shelf userId={shelfUserId} query={query} pasteActive={tab === 'stickers'} onPickSticker={onSticker} onSent={finish} />
       </Suspense>
     </Tabs.Panel>
     <Tabs.List activateOnFocus={false} aria-label={tr('title')} data-expression-footer
@@ -110,7 +110,9 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
         }} />
       <div role="group" aria-label={tr('emoji')}>{emoji}</div>
     </div>
-  if (!mobile) return <PopoverContent side="top" sideOffset={8} align="start" role="dialog"
+  // The desktop popover is a React portal owned by the composer toolbar. Its paste must not bubble
+  // back into the composer's draft attachment handler, but native text paste in Search still works.
+  if (!mobile) return <PopoverContent side="top" sideOffset={8} align="start" role="dialog" onPaste={event => event.stopPropagation()}
     initialFocus={interaction => !enabled ? emojiSearch.current : interaction === 'keyboard' ? defaultTab.current : false}
     finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2">
     <PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}

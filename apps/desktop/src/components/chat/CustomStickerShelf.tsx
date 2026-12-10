@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Menu, MenuItem } from '@/components/ui/Menu'
@@ -17,19 +17,20 @@ import { deleteStickerWithUndo, enqueuePickedStickers } from './sticker-library/
 import { useStickerLibraryAction } from './sticker-library/useStickerLibraryAction'
 import './sticker-library/stickerLibraryCatalog'
 
-type Props = { userId: string; query: string; onPickSticker: (id: string, signal: AbortSignal) => Promise<boolean>; onSent: () => void }
+type Props = { userId: string; query: string; pasteActive?: boolean; onPickSticker: (id: string, signal: AbortSignal) => Promise<boolean>; onSent: () => void }
 type TileMenu = { item: StickerLibraryItem; x: number; y: number }
 
 export function CustomStickerShelf(props: Props) {
   const term = useDebounce(props.query.trim().slice(0, STICKER_MAX_QUERY), 150)
   const picker = useRef<HTMLInputElement>(null)
   const { t } = useTranslation('stickerLibrary')
-  const save = (files: readonly File[]) => {
+  const save = useCallback((files: readonly File[]) => {
     const owner = props.userId
     void enqueuePickedStickers(owner, files, () => refreshStickerLibrary(owner)).catch(error =>
       notify({ title: t('faults.' + stickerLibraryFault(error)), tier: 'warning' }))
-  }
+  }, [props.userId, t])
   useEffect(() => {
+    if (props.pasteActive === false) return
     const input = picker.current
     const panel = input?.closest<HTMLElement>('[role="tabpanel"]') ?? input?.parentElement
     const scope = input?.closest<HTMLElement>('[role="dialog"]') ?? panel
@@ -39,13 +40,14 @@ export function CustomStickerShelf(props: Props) {
       if (!panel.getClientRects().length || !scope.contains(document.activeElement) ||
           !(event.target instanceof Node) || !scope.contains(event.target)) return
       const files = Array.from(event.clipboardData?.files ?? [])
-      if (!files.length) return // Plain text keeps the native search-field paste.
+      // Native file copies may lack a MIME type. A text-only or non-image paste belongs to the focused field.
+      if (!files.some(file => file.type.startsWith('image/') || /\.(?:png|jpe?g|webp|gif)$/i.test(file.name))) return
       event.preventDefault(); event.stopPropagation()
       save(files)
     }
     scope.addEventListener('paste', paste)
     return () => scope.removeEventListener('paste', paste)
-  })
+  }, [props.pasteActive, save])
   return <>
     <input ref={picker} type="file" accept={STICKER_IMPORT_ACCEPT} multiple hidden data-testid="sticker-file-picker" onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''
