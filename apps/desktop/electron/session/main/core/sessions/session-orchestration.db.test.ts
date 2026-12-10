@@ -2767,6 +2767,32 @@ describe('session orchestration', () => {
     ).resolves.toEqual(expect.objectContaining({ status: 'working' }));
   });
 
+  it('presents the persisted session creation instant at Beijing midnight without changing SQLite', async () => {
+    const id = 'beijing-midnight';
+    insertPtyChild(id, 'idle', 'caller');
+    const stored = '2026-12-06 16:00:00';
+    fixture.sqlite.prepare('UPDATE sessions SET created_at = ? WHERE id = ?').run(stored, id);
+    const server = new McpServer({ name: 'session-timestamp-regression', version: '1' });
+    registerGuguSessionTools(server,
+      (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal),
+      work => work);
+    const client = new Client({ name: 'session-timestamp-reader', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    try {
+      const result = await client.callTool({ name: 'session_get', arguments: { session_id: `session:${id}` } });
+      expect(result.isError).not.toBe(true);
+      expect(result.content).toEqual([expect.objectContaining({ type: 'text', text: expect.stringContaining('"created_at":"2026-12-07T00:00:00+08:00"') })]);
+      expect(fixture.sqlite.prepare('SELECT created_at FROM sessions WHERE id = ?').pluck().get(id)).toBe(stored);
+      const { emdashSessionpageSessionFacts: facts } = await import('./session-bridge-facts');
+      expect((await facts()).find(row => row.sessionId === id)?.createdAt).toBe(stored);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
   it('#2038 get and paged children report the actual Codex model before and after a live switch', async () => {
     const id = 'codex-reported-2038';
     insertPtyChild(id, 'idle', 'caller');

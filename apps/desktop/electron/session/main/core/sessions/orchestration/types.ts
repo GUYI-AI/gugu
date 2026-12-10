@@ -111,6 +111,8 @@ export type SessionSnapshot = {
   pinned: boolean;
   /** 最近一次交互(`last_interacted_at`,侧栏排序用的同一列);列表按它倒序。 */
   last_active_at: string | null;
+  /** The existing local sessions.created_at, not the start of the last turn. */
+  created_at?: string;
   /** ACP live summary. Always null for a pty session, which has no ACP session to summarize. */
   runtime: SessionSummary | null;
   message_route?: SessionMessageRoute;

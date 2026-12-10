@@ -22,7 +22,7 @@ const by = { id: 'user:22222222-2222-4222-8222-222222222222', name: 'Kip', kind:
 const entry = (id: string, name: string, type: string, more: Record<string, unknown> = {}) => {
   const file = {
     id, chat: CHAT, name, type, contentType: type === 'json' ? 'application/json' : type === 'binary' ? 'application/pdf' : 'text/markdown',
-    size: 10, createdBy: by, updatedAt: '2026-10-11T00:00:00Z', sourceMessageIds: [], ...more,
+    size: 10, createdBy: by, createdAt: '2026-10-10T16:00:00Z', updatedAt: '2026-10-11T00:00:00Z', sourceMessageIds: [], ...more,
   }
   return { ...file, savedName: savedFileName(file) }
 }
@@ -112,7 +112,7 @@ describe('the folder\'s tools as tools.js gives them', () => {
     expect(calls[0]).toEqual(['list', { chat: CHAT }])
     expect(all).toMatchObject({ chat_id: CHAT, documents: 2, files: 1, total: 3, rows: '1-3', next: null })
     expect(all.items[0]).toEqual({
-      file: `gugu-file://${DOC}`, name: 'notes [v2].md', path: undefined, metadata: {}, type: 'text', size: 10, by, updated_at: '2026-10-11T00:00:00Z',
+      file: `gugu-file://${DOC}`, name: 'notes [v2].md', path: undefined, metadata: {}, type: 'text', size: 10, by, created_at: '2026-10-11T00:00:00+08:00', updated_at: '2026-10-11T08:00:00+08:00',
     })
     expect(await list!.run({ chat_id: CHAT, rows: '2' })).toMatchObject({ total: 3, rows: '1-2', next: '3-4' })
     expect(await list!.run({ chat_id: CHAT, rows: '3-4' })).toMatchObject({ rows: '3-3', next: null })
@@ -285,7 +285,7 @@ describe('several files at once: files, and list save', () => {
     expect(answer).toEqual({ chat_id: CHAT, total: 45, saved_to: join(tmpdir(), 'gugu-workspace', AGENT.slice('user:'.length), CHAT, 'list.json') })
     const saved = JSON.parse(readFileSync(answer.saved_to, 'utf8')) as { file: string; by: unknown; updated_at: string }[]
     expect(saved.map((row) => row.file)).toEqual(ids(45).map((id) => `gugu-file://${id}`))
-    expect(saved[0]).toMatchObject({ by, updated_at: '2026-10-11T00:00:00Z' })
+    expect(saved[0]).toMatchObject({ by, created_at: '2026-10-11T00:00:00+08:00', updated_at: '2026-10-11T08:00:00+08:00' })
     await expect(list.run({ chat_id: CHAT, save: true })).rejects.toThrow(/^list: only an agent saves/)
   })
 })

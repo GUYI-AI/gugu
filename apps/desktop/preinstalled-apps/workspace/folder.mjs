@@ -9,6 +9,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { formatMcpTimestampUtcPlus8 } from './tool-timestamp.mjs'
 
 const CHAT = {
   type: 'string',
@@ -68,7 +69,8 @@ const rowOf = async (entry) => ({
   size: entry.size,
   ...(entry.readOnly ? { read_only: true } : {}),
   by: byOf(entry),
-  updated_at: entry.updatedAt,
+  created_at: formatMcpTimestampUtcPlus8(entry.createdAt),
+  updated_at: formatMcpTimestampUtcPlus8(entry.updatedAt),
   metadata: entry.metadata ?? {},
 })
 
@@ -102,7 +104,7 @@ function agentFolder(agent, what) {
 }
 export const list = {
   description:
-    'Chat files (聊天文件 in the Files App), shared by a source group or private chat, newest first: file (its gugu-file:// link: what download_file saves on this computer, message_send sends and every file tool takes), name, path (from the top: 合同/2026/甲方.pdf), type (folder for a subfolder), size, read_only (only on a file that refuses every change), who made it; the header counts its text files, stored files and folders. folder lists only what is directly in that folder.',
+    'Chat files (聊天文件 in the Files App), shared by a source group or private chat, newest first: file (its gugu-file:// link: what download_file saves on this computer, message_send sends and every file tool takes), name, path (from the top: 合同/2026/甲方.pdf), type (folder for a subfolder), size, read_only (only on a file that refuses every change), who made it, when first put there (created_at), and when last modified (updated_at); the header counts its text files, stored files and folders. folder lists only what is directly in that folder.',
   inputSchema: {
     type: 'object',
     required: ['chat_id'],

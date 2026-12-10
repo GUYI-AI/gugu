@@ -2410,7 +2410,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(h.deps)
     const first = JSON.parse(text(await client.callTool({ name: 'message_rules', arguments: { chat_id: '00000000-0000-4000-8000-000000000001' } })))
     expect(first.join_context).toMatchObject({
-      joined_at: '2026-09-09T00:00:00Z',
+      joined_at: '2026-09-09T08:00:00+08:00',
       skipped_before_join: 3,
       before_seq: 4,
     })
@@ -2574,6 +2574,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       if (path.startsWith('users?id=eq.agent-1&')) return [{ gugu_number: 42, display_name: 'Agent', avatar: null, bio: null, owner_user_id: 'owner-1' }]
       // 置顶是主人自己的状态:只读主人自己那几行里置顶的(与界面 setChatPinned 写的是同一列)。
       if (path === 'active_members?user_id=eq.owner-1&is_pinned=is.true&select=chat_id') return [{ chat_id: 'g-2' }]
+      if (/^chats\?id=in\.\((?:g-1,)?g-2\)&select=id,created_at$/.test(path)) return [{ id: 'g-2', created_at: '2026-12-06T16:00:00Z' }]
       // #84 message_conversations 也列主人与好友的私聊(好友表是主人自己的);这里主人没有好友私聊,见 guguOwnerFriendDm84。
       if (path.startsWith('active_friendships?')) return []
       throw new Error(`unexpected direct read: ${path}`)
@@ -2602,11 +2603,12 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // message_conversations 与它同源:同一条 RPC,输出不多出 role / listen_mode;多一格主人的置顶。
     const conversations = JSON.parse(text(await client.callTool({ name: 'message_conversations', arguments: {} }))).items
     expect(conversations.map((row: { id: string }) => row.id)).toEqual(['g-1', 'g-2', 'dm-1', 't-1'])
-    expect(conversations[0]).toEqual({ id: 'g-1', public_id: 201, kind: 'group', status: 'active', name: 'Owner left', pinned: false, last_message_at: null, last_message_preview: 'hi' })
+    expect(conversations[0]).toEqual({ id: 'g-1', public_id: 201, kind: 'group', status: 'active', name: 'Owner left', pinned: false, last_message_at: null, last_message_preview: 'hi', created_at: null })
+    expect(conversations[1].created_at).toBe('2026-12-07T00:00:00+08:00')
     expect(conversations.map((row: { pinned: boolean }) => row.pinned)).toEqual([false, true, false, false])
-    // agent 自己在哪些会话里仍只按 RPC 判;直读的只有主人自己的置顶那几行。
+    // Membership still comes only from the actor RPC; RLS enriches exact returned group IDs.
     expect(reads.filter((path) => path.includes('chat_members') || path.includes('active_members') || path.startsWith('chats')))
-      .toEqual(['active_members?user_id=eq.owner-1&is_pinned=is.true&select=chat_id'])
+      .toEqual(['active_members?user_id=eq.owner-1&is_pinned=is.true&select=chat_id', 'chats?id=in.(g-1,g-2)&select=id,created_at'])
     const pinnedOnly = JSON.parse(text(await client.callTool({ name: 'message_conversations', arguments: { pinned: true } })))
     expect(pinnedOnly.items.map((row: { id: string }) => row.id)).toEqual(['g-2'])
     const topics = JSON.parse(text(await client.callTool({ name: 'message_conversations', arguments: { kind: 'topic' } })))
@@ -3712,7 +3714,7 @@ describe('message_members = 可寻址名录(spec ⑨)', () => {
     expect(byName.get('Codex 1')).toMatchObject({ status: 'working', detail: 'running', status_from: 'this_machine' })
     expect(byName.get('Codex 1')).not.toHaveProperty('status_at')
     expect(byName.get('Codex 8')).toMatchObject({
-      status: 'needs_user', detail: 'approval', status_from: 'cloud', status_at: '2026-09-26T10:00:00.000Z', host_online: hostOnline,
+      status: 'needs_user', detail: 'approval', status_from: 'cloud', status_at: '2026-09-26T18:00:00.000+08:00', host_online: hostOnline,
     })
     expect(byName.get('老板')).not.toHaveProperty('status')
     // 本机有读数的不再去问云端
@@ -4138,7 +4140,7 @@ describe('topic receipts reflect the authenticated agent and the database result
     })
     const deps = { ...h.deps, restRpc }
     const list = JSON.parse(await callTool('topic_list', { chat_id: sourceChatId, participating: true }, deps))
-    expect(list.items).toEqual([{ chat_id: topicId, name, is_participant: true, link: `gugu-chat://${topicId}` }])
+    expect(list.items).toEqual([{ chat_id: topicId, name, is_participant: true, link: `gugu-chat://${topicId}`, created_at: null }])
     const removed = JSON.parse(await callTool('topic_delete', { chat_id: topicId, confirm_name: name }, deps))
     expect(removed).toEqual({ chat_id: topicId, status: 'archived' })
     expect(restRpc).toHaveBeenCalledWith('list_topics_of_chat', { p_source_chat_id: sourceChatId, p_as_user_id: 'agent-1' })

@@ -13,6 +13,7 @@ import { NOT_IN_ANY_CHAT, SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/
 import type { GuguMcpRequestTracker } from './request-tracker'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { withMcpSessionTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
 import { SESSION_MESSAGE_REPLY_TO, SESSION_MESSAGE_THEN } from '@gugu/core/local/agent/deliveryEnvelope'
 import { uuidPrefixRange } from '@gugu/core/shared/idPrefix'
 import {
@@ -99,7 +100,7 @@ function withoutActivityVersions(value: unknown): unknown {
 function presentSession(row: unknown): unknown {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return row
   const { runtime, pinned, preview, ...rest } = row as Record<string, unknown>
-  const shown: Record<string, unknown> = { ...rest }
+  const shown = withMcpSessionTimestamps(rest)
   if (pinned === true) shown.pinned = true
   if (runtime && typeof runtime === 'object') {
     const kept = Object.fromEntries(RUNTIME_SHOWN.map((key) => [key, (runtime as Record<string, unknown>)[key]])
@@ -109,6 +110,9 @@ function presentSession(row: unknown): unknown {
   if (preview !== undefined) shown.preview = withoutActivityVersions(preview)
   return shown
 }
+
+const presentSessionTimestamps = (result: unknown): unknown =>
+  result && typeof result === 'object' && !Array.isArray(result) ? withMcpSessionTimestamps(result) : result
 
 const presentSessionList = (result: unknown): unknown => {
   if (!result || typeof result !== 'object' || !Array.isArray((result as { items?: unknown }).items)) return result
@@ -202,6 +206,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
       chat_id: z.string().min(1).describe(`A group your owner is in, for the child to join; its message_route talks there. Pass "${NOT_IN_ANY_CHAT}" to create it outside any group: its cwd becomes its private chat's folder when that chat opens.`),
     }).strict(),
     action: 'spawn',
+    present: presentSessionTimestamps,
   },
   {
     name: 'session_ask_user',
@@ -219,7 +224,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_children',
-    description: 'Children/current state, not history; what happened when: activity_list. Newest first (default yours); archived: status:"archived"; preview.ended = last turn end.',
+    description: 'Children/current state and created_at (Beijing time), not history; what happened when: activity_list. Newest first (default yours); archived: status:"archived"; preview.ended = last turn end.',
     schema: z.object({
       session_id: sessionIdSchema.optional(),
       ...listWindowShape,
@@ -336,6 +341,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
     description: 'Stop another session of yours, whoever spawned it: it stops what it is doing and its process exits. It keeps its identity and history, and the next message resumes it; session_archive puts it away.',
     schema: z.object({ session_id: sessionIdSchema }).strict(),
     action: 'stop',
+    present: presentSessionTimestamps,
   },
   {
     name: 'session_archive',
