@@ -217,6 +217,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   it('draws a group\'s latest topics and 「更多话题」 for the rest; pressing it draws them all', async () => {
     const topics = Array.from({ length: 5 }, (_, i) => chat({ id: `t${i}`, kind: 'topic', name: `T${i}`, source_chat_id: 'g', last_message_at: `2026-06-0${i + 1}T00:00:00Z` }))
     await open({ onForward: vi.fn(async () => {}), chats: [chat({ id: 'g', kind: 'group', name: 'G' }), ...topics] })
+    expect($('[data-pick-row="t4"]')).toBeNull()
+    await click($('[data-pick-disclosure="g"]'))
     expect(['t4', 't3', 't2', 't1'].map((id) => !!$(`[data-pick-row="${id}"]`))).toEqual([true, true, true, false])
     expect($('[data-pick-more-topics="g"]')!.textContent).toBe('更多话题（2）')
     await click($('[data-pick-more-topics="g"]'))

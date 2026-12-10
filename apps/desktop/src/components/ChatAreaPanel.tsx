@@ -9,7 +9,7 @@ import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } fro
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { FlowListHandle } from '@/lib/flowList'
-import { ChevronLeft, MessageCircle } from '@/lib/icons'
+import { ChevronLeft } from '@/lib/icons'
 import { useImPageTab } from '../lib/shellTab'
 import { useActiveChatIdentity, useChatStore, useChatsWhile } from '../store/chatContext'
 import { ChatLineScope } from '../store/chatLineScope'
@@ -36,6 +36,7 @@ import type { MemberProfileChatTarget } from './MemberProfileCard'
 import { useShownAgentStatus } from './chat/useAgentsOnCloudComputer'
 import { MessageMemberProfileLayer } from './chat/MessageMemberProfileCard'
 import { useMessageProfileCard } from '../hooks/useMessageProfileCard'
+import { AgentCardMentionScope } from './chat/AgentCardMentionScope'
 import { ReadReceiptPopover } from './ReadReceiptPopover'
 import { useListenModeEditControls } from './chat/useListenModeEditControls'
 import { groupRoleRevision, useGroupChatSettings } from './chat/useGroupChatSettings'
@@ -66,7 +67,7 @@ import { chatDisplayName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import { useAgentFloodNotice } from '@/hooks/useAgentFloodNotice'
 import { useToast } from './toastContext'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
-import { PaneEmptyState } from './ui/PaneEmptyState'
+import { ChatAreaEmpty } from './chat/ChatAreaEmpty'
 import { PaneHeader } from './ui/Pane'
 import { ChatBlockHead } from './chat/ChatBlockHead'
 import { useMessageSelectMode } from './chat/useMessageSelectMode'
@@ -119,7 +120,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const [forwardMessages, setForwardMessages] = useState<MessageItem[]>([])
   // @@@avatar-click-mention (#518) - clicking an agent avatar in the group bar sets this; ChatMessageComposer
   // consumes it (insert "@name " + register the mention target) then clears via onMentionInserted.
-  const [mentionToInsert, setMentionToInsert] = useState<{ id: string; name: string } | null>(null)
+  const [mentionToInsert, setMentionToInsert] = useState<{ id: string; name: string; keepSelection?: true } | null>(null)
   // @@@whisper (#820) — 悄悄话目标：设置后 ChatMessageComposer 进入悄悄话模式，发送强制 isWhisper+toUserIds。
   const [whisperTarget, setWhisperTarget] = useState<{ userId: string; displayName: string } | null>(null)
   const messageProfile = useMessageProfileCard()
@@ -365,29 +366,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       : ''
 
   if (!activeChatId || !activeChat) { // #6158 别的 tab 上由 MainLayout 隐藏整面,❌ 在这里换成空态 —— 树留着,右栏/滚动才在
-    return (
-      // @@@empty-pane-drag (#3905) 空态不渲染对话头 ⇒ 右列一寸拖拽车道都没有;空态无可点内容,整块当把手。
-      <div
-        className="window-drag-region"
-        style={{
-          flex: 1,
-          height: '100%',
-          background: 'var(--bg)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}>
-        <div
-          style={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}>
-          <PaneEmptyState icon={<MessageCircle size={26} color="var(--faint-fg)" />} caption={emptyCaption} />
-        </div>
-      </div>
-    )
+    return <ChatAreaEmpty caption={emptyCaption} />
   }
 
   // 块的页签条最后那枚之后的「+」(gugu-dev#181 第 ⑥ 步);页签本身由会话页的页签引擎画(chat-tabs)。
@@ -451,6 +430,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const phoneRoomControls = mobile && roomId && (isTopic || viewAnchor({ kind: 'chat', chatId: activeChat.id, chatKind: activeChat.kind })) && !chrome && !blockHost ? <PhoneRoomComposerControls key={roomId} chatId={roomId} topics={topicSurface.topics} topicsReady={topicSurface.topicsReady} current={isTopic ? { chatId: activeChat.id, name: activeChat.name ?? '' } : null} onPick={topic => openTopicChat(topic?.chat_id ?? roomId)} members={drawerMemberProfiles} roster={{ ready: groupCollabSnapshot !== null, failed: groupCollabError !== null, retry: () => { void loadGroupCollab() } }} userId={user?.id ?? null} profileOpener={messageProfile.mainOpener} onOpenAgent={onOpenUserChat} /> : null
 
   return (
+    <AgentCardMentionScope chatId={activeChat.id} candidates={composerGroupMembers}
+      enabled={isRoomChatSurface && authStatus === 'authenticated' && surfaceVisible && tabs.chatUp && !selectMode && !groupCollabError && !whisperTarget && (!quoteText || (!!quoteText.source && !quoteText.source.is_whisper))}
+      revealComposer={mobile && tabs.infoShown ? closeInfoTab : undefined} insert={setMentionToInsert}>
     <div ref={surfaceElement} data-chat-surface={activeChatId}
       style={{
         flex: 1,
@@ -680,5 +662,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         />
       ) : null}
     </div>
+    </AgentCardMentionScope>
   )
 }

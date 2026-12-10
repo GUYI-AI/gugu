@@ -224,7 +224,9 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 79 (session-app-pages): `gugu.pages.acquire({ tab })` lends that browser tab of the calling task (session_list_tabs'
 // tab_id), or fails; never another tab in its place. An older host ignores `tab` and lends the task's usual page.
 // 80 (folder-terminals): `files.terminalOffer` / `files.openTerminal({ workspace })` for a group folder.
-export const EXTENSION_API_VERSION = 80;
+// 81 (app-device-picker): `<gugu-device-picker>`, placed anywhere in a page, opens the host's own list of the person's computers.
+// The page is told only the one they picked, as `context.device` (absent: this computer). An older host leaves the element empty.
+export const EXTENSION_API_VERSION = 81;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -346,6 +348,17 @@ export type ExtensionContextOperator = { kind: 'person'; guguNumber?: number | n
  * only which of these are present — never which calls it may make, nor what a call means. Every call names its target
  * (a chat, a session, a file) itself, from these facts or anywhere else.
  */
+/** The computer the person picked in this App's `<gugu-device-picker>`: all an App is told of their computers without a capability. */
+export interface ExtensionDevice {
+  /** `device:<id>`, as `callProgram`'s `device` and `dispatch`'s `spawn.device` take it. */
+  id: string;
+  name: string;
+  online: boolean;
+}
+
+/** `<gugu-device-picker>`'s box in the page's CSS px, and the page's width, for the host to open its list there. */
+export interface ChooseDeviceArgs { x: number; y: number; width: number; height: number; viewport: number }
+
 export interface ExtensionHostContext {
   /** Bridge revision, so an extension built against a later host can say so. */
   apiVersion: number;
@@ -384,6 +397,8 @@ export interface ExtensionHostContext {
   file?: AppFileRef & { id: string; readOnly?: true };
   /** API26: untrusted, immutable initial data from the sender of a message. */
   widget?: { id?: string; originMessageId?: string; messageId: string; data: Record<string, unknown>; sender: string | null };
+  /** API 81: the computer picked in this App's `<gugu-device-picker>`. Absent: this computer. It grants nothing: each call there is checked as ever. */
+  device?: ExtensionDevice;
   /** Who is working this page (`user:<uuid>` for an agent). Absent on a page nobody draws — the background page, a program. */
   operator?: ExtensionContextOperator;
   /** BCP-47 tag of the interface language the user is reading. */
@@ -901,6 +916,8 @@ export const BRIDGE_VERBS = {
   /** The page holds a Back step of its own (a folder inside the App): the host's Back goes to it first (`onBack`). */
   navigationClaimBack: { needs: null, only: 'page' },
   showContextMenu: { needs: null, only: 'page' },
+  /** `<gugu-device-picker>` was pressed: the host's list opens at it. The pick arrives as `context.device`; the list never does. */
+  chooseDevice: { needs: null, gesture: true, only: 'page' },
   /**
    * What the app is showing right now.
    *

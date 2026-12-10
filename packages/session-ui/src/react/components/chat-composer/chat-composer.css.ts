@@ -3,6 +3,7 @@ import { recipe } from '@vanilla-extract/recipes';
 import { vars } from '@session-ui/theme/core/contract/contract.css';
 import { tokenVars } from '@session-ui/theme/tokens.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
+import { controlBaseGlyphSize } from '@session-ui/styles/recipes/control.css';
 import { durFast, durMed, easeStandard } from '@session-ui/styles/effects/animations.css';
 
 export const composerRoot = style({
@@ -493,7 +494,7 @@ export const toolbar = style({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  gap: '0.375rem',
+  gap: 0,
   paddingLeft: '0.625rem',
   paddingRight: '0.625rem',
   // 上边距归 0:编辑区的 paddingBottom 已经是两者之间的那道缝(模板的 gap-2)。
@@ -507,6 +508,15 @@ export const toolbar = style({
   flexWrap: 'nowrap',
 });
 
+const toolbarActions = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 0,
+  selectors: {
+    [`${composerRoot}:not([data-phone-capsule], [data-phone-shell] *) &`]: { gap: '2px' },
+  },
+});
+
 // 左边是附件 · 权限 · toolbarExtra。
 //
 // ⚠️ 这里原来写 `flexShrink: 0`,理由是「全是短标签」—— **那个前提不成立**:`toolbarExtra` 里
@@ -517,13 +527,10 @@ export const toolbar = style({
 //
 // ⇒ 左组可收缩,但**只有文字提示让位**:`role="status"` 之外的都是图标或短标签控件,
 //   压扁它们等于把可点区域挤没。提示自己有 truncate,收缩时以省略号收尾,全文在 title 里。
-export const toolbarLeft = style({
-  display: 'flex',
+export const toolbarLeft = style([toolbarActions, {
   minWidth: 0,
   flexShrink: 1,
-  alignItems: 'center',
-  gap: '0.375rem',
-});
+}]);
 // ⚠️ 只能用 globalStyle:vanilla-extract 的 `selectors` 要求 `&` 就是被选中的那个元素,
 //    `'& > *'` 选的是子元素,构建期直接判非法。
 globalStyle(`${toolbarLeft} > *:not([role="status"])`, {
@@ -531,16 +538,11 @@ globalStyle(`${toolbarLeft} > *:not([role="status"])`, {
 });
 // 变长的是模型名(harness + 模型 + 强度都在这边),所以让位的应该是右边:
 // minWidth:0 + 可收缩,里层 trigger 自己 ellipsis 截断,不会把发送键挤出卡片。
-export const toolbarRight = style({
-  display: 'flex',
-  alignItems: 'center',
-  // 与 toolbarLeft 同一个数:两组间距不等的话,一排读起来不是"左一组右一组",
-  // 而是"六个东西间距忽宽忽窄"(模板两组都是 gap-1.5)。
-  gap: '0.375rem',
+export const toolbarRight = style([toolbarActions, {
   // 在最后一档之前**不让位**:让位就没有溢出信号,阶梯走不起来(见文件末尾)。
   // 到了最后一档才开可压缩,由模型名的 ellipsis 收尾。
   flexShrink: 0,
-});
+}]);
 
 /**
  * 权限那颗要跟 `agentTrigger` 长成同一族(同高、同圆、同内距、同色阶)。
@@ -695,6 +697,11 @@ export const attachButtonRound = style({
     '&&:hover': { color: vars.foreground },
   },
 });
+
+// The private-agent emoji uses the microphone's glyph metrics/tokens, not its button shell.
+const sessionExpression = `${composerRoot}[data-phone-capsule] [data-phone-session-expression]`;
+globalStyle(`${sessionExpression} > svg`, { width: controlBaseGlyphSize, height: controlBaseGlyphSize, color: vars.foregroundMuted });
+globalStyle(`${sessionExpression}:is(:hover, :active):not(:disabled) > svg`, { color: vars.foreground });
 
 /** Send / stop 共同的形状 —— 正圆。 */
 export const sendButtonRound = style({ borderRadius: tokenVars.radiusFull, flexShrink: 0 });

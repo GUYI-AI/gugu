@@ -409,6 +409,8 @@
 :where(gugu-avatar) { display: inline-flex; align-items: center; gap: var(--em-spacing-sm); flex: none; min-width: 0; vertical-align: middle; }
 :where(gugu-avatar[name]) { flex: 0 1 auto; }
 :where(gugu-avatar):not(:defined) { min-width: var(--em-avatar-sm); min-height: var(--em-avatar-sm); }
+:where(gugu-device-picker:not([hidden])) { display: inline-flex; max-width: 100%; vertical-align: middle; }
+:where(gugu-device-picker):not(:defined) { min-height: 28px; }
 :where(gugu-time) { white-space: nowrap; font-variant-numeric: tabular-nums; }
 :where(gugu-empty) {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--em-spacing-sm);

@@ -42,7 +42,7 @@ export const ComposerEmptyHero = observer(function ComposerEmptyHero({
       {/* `.gg-type-page-title` 是 20/28/600 的页面标题,别再写一遍字号。 */}
       {title && <h1 className="gg-type-page-title mt-3 text-balance">{title}</h1>}
       <p className="m-0 text-balance text-[length:var(--font-body)] text-[var(--text-secondary)]">{hint}</p>
-      <div className={cn('mt-3 flex flex-wrap justify-center gap-2', typed && 'invisible')} aria-hidden={typed || undefined}>
+      <div data-slot="composer-empty-starters" className={cn('mt-3 flex flex-wrap justify-center gap-2', typed && 'invisible')} aria-hidden={typed || undefined}>
         {starters.map(({ label, prompt }) => (
           <Button key={label} variant="secondary" size="sm" className="rounded-[var(--radius-capsule)]" data-testid={starterTestId}
             onClick={() => { composerDrafts.set(draftKey, prompt); onStarter?.(prompt); }}>

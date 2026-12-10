@@ -70,6 +70,7 @@ const hooks = vi.hoisted(() => ({
   localRootOf: vi.fn<typeof localRootOf>(),
   sessionMachine: vi.fn<typeof sessionMachine>(),
   pick: vi.fn(),
+  inWindow: vi.fn(),
   link: vi.fn<() => Promise<LinkOpenOutcome>>(),
   linkTo: vi.fn(),
   enabled: true,
@@ -162,6 +163,7 @@ vi.mock('./app-send', () => ({
 vi.mock('./app-bridge-relay', async (load) => ({
   ...await load<typeof import('./app-bridge-relay')>(),
   pickDispatchTarget: hooks.pick,
+  invokeInEmbedder: hooks.inWindow,
 }));
 vi.mock('./gugu-links', () => ({ openLink: hooks.link, linkTo: hooks.linkTo }));
 vi.mock('./projection-session', () => ({ projectionSessionProject: hooks.sessionProject }));
@@ -831,6 +833,36 @@ describe('extension host method routing', () => {
     expect(await call(CHECK_PAGE, 'credentialsChoose', args, true)).toMatchObject({ ok: false, code: 'unavailable' });
     expect(hooks.credentials.request).toHaveBeenCalledTimes(2);
     expect(hooks.credentials.choose).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the host’s list of computers at the element, and tells the App only the picked one', async () => {
+    const { setPickedDevices } = await import('./app-bridge');
+    await bind();
+    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    const box = { x: 10, y: 20, width: 90, height: 28, viewport: 400 };
+    expect(await call(PAGE, 'chooseDevice', box)).toMatchObject({ ok: false });
+    expect(await call(PAGE, 'chooseDevice', { ...box, viewport: 0 }, true)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await call(CHECK_PAGE, 'chooseDevice', box, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(hooks.inWindow).not.toHaveBeenCalled();
+    // The App is the page's, whatever the page says; the window's answer (its list) never reaches the page.
+    hooks.inWindow.mockResolvedValueOnce(['every', 'computer']);
+    expect(await call(PAGE, 'chooseDevice', { ...box, extensionId: 'another-app' }, true)).toEqual(ok());
+    expect(hooks.inWindow).toHaveBeenCalledExactlyOnceWith(WINDOW, 'extensions.chooseDevice', { ...box, extensionId: APP, webContentsId: PAGE });
+
+    expect(await call(PAGE, 'getContext')).not.toHaveProperty('value.device');
+    const device = { id: 'device:studio', name: 'Studio', online: true };
+    setPickedDevices({ [APP]: device, 'another-app': { ...device, name: 'Not this App’s' } });
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { device } });
+    expect(await call(CHECK_PAGE, 'getContext')).not.toHaveProperty('value.device');
+    const { send } = contents.get(PAGE)!;
+    const told = () => send.mock.calls.filter(([, event]) => (event as { type?: string }).type === 'context').length;
+    const before = told();
+    setPickedDevices({ [APP]: { ...device } });
+    expect(told()).toBe(before);
+    setPickedDevices({ [APP]: { ...device, online: false } });
+    await vi.waitFor(() => expect(told()).toBe(before + 1));
+    setPickedDevices({});
+    expect(await call(PAGE, 'getContext')).not.toHaveProperty('value.device');
   });
 
   it('keeps the host picker’s chosen agent on the corresponding cloud write', async () => {

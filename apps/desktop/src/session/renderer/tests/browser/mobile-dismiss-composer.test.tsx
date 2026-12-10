@@ -135,24 +135,69 @@ async function screenshot(root: HTMLElement, step: string) {
   if (capture) await page.screenshot({ element: root, path: `__screenshots__/mobile-dismiss-composer/${capture}-${step}.png` })
 }
 
+function directExpressions(root: HTMLElement) {
+  const trigger = root.querySelector<HTMLButtonElement>('[data-chat-composer] [data-phone-expressions][data-testid="chat-composer-expressions"]')
+  expect(trigger, 'the real phone composer has a dedicated expressions button').not.toBeNull()
+  return trigger!
+}
+
+const expressionSheet = () => document.querySelector<HTMLElement>('.gg-sheet-content[data-sheet-mobile="true"][role="dialog"]')
+
+async function tapBlankMessageArea(viewport: HTMLElement, sheet?: HTMLElement) {
+  const rect = viewport.getBoundingClientRect()
+  const x = Math.round(rect.width / 2)
+  const y = [.4, .25, .15, .55, .7, .1].map(part => Math.round(rect.height * part)).find(y => {
+    const screenY = rect.top + y
+    // Stay visibly above the popup and its shadow, and verify the browser's actual hit target.
+    if (sheet && screenY >= sheet.getBoundingClientRect().top - 16) return false
+    const hit = document.elementFromPoint(rect.left + x, screenY)
+    return !!hit && viewport.contains(hit) && !hit.closest('[data-msg-id]')
+  })
+  expect(y, 'a visible point is genuinely blank inside the message viewport').toBeDefined()
+  await tap(viewport, x, y!)
+}
+
 it('dismisses the real attachment panel when the message area blank space is tapped', async () => {
   const { root, viewport } = await renderGroup()
   const trigger = await openAttachments(root)
-  await expect.element(page.getByTestId('chat-composer-attach-expressions')).toBeVisible()
+  await expect.element(page.getByTestId('chat-composer-attach-expressions')).not.toBeInTheDocument()
   await screenshot(root, 'panel-open')
-  const rect = viewport.getBoundingClientRect()
-  const x = Math.round(rect.width / 2)
-  const y = [.4, .55, .7, .25].map(part => Math.round(rect.height * part)).find(y => {
-    const hit = document.elementFromPoint(rect.left + x, rect.top + y)
-    return !!hit && viewport.contains(hit) && !hit.closest('[data-msg-id]')
-  })
-  expect(y, 'a point is genuinely blank inside the message viewport').toBeDefined()
-  await tap(viewport, x, y!)
+  await tapBlankMessageArea(viewport)
   await screenshot(root, 'after-blank-tap')
   expect(root.querySelector('[data-testid="chat-composer-attach-panel"]'), 'blank message tap must close the real attachment panel').toBeNull()
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
 })
 
+
+it('dismisses both WeChat-style phone composer panels when tapped in the blank transcript', async () => {
+  const { root, viewport } = await renderGroup()
+  const attach = await openAttachments(root)
+  await tapBlankMessageArea(viewport)
+  await expect.element(attachments()).not.toBeInTheDocument()
+  expect(attach.getAttribute('aria-expanded')).toBe('false')
+
+  const expressions = directExpressions(root)
+  expect(expressions.getAttribute('aria-expanded')).toBe('false')
+  await tapCenter(expressions)
+  await until('the directly opened mobile sheet is visible and its entrance has settled', () => {
+    const sheet = expressionSheet()
+    return !!sheet && sheet.contains(document.activeElement)
+      && !sheet.hasAttribute('data-starting-style')
+      && sheet.getAnimations().every(animation => animation.playState !== 'running')
+  })
+  const sheet = expressionSheet()!
+  expect(expressions.getAttribute('aria-expanded')).toBe('true')
+  expect(sheet.getBoundingClientRect().height).toBeGreaterThan(0)
+  expect(sheet.getAttribute('aria-modal')).not.toBe('true')
+  const scrim = document.querySelector<HTMLElement>('.gg-sheet-backdrop[data-sheet-mobile="true"]')!
+  expect(scrim).not.toBeNull()
+  expect(getComputedStyle(scrim).pointerEvents).toBe('none')
+
+  await tapBlankMessageArea(viewport, sheet)
+  await until('the same blank transcript closes the directly opened expression sheet', () => !expressionSheet())
+  expect(expressions.getAttribute('aria-expanded')).toBe('false')
+  await expect.element(attachments()).not.toBeInTheDocument()
+})
 
 it('blurs the editor on a message tap without discarding the draft', async () => {
   const { root, viewport } = await renderGroup()
@@ -180,10 +225,8 @@ it('dismisses attachments on the same tap that runs a real message button', asyn
 it('dismisses the focused expression sheet on the same tap that runs a message button', async () => {
   const { root, viewport, reaction } = await renderGroup({ withReaction: true })
   const button = viewport.querySelector<HTMLButtonElement>('[data-message-reactions] button')!
-  await openAttachments(root)
-  const expression = root.querySelector<HTMLElement>('[data-testid="chat-composer-attach-expressions"]')!
-  await tapCenter(expression)
-  const picker = () => document.querySelector<HTMLElement>('[data-sheet-mobile="true"][role="dialog"]')
+  await tapCenter(directExpressions(root))
+  const picker = expressionSheet
   await until('the actual expressions sheet has focused and settled', () => {
     const active = picker()
     return !!active?.contains(document.activeElement) && active.getAnimations().every(animation => animation.playState !== 'running')
