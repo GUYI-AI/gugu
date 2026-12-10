@@ -317,7 +317,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const queue = useComposerQueueEditing(props, editorRef, queuedPrompts);
   const retainedNotice = useRetainedComposerNotice(notice);
   const files = useComposerAttachments(props, editorRef, attachments, inlineImages, queue.queueEdit);
-  const { canSubmit, showStop, showPhoneAttach } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit,
+  const { canSubmit, showStop, showPhoneAttach } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit, hasAttachmentExtra: !!props.attachmentExtra,
     phoneActions, phoneSubmitting, phoneCommittedText: phoneEditor.hasText, submitsWhileWorking: !!onSubmitWhileWorking, isWorking, stoppable: !!onStop });
   const handleSubmit = (text: string, chord: SubmitChord = 'enter') => submitComposerText(text, chord, props, {
     disabled, mobile, phoneActions, isWorking, canSubmit, attachmentCount: attachments.length, rootRef,
