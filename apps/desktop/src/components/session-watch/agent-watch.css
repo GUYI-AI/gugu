@@ -654,3 +654,31 @@
   color: var(--text-secondary);
 }
 .gg-aw .gg-aw-summary svg { flex: none; width: 16px; height: 16px; color: var(--text-muted); }
+
+/* The welcome centers in the available space, not together with the bottom composer. */
+.gg-aw .gg-aw-create-host .gg-aw-create-intro { margin-block: auto; }
+
+/* Use the shell's actual available height: a phone keyboard can shrink it without resizing the layout viewport. */
+.gg-aw .gg-aw-thread-host.gg-aw-create-host { container: phone-new-agent / size; }
+@container phone-new-agent (max-height: 480px) {
+  .gg-aw .gg-aw-create-intro .gg-illustration,
+  .gg-aw .gg-aw-create-intro [data-slot='composer-empty-starters'] { display: none; }
+}
+
+
+.gg-aw-create-unavailable {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md);
+}
+.gg-phone-group-agent-form.gg-aw-create-unavailable { padding: 0; }
+.gg-aw-create-unavailable .gg-aw-create-blocker {
+  margin: 0;
+  border-radius: var(--radius-surface);
+  background: var(--muted);
+}
+
+.gg-aw .gg-aw-create-empty { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.gg-aw .gg-aw-create-empty > :first-child { margin-block: auto; padding: var(--spacing-md); }
