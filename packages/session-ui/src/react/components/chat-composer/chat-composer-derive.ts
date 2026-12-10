@@ -31,26 +31,28 @@ export function selectedAgentView(
   return { item, title };
 }
 
-/** Whether there is something to send, whether Send is enabled, and whether Stop shows instead of Send. */
+/** Content and the existing Send/Stop rules also determine which action owns the phone chat slot. */
 export function composerSubmitState(input: {
   hasText: boolean;
   attachmentCount: number;
   hostCanSubmit: boolean | undefined;
   phoneActions: boolean | undefined;
   phoneSubmitting: boolean;
+  phoneCommittedText?: boolean;
   submitsWhileWorking: boolean;
   isWorking: boolean | undefined;
   /** The host gave a stop action: no stop is offered without one (Send stays). */
   stoppable: boolean;
-}): { hasContent: boolean; canSubmit: boolean; showStop: boolean | undefined } {
-  const { hasText, attachmentCount, hostCanSubmit, phoneActions, phoneSubmitting, submitsWhileWorking, isWorking, stoppable } = input;
+}): { hasContent: boolean; canSubmit: boolean; showStop: boolean | undefined; showPhoneAttach: boolean } {
+  const { hasText, attachmentCount, hostCanSubmit, phoneActions, phoneSubmitting, phoneCommittedText, submitsWhileWorking, isWorking, stoppable } = input;
   const hasContent = hasText || attachmentCount > 0;
   const canSubmit = (hostCanSubmit ?? true) && (!phoneActions || (hasContent && !phoneSubmitting));
   // A host that can queue while the agent runs (phone, or desktop's onSubmitWhileWorking) swaps Stop for Send once there is
   // something to send; a host that cannot queue keeps Stop for the whole run.
   const queuesWhileWorking = !!phoneActions || submitsWhileWorking;
   const showStop = isWorking && stoppable && (!queuesWhileWorking || (!hasContent && !phoneSubmitting));
-  return { hasContent, canSubmit, showStop };
+  const showPhoneAttach = !!phoneActions && !(phoneCommittedText ?? hasText) && attachmentCount === 0 && !phoneSubmitting && !showStop;
+  return { hasContent, canSubmit, showStop, showPhoneAttach };
 }
 
 /** The editor's placeholder: closed session, then running agent, then the host's own text. */

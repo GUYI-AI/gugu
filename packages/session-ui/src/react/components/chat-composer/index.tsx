@@ -5,6 +5,7 @@
  * Contract tests cover both source declarations and mounted DOM.
  */
 import { Button } from '@session-ui/react/primitives/button';
+import { ComposerToolbarButton } from './composer-toolbar-button';
 import { cx } from '@session-ui/styles/utilities/cx';
 import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, Plus, ShieldCheck } from '../../../icons'
 import { ToolbarDisclosureProvider, useToolbarDisclosure } from './use-toolbar-disclosure'
@@ -184,6 +185,8 @@ export interface ChatComposerProps {
   onPermissionModeChange?: (modeId: string) => void;
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
+  /** Compact phone chat row: expressions, then attachment in the same position as Send. */
+  phoneChatActions?: { expressions: React.ReactNode; attachment?: React.ReactNode };
   /** Host-owned recipient information immediately before the send action. */
   beforeSubmit?: React.ReactNode;
   /** Render the existing model control in a host-owned phone navigation row. */
@@ -301,7 +304,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const phoneCapsule = mobile && phoneActions;
   const phoneEditor = usePhoneComposer(phoneCapsule, rootRef);
   const inlineImages = inlineImagesWanted && !phoneCapsule;
-  usePhoneAttachmentPresence(rootRef, phoneCapsule);
+  usePhoneAttachmentPresence(rootRef, phoneCapsule && !props.phoneChatActions);
   const editorRef = useRef<PromptEditorRef | null>(null);
   const [hasText, setHasText] = useState(false);
   const [phoneSubmitting, setPhoneSubmitting] = useState(false);
@@ -313,8 +316,8 @@ function useComposerInteraction(props: ChatComposerProps) {
   const queue = useComposerQueueEditing(props, editorRef, queuedPrompts);
   const retainedNotice = useRetainedComposerNotice(notice);
   const files = useComposerAttachments(props, editorRef, attachments, inlineImages, queue.queueEdit);
-  const { canSubmit, showStop } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit,
-    phoneActions, phoneSubmitting, submitsWhileWorking: !!onSubmitWhileWorking, isWorking, stoppable: !!onStop });
+  const { canSubmit, showStop, showPhoneAttach } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit,
+    phoneActions, phoneSubmitting, phoneCommittedText: phoneEditor.hasText, submitsWhileWorking: !!onSubmitWhileWorking, isWorking, stoppable: !!onStop });
   const handleSubmit = (text: string, chord: SubmitChord = 'enter') => submitComposerText(text, chord, props, {
     disabled, mobile, phoneActions, isWorking, canSubmit, attachmentCount: attachments.length, rootRef,
     phoneSubmittingRef, setPhoneSubmitting, phoneEditor, queue,
@@ -348,7 +351,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   return {
     mobile, phoneActions, phoneCapsule, phoneEditor, rootRef, editorRef, disabled, isWorking, inlineImages,
     stopPointer, toolbarDisclosure, dragActive, queuedPrompts, queue, retainedNotice, files,
-    canSubmit, showStop, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
+    canSubmit, showStop, showPhoneAttach, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
     handleDrop, receiveEditor, setHasText,
   };
 }
@@ -797,7 +800,7 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
   const modelControl = renderComposerModel(props, state, menus);
   const promptEditor = renderComposerPromptEditor(props, state, translate);
   return (
-    <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
+    <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && !!props.phoneChatActions && !props.voice?.recording || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
         event.preventDefault(); finishQueueEdit(null);
       }
@@ -896,6 +899,8 @@ function renderComposerToolbar(
     selectedAgentItem, currentContextThreshold,
   } = menus;
   if (props.voice?.recording) return <ComposerRecordingRow voice={props.voice} disabled={disabled} phone={state.phoneCapsule} />;
+  const phoneChat = state.phoneCapsule ? props.phoneChatActions : undefined;
+  const attachment = renderComposerAttachmentButton(props, state, translate);
   return (
     <div
       data-slot="composer-toolbar"
@@ -906,7 +911,7 @@ function renderComposerToolbar(
       {/* Left: attach + permission (Codex 版式:模型那一组归右边,见 toolbarRight) */}
       <div data-slot="composer-actions-start" className={styles.toolbarLeft}>
 
-        {renderComposerAttachmentButton(props, state, translate)}
+        {!phoneChat && attachment}
         {renderComposerPermission(props, state.disabled, translate)}
         {/* 外来控件(现在是「编程 | 通用」)要能按档位换形态,见 use-toolbar-disclosure。 */}
         <ToolbarDisclosureProvider value={toolbarDisclosure.level}>
@@ -933,7 +938,10 @@ function renderComposerToolbar(
         {beforeSubmit}
         {props.voice && <ComposerMicrophone voice={props.voice} disabled={disabled} />}
 
-        {renderComposerSendActions(props, state, translate)}
+        {phoneChat?.expressions}
+        {phoneChat && state.showPhoneAttach && !state.queue.queueEdit
+          ? (phoneChat.attachment ?? attachment)
+          : renderComposerSendActions(props, state, translate)}
       </div>
     </div>
   );
@@ -946,12 +954,7 @@ function renderComposerAttachmentButton(props: ChatComposerProps, state: Compose
   /* 附件在最左,用 + 而不是回形针 —— 这一格的语义是「往这条消息里加东西」,
       回形针窄化成了「附文件」。图标换了,行为没换,插的还是文件绝对路径的 @提及。 */
   return onAttach && (
-    <Button
-      variant="ghost"
-      // size 从 sm(1.5rem)长到 base(2rem):与同排触发器、发送键同高。
-      size="base"
-      icon
-      className={styles.attachButtonRound}
+    <ComposerToolbarButton
       data-phone-attachment={phoneCapsule || undefined}
       onPointerDown={phoneCapsule ? (event) => event.preventDefault() : undefined}
       onMouseDown={phoneCapsule ? (event) => event.preventDefault() : undefined}
@@ -960,7 +963,7 @@ function renderComposerAttachmentButton(props: ChatComposerProps, state: Compose
       aria-label={translate('composer.addAttachment')}
     >
       {phoneCapsule ? <Paperclip /> : <Plus />}
-    </Button>
+    </ComposerToolbarButton>
   );
 }
 
