@@ -7,6 +7,7 @@ import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { chat, createReactHarness, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
+import '@gugu/session-shared/running-glyph.css'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
 import '@gugu/session-ui/styles/base.css'
@@ -86,6 +87,9 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
     expect(rect(button).height).toBe(keyboard ? 0 : 44)
     expect(parseFloat(getComputedStyle(composer).paddingBottom)).toBeGreaterThanOrEqual(8)
     if (token) {
+      expect(rect(token).height).toBe(20)
+      expect(getComputedStyle(token).borderTopWidth).toBe('1px')
+      expect(rect(token.querySelector('.gg-running-glyph')!).width).toBeGreaterThan(0)
       expect(rect(slot).height).toBe(rect(token.closest('.rtb-bar')!).height + parseFloat(getComputedStyle(token.closest('[data-running-bar-content]')!).marginTop))
       if (!keyboard) {
         const gap = parseFloat(getComputedStyle(dock).getPropertyValue('--spacing-sm'))
@@ -105,7 +109,12 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       expect(row.hidden).toBe(true)
     }
     if (count === 0) expect(rect(slot).height).toBe(0)
-    if (!keyboard) expect(data.rowToInput).toBe(4)
+    if (!keyboard) {
+      expect(data.rowToInput).toBe(8)
+      const face = getComputedStyle(button, '::before')
+      const visibleBottom = rect(button).bottom - parseFloat(face.bottom)
+      expect(rect(input).top - visibleBottom).toBe(12)
+    }
     await page.screenshot({ element: harness.container, path: `__screenshots__/2904-${phase}-${width}-${theme}-${count}-${keyboard}.png` })
   })
 }

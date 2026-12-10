@@ -247,7 +247,33 @@ it.each([
   await page.viewport(width, 844)
   const u = view(root)
   const shot = (state: string) => capture(`${width}-${theme}-${state}`)
-  expect(root.querySelector('[data-chat-area-header]')!.getBoundingClientRect().height).toBe(48)
+  const header = root.querySelector<HTMLElement>('[data-chat-area-header]')!
+  expect(header.getBoundingClientRect().height).toBe(48)
+  const heading = header.querySelector('.gg-phone-conversation-heading')!
+  expect(getComputedStyle(heading).fontSize).toBe('18px')
+  expect(getComputedStyle(heading).fontWeight).toBe('700')
+  expect(getComputedStyle(heading).getPropertyValue('-webkit-font-smoothing')).toBe('auto')
+  const headerButtons = [...header.querySelectorAll('[data-slot="icon-button"]')]
+  expect(headerButtons).toHaveLength(3)
+  for (const button of headerButtons) {
+    const box = button.getBoundingClientRect(), icon = button.querySelector('svg')!, glyph = icon.getBoundingClientRect()
+    expect(box.width).toBe(44)
+    expect(box.height).toBe(44)
+    expect(glyph.width).toBe(24)
+    expect(glyph.height).toBe(24)
+    expect(glyph.x + glyph.width / 2).toBe(box.x + box.width / 2)
+    expect(glyph.y + glyph.height / 2).toBe(box.y + box.height / 2)
+    expect(getComputedStyle(icon).strokeWidth).toBe('1.75px')
+  }
+
+  const topicControl = root.querySelector<HTMLElement>('[data-testid="phone-room-topics"]')!
+  expect(topicControl.getBoundingClientRect().height).toBe(44)
+  expect(getComputedStyle(topicControl).fontWeight).toBe('700')
+  expect(getComputedStyle(topicControl).columnGap).toBe('8px')
+  expect(getComputedStyle(topicControl.querySelector('svg')!).strokeWidth).toBe('2.25px')
+  const bubbles = [...root.querySelectorAll('[data-phone-chat-bubble]')].map(node => node.getBoundingClientRect())
+  expect(bubbles).toHaveLength(5)
+  for (let index = 1; index < bubbles.length; index++) expect(bubbles[index].top - bubbles[index - 1].bottom).toBe(12)
   const compact = u.snapshot()
   await shot('empty')
   expect(compact.height).toBe(48)

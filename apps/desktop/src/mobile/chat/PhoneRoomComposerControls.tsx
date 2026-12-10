@@ -10,7 +10,7 @@ import { useAgentCardMention } from '@/components/chat/agentCardMention'
 import { GroupTopicsRows, TopicAttention } from '@/components/chat/GroupTopicsRows'
 import { MenuItem, MenuRow, MenuSeparator } from '@/components/ui/Menu'
 import { Popover } from '@/components/ui/Popover'
-import { ArrowLeft, Users } from '@/lib/icons'
+import { ArrowLeft, PhoneChatChevronUp, Users } from '@/lib/icons'
 import { useChatStore } from '@/store/chatContext'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
 import { useAgentSessionRow } from '../../components/session-watch/useAgentSessionRow'
@@ -64,7 +64,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
   return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
     <PhoneComposerControlRow>
       {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
-        control={<PhoneComposerControl label={t('topics')} menuExpanded={view === 'topics'} active={!!current} dot={roomTopicsDot(chatId, rows, chats)} testId="phone-room-topics" />}>
+        control={<PhoneComposerControl label={t('topics')} menuExpanded={view === 'topics'} menuArrow={<RoomMenuArrow expanded={view === 'topics'} />} active={!!current} dot={roomTopicsDot(chatId, rows, chats)} testId="phone-room-topics" />}>
         {!topicsReady && rows.length === 0 ? <MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}
           lead={current && <>
             <MenuItem data-testid="phone-room-main" icon={<ArrowLeft />} mark={<TopicAttention calls={main.calls} unread={main.news} />} onClick={() => onPick(null)}>{tm('groupDetails.backToGroup')}</MenuItem>
@@ -72,7 +72,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
           </>} />}
       </PhoneRoomMenu>}
       {menu.includes('agents') && <PhoneRoomMenu open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
-        control={<PhoneComposerControl label={t('agents')} menuExpanded={view === 'agents'} icon={<Users />} testId="phone-room-agents" />}>
+        control={<PhoneComposerControl label={t('agents')} menuExpanded={view === 'agents'} menuArrow={<RoomMenuArrow expanded={view === 'agents'} />} icon={<Users />} testId="phone-room-agents" />}>
         <PhoneMenuRows items={roster.ready && !roster.failed ? agents : []} nameOf={agent => agent.displayName}>
           {agent => <RoomAgentRow key={agent.id} profile={agent} userId={userId} openProfile={openProfile} draftChatId={current?.chatId ?? chatId} close={() => setView(null)}
             onOpen={onOpenAgent ? target => { if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />}
@@ -105,4 +105,8 @@ function RoomAgentRow({ profile, userId, openProfile, onOpen, draftChatId, close
         session: { projectId: session.session.projectId, sessionId: session.session.conversationId } })
       else openProfile(profile)
     }} />
+}
+
+function RoomMenuArrow({ expanded }: { expanded: boolean }) {
+  return <PhoneChatChevronUp data-phone-menu-direction={expanded ? 'down' : 'up'} aria-hidden />
 }

@@ -411,7 +411,7 @@ const MessageListSlot = memo(function MessageListSlot({ id, flash, seenRows, par
   )
 })
 const ROW_CONTENTS_STYLE: CSSProperties = { display: 'contents' }
-const ROW_STYLE: CSSProperties = { paddingBottom: 'var(--spacing-xs)' }
+const ROW_STYLE: CSSProperties = { paddingBottom: 'var(--gg-message-row-gap, var(--spacing-xs))' }
 // Keep this row out of the stream, but not display:none: Chromium would also suppress its open top-layer popover.
 const PARKED_STYLE: CSSProperties = { position: 'absolute', width: 0, height: 0, overflow: 'hidden', visibility: 'hidden' }
 // 分页的起点下标(prepend 时往下减);列表本身已按文档流排,这个数只剩窗口记账用。
@@ -566,7 +566,7 @@ export function MessageList({
     <MessageQuoteSourceContext.Provider value={quoteSources}>
     <div style={frameStyle}>
       {/* 每换一条线(resetKey)换一个滚动容器:落点、贴底电平、锚定都从这条线自己的第一帧开始。 */}
-      <div key={scope} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" className="gg-scroll-top-fade" style={LIST_SCROLLER_STYLE}>
+      <div key={scope} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-phone-chat-list={rowProps.mobile || undefined} data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" className="gg-scroll-top-fade" style={LIST_SCROLLER_STYLE}>
         <div ref={contentRef} inert={readOnly || undefined}>
           {slots.map(({ id, parked }) => <MessageListSlot key={id} id={id} parked={parked} flash={id === rowProps.flashMessageId} seenRows={seenRows} />)}
           {end >= rows.length ? footer : null}

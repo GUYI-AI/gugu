@@ -159,6 +159,9 @@
   .msg-time[data-inline] .gg-message-star { top: calc(50% + 1px); }
 }
 
+/* Phone bubbles own their signed 4/12px top gaps; do not add desktop row padding again. */
+[data-phone-chat-list] { --gg-message-row-gap: 0px; }
+
 /* Ordinary phone prose follows the fitted text column; code and other block renderers retain their own alignment. */
 [data-phone-chat-bubble] { -webkit-font-smoothing: auto; }
 [data-phone-fit-text] .gg-md { --md-gap: 8px; --md-indent: 20px; --md-li-gap: 0px; }

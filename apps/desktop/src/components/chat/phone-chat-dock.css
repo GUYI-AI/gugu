@@ -22,3 +22,12 @@
   --chat-dock-avatar-h: 0px;
   --gg-chat-dock-h: 0px;
 }
+
+/* Signed phone chat dock: the 36px face remains inside the existing 44px touch box. */
+.gg-phone-chat-dock [data-phone-composer-controls] { padding-block: 0; margin-bottom: 8px; }
+.gg-phone-chat-dock .gg-phone-composer-control { gap: 8px; padding-inline: 13px; font-weight: 700; -webkit-font-smoothing: auto; }
+.gg-phone-chat-dock .gg-phone-composer-control::before { border-color: var(--border-strong); }
+.gg-phone-chat-dock .gg-phone-composer-control-dot { width: 6px; height: 6px; }
+.gg-phone-chat-dock [data-phone-menu-direction='down'] { transform: rotate(180deg); }
+.gg-phone-chat-dock .rtb-bar { line-height: 16px; -webkit-font-smoothing: auto; }
+.gg-phone-chat-dock .rtb-pill { height: 20px; min-height: 20px; gap: 8px; padding: 0 12px 0 0; border: 1px solid var(--border); box-shadow: none; line-height: 16px; }

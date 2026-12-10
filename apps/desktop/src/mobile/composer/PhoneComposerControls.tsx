@@ -53,21 +53,21 @@ function ComposerControlRow({ children }: { children: ReactNode }) {
   </div>
 }
 
-export function PhoneComposerControl({ label, icon, active, dot, disabled, onClick, testId, buttonRef, menuExpanded, caption, ref, ...trigger }: {
+export function PhoneComposerControl({ label, icon, active, dot, disabled, onClick, testId, buttonRef, menuExpanded, menuArrow, caption, ref, ...trigger }: {
   label: string; caption?: string; icon?: ReactNode; active?: boolean; disabled?: boolean
   /** Unread behind this control, chat-list rule: 'call' (calls you) is red, 'news' is grey. */
   dot?: 'call' | 'news'
   /** Absent when the control is a menu's Trigger (PhoneRoomMenu): the menu gives it its press, ref and ARIA state. */
-  onClick?: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean
+  onClick?: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean; menuArrow?: ReactNode
 } & Omit<ComponentProps<typeof Button>, 'children' | 'onClick' | 'className' | 'variant'>) {
   return <Button ref={ref ?? buttonRef} variant="ghost" className="gg-phone-composer-control gap-1" disabled={disabled}
     aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
     data-testid={testId} data-settings-row={caption ? true : undefined} data-active={active || undefined} onClick={onClick} {...trigger}>
     {(caption || menuExpanded === undefined) && icon}{caption && <span className="gg-phone-composer-control-caption">{caption}</span>}
     <span className="gg-phone-composer-control-label" title={caption ? label : undefined}>{label}</span>
-    {caption ? <ChevronRight aria-hidden /> : menuExpanded !== undefined && (menuExpanded
+    {caption ? <ChevronRight aria-hidden /> : menuExpanded !== undefined && (menuArrow ?? (menuExpanded
       ? <ChevronDown data-phone-menu-direction="down" aria-hidden />
-      : <ChevronUp data-phone-menu-direction="up" aria-hidden />)}
+      : <ChevronUp data-phone-menu-direction="up" aria-hidden />))}
     {dot && <span className="gg-phone-composer-control-dot" data-tone={dot} />}
   </Button>
 }

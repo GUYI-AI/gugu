@@ -9,7 +9,7 @@ import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } fro
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { FlowListHandle } from '@/lib/flowList'
-import { ChevronLeft } from '@/lib/icons'
+import { PhoneChatChevronLeft } from '@/lib/icons'
 import { useImPageTab } from '../lib/shellTab'
 import { useActiveChatIdentity, useChatStore, useChatsWhile } from '../store/chatContext'
 import { ChatLineScope } from '../store/chatLineScope'
@@ -463,7 +463,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
             title={t('common.back')}
             onClick={onBack}
           >
-            <ChevronLeft />
+            <PhoneChatChevronLeft />
           </IconButton>
         ) : null}
         title={<PhoneConversationHeading
