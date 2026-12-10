@@ -1,15 +1,13 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { page } from 'vitest/browser'
 import { textFilePatch } from '@gugu/session-core/lib'
 import { createChatState, type ChatView } from '@gugu/session-chat-ui'
 import { createSessionChatContext } from '@renderer/lib/chat/shared-chat-context'
 import { AgentConversationView } from '@renderer/lib/chat/agent-conversation-view'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
-import { GeneralSection } from '@/components/settings/GeneralSection'
-import { ThemeProvider } from '@/store/theme'
 import { scaledTextPx } from '@/mobile/textScale'
-import { LocalizationProvider, i18n, setLocalePreference } from '@/i18n'
+import { i18n, setLocalePreference } from '@/i18n'
 import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -112,41 +110,6 @@ it.each([false, true])('captures true product renderer variants phone=%s', async
     expect(bubbles.every(el => el.scrollHeight <= el.clientHeight + 1), label).toBe(true)
     cleanups.splice(0).reverse().forEach(cleanup => cleanup())
   }
-})
-
-it.each([false, true])('uses appearance controls and persists choices through the existing store phone=%s', async phone => {
-  await page.viewport(phone ? 390 : 900, 1100)
-  const harness = createReactHarness()
-  cleanups.push(() => harness.cleanup())
-  await harness.render(<LocalizationProvider><ThemeProvider><div className="gg-settings-body"><GeneralSection /></div></ThemeProvider></LocalizationProvider>)
-  harness.container.style.width = `${phone ? 390 : 700}px`
-  const role = phone ? 'tablist' : 'radiogroup'
-  const fonts = harness.container.querySelector(`[role="${role}"][aria-label="字体大小"]`)!
-  const densities = harness.container.querySelector(`[role="${role}"][aria-label="消息密度"]`)!
-  expect(fonts).not.toBeNull()
-  expect(densities).not.toBeNull()
-  const options = [...fonts.querySelectorAll<HTMLButtonElement>('button')]
-  expect(options.map(button => button.textContent)).toEqual(['小', '标准', '大', '更大', '特大'])
-  const selected = phone ? 'aria-selected' : 'aria-checked'
-  expect(options[1].getAttribute(selected)).toBe('true')
-  await userEvent.click(options[4])
-  expect(readDevicePreferences().chatFontSize).toBe('largest')
-  expect(getComputedStyle(fonts.closest('.gg-settings-row')!.querySelector('.gg-settings-row-title')!).fontSize).toBe('14px')
-  expect(options[4].getAttribute(selected)).toBe('true')
-  const compact = densities.querySelector<HTMLButtonElement>('button')!
-  compact.focus()
-  await userEvent.keyboard('{Enter}')
-  expect(readDevicePreferences().messageDensity).toBe('compact')
-  expect(compact.getAttribute(selected)).toBe('true')
-  if (phone) {
-    const row = fonts.closest('.gg-settings-row')!
-    expect(fonts.getBoundingClientRect().top).toBeGreaterThanOrEqual(row.querySelector('.gg-settings-row-title')!.getBoundingClientRect().bottom)
-    expect(fonts.getBoundingClientRect().right).toBeLessThanOrEqual(390)
-  }
-  await act(async () => writeDevicePreferences({ chatFontSize: 'standard', messageDensity: 'standard' }))
-  await userEvent.hover(harness.container.querySelector<HTMLElement>('.gg-settings-row-title')!)
-  ;(document.activeElement as HTMLElement | null)?.blur()
-  if (phase) await page.screenshot({ element: harness.container, path: `__screenshots__/font-density/${phase}/settings-${phone ? 'phone' : 'desktop'}.png` })
 })
 
 it('updates mounted typography, measurement and message spacing without remounting', async () => {

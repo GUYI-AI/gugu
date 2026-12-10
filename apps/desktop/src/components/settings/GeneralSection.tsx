@@ -104,6 +104,7 @@ export function GeneralSection() {
         />
         {/* 选中态跟随主题偏好。系统偏好解析为浅色时仍选中「跟随系统」。 */}
         <SettingsRow
+          data-settings-appearance=""
           title={themeLabel}
           control={mobile ? (
             <div className="[&_.gg-segtab]:min-h-[var(--control-h-touch)]">

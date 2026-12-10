@@ -89,6 +89,13 @@ div.gg-settings-row {
   min-height: 52px;
   padding: var(--spacing-md) var(--spacing-lg);
 }
+/* On a 320px phone the generic 60% cap wraps all three short Appearance labels. Give them the extra space,
+   but still cap the column so translations and larger system type can wrap without clipping the label. */
+@container gg-settings (max-width: 320px) {
+  .gg-settings-detail[data-mobile] div.gg-settings-row[data-settings-appearance] {
+    grid-template-columns: minmax(0, 1fr) fit-content(70%);
+  }
+}
 .gg-settings-row[data-leading] {
   grid-template-columns: auto minmax(0, 1fr) fit-content(60%);
   grid-template-areas: 'lead body control';
