@@ -10,6 +10,7 @@
  */
 import { observable, runInAction } from 'mobx';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import type { LifeView } from '@/session/shared/core/sessions/session-life';
 import type { SessionInput } from '@/lib/session/sessionInput';
@@ -35,7 +36,8 @@ await import('@renderer/lib/stores/app-state');
 const { provenance } = await import('../../../../../../../../packages/session-chat-ui/src/tests/render-verify/provenance');
 const { approvals, FAMILIES, interleavings, judge, pageOf, sends, stages, World } = await import('../../../../../../../../packages/session-chat-ui/src/tests/render-verify/exhaustive-world');
 
-const settle = async () => { for (let i = 0; i < 3; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
+// The in-memory host only needs to let pending work finish between steps, not wait for real time.
+const settle = async () => { for (let i = 0; i < 3; i += 1) await setImmediate(); };
 
 /** The host's view after a step: the world's queue; a failed turn (Z) is a failed life whose process exited. */
 function lifeOf(world: InstanceType<typeof World>, version: number): LifeView {

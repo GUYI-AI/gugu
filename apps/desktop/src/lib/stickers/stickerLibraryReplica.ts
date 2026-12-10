@@ -21,7 +21,7 @@ export const stickerLibraryPage = replica({
   },
 })
 
-/** The shelf's first page, read while the person is still on another tab, unless it is already held. */
+/** The shelf's first page, read once a composer that offers it is on screen, unless it is already held. */
 export function warmStickerLibrary(owner: string) {
   for (const view of ['all', 'recent'] as const)
     if (stickerLibraryPage.peek(owner, view, '', null).state === 'unknown') void stickerLibraryPage.prefetch(owner, view, '', null)

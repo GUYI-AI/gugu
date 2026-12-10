@@ -327,6 +327,21 @@ describe('phone first-send host readiness', () => {
     expect(rpc.create).not.toHaveBeenCalled()
   })
 
+  it('asks for a platform model instead of computer sign-in when the native phone has no eligible model', async () => {
+    rpc.options.mockResolvedValue(options)
+    rpc.models.mockResolvedValue({
+      harness: 'pi', transport: 'acp', selected: null, selectedEffort: null, efforts: [],
+      harnessState: 'auth-required', harnessReason: null, guguReason: null, selectedCredential: 'uncredentialed',
+      models: [{ id: 'platform:members-only', name: 'Members only', source: 'gugu', requires_membership: true }],
+    } satisfies SessionpageSessionCreateModels)
+    await harness.render(pageOn(device, { onCreated: vi.fn() }))
+    await write('留住原稿')
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-blocker"]')?.textContent).toBe('请选择可用的咕咕模型')
+    expect(send().disabled).toBe(true)
+    expect(readComposer(input())).toBe('留住原稿')
+    expect(rpc.create).not.toHaveBeenCalled()
+  })
+
   it('retains a signed-in remembered own default even when a factory platform model is offered', async () => {
     prepareCodex(true, 'platform:gpt-6-luna')
     await harness.render(pageOn(remote, { onCreated: vi.fn() }))

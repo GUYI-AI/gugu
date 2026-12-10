@@ -111,7 +111,7 @@ function MessageBodyContent({
     // #1515 段内软换行渲成 <br>:人手打的和 agent 发的一样(agent 群消息是给人在手机上看的,换行都是有意分行;与会话 transcript 一致)。
     // @@@2017 群内定向消息:渲染注入 nonce marker 后的正文(mention.content),并把本次 marker 传下 →
     // 只有被 to_user_ids 背书的 @Name 才渲成 mention;非群/whisper → content=undefined 用原始 raw、marker 空。
-    return <MessageReferenceContent content={partial ? raw : mention?.content ?? raw} chatId={msg.chat_id} slotMessageId={msg.id} renderText={content => <Markdown trust="chat" content={content} message={msg} onAccent={msg.is_mine} hardBreaks messageChat={msg.chat_id} mentionMarker={mention?.mentionMarker} onOpenLink={href => {
+    return <MessageReferenceContent content={partial ? raw : mention?.content ?? raw} chatId={msg.chat_id} slotMessageId={msg.id} renderText={content => <Markdown trust="chat" content={content} message={msg} onAccent={msg.is_mine} hardBreaks wholeNames={compact} messageChat={msg.chat_id} mentionMarker={mention?.mentionMarker} onOpenLink={href => {
       const link = classifyFileLink(href)
       if (link.kind !== 'workspace-file') return false
       if (onOpenWorkspaceFile) onOpenWorkspaceFile(link)

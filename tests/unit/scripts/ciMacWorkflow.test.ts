@@ -220,6 +220,9 @@ describe('PR macOS path classification', () => {
   it('preserves documentation skips and combines mixed file lists', () => {
     expect(classify(['README.md', 'docs/guide.txt', '.github/actions/README.md']))
       .toEqual({ ...noBuilds, tests: 'false', full: 'false', db: 'false', contract: 'false' })
+    // The App interface reference ships in the client: its tests run.
+    expect(classify(['docs/guides/apps/apps-agents.md']))
+      .toEqual({ ...noBuilds, tests: 'true', full: 'false', db: 'false', contract: 'false' })
     expect(classify(['apps/desktop/src/App.tsx', 'apps/mobile/src/main.ts', '.github/README.md', 'apps/desktop/native/README.md']))
       .toEqual({ ...noBuilds, tests: 'true', full: 'false', db: 'false', contract: 'false' })
     expect(classify(['apps/desktop/src/App.tsx', 'apps/desktop/native/projection-media/flv.go', 'apps/mobile/src/main.ts']))

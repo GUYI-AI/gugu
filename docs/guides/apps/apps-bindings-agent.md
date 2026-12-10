@@ -3,7 +3,7 @@
 The binding of `apps-bindings` (`chat:unread`, the one conversation the person chooses), when that conversation is the
 person's private one with an agent of theirs: more actions on it, each with its own capability,
 consented and withdrawn on its own; `get` lists the granted ones in `actions`.
-API 43, when that conversation is the person's private one with an agent of theirs: `"schedules"` (with `chat:schedules`)
+API 43: `"schedules"` (with `chat:schedules`)
 and `"schedules:control"` (with `chat:schedules:control`; needs `"schedules"` too) — that agent's schedules, the ones its
 own `schedule_*` tools and the person's list show, on this computer. Another
 chat, or someone else's agent: `denied`.
