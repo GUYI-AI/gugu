@@ -43,7 +43,7 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
   const action = vm.lastInstallError && install ? install : available ? upgrade : install ?? upgrade;
   const actionLabel = failure ? 'agentsPage.retry'
     : available ? 'agentsPage.programUpgrade' : 'apps.installAction';
-  const copies = ([['local', local], ['managed', managed]] as const).filter(([kind, copy]) => kind === 'local' ? copy?.status === 'available' : copy || install);
+  const copies = ([['local', local], ['managed', managed]] as const).filter(([kind, copy]) => kind === 'local' ? copy?.status === 'available' : !!install);
   return (
     <div className="gg-settings-surface overflow-hidden" data-testid="agent-installation-row">
       <div className="flex min-h-20 items-center justify-between gap-3 px-4 py-4">
@@ -73,7 +73,7 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
         {copies.map(([kind, copy]) => (
           <label key={kind} className="flex min-h-11 items-center gap-2 rounded-lg px-2 py-2 text-sm has-[:checked]:bg-row-selected has-[input:enabled]:cursor-pointer has-[input:enabled]:hover:bg-row-hover">
             <input type="radio" className="peer sr-only focus-visible:[&+span]:outline focus-visible:[&+span]:outline-offset-2"
-              name={group} checked={kind === inUse} disabled={busy || progressing || copy?.status !== 'available'} onChange={() => onSelect(kind)} />
+              name={group} checked={kind === inUse} disabled={busy || progressing} onChange={() => onSelect(kind)} />
             <span aria-hidden="true" className="grid size-3.5 shrink-0 place-items-center rounded-full border border-foreground/30 peer-checked:border-foreground peer-checked:after:size-1.5 peer-checked:after:rounded-full peer-checked:after:bg-foreground peer-checked:after:content-['']" />
             <span>{translate(SOURCE_LABELS[kind])}</span>
             <span className="text-xs tabular-nums text-foreground-muted">{copy?.status === 'available'
