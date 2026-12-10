@@ -94,6 +94,29 @@ describe('participant mention presentation', () => {
     expect(input.element().textContent).not.toContain('@')
   })
 
+  it.each([390, 900])('a click on a mention puts the caret right after it at $0 px', async (width) => {
+    await page.viewport(width, 720)
+    const input = page.getByTestId('chat-composer')
+    await input.click()
+    await userEvent.keyboard('@Alice')
+    const option = page.getByRole('option', { name: /Alice/ })
+    await until('participant option is available', () => option.elements().length === 1)
+    await option.click()
+    await until('participant pill is inserted', () => input.element().querySelector('[data-mention-id="human-alice"]') !== null)
+    await userEvent.keyboard('tail')
+    const pill = input.element().querySelector<HTMLElement>('[data-mention-id="human-alice"]')!
+    for (const x of [3, pill.getBoundingClientRect().width - 3]) {
+      const focused = document.activeElement as HTMLElement
+      focused.blur()
+      await userEvent.click(pill, { position: { x, y: 8 } })
+      expect(document.activeElement).toBe(input.element())
+      await userEvent.keyboard('!')
+      expect(input.element().textContent?.replace(/\u00a0/g, ' ')).toBe('@Alice! tail')
+      await userEvent.keyboard('{Backspace}')
+      expect(input.element().querySelector('[data-mention-id="human-alice"]'), 'typing never replaces the mention').not.toBeNull()
+    }
+  })
+
   it('shows the task identity avatar in suggestions and only @name in its pill', async () => {
     root!.render(<LocalizationProvider><SessionEditor /></LocalizationProvider>)
     const input = page.getByTestId('session-mention-editor')
