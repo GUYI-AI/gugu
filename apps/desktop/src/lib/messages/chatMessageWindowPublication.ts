@@ -76,7 +76,7 @@ async function ensureIdentities(
   const asked = [...wanted]
   for (const id of asked) reading.add(id)
   try {
-    const identities = await readPeopleInto(repository, asked, 'message-window')
+    const identities = await readPeopleInto(repository, asked)
     for (const identity of identities) wanted.delete(identity.id)
     for (const id of wanted) {
       absent.set(id, now + ABSENT_RETRY_MS)

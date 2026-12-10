@@ -176,7 +176,6 @@ export function useChatProjectionBinding(deps: {
   chatsRef: { readonly current: ChatItem[] }
   activeChatIdRef: MutableRefObject<string | null>
   requestSeqRef: MutableRefObject<number>
-  notifications: { chatMessages: boolean; sound: boolean }
   canAcknowledge: (chatId: string) => boolean
   /** 屏幕上真正可见的最大 seq(已落地的窗口消息);确认不得越过它。 */
   visibleSeqOf: (chatId: string) => number
@@ -205,7 +204,7 @@ export function useChatProjectionBinding(deps: {
   const publish = useCallback(async function publishSnapshot(
     fetched: readonly ChatItem[],
     identities: IdentityPublication,
-    options: { requestSeq: number; notify: boolean; preserveMissingActive?: boolean; revokedMembership?: (chatId: string) => boolean },
+    options: { requestSeq: number; preserveMissingActive?: boolean; revokedMembership?: (chatId: string) => boolean },
   ): Promise<void> {
     const whole = ownerRef.current?.owner.holdsWhole() === true // as of `fetched`, before any wait
     const repository = await getRepository()
@@ -260,7 +259,7 @@ export function useChatProjectionBinding(deps: {
           if (ownerRef.current !== binding || repositoryRef.current?.accountId !== accountId) return
           const rows = await binding.owner.readRestoredLayoutMemberships(ids, readProjectionCursor(repositoryRef.current), currentAuthSessionSignal())
           if (rows !== null && ownerRef.current === binding && isCurrent()) {
-            await publishSnapshot(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false,
+            await publishSnapshot(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current,
               preserveMissingActive: false, revokedMembership: binding.owner.isMembershipRevoked })
           }
         })
@@ -281,7 +280,7 @@ export function useChatProjectionBinding(deps: {
     if (!binding || binding.accountId !== accountId) throw new Error('Conversation projection is not attached')
     const whole = await binding.owner.readWhole(readProjectionCursor(repositoryRef.current), signal, again)
     if (ownerRef.current !== binding) throw new Error('Conversation projection was replaced during the whole list read')
-    await publish(whole.rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false,
+    await publish(whole.rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current,
       preserveMissingActive: false, revokedMembership: binding.owner.isMembershipRevoked })
     return { revision: whole.revision, chatIds: whole.rows.map(row => row.id) }
   }, [publish, repositoryRef, requestSeqRef])
@@ -302,7 +301,7 @@ export function useChatProjectionBinding(deps: {
     const rows = await binding.owner.applyChannel([{ kind: 'reread', chat_ids: chatIds }], readProjectionCursor(repositoryRef.current), currentAuthSessionSignal())
       ?? binding.owner.current()
     if (ownerRef.current !== binding) return
-    await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false, preserveMissingActive: true })
+    await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, preserveMissingActive: true })
   }, [publish, repositoryRef, requestSeqRef])
 
   /**
@@ -320,7 +319,7 @@ export function useChatProjectionBinding(deps: {
     if (!binding || binding.accountId !== accountId) throw new Error('Conversation projection is not attached')
     const rows = await binding.owner.applyChannel([event], readProjectionCursor(repositoryRef.current), currentAuthSessionSignal())
     if (rows === null || ownerRef.current !== binding) return true
-    await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false, preserveMissingActive: false,
+    await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, preserveMissingActive: false,
       revokedMembership: binding.owner.isMembershipRevoked })
     return true
   }, [publish, repositoryRef, requestSeqRef])
@@ -332,7 +331,7 @@ export function useChatProjectionBinding(deps: {
       cursor: () => readProjectionCursor(repositoryRef.current),
       signal: currentAuthSessionSignal,
       publish: (rows) => publish(rows, owner.identities, {
-        requestSeq: ++requestSeqRef.current, notify: true,
+        requestSeq: ++requestSeqRef.current,
         preserveMissingActive: false, revokedMembership: owner.isMembershipRevoked,
       }),
       topics: { subscribe: subscribePrivateTopic, unsubscribe: handle => unsubscribePrivateTopic(handle as PrivateTopicHandle) },

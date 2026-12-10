@@ -240,7 +240,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents])
   // Where somebody else's agent lives is in its profile: read as the panel opens (@@@profile-read-on-show).
   const othersAgents = useMemo(() => agentIds.filter((id) => identities[id] && identities[id].owner_user_id !== user?.id), [agentIds, identities, user?.id])
-  useReadShownProfiles(othersAgents, 'member-panel')
+  useReadShownProfiles(othersAgents)
   const agentStatuses = useAgentDisplayStatuses(agentIds)
   const agentModels = useAgentModelNames(agentIds)
   const agentEngines = useAgentEngineTypes(agentIds)

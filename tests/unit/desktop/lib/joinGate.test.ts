@@ -3,6 +3,7 @@
 // rate (measured: 55–75 answers/s, ~180 ms round trip). Every join leaves through the owner's gate: at the socket, no more
 // than JOINS_IN_FLIGHT await an answer, so none waits 10 s for it and none is sent twice. A join sent around the gate
 // (a library that calls something other than Channel.rejoin) shows up here as more in flight than the gate allows.
+import { resetConnectionOwner } from '../../../support/connectionOwner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const wire = vi.hoisted(() => ({
@@ -57,7 +58,7 @@ vi.mock('../../../../apps/desktop/src/lib/account/realtimeSessionManager', async
 
 import { dataClient } from '../../../../apps/desktop/src/lib/supabase'
 import { installConnectionSignals } from '../../../../apps/desktop/src/lib/connection/connectionSignals'
-import { JOINS_IN_FLIGHT, onWave, _resetConnectionOwnerForTesting } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
+import { JOINS_IN_FLIGHT, onWave } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { restartRealtimeSocket } from '../../../../apps/desktop/src/lib/account/realtimeSessionManager'
 import { subscribeAuthenticatedRealtimeChannel, unsubscribeAuthenticatedRealtimeChannel, type ManagedRealtimeChannel } from '../../../../apps/desktop/src/lib/account/realtimeChannel'
 
@@ -66,7 +67,7 @@ let held: ManagedRealtimeChannel[] = []
 
 beforeEach(() => {
   vi.useFakeTimers()
-  _resetConnectionOwnerForTesting()
+  resetConnectionOwner()
   installConnectionSignals()
   Object.assign(wire, { joins: [], maxAwaiting: 0, serverFreeAt: 0 })
   wire.awaiting.clear(); wire.refused.clear()

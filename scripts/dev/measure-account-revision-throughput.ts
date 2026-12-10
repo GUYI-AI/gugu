@@ -66,10 +66,7 @@ async function main(): Promise<void> {
       }))
       return { operations, hasMore: first + count <= OPERATION_COUNT }
     },
-    subscribeWake(_accountId, _onWake, onSubscribed) {
-      onSubscribed()
-      return () => undefined
-    },
+    subscribeWake: () => () => undefined,
     // This measures the replay, never the whole read.
     resnapshot: async () => { throw new Error('the throughput replay must not reach the whole read') },
   }

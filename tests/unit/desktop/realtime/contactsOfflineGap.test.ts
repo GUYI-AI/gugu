@@ -2,6 +2,7 @@
 // D5 follow-up: the contacts lists the account log keeps (`fresh: Infinity`) are not read when the link comes back. What
 // changed while offline reaches them through the log: back → the drain → the event → its list read again; a stretch
 // too long to replay (or gone from the server) is a whole read, after which every consumer reads what it keeps again.
+import { resetConnectionOwner } from '../../../support/connectionOwner'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness } from '../../../support/testHarness'
@@ -35,7 +36,7 @@ vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (original) =>
   retiredAssistant: { fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => {} } }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readRequiredDisplayIdentities: async () => [] }))
 
-import { currentLink, noteOs, noteSocket, onBack, onLink, _resetConnectionOwnerForTesting } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
+import { currentLink, noteOs, noteSocket, onBack, onLink } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { followRendererSession, queryClient, readByLink } from '../../../../apps/desktop/src/lib/replica'
 import { ACCOUNT_REVISION_CURSOR_KEY, type AccountRevisionPage } from '../../../../apps/desktop/src/lib/account/accountRevisionRuntime'
 import { createAccountRevisionCoordinator } from '../../../../apps/desktop/src/lib/account/accountRevisionCoordinator'
@@ -70,7 +71,7 @@ const cleanups: Array<() => void> = []
 beforeEach(() => {
   queryClient.clear()
   followRendererSession('SIGNED_IN', authUser.id)
-  _resetConnectionOwnerForTesting()
+  resetConnectionOwner()
   readByLink((set) => { set(currentLink()); return onLink(set) })
   for (const fn of Object.values(contactsServiceMock)) fn.mockReset()
   received = []

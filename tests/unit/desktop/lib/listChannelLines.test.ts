@@ -1,6 +1,7 @@
 // @vitest-environment node
 // @@@list-channels — list lines kept current by the chat channels: what each payload means, and what the projection
 // does with it (applied in place with no request, or one my_list for that conversation).
+import { noteJoining, resetConnectionOwner } from '../../../support/connectionOwner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mergeFetchedChatsPreservingActiveLocal } from '@gugu/core/shared/ui/chatModels'
 import { displayIdentity } from '../../../support/testHarness'
@@ -57,7 +58,7 @@ vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({
 }))
 const { createChatProjection, toProjectionOperations } = await import('../../../../apps/desktop/src/lib/chatProjection')
 const { attachListChannels, readHeadChannelEvent, readUserChannelEvent } = await import('../../../../apps/desktop/src/lib/listChannels')
-const { _resetConnectionOwnerForTesting, noteChannel, noteForeground, noteJoining, noteRequest, noteReturn, noteSocket, onBack } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
+const { noteChannel, noteForeground, noteRequest, noteReturn, noteSocket, onBack } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
 const { subscribeMessageArrivals } = await import('../../../../apps/desktop/src/lib/messageArrivals')
 const { onRosterCells, rosterCell, subscribeRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
 const { announceRoomChange } = await import('../../../../apps/desktop/src/lib/roomChanges')
@@ -726,7 +727,7 @@ describe('what a channel event announces', () => {
 // @@@list-read-clock: a failed list read waits on its key's clock (SPEC §2.3); pushes do not read it again, other keys
 // are read as usual, and a channel of the list standing again reads it at once.
 describe('the list read clock', () => {
-  beforeEach(() => { _resetConnectionOwnerForTesting(); vi.useFakeTimers() })
+  beforeEach(() => { resetConnectionOwner(); vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })
   const attach = (projection: ReturnType<typeof createChatProjection>) => projection.attach({
     subscribe: () => () => undefined, cursor: () => '5', signal, publish: async () => undefined,
@@ -772,7 +773,7 @@ describe('the list read clock', () => {
 // A channel standing reads nothing. Accounts here are 300+ conversations (§12 A: the last refactor was accepted on small
 // accounts).
 describe('the whole list read on coming back and after each wave', () => {
-  beforeEach(() => { _resetConnectionOwnerForTesting() })
+  beforeEach(() => { resetConnectionOwner() })
   const GROUPS = Array.from({ length: 320 }, (_, index) => `g-${String(index + 1).padStart(3, '0')}`)
   const wholeReads = () => calls.filter(call => call.key === 'rpc:my_list' && !call.ids).length
   const idReads = () => calls.filter(call => call.key === 'rpc:my_list' && call.ids).map(call => [...call.ids!].sort())

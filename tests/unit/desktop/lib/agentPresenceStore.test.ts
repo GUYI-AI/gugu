@@ -13,8 +13,7 @@ import { announceRosterChanges } from '../../../../apps/desktop/src/lib/rosterCh
 
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
-  // The store tags each batch with its readers (`@@@read-ledger`) through `.abortSignal()`.
-  dataClient: { schema: () => ({ rpc: (...args: unknown[]) => { const result = rpc(...args); return { abortSignal: () => result } } }) },
+  dataClient: { schema: () => ({ rpc }) },
 }))
 vi.mock('../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
 vi.mock('../../../../apps/desktop/src/lib/perfCounters', () => ({ recordPresenceBatch: vi.fn() }))

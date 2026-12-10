@@ -24,8 +24,8 @@ function rpc(fn: string, args: { p_chat_ids?: string[] } = {}) {
   return chain
 }
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: { from: (table: string) => rpc(table), rpc }, identityDb: { from: (table: string) => rpc(table), rpc } }))
-vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: async (ids: string[], reader: string) => {
-  if (reader === 'message-window') server.reads.push([...ids].sort())
+vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: async (ids: string[]) => {
+  server.reads.push([...ids].sort())
   if (server.fail) throw new Error('REST request timed out')
   return ids.map(person)
 } }))

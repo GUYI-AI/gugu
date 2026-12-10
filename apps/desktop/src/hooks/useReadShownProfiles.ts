@@ -14,16 +14,16 @@ const log = rendererLogger('identity/shown-profiles')
  * app and returning misses nothing while the link stands.
  * My own agents and my friends need none: each change of theirs reaches me as an account event.
  */
-export function useReadShownProfiles(ids: readonly string[], reader: string): void {
+export function useReadShownProfiles(ids: readonly string[]): void {
   const { getImRepository } = useChatStore('getImRepository')
   const asked = useRef(new Set<string>())
   const key = [...new Set(ids)].sort().join(',')
   const read = useCallback((people: readonly string[]) => {
     if (people.length === 0) return
     void getImRepository()
-      .then((repository) => readPeopleInto(repository, people, reader))
-      .catch((error: unknown) => log.error({ reader, people: people.length, error }, 'reading the profiles shown failed'))
-  }, [getImRepository, reader])
+      .then((repository) => readPeopleInto(repository, people))
+      .catch((error: unknown) => log.error({ people: people.length, error }, 'reading the profiles shown failed'))
+  }, [getImRepository])
   useEffect(() => {
     const shown = key ? key.split(',') : []
     const unread = shown.filter((id) => !asked.current.has(id))

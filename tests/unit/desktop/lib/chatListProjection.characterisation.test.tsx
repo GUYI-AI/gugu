@@ -61,7 +61,6 @@ describe('chat list projection publication', () => {
       chatsRef: list.ref,
       activeChatIdRef: { current: activeChatId },
       requestSeqRef: { current: 0 },
-      notifications: { chatMessages: false, sound: false },
       canAcknowledge: () => true,
       visibleSeqOf: () => 4,
       list: list.writer,
@@ -81,7 +80,7 @@ describe('chat list projection publication', () => {
     const { binding, deps, list } = await mount()
     const pending = Promise.withResolvers<void>()
     fixture.writeSnapshot.mockReturnValueOnce(pending.promise)
-    const publication = binding.publish([chat({ id: 'old-account-chat' })], [], { requestSeq: 1, notify: false })
+    const publication = binding.publish([chat({ id: 'old-account-chat' })], [], { requestSeq: 1 })
     await vi.waitFor(() => expect(fixture.writeSnapshot).toHaveBeenCalledTimes(1))
 
     const replacement = [chat({ id: 'new-account-chat' })]
@@ -103,7 +102,7 @@ describe('chat list projection publication', () => {
     const pending = Promise.withResolvers<void>()
     fixture.writeSnapshot.mockReturnValueOnce(pending.promise)
     const publication = binding.publish([], [], {
-      requestSeq: 1, notify: false, preserveMissingActive: false,
+      requestSeq: 1, preserveMissingActive: false,
       revokedMembership: (id) => id === older.id,
     })
     await vi.waitFor(() => expect(fixture.writeSnapshot).toHaveBeenCalledTimes(1))
@@ -121,7 +120,7 @@ describe('chat list projection publication', () => {
     fixture.isOnScreen.mockReturnValue(true)
     const visible = chat({ id: 'visible', last_read_seq: 2, next_message_seq: 10, first_unread: { message_id: 'm3', seq: 3 } })
     const alreadyRead = chat({ id: 'read', last_read_seq: 9, next_message_seq: 10, first_unread: null, calls: 0 })
-    await binding.publish([visible, alreadyRead], [], { requestSeq: 1, notify: false })
+    await binding.publish([visible, alreadyRead], [], { requestSeq: 1 })
 
     expect(fixture.prepareRead).toHaveBeenCalledExactlyOnceWith(visible, 4)
     expect(fixture.persistRead).toHaveBeenCalledTimes(1)

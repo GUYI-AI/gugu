@@ -91,7 +91,7 @@ export function MemberProfilePopover({
   const { user } = useAuth()
   const { identitiesById, profilesById } = useChatStore('identitiesById', 'profilesById')
   const memberId = profile.member.id
-  useReadShownProfiles([memberId], 'profile-card')
+  useReadShownProfiles([memberId])
   const width = 284
   const gap = 10
   const { contacts, updateContactAlias } = useContactsStore()

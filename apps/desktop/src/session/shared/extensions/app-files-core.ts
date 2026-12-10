@@ -399,7 +399,7 @@ async function peopleOf(token: string, entries: readonly AppFileEntry[], identit
 type ChatMember = { id: string; name: string; kind: 'human' | 'agent'; avatar?: string };
 
 /**
- * One row of a chat's members changed, as `chat_members_changed` says it (`readMemberRosterRevision`); or `renamed`: a
+ * One row of a chat's members changed, as `chat_members_changed` says it; or `renamed`: a
  * person's name or face changed, as `agent_changed` says it (`readRenamedMembers`) — kept on their account, not on a
  * member row, so no `chat_members_changed` comes for it.
  */

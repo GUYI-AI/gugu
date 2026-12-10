@@ -9,7 +9,7 @@ import { contact, createReactHarness, typeInto } from '../../../support/testHarn
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase', async (original) => ({
   ...await original<typeof import('@/lib/supabase')>(),
-  dataClient: { schema: () => ({ rpc: (...args: unknown[]) => { const result = rpc(...args); return { abortSignal: () => result } } }) },
+  dataClient: { schema: () => ({ rpc }) },
 }))
 vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
 const readings = vi.hoisted(() => ({ contacts: [] as ContactUser[] }))

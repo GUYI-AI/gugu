@@ -342,7 +342,7 @@ export const contactsService = {
       .map(f => f.user_a_id === userId ? f.user_b_id : f.user_a_id))
 
     const [friendUsers, agentUsers] = await Promise.all([
-      readDisplayIdentities([...friendIds], 'contacts'),
+      readDisplayIdentities([...friendIds]),
       readOwnedDisplayIdentities(userId),
     ])
 
@@ -390,7 +390,7 @@ export const contactsService = {
     const { data, error }: PostgrestSingleResponse<{ id?: unknown }[]> = await identityDb.rpc('search_users', { p_query: q })
     if (error) throw new Error(messageForUser(error), { cause: error })
     // The RPC only discovers candidates. The approved adapter owns complete display rows.
-    return readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? '')), 'contacts')
+    return readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? '')))
   },
 
   async setAgentPublic(agentUserId: string, agentPublic: boolean): Promise<ContactUser> {

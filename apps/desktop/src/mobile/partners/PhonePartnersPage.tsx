@@ -102,7 +102,7 @@ export function PhonePartnersPage({
   const groupAgents = useMemo(() => partnerGroupAgents(contacts, sharedGroupAgents, user.id), [contacts, sharedGroupAgents, user.id])
   // This page lives in the pager behind the other tabs: it opens when its tab is the one shown (@@@profile-read-on-show).
   const shownAgentIds = useMemo(() => (active ? groupAgents.map((agent) => agent.id) : []), [active, groupAgents])
-  useReadShownProfiles(shownAgentIds, 'partners')
+  useReadShownProfiles(shownAgentIds)
   const sentRequestIds = useMemo(() => new Set(sentRequests.map((request) => request.receiver_id)), [sentRequests])
   const humanContacts = useMemo(() => peopleContacts(contacts), [contacts])
   const requestAgent = useCallback(async (agent: ContactUser) => {

@@ -1,10 +1,11 @@
 // @vitest-environment node
 // The open conversation reads at the list's two moments, through the real connection owner (@@@back, @@@wave).
+import { noteJoining, resetConnectionOwner } from '../../../support/connectionOwner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
 const { attachConversationChannel, LIST_MOMENTS } = await import('../../../../apps/desktop/src/lib/conversationChannel')
-const { _resetConnectionOwnerForTesting, noteChannel, noteJoining, noteSocket } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
+const { noteChannel, noteSocket } = await import('../../../../apps/desktop/src/lib/connection/connectionOwner')
 
 const ROOM = { roster: 1, settings: 1, tasks: 1, announcements: 0 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -25,7 +26,7 @@ function open(chatId: string) {
 const LIST = [...Array.from({ length: 300 }, (_, i) => `chat:g-${i}:head`), 'user:me']
 
 describe('an open conversation at the list\'s two moments', () => {
-  beforeEach(() => { _resetConnectionOwnerForTesting() })
+  beforeEach(() => { resetConnectionOwner() })
 
   it('opened during a large wave: read at once, and once more when the wave holding its channel is answered', async () => {
     for (const topic of LIST) noteJoining(topic) // a reconnect's joins going out, none answered yet

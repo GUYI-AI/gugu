@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 // SPEC §2.2: realtime down while reads answer is not "offline". With the link unknown (the socket fell, no request has
 // said since), a read a surface asks for goes once; polls and retries of network reads wait until the link is up.
+import { resetConnectionOwner } from '../../../support/connectionOwner'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness } from '../../../support/testHarness'
 import { readByLink, replica, useReplica } from '@/lib/replica'
-import { _resetConnectionOwnerForTesting, currentLink, noteRequest, noteSocket, onLink } from '@/lib/connection/connectionOwner'
+import { currentLink, noteRequest, noteSocket, onLink } from '@/lib/connection/connectionOwner'
 
 let reads = 0
 let failing = false
@@ -27,7 +28,7 @@ let harness: ReturnType<typeof createReactHarness>
 let shown: unknown = null
 function Reader({ id }: { id: string }) { shown = useReplica(rows, [id]); return null }
 beforeEach(() => {
-  vi.useFakeTimers(); _resetConnectionOwnerForTesting(); readByLink((set) => { set(currentLink()); return onLink(set) })
+  vi.useFakeTimers(); resetConnectionOwner(); readByLink((set) => { set(currentLink()); return onLink(set) })
   reads = 0; failing = false; harness = createReactHarness()
 })
 afterEach(() => { harness.cleanup(); vi.useRealTimers() })

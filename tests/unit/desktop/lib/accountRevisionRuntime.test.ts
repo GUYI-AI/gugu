@@ -20,7 +20,7 @@ async function openRepository() {
 
 const selectCursor = imSelectors.syncState(ACCOUNT_REVISION_CURSOR_KEY)
 
-it('coalesces a wake already covered by the in-flight page and publishes after commit', async ({ onTestFinished }) => {
+it('coalesces a wake already covered by the in-flight page and hands it to its handler once, in the same transaction as its cursor', async ({ onTestFinished }) => {
   const repository = await openRepository()
   onTestFinished(() => repository.close())
   const page = Promise.withResolvers<AccountRevisionPage>()
@@ -36,8 +36,8 @@ it('coalesces a wake already covered by the in-flight page and publishes after c
     resnapshot: async () => { throw new Error('unexpected account snapshot') },
   })
   onTestFinished(() => runtime.stop())
-  const published = vi.fn(() => selectCursor(repository.snapshot()))
-  runtime.register(operation.event, () => published)
+  const handled = vi.fn(() => selectCursor(repository.snapshot()))
+  runtime.register(operation.event, handled)
 
   runtime.start()
   expect(wake).toBeDefined()
@@ -47,8 +47,8 @@ it('coalesces a wake already covered by the in-flight page and publishes after c
   await runtime.whenIdle()
 
   expect(syncSince).toHaveBeenCalledExactlyOnceWith('0', REVISION_PAGE_SIZE, expect.any(AbortSignal))
-  expect(published).toHaveBeenCalledTimes(1)
-  expect(published).toHaveReturnedWith({ revision: '1' })
+  expect(handled).toHaveBeenCalledTimes(1)
+  expect(handled).toHaveReturnedWith({ revision: '0' })
   expect(selectCursor(repository.snapshot())).toEqual({ revision: '1' })
 })
 

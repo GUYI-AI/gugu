@@ -329,7 +329,7 @@ export function AddFriendSearch({
 
   const myQr = me?.gugu_number != null && me.gugu_number > 0 ? createGuguQrUrl(createContactQrPayload(me.gugu_number)) : null
   const waiting = sentRequests.filter((request) => request.receiver)
-  useReadShownProfiles(waiting.map((request) => request.receiver_id), 'sent-requests')
+  useReadShownProfiles(waiting.map((request) => request.receiver_id))
   const failure = submitted ? refreshFailure(found) : null
 
   let body: ReactNode

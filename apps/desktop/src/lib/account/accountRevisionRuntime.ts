@@ -32,12 +32,11 @@ export type AccountRevisionSource = {
    * `onWake` 收到的是广播里**服务端此刻的 head revision**(十进制字符串),
    * 拿不到时为 `null` = head 未知。head 是这条通知的全部信息量,也是它的用途:
    * head ≤ 本地 cursor 的 wake 已被本地涵盖,不得因此发 `sync_since`(realtime-catchup)。
-   * 订阅恢复走 `onSubscribed`,那一路 head 未知 ⇒ 照旧补拉。
+   * 频道重新订上后的补拉不走这里:连接主人说「订上了」,accountStartBeat 唤醒一次。
    */
   subscribeWake: (
     accountId: string,
     onWake: (head?: string | null) => void,
-    onSubscribed: () => void,
   ) => () => void
   /**
    * Catch up by the whole list (@@@whole-list) and move the cursor to the revision it is as of. Taken when there is no
@@ -61,8 +60,7 @@ export type AccountRevisionScheduling = {
 type RevisionHandler = (
   operation: AccountRevisionOperation,
   transaction: ImRepositoryTransaction,
-  live: boolean,
-) => unknown
+) => void
 
 export type AccountRevisionRuntime = {
   register: (event: string, handler: RevisionHandler) => void
@@ -99,7 +97,6 @@ export function createAccountRevisionRuntime(
   let abortController: AbortController | null = null
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let retryAttempt = 0
-  let caughtUp = false
 
   const clearRetryTimer = () => {
     if (!retryTimer) return
@@ -165,7 +162,7 @@ export function createAccountRevisionRuntime(
         if (!currentRun(runGeneration)) return
         for (const operation of page.operations) {
           if (BigInt(operation.revision) <= through && events.has(operation.event)) {
-            handlers.get(operation.event)!(operation, transaction, false)
+            handlers.get(operation.event)!(operation, transaction)
           }
         }
         if (BigInt(lastRevision) >= through) {
@@ -190,7 +187,6 @@ export function createAccountRevisionRuntime(
     if (!currentRun(runGeneration)) return cursor
 
     const lastRevision = page.operations[page.operations.length - 1]!.revision
-    const committed: Array<() => void> = []
     await repository.transaction((transaction) => {
       if (!currentRun(runGeneration)) return
       let skipped = readSkipped()
@@ -208,14 +204,12 @@ export function createAccountRevisionRuntime(
           }
           continue
         }
-        const afterCommit = handler(operation, transaction, caughtUp)
-        if (typeof afterCommit === 'function') committed.push(afterCommit as () => void)
+        handler(operation, transaction)
       }
       if (!currentRun(runGeneration)) return
       if (skippedChanged) transaction.putSyncState(ACCOUNT_REVISION_SKIPPED_KEY, skipped)
       transaction.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: lastRevision })
     })
-    if (currentRun(runGeneration)) for (const afterCommit of committed) afterCommit()
     return currentRun(runGeneration) ? lastRevision : cursor
   }
 
@@ -273,7 +267,6 @@ export function createAccountRevisionRuntime(
       }
       knownHead = unknownHeadPending ? null : pendingHead
     } while (currentRun(runGeneration) && lateWakeNeedsDrain())
-    caughtUp = true
   }
 
   // @@@head-aware-wake A covered broadcast head needs no sync_since round trip (#5394 saw 15 redundant requests).
@@ -323,7 +316,7 @@ export function createAccountRevisionRuntime(
       generation += 1
       abortController = new AbortController()
       replayPending = Object.keys(readSkipped()).some((event) => handlers.has(event))
-      unsubscribeWake = source.subscribeWake(accountId, scheduleWake, scheduleWake)
+      unsubscribeWake = source.subscribeWake(accountId, scheduleWake)
       scheduleWake()
     },
     stop() {

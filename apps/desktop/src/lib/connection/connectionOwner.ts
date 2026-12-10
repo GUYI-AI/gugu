@@ -279,19 +279,3 @@ export function onChannel(listener: ChannelListener): () => void {
   channelListeners.add(listener)
   return () => { channelListeners.delete(listener) }
 }
-
-export function _resetConnectionOwnerForTesting(): void {
-  listeners.clear()
-  channels.clear()
-  channelListeners.clear()
-  held.clear()
-  inFlight.clear()
-  queued.clear()
-  wave = null
-  waveListeners.clear()
-  backListeners.clear()
-  osOnline = true
-  socketStanding = true
-  evidence = 'none'
-  link = 'up' // the bound probe stays: the connection side binds it once per document
-}

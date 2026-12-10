@@ -34,7 +34,6 @@ import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import type { AgentStatusReading, AgentStatusView } from '@gugu/core/shared/agentStatus'
 import type { ProviderBlocker, ProviderReviewGate } from './sessionpageAgentProjection'
 import { displayStatus, type LifeStatus } from '@/session/shared/core/sessions/session-life'
-import { readerSignal } from './readLedger'
 import { createReadClock } from './connection/readClock'
 
 /**
@@ -131,7 +130,7 @@ export function setPresenceBusContext(ctx: { currentUserId: string | null }): vo
       notify(entry)
     }
   }
-  if (ctx.currentUserId) cameBack('presence.account-switch')
+  if (ctx.currentUserId) cameBack()
 }
 
 /**
@@ -139,12 +138,12 @@ export function setPresenceBusContext(ctx: { currentUserId: string | null }): vo
  * named cell stops being fresh. One someone is looking at goes into the current window's read; one nobody looks at is
  * only marked, and read when it is looked at again (@@@presence-fresh).
  */
-export function agentPresenceChanged(agentUserIds: readonly string[], reader = 'presence.changed'): void {
+export function agentPresenceChanged(agentUserIds: readonly string[]): void {
   for (const id of new Set(agentUserIds)) {
     const entry = entries.get(id)
     if (!entry) continue
     entry.stale += 1
-    want(entry, reader)
+    want(entry)
   }
 }
 
@@ -153,10 +152,10 @@ export function agentPresenceChanged(agentUserIds: readonly string[], reader = '
  * said, so every cell stops being fresh, and the ones on screen are read at once, in one batch (more than 200 split by
  * the server's limit, all sent together). Values stay drawn until their read answers.
  */
-function cameBack(reader: string): void {
+function cameBack(): void {
   for (const entry of entries.values()) entry.stale += 1
   presenceClock.back()
-  for (const entry of entries.values()) want(entry, reader)
+  for (const entry of entries.values()) want(entry)
   flushWindow()
 }
 
@@ -193,7 +192,7 @@ export function subscribeAgentPresenceChanges(userId: string): () => void {
         return
       }
       agentPresenceChanged(ids)
-    }, { onSubscribed: () => cameBack('presence.back') })
+    }, { onSubscribed: cameBack })
     unlisten = () => unsubscribePrivateUserEventBus(handle)
   }).catch((error: unknown) => log.error({ error }, 'Agent presence topic failed to open'))
   return () => {
@@ -217,7 +216,7 @@ export function subscribeAgentPresenceRosters(viewerId: string): () => void {
     if (viewer !== viewerId) return
     // Only the ones not seen last time: "not viewable" was the answer of that moment (gugu-dev#181 80e); a seen one's
     // presence says itself on the user topic.
-    agentPresenceChanged(changes.flatMap((change) => (!change.left && entries.get(change.memberId)?.state.error ? [change.memberId] : [])), 'presence.unseen-members')
+    agentPresenceChanged(changes.flatMap((change) => (!change.left && entries.get(change.memberId)?.state.error ? [change.memberId] : [])))
   })
 }
 
@@ -233,7 +232,7 @@ export function setLocalAgentStatus(agentUserId: string, local: LocalAgentStatus
   if (!entry || sameLocal(entry.local, local)) return
   const bindingChanged = entry.local?.sessionId !== local?.sessionId
   entry.local = local
-  if (bindingChanged && entry.holding !== null) agentPresenceChanged([agentUserId], 'presence.local-binding')
+  if (bindingChanged && entry.holding !== null) agentPresenceChanged([agentUserId])
   const projected = projectState(entry.state, Date.now(), entry.local, entry.holding)
   if (projected === entry.state) return
   entry.state = projected
@@ -261,7 +260,7 @@ export function subscribeAgentPresence(
   entry.refCount += 1
   if (entry.refCount === 1) {
     entry.cooledAt = null
-    want(entry, 'presence.look')
+    want(entry)
   }
   // Synchronous push so the caller doesn't have to special-case the first render.
   queueMicrotask(() => {
@@ -438,7 +437,7 @@ function composeLocal(local: LocalAgentStatus, reading: AgentStatusView | null):
 // truncated (a truncated batch leaves ids never asked while the caller holds an answer that looks whole).
 const BATCH_MAX_IDS = 200
 
-const windowQueue = new Map<Entry, string>()
+const windowQueue = new Set<Entry>()
 let windowTimer: ReturnType<typeof setTimeout> | null = null
 
 // @@@read-clock — a presence read that failed on the way (the request, not the answer) goes on that agent's clock. Only
@@ -446,15 +445,15 @@ let windowTimer: ReturnType<typeof setTimeout> | null = null
 // answer, not a retry.
 const presenceClock = createReadClock<string>((agentUserId) => {
   const entry = entries.get(agentUserId)
-  if (entry) want(entry, 'presence.retry')
+  if (entry) want(entry)
 })
 let presenceClient: Promise<typeof import('./supabase')> | null = null
 
-/** A cell is read when it is looked at and not fresh (@@@presence-fresh); `reader` says why (`@@@read-ledger`). */
-function want(entry: Entry, reader: string): void {
+/** A cell is read when it is looked at and not fresh (@@@presence-fresh). */
+function want(entry: Entry): void {
   if (entry.listeners.size === 0 || entry.reading || entry.readOf === entry.stale || presenceClock.waiting(entry.agentUserId)) return
   entry.reading = true
-  windowQueue.set(entry, reader)
+  windowQueue.add(entry)
   windowTimer ??= setTimeout(flushWindow, AGENT_PRESENCE_EVENT_WINDOW_MS)
 }
 
@@ -471,7 +470,7 @@ function settled(entry: Entry, asked: number | null): void {
   entry.reading = false
   if (entries.get(entry.agentUserId) !== entry) return
   if (asked !== null) entry.readOf = asked
-  want(entry, 'presence.changed')
+  want(entry)
 }
 
 function readSnapshotPayload(entry: Entry, results: Record<string, unknown>): AgentPresencePayload | string {
@@ -487,9 +486,9 @@ function readSnapshotPayload(entry: Entry, results: Record<string, unknown>): Ag
   return parseAgentPresencePayload({ presence: (result as { presence?: unknown }).presence }) ?? 'Invalid agent presence snapshot'
 }
 
-async function runSnapshotBatch(due: Array<[Entry, string]>): Promise<void> {
-  const asked = due.map(([entry]) => [entry, entry.stale] as const)
-  const ids = due.map(([entry]) => entry.agentUserId)
+async function runSnapshotBatch(due: Entry[]): Promise<void> {
+  const asked = due.map((entry) => [entry, entry.stale] as const)
+  const ids = due.map((entry) => entry.agentUserId)
   const live = (entry: Entry) => entries.get(entry.agentUserId) === entry
   try {
     // Reading presence is platform-independent; initialize browser auth only for network I/O.
@@ -498,7 +497,6 @@ async function runSnapshotBatch(due: Array<[Entry, string]>): Promise<void> {
     const { data, error } = await dataClient
       .schema('identity')
       .rpc('get_agent_presence_batch', { p_agent_user_ids: ids })
-      .abortSignal(readerSignal([...new Set(due.map(([, reader]) => reader))].sort().join('+')))
     if (error) throw new Error(error.message)
     for (const id of ids) presenceClock.answered(id)
     const results = readBatchResults(data)

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // @@@attempt-or-next and @@@up-is-back on the real realtime client over a fake socket. A socket clock tick that opens
 // nothing leaves the next one due while a socket is wanted; the link coming up from not up is `back`, said once.
+import { resetConnectionOwner } from '../../../support/connectionOwner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const wire = vi.hoisted(() => ({
@@ -51,7 +52,7 @@ vi.mock('../../../../apps/desktop/src/lib/account/realtimeSessionManager', async
 
 import { dataClient } from '../../../../apps/desktop/src/lib/supabase'
 import { installConnectionSignals } from '../../../../apps/desktop/src/lib/connection/connectionSignals'
-import { currentLink, noteRequest, onBack, onLink, onWave, _resetConnectionOwnerForTesting } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
+import { currentLink, noteRequest, onBack, onLink, onWave } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { onRealtimeTokenWanted, restartRealtimeSocket } from '../../../../apps/desktop/src/lib/account/realtimeSessionManager'
 import { subscribeAuthenticatedRealtimeChannel, unsubscribeAuthenticatedRealtimeChannel, type ManagedRealtimeChannel } from '../../../../apps/desktop/src/lib/account/realtimeChannel'
 
@@ -61,7 +62,7 @@ let stops: Array<() => void> = []
 
 beforeEach(async () => {
   vi.useFakeTimers()
-  _resetConnectionOwnerForTesting()
+  resetConnectionOwner()
   installConnectionSignals()
   Object.assign(wire, { expired: false, reachable: true })
   backs = 0

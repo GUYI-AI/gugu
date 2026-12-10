@@ -316,7 +316,7 @@ describe('identity publication ordering', () => {
     try {
       const resolve = deferredIdentity()
       const { readDisplayIdentities } = await import('../../../../apps/desktop/src/lib/identityReadAdapter')
-      const initialGet = readDisplayIdentities([PEER], 'identity-lifecycle').then(rows => f.repository.putIdentities(rows))
+      const initialGet = readDisplayIdentities([PEER]).then(rows => f.repository.putIdentities(rows))
       expect(f.label()).toBe('Codex 1')
       resolve([f.latest])
       await initialGet

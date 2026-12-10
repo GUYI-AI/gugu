@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { resetConnectionOwner } from '../../../support/connectionOwner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // @@@connection-signals: the raw signals (OS online/offline, socket open/close, heartbeat, foreground) reach the owner
@@ -39,7 +40,7 @@ vi.mock('../../../../apps/desktop/src/lib/account/realtimeSessionManager', () =>
   onRealtimeAuthPushed: () => () => undefined,
 }))
 
-import { _resetConnectionOwnerForTesting, channelState, linkUp, noteChannel, noteReturn, onChannel, onLink } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
+import { channelState, linkUp, noteChannel, noteReturn, onChannel, onLink } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { installConnectionSignals } from '../../../../apps/desktop/src/lib/connection/connectionSignals'
 
 const fire = (kind: 'open' | 'close') => realtime.stateChangeCallbacks[kind].forEach(([, callback]) => callback())
@@ -50,7 +51,7 @@ const setOnline = (online: boolean) => {
 
 describe('connection signals', () => {
   beforeEach(() => {
-    _resetConnectionOwnerForTesting()
+    resetConnectionOwner()
     installConnectionSignals()
     realtime.connected = true; realtime.connecting = false; realtime.channels = 1
     realtime.sendHeartbeat.mockClear(); restart.restartRealtimeSocket.mockClear(); restart.expired = false

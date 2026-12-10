@@ -238,7 +238,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const chatProjection = useChatProjectionBinding({
     ledger: projectionRef.current, repositoryRef: imRepositoryRef, getRepository: getImRepository,
     chatsRef, activeChatIdRef, requestSeqRef: listRequestSeqRef, list, setChatsLoad, onActiveRevoked, canAcknowledge: canAcknowledgeOpenChat, visibleSeqOf: visibleSeqOfChat,
-    notifications: { chatMessages: devicePreferences.chatMessages, sound: devicePreferences.chatSound },
   })
 
   const loadChats = useChatListRefresh(userId, chatProjection, chatsRef, listRequestSeqRef, setChatsLoad, catchupPriority)

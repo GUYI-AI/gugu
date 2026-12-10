@@ -2,12 +2,13 @@
 // @@@profile-read-on-show — nobody tells me when somebody else's agent becomes public or moves to another machine, or when
 // a stranger who asked to add me changes name. Each surface that shows them reads them as it opens, in one read: the store
 // holds what was read before, the server answers what is so now, and the surface shows the server's.
+import { resetConnectionOwner } from '../../../support/connectionOwner'
 import { act, useSyncExternalStore, type ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const server = vi.hoisted(() => ({ people: new Map<string, { id: string }>(), reads: [] as Array<{ ids: string[]; reader: string }>, slow: null as Promise<void> | null }))
-const read = vi.hoisted(() => async (ids: readonly string[], reader: string) => {
-  server.reads.push({ ids: [...ids], reader })
+const server = vi.hoisted(() => ({ people: new Map<string, { id: string }>(), reads: [] as string[][], slow: null as Promise<void> | null }))
+const read = vi.hoisted(() => async (ids: readonly string[]) => {
+  server.reads.push([...ids].sort())
   const answer = ids.flatMap((id) => server.people.get(id) ?? [])
   await server.slow
   return answer
@@ -35,7 +36,7 @@ import { ChatStoreProvider, useChatStore } from '@/store/chatContext'
 import { ContactsProvider } from '@/store/contacts'
 import { completeWindowIdentities, subscribeIdentities } from '@/lib/messages/chatMessageWindowPublication'
 import { readPeopleInto } from '@/lib/account/readPeopleInto'
-import { _resetConnectionOwnerForTesting, noteForeground, noteReturn, noteSocket } from '@/lib/connection/connectionOwner'
+import { noteForeground, noteReturn, noteSocket } from '@/lib/connection/connectionOwner'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { MemberProfilePopover } from '@/components/MemberProfilePopover'
 import { MemberListPanel } from '@/components/chat/MemberListPanel'
@@ -55,7 +56,7 @@ beforeEach(async () => {
   withdraw = provideImRepositoryOpener('me', { open: async () => repository, now: () => repository })
   harness = createReactHarness()
 })
-afterEach(() => { harness.cleanup(); withdraw(); repository.close(); _resetConnectionOwnerForTesting() })
+afterEach(() => { harness.cleanup(); withdraw(); repository.close(); resetConnectionOwner() })
 
 /** The chat store as the product feeds it: the two cells are the repository's, and a write to it is drawn. */
 function Store({ children }: { children: ReactNode }) {
@@ -72,7 +73,8 @@ const draw = (node: ReactNode, people: readonly string[] = []) => renderWithAppP
   chats: people.length ? [chat({ id: 'g', kind: 'group', name: 'Group' })] : [], rosterIds: people.length ? { g: ['me', ...people] } : {},
   getImRepository: async () => repository, refreshChats: vi.fn(async () => undefined) as never } })
 const agent = (id: string, profile: Partial<DisplayIdentity> = {}) => displayIdentity(id, { type: 'agent', display_name: id, owner_user_id: 'someone', ...profile })
-const readsOf = (reader: string) => server.reads.filter((one) => one.reader === reader).map((one) => [...one.ids].sort())
+/** What the surfaces asked, each read's ids. The start's own read of who asked to add me (`stranger`) is not theirs. */
+const shownReads = () => server.reads.filter((ids) => !ids.includes('stranger'))
 const text = () => document.body.textContent ?? ''
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
 
@@ -84,18 +86,18 @@ it('the phone\'s partners page: other people\'s agents are read in one read each
   const shared = () => [...document.querySelectorAll<HTMLElement>('[data-testid="phone-partners-group-agent"]')].filter((row) => row.textContent?.includes('已分享')).map((row) => row.dataset.contactId).sort()
   await draw(page(false), ['held', 'unread'])
   await settle()
-  expect(readsOf('partners')).toEqual([])
+  expect(shownReads()).toEqual([])
   expect(shared()).toEqual([])
   await draw(page(true), ['held', 'unread'])
   await waitForCondition(() => shared().length === 2, 'both are drawn as shared')
   await settle()
-  expect(readsOf('partners')).toEqual([['held', 'unread']])
+  expect(shownReads()).toEqual([['held', 'unread']])
   // Away and back is another opening: what changed meanwhile is read.
   await draw(page(false), ['held', 'unread'])
   server.people.set('held', agent('held', { agent_public: false }))
   await draw(page(true), ['held', 'unread'])
   await waitForCondition(() => shared().length === 1, 'the one made private is no longer drawn as shared')
-  expect(readsOf('partners')).toEqual([['held', 'unread'], ['held', 'unread']])
+  expect(shownReads()).toEqual([['held', 'unread'], ['held', 'unread']])
 })
 
 it('the profile card: the person is read when it opens, though a profile of theirs is held', async () => {
@@ -104,7 +106,7 @@ it('the profile card: the person is read when it opens, though a profile of thei
   await draw(<MemberProfilePopover profile={{ member: { id: 'peer', displayName: 'peer', avatar: null, email: null, type: 'human', role: 'member' } as never }} onClose={() => {}} />)
   await waitForCondition(() => text().includes('new bio'), 'the card shows the bio as it is now')
   expect(text()).not.toContain('old bio')
-  expect(readsOf('profile-card')).toEqual([['peer']])
+  expect(shownReads()).toEqual([['peer']])
 })
 
 const card = (id: string, bio: string | null = null) => <MemberProfilePopover profile={{ member: { id, displayName: id, avatar: null, email: null, type: 'human', role: 'member', bio } as never }} onClose={() => {}} />
@@ -126,7 +128,7 @@ it('the profile card: a profile saved here while its read is under way is not ta
   let answer!: () => void
   server.slow = new Promise((resolve) => { answer = resolve })
   await draw(card('peer'))
-  await waitForCondition(() => server.reads.some((one) => one.reader === 'profile-card'), 'the card asked')
+  await waitForCondition(() => shownReads().length > 0, 'the card asked')
   await act(() => repository.putIdentities([displayIdentity('peer', { bio: 'saved meanwhile', display_name: 'Name saved' })]))
   await act(async () => answer())
   await settle()
@@ -144,7 +146,7 @@ it('the profile card left open: coming back to somebody shown before reads them 
   server.people.set('a', displayIdentity('a', { bio: 'changed bio of a' }))
   await draw(card('a'))
   await waitForCondition(() => text().includes('changed bio of a'), 'the first person is shown as they are now')
-  expect(readsOf('profile-card')).toEqual([['a'], ['b'], ['a']])
+  expect(shownReads()).toEqual([['a'], ['b'], ['a']])
 })
 
 it('a read of several on show: only the person saved meanwhile keeps what was saved, the others get the answer', async () => {
@@ -154,7 +156,7 @@ it('a read of several on show: only the person saved meanwhile keeps what was sa
   let answer!: () => void
   server.slow = new Promise((resolve) => { answer = resolve })
   await draw(<PhonePartnersPage user={{ id: 'me', email: '', nickname: 'Me' } as never} active onOpenMe={() => {}} onPushedChange={() => {}} />, ['saved', 'other', 'renamed'])
-  await waitForCondition(() => readsOf('partners').length === 1, 'the page asked')
+  await waitForCondition(() => shownReads().length === 1, 'the page asked')
   // One whole profile saved; one only renamed, as a list read brings it: the profile the page asked for is still wanted.
   await act(() => repository.putIdentities([agent('saved', { agent_public: true, bio: 'saved' }), identityFromRow(agent('renamed', { display_name: 'New name' }))]))
   await act(async () => answer())
@@ -170,7 +172,7 @@ it('a save still waiting to be written when the read answers is kept: the read c
   server.people.set('peer', displayIdentity('peer', { bio: 'answered' }))
   let answer!: () => void, finishEarlierWrite!: () => void
   server.slow = new Promise((resolve) => { answer = resolve })
-  const read = readPeopleInto(repository, ['peer'], 'order')
+  const read = readPeopleInto(repository, ['peer'])
   const earlierWrite = repository.transaction(() => new Promise<void>((resolve) => { finishEarlierWrite = resolve }))
   const save = repository.putIdentities([displayIdentity('peer', { bio: 'saved' })])
   answer()
@@ -188,7 +190,7 @@ it('known behaviour: of two reads of one person under way at once, an older answ
     server.people.set('peer', displayIdentity('peer', { bio: now }))
     let answer!: () => void
     server.slow = new Promise((resolve) => { answer = resolve })
-    const stored = readPeopleInto(repository, ['peer'], 'order')
+    const stored = readPeopleInto(repository, ['peer'])
     return async () => { answer(); await stored }
   }
   await repository.putIdentities([displayIdentity('peer', { bio: 'oldest' })])
@@ -208,7 +210,7 @@ it('old messages of an archived agent of mine: its machine is read with the wind
   await completeWindowIdentities(repository, 'g', said, null)
   expect(['old-1', 'old-2'].map((id) => imSelectors.profilesById(repository.snapshot())[id]?.device_id)).toEqual(['my-phone', 'my-phone'])
   await completeWindowIdentities(repository, 'g', said, null)
-  expect(readsOf('message-window')).toEqual([['old-1', 'old-2']])
+  expect(shownReads()).toEqual([['old-1', 'old-2']])
 })
 
 it('the session pages\' directory: someone held by name only is read when their profile is asked for', async () => {
@@ -221,7 +223,7 @@ it('the session pages\' directory: someone held by name only is read when their 
   await waitForCondition(() => bridge().getProfiles()?.named?.session_archived_at === '2026-12-01T00:00:00Z', 'the profile reached the directory')
   bridge().ensure(['named'])
   await settle()
-  expect(readsOf('message-window')).toEqual([['named']])
+  expect(shownReads()).toEqual([['named']])
   stop()
 })
 
@@ -236,7 +238,7 @@ it('the member panel: other people\'s agents are read in one read, and one that 
   await draw(<MemberListPanel chatId="g" chatKind="group" snapshot={snapshot} head={(title, actions) => <>{title}{actions}</>} settingsState={{ settings: null, error: null, reload: () => {} } as never} error={null} onReload={async () => {}} />, ['moved', 'unread', 'mine'])
   await waitForCondition(() => text().includes('咕咕云'), 'the agent that moved is said to be in the cloud')
   await settle()
-  expect(readsOf('member-panel')).toEqual([['moved', 'unread']])
+  expect(shownReads()).toEqual([['moved', 'unread']])
 })
 
 it('「new requests」: the requests and the people in them are read once as it opens', async () => {
@@ -271,7 +273,7 @@ it('「add a friend」: whoever has not answered my request is read once as the 
     await waitForCondition(() => text().includes('New name'), 'the request is shown under the name the person has now')
     await settle()
     expect(text()).not.toContain('Old name')
-    expect(readsOf('sent-requests')).toEqual([['asked']])
+    expect(shownReads()).toEqual([['asked']])
   } finally { service.getSentRequests.mockResolvedValue([]) }
 })
 
@@ -282,7 +284,7 @@ const openPartners = async (ids: readonly string[]) => {
   for (const id of ids) server.people.set(id, agent(id, { agent_public: false }))
   await linkUp()
   await draw(<PhonePartnersPage user={{ id: 'me', email: '', nickname: 'Me' } as never} active onOpenMe={() => {}} onPushedChange={() => {}} />, ids)
-  await waitForCondition(() => readsOf('partners').length === 1, 'the page asked as it opened')
+  await waitForCondition(() => shownReads().length === 1, 'the page asked as it opened')
   await settle()
 }
 
@@ -292,11 +294,11 @@ it('the phone\'s partners page left open: an agent made public while the link wa
   await linkLost()
   server.people.set('theirs', agent('theirs', { agent_public: true }))
   await settle()
-  expect(readsOf('partners')).toEqual([['theirs']])
+  expect(shownReads()).toEqual([['theirs']])
   await linkUp()
   await waitForCondition(() => text().includes('已分享'), 'it is drawn as shared')
   await settle()
-  expect(readsOf('partners')).toEqual([['theirs'], ['theirs']])
+  expect(shownReads()).toEqual([['theirs'], ['theirs']])
 })
 
 it('the profile card left open: what changed while the link was lost is shown once it is up', async () => {
@@ -308,14 +310,14 @@ it('the profile card left open: what changed while the link was lost is shown on
   server.people.set('peer', displayIdentity('peer', { bio: 'new bio' }))
   await linkUp()
   await waitForCondition(() => text().includes('new bio'), 'the card shows the bio as it is now')
-  expect(readsOf('profile-card')).toEqual([['peer'], ['peer']])
+  expect(shownReads()).toEqual([['peer'], ['peer']])
 })
 
 it('returning to the app reads nothing again while the link stands', async () => {
   await openPartners(['theirs'])
   await act(async () => { noteReturn(); noteForeground('resume'); noteForeground('focus') })
   await settle()
-  expect(readsOf('partners')).toEqual([['theirs']])
+  expect(shownReads()).toEqual([['theirs']])
 })
 
 it('closed, the link coming up reads nobody', async () => {
@@ -324,5 +326,5 @@ it('closed, the link coming up reads nobody', async () => {
   await linkLost()
   await linkUp()
   await settle()
-  expect(readsOf('partners')).toEqual([['theirs']])
+  expect(shownReads()).toEqual([['theirs']])
 })

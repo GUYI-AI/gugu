@@ -1,17 +1,18 @@
 // @vitest-environment node
+import { noteJoining, resetConnectionOwner } from '../../../support/connectionOwner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // @@@connection-owner: the owner is state alone. It loads with no window, no platform and no supabase client behind it
 // (this file runs in node and mocks nothing), and so does the read clock built on it.
 import {
-  _resetConnectionOwnerForTesting, bindProbe, channelState, currentLink, forgetChannel, linkUp, noteChannel, noteForeground, noteReturn,
-  noteJoining, noteOs, noteRequest, noteSocket, onBack, onChannel, onLink, onWave,
+  bindProbe, channelState, currentLink, forgetChannel, linkUp, noteChannel, noteForeground, noteReturn,
+  noteOs, noteRequest, noteSocket, onBack, onChannel, onLink, onWave,
 } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { createReadClock } from '../../../../apps/desktop/src/lib/connection/readClock'
 
 describe('connection owner', () => {
   const probe = vi.fn()
-  beforeEach(() => { _resetConnectionOwnerForTesting(); probe.mockClear(); bindProbe(probe) })
+  beforeEach(() => { resetConnectionOwner(); probe.mockClear(); bindProbe(probe) })
 
   it('loads without a window, and so does the read clock', () => {
     expect(typeof globalThis.window).toBe('undefined')

@@ -3,7 +3,6 @@ import { chatSendTimings } from '../chatSendTiming'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
 import { observeLoginOtpFetch } from '../loginOtpTransport'
-import { noteRead } from '../readLedger'
 import { noteRequest } from '../connection/connectionOwner'
 import { getRendererSession } from '../sessionPublication'
 
@@ -153,7 +152,6 @@ async function waitForRecovery(recovery: Promise<string | null>, signals: AbortS
 export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch,
   dispatch: 'normal' | 'once' = 'normal'): Promise<Response> {
   const path = requestPath(input)
-  noteRead(requestUrl(input), init?.method ?? 'GET', init?.signal)
   if (path.startsWith('/auth/v1/')) {
     const timeout = AbortSignal.timeout(AUTH_NETWORK_TIMEOUT_MS)
     return observeLoginOtpFetch(input, init, () =>

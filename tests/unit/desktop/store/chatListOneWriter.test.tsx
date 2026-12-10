@@ -55,13 +55,13 @@ describe('a change of mine against a read already in flight', () => {
     let binding: ReturnType<typeof useChatProjectionBinding> | undefined
     const deps: Parameters<typeof useChatProjectionBinding>[0] = {
       ledger: createChatListProjectionLedger(), repositoryRef, getRepository: async () => repo, chatsRef: list.ref,
-      activeChatIdRef: { current: null }, requestSeqRef: { current: 0 }, notifications: { chatMessages: false, sound: false },
+      activeChatIdRef: { current: null }, requestSeqRef: { current: 0 },
       canAcknowledge: () => true, visibleSeqOf: () => 0, list: list.writer, setChatsLoad: vi.fn(), onActiveRevoked: vi.fn(),
     }
     function Shell() { binding = useChatProjectionBinding(deps); return null }
     await harness.render(<Shell />)
     // The read in flight answers now with the row as the server had it before my change.
-    const inFlight = (row: ChatItem | null = server) => binding!.publish(row ? [row] : [], [], { requestSeq: ++deps.requestSeqRef.current, notify: false, preserveMissingActive: false })
+    const inFlight = (row: ChatItem | null = server) => binding!.publish(row ? [row] : [], [], { requestSeq: ++deps.requestSeqRef.current, preserveMissingActive: false })
     const row = () => list.ref.current.find(item => item.id === server.id)
     return { list, shown, inFlight, row }
   }

@@ -22,7 +22,7 @@ const { openImRepositoryMock, revisionListeners, revisionCoordinatorMock, coordi
   openImRepositoryMock: vi.fn(),
   revisionListeners: new Map<string, Set<(operations: readonly unknown[]) => void | Promise<void>>>(),
   revisionCoordinatorMock: {
-    start: vi.fn(), stop: vi.fn(), wake: vi.fn(), resume: vi.fn(), retryPending: vi.fn(), whenIdle: vi.fn().mockResolvedValue(undefined),
+    start: vi.fn(), stop: vi.fn(), wake: vi.fn(), resume: vi.fn(), whenIdle: vi.fn().mockResolvedValue(undefined),
     subscribe: vi.fn((events: string | readonly string[], listener: (operations: readonly unknown[]) => void | Promise<void>) => {
       const claimed = typeof events === 'string' ? [events] : [...events]
       for (const event of claimed) {
@@ -128,7 +128,7 @@ vi.mock('../../../../apps/desktop/src/lib/accountRevisionCoordinator', async (im
   createAccountRevisionCoordinator: (...args: unknown[]) => { coordinatorFactory(...args); return revisionCoordinatorMock },
 }))
 // 消息窗落盘会顺带补发送者身份;这里不连网。
-const readPeople = vi.hoisted(() => vi.fn(async (_ids: readonly string[], _reader: string): Promise<unknown[]> => []))
+const readPeople = vi.hoisted(() => vi.fn(async (_ids: readonly string[]): Promise<unknown[]> => []))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: readPeople }))
 vi.mock('../../../../apps/desktop/src/lib/supabaseAccountRevisionSource', () => ({
   createSupabaseAccountRevisionSource: () => ({}),
@@ -685,7 +685,7 @@ describe('打开会话的第一帧', () => {
     const tail = Array.from({ length: 30 }, (_, index) => said(index + 31, 'left'))
     vi.mocked(chatService.getMessages).mockImplementation(async (_id, _user, _source, _limit, before) => before ? [said(29, 'left'), said(30, 'left-before')] : tail)
     vi.mocked(chatService.getThreadMessages).mockResolvedValue([said(61, 'left'), said(62, 'left-in-thread')])
-    const asked = () => readPeople.mock.calls.filter(([, reader]) => reader === 'message-window').map(([ids]) => [...ids].sort())
+    const asked = () => readPeople.mock.calls.map(([ids]) => [...ids].sort())
     const shown = () => repository.snapshot().identity.find((row) => row.id === 'left')?.value.display_name
     const pane = (harness: Awaited<ReturnType<typeof mount>>, open: boolean) => renderWithAppProviders(harness,
       createElement(ChatProvider, null, createElement(Probe), createElement(Selector), open ? createElement(ScopedProbe, { chatId: 'chatA' }) : null), { auth: { id: 'user1' } })

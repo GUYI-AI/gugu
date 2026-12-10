@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { resetConnectionOwner } from '../../../support/connectionOwner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const db = vi.hoisted(() => ({
@@ -11,7 +12,7 @@ vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({ subscribePr
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }))
 
 import { bindBackendProbe, noteBackendAnswer, subscribeBackendRecovered } from '../../../../packages/core/src/cloud/backendReachability'
-import { _resetConnectionOwnerForTesting, noteRequest, noteSocket } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
+import { noteRequest, noteSocket } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { chatSeq, writeRead } from '../../../../apps/desktop/src/lib/readWriter'
 import { readOutboxKind } from '../../../../apps/desktop/src/lib/outbox/kinds/read'
 import { createOutbox, type Outbox } from '../../../../apps/desktop/src/lib/outbox/core'
@@ -23,7 +24,7 @@ let box: Outbox
 let account: ReturnType<typeof fakeAccount>
 beforeEach(() => {
   account = fakeAccount('me')
-  _resetConnectionOwnerForTesting()
+  resetConnectionOwner()
   box = createOutbox({ storage: memoryStorage(), account })
   box.register(readOutboxKind)
   ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box

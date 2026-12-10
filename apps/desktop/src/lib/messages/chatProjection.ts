@@ -12,7 +12,6 @@
 // 渲染层会话列表的云端取数只有这一条路(I7):恢复布局点名的会话也是按 id 走 `applyChannel` 的 reread
 // (@@@restored-layout)。从前冷启另走 `chatListLoader` 的 8 波串行链,那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
 
-import { readerSignal } from '../readLedger'
 import { readCallPreview } from '../listCallPreview'
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import type { ChatItem, ChatMessagePosition, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
@@ -486,7 +485,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     profile: async (ids, signal, _onExtraRead, alongside) => {
       // The by-id read (agent_changed, my own identity): the full row, so it answers both cells (@@@profile-read).
       const before = new Map(ids.map(id => [id, { identity: held?.identity(id), profile: held?.profiles()[id] }]))
-      const found = new Map((await readDisplayIdentities([...ids], 'list', signal)).map(row => [row.id, row]))
+      const found = new Map((await readDisplayIdentities([...ids], signal)).map(row => [row.id, row]))
       const profiles = new Map<string, unknown>()
       for (const id of ids) {
         const row = found.get(id)
@@ -1241,7 +1240,7 @@ function peopleOf(raw: unknown[], named: Iterable<string>, read: string): Identi
 /** chat.my_list: the given conversations' rows (or, with no ids, my whole list). */
 async function readMyList(ids: readonly string[] | null, signal: AbortSignal): Promise<MyListAnswer> {
   const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('my_list', ids ? { p_chat_ids: [...ids] } : {})
-    .abortSignal(readerSignal('list', signal))
+    .abortSignal(signal)
   if (error) throw new Error(error.message)
   // @@@no-body-is-not-gone — a conversation the answer does not list becomes a tombstone, so only a whole answer may say
   // "not listed": anything else (a 200 with no body) is a failed read, not an empty list.
@@ -1254,7 +1253,7 @@ async function readMyList(ids: readonly string[] | null, signal: AbortSignal): P
 /** chat.list_rosters: the asked rooms' rosters (or, with no ids, every group of my list); a room absent is not mine. */
 async function readRosters(ids: readonly string[] | null, signal: AbortSignal): Promise<{ rooms: Map<string, RosterValue>; people: Identity[] }> {
   const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_rosters', ids ? { p_chat_ids: [...ids] } : {})
-    .abortSignal(readerSignal('list', signal))
+    .abortSignal(signal)
   if (error) throw new Error(error.message)
   const answer = data as { rooms?: unknown; people?: unknown; complete?: unknown } | null
   // An absent room is not mine (@@@no-body-is-not-gone): only a whole answer may say so.

@@ -74,36 +74,12 @@ export function readRevisionResourceKey(
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new Error(`${event} revision payload is malformed`)
   }
-  const key = payload as { chat_id?: unknown; entity_id?: unknown; user_id?: unknown }
+  const key = payload as { chat_id?: unknown; entity_id?: unknown }
   if (typeof key.chat_id !== 'string' || !key.chat_id) {
     throw new Error(`${event} revision payload requires chat_id`)
   }
   if (key.entity_id !== undefined && (typeof key.entity_id !== 'string' || !key.entity_id)) {
     throw new Error(`${event} revision payload has malformed entity_id`)
   }
-  // @@@membership-resource-key - Row-trigger revisions name the member with user_id; broadcasts use entity_id.
-  if (event === 'chat_members_changed' && key.user_id !== undefined) {
-    if (typeof key.user_id !== 'string' || !key.user_id) {
-      throw new Error(`${event} revision payload has malformed user_id`)
-    }
-    if (key.entity_id !== undefined && key.entity_id !== key.user_id) {
-      throw new Error(`${event} revision payload has conflicting member ids`)
-    }
-    return { chatId: key.chat_id, entityId: key.user_id }
-  }
   return { chatId: key.chat_id, entityId: key.entity_id ?? null }
-}
-
-// chat_members_changed distinguishes roster mutations from the row owner's private state.
-// Revisions written before kind was introduced retain roster semantics.
-// sync_since 给每条 payload 并上 tombstone(= TG_OP 'DELETE'),这是分辨「退出」与「加入/行更新」的唯一依据。
-// memberId 为 null = 不知道是谁变了(调用方按整读处理)。
-export function readMemberRosterRevision(
-  payload: unknown,
-): { chatId: string; memberId: string | null; left: boolean; own: boolean } {
-  const key = readRevisionResourceKey(payload, 'chat_members_changed')
-  const { tombstone, kind } = payload as { tombstone?: unknown; kind?: unknown }
-  if (kind !== undefined && kind !== 'roster' && kind !== 'own') throw new Error('chat_members_changed revision has unknown kind')
-  if (typeof tombstone !== 'boolean') throw new Error('chat_members_changed revision requires boolean tombstone')
-  return { chatId: key.chatId, memberId: key.entityId, left: tombstone, own: kind === 'own' }
 }

@@ -295,7 +295,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       // cannot turn a confirmed archive into a failure.
       await contactsService.removeOwnedAgent(agentId, options)
       try {
-        await (await getImRepository()).putIdentities(await readRequiredDisplayIdentities([agentId], 'contacts'))
+        await (await getImRepository()).putIdentities(await readRequiredDisplayIdentities([agentId]))
         window.dispatchEvent(new CustomEvent(UI_EVENTS.identityInvalidated, { detail: { id: agentId } }))
         await Promise.all([
           refreshStrictly(contactRelations),

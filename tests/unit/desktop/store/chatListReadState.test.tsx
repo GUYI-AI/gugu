@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // "The list was read" follows the whole list being held and published, whoever read it. The session page gets its
 // conversations only while that holds (ChatSummariesHost), so a state left behind by one failed read draws a blank page.
+import { resetConnectionOwner } from '../../../support/connectionOwner'
 import { act, useRef, useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AccountImRepository } from '@/lib/imRepository'
@@ -35,12 +36,12 @@ const { openImRepository } = await import('@/lib/imRepository')
 const { createChatListProjectionLedger, useChatProjectionBinding } = await import('@/store/chatListProjection')
 const { useChatListRefresh } = await import('@/store/chatListRefresh')
 const { createChatList } = await import('@/store/chatListState')
-const { _resetConnectionOwnerForTesting, noteRequest, noteReturn } = await import('@/lib/connection/connectionOwner')
+const { noteRequest, noteReturn } = await import('@/lib/connection/connectionOwner')
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  _resetConnectionOwnerForTesting()
+  resetConnectionOwner()
   noteRequest('answered')
   harness = createReactHarness()
   server.down = false

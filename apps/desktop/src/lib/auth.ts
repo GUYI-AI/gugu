@@ -71,7 +71,7 @@ async function updateIdentityUserProfile(userId: string, patch: IdentityUserProf
 }
 
 export async function hydrateIdentityAuthUser(user: User, signal: AbortSignal): Promise<AuthUser | null> {
-  const [identityUser] = await readDisplayIdentities([user.id], 'own-profile', signal)
+  const [identityUser] = await readDisplayIdentities([user.id], signal)
   if (!identityUser) return null
   return {
     id: user.id,
