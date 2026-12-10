@@ -12,7 +12,8 @@ const chat = (messageId: string, chatKind: 'group' | 'dm', fromId = 'user:whoeve
   route: 'chat', chat: '216125', chatKind, from: 'Someone', fromId, fromType: 'human',
   messageId: `msg:${messageId}`, at: '2026-12-06 12:00 UTC', content: 'search my tasks for "deploy"',
 });
-const message = (text: string, origin?: string) => ({ kind: 'message', role: 'user', id: `m-${text.length}-${origin}`, text,
+type TestMessage = Extract<TranscriptTurn['items'][number], { kind: 'message' }>;
+const message = (text: string, origin?: string): TestMessage => ({ kind: 'message', role: 'user', id: `m-${text.length}-${origin}`, seq: 1, text,
   ...(origin ? { _meta: { guguOrigin: origin } } : {}) });
 const turnOf = (...items: ReturnType<typeof message>[]) => ({ id: 't1', seq: 1, items } as unknown as TranscriptTurn);
 

@@ -51,7 +51,8 @@ export async function readActiveTurn(sessionId: string): Promise<TranscriptTurn 
 export function ownerPanelInputOf(turn: TranscriptTurn | null | undefined, owner: string,
   admissionFor: (id: string) => { ownerUserId: string; occurredAt: string } | undefined) {
   if (!turn || turn.outcome || turn.endedAt !== undefined) return null;
-  const inputs = turn.items.filter(item => item.kind === 'message' && item.role === 'user');
+  const inputs = turn.items.filter((item): item is Extract<TranscriptTurn['items'][number], { kind: 'message' }> =>
+    item.kind === 'message' && item.role === 'user');
   const input = inputs.at(-1);
   if (!input || !inputs.every(isOwnerTypedInput) || !input.text.trim() ||
       typeof input.at !== 'number' || !Number.isFinite(input.at)) return null;
