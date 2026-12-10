@@ -65,6 +65,7 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
   const stop = () => own().cap_credits !== null && creditUnits(own().cap_credits!) <= creditUnits(own().used_credits) ? 'team_member_monthly_cap_reached' as const : null
   return {
     departments: async () => ({ ...org(), nodes: units, memberCount: filterActive({}).length }),
+    organizationGroups: async (_query, page, pageSize) => ({ ...org(), rows: [], page, page_size: pageSize, total_count: 0, has_next: false }),
     roster: async ({ tab, filter, page, pageSize }) => {
       if (role === 'member' && tab !== 'active') throw new TeamApiError('not_authorized')
       const allActive = filterActive({}), pending = people.filter(person => person.state === 'invited' || person.state === 'provisioning')

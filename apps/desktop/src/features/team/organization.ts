@@ -20,6 +20,7 @@ type Envelope = { team_id: string; organization_revision: number }
 type Pagination = { page: number; page_size: number; total_count: number; has_next: boolean }
 export type RosterPage = Envelope & Pagination & { tab: RosterTab; tab_counts: { active: number; pending?: number; disabled?: number }; rows: RosterSeat[] }
 export type DepartmentTree = Envelope & { nodes: Department[]; memberCount: number }
+type OrganizationGroupsPage = Envelope & Pagination & { rows: { id: string; name: string; agent_count: number }[] }
 export type BirthGroupScope = { kind: 'group'; id: string } | { kind: 'private' }
 type VisibleBirthGroup = { id: string; name: string; counts: AgentCounts }
 type PrivateBirthGroup = { counts: AgentCounts }
@@ -125,6 +126,16 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
         }
       }
       return { ...envelope(row), nodes, memberCount: count(read.object(row.totals, 'totals').member_count, 'member_count') }
+    },
+    async organizationGroups(query: string, page: number, size: number, signal?: AbortSignal): Promise<OrganizationGroupsPage> {
+      const row = read.object(await rpc('team_org_groups_page', { p_query: query, p_page: page, p_page_size: size }, signal), 'organization groups')
+      const rows = read.list(row.rows, 'rows').map(item => {
+        const group = read.object(item, 'organization group'), agent_count = count(group.agent_count, 'group.agent_count')
+        if ('kind' in group || agent_count < 1) throw new TeamResponseError('organization group')
+        return { id: read.text(group.id, 'group.id'), name: read.text(group.name, 'group.name'), agent_count }
+      })
+      if (new Set(rows.map(group => group.id)).size !== rows.length) throw new TeamResponseError('organization groups')
+      return { ...envelope(row), ...pagination(row, page, size, rows), rows }
     },
     async assignMembers(payload: Assignment, organizationRevision: number, requestId: string): Promise<AssignmentReceipt> {
       const row = read.object(await rpc('team_org_mutate', { p_request_id: requestId, p_expected_revision: organizationRevision,
