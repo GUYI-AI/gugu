@@ -2,7 +2,6 @@ import { z } from 'zod'
 import type { RuntimeAuth } from '@gugu/core'
 import { egress } from '@gugu/core/shared/egress'
 import { anySignal } from '@gugu/core/shared/anySignal'
-import { decodeIdentityAddress } from '@gugu/core/shared/typedId.mjs'
 import { createTeamApi, type TeamTransport } from '../../src/session/shared/team/api'
 import * as read from '../../src/session/shared/team/readers'
 import type { CurrentTeamContext } from '../../src/session/shared/team/types'
@@ -11,12 +10,12 @@ import type { CatalogTool } from './gugu-catalog-tools'
 
 const roles = z.enum(['superadmin', 'admin', 'member'])
 const rows = z.union([z.string(), z.number().int().positive()]).optional()
-const member = z.string().trim().min(1).max(48).optional()
+const member = z.string().trim().regex(/^gugu:[1-9][0-9]{0,8}$/, 'Use member as gugu:<number>.').optional()
 const membersInput = z.object({
   department: z.union([z.uuid(), z.literal('unassigned')]).optional(), role: roles.optional(),
   status: z.enum(['active', 'pending', 'disabled']).optional(), rows, name: z.string().trim().max(254).optional(), member,
 }).strict()
-const usageInput = z.object({ period: z.literal('current_month').optional(), by: z.literal('member').optional(), member, rows }).strict()
+const usageInput = z.object({ member, rows }).strict()
 const personalPlansNote = 'Personal Claude or Codex subscriptions do not spend team credits and are not included.'
 const disclosureSetting = z.enum(['self', 'admins', 'team'])
 const agentBucket = z.enum(['up_to_10', 'dozens', 'about100', 'hundreds', 'thousands'])
@@ -87,22 +86,18 @@ function teamRows(reply: Record<string, unknown>, team: CurrentTeamContext) {
   if (reply.team_id !== team.team_id) throw new Error('The current team changed during the read.')
   return read.list(reply.rows, 'team rows').map(value => read.object(value, 'team row'))
 }
-function typedMember(value: string) {
-  const address = decodeIdentityAddress(value, 'member')
-  if (address.kind === 'user') z.uuid().parse(address.id)
-  return address
-}
 function guguNumber(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? `gugu:${value}` : undefined
 }
 function memberPresentation(row: Record<string, unknown>) {
   const identity = row.identity_id
+  const number = guguNumber(row.gugu_number)
   const bucket = row.agent_count_bucket
   const count = bucket === undefined && row.agent_counts !== undefined ? read.object(row.agent_counts, 'agent counts') : null
   return {
     name: read.text(row.name, 'member name'), role: roles.parse(row.role),
     ...(typeof identity === 'string' ? { user: `user:${identity}` } : {}),
-    ...(guguNumber(row.gugu_number) ? { number: guguNumber(row.gugu_number) } : {}),
+    ...(number ? { number } : {}),
     department: typeof row.unit_id === 'string' ? row.unit_id : null,
     ...(bucket !== undefined ? { agent_count_bucket: agentBucket.parse(bucket) } : {}),
     ...(count ? { agent_counts: { agent_count: read.revision(count.agent_count, 'agent count'), working: read.revision(count.working, 'working'),
@@ -116,18 +111,18 @@ function memberFilters(args: MembersArgs) {
     p_query: args.name ?? '' }
 }
 
-async function exactMember(scope: TeamScope, address: ReturnType<typeof typedMember>, filters: ReturnType<typeof memberFilters>) {
-  const pageSize = 100
-  // Existing server contract searches number/name, not exact identity UUID. Walk only the authorized team roster and
-  // stop explicitly rather than mistaking a bounded scan or a substring match for a missing person.
-  for (let page = 1; page <= 20; page += 1) {
-    const reply = await scope.rpc('team_org_members_page', { ...filters, p_page: page, p_page_size: pageSize,
-      p_query: address.kind === 'gugu' ? String(address.number) : filters.p_query })
-    const row = teamRows(reply, scope.team).find(row => address.kind === 'user' ? row.identity_id === address.id : Number(row.gugu_number) === address.number)
-    if (row) return row
-    if (reply.has_next !== true) return null
-  }
-  throw new Error('Narrow this team member lookup by name or use its exact Gugu number.')
+function findMemberNumber<T extends { gugu_number?: unknown }>(rows: T[], address: string, hasNext: boolean) {
+  const row = rows.find(row => guguNumber(row.gugu_number) === address)
+  if (row) return row
+  if (hasNext) throw new Error('That Gugu number cannot be confirmed on the first page of your authorized team view.')
+  throw new Error('That Gugu number is not in your current team view.')
+}
+
+async function memberByNumber(scope: TeamScope, address: string, filters: ReturnType<typeof memberFilters>) {
+  // The roster's non-active tabs do not accept a search query (and a pending invite may have no Gugu number).
+  const reply = await scope.rpc('team_org_members_page', { ...filters, p_page: 1, p_page_size: 100,
+    p_query: filters.p_tab === 'active' ? address.slice(5) : undefined })
+  return findMemberNumber(teamRows(reply, scope.team), address, reply.has_next === true)
 }
 
 async function orgPage(scope: TeamScope, rpc: 'team_org_members_page' | 'team_agents_page', filters: object, win: ReturnType<typeof readWindow>) {
@@ -166,8 +161,7 @@ async function teamMembers(scope: TeamScope, args: MembersArgs) {
     if (!page.items) throw new Error('Invalid team member list.')
     return { ...page.window, items: page.items.map(memberPresentation) }
   }
-  const row = await exactMember(scope, typedMember(args.member), filters)
-  if (!row) throw new Error('That member is not in your current team view.')
+  const row = await memberByNumber(scope, args.member, filters)
   const selected = memberPresentation(row)
   if (filters.p_tab !== 'active') return { member: selected }
   const seat = read.text(row.id, 'member seat')
@@ -190,7 +184,7 @@ async function teamMembers(scope: TeamScope, args: MembersArgs) {
   return { member: selected, ...page.window, agents }
 }
 
-async function readBillingMembers({ billing, team }: TeamScope, win: ReturnType<typeof readWindow>, target: unknown, query?: string) {
+async function readBillingMembers({ billing, team }: TeamScope, win: ReturnType<typeof readWindow>) {
   const select: Awaited<ReturnType<typeof billing.directorySummary>>['members'] = []
   let cursor: string | undefined
   let offset = 0
@@ -198,39 +192,43 @@ async function readBillingMembers({ billing, team }: TeamScope, win: ReturnType<
   let balance: string | undefined
   let period: CurrentTeamContext['scope'] = team.scope
   do {
-    const page = await billing.directorySummary({ query, cursor, limit: 100 })
+    const page = await billing.directorySummary({ cursor, limit: 100 })
     if (page.team_id !== team.team_id) throw new Error('The current team changed during the read.')
     const start = Math.max(0, win.from - 1 - offset), stop = win.to - offset
-    select.push(...(target ? page.members.filter(row => row.identity_id === target) : page.members.slice(start, stop)))
+    select.push(...page.members.slice(start, stop))
     offset += page.members.length
     total = page.matching_count
     balance = page.team_balance_credits
     period = page.scope
     cursor = page.next_cursor ?? undefined
-  } while (cursor && (target ? !select.length && offset < 2_000 : offset < win.to))
-  if (target && !select.length) throw new Error('That member was not found in this authorized billing window; narrow by exact Gugu number.')
+  } while (cursor && offset < win.to)
   return { select, total, balance, period }
+}
+
+async function readBillingMember({ billing, team }: TeamScope, address: string) {
+  const page = await billing.directorySummary({ query: address.slice(5), limit: 100 })
+  if (page.team_id !== team.team_id) throw new Error('The current team changed during the read.')
+  const row = findMemberNumber(page.members, address, page.next_cursor !== null)
+  return { select: [row], total: 1, balance: page.team_balance_credits, period: page.scope }
 }
 
 async function teamUsage(scope: TeamScope, args: UsageArgs) {
   const win = readWindow(args.rows)
   const { billing, team } = scope
-  const address = args.member ? typedMember(args.member) : null
-  const row = address?.kind === 'gugu' ? await exactMember(scope, address, memberFilters({})) : null
-  const target = address?.kind === 'user' ? address.id : row?.identity_id
-  if (address && !target) throw new Error('That member is not in your current team view.')
+  const address = args.member
+  const target = address ? read.text((await memberByNumber(scope, address, memberFilters({}))).identity_id, 'member identity') : undefined
   if (team.role === 'member' && target && target !== team.member_identity_id) throw new Error('You can read only your own team usage as a member.')
   if (target === team.member_identity_id || team.role === 'member') {
     if (win.to > 100) throw new Error('Own usage details support the first 100 records.')
     const own = await billing.myUsage({ limit: win.to })
-    return { scope: 'self', member: `user:${team.member_identity_id}`, period: own.scope, used_credits: own.used_credits,
+    return { scope: 'self', member: `user:${team.member_identity_id}`, ...(address ? { number: address } : {}), period: own.scope, used_credits: own.used_credits,
       cap_credits: own.cap_credits, records: own.records.slice(win.from - 1, win.to), note: personalPlansNote }
   }
-  const query = address?.kind === 'gugu' ? String(address.number) : undefined
-  const { select, total, balance, period } = await readBillingMembers(scope, win, target, query)
-  const topups = target ? undefined : await billing.topupOrders({ limit: win.to - win.from + 1 })
-  return { team_balance_credits: balance, period, ...(!target ? describeWindow(win, total, select.length) : {}),
-    members: select.map(row => ({ member: `user:${row.identity_id}`, name: row.name, used_credits: row.used_credits, cap_credits: row.cap_credits })),
+  const { select, total, balance, period } = address ? await readBillingMember(scope, address) : await readBillingMembers(scope, win)
+  const topups = address ? undefined : await billing.topupOrders({ limit: win.to - win.from + 1 })
+  return { team_balance_credits: balance, period, ...(!address ? describeWindow(win, total, select.length) : {}),
+    members: select.map(row => ({ member: `user:${row.identity_id}`, number: guguNumber(row.gugu_number),
+      name: row.name, used_credits: row.used_credits, cap_credits: row.cap_credits })),
     ...(topups ? { topups: topups.orders.map(({ created_at, credits, status }) => ({ created_at, credits, status })), has_more_topups: topups.next_cursor !== null } : {}), note: personalPlansNote }
 }
 
@@ -262,8 +260,8 @@ function readTool<S extends z.ZodType>(name: string, description: string, schema
 
 const definitions = [
   readTool('team_info', 'Read your owner’s team name, role and personal disclosure settings.', z.object({}).strict(), teamInfo),
-  readTool('team_members', 'Read team members as your owner. Filter by department ID, role, membership status or name. One member (user:<uuid> or gugu:<number>) shows disclosed Agents, status and recent activity.', membersInput, teamMembers),
-  readTool('team_usage', 'Read current team credits. Members see their own usage. Admins also see member amounts, caps, team balance and latest top-ups. Use member as user:<uuid> or gugu:<number>.', usageInput, teamUsage),
+  readTool('team_members', 'Read team members as your owner. Filter by department ID, role, membership status or name. Use member as gugu:<number> to show disclosed Agents, status and recent activity.', membersInput, teamMembers),
+  readTool('team_usage', 'Read current-month team credits. Members see their own usage. Admins also see member amounts, caps, team balance and latest top-ups. Use member as gugu:<number>.', usageInput, teamUsage),
 ] as const
 
 export function isTeamReadTool(name: string): boolean {
