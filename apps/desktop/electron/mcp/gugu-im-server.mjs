@@ -2105,14 +2105,14 @@ async function ownerPinnedChatIds(deps) {
   return new Set((Array.isArray(rows) ? rows : []).map((row) => row.chat_id))
 }
 
-function cloudAgentStatus(result, timeZone) {
+function cloudAgentStatus(result) {
   const presence = result?.status === 'presence' ? result.presence : null
   if (!presence) return null
   return {
     status: presence.session_archived_at ? 'archived' : presence.agent_status ?? null,
     detail: presence.session_archived_at ? null : presence.agent_status_detail ?? null,
     status_from: 'cloud',
-    status_at: formatMcpTimestamp(presence.updated_at ?? null, timeZone),
+    status_at: presence.updated_at ?? null,
     // 那台机器在不在线只看设备行(#5912:租约清扫者翻它,在线 / 离线的唯一来源)。
     host_online: presence.device_status === 'online' ? true : presence.device_status === 'offline' ? false : null,
   }
@@ -2144,14 +2144,13 @@ async function agentStatusReadings(deps, agentUserIds) {
     }
   }
   const remote = agentUserIds.filter((id) => !readings.has(id))
-  const timeZone = getLocalTimeZone()
   // 服务端一次最多 200 个 id(超了响亮地拒);分批问,❌ 截断。
   for (let i = 0; i < remote.length; i += 200) {
     try {
       const batch = await deps.restRpc('get_agent_presence_batch', { p_agent_user_ids: remote.slice(i, i + 200) }, 'identity')
       const results = batch?.results ?? {}
       for (const id of remote.slice(i, i + 200)) {
-        const reading = cloudAgentStatus(results[id], timeZone)
+        const reading = cloudAgentStatus(results[id])
         if (reading) readings.set(id, reading)
       }
     } catch (err) {
@@ -2170,19 +2169,10 @@ async function readConversationMembers(args, deps) {
   // to_user_ids)。只回 user_id 的名单无法完成这一步,等于逼模型猜 id。display_name + 咕咕号从
   // identity 富化(与 history/@ 校验同一路数),空名单零额外查询。
   if (!rows.length) return { items: rows }
-  const ids = rows.map((row) => row.user_id)
-  const timeZone = getLocalTimeZone()
-  const [users, seats] = await Promise.all([
-    restGetInBatches(ids, (batch) => deps.restGet(
-      `users?id=in.(${batch.map(enc).join(',')})&select=id,display_name,type,gugu_number`, 'identity',
-    )),
-    // The actor-checked RPC above owns roster visibility. The owner-token read may only decorate those same seats
-    // through RLS; an agent-only chat can return no timestamp, but no owner-only seats ever enter the roster.
-    restGetInBatches(missingTimestampIds(rows, 'joined_at', 'user_id'), (batch) => deps.restGet(
-      `active_members?chat_id=eq.${enc(chatId)}&user_id=in.(${batch.map(enc).join(',')})&select=user_id,joined_at`,
-    )),
-  ])
-  const joinedAt = new Map(seats.map((seat) => [seat.user_id, seat.joined_at]))
+  const users = await restGetInBatches(rows.map((r) => r.user_id), (batch) => deps.restGet(
+    `users?id=in.(${batch.map(enc).join(',')})&select=id,display_name,type,gugu_number`,
+    'identity',
+  ))
   const byId = new Map(users.map((u) => [u.id, u]))
   const members = rows.map((r) => {
     const u = byId.get(r.user_id)
@@ -2192,7 +2182,6 @@ async function readConversationMembers(args, deps) {
       type: u?.type ?? null,
       gugu_number: u?.gugu_number ?? null,
       is_self: r.user_id === deps.context.agentId,
-      joined_at: formatMcpTimestamp(r.joined_at === undefined ? joinedAt.get(r.user_id) ?? null : r.joined_at, timeZone),
     }
   })
   const status = await agentStatusReadings(deps, members.filter((m) => m.type === 'agent').map((m) => m.user_id))
@@ -2203,47 +2192,9 @@ async function readConversationMembers(args, deps) {
   return status.unavailable ? { items, status_unavailable: status.unavailable } : { items }
 }
 
-function missingTimestampIds(rows, field, idKey) {
-  return rows.filter((row) => row[field] === undefined).map((row) => row[idKey])
-}
-
-// These lookup IDs must come from an existing actor-checked tool result, never a new caller argument.
-async function chatToolTimes(deps, selected, field, idKey = 'chat_id') {
-  const ids = [...new Set(missingTimestampIds(selected, field, idKey))]
-  const rows = await restGetInBatches(ids, (batch) => deps.restGet(
-    `chats?id=in.(${batch.map(enc).join(',')})&select=id,${field}`,
-  ))
-  return new Map(rows.map((row) => [row.id, row[field]]))
-}
-
-async function showConversationTimes(window, deps) {
-  const created = await chatToolTimes(deps, window.items.filter((row) => row.kind === 'group'), 'created_at', 'id')
+function showChatTimes(window) {
   const timeZone = getLocalTimeZone()
-  return { ...window, items: window.items.map((row) => withMcpTimestamps({
-    ...row,
-    ...(row.kind === 'group' ? { created_at: row.created_at ?? created.get(row.id) ?? null } : {}),
-  }, timeZone, 'created_at', 'last_message_at')) }
-}
-
-async function showTopicTimes(window, deps) {
-  const created = await chatToolTimes(deps, window.items, 'created_at')
-  const timeZone = getLocalTimeZone()
-  return { ...window, items: window.items.map((row) => withMcpTimestamps({
-    ...row, created_at: row.created_at ?? created.get(row.chat_id) ?? null,
-  }, timeZone, 'created_at', 'last_message_at')) }
-}
-
-async function showGroupTimes(window, deps) {
-  const [created, lastMessage] = await Promise.all([
-    chatToolTimes(deps, window.items, 'created_at'),
-    // The group directory also lists groups the agent has not joined. They are choices to join, not activity feeds.
-    chatToolTimes(deps, window.items.filter((row) => row.joined === true), 'last_message_at'),
-  ])
-  const timeZone = getLocalTimeZone()
-  return { ...window, items: window.items.map((row) => withMcpTimestamps({
-    ...row, created_at: row.created_at ?? created.get(row.chat_id) ?? null,
-    last_message_at: row.joined === true ? row.last_message_at ?? lastMessage.get(row.chat_id) ?? null : null,
-  }, timeZone, 'created_at', 'last_message_at')) }
+  return { ...window, items: window.items.map((row) => withMcpTimestamps(row, timeZone, 'last_message_at')) }
 }
 
 async function listConversationRows(deps) {
@@ -3725,14 +3676,14 @@ export const TOOL_DEFS = [
   },
   {
     name: 'message_members',
-    description: 'A chat\'s members and joined_at (the owner’s local time; null if unknown): resolve a name (e.g. "Codex 8") to an address for to_user_ids. Unfiltered, total is the headcount; rows:"1" counts.',
+    description: 'A chat\'s members: resolve a name (e.g. "Codex 8") to an address for to_user_ids. Unfiltered, total is the headcount; rows:"1" counts.',
     schema: z.object({ chat_id: chatIdSchema, ...memberFilterShape }),
     list: MEMBER_ROWS,
     handler: (args, deps) => handleConv({ ...args, action: 'members' }, deps),
   },
   {
     name: 'message_conversations',
-    description: 'Your conversations, most recent message first. Groups include created_at; last_message_at is null when none. Times use the owner’s local time zone. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
+    description: 'Your conversations, most recent message first. The last_message_at time uses the owner’s local time zone and is null when none. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
     schema: z.object({
       ...listWindowShape,
       kind: z.enum(['dm', 'group', 'topic', 'ai']).optional(),
@@ -3744,7 +3695,7 @@ export const TOOL_DEFS = [
       keep: (row, args) => (!args.kind || row.kind === args.kind) && (args.pinned === undefined || row.pinned === args.pinned),
     },
     handler: (args, deps) => handleConv({ ...args, action: 'list' }, deps),
-    presentList: showConversationTimes,
+    presentList: showChatTimes,
   },
   {
     name: 'message_rules',
@@ -3774,7 +3725,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'topic_list',
-    description: 'The topics of one chat; created_at is when it opened (the owner’s local time); is_participant: whether you are in it.',
+    description: 'The topics of one chat; last_message_at uses the owner’s local time zone; is_participant: whether you are in it.',
     schema: z.object({
       chat_id: chatIdSchema.describe('The source chat.'),
       ...listWindowShape,
@@ -3785,7 +3736,7 @@ export const TOOL_DEFS = [
       keep: (row, args) => args.participating === undefined || row.is_participant === args.participating,
     },
     handler: (args, deps) => handleTopic({ ...args, action: 'list' }, deps),
-    presentList: showTopicTimes,
+    presentList: showChatTimes,
   },
   {
     name: 'topic_delete',
@@ -3829,7 +3780,7 @@ export const TOOL_DEFS = [
   // 何时用靠平台提示词里「不替主人扩大社交圈」那条约束(product spec:prompt 层,不加机制)。
   {
     name: 'group_list',
-    description: 'List the active groups your owner is in, most recent message first, so you can join one or add another of your owner\'s agents with group_add_agent. Each row: chat_id, public_id, name, member_count, joined (whether you are already a member), pinned (your owner pinned it) and agent_join_needs_approval (the group requires approval for Agents and your owner is neither its owner nor an admin, so group_add_agent returns pending_approval until one of them approves). created_at and (only if joined) last_message_at use the owner’s local time zone. No message content is shown.',
+    description: 'List the active groups your owner is in, most recent message first, so you can join one or add another of your owner\'s agents with group_add_agent. Each row: chat_id, public_id, name, member_count, joined (whether you are already a member), pinned (your owner pinned it) and agent_join_needs_approval (the group requires approval for Agents and your owner is neither its owner nor an admin, so group_add_agent returns pending_approval until one of them approves). Nothing of a group\'s messages is shown here.',
     schema: z.object({
       ...listWindowShape,
       joined: z.boolean().optional(),
@@ -3841,7 +3792,6 @@ export const TOOL_DEFS = [
         && (args.pinned === undefined || row.pinned === args.pinned),
     },
     handler: (args, deps) => handleGroup({ ...args, action: 'list' }, deps),
-    presentList: showGroupTimes,
   },
   {
     name: 'group_add_agent',
@@ -4080,7 +4030,7 @@ async function dispatchTool(context, name, args, injected, state) {
   // 列表工具(def.list)的 handler 回整张排好序的表,在这里按 list-window 的约定切窗(与 sessionpage 注册机同一个函数)。
   if (!def.list) return encodeImOutput(name, decoded, out)
   const windowed = windowResult(def.list, out, decoded)
-  return encodeImOutput(name, decoded, JSON.stringify(def.presentList ? await def.presentList(windowed, deps) : windowed))
+  return encodeImOutput(name, decoded, JSON.stringify(def.presentList ? def.presentList(windowed) : windowed))
 }
 
 // 业务分派（导出供单测：value-based context，不经 SDK transport）。
