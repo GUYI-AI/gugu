@@ -13,7 +13,7 @@ import { SearchField } from '@/components/ui/SearchField'
 import '@/i18n/registerMessagingCatalog'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { applyLocalePreference } from '@/i18n/runtime'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
 vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), identityDb: {
@@ -259,6 +259,7 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     await expect.element(searchField).toBeVisible()
     const firstTile = (selector: string) => dialog.element().querySelector(selector)!.getBoundingClientRect().toJSON()
     await until('Favorites keeps the search visible while loading', () => !!dialog.element().querySelector('[data-sticker-skeleton]'))
+    await untilStable('the panel finished opening', () => firstTile('[data-sticker-skeleton]').x)
     const pendingTile = firstTile('[data-sticker-skeleton]')
     release()
     await expect.element(dialog.getByRole('button', { name: 'Send First' })).toBeVisible()
