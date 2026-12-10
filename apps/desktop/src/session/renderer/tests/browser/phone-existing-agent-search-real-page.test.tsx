@@ -115,12 +115,14 @@ it('searches the real existing task sidebar and routes duplicate display names b
     && !!harness?.container.querySelector('[data-testid="phone-session-sidebar-controls"][data-anchor-chat="I-existing-room"]'))
   await openActualAgentPicker()
   const panel = () => document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
-  const list = () => panel().querySelector<HTMLElement>('.gg-phone-composer-sheet-list')!
-  const search = () => panel().querySelector<HTMLElement>('.gg-phone-navigation-search')!
+  // The shared menu scrolls itself, its search field kept at the top.
+  const list = panel
+  const search = () => panel().querySelector<HTMLElement>('.gg-menu-search')!
+  const field = () => search().querySelector<HTMLInputElement>('input')!
   await until('real catalog rows in the actual sidebar', () => panel()?.querySelectorAll('[data-testid="phone-sidebar-agent"]').length === 35)
-  expect(list().firstElementChild?.firstElementChild).toBe(search())
+  expect(list().firstElementChild).toBe(search())
   expect(getComputedStyle(search()).position).toBe('sticky')
-  await expect.element(page.getByTestId('phone-agents-search')).toHaveAttribute('placeholder', '搜索智能体')
+  expect(field().placeholder).toBe('搜索')
   expect(header()?.textContent).toContain('受控来源群')
   expect(document.body.textContent).not.toMatch(/agentWatch\.|shell\./)
   list().scrollTop = 400
@@ -128,7 +130,7 @@ it('searches the real existing task sidebar and routes duplicate display names b
   expect(list().scrollTop).toBeGreaterThan(0)
   expect(search().getBoundingClientRect().top).toBeGreaterThanOrEqual(list().getBoundingClientRect().top - 1)
   expect(search().getBoundingClientRect().top).toBeLessThanOrEqual(list().getBoundingClientRect().top + 12)
-  await page.getByTestId('phone-agents-search').fill('同名')
+  await page.elementLocator(field()).fill('同名')
   await until('duplicate names remain distinct catalog entries', () => panel().querySelectorAll('[data-testid="phone-sidebar-agent"]').length === 2)
   expect(panel().querySelector('[data-session-id="I-session-0"]')).not.toBeNull()
   expect(panel().querySelector('[data-session-id="I-session-1"]')).not.toBeNull()
@@ -138,5 +140,6 @@ it('searches the real existing task sidebar and routes duplicate display names b
     session: { conversationId: 'I-session-1' }, innerSidebarEntry: `chat:${roomId}` })
   await until('chosen row closes the actual panel', () => !document.querySelector('[data-testid="phone-room-controls-sheet"]'))
   await openActualAgentPicker()
-  expect((document.querySelector('[data-testid="phone-agents-search"]') as HTMLInputElement).value).toBe('')
+  await until('the menu again', () => !!panel()?.querySelector('.gg-menu-search input'))
+  expect(field().value).toBe('')
 })

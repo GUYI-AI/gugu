@@ -97,7 +97,7 @@ it('keeps the agents menu on screen above the composer while the keyboard is up 
   await page.viewport(390, 844 - 336)
   setKeyboard(true)
   await userEvent.type(field, '设计')
-  await until('the button row is hidden', () => harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!.hidden)
+  await until('the button row is hidden', () => harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!.hidden === true)
   await new Promise(resolve => setTimeout(resolve, 300))
   const menu = document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!.getBoundingClientRect()
   const editor = harness!.container.querySelector('[contenteditable]')!.getBoundingClientRect()
