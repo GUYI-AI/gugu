@@ -1,26 +1,24 @@
 import { openPhoneSidebarSession } from './phone-sidebar-navigation'
-import { useRef, useState } from 'react'
+import { useId, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
-import { Avatar } from '@/components/Avatar'
 import type { MemberProfileCardModel, MemberProfileChatTarget } from '@/components/MemberProfileCard'
 import type { MemberProfileOpener } from '@/components/memberProfileModels'
 import { Button } from '@/components/ui/Button'
-import { TopicAttention } from '@/components/chat/GroupTopicsRows'
+import { useAgentCardMention } from '@/components/chat/agentCardMention'
+import { GroupTopicsRows, TopicAttention } from '@/components/chat/GroupTopicsRows'
+import { MenuItem, MenuRow, MenuSeparator } from '@/components/ui/Menu'
 import { Popover } from '@/components/ui/Popover'
-import { Check, ChevronRight, Hash, MessageCircle, Users } from '@/lib/icons'
-import { agentDisplayStatusText } from '@/lib/agentStatusText'
+import { ArrowLeft, Users } from '@/lib/icons'
 import { useChatStore } from '@/store/chatContext'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
 import { useAgentSessionRow } from '../../components/session-watch/useAgentSessionRow'
-import { PhoneComposerControl, PhoneComposerControlRow, PhoneComposerSheet } from '../composer/PhoneComposerControls'
-import { preserveComposerFocus } from '../composer/composer-focus'
-import { roomAgentEntry, roomAgentsByRecentActivity, roomTopicChoices } from './room-composer-models'
-import { PhoneNavigationPicker } from './PhoneNavigationPicker'
-import { PhoneTopicPinRow } from './PhoneTopicPinRow'
+import { PhoneComposerControl, PhoneComposerControlRow } from '../composer/PhoneComposerControls'
+import { phoneTopicRows, roomAgentEntry, roomAgentsByRecentActivity, roomLineMark, roomTopicsDot } from './room-composer-models'
+import { PhoneAgentMenuItem, PhoneMenuRows, PhoneRoomMenu } from './PhoneRoomMenu'
 import '../../components/session-watch/create-controls-catalog'
 import './room-composer-catalog'
-import './phone-room-composer.css'
 import { phoneMenuBar } from '../composer/phone-menu-bar'
 
 type PhoneRoomComposerControlsProps = {
@@ -42,83 +40,69 @@ export function PhoneRoomComposerControls(props: PhoneRoomComposerControlsProps)
 
 function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
   const { t } = useTranslation('mobileRoomControls')
+  const { t: tm } = useTranslation('messaging')
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
   const [view, setView] = useState<'topics' | 'agents' | null>(null)
-  const topicsButton = useRef<HTMLButtonElement>(null)
-  const agentsButton = useRef<HTMLButtonElement>(null)
-  const choices = roomTopicChoices(chatId, topics, chats)
+  const show = (which: 'topics' | 'agents') => (open: boolean) => setView(shown => open ? which : shown === which ? null : shown)
+  const rows = phoneTopicRows(topics, chats)
+  const main = roomLineMark(chats.find(chat => chat.id === chatId))
   const roomAgents = members.filter(member => member.type === 'agent' && member.membership !== 'former')
   const activityMs = useAgentActivityMs(roomAgents.map(agent => agent.id), identitiesById)
   const agents = roomAgentsByRecentActivity(roomAgents, activityMs)
-  const titleCount = view === 'agents' ? (roster.ready ? agents.length : undefined) : (topicsReady ? choices.topics.length : undefined)
   const menu = phoneMenuBar('room', { topics: true, agents: true })
-  const choose = (topic: TopicSummary | null) => {
-    setView(null)
-    if (topic?.chat_id !== current?.chatId) onPick(topic)
+  // The profile card is the host's one card; its Trigger here outlives the menu row that asked for it.
+  const profileTrigger = useId()
+  const [profile, setProfile] = useState<MemberProfileCardModel | null>(null)
+  const openProfile = (member: MemberProfileCardModel) => {
+    flushSync(() => { setProfile(member); setView(null) })
+    profileOpener.handle.open(profileTrigger)
+  }
+  const openTopic = (id: string) => {
+    const topic = topics.find(one => one.chat_id === id)
+    if (topic && id !== current?.chatId) onPick(topic)
   }
   return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
     <PhoneComposerControlRow>
-      {menu.includes('topics') && <PhoneComposerControl label={t('topics')} menuExpanded={view === 'topics'} active={!!current} dot={choices.dot}
-        testId="phone-room-topics" buttonRef={topicsButton} onClick={() => setView('topics')} />}
-      {menu.includes('agents') && <PhoneComposerControl label={t('agents')} menuExpanded={view === 'agents'} icon={<Users />} testId="phone-room-agents" buttonRef={agentsButton} onClick={() => setView('agents')} />}
+      {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
+        control={<PhoneComposerControl label={t('topics')} menuExpanded={view === 'topics'} active={!!current} dot={roomTopicsDot(chatId, rows, chats)} testId="phone-room-topics" />}>
+        {!topicsReady && rows.length === 0 ? <MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}
+          lead={current && <>
+            <MenuItem data-testid="phone-room-main" icon={<ArrowLeft />} mark={<TopicAttention calls={main.calls} unread={main.news} />} onClick={() => onPick(null)}>{tm('groupDetails.backToGroup')}</MenuItem>
+            <MenuSeparator />
+          </>} />}
+      </PhoneRoomMenu>}
+      {menu.includes('agents') && <PhoneRoomMenu open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
+        control={<PhoneComposerControl label={t('agents')} menuExpanded={view === 'agents'} icon={<Users />} testId="phone-room-agents" />}>
+        <PhoneMenuRows items={roster.ready && !roster.failed ? agents : []} nameOf={agent => agent.displayName}>
+          {agent => <RoomAgentRow key={agent.id} profile={agent} userId={userId} openProfile={openProfile} draftChatId={current?.chatId ?? chatId} close={() => setView(null)}
+            onOpen={onOpenAgent ? target => { if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />}
+        </PhoneMenuRows>
+        {roster.failed ? <MenuRow><span role="alert" className="min-w-0 flex-1">{t('failed')}</span><Button variant="ghost" size="sm" onClick={roster.retry}>{t('retry')}</Button></MenuRow>
+          : !roster.ready ? <MenuRow><span role="status">{t('loading')}</span></MenuRow>
+            : agents.length === 0 && <MenuRow>{t('noAgents')}</MenuRow>}
+      </PhoneRoomMenu>}
     </PhoneComposerControlRow>
-    <PhoneComposerSheet open={view !== null} onClose={() => setView(null)} title={t(view ?? 'topics')} titleCount={titleCount} testId="phone-room-controls-sheet" className="gg-phone-room-sheet" anchor={view === 'agents' ? agentsButton : topicsButton}>
-      {view === 'topics' ? <PhoneNavigationPicker key="topics" kind="topics" items={[null, ...choices.topics]} nameOf={topic => topic?.name ?? t('main')}>
-        {shown => <div role="radiogroup" aria-label={t('topics')}>
-          {shown.map(topic => topic ? <PhoneTopicPinRow key={topic.chat_id} topic={topic}>
-            <TopicChoice name={topic.name} calls={topic.calls} news={topic.news}
-              selected={topic.chat_id === current?.chatId} id={topic.chat_id} onClick={() => choose(topic)} />
-          </PhoneTopicPinRow>
-            : <TopicChoice key="main" name={t('main')} {...choices.main} selected={!current} main onClick={() => choose(null)} />)}
-        </div>}
-      </PhoneNavigationPicker> : view === 'agents' ? <PhoneNavigationPicker key="agents" kind="agents" items={agents} nameOf={profile => profile.displayName}
-        ready={roster.ready && !roster.failed && agents.length > 0}>
-        {shown => <>
-          {shown.map(profile => <RoomAgentChoice key={profile.id} profile={profile} userId={userId} opener={profileOpener} closeForMention={() => setView(null)}
-            onOpen={onOpenAgent ? target => { setView(null); if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />)}
-          {roster.failed ? <div role="alert" className="gg-phone-room-empty">{t('failed')} <Button variant="ghost" size="sm" onClick={roster.retry}>{t('retry')}</Button></div>
-            : !roster.ready ? <p role="status" className="gg-phone-room-empty">{t('loading')}</p>
-              : agents.length === 0 && <p className="gg-phone-room-empty">{t('noAgents')}</p>}
-        </>}
-      </PhoneNavigationPicker> : null}
-    </PhoneComposerSheet>
+    <Popover.Trigger handle={profileOpener.handle} id={profileTrigger} nativeButton={false} render={<span hidden />}
+      payload={profile ? { member: profile, closeForMention: () => setView(null) } : undefined} />
   </div>
 }
 
-function TopicChoice({ name, calls, news, selected, onClick, main = false, id }: {
-  name: string; calls: number; news: boolean; selected: boolean; onClick: () => void; main?: boolean; id?: string
-}) {
-  return <Button variant="ghost" className="gg-phone-room-choice" role="radio" aria-checked={selected}
-    data-testid={main ? 'phone-room-main' : 'phone-room-topic'} data-topic-id={id}
-    onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onClick}>
-    {main ? <MessageCircle aria-hidden /> : <Hash aria-hidden />}
-    <span className="gg-phone-room-choice-name gg-phone-room-topic-name">{name}</span>
-    <TopicAttention calls={calls} unread={news} />
-    {selected && <Check className="gg-phone-room-check" aria-hidden />}
-  </Button>
-}
-
-function RoomAgentChoice({ profile, userId, opener, onOpen, closeForMention }: {
-  profile: MemberProfileCardModel; userId: string | null; opener: MemberProfileOpener
+/** An agent of the room. A press: your own with a session you can open goes to that session, any other shows its profile
+ * card. A long press: the @ goes into the draft of the chat on screen, as a tap on its running pill does, and the menu closes. */
+function RoomAgentRow({ profile, userId, openProfile, onOpen, draftChatId, close }: {
+  profile: MemberProfileCardModel; userId: string | null
+  draftChatId: string; close: () => void
+  openProfile: (profile: MemberProfileCardModel) => void
   onOpen?: (target: MemberProfileChatTarget) => void
-  closeForMention: () => void
 }) {
-  const { t } = useTranslation('mobileRoomControls')
   const session = useAgentSessionRow(profile.ownerUserId === userId ? profile.id : null)
   const entry = roomAgentEntry(profile, userId, !!session && !!onOpen)
-  const status = profile.agentStatus
-  const currentTitle = status === 'working' || status === 'parked' || status === 'needs_user' ? profile.agentMeta?.currentSessionTitle : null
-  const body = <>
-    <Avatar name={profile.displayName} seed={profile.id} avatarUrl={profile.avatar} isAgent agentStatus={status} size={36} />
-    <span className="gg-phone-room-agent-text"><span className="gg-phone-room-choice-name">{profile.displayName}</span>
-      <span className="gg-phone-room-agent-detail">{status && <span>{agentDisplayStatusText(status)}</span>}{currentTitle && <span>{currentTitle}</span>}</span>
-    </span><ChevronRight aria-hidden />
-  </>
-  const props = { variant: 'ghost' as const, className: 'gg-phone-room-choice gg-phone-room-agent',
-    'data-testid': 'phone-room-agent', 'data-agent-id': profile.id, 'data-entry': entry,
-    title: t(entry === 'session' ? 'openSession' : 'openProfile'), onPointerDown: preserveComposerFocus, onMouseDown: preserveComposerFocus }
-  if (entry === 'session' && session) return <Button {...props} onClick={() => onOpen?.({ id: profile.id,
-    displayName: profile.displayName, avatar: profile.avatar, email: profile.email, bio: profile.bio ?? null, type: 'agent',
-    session: { projectId: session.session.projectId, sessionId: session.session.conversationId } })}>{body}</Button>
-  return <Popover.Trigger handle={opener.handle} payload={{ member: profile, closeForMention }} render={<Button {...props}>{body}</Button>} />
+  const mention = useAgentCardMention(draftChatId, profile.id, close)
+  return <PhoneAgentMenuItem name={profile.displayName} seed={profile.id} avatar={profile.avatar} status={profile.agentStatus}
+    row={{ 'data-testid': 'phone-room-agent', 'data-agent-id': profile.id, 'data-entry': entry }} onLongPress={mention}
+    onClick={() => {
+      if (entry === 'session' && session) onOpen?.({ id: profile.id, displayName: profile.displayName, avatar: profile.avatar, email: profile.email, bio: profile.bio ?? null, type: 'agent',
+        session: { projectId: session.session.projectId, sessionId: session.session.conversationId } })
+      else openProfile(profile)
+    }} />
 }

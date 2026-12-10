@@ -33,7 +33,7 @@ import '@/mobile/chat/phone-new-session.css'
 // Real page, Thread and input. Only account/device, the host, the folder placement and the input outbox are isolated.
 // These captures establish renderer behavior, not native picker, cloud upload or a real host admission.
 const fixture = vi.hoisted(() => ({
-  owner: 'attachment-page-owner', empty: false, offline: false, mount: vi.fn(),
+  owner: 'attachment-page-owner', empty: false, offline: false, mount: vi.fn(), registerProject: vi.fn(), inspectProject: vi.fn(),
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
   create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
@@ -44,8 +44,17 @@ vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fi
 vi.mock('@/components/session-watch/useMachineLabel', () => ({ useMachineLabel: () => ({ label: () => 'Test device', isHome: () => false }) }))
 vi.mock('@/hooks/useWakeCloudComputer', () => ({ useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }) }))
 vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
-  SessionpageRpcError: class extends Error { code = 'fixture' },
-  machineRpc: (deviceId: string) => ({ sessionTimeline: { sessionCreateSkills: (input: unknown) => fixture.skills(deviceId, input) } }),
+  SessionpageRpcError: class extends Error { constructor(readonly code: string, message?: string) { super(message) } },
+  machineRpc: (deviceId: string) => ({
+    sessionTimeline: { sessionCreateSkills: (input: unknown) => fixture.skills(deviceId, input) },
+    projects: {
+      inspectProjectPath: fixture.inspectProject,
+      createProject: fixture.registerProject,
+      listProjectFolders: async (projectId: string) => ({ success: true, data: [
+        { kind: 'root', path: projectId === 'registered-project' ? '/work/selected' : '/fixture' },
+      ] }),
+    },
+  }),
   fetchCreateOptions: async () => ({ projects: [], lastUsed: null, harnesses: [{ id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] }] }),
   fetchCreateModels: (...args: unknown[]) => fixture.models(...args),
   createSession: fixture.create, ensureAgentChatOn: fixture.chat,
@@ -113,6 +122,11 @@ beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
   fixture.empty = false; fixture.offline = false; fixture.mount.mockReset().mockResolvedValue(undefined)
   for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
+  fixture.inspectProject.mockReset().mockImplementation(async ({ path }) => ({
+    isDirectory: true, isGitRepo: false,
+    ...(path === '/fixture' ? { existingProject: { id: 'fixture-project' }, existingFolderPath: path } : {}),
+  }))
+  fixture.registerProject.mockReset().mockResolvedValue({ success: true, data: { id: 'registered-project' } })
   fixture.models.mockReset().mockResolvedValue(originalModels)
   fixture.create.mockResolvedValue(created)
   fixture.chat.mockResolvedValue('actual-dm')
@@ -455,13 +469,39 @@ it.each([false, true])('without a folder, sending asks for one; cancel keeps dra
   expect(fixture.create).not.toHaveBeenCalled()
   await page.getByTestId('phone-task-folder-card-close').click()
   expect(editor?.textContent).toBe('保留这条草稿')
+  expect(fixture.registerProject).not.toHaveBeenCalled()
   await submit()
   await page.getByTestId('phone-task-browse-folder').click()
+  // The folder exists in the host's normal picker but is not registered yet (actual host: folder_not_in_project).
+  fixture.create.mockImplementationOnce(async (_device, input: SessionpageSessionCreateRequest) => {
+    if (input.projectId !== 'registered-project') throw new Error('folder_not_in_project')
+    return created
+  })
   await page.getByRole('button', { name: '使用此目录' }).click()
+  await until('a request for the new session', () => fixture.create.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledExactlyOnceWith('attachment-device', expect.objectContaining({
+    prompt: '保留这条草稿', projectId: 'registered-project', cwd: '/work/selected',
+  }))
+  expect(fixture.registerProject).toHaveBeenCalledExactlyOnceWith({
+    type: 'local', path: '/work/selected', name: 'selected',
+    initGitRepository: false, createDirectory: false, allowNonGit: true,
+  })
+  expect(fixture.registerProject.mock.invocationCallOrder[0]!).toBeLessThan(fixture.create.mock.invocationCallOrder[0]!)
   await until('one creation after explicit choice', () => fixture.created.mock.calls.length === 1)
-  expect(fixture.create).toHaveBeenCalledExactlyOnceWith('attachment-device', expect.objectContaining({ prompt: '保留这条草稿', cwd: '/work/selected' }))
   expect(fixture.mount).toHaveBeenCalledTimes(inGroup ? 1 : 0)
   if (inGroup) expect(fixture.mount).toHaveBeenCalledWith({ chatId: group.chatId, deviceId: 'attachment-device', path: '/work/selected' })
+})
+
+it('a folder the host no longer admits leaves the draft and never requests a session', async () => {
+  fixture.inspectProject.mockResolvedValueOnce({ isDirectory: false, isGitRepo: false })
+  const surface = await mount('light')
+  const editor = surface.querySelector<HTMLElement>('[contenteditable]')!
+  await page.elementLocator(editor).fill('这句不能丢')
+  await send()
+  await expect.element(page.getByTestId('agent-watch-create-error')).toHaveTextContent('无法在该设备上打开文件夹')
+  await expect.element(page.elementLocator(editor)).toHaveTextContent('这句不能丢')
+  expect(fixture.registerProject).not.toHaveBeenCalled()
+  expect(fixture.create).not.toHaveBeenCalled()
 })
 
 it.each([false, true])('no usable computer or configured phone tells the truth (group=%s)', async inGroup => {

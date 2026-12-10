@@ -29,15 +29,21 @@ describe('service permission risk inventory', () => {
           requestInit: { headers: { Authorization: `Bearer ${grant.capability}` } },
         }))
         for (const tool of (await client.listTools()).tools) names.add(tool.name)
-        let rows: string | null = '20'
-        while (rows) {
-          const result = await client.callTool({ name: 'catalog_list', arguments: { rows } })
-          expect(result.isError).not.toBe(true)
-          const text = (result.content as { type: string; text: string }[])[0]!.text
-          const page = JSON.parse(text) as { next: string | null; items: { call?: string }[] }
-          for (const item of page.items) if (item.call) names.add(item.call.split('(')[0]!)
-          rows = page.next
+        const walk = async (name?: string) => {
+          let rows: string | null = '5'
+          while (rows) {
+            const result = await client.callTool({ name: 'catalog_list', arguments: { rows, name } })
+            expect(result.isError).not.toBe(true)
+            const text = (result.content as { type: string; text: string }[])[0]!.text
+            const page = JSON.parse(text) as { next: string | null; items: { call?: string; family?: string }[] }
+            for (const item of page.items) {
+              if (item.call) names.add(item.call.split('(')[0]!)
+              if (item.family) await walk(item.family)
+            }
+            rows = page.next
+          }
         }
+        await walk()
       } finally { await client.close(); await host.dispose() }
     } finally { setAppCheckAvailable(false) }
     expect(names).not.toContain('message_react')

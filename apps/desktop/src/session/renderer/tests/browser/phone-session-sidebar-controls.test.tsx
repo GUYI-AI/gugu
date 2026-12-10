@@ -29,6 +29,7 @@ import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chat, device, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { revealPhoneControl } from '../../../../../../../tests/support/phoneControlTargets'
+import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
@@ -80,15 +81,14 @@ async function mount(sessionId:string,entry:string|null,full=false,width=390,the
 }
 afterEach(()=>{actions.pickModel.mockClear();actions.send.mockClear();actions.reloadTopics.mockClear();actions.pinChat.mockClear();actions.topics=null;actions.topicError=null;harness?.cleanup();dispose?.();removeDeviceSessions('qa-device');publishDirectoryDevices([]);document.documentElement.removeAttribute('data-phone-shell')})
 // Topics and agents open the same card above the control that opened it (the room's shape): no drag handle, 320 wide,
-// its bottom 8 px above that control.
+// its bottom 6 px above that control.
 async function expectAnchoredCard(trigger: 'phone-room-topics' | 'phone-room-agents') {
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
  const button=document.querySelector<HTMLElement>(`[data-testid="${trigger}"]`)!
  await Promise.all(panel.getAnimations().map(animation=>animation.finished))
- expect(panel.querySelector('.gg-phone-composer-sheet-handle')).toBeNull()
- expect(panel.getAttribute('data-compact')).not.toBeNull()
- expect(panel.getBoundingClientRect().width).toBe(320)
- expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(8)
+ expect(panel.getAttribute('role')).toBe('menu')
+ expect(panel.getBoundingClientRect().width).toBe(300)
+ expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
 }
 it('a group-entered task lists the same resident sessions and preserves the group entry when switching',async()=>{
  await mount('room-task','chat:room');await page.getByTestId('phone-room-agents').click()
@@ -121,14 +121,15 @@ it('an existing room task opens the Topics card above its control and dispatches
  await page.elementLocator(trigger).click({position:{x:icon.left+icon.width/2-box.left,y:icon.top+icon.height/2-box.top}})
  await vi.waitFor(()=>{
   expect(trigger.getAttribute('aria-expanded')).toBe('true')
-  expect(document.querySelector('[data-testid="phone-room-controls-sheet"] .gg-phone-room-topic-name')?.textContent).toBe(topic.name)
+  expect(document.querySelector(`[data-testid="phone-room-controls-sheet"] [data-topic-id="${topic.chat_id}"]`)?.textContent).toContain(topic.name)
  },{timeout:10000})
  await expectAnchoredCard('phone-room-topics')
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
- const name=panel.querySelector<HTMLElement>('.gg-phone-room-topic-name')!
- expect(name.textContent).toBe(topic.name)
- expect(getComputedStyle(name).whiteSpace).toBe('normal')
- expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth)
+ // One topic: the desktop menu's row, one line, cut inside the menu; no search over a short list, no pin button.
+ const row=panel.querySelector<HTMLElement>(`[data-topic-id="${topic.chat_id}"]`)!
+ expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().right)
+ expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(48)
+ expect(panel.querySelector('input, button')).toBeNull()
  const opened: LinkNavigation['target'][]=[]
  const capture=(event:Event)=>{
   event.preventDefault()
@@ -138,19 +139,20 @@ it('an existing room task opens the Topics card above its control and dispatches
  }
  window.addEventListener(OPEN_LINK_TARGET,capture)
  try {
-  const search = page.getByTestId('phone-topics-search')
-  await search.fill('没有这个话题')
-  await expect.element(page.getByText('没有匹配结果', { exact:true })).toBeVisible()
-  await search.fill('菜单里')
-  await page.getByRole('button',{name:`取消置顶话题 ${topic.name}`,exact:true}).click()
+  // A long press on the row opens its menu; the topic is pinned, so the menu unpins it.
+  const at={bubbles:true,pointerType:'touch',clientX:row.getBoundingClientRect().left+40,clientY:row.getBoundingClientRect().top+20}
+  row.dispatchEvent(new PointerEvent('pointerdown',at))
+  await until('the row menu',()=>!!document.querySelector('[data-testid="conversation-row-pin"]'))
+  row.dispatchEvent(new PointerEvent('pointerup',at))
+  expect(document.querySelector('[data-testid="conversation-row-pin"]')!.textContent).toBe('取消置顶')
+  await userEvent.click(document.querySelector('[data-testid="conversation-row-pin"]')!)
   expect(actions.pinChat.mock.calls).toEqual([[topic.chat_id,false]])
   expect(opened).toEqual([])
-  await page.getByRole('button',{name:topic.name,exact:true}).click()
+  await userEvent.click(document.querySelector(`[data-topic-id="${topic.chat_id}"]`)!)
   await vi.waitFor(()=>expect(opened).toEqual([{kind:'chat',chatId:topic.chat_id}]),{timeout:10000})
   await until('topic navigation closes the panel',()=>document.querySelector('[data-testid="phone-room-controls-sheet"]')===null)
   await page.getByTestId('phone-room-topics').click()
-  await expect.element(search).toHaveValue('')
-  await page.getByRole('button',{name:'群聊',exact:true}).click()
+  await page.getByRole('menuitem',{name:'回到群',exact:true}).click()
   await vi.waitFor(()=>expect(opened).toEqual([{kind:'chat',chatId:topic.chat_id},{kind:'chat',chatId:'room'}]),{timeout:10000})
  } finally { window.removeEventListener(OPEN_LINK_TARGET,capture) }
 })

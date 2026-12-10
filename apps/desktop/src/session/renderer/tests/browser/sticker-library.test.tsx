@@ -155,7 +155,7 @@ it('opens Favorites on its stickers the first time too: the composer reads the f
   publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
   let release = () => {}
   const loading: boolean[] = []
-  const watch = new MutationObserver(() => loading.push(!!document.querySelector('[data-sticker-loading]')))
+  const watch = new MutationObserver(() => loading.push(!!document.querySelector('[data-sticker-loading], span[role="status"]')))
   try {
     root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-first-open" currentUserId={userId} personalStickerShelf
       onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)

@@ -375,17 +375,6 @@
 /* The label supplies the inline flex baseline even when a file icon comes first. */
 .gg-md .gg-md-mention-label, .gg-md .gg-md-mention-place { align-self: baseline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .gg-md .gg-md-mention-place { flex-shrink: 0; max-width: 60%; }
-.gg-md .gg-md-mention[data-mention-tone='command'] {
-  /* A slash command is words of the message, not a pill: bubble text, set apart by weight only (owner 11-30, option B). */
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  color: inherit;
-  font-size: inherit;
-  font-weight: 600;
-  line-height: inherit;
-}
 .gg-md .gg-md-mention-icon {
   display: inline-flex;
   flex-shrink: 0;

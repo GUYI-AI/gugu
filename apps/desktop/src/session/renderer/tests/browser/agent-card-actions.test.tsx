@@ -117,19 +117,19 @@ for (const mobile of [false, true]) {
     expect(open).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(draft().element())
   })
-  it(`${form} keeps the existing session target and removes session action for someone else's agent`, async () => {
+  it(`${form} running preview has no action row: its top line opens the session, and the pill itself is the @`, async () => {
     await mount(mobile)
     await showPreview(mobile, 'swift')
     await page.screenshot({ animations: 'disabled', path: `__screenshots__/agent-card/${form}-preview.png` })
-    const [mention, session] = [...actions()?.querySelectorAll('button') ?? []]
-    expect(mention?.textContent).toBe('@ Mention')
-    expect(session?.textContent).toBe('Open session')
-    await userEvent.click(session!)
+    expect(actions()).toBeNull()
+    await userEvent.click(preview()!.querySelector('[data-preview-open]')!)
     expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'swift', session: { projectId: 'p1', sessionId: 'session-swift' } }))
     await showPreview(mobile, 'tern')
-    expect(actions()?.querySelectorAll('button')).toHaveLength(1)
-    expect(actions()?.textContent).toBe('@ Mention')
-    await userEvent.click(actions()!.querySelector('button')!)
+    expect(actions()).toBeNull()
+    expect(preview()!.querySelector('[data-preview-open]')).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(pill('tern'))
+    await until('the pill put the mention in the draft', () => !!draft().element().querySelector('[data-mention-id="tern"]'))
     expect(open).toHaveBeenCalledTimes(1)
     expect(send).not.toHaveBeenCalled()
   })
@@ -141,17 +141,6 @@ it('an owned agent in a private chat offers only its existing session', async ()
   expect(actions()?.textContent).toBe('Open session')
   await userEvent.click(actions()!.querySelector('button')!)
   expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'swift', session: { projectId: 'p1', sessionId: 'session-swift' } }))
-})
-
-it('keyboard users can move from a running pill to its action row', async () => {
-  await mount(false)
-  await until('the running pill is shown', () => Boolean(pill('swift')?.getBoundingClientRect().width))
-  // First enter keyboard modality, then focus the pill the same way keyboard navigation does.
-  await userEvent.keyboard('{Tab}')
-  pill('swift').focus()
-  await until('the keyboard opens the preview', () => preview() !== null)
-  await userEvent.keyboard('{Tab}')
-  expect(document.activeElement).toBe(actions()?.querySelector('button'))
 })
 
 it('when no draft or session navigation is offered there is no action row', async () => {
@@ -192,6 +181,8 @@ it.each(desktopAppearances)('keeps equal, unclipped desktop profile actions ($lo
   const [mention, session] = [...row.querySelectorAll('button')]
   expect([mention.textContent, session.textContent]).toEqual(appearance.locale === 'zh-CN' ? ['@ TA', '打开会话'] : ['@ Mention', 'Open session'])
   await page.screenshot({ animations: 'disabled', path: `__screenshots__/agent-card-insets/${appearance.locale}-${appearance.theme}.png` })
+  expect(getComputedStyle(mention).backgroundColor, 'two equal choices look equal').toBe(getComputedStyle(session).backgroundColor)
+  expect(getComputedStyle(mention).color).toBe(getComputedStyle(session).color)
   const card = row.closest<HTMLElement>('.gg-pop')!
   const edges = card.getBoundingClientRect()
   const first = mention.getBoundingClientRect()

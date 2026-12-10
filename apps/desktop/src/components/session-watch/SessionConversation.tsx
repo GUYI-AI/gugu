@@ -623,7 +623,7 @@ function renderWorkComposerHeader(modelControl: ReactNode, composerControls: Non
  * them yet; locked). */
 function sessionComposerPrompts(queued: ComposerQueue['props']['queuedPrompts'],
   life: LifeView | null, tail: AgentWatchTimeline['turns'][number] | undefined) {
-  const sent = (life?.pending.items ?? []).filter(row => waitingInQueue(row, life?.hold ?? null, tail) && !queued.some(prompt => prompt.id === row.messageId))
+  const sent = (life?.pending.items ?? []).filter(row => waitingInQueue(row, tail) && !queued.some(prompt => prompt.id === row.messageId))
   return [...queued, ...sent.map(row => ({ id: row.messageId, text: row.text, origin: 'manual' as const, locked: true }))]
 }
 
@@ -723,13 +723,13 @@ function asFirstSend(view: LifeView | null, sessionId: string, firstSendId: stri
 
 /** The host's rows waiting in the queue above the composer (drawn there). */
 function waitingIds(view: LifeView | null, tail: AgentWatchTimeline['turns'][number] | undefined): ReadonlySet<string> {
-  return new Set(view?.pending.items.filter(item => waitingInQueue(item, view.hold, tail)).map(item => item.messageId))
+  return new Set(view?.pending.items.filter(item => waitingInQueue(item, tail)).map(item => item.messageId))
 }
 
 /** The host's rows without the ones waiting in the queue above the composer (drawn there). */
 function withoutWaiting(view: LifeView | null, tail: AgentWatchTimeline['turns'][number] | undefined): LifeView | null {
-  if (!view || !view.pending.items.some(item => waitingInQueue(item, view.hold, tail))) return view
-  const items = view.pending.items.filter(item => !waitingInQueue(item, view.hold, tail))
+  if (!view || !view.pending.items.some(item => waitingInQueue(item, tail))) return view
+  const items = view.pending.items.filter(item => !waitingInQueue(item, tail))
   return { ...view, pending: { ...view.pending, count: items.length, items } }
 }
 

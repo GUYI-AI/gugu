@@ -45,7 +45,7 @@ import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/
 import { AGENT_AVATAR_MAX_BYTES, replacedAgentAvatarPath, setOwnedAgentAvatar } from '../../../../packages/core/src/cloud/agentAvatar'
 import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
-import { registerGuguTool } from './register-gugu-tool.mjs'
+import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
 import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
@@ -2004,15 +2004,15 @@ async function myChats(deps) {
 }
 
 /**
- * 主人的好友 id。好友关系的唯一真值是 identity.friendships（无 status 列，行存在即已接受；#1985 收敛后 chat.contacts
+ * 按好友 id 索引主人的加好友时间。好友关系的唯一真值是 identity.friendships（无 status 列，行存在即已接受；#1985 收敛后 chat.contacts
  * 是死表），只有两位当事人读得到 ⇒ 主人的令牌直读就是主人的好友表。owner_friends_list 与主人私聊(#84)同一读法。
  */
 async function ownerFriendIds(deps, ownerUserId) {
   const friendships = await deps.restGet(
-    `active_friendships?or=(user_a_id.eq.${enc(ownerUserId)},user_b_id.eq.${enc(ownerUserId)})&select=user_a_id,user_b_id`,
+    `active_friendships?or=(user_a_id.eq.${enc(ownerUserId)},user_b_id.eq.${enc(ownerUserId)})&select=user_a_id,user_b_id,created_at`,
     'identity',
   )
-  const ids = new Set()
+  const friendsById = new Map()
   for (const row of friendships) {
     const friendId = row.user_a_id === ownerUserId
       ? row.user_b_id
@@ -2022,9 +2022,9 @@ async function ownerFriendIds(deps, ownerUserId) {
     if (typeof friendId !== 'string' || !friendId) {
       throw new Error('owner_friends_list: friendship row does not contain the authenticated owner')
     }
-    ids.add(friendId)
+    friendsById.set(friendId, row.created_at)
   }
-  return ids
+  return friendsById
 }
 
 /** 主人给联系人起的备注(主人平时说「看看老王说了啥」用的就是它)。 */
@@ -2688,8 +2688,8 @@ async function handleExpert(args, deps) {
 async function handleProfile(args, deps) {
   if (args.action === 'owner-friends') {
     const ownerUserId = await currentAuthUserId(deps)
-    const friendIdSet = await ownerFriendIds(deps, ownerUserId)
-    const friendIds = [...friendIdSet]
+    const friendsById = await ownerFriendIds(deps, ownerUserId)
+    const friendIds = [...friendsById.keys()]
     if (!friendIds.length) return []
 
     const [users, aliasById, pinnedFriends] = await Promise.all([
@@ -2701,7 +2701,7 @@ async function handleProfile(args, deps) {
       friendsWithPinnedDm(deps, ownerUserId, friendIds),
     ])
     const humanFriends = users
-      .filter((user) => friendIdSet.has(user.id) && user.type === 'human')
+      .filter((user) => friendsById.has(user.id) && user.type === 'human')
       .map((user) => ({
         user_id: user.id,
         display_name: user.display_name,
@@ -2710,6 +2710,7 @@ async function handleProfile(args, deps) {
         avatar: user.avatar ?? null,
         bio: user.bio ?? null,
         pinned: pinnedFriends.has(user.id),
+        friends_since: friendsById.get(user.id),
       }))
       .sort((left, right) => compareByName({ id: left.user_id, name: left.display_name }, { id: right.user_id, name: right.display_name }))
     return humanFriends
@@ -4129,6 +4130,13 @@ export function withFolderRulesPointer(error, tool) {
 export function createGuguImServer(getContext, deps = {}) {
   const server = new McpServer({ name: GUGU_MCP_SERVER_NAME, version: '0.3.0' })
   const state = deps.state ?? createSessionState()
+  describeToolFamilies(server, {
+    message: 'Send as your owner; invite people and agents to a group, and list those invitations.',
+    topic: 'Topics of a chat: open one from a message, list, delete; who is in one, bring others in.',
+    group: 'Groups: find, create, leave, settings, avatar, members and roles, join requests, webhooks, announcements, mounted folders.',
+    profile: 'Change your own profile; look someone up by their Gugu number.',
+    expert: 'Experts (reusable system prompts): find, read, write; put one on yourself.',
+  })
   for (const def of TOOL_DEFS) {
     const permissive = MESSAGE_WRITER_TOOLS.has(def.name)
     registerGuguTool(server, { ...def, permissive, preflight: permissive ? preflightGuguMessageArgs : undefined }, async (toolArgs, requestSignal) => {

@@ -2362,8 +2362,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     }
     const restGet = async (path: string) => {
       if (path.startsWith('active_friendships?')) return [
-        { user_a_id: 'owner-1', user_b_id: 'alice' },
-        { user_a_id: 'bob', user_b_id: 'owner-1' },
+        { user_a_id: 'owner-1', user_b_id: 'alice', created_at: '2026-11-01T12:34:56+00:00' },
+        { user_a_id: 'bob', user_b_id: 'owner-1', created_at: '2026-11-08T08:09:10+00:00' },
       ]
       if (path.startsWith('active_members?chat_id=in.')) return [
         { chat_id: 'owner-new', user_id: 'owner-1' }, { chat_id: 'owner-new', user_id: 'alice' },
@@ -2383,6 +2383,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       .toEqual(['owner-new', 'group-tie', 'owner-tie', 'group-invalid', 'group-empty'])
     expect(result.items[0]).toMatchObject({ owner_dm: true, name: 'Al', friend_display_name: 'Alice', pinned: false })
     expect(result.items[2]).toMatchObject({ owner_dm: true, name: 'Bob', friend_display_name: 'Bob', pinned: true })
+    expect(result.items[0]).not.toHaveProperty('friends_since')
+    expect(result.items[2]).not.toHaveProperty('friends_since')
   })
 
   test('message_rules returns null when the rules lookup has no chat row', async () => {
@@ -2617,16 +2619,16 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(topics.items.map((row: { id: string }) => row.id)).toEqual(['t-1'])
     await client.close()
   })
-  test('owner_friends_list joins friendships, human profiles, and owner remarks without private fields', async () => {
+  test('owner_friends_list joins friendship timestamps, human profiles, and owner remarks without private fields', async () => {
     const aliceId = '11111111-1111-4111-8111-111111111111'
     const legacyAgentId = '22222222-2222-4222-8222-222222222222'
     const zoeId = '33333333-3333-4333-8333-333333333333'
     const restGet = vi.fn(async (path: string) => {
       if (path.startsWith('active_friendships?')) {
         return [
-          { user_a_id: 'owner-1', user_b_id: aliceId },
-          { user_a_id: legacyAgentId, user_b_id: 'owner-1' },
-          { user_a_id: 'owner-1', user_b_id: zoeId },
+          { user_a_id: 'owner-1', user_b_id: aliceId, created_at: '2026-11-01T12:34:56.123456+00:00' },
+          { user_a_id: legacyAgentId, user_b_id: 'owner-1', created_at: '2026-11-02T00:00:00+00:00' },
+          { user_a_id: zoeId, user_b_id: 'owner-1', created_at: '2026-11-08T08:09:10+08:00' },
         ]
       }
       if (path.startsWith('users?id=in.(')) {
@@ -2653,7 +2655,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
 
     expect(restGet).toHaveBeenNthCalledWith(
       1,
-      'active_friendships?or=(user_a_id.eq.owner-1,user_b_id.eq.owner-1)&select=user_a_id,user_b_id',
+      'active_friendships?or=(user_a_id.eq.owner-1,user_b_id.eq.owner-1)&select=user_a_id,user_b_id,created_at',
       'identity',
     )
     expect(restGet).toHaveBeenNthCalledWith(
@@ -2675,6 +2677,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         avatar: null,
         bio: 'A',
         pinned: false,
+        friends_since: '2026-11-01T12:34:56.123456+00:00',
       },
       {
         user_id: `user:${zoeId}`,
@@ -2684,8 +2687,10 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         avatar: 'zoe.png',
         bio: null,
         pinned: true,
+        friends_since: '2026-11-08T08:09:10+08:00',
       },
     ])
+    expect(restGet.mock.calls.filter(([path]) => path.startsWith('active_friendships?'))).toHaveLength(1)
     // 按备注名也找得到
     expect(JSON.parse(await callTool('owner_friends_list', { name: '老周' }, { restGet })).items.map((row: { display_name: string }) => row.display_name)).toEqual(['Zoe'])
     expect(JSON.stringify(rows)).not.toMatch(/email|online_status|desired_status/)
@@ -3927,7 +3932,7 @@ describe('id 列表不整张拼进一条 URL:每条读 ≤ IN_LIST_BATCH 个 id'
     const reads: string[] = []
     const restGet = vi.fn(async (path: string) => {
       reads.push(path)
-      if (path.startsWith('active_friendships?')) return big.map((id) => ({ user_a_id: 'owner-1', user_b_id: id }))
+      if (path.startsWith('active_friendships?')) return big.map((id) => ({ user_a_id: 'owner-1', user_b_id: id, created_at: '2026-11-01T12:34:56+00:00' }))
       if (path.startsWith('users?id=in.(')) {
         return idsIn(path, 'id').map((id) => ({ id, display_name: `Friend ${id.slice(-3)}`, type: 'human', gugu_number: null, avatar: null, bio: null }))
       }
