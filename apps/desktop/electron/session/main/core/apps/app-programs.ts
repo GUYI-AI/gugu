@@ -11,7 +11,8 @@ import { OwnedStdioTransport, lastStderrLine } from '@main/core/mcp/owned-stdio-
 import { appsService } from './apps-root';
 import { revokeAppProgramAccess, withAppProgramAccess } from '../session-extension-services';
 import { programRuntimePath } from './app-runtime-dir';
-import { PROGRAM_CALL_META_KEY } from '@shared/extensions/app-runtime-protocol';
+import { PROGRAM_CALL_META_KEY, WORKSPACE_OWNER_TIME_ZONE_META_KEY } from '@shared/extensions/app-runtime-protocol';
+import { getLocalTimeZone } from '@shared/core/automations/timezone';
 import { recordLiveWindowActivity } from './live-window-activity';
 import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from '@shared/extensions/program-confinement';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
@@ -623,7 +624,12 @@ export const appProgramRegistry: AppPrograms = {
       if (refusal) throw Object.assign(new Error(refusal), { code: 'denied' });
       if (program.outdated) throw outdatedProgramError(program);
       const id = randomUUID();
-      const stamped = { ...params, _meta: { ...params._meta, [PROGRAM_CALL_META_KEY]: id } };
+      const meta: NonNullable<CallToolRequest['params']['_meta']> = { ...params._meta, [PROGRAM_CALL_META_KEY]: id };
+      delete meta[WORKSPACE_OWNER_TIME_ZONE_META_KEY];
+      if (program.extensionId === 'workspace' && params.name === 'list' && appsService().origins().workspace === 'preinstalled') {
+        meta[WORKSPACE_OWNER_TIME_ZONE_META_KEY] = getLocalTimeZone();
+      }
+      const stamped = { ...params, _meta: meta };
       const call = use(program, signal, (client) => client.callTool(stamped, undefined, { signal, onprogress, timeout: NO_TIMEOUT_MS }) as Promise<CallToolResult>, { id, agent, sessionId, handed, handedChats });
       return call.then((result) => {
         signal.throwIfAborted();

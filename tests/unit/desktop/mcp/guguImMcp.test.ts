@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { afterAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { setOwnerTimeZoneContext } from '../../../../apps/desktop/src/session/shared/core/automations/timezone'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { registerGuguAppTools } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
@@ -32,6 +33,10 @@ import {
   markdownStructureBoundaryFixtures,
 } from '../lib/markdownMathDelimiterRunFixtures'
 import { AttachmentsError, drawImagePreviews } from '../../../../packages/core/src/cloud/attachmentsApi'
+
+beforeEach(() => setOwnerTimeZoneContext({ time_zone: 'Asia/Shanghai', status: 'device', source_device_id: 'test-device',
+  source_last_seen_at: null, read_at: '2026-01-01T00:00:00Z' }))
+afterEach(() => setOwnerTimeZoneContext(null))
 
 // Main registers its image preview drawer at boot; here it never finishes one, so only the send's own requests are seen.
 drawImagePreviews({ draw: () => new Promise(() => {}), warn: () => {} })

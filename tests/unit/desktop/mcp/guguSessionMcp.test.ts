@@ -11,6 +11,7 @@ import {
 } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { ACTIVITY_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-activity-tool'
 import { GROUP_FOLDER_TOOLS } from '../../../../apps/desktop/electron/mcp/gugu-group-folder-tool'
+import { setOwnerTimeZoneContext } from '../../../../apps/desktop/src/session/shared/core/automations/timezone'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 import { APP_TOOL_DEFS, setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
@@ -52,9 +53,14 @@ async function reachableTools(client: Client): Promise<Array<{ name: string; inp
 
 // F14: these are desktop hosts, which run app_check; the one test of a host that cannot says so itself.
 // A personal assistant's dispatch renders the App's rules (#1931): a fixed set here.
-beforeEach(() => setAppCheckAvailable(true))
+beforeEach(() => {
+  setAppCheckAvailable(true)
+  setOwnerTimeZoneContext({ time_zone: 'Asia/Shanghai', status: 'device', source_device_id: 'test-device',
+    source_last_seen_at: null, read_at: '2026-01-01T00:00:00Z' })
+})
 afterEach(async () => {
   setAppCheckAvailable(false)
+  setOwnerTimeZoneContext(null)
   await Promise.all(clients.splice(0).map((client) => client.close().catch(() => undefined)))
   await Promise.all(hosts.splice(0).map((host) => host.dispose().catch(() => undefined)))
 })

@@ -6,12 +6,16 @@ import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import { serveTools, toolsOf } from '../../../../apps/desktop/src/session/app-runtime/tools-host'
+import { WORKSPACE_OWNER_TIME_ZONE_META_KEY } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { HANDED_CHAT_FORMAT, handedIds } from '../../../../apps/desktop/electron/session/main/core/apps/app-programs'
 import { savedFileName } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { guguLink, linkTargetOf } from '@gugu/core/shared/ui/guguLink'
 
 const appDir = resolve(__dirname, '../../../../apps/desktop/preinstalled-apps/workspace')
-type Tool = { description: string; inputSchema: { type: string; required?: string[]; properties: Record<string, Record<string, unknown>> }; run: (args: Record<string, unknown>, call?: { agent?: string }) => Promise<unknown> }
+type Tool = { description: string; inputSchema: { type: string; required?: string[]; properties: Record<string, Record<string, unknown>> }; run: (args: Record<string, unknown>, call?: { agent?: string; ownerTimeZone?: string }) => Promise<unknown> }
 const tools = async () => (await import(/* @vite-ignore */ resolve(appDir, 'tools.js'))) as Record<string, Tool>
 
 const CHAT = '33333333-3333-4333-8333-333333333333'
@@ -108,7 +112,7 @@ describe('the folder\'s tools as tools.js gives them', () => {
 
   test('list: newest first as the folder gives them, with counts, a window, names filtered, links whole', async () => {
     const { list } = await tools()
-    const all = (await list!.run({ chat_id: CHAT })) as Record<string, unknown> & { items: Record<string, unknown>[] }
+    const all = (await list!.run({ chat_id: CHAT }, { ownerTimeZone: 'Asia/Shanghai' })) as Record<string, unknown> & { items: Record<string, unknown>[] }
     expect(calls[0]).toEqual(['list', { chat: CHAT }])
     expect(all).toMatchObject({ chat_id: CHAT, documents: 2, files: 1, total: 3, rows: '1-3', next: null })
     expect(all.items[0]).toEqual({
@@ -122,6 +126,25 @@ describe('the folder\'s tools as tools.js gives them', () => {
     // A file that refuses every change says so; a writable one carries no read_only at all (the DOC row above).
     ENTRIES[2] = entry(PDF, 'deck.pdf', 'binary', { readOnly: true })
     expect(((await list!.run({ chat_id: CHAT, kind: 'file' })) as { items: Record<string, unknown>[] }).items[0]).toMatchObject({ file: `gugu-file://${PDF}`, read_only: true })
+  })
+
+  test('the Files program formats stored times from its host stamp, never a tool argument', async () => {
+    ENTRIES[0] = entry(DOC, 'notes.md', 'text', { createdAt: '2026-03-08T06:59:59.999999Z', updatedAt: '2026-03-08T07:00:00.123456Z' })
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+    const server = await serveTools(toolsOf(await tools(), 'workspace/tools.js'), serverTransport, { name: 'files', version: '1' })
+    const client = new Client({ name: 'file-timestamp-tool', version: '1' })
+    await client.connect(clientTransport)
+    try {
+      const result = await client.callTool({ name: 'list', arguments: { chat_id: CHAT, ownerTimeZone: 'Asia/Shanghai' },
+        _meta: { [WORKSPACE_OWNER_TIME_ZONE_META_KEY]: 'America/New_York' } })
+      expect(result.isError).not.toBe(true)
+      expect(result.content).toEqual([expect.objectContaining({ type: 'text',
+        text: expect.stringContaining('"created_at":"2026-03-08T01:59:59.999999-05:00","updated_at":"2026-03-08T03:00:00.123456-04:00"') })])
+      expect(ENTRIES[0]).toMatchObject({ createdAt: '2026-03-08T06:59:59.999999Z', updatedAt: '2026-03-08T07:00:00.123456Z' })
+    } finally {
+      await client.close()
+      await server.close()
+    }
   })
 
   // chat_id 的说明请 agent 给「the number people see」:agent 照着传 JSON 数字 211178(A/B 10-12)。那个数要在网关里变成
@@ -281,7 +304,7 @@ describe('several files at once: files, and list save', () => {
   test('list save: every matching row, no window, as JSON in the agent\'s own folder on this computer; the answer is its path and count', async () => {
     const { list } = await tools()
     ENTRIES.splice(0, ENTRIES.length, ...ids(45).map((id, at) => entry(id, `shot-${at}.png`, 'binary')), entry(DOC, 'notes.md', 'text'))
-    const answer = (await list.run({ chat_id: CHAT, kind: 'file', rows: '1-5', save: true }, { agent: AGENT })) as { total: number; saved_to: string }
+    const answer = (await list.run({ chat_id: CHAT, kind: 'file', rows: '1-5', save: true }, { agent: AGENT, ownerTimeZone: 'Asia/Shanghai' })) as { total: number; saved_to: string }
     expect(answer).toEqual({ chat_id: CHAT, total: 45, saved_to: join(tmpdir(), 'gugu-workspace', AGENT.slice('user:'.length), CHAT, 'list.json') })
     const saved = JSON.parse(readFileSync(answer.saved_to, 'utf8')) as { file: string; by: unknown; updated_at: string }[]
     expect(saved.map((row) => row.file)).toEqual(ids(45).map((id) => `gugu-file://${id}`))

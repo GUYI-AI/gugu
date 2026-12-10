@@ -7,7 +7,8 @@ import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
-import { formatMcpTimestampUtcPlus8, withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
+import { getLocalTimeZone } from '../../src/session/shared/core/automations/timezone'
+import { formatMcpTimestamp, withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { createHash, randomUUID } from 'node:crypto'
@@ -399,8 +400,8 @@ export async function restGet(context, path, profile = 'chat', fetchImpl = egres
     throw error
   }
   if (!res.ok) {
-    const raw = await res.text().catch(() => '')
-    throw new RpcHttpError(res.status, { accessToken, detail: rpcErrorDetail(raw), postgrestCode: postgrestErrorCode(raw) })
+    const detail = rpcErrorDetail(await res.text().catch(() => ''))
+    throw new RpcHttpError(res.status, { accessToken, detail })
   }
   return res.json()
 }
@@ -513,7 +514,6 @@ export class RpcHttpError extends Error {
     this.status = status
     this.detail = detail || undefined
     if (options.expressionRpcFault) this.expressionRpcFault = options.expressionRpcFault
-    if (typeof options.postgrestCode === 'string') this.postgrestCode = options.postgrestCode
     this.authRetryAttempted = options.authRetryAttempted === true
     this.accessToken = options.accessToken
   }
@@ -521,10 +521,6 @@ export class RpcHttpError extends Error {
 
 // PostgREST 的错误体是 {message,details,hint,code};RAISE EXCEPTION 的正文落在 message。
 // 非 JSON(网关 502 之类)就退回原始文本,截断以免把一整页 HTML 塞进 agent 的上下文。
-function postgrestErrorCode(raw) {
-  try { return JSON.parse(raw)?.code } catch { return undefined }
-}
-
 function rpcErrorDetail(raw) {
   if (!raw) return ''
   try {
@@ -1314,7 +1310,7 @@ function parseJoinContext(rows, chatId) {
   const row = Array.isArray(rows) ? rows[0] : rows
   if (!row || typeof row !== 'object') return null
   if (row.first_pull !== true) return null
-  const joinedAt = typeof row.joined_at === 'string' && row.joined_at.trim() ? formatMcpTimestampUtcPlus8(row.joined_at) : null
+  const joinedAt = typeof row.joined_at === 'string' && row.joined_at.trim() ? formatMcpTimestamp(row.joined_at, getLocalTimeZone()) : null
   const skipped = Number(row.skipped_before_join)
   const beforeSeq = Number(row.before_seq)
   if (!joinedAt || !Number.isSafeInteger(skipped) || skipped <= 0 || !Number.isSafeInteger(beforeSeq) || beforeSeq <= 0) {
@@ -2109,14 +2105,14 @@ async function ownerPinnedChatIds(deps) {
   return new Set((Array.isArray(rows) ? rows : []).map((row) => row.chat_id))
 }
 
-function cloudAgentStatus(result) {
+function cloudAgentStatus(result, timeZone) {
   const presence = result?.status === 'presence' ? result.presence : null
   if (!presence) return null
   return {
     status: presence.session_archived_at ? 'archived' : presence.agent_status ?? null,
     detail: presence.session_archived_at ? null : presence.agent_status_detail ?? null,
     status_from: 'cloud',
-    status_at: formatMcpTimestampUtcPlus8(presence.updated_at ?? null),
+    status_at: formatMcpTimestamp(presence.updated_at ?? null, timeZone),
     // 那台机器在不在线只看设备行(#5912:租约清扫者翻它,在线 / 离线的唯一来源)。
     host_online: presence.device_status === 'online' ? true : presence.device_status === 'offline' ? false : null,
   }
@@ -2148,13 +2144,14 @@ async function agentStatusReadings(deps, agentUserIds) {
     }
   }
   const remote = agentUserIds.filter((id) => !readings.has(id))
+  const timeZone = getLocalTimeZone()
   // 服务端一次最多 200 个 id(超了响亮地拒);分批问,❌ 截断。
   for (let i = 0; i < remote.length; i += 200) {
     try {
       const batch = await deps.restRpc('get_agent_presence_batch', { p_agent_user_ids: remote.slice(i, i + 200) }, 'identity')
       const results = batch?.results ?? {}
       for (const id of remote.slice(i, i + 200)) {
-        const reading = cloudAgentStatus(results[id])
+        const reading = cloudAgentStatus(results[id], timeZone)
         if (reading) readings.set(id, reading)
       }
     } catch (err) {
@@ -2163,19 +2160,6 @@ async function agentStatusReadings(deps, agentUserIds) {
   }
   if (problems.length) log.warn({ problems }, 'member status lookup incomplete')
   return { readings, unavailable: problems.length ? problems.join('; ') : null }
-}
-
-const OPTIONAL_TIMESTAMP_MISSING = new Set(['42703', '42P01', 'PGRST106', 'PGRST204', 'PGRST205'])
-
-async function optionalTimestampRows(request) {
-  try { return await request } catch (error) {
-    // Only the extra metadata read may be absent or denied; its actor-authorized primary result already succeeded.
-    // Leave expired authentication, malformed queries and outages with their original errors.
-    if (!(error instanceof RpcHttpError)) throw error
-    if (error.status === 403 || error.status === 404) return []
-    if ((error.status === 400 || error.status === 406) && OPTIONAL_TIMESTAMP_MISSING.has(error.postgrestCode)) return []
-    throw error
-  }
 }
 
 async function readConversationMembers(args, deps) {
@@ -2187,14 +2171,15 @@ async function readConversationMembers(args, deps) {
   // identity 富化(与 history/@ 校验同一路数),空名单零额外查询。
   if (!rows.length) return { items: rows }
   const ids = rows.map((row) => row.user_id)
+  const timeZone = getLocalTimeZone()
   const [users, seats] = await Promise.all([
     restGetInBatches(ids, (batch) => deps.restGet(
       `users?id=in.(${batch.map(enc).join(',')})&select=id,display_name,type,gugu_number`, 'identity',
     )),
     // The actor-checked RPC above owns roster visibility. The owner-token read may only decorate those same seats
     // through RLS; an agent-only chat can return no timestamp, but no owner-only seats ever enter the roster.
-    restGetInBatches(missingTimestampIds(rows, 'joined_at', 'user_id'), (batch) => optionalTimestampRows(
-      deps.restGet(`active_members?chat_id=eq.${enc(chatId)}&user_id=in.(${batch.map(enc).join(',')})&select=user_id,joined_at`),
+    restGetInBatches(missingTimestampIds(rows, 'joined_at', 'user_id'), (batch) => deps.restGet(
+      `active_members?chat_id=eq.${enc(chatId)}&user_id=in.(${batch.map(enc).join(',')})&select=user_id,joined_at`,
     )),
   ])
   const joinedAt = new Map(seats.map((seat) => [seat.user_id, seat.joined_at]))
@@ -2207,7 +2192,7 @@ async function readConversationMembers(args, deps) {
       type: u?.type ?? null,
       gugu_number: u?.gugu_number ?? null,
       is_self: r.user_id === deps.context.agentId,
-      joined_at: formatMcpTimestampUtcPlus8(r.joined_at === undefined ? joinedAt.get(r.user_id) ?? null : r.joined_at),
+      joined_at: formatMcpTimestamp(r.joined_at === undefined ? joinedAt.get(r.user_id) ?? null : r.joined_at, timeZone),
     }
   })
   const status = await agentStatusReadings(deps, members.filter((m) => m.type === 'agent').map((m) => m.user_id))
@@ -2225,25 +2210,27 @@ function missingTimestampIds(rows, field, idKey) {
 // These lookup IDs must come from an existing actor-checked tool result, never a new caller argument.
 async function chatToolTimes(deps, selected, field, idKey = 'chat_id') {
   const ids = [...new Set(missingTimestampIds(selected, field, idKey))]
-  const rows = await restGetInBatches(ids, (batch) => optionalTimestampRows(
-    deps.restGet(`chats?id=in.(${batch.map(enc).join(',')})&select=id,${field}`),
+  const rows = await restGetInBatches(ids, (batch) => deps.restGet(
+    `chats?id=in.(${batch.map(enc).join(',')})&select=id,${field}`,
   ))
   return new Map(rows.map((row) => [row.id, row[field]]))
 }
 
 async function showConversationTimes(window, deps) {
   const created = await chatToolTimes(deps, window.items.filter((row) => row.kind === 'group'), 'created_at', 'id')
+  const timeZone = getLocalTimeZone()
   return { ...window, items: window.items.map((row) => withMcpTimestamps({
     ...row,
     ...(row.kind === 'group' ? { created_at: row.created_at ?? created.get(row.id) ?? null } : {}),
-  }, 'created_at', 'last_message_at')) }
+  }, timeZone, 'created_at', 'last_message_at')) }
 }
 
 async function showTopicTimes(window, deps) {
   const created = await chatToolTimes(deps, window.items, 'created_at')
+  const timeZone = getLocalTimeZone()
   return { ...window, items: window.items.map((row) => withMcpTimestamps({
     ...row, created_at: row.created_at ?? created.get(row.chat_id) ?? null,
-  }, 'created_at', 'last_message_at')) }
+  }, timeZone, 'created_at', 'last_message_at')) }
 }
 
 async function showGroupTimes(window, deps) {
@@ -2252,10 +2239,11 @@ async function showGroupTimes(window, deps) {
     // The group directory also lists groups the agent has not joined. They are choices to join, not activity feeds.
     chatToolTimes(deps, window.items.filter((row) => row.joined === true), 'last_message_at'),
   ])
+  const timeZone = getLocalTimeZone()
   return { ...window, items: window.items.map((row) => withMcpTimestamps({
     ...row, created_at: row.created_at ?? created.get(row.chat_id) ?? null,
     last_message_at: row.joined === true ? row.last_message_at ?? lastMessage.get(row.chat_id) ?? null : null,
-  }, 'created_at', 'last_message_at')) }
+  }, timeZone, 'created_at', 'last_message_at')) }
 }
 
 async function listConversationRows(deps) {
@@ -2703,13 +2691,14 @@ async function handleExpert(args, deps) {
   }
   if (args.action === 'list') {
     const rows = await expertRows(deps, deps.context.agentId, { kind: args.kind ?? null })
-    return rows.map((row) => withMcpTimestamps({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }, 'updated_at'))
+    const timeZone = getLocalTimeZone()
+    return rows.map((row) => withMcpTimestamps({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }, timeZone, 'updated_at'))
   }
   if (args.action === 'get') {
     const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
     if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
     const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
-    return JSON.stringify(withMcpTimestamps({ ...expert, mine: row.owner_user_id !== null }, 'updated_at'))
+    return JSON.stringify(withMcpTimestamps({ ...expert, mine: row.owner_user_id !== null }, getLocalTimeZone(), 'updated_at'))
   }
   if (args.action === 'use') {
     await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: args.expert_id, p_team_id: null }, 'identity')
@@ -3558,7 +3547,7 @@ function preflightGuguMessageArgs(args) {
  * name only when it is not the title, pinned only when set (MCP surface review 11-16: the nested identity, a bare
  * sessionId and default flags made these rows twice their size, and 13% of all gugu tool output).
  */
-function peerRow(row, agentId) {
+function peerRow(row, agentId, timeZone) {
   const { identity, sessionId, is_self: _self, pinned, ...rest } = row ?? {}
   const user = identity?.users ?? {}
   const userId = typeof user.id === 'string' ? user.id.replace(/^user:/, '') : null
@@ -3566,7 +3555,7 @@ function peerRow(row, agentId) {
     ...(typeof sessionId === 'string' ? { session: sessionId.includes(':') ? sessionId : encodeTypedId('session', sessionId) } : {}),
     ...(userId ? { aid: `aid:${userId}` } : {}),
     ...(user.gugu_number != null ? { gugu: `gugu:${user.gugu_number}` } : {}),
-    ...withMcpSessionTimestamps(rest),
+    ...withMcpSessionTimestamps(rest, timeZone),
     ...(user.display_name && user.display_name !== rest.title ? { name: user.display_name } : {}),
     ...(pinned === true ? { pinned: true } : {}),
     // #5947 always said, true or false: the caller's own row is never presented to it as a third party.
@@ -3736,14 +3725,14 @@ export const TOOL_DEFS = [
   },
   {
     name: 'message_members',
-    description: 'A chat\'s members and joined_at (Beijing time; null if unknown): resolve a name (e.g. "Codex 8") to an address for to_user_ids. Unfiltered, total is the headcount; rows:"1" counts.',
+    description: 'A chat\'s members and joined_at (the owner’s local time; null if unknown): resolve a name (e.g. "Codex 8") to an address for to_user_ids. Unfiltered, total is the headcount; rows:"1" counts.',
     schema: z.object({ chat_id: chatIdSchema, ...memberFilterShape }),
     list: MEMBER_ROWS,
     handler: (args, deps) => handleConv({ ...args, action: 'members' }, deps),
   },
   {
     name: 'message_conversations',
-    description: 'Your conversations, most recent message first. Groups include created_at; last_message_at is null when none. Times use Beijing time. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
+    description: 'Your conversations, most recent message first. Groups include created_at; last_message_at is null when none. Times use the owner’s local time zone. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
     schema: z.object({
       ...listWindowShape,
       kind: z.enum(['dm', 'group', 'topic', 'ai']).optional(),
@@ -3785,7 +3774,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'topic_list',
-    description: 'The topics of one chat; created_at is when it opened (Beijing time); is_participant: whether you are in it.',
+    description: 'The topics of one chat; created_at is when it opened (the owner’s local time); is_participant: whether you are in it.',
     schema: z.object({
       chat_id: chatIdSchema.describe('The source chat.'),
       ...listWindowShape,
@@ -3840,7 +3829,7 @@ export const TOOL_DEFS = [
   // 何时用靠平台提示词里「不替主人扩大社交圈」那条约束(product spec:prompt 层,不加机制)。
   {
     name: 'group_list',
-    description: 'List the active groups your owner is in, most recent message first, so you can join one or add another of your owner\'s agents with group_add_agent. Each row: chat_id, public_id, name, member_count, joined (whether you are already a member), pinned (your owner pinned it) and agent_join_needs_approval (the group requires approval for Agents and your owner is neither its owner nor an admin, so group_add_agent returns pending_approval until one of them approves). created_at and (only if joined) last_message_at are Beijing time. No message content is shown.',
+    description: 'List the active groups your owner is in, most recent message first, so you can join one or add another of your owner\'s agents with group_add_agent. Each row: chat_id, public_id, name, member_count, joined (whether you are already a member), pinned (your owner pinned it) and agent_join_needs_approval (the group requires approval for Agents and your owner is neither its owner nor an admin, so group_add_agent returns pending_approval until one of them approves). created_at and (only if joined) last_message_at use the owner’s local time zone. No message content is shown.',
     schema: z.object({
       ...listWindowShape,
       joined: z.boolean().optional(),
@@ -3992,7 +3981,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'expert_list',
-    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). updated_at is Beijing time. No body: expert_get reads one.',
+    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). updated_at uses the owner’s local time zone. No body: expert_get reads one.',
     schema: z.object({ ...listWindowShape, kind: z.enum(['expert', 'team']).optional() }),
     list: { namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
     handler: (args, deps) => handleExpert({ ...args, action: 'list' }, deps),
@@ -4029,7 +4018,7 @@ export const TOOL_DEFS = [
   // 和第 2 条同一个源头 —— 寻址说法别再停在「session: 只在本项目、跨项目用 aid:」。
   {
     name: 'session_peers',
-    description: 'Sessions on this machine (or another, with device), most recent first. created_at is when the session was created, in Beijing time. Address one by its row\'s session, aid or gugu value as written — never a name.',
+    description: 'Sessions on this machine (or another, with device), most recent first. created_at is when the session was created, in the owner’s local time zone. Address one by its row\'s session, aid or gugu value as written — never a name.',
     schema: z.object({
       ...listWindowShape,
       // device 的写法在 session_spawn 上写一次(P5)。
@@ -4050,7 +4039,8 @@ export const TOOL_DEFS = [
       const result = await deps.context.runHostAction(device === undefined ? { action: 'peers' } : { action: 'peers', device })
       if (!Array.isArray(result)) throw new Error('local peers host returned a non-directory result')
       // 名录不按调用者过滤,调用者自己那一行也在里面:与 message_members 同一判据标出来,别把读者当第三方呈现给他自己(#5947)。
-      return result.map((row) => peerRow(row, deps.context.agentId))
+      const timeZone = getLocalTimeZone()
+      return result.map((row) => peerRow(row, deps.context.agentId, timeZone))
     },
   },
 ]

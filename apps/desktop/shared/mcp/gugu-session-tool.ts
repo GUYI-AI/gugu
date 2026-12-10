@@ -14,6 +14,7 @@ import type { GuguMcpRequestTracker } from './request-tracker'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { withMcpSessionTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
+import { getLocalTimeZone } from '../../src/session/shared/core/automations/timezone'
 import { SESSION_MESSAGE_REPLY_TO, SESSION_MESSAGE_THEN } from '@gugu/core/local/agent/deliveryEnvelope'
 import { uuidPrefixRange } from '@gugu/core/shared/idPrefix'
 import {
@@ -97,10 +98,10 @@ function withoutActivityVersions(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'activityVersion').map(([key, entry]) => [key, withoutActivityVersions(entry)]))
 }
 
-function presentSession(row: unknown): unknown {
+function presentSession(row: unknown, timeZone = getLocalTimeZone()): unknown {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return row
   const { runtime, pinned, preview, ...rest } = row as Record<string, unknown>
-  const shown = withMcpSessionTimestamps(rest)
+  const shown = withMcpSessionTimestamps(rest, timeZone)
   if (pinned === true) shown.pinned = true
   if (runtime && typeof runtime === 'object') {
     const kept = Object.fromEntries(RUNTIME_SHOWN.map((key) => [key, (runtime as Record<string, unknown>)[key]])
@@ -112,11 +113,12 @@ function presentSession(row: unknown): unknown {
 }
 
 const presentSessionTimestamps = (result: unknown): unknown =>
-  result && typeof result === 'object' && !Array.isArray(result) ? withMcpSessionTimestamps(result) : result
+  result && typeof result === 'object' && !Array.isArray(result) ? withMcpSessionTimestamps(result, getLocalTimeZone()) : result
 
 const presentSessionList = (result: unknown): unknown => {
   if (!result || typeof result !== 'object' || !Array.isArray((result as { items?: unknown }).items)) return result
-  return { ...(result as Record<string, unknown>), items: (result as { items: unknown[] }).items.map(presentSession) }
+  const timeZone = getLocalTimeZone()
+  return { ...(result as Record<string, unknown>), items: (result as { items: unknown[] }).items.map(row => presentSession(row, timeZone)) }
 }
 
 /** session_message carries no files (gugu-dev#2033): what a call that still passes them is told instead. */
@@ -224,7 +226,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_children',
-    description: 'Children/current state and created_at (Beijing time), not history; what happened when: activity_list. Newest first (default yours); archived: status:"archived"; preview.ended = last turn end.',
+    description: 'Children/current state and created_at (owner’s local time), not history; what happened when: activity_list. Newest first (default yours); archived: status:"archived"; preview.ended = last turn end.',
     schema: z.object({
       session_id: sessionIdSchema.optional(),
       ...listWindowShape,
