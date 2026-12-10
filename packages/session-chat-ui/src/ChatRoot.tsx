@@ -1587,7 +1587,8 @@ export function ChatRoot(props: ChatRootProps) {
     commit(next, nextVisible);
     emitViewportProtection(nextVisible);
 
-    emitAtBottom(anchor().kind === 'tail' && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
+    // With nothing below the fold there is no bottom to go to, wherever the reader's anchor sits.
+    emitAtBottom((anchor().kind === 'tail' || maxScrollTop() <= SCROLL_END_EPSILON_PX) && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
     frame.lastTopUnitIndex = virt.findIndex(Math.max(0, frame.shadowScrollTop - pt));
 
     // Emit active-user-message visibility change when the state flips.

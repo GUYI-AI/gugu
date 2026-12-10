@@ -1,9 +1,10 @@
-import { lazy, Suspense, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useTranslation } from 'react-i18next'
 import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
 import { searchComposerEmoji } from '@gugu/core/shared/ui/stickerExpressions'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
+import { warmStickerLibrary } from '@/lib/stickers/stickerLibraryReplica'
 import { Dialog } from '../ui/Dialog'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
 import { Heart, Smile } from '@/lib/icons'
@@ -14,7 +15,8 @@ import { SearchField } from '../ui/SearchField'
 import { StickerShelfLoading } from './sticker-library/StickerShelfLoading'
 import './sticker-library/stickerPicker.css'
 
-const Shelf = lazy(() => import('./CustomStickerShelf').then(m => ({ default: m.CustomStickerShelf })))
+const loadShelf = () => import('./CustomStickerShelf').then(m => ({ default: m.CustomStickerShelf }))
+const Shelf = lazy(loadShelf)
 type Tab = 'stickers' | 'emoji'
 type Props = {
   accountId?: string | null; shelfUserId?: string | null; canStage: boolean; mobile: boolean; onClose: () => void
@@ -32,6 +34,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
   const recentPicks = useRef(prefs.recent)
   const id = useId(), emojiGrid = useRef<HTMLDivElement>(null), picked = useRef(false)
   const defaultTab = useRef<HTMLButtonElement>(null), emojiSearch = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (enabled) { void loadShelf(); warmStickerLibrary(shelfUserId) } }, [enabled, shelfUserId])
   const emojiQuery = enabled ? '' : query.trim()
   const matches = emojiQuery ? new Set(searchComposerEmoji(emojiQuery)) : null
   const all = matches ? REACTIONS.filter(item => matches.has(item.emoji)) : REACTIONS
