@@ -1011,6 +1011,7 @@ export default {
   },
   "outbox": {
     "selectFileAgain": "Upload interrupted. Select the file again.",
+    "clearWhileWorking": "The agent is still working. Send /clear when it has finished.",
     "sourceNotSent": "The original message was not sent. Retry it before forwarding again.",
     "followedNotSent": "The preceding message was not sent. Resend it first.",
     "sourceDiscarded": "The original message was discarded before it was sent",

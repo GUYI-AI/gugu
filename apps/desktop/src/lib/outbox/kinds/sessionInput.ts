@@ -14,6 +14,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import { sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { upgradeStoredTurnFiles, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands'
 import { i18n } from '@/i18n'
 import { filePictureKey } from '@/components/markdown/pictureBox'
 import { acquireFilePreview, imageSize } from '../../files/imagePreview'
@@ -204,6 +205,8 @@ export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'ses
   const { id, folderChatId: given, ...send } = target
   return write(async () => {
     beforeEnqueue(send)
+    // Refused before it is queued, so its words stay in the composer.
+    if ((send.queued || send.steerIfBusy) && CONTEXT_COMMAND.exec(send.text)?.[1] === 'clear') throw new Error(i18n.t('outbox.clearWhileWorking', { ns: 'messaging' }))
     // The held files its words link are its own from here (`holdTurnFile`).
     const claimed = [...unclaimed.values()].filter(({ id: held }) => send.text.includes(groupFileLink(held)))
     const heldFiles = claimed.map(({ folderChatId: _folder, ...file }) => file)

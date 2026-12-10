@@ -121,6 +121,13 @@ it('retries a rejected input through the real outbox, preserving another message
   await vi.waitFor(() => expect(inputState().rows.map(input => input.id)).toEqual([b.id]));
 });
 
+it.each([['/compact', true], ['go on', false]])('an inserted %s is drawn in the queue from the first frame: %s', async (text, queued) => {
+  const { store } = makeStore();
+  installed = installSessionInputOutbox({ send: () => new Promise(() => {}) });
+  await store.submitPrompt(text, [], undefined, [], true);
+  expect(inputState().rows).toMatchObject([{ text, queued, steerIfBusy: true }]);
+});
+
 it('keeps host-owned unknown retries message-owned even before they enter the local pending projection', async () => {
   const { store } = makeStore();
   let refuse = true;
