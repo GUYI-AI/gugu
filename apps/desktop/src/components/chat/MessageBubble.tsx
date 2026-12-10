@@ -27,7 +27,7 @@ import type { MemberProfileOpener } from '../memberProfileModels'
 import { readReceiptLabel } from './chatPresentation'
 import { MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
-import { messageFileActions, messagePressAt, NO_PRESS, pressedFiles } from './messageFileActions'
+import { messageFileActions, messagePressAt, NO_PRESS, useMessageFileHandlers, type MessagePress } from './messageFileActions'
 import { sendCaption } from './messageAlbum'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { buildBubbleStyle, messageStatusSlot } from './messageBubbleStyle'
@@ -170,22 +170,27 @@ export const MessageBubble = memo(function MessageBubble({
   // Words a person can pick: a text message's, or a picture's caption under it. One menu for both (复制 · 引用 · 评论).
   const hasWords = msg.content_type === 'text' || !!sendCaption(album ?? [msg])
   const rows = album ?? [msg]
-  const downloadFailed = (error: unknown) => toast(t('chatArea.downloadFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))
-  const messageActions = (close: () => void, files: readonly MessageItem[]) => ({
-    isRetracted: !!msg.retracted_at, content: copyText, hasHoverBar: !compactMobile, hasSelection: !compactMobile && !!menuSelection, onClose: close,
-    onReply: () => { onQuote(msg); close() },
-    onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
-    ...(hasWords ? selectionActions(menuSelection, menuSelectionAt.current, () => onQuote({ ...msg, content: menuSelection }, { originalContent: msg.content }), commentOn, close) : {}),
-    onCopy: (content = menuSelection || undefined) => { void handleCopyText(content); close() },
-    onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
-    ...messageLinkActions(press.link, (text) => void handleCopyText(text), close),
-    onForward: () => { onForward(msg); close() },
-    star: msg.seq > 0 ? msg : undefined,
-    ...(mediaAttachment ? messageFileActions(files, streaming, downloadFailed, close) : {}),
-    onDelete: () => { onDelete(msg.id); close() },
-    onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
-    onOpenTopic: onOpenTopic && canSourceTopic(msg) ? () => { onOpenTopic(msg.id); close() } : undefined,
-  })
+  const fileHandlers = useMessageFileHandlers()
+  const messageActions = (close: () => void, menuPress?: MessagePress) => {
+    const { attachmentMenu, copyAttachment, ...fileActions } = mediaAttachment
+      ? messageFileActions(rows, { press: menuPress, hasWords, mobile: compactMobile, streaming, close, ...fileHandlers }) : {}
+    return {
+      isRetracted: !!msg.retracted_at, content: copyText, hasHoverBar: !compactMobile, attachmentMenu,
+      hasSelection: !attachmentMenu && !compactMobile && !!menuSelection, onClose: close,
+      onReply: () => { onQuote(msg); close() },
+      onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
+      ...(hasWords ? selectionActions(menuSelection, menuSelectionAt.current, () => onQuote({ ...msg, content: menuSelection }, { originalContent: msg.content }), commentOn, close) : {}),
+      onCopy: attachmentMenu ? copyAttachment : (content = menuSelection || undefined) => { void handleCopyText(content); close() },
+      onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
+      ...messageLinkActions(menuPress?.link ?? null, (text) => void handleCopyText(text), close),
+      onForward: () => { onForward(msg); close() },
+      star: msg.seq > 0 ? msg : undefined,
+      ...fileActions,
+      onDelete: () => { onDelete(msg.id); close() },
+      onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
+      onOpenTopic: onOpenTopic && canSourceTopic(msg) ? () => { onOpenTopic(msg.id); close() } : undefined,
+    }
+  }
 
   const captureMenuSelection = () => {
     const selection = window.getSelection(), inside = !!selection?.rangeCount && !!bubbleRef.current?.contains(selection.anchorNode) && bubbleRef.current.contains(selection.focusNode)
@@ -328,7 +333,7 @@ export const MessageBubble = memo(function MessageBubble({
           react: { open: showEmojiPicker, onOpenChange: setEmojiPickerOpen, content: showEmojiPicker && (
             <DeferredEmojiQuickPicker popover onPick={(emoji) => { onReaction(msg.id, emoji); setShowEmojiPicker(false) }} onClose={() => setShowEmojiPicker(false)} />
           ) },
-          more: { open: showMoreMenu, onOpenChange: setMoreMenuOpen, content: (narrow) => showMoreMenu && <MsgMoreMenu {...messageActions(() => setShowMoreMenu(false), rows)} hasHoverBar={!narrow} /> },
+          more: { open: showMoreMenu, onOpenChange: setMoreMenuOpen, content: (narrow) => showMoreMenu && <MsgMoreMenu {...messageActions(() => setShowMoreMenu(false))} hasHoverBar={!narrow} /> },
           onReply: () => { onQuote(msg) },
         }}>
           {msg.is_mine && !msg.retracted_at && sendState && (
@@ -392,8 +397,8 @@ export const MessageBubble = memo(function MessageBubble({
 
       {/* ── 右键:指针处的同一份菜单。手机长按:同一份动作,气泡浮起、菜单贴在它上下(owner 11-05 方案 A;返回键先关它) ── */}
       {compactMobile
-        ? phone.mounted && !phone.selecting && <MsgMoreMenu lift={{ open: showMenu, bubble: bubbleRef, touchY: menuPos.y, mine: msg.is_mine }} {...messageActions(() => setShowMenu(false), pressedFiles(rows, press, hasWords))} />
-        : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false), pressedFiles(rows, press, hasWords))} />}
+        ? phone.mounted && !phone.selecting && <MsgMoreMenu lift={{ open: showMenu, bubble: bubbleRef, touchY: menuPos.y, mine: msg.is_mine }} {...messageActions(() => setShowMenu(false), press)} />
+        : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false), press)} />}
       {phone.selecting && phone.source && <PhoneTextSelection source={phone.source} onDone={() => phone.setSelecting(false)} onComment={hasWords ? (words) => commentOn(bubbleRef.current!.getBoundingClientRect(), words) : undefined} />}
 
     </div></ReplyFailureRecovery>

@@ -32,7 +32,7 @@ describe('no page dialogs in an App page (摩擦单 F96)', () => {
     expect(() => window.alert('saved')).toThrow(noPageDialog('alert'));
     expect(() => window.confirm('delete?')).toThrow(noPageDialog('confirm'));
     expect(() => window.prompt('name?')).toThrow(noPageDialog('prompt'));
-    expect(noPageDialog('confirm')).toContain('use gugu.modal.open({ entry, title }) (guide: apps-page)');
+    expect(noPageDialog('confirm')).toContain('use gugu.modal.open({ entry, title }) (guide: apps/ui/menus)');
   });
 
   it('an App’s own `alert` (a toast of its own) is its own: only the dialog that stops the page is gone', () => {

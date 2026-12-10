@@ -15,8 +15,8 @@ function Face({ member, size = 20 }: { member: NotificationMember; size?: number
   return <Avatar name={member.name} seed={member.id} avatarUrl={member.avatar} isAgent={member.type === 'agent'} size={size} />
 }
 
-export function ComposerNotificationControl({ preview, userId, mentionMenuOpen, onMention }: {
-  preview: ComposerNotification | null; userId: string | null | undefined; mentionMenuOpen: boolean; onMention: (member: NotificationMember) => void
+export function ComposerNotificationControl({ preview, status, userId, mentionMenuOpen, onMention }: {
+  preview: ComposerNotification | null; status: 'pending' | 'error' | null; userId: string | null | undefined; mentionMenuOpen: boolean; onMention: (member: NotificationMember) => void
 }) {
   const { t } = useTranslation('messaging')
   const prefs = useDevicePreferences()
@@ -25,6 +25,10 @@ export function ComposerNotificationControl({ preview, userId, mentionMenuOpen, 
   const anchor = useRef<HTMLDivElement>(null)
   const copy = (key: string, values?: Record<string, string | number>) => t('composer.notification.' + key, values)
   const role = (member: NotificationMember) => copy(member.type === 'human' ? 'human' : member.role)
+  if (status) return prefs.composerListeningHint || prefs.composerMentionHint
+    ? <div className="composer-notification" role="status" data-testid="composer-notification-status">
+      <span className="composer-notification-label composer-notification-status">{copy(status)}</span>
+    </div> : null
   if (!preview || !(preview.kind === 'listening' ? prefs.composerListeningHint : prefs.composerMentionHint)) return null
   const { kind, recipients, active, agents } = preview
   const filteredEveryone = kind === 'everyone' && !preview.everyoneAccepted
