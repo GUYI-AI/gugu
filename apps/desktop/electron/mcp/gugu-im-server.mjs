@@ -2675,9 +2675,10 @@ async function handleProfile(args, deps) {
       ownerAliases(deps, ownerUserId),
       friendsWithPinnedDm(deps, ownerUserId, friendIds),
     ])
+    const timeZone = getLocalTimeZone()
     const humanFriends = users
       .filter((user) => friendsById.has(user.id) && user.type === 'human')
-      .map((user) => ({
+      .map((user) => withMcpTimestamps({
         user_id: user.id,
         display_name: user.display_name,
         owner_remark: aliasById.get(user.id) ?? null,
@@ -2686,7 +2687,7 @@ async function handleProfile(args, deps) {
         bio: user.bio ?? null,
         pinned: pinnedFriends.has(user.id),
         friends_since: friendsById.get(user.id),
-      }))
+      }, timeZone, 'friends_since'))
       .sort((left, right) => compareByName({ id: left.user_id, name: left.display_name }, { id: right.user_id, name: right.display_name }))
     return humanFriends
   }
@@ -3896,7 +3897,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'owner_friends_list',
-    description: 'The owner\'s human friends. Their user_id goes to message_send_as_owner or contact_friend.',
+    description: 'The owner\'s human friends. friends_since uses the owner’s local time zone. Their user_id goes to message_send_as_owner or contact_friend.',
     schema: z.object({ ...listWindowShape, pinned: pinnedFilterSchema }),
     list: {
       namesOf: (row) => [row.display_name, row.owner_remark],

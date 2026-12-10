@@ -104,6 +104,42 @@ describe('agent timestamps at the tool boundary', () => {
     })
   })
 
+  it('formats the existing friendship lookup in the owner zone without adding reads or leaking agent rows', async () => {
+    const friends = [
+      { user_a_id: OWNER, user_b_id: OTHER, created_at: '2026-03-08T06:59:59.999999Z' },
+      { user_a_id: GROUP, user_b_id: OWNER, created_at: '2026-03-08T07:00:00.123456Z' },
+      { user_a_id: OWNER, user_b_id: AGENT, created_at: '2026-03-08T07:00:00.123456Z' },
+    ]
+    const restGet = vi.fn(async (path: string) => {
+      if (path.startsWith('active_friendships?')) return friends
+      if (path.startsWith('users?')) return [
+        { id: OTHER, display_name: 'A', type: 'human' },
+        { id: GROUP, display_name: 'B', type: 'human' },
+        { id: AGENT, display_name: 'C', type: 'agent' },
+      ]
+      return []
+    })
+    const lookup = `active_friendships?or=(user_a_id.eq.${OWNER},user_b_id.eq.${OWNER})&select=user_a_id,user_b_id,created_at`
+    const restRpc = vi.fn(async () => [])
+    ownerZone('America/New_York')
+    expect((await read('owner_friends_list', {}, { restGet, restRpc })).items).toMatchObject([
+      { user_id: `user:${OTHER}`, friends_since: '2026-03-08T01:59:59.999999-05:00' },
+      { user_id: `user:${GROUP}`, friends_since: '2026-03-08T03:00:00.123456-04:00' },
+    ])
+    friends[0]!.created_at = '2026-03-08T18:14:59.999999Z'
+    friends[1]!.created_at = '2026-03-08T18:15:00.123456Z'
+    ownerZone('Asia/Kathmandu')
+    expect((await read('owner_friends_list', {}, { restGet, restRpc })).items).toMatchObject([
+      { user_id: `user:${OTHER}`, friends_since: '2026-03-08T23:59:59.999999+05:45' },
+      { user_id: `user:${GROUP}`, friends_since: '2026-03-09T00:00:00.123456+05:45' },
+    ])
+    expect(restGet.mock.calls.filter(([path]) => path.startsWith('active_friendships?'))).toEqual([
+      [lookup, 'identity'], [lookup, 'identity'],
+    ])
+    expect(restGet).toHaveBeenCalledTimes(8)
+    expect(restRpc).not.toHaveBeenCalled()
+  })
+
   it('preserves an older session peer shape and shifts only authoritative timestamp fields', async () => {
     const runHostAction = vi.fn(async () => [
       { sessionId: 'new', identity: { users: { id: AGENT } }, title: 'New', created_at: BEFORE, last_active_at: AFTER, duration_ms: 3 },

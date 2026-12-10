@@ -145,7 +145,7 @@ function tools(owner: string, self: string) {
       }
       const friendships = /^active_friendships\?or=\(user_a_id\.eq\.([^,]+),user_b_id\.eq\.([^)]+)\)&select=user_a_id,user_b_id,created_at$/.exec(path)
       if (friendships && profile === 'identity' && decodeURIComponent(friendships[1]!) === owner && decodeURIComponent(friendships[2]!) === owner) {
-        return (await asOwnerQuery(owner, 'SELECT user_a_id, user_b_id, created_at FROM identity.active_friendships WHERE user_a_id = $1 OR user_b_id = $1', [owner])).rows
+        return (await asOwnerQuery(owner, 'SELECT user_a_id, user_b_id, to_jsonb(created_at) AS created_at FROM identity.active_friendships WHERE user_a_id = $1 OR user_b_id = $1', [owner])).rows
       }
       const aliases = /^contact_overrides\?owner_user_id=eq\.([^&]+)&select=contact_user_id,alias$/.exec(path)
       if (aliases && profile === 'identity' && decodeURIComponent(aliases[1]!) === owner) {
@@ -253,8 +253,15 @@ describe('profile_whoami / message_conversations against the migrated database',
     expect(dms[0]).toMatchObject({ owner_dm: true, friend_user_id: `user:${friend}`, friend_display_name: 'Friend', name: 'Old Wang' })
     expect(dms.map((row) => row.id)).not.toContain(strangerDm)
     expect(dms[0]).not.toHaveProperty('friends_since')
-    const friends = ((await call('owner_friends_list', {})) as { items: Array<Record<string, unknown>> }).items
-    expect(friends).toMatchObject([{ user_id: `user:${friend}`, friends_since: friendsSince }])
+    const priorOwner = getOwnerTimeZoneContext()
+    try {
+      applyOwnerTimeZoneContext({ time_zone: 'Asia/Kathmandu', status: 'device', source_device_id: 'fixture',
+        source_last_seen_at: null, read_at: friendsSince }, { GUGU_CLOUD_COMPUTER: '1' })
+      const friends = ((await call('owner_friends_list', {})) as { items: Array<Record<string, unknown>> }).items
+      expect(friends).toMatchObject([{ user_id: `user:${friend}`, friends_since: '2026-11-08T05:54:10.123+05:45' }])
+    } finally {
+      setOwnerTimeZoneContext(priorOwner)
+    }
 
     const history = (await call('message_history', { chat_id: friendDm })) as Array<{ content: string }>
     expect(history.map((row) => row.content)).toContain('see you at noon')
