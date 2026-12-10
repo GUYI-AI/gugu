@@ -507,6 +507,22 @@ describe('a changed profile is read again', () => {
     } finally { f.repository.close() }
   })
 
+  // The save changes the profile only, so the identity stays the object it was: it cannot tell that the read is old.
+  it.each(['while the read is in flight', 'after it answered, before it is published'])('a slow read of the old row does not take back a profile saved %s', async (moment) => {
+    const f = await fixture()
+    try {
+      let answer!: (rows: DisplayIdentity[]) => void
+      delayedIdentities = new Promise(done => { answer = done })
+      const reading = changed(f.projection)
+      await vi.waitFor(() => expect(f.fullReads()).toBe(1))
+      const save = () => f.repository.putIdentities([f.person('saved here')])
+      const old = [displayIdentity(PEER, { display_name: `name-${PEER}`, bio: 'read before the save' }), displayIdentity(VIEWER)]
+      if (moment.startsWith('while')) { await save(); answer(old); await reading } else { answer(old); await reading; await save() }
+      await f.publish()
+      expect(f.bio()).toBe('saved here')
+    } finally { f.repository.close() }
+  })
+
   it('a profile read that changed nothing is not published again', async () => {
     const f = await fixture()
     try {
