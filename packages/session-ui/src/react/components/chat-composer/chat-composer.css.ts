@@ -507,6 +507,15 @@ export const toolbar = style({
   flexWrap: 'nowrap',
 });
 
+const toolbarActions = style({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 0,
+  selectors: {
+    [`${composerRoot}:not([data-phone-capsule], [data-phone-shell] *) &`]: { gap: '2px' },
+  },
+});
+
 // 左边是附件 · 权限 · toolbarExtra。
 //
 // ⚠️ 这里原来写 `flexShrink: 0`,理由是「全是短标签」—— **那个前提不成立**:`toolbarExtra` 里
@@ -517,13 +526,10 @@ export const toolbar = style({
 //
 // ⇒ 左组可收缩,但**只有文字提示让位**:`role="status"` 之外的都是图标或短标签控件,
 //   压扁它们等于把可点区域挤没。提示自己有 truncate,收缩时以省略号收尾,全文在 title 里。
-export const toolbarLeft = style({
-  display: 'flex',
+export const toolbarLeft = style([toolbarActions, {
   minWidth: 0,
   flexShrink: 1,
-  alignItems: 'center',
-  gap: 0,
-});
+}]);
 // ⚠️ 只能用 globalStyle:vanilla-extract 的 `selectors` 要求 `&` 就是被选中的那个元素,
 //    `'& > *'` 选的是子元素,构建期直接判非法。
 globalStyle(`${toolbarLeft} > *:not([role="status"])`, {
@@ -531,15 +537,11 @@ globalStyle(`${toolbarLeft} > *:not([role="status"])`, {
 });
 // 变长的是模型名(harness + 模型 + 强度都在这边),所以让位的应该是右边:
 // minWidth:0 + 可收缩,里层 trigger 自己 ellipsis 截断,不会把发送键挤出卡片。
-export const toolbarRight = style({
-  display: 'flex',
-  alignItems: 'center',
-  // Same-row controls are separated by their own padding, not a second gap.
-  gap: 0,
+export const toolbarRight = style([toolbarActions, {
   // 在最后一档之前**不让位**:让位就没有溢出信号,阶梯走不起来(见文件末尾)。
   // 到了最后一档才开可压缩,由模型名的 ellipsis 收尾。
   flexShrink: 0,
-});
+}]);
 
 /**
  * 权限那颗要跟 `agentTrigger` 长成同一族(同高、同圆、同内距、同色阶)。

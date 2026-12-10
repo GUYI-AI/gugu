@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
+import { expectComposerInkAligned } from './composer-icon-ink'
 import { ICON_BODIES, ICON_ATTRIBUTES } from '../../../../../../../packages/session-ui/src/icon-bodies'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
@@ -36,11 +37,12 @@ afterEach(() => {
 
 // Actual room and agent-private-chat hosts, not a redrawn composer. Data/model names are test fixtures.
 it.each([
-  { name: 'desktop-chat', phone: false, agent: false },
+  { name: 'desktop-group', phone: false, agent: false, group: true },
+  { name: 'desktop-person-dm', phone: false, agent: false },
   { name: 'desktop-agent', phone: false, agent: true },
   { name: 'phone-chat', phone: true, agent: false },
   { name: 'phone-agent', phone: true, agent: true },
-])('$name: keeps the microphone in the attachment family and aligned with Send', async ({ name, phone, agent }) => {
+])('$name: keeps the microphone in the attachment family and aligned with Send', async ({ name, phone, agent, group }) => {
   // Non-composer consumers (for example Settings permissions) retain their Solar microphone.
   expect(ICON_BODIES.Mic).toContain('M7 8a5 5 0 0 1 10 0v3a5 5 0 0 1-10 0z')
   expect(ICON_ATTRIBUTES.Mic).toBeUndefined()
@@ -55,7 +57,7 @@ it.each([
     agentName="测试智能体" harness="codex" nativeRecord sessionRuntime="acp" respondingItemId={null}
     onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
-  /> : <ChatMessageComposer chatId={`microphone-${name}`} currentUserId="user-1" onSend={vi.fn(async () => {})} />, { contacts: {} })
+  /> : <ChatMessageComposer chatId={`microphone-${name}`} currentUserId="user-1" isGroupChat={group} onSend={vi.fn(async () => {})} />, { contacts: {} })
   const query = <T extends Element = HTMLElement>(selector: string) => harness.container.querySelector<T>(selector)!
   await until('real composer and microphone mounted', () => !!query('[data-voice-microphone]') && !!query('[contenteditable]'))
   const editor = query<HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }>('[contenteditable]')
@@ -93,6 +95,11 @@ it.each([
       await page.screenshot({ element: query('[data-slot="composer"]'), path: `__screenshots__/microphone/${import.meta.env.VITE_MICROPHONE_CAPTURE}/${name}-${lines}.png` })
     }
   }
+  if (!phone) {
+    const emoji = query('[data-testid="chat-composer-expressions"]')
+    expect(!!emoji).toBe(!agent)
+    await expectComposerInkAligned(query('[data-slot="composer-toolbar"]'), name, { paperclip: attach, emoji, mic })
+  }
   // Collect every real render before asserting: a red baseline must still deliver the complete comparison set.
   for (const m of records) {
     expect.soft(m.icon.width).toBe(phone && agent ? 16 : 18)
@@ -102,15 +109,17 @@ it.each([
     expect.soft(m.path).toBe('M12 19v3m7-12v2a7 7 0 0 1-14 0v-2')
     expect.soft(m.radius).toBe('3')
     if (phone) {
+      expect.soft(m.startGap).toBe('0px')
+      expect.soft(m.endGap).toBe('0px')
       expect.soft(m.alignment, `${m.lines} lines`).toBe(0)
       expect.soft([m.mic.width, m.mic.height]).toEqual([44, 44])
       expect.soft(m.horizontalGap).toBe(-2)
       if (m.lines === 12) expect.soft(m.scrollHeight).toBeGreaterThan(m.clientHeight)
     } else {
-      expect.soft(m.gaps).toEqual(m.gaps.map(() => 0))
-      expect.soft(m.startGap).toBe('0px')
-      expect.soft(m.endGap).toBe('0px')
-      expect.soft(m.horizontalGap).toBe(0)
+      expect.soft(m.gaps).toEqual(m.gaps.map(() => 2))
+      expect.soft(m.startGap).toBe('2px')
+      expect.soft(m.endGap).toBe('2px')
+      expect.soft(m.horizontalGap).toBe(2)
       expect.soft([m.mic.width, m.mic.height]).toEqual(agent ? [44, 44] : [32, 32])
     }
   }

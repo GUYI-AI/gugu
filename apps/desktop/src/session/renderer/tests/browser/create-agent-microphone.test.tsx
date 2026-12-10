@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
+import { expectComposerInkAligned } from './composer-icon-ink'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from '@/lib/replica'
 import { InitialSessionField, type InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section'
@@ -55,6 +56,12 @@ it('the real desktop Create Agent field gives its microphone the attachment butt
   expect.soft(micIcon.getBoundingClientRect().width).toBe(attachmentIcon.getBoundingClientRect().width)
   expect.soft(micIcon.getBoundingClientRect().height).toBe(attachmentIcon.getBoundingClientRect().height)
   expect.soft(getComputedStyle(mic).color).toBe(getComputedStyle(attachment).color)
+  const toolbar = harness.container.querySelector<HTMLElement>('[data-slot="composer-toolbar"]')!
+  expect(toolbar.querySelector('[data-testid="chat-composer-expressions"]')).toBeNull()
+  await expectComposerInkAligned(toolbar, 'desktop-create-agent', { plus: attachment, emoji: null, mic })
+  for (const side of ['start', 'end']) expect.soft(getComputedStyle(toolbar.querySelector(`[data-slot="composer-actions-${side}"]`)!).columnGap).toBe('2px')
+  const send = toolbar.querySelector('button[aria-label="发送消息"]')!
+  expect.soft(send.getBoundingClientRect().left - mic.getBoundingClientRect().right).toBe(2)
   if (import.meta.env.VITE_MICROPHONE_CAPTURE) await page.screenshot({
     element: harness.container.querySelector<HTMLElement>('[data-slot="composer"]')!,
     path: `__screenshots__/microphone/${import.meta.env.VITE_MICROPHONE_CAPTURE}/desktop-create-agent.png`,

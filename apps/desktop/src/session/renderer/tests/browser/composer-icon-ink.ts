@@ -1,0 +1,61 @@
+import { expect } from 'vitest'
+import { page } from 'vitest/browser'
+
+const capture = import.meta.env.VITE_MICROPHONE_CAPTURE
+
+/** Read actual rasterized ink; keep position and glyph geometry, isolate only colors and visibility. */
+async function readInk(toolbar: HTMLElement, icon: SVGElement, name: string) {
+  const style = document.createElement('style')
+  style.textContent = `
+    [data-ink-measure] { background: white !important; }
+    [data-ink-measure] *, [data-ink-measure] *::before, [data-ink-measure] *::after { visibility: hidden !important; }
+    [data-ink-measure] [data-ink-icon], [data-ink-measure] [data-ink-icon] * { visibility: visible !important; color: black !important; }
+  `
+  document.head.append(style)
+  toolbar.setAttribute('data-ink-measure', '')
+  icon.setAttribute('data-ink-icon', '')
+  try {
+    const png = capture
+      ? (await page.screenshot({ element: toolbar, path: `__screenshots__/microphone/${capture}/${name}.png`, base64: true })).base64
+      : await page.screenshot({ element: toolbar, base64: true, save: false })
+    const image = new Image()
+    image.src = `data:image/png;base64,${png}`
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width
+    canvas.height = image.height
+    const context = canvas.getContext('2d')!
+    context.drawImage(image, 0, 0)
+    const dpr = window.devicePixelRatio
+    const toolbarBox = toolbar.getBoundingClientRect(), iconBox = icon.getBoundingClientRect()
+    expect(Math.abs(canvas.width / dpr - toolbarBox.width)).toBeLessThanOrEqual(1)
+    // Use the SVG box only to choose the image columns, never to compute its painted vertical bounds.
+    const left = Math.max(0, Math.floor((iconBox.left - toolbarBox.left - 1) * dpr))
+    const right = Math.min(canvas.width, Math.ceil((iconBox.right - toolbarBox.left + 1) * dpr))
+    const width = right - left
+    const { data } = context.getImageData(left, 0, width, canvas.height)
+    let first = Infinity, last = -Infinity
+    for (let i = 0; i < data.length; i += 4) {
+      // Count antialiased edges down to ~6% ink; the isolated background is white.
+      if (data[i]! + data[i + 1]! + data[i + 2]! > 720) continue
+      const row = Math.floor(i / 4 / width)
+      first = Math.min(first, row)
+      last = row
+    }
+    expect(last, `${name}: rasterized ink exists`).toBeGreaterThan(first)
+    return { dpr, top: first / dpr, bottom: (last + 1) / dpr, center: (first + last + 1) / (2 * dpr) }
+  } finally {
+    icon.removeAttribute('data-ink-icon')
+    toolbar.removeAttribute('data-ink-measure')
+    style.remove()
+  }
+}
+
+export async function expectComposerInkAligned(toolbar: HTMLElement, name: string, buttons: Record<string, Element | null>) {
+  const ink = Object.entries(buttons).map(([id, button]) => [id, button?.querySelector('svg')] as const)
+  const measurements: Record<string, Awaited<ReturnType<typeof readInk>> | null> = {}
+  for (const [id, icon] of ink) measurements[id] = icon ? await readInk(toolbar, icon, `${name}-${id}-ink`) : null
+  const centers = Object.values(measurements).flatMap(value => value ? [value.center] : [])
+  expect(centers.length).toBeGreaterThanOrEqual(2)
+  expect.soft(Math.max(...centers) - Math.min(...centers), `${name} ink: ${JSON.stringify(measurements)}`).toBeLessThanOrEqual(0.5)
+}
