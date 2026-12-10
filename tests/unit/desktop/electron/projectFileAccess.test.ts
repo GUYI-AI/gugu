@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 // The store's fallbacks need a link or a rename to fail on a filesystem that would not fail them.
-const fsHooks = vi.hoisted(() => ({} as { link?: (from: string, to: string) => Promise<void>; rename?: (from: string, to: string) => Promise<void> }))
+const fsHooks = vi.hoisted(() => ({} as { link?: (from: string, to: string) => Promise<void>; rename?: (from: string, to: string) => Promise<void>; platform?: NodeJS.Platform }))
 vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
   return { ...fs,
@@ -9,6 +9,10 @@ vi.mock('node:fs/promises', async importOriginal => {
     __actualRename: fs.rename }
 })
 import { chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+vi.mock('node:os', async importOriginal => {
+  const os = await importOriginal<typeof import('node:os')>()
+  return { ...os, platform: () => fsHooks.platform ?? os.platform() }
+})
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -412,7 +416,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
   })
 })
 beforeEach(async () => {
-  delete fsHooks.link; delete fsHooks.rename
+  delete fsHooks.link; delete fsHooks.rename; delete fsHooks.platform
   home = await mkdtemp(join(tmpdir(), 'gugu-project-file-access-'))
   root = join(home, 'project'); tempRoot = join(home, 'snapshots')
   env = { GUGU_HOME: home }; accountId = 'owner'
@@ -606,7 +610,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(digest(await readFile(again))).toBe(sha)
     expect(network.mock.calls.length).toBe(asks)
   })
-  it('opens a file in its system app as the person\'s own copy in Downloads: reopened as it is, a new revision beside it, never written over', async () => {
+  it('opens a file in its system app as the person\'s own copy in Downloads: reopened as it is, a new revision beside an edited one', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const content = Buffer.alloc(600_001, 3), next = Buffer.alloc(600_001, 4)
     const { access, revisions, reads, read } = cloud({ remote: content, newer: next }), sha = revisions.remote!.sha256!
@@ -634,6 +638,86 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(await readFile(opened.path, 'utf8')).toBe('edited')
     expect((await readdir(dirname(opened.path))).sort()).toEqual(['shown (2).bin', 'shown.bin'])
   })
+  it('replaces an unedited copy with the revision opened; an edited copy or a file of the person\'s own keeps its name', async () => {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const { access, revisions } = cloud({ remote: Buffer.alloc(1000, 3), newer: Buffer.alloc(1000, 4) })
+    const at = async (item: string) => {
+      const opened = await access.openWith({ item_id: item }, actor, 'report.bin', null, 'Team')
+      if ('status' in opened) throw new Error(opened.status)
+      return opened.path
+    }
+    const folder = join(home, 'Downloads', '咕咕', 'Team'), report = join(folder, 'report.bin')
+    // Not edited: a newer revision is written over it, in the same place; the earlier one opened again comes back there.
+    expect(await at('remote')).toBe(report)
+    expect(await at('newer')).toBe(report)
+    expect(digest(await readFile(report))).toBe(revisions.newer!.sha256)
+    expect(await at('remote')).toBe(report)
+    expect(digest(await readFile(report))).toBe(revisions.remote!.sha256)
+    expect(await readdir(folder)).toEqual(['report.bin'])
+    // Edited: kept as it is; the other revision goes beside it.
+    await writeFile(report, 'edited')
+    expect(await at('newer')).toBe(join(folder, 'report (2).bin'))
+    expect(await readFile(report, 'utf8')).toBe('edited')
+    expect(await at('remote')).toBe(report)
+    expect(await readFile(report, 'utf8')).toBe('edited')
+    // A file of the person's own under that name (no open wrote it) is never written over.
+    const own = join(folder, 'notes.bin')
+    await writeFile(own, 'mine')
+    const opened = await access.openWith({ item_id: 'newer' }, actor, 'notes.bin', null, 'Team')
+    if ('status' in opened) throw new Error(opened.status)
+    expect(opened.path).not.toBe(own)
+    expect(await readFile(own, 'utf8')).toBe('mine')
+  })
+  it.each(['EBUSY', 'EPERM', 'EACCES'])('opens a new revision beside an unchanged copy whose replacement returns %s on Windows', async code => {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const older = Buffer.alloc(1000, 3), newer = Buffer.alloc(1000, 4)
+    const { access } = cloud({ older, newer })
+    const browse = (item_id: string) => access.openWith({ item_id }, actor, 'report.docx', null, 'Team')
+    const folder = join(home, 'Downloads', '咕咕', 'Team')
+    const target = join(folder, 'report.docx'), occupied = join(folder, 'report (2).docx'), alternate = join(folder, 'report (3).docx')
+    expect(await browse('older')).toMatchObject({ saved: true, path: target })
+    await writeFile(occupied, 'unrelated file')
+
+    // Reads remain possible; only replacing the old destination is denied, as with a handle without delete sharing.
+    fsHooks.platform = 'win32'
+    const attempted = vi.fn(async (partial: string, dest: string) => {
+      expect(partial).toMatch(/\.part$/)
+      expect(await readFile(partial)).toEqual(newer)
+      throw Object.assign(new Error('rename denied'), { code, syscall: 'rename', path: partial, dest })
+    })
+    fsHooks.rename = (from, to) => to === target ? attempted(from, to) : actualRename(from, to)
+    expect(await browse('newer')).toMatchObject({ saved: true, path: alternate })
+    expect(attempted).toHaveBeenCalledTimes(1)
+    expect(await readFile(target)).toEqual(older)
+    expect(await readFile(occupied, 'utf8')).toBe('unrelated file')
+    expect(await readFile(alternate)).toEqual(newer)
+    expect((await readdir(folder)).sort()).toEqual(['report (2).docx', 'report (3).docx', 'report.docx'])
+    expect(await browse('older')).toMatchObject({ saved: false, path: target })
+    expect(await browse('newer')).toMatchObject({ saved: false, path: alternate })
+  })
+  it.each([['ENOSPC', true], ['EACCES', false], ['EACCES', true]] as const)(
+    'leaves %s as the original error without making a numbered copy (existing destination: %s)', async (code, hasOld) => {
+      await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+      const older = Buffer.alloc(1000, 3), newer = Buffer.alloc(1000, 4)
+      const { access } = cloud({ older, newer })
+      const browse = (item_id: string) => access.openWith({ item_id }, actor, 'report.docx', null, 'Team')
+      const folder = join(home, 'Downloads', '咕咕', 'Team'), target = join(folder, 'report.docx')
+      if (hasOld) expect(await browse('older')).toMatchObject({ saved: true, path: target })
+      else await mkdir(folder, { recursive: true })
+      fsHooks.platform = 'win32'
+      const original = Object.assign(new Error('rename denied'), { code, syscall: 'rename', dest: target })
+      const denied = vi.fn(async (from: string, to: string) => {
+        if (to === target) throw original
+        if (hasOld && code === 'EACCES') throw new Error('folder refused a new name too')
+        return actualRename(from, to)
+      })
+      fsHooks.rename = (from, to) => dirname(to) === folder ? denied(from, to) : actualRename(from, to)
+      await expect(browse('newer')).rejects.toBe(original)
+      if (code === 'ENOSPC' || !hasOld) expect(denied).toHaveBeenCalledTimes(1)
+      expect(await readdir(folder)).toEqual(hasOld ? ['report.docx'] : [])
+      if (hasOld) expect(await readFile(target)).toEqual(older)
+    },
+  )
   it('opens a file this machine sent as a copy, leaving the original as the person keeps it', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const content = Buffer.alloc(1000, 6), original = join(home, 'mine.bin')
