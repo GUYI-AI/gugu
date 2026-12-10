@@ -15,6 +15,16 @@ export type CapTarget = TeamMemberUsage & { name: string }
 
 type ExplicitCap = { targets: CapTarget[]; filtered?: never }
 type FilteredCap = { targets?: never; filtered: Omit<TeamFilteredCapChange, 'cap_credits'> }
+
+function CapDescription({ target, targets, filtered, panel, count }: {
+  target?: CapTarget; targets?: CapTarget[]; filtered?: FilteredCap['filtered']; panel: boolean; count: number
+}) {
+  const { t } = useTranslation('team')
+  if (target) return <p>{t('capCurrent', { name: target.name, credits: formatCredits(target.used_credits) })}</p>
+  if (filtered) return <p>{t('filteredCapHint', { count })}</p>
+  return <p>{panel ? targets!.map(item => item.name).join(t('nameSeparator')) : t('capBulkHint', { count })}</p>
+}
+
 export function CapDialog({ targets, filtered, onClose, onSaved, panel = false, onConflict }: (ExplicitCap | FilteredCap) & {
   onClose: () => void; onSaved: () => Promise<void>; panel?: boolean; onConflict?: () => Promise<void>
 }) {
@@ -55,8 +65,7 @@ export function CapDialog({ targets, filtered, onClose, onSaved, panel = false, 
       <Button disabled={busy} onClick={onClose}>{t('cancel')}</Button>
       {!stale && <Button variant="primary" disabled={busy} onClick={() => { void save() }}>{t('save')}</Button>}
     </>}>
-    <p>{target ? t('capCurrent', { name: target.name, credits: formatCredits(target.used_credits) })
-      : filtered ? t('filteredCapHint', { count }) : panel ? targets!.map(item => item.name).join(t('nameSeparator')) : t('capBulkHint', { count })}</p>
+    <CapDescription target={target} targets={targets} filtered={filtered} panel={panel} count={count} />
     <div className="gg-team-cap-fields" data-panel={panel || undefined}>
       <div className="gg-team-checkbox-label"><TeamCheckbox checked={unlimited} onChange={setUnlimited} label={t('noCapSetting')} disabled={busy} /><span>{t('noCapSetting')}</span></div>
       <Field.Root disabled={busy || unlimited}><Field.Label>{t('capAmount')}</Field.Label>

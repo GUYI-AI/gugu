@@ -27,4 +27,3 @@ export function TopupHistoryDialog({ teamId, onClose }: { teamId: string; onClos
     {(list.more || list.loadingMore) && <Button disabled={list.loadingMore} onClick={() => list.more?.()}>{t('more')}</Button>}
   </TeamDialog>
 }
-

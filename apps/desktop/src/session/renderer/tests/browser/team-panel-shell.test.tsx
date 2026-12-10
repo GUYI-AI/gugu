@@ -14,7 +14,7 @@ import { mockTeamApi, teamUser, teamApiDouble } from '../../../../../../../tests
 import type { ActiveSeat, PendingSeat, RosterQuery, RosterPage } from '@/features/team/organization'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
 import { queryClient } from '@/lib/replica'
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { createReactHarness, deferred, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
@@ -257,6 +257,77 @@ it('refuses an over-100 cross-page selection explicitly rather than truncating t
   expect(document.querySelector('.gg-team-bulk')?.textContent).toContain('一次最多设置 100 人，请减少选择。')
   expect(page.getByRole('button', { name: '设置成员上限', exact: true }).query()).toBeNull()
   expect(setCaps).not.toHaveBeenCalled(); expect(document.querySelector('.gg-team-dialog')).toBeNull()
+})
+
+function heldCapReads() {
+  const base = mockTeamApi('admin')
+  type Usage = Awaited<ReturnType<TeamApi['memberUsageBatch']>>
+  const requests: { ids: string[]; signal: AbortSignal | undefined; answer: ReturnType<typeof deferred<Usage>> }[] = []
+  const memberUsageBatch: TeamApi['memberUsageBatch'] = (ids, signal) => {
+    if (ids.length !== 1) return base.memberUsageBatch(ids, signal)
+    const answer = deferred<Usage>()
+    requests.push({ ids, signal, answer })
+    return answer.promise
+  }
+  return { api: { ...base, memberUsageBatch }, requests, usage: base.memberUsageBatch }
+}
+
+const capDialog = () => document.querySelector('.gg-team-dialog')
+const capInput = () => capDialog()?.querySelector<HTMLInputElement>('input[inputmode=decimal]') ?? null
+const selectCapSeat = (name: string) => userEvent.click(page.getByRole('checkbox', { name, exact: true }))
+const closeCapDialog = () => userEvent.click(capDialog()!.querySelector<HTMLButtonElement>('.gg-team-dialog-heading button')!)
+
+it('keeps explicit cap reads isolated across dismissal, changed seats, and reopening the same seat', async () => {
+  const { api, requests, usage } = heldCapReads()
+  await mount(api)
+  await selectCapSeat('选择林晓')
+  await click('设置成员上限')
+  await until('the first cap read starts', () => requests.length === 1)
+  expect(requests[0].ids).toEqual(['member-lin'])
+  expect(capDialog()?.querySelector('[role=status]')).not.toBeNull()
+  expect(capInput()).toBeNull()
+  await closeCapDialog()
+  await until('closing cancels the first read', () => requests[0].signal?.aborted === true && !capDialog())
+
+  await selectCapSeat('选择林晓')
+  await selectCapSeat('选择周宁')
+  await click('设置成员上限')
+  await until('the new cap read starts', () => requests.length === 2)
+  expect(requests[1].ids).toEqual(['member-zhou'])
+  await act(async () => requests[0].answer.resolve(await usage(['member-lin'])))
+  expect(capInput(), 'the dismissed read cannot expose a form while another selection loads').toBeNull()
+  await act(async () => requests[1].answer.resolve(await usage(['member-zhou'])))
+  await until('the current seat cap is editable', () => capInput()?.value === '150')
+  expect(capDialog()?.textContent).toContain('周宁')
+
+  await closeCapDialog()
+  await click('设置成员上限')
+  await until('reopening the same selection reads again', () => requests.length === 3)
+  expect(requests[2].ids).toEqual(['member-zhou'])
+  expect(capInput(), 'a previous opening must not supply the submit revision').toBeNull()
+  await closeCapDialog()
+  expect(requests[2].signal?.aborted).toBe(true)
+  await act(async () => requests[2].answer.resolve(await usage(['member-zhou'])))
+  expect(capDialog()).toBeNull()
+})
+
+it('shows cap read errors and cancels an unresolved retry when dismissed', async () => {
+  const { api, requests, usage } = heldCapReads()
+  await mount(api)
+  await selectCapSeat('选择林晓')
+  await click('设置成员上限')
+  await until('the cap read starts', () => requests.length === 1)
+  await act(async () => requests[0].answer.reject(new TeamApiError('dependency_unavailable')))
+  await until('the cap read error is visible', () => Boolean(capDialog()?.querySelector('[role=alert]')))
+  expect(capInput()).toBeNull()
+
+  await click('重试')
+  await until('the retry starts and shows loading again', () => requests.length === 2 && Boolean(capDialog()?.querySelector('[role=status]')))
+  expect(requests[1].ids).toEqual(['member-lin'])
+  await closeCapDialog()
+  expect(requests[1].signal?.aborted, 'the same dialog owns cancellation of the retry').toBe(true)
+  await act(async () => requests[1].answer.resolve(await usage(['member-lin'])))
+  expect(capDialog()).toBeNull()
 })
 
 it('uses the Sheet Escape/native-back path for the drawer, restores focus, then closes the panel', async () => {
