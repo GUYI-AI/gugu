@@ -1,6 +1,6 @@
 // 单聊和群聊共用一行运行条，状态词供读屏，放不下的头像进 +N。
 // @@@1696 Owner 11-24 replaced visible “running” text with a glyph; keep the state in accessible labels. Owner 10-30 chose one row, with +N for overflow.
-import { useEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -17,6 +17,7 @@ import { RowHoverCard } from '../ui/RowHoverCard'
 import { RowHoverCardController, useRowHoverCardOpen, useRowHoverCardTrigger } from '../ui/rowHoverCardController'
 import { Chip } from '../ui/Chip'
 import { MessagePreviewCard } from '../MessagePreviewCard'
+import { useAgentCardMention } from '../chat/agentCardMention'
 import type { MemberProfileChatTarget } from '../MemberProfileCard'
 import { useAgentSessionEntry } from '../session-watch/useAgentSessionRow'
 import { useRowFit } from '../../hooks/useRowFit'
@@ -26,7 +27,7 @@ export type { RunningToken } from '../../lib/runningToken'
 interface RunningTokenBarProps {
   tokens: RunningToken[]
   onTokenClick?: (id: string) => void
-  /** The card's top line opens the agent's session, through the same entry as its profile card's 发消息 (own agents only). */
+  /** The card's action opens the session through the existing own-agent entry. */
   onTokenOpen?: (target: MemberProfileChatTarget) => void
   /** 兼容既有 e2e/testid：DM 传 'agent-running-status'，群聊传 'group-agent-running-status'。 */
   testId?: string
@@ -98,8 +99,10 @@ function RunningTokenItem({
   const key = overflow ? `more:${token.id}` : token.id
   const mobile = useMobileShell()
   const pill = useRef<HTMLButtonElement | null>(null)
+  const preview = useRef<HTMLDivElement>(null)
   const { dismiss, ...hover } = useRowHoverCardTrigger(card, key, !mobile && previewChatId !== null)
   const open = useRowHoverCardOpen(card, key)
+  const mention = useAgentCardMention(previewChatId, token.id, dismiss)
   const longPress = useLongPress(() => card.open(key))
   const session = useAgentSessionEntry(onTokenOpen && token.mine ? token.id : null)
   const openSession = onTokenOpen && session ? () => {
@@ -115,7 +118,12 @@ function RunningTokenItem({
     : {
         ...hover,
         onFocus: (event: FocusEvent<HTMLButtonElement>) => { if (previewChatId !== null && event.currentTarget.matches(':focus-visible')) card.open(key) },
-        onBlur: dismiss,
+        onBlur: (event: FocusEvent<HTMLButtonElement>) => { if (!preview.current?.contains(event.relatedTarget)) dismiss() },
+        onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+          if (event.key !== 'Tab' || event.shiftKey) return
+          const action = preview.current?.querySelector<HTMLButtonElement>('[data-agent-card-actions] button')
+          if (action) { event.preventDefault(); action.focus() }
+        },
       }
   return (
     <>
@@ -140,7 +148,7 @@ function RunningTokenItem({
       </ButtonPrimitive>
       {open && previewChatId ? (
         <RowHoverCard card={card} rowKey={key} anchor={() => pill.current} side="top" align={pillStyle.align} label={displayName}>
-          <MessagePreviewCard chatId={previewChatId} token={token} displayName={previewName} open onOpenSession={openSession} />
+          <MessagePreviewCard ref={preview} chatId={previewChatId} token={token} displayName={previewName} open onMention={mention} onOpenSession={openSession} />
         </RowHoverCard>
       ) : null}
     </>

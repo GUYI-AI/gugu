@@ -1,4 +1,5 @@
 export default {
+  "cardActions": { "mention": "@ Mention", "openSession": "Open session" },
   "common": {
     "add": "Add",
     "back": "Back",
@@ -89,7 +90,6 @@ export default {
       "thinking": "thinking"
     },
     "toolCallUnit": "tool calls",
-    "openSession": "Open agent conversation",
     "viewDetails": "{{name}} is {{status}}; view runtime details",
     "viewMore": "View {{count}} more running Agents",
     "viewMore_one": "View {{count}} more running Agent",
