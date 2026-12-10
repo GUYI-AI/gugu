@@ -165,7 +165,9 @@
   --window-titlebar-height: 0px;
 }
 :root[data-window-titlebar='row'] {
-  /* rail 顶上原来那 32px 是给「窗口顶沿」留的呼吸;现在顶沿是标题栏,rail 从标题栏下沿起。 */
+  /* 侧栏顶上那一截是给窗口顶沿留的;这里顶沿是标题栏行,「创建智能体」和右边对话卡片的顶边对齐:
+     卡片离标题栏 8px(desktop-shell.css),侧栏自己已留 --desktop-surface-inset。 */
+  --sidebar-head-height: calc(8px - var(--desktop-surface-inset));
 }
 /* 选择器按结构写(壳根下的阶段容器),❌ 给 MainLayout 再加类名。 */
 :root[data-window-titlebar='row'] [data-gugu-shell-phase] {

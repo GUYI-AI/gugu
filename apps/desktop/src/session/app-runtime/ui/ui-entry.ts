@@ -1,9 +1,9 @@
-import type { ExtensionHostContext, ExtensionMember } from '@shared/extensions/bridge-protocol';
+import type { ChooseDeviceArgs, ExtensionHostContext, ExtensionMember } from '@shared/extensions/bridge-protocol';
 import { applyThemeColors } from '../theme-colors';
 import { formatCalendarDate } from '@gugu/session-shared/format';
 import { FILE_ICON_VIEWBOX, fileMark, folderMark } from '@gugu/session-shared/file-marks';
 import tileCss from '@gugu/session-shared/file-tile.css?raw';
-import { ICONS, ICON_SVG_ATTRIBUTES, timePhrase } from './ui-core';
+import { deviceWords, ICONS, ICON_SVG_ATTRIBUTES, timePhrase } from './ui-core';
 
 /**
  * `/_gugu/<ver>/ui.js` — the host's components for App pages, loaded right after gugu.js (which writes its tag), with
@@ -15,6 +15,7 @@ import { ICONS, ICON_SVG_ATTRIBUTES, timePhrase } from './ui-core';
  *   <gugu-empty icon="archive">…</gugu-empty> an empty state around the App's own words and button
  *   <gugu-file-mark name="a.xlsx" mime tile>  a file's icon in its colour; with `tile`: the host's file tile, as on its output cards;
  *   <gugu-file-mark folder open>             a folder (API 63)
+ *   <gugu-device-picker>                     the computer this App looks at; a press opens the host's list (API 81)
  *
  * And the theme: `<html data-gugu-theme>` follows `context.themeMode`, which picks the palette in ui.css (gugu.js has set
  * it already, before the first paint, where the host knows it then: `GuguHost.theme`).
@@ -24,11 +25,12 @@ import { ICONS, ICON_SVG_ATTRIBUTES, timePhrase } from './ui-core';
  * change that); `::part(svg | face | img | name | icon | tile | glyph)` reach inside.
  */
 
-type Context = Partial<Pick<ExtensionHostContext, 'locale' | 'themeMode' | 'themeColors' | 'chat'>>;
+type Context = Partial<Pick<ExtensionHostContext, 'locale' | 'themeMode' | 'themeColors' | 'chat' | 'device'>>;
 interface PageGugu {
   chats?: { members(args: { chat: string }): Promise<{ members: ExtensionMember[] }> };
   getContext?: () => Promise<Context>;
   onContextChanged?: (handler: (context: Context) => void) => unknown;
+  chooseDevice?: (at: ChooseDeviceArgs) => Promise<void>;
   reportError?: (message: string, options?: { level?: 'error' | 'hint' }) => Promise<void>;
 }
 
@@ -263,6 +265,72 @@ class GuguFileMark extends HTMLElement {
   }
 }
 
+// ── <gugu-device-picker> ────────────────────────────────────────────────────────────────────────────────────────────
+// The page holds only the pressed box and the picked computer (`context.device`); the list is the host's, drawn over the page.
+const deviceSheet = sheet(`
+:host { display: inline-flex; }
+button { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 28px; padding: 0 8px; border: 0;
+  border-radius: var(--em-radius-md); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+button:hover, button[aria-expanded='true'] { background: var(--em-hover); }
+button:active { background: var(--em-press); }
+button:focus-visible { outline: 2px solid var(--em-accent-9); outline-offset: 1px; }
+svg { flex: none; width: 14px; height: 14px; }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.offline { flex: none; color: var(--em-foreground-muted); }
+`);
+const devicePickers = new Set<GuguDevicePicker>();
+class GuguDevicePicker extends HTMLElement {
+  private picked: string | undefined;
+  private drawn = false;
+  /** `device:<id>` of the picked computer; undefined: this one. */
+  get value(): string | undefined { return this.picked; }
+  connectedCallback(): void {
+    devicePickers.add(this);
+    void this.draw();
+  }
+  disconnectedCallback(): void {
+    devicePickers.delete(this);
+  }
+  async draw(): Promise<void> {
+    const { device, locale } = await context();
+    // A phone has no list to open, and no computer of its own to stand for.
+    this.hidden = !host()?.chooseDevice;
+    if (this.hidden) return;
+    const words = deviceWords(locale?.startsWith('zh') ?? false);
+    const name = device?.name ?? words.here;
+    let button = this.shadowRoot?.querySelector('button');
+    if (!button) {
+      const root = this.attachShadow({ mode: 'open' });
+      root.adoptedStyleSheets = [deviceSheet];
+      button = root.appendChild(document.createElement('button'));
+      button.type = 'button';
+      button.part.add('button');
+      button.ariaHasPopup = 'menu';
+      button.ariaExpanded = 'false';
+      button.addEventListener('click', () => void this.choose());
+    }
+    button.innerHTML = `${svgOf('monitor')}<span part="name" class="name">${esc(name)}</span>` +
+      (device && !device.online ? `<span class="offline">${words.offline}</span>` : '') + svgOf('chevron-down');
+    button.title = name;
+    const changed = this.drawn && this.picked !== device?.id;
+    this.drawn = true;
+    this.picked = device?.id;
+    if (changed) this.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  private async choose(): Promise<void> {
+    const button = this.shadowRoot!.querySelector('button')!;
+    const { x, y, width, height } = button.getBoundingClientRect();
+    button.ariaExpanded = 'true';
+    try {
+      await host()!.chooseDevice!({ x, y, width, height, viewport: window.innerWidth });
+    } catch (error) {
+      void host()?.reportError?.(error instanceof Error ? error.message : String(error));
+    } finally {
+      button.ariaExpanded = 'false';
+    }
+  }
+}
+
 function install(): void {
   if (customElements.get('gugu-icon')) return;
   customElements.define('gugu-icon', GuguIcon);
@@ -270,6 +338,7 @@ function install(): void {
   customElements.define('gugu-time', GuguTime);
   customElements.define('gugu-empty', GuguEmpty);
   customElements.define('gugu-file-mark', GuguFileMark);
+  customElements.define('gugu-device-picker', GuguDevicePicker);
   void context().then(setTheme);
   // The host pushes a new context when the theme, the language or the members change: everything follows.
   host()?.onContextChanged?.((next) => {
@@ -277,6 +346,7 @@ function install(): void {
     setTheme(next ?? {});
     for (const avatar of avatars) void avatar.draw();
     for (const time of times) void time.draw();
+    for (const picker of devicePickers) void picker.draw();
   });
 }
 

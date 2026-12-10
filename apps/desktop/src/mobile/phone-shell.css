@@ -103,6 +103,17 @@
   border: 0;
 }
 
+/* The device list's rows start at the page's left edge, like the search field and the tabs above them: their own inline
+   padding left an offline machine's name ("MacBook Air…") no room beside "Last online 1 hour ago". */
+[data-phone-shell] .gg-settings-device-row :is(.gg-device-summary[data-slot], .gg-device-expanded) {
+  padding-inline: 0;
+}
+/* A name still too long for its column takes a second line; it is not cut. */
+[data-phone-shell] .gg-settings-device-row .gg-device-identity strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* Save ends where the fields above it end: the rows have no inline padding here. */
 [data-phone-shell] .gg-settings-group .gg-settings-card > div.gg-settings-actions {
   padding-inline: 0;

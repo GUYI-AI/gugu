@@ -224,6 +224,8 @@ type MachinePickerProps = {
    * 点了调 `onPick`,❌ 当场选中 —— 那一步做完,由上层再选它。
    */
   elsewhere?: { machines: readonly MachineChoice[]; onPick: (machineId: string) => void };
+  /** Opened by something drawn elsewhere (an App page's `<gugu-device-picker>`): only the menu, open at that box, until `onClose`. */
+  popup?: { at: DOMRect; onClose: () => void };
   /**
    * A choice that is no machine, listed first: the account itself (its connections), or every device at once (the usage
    * page's device filter). Selected = `selectedId === account.id`.
@@ -252,6 +254,7 @@ export function MachinePicker({
   metaOf,
   elsewhere,
   account,
+  popup,
   twoLineRows = false,
 }: MachinePickerProps) {
   const { translate, locale } = useSessionMessages();
@@ -379,9 +382,10 @@ export function MachinePicker({
     </>
   );
   return (
-    <DropdownMenu onOpenChange={(open) => { if (!open) search?.onChange(''); }}>
-      <DropdownMenuTrigger render={trigger()} />
+    <DropdownMenu open={popup ? true : undefined} onOpenChange={(open) => { if (!open) { search?.onChange(''); popup?.onClose(); } }}>
+      {popup ? null : <DropdownMenuTrigger render={trigger()} />}
       <DropdownMenuContent
+        anchor={popup ? { getBoundingClientRect: () => popup.at } : undefined}
         side={side ?? (compact ? 'top' : 'bottom')}
         align={align}
         className={searchableMenuClassName}
