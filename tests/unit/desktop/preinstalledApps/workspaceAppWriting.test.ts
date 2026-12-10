@@ -16,6 +16,7 @@ import { EditorView } from '@codemirror/view'
 import * as lezerHighlight from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
 import * as autocomplete from '@codemirror/autocomplete'
+import { destroyCodeMirror } from '../../../support/destroyCodeMirror'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { importPageScript } from '../../../support/pageScript'
 import { until } from '../../../support/awaitCondition'
@@ -126,7 +127,10 @@ async function redraw() {
 }
 
 let leavePage = () => {}
-afterAll(() => leavePage())
+afterAll(() => {
+  leavePage()
+  destroyCodeMirror(document)
+})
 beforeAll(async () => {
   Range.prototype.getBoundingClientRect ??= () => new DOMRect()
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList

@@ -1,3 +1,4 @@
+import { destroyCodeMirror } from '../../../../../../../tests/support/destroyCodeMirror';
 import { afterEach, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import tokensCss from '@/styles/tokens.css?raw';
@@ -10,7 +11,11 @@ import css from '../../../../../preinstalled-apps/workspace/style.css?raw';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
 let frame: HTMLIFrameElement;
-afterEach(() => frame?.remove());
+afterEach(() => {
+  const doc = frame?.contentDocument;
+  if (doc) destroyCodeMirror(doc);
+  frame?.remove();
+});
 
 it('resets the previous file badge when a pane reuses its editor, and still shows current Markdown status', async () => {
   await page.viewport(960, 700);
