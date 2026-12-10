@@ -256,17 +256,17 @@ export const capacitorPlatform: AppPlatform = {
     }
   },
   subscribeAppActive(listener) {
-    let active = true
+    let active = true, changed = false
     let handle: { remove: () => Promise<void> } | null = null
-    // 先报一次当下,调用方不必自己猜初值。
-    void App.getState().then((state) => { if (active) listener(state.isActive) }, () => undefined)
-    void App.addListener('appStateChange', (state) => { if (active) listener(state.isActive) }).then(
+    void App.addListener('appStateChange', (state) => { changed = true; if (active) listener(state.isActive) }).then(
       (registered) => {
         handle = registered
         if (!active) void registered.remove().catch(() => undefined)
       },
       () => undefined,
     )
+    // A late initial read must not override a newer or background-watch event.
+    void App.getState().then(state => { if (active && !changed) listener(state.isActive) }, () => undefined)
     return () => {
       if (!active) return
       active = false

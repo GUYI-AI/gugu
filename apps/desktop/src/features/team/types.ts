@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
+import type { TeamForegroundApi } from './foregroundActivity'
 import type { RosterFilter, TeamOrgApi } from './organization'
 import type { CreditDecimal } from '@gugu/core/billing/creditAmount'
 
@@ -155,7 +156,7 @@ export interface TeamDisableResult {
 }
 
 /** Injectable at feature boundaries for component tests; production uses the HTTP adapter. */
-export interface TeamApi extends TeamOrgApi {
+export interface TeamApi extends TeamOrgApi, TeamForegroundApi {
   topupQuote(input: { teamId: string; credits: number; couponCode?: string }, signal?: AbortSignal): Promise<import('../../../shared/team-topup').TeamTopupQuote>
   topupOrder(teamId: string, id: string, signal?: AbortSignal): Promise<import('../../../shared/team-topup').TeamTopupOrder>
   context(signal?: AbortSignal): Promise<CurrentAccountContext>

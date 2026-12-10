@@ -68,7 +68,10 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   // @@@app-active 「App 在前台」= 咕咕有一扇窗口拿着焦点(快速聊天小窗也是主窗渲染层画的,它在前台也算)。
   // 渲染层的 visibilityState 答不了这个:主窗关了 backgroundThrottling,最小化、被遮住、切到别的应用时页面照样 visible,
   // 眼前那条会话就永远不弹通知、新消息一到就被标成已读(lib/onScreenChat.ts 读的就是这里)。
-  const isAppActive = (): boolean => BrowserWindow.getFocusedWindow() !== null
+  const isAppActive = (): boolean => {
+    const focused = BrowserWindow.getFocusedWindow()
+    return focused !== null && focused.isVisible() && !focused.isMinimized()
+  }
   ipcMain.handle('app:is-active', () => isAppActive())
   const sendAppActive = (): void => { state.mainWindow?.webContents.send('app:active-changed', isAppActive()) }
   app.on('browser-window-focus', sendAppActive)

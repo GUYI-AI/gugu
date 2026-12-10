@@ -14,6 +14,7 @@ import { mockTeamApi, teamUser, teamApiDouble } from '../../../../../../../tests
 import type { ActiveSeat, PendingSeat, RosterQuery, RosterPage } from '@/features/team/organization'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
 import { queryClient } from '@/lib/replica'
+import { platform } from '@/platform'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
@@ -371,5 +372,78 @@ it.each(['light', 'dark'])('captures the three approved pages with fixture data 
     await click(label)
     await until(`${key} read resolves`, () => key === 'usage' ? !!document.querySelector('[data-testid=team-usage-month]') : rows().length > 0)
     if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: `__screenshots__/team-panel-${key}-${theme}.png` })
+  }
+})
+
+it.each([false, true])('shows recent activity for non-admins and only queries the visible page (phone=%s)', async phone => {
+  if (phone) await page.viewport(390, 844)
+  const base = await pagedApi(12)
+  const foreground = vi.fn<TeamApi['memberForegroundActivity']>(async ids => ({
+    [ids[0]!]: new Date().toISOString(),
+    [ids[1]!]: new Date(Date.now() - 7.5 * 60_000).toISOString(),
+  }))
+  const ordinary = mockTeamApi('member')
+  const roster = vi.fn(async (options: RosterQuery) => {
+    const current = await base.roster(options)
+    return { ...current, rows: current.rows.map(row => {
+      if (row.state !== 'active') return row
+      const { email: _email, ...visible } = row
+      return visible
+    }) }
+  })
+  await mount({ ...ordinary, roster, memberForegroundActivity: foreground }, <TeamPage phone={phone} />)
+  await until('recent dates are rendered in the roster', () => document.querySelector('td.gg-team-recent-column')?.textContent === '在线')
+  const cells = () => [...document.querySelectorAll('td.gg-team-recent-column')]
+  expect(cells()[0]?.textContent).toBe('在线')
+  expect(cells()[1]?.textContent).toBe('7 分钟前')
+  expect(cells()[2]?.textContent).toBe('—')
+  expect(cells()[0]?.getBoundingClientRect().width).toBeGreaterThan(0)
+  if (!phone) {
+    await act(async () => { await i18n.changeLanguage('en-US') })
+    expect(cells()[0]?.textContent).toBe('Online')
+    expect(cells()[1]?.textContent).toBe('7 minutes ago')
+    await act(async () => { await i18n.changeLanguage('zh-CN') })
+  }
+  const size = phone ? 8 : 10
+  expect(foreground.mock.calls).toHaveLength(1)
+  expect(foreground.mock.calls[0]?.[0]).toEqual(Array.from({ length: size }, (_, i) => `membership-${i}`))
+  await click('下一页')
+  await until('the new page uses only its own seat IDs', () => foreground.mock.calls.length === 2)
+  expect(foreground.mock.calls[1]?.[0]).toEqual(Array.from({ length: 12 - size }, (_, i) => `membership-${i + size}`).sort())
+})
+
+
+it('starts and stops the authenticated shell reporter even when no Team Panel opens', async () => {
+  const previous = { kind: platform.kind, subscribeAppActive: platform.subscribeAppActive }
+  const stopHost = vi.fn()
+  let hostEvent = (_active: boolean): void => {}
+  platform.kind = 'electron'
+  platform.subscribeAppActive = follow => { hostEvent = follow; return stopHost }
+  const recordMemberHeartbeat = vi.fn<TeamApi['recordMemberHeartbeat']>().mockResolvedValueOnce(false).mockResolvedValue(true)
+  const memberForegroundActivity = vi.fn<TeamApi['memberForegroundActivity']>(async () => ({
+    'member-lin': new Date(Date.now() - 239_000).toISOString(),
+  }))
+  try {
+    harness = createReactHarness()
+    teamApiDouble.current = mockTeamApi('member', { recordMemberHeartbeat, memberForegroundActivity })
+    await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate>
+      <main>Deep-linked chat</main>
+    </TeamAccessGate></TeamProvider>, { auth: teamUser })
+    await expect.element(page.getByText('Deep-linked chat')).toBeVisible()
+    expect(document.querySelector('[data-testid=team-page]')).toBeNull()
+    expect(recordMemberHeartbeat).not.toHaveBeenCalled()
+    await act(async () => { hostEvent(true) })
+    expect(recordMemberHeartbeat).toHaveBeenCalledTimes(1)
+    expect(memberForegroundActivity).toHaveBeenCalledTimes(1)
+    expect(memberForegroundActivity.mock.calls[0]?.[0]).toEqual(['member-lin'])
+    await act(async () => { hostEvent(false); hostEvent(true) })
+    expect(recordMemberHeartbeat).toHaveBeenCalledTimes(2)
+    expect(memberForegroundActivity).toHaveBeenCalledTimes(1)
+    await harness.render(<main>Signed out</main>)
+    expect(stopHost).toHaveBeenCalledTimes(1)
+    hostEvent(true)
+    expect(recordMemberHeartbeat).toHaveBeenCalledTimes(2)
+  } finally {
+    Object.assign(platform, previous)
   }
 })

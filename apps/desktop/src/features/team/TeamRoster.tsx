@@ -1,3 +1,4 @@
+import { formatCalendarDate } from '@gugu/session-shared/format'
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/store/auth'
@@ -20,7 +21,8 @@ import { TeamCheckbox, TeamDialog, TeamReadingState } from './TeamPrimitives'
 import { CapDialog } from './TeamCredits'
 import { TeamInviteDialog } from './TeamInviteDialog'
 import { TeamMemberCommandDialog, TeamMemberMenu, type TeamMemberCommand } from './TeamMembers'
-import { TEAM, teamDepartments, teamRosterPage, teamSeatUsage } from './replicas'
+import { TEAM, teamDepartments, teamRosterPage, teamSeatForegroundActivity, teamSeatUsage } from './replicas'
+import { memberActivityLabel, nextMemberActivityTick } from './foregroundActivity'
 import { useTeamCommandKey } from './operations'
 import { teamErrorCopy, teamRoleLabel } from './copy'
 import type { CurrentTeamContext, TeamMember } from './types'
@@ -73,6 +75,20 @@ function RosterContent({ context, phone = false, onDrawerChange }: { context: Cu
   const canSelect = admin && stable && tab === 'active' && directory.state === 'value' && !directory.error
   const usageReading = useReplica(teamSeatUsage, admin && stable && activeRows.length ? [...teamArgs, context.role, activeRows.map(row => row.id).sort()] : null)
   const usage = valueOf(usageReading)?.members
+  const recentReading = useReplica(teamSeatForegroundActivity, stable && tab === 'active' && activeRows.length
+    ? [...teamArgs, activeRows.map(row => row.id).sort()] : null)
+  const recent = valueOf(recentReading), recentNow = useMemberActivityClock(recent)
+  const recentLabel = (member: string) => {
+    const label = memberActivityLabel(recent?.[member], recentNow)
+    switch (label.kind) {
+      case 'missing': return '—'
+      case 'online': return t('memberRecentOnline')
+      case 'minutes': return t('memberRecentMinutes', { count: label.count })
+      case 'hours': return t(label.count === 1 ? 'memberRecentHour' : 'memberRecentHours', { count: label.count })
+      case 'yesterday': return t('memberRecentYesterday')
+      case 'date': return formatCalendarDate(label.date, i18n.resolvedLanguage ?? 'en-US', { includeTime: false, now: new Date(recentNow) })
+    }
+  }
   const allCurrent = all !== null && all.expected_count === data?.total_count
   const hasUpdates = all !== null && data !== undefined && !allCurrent
   const pageSelected = activeRows.length > 0 && (all !== null || activeRows.every(member => selected.has(member.id)))
@@ -132,7 +148,7 @@ function RosterContent({ context, phone = false, onDrawerChange }: { context: Cu
   }
   const time = new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
   const inviteHint = tab === 'active' && search && admin && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(search)
-  const colCount = tab === 'active' ? admin ? 6 : 4 : 3
+  const colCount = tab === 'active' ? admin ? 7 : 5 : 3
   const memberUsage = (row: ActiveSeat) => usage?.find(value => value.member_id === row.id)
   const bodyRow = (row: RosterSeat) => {
     const active = row.state === 'active' ? row : null, amount = active && admin ? memberUsage(active) : undefined
@@ -156,6 +172,9 @@ function RosterContent({ context, phone = false, onDrawerChange }: { context: Cu
         <td className="gg-team-agent-column"><div className="gg-team-agent-cell"><b>{fmt.format(active.agent_counts.agent_count)}</b>{active.agent_counts.agent_count ? <AgentStatusBar counts={active.agent_counts} /> : <small>{t('noAgentsYet')}</small>}</div></td>
         {admin && <td className="gg-team-usage-column">{amount ? <MemberUsage panel member={{ ...amount, name: row.name }} />
           : usageReading.state === 'unknown' ? <Unknown className="h-4 w-16" /> : '—'}</td>}
+        <td className="gg-team-recent-column">
+          {recentReading.state === 'unknown' || recentReading.state === 'error' ? <Unknown className="h-4 w-10" /> : recentLabel(row.id)}
+        </td>
       </> : <>
         <td className="gg-team-state-column"><span className="gg-team-role">{t(row.state === 'provisioning' ? 'seatProvisioning' : row.state)}</span></td>
         <td>{row.state === 'disabled' ? (row.handoff.availability === 'unavailable' ? t('handoffUnavailable') :
@@ -200,6 +219,7 @@ function RosterContent({ context, phone = false, onDrawerChange }: { context: Cu
     {status && <p role="status" className="gg-team-status">{status}</p>}
     <RefreshFailed reading={departments} />{directory.state === 'value' && <RefreshFailed reading={directory} />}
     {admin && tab === 'active' && <RefreshFailed reading={usageReading} />}
+    {tab === 'active' && <RefreshFailed reading={recentReading} />}
     <div className="gg-team-table-scroll" ref={scroll}>
       <table className="gg-team-table" data-tab={tab}><thead><tr>
         {tab === 'active' && admin && <th className="gg-team-select"><TeamCheckbox checked={pageSelected}
@@ -210,6 +230,7 @@ function RosterContent({ context, phone = false, onDrawerChange }: { context: Cu
           <th className="gg-team-dept-column">{t('department')}</th><th className="gg-team-role-column">{t('memberRole')}</th>
           <th className="gg-team-agent-column">{t('agents')} <InfoTooltip label={t('agentStatusHint')} content={t('agentStatusHint')} /></th>
           {admin && <th className="gg-team-usage-column">{t('monthCredits')} <InfoTooltip label={t('usageColumnHint')} content={t('usageColumnHint')} /></th>}
+          <th className="gg-team-recent-column">{t('memberRecent')}</th>
         </> : <><th className="gg-team-state-column">{t('memberStatus')}</th><th>{t(tab === 'pending' ? 'inviteTime' : 'handoff')}</th></>}
       </tr></thead>
         <tbody aria-busy={!data && directory.state === 'unknown'}>
@@ -301,4 +322,29 @@ function MoveDepartmentDialog({ nodes, request, context, onClose, onSaved, onCon
     <DepartmentChoices single disabled={busy} nodes={nodes}
       selection={request.currentUnit === undefined ? [] : [request.currentUnit ?? '']} onPick={id => { void assign(id || null) }} />
   </TeamDialog>
+}
+
+function useMemberActivityClock(activity: Record<string, string | null> | null | undefined): number {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!activity) return
+    const dates = Object.values(activity)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const sync = () => {
+      clearTimeout(timer)
+      const instant = Date.now()
+      setNow(instant)
+      const delay = nextMemberActivityTick(dates, instant)
+      if (delay !== false) timer = setTimeout(sync, delay)
+    }
+    sync()
+    window.addEventListener('focus', sync)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('focus', sync)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [activity])
+  return now
 }

@@ -1,3 +1,4 @@
+import { createTeamForegroundApi } from './foregroundActivity'
 import { readTeamTopupQuote, readTeamTopupOrder } from '../../../shared/team-topup'
 import type { Session } from '@supabase/supabase-js'
 import { TeamApiError, teamStopReason } from './errors'
@@ -81,6 +82,7 @@ export function createTeamApi(transport: TeamTransport, rpc?: TeamOrgRpc): TeamA
     call({ endpoint: 'team-billing', action, method, body, signal })
   return {
     ...createTeamOrgApi(rpc),
+    ...createTeamForegroundApi(rpc),
     async topupQuote(input, signal) {
       const value = await billing('quote', { team_id: input.teamId, credits: String(input.credits),
         ...(input.couponCode ? { coupon_code: input.couponCode } : {}) }, 'POST', signal)

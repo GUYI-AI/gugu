@@ -155,10 +155,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // App 在不在前台(main.ts @@@app-active):先答一次当下,之后每次变化再答。
   subscribeAppActive: (callback: (active: boolean) => void): (() => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, active: boolean): void => callback(active)
+    let subscribed = true, changed = false
+    const listener = (_event: Electron.IpcRendererEvent, active: boolean): void => { changed = true; callback(active) }
     ipcRenderer.on('app:active-changed', listener)
-    void ipcRenderer.invoke('app:is-active').then(callback)
-    return () => ipcRenderer.removeListener('app:active-changed', listener)
+    void ipcRenderer.invoke('app:is-active').then(active => { if (subscribed && !changed) callback(active) })
+    return () => { subscribed = false; ipcRenderer.removeListener('app:active-changed', listener) }
   },
   // 人离开了咕咕 / 回来了(main.ts @@@app-presence):先答一次当下,之后每次变化再答。只给「回前台重读」用。
   subscribeAppPresence: (callback: (present: boolean) => void): (() => void) => {

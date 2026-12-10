@@ -1,11 +1,13 @@
 /* eslint-disable react-refresh/only-export-components -- Providers and their hooks share the same feature context instances. */
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AuthUser } from '@/store/auth'
 import { useAuth } from '@/store/auth'
 import { Button } from '@/components/ui/Button'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { teamApi } from './runtime'
+import { platform } from '@/platform'
+import { followMemberForeground, watchMemberForeground } from './foregroundActivity'
 import { hasTeamAccountMarker } from './accountKind'
 import { teamErrorCopy } from './copy'
 import type { CurrentTeamContext, TeamApi, TeamProfile } from './types'
@@ -53,6 +55,19 @@ export function TeamProvider({ user, children }: { user: AuthUser; children: Rea
   const state: TeamSessionState = !teamMarked ? { status: 'personal', retry() {} }
     : { status: failure ? 'error' : data ? 'ready' : 'loading', ...data,
       error: failure ?? undefined, retry: retryOf(reading) ?? (() => {}) }
+  // TeamProvider is mounted by the authenticated App shell on desktop and phone,
+  // with or without the Team Panel, including when the user arrives through a deep link.
+  const foregroundSeat = state.status === 'ready' && state.context?.member_identity_id === user.id
+    && state.context.member_state === 'active' ? state.context.member_id : null
+  const api = useTeamApi()
+  useEffect(() => {
+    if (!foregroundSeat) return
+    return followMemberForeground(
+      follow => watchMemberForeground(platform, document, follow),
+      signal => api.recordMemberHeartbeat(signal),
+      async signal => (await api.memberForegroundActivity([foregroundSeat], signal))?.[foregroundSeat],
+    )
+  }, [api, foregroundSeat])
   return <SessionContext.Provider value={state}>{children}</SessionContext.Provider>
 }
 

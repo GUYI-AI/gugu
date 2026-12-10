@@ -173,6 +173,8 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
       for (const member of members) { const cap = caps.find(cap => cap.member_id === member.member_id)!; cap.cap_credits = member.cap_credits; cap.cap_revision++ }
       return { members: members.map(member => ({ member_id: member.member_id, cap_credits: member.cap_credits, used_credits: caps.find(cap => cap.member_id === member.member_id)!.used_credits, revision: member.expected_revision + 1, stop_reason: null })) }
     },
+    recordMemberHeartbeat: async () => null,
+    memberForegroundActivity: async () => null,
     ...overrides,
   }
 }

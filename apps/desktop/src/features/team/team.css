@@ -255,6 +255,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-agent-column { width: 19%; }
 .gg-team-roster .gg-team-usage-column { width: 25%; text-align: left; }
 .gg-team-state-column { width: 13%; }
+.gg-team-roster .gg-team-recent-column { width: 13%; white-space: nowrap; color: var(--team-secondary); }
 .gg-team-table[data-tab]:not([data-tab=active]) :is(th,td):first-child { width: 30%; }
 .gg-team-cell-ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-team-roster .gg-team-person { gap: 9px; }
@@ -349,6 +350,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-roster[data-phone] .gg-team-table tr { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 4px 12px; border-bottom: 1px solid var(--border-color); }
 .gg-team-roster[data-phone] .gg-team-table td { min-width: 0; width: auto; height: auto; padding: 0; border: 0; }
 .gg-team-roster[data-phone] .gg-team-table .gg-team-select { flex: none; }
+.gg-team-roster[data-phone] .gg-team-table .gg-team-recent-column { flex: none; width: auto; font-size: var(--font-caption); }
 .gg-team-roster[data-phone] .gg-team-table .gg-team-select [role=checkbox] { min-width: 32px; }
 .gg-team-roster[data-phone] .gg-team-table .gg-team-person { min-width: 0; }
 .gg-team-roster[data-phone] .gg-team-table tr:has(.gg-team-person) td:not([class]) { flex: 1; }
