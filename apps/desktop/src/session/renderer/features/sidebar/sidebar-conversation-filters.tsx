@@ -3,18 +3,19 @@ import { ListTree, X } from '@/lib/icons';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuGroup, DropdownMenuSeparator } from '@/components/ui/Menu';
 import { Button } from '@/components/ui/Button';
 import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, toggleSidebarFilter, useSidebarFilters, type SidebarFilter } from '@/lib/sidebarChatsBridge';
-import { useSidebarProgressFollow } from '@renderer/lib/layout/layout-provider';
+import { sidebarRailTextOpacity, useSidebarProgressFollow } from '@renderer/lib/layout/layout-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 const filterButtonClass = 'window-no-drag-region cursor-pointer !min-h-6 rounded-(--radius-capsule)';
 
 // Track the full height, including wrapped chips, without measuring it on every drag frame.
 function followFilterRow(row: HTMLDivElement, progress: number, railLayout: boolean) {
-  const visible = railLayout ? 0 : progress;
-  row.style.gridTemplateRows = `${visible}fr`;
-  row.style.opacity = String(visible);
-  row.style.overflow = visible < 1 ? 'clip' : '';
-  row.toggleAttribute('inert', visible < 1);
+  const height = railLayout ? 0 : Math.min(1, progress * 2);
+  const folded = railLayout || progress < 1;
+  row.style.gridTemplateRows = `${height}fr`;
+  row.style.opacity = String(railLayout ? 0 : sidebarRailTextOpacity(progress));
+  row.style.overflow = folded ? 'clip' : '';
+  row.toggleAttribute('inert', folded);
 }
 
 export function SidebarConversationFilters() {
