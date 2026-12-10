@@ -52,7 +52,7 @@ import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerContr
 import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
 import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
 import { ChatHeaderActions } from './chat/ChatHeaderActions'
-import { useMessageListViewport } from './chat/useMessageListViewport'
+import { useChatAreaMessageViewport } from './chat/useChatAreaMessageViewport'
 import { sessionComposerDockBandClassName } from '../session/renderer/features/sessions/session-composer-styles'
 import { GroupTabContent } from './appSlot/GroupTabContent'
 import { useChatOpener } from './appSlot/useChatOpener'
@@ -244,7 +244,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
   const onHistoryError = useCallback((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'), [toast])
-  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail } = useMessageListViewport({
+  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, emptyMessageViewport, dismissMobileComposer, onMessageAreaTap } = useChatAreaMessageViewport({
     line: { messages, messageWindow, unreadEntry, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
     chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
     viewportKey, remember: true, navigate: surfaceVisible, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
@@ -505,7 +505,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           position: 'relative',
         }}
       >
-        {filePreview.beside(<ChatPaneContent chatId={activeChat.id} inPane={inBlock && !mobile} data-testid="session-chat-panel" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
+        {filePreview.beside(<ChatPaneContent chatId={activeChat.id} inPane={inBlock && !mobile} data-testid="session-chat-panel"
+          onClickCapture={mobile && surfaceVisible ? onMessageAreaTap : undefined} className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
         {opener.overlay}
         <div
           style={{
@@ -550,9 +551,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
            console error 被移除后,契约收进这一个 rows===0 分支;不挂空 rows 的列表,
            首条消息落库 rows>0 时列表正常挂载。 */
         loadingMessages || activeAgentActivity ? (
-          <div data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages ? t('chatArea.loadingMessages') : null}</div>
+          <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages ? t('chatArea.loadingMessages') : null}</div>
         ) : (
-          <div style={mobile && isRoomChatSurface ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
+          <div ref={emptyMessageViewport} style={mobile && isRoomChatSurface ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
             {mobile && isRoomChatSurface ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
           </div>
         )
@@ -631,6 +632,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         <div data-chat-composer="" hidden={selectMode} className={mobile && blockHost ? `${sessionComposerDockBandClassName} pt-3` : undefined} style={{ padding: mobile ? (blockHost ? undefined : '8px var(--phone-composer-inline-pad, 16px) max(8px, env(safe-area-inset-bottom))') : 0, flexShrink: 0 }}>
         {chrome?.composerHeader}{phoneRoomControls}
         <ChatMessageComposer
+          mobileDismissRef={mobile ? dismissMobileComposer : undefined}
           onSend={async (content, opts) => {
             await sendMessage(content, opts)
           }}

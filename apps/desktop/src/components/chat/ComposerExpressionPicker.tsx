@@ -18,9 +18,10 @@ const Shelf = lazy(() => import('./CustomStickerShelf').then(m => ({ default: m.
 type Tab = 'stickers' | 'emoji'
 type Props = {
   accountId?: string | null; shelfUserId?: string | null; canStage: boolean; mobile: boolean; onClose: () => void
+  allowMessageInteraction?: boolean
   onEmoji: (emoji: string) => void; onSticker: (id: string, signal: AbortSignal) => Promise<boolean>
 }
-export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker }: Props) {
+export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, allowMessageInteraction }: Props) {
   const { t, i18n } = useTranslation('messaging')
   const tr = (k: string) => t('composerExpressions.' + k)
   const enabled = !!shelfUserId && canStage
@@ -111,6 +112,6 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2">
     <PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}
   </PopoverContent>
-  return <Sheet titleId={id + '-title'} mobileFitContent focusFrame onClose={onClose}>
+  return <Sheet titleId={id + '-title'} mobileFitContent focusFrame backgroundInteractive={allowMessageInteraction} onClose={onClose}>
     <Dialog.Header className="px-3 py-2" closeLabel={tr('close')}><Dialog.Title id={id + '-title'}>{tr('title')}</Dialog.Title></Dialog.Header>{body}</Sheet>
 }

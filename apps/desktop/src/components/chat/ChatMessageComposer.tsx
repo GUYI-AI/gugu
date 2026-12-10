@@ -1,5 +1,5 @@
 import { VoiceChatComposer as ChatComposer } from './VoiceChatComposer'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { AnnotationTray } from '@renderer/features/sessions/annotations/annotation-tray'
@@ -110,6 +110,12 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   useLayoutEffect(() => { liveScope.current = expressionsOpen ? scope : undefined; return () => { liveScope.current = undefined } }, [scope, expressionsOpen])
   useLayoutEffect(() => { setExpressionScope(null) }, [scope, expressionsEnabled])
   const openExpressions = () => setExpressionScope(scope)
+  useImperativeHandle(props.mobileDismissRef, () => () => {
+    if (!mobile || hidden || takenOver) return
+    setAttachOpen(false)
+    setExpressionScope(null)
+    inputRef.current?.blur()
+  }, [hidden, mobile, takenOver])
   const receiveInput = useCallback((element: HTMLElement | null) => { inputRef.current = element }, [])
   const enqueueFiles = useCallback((files: File[], recentPhotoId?: string) => {
     const picked = fileSelection.choose(files)
@@ -221,7 +227,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const Composer = props.conversation ? AgentConversationComposer : ChatComposer
   const resumeDraft = () => { if (!mobile) scheduleComposerFocus('caret-move', { target: () => inputRef.current }) }
   const expressionPicker = expressionsOpen && <Suspense fallback={<span role="status">{t('composerExpressions.loading')}</span>}>
-    <ExpressionPicker key={scope} mobile={mobile} shelfUserId={shelfOwner} accountId={currentUserId} canStage={!!props.onSendAttachments}
+    <ExpressionPicker key={scope} mobile={mobile} allowMessageInteraction={!!props.mobileDismissRef} shelfUserId={shelfOwner} accountId={currentUserId} canStage={!!props.onSendAttachments}
       onClose={() => setExpressionScope(null)}
       onEmoji={emoji => editorApiRef.current?.insertText(emoji, 'selection')}
       onSticker={async (id, signal) => {

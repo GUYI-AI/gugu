@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ReplySource } from '@gugu/core/shared/replyDelivery'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
@@ -43,4 +43,6 @@ export interface ChatMessageComposerProps {
   onExitWhisper?: () => void
   hidden?: boolean
   entryActive?: boolean
+  /** The owning phone message surface can close this composer without touching its draft. */
+  mobileDismissRef?: Ref<() => void>
 }
