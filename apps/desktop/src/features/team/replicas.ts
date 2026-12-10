@@ -3,7 +3,7 @@ import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-top
 import { TeamApiError, TeamResponseError } from './errors'
 import { teamApi } from './runtime'
 import type { CurrentTeamContext, TeamMemberState, TeamProfile, TeamRole } from './types'
-import type { BirthGroup, RosterQuery } from './organization'
+import type { BirthGroupScope, RosterQuery } from './organization'
 
 /** Every team read: a change the team makes (a member, a cap, a top-up) reads them all again (`refreshTag(TEAM)`). */
 export const TEAM = 'team'
@@ -87,7 +87,7 @@ export const teamBirthGroups = replica({
 })
 export const teamBirthGroupAgents = replica({
   name: 'teamBirthGroupAgents', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, memberId: string, group: BirthGroup) =>
+  read: async (_owner, teamId: string, _revision: number, memberId: string, group: BirthGroupScope) =>
     sameTeam(await teamApi.memberGroupAgents(memberId, group, readSignal()), teamId),
   keep: 60_000,
 })

@@ -20,8 +20,12 @@ type Envelope = { team_id: string; organization_revision: number }
 type Pagination = { page: number; page_size: number; total_count: number; has_next: boolean }
 export type RosterPage = Envelope & Pagination & { tab: RosterTab; tab_counts: { active: number; pending?: number; disabled?: number }; rows: RosterSeat[] }
 export type DepartmentTree = Envelope & { nodes: Department[]; memberCount: number }
-export type BirthGroup = { kind: 'group'; id: string; name: string; counts: AgentCounts } | { kind: 'restricted'; group_count: number; counts: AgentCounts } | { kind: 'private'; counts: AgentCounts }
-export type BirthGroupsPage = Envelope & Pagination & { rows: BirthGroup[]; matching_agent_count: number }
+export type BirthGroupScope = { kind: 'group'; id: string } | { kind: 'private' }
+type VisibleBirthGroup = { id: string; name: string; counts: AgentCounts }
+type PrivateBirthGroup = { counts: AgentCounts }
+type RestrictedBirthGroups = { group_count: number; counts: AgentCounts }
+export type BirthGroupsPage = Envelope & Pagination & { rows: VisibleBirthGroup[]; private: PrivateBirthGroup | null
+  restricted: RestrictedBirthGroups | null; owner_counts: AgentCounts }
 export type AgentPreview = { id: string; name: string; avatar: string | null; bucket: 'working' | 'waiting' | 'idle' }
 export type AssignmentReceipt = Envelope & { changed_count: number; selected_count: number }
 export type TeamOrgRpc = (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>
@@ -141,20 +145,24 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
       const size = archived ? 1 : 6
       const row = read.object(await rpc('team_member_agent_groups_page', { p_member_id: memberId,
         p_lifecycle: archived ? 'archived' : 'active', p_page: page, p_page_size: size }, signal), 'birth groups')
-      const rows = read.list(row.rows, 'rows').map((item): BirthGroup => {
-        const value = read.object(item, 'birth group'), counts = agentCounts(value.counts)
-        if (value.kind === 'group') return { kind: 'group', id: read.text(value.id, 'group.id'), name: read.text(value.name, 'group.name'), counts }
-        if ('id' in value || 'name' in value) throw new TeamResponseError('birth group')
-        if (value.kind === 'private') return { kind: 'private', counts }
-        if (value.kind === 'restricted') return { kind: 'restricted', group_count: count(value.group_count, 'group_count'), counts }
-        throw new TeamResponseError('birth group')
+      const rows = read.list(row.rows, 'rows').map((item): VisibleBirthGroup => {
+        const value = read.object(item, 'birth group')
+        if ('kind' in value) throw new TeamResponseError('birth group')
+        return { id: read.text(value.id, 'group.id'), name: read.text(value.name, 'group.name'), counts: agentCounts(value.counts) }
       })
-      return { ...envelope(row), ...pagination(row, page, size, rows), rows, matching_agent_count: count(row.matching_agent_count, 'matching_agent_count') }
+      if (new Set(rows.map(group => group.id)).size !== rows.length) throw new TeamResponseError('birth groups')
+      const privateGroup = row.private === null ? null : read.object(row.private, 'private')
+      const restricted = row.restricted === null ? null : read.object(row.restricted, 'restricted')
+      if ([privateGroup, restricted].some(value => value && ('id' in value || 'name' in value))) throw new TeamResponseError('birth group summary')
+      return { ...envelope(row), ...pagination(row, page, size, rows), rows,
+        private: privateGroup && { counts: agentCounts(privateGroup.counts) },
+        restricted: restricted && { group_count: count(restricted.group_count, 'group_count'), counts: agentCounts(restricted.counts) },
+        owner_counts: agentCounts(row.owner_counts) }
     },
-    async memberGroupAgents(memberId: string, group: BirthGroup, signal?: AbortSignal): Promise<Envelope & { rows: AgentPreview[] }> {
-      if (group.kind === 'restricted') throw new TeamApiError('not_authorized')
-      const row = read.object(await rpc('team_agents_page', { p_owner_id: memberId, p_birth_scope: group.kind,
-        ...(group.kind === 'group' ? { p_birth_group_id: group.id } : {}), p_page: 1, p_page_size: 5 }, signal), 'group agents')
+    async memberGroupAgents(memberId: string, group: BirthGroupScope, signal?: AbortSignal): Promise<Envelope & { rows: AgentPreview[] }> {
+      if (group.kind !== 'group' && group.kind !== 'private') throw new TeamApiError('not_authorized')
+      const row = read.object(await rpc('team_agents_page', { p_owner_id: memberId,
+        ...(group.kind === 'group' ? { p_birth_group_ids: [group.id] } : { p_include_private: true }), p_page: 1, p_page_size: 5 }, signal), 'group agents')
       const rows = read.list(row.rows, 'rows').map((item): AgentPreview => {
         const value = read.object(item, 'agent'), status = read.object(value.status, 'status')
         if (status.bucket !== 'working' && status.bucket !== 'waiting' && status.bucket !== 'idle') throw new TeamResponseError('status.bucket')

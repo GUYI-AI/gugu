@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createTeamApi, type TeamRequest } from '../../../apps/desktop/src/features/team/api'
-import { TeamApiError } from '../../../apps/desktop/src/features/team/errors'
+import { TeamApiError, TeamResponseError } from '../../../apps/desktop/src/features/team/errors'
 import { myUsage, currentContext, members, profile, directorySummary } from '../../../apps/desktop/src/features/team/readers'
 import { creditDecimal as cd } from '@gugu/core/billing/creditAmount'
 import { mockTeamApi, teamContext, teamSignIn, teamProfile } from '../../fixtures/teamEdition'
@@ -160,6 +160,63 @@ describe('team organization RPC adapters', () => {
     expect(result.tab_counts).toEqual({ active: 10_236 })
     expect(result.rows[0]).not.toHaveProperty('email')
     expect(result.rows[0]).toMatchObject({ gugu_number: 1234, revision: 19, state: 'active' })
+  })
+
+  const groupCounts = { agent_count: 1, working: 1, waiting: 0, idle: 0 }
+  const privateCounts = { agent_count: 2, working: 0, waiting: 0, idle: 2 }
+  const restrictedCounts = { agent_count: 3, working: 0, waiting: 3, idle: 0 }
+  const ownerCounts = { agent_count: 6, working: 1, waiting: 3, idle: 2 }
+  const groupPage = { version: 1, team_id: 'team-ming', organization_revision: 2,
+    page: 1, page_size: 6, total_count: 1, total_is_estimate: false, has_next: false,
+    rows: [{ id: 'visible-group', name: '同事群', counts: groupCounts }],
+    private: { counts: privateCounts }, restricted: { group_count: 2, counts: restrictedCounts }, owner_counts: ownerCounts }
+
+  it('reads the visible page and separate birth buckets without counting summaries as groups', async () => {
+    const rpc = vi.fn(async () => groupPage)
+    const api = createTeamApi(async () => undefined, rpc)
+    const result = await api.memberBirthGroups('seat', 1, false)
+    expect(result).toEqual({ team_id: 'team-ming', organization_revision: 2, page: 1, page_size: 6,
+      total_count: 1, has_next: false, rows: groupPage.rows, private: groupPage.private,
+      restricted: groupPage.restricted, owner_counts: ownerCounts })
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('team_member_agent_groups_page', { p_member_id: 'seat',
+      p_lifecycle: 'active', p_page: 1, p_page_size: 6 }, undefined)
+  })
+
+  it('reads archived owner totals even when none of the archived agents belong to a visible group', async () => {
+    const archived = { ...groupPage, page_size: 1, total_count: 0, rows: [], private: { counts: privateCounts },
+      restricted: { group_count: 2, counts: { agent_count: 3, working: 0, waiting: 0, idle: 3 } },
+      owner_counts: { agent_count: 5, working: 0, waiting: 0, idle: 5 } }
+    const rpc = vi.fn(async () => archived)
+    const api = createTeamApi(async () => undefined, rpc)
+    expect(await api.memberBirthGroups('seat', 1, true)).toMatchObject({ rows: [], total_count: 0, owner_counts: { agent_count: 5 } })
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('team_member_agent_groups_page', { p_member_id: 'seat',
+      p_lifecycle: 'archived', p_page: 1, p_page_size: 1 }, undefined)
+  })
+
+  it.each([
+    { rows: [{ counts: privateCounts }] },
+    { rows: [{ kind: 'restricted', id: 'foreign-group', name: '不可见群', counts: restrictedCounts }] },
+    { private: { id: 'foreign-direct-chat', counts: privateCounts } },
+    { restricted: { name: 'foreign-group', group_count: 2, counts: restrictedCounts } },
+    { owner_counts: undefined },
+  ])('rejects invalid or overexposed group projections', async patch => {
+    const api = createTeamApi(async () => undefined, async () => ({ ...groupPage, ...patch }))
+    await expect(api.memberBirthGroups('seat', 1, false)).rejects.toBeInstanceOf(TeamResponseError)
+  })
+
+  it('uses only approved birth filters for group and private previews and refuses a hidden-group scope', async () => {
+    const rpc = vi.fn(async () => ({ ...groupPage, rows: [{ id: 'agent', name: '写代码', avatar: null, status: { bucket: 'working' } }] }))
+    const api = createTeamApi(async () => undefined, rpc)
+    const controller = new AbortController()
+    expect(await api.memberGroupAgents('seat', { kind: 'group', id: 'visible-group' }, controller.signal))
+      .toEqual({ team_id: 'team-ming', organization_revision: 2, rows: [{ id: 'agent', name: '写代码', avatar: null, bucket: 'working' }] })
+    await api.memberGroupAgents('seat', { kind: 'private' })
+    const unsupported = { kind: 'restricted', group_count: 2, counts: restrictedCounts } as unknown as Parameters<typeof api.memberGroupAgents>[1]
+    await expect(api.memberGroupAgents('seat', unsupported)).rejects.toMatchObject({ code: 'not_authorized' })
+    expect(rpc.mock.calls).toEqual([
+      ['team_agents_page', { p_owner_id: 'seat', p_birth_group_ids: ['visible-group'], p_page: 1, p_page_size: 5 }, controller.signal],
+      ['team_agents_page', { p_owner_id: 'seat', p_include_private: true, p_page: 1, p_page_size: 5 }, undefined],
+    ])
   })
 
   it('passes the complete exact filter and the separate outer organization revision to one assignment', async () => {

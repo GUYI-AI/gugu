@@ -12,7 +12,7 @@ import { InlineCap, type CapTarget } from './TeamCredits'
 import { TeamReadingState } from './TeamPrimitives'
 import { teamBirthGroupAgents, teamBirthGroups } from './replicas'
 import { teamRoleLabel } from './copy'
-import { departmentPath, type ActiveSeat, type AgentCounts, type BirthGroup, type Department } from './organization'
+import { departmentPath, type ActiveSeat, type AgentCounts, type BirthGroupScope, type Department } from './organization'
 import type { CurrentTeamContext, TeamMemberUsage } from './types'
 
 export function RosterPager({ page, size, total, onPage, compact = false }: {
@@ -107,35 +107,42 @@ function MemberAgents({ member, context }: { member: ActiveSeat; context: Curren
   const [page, setPage] = useState(1), [expanded, setExpanded] = useState<string | null>(null)
   const archived = useReplica(teamBirthGroups, [context.team_id, context.membership_revision, member.id, 1, true])
   const reading = useReplica(teamBirthGroups, member.agent_counts.agent_count ? [context.team_id, context.membership_revision, member.id, page, false] : null)
-  const groups = valueOf(reading), old = valueOf(archived)
+  const groups = valueOf(reading), archivedCount = valueOf(archived)?.owner_counts.agent_count
+  const counts = groups?.owner_counts ?? member.agent_counts
   const change = (next: number) => { setPage(next); setExpanded(null) }
+  const head = (name: string, groupCounts: AgentCounts) => <><strong title={name}>{name}</strong>
+    <span>{t('agentCount', { number: display.format(groupCounts.agent_count) })}</span><AgentStatusBar counts={groupCounts} /></>
+  const expandGroup = (key: string, name: string, groupCounts: AgentCounts, scope: BirthGroupScope) => {
+    const open = key === expanded
+    return <div key={key} className="gg-team-group-row">
+      <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setExpanded(open ? null : key)}>
+        <ChevronRight size={14} />{head(name, groupCounts)}
+      </Button>
+      {open && <GroupAgents memberId={member.id} group={scope} context={context} />}
+    </div>
+  }
   return <section className="gg-team-member-agents">
     <h4>{t('agents')}</h4>
-    <p><strong>{display.format(member.agent_counts.agent_count)}</strong> {t('agentsActiveUnit')}
-      {old && old.matching_agent_count > 0 && <span> · {t('agentsArchived', { number: display.format(old.matching_agent_count) })}</span>}</p>
-    <AgentStatusBar counts={member.agent_counts} legend />
+    <p><strong>{display.format(counts.agent_count)}</strong> {t('agentsActiveUnit')}
+      {archivedCount !== undefined && archivedCount > 0 && <span> · {t('agentsArchived', { number: display.format(archivedCount) })}</span>}</p>
+    <AgentStatusBar counts={counts} legend />
     <RefreshFailed reading={archived} />
     {member.agent_counts.agent_count > 0 && <>
       <h5>{t('byGroup')}{groups && <span> {display.format(groups.total_count)}</span>}</h5>
       <RefreshFailed reading={reading} />
-      {groups ? <div className="gg-team-group-list">{groups.rows.map(group => {
-        const key = group.kind === 'group' ? group.id : group.kind
-        const name = group.kind === 'group' ? group.name : group.kind === 'private' ? t('privateAgents') : t('hiddenGroupCount', { count: group.group_count })
-        const open = key === expanded
-        const head = <><strong title={name}>{name}</strong><span>{t('agentCount', { number: display.format(group.counts.agent_count) })}</span><AgentStatusBar counts={group.counts} /></>
-        return <div key={key} className="gg-team-group-row">
-          {group.kind === 'restricted' ? <div>{head}</div> : <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setExpanded(open ? null : key)}>
-            <ChevronRight size={14} />{head}
-          </Button>}
-          {open && <GroupAgents memberId={member.id} group={group} context={context} />}
-        </div>
-      })}<RosterPager page={page} size={6} total={groups.total_count} onPage={change} compact /></div>
-        : <TeamReadingState reading={reading} />}
+      {groups ? <div className="gg-team-group-list">
+        {groups.rows.map(group => expandGroup(`group:${group.id}`, group.name, group.counts, { kind: 'group', id: group.id }))}
+        {groups.restricted && <div className="gg-team-group-row">
+          <div>{head(t('hiddenGroupCount', { count: groups.restricted.group_count }), groups.restricted.counts)}</div>
+        </div>}
+        {groups.private && expandGroup('private', t('privateAgents'), groups.private.counts, { kind: 'private' })}
+        <RosterPager page={page} size={6} total={groups.total_count} onPage={change} compact />
+      </div> : <TeamReadingState reading={reading} />}
     </>}
   </section>
 }
 
-function GroupAgents({ memberId, group, context }: { memberId: string; group: BirthGroup; context: CurrentTeamContext }) {
+function GroupAgents({ memberId, group, context }: { memberId: string; group: BirthGroupScope; context: CurrentTeamContext }) {
   const { t } = useTranslation('team')
   const reading = useReplica(teamBirthGroupAgents, [context.team_id, context.membership_revision, memberId, group]), data = valueOf(reading)
   return data ? <><RefreshFailed reading={reading} /><ul className="gg-team-group-agents">{data.rows.map(agent => <li key={agent.id}>

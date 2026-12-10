@@ -94,10 +94,10 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
       return { ...org(), selected_count: ids.length, changed_count }
     },
     memberBirthGroups: async (_memberId, page, archived) => ({ ...org(), page, page_size: archived ? 1 : 6,
-      total_count: archived ? 0 : 2, has_next: false, matching_agent_count: archived ? 0 : 3, rows: archived ? [] : [
-        { kind: 'group', id: 'group-fixture', name: '测试群', counts: { agent_count: 2, working: 1, waiting: 1, idle: 0 } },
-        { kind: 'restricted', group_count: 1, counts: { agent_count: 1, working: 0, waiting: 0, idle: 1 } },
-      ] }),
+      total_count: archived ? 0 : 1, has_next: false, owner_counts: archived ? { agent_count: 0, working: 0, waiting: 0, idle: 0 } : agent_counts,
+      private: null, restricted: archived ? null : { group_count: 1, counts: { agent_count: 1, working: 0, waiting: 0, idle: 1 } },
+      rows: archived ? [] : [{ id: 'group-fixture', name: '测试群', counts: { agent_count: 2, working: 1, waiting: 1, idle: 0 } }],
+    }),
     memberGroupAgents: async () => ({ ...org(), rows: [{ id: 'agent-fixture', name: '测试智能体', avatar: null, bucket: 'working' }] }),
     memberUsageBatch: async ids => {
       if (role === 'member') throw new TeamApiError('not_authorized')

@@ -9,6 +9,7 @@ import { openTeamPage } from '@/features/team/navigation'
 import { SettingsPanel } from '@/components/SettingsPanel'
 import { pressBack } from '@/components/ui/sheetStack'
 import { TeamApiError } from '@/features/team/errors'
+import { createTeamApi } from '@/features/team/api'
 import type { TeamApi, TeamRole, TeamDirectoryUsageMember } from '@/features/team/types'
 import { mockTeamApi, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 import type { ActiveSeat, PendingSeat, RosterQuery, RosterPage } from '@/features/team/organization'
@@ -109,6 +110,62 @@ it.each(['superadmin', 'admin', 'member'] as TeamRole[])('shows only permitted d
   const widths = [...grid.children].map(item => item.getBoundingClientRect().width)
   expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1)
   expect(Math.abs(widths.reduce((sum, width) => sum + width, 0) - grid.getBoundingClientRect().width)).toBeLessThan(1)
+})
+
+it.each(['desktop', 'phone'] as const)('uses the birth-only RPCs from the %s member drawer without adding chat access', async surface => {
+  const phone = surface === 'phone'
+  if (phone) await page.viewport(390, 844)
+  const groupCounts = { agent_count: 1, working: 1, waiting: 0, idle: 0 }, privateCounts = { agent_count: 1, working: 0, waiting: 1, idle: 0 }
+  const restrictedCounts = { agent_count: 2, working: 0, waiting: 0, idle: 2 }, activeCounts = { agent_count: 10, working: 7, waiting: 1, idle: 2 }
+  const archivedCounts = { agent_count: 4, working: 0, waiting: 0, idle: 4 }
+  const visible = Array.from({ length: 7 }, (_, index) => ({ id: `birth-${index}`, name: `出生群 ${index + 1}`, counts: groupCounts }))
+  const envelope = { version: 1, team_id: 'team-ming', organization_revision: 2 }
+  const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+    if (name === 'team_member_agent_groups_page') {
+      const number = Number(args.p_page), size = Number(args.p_page_size), archived = args.p_lifecycle === 'archived'
+      return { ...envelope, page: number, page_size: size, total_count: archived ? 0 : 7, total_is_estimate: false,
+        has_next: !archived && number * size < 7, rows: archived ? [] : visible.slice((number - 1) * size, number * size),
+        private: { counts: archived ? archivedCounts : privateCounts },
+        restricted: archived ? null : { group_count: 2, counts: restrictedCounts }, owner_counts: archived ? archivedCounts : activeCounts }
+    }
+    if (name === 'team_agents_page') {
+      if ('p_birth_scope' in args || 'p_birth_group_id' in args) throw new TeamApiError('invalid_request')
+      return { ...envelope, rows: [{ id: 'agent', name: args.p_include_private ? '私聊智能体' : '群里建的智能体',
+        avatar: null, status: { bucket: 'working' }, dm_id: 'must-not-surface' }] }
+    }
+    throw new Error(name)
+  })
+  const adapter = createTeamApi(async () => undefined, rpc), base = mockTeamApi('member')
+  await mount({ ...base, memberBirthGroups: adapter.memberBirthGroups, memberGroupAgents: adapter.memberGroupAgents,
+    roster: async input => {
+      const result = await base.roster(input)
+      return { ...result, rows: result.rows.map(seat => seat.state === 'active' ? { ...seat, agent_counts: activeCounts } : seat) }
+    },
+  }, phone ? <SettingsPanel mobile inline initialSection="team" pane="detail" /> : <TeamPanel onClose={() => {}} />)
+  await userEvent.click(rows()[2])
+  await expect.element(page.getByRole('button', { name: /^出生群 1 / })).toBeVisible()
+  const drawer = document.querySelector('.gg-team-drawer')!, list = drawer.querySelector('.gg-team-group-list')!
+  await until('archived owner total loads', () => drawer.textContent?.includes('已归档 4 个') === true)
+  expect(list.querySelector('.gg-team-pagination')?.textContent).toContain('1–6，共 7 个群')
+  expect(list.querySelector('.gg-team-pagination')?.textContent).not.toContain('和私聊')
+  expect(list.textContent).toContain('2 个不可见的群')
+  expect(page.getByRole('button', { name: /不可见的群/ }).query()).toBeNull()
+  expect(rpc.mock.calls.filter(([name]) => name === 'team_agents_page')).toHaveLength(0)
+  await userEvent.click(page.getByRole('button', { name: /^出生群 1 / }))
+  await until('authorized birth preview opens', () => drawer.textContent?.includes('群里建的智能体') === true)
+  await userEvent.click(page.getByRole('button', { name: /^私聊 / }))
+  await until('private preview is organizational only', () => drawer.textContent?.includes('私聊智能体') === true)
+  expect(drawer.querySelector('a, [href], [data-conversation-id]')).toBeNull()
+  expect(drawer.innerHTML).not.toContain('must-not-surface')
+  expect(rpc.mock.calls.filter(([name]) => name === 'team_agents_page').map(([, args]) => args)).toEqual([
+    { p_owner_id: 'member-xu', p_birth_group_ids: ['birth-0'], p_page: 1, p_page_size: 5 },
+    { p_owner_id: 'member-xu', p_include_private: true, p_page: 1, p_page_size: 5 },
+  ])
+  await userEvent.click(list.querySelector('.gg-team-pagination [aria-label="下一页"]')!)
+  await expect.element(page.getByRole('button', { name: /^出生群 7 / })).toBeVisible()
+  expect(drawer.querySelector('.gg-team-group-list .gg-team-pagination > span')?.textContent).toBe('7–7，共 7 个群')
+  expect(page.getByRole('button', { name: /^出生群 1 / }).query()).toBeNull()
+  expect(drawer.querySelector('.gg-team-group-list')?.textContent).toContain('2 个不可见的群')
 })
 
 it('keeps desktop member commands on right-click only and removes actions from the credits table', async () => {
