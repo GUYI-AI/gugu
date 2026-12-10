@@ -162,6 +162,24 @@ it('a read of several on show: only the person saved meanwhile keeps what was sa
   expect(imSelectors.identitiesById(repository.snapshot()).renamed?.display_name).toBe('New name')
 })
 
+it('a save still waiting to be written when the read answers is kept: the read compares inside its own write, not before it', async () => {
+  const bio = () => imSelectors.profilesById(repository.snapshot()).peer?.bio
+  await repository.putIdentities([displayIdentity('peer', { bio: 'before' })])
+  server.people.set('peer', displayIdentity('peer', { bio: 'answered' }))
+  let answer!: () => void, finishEarlierWrite!: () => void
+  server.slow = new Promise((resolve) => { answer = resolve })
+  const read = readPeopleInto(repository, ['peer'], 'order')
+  const earlierWrite = repository.transaction(() => new Promise<void>((resolve) => { finishEarlierWrite = resolve }))
+  const save = repository.putIdentities([displayIdentity('peer', { bio: 'saved' })])
+  answer()
+  await settle()
+  // The read has answered; the save is in line before its write, and the store still holds what the read started from.
+  expect(bio()).toBe('before')
+  finishEarlierWrite()
+  await Promise.all([earlierWrite, save, read])
+  expect(bio()).toBe('saved')
+})
+
 it('known behaviour: of two reads of one person under way at once, an older answer that lands first keeps the newer one out until the next read', async () => {
   const bio = () => imSelectors.profilesById(repository.snapshot()).peer?.bio
   const asked = (now: string) => {
