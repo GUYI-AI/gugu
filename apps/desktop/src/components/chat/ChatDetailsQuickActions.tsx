@@ -14,7 +14,7 @@ import { ChatAppsPicker } from './ChatAppsPicker'
 import { useChatFolderName } from './chatFolderName'
 import { chatAttention } from '@gugu/core/shared/ui/chatModels'
 import { GroupTopicsRows, TopicAttention } from './GroupTopicsRows'
-import { useGroupTopics } from './useGroupTopics'
+import { topicMenuRows, useGroupTopics } from './useGroupTopics'
 
 /**
  * The 详情 page's four tiles (第 16 版设计稿 .qa): what used to sit at the far end of the chat's strip — search, its
@@ -31,7 +31,8 @@ export function ChatDetailsQuickActions({ chatId, isGroup, sourceChatId }: {
   const folderName = useChatFolderName()
   const appsAnchor = useRef<HTMLButtonElement>(null)
   const [appsOpen, setAppsOpen] = useState(false)
-  const topicCalls = useGroupTopics(isGroup ? chatId : null).reduce((sum, topic) => sum + chatAttention(topic).callsYou, 0)
+  const topics = useGroupTopics(isGroup ? chatId : null)
+  const topicCalls = topics.reduce((sum, topic) => sum + chatAttention(topic).callsYou, 0)
   return (
     <DetailsTiles>
       <DetailsTile icon={<Search />} label={t(isGroup ? 'groupDetails.searchHistory' : 'groupDetails.searchChat')} testId="chat-details-search" onClick={() => searchInChat(chatId)} />
@@ -43,7 +44,7 @@ export function ChatDetailsQuickActions({ chatId, isGroup, sourceChatId }: {
       {isGroup ? <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger render={<DetailsTile icon={<Hash />} label={t('history.tabs.topics')} testId="chat-details-topics" mark={<TopicAttention calls={topicCalls} unread={false} />} />} />
         <DropdownMenu.Content className={searchableMenuClassName} align="end">
-          <GroupTopicsRows chatId={chatId} />
+          <GroupTopicsRows topics={topicMenuRows(topics)} />
         </DropdownMenu.Content>
       </DropdownMenu.Root> : null}
       {sourceChatId ? <DetailsTile icon={<ArrowLeft />} label={t('groupDetails.backToGroup')} testId="chat-details-back-to-group"
