@@ -35,6 +35,7 @@ import { ChatStoreProvider, useChatStore } from '@/store/chatContext'
 import { ContactsProvider } from '@/store/contacts'
 import { completeWindowIdentities, subscribeIdentities } from '@/lib/messages/chatMessageWindowPublication'
 import { readPeopleInto } from '@/lib/account/readPeopleInto'
+import { _resetConnectionOwnerForTesting, noteForeground, noteReturn, noteSocket } from '@/lib/connection/connectionOwner'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { MemberProfilePopover } from '@/components/MemberProfilePopover'
 import { MemberListPanel } from '@/components/chat/MemberListPanel'
@@ -54,7 +55,7 @@ beforeEach(async () => {
   withdraw = provideImRepositoryOpener('me', { open: async () => repository, now: () => repository })
   harness = createReactHarness()
 })
-afterEach(() => { harness.cleanup(); withdraw(); repository.close() })
+afterEach(() => { harness.cleanup(); withdraw(); repository.close(); _resetConnectionOwnerForTesting() })
 
 /** The chat store as the product feeds it: the two cells are the repository's, and a write to it is drawn. */
 function Store({ children }: { children: ReactNode }) {
@@ -272,4 +273,56 @@ it('「add a friend」: whoever has not answered my request is read once as the 
     expect(text()).not.toContain('Old name')
     expect(readsOf('sent-requests')).toEqual([['asked']])
   } finally { service.getSentRequests.mockResolvedValue([]) }
+})
+
+const linkLost = () => act(async () => noteSocket('close'))
+const linkUp = () => act(async () => noteSocket('open'))
+const openPartners = async (ids: readonly string[]) => {
+  await repository.putIdentities(ids.map((id) => agent(id, { agent_public: false })))
+  for (const id of ids) server.people.set(id, agent(id, { agent_public: false }))
+  await linkUp()
+  await draw(<PhonePartnersPage user={{ id: 'me', email: '', nickname: 'Me' } as never} active onOpenMe={() => {}} onPushedChange={() => {}} />, ids)
+  await waitForCondition(() => readsOf('partners').length === 1, 'the page asked as it opened')
+  await settle()
+}
+
+it('the phone\'s partners page left open: an agent made public while the link was lost is drawn as shared once it is up', async () => {
+  await openPartners(['theirs'])
+  expect(text()).not.toContain('已分享')
+  await linkLost()
+  server.people.set('theirs', agent('theirs', { agent_public: true }))
+  await settle()
+  expect(readsOf('partners')).toEqual([['theirs']])
+  await linkUp()
+  await waitForCondition(() => text().includes('已分享'), 'it is drawn as shared')
+  await settle()
+  expect(readsOf('partners')).toEqual([['theirs'], ['theirs']])
+})
+
+it('the profile card left open: what changed while the link was lost is shown once it is up', async () => {
+  server.people.set('peer', displayIdentity('peer', { bio: 'old bio' }))
+  await linkUp()
+  await draw(card('peer'))
+  await waitForCondition(() => text().includes('old bio'), 'the card is open')
+  await linkLost()
+  server.people.set('peer', displayIdentity('peer', { bio: 'new bio' }))
+  await linkUp()
+  await waitForCondition(() => text().includes('new bio'), 'the card shows the bio as it is now')
+  expect(readsOf('profile-card')).toEqual([['peer'], ['peer']])
+})
+
+it('returning to the app reads nothing again while the link stands', async () => {
+  await openPartners(['theirs'])
+  await act(async () => { noteReturn(); noteForeground('resume'); noteForeground('focus') })
+  await settle()
+  expect(readsOf('partners')).toEqual([['theirs']])
+})
+
+it('closed, the link coming up reads nobody', async () => {
+  await openPartners(['theirs'])
+  await draw(<PhonePartnersPage user={{ id: 'me', email: '', nickname: 'Me' } as never} active={false} onOpenMe={() => {}} onPushedChange={() => {}} />, ['theirs'])
+  await linkLost()
+  await linkUp()
+  await settle()
+  expect(readsOf('partners')).toEqual([['theirs']])
 })
