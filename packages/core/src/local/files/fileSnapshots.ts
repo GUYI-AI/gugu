@@ -232,7 +232,7 @@ export async function createFileSink(tempRoot: string, size: number, destination
   const directory = destination ? dirname(destination) : await mkdtemp(join(tempRoot, FILE_SINK_PREFIX))
   await requireAgentFileTreeAccess(directory)
   await chmod(directory, 0o700)
-  const partial = destination ? `${destination}.${randomUUID()}.part` : join(directory, 'data.part'), path = destination ?? join(directory, 'data')
+  const partial = join(directory, destination ? `${randomUUID()}.part` : 'data.part'), path = destination ?? join(directory, 'data')
   await requireAgentFileAccess(partial)
   let handle = await open(partial, 'wx', 0o600)
   let written = 0, committed = false, disposed = false
