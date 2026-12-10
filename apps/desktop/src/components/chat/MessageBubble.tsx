@@ -1,6 +1,5 @@
 import { EyeOff } from '@/lib/icons'
 import { notifyCopied } from '@/lib/copyFeedback'
-import { canWriteImageToClipboard, writeImageBlobToClipboard } from '@/lib/imageClipboard'
 import { reportUnreadableMessage } from '@/lib/messages/unreadableMessage'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -28,7 +27,7 @@ import type { MemberProfileOpener } from '../memberProfileModels'
 import { readReceiptLabel } from './chatPresentation'
 import { MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
-import { messageFileActions, messagePressAt, NO_PRESS, type MessagePress } from './messageFileActions'
+import { messageFileActions, messagePressAt, NO_PRESS, useMessageFileHandlers, type MessagePress } from './messageFileActions'
 import { sendCaption } from './messageAlbum'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { buildBubbleStyle, messageStatusSlot } from './messageBubbleStyle'
@@ -133,15 +132,6 @@ export const MessageBubble = memo(function MessageBubble({
       toast(t('actions.copyFailed', { ns: 'common' }), 'error', safeFailureLine(String((error as Error)?.message ?? error)))
     }
   }
-  const handleCopyImage = async (read: () => Promise<Blob>) => {
-    if (!canWriteImageToClipboard()) { toast(t('shell.imagePreview.copyUnsupported', { ns: 'main' }), 'error'); return }
-    try {
-      await writeImageBlobToClipboard(await read())
-      notifyCopied(t('message.copied'))
-    } catch (error) {
-      toast(t('shell.imagePreview.copyFailed', { ns: 'main' }), 'error', safeFailureLine(String((error as Error)?.message ?? error)))
-    }
-  }
   const [showMenu, setShowMenu] = useState(false)
   const [menuPos, setMenuPos] = useState({ x: 0, y: 0 })
   const phone = usePhoneMessageMenu(compactMobile && showMenu)
@@ -180,11 +170,10 @@ export const MessageBubble = memo(function MessageBubble({
   // Words a person can pick: a text message's, or a picture's caption under it. One menu for both (复制 · 引用 · 评论).
   const hasWords = msg.content_type === 'text' || !!sendCaption(album ?? [msg])
   const rows = album ?? [msg]
-  const downloadFailed = (error: unknown) => toast(t('chatArea.downloadFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))
+  const fileHandlers = useMessageFileHandlers()
   const messageActions = (close: () => void, menuPress?: MessagePress) => {
     const { attachmentMenu, copyAttachment, ...fileActions } = mediaAttachment
-      ? messageFileActions(rows, { press: menuPress, hasWords, mobile: compactMobile, streaming, failed: downloadFailed, close,
-          copy: read => { void handleCopyImage(read) } }) : {}
+      ? messageFileActions(rows, { press: menuPress, hasWords, mobile: compactMobile, streaming, close, ...fileHandlers }) : {}
     return {
       isRetracted: !!msg.retracted_at, content: copyText, hasHoverBar: !compactMobile, attachmentMenu,
       hasSelection: !attachmentMenu && !compactMobile && !!menuSelection, onClose: close,

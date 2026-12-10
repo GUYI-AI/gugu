@@ -1,9 +1,14 @@
+import { useTranslation } from 'react-i18next'
 import { isDom } from '@shared/dom-realm'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { parseAttachmentContent, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { attachmentBytes } from '@/lib/attachmentBytes'
+import { notifyCopied } from '@/lib/copyFeedback'
+import { canWriteImageToClipboard, writeImageBlobToClipboard } from '@/lib/imageClipboard'
 import { sentFileCopy } from '@/lib/sentFileCopies'
+import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
+import { useToast } from '../toastContext'
 import type { AttachmentMenu } from './messageActionItems'
 import { downloadSendFiles } from './messageAlbumDownload'
 
@@ -33,6 +38,26 @@ async function originalImage(source: AttachmentSource): Promise<Blob> {
   const bytes = await attachmentBytes(source, 'full')
   if (bytes.status !== 'ready') throw new Error(bytes.status)
   return bytes.blob
+}
+
+/** Copying a picture and reporting a failed copy or download, for `messageFileActions`. */
+export function useMessageFileHandlers() {
+  const { t } = useTranslation('messaging')
+  const { toast } = useToast()
+  const report = (title: string, error: unknown) => toast(title, 'error', safeFailureLine(String((error as Error)?.message ?? error)))
+  const copyImage = async (read: () => Promise<Blob>) => {
+    if (!canWriteImageToClipboard()) { toast(t('shell.imagePreview.copyUnsupported', { ns: 'main' }), 'error'); return }
+    try {
+      await writeImageBlobToClipboard(await read())
+      notifyCopied(t('message.copied'))
+    } catch (error) {
+      report(t('shell.imagePreview.copyFailed', { ns: 'main' }), error)
+    }
+  }
+  return {
+    failed: (error: unknown) => { report(t('chatArea.downloadFailed'), error) },
+    copy: (read: () => Promise<Blob>) => { void copyImage(read) },
+  }
 }
 
 export function messageFileActions(rows: readonly MessageItem[], { press, hasWords, mobile, streaming, failed, close, copy }: {
