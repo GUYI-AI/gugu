@@ -683,21 +683,6 @@ export const agentTrigger = style({
 /** Send button override — fully rounded pill shape. */
 // flexShrink:0 —— toolbarRight 现在可收缩,发送键必须是那个不让位的,
 // 否则长模型名会把它压成一条缝(该截断的是模型名,不是这颗按钮)。
-/**
- * 附件键 —— 静止时退到次级灰(与同排触发器同一档,见 `agentTrigger` 抬头)。
- * ghost 变体本身不定颜色,不写这一条它就继承正文色,在整排压灰之后反而成了最黑的那个。
- *
- * ⚠️ 形见 @@@bottom-row-shape:2026-09-22 起它不再是正圆,与同排触发器一起走 `radiusMd`。
- * (导出名里的 `Round` 是那一版留下的,改名要动消费点,留着并在这里注明。)
- */
-export const attachButtonRound = style({
-  borderRadius: tokenVars.radiusMd,
-  selectors: {
-    '&&': { color: vars.foregroundMuted },
-    '&&:hover': { color: vars.foreground },
-  },
-});
-
 // The private-agent emoji uses the microphone's glyph metrics/tokens, not its button shell.
 const sessionExpression = `${composerRoot}[data-phone-capsule] [data-phone-session-expression]`;
 globalStyle(`${sessionExpression} > svg`, { width: controlBaseGlyphSize, height: controlBaseGlyphSize, color: vars.foregroundMuted });
