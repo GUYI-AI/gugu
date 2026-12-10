@@ -28,9 +28,6 @@ import { EXTENSION_API_VERSION, EXTENSION_TOOL_CONFINEMENT_API_VERSION } from '.
  * 第 4 条:`listAgents` 的 transport 和 `dispatch` 的 `spawn` / `session_spawn` 同一套词 `acp` / `pty`(真源原则 12),
  *   所以「照着一个 agent 起一个」能把 transport 原样传回去。
  */
-/** Where the host-integration App APIs went (MCP surface review 11-16: 0 reads in 454 sessions): public docs, not guide_read. */
-export const APP_REFERENCE_DOCS_URL = 'https://github.com/GUYI-AI/gugu/tree/dev/docs/guides/apps';
-
 const APP_GUIDE_START = `# Making a gugu App — start here
 
 An App is something people open and use at once — in a chat's side panel or in a session: a vote,
@@ -38,9 +35,9 @@ a board, a form, a small game. When people have many things to act on together, 
 them one by one in chat. Installing puts it on your owner's computer; given a chat's \`chat_id\` and
 data, it also goes in as a card the others install from. This page is enough for a chat App;
 \`apps-files\` (the live file), \`apps-page\` (\`window.gugu\`), \`apps-ui\` (the look), \`apps-programs\`
-(tools for agents) and \`apps-fork\` (changing an App) go further. Host integrations — bindings,
-projection, task pages, cloud, sessions, editors, settings pages, agents — are documented at
-${APP_REFERENCE_DOCS_URL}.
+(tools for agents) and \`apps-fork\` (changing an App) go further. Each host integration — agents,
+bindings, cloud, credentials, editors, messages, sessions, settings pages, task pages, widgets — has a page
+too: \`guide_read\` without a topic lists them all.
 
 ## A chat App, end to end
 
@@ -194,7 +191,7 @@ Handing something to someone (\`apiVersion\` 15):
   their own agents, a new agent (\`offer\`: \`chat\` \`agent-in-chat\` \`person-in-chat\` \`my-agent\` \`new-agent\`); their press is the
   consent, no capability. Never a picker of your own.
 - Naming \`to\` sends at once: \`{ chat, member }\` needs \`chat:relay\`, \`{ agent }\` / \`{ new }\` \`agents:control\`
-  (\`apps-agents\` doc); a program or background page must name it. Tell only whom it concerns; keep state in the file.
+  (\`apps-agents\`); a program or background page must name it. Tell only whom it concerns; keep state in the file.
   Phones reach computers' agents too.
   Refused: \`not-found\` (left, yourself, absent), \`failed\` (computer unread), \`denied\`, \`rate-limited\`
   (30/minute to a chat), \`invalid\`. Agents following changes: a tool (\`apps-programs\`), gugu stamps its caller.
@@ -244,7 +241,7 @@ Use \`window.gugu.x\` or another name.
 
 export const APP_GUIDE_PROGRAMS = `# Giving agents your own tools
 
-Programs/skills: \`apps-settings\` doc; pages: \`apps-page\`.
+Programs/skills: \`apps-settings\`; pages: \`apps-page\`.
 
 Needs \`agents:tools\`:
 
@@ -320,7 +317,7 @@ export const follow = {
 - Agents reach your tools through the catalog (\`catalog_list\` / \`catalog_call\`), named
   \`<App id>__<tool>\` whichever program gives it, in every session the moment you are installed; the person can have them
   listed natively instead, from the next session on. \`contributes.toolsListed: true\` asks for that at the first install
-  (the person can switch it back). Withdrawing \`agents:tools\` refuses further calls; lifecycle: \`apps-settings\` doc.
+  (the person can switch it back). Withdrawing \`agents:tools\` refuses further calls; lifecycle: \`apps-settings\`.
 
 Free — your own programs and data folder:
 
@@ -388,7 +385,7 @@ A call names a file (an entry, \`ctx.file\`, \`{ chat | workspace, name }\`) or 
   \`files.create(place, content, { ifExists: 'use' })\` (API 39): the file already there instead (two at once: both get one).
 - \`entry.readOnly\` (API 71), fixed when made (sent; create/upload \`{ readOnly: true }\`): changes
   throw \`read-only\`. \`gugu.files.copy(entry, { name?, folder? })\` (\`files:write\`) → a writable copy.
-- Listing and changing a session's working copy, on its machine: \`apps-working-copy\` doc.
+- Listing and changing a session's working copy, on its machine: \`apps-working-copy\`.
 - \`gugu.files.onChanged(place, fn)\` → unsubscribe. Chat: \`{ kind: 'entries', entries, gone }\`.
 - \`gugu.files.openWith(entry)\`: claim or "always use"; \`{ ask: true }\`: pick among all.
   \`intent\`: \`'navigate'\` (default), \`'newTab'\` (double-click), \`'beside'\`.
@@ -422,7 +419,7 @@ answers. Small stored text reads whole. Cross-machine workspace replies retain b
 
 ## A text file (markdown)
 
-Its handle — \`f.text\`, \`f.edit(old, new)\`, anchors — and an editor bound to it: \`apps-editors\` doc.
+Its handle — \`f.text\`, \`f.edit(old, new)\`, anchors — and an editor bound to it: \`apps-editors\`.
 
 ## A JSON file
 
