@@ -7,11 +7,13 @@ import { ComposerToolbarButton } from './ComposerAttachButton'
 
 export const ComposerExpressionPicker = lazy(() => import('./ComposerExpressionPicker'))
 
-export function PhoneComposerExpressionButton({ open, disabled, onClick }: { open: boolean; disabled: boolean; onClick: () => void }) {
+export function PhoneComposerExpressionButton({ open, disabled, matchMicrophone, onClick }: {
+  open: boolean; disabled: boolean; matchMicrophone?: boolean; onClick: () => void
+}) {
   const { t } = useTranslation('messaging')
   const title = t('composerExpressions.title')
   return <ComposerToolbarButton title={title} aria-label={title} aria-haspopup="dialog" aria-expanded={open} disabled={disabled}
-    data-phone-expressions="" data-testid="chat-composer-expressions" onClick={onClick}><Smile /></ComposerToolbarButton>
+    data-phone-expressions="" data-phone-session-expression={matchMicrophone || undefined} data-testid="chat-composer-expressions" onClick={onClick}><Smile /></ComposerToolbarButton>
 }
 
 const doNotSendSticker = async () => false
@@ -25,7 +27,7 @@ export function useSessionComposerExpressions(editor: RefObject<PromptEditorRef 
   const open = enabled && openScope === scope
   useEffect(() => { setOpenScope(null) }, [enabled, scope])
   return {
-    expressions: <PhoneComposerExpressionButton open={open} disabled={!enabled} onClick={() => {
+    expressions: <PhoneComposerExpressionButton matchMicrophone open={open} disabled={!enabled} onClick={() => {
       if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) document.activeElement.blur()
       setOpenScope(scope)
     }} />,

@@ -190,6 +190,11 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-actions]:not([data-phone-expanded]) [data-slot='composer-input'] {
   padding-inline: 16px max(114px, calc(100% - 100vw + 146px));
 }
+/* Attach → Send frees 32px on the left of the tray. Reserve it at the end
+   so the existing five-column grid keeps its thumbnail scale. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions]:not([data-phone-expanded]) [data-slot='composer-attachments'] {
+  padding-right: 40px;
+}
 [data-slot='composer'][data-phone-capsule][data-phone-chat-actions][data-phone-attachment-row]:not([data-phone-expanded]) [data-slot='composer-input'] { min-height: 104px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-actions] [data-voice-microphone] { margin-right: 86px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-actions] :is([data-phone-expressions], [data-phone-attachment]) {

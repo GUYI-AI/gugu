@@ -204,6 +204,19 @@ it.each(variants)('$surface/$theme: keeps three phone actions in place at 347px'
   await setText(u.editor, '')
   await putPhoto(root)
   const file = await record('file')
+  const thumbnail = u.get<HTMLImageElement>('[data-slot="composer-attachment"][data-state="done"] img')
+  expect(Math.round(thumbnail.getBoundingClientRect().width)).toBe(surface === 'im' ? 47 : 45)
+  expect(getComputedStyle(u.get('[data-slot="composer-attachments"]')).paddingRight).toBe('40px')
+
+  const emoji = u.expression().querySelector('svg')!
+  const microphone = u.mic.querySelector('svg')!
+  if (surface === 'agent') {
+    expect(emoji.getBoundingClientRect().width).toBe(microphone.getBoundingClientRect().width)
+    expect(emoji.getBoundingClientRect().height).toBe(microphone.getBoundingClientRect().height)
+    expect(getComputedStyle(emoji).color).toBe(getComputedStyle(microphone).color)
+  } else {
+    expect(u.expression().hasAttribute('data-phone-session-expression')).toBe(false)
+  }
   expect.soft(empty.send, 'no Send for empty').toBeNull()
   expect.soft(empty.paperclip, 'empty right action is Attach').not.toBeNull()
   expect.soft(single.paperclip, 'no distinct Attach once there is text').toBeNull()

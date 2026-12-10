@@ -3,6 +3,7 @@ import { recipe } from '@vanilla-extract/recipes';
 import { vars } from '@session-ui/theme/core/contract/contract.css';
 import { tokenVars } from '@session-ui/theme/tokens.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
+import { controlBaseGlyphSize } from '@session-ui/styles/recipes/control.css';
 import { durFast, durMed, easeStandard } from '@session-ui/styles/effects/animations.css';
 
 export const composerRoot = style({
@@ -696,6 +697,11 @@ export const attachButtonRound = style({
     '&&:hover': { color: vars.foreground },
   },
 });
+
+// The private-agent emoji uses the microphone's glyph metrics/tokens, not its button shell.
+const sessionExpression = `${composerRoot}[data-phone-capsule] [data-phone-session-expression]`;
+globalStyle(`${sessionExpression} > svg`, { width: controlBaseGlyphSize, height: controlBaseGlyphSize, color: vars.foregroundMuted });
+globalStyle(`${sessionExpression}:is(:hover, :active):not(:disabled) > svg`, { color: vars.foreground });
 
 /** Send / stop 共同的形状 —— 正圆。 */
 export const sendButtonRound = style({ borderRadius: tokenVars.radiusFull, flexShrink: 0 });
