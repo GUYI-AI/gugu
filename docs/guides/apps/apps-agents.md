@@ -64,7 +64,7 @@ can tell any of the person's agents. A sheet pick needs no capability.
 - Starting and telling an agent is `dispatch` (`to: { new: true }`, `{ agent }`): what `spawn` leaves out is what the
   person's new-session box would pick; to start one like an agent you see, pass its row's `providerId` (as
   `harness`), `model`, `transport`. API 73: `chat` is required, the group it joins (`chatId`, or `getContext().chat.id`),
-  or `'not_in_any_chat'`; in a group, `cwd` is one of that group's folders on that computer (omitted: its only one),
+  or `'not_in_any_chat'`; in a group, `cwd` is in one of that group's folders on that computer (omitted: its only one),
   anything else is refused naming them. It stays in your scope (`spawnedByThisExtension`).
   `:all-machines` reaches your other computers too.
   API 17: `spawn.device:'device:<id>'` explicitly starts there, requiring `agents:control:all-machines`.
