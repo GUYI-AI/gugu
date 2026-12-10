@@ -161,7 +161,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
   }
   const tools = [
     {
-      name: 'sticker_catalog', label: 'Find saved stickers', description: 'Find saved stickers by search words and choose a sticker_id for message_send. For saving or managing, look up sticker_save or sticker_manage in catalog_list.',
+      name: 'sticker_catalog', label: 'Find saved stickers', description: 'Find saved stickers by search words and choose a sticker_id for message_send. For saving or editing, look up sticker_save or sticker_manage in catalog_list.',
       parameters: { type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 240 } } },
       execute: async (_callId, args) => {
         if (Object.keys(args).some(key => key !== 'query')) throw new Error('sticker_catalog: only a search query is allowed')
@@ -178,9 +178,9 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
       execute: async (callId, args) => toolResult(await saveAgentSticker(stickerHost, args, stableId('phone-sticker-save', agent.agentUserId, job.id, callId))),
     },
     {
-      name: 'sticker_manage', label: 'Manage personal stickers', description: 'Only on an explicit owner request you understood, cite that exact owner text or use the current owner panel input. Edit or delete at most 20 by id and revision. Deletion is permanent and this tool cannot undo it.',
+      name: 'sticker_manage', label: 'Edit personal stickers', description: 'Only on an explicit owner request you understood, cite that exact owner text or use the current owner panel input. Edit at most 20 saved stickers by id and revision.',
       parameters: { type: 'object', additionalProperties: false, properties: { chat_id: { type: 'string' }, owner_request_message_id: { type: 'string' },
-        operations: { type: 'array', maxItems: 20, items: { type: 'object', required: ['action', 'id', 'revision'], properties: { action: { enum: ['update', 'delete'] }, id: { type: 'string' }, revision: { type: 'integer' }, patch: { type: 'object' } } } } } },
+        operations: { type: 'array', maxItems: 20, items: { type: 'object', required: ['action', 'id', 'revision'], properties: { action: { enum: ['update'] }, id: { type: 'string' }, revision: { type: 'integer' }, patch: { type: 'object' } } } } } },
       execute: async (_callId, args) => toolResult(await manageAgentStickers(stickerHost, args)),
     },
     {

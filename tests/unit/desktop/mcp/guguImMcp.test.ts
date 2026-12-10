@@ -3107,7 +3107,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     } finally { await client.close() }
   })
 
-  test('sticker write tools read the owner request/source and use the shared guarded copy and permanent delete path', async () => {
+  test('sticker write tools keep guarded saves and edits but cannot delete', async () => {
     const h = harness(['agent-1', 'peer-1'])
     const chat_id = '00000000-0000-4000-8000-000000000001'
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=', 'base64')
@@ -3128,7 +3128,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         if (schema !== 'identity') return original(op, args, schema)
         writes.push({ op, args })
         if (op === 'import_my_sticker_batch') return (args.p_items as { id: string }[]).map(row => ({ id: row.id, status: 'imported' }))
-        if (op === 'remove_my_sticker') return 'ok'
+        if (op === 'patch_my_sticker') return 'ok'
         throw new Error('unexpected sticker write')
       },
     })
@@ -3152,10 +3152,14 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       expect(reads).toBe(8) // original capability + fresh version check per save, never an arbitrary URL.
       expect(writes.map(write => write.op)).toEqual(Array(4).fill('import_my_sticker_batch'))
       const id = (writes[0]!.args.p_items as { id: string }[])[0]!.id
-      request = { ...request, content: '那张用不到了，清一下' }
-      const deleted = await call('sticker_manage', { chat_id, owner_request_message_id: 'msg:request', operations: [{ id, revision: 1, action: 'delete' }] })
-      expect(JSON.parse(text(deleted))).toEqual({ results: [{ id, action: 'delete', status: 'ok' }] })
+      request = { ...request, content: '把那张改个名字' }
       const manageArgs = { chat_id, owner_request_message_id: 'msg:request' }
+      const update = { id, revision: 1, action: 'update', patch: { name: 'New sticker name' } }
+      const edited = await call('sticker_manage', { ...manageArgs, operations: [update] })
+      expect(JSON.parse(text(edited))).toEqual({ results: [{ id, action: 'update', status: 'ok' }] })
+      expect(writes.at(-1)).toEqual({ op: 'patch_my_sticker', args: { p_id: id, p_revision: 1, p_patch: { name: 'New sticker name' } } })
+      const deleted = await call('sticker_manage', { ...manageArgs, operations: [{ id, revision: 1, action: 'delete' }] })
+      expect(deleted.isError).toBe(true)
       expect((await call('sticker_manage', { ...manageArgs, deleted: true })).isError).toBe(true)
       expect((await call('sticker_manage', { ...manageArgs, operations: [{ id, revision: 1, action: 'restore' }] })).isError).toBe(true)
       request = { ...request, sender_user_id: 'peer-1', content: '请保存这张表情' }

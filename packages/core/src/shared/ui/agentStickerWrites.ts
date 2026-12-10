@@ -81,11 +81,9 @@ export async function saveAgentSticker(host: AgentStickerHost, raw: unknown, imp
 }
 function parseStickerOperation(raw: unknown) {
   const op = object(raw), key = id(op.id), revision = op.revision
-  if (!Number.isSafeInteger(revision) || (revision as number) < 1 || (op.action !== 'update' && op.action !== 'delete')) throw new Error('Invalid revision or operation')
+  if (!Number.isSafeInteger(revision) || (revision as number) < 1 || op.action !== 'update') throw new Error('Invalid revision or operation')
   if (Object.keys(op).some(key => !['id', 'revision', 'action', 'patch'].includes(key))) throw new Error('Unknown sticker operation field')
-  const { action } = op
-  if (action === 'delete' && op.patch !== undefined) throw new Error('Patch only belongs to update')
-  return { key, revision, action, patch: action === 'update' ? stickerMetadata(op.patch) : undefined }
+  return { key, revision, patch: stickerMetadata(op.patch) }
 }
 export async function manageAgentStickers(host: AgentStickerHost, raw: unknown) {
   const args = object(raw)
@@ -95,15 +93,14 @@ export async function manageAgentStickers(host: AgentStickerHost, raw: unknown) 
   const operations = args.operations.map(parseStickerOperation)
   const authorization = await authorize(host, args)
   const results = []
-  for (const { key, revision, action, patch } of operations) {
+  for (const { key, revision, patch } of operations) {
     if (await authorize(host, args) !== authorization) throw new Error('The owner request changed; no further stickers were changed')
     await host.checkActor()
-    const response = await host.rpc(action === 'update' ? 'patch_my_sticker' : 'remove_my_sticker',
-      { p_id: key, p_revision: revision, ...(patch ? { p_patch: patch } : {}) })
+    const response = await host.rpc('patch_my_sticker', { p_id: key, p_revision: revision, p_patch: patch })
     const receipt = typeof response === 'string' ? { status: response } : object(response)
     if ('id' in receipt && receipt.id !== key) throw new Error('Invalid sticker change receipt')
     if (!['ok', 'missing', 'conflict', 'invalid'].includes(String(receipt.status))) throw new Error('Sticker change unconfirmed')
-    results.push({ id: key, action, status: receipt.status, ...('revision' in receipt ? { revision: receipt.revision } : {}) })
+    results.push({ id: key, action: 'update', status: receipt.status, ...('revision' in receipt ? { revision: receipt.revision } : {}) })
   }
   return { results }
 }

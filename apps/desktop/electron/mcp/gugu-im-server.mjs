@@ -3544,7 +3544,7 @@ export const TOOL_DEFS = [
   chatActivityTool(resolveChatIdInput),
   {
     name: 'sticker_catalog',
-    description: 'Find saved stickers by search words and choose a sticker_id for message_send. For saving or managing, look up sticker_save or sticker_manage in catalog_list.',
+    description: 'Find saved stickers by search words and choose a sticker_id for message_send. For saving or editing, look up sticker_save or sticker_manage in catalog_list.',
     schema: z.object({ query: z.string().max(240).optional() }).strict(),
     handler: async (args, deps) => {
       await checkStickerActor(deps)
@@ -3561,9 +3561,9 @@ export const TOOL_DEFS = [
   },
   {
     name: 'sticker_manage', writer: true,
-    description: 'Only on an explicit owner request you understood, cite that exact owner text or use the current owner panel input. Edit or delete at most 20 by id and revision. Deletion is permanent and this tool cannot undo it.',
+    description: 'Only on an explicit owner request you understood, cite that exact owner text or use the current owner panel input. Edit at most 20 saved stickers by id and revision.',
     schema: z.object({ chat_id: chatIdSchema.optional(), owner_request_message_id: z.string().min(1).optional(),
-      operations: z.array(z.object({ action: z.enum(['update', 'delete']), id: z.string().uuid(), revision: z.number().int().positive(), patch: z.record(z.string(), z.unknown()).optional() }).strict()).max(20).optional() }).strict(),
+      operations: z.array(z.object({ action: z.literal('update'), id: z.string().uuid(), revision: z.number().int().positive(), patch: z.record(z.string(), z.unknown()).optional() }).strict()).max(20).optional() }).strict(),
     handler: async (args, deps) => JSON.stringify(await manageAgentStickers(agentStickerHost(deps), args)),
   },
   // ── message_ ── 聊天消息:按稳定消息 ID 写入，群发送校验群规和寻址表达，读走 messages_view;附件 = 消息的一种

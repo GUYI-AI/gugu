@@ -31,13 +31,15 @@ it('rechecks owner and fresh source before writing and refuses arbitrary URLs', 
   await expect(saveAgentSticker(host, { ...args, url: 'https://outside.invalid' }, id)).rejects.toThrow()
   expect(host.rpc).not.toHaveBeenCalled()
 })
-it('uses one bounded revision-checked permanent delete and returns only its receipt', async () => {
-  host.message = vi.fn(async () => ({ ...request, content: '删除这个表情' }))
+it('rejects permanent deletion, including after a valid update, without issuing any write', async () => {
   host.rpc = vi.fn(async () => 'ok')
-  const result = await manageAgentStickers(host, { chat_id: 'group', owner_request_message_id: 'request', operations: [{ id, revision: 5, action: 'delete' }] })
-  expect(result).toEqual({ results: [{ id, action: 'delete', status: 'ok' }] })
-  expect(host.rpc).toHaveBeenCalledWith('remove_my_sticker', { p_id: id, p_revision: 5 })
-  await expect(manageAgentStickers(host, { operations: Array(21).fill({ id, action: 'delete', revision: 5 }) })).rejects.toThrow('20')
+  const ownerRequest = { chat_id: 'group', owner_request_message_id: 'request' }
+  const update = { id, revision: 5, action: 'update', patch: { name: 'New sticker name' } }
+  const remove = { id, revision: 5, action: 'delete' }
+  await expect(manageAgentStickers(host, { ...ownerRequest, operations: [remove] })).rejects.toThrow('Invalid revision or operation')
+  await expect(manageAgentStickers(host, { ...ownerRequest, operations: [update, remove] })).rejects.toThrow('Invalid revision or operation')
+  expect(host.rpc).not.toHaveBeenCalled()
+  await expect(manageAgentStickers(host, { operations: Array(21).fill(update) })).rejects.toThrow('20')
 })
 it('preserves omitted metadata, rejects unknown fields and invalid/long text', () => {
   expect(stickerMetadata({ name: 'new name' })).toEqual({ name: 'new name' })
@@ -50,7 +52,7 @@ it('semantic search emits bounded candidates without pictures or URLs', async ()
   expect(await searchAgentStickers(rpc, 'cat hello')).toEqual({ candidates: [{ id, name: 'Cat', description: 'Cat waves', usage_scenarios: ['hello'], revision: 1 }], more: false })
   expect(rpc).toHaveBeenCalledWith('search_my_stickers', { p_terms: ['cat', 'hello'], p_limit: 6 })
 })
-it('only supports update and delete: removed recovery paths never issue an RPC', async () => {
+it('only supports update: removed recovery paths never issue an RPC', async () => {
   await expect(manageAgentStickers(host, { deleted: true })).rejects.toThrow('Unknown sticker_manage argument')
   await expect(manageAgentStickers(host, { operations: [{ action: 'restore', id, revision: 1 }] })).rejects.toThrow('Invalid revision or operation')
   expect(host.rpc).not.toHaveBeenCalled()
@@ -121,7 +123,7 @@ it('returns the library rejection for an unsupported animation pair, without cla
 })
 
 it('validates the entire edit batch and stops if its current owner-panel request changes', async () => {
-  const operation = { id, revision: 1, action: 'delete' }
+  const operation = { id, revision: 1, action: 'update', patch: { description: 'Cat' } }
   await expect(manageAgentStickers(host, { operations: [operation, { ...operation, revision: 0 }] })).rejects.toThrow('Invalid revision')
   expect(host.rpc).not.toHaveBeenCalled()
 

@@ -2,6 +2,7 @@ import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import { createRoot } from 'react-dom/client'
+import { createPortal, flushSync } from 'react-dom'
 import { expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import type { Session } from '@supabase/supabase-js'
@@ -648,6 +649,47 @@ it.each(['light', 'dark'] as const)('routes real composer clipboard events to th
     else html.dataset.theme = previousTheme
     await page.viewport(1600, 900)
   }
+}, 15_000)
+
+it('uses the focused detached chat window to save image clipboard data into Favorites', async () => {
+  const remote = fakeLibrary()
+  const detached = window.open('about:blank', 'sticker-detached-window', 'popup,width=1000,height=720')!
+  const owner = detached.document.defaultView!
+  const mount = owner.document.body.appendChild(owner.document.createElement('div'))
+  const anchor = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(anchor)
+  const userId = 'test-sticker-detached-focus'
+  applyLocalePreference('en-US', false)
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  try {
+    flushSync(() => root.render(createPortal(<LocalizationProvider><textarea aria-label="Chat draft" /><div role="dialog" aria-label="Emoji & stickers">
+      <div role="tabpanel"><SearchField aria-label="Search stickers" />
+        <CustomStickerShelf userId={userId} query="" onPickSticker={async () => false} onSent={() => {}} />
+      </div>
+    </div></LocalizationProvider>, mount)))
+    const search = () => mount.querySelector<HTMLInputElement>('input[aria-label="Search stickers"]')
+    expect(mount.querySelector('[data-testid="sticker-file-picker"]')).not.toBeNull()
+    expect(search()?.ownerDocument).toBe(owner.document)
+
+    const data = new owner.DataTransfer()
+    data.items.add(await raster('Detached paste.png', '#a86dee'))
+    const paste = () => {
+      const event = new owner.ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })
+      search()!.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    const draft = mount.querySelector<HTMLTextAreaElement>('[aria-label="Chat draft"]')!
+    draft.focus()
+    expect(paste(), 'a paste outside the focused picker is not saved').toBe(false)
+
+    search()!.focus()
+    expect(owner.document.activeElement).toBe(search())
+    expect(document.activeElement).not.toBe(search())
+    expect(paste(), 'the focused detached Favorites panel receives the paste').toBe(true)
+    await until('exactly one image saved to Favorites', () => remote.items[0]?.name === 'Detached paste')
+    expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(1)
+    expect(draft.value).toBe('')
+  } finally { root.unmount(); anchor.remove(); detached.close(); publishRendererSession('SIGNED_OUT', null) }
 }, 15_000)
 
 it('does not write past the existing 240-sticker capacity and reports the canonical full receipt', async () => {

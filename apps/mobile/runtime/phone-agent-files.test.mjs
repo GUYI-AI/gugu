@@ -153,8 +153,8 @@ test('phone sticker mutations are in the catalog and trust only a current stored
   let writes = 0
   fx.cloud.rpc = async (schema, op, args) => {
     assert.equal(schema, 'identity')
-    assert.equal(op, 'remove_my_sticker')
-    assert.deepEqual(args, { p_id: id, p_revision: 1 })
+    assert.equal(op, 'patch_my_sticker')
+    assert.deepEqual(args, { p_id: id, p_revision: 1, p_patch: { description: 'A waving cat' } })
     writes++
     return 'ok'
   }
@@ -172,13 +172,14 @@ test('phone sticker mutations are in the catalog and trust only a current stored
     if (name === 'sticker_manage') {
       const properties = answer.details.inputSchema.properties
       assert(!Object.hasOwn(properties, 'deleted'))
-      assert.deepEqual(properties.operations.items.properties.action.enum, ['update', 'delete'])
-      assert.match(answer.details.description, /permanent/)
+      assert.deepEqual(properties.operations.items.properties.action.enum, ['update'])
+      assert.match(answer.details.description, /Edit/)
     }
   }
-  const manage = (args = { operations: [{ id, revision: 1, action: 'delete' }] }) =>
+  const manage = (args = { operations: [{ id, revision: 1, action: 'update', patch: { description: 'A waving cat' } }] }) =>
     tools.find(tool => tool.name === 'catalog_call').execute('manage', { tool: 'sticker_manage', args })
-  assert.deepEqual((await manage()).details, { results: [{ id, action: 'delete', status: 'ok' }] })
+  assert.deepEqual((await manage()).details, { results: [{ id, action: 'update', status: 'ok' }] })
+  await assert.rejects(manage({ operations: [{ id, revision: 1, action: 'delete' }] }), /Invalid revision or operation/)
   await assert.rejects(manage({ deleted: true }), /Unknown sticker_manage argument/)
   await assert.rejects(manage({ operations: [{ id, revision: 1, action: 'restore' }] }), /Invalid revision or operation/)
   job.route = { kind: 'chat', senderUserId: ownerId, chatId }
