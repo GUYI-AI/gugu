@@ -17,6 +17,7 @@ import { useAgentContactStatusLabel } from './contactAgentTone'
 import { useAgentDisplayStatus } from '../hooks/useAgentDisplayStatus'
 import { AgentHarnessModelChips } from './AgentHarnessModelChips'
 import { Button } from './ui/Button'
+import { AgentCardActions } from './AgentCardActions'
 import { Hint } from './ui/Tooltip'
 import { Unknown } from './ui/Unknown'
 import { FieldList } from './contactsDetailControls'
@@ -41,8 +42,7 @@ const profileHeaderClass = 'gg-pop-ph flex items-center gap-3.5 px-4 pb-1 pt-4'
 const profileHeaderTextClass = 'gg-pop-ph-text flex min-w-0 flex-col'
 // 名字最多两行:窄卡里一行放不下的名字(agent 名常是一句话)折行,❌ 截成省略号。
 const profileNameClass = 'gg-pop-pn min-w-0 line-clamp-2 [overflow-wrap:anywhere] text-base font-semibold leading-snug text-[var(--fg)]'
-// @@@one-card - 人和 agent 同一套动作区:「发消息」是唯一强调的按钮、独占一行;其下一行等分的次级动作(悄悄话 / 查找 / 分享),
-// 与通讯录名片同一个 ProfileCardAction。❌ 按人 / agent 另排一套(两套曾经并存:人是整宽描边按钮,agent 是灰底图标方块)。
+// 人的「发消息」保持原样，智能体复用运行预览的动作行；悄悄话 / 查找 / 分享仍共用 ProfileCardAction。
 const profileActionsClass = 'gg-pop-pacts flex flex-col gap-2 px-4 pb-3 pt-3'
 const profilePrimaryActionClass = 'w-full gap-2'
 // 固定三格:某一项不出现(非主人看 agent 没有「分享」)时其余项留在原位,❌ 撑宽占掉它的位置。
@@ -199,6 +199,7 @@ function DataRow({ field, label, value }: { field: string; label: string; value:
 type MemberProfileCardProps = {
   member: MemberProfileCardModel
   onOpenChat?: (target: MemberProfileChatTarget) => void
+  onMentionAgent?: () => void
   // @@@whisper (#820) — 群聊模式下悄悄话入口；仅 isGroupProfile && onWhisper 时渲染。
   onWhisper?: (target: MemberProfileChatTarget) => void
   /** 「查找 TA 的消息」:这个会话的全局搜索,带 in: 和 from: 两枚可删的标签。 */
@@ -375,16 +376,15 @@ function profileHeader(
 }
 
 function profileActions(
-  { member, onWhisper, onFindMessages }: MemberProfileCardProps,
-  { canOpenChat, isGroupProfile }: ProfilePermissions,
+  { member, onWhisper, onFindMessages, onMentionAgent }: MemberProfileCardProps,
+  { isAgent, canOpenChat, isGroupProfile }: ProfilePermissions,
   { showShareAction, canShare, setShowShare }: ReturnType<typeof useProfileShare>,
   handleOpenChat: () => void,
   t: ProfileTranslate,
 ) {
   return (
     <div className={profileActionsClass}>
-      {/* 发消息 — wired to existing onOpenChat handler */}
-      {canOpenChat ? (
+      {isAgent ? <AgentCardActions onMention={onMentionAgent} onOpenSession={canOpenChat ? handleOpenChat : undefined} /> : canOpenChat ? (
         <Button
           size="lg"
           variant="primary"

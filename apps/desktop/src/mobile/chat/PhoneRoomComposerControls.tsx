@@ -74,7 +74,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
       </PhoneNavigationPicker> : view === 'agents' ? <PhoneNavigationPicker key="agents" kind="agents" items={agents} nameOf={profile => profile.displayName}
         ready={roster.ready && !roster.failed && agents.length > 0}>
         {shown => <>
-          {shown.map(profile => <RoomAgentChoice key={profile.id} profile={profile} userId={userId} opener={profileOpener}
+          {shown.map(profile => <RoomAgentChoice key={profile.id} profile={profile} userId={userId} opener={profileOpener} closeForMention={() => setView(null)}
             onOpen={onOpenAgent ? target => { setView(null); if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />)}
           {roster.failed ? <div role="alert" className="gg-phone-room-empty">{t('failed')} <Button variant="ghost" size="sm" onClick={roster.retry}>{t('retry')}</Button></div>
             : !roster.ready ? <p role="status" className="gg-phone-room-empty">{t('loading')}</p>
@@ -98,9 +98,10 @@ function TopicChoice({ name, calls, news, selected, onClick, main = false, id }:
   </Button>
 }
 
-function RoomAgentChoice({ profile, userId, opener, onOpen }: {
+function RoomAgentChoice({ profile, userId, opener, onOpen, closeForMention }: {
   profile: MemberProfileCardModel; userId: string | null; opener: MemberProfileOpener
   onOpen?: (target: MemberProfileChatTarget) => void
+  closeForMention: () => void
 }) {
   const { t } = useTranslation('mobileRoomControls')
   const session = useAgentSessionRow(profile.ownerUserId === userId ? profile.id : null)
@@ -119,5 +120,5 @@ function RoomAgentChoice({ profile, userId, opener, onOpen }: {
   if (entry === 'session' && session) return <Button {...props} onClick={() => onOpen?.({ id: profile.id,
     displayName: profile.displayName, avatar: profile.avatar, email: profile.email, bio: profile.bio ?? null, type: 'agent',
     session: { projectId: session.session.projectId, sessionId: session.session.conversationId } })}>{body}</Button>
-  return <Popover.Trigger handle={opener.handle} payload={{ member: profile }} render={<Button {...props}>{body}</Button>} />
+  return <Popover.Trigger handle={opener.handle} payload={{ member: profile, closeForMention }} render={<Button {...props}>{body}</Button>} />
 }

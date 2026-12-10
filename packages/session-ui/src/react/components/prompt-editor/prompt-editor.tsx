@@ -580,12 +580,14 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       editor.commands.insertContentAt(position === 'start' ? 0 : editor.state.doc.content.size,
         plainTextDoc(text, mentionProviderRef.current?.resolve).content);
     },
-    insertMention(item) {
+    insertMention(item, options) {
+      const chain = editor?.chain().focus();
+      if (editor && options?.keepSelection && !editor.state.selection.empty) chain?.setTextSelection(editor.state.selection.to);
       if (item.insertText !== undefined) {
-        editor?.chain().focus().insertContent(item.insertText).insertContent(' ').run();
+        chain?.insertContent(item.insertText).insertContent(' ').run();
         return;
       }
-      editor?.chain().focus().insertContent(mentionInsertContent(item)).run();
+      chain?.insertContent(mentionInsertContent(item)).run();
       onMentionInsertRef.current?.(item);
     },
     prependMention(item) {
