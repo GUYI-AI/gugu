@@ -134,6 +134,7 @@ async function mountLibrary() {
 
 // First in the file on purpose: only the first picker of a page can still be waiting for its code.
 it('opens Favorites on its stickers the first time too: the composer reads the first page before the picker is opened', async () => {
+  await page.viewport(1600, 900)
   const remote = fakeLibrary(), userId = 'test-sticker-first-open'
   remote.items.push(...stickerFixtures(3))
   const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
