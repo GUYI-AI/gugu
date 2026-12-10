@@ -25,6 +25,7 @@ import {
   deliverToSessionFilePage,
   setInstalledAppView,
   unbindAppSurfaces,
+  setPickedDevices,
   updateAppSurfaceLayout,
   pushBindingSurfaces,
 } from '@main/core/apps/app-bridge';
@@ -38,7 +39,7 @@ import type { AppVariants } from '@shared/extensions/variants';
 import { folderBytes, removeAppData } from '@main/core/apps/app-data';
 import { events, log, readAppSkills } from '../session-extension-services';
 import { placeFor, placeLink } from '@shared/extensions/file-openers';
-import { bridgeFailure } from '@shared/extensions/bridge-protocol';
+import { bridgeFailure, type ExtensionDevice } from '@shared/extensions/bridge-protocol';
 import { removeUninstalledLeftovers } from '@main/core/apps/app-session-snapshot';
 import { appProgramRegistry, appProgramStatus, retireAppPrograms, revokeAppPrograms, toolVisibleTo } from '@main/core/apps/app-programs';
 import { firstSentence } from '../../../../foundation/first-sentence';
@@ -548,6 +549,12 @@ export const appsController = createRPCController({
       y: args.y,
       clip: args.clip,
     });
+    return { success: true };
+  },
+
+  /** API 81 Every App's picked computer, whole each time: a window that starts over reports none. */
+  setPickedDevices: async (args: { devices: Record<string, ExtensionDevice> }) => {
+    setPickedDevices(args.devices);
     return { success: true };
   },
 

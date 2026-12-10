@@ -491,6 +491,10 @@ picture below this text is every piece, each captioned with the markup that draw
 - \`<gugu-time datetime="…">\` (ISO or ms): 刚刚 / 3 分钟前 / 08:20 / 昨天 14:20 / 10月3日, kept current, in the person's language.
 - \`<gugu-empty icon="checklist"><strong>No votes yet</strong><small>Start one</small></gugu-empty>\`, with a \`button.primary\` last in it when there is something to do.
 - \`<gugu-file-mark name="a.pdf" tile>\` (API 56): a file as gugu draws it; \`folder\` (API 63): a folder.
+- \`<gugu-device-picker>\` (API 81): which of the person's computers your page looks at. Place it anywhere; gugu draws the list and
+  remembers the pick for your App until it restarts. No permission: you learn only the picked one. \`change\` fires on it;
+  \`(await gugu.getContext()).device\` is \`{ id, name, online }\`, absent: this computer. Pass \`device: ctx.device?.id\` to
+  \`callProgram\`, or in \`dispatch\`'s \`spawn\`; what you do there needs its usual permission. Hidden on a phone.
 
 ## Markdown
 
