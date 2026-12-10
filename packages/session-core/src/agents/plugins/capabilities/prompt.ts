@@ -21,6 +21,8 @@ export type CommandContext = {
   forkFromProviderSessionId?: string;
   isResuming?: boolean;
   model: string;
+  /** Explicit own-account choice only; absent for platform, API-key connections and legacy defaults. */
+  nativeModel?: string;
   /** Reasoning-effort level picked in the composer. Empty when none was chosen. */
   effort?: string;
   /** Per-session Fast intent. Explicit false overrides a vendor-global preference. */
