@@ -21,9 +21,12 @@ const profileSchema = z.object({
 })
 export type Identity = z.infer<typeof identitySchema>
 export type Profile = z.infer<typeof profileSchema>
-/** A person as a surface draws them: the identity cell, with the profile cell's fields where it is held. */
-export type DisplayIdentity = Identity & Partial<Omit<Profile, 'id'>>
+/**
+ * A person's full row: both cells. `identitiesById` holds identity cells only, so a reader of a profile field takes the
+ * profile cell too; the profile half is required here, or an identity cell alone would pass for both and read as null.
+ */
+export type DisplayIdentity = Identity & Omit<Profile, 'id'>
 export const identityFromRow = (value: unknown): Identity => identitySchema.parse(value)
 export const profileFromRow = (value: unknown): Profile => profileSchema.parse(value)
 /** A full read's row: both cells must be in it. */
-export const displayIdentityFromRow = (value: unknown): Identity & Omit<Profile, 'id'> => ({ ...profileSchema.parse(value), ...identitySchema.parse(value) })
+export const displayIdentityFromRow = (value: unknown): DisplayIdentity => ({ ...profileSchema.parse(value), ...identitySchema.parse(value) })

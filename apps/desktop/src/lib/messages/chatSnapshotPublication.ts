@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { subscribeIdentities } from '../chatMessageWindowPublication'
 import type { IdentityDirectorySnapshot, ProfileDirectorySnapshot } from '../identityDirectoryBridge'
-import type { DisplayIdentity } from '../displayIdentity'
+import type { Identity } from '../displayIdentity'
 import { imSelectors, readChatRows, replaceChatRowsAndIdentities, type IdentityPublication, type AccountImRepository, type RosterPublication } from '../imRepository'
 import { rendererLogger } from '../log'
 
@@ -21,7 +21,7 @@ function readCompleteCachedChats(repository: AccountImRepository): ChatItem[] {
  * or when nothing is stored: an empty table cannot tell "no conversations" from "not written", and the whole-list read
  * that settles it costs one request.
  */
-export function readDurableList(repository: AccountImRepository): { rows: ChatItem[]; identities: DisplayIdentity[] } | null {
+export function readDurableList(repository: AccountImRepository): { rows: ChatItem[]; identities: Identity[] } | null {
   const { chats, incomplete } = splitCachedChats(repository)
   return incomplete.length > 0 || chats.length === 0 ? null : { rows: chats, identities: Object.values(imSelectors.identitiesById(repository.snapshot())) }
 }

@@ -66,7 +66,7 @@ import {
 } from '../accountRevisionCoordinator'
 import { imSelectors, type AccountImRepository } from '../imRepository'
 import { readDisplayIdentities } from '../identityReadAdapter'
-import { identityFromRow, profileFromRow, type DisplayIdentity, type Identity, type Profile } from '../displayIdentity'
+import { identityFromRow, profileFromRow, type Identity, type Profile } from '../displayIdentity'
 import { rendererLogger } from '../log'
 import { chatDb } from '../supabase'
 import { composerCardLine } from '../composerCardCopy'
@@ -149,7 +149,7 @@ export type ChatProjection = {
   /** The rows are the whole list (read, or adopted from the stored one), not only conversations read one by one. */
   holdsWhole: () => boolean
   /** 已投影出的身份 —— 交给 applyFetchedChatList,与行**一起**登记(#4314)。 */
-  identities: () => DisplayIdentity[]
+  identities: () => Identity[]
   /** The rooms' rosters held (@@@roster-cell): stored beside the list, where every surface reads seats. */
   rosters: () => ReadonlyMap<string, RosterValue>
   /**
@@ -227,9 +227,9 @@ export function readProjectionCursor(repository: AccountImRepository | null): st
  */
 type HeldObjects = {
   rows: () => readonly ChatItem[]
-  identity: (id: string) => DisplayIdentity | undefined
+  identity: (id: string) => Identity | undefined
   profiles: () => Readonly<Record<string, Profile>>
-  durable?: () => { rows: readonly ChatItem[]; identities: readonly DisplayIdentity[] } | null
+  durable?: () => { rows: readonly ChatItem[]; identities: readonly Identity[] } | null
 }
 
 /**
@@ -256,14 +256,14 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   // Roster cells set or emptied since the last publication (@@@roster-cell-port).
   const rosterCells = new Set<string>()
   const unpublished = new Set<EntityKey>()
-  const identitiesById = new Map<string, DisplayIdentity>()
+  const identitiesById = new Map<string, Identity>()
   // A projection read may replace only the identity it started from. Other readers
   // (contacts, lifecycle) publish to the same repository while this owner keeps its cells.
   // Keyed by the value read: two reads of one person in a batch (by id, and in a list's people[]) each keep their own.
-  let readBefore = new WeakMap<DisplayIdentity, DisplayIdentity | undefined>()
+  let readBefore = new WeakMap<Identity, Identity | undefined>()
   // The same for a profile read: the one held when the read went out.
   let profileBefore = new WeakMap<Profile, Profile | undefined>()
-  let identities: DisplayIdentity[] | undefined
+  let identities: Identity[] | undefined
   const linkPeer = (chatId: string, peer: string | null | undefined): void => {
     if (!peer) return
     let chats = chatsByUser.get(peer)
@@ -292,7 +292,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   /** What a joined cell of these families changes beside the cache: the identity index, a room's seats, a peer's chats. */
   const noteJoined = (family: EntityFamily, id: string, previous: Cell | undefined, cell: Cell): void => {
     if (family === 'identity') {
-      if (cell.value) identitiesById.set(id, cell.value as unknown as DisplayIdentity)
+      if (cell.value) identitiesById.set(id, cell.value as unknown as Identity)
       else identitiesById.delete(id)
       identities = undefined
     }
@@ -476,7 +476,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   const carryPeople = (people: readonly Identity[], alongside: Parameters<FamilyReader>[3]): void => {
     for (const person of people) {
       const before = held?.identity(person.id)
-      const value = shareObject(before, person as DisplayIdentity)
+      const value = shareObject(before, person)
       readBefore.set(value, before)
       alongside('identity', person.id, value)
     }
@@ -491,7 +491,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       for (const id of ids) {
         const row = found.get(id)
         if (!row) { alongside('identity', id, null); continue }
-        const identity: DisplayIdentity = shareObject(held?.identity(id), identityFromRow(row))
+        const identity: Identity = shareObject(held?.identity(id), identityFromRow(row))
         readBefore.set(identity, before.get(id)?.identity)
         alongside('identity', id, identity)
         const profile = shareObject(held?.profiles()[id], profileFromRow(row))
@@ -510,7 +510,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     },
   }
 
-  const identitySnapshot = (): DisplayIdentity[] => {
+  const identitySnapshot = (): Identity[] => {
     const next = [...identitiesById.values()].map(cached => {
       const current = held?.identity(cached.id)
       // Stored/unchanged cells have no publication authority over the shared owner.
@@ -525,7 +525,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       return profile && stored !== profile && stored === profileBefore.get(profile) ? { ...profile, ...identity } : identity
     })
     if (identities && identities.length === next.length && next.every((value, index) => value === identities![index])) return identities
-    return identities = Object.freeze(next) as DisplayIdentity[]
+    return identities = Object.freeze(next) as Identity[]
   }
 
   const record = (entry: ChatProjectionLedgerEntry): void => {
@@ -804,7 +804,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       merge(operations.flatMap((operation): Array<readonly [EntityKey, Cell]> => {
         if (!operation.removedAt || !operation.entityId) return []
         const before = held?.identity(operation.entityId)
-        const current = (cache.get(entityKey('identity', operation.entityId))?.value as DisplayIdentity | null | undefined) ?? before
+        const current = (cache.get(entityKey('identity', operation.entityId))?.value as Identity | null | undefined) ?? before
         if (!current) return []
         const value = { ...current, removed_at: operation.removedAt }
         readBefore.set(value, before)

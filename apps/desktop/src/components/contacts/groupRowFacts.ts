@@ -3,7 +3,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
 import { chatLineCalls, chatLineNews } from '@/lib/chatLineUnread'
-import type { DisplayIdentity } from '@/lib/displayIdentity'
+import type { Identity } from '@/lib/displayIdentity'
 import { useChatStore } from '../../store/chatContext'
 
 // 通讯录群行与群资料要的那几样事实:谁在里面、最近一次动静。全是客户端已有的:
@@ -17,7 +17,7 @@ export type GroupRowFacts = {
   /** 其余新消息(chatLineNews)。 */
   news: boolean
   /** 人在前、Agent 在后。 */
-  members: DisplayIdentity[]
+  members: Identity[]
   humans: number
   agents: number
 }
