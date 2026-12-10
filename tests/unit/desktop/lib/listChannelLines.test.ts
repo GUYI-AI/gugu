@@ -786,11 +786,12 @@ describe('the whole list read on coming back and after each wave', () => {
     rowsByKey.set('rpc:my_list', rowsByKey.get('rpc:my_list')!.map(item => (item.chat as { id: string }).id === id ? { ...item, ...fields } : item))
   }
   const attachTo = (projection: ReturnType<typeof createChatProjection>) => {
+    // One event of my channel has two listeners (the list, and my copies into the message store): a push reaches both.
     const deliver = new Map<string, (payload: unknown) => void>()
     const detach = projection.attach({
       subscribe: () => () => undefined, cursor: () => '5', signal,
       publish: async () => undefined,
-      topics: { subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void) => { deliver.set(`${topic}#${event}`, onEvent); return `${topic}#${event}` }, unsubscribe: () => undefined },
+      topics: { subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void) => { const before = deliver.get(`${topic}#${event}`); deliver.set(`${topic}#${event}`, (payload) => { before?.(payload); onEvent(payload) }); return `${topic}#${event}` }, unsubscribe: () => undefined },
     } as never)
     const joinAll = () => {
       const topics = [...new Set([...deliver.keys()].map(key => key.split('#')[0]!))]
@@ -1046,8 +1047,50 @@ describe('the whole list read on coming back and after each wave', () => {
     detach()
   })
 
+  // A group's messages come on its head; a whisper to me only on my channel (`call`: a message with no head). Two
+  // channels keep no order between them.
+  it('a whisper that arrives after a later message of the group is announced too, each once', async () => {
+    bigAccount()
+    const projection = await started()
+    const { deliver, joinAll, detach } = attachTo(projection)
+    const announced: string[] = []
+    const stop = subscribeMessageArrivals((_account, arrivals) => announced.push(...arrivals.map(arrival => arrival.id)))
+    await settle()
+    joinAll()
+    await settle()
+    const later = { chat_id: 'g-001', head_seq: 3, seq: 3, message_id: 'g-001-m3', sender_user_id: PEER, created_at: 'x', preview: preview('g-001', 3, 'to all'), calls: [] }
+    const whisper = { chat_id: 'g-001', ev: 2, reason: 'named', row: { id: 'g-001-m2', chat_id: 'g-001', seq: 2, ev: 2, sender_user_id: PEER, is_whisper: true, content: 'to you', content_type: 'text', created_at: 'x' }, preview: preview('g-001', 2, 'to you') }
+    deliver.get('chat:g-001:head#head')!(later)
+    deliver.get('user:u-me#call')!(whisper)
+    deliver.get('user:u-me#call')!(whisper) // pushed again after a rejoin
+    deliver.get('chat:g-001:head#head')!(later)
+    await settle()
+    expect(announced).toEqual(['g-001-m3', 'g-001-m2'])
+    stop()
+    detach()
+  })
+
+  it('two sends of several files that arrive interleaved: one banner per send', async () => {
+    bigAccount()
+    const projection = await started()
+    const { deliver, joinAll, detach } = attachTo(projection)
+    const banners: string[] = []
+    const stop = subscribeMessageArrivals((_account, arrivals) => banners.push(...arrivals.filter(arrival => !arrival.sameSend).map(arrival => arrival.id)))
+    await settle()
+    joinAll()
+    await settle()
+    for (const [seq, send_group_id] of [[2, 'send-a'], [3, 'send-b'], [4, 'send-a'], [5, 'send-b']] as const) {
+      deliver.get('chat:g-001:head#head')!({ chat_id: 'g-001', head_seq: seq, seq, message_id: `g-001-m${seq}`, sender_user_id: PEER, created_at: 'x', calls: [],
+        preview: { ...preview('g-001', seq, 'file'), send_group_id } })
+    }
+    await settle()
+    expect(banners).toEqual(['g-001-m2', 'g-001-m3'])
+    stop()
+    detach()
+  })
+
   // @@@announced-mark lives with one attachment: a new sign-in starts with none; a conversation that leaves my list and
-  // comes back keeps its mark, which only holds back seqs already announced.
+  // comes back keeps its mark, which only holds back messages already announced.
   it('the mark is the attachment\'s: a conversation back on my list announces its next push; a new attachment starts empty', async () => {
     bigAccount()
     const dmHead = (seq: number) => ({ chat_id: 'd-1', seq, message_id: `d-1-m${seq}`, sender_user_id: PEER, created_at: 'x', preview: preview('d-1', seq, 'hi') })

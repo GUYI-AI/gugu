@@ -1060,18 +1060,21 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         for (const groupId of topicListsBehind) announceTopicLineChange(viewerId, groupId, { kind: 'all' })
         topicListsBehind.clear()
       }
-      // @@@announced-mark — what my channels have announced, per conversation: the highest seq a push announced and the
-      // send it belonged to. Only a push advances it; no read touches it, so what a read brings is never announced
+      // @@@announced-mark — what my channels have announced, per conversation: the messages (by seq) a push announced and
+      // the sends they belonged to. Only a push adds to it; no read touches it, so what a read brings is never announced
       // (coming back, a wave's read, a cold start's backlog), and a push the read already brought still is, once.
       // The same message by two channels (a group's head and my `call`), or pushed again, is not new: it is dropped
-      // here. A later file of a send already announced is announced (an App package in it still counts) but as
-      // `sameSend`: one banner per send.
-      const announced = new Map<string, { seq: number; send: string | null }>()
+      // here. One that comes after a later message is new: a whisper to me comes on my channel, the group's messages on
+      // its head, and two channels keep no order between them. A later file of a send already announced is announced (an
+      // App package in it still counts) but as `sameSend`: one banner per send, also when two sends arrive interleaved.
+      const announced = new Map<string, { seqs: Set<number>; sends: Set<string> }>()
       const announceable = (arrivals: readonly PushedArrival[]): MessageArrival[] => arrivals.flatMap((arrival) => {
-        const mark = announced.get(arrival.chat_id)
-        if (mark && arrival.seq <= mark.seq) return []
-        const sameSend = !!arrival.send_group_id && arrival.send_group_id === mark?.send
-        announced.set(arrival.chat_id, { seq: arrival.seq, send: arrival.send_group_id ?? mark?.send ?? null })
+        const mark = announced.get(arrival.chat_id) ?? { seqs: new Set<number>(), sends: new Set<string>() }
+        if (mark.seqs.has(arrival.seq)) return []
+        const sameSend = !!arrival.send_group_id && mark.sends.has(arrival.send_group_id)
+        mark.seqs.add(arrival.seq)
+        if (arrival.send_group_id) mark.sends.add(arrival.send_group_id)
+        announced.set(arrival.chat_id, mark)
         return [{ ...arrival, sameSend }]
       })
       const channels = attachListChannels(viewerId, topics, (events, pushed) => {
