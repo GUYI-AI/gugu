@@ -70,7 +70,7 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
     // My agent's archive, through the one agent archive confirmation (lib/archiveOwnedAgent), as contacts and its settings.
     else if (action === 'archive' && canArchive) {
       void confirmOwnedAgentArchive(ownedAgent.id, name, removeOwnedAgent).then((archived) => {
-        if (archived) toast(t('toast.deletedAgent', { ns: 'contacts' }), 'success')
+        if (archived) toast(t(archived, { ns: 'contacts' }), 'success')
       }, (error: unknown) => {
         log.error({ error: String(error), chatId: chat.id }, 'archive agent failed')
         toast(t('toast.deleteAgentFailed', { ns: 'contacts' }), 'error', messageForUser(error))
@@ -90,7 +90,7 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
       data-testid={`conversation-row-${item.id}`}
       onClick={() => { menu.onClose(); onAction(item.id) }}>{menuTableLabel(item.label)}</MenuItem>
   }
-  return <Menu {...menu} minWidth={200}>
+  return <Menu {...menu}>
     {items.filter(item => !item.fold && !item.danger).map(row)}
     {items.some(item => item.fold) ? <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="conversation-row-more">{items.filter(item => item.fold).map(row)}</MenuFold> : null}
     {items.some(item => item.danger) && <MenuSeparator />}

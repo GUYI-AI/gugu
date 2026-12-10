@@ -96,7 +96,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
         <span className="truncate">{chosen ? chosen.name : translate('expert.none')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className="flex w-[400px] max-w-[calc(100vw-2rem)] flex-col !p-0"
+      <DropdownMenu.Content side="top" align="start" className="flex w-[400px] min-w-0 max-w-[min(400px,calc(100vw-2rem))] flex-col !p-0"
         style={{ maxHeight: 'min(var(--available-height), 560px)' }} data-testid="composer-expert-menu">
         {teams ? (
           <div className="flex gap-1 px-2 pt-2" role="tablist">

@@ -55,6 +55,6 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, isRetracted, 
       </div>
   )
   return x !== undefined && y !== undefined
-    ? <Menu x={x} y={y} minWidth={0} ariaLabel={t('message.actions.more')} onClose={onClose}>{body}</Menu>
+    ? <Menu x={x} y={y} ariaLabel={t('message.actions.more')} onClose={onClose}>{body}</Menu>
     : <DropdownMenu.Content aria-label={t('message.actions.more')}>{body}</DropdownMenu.Content>
 }
