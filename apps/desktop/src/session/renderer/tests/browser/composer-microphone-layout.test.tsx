@@ -44,6 +44,63 @@ function expectPhoneDraftActions(phone: boolean, container: HTMLElement, mic: HT
   expect(expressionBox.right).toBe(send.getBoundingClientRect().left)
 }
 
+type ComposerQuery = <T extends Element = HTMLElement>(selector: string) => T
+
+type LayoutMeasurement = {
+  icon: Pick<DOMRect, 'width'>; attachIcon: Pick<DOMRect, 'width'>; mic: Pick<DOMRect, 'width' | 'height'>
+  lines: number; gaps: number[]; stroke: string | null; path: string | null | undefined; radius: string | null | undefined
+  micColor: string; attachmentColor: string; micGlyphTranslate: string; alignment: number; horizontalGap: number
+  startGap: string; endGap: string; scrollHeight: number; clientHeight: number
+}
+
+async function setComposerViewport(phone: boolean) {
+  await page.viewport(phone ? 390 : 1000, phone ? 844 : 600)
+  await i18n.changeLanguage('zh-CN')
+  document.documentElement.dataset.theme = 'light'
+  if (phone) document.documentElement.setAttribute('data-phone-shell', '')
+}
+
+async function captureDraftLayout(phone: boolean, name: string, lines: number, query: ComposerQuery, mic: Element) {
+  if (import.meta.env.VITE_MICROPHONE_CAPTURE) {
+    await page.screenshot({ element: query('[data-slot="composer"]'), path: `__screenshots__/microphone/${import.meta.env.VITE_MICROPHONE_CAPTURE}/${name}-${lines}.png` })
+  }
+  if (phone && (lines === 1 || lines === 4)) {
+    await expectPhoneMicrophoneLower(query('[data-slot="composer"]'), `${name}-${lines}`, mic)
+  }
+}
+
+async function expectDesktopActions(phone: boolean, agent: boolean, name: string, query: ComposerQuery, attach: Element, mic: Element) {
+  if (!phone) {
+    const emoji = query('[data-testid="chat-composer-expressions"]')
+    expect(!!emoji).toBe(!agent)
+    await expectDesktopMicrophoneLower(query('[data-slot="composer-toolbar"]'), name, { paperclip: attach, emoji, mic })
+  }
+}
+
+function expectMeasuredLayout(m: LayoutMeasurement, phone: boolean, agent: boolean) {
+  expect.soft(m.icon.width).toBe(phone && agent ? 16 : 18)
+  expect.soft(m.icon.width).toBe(m.attachIcon.width)
+  expect.soft(m.micColor).toBe(m.attachmentColor)
+  expect.soft(m.stroke).toBe('1.5')
+  expect.soft(m.path).toBe('M12 19v3m7-12v2a7 7 0 0 1-14 0v-2')
+  expect.soft(m.radius).toBe('3')
+  if (phone) {
+    expect.soft(m.micGlyphTranslate).toBe('0px 1px')
+    expect.soft(m.startGap).toBe('0px')
+    expect.soft(m.endGap).toBe('0px')
+    expect.soft(m.alignment, `${m.lines} lines`).toBe(0)
+    expect.soft([m.mic.width, m.mic.height]).toEqual([44, 44])
+    expect.soft(m.horizontalGap).toBe(40)
+    if (m.lines === 12) expect.soft(m.scrollHeight).toBeGreaterThan(m.clientHeight)
+  } else {
+    expect.soft(m.gaps).toEqual(m.gaps.map(() => 2))
+    expect.soft(m.startGap).toBe('2px')
+    expect.soft(m.endGap).toBe('2px')
+    expect.soft(m.horizontalGap).toBe(2)
+    expect.soft([m.mic.width, m.mic.height]).toEqual(agent ? [44, 44] : [32, 32])
+  }
+}
+
 // Actual room and agent-private-chat hosts, not a redrawn composer. Data/model names are test fixtures.
 it.each([
   { name: 'desktop-group', phone: false, agent: false, group: true },
@@ -55,10 +112,7 @@ it.each([
   // Non-composer consumers (for example Settings permissions) retain their Solar microphone.
   expect(ICON_BODIES.Mic).toContain('M7 8a5 5 0 0 1 10 0v3a5 5 0 0 1-10 0z')
   expect(ICON_ATTRIBUTES.Mic).toBeUndefined()
-  await page.viewport(phone ? 390 : 1000, phone ? 844 : 600)
-  await i18n.changeLanguage('zh-CN')
-  document.documentElement.dataset.theme = 'light'
-  if (phone) document.documentElement.setAttribute('data-phone-shell', '')
+  await setComposerViewport(phone)
   harness = createReactHarness()
   harness.container.style.cssText = `width:${phone ? 390 : 900}px;height:${phone ? 800 : 500}px;display:flex;flex-direction:column;background:var(--bg);padding:8px`
   await renderWithAppProviders(harness, agent ? <SessionConversation
@@ -105,40 +159,9 @@ it.each([
       endGap: getComputedStyle(query('[data-slot="composer-actions-end"]')).gap,
     }
     records.push(measured)
-    if (import.meta.env.VITE_MICROPHONE_CAPTURE) {
-      await page.screenshot({ element: query('[data-slot="composer"]'), path: `__screenshots__/microphone/${import.meta.env.VITE_MICROPHONE_CAPTURE}/${name}-${lines}.png` })
-    }
-    if (phone && (lines === 1 || lines === 4)) {
-      await expectPhoneMicrophoneLower(query('[data-slot="composer"]'), `${name}-${lines}`, mic)
-    }
+    await captureDraftLayout(phone, name, lines, query, mic)
   }
-  if (!phone) {
-    const emoji = query('[data-testid="chat-composer-expressions"]')
-    expect(!!emoji).toBe(!agent)
-    await expectDesktopMicrophoneLower(query('[data-slot="composer-toolbar"]'), name, { paperclip: attach, emoji, mic })
-  }
+  await expectDesktopActions(phone, agent, name, query, attach, mic)
   // Collect every real render before asserting: a red baseline must still deliver the complete comparison set.
-  records.forEach(m => {
-    expect.soft(m.icon.width).toBe(phone && agent ? 16 : 18)
-    expect.soft(m.icon.width).toBe(m.attachIcon.width)
-    expect.soft(m.micColor).toBe(m.attachmentColor)
-    expect.soft(m.stroke).toBe('1.5')
-    expect.soft(m.path).toBe('M12 19v3m7-12v2a7 7 0 0 1-14 0v-2')
-    expect.soft(m.radius).toBe('3')
-    if (phone) {
-      expect.soft(m.micGlyphTranslate).toBe('0px 1px')
-      expect.soft(m.startGap).toBe('0px')
-      expect.soft(m.endGap).toBe('0px')
-      expect.soft(m.alignment, `${m.lines} lines`).toBe(0)
-      expect.soft([m.mic.width, m.mic.height]).toEqual([44, 44])
-      expect.soft(m.horizontalGap).toBe(40)
-      if (m.lines === 12) expect.soft(m.scrollHeight).toBeGreaterThan(m.clientHeight)
-    } else {
-      expect.soft(m.gaps).toEqual(m.gaps.map(() => 2))
-      expect.soft(m.startGap).toBe('2px')
-      expect.soft(m.endGap).toBe('2px')
-      expect.soft(m.horizontalGap).toBe(2)
-      expect.soft([m.mic.width, m.mic.height]).toEqual(agent ? [44, 44] : [32, 32])
-    }
-  })
+  records.forEach(m => expectMeasuredLayout(m, phone, agent))
 })
