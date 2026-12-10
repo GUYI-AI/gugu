@@ -15,6 +15,9 @@ import { publishRendererSession } from '@/lib/sessionPublication'
 import { applyLocalePreference } from '@/i18n/runtime'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
+// These library fixtures do not spend credits; the separate description suite exercises the gateway boundary.
+vi.mock('@/lib/voice/voice-access', async original => ({ ...await original<object>(), gatewayVoiceInvoke: vi.fn().mockRejectedValue(new Error('Synthetic library has no model ticket')) }))
+
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
 vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), identityDb: {
   rpc: (op: string, args: Record<string, unknown>) => ({ abortSignal: (signal: AbortSignal) => rpc(op, args, signal) }),

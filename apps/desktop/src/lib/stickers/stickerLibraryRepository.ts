@@ -127,3 +127,14 @@ export function removeSticker(owner: string, base: Pick<StickerLibraryItem, 'id'
 export function writeStickerCollection(owner: string, change: { id: string; revision: number | null; name: string | null; delete: boolean }, signal?: AbortSignal) {
   return mutate(stickerWriteDb.rpc('write_my_sticker_collection', { p_id: change.id, p_revision: change.revision, p_name: change.name, p_delete: change.delete }), owner, signal)
 }
+
+/** Only fill the four description fields on the revision this import created. */
+export async function patchStickerDescription(owner: string, base: Pick<StickerLibraryItem, 'id' | 'revision'>, metadata: StickerDescription, signal: AbortSignal) {
+  const result = await writeRpc(stickerWriteDb.rpc('patch_my_sticker', {
+    p_id: base.id, p_revision: base.revision, p_patch: metadata,
+  }), owner, signal) as { id?: unknown; status?: unknown; revision?: unknown } | null
+  if (result?.id !== base.id) throw new StickerLibraryError('invalidResponse')
+  if (result.status === 'ok' && result.revision === base.revision + 1) return { status: 'ok' as const, revision: result.revision as number }
+  if (['conflict', 'missing', 'invalid'].includes(String(result.status))) return { status: 'unchanged' as const }
+  throw new StickerLibraryError('invalidResponse')
+}

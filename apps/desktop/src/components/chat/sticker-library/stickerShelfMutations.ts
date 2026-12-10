@@ -1,3 +1,4 @@
+import { cancelStickerDescription, describeStickerBatch, type DescribedSticker } from '@/lib/stickers/stickerImageDescription'
 import { i18n } from '@/i18n'
 import { notify } from '@/lib/notices'
 import { prepareSticker, safeStickerName, StickerShelfError } from '@/lib/stickers/customStickerImage'
@@ -21,7 +22,7 @@ export async function enqueuePickedStickers(owner: string, files: readonly File[
 
 export async function savePickedStickers(owner: string, files: readonly File[], local?: AbortSignal, onSaved = () => {}) {
   const signal = stickerOwnerSignal(owner, local)
-  const saved: { id: string; revision: number }[] = []
+  const saved: DescribedSticker[] = []
   let duplicates = 0, failed = Math.max(0, files.length - MAX_LIBRARY_FILES_PER_PICK)
   const reasons = new Set<string>(failed ? [text('batchLimit')] : [])
   for (const file of files.slice(0, MAX_LIBRARY_FILES_PER_PICK)) {
@@ -36,7 +37,7 @@ export async function savePickedStickers(owner: string, files: readonly File[], 
       const label = words?.replace(/\s+/g, ' ').trim()
       const receipt = await writeOneSticker(owner, { ...prepared, name: label ? safeStickerName(label) : prepared.name,
         id: crypto.randomUUID(), tags: [], collectionId: null }, signal)
-      if (receipt.status === 'imported') { saved.push({ id: receipt.id, revision: 1 }); onSaved() }
+      if (receipt.status === 'imported') { saved.push({ id: receipt.id, revision: 1, picture: prepared.picture }); onSaved() }
       else if (receipt.status === 'duplicate') duplicates++
       else { failed++; reasons.add(text('mutations.' + receipt.status)) }
     } catch (error) {
@@ -54,6 +55,7 @@ export async function savePickedStickers(owner: string, files: readonly File[], 
     failed ? countText('batchFailed', failed) : '',
   ].filter(Boolean).join(text('batchSeparator'))
   if (!summary) return 0
+  void describeStickerBatch(owner, saved, stickerOwnerSignal(owner), onSaved)
   let used = false
   notify({ title: summary + (reasons.size ? ' ' + [...reasons].join(' ') : ''), tier: failed ? 'warning' : 'success', duration: 8000,
     ...(saved.length ? { action: { label: text('undo'), onClick: () => {
@@ -64,6 +66,7 @@ export async function savePickedStickers(owner: string, files: readonly File[], 
         for (const item of saved) {
           if (signal.aborted) return
           try {
+            await cancelStickerDescription(item)
             const result = await removeSticker(owner, item, signal)
             if (result === 'ok' && !signal.aborted) onSaved()
             else issue ??= 'mutations.' + result

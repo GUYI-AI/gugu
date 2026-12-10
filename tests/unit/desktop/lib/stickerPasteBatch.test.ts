@@ -3,6 +3,7 @@ import { deleteStickerWithUndo, enqueuePickedStickers, savePickedStickers } from
 import { StickerShelfError } from '@/lib/stickers/customStickerImage'
 
 const mocks = vi.hoisted(() => ({ prepare: vi.fn(), write: vi.fn(), remove: vi.fn(), notify: vi.fn(), read: vi.fn(), update: vi.fn(), signal: new AbortController() }))
+vi.mock('@/lib/stickers/stickerImageDescription', () => ({ describeStickerBatch: vi.fn().mockResolvedValue(undefined), cancelStickerDescription: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/i18n', () => ({ i18n: { t: (key: string, data: object = {}) => key + JSON.stringify(data) } }))
 vi.mock('@/lib/notices', () => ({ notify: mocks.notify }))
 vi.mock('@/lib/stickers/customStickerImage', () => ({
