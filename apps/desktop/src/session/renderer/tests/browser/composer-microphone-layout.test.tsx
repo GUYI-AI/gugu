@@ -118,7 +118,7 @@ it.each([
     await expectDesktopMicrophoneLower(query('[data-slot="composer-toolbar"]'), name, { paperclip: attach, emoji, mic })
   }
   // Collect every real render before asserting: a red baseline must still deliver the complete comparison set.
-  for (const m of records) {
+  records.forEach(m => {
     expect.soft(m.icon.width).toBe(phone && agent ? 16 : 18)
     expect.soft(m.icon.width).toBe(m.attachIcon.width)
     expect.soft(m.micColor).toBe(m.attachmentColor)
@@ -140,5 +140,5 @@ it.each([
       expect.soft(m.horizontalGap).toBe(2)
       expect.soft([m.mic.width, m.mic.height]).toEqual(agent ? [44, 44] : [32, 32])
     }
-  }
+  })
 })
