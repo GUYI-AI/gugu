@@ -2,6 +2,7 @@ import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
   "composerExpressions": {
+    "keyboard": "Show keyboard",
     "findStickers": "Search stickers",
     "findEmoji": "Search emoji",
     "empty": "No matches",

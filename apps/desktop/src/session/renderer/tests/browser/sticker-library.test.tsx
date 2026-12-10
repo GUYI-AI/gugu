@@ -134,6 +134,7 @@ async function mountLibrary() {
 
 // First in the file on purpose: only the first picker of a page can still be waiting for its code.
 it('opens Favorites on its stickers the first time too: the composer reads the first page before the picker is opened', async () => {
+  await page.viewport(1600, 900)
   const remote = fakeLibrary(), userId = 'test-sticker-first-open'
   remote.items.push(...stickerFixtures(3))
   const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
@@ -425,9 +426,9 @@ it('renders a true empty shelf as one square dashed Add tile, not a trailing emp
   } finally { await fixture.close() }
 })
 
-it.each([[350, false], [320, true]] as const)('fits the dark favorites picker into a %i px composer (phone sheet: %s)', async (width, phone) => {
+it.each([[350, false], [320, true]] as const)('fits the dark favorites picker into a %i px composer (phone shell marker: %s)', async (width, phoneShellMarker) => {
   await page.viewport(width, 790)
-  document.documentElement.toggleAttribute('data-phone-shell', phone)
+  document.documentElement.toggleAttribute('data-phone-shell', phoneShellMarker)
   const remote = fakeLibrary()
   remote.items.push(...stickerFixtures(7))
   const theme = document.documentElement.dataset.theme
@@ -439,9 +440,13 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
   try {
     root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" currentUserId={userId}
       personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
-    await page.getByTestId('chat-composer-expressions').click()
-    const picker = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    const trigger = page.getByTestId('chat-composer-expressions')
+    await trigger.click()
+    // Both are narrow web viewports, so the picker is in-flow even without the shell marker.
+    const picker = page.getByRole('region', { name: 'Emoji & stickers', exact: true })
     await expect.element(picker).toBeVisible()
+    await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(page.getByRole('dialog', { name: 'Emoji & stickers', exact: true }).elements()).toHaveLength(0)
     const footer = picker.element().querySelector('[data-expression-footer]')!
     const buttons = [...footer.querySelectorAll('button')]
     expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites'])
