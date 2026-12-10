@@ -29,6 +29,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/toolti
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { machineAcceptsWork, machineMeta, orderMachines, type MachineChoice } from './machine-choice';
 import { remoteHostsStore } from './remote-hosts-store';
+import { useMobileShell } from '@/hooks/useMobileShell';
 
 /**
  * 在线点。连着 = live 蓝(design.md 唯一的 accent),❌ 成功绿;连着但不回话留琥珀;离线退成最淡的墨。
@@ -99,12 +100,26 @@ function MachineTile({ machine, solid, dot = true }: { machine: MachineChoice | 
 /**
  * 一台机器的一行:种类图标 · (别的机器才有的)在线点 · 名字 · 右边淡色的状态(machineMeta)。选择器菜单与安装卡的设备表同一副,
  * ❌ 各处再拼一个;`trailing` 是行尾的勾(安装卡多选)。外层的行容器由用处给(菜单项 / label)。
+ * `twoLine`:手机的菜单里一行放不下名字和「离线 · X 前」(名字被挤成「Ma…」),状态排到名字下面一行。
  */
-export function MachineRow({ machine, meta, trailing, hideConnectionDot }: { machine: MachineChoice; meta: ReactNode; trailing?: ReactNode; hideConnectionDot?: boolean }) {
+export function MachineRow({ machine, meta, trailing, hideConnectionDot, twoLine }: { machine: MachineChoice; meta: ReactNode; trailing?: ReactNode; hideConnectionDot?: boolean; twoLine?: boolean }) {
+  const lead = <>
+    <MachineKindIcon machine={machine} className="size-3.5" />
+    {!machine.isLocal && !hideConnectionDot ? <MachineDot machine={machine} /> : null}
+  </>;
+  if (twoLine) return (
+    <>
+      {lead}
+      <span className="grid min-w-0 flex-1 leading-tight">
+        <span title={machine.label} className="truncate">{machine.label}</span>
+        {meta ? <small title={typeof meta === 'string' ? meta : undefined} data-slot="machine-meta" className="truncate text-foreground-muted">{meta}</small> : null}
+      </span>
+      {trailing ? <span className="flex shrink-0 pl-2">{trailing}</span> : null}
+    </>
+  );
   return (
     <>
-      <MachineKindIcon machine={machine} className="size-3.5" />
-      {!machine.isLocal && !hideConnectionDot ? <MachineDot machine={machine} /> : null}
+      {lead}
       <span title={machine.label} className="min-w-0 truncate">
         {machine.label}
       </span>
@@ -238,6 +253,7 @@ export function MachinePicker({
   account,
 }: MachinePickerProps) {
   const { translate, locale } = useSessionMessages();
+  const phone = useMobileShell();
   const ordered = orderMachines(machines, locale);
   const { search, shown } = useMenuSearch(ordered, (machine) => machine.label);
   const selected = machines.find((m) => m.id === selectedId) ?? null;
@@ -408,7 +424,7 @@ export function MachinePicker({
                     <MachineLines label={machine.label} meta={rowMeta} muted={offline} />
                   </>
                 ) : (
-                  <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} />
+                  <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} twoLine={phone} />
                 )}
                 {isSelected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
               </DropdownMenuItem>

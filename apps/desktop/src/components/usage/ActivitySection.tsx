@@ -43,12 +43,13 @@ import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
 import { machineChoiceFromDevice, type MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
 import './usage.css'
 
+/** The picker's first row: every device at once. No device has this id. */
+const ALL_DEVICES = 'usage-all-devices'
+
 /**
  * 用量里的活跃区块:总览 → 热力图 → 按引擎 → 节奏。时间段来自页面,设备筛选只管本区块。
  * 数据是云端的跨设备汇总;本机在打开这一页时先把最新数据送上去(见 lib/usage/sync.ts)。
  */
-/** The picker's first row: every device at once. No device has this id. */
-const ALL_DEVICES = 'usage-all-devices'
 
 export function ActivitySection({ preset }: { preset: RangePreset }) {
   const { t } = useTranslation('settings')

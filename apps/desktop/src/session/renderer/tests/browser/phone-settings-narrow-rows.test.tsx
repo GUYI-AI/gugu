@@ -95,6 +95,15 @@ function expectStacked(row: HTMLElement) {
   expect(box(control).top).toBeGreaterThanOrEqual(box(description).bottom);
 }
 
+/** The control sits beside the description, which still has a readable width (10rem). */
+function expectBeside(row: HTMLElement) {
+  const description = row.querySelector('.gg-settings-row-description')!;
+  const control = row.querySelector('.gg-settings-row-control')!;
+  expect(box(control).top).toBeLessThan(box(description).bottom);
+  expect(box(control).left).toBeGreaterThanOrEqual(box(description).right);
+  expect(box(description).width).toBeGreaterThanOrEqual(160);
+}
+
 it.each([[360, 'en-US'], [390, 'en-US'], [360, 'zh-CN']] as const)('at %ipx in %s the voice input language is described across the row', async (width, lang) => {
   await mount(width, lang, <GeneralSection />);
   expectStacked(rowOf('#settings-voice-input-language'));
@@ -103,12 +112,16 @@ it.each([[360, 'en-US'], [390, 'en-US'], [360, 'zh-CN']] as const)('at %ipx in %
   expect(box(language.querySelector('.gg-settings-row-control')!).top).toBeLessThan(box(language.querySelector('.gg-settings-row-title')!).bottom);
 });
 
-it.each([[360, 'en-US'], [390, 'zh-CN']] as const)('at %ipx in %s the account page keeps its descriptions readable and its fields one width', async (width, lang) => {
+it.each([[360, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)('at %ipx in %s the account page keeps its descriptions readable and its fields one width', async (width, lang) => {
   await mount(width, lang, <AccountSection mobile user={user as never} updateUser={vi.fn()} logout={vi.fn()} />);
   await until('occupation resolves', () => harness.container.querySelector('#settings-account-occupation') !== null);
-  expectStacked(rowOf('[data-testid="subscription-row-gugu"] .subscription-gugu-icon'));
+  // A button's words set its width: the English ones leave the description no room beside them, the Chinese ones do.
+  const subscription = rowOf('[data-testid="subscription-row-gugu"] .subscription-gugu-icon');
   const migration = [...harness.container.querySelectorAll<HTMLElement>('[data-settings-group="summary"] .gg-settings-row')].at(-1)!;
-  expectStacked(migration);
+  for (const row of [subscription, migration]) {
+    if (lang === 'en-US') expectStacked(row);
+    else expectBeside(row);
+  }
   const fields = ['#settings-account-name', '#settings-account-occupation', '#settings-account-bio'].map(id => box(harness.container.querySelector(id)!));
   for (const field of fields) {
     expect(field.left).toBeCloseTo(fields[0].left, 0);
@@ -130,7 +143,12 @@ it('the phone usage page picks its device with the machine picker', async () => 
   await until('menu opens', () => document.querySelector('[data-device-id="d-laptop"]') !== null);
   // Every device with usage on record is listed: an offline one and one no longer on the account too.
   expect(document.querySelector('[data-device-id="d-removed"]')!.textContent).toContain('已移除的设备');
-  expect(document.querySelector('[data-device-id="d-laptop"]')!.getAttribute('data-disabled')).toBeNull();
+  const laptop = document.querySelector<HTMLElement>('[data-device-id="d-laptop"]')!;
+  expect(laptop.getAttribute('data-disabled')).toBeNull();
+  // A machine's state is a line under its name: an offline machine's name is whole.
+  const name = laptop.querySelector<HTMLElement>('[title="Travel Laptop"]')!;
+  expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+  expect(box(laptop.querySelector('[data-slot="machine-meta"]')!).top).toBeGreaterThanOrEqual(box(name).bottom - 1);
   await page.elementLocator(document.querySelector<HTMLElement>('[data-device-id="d-laptop"]')!).click();
   await until('reads that device', () => state.usageReads.includes('d-laptop'));
   expect(harness.container.querySelector('[data-testid="usage-device-filter"]')!.textContent).toContain('Travel Laptop');

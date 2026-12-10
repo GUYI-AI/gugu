@@ -96,7 +96,7 @@ export function GeneralSection() {
             options={LANGUAGE_OPTIONS.map(value => ({ value, label: t(`settings.general.languageOptions.${value}`) }))} />}
         />
         <SettingsRow
-          stack
+          stack="wrap"
           title={<label htmlFor="settings-voice-input-language">{t('settings.general.voiceInputLanguage')}</label>}
           description={t('settings.general.voiceInputLanguageDescription')}
           control={<SettingsChoice id="settings-voice-input-language" label={t('settings.general.voiceInputLanguage')} mobile={mobile}
