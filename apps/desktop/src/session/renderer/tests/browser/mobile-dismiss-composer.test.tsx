@@ -7,6 +7,7 @@ import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { ThemeProvider } from '@/store/theme'
 import { writeThemePreference } from '@renderer/lib/theme/host-theme'
+import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -56,6 +57,7 @@ function phoneShell(children: ReactNode) {
         <div className="flex min-h-0 min-w-0 flex-[1_1_auto]">{children}</div>
       </PhoneChatPage>
     </PhoneViewportShell>
+    <KeyboardDispatcher />
   </LocalizationProvider></ThemeProvider>
 }
 
@@ -276,6 +278,17 @@ it.each(['attachments', 'expressions'] as const)('returns the %s control to the 
   await tapCenter(trigger)
   await until('the real editor receives focus and the in-flow panel closes', () => document.activeElement === editor && !sharedPanel(root))
   expect(trigger.hasAttribute('data-phone-keyboard')).toBe(false)
+})
+
+it.each(['attachments', 'expressions'] as const)('dismisses %s with Escape through the shell keyboard dispatcher', async kind => {
+  const { root } = await renderGroup()
+  const trigger = kind === 'attachments' ? attachmentButton(root) : directExpressions(root)
+  await tapCenter(trigger)
+  await expect.element(kind === 'attachments' ? attachments() : expressions()).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await until('Escape closes the panel without opening the real editor', () => !sharedPanel(root))
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement?.matches('[contenteditable]')).toBe(false)
 })
 
 it.runIf(panelEvidence).each(['light', 'dark'] as const)('captures real %s phone composer layouts', async theme => {
