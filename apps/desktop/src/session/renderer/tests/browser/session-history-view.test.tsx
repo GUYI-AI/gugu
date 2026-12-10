@@ -498,33 +498,24 @@ describe('会话历史(按目录分节)核心合同', () => {
     expect(rowKeys()).toEqual(ROWS.map((row) => row.key));
   });
 
-  it.each(['zh-CN', 'en-US'] as const)('history source labels can wrap inside the fixed 240px menu (%s)', async locale => {
+  it.each(['zh-CN', 'en-US'] as const)('history source labels fit on one line inside the fixed 240px menu (%s)', async locale => {
     setLocalePreference(locale);
     render();
     await screen.getByTestId('session-history-filter').click();
-    const source = screen.getByTestId('session-history-filter-source-codex');
+    const source = screen.getByTestId('session-history-filter-source-claude-code');
     await expect.element(source).toBeVisible();
+    if (locale === 'en-US') await expect.element(source).toHaveTextContent('Claude Code · Not imported');
     const popup = source.element().closest<HTMLElement>('[role="menu"]')!;
     await vi.waitFor(() => expect(popup.hasAttribute('data-starting-style')).toBe(false));
     await Promise.all(popup.getAnimations().map(animation => animation.finished));
     expect(popup.getBoundingClientRect().width).toBe(240);
-    expect(getComputedStyle(source.element()).whiteSpace).toBe('normal');
+    const label = source.element().querySelector<HTMLElement>('.gg-menu-item-label')!;
+    expect(getComputedStyle(label).whiteSpace).toBe('nowrap');
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    expect(source.element().querySelector('[title]')).toBeNull();
     const capture = import.meta.env.VITE_MENU_WIDTH_CAPTURE;
     if (capture) {
-      const rows = Array.from(popup.querySelectorAll('[role="menuitemradio"]')).map(row => {
-        const tops: number[] = [];
-        for (const node of row.childNodes) {
-          if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
-          const range = document.createRange();
-          range.selectNodeContents(node);
-          for (const rect of range.getClientRects()) {
-            if (rect.width > 0 && rect.height > 0 && !tops.some(top => Math.abs(top - rect.top) < 1)) tops.push(rect.top);
-          }
-        }
-        return { text: row.textContent?.trim(), lines: tops.length, field: 'label' };
-      });
       const name = `${locale}-history-source`;
-      console.info(`menu-wrap ${JSON.stringify({ name, width: popup.getBoundingClientRect().width, rows })}`);
       await page.screenshot({ element: popup, path: `__screenshots__/menu-width-unify/${capture}/${name}.png` });
     }
   });
