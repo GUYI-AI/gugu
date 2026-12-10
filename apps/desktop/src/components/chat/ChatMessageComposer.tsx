@@ -28,6 +28,7 @@ import { ComposerToolbarButton, ComposerAttachButton } from './ComposerAttachBut
 import { PhoneAttachPanel } from './PhoneAttachPanel'
 import { ComposerExpressionPicker as ExpressionPicker, PhoneComposerExpressionButton } from './PhoneComposerExpressions'
 import { PhoneRecentPhotos } from './PhoneRecentPhotos'
+import { warmStickerLibrary } from '@/lib/stickers/stickerLibraryReplica'
 import { compressImage, sendsCompressed, type ImageSource } from '@/lib/files/compressImage'
 import { Popover } from '../ui/Popover'
 import { Button } from '../ui/Button'
@@ -111,6 +112,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const liveScope = useRef<string | undefined>(undefined)
   useLayoutEffect(() => { liveScope.current = expressionsOpen ? scope : undefined; return () => { liveScope.current = undefined } }, [scope, expressionsOpen])
   useLayoutEffect(() => { setExpressionScope(null) }, [scope, expressionsEnabled])
+  const warmShelfOwner = !hidden && props.onSendAttachments ? shelfOwner : null
+  useEffect(() => { if (warmShelfOwner) warmStickerLibrary(warmShelfOwner) }, [warmShelfOwner])
   const openExpressions = () => setExpressionScope(scope)
   useImperativeHandle(props.mobileDismissRef, () => () => {
     if (!mobile || hidden || takenOver) return

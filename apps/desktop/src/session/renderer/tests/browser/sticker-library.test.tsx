@@ -13,7 +13,7 @@ import { SearchField } from '@/components/ui/SearchField'
 import '@/i18n/registerMessagingCatalog'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { applyLocalePreference } from '@/i18n/runtime'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
 vi.mock('@/lib/supabase', async original => ({ ...await original<object>(), identityDb: {
@@ -132,6 +132,32 @@ async function mountLibrary() {
   }
 }
 
+// First in the file on purpose: only the first picker of a page can still be waiting for its code.
+it('opens Favorites on its stickers the first time too: the composer reads the first page before the picker is opened', async () => {
+  const remote = fakeLibrary(), userId = 'test-sticker-first-open'
+  remote.items.push(...stickerFixtures(3))
+  const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
+  host.style.cssText = 'position:absolute;top:420px;width:720px'
+  applyLocalePreference('en-US', false)
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  let release = () => {}
+  const loading: boolean[] = []
+  const watch = new MutationObserver(() => loading.push(!!document.querySelector('[data-sticker-loading]')))
+  try {
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-first-open" currentUserId={userId} personalStickerShelf
+      onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+    await until('both lists are read with the picker still closed', () => rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page').length === 2)
+    await Promise.all(rpc.mock.results.map(result => result.value))
+    release = remote.holdReads()
+    watch.observe(document.body, { childList: true, subtree: true })
+    await page.getByTestId('chat-composer-expressions').click()
+    const dialog = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    await dialog.getByRole('tab', { name: 'Favorites', exact: true }).click()
+    await expect.element(dialog.getByRole('button', { name: 'Send Fixture 0' })).toBeVisible()
+    expect(loading).not.toContain(true)
+  } finally { watch.disconnect(); release(); root.unmount(); host.remove(); publishRendererSession('SIGNED_OUT', null) }
+})
+
 it('adds immediately using local text, keeps one-tap send, renames in place and restores a removed image', async () => {
   const remote = fakeLibrary(); notices.mockClear()
   const ocr = vi.fn(async (_bytes: Uint8Array) => 'Party cat')
@@ -233,6 +259,7 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     await expect.element(searchField).toBeVisible()
     const firstTile = (selector: string) => dialog.element().querySelector(selector)!.getBoundingClientRect().toJSON()
     await until('Favorites keeps the search visible while loading', () => !!dialog.element().querySelector('[data-sticker-skeleton]'))
+    await untilStable('the panel finished opening', () => firstTile('[data-sticker-skeleton]').x)
     const pendingTile = firstTile('[data-sticker-skeleton]')
     release()
     await expect.element(dialog.getByRole('button', { name: 'Send First' })).toBeVisible()

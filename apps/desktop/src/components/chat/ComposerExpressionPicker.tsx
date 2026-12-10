@@ -1,10 +1,9 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useTranslation } from 'react-i18next'
 import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
 import { searchComposerEmoji } from '@gugu/core/shared/ui/stickerExpressions'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
-import { warmStickerLibrary } from '@/lib/stickers/stickerLibraryReplica'
 import { Dialog } from '../ui/Dialog'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
 import { Heart, Smile } from '@/lib/icons'
@@ -12,11 +11,9 @@ import { Hint } from '../ui/Tooltip'
 import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
-import { StickerShelfLoading } from './sticker-library/StickerShelfLoading'
+import { CustomStickerShelf } from './CustomStickerShelf'
 import './sticker-library/stickerPicker.css'
 
-const loadShelf = () => import('./CustomStickerShelf').then(m => ({ default: m.CustomStickerShelf }))
-const Shelf = lazy(loadShelf)
 type Tab = 'stickers' | 'emoji'
 type Props = {
   accountId?: string | null; shelfUserId?: string | null; canStage: boolean; mobile: boolean; onClose: () => void
@@ -34,7 +31,6 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
   const recentPicks = useRef(prefs.recent)
   const id = useId(), emojiGrid = useRef<HTMLDivElement>(null), picked = useRef(false)
   const defaultTab = useRef<HTMLButtonElement>(null), emojiSearch = useRef<HTMLInputElement>(null)
-  useEffect(() => { if (enabled) { void loadShelf(); warmStickerLibrary(shelfUserId) } }, [enabled, shelfUserId])
   const emojiQuery = enabled ? '' : query.trim()
   const matches = emojiQuery ? new Set(searchComposerEmoji(emojiQuery)) : null
   const all = matches ? REACTIONS.filter(item => matches.has(item.emoji)) : REACTIONS
@@ -86,9 +82,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
         <SearchField maxLength={80} aria-label={tr('findStickers')} placeholder={tr('findStickers')} value={query}
           onChange={event => setQuery(event.currentTarget.value)} />
       </div>
-      <Suspense fallback={<StickerShelfLoading label={tr('loading')} />}>
-        <Shelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} />
-      </Suspense>
+      <CustomStickerShelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} />
     </Tabs.Panel>
     <Tabs.List activateOnFocus={false} aria-label={tr('title')} data-expression-footer
       className="flex items-center gap-1 border-t border-[var(--border)] px-2 py-2">
