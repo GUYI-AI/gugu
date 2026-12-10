@@ -48,6 +48,11 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
   createPhoneSession: rpc.create,
   machineRpc: (...args: unknown[]) => { rpc.machine(...args); return { sessionTimeline: {
     sessionCreateSkills: async () => ({ ok: true, value: { skills: [{ id: '/native/skills/meeting-notes/SKILL.md', name: 'meeting-notes', description: 'Record decisions and next steps' }] } }),
+  }, projects: {
+    inspectProjectPath: async ({ path }: { path: string }) => ({
+      isDirectory: true, existingProject: { id: 'project' }, existingFolderPath: path,
+    }),
+    listProjectFolders: async () => ({ success: true, data: [{ kind: 'root', path: '/work/notes' }] }),
   } } },
 }))
 vi.mock('../../../apps/desktop/src/components/assistant-ui/thread.aui', async () => {
