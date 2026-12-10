@@ -19,7 +19,7 @@ type Listener = (rows: MessageItem[]) => void
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
 export class ChatWindowCache extends Map<string, MessageItem[]> {
   constructor(private readonly accountId: string | null = null) { super() }
-  private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; receipts: Set<string>; view: ConversationSnapshot }>()
+  private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; receipts: Set<string>; peopleRead: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()
   override set(chatId: string, rows: MessageItem[]): this {
     const merge = (previous: MessageItem[]) => mergeMessagesById(previous, rows, chatId)
@@ -67,6 +67,10 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     return rows
   }
   readReceipts(chatId: string): Set<string> { return this.histories.get(chatId)!.receipts }
+  /** Who was read for this opening (@@@departed-person): it ends with the last surface that shows the conversation. */
+  peopleRead(chatId: string): Set<string> | null { return this.isObserved(chatId) ? this.histories.get(chatId)!.peopleRead : null }
+  /** Every message the conversation shows, its open thread's too. */
+  shownRows(chatId: string): MessageItem[] { return [...this.rows(chatId), ...this.histories.get(chatId)?.view.threadMessages ?? []] }
   getHistory(chatId: string): ChatHistoryWindow | undefined { return this.histories.get(chatId)?.window }
   view(chatId: string, viewport?: ConversationViewport): ConversationSnapshot {
     const window = this.history(chatId, viewport), shared = this.histories.get(chatId)!.view
@@ -103,7 +107,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
       super.set(chatId, window.getSnapshot().messages)
       this.publish(chatId)
     })
-    this.histories.set(chatId, { window, stop, receipts: new Set(), view: {
+    this.histories.set(chatId, { window, stop, receipts: new Set(), peopleRead: new Set(), view: {
       messageWindow: window.getSnapshot(), openSettled: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {},
       activeThreadRootId: null, threadMessages: [], loadingThread: false,
     } })

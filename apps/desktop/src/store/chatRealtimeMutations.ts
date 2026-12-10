@@ -145,12 +145,14 @@ export function applyThreadSnapshot(input: {
   activeChatId: () => string | null
   activeThreadRootId: () => string | null
   setThreadMessages: Dispatch<SetStateAction<MessageItem[]>>
+  landed?: () => void
 }): void {
   if (input.activeChatId() !== input.chatId || input.activeThreadRootId() !== input.rootId) return
   input.setThreadMessages((prev) => {
     const optimistic = prev.filter((m) => m.seq < 0 && !input.msgs.some((s) => s.id === m.id))
     return optimistic.length ? [...input.msgs, ...optimistic] : input.msgs
   })
+  input.landed?.()
   // Thread reads use the stream-scoped owner. The legacy chat-level watermark must not
   // clear a mainline badge just because a thread has a higher global chat seq.
 }

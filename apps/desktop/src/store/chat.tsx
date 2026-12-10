@@ -177,7 +177,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   // Rows live in the message store (messageIngest); a window that reaches the screen only completes its senders' identities.
   const completeIdentities = useCallback((chatId: string): void => {
-    void getImRepository().then((repository) => completeWindowIdentities(repository, chatId, cache.get(chatId) ?? []))
+    void getImRepository().then((repository) => completeWindowIdentities(repository, chatId, cache.shownRows(chatId), cache.peopleRead(chatId)))
       .catch((err: unknown) => console.error('[ChatStore] complete window identities failed', err))
   }, [cache, getImRepository])
 
@@ -490,7 +490,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         const msgs = await fetchThreadMessages(chatId, rootId, userId, rows => { if (cache.isObserved(chatId) && cache.view(chatId).activeThreadRootId === rootId) setThreadMessagesFor(chatId, rows) })
         // 落地+竞态守卫+@@@1886 开话题即推水位——与 heal 的话题落地共用卫星实现(乐观行保留)。
         applyThreadSnapshot({ chatId, rootId, msgs, setThreadMessages: (update) => setThreadMessagesFor(chatId, update),
-          activeChatId: () => cache.isObserved(chatId) ? chatId : null, activeThreadRootId: () => cache.view(chatId).activeThreadRootId })
+          activeChatId: () => cache.isObserved(chatId) ? chatId : null, activeThreadRootId: () => cache.view(chatId).activeThreadRootId, landed: () => completeIdentities(chatId) })
         markLatestThreadRead(chatId, rootId, msgs)
         outboxRef.current?.injectThreadOutboxRows(chatId, rootId) // #1762 洞③ 恢复的未决话题行注入
       } catch (err) {
@@ -499,7 +499,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         if (cache.view(chatId).activeThreadRootId === rootId) cache.patchView(chatId, { loadingThread: false })
       }
     })()
-  }, [cache, userId, setMessagesAndCache, setThreadMessagesFor])
+  }, [cache, completeIdentities, userId, setMessagesAndCache, setThreadMessagesFor])
   const sendMessageToChat = useCallback(
     async (
       targetChatId: string,

@@ -7,6 +7,7 @@ import { createContactQrPayload, createGuguQrUrl, parseGuguQrPayload } from '@gu
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useDebounce } from '@renderer/lib/hooks/useDebounce'
 import { useNetworkOnline } from '../hooks/useNetworkOnline'
+import { useReadShownProfiles } from '../hooks/useReadShownProfiles'
 import { Avatar } from './Avatar'
 import { Button } from './ui/Button'
 import { Field } from './ui/Field'
@@ -328,6 +329,7 @@ export function AddFriendSearch({
 
   const myQr = me?.gugu_number != null && me.gugu_number > 0 ? createGuguQrUrl(createContactQrPayload(me.gugu_number)) : null
   const waiting = sentRequests.filter((request) => request.receiver)
+  useReadShownProfiles(waiting.map((request) => request.receiver_id), 'sent-requests')
   const failure = submitted ? refreshFailure(found) : null
 
   let body: ReactNode

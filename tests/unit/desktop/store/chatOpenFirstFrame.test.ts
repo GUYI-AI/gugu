@@ -3,7 +3,7 @@
 // 重选当前会话不换视图版本(视图版本是消息列表的 key,一换整个列表重挂、滚动位置重置)。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, createElement, useLayoutEffect } from 'react'
-import { chat, deferred, message, createReactHarness, renderWithAppProviders, WAIT } from '../../../support/testHarness'
+import { chat, deferred, displayIdentity, message, createReactHarness, renderWithAppProviders, WAIT } from '../../../support/testHarness'
 import { awaitFact } from '../../../support/awaitFact'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
@@ -58,7 +58,8 @@ vi.mock('../../../../apps/desktop/src/lib/chatProjection', () => chatProjectionM
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getMessages: vi.fn(async (chatId: string) => { await network.promise; return messagesByChat[chatId] ?? [] }),
-    getThreadMessages: vi.fn(async () => []),
+    getThreadMessages: vi.fn(async (): Promise<MessageItem[]> => []),
+    markThreadRoot: vi.fn(async () => {}),
     markRead: vi.fn(async () => {}),
     sendMessage: vi.fn(async () => {}),
     getMessageById: vi.fn(async () => null),
@@ -127,7 +128,8 @@ vi.mock('../../../../apps/desktop/src/lib/accountRevisionCoordinator', async (im
   createAccountRevisionCoordinator: (...args: unknown[]) => { coordinatorFactory(...args); return revisionCoordinatorMock },
 }))
 // 消息窗落盘会顺带补发送者身份;这里不连网。
-vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: async () => [] }))
+const readPeople = vi.hoisted(() => vi.fn(async (_ids: readonly string[], _reader: string): Promise<unknown[]> => []))
+vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: readPeople }))
 vi.mock('../../../../apps/desktop/src/lib/supabaseAccountRevisionSource', () => ({
   createSupabaseAccountRevisionSource: () => ({}),
 }))
@@ -673,6 +675,41 @@ describe('打开会话的第一帧', () => {
     expect(scopedFrames.every((frame) => frame.chatId === 'chatA' && !frame.ids.includes('msgB1'))).toBe(true)
     network.resolve()
     harness.cleanup()
+  })
+
+  it('a conversation reads the people its messages name who sit in no room of mine: once while it is open, a page further back and a thread only the new ones, again when it is opened again', async () => {
+    network.resolve()
+    let name = 'Old name'
+    readPeople.mockReset().mockImplementation(async (ids) => ids.map((id) => displayIdentity(id, { display_name: name })))
+    const said = (seq: number, sender_user_id: string) => message({ id: `said-${seq}`, chat_id: 'chatA', seq, sender_user_id, content: 'hi' })
+    const tail = Array.from({ length: 30 }, (_, index) => said(index + 31, 'left'))
+    vi.mocked(chatService.getMessages).mockImplementation(async (_id, _user, _source, _limit, before) => before ? [said(29, 'left'), said(30, 'left-before')] : tail)
+    vi.mocked(chatService.getThreadMessages).mockResolvedValue([said(61, 'left'), said(62, 'left-in-thread')])
+    const asked = () => readPeople.mock.calls.filter(([, reader]) => reader === 'message-window').map(([ids]) => [...ids].sort())
+    const shown = () => repository.snapshot().identity.find((row) => row.id === 'left')?.value.display_name
+    const pane = (harness: Awaited<ReturnType<typeof mount>>, open: boolean) => renderWithAppProviders(harness,
+      createElement(ChatProvider, null, createElement(Probe), createElement(Selector), open ? createElement(ScopedProbe, { chatId: 'chatA' }) : null), { auth: { id: 'user1' } })
+    const harness = await mount()
+    try {
+      await pane(harness, true)
+      await vi.waitFor(() => expect(shown()).toBe('Old name'), WAIT)
+      await act(async () => { await scopedLines.get('chatA')!.refreshMessages() })
+      expect(asked()).toEqual([['left']])
+      await act(async () => { await scopedLines.get('chatA')!.loadOlderMessages() })
+      await vi.waitFor(() => expect(asked()).toEqual([['left'], ['left-before']]), WAIT)
+      await act(async () => { scopedLines.get('chatA')!.openThread('said-31') })
+      await vi.waitFor(() => expect(asked()).toEqual([['left'], ['left-before'], ['left-in-thread']]), WAIT)
+      name = 'New name'
+      await pane(harness, false)
+      await pane(harness, true)
+      await vi.waitFor(() => expect(shown()).toBe('New name'), WAIT)
+      expect(asked()[3]).toContain('left')
+      expect(asked()).toHaveLength(4)
+    } finally {
+      vi.mocked(chatService.getThreadMessages).mockResolvedValue([])
+      readPeople.mockReset().mockResolvedValue([])
+      await harness.cleanup()
+    }
   })
 
   it('does not attach the previous chat’s watermarks to bodies painted before the new watermarks arrive', async () => {

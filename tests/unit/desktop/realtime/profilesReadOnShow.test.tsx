@@ -14,11 +14,11 @@ const read = vi.hoisted(() => async (ids: readonly string[], reader: string) => 
 })
 vi.mock('@/lib/identityReadAdapter', async (original) => ({ ...(await original<object>()), readDisplayIdentities: read, readRequiredDisplayIdentities: read }))
 const service = vi.hoisted(() => ({
-  getContacts: vi.fn(async () => []), getContactGroups: vi.fn(async () => []), getSentRequests: vi.fn(async () => []),
+  getContacts: vi.fn(async () => []), getContactGroups: vi.fn(async () => []), getSentRequests: vi.fn(async (): Promise<unknown[]> => []),
   getReceivedRequests: vi.fn(async () => [{ id: 'r1', sender_id: 'stranger', receiver_id: 'me', message: null, status: 'pending', created_at: '2026-12-01T00:00:00Z' }]),
 }))
 vi.mock('@/lib/contacts', () => ({ contactsService: service }))
-const joinRequests = vi.hoisted(() => vi.fn(async () => []))
+const joinRequests = vi.hoisted(() => vi.fn(async (): Promise<unknown[]> => []))
 vi.mock('@/lib/groupInvitations', async (original) => ({ ...(await original<object>()), listGroupInvitations: async () => [] }))
 vi.mock('@/lib/groupJoinRequests', async (original) => ({ ...(await original<object>()), listManagedGroupJoinRequests: joinRequests }))
 vi.mock('@/lib/retiredAssistant', async (original) => ({ ...(await original<object>()),
@@ -39,6 +39,7 @@ import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { MemberProfilePopover } from '@/components/MemberProfilePopover'
 import { MemberListPanel } from '@/components/chat/MemberListPanel'
 import { NewFriendsPanel } from '@/components/NewFriendsPanel'
+import { AddFriendSearch } from '@/components/AddFriendSearch'
 import { PhonePartnersPage } from '@/mobile/partners/PhonePartnersPage'
 
 let harness: ReturnType<typeof createReactHarness>
@@ -203,9 +204,9 @@ it('old messages of an archived agent of mine: its machine is read with the wind
   await repository.putIdentities([identityFromRow(archived('old-1')), identityFromRow(archived('old-2')), identityFromRow(agent('theirs'))])
   for (const id of ['old-1', 'old-2']) server.people.set(id, archived(id))
   const said = ['old-1', 'theirs', 'old-2'].map((sender_user_id, index) => message({ id: `m${index}`, chat_id: 'g', sender_user_id }))
-  await completeWindowIdentities(repository, 'g', said)
+  await completeWindowIdentities(repository, 'g', said, null)
   expect(['old-1', 'old-2'].map((id) => imSelectors.profilesById(repository.snapshot())[id]?.device_id)).toEqual(['my-phone', 'my-phone'])
-  await completeWindowIdentities(repository, 'g', said)
+  await completeWindowIdentities(repository, 'g', said, null)
   expect(readsOf('message-window')).toEqual([['old-1', 'old-2']])
 })
 
@@ -240,14 +241,35 @@ it('the member panel: other people\'s agents are read in one read, and one that 
 it('「new requests」: the requests and the people in them are read once as it opens', async () => {
   server.people.set('stranger', displayIdentity('stranger', { display_name: 'Old name' }))
   server.people.set('me', displayIdentity('me'))
+  server.people.set('joiner', displayIdentity('joiner', { display_name: 'Old joiner' }))
+  joinRequests.mockResolvedValue([{ id: 'j1', chat_id: 'g', requester_user_id: 'joiner', requester_type: 'human', requested_by_user_id: null, message: null, status: 'pending', created_at: '2026-12-01T00:00:00Z', group: { id: 'g', name: 'Group', avatar_url: null } }])
   await draw(null)
   await waitForCondition(() => imSelectors.identitiesById(repository.snapshot()).stranger?.display_name === 'Old name', 'the start read the request')
   await settle()
   server.people.set('stranger', displayIdentity('stranger', { display_name: 'New name' }))
+  server.people.set('joiner', displayIdentity('joiner', { display_name: 'New joiner' }))
   const before = [service.getReceivedRequests, service.getSentRequests, joinRequests].map((call) => call.mock.calls.length)
   await draw(<NewFriendsPanel onBack={() => {}} />)
-  await waitForCondition(() => text().includes('New name'), 'the request is shown under the name the person has now')
+  await waitForCondition(() => text().includes('New name') && text().includes('New joiner'), 'both requests are shown under the name the person has now')
   await settle()
-  expect(text()).not.toContain('Old name')
+  expect(text()).not.toContain('Old ')
   expect([service.getReceivedRequests, service.getSentRequests, joinRequests].map((call, index) => call.mock.calls.length - before[index]!)).toEqual([1, 1, 1])
+  joinRequests.mockResolvedValue([])
+})
+
+it('「add a friend」: whoever has not answered my request is read once as the page opens', async () => {
+  service.getSentRequests.mockResolvedValue([{ id: 'r2', sender_id: 'me', receiver_id: 'asked', message: null, status: 'pending', created_at: '2026-12-01T00:00:00Z' }])
+  try {
+    server.people.set('asked', displayIdentity('asked', { display_name: 'Old name' }))
+    await draw(null)
+    await waitForCondition(() => imSelectors.identitiesById(repository.snapshot()).asked?.display_name === 'Old name', 'the start read the request')
+    await settle()
+    server.people.set('asked', displayIdentity('asked', { display_name: 'New name' }))
+    server.reads.length = 0
+    await draw(<AddFriendSearch />)
+    await waitForCondition(() => text().includes('New name'), 'the request is shown under the name the person has now')
+    await settle()
+    expect(text()).not.toContain('Old name')
+    expect(readsOf('sent-requests')).toEqual([['asked']])
+  } finally { service.getSentRequests.mockResolvedValue([]) }
 })

@@ -24,6 +24,13 @@ const absentUntil = new WeakMap<AccountImRepository, Map<string, number>>()
 const inFlight = new WeakMap<AccountImRepository, Set<string>>()
 
 /**
+ * @@@departed-person — nobody tells me when somebody who sits in no room of mine (they left, or it is an archived agent
+ * of mine) changes name or picture or is removed, and their old messages still show them. So an opening of a
+ * conversation reads those its messages name, held or not, in the one read that fills in who is missing. A room's seats
+ * are its stored roster; a direct conversation has none, its other seat is its row's peer. `read` is who
+ * this opening has read: a page further back reads only the people new to it, the next opening reads again. A removed
+ * person changes no more. `null`: the conversation is not open, only who is missing is read.
+ *
  * 窗口里**还没有身份**的发送者(含被回复者、@ 的收件人)补齐身份。消息行本身由消息存储持有(messageIngest),这里只补身份。
  *
  * 会话列表投影只为**当前成员**索要身份;退群 / 被移出的成员没有成员行,投影闭包再不会为他索要 ——
@@ -31,11 +38,19 @@ const inFlight = new WeakMap<AccountImRepository, Set<string>>()
  * 消息窗口是这些 id 的唯一引用方,所以由它补齐身份。我自己的 agent 连资料一起补:已归档的不在联系人读取里,
  * 名单又只带身份,没有资料就不知道它住在哪台机器(头像上的手机标记)。身份读失败以错误结束(调用方已记日志)。
  */
-export function completeWindowIdentities(repository: AccountImRepository, chatId: string, messages: readonly MessageItem[]): Promise<void> {
-  const snapshot = repository.snapshot()
+export async function completeWindowIdentities(repository: AccountImRepository, chatId: string, messages: readonly MessageItem[], read: Set<string> | null): Promise<void> {
+  const snapshot = repository.snapshot(), named = messageReferencedUserIds(messages)
+  const seated = new Set([repository.accountId, ...snapshot.membership.map((row) => row.identityId), ...imSelectors.chats(snapshot).map((chat) => chat.peer_user_id)])
   const identities = imSelectors.identitiesById(snapshot), profiles = imSelectors.profilesById(snapshot)
-  const held = (id: string) => !!identities[id] && (!!profiles[id] || !isOwnedAgent(identities[id], repository.accountId))
-  return ensureIdentities(repository, held, messageReferencedUserIds(messages), { chatId })
+  const departed = new Set(read ? named.filter((id) => !read.has(id) && !seated.has(id) && !identities[id]?.removed_at) : [])
+  const held = (id: string) => !!identities[id] && (!!profiles[id] || !isOwnedAgent(identities[id], repository.accountId)) && !departed.has(id)
+  for (const id of departed) read?.add(id)
+  try {
+    await ensureIdentities(repository, held, named, { chatId })
+  } catch (error) {
+    for (const id of departed) read?.delete(id) // not read after all: the next landing asks again
+    throw error
+  }
 }
 
 /**
