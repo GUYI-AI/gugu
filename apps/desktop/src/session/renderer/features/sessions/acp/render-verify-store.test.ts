@@ -100,7 +100,9 @@ async function play(familyName: string, variant: Variant, path: Letter[]) {
   return { family: familyName, variant, string: path.join(' '), steps };
 }
 
-const STORE_CAP = Number(process.env.RV_STORE_CAP ?? 1000);
+// Every PR runs a small even sample, enough to show the chain still runs; the report of a whole run is asked for with
+// RV_STORE_CAP (1000 takes about four minutes on a hosted runner, most of it in one family).
+const STORE_CAP = Number(process.env.RV_STORE_CAP ?? 50);
 
 /** Findings are kept apart by the record's and the host's shape, as in the state layer. */
 const shapeOf = (v: Variant) => (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
