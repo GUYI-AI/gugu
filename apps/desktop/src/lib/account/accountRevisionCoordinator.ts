@@ -23,9 +23,9 @@ const RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
 
 export type AccountRevisionListener = (operations: readonly AccountRevisionOperation[]) => void | Promise<void>
 /**
- * The revisions between the cursor and the account snapshot were skipped (no longer on the server, @@@page-catch-up): whatever this consumer
- * keeps from them it reads again, all of it, the way it does when it mounts. Retried like a listener; the operations
- * after the snapshot come to the listener once it settles.
+ * The cursor jumped (@@@catch-up-once): whatever this consumer keeps from the log it reads again, all of it, the way it
+ * does when it mounts. Rejects when a read fails: it is retried like a listener. The operations after the jump come to
+ * the listener once it settles.
  */
 export type AccountRevisionResync = () => void | Promise<void>
 
@@ -76,9 +76,11 @@ export type AccountRevisionCoordinator = {
    * (按 revision 正序),而不是每类 event 各叫一次 —— 代价上界按批计,不按 event 数累加。
    */
   subscribe(events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync: AccountRevisionResync): () => void
-  /** News waits for a pending retry. Returning online or to the foreground restarts it. */
+  /** News waits for a pending retry. The channel standing again, or the app coming back, restarts it. */
   wake(head?: string): void
   resume(): void
+  /** The app came back (@@@back): the cursor jumps (@@@catch-up-once), whether or not the channel stands. */
+  back(): void
   whenIdle(): Promise<void>
 }
 
@@ -93,18 +95,10 @@ export function createAccountRevisionCoordinator(
   source: AccountRevisionSource,
   scheduling?: AccountRevisionScheduling,
 ): AccountRevisionCoordinator {
-  // A whole read that replaced a replay (`again`: a stretch of operations was skipped) has every consumer read what it
-  // keeps again before it takes the next operations. The account's first whole read skipped nothing: no consumer missed
-  // an operation it would have taken, and each read its own surfaces when it mounted.
-  const resnapshot = async (signal: AbortSignal, again: boolean) => {
-    await source.resnapshot(signal, again)
-    if (again) for (const registration of registrations) {
-      registration.consumed.clear()
-      registration.resyncPending = true
-    }
+  const runtime: AccountRevisionRuntime = createAccountRevisionRuntime(accountId, repository, source, undefined, scheduling, () => {
+    for (const registration of registrations) registration.resyncPending = true
     scheduleDispatch()
-  }
-  const runtime: AccountRevisionRuntime = createAccountRevisionRuntime(accountId, repository, { ...source, resnapshot }, undefined, scheduling)
+  })
   // 一个 registration = 一个 consumer 认领的 event 集合。
   // 派发按 registration 而不是按 event 分组 —— 认领了 k 类 event 的 consumer 得到**一次**调用。
   // R3 — 每个 registration 各自记账:它已经成功消费了哪些 revision、连续失败几次、退避到什么时候。
@@ -200,7 +194,8 @@ export function createAccountRevisionCoordinator(
         for (const registration of registrations) {
           if (registration.resyncPending) {
             if (registration.retryAt !== null && now < registration.retryAt) continue
-            // Its operations wait for the next round: they are newer than what it reads now.
+            // Its operations wait for the next round: they are newer than what it reads now. A jump while it reads asks again.
+            registration.resyncPending = false
             calls.push({ registration, revisions: [], resync: true, settlement: Promise.resolve().then(() => registration.resync()) })
             continue
           }
@@ -222,12 +217,13 @@ export function createAccountRevisionCoordinator(
         outcomes.forEach((outcome, index) => {
           const { registration, revisions, resync } = calls[index]!
           if (outcome.status === 'fulfilled') {
-            if (resync) { registration.resyncPending = false; dispatchRequested = true }
+            if (resync) dispatchRequested = true
             for (const revision of revisions) registration.consumed.add(revision)
             registration.failures = 0
             registration.retryAt = null
             return
           }
+          if (resync) registration.resyncPending = true
           const delay = RETRY_DELAYS_MS[Math.min(registration.failures, RETRY_DELAYS_MS.length - 1)]!
           registration.failures += 1
           registration.retryAt = Date.now() + delay
@@ -263,6 +259,8 @@ export function createAccountRevisionCoordinator(
     })
   }
 
+  const startOver = () => { for (const registration of registrations) { registration.failures = 0; registration.retryAt = null } }
+
   return {
     start() {
       if (active) throw new Error(`account revision coordinator already started for ${accountId}`)
@@ -288,7 +286,7 @@ export function createAccountRevisionCoordinator(
       for (const event of claimed) {
         if (!(ACCOUNT_REVISION_EVENTS as readonly string[]).includes(event)) throw new Error(`unknown account revision event: ${event}`)
       }
-      // A consumer that subscribes after a snapshot reads on mount: it has nothing skipped to read again.
+      // A consumer that subscribes after a jump reads on mount: it has nothing skipped to read again.
       const registration: Registration = { events: new Set(claimed), listener, resync, resyncPending: false, consumed: new Set(), failures: 0, retryAt: null }
       registrations.add(registration)
       scheduleDispatch()
@@ -300,8 +298,13 @@ export function createAccountRevisionCoordinator(
     // Coming back restarts every backoff from the first step, the drain's and each consumer's: a consumer that failed
     // while offline would otherwise sit out its 1–30 s delay after the network is back.
     resume() {
-      for (const registration of registrations) { registration.failures = 0; registration.retryAt = null }
+      startOver()
       runtime.resume()
+      scheduleDispatch()
+    },
+    back() {
+      startOver()
+      runtime.back()
       scheduleDispatch()
     },
     async whenIdle() {

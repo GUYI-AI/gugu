@@ -24,9 +24,9 @@ export type RevisionRegistration = {
  * coming back advances that start again (a transient snapshot failure is one failed step, not a dead account). Afterwards
  * the account's events channel standing again restarts the drain's and each consumer's backoff (only a return clears a
  * read clock, SPEC §2.3); an ordinary hint respects it. Focus and visibility are not connectivity events.
- * The app coming back (@@@back: the person returned, the system resumed, the OS came online — not focus) resumes the
- * drain at once too: it reads from its cursor over HTTP, so it need not wait for the socket, and the drain when the
- * channel stands again still covers what came in between.
+ * The app coming back (@@@back: the person returned, the system resumed, the OS came online — not focus) moves the
+ * cursor at once (@@@catch-up-once) over HTTP, so it need not wait for the socket; the page read when the channel stands
+ * again covers what came in between.
  */
 export function useAccountStartBeat(userId: string | null | undefined, ports: {
   getImRepository: () => Promise<AccountImRepository>
@@ -61,7 +61,7 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
         })
     }
     open()
-    const beat = (kind: 'wake' | 'resume' = 'wake') => {
+    const beat = (kind: 'wake' | 'resume' | 'back' = 'wake') => {
       open()
       const coordinator = coordinatorRef.current
       if (coordinator) coordinator[kind]()
@@ -70,7 +70,7 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
     const stopLink = onLink((link) => { if (link === 'up' && !coordinatorRef.current) beat() })
     const eventsTopic = `gugu:user:${userId}:events`
     const stopStood = onChannel((topic, state) => { if (topic === eventsTopic && state === 'stood') beat('resume') })
-    const stopBack = onBack(() => beat('resume'))
+    const stopBack = onBack(() => beat('back'))
     const wake = () => beat()
     window.addEventListener('gugu:ios-push-reconcile', wake)
     const onPublication = (data: unknown) => {

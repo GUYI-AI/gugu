@@ -22,7 +22,7 @@ const { openImRepositoryMock, revisionListeners, revisionCoordinatorMock, coordi
   openImRepositoryMock: vi.fn(),
   revisionListeners: new Map<string, Set<(operations: readonly unknown[]) => void | Promise<void>>>(),
   revisionCoordinatorMock: {
-    start: vi.fn(), stop: vi.fn(), wake: vi.fn(), resume: vi.fn(), whenIdle: vi.fn().mockResolvedValue(undefined),
+    start: vi.fn(), stop: vi.fn(), wake: vi.fn(), resume: vi.fn(), back: vi.fn(), whenIdle: vi.fn().mockResolvedValue(undefined),
     subscribe: vi.fn((events: string | readonly string[], listener: (operations: readonly unknown[]) => void | Promise<void>) => {
       const claimed = typeof events === 'string' ? [events] : [...events]
       for (const event of claimed) {
@@ -100,6 +100,7 @@ vi.mock('../../../../apps/desktop/src/lib/connection/connectionOwner', () => ({
   onLink: (listener: (link: 'up' | 'down') => void) => { owner.link.add(listener); return () => owner.link.delete(listener) },
   onChannel: (listener: (topic: string, state: string) => void) => { owner.channel.add(listener); return () => owner.channel.delete(listener) },
   noteChannel: () => undefined,
+  channelState: () => undefined,
   onBack: (listener: () => void) => { owner.back.add(listener); return () => owner.back.delete(listener) },
   onWave: () => () => undefined,
 }))
@@ -341,9 +342,10 @@ describe('打开会话的第一帧', () => {
       // Coming back reads what does not need the socket at once: the open conversation's events and the account drain.
       await act(async () => { owner.back.forEach((listener) => listener()) })
       expect(conversationEventsSince).toHaveBeenCalledTimes(1)
-      expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
+      expect(revisionCoordinatorMock.back).toHaveBeenCalledTimes(1)
+      expect(revisionCoordinatorMock.resume).not.toHaveBeenCalled()
       await act(async () => { owner.channel.forEach((listener) => listener('gugu:user:user1:events', 'stood')) })
-      expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(2)
+      expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
       await settled()
       // The conversation catches up from its event number and keeps the current message window.
       expect(chatService.getMessages).not.toHaveBeenCalled()
@@ -353,7 +355,7 @@ describe('打开会话的第一帧', () => {
     owner.back.forEach((listener) => listener())
     owner.channel.forEach((listener) => listener('gugu:user:user1:events', 'stood'))
     expect(revisionCoordinatorMock.wake).toHaveBeenCalledTimes(1)
-    expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(2)
+    expect([revisionCoordinatorMock.back.mock.calls.length, revisionCoordinatorMock.resume.mock.calls.length]).toEqual([1, 1])
     expect(conversationEventsSince).toHaveBeenCalledTimes(1)
   })
 

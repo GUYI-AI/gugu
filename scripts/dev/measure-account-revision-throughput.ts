@@ -67,8 +67,8 @@ async function main(): Promise<void> {
       return { operations, hasMore: first + count <= OPERATION_COUNT }
     },
     subscribeWake: () => () => undefined,
-    // This measures the replay, never the whole read.
-    resnapshot: async () => { throw new Error('the throughput replay must not reach the whole read') },
+    // The start's cursor: the page of OPERATION_COUNT operations follows it.
+    readWhole: async () => '0',
   }
   const coordinator = createAccountRevisionCoordinator('throughput-account', repository, source)
 

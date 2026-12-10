@@ -37,7 +37,7 @@ async function rig(initial: AccountRevisionOperation[] = []) {
   const coordinator: AccountRevisionCoordinator = createAccountRevisionCoordinator('viewer', repository, {
     syncSince: async cursor => ({ operations: operations.filter(op => BigInt(op.revision) > BigInt(cursor)), hasMore: false }),
     subscribeWake: (_account, onWake) => { wake = onWake; return () => undefined },
-    resnapshot: async () => { throw new Error('unexpected account snapshot') },
+    readWhole: async () => '0',
   })
   stops.push(() => { coordinator.stop(); repository.close() })
   coordinator.start()

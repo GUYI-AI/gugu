@@ -10,6 +10,7 @@ import {
   subscribeAgentPresenceRosters,
 } from '../../../../apps/desktop/src/lib/agentPresenceStore'
 import { announceRosterChanges } from '../../../../apps/desktop/src/lib/rosterChanges'
+import { forgetChannel, noteChannel, noteReturn } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
@@ -261,6 +262,36 @@ it('back: exactly one batched read of the 10 on screen; scrolling to 10 others i
     vi.useRealTimers()
   }
   expect(bus.unsubscribe).toHaveBeenCalledOnce()
+})
+
+// Presence is not in the account log: no revision says an agent went online while I was away, and on a network that blocks
+// the channel the topic never stands again to say it either.
+it('the app comes back while the topic does not stand: the agents on screen are read and show what they are now; while it stands nothing is read', async () => {
+  vi.useFakeTimers()
+  rpc.mockImplementation(echo('2026-11-27T01:00:00Z', 'Before'))
+  const stop = subscribeAgentPresenceChanges('fixture-owner')
+  const off = subscribeAgentPresence('shown', vi.fn())
+  subscribeAgentPresence('left', vi.fn())()
+  try {
+    await vi.waitFor(() => expect(bus.topic).not.toBeNull())
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    rpc.mockClear()
+    rpc.mockImplementation(echo('2026-11-27T02:00:00Z', 'Changed while away'))
+    noteReturn()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('get_agent_presence_batch', { p_agent_user_ids: ['shown'] })
+    expect(getAgentPresenceSnapshot('shown')?.payload?.modelName).toBe('Changed while away')
+
+    noteChannel('gugu:user:fixture-owner:events', 'stood')
+    noteReturn()
+    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
+    expect(rpc, 'a standing topic has said every change').toHaveBeenCalledOnce()
+  } finally {
+    noteChannel('gugu:user:fixture-owner:events', 'fell')
+    forgetChannel('gugu:user:fixture-owner:events')
+    off(); stop()
+    vi.useRealTimers()
+  }
 })
 
 it('back with 450 on screen: three requests of 200, 200 and 50, all sent in the same task', async () => {

@@ -260,11 +260,11 @@ describe('warm start adopts the stored list', () => {
   it('a whole read again is one my_list read and says the revision it is as of; without again it takes the one made', async () => {
     const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined, profiles: () => ({}), durable: () => null })
     await projection.hydrate('9', signal())
-    expect((await projection.readWhole('9', signal(), false)).revision).toBe('0')
+    expect(await projection.readWhole('9', signal(), false)).toBe('0')
     expect(wholeReads()).toBe(1)
-    const again = await projection.readWhole('9', signal(), true)
+    expect(await projection.readWhole('9', signal(), true)).toBe('0')
     expect(wholeReads()).toBe(2)
-    expect(again.rows).toHaveLength(3)
+    expect(projection.current()).toHaveLength(3)
   })
 
   it('without a whole stored list it reads the whole list and every group roster once: no key set, no member rows, no aliases', async () => {
@@ -418,7 +418,7 @@ describe('projection lifecycle and scheduler', () => {
     const coordinator = createAccountRevisionCoordinator(VIEWER, repository, {
       syncSince: async cursor => ({ operations: cursor === '5' ? [workspaceChange, laterChange] : [], hasMore: false }),
       subscribeWake: () => () => undefined,
-      resnapshot: async () => { throw new Error('unexpected account snapshot') },
+      readWhole: async () => '5',
     })
     const workspace = vi.fn(), members = vi.fn()
     coordinator.subscribe('workspace_changed', workspace, () => undefined)

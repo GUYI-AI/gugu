@@ -32,7 +32,7 @@ afterEach(() => resetConnectionOwner())
 it('the events channel standing again reads the account log once; a hint on it still reads', async () => {
   const repository = await openImRepository('me', { adapter: createMemoryLocalSyncDb() })
   await repository.transaction((transaction) => { transaction.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '5' }) })
-  const coordinator = createAccountRevisionCoordinator('me', repository, { ...createSupabaseAccountRevisionSource(), resnapshot: async () => {} })
+  const coordinator = createAccountRevisionCoordinator('me', repository, { ...createSupabaseAccountRevisionSource(), readWhole: async () => '5' })
   const ref = { current: coordinator as AccountRevisionCoordinator | null }
   const ports = { getImRepository: async () => repository, getRevisionCoordinator: async () => coordinator, coordinatorRef: ref, registrationsRef: { current: new Set() },
     paintLocal: () => {}, loadChats: async () => {}, clearChats: () => {}, setChatsLoad: () => {}, repositoryRef: { current: repository } } as never

@@ -79,7 +79,8 @@ it('archived while this device was away: the whole list read on coming back take
   const d = await device()
   await d.publish(await d.projection.hydrate('5', signal()))
   server.archived = true
-  await d.publish((await d.projection.readWhole('9', signal(), true)).rows)
+  await d.projection.readWhole('9', signal(), true)
+  await d.publish(d.projection.current())
   expect(d.shown()).toEqual(both(['d-live']))
 })
 it('a row this device adds itself, the agent unknown to it: the read before the row brings the archive time', async () => {
@@ -95,7 +96,8 @@ it('known behaviour: a row this device adds itself, the agent known without its 
   const d = await device()
   await d.publish(await d.projection.hydrate('5', signal()))
   server.archived = true
-  await d.publish((await d.projection.readWhole('9', signal(), true)).rows)
+  await d.projection.readWhole('9', signal(), true)
+  await d.publish(d.projection.current())
   await d.repository.transaction(tx => { tx.putIdentity(identityFromRow(person(AGENT))) })
   // The row is handed to the lists' filter as it is; the click that adds it is not run here.
   expect(d.shown([optimistic])).toEqual(both(['d-agent', 'd-live']))

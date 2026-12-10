@@ -218,7 +218,7 @@ describe('an Agent card waiting for the group owner (gugu-dev#181)', () => {
   const cardText = () => harness.container.querySelector('[data-testid="composer-card"]')!.textContent
   const requestChanged = (status: string) => act(async () => {
     joins.status.set('agent-1', status)
-    for (const listener of changed) await listener([])
+    await Promise.all(changed.map(listener => listener([]))) // all at once, as the coordinator hands a batch out
   })
   beforeEach(() => { changed = []; joins.status = new Map([['agent-1', 'pending']]); joins.reads = 0 })
 

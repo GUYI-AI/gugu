@@ -17,6 +17,7 @@ import { useAgentDisplayStatuses } from '../../hooks/useAgentDisplayStatus'
 import { useShownAgentName } from '../../hooks/useShownAgentName'
 import { useAvatarIdentity } from '../../lib/avatarIdentity'
 import { myAgentJoinRequests } from '../../lib/agentJoinRequests'
+import { refreshStrictly } from '../../lib/contactsReplicas'
 import { useReplica } from '../../lib/replica'
 import { thisDeviceId } from '../../store/thisDevice'
 import { useDevicesStore } from '../../store/devicesContext'
@@ -296,7 +297,7 @@ function useMyAgentJoin(chatId: string | null, agentUserId: string | null): 'pen
   const reading = useReplica(myAgentJoinRequests, chatId && agentUserId ? [chatId] : null)
   useEffect(() => {
     if (!chatId || !agentUserId) return
-    const refresh = () => { void myAgentJoinRequests.refresh(chatId) }
+    const refresh = () => refreshStrictly(myAgentJoinRequests, chatId)
     return subscribeAccountRevision('friend_requests_changed', refresh, refresh)
   }, [chatId, agentUserId, subscribeAccountRevision])
   if (!chatId || !agentUserId) return null

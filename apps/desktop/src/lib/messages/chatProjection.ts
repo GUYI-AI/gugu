@@ -134,11 +134,11 @@ export type ChatProjection = {
    */
   applyChannel: (events: readonly LineEvent[], cursor: string, signal: AbortSignal) => Promise<ChatItem[] | null>
   /**
-   * @@@whole-list — the whole list read again, in this owner's scheduler (no cursor yet, or the journal is far behind or
-   * has a gap): its rows replace the list's, and `revision` is the account revision the answer is as of (the cursor moves
-   * there). `again: false` takes the whole read this owner already made (a cold start's hydrate) instead of a second one.
+   * @@@whole-answer — the account revision a whole list read (@@@whole-list) is as of: the account log's cursor moves
+   * there. `again: true` is the read of this return, whoever asks for it first; `again: false` takes one already made or
+   * on its way. Answers once a read succeeds (a failed one is the snapshot clock's to repeat); rejects only on abort.
    */
-  readWhole: (cursor: string, signal: AbortSignal, again: boolean) => Promise<{ rows: ChatItem[]; revision: string }>
+  readWhole: (cursor: string, signal: AbortSignal, again: boolean) => Promise<string>
   /** 接到 revision 派发上:认领哪些 event、payload 怎么变成键、批怎么合成,全在本域(I7)。 */
   attach: (attachment: ChatProjectionAttachment) => () => void
   /** The rows a restored layout names and the list holds none for, read by id through `applyChannel` (@@@restored-layout). */
@@ -393,10 +393,23 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   // @@@back-read — the whole list is wanted again (the app came back, a wave of joins was answered) and not read yet.
   // Kept until a whole read succeeds, so the snapshot clock's retry reads it again (no second clock).
   let wholeWanted = false
-  /** Set while attached: a start with a stored list reads the whole list at once, as coming back does (@@@back-read). */
-  let readOnStart: (() => void) | null = null
-  // The account revision the last whole read was as of (null: none yet).
+  /** Set while attached: the whole read of a return (@@@back-read). A start with a stored list reads it at once too. */
+  let readBack: ((trigger: string) => PromiseWithResolvers<string>) | null = null
+  // The account revision the last whole read was as of (null: none yet), and who waits for one (@@@whole-answer): the read
+  // on its way, and the next one to be sent.
   let wholeRevision: string | null = null
+  let wholeSent: PromiseWithResolvers<string> | null = null
+  let wholeAsked: PromiseWithResolvers<string> | null = null
+  // The read of the return now being answered: whoever asks again before it answers (the list, the account log, a second
+  // return) joins it.
+  let returnRead: PromiseWithResolvers<string> | null = null
+  const askReturn = (read: () => void): PromiseWithResolvers<string> => {
+    if (returnRead) return returnRead
+    const answer = returnRead = wholeAsked ??= Promise.withResolvers<string>()
+    void answer.promise.then(() => { returnRead = null })
+    read()
+    return answer
+  }
   // @@@list-read-clock — the list's reads have the one retry clock (SPEC §2.3): a key whose read failed waits on its clock
   // (1/2/5/10/30 s; nothing while the link is down) and is left out of every wave until the clock runs it, so a push that
   // names it does not read it again; one bad key holds back no other key. The whole-list read has a clock of its own. Clocks clear only when a channel feeding the list stands again (`user:<me>`, a group head).
@@ -407,7 +420,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   /**
    * @@@durable-snapshot — the stored list IS a snapshot at the committed cursor: every operation up to it was either
    * published into those rows before the inbox acknowledged it, or still waits in the inbox and is replayed into
-   * `advance`. So the warm start adopts it and only drains `sync_since`; the whole-list read is for a list that was
+   * `advance`. So the warm start draws it at once, and the whole list is read behind it; a start waits for that read only when the list was
    * never stored. Its rows are published rows, not cells: a conversation the journal touches is read whole before it is
    * re-assembled (`incompleteTouched`). Stored people enter as cells stamped STORED_VALUE_STAMP — a known value whose
    * freshness is unknown, so any operation naming one still reads it.
@@ -424,7 +437,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     snapshotAt = cursor
     whole = true
     log.info({ head: cursor, chats: rows.length }, 'chat projection adopted the stored list')
-    readOnStart?.()
+    readBack?.('start')
   }
 
   /** Conversations a settled key re-assembles whose line was never read: read the line, the whole row (an operation
@@ -454,7 +467,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     // An asked conversation the answer does not list: my seat in it is gone (SPEC §2.1); why is the list event's to say.
     for (const id of ids ?? []) if (!byChat.has(id)) alongside('membership', membershipId(id, viewerId), null)
     carryPeople(answer.people, alongside)
-    // The answer's account revision is what the cursor moves to after a whole read (readWhole), not a seat's order (@@@list-v).
+    // The answer's account revision is what the cursor moves to after a whole read (@@@whole-answer), not a seat's order (@@@list-v).
     return { lines: ids ? indexExact(ids, byChat) : byChat, revision: answer.personal_state_observed_revision }
   }
   /** One my_list row (read, or carried by my channel): its line, and beside it its conversation, my seat and the aliases. */
@@ -701,12 +714,21 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // One raised while it is in flight (a wave answered after the read on coming back went out) asks for its own read.
       const wanted = wholeWanted
       wholeWanted = false
+      const answer = wholeSent = wholeAsked ?? Promise.withResolvers<string>()
+      wholeAsked = null
       try {
         await readWholeList(batch.head, batchSignal)
+        answer.resolve(wholeRevision!)
       } catch (error) {
         wholeWanted ||= wanted
+        // Who waited for this one waits for the next.
+        const next = wholeAsked as PromiseWithResolvers<string> | null
+        if (next) void next.promise.then(answer.resolve)
+        else wholeAsked = answer
         if (!batchSignal.aborted) snapshotClock.failed('snapshot')
         throw error
+      } finally {
+        wholeSent = null
       }
       snapshotClock.clear('snapshot')
       listRequests = 2
@@ -776,17 +798,24 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       return next ?? rows
     },
 
-    async readWhole(cursor, signal, again) {
+    readWhole(cursor, signal, again) {
       assertRevision(cursor, 'projection cursor')
-      if (again || wholeRevision === null) {
-        snapshotAt = null
-        wholeRevision = null
-        let next = await schedule({ head: cursor, from: cursor, trigger: ['whole'] }, true, signal)
-        while (next === null && inflight) next = await inflight
-      }
-      if (wholeRevision === null) throw new Error('chat projection whole list read did not settle')
-      assertRevision(wholeRevision, 'whole list revision')
-      return { rows, revision: wholeRevision }
+      if (!again && wholeRevision !== null) return Promise.resolve(wholeRevision)
+      const { promise } = (!again && wholeSent) || (readBack ? readBack('log') : askReturn(() => {
+        wholeWanted = true
+        void schedule({ head: cursor, from: cursor, trigger: ['log'] }, snapshotAt === null, signal).catch(() => undefined)
+      }))
+      return new Promise((resolve, reject) => {
+        const abort = () => reject(signal.reason)
+        if (signal.aborted) return abort()
+        signal.addEventListener('abort', abort, { once: true })
+        // Its rows are in place when the batch that read it has settled.
+        void promise.then(async (revision) => {
+          await inflight?.catch(() => undefined)
+          signal.removeEventListener('abort', abort)
+          resolve(revision)
+        })
+      })
     },
 
     async advance(operations, cursor, signal) {
@@ -1098,23 +1127,22 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // Each row of an answer is
       // taken as of its numbers (@@@list-order, @@@list-v), so no read takes a row back. A back while the read
       // of an earlier back has not answered is the same return: it joins that read.
-      let backRead: Promise<void> | null = null
       const readWholeNow = (trigger: string): Promise<void> => {
         wholeWanted = true
         snapshotClock.clear('snapshot')
-        return schedule({ head: cursor(), from: cursor(), trigger: [trigger] }, false, signal()).then(published)
+        return schedule({ head: cursor(), from: cursor(), trigger: [trigger] }, snapshotAt === null, signal()).then(published)
           .then(() => announceTopicLines([])).catch((error: unknown) => {
             if (signal().aborted) return
             log.error({ trigger, error: String(error) }, 'whole list read failed')
           })
       }
-      const readBack = (trigger: string) => { backRead ??= readWholeNow(trigger).finally(() => { backRead = null }) }
-      const stopBack = onBack(() => { listClock.back(); readBack('back') })
+      const readOfReturn = (trigger: string) => askReturn(() => { void readWholeNow(trigger) })
+      readBack = readOfReturn
+      const stopBack = onBack(() => { listClock.back(); snapshotClock.back(); readOfReturn('back') })
       const listTopic = (topic: string) => topic === userChannel(viewerId) || (topic.startsWith('chat:') && topic.endsWith(':head'))
       const stopWave = onWave((topics) => { if (topics.some(listTopic)) void readWholeNow('wave') })
       // A start: with no stored list the snapshot read is the whole read; with one, it is read at once, as on coming back.
-      readOnStart = () => readBack('start')
-      if (snapshotAt !== null) readOnStart()
+      if (snapshotAt !== null) readOfReturn('start')
       // @@@list-read-clock: a failed read is read again by its clock, through the same entry a channel event takes.
       retrigger = () => {
         owner.applyChannel([], cursor(), signal()).then(published).catch((error: unknown) => {
@@ -1151,12 +1179,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const copies = attachMyCopies(viewerId, topics, writes => ingestMessages(viewerId, { writes }))
       const stop = subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
         await published(await owner.advance(toProjectionOperations(operations), cursor(), signal()))
-      }, async () => {
-        // The revisions were skipped and the account snapshot rewrote the stored list: start over from it, as a cold start does.
-        owner.reset()
-        await published(await owner.hydrate(cursor(), signal()))
-      })
-      return () => { followRows = null; retrigger = () => {}; readOnStart = null; stopBack(); stopWave(); stopClocks(); stopRooms(); unbindRosters(); stop(); channels.stop(); copies() }
+      }, () => undefined) // The cursor jumped to a whole read of this list: what was skipped is in its rows, rosters and people.
+      return () => { followRows = null; retrigger = () => {}; readBack = null; stopBack(); stopWave(); stopClocks(); stopRooms(); unbindRosters(); stop(); channels.stop(); copies() }
     },
     reset() {
       listClock.stop()
@@ -1182,6 +1206,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       snapshotAt = null
       whole = false
       wholeRevision = null
+      wholeSent = wholeAsked = returnRead = null
     },
   }
   return owner

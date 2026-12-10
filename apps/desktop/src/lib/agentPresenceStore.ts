@@ -35,6 +35,7 @@ import type { AgentStatusReading, AgentStatusView } from '@gugu/core/shared/agen
 import type { ProviderBlocker, ProviderReviewGate } from './sessionpageAgentProjection'
 import { displayStatus, type LifeStatus } from '@/session/shared/core/sessions/session-life'
 import { createReadClock } from './connection/readClock'
+import { channelState, onBack } from './connection/connectionOwner'
 
 /**
  * 本机宿主按 agent 的流里这个 agent 的那一条(spec agent-status-writer「宿主按 agent 的流」):这台机器就是它的
@@ -148,8 +149,8 @@ export function agentPresenceChanged(agentUserIds: readonly string[]): void {
 }
 
 /**
- * The channel that carries changes stood again (or this account became the viewer): what changed meanwhile was never
- * said, so every cell stops being fresh, and the ones on screen are read at once, in one batch (more than 200 split by
+ * The channel that carries changes stood again, or the app came back while it does not stand (a network may let requests
+ * through and block the channel), or this account became the viewer: what changed meanwhile was never said, so every cell stops being fresh, and the ones on screen are read at once, in one batch (more than 200 split by
  * the server's limit, all sent together). Values stay drawn until their read answers.
  */
 function cameBack(): void {
@@ -176,13 +177,14 @@ let presenceTopic: Promise<typeof import('./realtimeChannel')> | null = null
 
 /**
  * Listen to this account's `agent_presence_changed` events. Every (re)subscription is a return (`cameBack`): what
- * changed while the topic was down was never delivered. The realtime module is loaded here, on subscribing, as the
+ * changed while the topic was down was never delivered; so is the app coming back while the topic does not stand. The realtime module is loaded here, on subscribing, as the
  * network client is on reading (`presenceClient`): importing this table opens neither. Returns an unsubscribe.
  */
 export function subscribeAgentPresenceChanges(userId: string): () => void {
   const log = rendererLogger('agent-presence')
   let stopped = false
   let unlisten: (() => void) | null = null
+  const stopBack = onBack(() => { if (channelState(`gugu:user:${userId}:events`) !== 'stood') cameBack() })
   void (presenceTopic ??= import('./realtimeChannel')).then(({ subscribePrivateUserEventBus, unsubscribePrivateUserEventBus }) => {
     if (stopped) return
     const handle = subscribePrivateUserEventBus(userId, 'agent_presence_changed', (raw) => {
@@ -197,6 +199,7 @@ export function subscribeAgentPresenceChanges(userId: string): () => void {
   }).catch((error: unknown) => log.error({ error }, 'Agent presence topic failed to open'))
   return () => {
     stopped = true
+    stopBack()
     unlisten?.()
   }
 }

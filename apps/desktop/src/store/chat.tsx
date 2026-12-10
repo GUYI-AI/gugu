@@ -53,7 +53,7 @@ import {
   type AccountRevisionResync,
 } from '../lib/accountRevisionCoordinator'
 import { createSupabaseAccountRevisionSource } from '../lib/supabaseAccountRevisionSource'
-import { initializeAccountSync, resnapshotFromWholeList } from '../lib/account/accountWholeList'
+import { initializeAccountSync } from '../lib/account/accountWholeList'
 import { useAccountStartBeat, type RevisionRegistration } from './accountStartBeat'
 import { subscribeAgentPresenceChanges, subscribeAgentPresenceRosters } from '../lib/agentPresenceStore'
 import { sendAttachmentBatch } from '../components/chat/sendAttachmentBatch'
@@ -250,8 +250,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       const coordinator = createAccountRevisionCoordinator(
         userId,
         repository,
-        { ...createSupabaseAccountRevisionSource(), resnapshot: (signal, again) =>
-          resnapshotFromWholeList(repository, whole => chatProjection.readWhole(userId, whole, again), signal) },
+        { ...createSupabaseAccountRevisionSource(), readWhole: (signal, again) => chatProjection.readWhole(userId, signal, again) },
         catchupPriority?.scheduling,
       )
       revisionCoordinatorRef.current = coordinator

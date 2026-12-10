@@ -74,7 +74,7 @@ type Store = Awaited<ReturnType<typeof mount>>['shown']
 // Every way the whole list arrives without the first read's caller.
 it.each<[string, (shown: Store) => Promise<unknown>]>([
   ['the account catching up', async (shown) => {
-    await vi.advanceTimersByTimeAsync(1_000) // the failed read's clock
+    shown.projection.attach(ME, () => () => undefined)
     await shown.projection.readWhole(ME, new AbortController().signal, false)
   }],
   ['the failed read\'s own retry', async (shown) => {

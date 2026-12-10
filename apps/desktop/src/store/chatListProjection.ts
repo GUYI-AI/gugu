@@ -274,16 +274,12 @@ export function useChatProjectionBinding(deps: {
   const hydrate = useCallback((accountId: string) => ownerFor(accountId)
     .hydrate(readProjectionCursor(repositoryRef.current), currentAuthSessionSignal()), [ownerFor, repositoryRef])
 
-  /** The whole list read again (@@@whole-list), published like any batch; the account revision it is as of. */
-  const readWhole = useCallback(async (accountId: string, signal: AbortSignal, again: boolean) => {
+  /** The account revision of a whole list read (@@@whole-answer); the list publishes its rows itself. */
+  const readWhole = useCallback((accountId: string, signal: AbortSignal, again: boolean): Promise<string> => {
     const binding = ownerRef.current
-    if (!binding || binding.accountId !== accountId) throw new Error('Conversation projection is not attached')
-    const whole = await binding.owner.readWhole(readProjectionCursor(repositoryRef.current), signal, again)
-    if (ownerRef.current !== binding) throw new Error('Conversation projection was replaced during the whole list read')
-    await publish(whole.rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current,
-      preserveMissingActive: false, revokedMembership: binding.owner.isMembershipRevoked })
-    return { revision: whole.revision, chatIds: whole.rows.map(row => row.id) }
-  }, [publish, repositoryRef, requestSeqRef])
+    if (!binding || binding.accountId !== accountId) return Promise.reject(new Error('Conversation projection is not attached'))
+    return binding.owner.readWhole(readProjectionCursor(repositoryRef.current), signal, again)
+  }, [repositoryRef])
 
   const hasDeletedConversation = useCallback((accountId: string, chats: readonly ChatItem[]) =>
     chats.some(chat => ownerFor(accountId).isConversationDeleted(chat.id)), [ownerFor])

@@ -10,8 +10,8 @@ import {
 import { parseWakeHead } from '../chatProjection'
 import { dataClient } from '../supabase'
 
-/** The server's side of the revision source; `resnapshot` writes the local account, so its owner adds it. */
-export function createSupabaseAccountRevisionSource(): Omit<AccountRevisionSource, 'resnapshot'> {
+/** The server's side of the revision source; `readWhole` is the list's read, so the list's owner adds it. */
+export function createSupabaseAccountRevisionSource(): Omit<AccountRevisionSource, 'readWhole'> {
   return {
     async syncSince(cursor, limit, signal) {
       const { data, error } = await dataClient

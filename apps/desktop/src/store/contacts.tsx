@@ -110,7 +110,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       if (read === 'relations') return refreshStrictly(contactRelations)
       if (read === 'requests') return refreshStrictly(contactRequests)
       if (read === 'joinRequests') return refreshStrictly(groupJoinRequests, managedGroupKeyRef.current)
-      return retiredAssistant.refresh()
+      return refreshStrictly(retiredAssistant)
     })).then(() => undefined)
     const handleChanges = (operations: readonly AccountRevisionOperation[]) => {
       const reads = new Set<Read>()

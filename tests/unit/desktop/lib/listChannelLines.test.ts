@@ -877,6 +877,73 @@ describe('the whole list read on coming back and after each wave', () => {
     detach()
   })
 
+  // @@@catch-up-once: the account log takes its cursor from the read of the same return, whoever asks first.
+  it.each(['the log asks first', 'the list asks first'])('%s: one return on a standing socket is one whole read and one roster read, whose revision the log gets', async (order) => {
+    bigAccount()
+    const projection = await started()
+    const { joinAll, rowOf, detach } = attachTo(projection)
+    await settle()
+    joinAll()
+    await settle()
+    calls.length = 0
+    serverRow('g-007', { latest_seq: 2, head_seq: 2, preview: preview('g-007', 2, 'while away') })
+    const asked = order === 'the log asks first' ? projection.readWhole('5', signal(), true) : null
+    noteReturn()
+    const revision = asked ?? projection.readWhole('5', signal(), true)
+    noteForeground('resume')
+    expect(await revision).toBe('0')
+    expect(rowOf('g-007').last_message_preview, 'its rows are in place when it answers').toBe('while away')
+    await settle()
+    expect(wholeReads()).toBe(1)
+    expect(calls.filter(call => call.key === 'rpc:list_rosters')).toHaveLength(1)
+    detach()
+  })
+
+  it('a connection really lost: at most two whole reads and two roster reads, one on coming back and one after the joins', async () => {
+    bigAccount()
+    const projection = await started()
+    const { joinAll, detach } = attachTo(projection)
+    await settle()
+    joinAll()
+    await settle()
+    calls.length = 0
+    noteSocket('close')
+    noteRequest('failed') // the link is down
+    noteRequest('answered') // back, over a request; the socket follows
+    await Promise.all([projection.readWhole('5', signal(), true), settle()])
+    expect(wholeReads()).toBe(1)
+    joinAll()
+    await settle()
+    expect(wholeReads()).toBe(2)
+    expect(calls.filter(call => call.key === 'rpc:list_rosters')).toHaveLength(2)
+    detach()
+  })
+
+  it('the log waits through a failed whole read and gets the one the list\'s clock makes: no read of its own', async () => {
+    bigAccount()
+    const projection = await started()
+    const { detach } = attachTo(projection)
+    await settle()
+    calls.length = 0
+    failing.add('*')
+    noteReturn()
+    const answered = vi.fn()
+    const revision = projection.readWhole('5', signal(), true).then(answered)
+    await settle()
+    expect([wholeReads(), answered.mock.calls.length]).toEqual([1, 0])
+    failing.clear()
+    await new Promise(resolve => setTimeout(resolve, 1_100)) // the clock's first step
+    await revision
+    expect(answered).toHaveBeenCalledExactlyOnceWith('0')
+    expect(wholeReads()).toBe(2)
+    const stopped = new AbortController()
+    failing.add('*')
+    const abandoned = projection.readWhole('5', stopped.signal, true)
+    stopped.abort(new Error('signed out'))
+    await expect(abandoned).rejects.toThrow('signed out')
+    detach()
+  })
+
   // A whole read wanted while one is in flight is its own read: the one in flight was sent before what it is for.
   it('a message sent after the read on the socket standing went out and before the joins stood is in its row after the wave', async () => {
     bigAccount()

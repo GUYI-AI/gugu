@@ -45,7 +45,7 @@ async function start() {
   const repository = await openImRepository(ME, { adapter: createMemoryLocalSyncDb(), initialize: async () => {} })
   const projection = createChatProjection(ME, { rows: () => imSelectors.chats(repository.snapshot()), identity: (id) => imSelectors.identitiesById(repository.snapshot())[id], profiles: () => imSelectors.profilesById(repository.snapshot()), durable: () => null })
   const publish = (rows: never) => replaceChatRowsAndIdentities(repository, rows, projection.identities(), undefined, projection.rosters)
-  const comeBack = async (revision: string) => publish((await projection.readWhole(revision, signal(), true)).rows as never)
+  const comeBack = async (revision: string) => { await projection.readWhole(revision, signal(), true); await publish(projection.current() as never) }
   await publish(await projection.hydrate('5', signal()) as never)
   await comeBack('6') // the rosters
   server.reads = []
