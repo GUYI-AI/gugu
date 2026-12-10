@@ -1,5 +1,5 @@
 import { HOST_CALLS, HOST_EVENTS } from '../../../../apps/desktop/src/session/shared/extensions/host-calls'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createGugu } from '../../../../apps/desktop/src/session/app-runtime/create-gugu'
@@ -7,7 +7,7 @@ import { APP_GUIDE_TOPICS } from '../../../../apps/desktop/src/session/shared/ex
 import { BRIDGE_VERBS } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
 import { EXTENSION_CAPABILITIES } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
 import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
-import { GUIDE_TOPIC_BYTE_BUDGET, GUIDE_TOPICS } from '../../../../apps/desktop/electron/mcp/gugu-guide-tool'
+import { APP_REFERENCE_TOPICS, GUIDE_TOPIC_BYTE_BUDGET, GUIDE_TOPICS } from '../../../../apps/desktop/electron/mcp/gugu-guide-tool'
 
 // 扩展指南是手写的散文,所以它会过期(#6177 删掉旧判据后就过期过)。这里对着三处源码判覆盖:
 // window.gugu 的真实动词(preload 暴露的那个对象)、桥上每个动词要的能力、app_* 工具定义。
@@ -22,12 +22,9 @@ interface Truth {
 
 type Guide = { topic: string; text: string }
 
-// The host-integration reference moved out of guide_read into docs/guides/apps (MCP surface review 11-16): the guides
-// served to agents and these docs together cover every verb.
+// The guides and the interface reference (docs/guides/apps), as guide_read serves them: together they cover every verb.
 const DOCS_DIR = join(__dirname, '../../../../docs/guides/apps')
-const REFERENCE_DOCS: Guide[] = readdirSync(DOCS_DIR).filter((name) => name.endsWith('.md')).sort()
-  .map((name) => ({ topic: name.replace(/\.md$/, ''), text: readFileSync(join(DOCS_DIR, name), 'utf8') }))
-const ALL_DOCS: Guide[] = [...APP_GUIDE_TOPICS, ...REFERENCE_DOCS]
+const ALL_DOCS: Guide[] = [...APP_GUIDE_TOPICS, ...APP_REFERENCE_TOPICS]
 
 /** 指南与源码对不上的地方;空 = 对得上。几篇合起来判:动词写在哪一篇都行,但要写在那一篇里对的「Needs」下。 */
 function guideProblems(guides: readonly Guide[], truth: Truth): string[] {
@@ -95,7 +92,6 @@ describe('扩展指南与源码对得上 (#6614)', () => {
     // 阳控:读出来的真值不能是空的,否则下面每一条都空转成绿。
     expect(truth.verbs).toEqual(expect.arrayContaining(['getContext', 'readAgentHistory', 'callProgram', 'dispatch']))
     expect(truth.tools).toEqual(['app_manage', 'app_create', 'app_pack', 'app_install', 'app_check'])
-    expect(REFERENCE_DOCS.length).toBeGreaterThan(10)
     expect(guideProblems(ALL_DOCS, truth)).toEqual([])
   })
 
@@ -118,11 +114,14 @@ describe('扩展指南与源码对得上 (#6614)', () => {
   it('每篇都不超过上限,且 guide_read 的目录列出了每一篇', () => {
     const sizes = APP_GUIDE_TOPICS.map(({ topic, text }) => ({ topic, bytes: Buffer.byteLength(text, 'utf8') }))
     process.stdout.write(`[guide-topic-bytes] ${JSON.stringify(sizes)}\n`)
-    expect(oversized(APP_GUIDE_TOPICS)).toEqual([])
-    expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(expect.arrayContaining(APP_GUIDE_TOPICS.map(({ topic }) => topic)))
-    // The six App guides and the expert manager's, nothing else (MCP surface review 11-16): visuals and widgets went into
-    // the prompt and widget_send.
-    expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(['apps', 'apps-files', 'apps-page', 'apps-ui', 'apps-programs', 'apps-fork', 'expert-manager'])
+    // The six App guides, every page of the interface reference and the expert manager's.
+    const reference = readdirSync(DOCS_DIR).sort().map((name) => name.replace(/\.md$/, ''))
+    expect(reference).toContain('apps-agents')
+    expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(['apps', 'apps-files', 'apps-page', 'apps-ui', 'apps-programs', 'apps-fork', ...reference, 'expert-manager'])
+    for (const { topic, about, text } of APP_REFERENCE_TOPICS) expect(text.startsWith(`# ${about}\n`) && about.length > 0, topic).toBe(true)
+    // A page names another by its topic, and that topic is served.
+    const named = ALL_DOCS.flatMap(({ text }) => [...text.matchAll(/`(apps-[a-z-]+)`/g)].map(([, topic]) => topic))
+    expect(named.filter((topic) => !GUIDE_TOPICS.some((entry) => entry.topic === topic))).toEqual([])
     expect(oversized(GUIDE_TOPICS)).toEqual([])
     // 阳控:一篇超上限的必须被点名。
     expect(oversized([{ topic: 'fat', text: 'x'.repeat(GUIDE_TOPIC_BYTE_BUDGET + 1) }]))
@@ -130,16 +129,15 @@ describe('扩展指南与源码对得上 (#6614)', () => {
   })
 
   it('documents public projection members while keeping raw host events private', () => {
-    const topic = REFERENCE_DOCS.find(({ topic }) => topic === 'apps-projection')!
-    expect(topic).toBeDefined()
+    const page = (name: string) => APP_REFERENCE_TOPICS.find(({ topic }) => topic === name)!.text
     for (const member of ['gugu.projection.create(', 'gugu.projection.mount(', 'resource.publish(', 'resource.close(', 'view.close(', 'view.pendingText(']) {
-      expect(topic.text).toContain(member)
+      expect(page('apps-projection')).toContain(member)
     }
     expect(truth.verbs).not.toContain('onProjection')
     expect(truth.verbs).not.toContain('onProjectionSource')
     expect(truth.verbs).not.toContain('onTaskPage')
     expect(truth.verbs).not.toContain('onSurface')
-    for (const member of ['gugu.pages.acquire(', 'gugu.pages.mount(', 'gugu.surfaces.open(', 'gugu.surfaces.post(']) expect(topic.text).toContain(member)
+    for (const member of ['gugu.pages.acquire(', 'gugu.pages.mount(', 'gugu.surfaces.open(', 'gugu.surfaces.post(']) expect(page('apps-task-pages')).toContain(member)
   })
 
   it('判据会红:桥上多一个动词、动词挪错小节、指南提到已退役的工具、整篇漏掉', () => {

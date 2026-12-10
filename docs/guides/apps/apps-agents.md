@@ -2,7 +2,7 @@
 
 These `window.gugu` verbs reach agents by consented scope, independent of page location: plain words reach agents you
 started, `:all` everyone here, `:all-machines` other computers too. readAgentHistory stays local; sessions.index/read
-can name a device. Other APIs: `apps-page`. Monitoring without an open page belongs in the background page, or in your
+can name a device. What an agent said: `apps-agents-history`. Other APIs: `apps-page`. Monitoring without an open page belongs in the background page, or in your
 program (API 75: it has `listAgents` too, by the same words) — a headless server runs a background page only when it has Chrome.
 
 Free — what the app is showing:
@@ -53,29 +53,7 @@ Needs `agents:read` (or `agents:read:all` / `agents:read:all-machines`, which co
   null deviceId means remote listing failed. Missing there is unknown, not deleted. Poll for remote changes.
   With `agents:read:all-machines`, `devices` is the host machine directory, including zero-task machines:
   `[{deviceId,label,online,thisMachine,checkedAt}]`. Other scopes receive `[]`. IDs are raw; call with `device:<id>`.
-  `thisMachine` identifies this native host; always false on phones. The directory includes zero-task hosts.
-
-Needs `agents:history` (or `agents:history:all`):
-
-- `readAgentHistory(agentId, before?)` →
-  `{ messages: [{ messageId, sender, text, turnId, seq, startedAt }], nextCursor }`,
-  oldest turn first (newest last), capped per call. `nextCursor` is `null` once you reach the beginning;
-  otherwise pass it back as `before` for the previous page.
-- **Read from the record the agent's engine keeps** (claude, codex, opencode), as the session page shows it: terminal
-  and closed agents too; other engines' agents only while open. Reading never opens an agent.
-- `error.code`: `not-found` (not visible; worded as no such agent), `unavailable` (there, not readable now),
-  `invalid` (a `before` that is no page's `nextCursor`).
-- **`nextCursor` is the only end-of-conversation judge, not `messages.length`.** Paging is
-  by turn, filtering is by message, so a page can come back empty while `nextCursor` is
-  still set — those turns were all thinking and tool calls, nobody spoke. Keep paging until
-  `nextCursor` is `null`.
-- `text` is what was said; thinking and tool calls are deliberately left out (their shape changes for reasons
-  that are not your tab's).
-- Scope is its own: this capability does NOT ride on `agents:read`. An agent outside your
-  scope is refused with the same sentence as one that does not exist, because whether it
-  exists is itself something you were not granted.
-- This is the person's conversation, including whatever they pasted into it. Read it because
-  your tab needs it, not because you can.
+  `thisMachine` identifies this native host; always false on phones.
 
 Needs `agents:control` (or `agents:control:all` / `agents:control:all-machines`):
 

@@ -14,7 +14,7 @@ type WidgetSendArgs = z.infer<typeof schema>
 
 export function registerGuguWidgetTool(server: McpServer, source: AppSearchSource,
   send: (args: WidgetSendArgs, content: string) => Promise<string>, get: (widgetId: string) => Promise<string>): void {
-  const description = 'Send an App view in a chat message. The installed, enabled App must declare this widget view. height overrides the view\'s default. text is the plain preview (1–200 characters); data is immutable JSON, at most 4096 UTF-8 bytes. pin keeps it in a floating window in the chat; it cannot be changed after sending. Does not wake agents. guide_read widgets explains callbacks.'
+  const description = 'Send an App view in a chat message. The installed, enabled App must declare this widget view. height overrides the view\'s default. text is the plain preview (1–200 characters); data is immutable JSON, at most 4096 UTF-8 bytes. pin keeps it in a floating window in the chat; it cannot be changed after sending. Does not wake agents. guide_read apps-widgets explains callbacks.'
   assertMcpToolDescriptionWithinBudget('widget_send', description)
   server.registerTool('widget_send', { description, inputSchema: schema }, async args => {
     const found = source()

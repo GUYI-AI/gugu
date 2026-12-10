@@ -27,7 +27,7 @@ streaming, voice, attachments, read state) as the main column; your main page is
 - You get no chat, message, person or DOM of it. Opening your page marks nothing read; a `{ binding }` draft lands in that composer.
 API 50: a `{ binding }` draft may carry files of that conversation's folder: `gugu.dispatch(text, { draft: true, to: { binding: "main" },
 attach: [{ file: path }] })`, up to 9, each one `list` gives you (needs `"files"`). Pills in the composer; nothing is sent.
-API 43, when that conversation is the person's private one with an agent of theirs (its schedules): `apps-bindings-agent.md`.
+API 43, when that conversation is the person's private one with an agent of theirs (its schedules): `apps-bindings-agent`.
 The binding is the desktop's: an App listing `"phone"` may not declare these capabilities (its manifest is refused).
 Free (API 44, desktop page): `toast(text)` → one line in gugu's own toast, as its "Changes saved": ≤ 80 characters,
 text only, while your page is on screen and focused (else `denied`), one every 2 s (else `rate-limited`).
