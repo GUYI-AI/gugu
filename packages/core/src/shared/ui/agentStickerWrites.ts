@@ -1,3 +1,4 @@
+import { staticStickerRaster } from './stickerRasterContainer'
 import { imagePixelSize } from '../imagePixelSize'
 import { sourceFrames, stickerWebpFirstFrame } from './stickerAnimation'
 import { assertStickerOwnerRequest, assertStickerPanelRequest, type StickerRequestMessage, type StickerPanelRequest } from './stickerOwnerRequest'
@@ -139,10 +140,9 @@ export async function prepareAgentStickerImage(file: Blob, scale: StickerScaler,
     for (const max of edges) {
       const result = await scale(source, mime, { fit: 'edge', max, type: 'image/webp', quality: 0.8 })
       const dim = imagePixelSize(result.bytes)
-      if (!['image/png', 'image/webp'].includes(result.type) || !dim || dim.width > max || dim.height > max ||
-          (result.type === 'image/png' ? result.bytes[0] !== 0x89 : result.bytes[0] !== 0x52) ||
-          sourceFrames(result.bytes, result.type) !== 1) throw new Error('Invalid sticker raster')
-      if (result.bytes.length <= maxBytes) return { b64: base64(result.bytes), type: result.type }
+      if (!dim || dim.width > max || dim.height > max || sourceFrames(result.bytes, result.type) !== 1) throw new Error('Invalid sticker raster')
+      const raster = await staticStickerRaster(new Blob([new Uint8Array(result.bytes)], { type: result.type }))
+      if (raster.size <= maxBytes) return { b64: base64(new Uint8Array(await raster.arrayBuffer())), type: raster.type }
     }
     throw new Error('Sticker cannot be made small enough')
   }

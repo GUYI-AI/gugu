@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { canonicalTestSticker } from '../../../support/animatedStickerFixture'
 import { manageAgentStickers, saveAgentSticker, stickerMetadata, prepareAgentStickerImage, type AgentStickerHost } from '@gugu/core/shared/ui/agentStickerWrites'
@@ -79,6 +80,28 @@ it('omits unknown descriptions from unfiltered listings but preserves searched d
   const found = await searchAgentStickers(rpc)
   expect(found.candidates[0]).toEqual({ id, name: 'Cat', usage_scenarios: [], revision: 1 })
   expect(found.candidates[0]).not.toHaveProperty('description')
+})
+
+it.each(['parent', 'candidate'])('packs the real Electron %s raster without the ICC chunk or flag', async name => {
+  const sample = (suffix: string) => readFileSync(new URL(`../../../support/fixtures/agent-sticker-electron/${name}.${suffix}`, import.meta.url))
+  const png = sample('png'), encoded = sample('electron.webp')
+  // Both 72px stills fit the picture and thumbnail, so Electron supplied the same bytes for both.
+  expect(encoded.toString('ascii', 30, 34)).toBe('ICCP')
+  expect(encoded[20]! & 0x20).toBe(0x20)
+  const pixels = encoded.subarray(38 + encoded.readUInt32LE(34))
+  expect(pixels.toString('ascii', 0, 4)).toBe('VP8 ')
+  const scale = vi.fn(async () => ({ bytes: encoded, type: 'image/webp' }))
+  const result = await prepareAgentStickerImage(new Blob([png], { type: 'image/png' }), scale)
+  expect(result.animated).toBe(false)
+  expect(scale).toHaveBeenCalledTimes(2)
+  for (const b64 of [result.picture.picture_b64, result.picture.thumbnail_b64]) {
+    const out = Buffer.from(b64, 'base64')
+    expect.soft(out[20]! & 0x20).toBe(0)
+    expect.soft(out.subarray(30).equals(pixels), "encoded VP8 pixels must be unchanged").toBe(true)
+    expect.soft(out.readUInt32LE(4) + 8).toBe(out.length)
+  }
+  expect(result.picture.picture_type).toBe('image/webp')
+  expect(result.picture.thumbnail_type).toBe('image/webp')
 })
 
 it('preserves eligible raw motion and only decodes an extracted first frame for the thumbnail', async () => {
