@@ -317,7 +317,7 @@ export function createOutbox(deps: {
         const blocker = item.dependsOn.map((id) => items.get(id)).find(Boolean)
         if (blocker) {
           if (item.state === 'failed') {
-            // Sent again only after what it follows: back to not due, the dependency's confirmation pumps it.
+            // Sent again only after what it follows: back to not due, the dependency's confirmation makes it due.
             items.set(item.id, { ...item, retryAt: undefined })
             continue
           }
@@ -381,6 +381,8 @@ export function createOutbox(deps: {
       }
       items.delete(item.id)
       clock.answered(item.id)
+      // What could not go because this one had not goes now; a refused one, or one that follows a discarded write, waits for the person.
+      for (const row of items.values()) if (row.state === 'failed' && row.failure?.reason === 'unreachable' && row.dependsOn.includes(item.id)) items.set(row.id, { ...row, retryAt: 0 })
       publish()
       await persist(item.accountId, [], [item.id])
       settle(item.id, { ok: true, value: result })
