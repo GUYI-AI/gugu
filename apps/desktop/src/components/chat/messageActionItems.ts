@@ -2,7 +2,10 @@ import type { TFunction } from 'i18next'
 import { Copy, Download, ExternalLink, FolderOpen, GitFork, Image, Globe, MessageSquare, Pencil, Reply, Share, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
 import { confirmDanger } from '../../lib/confirmDanger'
 
+export type AttachmentMenu = 'file' | 'image' | 'image-only'
+
 export type MessageActionTarget = {
+  attachmentMenu?: AttachmentMenu
   isRetracted: boolean
   content: string | null
   /** Limit the menu to handlers for the captured text selection. */
@@ -99,5 +102,10 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
     void confirmDanger({ title: t('message.actions.deleteTitle'), description: t('message.actions.deleteConfirm'), confirmLabel: t('message.actions.delete') })
       .then(ok => { if (ok) target.onDelete!() })
   }, { ...more, danger: true })
-  return items
+  if (!target.attachmentMenu) return items
+  // The attachment has a smaller menu, but each row (eligibility, label and handler) is the same message action.
+  const keys = target.attachmentMenu === 'file' ? ['reply', 'forward', 'download']
+    : ['reply', 'forward', 'copy', 'download', 'saveSticker']
+  if (target.attachmentMenu === 'image-only') keys.push(target.starred ? 'unstar' : 'star', 'openTopic', 'select', 'delete')
+  return keys.flatMap(key => items.find(item => item.key === key) ?? [])
 }
