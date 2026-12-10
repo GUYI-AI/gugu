@@ -498,6 +498,28 @@ describe('会话历史(按目录分节)核心合同', () => {
     expect(rowKeys()).toEqual(ROWS.map((row) => row.key));
   });
 
+  it.each(['zh-CN', 'en-US'] as const)('history source labels fit on one line inside the fixed 240px menu (%s)', async locale => {
+    setLocalePreference(locale);
+    render();
+    await screen.getByTestId('session-history-filter').click();
+    const source = screen.getByTestId('session-history-filter-source-claude-code');
+    await expect.element(source).toBeVisible();
+    if (locale === 'en-US') await expect.element(source).toHaveTextContent('Claude Code · Not imported');
+    const popup = source.element().closest<HTMLElement>('[role="menu"]')!;
+    await vi.waitFor(() => expect(popup.hasAttribute('data-starting-style')).toBe(false));
+    await Promise.all(popup.getAnimations().map(animation => animation.finished));
+    expect(popup.getBoundingClientRect().width).toBe(240);
+    const label = source.element().querySelector<HTMLElement>('.gg-menu-item-label')!;
+    expect(getComputedStyle(label).whiteSpace).toBe('nowrap');
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    expect(source.element().querySelector('[title]')).toBeNull();
+    const capture = import.meta.env.VITE_MENU_WIDTH_CAPTURE;
+    if (capture) {
+      const name = `${locale}-history-source`;
+      await page.screenshot({ element: popup, path: `__screenshots__/menu-width-unify/${capture}/${name}.png` });
+    }
+  });
+
   it('#2548 带着导入那一部分进来(侧栏「导入以前的会话」):第一次就问全部来源里未导入的,触发钮照实写着', async () => {
     entry.params = { ...SESSION_HISTORY_IMPORT_PART };
     render();

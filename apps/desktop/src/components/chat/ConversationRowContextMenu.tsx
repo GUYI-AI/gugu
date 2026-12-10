@@ -13,7 +13,7 @@ export function ConversationRowContextMenu({ x, y, entry, state, run, onClose }:
   onClose: () => void
 }) {
   const items = conversationMenu(entry, state, new Set(Object.keys(run) as ConversationRowAction[]))
-  return <Menu x={x} y={y} minWidth={160} onClose={onClose}>
+  return <Menu x={x} y={y} onClose={onClose}>
     <MenuTableItems items={items} testIdPrefix="conversation-row" onAction={(id) => { onClose(); run[id]!() }} />
   </Menu>
 }
