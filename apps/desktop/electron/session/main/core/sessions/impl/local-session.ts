@@ -802,7 +802,7 @@ export class LocalSessionProvider implements SessionProvider {
       forkFromProviderSessionId: storageForkedProviderSessionId ? undefined : forkFromProviderSessionId,
       isResuming: commandResuming,
       model: model ?? '',
-      nativeModel: platformModelForSpawn === null && !runContext.customModel ? model : undefined,
+      ownAccount: platformModelForSpawn === null && !runContext.customModel,
       effort: launchEffort ?? '',
       fastMode: session.fastMode === true,
     });

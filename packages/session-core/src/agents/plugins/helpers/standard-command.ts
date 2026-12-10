@@ -169,13 +169,13 @@ export function buildStandardCommand(ctx: CommandContext, spec: StandardCommandS
 
 function buildSelectionArgs(ctx: CommandContext, spec: StandardCommandSpec): string[] {
   const args: string[] = [];
-  const own = ctx.nativeModel;
-  const nativeFlags = spec.nativeModelFlags && own?.trim() && !own.trimStart().startsWith('-')
+  const own = ctx.ownAccount ? ctx.model : '';
+  const nativeFlags = spec.nativeModelFlags && own.trim() && !own.trimStart().startsWith('-')
     ? spec.nativeModelFlags : undefined;
   if (nativeFlags && own) appendFlagValue(args, nativeFlags[0], own);
   else if (spec.modelFlag && ctx.model) appendFlagValue(args, spec.modelFlag, ctx.model);
 
-  const effort = spec.effortChoice;
+  const effort = ctx.ownAccount && spec.effortChoice;
   const effortFlag = effort && ctx.effort && effort.levels.includes(ctx.effort) ? effort.flag : spec.effortFlag;
   if (effortFlag && ctx.effort) appendFlagValue(args, effortFlag, ctx.effort);
   const ownedFlags = [...(nativeFlags ?? []), ...(effort && effortFlag === effort.flag ? [effort.flag] : [])];
