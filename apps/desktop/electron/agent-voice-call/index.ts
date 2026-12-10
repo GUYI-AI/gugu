@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { voiceCallAudioChannel, voiceCallChannel, voiceCallSpeakers, voiceCallDeviceRpc, voiceCallDeviceFrame,
-  voiceCallChunkSize, voiceCallMaxWavChars, voiceCallPcmFrameBytes, voiceCallMaxPcmBytes } from '../../shared/agent-voice-call'
+  realtimeVoiceChannel, realtimeVoiceEvents, voiceCallChunkSize, voiceCallMaxWavChars, voiceCallPcmFrameBytes, voiceCallMaxPcmBytes } from '../../shared/agent-voice-call'
+import { openRealtimeVoice } from './realtime'
 import { recognize, recordingPcm, synthesizePcm } from './doubao-protocol'
 
 const id = z.uuid()
@@ -130,6 +131,62 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       sender.removeListener('destroyed', abort)
       sender.removeListener('render-process-gone', abort)
       sender.removeListener('did-start-navigation', onNavigate)
+    }
+  })
+
+  const realtimeRequest = z.discriminatedUnion('type', [
+    z.object({ type: z.literal('available') }),
+    z.object({ type: z.literal('start'), id, preferences: z.object({
+      speaker: z.enum(['default', 'xiaohe', 'vivi', 'yunzhou', 'xiaotian']), rate: z.number().int().min(-25).max(50),
+    }) }),
+    z.object({ type: z.literal('audio'), id, pcm: z.instanceof(Uint8Array).refine(pcm => pcm.length > 0 && pcm.length <= 3840 && pcm.length % 640 === 0) }),
+    z.object({ type: z.literal('mute'), id, muted: z.boolean() }),
+    z.object({ type: z.literal('cancel-response'), id }),
+    z.object({ type: z.literal('result'), id, callId: z.string().min(1).max(200), output: z.string().max(24_000) }),
+    z.object({ type: z.literal('close'), id }),
+  ])
+  let realtime: { id: string; sender: WebContents; connection: ReturnType<typeof openRealtimeVoice> } | undefined
+  ipcMain.handle(realtimeVoiceChannel, async (event, payload: unknown) => {
+    const sender = event.sender
+    if (sender !== getWindow() || event.senderFrame?.parent !== null) throw new Error('Voice call unavailable')
+    const command = realtimeRequest.parse(payload)
+    if (command.type === 'available') return Boolean(settings?.SPEECH_API_KEY?.trim())
+    if (command.type === 'start') {
+      const key = settings?.SPEECH_API_KEY?.trim()
+      if (!key) throw new Error('DSH speech API key is required for realtime calls')
+      realtime?.connection.close()
+      const connection = openRealtimeVoice({ 'X-Api-Key': key }, command.preferences.speaker === 'default'
+        ? settings?.SPEECH_REALTIME_SPEAKER || voiceCallSpeakers.xiaohe : voiceCallSpeakers[command.preferences.speaker], command.preferences.rate,
+      event => {
+        if (event.type === 'closed') {
+          if (realtime?.id === command.id) realtime = undefined
+          sender.removeListener('destroyed', close)
+          sender.removeListener('render-process-gone', close)
+          sender.removeListener('did-start-navigation', onNavigate)
+        }
+        if (!sender.isDestroyed()) sender.send(realtimeVoiceEvents, { id: command.id, event })
+      })
+      const close = () => connection.close()
+      const onNavigate = (_event: unknown, _url: string, sameDocument: boolean, mainFrame: boolean) => {
+        if (mainFrame && !sameDocument) close()
+      }
+      realtime = { id: command.id, sender, connection }
+      sender.once('destroyed', close)
+      sender.once('render-process-gone', close)
+      sender.on('did-start-navigation', onNavigate)
+      return connection.ready
+    }
+    if (realtime?.id !== command.id || realtime.sender !== sender) {
+      if (command.type === 'close') return
+      throw new Error('Realtime voice session is closed')
+    }
+    const connection = realtime.connection
+    switch (command.type) {
+      case 'audio': connection.audio(command.pcm); break
+      case 'mute': connection.mute(command.muted); break
+      case 'cancel-response': connection.cancelResponse(); break
+      case 'result': connection.result(command.callId, command.output); break
+      case 'close': connection.close(); break
     }
   })
 

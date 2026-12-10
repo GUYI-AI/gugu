@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { voiceCallChunkSize, voiceCallDeviceFrame, voiceCallDeviceRpc } from '../../../../../../shared/agent-voice-call'
-import { deviceVoiceCallTransport } from './voice-call-transport'
+import { desktopVoiceCallTransport, deviceVoiceCallTransport } from './voice-call-transport'
 
 const rpc = vi.hoisted(() => ({ call: vi.fn(), subscribe: vi.fn() }))
 vi.mock('@/lib/deviceRpc', () => ({ callDeviceRpc: rpc.call, subscribeDeviceRpcEvents: rpc.subscribe }))
@@ -56,5 +56,25 @@ describe('device voice call transport', () => {
     await expect(transport.request({ type: 'synthesize', id: 'tts', text: '你好' })).rejects.toThrow('Incomplete voice audio')
     expect(listener).not.toHaveBeenCalled()
     expect(rpc.call.mock.calls.at(-1)?.[2]).toEqual({ type: 'cancel', id: 'tts' })
+  })
+})
+
+
+describe('desktop voice call transport', () => {
+  it('cancels the backend request when its signal aborts', async () => {
+    const invoke = vi.fn().mockImplementation((_channel: string, request: { type: string }) => {
+      if (request.type === 'cancel') return Promise.resolve()
+      return new Promise(() => {})
+    })
+    vi.stubGlobal('window', { electronAPI: { invoke } })
+    const controller = new AbortController()
+    const pending = desktopVoiceCallTransport.request({ type: 'transcribe', id: 'clip', wavBase64: 'AAAA' }, controller.signal)
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(invoke.mock.calls.map(([, request]) => request)).toEqual([
+      { type: 'transcribe', id: 'clip', wavBase64: 'AAAA' },
+      { type: 'cancel', id: 'clip' },
+    ])
+    vi.unstubAllGlobals()
   })
 })

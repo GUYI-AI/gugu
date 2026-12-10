@@ -35,3 +35,18 @@ export const voiceCallMaxPcmBytes = 2_880_000
 export type VoiceCallDeviceRequest = Exclude<VoiceCallRequest, { type: 'transcribe' }>
   | { type: 'upload'; id: string; offset: number; chunk: string }
   | { type: 'recognize'; id: string; length: number }
+
+export const realtimeVoiceChannel = 'agentVoiceCall.realtime'
+export const realtimeVoiceEvents = 'agentVoiceCall.realtime.event'
+export type RealtimeVoiceCommand =
+  | { type: 'available' }
+  | { type: 'start'; id: string; preferences: VoiceCallPreferences }
+  | { type: 'audio'; id: string; pcm: Uint8Array }
+  | { type: 'mute'; id: string; muted: boolean }
+  | { type: 'cancel-response'; id: string }
+  | { type: 'result'; id: string; callId: string; output: string }
+  | { type: 'close'; id: string }
+export type RealtimeVoiceEvent =
+  | { type: 'audio'; pcm: Uint8Array }
+  | { type: 'speech-start' | 'speech-end' | 'audio-end' | 'interrupt' | 'closed' }
+  | { type: 'tool'; callId: string; name: string; args: unknown }

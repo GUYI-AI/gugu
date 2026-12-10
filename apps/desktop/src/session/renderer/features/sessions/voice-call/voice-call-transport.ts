@@ -12,10 +12,27 @@ export interface VoiceCallTransport {
 }
 
 export const desktopVoiceCallTransport: VoiceCallTransport = {
-  async request<T>(request: VoiceCallRequest) {
+  async request<T>(request: VoiceCallRequest, signal?: AbortSignal) {
     const api = window.electronAPI
     if (!api) throw new Error('Voice call unavailable')
-    return await api.invoke(voiceCallChannel, request) as T
+    const pending = api.invoke(voiceCallChannel, request) as Promise<T>
+    if (!signal) return await pending
+    if (signal.aborted) {
+      if (request.type === 'transcribe' || request.type === 'synthesize') {
+        void api.invoke(voiceCallChannel, { type: 'cancel', id: request.id }).catch(() => {})
+      }
+      throw signal.reason ?? new DOMException('Voice request canceled', 'AbortError')
+    }
+    return await new Promise<T>((resolve, reject) => {
+      const abort = () => {
+        if (request.type === 'transcribe' || request.type === 'synthesize') {
+          void api.invoke(voiceCallChannel, { type: 'cancel', id: request.id }).catch(() => {})
+        }
+        reject(signal.reason ?? new DOMException('Voice request canceled', 'AbortError'))
+      }
+      signal.addEventListener('abort', abort, { once: true })
+      void pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+    })
   },
   subscribeAudio: listener => window.electronAPI!.eventOn(voiceCallAudioChannel, data => listener(data as VoiceCallAudio)),
 }

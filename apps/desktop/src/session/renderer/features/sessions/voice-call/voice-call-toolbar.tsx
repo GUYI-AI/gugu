@@ -7,7 +7,10 @@ import type { VoiceCallPreferences } from '../../../../../../shared/agent-voice-
 
 const voices = ['default', 'xiaohe', 'vivi', 'yunzhou', 'xiaotian'] as const
 
-export function VoiceCallToolbar({ connecting, muted, level, preferences, onMute, onEnd, onPreferences, onPreview }: {
+export function VoiceCallToolbar({ connecting, muted, level, preferences, onMute, onEnd, onPreferences, onPreview, activeDual, mode, onMode }: {
+  activeDual: boolean
+  mode?: 'single' | 'dual'
+  onMode: (mode: 'single' | 'dual') => void
   connecting: boolean
   muted: boolean
   level: number
@@ -29,7 +32,7 @@ export function VoiceCallToolbar({ connecting, muted, level, preferences, onMute
       <div className="flex items-center gap-2 px-2 py-2">
         <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--primary)] text-[var(--primary-fg)]"><SoundWave size={17} /></span>
         <div className="min-w-0 px-2">
-          <span role="status" className="block truncate text-xs font-medium">{translate(connecting ? 'voice.call.connecting' : 'voice.call.active')}</span>
+          <span role="status" className="block truncate text-xs font-medium">{translate(connecting ? 'voice.call.connecting' : activeDual ? 'voice.call.activeDual' : 'voice.call.active')}</span>
           <div aria-hidden="true" className="mt-1 flex h-2 items-center gap-px text-[var(--text-secondary)] motion-reduce:hidden">
             {[0.15, 0.4, 0.6, 0.85, 1, 0.65, 0.35, 0.2].map((weight, index) => (
               <i key={index} className="h-2 w-[2px] rounded-full bg-current transition-transform" style={{ transform: `scaleY(${0.25 + 0.75 * level * weight})` }} />
@@ -41,6 +44,14 @@ export function VoiceCallToolbar({ connecting, muted, level, preferences, onMute
         <Hint label={endLabel} side="bottom"><Button type="button" size="icon" variant="danger" className="rounded-full" aria-label={endLabel} onClick={onEnd}><EndCall size={17} /></Button></Hint>
       </div>
       {settingsOpen && <div id={settingsId} className="w-[min(20rem,100%)] border-t border-[var(--border)] p-3">
+        {mode && <div className="mb-3 grid grid-cols-2 gap-2" role="group" aria-label={translate('voice.call.nextMode')}>
+          <span className="col-span-2 text-xs text-[var(--text-secondary)]">{translate('voice.call.nextMode')}</span>
+          {(['dual', 'single'] as const).map(value => <Button key={value} type="button" size="sm"
+            variant={mode === value ? 'secondary' : 'ghost'} aria-pressed={mode === value} onClick={() => onMode(value)}>
+            {translate(`voice.call.mode.${value}`)}
+          </Button>)}
+          {activeDual && <span className="col-span-2 text-xs text-[var(--text-secondary)]">{translate('voice.call.nextVoice')}</span>}
+        </div>}
         <label className="mb-3 flex items-center gap-3 text-xs">
           {translate('voice.call.rate')}
           <input type="range" min={-25} max={50} step={5} value={preferences.rate} className="min-w-0 flex-1 accent-[var(--primary)]" onChange={event => onPreferences({ ...preferences, rate: event.currentTarget.valueAsNumber })} />

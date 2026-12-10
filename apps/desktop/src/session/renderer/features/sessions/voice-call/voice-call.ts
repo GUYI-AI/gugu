@@ -1,19 +1,25 @@
+import { anySignal } from '@gugu/core/shared/anySignal'
 import type { CallSessionFailure } from './prepare-call-session'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
-import { type VoiceCallPreferences, type VoiceCallAudio } from '../../../../../../shared/agent-voice-call'
+import { realtimeVoiceChannel, realtimeVoiceEvents, type RealtimeVoiceCommand, type RealtimeVoiceEvent, type VoiceCallPreferences, type VoiceCallAudio } from '../../../../../../shared/agent-voice-call'
 import { UtteranceDetector, wavBase64 } from './audio'
 import { readableSentences, type SpokenText } from './readable-sentences'
 import type { VoiceCallTransport } from './voice-call-transport'
+import { RealtimeTask } from './realtime-task'
+import { RealtimeReports } from './realtime-reports'
 import workletUrl from './capture-worklet.mjs?url'
 
 interface CallOptions {
   sessionId: string
   prepare: (signal: AbortSignal) => Promise<{ kind: CallSessionFailure; detail?: string } | null>
   transport: VoiceCallTransport
+  greeting: () => string
   send: (text: string, id: string) => Promise<unknown>
   error: (message: 'mic' | 'connect' | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
   closed: () => void
   activity: (level: number) => void
+  realtime?: { acknowledgement: (task: string) => string; cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>; needsPermission: (turnId: string) => boolean }
+  interruptAgent: (signal: AbortSignal) => Promise<void>
 }
 
 export class AgentVoiceCall {
@@ -21,19 +27,48 @@ export class AgentVoiceCall {
   private readonly id = crypto.randomUUID()
   private readonly context = new AudioContext()
   private readonly inputs = new Set<string>()
+  private readonly ownedTurns = new Set<string>()
+  private recognitionTail = Promise.resolve()
+  private cancellation = Promise.resolve()
+  private recognition?: AbortController
+  private readonly transcriptParts: string[] = []
+  private generation = 0
+  private queuedUtterances = 0
   private readonly heard = new Map<string, SpokenText>()
   private readonly suppressed = new Set<string>()
   private readonly playing = new Set<AudioBufferSourceNode>()
   private readonly queue: string[] = []
   private readonly detector = new UtteranceDetector(this.context.sampleRate, () => this.interrupt(), frames => this.capture(frames))
   private readonly lifetime = new AbortController()
+  private readonly task?: RealtimeTask
+  private readonly reports = new RealtimeReports()
+  private reportCue?: Uint8Array
+  private receiveReportCue?: (audio: VoiceCallAudio) => boolean
+  private cueOffset?: number
+  private reportTimer?: ReturnType<typeof setTimeout>
+  private reportDeadline?: ReturnType<typeof setTimeout>
+  private quietUntil = 0
+  private speechOpen = false
+  private connectingRealtime = false
+  private reconnectTimer?: ReturnType<typeof setTimeout>
+  private onRealtime?: () => void
+  private realtimeStarted = false
+  private sendingAudio = false
+  private samplePhase = 0
+  private sampleSum = 0
+  private sampleCount = 0
+  private pcmOffset = 0
+  private pcmPacket = new Uint8Array(640)
+  private readonly pcmQueue: Uint8Array[] = []
   private readonly onAudio: () => void
   private synthesisLifetime?: AbortController
   private mic?: MediaStream
   private worklet?: AudioWorkletNode
   private timer?: ReturnType<typeof setTimeout>
-  private recording?: string
+  private greetingTimer?: ReturnType<typeof setTimeout>
+  private recording = false
   private synthesis?: string
+  private synthesizingPrompt = false
   private currentTurn?: string
   private nextAudio = 0
   private closed = false
@@ -45,7 +80,25 @@ export class AgentVoiceCall {
   private previewing = false
 
   constructor(private readonly options: CallOptions) {
-    this.onAudio = options.transport.subscribeAudio(data => this.play(data))
+    this.onAudio = options.transport.subscribeAudio(data => {
+      if (!this.receiveReportCue?.(data)) this.play(data)
+    })
+    const realtime = options.realtime
+    if (realtime) this.task = new RealtimeTask({
+      ...realtime, submit: options.send,
+      onDelegated: task => {
+        if (this.realtimeStarted && !this.closed && !this.synthesis && !this.playing.size) {
+          this.synthesize(realtime.acknowledgement(task), this.preferences, true)
+        }
+      },
+      result: (callId, output, completion) => {
+        if (this.closed) return
+        if (completion) {
+          this.reports.enqueue({ ...completion, output })
+          this.scheduleReport()
+        } else if (this.realtimeStarted) this.sendRealtimeResult(callId, { result: output })
+      },
+    })
     AgentVoiceCall.activeCall?.close()
     AgentVoiceCall.activeCall = this
   }
@@ -79,11 +132,61 @@ export class AgentVoiceCall {
       if (!await this.setActive(true)) throw new Error('Session unavailable')
       if (this.closed) return
       this.renewLease()
+      if (this.task) {
+        const api = window.electronAPI!
+        this.onRealtime = api.eventOn(realtimeVoiceEvents, data => {
+          const message = data as { id: string; event: RealtimeVoiceEvent }
+          if (message.id !== this.id || this.closed) return
+          const event = message.event
+          switch (event.type) {
+            case 'closed': this.degradeRealtime('provider-closed'); break
+            case 'speech-start':
+              // The provider also detects the internal cue as speech. Real speech interrupts it locally.
+              if (!this.reports.active) {
+                this.speechOpen = true
+                this.stopAudio()
+              }
+              break
+            case 'speech-end':
+              this.speechOpen = false
+              this.deferReport(2_000)
+              break
+            case 'interrupt':
+              this.stopAudio()
+              break
+            case 'audio':
+              clearTimeout(this.greetingTimer)
+              if (this.synthesizingPrompt) this.stopSynthesis()
+              this.reports.audio()
+              this.deferReport(800)
+              this.play({ id: this.id, pcm: event.pcm, sampleRate: 24_000 })
+              break
+            case 'audio-end':
+              if (this.reports.end()) clearTimeout(this.reportDeadline)
+              this.reportPlaybackDrained()
+              this.deferReport(700)
+              break
+            case 'tool':
+              clearTimeout(this.greetingTimer)
+              if (event.name === 'report_task') {
+                this.sendRealtimeResult(event.callId, { result: this.reports.read() ?? '暂无已完成的后台任务。' })
+                if (this.reports.active) this.armReportDeadline()
+              } else {
+                void this.task?.call(event.callId, event.name, event.args)
+                this.deferReport(1_000)
+              }
+              break
+          }
+        })
+        await this.connectRealtime()
+        if (this.closed) return
+      }
       this.worklet = new AudioWorkletNode(this.context, 'gugu-voice-call-capture')
       this.worklet.onprocessorerror = () => this.connectionLost()
       this.worklet.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
         if (this.closed || this.muted || this.previewing) return
-        this.detector.push(data)
+        if (this.task && this.realtimeStarted) this.streamMic(data)
+        else if (!this.task) this.detector.push(data)
         if (performance.now() - this.lastMeterAt >= 80 && !this.playing.size) {
           this.lastMeterAt = performance.now()
           this.options.activity(Math.min(1, Math.sqrt(data.reduce((sum, sample) => sum + sample * sample, 0) / data.length) * 10))
@@ -93,7 +196,47 @@ export class AgentVoiceCall {
       // The capture processor leaves its output silent. Connecting it keeps mobile WebViews scheduling it.
       this.worklet.connect(this.context.destination)
       for (const track of this.mic.getTracks()) track.onended = () => this.connectionLost()
+      // Start listening first so speech at pickup can suppress the greeting.
+      this.greetingTimer = setTimeout(() => {
+        if (this.closed || this.synthesis || this.playing.size) return
+        this.synthesize(this.options.greeting(), this.preferences, true)
+      }, 400)
     } catch { this.connectionLost() }
+  }
+
+  private command(command: RealtimeVoiceCommand): void {
+    void window.electronAPI!.invoke(realtimeVoiceChannel, command).catch(() => this.connectionLost('mic-uplink'))
+  }
+
+  private streamMic(data: Float32Array): void {
+    for (const sample of data) {
+      this.sampleSum += sample
+      this.sampleCount++
+      this.samplePhase += 16_000
+      if (this.samplePhase < this.context.sampleRate) continue
+      this.samplePhase -= this.context.sampleRate
+      const pcm = Math.max(-32768, Math.min(32767, this.sampleSum / this.sampleCount * 32768))
+      this.pcmPacket[this.pcmOffset++] = pcm & 255
+      this.pcmPacket[this.pcmOffset++] = (pcm >> 8) & 255
+      this.sampleSum = this.sampleCount = 0
+      if (this.pcmOffset !== this.pcmPacket.length) continue
+      // Live capture can briefly outrun IPC while the Agent is opening. Keep recent audio.
+      if (this.pcmQueue.length >= 30) this.pcmQueue.shift()
+      this.pcmQueue.push(this.reportMicPacket(this.pcmPacket))
+      this.pcmPacket = new Uint8Array(640)
+      this.pcmOffset = 0
+    }
+    this.flushMic()
+  }
+
+  private flushMic(): void {
+    if (this.closed || this.muted || this.sendingAudio || !this.pcmQueue.length) return
+    const packets = this.pcmQueue.splice(0, 6)
+    const pcm = new Uint8Array(packets.length * 640)
+    packets.forEach((packet, index) => pcm.set(packet, index * 640))
+    this.sendingAudio = true
+    void window.electronAPI!.invoke(realtimeVoiceChannel, { type: 'audio', id: this.id, pcm })
+      .catch(() => this.connectionLost('mic-uplink')).finally(() => { this.sendingAudio = false; this.flushMic() })
   }
 
   private renewLease(): void {
@@ -101,9 +244,12 @@ export class AgentVoiceCall {
       if (this.closed) return
       void this.setActive(true).then(ok => {
         if (this.closed) return
-        if (ok) this.renewLease()
-        else this.connectionLost()
-      }, () => this.connectionLost())
+        if (ok || this.realtimeStarted) this.renewLease()
+        else this.connectionLost('agent-lease-rejected')
+      }, () => {
+        if (this.realtimeStarted && !this.closed) this.renewLease()
+        else this.connectionLost('agent-lease-failed')
+      })
     }, 4_000)
   }
 
@@ -111,16 +257,149 @@ export class AgentVoiceCall {
     return this.options.transport.request({ type: 'state', id: this.id, sessionId: this.options.sessionId, active })
   }
 
-  private connectionLost(): void {
+  private connectionLost(stage = 'startup-or-capture'): void {
     if (this.closed) return
+    if (stage === 'mic-uplink') {
+      this.degradeRealtime(stage)
+      return
+    }
+    console.warn('[voice-call] disconnected', stage)
     this.options.error('connect')
     this.close()
+  }
+
+  private degradeRealtime(stage: string): void {
+    if (this.closed || !this.realtimeStarted) return
+    console.warn('[voice-call] realtime fallback', stage)
+    this.realtimeStarted = false
+    this.pcmQueue.length = 0
+    this.sampleSum = this.sampleCount = this.samplePhase = this.pcmOffset = 0
+    this.stopAudio()
+    this.resetReportAttempt()
+    this.speechOpen = false
+    this.retryRealtime()
+  }
+
+  private async connectRealtime(): Promise<void> {
+    this.connectingRealtime = true
+    try {
+      await window.electronAPI!.invoke(realtimeVoiceChannel, { type: 'start', id: this.id, preferences: this.preferences })
+      if (this.closed) return
+      this.realtimeStarted = true
+      if (this.muted) this.command({ type: 'mute', id: this.id, muted: true })
+      this.deferReport(700)
+    } finally { this.connectingRealtime = false }
+  }
+
+  private retryRealtime(): void {
+    clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = setTimeout(() => {
+      if (this.closed || this.realtimeStarted || this.connectingRealtime) return
+      void this.connectRealtime().catch(() => this.retryRealtime())
+    }, 1_500)
+  }
+
+  private sendRealtimeResult(callId: string, value: object): void {
+    this.command({ type: 'result', id: this.id, callId, output: JSON.stringify(value) })
+  }
+
+  private deferReport(delay: number): void {
+    this.quietUntil = Math.max(this.quietUntil, performance.now() + delay)
+    this.scheduleReport()
+  }
+
+  private scheduleReport(): void {
+    clearTimeout(this.reportTimer)
+    if (!this.reports.needsReport || !this.realtimeStarted || this.closed || this.speechOpen || this.muted) return
+    if (!this.reportCue) { this.prepareReportCue(); return }
+    this.reportTimer = setTimeout(() => {
+      if (this.playing.size || this.synthesis) return
+      if (performance.now() < this.quietUntil) { this.scheduleReport(); return }
+      if (!this.reports.begin()) return
+      this.cueOffset = 0
+      this.armReportDeadline()
+    }, Math.max(0, this.quietUntil - performance.now()))
+  }
+
+  private prepareReportCue(): void {
+    if (this.receiveReportCue) return
+    const id = crypto.randomUUID()
+    const chunks: number[] = []
+    this.receiveReportCue = audio => {
+      if (audio.id !== id) return false
+      for (const byte of audio.pcm) chunks.push(byte)
+      return true
+    }
+    void this.options.transport.request({ type: 'synthesize', id, text: '请现在汇报后台任务结果。',
+      preferences: { ...this.preferences, rate: 0 } }, this.lifetime.signal).then(() => {
+      if (!chunks.length) throw new Error('Empty task report cue')
+      // Doubao TTS sends 24 kHz PCM; the live input accepts 16 kHz PCM in 640-byte packets.
+      const pcm = Uint8Array.from(chunks)
+      const samples = Math.floor(pcm.length / 3)
+      const cue = new Uint8Array(3_200 + 640 * Math.ceil(samples * 2 / 640))
+      for (let i = 0; i < samples; i++) {
+        const offset = 2 * Math.floor(i * 1.5)
+        cue[3_200 + i * 2] = pcm[offset]!
+        cue[3_200 + i * 2 + 1] = pcm[offset + 1]!
+      }
+      this.reportCue = cue
+      this.scheduleReport()
+    }).catch(() => {
+      if (!this.closed) this.reportTimer = setTimeout(() => this.scheduleReport(), 1_500)
+    }).finally(() => { this.receiveReportCue = undefined })
+  }
+
+  private armReportDeadline(): void {
+    clearTimeout(this.reportDeadline)
+    this.reportDeadline = setTimeout(() => {
+      this.resetReportAttempt()
+      this.deferReport(1_500)
+    }, 12_000)
+  }
+
+  private resetReportAttempt(): void {
+    clearTimeout(this.reportDeadline)
+    this.reports.interrupt()
+    this.cueOffset = undefined
+  }
+
+  private reportPlaybackDrained(): void {
+    if (!this.playing.size && this.reports.drained()) clearTimeout(this.reportDeadline)
+    this.scheduleReport()
+  }
+
+  private reportMicPacket(packet: Uint8Array): Uint8Array {
+    const samples = new DataView(packet.buffer)
+    let energy = 0
+    for (let i = 0; i < packet.length; i += 2) energy += (samples.getInt16(i, true) / 32768) ** 2
+    if (Math.sqrt(energy / (packet.length / 2)) >= 0.024) {
+      this.quietUntil = Math.max(this.quietUntil, performance.now() + 700)
+      if (this.reports.active) {
+        this.resetReportAttempt()
+        this.stopAudio()
+        this.command({ type: 'cancel-response', id: this.id })
+        this.deferReport(1_500)
+      }
+      return packet
+    }
+    if (this.cueOffset === undefined || !this.reportCue) return packet
+    const pcm = this.reportCue.subarray(this.cueOffset, this.cueOffset + packet.length)
+    this.cueOffset += packet.length
+    if (this.cueOffset >= this.reportCue.length) this.cueOffset = undefined
+    return pcm
   }
 
   setPreferences(preferences: VoiceCallPreferences): void { this.preferences = preferences }
 
   mute(muted: boolean): void {
     this.muted = muted
+    if (muted && this.reports.active) { this.resetReportAttempt(); this.stopAudio() }
+    this.scheduleReport()
+    if (this.realtimeStarted) {
+      this.pcmQueue.length = 0
+      this.sampleSum = this.sampleCount = this.samplePhase = this.pcmOffset = 0
+      this.command({ type: 'mute', id: this.id, muted })
+    }
     for (const track of this.mic?.getTracks() ?? []) track.enabled = !muted
     this.detector.reset()
     this.speaking = false
@@ -128,20 +407,36 @@ export class AgentVoiceCall {
 
   private interrupt(): void {
     this.speaking = true
+    this.recording = true
+    this.generation++
+    this.recognition?.abort()
+    this.transcriptParts.length = 0
     if (this.currentTurn) this.suppressed.add(this.currentTurn)
     this.stopAudio()
+    const previous = this.cancellation
+    this.cancellation = previous.then(async () => {
+      if (!this.closed) await this.options.interruptAgent(this.lifetime.signal)
+    }).catch(() => {
+      if (!this.closed) this.connectionLost()
+    })
   }
 
   private stopAudio(): void {
+    clearTimeout(this.greetingTimer)
     this.queue.length = 0
-    if (this.synthesis) this.cancel(this.synthesis)
-    this.synthesisLifetime?.abort()
-    this.synthesisLifetime = undefined
-    this.synthesis = undefined
+    this.stopSynthesis()
     this.previewing = false
     for (const entry of this.playing) entry.stop()
     this.playing.clear()
     this.nextAudio = 0
+  }
+
+  private stopSynthesis(): void {
+    if (this.synthesis) this.cancel(this.synthesis)
+    this.synthesisLifetime?.abort()
+    this.synthesisLifetime = undefined
+    this.synthesis = undefined
+    this.synthesizingPrompt = false
   }
 
   private cancel(id: string): void {
@@ -150,38 +445,74 @@ export class AgentVoiceCall {
 
   private capture(frames: Float32Array[]): void {
     this.speaking = false
-    if (this.recording) {
+    this.recording = false
+    if (this.queuedUtterances >= 2) {
       this.options.error('transcribe')
       return
     }
-    const id = crypto.randomUUID()
-    this.recording = id
-    void this.submit(frames, id).finally(() => { if (this.recording === id) this.recording = undefined })
+    const generation = this.generation
+    this.queuedUtterances++
+    this.recognitionTail = this.recognitionTail.then(async () => {
+      let recognition: AbortController | undefined
+      try {
+        if (this.closed || generation !== this.generation) return
+        const id = crypto.randomUUID()
+        recognition = new AbortController()
+        this.recognition = recognition
+        const signal = anySignal([this.lifetime.signal, recognition.signal])
+        const reply = await this.options.transport.request<{ text: string }>(
+          { type: 'transcribe', id, wavBase64: wavBase64(frames, this.context.sampleRate) }, signal,
+        )
+        if (!signal.aborted && generation === this.generation && reply.text.trim()) this.transcriptParts.push(reply.text.trim())
+      } catch {
+        if (!this.closed && !recognition?.signal.aborted && generation === this.generation) this.options.error('transcribe')
+      } finally {
+        if (this.recognition === recognition) this.recognition = undefined
+        this.queuedUtterances--
+        if (this.queuedUtterances === 0) void this.submitTranscript(generation)
+      }
+    })
   }
 
-  private async submit(frames: Float32Array[], id: string): Promise<void> {
-    let text: string
-    try {
-      const reply = await this.options.transport.request<{ text: string }>({ type: 'transcribe', id, wavBase64: wavBase64(frames, this.context.sampleRate) }, this.lifetime.signal)
-      text = reply.text.trim()
-    } catch {
-      if (!this.closed) this.options.error('transcribe')
-      return
-    }
-    if (this.closed || !text) return
+  private async submitTranscript(generation: number): Promise<void> {
+    await this.cancellation
+    if (this.closed || generation !== this.generation || this.recording || this.queuedUtterances > 0) return
+    const text = this.transcriptParts.join(' ').trim()
+    this.transcriptParts.length = 0
+    if (!text) return
+    const id = crypto.randomUUID()
     this.inputs.add(id)
     try { await this.options.send(text, id) }
-    catch { if (!this.closed) this.options.error('send') }
+    catch {
+      this.inputs.delete(id)
+      if (!this.closed) this.options.error('send')
+    }
+  }
+
+  observeTranscript(committed: readonly TranscriptTurn[], active: TranscriptTurn | undefined): void {
+    if (this.closed) return
+    this.task?.observeTranscript(committed, active)
+    for (const turn of committed) this.observe(turn, true)
+    this.observe(active, false)
   }
 
   observe(turn: TranscriptTurn | undefined, ended: boolean): void {
-    if (!turn || !turn.startedAt || !this.inputs.size || this.closed) return
+    if (!turn || !turn.startedAt || this.closed) return
     const firstUser = turn.items.find(item => item.kind === 'message' && item.role === 'user')
-    if (firstUser?.kind !== 'message' || !this.inputs.has(String(firstUser._meta?.guguClientMessageId ?? firstUser.id))) return
+    const inputId = firstUser?.kind === 'message' ? String(firstUser._meta?.guguClientMessageId ?? firstUser.id) : ''
     const turnId = turn.referenceId ?? turn.id
+    if (this.inputs.delete(inputId)) this.ownedTurns.add(turnId)
+    if (!this.ownedTurns.has(turnId)) return
     this.currentTurn = turnId
     if (this.speaking) this.suppressed.add(turnId)
-    if (this.suppressed.has(turnId)) return
+    if (this.suppressed.has(turnId)) {
+      if (ended) {
+        this.ownedTurns.delete(turnId)
+        this.suppressed.delete(turnId)
+        if (this.currentTurn === turnId) this.currentTurn = undefined
+      }
+      return
+    }
     for (const item of turn.items) {
       if (item.kind !== 'message' || item.role !== 'assistant' || item.ownerNotification) continue
       const key = `${turnId}:${item.id}`
@@ -195,10 +526,15 @@ export class AgentVoiceCall {
       }
     }
     this.pump()
+    if (ended) {
+      this.ownedTurns.delete(turnId)
+      this.suppressed.delete(turnId)
+      if (this.currentTurn === turnId) this.currentTurn = undefined
+    }
   }
 
   preview(text: string, preferences: VoiceCallPreferences): boolean {
-    if (this.closed || this.synthesis || this.playing.size || this.speaking || this.recording) return false
+    if (this.closed || this.synthesis || this.playing.size || this.speaking || this.recording || this.queuedUtterances > 0) return false
     this.detector.reset()
     this.previewing = true
     this.synthesize(text, preferences)
@@ -210,13 +546,14 @@ export class AgentVoiceCall {
     this.synthesize(this.queue.shift()!, this.preferences)
   }
 
-  private synthesize(text: string, preferences: VoiceCallPreferences): void {
+  private synthesize(text: string, preferences: VoiceCallPreferences, prompt = false): void {
     const id = crypto.randomUUID()
     this.synthesis = id
+    this.synthesizingPrompt = prompt
     const lifetime = new AbortController()
     this.synthesisLifetime = lifetime
     void this.options.transport.request({ type: 'synthesize', id, text, preferences }, lifetime.signal).catch(() => {
-      if (this.synthesis === id) {
+      if (this.synthesis === id && !prompt) {
         this.stopAudio()
         this.options.error('playback')
       }
@@ -224,13 +561,18 @@ export class AgentVoiceCall {
       if (this.synthesis !== id) return
       this.synthesis = undefined
       this.synthesisLifetime = undefined
+      this.synthesizingPrompt = false
       if (!this.playing.size) this.previewing = false
       this.pump()
+      this.reportPlaybackDrained()
     })
   }
 
   private play({ id, pcm, sampleRate }: VoiceCallAudio): void {
-    if (id !== this.synthesis || this.closed || !pcm.byteLength) return
+    if (this.closed || !pcm.byteLength || (id !== this.synthesis && !(this.realtimeStarted && id === this.id))) return
+    // The provider can deliver a complete spoken answer much faster than playback.
+    // Bound queued audio without closing the call or discarding the part already scheduled.
+    if (this.realtimeStarted && id === this.id && this.nextAudio - this.context.currentTime > 45) return
     const data = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength)
     const buffer = this.context.createBuffer(1, pcm.byteLength / 2, sampleRate)
     const samples = buffer.getChannelData(0)
@@ -248,6 +590,7 @@ export class AgentVoiceCall {
         this.options.activity(0)
       }
       this.pump()
+      this.reportPlaybackDrained()
     }
     const start = Math.max(this.nextAudio, this.context.currentTime + 0.015)
     source.start(start)
@@ -258,11 +601,18 @@ export class AgentVoiceCall {
     if (this.closed) return
     this.closed = true
     this.lifetime.abort()
+    this.recognition?.abort()
+    this.ownedTurns.clear()
+    this.inputs.clear()
     if (AgentVoiceCall.activeCall === this) AgentVoiceCall.activeCall = undefined
     clearTimeout(this.timer)
+    clearTimeout(this.reportTimer)
+    clearTimeout(this.reconnectTimer)
+    this.resetReportAttempt()
     this.onAudio()
+    this.onRealtime?.()
+    if (this.onRealtime) this.command({ type: 'close', id: this.id })
     this.stopAudio()
-    if (this.recording) this.cancel(this.recording)
     if (this.registered) void this.setActive(false).catch(() => {})
     this.worklet?.disconnect()
     this.worklet?.port.close()

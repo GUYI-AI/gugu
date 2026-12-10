@@ -211,8 +211,8 @@ export class AcpLiveSession {
     return this.client.steerQueuedPrompt({ sessionId: this.sessionId, id });
   }
 
-  cancelTurn(): Promise<Result<unknown, unknown>> {
-    return this.client.cancelTurn({ sessionId: this.sessionId });
+  cancelTurn(turnId?: string): Promise<Result<unknown, unknown>> {
+    return this.client.cancelTurn({ sessionId: this.sessionId, ...(turnId ? { turnId } : {}) });
   }
 
   /** 停一个后台子智能体(#5117);`backgroundTaskId` 传派发它那次调用的 tool_use id。 */
