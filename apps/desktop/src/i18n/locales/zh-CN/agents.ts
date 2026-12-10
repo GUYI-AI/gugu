@@ -1,4 +1,5 @@
 export default {
+  "cardActions": { "mention": "@ TA", "openSession": "打开会话" },
   "common": {
     "add": "添加",
     "back": "返回",
@@ -89,7 +90,6 @@ export default {
       "thinking": "思考中"
     },
     "toolCallUnit": "次工具调用",
-    "openSession": "进入智能体对话",
     "viewDetails": "{{name}} {{status}}，查看运行详情",
     "viewMore": "查看另外 {{count}} 个运行中的智能体",
     "viewMore_one": "查看另外 {{count}} 个运行中的智能体",

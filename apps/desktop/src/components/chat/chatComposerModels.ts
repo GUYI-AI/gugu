@@ -19,7 +19,7 @@ export interface ChatMessageComposerProps {
   onSendAttachments?: (files: File[], opts?: { toUserIds?: string[] | null; replyToMessageId?: string | null; isWhisper?: boolean; caption?: string; annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]; readOnly?: ReadonlySet<File> }) => Promise<string | undefined | void>
   quoteContent?: { messageId?: string; senderName: string; content: string; originalContent?: string | null; source?: ReplySource; attachment?: ParsedAttachment } | null
   onQuoteConsumed?: () => void
-  mentionToInsert?: { id: string; name: string } | null
+  mentionToInsert?: { id: string; name: string; keepSelection?: true } | null
   onMentionInserted?: () => void
   /** A credential-backed chat explicitly opts into the signed-in person's private library. */
   personalStickerShelf?: boolean
