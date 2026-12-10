@@ -638,6 +638,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
 
   /** Settled cells remain pending across superseded/failed batches until a successful publication. */
   const republish = (snapshot = false): ChatItem[] => {
+    if (snapshot) whole = true
     const next = snapshot
       ? assemble(cache, viewerId)
       : reassemble(rows, touchedChats(unpublished, userId => chatsByUser.get(userId) ?? []), source, viewerId)
@@ -719,7 +720,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     if ([...planner.dirty.values()].some((stamp) => compareStamp(stamp, batch.head) > 0)) return null
     // 快照成功 ⇒ 这个游标上有了完整快照;失败时 runWaves 已经抛出,这行不会执行(戳不前进)。
     if (isSnapshot) snapshotAt = batch.head
-    if (readsWhole) whole = true
     return readsWhole ? republish(true) : keys.length > 0 ? republish() : null
   }
 
