@@ -8,6 +8,10 @@ import { ingestMessages } from '../../../../apps/desktop/src/lib/messageIngest'
 import { clearMessageWindows, initializeMessageWindows, messageWindow, publishMessageWindows, setMessageWindow } from '../../../../apps/desktop/src/lib/messageWindows'
 import { ChatWindowCache } from '../../../../apps/desktop/src/store/chatWindowCache'
 import { bindRepositoryMessageCache } from '../../../../apps/desktop/src/store/chatDiskWindow'
+import { createChatProjection, readProjectionCursor } from '../../../../apps/desktop/src/lib/chatProjection'
+
+// Keep this Node-only fixture offline; the real Supabase module initializes browser storage on import.
+vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, identityDb: {} }))
 
 // Account revisions reach the one message store (here its IndexedDB adapter, as on the phone; the desktop runs the same
 // contract over SQLite, see im-messages/contract.db.test.ts). A new message no longer comes this way: its conversation's
@@ -109,8 +113,20 @@ it('calls a repository subscriber again only when what it selected changed', asy
 // Seen on the product 11-29: with no conversation open a read revision had no consumer, and as the head of the inbox it
 // held back every later one (a deletion from another device never reached the list). A revision no consumer claims now,
 // of an event this client no longer knows or of one whose surface is not mounted, is acknowledged with its batch.
-it('a revision no consumer claims does not hold back the ones after it', async () => {
+it.each(['group_collab_changed', 'presence_changed'])('%s does not reach the list or hold back later revisions', async (legacyEvent) => {
   const r = await rig()
+  const projection = createChatProjection('viewer')
+  // Keep the real coordinator and list registration; observe what reaches the planner without reading the cloud.
+  const advance = vi.spyOn(projection, 'advance').mockResolvedValue(null)
+  const controller = new AbortController()
+  const detach = projection.attach({
+    subscribe: r.coordinator.subscribe,
+    cursor: () => readProjectionCursor(r.repository),
+    signal: () => controller.signal,
+    publish: async () => undefined,
+    topics: { subscribe: () => undefined, unsubscribe: () => undefined },
+  })
+  stops.unshift(() => { controller.abort(); detach() })
   const seat = vi.fn()
   r.coordinator.subscribe('chat_members_changed', seat, () => undefined)
   await r.send(
@@ -118,12 +134,17 @@ it('a revision no consumer claims does not hold back the ones after it', async (
     { revision: '2', event: 'delivery_changed', payload: { chat_id: 'room', entity_id: 'm1', device_id: 'd1', status: 'read' } },
     { revision: '3', event: 'member_stream_read_changed', payload: { chat_id: 'room', entity_id: 'viewer' } },
     { revision: '4', event: 'message_deleted', payload: { chat_id: 'room', entity_id: 'm1' } },
-    { revision: '5', event: 'group_collab_changed', payload: { chat_id: 'room', entity_id: 'room' } },
+    { revision: '5', event: legacyEvent, payload: { chat_id: 'room', entity_id: 'room' } },
     { revision: '6', event: 'chat_members_changed', payload: { chat_id: 'room', user_id: 'viewer', kind: 'own', tombstone: false } },
     arrival('7', 'not-stored'),
+    { revision: '8', event: 'chat_meta_changed', payload: { chat_id: 'room', change: 'alias', alias: 'Renamed' } },
   )
   expect(seat.mock.calls.flatMap(([operations]) => operations.map((operation: AccountRevisionOperation) => operation.revision))).toEqual(['6'])
+  expect(advance.mock.calls.map(([operations]) => operations)).toEqual([[
+    { revision: '8', event: 'chat_meta_changed', chatId: 'room', entityId: null, alias: { alias: 'Renamed' } },
+  ]])
   expect(stored() ?? []).toEqual([])
+  expect(readProjectionCursor(r.repository)).toBe('8')
   // All acknowledged: none stays in the inbox.
   expect(r.repository.snapshot().view.filter(view => view.key.startsWith('account-revision-operation:'))).toEqual([])
 })

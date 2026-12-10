@@ -52,8 +52,6 @@ const keysFor = (operation: ProjectionOperation) => [...observe(EMPTY_PLANNER, n
 
 it.each([
   { name: 'chat_meta_changed', change: {}, expected: [entityKey('override', 'group/' + chatId)] },
-  { name: 'group_collab_changed', change: {}, expected: [] },
-  { name: 'presence_changed', change: {}, expected: [] },
 ])('keeps $name scoped to its named keys ($change)', ({ name, change, expected }) => {
   expect(keysFor(event(name, change))).toEqual(expected)
 })

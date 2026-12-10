@@ -407,15 +407,42 @@ it('publishes a newly listed DM together with its previously unknown identity', 
 
 describe('projection lifecycle and scheduler', () => {
   it('keeps non-list journal observations out of a hydrated projection', async () => {
+    const { createAccountRevisionCoordinator } = await import('../../../../apps/desktop/src/lib/accountRevisionCoordinator')
+    const { createMemoryLocalSyncDb } = await import('../../../../apps/desktop/src/lib/localSyncDb')
+    const { imSelectors, openImRepository } = await import('../../../../apps/desktop/src/lib/imRepository')
+    const repository = await openImRepository(VIEWER, { adapter: createMemoryLocalSyncDb(), initialize: async () => {} })
+    const cursor = () => (imSelectors.syncState('account-revision-cursor')(repository.snapshot()) as { revision: string }).revision
+    await repository.transaction(tx => tx.putSyncState('account-revision-cursor', { revision: '5' }))
+    const workspaceChange = { revision: '6', event: 'workspace_changed', payload: { chat_id: 'd-1', entity_id: PEER } }
+    const laterChange = { revision: '7', event: 'chat_members_changed', payload: { chat_id: 'd-1', user_id: VIEWER } }
+    const coordinator = createAccountRevisionCoordinator(VIEWER, repository, {
+      syncSince: async cursor => ({ operations: cursor === '5' ? [workspaceChange, laterChange] : [], hasMore: false }),
+      subscribeWake: () => () => undefined,
+      resnapshot: async () => { throw new Error('unexpected account snapshot') },
+    })
+    const workspace = vi.fn(), members = vi.fn()
+    coordinator.subscribe('workspace_changed', workspace, () => undefined)
+    coordinator.subscribe('chat_members_changed', members, () => undefined)
     const projection = createChatProjection(VIEWER)
-    const rows = await projection.hydrate('5', signal())
-    calls.length = 0
-    const result = await projection.advance([
-      { revision: '7', event: 'workspace_changed', chatId: 'd-1', entityId: PEER },
-    ], '8', signal())
-    expect(result).toBeNull()
-    expect(projection.current()).toBe(rows)
-    expect(calls).toEqual([])
+    const runSignal = signal()
+    const detach = projection.attach({ subscribe: coordinator.subscribe, cursor, signal: () => runSignal, publish: async () => undefined,
+      topics: { subscribe: () => undefined, unsubscribe: () => undefined } })
+    try {
+      const rows = await projection.hydrate('5', runSignal)
+      calls.length = 0
+      coordinator.start()
+      await coordinator.whenIdle()
+      expect(workspace.mock.calls).toEqual([[[workspaceChange]]])
+      expect(members.mock.calls).toEqual([[[laterChange]]])
+      expect(cursor()).toBe('7')
+      expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toEqual([])
+      expect(projection.current()).toBe(rows)
+      expect(calls).toEqual([])
+    } finally {
+      detach()
+      coordinator.stop()
+      repository.close()
+    }
   })
 
   it('clears local archive evidence when resetting the reader', async () => {
