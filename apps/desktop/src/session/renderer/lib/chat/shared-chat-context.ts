@@ -6,7 +6,6 @@ import { installedApps, LOCAL_HOST, peekInstalledApps } from '@renderer/features
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { integrationsCatalog } from '@/components/connections/connection-replicas';
 import { LOCAL_HOST_KEY } from '@renderer/features/library/library-host';
-import { advertisedCommandProvider } from './advertised-command-provider';
 import { senderAvatarUrl, subscribeSenderAvatars } from './sender-avatar';
 import { SESSION_CHAT_FONT_STACK } from './font-stack';
 import { chatMentionProvider, registerIssueMentionIcons } from './chat-mention-provider';
@@ -66,7 +65,6 @@ export function createSessionChatContext(): ChatContext {
     locale: () => getSessionLocaleSnapshot().resolvedLocale,
     config: sessionChatConfig(),
     mentionProvider: chatMentionProvider,
-    commandProvider: advertisedCommandProvider,
     translator: (key, values) => translateSessionMessage(
       key === 'transcript.creditsExhausted' && !billingLinksAvailable()
         ? 'transcript.creditsExhaustedReadonly' : key, values),
