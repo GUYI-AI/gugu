@@ -52,7 +52,7 @@ function fakeLibrary() {
           .filter(row => args.p_view !== 'recent' || !!row.last_picked_at)
           .filter(row => args.p_collection == null || args.p_collection === row.collection_id)
           .filter(row => [row.name, ...row.tags].join(' ').includes(String(args.p_query ?? '')))
-        return reply({ items: matched, next: null })
+        return reply({ items: matched.slice(0, 24), next: null })
       }
       case 'import_my_sticker_batch': {
         await importGate
@@ -60,6 +60,7 @@ function fakeLibrary() {
         const output = input.map(row => {
           const exact = items.find(x => x.picture_b64 === row.picture_b64)
           if (exact) return { id: row.id, status: 'duplicate', existing_id: exact.id }
+          if (items.length >= 240) return { id: row.id, status: 'full', existing_id: null }
           items.push({ ...row, added_at: '2026-01-02T03:04:05.000Z', last_picked_at: null, favorite: false, revision: 1 })
           return { id: row.id, status: 'imported' }
         })
@@ -511,7 +512,7 @@ it('pastes several image/files only inside the active favorites panel, with one 
 
 it('multi-select uses the same batch path and undo re-saves just the deleted sticker', async () => {
   const remote = fakeLibrary(); notices.mockClear()
-  let fixture = await mountLibrary()
+  const fixture = await mountLibrary()
   try {
     const image = await raster('Restart.png', '#008d92')
     await fixture.add([image, image])
@@ -610,3 +611,15 @@ it.each(['light', 'dark'] as const)('routes real composer clipboard events to th
     await page.viewport(1600, 900)
   }
 }, 15_000)
+
+it('does not write past the existing 240-sticker capacity and reports the canonical full receipt', async () => {
+  const remote = fakeLibrary(); notices.mockClear()
+  remote.items.push(...stickerFixtures(240))
+  const fixture = await mountLibrary()
+  try {
+    await fixture.add(await raster('One more.png', 'purple'))
+    await until('a clear capacity notice', () => notices.mock.calls.some(([notice]) => /Failed to save 1.*library limit was reached/.test(notice.title)))
+    expect(remote.items).toHaveLength(240)
+    expect(notices.mock.calls.map(([notice]) => notice.action)).toEqual([undefined])
+  } finally { await fixture.close() }
+})

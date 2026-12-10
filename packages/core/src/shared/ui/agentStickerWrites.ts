@@ -79,20 +79,24 @@ export async function saveAgentSticker(host: AgentStickerHost, raw: unknown, imp
   if (receipt.id !== key || !['imported', 'duplicate', 'full', 'invalid'].includes(String(receipt.status))) throw new Error('Invalid sticker save receipt')
   return { id: key, status: receipt.status, ...(receipt.status === 'invalid' && prepared.animated ? { reason: 'The library refused the animated original and still thumbnail. Nothing was saved.' } : {}), ...(receipt.status === 'duplicate' ? { existing_id: id(receipt.existing_id) } : {}) }
 }
+function parseStickerOperation(raw: unknown) {
+  const op = object(raw), key = id(op.id), revision = op.revision
+  if (!Number.isSafeInteger(revision) || (revision as number) < 1 || (op.action !== 'update' && op.action !== 'delete')) throw new Error('Invalid revision or operation')
+  if (Object.keys(op).some(key => !['id', 'revision', 'action', 'patch'].includes(key))) throw new Error('Unknown sticker operation field')
+  const { action } = op
+  if (action === 'delete' && op.patch !== undefined) throw new Error('Patch only belongs to update')
+  return { key, revision, action, patch: action === 'update' ? stickerMetadata(op.patch) : undefined }
+}
 export async function manageAgentStickers(host: AgentStickerHost, raw: unknown) {
   const args = object(raw)
   if (Object.keys(args).some(key => !['chat_id', 'owner_request_message_id', 'operations'].includes(key))) throw new Error('Unknown sticker_manage argument')
   await host.checkActor()
   if (!Array.isArray(args.operations) || !args.operations.length || args.operations.length > 20) throw new Error('Use 1 to 20 sticker operations')
+  const operations = args.operations.map(parseStickerOperation)
+  const authorization = await authorize(host, args)
   const results = []
-  for (const raw of args.operations) {
-    const op = object(raw), key = id(op.id), revision = op.revision
-    if (!Number.isSafeInteger(revision) || (revision as number) < 1 || (op.action !== 'update' && op.action !== 'delete')) throw new Error('Invalid revision or operation')
-    if (Object.keys(op).some(key => !['id', 'revision', 'action', 'patch'].includes(key))) throw new Error('Unknown sticker operation field')
-    const { action } = op
-    await authorize(host, args)
-    const patch = action === 'update' ? stickerMetadata(op.patch) : undefined
-    if (action !== 'update' && op.patch !== undefined) throw new Error('Patch only belongs to update')
+  for (const { key, revision, action, patch } of operations) {
+    if (await authorize(host, args) !== authorization) throw new Error('The owner request changed; no further stickers were changed')
     await host.checkActor()
     const response = await host.rpc(action === 'update' ? 'patch_my_sticker' : 'remove_my_sticker',
       { p_id: key, p_revision: revision, ...(patch ? { p_patch: patch } : {}) })
@@ -104,6 +108,21 @@ export async function manageAgentStickers(host: AgentStickerHost, raw: unknown) 
   return { results }
 }
 export type StickerScaler = (bytes: Uint8Array, mime: string, options: { fit: 'edge'; max: number; type: 'image/webp'; quality: number }) => Promise<{ bytes: Uint8Array; type: string }>
+function stickerAnimationFirstFrame(bytes: Uint8Array, mime: string, sourceMime: string, shelfOrigin: boolean) {
+  // The saved WebP goes to the backend unchanged. Don't inspect or decode its later frames here.
+  let animated = mime === 'image/webp' && String.fromCharCode(...bytes.subarray(12, 16)) === 'VP8X' && Boolean(bytes[20]! & 2)
+  if (!animated) {
+    try { animated = sourceFrames(bytes, mime) > 1 }
+    catch { throw new Error('Sticker image has an invalid container or too many animation frames') }
+  }
+  if (!animated) return undefined
+  if (!shelfOrigin || mime !== 'image/webp' || sourceMime !== mime) {
+    throw new Error('Only compatible animated WebP sent from Favorites can be saved by the agent; use Favorites to import other animations')
+  }
+  if (bytes.length > 262144) throw new Error('Animated sticker is too large to import')
+  try { return stickerWebpFirstFrame(bytes) }
+  catch { throw new Error('The first frame could not be read') }
+}
 export async function prepareAgentStickerImage(file: Blob, scale: StickerScaler, shelfOrigin = false) {
   if (!file.size || file.size > 4 * 1024 * 1024) throw new Error('Sticker source exceeds 4 MiB')
   const bytes = new Uint8Array(await file.arrayBuffer()), size = imagePixelSize(bytes)
@@ -113,21 +132,7 @@ export async function prepareAgentStickerImage(file: Blob, scale: StickerScaler,
     let binary = ''; for (const byte of data) binary += String.fromCharCode(byte)
     return btoa(binary)
   }
-  // The saved WebP goes to the backend unchanged. Don't inspect or decode its later frames here.
-  let animated = mime === 'image/webp' && String.fromCharCode(...bytes.subarray(12, 16)) === 'VP8X' && Boolean(bytes[20]! & 2)
-  if (!animated) {
-    try { animated = sourceFrames(bytes, mime) > 1 }
-    catch { throw new Error('Sticker image has an invalid container or too many animation frames') }
-  }
-  let firstFrame: Uint8Array | undefined
-  if (animated) {
-    if (!shelfOrigin || mime !== 'image/webp' || file.type !== mime) {
-      throw new Error('Only compatible animated WebP sent from Favorites can be saved by the agent; use Favorites to import other animations')
-    }
-    if (bytes.length > 262144) throw new Error('Animated sticker is too large to import')
-    try { firstFrame = stickerWebpFirstFrame(bytes) }
-    catch { throw new Error('The first frame could not be read') }
-  }
+  const firstFrame = stickerAnimationFirstFrame(bytes, mime, file.type, shelfOrigin)
   // Bound only what our local decoder will open, not the library's original animation policy.
   const localSize = firstFrame ? imagePixelSize(firstFrame) : size
   if (!localSize || localSize.width > 4096 || localSize.height > 4096 || localSize.width * localSize.height > 2048 * 2048) {

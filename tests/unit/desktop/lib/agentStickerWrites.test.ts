@@ -119,3 +119,16 @@ it('returns the library rejection for an unsupported animation pair, without cla
   await expect(saveAgentSticker(host, args, id)).resolves.toMatchObject({ status: 'invalid', reason: expect.stringContaining('Nothing was saved') })
   expect(host.rpc).toHaveBeenCalledOnce()
 })
+
+it('validates the entire edit batch and stops if its current owner-panel request changes', async () => {
+  const operation = { id, revision: 1, action: 'delete' }
+  await expect(manageAgentStickers(host, { operations: [operation, { ...operation, revision: 0 }] })).rejects.toThrow('Invalid revision')
+  expect(host.rpc).not.toHaveBeenCalled()
+
+  const input = { id: 'original', at: Date.parse(request.created_at) }
+  host.currentPanelRequest = vi.fn(async () => input)
+    .mockResolvedValueOnce(input).mockResolvedValueOnce(input).mockResolvedValueOnce({ ...input, id: 'next' })
+  host.rpc = vi.fn(async () => 'ok')
+  await expect(manageAgentStickers(host, { operations: [operation, operation] })).rejects.toThrow('no further stickers were changed')
+  expect(host.rpc).toHaveBeenCalledOnce()
+})
