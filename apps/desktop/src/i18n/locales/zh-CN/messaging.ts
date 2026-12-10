@@ -2,6 +2,7 @@ import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
   "composerExpressions": {
+    "keyboard": "显示键盘",
     "findStickers": "搜索表情包",
     "findEmoji": "搜索表情",
     "empty": "没有匹配结果",
