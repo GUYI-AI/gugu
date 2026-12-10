@@ -93,7 +93,6 @@ it.each([
       await page.screenshot({ element: query('[data-slot="composer"]'), path: `__screenshots__/microphone/${import.meta.env.VITE_MICROPHONE_CAPTURE}/${name}-${lines}.png` })
     }
   }
-  console.info('MICROPHONE_MEASUREMENTS', JSON.stringify(records))
   // Collect every real render before asserting: a red baseline must still deliver the complete comparison set.
   for (const m of records) {
     expect.soft(m.icon.width).toBe(phone && agent ? 16 : 18)

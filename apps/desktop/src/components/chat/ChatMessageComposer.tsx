@@ -24,7 +24,7 @@ import { translateSessionMessage } from '../../session/renderer/localization/loc
 import { useDraftAttachmentPreview } from './useDraftAttachmentPreview'
 import { useChatDraft, makePendingAttachment, revokeAttachmentPreviewUrls } from './useChatDraft'
 import { useChatMessageSend } from './useChatMessageSend'
-import { ComposerAttachButton } from './ComposerAttachButton'
+import { ComposerToolbarButton, ComposerAttachButton } from './ComposerAttachButton'
 import { PhoneAttachPanel } from './PhoneAttachPanel'
 import { PhoneRecentPhotos } from './PhoneRecentPhotos'
 import { compressImage, sendsCompressed, type ImageSource } from '@/lib/files/compressImage'
@@ -254,7 +254,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
         </>}
         <ChatComposerContextBands {...deliveryProps} />
         {invitation}
-        <Composer {...props.conversation} key={chatId} voiceEnabled={!hidden && !takenOver} editorApiRef={editorApiRef} editorOptions={editorOptions} mobile={mobile}
+        <Composer {...props.conversation} voiceButton={ComposerToolbarButton} key={chatId} voiceEnabled={!hidden && !takenOver} editorApiRef={editorApiRef} editorOptions={editorOptions} mobile={mobile}
           disabled={disabled} disabledPlaceholder={placeholder ?? disabledReason} canSubmit={!sending && (!!text.trim() || attachments.length > 0 || !!annotationDraft?.items.length)}
           placeholder={props.conversation ? undefined : (whisperTarget ? t('composer.whisperPlaceholder', { name: whisperTarget.displayName }) : placeholder ?? (mobile && isGroupChat ? t('composer.mobilePlaceholder') : t('composer.placeholder')))}
           onInputChange={setText} onSubmitWhileWorking={props.conversation ? handleSend : undefined} onSubmit={handleSend} onMentionInsert={onMentionInsert}
@@ -267,9 +267,9 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
             id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
           })} />}
           toolbarExtra={mobile
-            ? <IconButton shape="pill" size="md" title={t('composer.attach')} aria-label={t('composer.attach')} aria-expanded={attachOpen} disabled={disabled} data-testid="chat-composer-attach-menu"
+            ? <ComposerToolbarButton title={t('composer.attach')} aria-label={t('composer.attach')} aria-expanded={attachOpen} disabled={disabled} data-testid="chat-composer-attach-menu"
           data-phone-attachment=""
-                onClick={() => { inputRef.current?.blur(); setAttachOpen((open) => !open) }}><Paperclip /></IconButton>
+                onClick={() => { inputRef.current?.blur(); setAttachOpen((open) => !open) }}><Paperclip /></ComposerToolbarButton>
             : <><ComposerAttachButton glyph={attachGlyph} actions={attachMenu} disabled={disabled} mobile={mobile} onPickFile={() => fileInputRef.current?.click()} />
               <Popover.Root open={expressionsOpen} onOpenChange={open => setExpressionScope(open && expressionsEnabled ? scope : null)}>
                 <Popover.Trigger disabled={!expressionsEnabled} render={<IconButton shape="pill" size="md" title={t('composerExpressions.title')}

@@ -5,6 +5,7 @@
  * Contract tests cover both source declarations and mounted DOM.
  */
 import { Button } from '@session-ui/react/primitives/button';
+import { ComposerToolbarButton } from './composer-toolbar-button';
 import { cx } from '@session-ui/styles/utilities/cx';
 import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, Plus, ShieldCheck } from '../../../icons'
 import { ToolbarDisclosureProvider, useToolbarDisclosure } from './use-toolbar-disclosure'
@@ -946,12 +947,7 @@ function renderComposerAttachmentButton(props: ChatComposerProps, state: Compose
   /* 附件在最左,用 + 而不是回形针 —— 这一格的语义是「往这条消息里加东西」,
       回形针窄化成了「附文件」。图标换了,行为没换,插的还是文件绝对路径的 @提及。 */
   return onAttach && (
-    <Button
-      variant="ghost"
-      // size 从 sm(1.5rem)长到 base(2rem):与同排触发器、发送键同高。
-      size="base"
-      icon
-      className={styles.attachButtonRound}
+    <ComposerToolbarButton
       data-phone-attachment={phoneCapsule || undefined}
       onPointerDown={phoneCapsule ? (event) => event.preventDefault() : undefined}
       onMouseDown={phoneCapsule ? (event) => event.preventDefault() : undefined}
@@ -960,7 +956,7 @@ function renderComposerAttachmentButton(props: ChatComposerProps, state: Compose
       aria-label={translate('composer.addAttachment')}
     >
       {phoneCapsule ? <Paperclip /> : <Plus />}
-    </Button>
+    </ComposerToolbarButton>
   );
 }
 

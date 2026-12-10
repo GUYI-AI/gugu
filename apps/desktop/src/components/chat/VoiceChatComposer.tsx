@@ -1,14 +1,14 @@
 import { useCallback, useRef, type ComponentProps } from 'react'
-import { ChatComposer, type PromptEditorRef } from '@gugu/session-ui/react/components'
+import { ChatComposer, type ComposerVoice, type PromptEditorRef } from '@gugu/session-ui/react/components'
 import { useVoiceInput } from '@/lib/voice/use-voice-input'
-import './voice-chat-composer.css'
 import type { VoiceAccess } from '@/lib/voice/voice-access'
 import { createGatewayVoiceAccess } from '@/lib/voice/voice-models'
 
 /** All three hosts retain their existing drafts, send handlers and model controls. */
-export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess, voiceEnabled = true, ...props }: ComponentProps<typeof ChatComposer> & {
+export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess, voiceEnabled = true, voiceButton, ...props }: ComponentProps<typeof ChatComposer> & {
   createVoiceAccess?: () => VoiceAccess
   voiceEnabled?: boolean
+  voiceButton?: ComposerVoice['button']
 }) {
   const latest = useRef(props)
   latest.current = props
@@ -39,5 +39,5 @@ export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess
   return <ChatComposer {...props} editorApiRef={receive}
     editorOptions={{ ...props.editorOptions, ...(voice.recording || voice.busy ? { clearOnSubmit: false } : {}) }}
     onSubmit={text => send(text)} onSubmitWhileWorking={props.onSubmitWhileWorking ? (text, chord) => send(text, true, chord) : undefined}
-    voice={{ ...voice, send: () => { void send(editor.current?.getText() ?? '', !!props.isWorking) } }} />
+    voice={{ ...voice, button: voiceButton, send: () => { void send(editor.current?.getText() ?? '', !!props.isWorking) } }} />
 }

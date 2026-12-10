@@ -1,4 +1,0 @@
-/* Match each host's existing attachment button. Phone agent chats keep the shared 16px muted control. */
-:is([data-chat-composer-host], [data-slot='composer']:not([data-phone-capsule])) [data-voice-microphone] { color: var(--faint-fg); }
-:is([data-chat-composer-host], [data-slot='composer']:not([data-phone-capsule])) [data-voice-microphone] > svg { width: var(--icon-md); height: var(--icon-md); }
-@media (hover: hover) { :is([data-chat-composer-host], [data-slot='composer']:not([data-phone-capsule])) [data-voice-microphone]:hover { color: var(--muted-fg); } }
