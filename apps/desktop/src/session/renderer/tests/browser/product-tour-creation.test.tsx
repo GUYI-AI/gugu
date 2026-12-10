@@ -1,9 +1,16 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, type ReactNode } from 'react';
 import { page, userEvent } from 'vitest/browser';
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { ChatComposer } from '@gugu/session-ui/react/components';
 import { ProductTour } from '@/components/productTour/ProductTour';
+import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer';
+import { ChatRow } from '@/components/chat/chatList/ChatRow';
+import { ChatStoreProvider, useChatStore, useTextDraftStore } from '@/store/chatContext';
+import { readChatDrafts, writeChatDraft } from '@/store/chatDraftStorage';
+import { until } from '../../../../../../../tests/support/awaitCondition';
+import '@/i18n/registerMessagingCatalog';
 import { setComposerVerb, takeComposerCarry } from '@/lib/composerVerbBridge';
 import { TOUR_STEPS } from '@/lib/productTour';
 import { followRendererSession, queryClient } from '@/lib/replica';
@@ -71,22 +78,45 @@ afterEach(() => {
   setComposerVerb(TOUR_GROUP, null);
   takeComposerCarry(TOUR_GROUP);
   composerDrafts.discard(`task:${TOUR_GROUP}`);
+  for (const id of [TOUR_GROUP, OTHER_GROUP]) writeChatDraft(user.id, id, { text: '', mentions: [] });
 });
 
 const TOUR_GROUP = '00000000-0000-4000-8000-000000000733';
-async function openGuidedGroupComposer(onDone = vi.fn()) {
+const OTHER_GROUP = '00000000-0000-4000-8000-000000000734';
+const group = chat({ id: TOUR_GROUP, kind: 'group', name: 'Tour group' });
+const groupRowActions = { activate: vi.fn(), pin: vi.fn(), unpinFromSidebar: vi.fn(), setNotificationLevel: vi.fn(), remove: vi.fn(), focus: vi.fn(), keyDown: vi.fn() };
+const onSend = vi.fn(async () => {});
+const taskKey = `task:${TOUR_GROUP}`;
+
+function PersistedConversationDrafts({ children }: { children: ReactNode }) {
+  const store = useChatStore();
+  const drafts = useTextDraftStore(user.id);
+  return <ChatStoreProvider value={{ ...store, ...drafts }}>{children}</ChatStoreProvider>;
+}
+
+function SidebarDraftRow() {
+  const { drafts } = useChatStore('drafts');
+  return <ChatRow chat={group} unreadCount={0} isActive draft={drafts[TOUR_GROUP]} tabIndex={-1} actions={groupRowActions} />;
+}
+
+async function openGuidedGroupComposer(onDone = vi.fn(), replay = false, showChat = false) {
   followRendererSession('SIGNED_IN', user.id);
   agentInstallationStatus.set([null], []);
   harness.container.className = 'gugu-skin';
   harness.container.style.cssText = 'display:flex;width:1000px;height:760px;';
-  await renderWithAppProviders(harness, <SessionLocalizationProvider><QueryClientProvider client={queryClient}>
+  await renderWithAppProviders(harness, <SessionLocalizationProvider><QueryClientProvider client={queryClient}><PersistedConversationDrafts>
     <div data-inner-sidebar-chat={TOUR_GROUP} style={{ width: 180, paddingTop: 24 }}>
       <button data-inner-head-create="" data-testid="tour-group-create"
         onClick={() => setComposerVerb(TOUR_GROUP, 'task', undefined, { name: 'Tour group', joinable: true })}>创建智能体</button>
+      {showChat && <SidebarDraftRow />}
     </div>
-    <GroupAgentChatBody chatId={TOUR_GROUP}><div>Tour group</div></GroupAgentChatBody>
-    <ProductTour userId={user.id} steps={TOUR_STEPS} start="agent" chatId={TOUR_GROUP} onDone={onDone} />
-  </QueryClientProvider></SessionLocalizationProvider>, { auth: user, contacts: {} });
+    {showChat
+      ? <div data-chat-slot={TOUR_GROUP} className="flex min-w-0 flex-1"><GroupAgentChatBody chatId={TOUR_GROUP}>
+          <ChatMessageComposer chatId={TOUR_GROUP} isGroupChat currentUserId={user.id} onSend={onSend} />
+        </GroupAgentChatBody></div>
+      : <GroupAgentChatBody chatId={TOUR_GROUP}><div>Tour group</div></GroupAgentChatBody>}
+    <ProductTour userId={user.id} steps={TOUR_STEPS} start="agent" chatId={TOUR_GROUP} replay={replay} onDone={onDone} />
+  </PersistedConversationDrafts></QueryClientProvider></SessionLocalizationProvider>, { auth: user, contacts: {} });
   await expect.element(page.getByTestId('product-tour-step-agent')).toBeVisible();
   await userEvent.click(page.getByTestId('tour-group-create'));
   await expect.element(page.getByTestId('product-tour-step-task')).toBeVisible();
@@ -106,6 +136,7 @@ describe('creation steps give the active surface precedence', () => {
     await expect.element(page.getByTestId('product-tour-step-task')).toBeVisible();
     await userEvent.keyboard('{Escape}');
     expect(onDone).toHaveBeenCalledExactlyOnceWith('skipped');
+    expect(composerDrafts.get(taskKey)).toBe('');
   });
 
   it('clicks a listed folder, its computer submenu, and the expert menu while step 5 is active', async () => {
@@ -162,5 +193,68 @@ describe('creation steps give the active surface precedence', () => {
     await expect.element(page.getByTestId('product-tour-step-agent')).toBeVisible();
     await userEvent.click(page.getByTestId('tour-group-create'));
     await expect.element(page.getByTestId('product-tour-step-task')).toBeVisible();
+  });
+});
+
+function ordinaryText() {
+  return harness.container.querySelector('[data-chat-composer-host] [contenteditable]')?.textContent ?? '';
+}
+
+function sidebarText() {
+  return harness.container.querySelector(`[data-chat-row="${TOUR_GROUP}"]`)?.textContent ?? '';
+}
+
+describe('step 5 keeps only user-owned drafts', () => {
+  it.each(['task-dispatch-cancel', 'product-tour-next'])('%s removes untouched text before it can reach ordinary chat', async (exit) => {
+    writeChatDraft(user.id, OTHER_GROUP, { text: 'unrelated chat draft' });
+    await openGuidedGroupComposer(vi.fn(), true, true);
+    const draft = composerDrafts.forKey(taskKey);
+    expect(draft.prompt).toContain('说明.md');
+    // The text is synthetic, but the selected attachment is the person's.
+    const file = new File(['notes'], 'notes.txt', { type: 'text/plain' });
+    await act(async () => draft.setPending([{ file, chip: { id: 'file', name: file.name, kind: 'file' } }]));
+    await userEvent.click(page.getByTestId(exit));
+    await expect.element(page.getByTestId('group-agent-creation-composer')).not.toBeInTheDocument();
+    expect(draft.prompt).toBe('');
+    expect(draft.pending.map(item => item.file)).toEqual([file]);
+    expect(ordinaryText()).toBe('');
+    expect(sidebarText()).not.toContain('[草稿]');
+    expect(readChatDrafts(user.id).texts).toEqual({ [OTHER_GROUP]: 'unrelated chat draft' });
+    expect(harness.container.querySelector('[data-chat-composer-host] button[aria-label="发送消息"]')).toHaveProperty('disabled', true);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('carries an edited-and-restored prompt through × into the real chat draft and sidebar', async () => {
+    await openGuidedGroupComposer(vi.fn(), true, true);
+    const original = composerDrafts.get(taskKey);
+    const editor = harness.container.querySelector<HTMLElement>('[data-testid="group-agent-creation-composer"] [contenteditable]')!;
+    await userEvent.click(editor);
+    await userEvent.keyboard('{End}x');
+    await until('the tutorial prompt was edited', () => composerDrafts.get(taskKey) !== original);
+    await userEvent.keyboard('{Backspace}');
+    await until('the user returned to the same wording', () => composerDrafts.get(taskKey) === original);
+    await userEvent.click(page.getByTestId('task-dispatch-cancel'));
+    await until('the carried edit reaches durable storage and the sidebar', () =>
+      readChatDrafts(user.id).texts[TOUR_GROUP] === original && sidebarText().includes('[草稿]'));
+    expect(ordinaryText()).toBe(original);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('Next retains an edited task draft without overwriting the ordinary composer draft', async () => {
+    writeChatDraft(user.id, TOUR_GROUP, { text: 'my ordinary chat draft' });
+    await openGuidedGroupComposer(vi.fn(), true, true);
+    const original = composerDrafts.get(taskKey);
+    const editor = harness.container.querySelector<HTMLElement>('[data-testid="group-agent-creation-composer"] [contenteditable]')!;
+    await userEvent.click(editor);
+    await userEvent.keyboard('{End}x');
+    await until('the tutorial prompt was edited', () => composerDrafts.get(taskKey) !== original);
+    const edited = composerDrafts.get(taskKey);
+    await userEvent.click(page.getByTestId('product-tour-next'));
+    await expect.element(page.getByTestId('product-tour-step-mention')).toBeVisible();
+    expect(composerDrafts.get(taskKey)).toBe(edited);
+    expect(readChatDrafts(user.id).texts[TOUR_GROUP]).toBe('my ordinary chat draft');
+    expect(ordinaryText()).toBe('my ordinary chat draft');
+    expect(sidebarText()).toContain('[草稿] my ordinary chat draft');
+    expect(onSend).not.toHaveBeenCalled();
   });
 });

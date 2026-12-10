@@ -62,10 +62,10 @@ function findTarget(step: SidebarTourStep): Target | null {
 }
 
 /** 这一刻界面上找得到的步骤;找不到的那一步不出现,N 跟着少(规范 2.3)。「创建智能体」「对话」在「消息」里,能打开就算有。 */
-export function availableTourSteps(): SidebarTourStep[] {
+export function availableTourSteps({ reveal = true } = {}): SidebarTourStep[] {
   // 收起的侧栏只剩一列头像,创建智能体和这一列的字都不在。先用原有控制器展开,不能指着收起时的样子。
   const resizeShown = !!findTarget('resizeSidebar')
-  openSessionList()
+  if (reveal) openSessionList()
   const sidebarShown = visible(document.querySelector(SIDEBAR))
   return SIDEBAR_TOUR_STEPS.filter((step) => step === 'resizeSidebar' ? resizeShown : (usesSessionList(step) && sidebarShown) || !!findTarget(step))
 }

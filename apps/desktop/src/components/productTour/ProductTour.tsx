@@ -7,8 +7,8 @@ import { followLink } from '@/lib/guguLinks'
 import { isImeComposing } from '@/lib/ime'
 import { setComposerVerb } from '@/lib/composerVerbBridge'
 import { conversationLink } from '@gugu/core/shared/ui/guguLink'
-import { prepareProductTourTask, TOUR_GROUP_CREATED, TOUR_TASK_CANCELLED, TOUR_TASK_CREATED } from '@/lib/productTourTask'
-import { findGroupBuildTarget, findGroupInsideTarget } from './groupTourTargets'
+import { prepareProductTourTask, readProductTourTask, TOUR_GROUP_CREATED, TOUR_TASK_CANCELLED, TOUR_TASK_CREATED } from '@/lib/productTourTask'
+import { findGroupBuildTarget, findGroupInsideTarget, groupTourTopicAvailability, productTourRoute } from './groupTourTargets'
 import { useTranslation } from 'react-i18next'
 import { rememberProductTourState, saveProductTourState, type ProductTourState, type TourStepId } from '../../lib/productTour'
 import { rendererLogger } from '../../lib/log'
@@ -69,11 +69,12 @@ export function Spotlight({ anchor, rect, reach, tight }: { anchor: HTMLElement;
  * 功能栏导览(规范 2、4.1 第 6 步):遮罩挖空目标 + 带箭头的卡片(TourBubble)+ 「n / N」+ 结束引导 / 上一步 / 下一步。
  * 走到哪一步、跳过还是走完都记在账号上;跳过以后不再自动弹出,只能从「帮助与导览」继续或重来(规范 4.3)。
  */
-export function ProductTour({ userId, steps, start, chatId: initialChatId, replay = false, standalone = false, onDone }: {
+export function ProductTour({ userId, steps, start, chatId: initialChatId, topicAvailable: savedTopic, replay = false, standalone = false, onDone }: {
   userId: string
   steps: readonly TourStepId[]
   start: TourStepId
   chatId?: string
+  topicAvailable?: boolean
   replay?: boolean
   /** The separate group guide must not update either copy of the full tour's progress. */
   standalone?: boolean
@@ -94,6 +95,9 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, repla
   const taskPhase = step === 'agent' || step === 'task'
   const creating = build || taskPhase
   const taskCopy = t('group.inside.task.body')
+  const topicAvailable = groupTourTopicAvailability(chatId, freshGroup, savedTopic)
+  const route = productTourRoute(steps, topicAvailable, numberFromGroup)
+  const omitTopic = topicAvailable === false
   useEffect(() => { if (initialChatId) followLink(conversationLink(initialChatId)) }, [initialChatId])
   const { target, rect } = useElementTarget(`${step}:${chatId ?? ''}`, () => build ? findGroupBuildTarget()
     : step === 'agent' || step === 'task' ? findGroupInsideTarget(step, chatId) : null)
@@ -104,13 +108,13 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, repla
   }, [])
   // Preparing is scoped to this guide and this group. Merely reopening Help never touches a draft.
   useEffect(() => {
-    if (!taskPhase || !chatId) return
+    if (closed || !taskPhase || !chatId) return
     return prepareProductTourTask({ chatId, prompt: taskCopy })
-  }, [taskPhase, chatId, taskCopy])
+  }, [closed, taskPhase, chatId, taskCopy])
 
   const persist = (at: TourStepId, status: ProductTourState['status'], group = chatId) => {
     if (standalone) return
-    const state: ProductTourState = { step: at, status, ...(group ? { chatId: group } : {}) }
+    const state: ProductTourState = { step: at, status, ...(group ? { chatId: group } : {}), ...(group && status !== 'done' && omitTopic ? { topicAvailable: false } : {}) }
     rememberProductTourState(state)
     saveTail.current = saveTail.current.catch(() => undefined).then(() => saveProductTourState(userId, state)).catch((cause) => {
       log.error({ error: String(cause) }, 'save product tour progress failed')
@@ -120,11 +124,12 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, repla
   const exit = (status: 'skipped' | 'done', at = step) => {
     if (ended.current) return
     ended.current = true
+    if (chatId) readProductTourTask(chatId)?.clearPrefill?.()
     setClosed(true)
     persist(at, status)
     onDone(status)
   }
-  useEffect(() => { persist(step, 'active') }, [step, chatId]) // eslint-disable-line react-hooks/exhaustive-deps -- one write per real position
+  useEffect(() => { if (!closed) persist(step, 'active') }, [step, chatId, omitTopic, closed]) // eslint-disable-line react-hooks/exhaustive-deps -- one write per real position
   useEffect(() => {
     if (!build || !target || !('step' in target)) return
     if (target.step !== step) setStep(target.step as TourStepId)
@@ -193,8 +198,6 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, repla
   })
 
   if (closed) return null
-  const omitTopic = freshGroup || Boolean(chatId && findGroupInsideTarget('mention', chatId) && !findGroupInsideTarget('topic', chatId))
-  const route = steps.filter((at) => !(omitTopic && at === 'topic') && !(numberFromGroup && GROUP_BUILD_STEPS.includes(at as never)))
   if (!creating) {
     const rest = route.filter((at) => !GROUP_BUILD_STEPS.includes(at as never) && at !== 'agent' && at !== 'task')
     return <TourSteps steps={rest} start={step} useTarget={useRecognizeTarget} targetScope={chatId} testIdPrefix="product-tour"
@@ -215,8 +218,11 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, repla
       onNext={replay && !build ? () => {
         if (step === 'agent') target.element.click()
         else {
-          // Leave the existing creation surface, retaining its draft. Its × handler would discard it.
-          if (chatId) { setComposerVerb(chatId, null); followLink(conversationLink(chatId)) }
+          // The group is already on screen. Close only its creation surface; reopening the group would carry its draft.
+          if (chatId) {
+            readProductTourTask(chatId)?.clearPrefill?.()
+            setComposerVerb(chatId, null)
+          }
           setStep('mention')
         }
       } : undefined} />

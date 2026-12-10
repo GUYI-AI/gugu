@@ -9,10 +9,15 @@ export const TOUR_STEPS = [...GROUP_BUILD_STEPS, ...GROUP_INSIDE_STEPS, ...SIDEB
 export type TourStepId = (typeof TOUR_STEPS)[number]
 const V1_STEPS = ['assistant', 'tasks', 'chats', 'contacts', 'apps', 'apps', 'settings'] as const
 
+/** Both the launcher and Help count the same sidebar targets. */
+export function fullProductTourSteps(sidebar: readonly SidebarTourStep[]): TourStepId[] {
+  return [...GROUP_BUILD_STEPS, ...GROUP_INSIDE_STEPS, ...sidebar]
+}
+
 export const TOUR_FILMS = ['split', 'contacts', 'report'] as const
 
 /** A saved active/ended guide never auto-starts. Help can resume it, including its real group. */
-export type ProductTourState = { step: TourStepId; status: 'active' | 'skipped' | 'done'; chatId?: string }
+export type ProductTourState = { step: TourStepId; status: 'active' | 'skipped' | 'done'; chatId?: string; topicAvailable?: boolean }
 const KEY = 'productTour'
 
 function oldStep(step: unknown, status: ProductTourState['status']): ProductTourState {
@@ -33,7 +38,8 @@ function parseProductTourState(config: Record<string, unknown>): ProductTourStat
     if (status !== 'active' && status !== 'skipped' && status !== 'done') throw new Error('Invalid product tour progress')
     if (record.version === 2) return oldStep(record.step, status)
     if (!TOUR_STEPS.includes(record.step as TourStepId) || (record.chatId !== undefined && (typeof record.chatId !== 'string' || !record.chatId))) throw new Error('Invalid product tour progress')
-    return { step: record.step as TourStepId, status, ...(record.chatId ? { chatId: record.chatId as string } : {}) }
+    return { step: record.step as TourStepId, status, ...(record.chatId ? { chatId: record.chatId as string } : {}),
+      ...(typeof record.topicAvailable === 'boolean' ? { topicAvailable: record.topicAvailable } : {}) }
   }
   if (record.version === 1) return numericProgress(record)
   throw new Error('Invalid product tour progress')
@@ -50,7 +56,7 @@ export async function saveProductTourState(userId: string, state: ProductTourSta
   await updateOwnSettingsKey(userId, 'user', KEY, () => ({ version: 3, ...state }))
 }
 
-export type ProductTourRequest = { mode: 'restart' } | { mode: 'resume'; step: TourStepId; chatId?: string } | { mode: 'films' } | { mode: 'group' }
+export type ProductTourRequest = { mode: 'restart' } | ({ mode: 'resume' } & Pick<ProductTourState, 'step' | 'chatId' | 'topicAvailable'>) | { mode: 'films' } | { mode: 'group' }
 
 export function useProductTourState(userId: string | null): Reading<ProductTourState | null> {
   return useOwnUserSetting(userId, parseProductTourState)

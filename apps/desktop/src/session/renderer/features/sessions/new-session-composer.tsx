@@ -4,6 +4,7 @@ import { agentInstallationStatus } from '@renderer/lib/stores/agent-replicas';
 import { isAgentSelectable } from '@renderer/lib/components/agent-availability-groups';
 import type { AgentInstallationStatus } from '@shared/core/agents/agent-payload';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
+import { observe } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
@@ -22,7 +23,7 @@ import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cl
 import { useRemoteInstallBeforeCreate } from './remote-install-before-create';
 import { sessionComposerFrameClassName } from './session-composer-styles';
 import { CreateDeliveryError } from './create-session-modal/create-delivery-error';
-import { composerDrafts } from './composer-drafts';
+import { composerDrafts, type ComposerDraft } from './composer-drafts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 // 新建页与群页、会话页共用底部 composer。Project context is optional in the UI.
@@ -30,6 +31,18 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 // projectId internally, so an unscoped task runs in an isolated app-owned git directory; choosing a
 // project replaces that internal context with the selected repository. Projectless sends stay in
 // the global Tasks section; selected-project sends stay under that project.
+
+/** The first actual edit (even followed by Undo) makes the words the user's. */
+function seedTourPrefill(draft: ComposerDraft, task: ProductTourTask): void {
+  draft.setPrompt(task.prompt);
+  const release = () => {
+    stop();
+    if (task.clearPrefill === clear) delete task.clearPrefill;
+  };
+  const clear = () => { release(); draft.setPrompt(''); };
+  const stop = observe(draft, 'prompt', release);
+  task.clearPrefill = clear;
+}
 
 // Exported so the group page and the chat's task dispatch reuse this exact createSession input and submission path;
 // the context tray controls are shared too (composer-context-tray.tsx). 新建页在这份共享 composer 上加标题。
@@ -142,7 +155,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   useLayoutEffect(() => {
     if (!tourTask || seededTourTask.current) return;
     seededTourTask.current = tourTask;
-    if (draft && !draft.prompt.trim() && !draft.creating && !draft.pendingMessage) draft.setPrompt(tourTask.prompt);
+    if (draft && !draft.prompt.trim() && !draft.creating && !draft.pendingMessage) seedTourPrefill(draft, tourTask);
   }, [tourTask, draft]);
   const initialSession = useInitialSessionState(
     projectId,

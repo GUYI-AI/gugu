@@ -5,6 +5,8 @@ import { createReactHarness, renderWithAppProviders } from '../../../../../../..
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { SettingsNav } from '@/components/settings/SettingsNav';
 import { TourBubble } from '@/components/productTour/TourBubble';
+import { ProductTour } from '@/components/productTour/ProductTour';
+import { TOUR_STEPS, type ProductTourState } from '@/lib/productTour';
 import type { AuthUser } from '@/store/auth';
 import { SETTINGS_SECTIONS, type ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels';
 import { i18n } from '@/i18n';
@@ -13,8 +15,8 @@ import '@/i18n/registerSettingsCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
 
-const tourFixture = vi.hoisted(() => ({ value: null as null | { step: 'contacts'; status: 'skipped' } }));
-vi.mock('@/lib/productTour', async original => ({ ...await original<object>(), useProductTourState: () => ({ state: 'value', value: tourFixture.value, stale: false, error: null }) }));
+const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null }));
+vi.mock('@/lib/productTour', async original => ({ ...await original<object>(), useProductTourState: () => ({ state: 'value', value: tourFixture.value, stale: false, error: null }), saveProductTourState: vi.fn(async () => {}) }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
   return { ...actual, platform: { ...actual.platform, kind: 'electron' } };
@@ -138,6 +140,29 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(card.querySelector('[data-testid="about-feedback"]')).toBeNull();
     await userEvent.click(card.querySelector<HTMLElement>('[data-testid="settings-nav-help"]')!);
     await until('returning to help retains the original resume step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('11 / 14') === true);
+  });
+
+  it.each([
+    { hasTopic: false, showGroupInHelp: true, count: '5 / 13' },
+    { hasTopic: true, showGroupInHelp: true, count: '5 / 14' },
+    { hasTopic: false, showGroupInHelp: false, count: '5 / 13' },
+  ])('Help and an actual resumed bubble agree on $count (group mounted in Help: $showGroupInHelp)', async ({ hasTopic, showGroupInHelp, count }) => {
+    const chatId = '00000000-0000-4000-8000-000000007333';
+    const progress = { step: 'task', status: 'skipped', chatId, ...(showGroupInHelp ? {} : { topicAvailable: false }) } satisfies ProductTourState;
+    const group = <div data-chat-slot={chatId} style={{ position: 'fixed', left: 280, top: 500, width: 480 }}>
+      <div data-chat-composer-host="" style={{ height: 50 }}>Chat composer target</div>
+      {hasTopic && <div data-testid="topic-anchor-row" style={{ height: 20 }}>Topic target</div>}
+      <div data-agent-creation-layer={chatId}>
+        <div data-testid="group-agent-creation-composer" style={{ height: 70 }}>Task target</div>
+      </div>
+    </div>;
+    tourFixture.value = progress;
+    await renderWithAppProviders(harness, <>{showGroupInHelp && group}<SettingsPanel initialSection="help" onClose={vi.fn()} /></>, { auth: user, contacts: {} });
+    const row = page.getByTestId('help-tour-resume');
+    await expect.element(row).toHaveTextContent(count);
+    await renderWithAppProviders(harness, <>{group}<ProductTour userId={user.id} steps={TOUR_STEPS} start={progress.step}
+      chatId={chatId} topicAvailable={progress.topicAvailable} replay onDone={vi.fn()} /></>, { auth: user, contacts: {} });
+    await expect.element(page.getByTestId('product-tour-step-task')).toHaveTextContent(count);
   });
 
   it('subscriptions has one shell heading while its refresh action stays available', async () => {
