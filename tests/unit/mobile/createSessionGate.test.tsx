@@ -52,6 +52,12 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
   fetchPhoneCreateModels: rpc.models,
   createSession: rpc.create,
   createPhoneSession: rpc.create,
+  machineRpc: () => ({ projects: {
+    inspectProjectPath: async ({ path }: { path: string }) => ({
+      isDirectory: true, existingProject: { id: 'desktop-project' }, existingFolderPath: path,
+    }),
+    listProjectFolders: async () => ({ success: true, data: [{ kind: 'root', path: '/work/build' }] }),
+  } }),
 }))
 
 const options: SessionpageSessionCreateOptions = {
