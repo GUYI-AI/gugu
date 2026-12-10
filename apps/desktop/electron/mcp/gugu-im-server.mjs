@@ -4136,6 +4136,7 @@ export function createGuguImServer(getContext, deps = {}) {
     group: 'Groups: find, create, leave, settings, avatar, members and roles, join requests, webhooks, announcements, mounted folders.',
     profile: 'Change your own profile; look someone up by their Gugu number.',
     expert: 'Experts (reusable system prompts): find, read, write; put one on yourself.',
+    sticker: 'Personal stickers: save images and edit saved stickers only on an explicit owner request.',
   })
   for (const def of TOOL_DEFS) {
     const permissive = MESSAGE_WRITER_TOOLS.has(def.name)
