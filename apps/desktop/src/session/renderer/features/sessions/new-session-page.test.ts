@@ -200,8 +200,8 @@ vi.mock('@/components/ui/Menu', async (importOriginal) => {
       Content: passthrough,
       Trigger: ({ children, className: _className, ...props }: Props) => React.createElement('button', { type: 'button', ...props }, children),
     },
-    MenuItem: ({ children, icon: _icon, shortcut, checked, onClick, disabled, title, className: _className, 'data-testid': testId }: Props) => React.createElement('button', {
-      type: 'button', role: 'menuitem', title, disabled, 'data-testid': testId, 'aria-checked': checked as boolean | undefined, onClick: disabled ? undefined : onClick,
+    MenuItem: ({ children, icon: _icon, shortcut, checked, onClick, disabled, title, className, 'data-testid': testId }: Props) => React.createElement('button', {
+      type: 'button', role: 'menuitem', title, disabled, className, 'data-testid': testId, 'aria-checked': checked as boolean | undefined, onClick: disabled ? undefined : onClick,
     }, children as React.ReactNode, shortcut as React.ReactNode),
     MenuSearch: ({ placeholder }: Props) => React.createElement('input', { placeholder }),
     MenuSeparator: () => null,
@@ -944,13 +944,17 @@ describe('NewSessionPage', () => {
   it('every device on the account is listed; one offline reads dimmed and says 离线', async () => {
     const pickable = vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue(['device-9']);
     const device = vi.spyOn(remoteHostsStore, 'device').mockImplementation((id) => (id === 'device-9' ? { id, label: 'd9', isOnline: false } as never : null));
+    const state = vi.spyOn(remoteHostsStore, 'connectionState').mockImplementation(id => id === 'device-9' ? 'offline' : null);
     try {
       await renderPage();
-      const row = Array.from(container.querySelectorAll('[role="menuitem"]')).find((item) => item.textContent?.startsWith('d9'));
+      const row = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((item) => item.textContent?.startsWith('d9'));
       expect(row?.textContent).toBe('d9离线');
+      expect(row?.disabled).toBe(true);
+      expect(row?.className).toContain('text-(--em-foreground-muted)');
     } finally {
       pickable.mockRestore();
       device.mockRestore();
+      state.mockRestore();
     }
   });
 

@@ -493,6 +493,7 @@ function OtherDeviceActions({ device, compact = false, machineOnline }: { device
             leading={<GroupIcon group={{ id: group }} size="row" />} title={text.name(group)}
             description={compact ? undefined : text.description(group)}
             control={!machineOnline ? undefined
+              : device.is_online === false ? <Chip>{t('devices.offline')}</Chip>
               : on ? <Chip tone="ok">{t('devices.deviceActions.availableNow')}</Chip>
               : <Chip>{t(`devices.deviceActions.unavailable.${reason ?? 'not_granted'}`)}</Chip>}
           />
