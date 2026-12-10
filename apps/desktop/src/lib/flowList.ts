@@ -98,7 +98,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     atBottomRef.current = atBottom
     const view = scroller.getBoundingClientRect().top
     let row = atBottom ? contentRef.current?.lastElementChild : null
-    while (row?.previousElementSibling && row.getBoundingClientRect().top > view) row = row.previousElementSibling
+    while (row?.previousElementSibling && (row.hasAttribute('data-parked-message') || row.getBoundingClientRect().top > view)) row = row.previousElementSibling
     const overscroll = Math.min(0, gap)
     lastFrameRef.current = { key: range.key, gap: Math.max(0, gap), top: scroller.scrollTop + overscroll, at: row ? { row, top: row.getBoundingClientRect().top - view - overscroll } : undefined }
     if (reportedRef.current !== atBottom) {
