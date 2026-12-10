@@ -1,0 +1,317 @@
+import { act, createRef, type ReactNode } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import { ChatAreaPanel } from '@/components/ChatAreaPanel'
+import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
+import { SessionConversation } from '@/components/session-watch/SessionConversation'
+import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
+import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
+import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
+import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
+import { ThemeProvider } from '@/store/theme'
+import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
+import { publishRendererSession } from '@/lib/sessionPublication'
+import { writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
+import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@gugu/session-ui/styles/global'
+import '@gugu/session-ui/theme/theme.css'
+import '@gugu/session-ui/theme/semantic.css'
+import '@gugu/session-ui/styles/base.css'
+import '@renderer/index.css'
+import '@/styles/tokens.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
+import '@/components/session-watch/agent-watch.css'
+import '@/components/session-watch/phone-conversation.css'
+import '@/i18n/registerMessagingCatalog'
+
+vi.mock('@/lib/chat', async original => ({
+  ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
+}))
+vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
+vi.mock('@gugu/core/cloud/config', async original => ({
+  ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
+}))
+vi.mock('@/components/chat/useConversationOptions', () => ({
+  useConversationOptions: () => ({
+    props: { permissionModeOptions: { full: { name: '完全访问', destructive: true } }, selectedPermissionMode: 'full' },
+    confirmation: null, steers: false,
+  }),
+}))
+vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLifeView: () => ({ view: null, error: null }) }))
+vi.mock('@/lib/attachmentsEndpoint', async original => ({
+  ...await original<object>(), placeFolderFile: async (file: File) => ({ itemId: 'fixture-image', name: file.name }),
+}))
+
+const initialLocale = getLocaleSnapshot().preference
+const initialTheme = readThemePreference()
+const captureStage = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE
+const multi = '帮我把登录页底部按钮被挡住的问题修一下，改完告诉我结果。'
+const one = '好的，先这样'
+const sessionId = 'wechat-fixture-session'
+const name = '咕咕项目组'
+const timeline = () => ({
+  ...emptyAgentWatchTimeline(),
+  turns: [{
+    id: sessionId + ':turn:s1', seq: 1, initiator: 'user' as const, outcome: { kind: 'done' as const },
+    startedAt: 1796873785000, endedAt: 1796873880000,
+    items: [
+      { kind: 'message' as const, role: 'user' as const, id: 'ask', seq: 0, text: '桌面宽度也检查一下。' },
+      { kind: 'message' as const, role: 'assistant' as const, id: 'answer', seq: 1, text: '桌面宽度没有变化，测试全过。改动只在手机外壳那一层。' },
+    ],
+  }],
+})
+
+let harness: ReturnType<typeof createReactHarness> | undefined
+afterEach(() => {
+  harness?.cleanup()
+  harness = undefined
+  setLocalePreference(initialLocale)
+  writeThemePreference(initialTheme)
+  publishRendererSession('SIGNED_OUT', null)
+})
+
+function PhoneShell({ children }: { children: ReactNode }) {
+  return <PhoneViewportShell mobile data-phone-shell="" data-ta-scope="" data-gugu-shell-phase="active"
+    style={{ display: 'flex', width: '100vw', flexDirection: 'column', position: 'fixed', left: 0, overflow: 'hidden', background: 'var(--ta-panel-bg)' }}>
+    {children}
+  </PhoneViewportShell>
+}
+
+async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: boolean) {
+  await page.viewport(phone ? 347 : 1000, phone ? 704 : 670)
+  setLocalePreference('zh-CN')
+  writeThemePreference(theme)
+  writeExpressionPreferences('user-1', { recent: [] })
+  harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg)'
+  const active = chat({ id: 'wechat-fixture-group', kind: 'group', name })
+  const people = [
+    ['white', '白石', '麦克风那版稿子已经交给管理审了。', '22'],
+    ['jun', '俊杰', '好，审过就进开发。', '26'],
+    ['eng', '研发经理', '今晚发版清单我整理好了，在话题里。', '30'],
+    ['lin', '小林', '我这边安卓修好了，等 CI。', '34'],
+    ['jun', '俊杰', '辛苦，等绿了一起合。', '38'],
+  ] as const
+  const identitiesById = Object.fromEntries(people.map(([id, display_name]) => [id, displayIdentity(id, { display_name })]))
+  const state = chatWindowStub()
+  state.write(active.id, () => people.map(([id, , content, minute], index) => message({
+    id: 'sample-' + index, chat_id: active.id, seq: index + 1, sender_user_id: id, content,
+    created_at: '2026-12-10T11:' + minute + ':00.000+08:00',
+  })))
+  if (phone && surface === 'agent') publishRendererSession('SIGNED_IN', { user: { id: 'user-1' } } as never)
+  const onAgentSend = vi.fn(async () => {})
+  const onImSend = vi.fn(async (_text: string) => "fixture-sent-text")
+  const onImFiles = vi.fn(async () => "fixture-sent-files")
+  const conversations: typeof state.conversations = {
+    ...state.conversations,
+    actions: (...args) => ({ ...state.conversations.actions(...args), sendMessage: onImSend, sendAttachments: onImFiles }),
+  }
+  const im = <ChatAreaPanel imPage chatId={active.id} mobile={phone} navigationTarget onBack={() => {}} />
+  const agent = <AgentWatchScreen title="Codex" testId="agent-watch-timeline-page" bodyFill onBack={() => {}}>
+    <SessionConversation timeline={timeline()} deviceId="wechat-fixture-host" sessionId={sessionId} agentName="Codex" agentUserId="fixture-agent" harness="codex"
+      sessionRuntime="acp" composerControls={phone ? () => null : undefined} respondingItemId={null} onRespond={vi.fn()} onSend={onAgentSend} pendingSends={[]} sending={false}
+      agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} nativeRecord />
+  </AgentWatchScreen>
+  const phonePage = surface === 'im' ? <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false}
+    place={active.id} onBack={() => {}}><div className="flex min-h-0 min-w-0 flex-[1_1_auto]">{im}</div></PhoneChatPage> : agent
+  await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
+    {phone ? <PhoneShell>{phonePage}</PhoneShell> : surface === 'im' ? im : agent}
+  </LocalizationProvider></ThemeProvider>, {
+    auth: { id: 'user-1', avatarUrl: '' },
+    contacts: {}, chat: { ...state, conversations, activeChat: active, activeChatId: active.id, chats: [active], rosterIds: { [active.id]: ['user-1', 'white', 'jun', 'eng', 'lin'] }, identitiesById },
+  })
+  const root = harness.container
+  await until('actual editor and microphone mount', () => !!root.querySelector('[data-slot="composer"] [contenteditable]') &&
+    !!root.querySelector('[data-slot="composer"] [data-voice-microphone]'))
+  expect(!!root.querySelector('[data-slot="composer"][data-phone-capsule]')).toBe(phone)
+  await document.fonts.ready
+  await settle()
+  return { root, onAgentSend, onImSend, onImFiles }
+}
+
+async function settle() {
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+}
+
+type Editor = HTMLElement & { editor: { commands: { setContent: (html: string) => void; focus: (at: 'end') => void } } }
+function view(root: HTMLElement) {
+  const get = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!
+  const editor = get<Editor>('[data-slot="composer-input"] [contenteditable]')
+  const input = get('[data-slot="composer-input"]')
+  const mic = get('[data-voice-microphone]')
+  const expression = () => get<HTMLButtonElement>('[data-testid="chat-composer-expressions"]')
+  const send = () => get<HTMLButtonElement>('[data-phone-send]')
+  const attach = () => get<HTMLButtonElement>('[data-phone-attachment]')
+  const height = () => input.getBoundingClientRect().height
+  const center = (node: HTMLElement | null) => {
+    if (!node) return null
+    const { left, width, bottom } = node.getBoundingClientRect()
+    return { x: left + width / 2, width, bottom }
+  }
+  const snapshot = () => ({
+    height: height(), left: getComputedStyle(input).paddingLeft, width: editor.getBoundingClientRect().width,
+    mic: center(mic), expression: center(expression()), paperclip: center(attach()), send: center(send()),
+    micTranslate: getComputedStyle(mic.querySelector('svg')!).translate, editorLineHeight: getComputedStyle(editor).lineHeight,
+  })
+  return { get, editor, input, mic, expression, send, attach, snapshot }
+}
+
+async function setText(editor: Editor, text: string) {
+  await act(async () => { editor.editor.commands.setContent('<p>' + text + '</p>') })
+  await settle()
+}
+
+async function putPhoto(root: HTMLElement) {
+  const picker = root.querySelector<HTMLInputElement>('input[type=file][multiple]')!
+  const img = document.createElement('canvas')
+  img.width = 80; img.height = 80
+  const draw = img.getContext('2d')!
+  draw.fillStyle = '#e4ad88'; draw.fillRect(0, 0, 80, 80)
+  draw.fillStyle = '#405a73'; draw.beginPath(); draw.moveTo(0, 52); draw.lineTo(30, 34); draw.lineTo(80, 58); draw.lineTo(80, 80); draw.lineTo(0, 80); draw.fill()
+  const content = await new Promise<Blob>(resolve => img.toBlob(value => resolve(value!), 'image/png'))
+  const input = new DataTransfer()
+  input.items.add(new File([content], '山景.png', { type: 'image/png' }))
+  await act(async () => {
+    picker.files = input.files
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await until('accepted, completed attachment tile', () => !!root.querySelector('[data-slot="composer-attachment"][data-state="done"]'))
+  await settle()
+}
+
+const capture = (key: string) => captureStage && page.screenshot({ path: '__screenshots__/phone-chat-actions/' + captureStage + '/' + key + '.png' })
+const variants = (['im', 'agent'] as const).flatMap(surface => (['light', 'dark'] as const).map(theme => ({ surface, theme })))
+it.each(variants)('$surface/$theme: keeps three phone actions in place at 347px', async ({ surface, theme }) => {
+  const { root } = await mount(surface, theme, true)
+  const u = view(root)
+  expect(root.getBoundingClientRect().width).toBe(347)
+  expect(root.querySelector('.gg-phone-viewport-shell[data-phone-shell]')).not.toBeNull()
+  const prefix = surface + '-' + theme
+  const record = async (state: string) => {
+    if (captureStage) await capture(prefix + '-' + state)
+    const result = u.snapshot()
+    return result
+  }
+  const empty = await record('empty')
+  await setText(u.editor, one)
+  const single = await record('one')
+  await setText(u.editor, multi)
+  const long = await record('multi')
+  await setText(u.editor, '')
+  await putPhoto(root)
+  const file = await record('file')
+  const thumbnail = u.get<HTMLImageElement>('[data-slot="composer-attachment"][data-state="done"] img')
+  expect(Math.round(thumbnail.getBoundingClientRect().width)).toBe(surface === 'im' ? 47 : 45)
+  expect(getComputedStyle(u.get('[data-slot="composer-attachments"]')).paddingRight).toBe('40px')
+
+  const emoji = u.expression().querySelector('svg')!
+  const microphone = u.mic.querySelector('svg')!
+  if (surface === 'agent') {
+    expect(emoji.getBoundingClientRect().width).toBe(microphone.getBoundingClientRect().width)
+    expect(emoji.getBoundingClientRect().height).toBe(microphone.getBoundingClientRect().height)
+    expect(getComputedStyle(emoji).color).toBe(getComputedStyle(microphone).color)
+  } else {
+    expect(u.expression().hasAttribute('data-phone-session-expression')).toBe(false)
+  }
+  expect.soft(empty.send, 'no Send for empty').toBeNull()
+  expect.soft(empty.paperclip, 'empty right action is Attach').not.toBeNull()
+  expect.soft(single.paperclip, 'no distinct Attach once there is text').toBeNull()
+  expect.soft(long.paperclip, 'no Attach left in multiline').toBeNull()
+  expect.soft(file.paperclip, 'accepted file replaces the paperclip').toBeNull()
+  for (const row of [empty, single, long, file]) {
+    expect.soft(row.left).toBe('16px')
+    expect.soft(row.width).toBe(185)
+    expect.soft(row.expression?.x).toBe(empty.expression?.x)
+    expect.soft(row.mic?.x).toBe(empty.mic?.x)
+    expect.soft(row.mic?.width).toBe(44)
+    expect.soft(row.micTranslate).toBe('0px 1px')
+    expect.soft(row.editorLineHeight).toBe('24px')
+    expect.soft(row.mic?.bottom).toBe((row.paperclip ?? row.send)?.bottom)
+    expect.soft(row.expression?.bottom).toBe(row.mic?.bottom)
+  }
+  expect.soft(empty.expression?.x).toBe((empty.mic?.x ?? 0) + 42)
+  expect.soft(empty.paperclip?.x).toBe((empty.expression?.x ?? 0) + 42)
+  for (const row of [single, long, file]) expect.soft(row.send?.x).toBe(empty.paperclip?.x)
+  expect.soft(long.height - single.height, 'exactly two 24px lines, no former paperclip row').toBe(48)
+  expect(u.editor).toBe(u.get('[data-slot="composer-input"] [contenteditable]'))
+})
+
+it.each(variants)('$surface/$theme: the dedicated emoji action opens the existing picker and inserts without sending', async ({ surface, theme }) => {
+  const { root, onAgentSend, onImSend, onImFiles } = await mount(surface, theme, true)
+  const u = view(root)
+  const name = surface + '-' + theme
+  if (captureStage) await capture(name + '-emoji-before')
+  // Deliberately capture the original group path as a comparison, while still expecting a dedicated button.
+  if (captureStage === 'dev' && !u.expression()) {
+    if (surface === 'im') {
+      await page.getByTestId('chat-composer-attach-menu').click()
+      await page.getByTestId('chat-composer-attach-expressions').click()
+      await expect.element(page.getByRole('dialog')).toBeVisible()
+      await capture(name + '-emoji-after')
+    }
+    expect(u.expression(), 'dedicated expression button is absent on dev').not.toBeNull()
+    return
+  }
+  expect(u.expression().getAttribute('aria-expanded')).toBe('false')
+  await page.elementLocator(u.expression()).click()
+  expect(u.expression().getAttribute('aria-expanded')).toBe('true')
+  // The phone IM surface now draws the picker below its input; the agent surface still opens a sheet.
+  const picker = surface === 'im'
+    ? page.getByTestId('chat-composer-phone-panel').getByRole('region', { name: '表情与表情包', exact: true })
+    : page.getByRole('dialog', { name: '表情与表情包', exact: true })
+  await expect.element(picker).toBeVisible()
+  await expect.element(picker).toHaveTextContent('所有表情')
+  if (captureStage) {
+    await until('real expression picker finished entering', () => {
+      const sheet = picker.element()
+      return !sheet.hasAttribute('data-starting-style') && sheet.getAnimations({ subtree: true }).every(anim => anim.playState === 'finished')
+    })
+    await capture(name + '-emoji-after')
+  }
+  await picker.getByRole('button', { name: '将「赞」加入草稿' }).first().click()
+  expect(u.editor.textContent).toContain('👍')
+  expect(onAgentSend).not.toHaveBeenCalled()
+  expect(onImSend).not.toHaveBeenCalled()
+  expect(onImFiles).not.toHaveBeenCalled()
+})
+
+it.each(['im', 'agent'] as const)('desktop/%s: leaves the original composer DOM and actions', async surface => {
+  const { root } = await mount(surface, 'light', false)
+  const u = view(root)
+  const desktopSend = u.get<HTMLButtonElement>('button[aria-label="发送消息"]')
+  expect(desktopSend).not.toBeNull()
+  expect(root.querySelector('[data-phone-chat-actions], [data-phone-expressions], [data-phone-send]')).toBeNull()
+  if (captureStage) {
+    await capture('desktop-' + surface + '-empty')
+    await page.screenshot({ element: u.get('[data-slot="composer"]'), path: '__screenshots__/phone-chat-actions/' + captureStage + '/desktop-' + surface + '-composer-empty.png' })
+  }
+  await setText(u.editor, one)
+  expect(u.get('button[aria-label="发送消息"]')).toBe(desktopSend)
+  if (captureStage) {
+    await capture('desktop-' + surface + '-one')
+    await page.screenshot({ element: u.get('[data-slot="composer"]'), path: '__screenshots__/phone-chat-actions/' + captureStage + '/desktop-' + surface + '-composer-one.png' })
+  }
+})
+
+it('the final action sends accepted files or text once and restores the paperclip only after clearing', async () => {
+  const { root, onImSend, onImFiles } = await mount('im', 'light', true)
+  const u = view(root)
+  await setText(u.editor, '   ')
+  expect(u.send()).toBeNull()
+  expect(u.attach()).not.toBeNull()
+  await putPhoto(root)
+  await until('the accepted file owns the send slot', () => !!u.send()?.isConnected && !u.attach())
+  await page.elementLocator(u.send()).click()
+  await vi.waitFor(() => expect(onImFiles).toHaveBeenCalledOnce())
+  expect(onImSend).not.toHaveBeenCalled()
+  await until('after send, the empty draft restores Attach', () => !!u.attach() && !u.send())
+  await setText(u.editor, one)
+  await until('text owns the same send slot', () => !!u.send()?.isConnected && !u.attach())
+  await page.elementLocator(u.send()).click()
+  await vi.waitFor(() => expect(onImSend).toHaveBeenCalledOnce())
+  expect(onImSend.mock.calls[0]?.[0]).toBe(one)
+  expect(onImFiles).toHaveBeenCalledOnce()
+})

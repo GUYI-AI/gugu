@@ -41,7 +41,7 @@ const uuidOf = (id: string) => id.replace(/^user:/, '')
  */
 export const DispatchSheet = observer(function DispatchSheet() {
   const { t } = useTranslation('messaging')
-  const { chats, identitiesById, rosterIds, activeChatId, messages } = useChatStore('chats', 'identitiesById', 'rosterIds', 'activeChatId', 'messages')
+  const { chats, identitiesById, profilesById, rosterIds, activeChatId, messages } = useChatStore('chats', 'identitiesById', 'profilesById', 'rosterIds', 'activeChatId', 'messages')
   const owned = useOwnedAgents()
   const { user } = useAuth()
   const retiredAssistantId = useRetiredAssistantId()
@@ -111,7 +111,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
     .sort((a, b) => Number(personId(b.id) === asked.preselect) - Number(personId(a.id) === asked.preselect))
     .map((agent) => personPickRow({ id: personId(agent.id), name: agent.display_name, avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`))
   const nameOf = (chat: (typeof chats)[number]) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name)
-  const chatRows = !offers.has('chat') ? [] : sendablePickRows(sendableConversations(chats, { ownerId: user?.id, query, displayName: nameOf, identitiesById, retiredAssistantId }),
+  const chatRows = !offers.has('chat') ? [] : sendablePickRows(sendableConversations(chats, { ownerId: user?.id, query, displayName: nameOf, identitiesById, profilesById, retiredAssistantId }),
     nameOf, identitiesById, { expanded, searching: needle !== '', idOf: (id) => `chat:${id}` })
   const newRows: ChatPickRow[] = offers.has('new-agent') && (!needle || t('dispatchPick.newAgent').toLocaleLowerCase().includes(needle))
     ? [{ id: NEW_AGENT, name: t('dispatchPick.newAgent'), avatar: { name: '+', seed: NEW_AGENT, isAgent: true } }]

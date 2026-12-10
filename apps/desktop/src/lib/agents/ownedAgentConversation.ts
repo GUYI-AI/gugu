@@ -1,5 +1,6 @@
 import type { NativeComposerDraft } from '../nativeComposerHandoff'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { Profile } from '../displayIdentity'
 import type { SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { SessionpageAgentContext } from '../sessionpageAgentProjection'
 import type { SenderFile } from '../guguLinks'
@@ -39,6 +40,14 @@ export function useOwnedAgentEntries(): boolean {
 
 export function isOwnedAgent(contact: Pick<ContactUser, 'type' | 'owner_user_id'> | undefined, ownerId: string | null | undefined): boolean {
   return !!ownerId && contact?.type === 'agent' && contact.owner_user_id === ownerId
+}
+
+/**
+ * The committed identity, not a possibly stale task/IM row, decides whether my agent still has a live conversation.
+ * Removal is in its identity cell, archiving in its profile cell (@@@profile-cell).
+ */
+export function isArchivedOwnedAgent(peer: Pick<ContactUser, 'type' | 'owner_user_id' | 'removed_at'> | undefined, profile: Pick<Profile, 'session_archived_at'> | undefined, ownerId: string | null | undefined): boolean {
+  return isOwnedAgent(peer, ownerId) && !!(profile?.session_archived_at || peer?.removed_at)
 }
 
 /** All personal entry points name the existing session, never a second chat workspace. */

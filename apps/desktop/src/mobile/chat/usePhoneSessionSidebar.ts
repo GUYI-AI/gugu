@@ -1,7 +1,7 @@
 import { isChatListed } from '@gugu/core/shared/ui/chatModels'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge'
-import { oneListAgentRows, oneListShows, useAgentHomes } from '@/lib/sidebarOneList'
+import { oneListAgentRows, oneListShows, useAgentHomes, useLiveSidebarChats } from '@/lib/sidebarOneList'
 import { isConversationOf, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 import { useChatStore } from '@/store/chatContext'
 import { useTopicsOfChat } from '@/hooks/useTopics'
@@ -12,7 +12,8 @@ import { columnAgents, standaloneAgentAnchor } from '@renderer/features/sidebar/
 import { chatViewOf } from '@renderer/features/sidebar/inner-sidebar-scope'
 
 export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string; entry: string | null }) {
-  const { chats, identitiesById, drafts } = useChatStore('chats', 'identitiesById', 'drafts')
+  const { chats: imChats, identitiesById, profilesById, drafts } = useChatStore('chats', 'identitiesById', 'profilesById', 'drafts')
+  const chats = useLiveSidebarChats(imChats, identitiesById, profilesById)
   const summaries = useChatSummaries()
   const devices = useDirectoryDevices()
   const live = useLiveDeviceSessions()

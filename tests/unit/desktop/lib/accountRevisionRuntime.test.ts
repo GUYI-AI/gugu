@@ -20,7 +20,7 @@ async function openRepository() {
 
 const selectCursor = imSelectors.syncState(ACCOUNT_REVISION_CURSOR_KEY)
 
-it('coalesces a wake already covered by the in-flight page and hands it to its handler once, in the same transaction as its cursor', async ({ onTestFinished }) => {
+it('coalesces a wake already covered by the in-flight page and hands it to its handler once, before its cursor moves', async ({ onTestFinished }) => {
   const repository = await openRepository()
   onTestFinished(() => repository.close())
   const page = Promise.withResolvers<AccountRevisionPage>()

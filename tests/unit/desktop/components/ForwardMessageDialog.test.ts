@@ -68,7 +68,7 @@ describe('forward helpers', () => {
     expect(forwardPreview({ content: '   ', content_type: 'text' }, labels)).toBe('[empty message]')
   })
   const ids = (chats: ChatItem[], query = '', sourceChatId = 'src', displayName = (item: ChatItem) => item.name ?? '') =>
-    sendableConversations(chats, { ownerId: 'me', sourceChatId, query, displayName, identitiesById: {} }).chats.map((c) => c.id)
+    sendableConversations(chats, { ownerId: 'me', sourceChatId, query, displayName, identitiesById: {}, profilesById: {} }).chats.map((c) => c.id)
   it('searches by the current canonical name: a peer renamed is found by the new name only', () => {
     const identities: Record<string, string> = { 'user-a': 'Alpha' }
     const chats = [
@@ -91,7 +91,7 @@ describe('forward helpers', () => {
       chat({ id: 'empty', name: 'Never talked' }),
       chat({ id: 'pinned', name: 'Pinned', last_message_at: '2026-08-01T00:00:00Z', is_pinned: true }),
     ]
-    const q = { ownerId: 'me', sourceChatId: '', displayName: (item: ChatItem) => item.name ?? '', identitiesById: {} }
+    const q = { ownerId: 'me', sourceChatId: '', displayName: (item: ChatItem) => item.name ?? '', identitiesById: {}, profilesById: {} }
     expect(sendableConversations(chats, { ...q, query: '' }).chats.map((c) => c.id)).toEqual(['pinned', 'new', 'old'])
     expect(sendableConversations(chats, { ...q, query: 'never' }).chats.map((c) => c.id)).toEqual(['empty'])
     expect(sendableConversations(chats, { ...q, query: '', drafts: { empty: 'half' } }).chats.map((c) => c.id)).toContain('empty')
@@ -105,7 +105,7 @@ describe('forward helpers', () => {
       chat({ id: 'd', kind: 'dm', name: '', peer_user_id: 'u-a', last_message_at: '2025-01-01T00:00:00Z' }),
     ]
     const name = (item: ChatItem) => item.kind === 'dm' ? 'Alpha' : item.name ?? ''
-    const rows = (query: string) => sendablePickRows(sendableConversations(chats, { ownerId: 'me', sourceChatId: 'src', query, displayName: name, identitiesById: {} }), name, {}, { searching: query !== '' })
+    const rows = (query: string) => sendablePickRows(sendableConversations(chats, { ownerId: 'me', sourceChatId: 'src', query, displayName: name, identitiesById: {}, profilesById: {} }), name, {}, { searching: query !== '' })
     const shape = (query: string) => rows(query).map((row) => ({ id: row.id, hint: row.hint, topics: row.topics?.map((topic) => topic.id) }))
     expect(shape('')).toEqual([
       { id: 'g', hint: undefined, topics: ['g-t'] },
@@ -119,7 +119,7 @@ describe('forward helpers', () => {
     const topics = Array.from({ length: 6 }, (_, i) => chat({ id: `t${i}`, kind: 'topic', name: `Topic ${i}`, source_chat_id: 'g', last_message_at: `2026-09-0${i + 1}T00:00:00Z` }))
     const chats = [chat({ id: 'g', kind: 'group', name: 'Group' }), ...topics, chat({ id: 't-unread', kind: 'topic', name: 'Unread', source_chat_id: 'g', ...unread(2) })]
     const name = (item: ChatItem) => item.name ?? ''
-    const sendable = (query: string) => sendableConversations(chats, { ownerId: 'me', query, displayName: name, identitiesById: {} })
+    const sendable = (query: string) => sendableConversations(chats, { ownerId: 'me', query, displayName: name, identitiesById: {}, profilesById: {} })
     const [group] = sendablePickRows(sendable(''), name, {})
     expect(group.topics?.map((t) => t.id)).toEqual(['t5', 't4', 't3', 't-unread'])
     expect(group.moreTopics).toBe(3)
@@ -141,9 +141,9 @@ describe('forward helpers', () => {
       contact({ id: 'left', display_name: 'Left', removed_at: '2026-10-01T00:00:00Z' }),
     ]
     const shown = [chat({ id: 'c', peer_user_id: 'talked', last_message_at: '2026-01-01T00:00:00Z' })]
-    expect(sendablePeople(contacts, shown, { ownerId: 'me', query: '' }).map((c) => c.id)).toEqual(['quiet', 'mine'])
-    expect(sendablePeople(contacts, shown, { ownerId: 'me', query: 'q' }).map((c) => c.id)).toEqual(['quiet'])
-    expect(sendablePeople(contacts, shown, { ownerId: 'me', query: '', source: chat({ id: 'from', peer_user_id: 'quiet' }) }).map((c) => c.id)).toEqual(['mine'])
+    expect(sendablePeople(contacts, shown, { ownerId: 'me', profilesById: {}, query: '' }).map((c) => c.id)).toEqual(['quiet', 'mine'])
+    expect(sendablePeople(contacts, shown, { ownerId: 'me', profilesById: {}, query: 'q' }).map((c) => c.id)).toEqual(['quiet'])
+    expect(sendablePeople(contacts, shown, { ownerId: 'me', profilesById: {}, query: '', source: chat({ id: 'from', peer_user_id: 'quiet' }) }).map((c) => c.id)).toEqual(['mine'])
   })
 })
 let container: HTMLDivElement
@@ -217,6 +217,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   it('draws a group\'s latest topics and 「更多话题」 for the rest; pressing it draws them all', async () => {
     const topics = Array.from({ length: 5 }, (_, i) => chat({ id: `t${i}`, kind: 'topic', name: `T${i}`, source_chat_id: 'g', last_message_at: `2026-06-0${i + 1}T00:00:00Z` }))
     await open({ onForward: vi.fn(async () => {}), chats: [chat({ id: 'g', kind: 'group', name: 'G' }), ...topics] })
+    expect($('[data-pick-row="t4"]')).toBeNull()
+    await click($('[data-pick-disclosure="g"]'))
     expect(['t4', 't3', 't2', 't1'].map((id) => !!$(`[data-pick-row="${id}"]`))).toEqual([true, true, true, false])
     expect($('[data-pick-more-topics="g"]')!.textContent).toBe('更多话题（2）')
     await click($('[data-pick-more-topics="g"]'))

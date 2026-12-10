@@ -6,6 +6,7 @@ import { appState } from '@renderer/lib/stores/app-state';
 import { LOCAL_DEVICE_SCOPE } from '@renderer/features/remote-hosts/device-scope-store';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { currentAppsLocation, openAppsLocation } from './apps-location';
+import { openAgentAppDetail } from './agent-app-detail-navigation';
 
 /** Validate the named host before opening a detail that can act on it. */
 export async function openAppDetailLink(target: AppDetailLink, ownerId: string, isCurrent = () => true) {
@@ -29,13 +30,7 @@ export async function openAppDetailLink(target: AppDetailLink, ownerId: string, 
   const here = currentAppsLocation();
   const device = scope === LOCAL_DEVICE_SCOPE ? undefined : scope;
   if (target.kind === 'agent-app-detail') {
-    // Over the page as it stands it closes back to it; over the Installed page it is a step, so closing returns to it.
-    const overPage = appState.navigation.currentViewId === 'apps' && !here.installed;
-    appState.navigation.navigate('apps', {
-      location: { ...here, installed: undefined },
-      agentDetail: { ...target, deviceId: device },
-      ...(overPage ? { agentDetailFrom: 'apps' } : {}),
-    });
+    openAgentAppDetail((view, params) => appState.navigation.navigate(view, params), target.agentId, device);
   } else {
     const fromInventory = appState.navigation.currentViewId === 'apps' && !here.detail && here.installed?.deviceId === device;
     openAppsLocation({

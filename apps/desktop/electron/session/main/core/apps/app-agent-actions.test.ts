@@ -927,6 +927,29 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
     expect(readFileSync(output).subarray(0, 2).toString()).toBe('PK');
   });
 
+  it('packs a market version for a chat\'s card without installing it or asking anyone', async () => {
+    const staged = path.join(workDir, 'market-staged');
+    await runAppAgentAction({ ...minimal, target_dir: staged });
+    const manifest = parseExtensionManifest(JSON.parse(readFileSync(path.join(staged, 'manifest.json'), 'utf8')));
+    inspectDirectory.mockImplementation((rootDir: string) => ({ manifest, manifestDigest: 'fixture-digest', rootDir }));
+    installFromDirectory.mockClear();
+    const prepared = { sourceDir: staged, source: { repo: 'fixture/apps', path: '.', commit: 'c'.repeat(40) }, releaseNotes: '', sha256: 'a'.repeat(64), bytes: 42 };
+    const market = {
+      entry: vi.fn(async () => ({ manifest, version: manifest.version, compat: null }) as never),
+      list: vi.fn(), materialize: vi.fn(async () => prepared), hold: vi.fn(), held: vi.fn(), discard: vi.fn(),
+    };
+    const requestInstallConsent = vi.fn();
+
+    const result = await runAppAgentAction({ action: 'pack_market', market: manifest.id }, { market: market as never, requestInstallConsent }) as { file_path: string };
+    expect(result).toMatchObject({ file_name: `${manifest.id}-${manifest.version}.guguext`, id: manifest.id, version: manifest.version });
+    expect(readFileSync(result.file_path).subarray(0, 2).toString()).toBe('PK');
+    expect(market.materialize).toHaveBeenCalledExactlyOnceWith(manifest.id, manifest.version);
+    // The unpacked copy is done with once it is packed: let go of, never left in staging.
+    expect(market.discard).toHaveBeenCalledExactlyOnceWith(prepared);
+    expect(installFromDirectory).not.toHaveBeenCalled();
+    expect(requestInstallConsent).not.toHaveBeenCalled();
+  });
+
   // S1: app_create takes the manifest's own fields, so the manifest's names are the ones to say.
   it('声明 agents:tools 却没给程序:报错点名 manifest 字段 —— 也就是 app_create 的 manifest 里要写的', async () => {
     await expect(

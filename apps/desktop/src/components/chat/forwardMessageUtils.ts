@@ -1,6 +1,8 @@
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { compareChatsByActivityDesc, comparePinnedFirst, isChatListed, isRoomChat } from '@gugu/core/shared/ui/chatModels'
+import type { Profile } from '@/lib/displayIdentity'
+import { isArchivedOwnedAgent } from '@/lib/ownedAgentConversation'
 import type { ChatPickRow } from './ChatPickSheet'
 import { groupTopicsBySource, isTopLevelChatRow, isTopicRow, splitSunkTopics } from '../chatListTopicNesting'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
@@ -17,7 +19,7 @@ export function forwardPreview(
   return text && text.length > 0 ? text : labels.empty
 }
 
-type Identity = { display_name: string; avatar: string | null; type?: string; owner_user_id?: string | null }
+type Identity = Pick<ContactUser, 'display_name' | 'avatar' | 'type' | 'owner_user_id' | 'removed_at'>
 type Identities = Readonly<Record<string, Identity | undefined>>
 
 /** A chat as a row, by the name the caller gives it (its own for a group or topic, the peer's for a private chat). */
@@ -46,6 +48,7 @@ interface SendableQuery {
   query: string
   displayName: (chat: ChatItem) => string
   identitiesById: Identities
+  profilesById: Readonly<Record<string, Pick<Profile, 'session_archived_at'> | undefined>>
   /** Topics under their group (forwarding, dispatch); off where a topic is no place to land (a share's draft). */
   topics?: boolean
   /** The chat list's own exceptions to «an empty private chat is not listed»: the one open, one with a draft. */
@@ -66,13 +69,13 @@ interface Sendable {
 
 /**
  * The conversations this account can send into, as the chat list lists them: a private chat that has never been
- * talked in is listed only once it is searched for (isChatListed); topics hang under their group. An archived agent's
- * conversations never reach the list (they leave the account projection at the source). One list for every «send to» page: forwarding, a share's 「发送到」, an App's dispatch.
+ * talked in is listed only once it is searched for (isChatListed); topics hang under their group. A stale chat row cannot make an archived personal agent sendable. One list for every «send to» page: forwarding, a share's 「发送到」, an App's dispatch.
  */
 export function sendableConversations(chats: readonly ChatItem[], q: SendableQuery): Sendable {
   const needle = q.query.trim().toLocaleLowerCase()
   const matches = (chat: ChatItem) => !needle || q.displayName(chat).toLocaleLowerCase().includes(needle)
   const listed = (chat: ChatItem) => chat.id !== q.sourceChatId && (q.topics !== false || !isTopicRow(chat))
+    && !(chat.kind === 'dm' && isArchivedOwnedAgent(q.identitiesById[chat.peer_user_id ?? ''], q.profilesById[chat.peer_user_id ?? ''], q.ownerId))
     && !(chat.kind === 'dm' && !!q.retiredAssistantId && chat.peer_user_id === q.retiredAssistantId)
     && (needle ? true : isChatListed(chat, { activeChatId: q.activeChatId, hasDraft: Boolean(q.drafts?.[chat.id]?.trim()) }))
   const byId = new Map(chats.map((chat) => [chat.id, chat]))
@@ -87,11 +90,11 @@ export function sendableConversations(chats: readonly ChatItem[], q: SendableQue
  * The people this account can write to who have no conversation above: friends, and its own agents (the contact list carries no archived one). A
  * pick of one is `person:<id>`; the private chat is found, or opened, when the forward is sent (useResolveTargets).
  */
-export function sendablePeople(contacts: readonly ContactUser[], shown: readonly ChatItem[], q: Pick<SendableQuery, 'ownerId' | 'query' | 'retiredAssistantId'> & { source?: ChatItem }): ContactUser[] {
+export function sendablePeople(contacts: readonly ContactUser[], shown: readonly ChatItem[], q: Pick<SendableQuery, 'ownerId' | 'query' | 'retiredAssistantId' | 'profilesById'> & { source?: ChatItem }): ContactUser[] {
   const needle = q.query.trim().toLocaleLowerCase()
   // The source's peer is no one to forward to: their private chat is where the words come from.
   const inList = new Set([...shown, ...(q.source ? [q.source] : [])].flatMap((chat) => chat.kind === 'dm' && chat.peer_user_id ? [chat.peer_user_id] : []))
-  return contacts.filter((contact) => contact.id !== q.ownerId && contact.id !== q.retiredAssistantId && !contact.removed_at && !inList.has(contact.id)
+  return contacts.filter((contact) => contact.id !== q.ownerId && contact.id !== q.retiredAssistantId && !contact.removed_at && !isArchivedOwnedAgent(contact, q.profilesById[contact.id], q.ownerId) && !inList.has(contact.id)
     && (contact.type !== 'agent' || (!!q.ownerId && contact.owner_user_id === q.ownerId))
     && (!needle || `${contact.alias ?? ''} ${contact.display_name}`.toLocaleLowerCase().includes(needle)))
 }

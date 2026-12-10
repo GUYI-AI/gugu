@@ -399,9 +399,9 @@ async function peopleOf(token: string, entries: readonly AppFileEntry[], identit
 type ChatMember = { id: string; name: string; kind: 'human' | 'agent'; avatar?: string };
 
 /**
- * One row of a chat's members changed, as `chat_members_changed` says it; or `renamed`: a
+ * One row of a chat's members changed, as its roster cell says it (`subscribeRosterChanges`); or `renamed`: a
  * person's name or face changed, as `agent_changed` says it (`readRenamedMembers`) — kept on their account, not on a
- * member row, so no `chat_members_changed` comes for it.
+ * member row, so the roster does not move for it.
  */
 export type MemberChange = { memberId: string | null; left: boolean; renamed?: boolean };
 
@@ -905,8 +905,8 @@ export function createAppFiles(platform: FilesPlatform) {
     groupChange: readAppGroupChange.bind(null, runtime),
     groupFile: readAppGroupFile.bind(null, runtime),
     viewedAmong: appFileImagesAmong.bind(null, runtime),
-    appInChat(chatId: string, manifest: ExtensionManifest | undefined): Promise<AppInChat> {
-      return openAppInChat.call(this, runtime, chatId, manifest);
+    appInChat(chatId: string, manifest: ExtensionManifest | undefined, existingOnly = false): Promise<AppInChat> {
+      return openAppInChat.call(this, runtime, chatId, manifest, existingOnly);
     },
     create: createAppFile.bind(null, runtime),
     mkdir: makeAppFileFolder.bind(null, runtime),
@@ -1414,8 +1414,9 @@ async function appFileImagesAmong(runtime: AppFileRuntime, chatId: string, itemI
  * object; the App fills it; two making it at once both open the first, `madeOnce`) — or else the files here it opens
  * (摩擦单 F51). A chat from before `.appdata` keeps that file elsewhere, by its name: the first one made of that name is
  * moved in (a later one is a copy, or an empty one an older build made while it sat in a subfolder), and said.
+ * Discovery only names the existing row; it never moves or makes it.
  */
-async function openAppInChat(this: { groupFile(chatId: string | undefined, itemId: string): ReturnType<typeof readAppGroupFile> }, runtime: AppFileRuntime, chatId: string, manifest: ExtensionManifest | undefined): Promise<AppInChat> {
+async function openAppInChat(this: { groupFile(chatId: string | undefined, itemId: string): ReturnType<typeof readAppGroupFile> }, runtime: AppFileRuntime, chatId: string, manifest: ExtensionManifest | undefined, existingOnly: boolean): Promise<AppInChat> {
   const { platform } = runtime;
   if (!manifest) throw new AppFileError('not-found', 'That App is not installed here');
   const tab = manifest.contributes.tabs.find((candidate) => candidate.chatFile !== undefined);
@@ -1426,18 +1427,19 @@ async function openAppInChat(this: { groupFile(chatId: string | undefined, itemI
   const { token, userId } = await platform.account();
   const folder = appDataFolder(manifest.id);
   const inFolder = () => itemsByPath(token, chatId, `${folder}/${name}`, userId);
-  const row = (await inFolder()).find((item) => item.kind !== 'folder') ?? await movedIn(runtime, token, chatId, manifest.id, name, userId)
-    ?? await madeOnce(token, name, userId, inFolder, async () => insertDocument(token, { chatId, name,
+  const found = (await inFolder()).find((item) => item.kind !== 'folder') ?? await legacyAppFile(runtime, token, chatId, manifest.id, name, userId, existingOnly);
+  if (existingOnly) return { files: found ? [{ itemId: found.id, name: found.filename, displayName: found.filename }] : [] };
+  const row = found ?? await madeOnce(token, name, userId, inFolder, async () => insertDocument(token, { chatId, name,
       content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId: await folderIdFor(token, chatId, folder, userId) }, userId));
   return { open: { ...(await this.groupFile(chatId, row.id)), choice: { kind: 'one', candidate } } };
 }
 
-/** A chat's App data file from before `.appdata`, by its name anywhere: the first one made, moved into the App's folder. */
-async function movedIn(runtime: AppFileRuntime, token: string, chatId: string, appId: string, name: string, actor: string): Promise<ItemRow | null> {
+/** A chat's App data file from before `.appdata`, by its name anywhere: the first one made, moved into the App's folder only on an explicit App open. */
+async function legacyAppFile(runtime: AppFileRuntime, token: string, chatId: string, appId: string, name: string, actor: string, existingOnly: boolean): Promise<ItemRow | null> {
   // Another App's `.appdata` folder keeps its own file of that name.
   const [first, ...others] = (await itemsNamed(token, chatId, name, actor)).filter((item) => item.kind !== 'folder' && !String(item.path ?? '').startsWith('.appdata/'))
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || a.id.localeCompare(b.id));
-  if (!first) return null;
+  if (!first || existingOnly) return first ?? null;
   runtime.platform.warn('App data file moved into its .appdata folder', { app: appId, chat: chatId, name, moved: first.id, from: first.path ?? null, others: others.map((item) => item.id) });
   return agentRow(token, 'workspace_move_as', { p_item_id: first.id, p_as_user_id: actor, p_folder: appDataFolder(appId), p_name: null });
 }

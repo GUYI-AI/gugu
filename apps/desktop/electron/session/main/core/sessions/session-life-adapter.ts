@@ -57,6 +57,15 @@ export interface LegAdapter {
 
 export type LegStartStep = Readonly<{ at: AcpStartStage; since: number }>;
 
+/**
+ * A person's own words only. A delivery has a sender to answer to, and a chat-page first turn is the session's reason
+ * to exist: its landed message is what the run renders, so without it the session could not start again.
+ */
+export function discardable(row: PendingRow): boolean {
+  // The person's words whatever row kind their path writes: a side fork's `ordinary`, a session's `session-direct` send.
+  return (row.kind === 'ordinary' || row.message.delivery?.origin === 'manual') && row.turn.kind === 'prompt';
+}
+
 /** What the life reducer reads of a session's rows: their states, and which waiting rows may go in mid-reply. A person's
  * message (queue) and a personal DM wait for the agent unless inserted; other deliveries go in where the harness takes them. */
 export function pendingView(rows: readonly PendingRow[]): PendingView {
@@ -67,6 +76,7 @@ export function pendingView(rows: readonly PendingRow[]): PendingView {
     inserted: queued.filter(row => row.message.delivery?.steerIfBusy).map(row => row.seq),
     eager: queued.filter(row => !row.message.delivery?.queue && !isHumanDmDelivery(row.message.text)).map(row => row.seq),
     editing: queued.filter(row => row.message.delivery?.queueEdit).map(row => row.seq),
+    ownIds: Object.fromEntries(rows.filter(row => (row.state === 'queued' || row.state === 'dispatching') && discardable(row)).map(row => [row.seq, row.message.id])),
   }
 }
 

@@ -48,13 +48,19 @@ export class ConversionRouterStartError extends Error {
   }
 }
 
-function isolatedEnv(directory: string): NodeJS.ProcessEnv {
+// @@@converter home - On Windows the binary asks the system for the user's home and ignores HOME and USERPROFILE; only
+// CC_SWITCH_TEST_HOME replaces it there. It also ignores a CODEX_HOME that does not exist yet and falls back to ~/.codex,
+// which it then rewrites. So the home is named in all three variables and the directories exist before the first command.
+async function isolatedEnv(directory: string): Promise<NodeJS.ProcessEnv> {
+  const [state, claude, codex] = ['state', 'claude', 'codex'].map((name) => join(directory, name)) as [string, string, string];
+  await Promise.all([state, claude, codex].map((path) => mkdir(path, { mode: 0o700 })));
   return {
     HOME: directory,
     USERPROFILE: directory,
-    CC_SWITCH_CONFIG_DIR: join(directory, 'state'),
-    CLAUDE_CONFIG_DIR: join(directory, 'claude'),
-    CODEX_HOME: join(directory, 'codex'),
+    CC_SWITCH_TEST_HOME: directory,
+    CC_SWITCH_CONFIG_DIR: state,
+    CLAUDE_CONFIG_DIR: claude,
+    CODEX_HOME: codex,
     TMPDIR: directory,
     TEMP: directory,
     TMP: directory,
@@ -153,7 +159,7 @@ export async function launchConversionRouter(options: RouterOptions): Promise<Co
   await access(options.executable, constants.X_OK);
   await mkdir(options.scratchRoot, { mode: 0o700, recursive: true });
   const directory = await mkdtemp(join(options.scratchRoot, 'router-'));
-  const config: SpawnOptions = { cwd: directory, env: isolatedEnv(directory), windowsHide: true };
+  const config: SpawnOptions = { cwd: directory, env: await isolatedEnv(directory), windowsHide: true };
   const appArgs = ['--app', options.harness];
   let active: { child: ChildProcess; exit: Promise<number | null> } | undefined;
   const configure = async (phase: SetupPhase, args: string[], deadline: number | null) => {

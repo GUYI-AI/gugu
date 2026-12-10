@@ -3,9 +3,7 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   row-gap: 16px;
-  padding: 16px 12px max(16px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--border-subtle);
-  animation: gg-phone-attach-rise var(--dur-med) var(--ease-pop) both;
+  padding: 16px 12px;
 }
 .gg-phone-attach-tile.gg-phone-attach-tile {
   height: auto;
@@ -81,8 +79,3 @@
 }
 .gg-phone-attach-original[aria-pressed='true'] .gg-phone-attach-original-mark { border-color: var(--primary); background: var(--primary); color: var(--primary-fg); }
 .gg-phone-attach-original-mark > svg { width: 12px; height: 12px; }
-@keyframes gg-phone-attach-rise { from { transform: translateY(24px); opacity: 0; } }
-
-@media (prefers-reduced-motion: reduce) {
-  .gg-phone-attach { animation: none; }
-}

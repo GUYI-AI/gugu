@@ -28,14 +28,11 @@ async function mount(width = 390, isGroupChat = false) {
   return { editor: host.querySelector<HTMLElement>('[contenteditable]')!, send }
 }
 
-it.each([320, 390, 600])('%ipx: text scrolls after four lines and both bottom controls stay inside the capsule', async (width) => {
+it.each([320, 390, 600])('%ipx: text scrolls after four lines and the three bottom controls stay inside the capsule', async (width) => {
   const { editor } = await mount(width)
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
-  const attach = host!.querySelector<HTMLElement>('[data-testid="chat-composer-attach-menu"]')!
-  const send = host!.querySelector<HTMLElement>('[data-phone-send]')!
-  const sendStyle = getComputedStyle(send)
-  expect(sendStyle.backgroundClip).toBe('padding-box')
-  expect(send.getBoundingClientRect().width - 2 * parseFloat(sendStyle.borderLeftWidth)).toBe(26)
+  expect(host!.querySelector('[data-testid="chat-composer-attach-menu"]')).not.toBeNull()
+  expect(host!.querySelector('[data-phone-send]')).toBeNull()
   const height = input.getBoundingClientRect().height
   expect(host!.querySelector('[data-phone-editor-toggle]')).toBeNull()
   await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行\n第四行')
@@ -46,7 +43,14 @@ it.each([320, 390, 600])('%ipx: text scrolls after four lines and both bottom co
   await until('long input scrolls', () => input.scrollHeight > input.clientHeight)
   expect(input.getBoundingClientRect().height).toBe(four)
   const bounds = input.getBoundingClientRect()
-  for (const control of [attach, send]) {
+  const send = host!.querySelector<HTMLElement>('[data-phone-send]')!
+  const mic = host!.querySelector<HTMLElement>('[data-voice-microphone]')!
+  const emoji = host!.querySelector<HTMLElement>('[data-phone-expressions]')!
+  const sendStyle = getComputedStyle(send)
+  expect(sendStyle.backgroundClip).toBe('padding-box')
+  expect(send.getBoundingClientRect().width - 2 * parseFloat(sendStyle.borderLeftWidth)).toBe(26)
+  expect(host!.querySelector('[data-phone-attachment]')).toBeNull()
+  for (const control of [mic, emoji, send]) {
     const box = control.getBoundingClientRect()
     expect(box.left).toBeGreaterThanOrEqual(bounds.left)
     expect(box.right).toBeLessThanOrEqual(bounds.right)
@@ -55,7 +59,7 @@ it.each([320, 390, 600])('%ipx: text scrolls after four lines and both bottom co
   }
   const text = editor.getBoundingClientRect()
   expect(text.left - bounds.left).toBe(16)
-  expect(attach.getBoundingClientRect().left).toBeGreaterThanOrEqual(text.right)
+  expect(emoji.getBoundingClientRect().left).toBeGreaterThanOrEqual(text.right)
   expect(text.right).toBeLessThanOrEqual(send.getBoundingClientRect().left)
 })
 

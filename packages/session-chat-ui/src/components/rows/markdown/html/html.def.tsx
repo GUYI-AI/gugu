@@ -147,6 +147,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
               diagram: translate('transcript.mermaidDiagram'),
               diagramFailed: translate('transcript.mermaidError'),
               viewDiagram: translate('transcript.viewMermaid'),
+              viewSvg: translate('transcript.viewSvg'),
               page: translate('transcript.htmlRenderTitle'),
               expandPage: translate('transcript.htmlRenderExpand'),
               closePage: translate('transcript.htmlRenderClose'),
@@ -155,13 +156,13 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
             renderMermaid: caches.renderMermaid,
             pageHeight: (source, width) => untrack(() => caches.htmlRenderHeight(source, width)),
             setPageHeight: caches.setHtmlRenderHeight,
-            popupContainer: () => commands().popupContainer?.(),
-            onExpandedPage: dismiss => createRoot(dispose => {
-              createEffect(() => { if (!viewShown()) { dispose(); dismiss(); } });
+            watchShown: changed => createRoot(dispose => {
+              createEffect(() => changed(viewShown()));
               return dispose;
             }),
             openLink: (url) => void (commands().onOpenLink?.(url) || window.open(url, '_blank', 'noopener,noreferrer')),
             viewMermaid: (chart, thumb) => commands().onViewMermaid?.({ chart, blockId: id, source: 'mermaid-block', thumb }),
+            viewSvg: commands().onViewSvg && ((svg, thumb) => commands().onViewSvg?.(svg, thumb)),
           }));
         }
         // While the reply is written its last code block grows with every paint: it is coloured once it is whole.

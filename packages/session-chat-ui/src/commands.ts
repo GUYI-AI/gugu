@@ -269,6 +269,8 @@ export type ChatCommands = {
    * Called when the user clicks a Mermaid diagram block preview. `thumb`: the block's drawn `<svg>`, when drawn.
    */
   onViewMermaid?: (arg: { chart: string; blockId: string; source: 'mermaid-block'; thumb?: HTMLElement | null }) => void;
+  /** Opens a themed SVG figure in the host image viewer. */
+  onViewSvg?: (svg: string, thumb: HTMLImageElement) => void;
 
   /**
    * Called when the user clicks a resolved @-mention chip in the transcript.
