@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
+import { redactAll } from '@gugu/session-shared/logger'
 import { buildRosterNameIndex } from '@gugu/core/shared/rosterNameMatching.mjs'
 import { firstMentionedUserId, type MentionCandidate } from '@/lib/mention'
 import { composeDraftDelivery, type ComposerDelivery } from './composerAddress'
@@ -58,7 +59,8 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     whisperTarget?.userId, onSendAttachments, attachments, annotations])
   const plan = useMemo(() => planFor(text), [planFor, text])
   const editors = useReplica(composerCitedEditors, !disabled && !props.hidden && plan.fileIds.length ? [plan.fileIds] : null)
-  const fileLookupFailed = editors.state !== 'unknown' && !!editors.error
+  const fileLookupError = editors.state === 'unknown' ? null : editors.error
+  const fileLookupFailed = !!fileLookupError
   // Retain the same key's confirmed authors during refresh. A settled failure contributes no file authors.
   const fileAuthors = !plan.fileIds.length || fileLookupFailed ? [] : editors.state === 'value' ? editors.value : null
   const recipients = fileAuthors === null ? null : plan.recipients(fileAuthors)
@@ -85,10 +87,21 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     sendingRef.current = true
     setSending(true)
     // Use exactly the reading shown for this file key; a first read shares the replica's in-flight lookup.
-    const readAuthors = () => !delivery.fileIds.length ? []
-      : (sameFiles(delivery.fileIds, plan.fileIds) ? fileAuthors : null)
-        ?? composerCitedEditors.fetch(delivery.fileIds).catch(() => [])
-    const addressed = (delivery === plan ? recipients : null) ?? delivery.recipients(await readAuthors())
+    const readAuthors = async () => {
+      const sameKey = sameFiles(delivery.fileIds, plan.fileIds)
+      try {
+        if (sameKey && fileLookupError) throw fileLookupError
+        return (sameKey ? fileAuthors : null) ?? await composerCitedEditors.fetch(delivery.fileIds)
+      } catch (error) {
+        const message = (error as { message?: unknown } | null)?.message
+        rendererLogger('chat/send').error({ chatId, fileCount: delivery.fileIds.length,
+          error: typeof message === 'string' ? redactAll(message).slice(0, 320) : 'Unknown file editor read failure' },
+        'cited file editors unreadable')
+        return []
+      }
+    }
+    const addressed = (delivery === plan && !fileLookupFailed ? recipients : null)
+      ?? delivery.recipients(delivery.fileIds.length ? await readAuthors() : [])
     const sendOptions = { toUserIds: addressed.wire, replyToMessageId, ...(isWhisper ? { isWhisper: true } : {}) }
 
     const scope = JSON.stringify([currentUserId, chatId])

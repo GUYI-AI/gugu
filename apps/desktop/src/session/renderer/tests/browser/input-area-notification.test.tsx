@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { notificationAudience } from '@/components/chat/notificationAudience'
@@ -5,7 +6,7 @@ import { composerCitedEditors } from '@/lib/citedFileEditors'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
-import { followRendererSession } from '@/lib/replica'
+import { followRendererSession, queryClient } from '@/lib/replica'
 import { ownSettings } from '@/lib/ownSettings'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { UI_EVENTS } from '@/lib/uiEvents'
@@ -426,10 +427,15 @@ it('preserves a message-comment author when the cited file read fails', async ()
   })
   await until('the remaining explicit recipients were checked', () => rpcRecipientIds()?.[0] === members[3].id)
   await expect.element(page.getByTestId('composer-notification-status')).toHaveTextContent('无法确认收件人')
-  await sendButton().click()
-  await until('message author received the send', () => send.mock.calls.length === 1)
-  expect(send.mock.calls[0][1]?.toUserIds).toEqual([members[3].id])
-  expect(readEditors.mock.calls).toEqual([[fileId]])
+  const diagnostic = vi.spyOn(console, 'error')
+  try {
+    await sendButton().click()
+    await until('message author received the send', () => send.mock.calls.length === 1)
+    expect(send.mock.calls[0][1]?.toUserIds).toEqual([members[3].id])
+    expect(readEditors.mock.calls).toEqual([[fileId]])
+    expect(diagnostic).toHaveBeenCalledWith('[chat/send] cited file editors unreadable',
+      { chatId: 'address-first-file-failed', fileCount: 1, error: 'synthetic denied file lookup' })
+  } finally { diagnostic.mockRestore() }
 })
 
 it('shows the approved English pending and failure copy without changing the send action', async () => {
@@ -445,6 +451,28 @@ it('shows the approved English pending and failure copy without changing the sen
   complete({ data: null, error: new Error('synthetic denied file lookup') })
   await expect.element(status).toHaveTextContent('Couldn’t confirm recipients')
   await expect.element(send).toBeEnabled()
+})
+
+it('does not defer an uncached cited-file send until the browser is back online', async () => {
+  const draft = await beginDraft('address-offline')
+  onlineManager.setOnline(false)
+  let settle!: (value: Awaited<ReturnType<typeof readEditors>>) => void
+  readEditors.mockReturnValue(new Promise(resolve => { settle = resolve }))
+  const reply = { data: null, error: new Error('Synthetic offline file read') }
+  const diagnostic = vi.spyOn(console, 'error')
+  try {
+    addFileComment(draft)
+    await sendButton().click()
+    expect(queryClient.getQueryState(composerCitedEditors.key([fileId])!)?.fetchStatus).toBe('fetching')
+    expect(send).not.toHaveBeenCalled()
+    settle(reply)
+    await until('failed bounded file read still allows the established send route while offline', () => send.mock.calls.length === 1)
+    expect(readEditors.mock.calls).toEqual([[fileId]])
+    expect(send.mock.calls[0][1]?.toUserIds).toEqual([])
+    expect(onlineManager.isOnline()).toBe(false)
+    expect(diagnostic).toHaveBeenCalledWith('[chat/send] cited file editors unreadable',
+      { chatId: 'address-offline', fileCount: 1, error: reply.error.message })
+  } finally { settle(reply); diagnostic.mockRestore(); onlineManager.setOnline(true) }
 })
 
 const evidence = import.meta.env.VITE_COMPOSER_ADDRESS_CAPTURE

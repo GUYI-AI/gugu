@@ -26,5 +26,7 @@ export async function readCitedFileEditors(itemIds: readonly string[], actorId: 
 
 export const composerCitedEditors = replica({
   name: 'composerCitedEditors', scope: 'account', keep: 0, refreshOnFocus: true, refreshJoinsRead: true,
+  // Send joins this read; let its bounded REST transport fail instead of waiting for browser reconnection.
+  networkMode: 'always',
   read: (owner: string, itemIds: readonly string[]) => readCitedFileEditors(itemIds, owner),
 })
