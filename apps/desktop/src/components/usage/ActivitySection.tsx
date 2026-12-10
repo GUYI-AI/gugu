@@ -34,16 +34,22 @@ import { useUsageData, type Loadable } from './useUsageData'
 import { HeatLegend, UsageHeatmap, UsageHeatmapBone } from './UsageHeatmap'
 import { cachePercent, compact, duration, heightPx, plain } from './format'
 import { tokenAmounts } from '../../lib/usage/charts'
-import { Layers, Zap } from '@/lib/icons'
+import { Layers, MonitorSmartphone, Zap } from '@/lib/icons'
 import { ModelBadge, SegSwitch, StatStrip } from './UsageParts'
 import { ModelAnalysisCard, RhythmCard } from './UsageChartCards'
 import { SettingsSelect } from '../settings/SettingsSelect'
+import { useMobileShell } from '../../hooks/useMobileShell'
+import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
+import { machineChoiceFromDevice, type MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
 import './usage.css'
 
 /**
  * 用量里的活跃区块:总览 → 热力图 → 按引擎 → 节奏。时间段来自页面,设备筛选只管本区块。
  * 数据是云端的跨设备汇总;本机在打开这一页时先把最新数据送上去(见 lib/usage/sync.ts)。
  */
+/** The picker's first row: every device at once. No device has this id. */
+const ALL_DEVICES = 'usage-all-devices'
+
 export function ActivitySection({ preset }: { preset: RangePreset }) {
   const { t } = useTranslation('settings')
   const { user } = useAuth()
@@ -55,9 +61,13 @@ export function ActivitySection({ preset }: { preset: RangePreset }) {
   const { current, previous } = useMemo(() => rangeFor(preset, data.today), [preset, data.today])
   const usage = data.usage.status === 'ready' ? data.usage.value : null
 
-  const deviceOptions = useMemo(() => (data.devices ?? []).map((d) => {
+  const mobile = useMobileShell()
+  // Every device with usage on record, as the machine picker's rows: one no longer on the account is listed too (offline).
+  const deviceOptions = useMemo(() => (data.devices ?? []).map((d): MachineChoice => {
     const known = knownDevices.find((k) => k.device_id === d.deviceId)
-    return { id: d.deviceId, label: known ? `${known.label}${known.is_current_device ? t('usage.thisDevice') : ''}` : t('usage.unknownDevice') }
+    return known
+      ? { ...machineChoiceFromDevice(known), label: `${known.label}${known.is_current_device ? t('usage.thisDevice') : ''}` }
+      : { id: d.deviceId, label: t('usage.unknownDevice'), isLocal: false, isOnline: false }
   }), [data.devices, knownDevices, t])
 
   return (
@@ -66,7 +76,14 @@ export function ActivitySection({ preset }: { preset: RangePreset }) {
         <SectionLabel id="usage-activity">{t('usage.activity')}</SectionLabel>
         {/* Before the device control: the control keeps the toolbar's end while the note comes and goes. */}
         {data.syncing && <span className="gg-usage-caption gg-loading-line mr-auto" data-testid="usage-syncing">{t('usage.syncing')}</span>}
-        {data.devices === null ? <Unknown className="gg-usage-caption w-20" /> : deviceOptions.length > 1 || deviceId ? (
+        {data.devices === null ? <Unknown className="gg-usage-caption w-20" /> : !(deviceOptions.length > 1 || deviceId) ? (
+          <span className="gg-usage-caption">{t('usage.allDevices')}</span>
+        ) : mobile ? (
+          // The phone picks a device as the Installed page does; a device that is offline still has its usage on record.
+          <MachinePicker testId="usage-device-filter" align="end" offlineSelectable machines={deviceOptions}
+            account={{ id: ALL_DEVICES, label: t('usage.allDevices'), icon: MonitorSmartphone }}
+            selectedId={deviceId ?? ALL_DEVICES} onSelect={(id) => setDeviceId(id === ALL_DEVICES ? null : id)} />
+        ) : (
           <SettingsSelect
             aria-label={t('usage.deviceFilter')}
             value={deviceId ?? ''}
@@ -76,7 +93,7 @@ export function ActivitySection({ preset }: { preset: RangePreset }) {
             <option value="">{t('usage.allDevices')}</option>
             {deviceOptions.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
           </SettingsSelect>
-        ) : <span className="gg-usage-caption">{t('usage.allDevices')}</span>}
+        )}
       </div>
       {data.syncError && <span className="gg-usage-caption" data-testid="usage-sync-error" title={data.syncError}>{t('usage.syncError')}</span>}
 

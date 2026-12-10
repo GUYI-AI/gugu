@@ -159,6 +159,8 @@ div.gg-settings-row {
     grid-template-areas: 'lead body' '. control';
   }
   .gg-settings-row[data-stack] .gg-settings-row-control { justify-content: flex-start; }
+  /* A labelled field's input is as wide as the row, like the choice beside it (name / occupation / bio). */
+  .gg-settings-row[data-settings-layout='field'] input.gg-settings-input[data-field='wide'] { width: 100%; }
 }
 
 /* 行内的原生下拉(语言、设备筛选同形)。触控高度与 ui/Button 同一条断点。 */

@@ -10,7 +10,7 @@ import { openDeviceRecovery } from '@/lib/deviceActionsIntent';
 // 触发器里只放:机器种类图标 · (别的机器才有的)在线点 · 名字 · (离线时)淡色「离线」 · 箭头。
 // 系统与连法只在菜单行里:行的写法同项目选择器的行(图标 + 名字,右边一段淡色的 small)。
 import type { ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRightIcon, Cloud, Monitor, Plus, Server, Smartphone, User } from '@/lib/icons';
+import { Check, ChevronDown, ChevronRightIcon, Cloud, Monitor, Plus, Server, Smartphone, User, type IconComponent } from '@/lib/icons';
 import { cn } from '@renderer/utils/utils';
 import {
   DropdownMenu,
@@ -140,24 +140,28 @@ function triggerLabel(chosen: { label: string } | null | undefined, machineCount
   return chosen?.label ?? translate(machineCount === 0 ? 'session.deviceNone' : 'session.deviceSelect');
 }
 
-/** The trigger's leading icon: the account, the selected machine's kind, or a plain monitor before anything is picked. */
-function TriggerIcon({ account, machine, className }: { account: boolean; machine: MachineChoice | null; className: string }) {
-  if (account) return <User aria-hidden="true" className={cn('shrink-0', className)} />;
+/** The trigger's leading icon: the first row's own, the selected machine's kind, or a plain monitor before anything is picked. */
+function TriggerIcon({ account, machine, className }: { account: IconComponent | null; machine: MachineChoice | null; className: string }) {
+  if (account) { const Icon = account; return <Icon aria-hidden="true" className={cn('shrink-0', className)} />; }
   if (machine) return <MachineKindIcon machine={machine} className={className} />;
   return <Monitor aria-hidden="true" className={cn('shrink-0', className)} />;
 }
 
-/** The optional non-machine first row (the account's own connections), set apart from the machines. */
-function AccountRow({ account, selected, onSelect }: { account: { id: string; label: string }; selected: boolean; onSelect: (id: string) => void }) {
+/** The optional non-machine first row (the account's own connections, or every device at once), set apart from the machines. */
+function AccountRow({ account, selected, onSelect }: { account: NonMachineChoice; selected: boolean; onSelect: (id: string) => void }) {
+  const Icon = account.icon ?? User;
   return <>
     <DropdownMenuItem data-device-id={account.id} data-selected={selected ? 'true' : 'false'} onClick={() => onSelect(account.id)}>
-      <User aria-hidden="true" className="size-3.5 shrink-0" />
+      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="min-w-0 truncate">{account.label}</span>
       {selected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
     </DropdownMenuItem>
     <DropdownMenuSeparator />
   </>;
 }
+
+/** A first row that is no machine. `icon`: what it stands for, the account's person when left out. */
+type NonMachineChoice = { id: string; label: string; icon?: IconComponent };
 
 type MachinePickerProps = {
   machines: readonly MachineChoice[];
@@ -206,8 +210,11 @@ type MachinePickerProps = {
    * 点了调 `onPick`,❌ 当场选中 —— 那一步做完,由上层再选它。
    */
   elsewhere?: { machines: readonly MachineChoice[]; onPick: (machineId: string) => void };
-  /** A choice that is no machine, listed first: the account itself (its connections). Selected = `selectedId === account.id`. */
-  account?: { id: string; label: string };
+  /**
+   * A choice that is no machine, listed first: the account itself (its connections), or every device at once (the usage
+   * page's device filter). Selected = `selectedId === account.id`.
+   */
+  account?: NonMachineChoice;
 };
 
 export function MachinePicker({
@@ -290,7 +297,7 @@ export function MachinePicker({
         </span>
         <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-foreground-muted" />
       </> : <>
-        <TriggerIcon account={accountSelected} machine={selected} className={iconSize} />
+        <TriggerIcon account={accountSelected ? account.icon ?? User : null} machine={selected} className={iconSize} />
         {selected && !selected.isLocal && !stateInHeading && !hideConnectionDot ? <MachineDot machine={selected} /> : null}
         {/* 长名字截断,悬停看全名。 */}
         <span title={label} className={cn('min-w-0 truncate', compact ? 'max-w-[160px]' : 'max-w-[14rem]')}>

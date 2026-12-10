@@ -99,6 +99,7 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
     <div className="contents" data-testid="subscription-row-gugu">
       <SettingsGroup presentation="summary">
         <SettingsRow
+          stack
           leading={<img className="subscription-gugu-icon" src={APP_ICON_URL} alt="" width={24} height={24} />}
           title={<>{translate('subscriptions.gugu.name')}{badge && <span className="subscription-plan-badge">{badge}</span>}</>}
           description={<>{identity} · {translate('subscriptions.gugu.shared')}</>}
