@@ -35,6 +35,15 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-theme')
 })
 
+function expectPhoneDraftActions(phone: boolean, container: HTMLElement, mic: HTMLElement, send: HTMLElement) {
+  if (!phone) return
+  const expression = container.querySelector('[data-testid="chat-composer-expressions"]')!
+  expect(container.querySelector('[data-phone-attachment]')).toBeNull()
+  const expressionBox = expression.getBoundingClientRect()
+  expect(expressionBox.left).toBe(mic.getBoundingClientRect().right)
+  expect(expressionBox.right).toBe(send.getBoundingClientRect().left)
+}
+
 // Actual room and agent-private-chat hosts, not a redrawn composer. Data/model names are test fixtures.
 it.each([
   { name: 'desktop-group', phone: false, agent: false, group: true },
@@ -76,12 +85,7 @@ it.each([
     const rect = (element: Element) => element.getBoundingClientRect()
     const icon = mic.querySelector('svg')!
     const send = sendButton()
-    const expression = query('[data-testid="chat-composer-expressions"]')
-    if (phone) {
-      expect(query('[data-phone-attachment]')).toBeNull()
-      expect(rect(expression).left).toBe(rect(mic).right)
-      expect(rect(expression).right).toBe(rect(send).left)
-    }
+    expectPhoneDraftActions(phone, harness.container, mic, send)
     const gaps = ['start', 'end'].flatMap(side => {
       const buttons = [...query(`[data-slot="composer-actions-${side}"]`).querySelectorAll('button')]
         .map(rect).filter(box => box.width > 0 && box.height > 0).sort((a, b) => a.left - b.left)
