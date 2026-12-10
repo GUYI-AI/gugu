@@ -105,7 +105,7 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
       <div ref={attachScroll} className="gg-settings-body phone-market">
         {!detail && (devices.length > 0 || area === 'connectors' && thisPhone) && <div className="phone-market-device">
           {t('phoneMarket.device')}
-          <MachinePicker selectedId={scope} onSelect={setDeviceId} offlineSelectable
+          <MachinePicker selectedId={scope} onSelect={setDeviceId} offlineSelectable twoLineRows
             machines={[{ id: 'this-phone', label: t('phoneMarket.thisPhone'), isLocal: true, isOnline: true, kind: 'phone' }, ...devices.map(machineChoiceFromDevice)]}
             account={area === 'connectors' ? { id: 'account', label: t('phoneMarket.accountConnections') } : undefined} />
         </div>}

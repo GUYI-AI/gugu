@@ -21,6 +21,7 @@ import type { SessionpageSessionCreateRequest } from '@gugu/session-core/session
 import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
+import '@/i18n/registerAgentsCatalog'
 import '@/i18n/registerMainCatalog'
 import '@/components/session-watch/agent-watch.css'
 import '@renderer/index.css'
@@ -32,14 +33,14 @@ import '@/mobile/chat/phone-new-session.css'
 // Real page, Thread and input. Only account/device, the host, the folder placement and the input outbox are isolated.
 // These captures establish renderer behavior, not native picker, cloud upload or a real host admission.
 const fixture = vi.hoisted(() => ({
-  owner: 'attachment-page-owner',
+  owner: 'attachment-page-owner', empty: false, offline: false, mount: vi.fn(),
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
   create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
 // A first turn with files on a host whose configuration is already ready: create, then send it, its files going into its DM.
 
 vi.mock('@/store/auth', async original => ({ ...(await original<typeof import('@/store/auth')>()), useAuth: () => ({ user: { id: fixture.owner } }) }))
-vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [fixture.device], phones: [] }) }))
+vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fixture.offline ? [] : [fixture.device], phones: [] }) }))
 vi.mock('@/components/session-watch/useMachineLabel', () => ({ useMachineLabel: () => ({ label: () => 'Test device', isHome: () => false }) }))
 vi.mock('@/hooks/useWakeCloudComputer', () => ({ useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }) }))
 vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
@@ -52,9 +53,13 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
 }))
 // A task mount exists in each creation context used by the attachment tests.
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
-  useAgentCreationMounts: (chatId: string | null) => ({ state: 'value', value: [
+  useAgentCreationMounts: (chatId: string | null) => ({ state: 'value', value: fixture.empty ? [] : [
     { chatId: chatId ?? 'task-dm', deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' },
-  ], stale: false, error: null }),
+  ], stale: false, error: null }), mountFolder: fixture.mount,
+}))
+vi.mock('@/lib/deviceFs', async (original) => ({
+  ...await original<object>(),
+  deviceFsListDirectory: async () => ({ result: { path: '/work/selected', home: '/home/fixture', entries: [] } }),
 }))
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: unknown) => fixture.place(file, to) }))
 // A first turn's files go with it (`holdTurnFile`), into the folder `place` names: the outbox puts them there as it sends.
@@ -106,6 +111,7 @@ const originalModels = {
 }
 beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
+  fixture.empty = false; fixture.offline = false; fixture.mount.mockReset().mockResolvedValue(undefined)
   for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
   fixture.models.mockReset().mockResolvedValue(originalModels)
   fixture.create.mockResolvedValue(created)
@@ -131,8 +137,8 @@ function render(theme: 'light' | 'dark', inGroup = false) {
     <span hidden data-creation-fixture-owner={fixture.owner} />
   </MessageProvider></SessionUiTheme></LocalizationProvider></ThemeProvider>)
 }
-async function mount(theme: 'light' | 'dark', inGroup = false) {
-  await page.viewport(390, 844); setLocalePreference('zh-CN'); writeThemePreference(theme)
+async function mount(theme: 'light' | 'dark', inGroup = false, needsComposer = true, width = 390) {
+  await page.viewport(width, 844); setLocalePreference('zh-CN'); writeThemePreference(theme)
   followRendererSession('SIGNED_IN', fixture.owner)
   host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.dataset.taScope = ''
   // Match MainLayout's phone shell boundary; the production CreateSessionPage/Thread stay real.
@@ -141,10 +147,9 @@ async function mount(theme: 'light' | 'dark', inGroup = false) {
   const surface = () => document.querySelector<HTMLElement>(
     inGroup ? '[data-testid="phone-group-agent-sheet"]' : '[data-testid="agent-watch-create-page"]',
   )
-  await until('real empty creation input and attachment control', () => !!surface()?.querySelector('[contenteditable]') && !!surface()?.querySelector('[data-phone-attachment]'))
+  await until('creation surface', () => !!surface()?.querySelector('[data-testid="agent-watch-create-folder"]') && (!needsComposer || !!surface()?.querySelector('[data-phone-attachment]')))
   const mounted = surface()!
-  expect(mounted.textContent).toContain(inGroup ? '创建智能体' : '新建智能体')
-  expect(mounted.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
+  if (needsComposer) expect(mounted.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
   expect(mounted.textContent).not.toContain('agentWatch.')
   return mounted
 }
@@ -171,9 +176,9 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
   expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
   expect(hero.querySelector('h1')).toBeNull()
-  expect(surface.querySelector('[data-testid="agent-watch-create-folder"]')?.textContent).toBe('Test device · fixture')
+  expect(surface.querySelector('[data-testid="agent-watch-create-folder"] .gg-phone-composer-control-label')?.textContent).toBe('Test device · fixture')
   const work = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
-  await until('the work control names the agent', () => work.textContent === 'Codex')
+  await until('the work control names the agent', () => work.querySelector('.gg-phone-composer-control-label')?.textContent?.startsWith('Codex') === true)
   await page.elementLocator(work).click()
   await expect.element(page.getByRole('heading', { name: '智能体和模型', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
@@ -416,4 +421,95 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
     composerDrafts.discard(mobileCreationDraftKey(ownerA))
     composerDrafts.discard(mobileCreationDraftKey(ownerB))
   }
+})
+
+it.each([false, true])('uses the same title and full-width stacked controls (group=%s)', async inGroup => {
+  const surface = await mount('light', inGroup, true, 320)
+  expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建智能体')
+  const folder = surface.querySelector('[data-testid="agent-watch-create-folder"]')!.getBoundingClientRect()
+  const agent = surface.querySelector('[data-testid="agent-watch-create-model-device"]')!.getBoundingClientRect()
+  expect(folder.bottom).toBeLessThanOrEqual(agent.top)
+  expect(folder.left).toBeCloseTo(agent.left)
+  expect(folder.width).toBeCloseTo(agent.width)
+  expect(agent.right).toBeLessThanOrEqual(320)
+  if (inGroup) expect(surface.querySelector('[data-testid="phone-group-agent-destination"]')?.textContent).toContain(group.name)
+  else {
+    const starter = surface.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!
+    expect(surface.querySelector('[data-illustration="new-task"]')).not.toBeNull()
+    expect(surface.querySelector('[data-slot="composer"]')!.getBoundingClientRect().bottom).toBeGreaterThan(600)
+    await page.elementLocator(starter).click()
+    expect(surface.querySelector('[contenteditable]')?.textContent).toBe(starter.textContent)
+    expect(fixture.create).not.toHaveBeenCalled()
+  }
+})
+
+it.each([false, true])('without a folder, sending asks for one; cancel keeps draft, choose sends once (group=%s)', async inGroup => {
+  fixture.empty = true
+  const surface = await mount('light', inGroup, false)
+  const editor = surface.querySelector<HTMLElement>('[contenteditable]')
+  expect(editor).not.toBeNull()
+  await page.elementLocator(editor!).fill('保留这条草稿')
+  await until('send can ask for a folder', () => surface.querySelector<HTMLButtonElement>('[data-phone-send]')?.disabled === false)
+  const submit = () => page.elementLocator(surface.querySelector<HTMLElement>('[data-phone-send]')!).click()
+  await submit()
+  expect(fixture.create).not.toHaveBeenCalled()
+  await page.getByTestId('phone-task-folder-card-close').click()
+  expect(editor?.textContent).toBe('保留这条草稿')
+  await submit()
+  await page.getByTestId('phone-task-browse-folder').click()
+  await page.getByRole('button', { name: '使用此目录' }).click()
+  await until('one creation after explicit choice', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledExactlyOnceWith('attachment-device', expect.objectContaining({ prompt: '保留这条草稿', cwd: '/work/selected' }))
+  expect(fixture.mount).toHaveBeenCalledTimes(inGroup ? 1 : 0)
+  if (inGroup) expect(fixture.mount).toHaveBeenCalledWith({ chatId: group.chatId, deviceId: 'attachment-device', path: '/work/selected' })
+})
+
+it.each([false, true])('no usable computer or configured phone tells the truth (group=%s)', async inGroup => {
+  fixture.empty = true; fixture.offline = true
+  const surface = await mount('dark', inGroup, false)
+  expect(surface.querySelector('[contenteditable]')).toBeNull()
+  await until('offline language', () => surface.textContent?.includes('没有在线电脑') === true)
+  expect(surface.textContent).not.toContain('这台电脑')
+  expect(fixture.create).not.toHaveBeenCalled()
+})
+
+
+it('does not dispatch through a rejected group mount or consume the draft', async () => {
+  fixture.empty = true
+  fixture.mount.mockRejectedValueOnce(new Error('Denied'))
+  const surface = await mount('light', true, false)
+  const editor = surface.querySelector<HTMLElement>('[contenteditable]')!
+  await page.elementLocator(editor).fill('保留这条草稿')
+  await page.elementLocator(surface.querySelector<HTMLElement>('[data-phone-send]')!).click()
+  await page.getByTestId('phone-task-browse-folder').click()
+  await page.getByRole('button', { name: '使用此目录' }).click()
+  await expect.element(page.getByTestId('phone-task-folder-card').getByRole('alert')).toBeVisible()
+  expect(editor.textContent).toBe('保留这条草稿')
+  expect(fixture.create).not.toHaveBeenCalled()
+})
+
+it('a short New agent page keeps the hint and never draws half the pigeon', async () => {
+  const surface = await mount('light')
+  const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
+  const ink = hero.querySelector<HTMLElement>('[data-illustration="new-task"]')!
+  const hint = hero.querySelector<HTMLElement>('p')!
+  const viewport = surface.querySelector<HTMLElement>('[data-slot="aui_thread-viewport"]')!
+  const editor = surface.querySelector<HTMLElement>('[contenteditable]')!
+  await expect.element(page.elementLocator(ink)).toBeVisible()
+  await page.viewport(390, 520)
+  await page.elementLocator(editor).fill('帮我整理这些笔记。')
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  await page.screenshot({ path: '__screenshots__/mobile-create-short/new-agent-390x520.png' })
+
+  const visible = viewport.getBoundingClientRect()
+  const picture = ink.getBoundingClientRect()
+  expect(picture.height === 0 || (picture.top >= visible.top && picture.bottom <= visible.bottom),
+    `pigeon interval [${picture.top}, ${picture.bottom}], thread viewport [${visible.top}, ${visible.bottom}]`).toBe(true)
+  await expect.element(page.elementLocator(hint)).toBeVisible()
+  expect(hint.getBoundingClientRect().top).toBeGreaterThanOrEqual(visible.top)
+  expect(editor.getBoundingClientRect().bottom).toBeLessThanOrEqual(visible.bottom)
+  expect(editor.textContent).toBe('帮我整理这些笔记。')
+  expect(fixture.create).not.toHaveBeenCalled()
+  await page.viewport(390, 844)
+  await expect.element(page.elementLocator(ink)).toBeVisible()
 })
