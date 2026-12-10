@@ -1,11 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import {
-  createTeamForegroundApi, followMemberForeground, memberActivityLabel, MEMBER_ACTIVITY_RPC,
-  MEMBER_ACTIVITY_UNAVAILABLE, MEMBER_HEARTBEAT_RPC, MINUTE_MS, watchMemberForeground,
+  createTeamForegroundApi, followMemberForeground, memberActivityLabel,
+  MEMBER_ACTIVITY_UNAVAILABLE, MINUTE_MS, watchMemberForeground,
 } from '../../../../apps/desktop/src/features/team/foregroundActivity'
 import { TeamApiError } from '../../../../apps/desktop/src/features/team/errors'
+import { teamApi } from '../../../../apps/desktop/src/features/team/runtime'
 
-afterEach(() => vi.useRealTimers())
+const { rpc, abortSignal } = vi.hoisted(() => ({ rpc: vi.fn(), abortSignal: vi.fn() }))
+vi.mock('@/lib/supabase', () => ({ dataClient: { rpc } }))
+
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 it('stays online for two hours in front, shows seven minutes ago in background, and beats on refocus', async () => {
   vi.useFakeTimers()
@@ -88,20 +92,43 @@ it('stops the cadence on an uninstalled backend and does not replay after a fail
   stop()
 })
 
-it('uses the exact RPC names and arguments, keeps no data distinct from a denied read, and fails closed for foreign response rows', async () => {
-  const rpc = vi.fn().mockResolvedValueOnce(false)
-    .mockResolvedValueOnce([{ member_id: 'A', last_foreground_active_at: null }])
+it('keeps a missing endpoint distinct from a denied read and fails closed for foreign rows', async () => {
+  const recordHeartbeat = vi.fn().mockResolvedValueOnce(false)
+  const readActivity = vi.fn().mockResolvedValueOnce([{ member_id: 'A', last_foreground_active_at: null }])
     .mockRejectedValueOnce(new TeamApiError(MEMBER_ACTIVITY_UNAVAILABLE))
     .mockRejectedValueOnce(new TeamApiError('not_authorized'))
     .mockResolvedValueOnce([{ member_id: 'B', last_foreground_active_at: new Date().toISOString() }])
-  const api = createTeamForegroundApi(rpc)
-  expect(await api.recordMemberHeartbeat()).toBe(false)
-  expect(rpc).toHaveBeenNthCalledWith(1, MEMBER_HEARTBEAT_RPC, {}, undefined)
-  expect(await api.memberForegroundActivity(['A'])).toEqual({ A: null })
-  expect(rpc).toHaveBeenNthCalledWith(2, MEMBER_ACTIVITY_RPC, { p_member_ids: ['A'] }, undefined)
+  const api = createTeamForegroundApi({ recordHeartbeat, readActivity })
+  const signal = new AbortController().signal
+  expect(await api.recordMemberHeartbeat(signal)).toBe(false)
+  expect(recordHeartbeat).toHaveBeenCalledWith(signal)
+  expect(await api.memberForegroundActivity(['A'], signal)).toEqual({ A: null })
+  expect(readActivity).toHaveBeenCalledWith(['A'], signal)
   expect(await api.memberForegroundActivity(['A'])).toBeNull()
   await expect(api.memberForegroundActivity(['A'])).rejects.toMatchObject({ code: 'not_authorized' })
   await expect(api.memberForegroundActivity(['A'])).rejects.toMatchObject({ field: 'member activity' })
+})
+
+it('sends the exact PostgREST keys and preserves cancellation, timeout and missing endpoints', async () => {
+  const controller = new AbortController(), expiry = new AbortController()
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(expiry.signal)
+  rpc.mockClear().mockReturnValue({ abortSignal })
+  abortSignal.mockClear().mockResolvedValueOnce({ data: true, error: null })
+    .mockResolvedValueOnce({ data: null, error: { code: 'PGRST202' } })
+  expect(await teamApi.recordMemberHeartbeat(controller.signal)).toBe(true)
+  expect(rpc).toHaveBeenNthCalledWith(1, 'team_member_record_foreground_heartbeat', {})
+  expect(await teamApi.memberForegroundActivity(['seat-a'])).toBeNull()
+  expect(rpc).toHaveBeenNthCalledWith(2, 'team_member_foreground_activity', { p_member_ids: ['seat-a'] })
+  expect(timeout).toHaveBeenNthCalledWith(1, 30_000)
+  expect(timeout).toHaveBeenNthCalledWith(2, 30_000)
+  const heartbeat: AbortSignal = abortSignal.mock.calls[0]![0]
+  const read: AbortSignal = abortSignal.mock.calls[1]![0]
+  expect(heartbeat.aborted).toBe(false)
+  controller.abort()
+  expect(heartbeat.aborted).toBe(true)
+  expect(read.aborted).toBe(false)
+  expiry.abort()
+  expect(read.aborted).toBe(true)
 })
 
 it('uses elapsed hours on the current local day, then the shared calendar day boundary', () => {

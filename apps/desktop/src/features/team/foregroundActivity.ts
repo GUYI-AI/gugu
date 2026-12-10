@@ -1,10 +1,7 @@
 import { differenceInCalendarDays } from '@gugu/session-shared/format'
-import type { TeamOrgRpc } from './organization'
 import { TeamApiError, TeamResponseError } from './errors'
 import * as read from './readers'
 
-export const MEMBER_HEARTBEAT_RPC = 'team_member_record_foreground_heartbeat'
-export const MEMBER_ACTIVITY_RPC = 'team_member_foreground_activity'
 export const MEMBER_ACTIVITY_UNAVAILABLE = 'member_foreground_activity_not_installed'
 const missingRpc = Symbol('member foreground endpoint not installed')
 export const MINUTE_MS = 60_000
@@ -16,24 +13,29 @@ export interface TeamForegroundApi {
   memberForegroundActivity(ids: string[], signal?: AbortSignal): Promise<Record<string, string | null> | null>
 }
 
-export function createTeamForegroundApi(rpc?: TeamOrgRpc): TeamForegroundApi {
-  const call = async (name: string, args: Record<string, unknown>, signal?: AbortSignal) => {
-    if (!rpc) return missingRpc
-    try { return await rpc(name, args, signal) }
-    catch (error) {
-      if (error instanceof TeamApiError && error.code === MEMBER_ACTIVITY_UNAVAILABLE) return missingRpc
-      throw error
-    }
+export interface TeamForegroundTransport {
+  recordHeartbeat(signal?: AbortSignal): Promise<unknown>
+  readActivity(ids: string[], signal?: AbortSignal): Promise<unknown>
+}
+
+async function readForeground(call: () => Promise<unknown> | undefined): Promise<unknown> {
+  try { return await (call() ?? missingRpc) }
+  catch (error) {
+    if (error instanceof TeamApiError && error.code === MEMBER_ACTIVITY_UNAVAILABLE) return missingRpc
+    throw error
   }
+}
+
+export function createTeamForegroundApi(transport?: TeamForegroundTransport): TeamForegroundApi {
   return {
     async recordMemberHeartbeat(signal) {
-      const result = await call(MEMBER_HEARTBEAT_RPC, {}, signal)
+      const result = await readForeground(() => transport?.recordHeartbeat(signal))
       if (result === missingRpc) return null
       if (typeof result !== 'boolean') throw new TeamResponseError('member heartbeat')
       return result
     },
     async memberForegroundActivity(ids, signal) {
-      const result = await call(MEMBER_ACTIVITY_RPC, { p_member_ids: ids }, signal)
+      const result = await readForeground(() => transport?.readActivity(ids, signal))
       if (result === missingRpc) return null
       const expected = new Set(ids)
       return Object.fromEntries(read.list(result, 'member activity').map(value => {

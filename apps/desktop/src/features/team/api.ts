@@ -1,4 +1,4 @@
-import { createTeamForegroundApi } from './foregroundActivity'
+import { createTeamForegroundApi, type TeamForegroundTransport } from './foregroundActivity'
 import { readTeamTopupQuote, readTeamTopupOrder } from '../../../shared/team-topup'
 import type { Session } from '@supabase/supabase-js'
 import { TeamApiError, teamStopReason } from './errors'
@@ -61,7 +61,7 @@ function revocation(value: unknown, operationId?: string, requireChecks = false)
 }
 
 /** HTTP and test transports share one strict contract reader. No successful-empty error fallback. */
-export function createTeamApi(transport: TeamTransport, rpc?: TeamOrgRpc): TeamApi {
+export function createTeamApi(transport: TeamTransport, rpc?: TeamOrgRpc, foreground?: TeamForegroundTransport): TeamApi {
   async function call(request: TeamRequest, captureFailure?: (error: TeamApiError, data: unknown) => void): Promise<unknown> {
     const response = read.object(await transport(request), 'response')
     if (response.ok !== true) {
@@ -82,7 +82,7 @@ export function createTeamApi(transport: TeamTransport, rpc?: TeamOrgRpc): TeamA
     call({ endpoint: 'team-billing', action, method, body, signal })
   return {
     ...createTeamOrgApi(rpc),
-    ...createTeamForegroundApi(rpc),
+    ...createTeamForegroundApi(foreground),
     async topupQuote(input, signal) {
       const value = await billing('quote', { team_id: input.teamId, credits: String(input.credits),
         ...(input.couponCode ? { coupon_code: input.couponCode } : {}) }, 'POST', signal)

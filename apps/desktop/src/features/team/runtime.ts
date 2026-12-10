@@ -1,4 +1,4 @@
-import { MEMBER_ACTIVITY_RPC, MEMBER_ACTIVITY_UNAVAILABLE, MEMBER_HEARTBEAT_RPC } from './foregroundActivity'
+import { MEMBER_ACTIVITY_UNAVAILABLE } from './foregroundActivity'
 import { dataClient } from '@/lib/supabase'
 import { createTeamApi, type TeamTransport } from './api'
 import { TeamApiError } from './errors'
@@ -39,15 +39,18 @@ const teamHttpTransport: TeamTransport = async ({ endpoint, action, method, body
   throw new TeamApiError('dependency_unavailable')
 }
 
-export const teamApi = createTeamApi(teamHttpTransport, async (name, args, signal) => {
-  // Keep the foreground endpoints and their argument keys visible to the release contract reader.
-  const request = name === MEMBER_HEARTBEAT_RPC ? dataClient.rpc('team_member_record_foreground_heartbeat', {})
-    : name === MEMBER_ACTIVITY_RPC ? dataClient.rpc('team_member_foreground_activity', { p_member_ids: args.p_member_ids })
-      : dataClient.rpc(name, args)
+async function readTeamRpc(request: ReturnType<typeof dataClient.rpc>, signal?: AbortSignal, foreground = false): Promise<unknown> {
   const { data, error } = await request.abortSignal(anySignal([...(signal ? [signal] : []), AbortSignal.timeout(30_000)]))
   if (!error) return data
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-  if (error.code === 'PGRST202' && (name === MEMBER_ACTIVITY_RPC || name === MEMBER_HEARTBEAT_RPC)) throw new TeamApiError(MEMBER_ACTIVITY_UNAVAILABLE)
+  if (error.code === 'PGRST202' && foreground) throw new TeamApiError(MEMBER_ACTIVITY_UNAVAILABLE)
   const status = /^PT[45]\d\d$/.test(error.code) ? Number(error.code.slice(2)) : undefined
   throw new TeamApiError(status ? error.hint || error.message : error.code === '42501' ? 'not_authorized' : 'dependency_unavailable', status)
-})
+}
+
+export const teamApi = createTeamApi(teamHttpTransport,
+  (name, args, signal) => readTeamRpc(dataClient.rpc(name, args), signal),
+  {
+    recordHeartbeat: signal => readTeamRpc(dataClient.rpc('team_member_record_foreground_heartbeat', {}), signal, true),
+    readActivity: (ids, signal) => readTeamRpc(dataClient.rpc('team_member_foreground_activity', { p_member_ids: ids }), signal, true),
+  })
