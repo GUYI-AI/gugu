@@ -36,7 +36,7 @@ import { installPrepared, notGivenNoteOf } from './install-prepared';
 import { resolvesInside } from '@shared/extensions/path-containment';
 import { readAppSkills, sessionHostLocale } from '../session-extension-services';
 import { appLine, skillLine, skillUseLine } from './app-agent-lines';
-import { EXTENSION_ARCHIVE_MIME, APP_ARCHIVE_SUFFIX, packAppArchive, packInstalledApp, unpackAppArchive } from './app-archive';
+import { EXTENSION_ARCHIVE_MIME, APP_ARCHIVE_SUFFIX, packAppArchive, packBundleCopy, packInstalledApp, unpackAppArchive } from './app-archive';
 import type { CloudAppMarket, CloudMarketListing } from './market-catalog';
 import { APP_CHECK_ARGS, APP_CREATE_ARGS, APP_INSTALL_ARGS, APP_PACK_ARGS, APP_MANAGE_ARGS, manifestFragmentSchema, appCheckTargetError } from '@shared/extensions/app-tool-args';
 import { WIDGET_CHECK_SCHEMA } from '@shared/extensions/extension-check';
@@ -107,8 +107,11 @@ const agentActionSchema = z.discriminatedUnion('action', [
     final: z.boolean(),
     data: z.string(),
   }),
-  // Built by the host for `app_install { market, chat_id }`: the installed copy, packed for the chat's card (no folder of the agent's has it).
+  // Built by the host for `app_install { app, chat_id }` (and a market App sent with a data file): the installed copy, packed for the chat's card (no folder of the agent's has it).
   z.object({ action: z.literal('pack_installed'), id: z.string().min(1) }),
+  // Built by the host for `app_install { market, chat_id }`: that market version, fetched and packed for the chat's card
+  // before anything is installed — the card is in the chat while the install waits on the person.
+  z.object({ action: z.literal('pack_market'), market: z.string().min(1) }),
   // D-31 Built by the host for `app_install { device }`: the other machine handed back its ask, asked here as this agent's.
   z.object({ action: z.literal('ask_install'), request: z.custom<AppInstallConsentRequest>((value) => typeof value === 'object' && value !== null) }),
   // item_id: the chat file the host read from `file` as this agent (app-tool-host withMessageAttachment), or its own check.
@@ -645,6 +648,13 @@ async function marketOffer(asked: string, market: Pick<CloudAppMarket, 'entry' |
   return (await market.entry(asked, true)) ?? (await onlyMatch(market, asked));
 }
 
+/** `<id or name>@<version>` (owner 10-19, VS Code's `--install-extension id@version`): that version, not this machine's. */
+async function marketVersionAsked(asked: string, market: Pick<CloudAppMarket, 'entry' | 'list'>): Promise<{ id: string; version: string }> {
+  const at = /^(.+)@(\d+\.\d+\.\d+)$/.exec(asked.trim());
+  const entry = await marketOffer(at ? at[1]! : asked, market);
+  return { id: entry.manifest.id, version: at ? at[2]! : entry.version };
+}
+
 /**
  * The agent's install from the market: the one path (installExtensionFromMarket) — fetched, checked, asked as an approval
  * in its session, installed as the market's App (gugu's) — with what an agent is told after: its tabs, whether its tools
@@ -657,12 +667,10 @@ async function installFromMarketForAgent(
   dependencies: AppAgentActionDependencies
 ) {
   const market = dependencies.market ?? (await import('./market-catalog-root')).cloudAppMarket();
-  // `<id or name>@<version>` (owner 10-19, VS Code's `--install-extension id@version`): that version, not this machine's.
-  const at = /^(.+)@(\d+\.\d+\.\d+)$/.exec(asked.trim());
-  const entry = await marketOffer(at ? at[1]! : asked, market);
+  const ref = await marketVersionAsked(asked, market);
   const requestInstallConsent = dependencies.requestInstallConsent ?? requestAppInstallConsent;
   const result = await installAppFromMarket(
-    { ref: { extensionId: entry.manifest.id, version: at ? at[2]! : entry.version }, ...(chatId !== undefined ? { chatId } : {}) },
+    { ref: { extensionId: ref.id, version: ref.version }, ...(chatId !== undefined ? { chatId } : {}) },
     {
       market,
       requestInstallConsent: async (request) => {
@@ -805,6 +813,7 @@ function actOn(action: AppAgentAction, dependencies: AppAgentActionDependencies)
     case 'receive_package_part': return receiveAppPackagePartForAgent(action);
     case 'install_folder_package': return installAppFolderPackageForAgent(action, dependencies);
     case 'pack_installed': return packInstalledAppForAgent(action);
+    case 'pack_market': return packMarketAppForAgent(action, dependencies);
     case 'ask_install': return askAppInstallConsentForAgent(action, dependencies);
     case 'install_attachment': return installAppAttachmentForAgent(action, dependencies);
     case 'check': return checkAppForAgent(action, dependencies);
@@ -999,9 +1008,26 @@ async function installAppFolderPackageForAgent(action: AppAgentActionOf<'install
 }
 
 async function packInstalledAppForAgent(action: AppAgentActionOf<'pack_installed'>): Promise<unknown> {
-  const { bytes, sha256, fileName, manifest } = await packInstalledApp(appsService(), action.id);
-  // The host's own folder, outside every working copy: the card is sent from it, and the next card of this version
-  // overwrites it.
+  return cardFile(await packInstalledApp(appsService(), action.id));
+}
+
+/**
+ * The market's version an install of `market` would put in, as a card's package: fetched and checked the way every
+ * install fetches it (`materialize`), installing nothing and asking nobody.
+ */
+async function packMarketAppForAgent(action: AppAgentActionOf<'pack_market'>, dependencies: AppAgentActionDependencies): Promise<unknown> {
+  const market = dependencies.market ?? (await import('./market-catalog-root')).cloudAppMarket();
+  const { id, version } = await marketVersionAsked(action.market, market);
+  const prepared = await market.materialize(id, version);
+  try {
+    return await cardFile(await packBundleCopy(appsService(), prepared.sourceDir, id));
+  } finally {
+    market.discard(prepared);
+  }
+}
+
+/** A packed App where a card is sent from: the host's own folder, outside every working copy; the next card of this version overwrites it. */
+async function cardFile({ bytes, sha256, fileName, manifest }: Awaited<ReturnType<typeof packInstalledApp>>) {
   const dir = path.join(os.tmpdir(), 'gugu-app-cards');
   fs.mkdirSync(dir, { recursive: true });
   const filePath = await requireAgentFileAccess(path.join(dir, fileName));
