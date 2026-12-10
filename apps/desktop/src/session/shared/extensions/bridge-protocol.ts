@@ -207,7 +207,7 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // takes an absolute directory only; a group's folder is `folder:<device>/<path>` (`ctx.chat.folders`: the reader's own mounts);
 // `getAppState()` has no `activeProjectId`. An older host keeps API 71.
 // 73 (spawn-actions.ts): `dispatch`'s `spawn.project` is `spawn.cwd`, and `spawn.chat` is required: the group the agent joins,
-// or `'not_in_any_chat'`. In a group, `cwd` is one of that group's folders on the computer it starts on (omitted: its only one);
+// or `'not_in_any_chat'`. In a group, `cwd` is in one of that group's folders on the computer it starts on (omitted: its only one);
 // anything else is refused naming them. An older host takes `project` and starts an agent with no `chat` in no group.
 // 74 (app-files-core): `files.rules({ chat })` reads a chat folder's rules (text, revision, canEdit) and
 // `files.setRules({ chat }, text, { revision })` replaces them. A write a rule refuses is `denied` with

@@ -89,7 +89,7 @@ with `:all-machines`), `unreached` the ones that gave no answer, whose agents ar
 
 `gugu.dispatch(text, { to: { new: true }, spawn })`, with `agents:control`. `spawn`:
 
-- `chat`, required: the group it joins, or `'not_in_any_chat'`. `cwd`: one of that group's folders on that computer; its only one needs no word.
+- `chat`, required: the group it joins, or `'not_in_any_chat'`. `cwd`: one of that group's folders on that computer, or a folder inside one; its only one needs no word.
 - `title`, `harness`, `model`, `transport`: what the person's own new session would have, unless you say. Like one you see: its `providerId` as `harness`, its `model`, its `transport`.
 - `device`: `device:<id>`, with `agents:control:all-machines`.
 

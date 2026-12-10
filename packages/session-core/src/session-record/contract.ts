@@ -695,7 +695,7 @@ export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
 export type AppMessageReceipt = { id: string; deferred?: true };
 /**
  * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
- * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: one of that group's folders on the computer it runs on.
+ * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: in one of that group's folders on the computer it runs on.
  */
 export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
   title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; cwd?: string; chat?: string; device?: string;
