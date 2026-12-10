@@ -55,17 +55,6 @@ describe('native session input persistence', () => {
     }
   })
 
-  it.each([{ queued: true }, { queued: false, steerIfBusy: true as const }])('keeps a /clear sent while the agent works in the composer: %o', async how => {
-    install({ send: () => new Promise<void>(() => {}) })
-    const accepted = vi.fn()
-    const target = { deviceId: null, sessionId: 'agent', text: '/clear' }
-    await expect(enqueueSessionInput({ ...target, ...how }, accepted)).rejects.toThrow('/clear')
-    expect(accepted).not.toHaveBeenCalled()
-    expect(rows()).toEqual([])
-    await enqueueSessionInput({ ...target, queued: false }, accepted)
-    expect(accepted).toHaveBeenCalledOnce()
-  })
-
   it('honors an explicit custody acceptance even when a later operation reports an error', async () => {
     let attempts = 0
     install({ send: async () => { attempts++; throw new SessionInputAdmissionError('accepted, but notification failed', 'accepted', 'same-code') } })

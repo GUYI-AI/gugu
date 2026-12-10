@@ -2561,15 +2561,14 @@ export class AcpChatStore {
   }
 
   /**
-   * Input actions show repair copy; their complete causes stay in the existing diagnostic log.
+   * A setting that fails shows repair copy; a refused send says why, as on every other surface. Complete causes stay in the diagnostic log.
    * @internal Also called by the edit / revert group in acp-chat-store-edit.ts.
    */
   _toastError(title: AcpFailureTitle, error: unknown, displayReason?: string, attempt?: MessageFailureAttempt): void {
     const cause = describeFailureCause(error);
     const errorType = error && typeof error === 'object' && 'type' in error ? error.type : undefined;
     log.error('ACP chat action failed', { sessionId: this.sessionId, title, errorType, error: cause });
-    // Export/history/revert feedback is outside this input-surface batch.
-    const inputAction = title !== 'acpFailure.exportTranscript' && title !== 'acpFailure.refreshHistory' && title !== 'acpFailure.revert';
+    const inputAction = title !== 'acpFailure.sendMessage' && title !== 'acpFailure.exportTranscript' && title !== 'acpFailure.refreshHistory' && title !== 'acpFailure.revert';
     const description = errorType === 'conversation_not_found'
       ? translateSessionMessage('acpFailure.sessionUnavailable')
       : !inputAction || failureReason(displayReason ?? cause ?? '')
