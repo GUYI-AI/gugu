@@ -96,7 +96,7 @@ it('human direct messages keep the shared paperclip inside the input and open th
   for (const name of ['photos', 'camera', 'file']) expect(harness.container.querySelector(`[data-testid="chat-composer-attach-${name}"]`)).not.toBeNull()
 })
 
-it('a picked recent photo swaps Attach for Send; removing it restores the picker', async () => {
+it('selects and removes multiple photos inside one open panel and retains the independent send action', async () => {
   await page.viewport(390, 844)
   setLocalePreference('zh-CN')
   document.documentElement.setAttribute('data-phone-shell', '')
@@ -121,21 +121,33 @@ it('a picked recent photo swaps Attach for Send; removing it restores the picker
   await until('the final tile of row three is loaded', () => media.thumbnail.mock.calls.some(([id]) => id === '12'))
   expect(media.thumbnail.mock.calls.some(([id]) => id === '13')).toBe(false)
   await first.click()
-  await until('the photo is staged and attachment panel closes', () => staged() === 1 && !harness!.container.querySelector('[data-phone-attachment]'))
-  await expect.element(recent).not.toBeInTheDocument()
+  await until('the photo is staged', () => staged() === 1)
+  await expect.element(recent).toBeVisible()
+  await expect.element(first).toHaveAttribute('aria-pressed', 'true')
   await expect.element(page.getByRole('button', { name: '发送消息' })).toBeEnabled()
-  const chip = harness!.container.querySelector('[data-slot="composer-attachment"]')!
-  await page.elementLocator(chip.querySelector('button[aria-label^="移除"]')!).click()
-  await until('removing the draft restores the paperclip', () => staged() === 0 && !!harness!.container.querySelector('[data-phone-attachment]'))
+  const second = recent.getByRole('button', { name: photos[1].name })
+  await second.click()
+  await until('both photos are staged without closing the panel', () => staged() === 2)
+  await first.click()
+  await second.click()
+  await until('both selections are removed', () => staged() === 0)
+  await expect.element(recent).toBeVisible()
+  await expect.element(first).toHaveAttribute('aria-pressed', 'false')
+  await expect.element(page.getByRole('button', { name: '发送消息' })).not.toBeInTheDocument()
   media.list.mockResolvedValue([])
+  await paperclip.click()
   await paperclip.click()
   await expect.element(page.getByTestId('chat-composer-attach-photos')).toBeVisible()
   await expect.element(recent).not.toBeInTheDocument()
 })
 
-it.each([347, 390])('keeps three complete photo rows above the fixed 40px attachment bar at %spx', async width => {
+it.each([
+  { width: 347, theme: 'light' }, { width: 347, theme: 'dark' },
+  { width: 390, theme: 'light' }, { width: 390, theme: 'dark' },
+])('keeps three complete photo rows above the fixed 40px attachment bar at $width px ($theme)', async ({ width, theme }) => {
   await page.viewport(width, 844)
   setLocalePreference('zh-CN')
+  document.documentElement.dataset.theme = theme
   document.documentElement.setAttribute('data-phone-shell', '')
   media.available = true
   media.list.mockResolvedValue(Array.from({ length: 20 }, (_, index) => ({
@@ -160,4 +172,7 @@ it.each([347, 390])('keeps three complete photo rows above the fixed 40px attach
   expect(bar.height).toBe(40)
   expect(bar.top).toBeCloseTo(grid.getBoundingClientRect().bottom, 0)
   expect(box('[data-testid="chat-composer-attach-original"]').right).toBeGreaterThan(box('[data-testid="chat-composer-attach-file"]').right)
+  if (import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE) {
+    await page.screenshot({ path: `__screenshots__/phone-chat-actions/d2-layout-real/${width}-${theme}-attach.png`, animations: 'disabled' })
+  }
 })

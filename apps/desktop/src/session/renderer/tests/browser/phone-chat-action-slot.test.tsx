@@ -184,7 +184,7 @@ async function putPhoto(root: HTMLElement) {
 
 const capture = (key: string) => captureStage && page.screenshot({ path: '__screenshots__/phone-chat-actions/' + captureStage + '/' + key + '.png' })
 const variants = (['im', 'agent'] as const).flatMap(surface => (['light', 'dark'] as const).map(theme => ({ surface, theme })))
-it.each(variants)('$surface/$theme: keeps three phone actions in place at 347px', async ({ surface, theme }) => {
+it.each(variants.filter(row => row.surface === 'agent'))('$surface/$theme: keeps three phone actions in place at 347px', async ({ surface, theme }) => {
   const { root } = await mount(surface, theme, true)
   const u = view(root)
   expect(root.getBoundingClientRect().width).toBe(347)
@@ -237,6 +237,49 @@ it.each(variants)('$surface/$theme: keeps three phone actions in place at 347px'
   for (const row of [single, long, file]) expect.soft(row.send?.x).toBe(empty.paperclip?.x)
   expect.soft(long.height - single.height, 'exactly two 24px lines, no former paperclip row').toBe(48)
   expect(u.editor).toBe(u.get('[data-slot="composer-input"] [contenteditable]'))
+})
+
+it.each([
+  { width: 347, theme: 'light' as const }, { width: 347, theme: 'dark' as const },
+  { width: 390, theme: 'light' as const }, { width: 390, theme: 'dark' as const },
+])('keeps the chat draft toolbar and editor identity through compact, stacked and expanded states at $width px', async ({ width, theme }) => {
+  const { root } = await mount('im', theme, true)
+  await page.viewport(width, 844)
+  const u = view(root)
+  const shot = (state: string) => capture(`${width}-${theme}-${state}`)
+  const compact = u.snapshot()
+  await shot('empty')
+  expect(compact.height).toBe(48)
+  expect(u.send()).toBeNull()
+  const paperclip = u.attach()
+  await setText(u.editor, one)
+  expect(u.attach()).toBe(paperclip)
+  expect(u.send()).not.toBeNull()
+  expect(u.snapshot().height).toBe(48)
+  await shot('one')
+  await setText(u.editor, '第一行<br>第二行<br>第三行')
+  const stacked = u.snapshot()
+  expect(stacked.height).toBe(132)
+  expect(stacked.width).toBeGreaterThan(compact.width)
+  await shot('three')
+  const expand = u.get('[data-phone-editor-toggle]')
+  expect(expand.getBoundingClientRect().left - u.input.getBoundingClientRect().left).toBeCloseTo(4, 0)
+  expect(expand.getBoundingClientRect().bottom).toBeCloseTo(u.mic.getBoundingClientRect().bottom, 0)
+  await page.elementLocator(expand).click()
+  await until('same toggle expands the editor', () => expand.getAttribute('aria-expanded') === 'true')
+  expect(u.get('[data-phone-editor-toggle]')).toBe(expand)
+  expect(u.editor).toBe(u.get('[data-slot="composer-input"] [contenteditable]'))
+  await shot('expanded')
+  await page.elementLocator(expand).click()
+  await setText(u.editor, '第一行<br>第二行<br>第三行<br>第四行<br>第五行<br>第六行')
+  expect(u.snapshot().height).toBe(156)
+  expect(u.input.scrollHeight).toBeGreaterThan(u.input.clientHeight)
+  await shot('long')
+  await setText(u.editor, one)
+  expect(u.snapshot().height).toBe(48)
+  await page.elementLocator(u.expression()).click()
+  await expect.element(page.getByTestId('chat-composer-phone-panel')).toBeVisible()
+  await shot('emoji')
 })
 
 it.each(variants)('$surface/$theme: the dedicated emoji action opens the existing picker and inserts without sending', async ({ surface, theme }) => {
@@ -296,20 +339,20 @@ it.each(['im', 'agent'] as const)('desktop/%s: leaves the original composer DOM 
   }
 })
 
-it('the final action sends accepted files or text once and restores the paperclip only after clearing', async () => {
+it('the independent send action sends accepted files or text once without removing the paperclip', async () => {
   const { root, onImSend, onImFiles } = await mount('im', 'light', true)
   const u = view(root)
   await setText(u.editor, '   ')
   expect(u.send()).toBeNull()
   expect(u.attach()).not.toBeNull()
   await putPhoto(root)
-  await until('the accepted file owns the send slot', () => !!u.send()?.isConnected && !u.attach())
+  await until('the accepted file enables send beside the paperclip', () => !!u.send()?.isConnected && !!u.attach())
   await page.elementLocator(u.send()).click()
   await vi.waitFor(() => expect(onImFiles).toHaveBeenCalledOnce())
   expect(onImSend).not.toHaveBeenCalled()
   await until('after send, the empty draft restores Attach', () => !!u.attach() && !u.send())
   await setText(u.editor, one)
-  await until('text owns the same send slot', () => !!u.send()?.isConnected && !u.attach())
+  await until('text enables the same send beside the paperclip', () => !!u.send()?.isConnected && !!u.attach())
   await page.elementLocator(u.send()).click()
   await vi.waitFor(() => expect(onImSend).toHaveBeenCalledOnce())
   expect(onImSend.mock.calls[0]?.[0]).toBe(one)

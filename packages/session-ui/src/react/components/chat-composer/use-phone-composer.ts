@@ -1,8 +1,18 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { releasePhoneEditorContainingBlocks } from './phone-editor-viewport';
 
+// Keep testing the inline width after the layout widens, or the same line could oscillate between the two modes.
+function exceedsInlineChatWidth(root: HTMLElement, editor: HTMLElement): boolean {
+  const bar = root.querySelector('[data-slot="composer-bar"]');
+  if (!bar) return false;
+  const inlineWidth = Number.parseFloat(getComputedStyle(bar, '::after').width);
+  const range = document.createRange();
+  range.selectNodeContents(editor.firstElementChild ?? editor);
+  return range.getBoundingClientRect().width > inlineWidth + 0.5;
+}
+
 /** Layout changes keep the mounted ProseMirror view, DOM selection and IME session intact. */
-export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement | null>) {
+export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement | null>, chatDraft = false) {
   const [expanded, setExpanded] = useState(false);
   const [multiline, setMultiline] = useState(false);
   const [attachmentRow, setAttachmentRow] = useState(false);
@@ -30,7 +40,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
       const boxes = Array.from(editor.children).map((child) => child.getBoundingClientRect()).filter((box) => box.height > 0);
       const height = boxes.length ? Math.max(...boxes.map((box) => box.bottom)) - Math.min(...boxes.map((box) => box.top)) : editor.getBoundingClientRect().height;
       setHasText(text);
-      setMultiline(text && height > line + 1);
+      setMultiline(text && (height > line + 1 || (chatDraft && exceedsInlineChatWidth(node, editor))));
       setAttachmentRow(text && height > line * 2 + 1);
     };
     const start = () => { composing = true; };
@@ -42,6 +52,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     const observer = new ResizeObserver(measure);
     const content = new MutationObserver(measure);
     observer.observe(editor);
+    if (chatDraft) observer.observe(node);
     content.observe(editor, { childList: true, subtree: true, characterData: true });
     editor.addEventListener('input', measure);
     editor.addEventListener('compositionstart', start);
@@ -56,7 +67,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
       editor.removeEventListener('blur', end);
     };
   // The expanded editor changes its text insets when it first gets content.
-  }, [mobile, root, hasText]);
+  }, [mobile, root, hasText, chatDraft]);
 
   useLayoutEffect(() => {
     if (!mobile || !expanded) return;

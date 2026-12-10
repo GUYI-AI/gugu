@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ComponentType, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type RefObject } from 'react'
 import { ArrowUp, ComposerMic, X } from '../../../icons'
 import { Button } from '@session-ui/react/primitives/button'
 import { useMessages } from '../../localization/message-provider'
@@ -21,8 +21,13 @@ export function ComposerMicrophone({ voice, disabled }: { voice: ComposerVoice; 
   const { translate } = useMessages()
   const MicrophoneButton = voice.button ?? ComposerToolbarButton
   return <MicrophoneButton data-voice-microphone data-denied={voice.denied || undefined}
-    disabled={disabled || voice.busy} aria-label={translate('voice.start')} onPointerDown={event => event.preventDefault()}
-    onClick={voice.start}><ComposerMic /></MicrophoneButton>
+    data-listening={voice.recording || undefined} disabled={disabled || voice.busy}
+    aria-label={translate(voice.recording ? 'voice.stop' : 'voice.start')} onPointerDown={event => event.preventDefault()}
+    onClick={voice.recording ? voice.stop : voice.start}>
+    {voice.recording && <span aria-hidden="true" data-phone-mic-pulse
+      style={{ '--phone-mic-scale': 1 + 0.32 * (voice.levels.at(-1) ?? 0) } as CSSProperties} />}
+    <ComposerMic />
+  </MicrophoneButton>
 }
 export function ComposerRecordingRow({ voice, disabled, phone = false }: { voice: ComposerVoice; disabled: boolean; phone?: boolean }) {
   const { translate } = useMessages()

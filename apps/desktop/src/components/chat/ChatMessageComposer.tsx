@@ -27,6 +27,7 @@ import { useChatMessageSend } from './useChatMessageSend'
 import { ComposerToolbarButton, ComposerAttachButton } from './ComposerAttachButton'
 import { PhoneAttachPanel } from './PhoneAttachPanel'
 import { PhoneComposerPanel } from './PhoneComposerPanel'
+import { usePhonePickerTransition } from './use-phone-picker-transition'
 import ExpressionPicker from './ComposerExpressionPicker'
 import { PhoneComposerExpressionButton, PhoneComposerKeyboardIcon } from './PhoneComposerExpressions'
 import { PhoneRecentPhotos } from './PhoneRecentPhotos'
@@ -91,7 +92,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
   const cameraInputRef = useRef<HTMLInputElement>(null)
-  const hasDraft = !!text.trim() || attachments.length > 0
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false)
   const inChatSlot = useInChatSlot()
   const takenOver = useComposerVerbTakeover(chatId)
@@ -109,7 +109,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const expressionsEnabled = !disabled && !hidden && !takenOver && !sending
   const activePicker = expressionsEnabled && picker?.scope === scope ? picker.kind : null
   const expressionsOpen = activePicker === 'expressions'
-  const attachOpen = mobile && !hasDraft && activePicker === 'attachments'
+  const attachOpen = mobile && activePicker === 'attachments'
   const phonePanelOpen = mobile && (attachOpen || expressionsOpen)
   const { onPhonePanelOpenChange } = props
   useLayoutEffect(() => {
@@ -117,28 +117,30 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     return () => onPhonePanelOpenChange?.(false)
   }, [phonePanelOpen, onPhonePanelOpenChange])
   const closePicker = useCallback(() => setPicker(null), [])
+  const { returnToKeyboard, cancelReturn, pickerHeight, occupiedHeight } = usePhonePickerTransition(mobile, phonePanelOpen, closePicker)
   const openPicker = (kind: NonNullable<typeof picker>['kind']) => setPicker({ kind, scope })
   const openKeyboard = () => {
-    closePicker()
+    returnToKeyboard()
     // Keep focus in the trusted click, not an effect: iOS requires the original gesture for its soft keyboard.
     focusComposer('composer-open', { mobileShell: true, target: () => inputRef.current })
   }
   const togglePhonePicker = (kind: NonNullable<typeof picker>['kind']) => {
     if (activePicker === kind) { openKeyboard(); return }
+    cancelReturn()
     inputRef.current?.blur()
     openPicker(kind)
   }
   const liveScope = useRef<string | undefined>(undefined)
   useLayoutEffect(() => { liveScope.current = expressionsOpen ? scope : undefined; return () => { liveScope.current = undefined } }, [scope, expressionsOpen])
   useLayoutEffect(closePicker, [scope, expressionsEnabled, closePicker])
-  useLayoutEffect(() => { if (activePicker === 'attachments' && hasDraft) closePicker() }, [activePicker, hasDraft, closePicker])
   const warmShelfOwner = !hidden && props.onSendAttachments ? shelfOwner : null
   useEffect(() => { if (warmShelfOwner) warmStickerLibrary(warmShelfOwner) }, [warmShelfOwner])
   useImperativeHandle(props.mobileDismissRef, () => () => {
     if (!mobile || hidden || takenOver) return
+    cancelReturn()
     closePicker()
     inputRef.current?.blur()
-  }, [hidden, mobile, takenOver, closePicker])
+  }, [hidden, mobile, takenOver, closePicker, cancelReturn])
   const receiveInput = useCallback((element: HTMLElement | null) => { inputRef.current = element }, [])
   const enqueueFiles = useCallback((files: File[], recentPhotoId?: string) => {
     const picked = fileSelection.choose(files)
@@ -186,9 +188,10 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   useEffect(() => {
     const input = inputRef.current
     if (!phonePanelOpen || !input) return
-    input.addEventListener('focus', closePicker)
-    return () => input.removeEventListener('focus', closePicker)
-  }, [phonePanelOpen, closePicker])
+    const request = returnToKeyboard
+    input.addEventListener('focus', request)
+    return () => input.removeEventListener('focus', request)
+  }, [phonePanelOpen, returnToKeyboard])
   useLayoutEffect(() => registerDraftEditor(chatId ?? null, () => editorApiRef.current), [chatId, registerDraftEditor])
   useEffect(() => {
     if (!mentionToInsert) return
@@ -288,7 +291,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
               </Popover.Root></>}
           className={inChatSlot ? sessionComposerDockedWidthClassName : undefined} />
         {draftPreview.panel}
-        {phonePanelOpen && <PhoneComposerPanel id={phonePanelId} onClose={closePicker}>
+        {phonePanelOpen && <PhoneComposerPanel id={phonePanelId} onClose={closePicker}
+          height={pickerHeight} occupied={occupiedHeight}>
           {attachOpen ? <PhoneAttachPanel onClose={closePicker} entries={[
             { id: 'photos', label: t('composer.photos'), icon: <Image />, onSelect: () => photoInputRef.current?.click() },
             { id: 'camera', label: t('composer.camera'), icon: <Camera />, onSelect: () => cameraInputRef.current?.click() },

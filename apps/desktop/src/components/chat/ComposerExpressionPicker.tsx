@@ -72,7 +72,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     {recent.length > 0 && section('recent', recent, 0)}
     {section('all', all, recent.length)}
   </div>
-  const body = enabled ? <Tabs.Root value={tab} onValueChange={next => {
+  const body = enabled ? <Tabs.Root data-phone-flow-expression-tabs={inFlow || undefined} value={tab} onValueChange={next => {
     if ((next !== 'emoji' && next !== 'stickers') || next === tab) return
     setTab(next); setQuery(''); setActive(0)
   }}>

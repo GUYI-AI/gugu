@@ -1,0 +1,123 @@
+import { createRef } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import { ChatAreaPanel } from '@/components/ChatAreaPanel'
+import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
+import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
+import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
+import { ThemeProvider } from '@/store/theme'
+import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
+import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
+import type { ConversationSnapshot } from '@/store/chatWindowCache'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@gugu/session-ui/styles/global'
+import '@gugu/session-ui/theme/theme.css'
+import '@gugu/session-ui/theme/semantic.css'
+import '@gugu/session-ui/styles/base.css'
+import '@renderer/index.css'
+import '@/styles/tokens.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
+import '@/i18n/registerMessagingCatalog'
+
+vi.mock('@/lib/chat', async original => ({
+  ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
+}))
+vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
+vi.mock('@gugu/core/cloud/config', async original => ({
+  ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
+}))
+
+const originalLocale = getLocaleSnapshot().preference
+const originalTheme = readThemePreference()
+const capture = import.meta.env.VITE_MOBILE_READ_TICK_CAPTURE
+const words = '试样已经放到工作台上，明天上午一起检查颜色和尺寸。标签纸装在蓝色信封里，核对完请留言。'
+let harness: ReturnType<typeof createReactHarness> | undefined
+
+afterEach(() => {
+  harness?.cleanup()
+  setLocalePreference(originalLocale)
+  writeThemePreference(originalTheme)
+})
+
+async function mount(theme: 'light' | 'dark', width: number) {
+  await page.viewport(width, 704)
+  writeThemePreference(theme)
+  setLocalePreference('zh-CN')
+  harness = createReactHarness()
+  const active = chat({ id: 'receipt-layout', kind: 'group', name: '样品协调', member_user_ids: ['user-1', 'qa-reader'] })
+  const state = chatWindowStub()
+  const snapshots = new WeakMap<ConversationSnapshot, ConversationSnapshot>()
+  const conversations: typeof state.conversations = {
+    ...state.conversations,
+    read: (...args) => {
+      const snapshot = state.conversations.read(...args)
+      const existing = snapshots.get(snapshot)
+      if (existing) return existing
+      const seeded = { ...snapshot, memberReadSeqs: { 'qa-reader': 12 } }
+      snapshots.set(snapshot, seeded)
+      return seeded
+    },
+  }
+  state.write(active.id, () => [
+    message({ id: 'incoming', chat_id: active.id, seq: 10, sender_user_id: 'qa-reader', content: '资料收到了，谢谢。', created_at: '2026-11-21T08:00:00Z' }),
+    ...['收到。', words.repeat(2)].map((content, index) => message({
+      id: ['short-outgoing', 'long-outgoing'][index], chat_id: active.id, seq: 11 + index,
+      sender_user_id: 'user-1', is_mine: true, to_user_ids: ['qa-reader'], readers: ['qa-reader'], content,
+      created_at: '2026-11-21T08:01:00Z',
+    })),
+  ])
+  await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
+    <PhoneViewportShell mobile data-phone-shell="" data-ta-scope="" data-gugu-shell-phase="active"
+      style={{ display: 'flex', width: '100vw', flexDirection: 'column', position: 'fixed', left: 0, overflow: 'hidden', background: 'var(--bg)' }}>
+      <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false} place={active.id} onBack={() => {}}>
+        <div className="flex min-h-0 min-w-0 flex-[1_1_auto]">
+          <ChatAreaPanel imPage chatId={active.id} mobile navigationTarget onBack={() => {}} />
+        </div>
+      </PhoneChatPage>
+    </PhoneViewportShell>
+  </LocalizationProvider></ThemeProvider>, {
+    auth: { id: 'user-1', avatarUrl: '' }, contacts: {},
+    chat: { ...state, conversations, activeChat: active, activeChatId: active.id, chats: [active],
+      identitiesById: { 'qa-reader': displayIdentity('qa-reader', { display_name: '周晓' }) } },
+  })
+  const host = harness.container
+  await until('the full read check on a laid-out group row', () => !!host.querySelector('[data-msg-id="long-outgoing"][data-laid-out] [data-testid="message-read-receipt"] [fill="var(--live)"]'))
+  await document.fonts.ready
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  return host
+}
+
+it.each([
+  { theme: 'light', width: 390 }, { theme: 'dark', width: 390 }, { theme: 'dark', width: 347 },
+] as const)('$theme at $width px: a full bubble keeps the blue check visible and the short receipt stays beside it', async ({ theme, width }) => {
+  const host = await mount(theme, width)
+  const shell = host.querySelector('[data-phone-shell]')!.getBoundingClientRect()
+  const short = host.querySelector('[data-msg-id="short-outgoing"]')!
+  const long = host.querySelector('[data-msg-id="long-outgoing"]')!
+  const shortMark = short.querySelector<HTMLElement>('[data-testid="message-read-receipt"]')!
+  const longMark = long.querySelector<HTMLElement>('[data-testid="message-read-receipt"]')!
+  const shortBubble = short.querySelector('[data-message-bubble]')!.getBoundingClientRect()
+  const longBubbleNode = long.querySelector<HTMLElement>('[data-message-bubble]')!
+  const longBubble = longBubbleNode.getBoundingClientRect()
+  const longInk = longMark.querySelector('svg')!.getBoundingClientRect()
+  const shortInk = shortMark.querySelector('svg')!.getBoundingClientRect()
+  if (capture) {
+    const path = '__screenshots__/mobile-outgoing-read-tick/' + capture + '/' + theme + '-' + width
+    await page.screenshot({ path: path + '.png', animations: 'disabled', caret: 'hide' })
+    await page.screenshot({ path: path + '-short.png', element: short as HTMLElement, animations: 'disabled', caret: 'hide' })
+  }
+  expect.soft(getComputedStyle(longBubbleNode).backgroundColor, 'uses the real phone bubble skin').not.toBe('rgba(0, 0, 0, 0)')
+  expect.soft(shell.width).toBe(width)
+  expect.soft(getComputedStyle(longBubbleNode).padding).toBe('6px 10px')
+  expect.soft(getComputedStyle(longBubbleNode.querySelector('.gg-md p')!).textAlign).toBe('justify')
+  expect.soft(parseFloat(longBubbleNode.style.getPropertyValue('--gg-phone-fitted-width'))).toBeLessThanOrEqual(width - 102)
+  expect.soft(shortBubble.right).toBe(longBubble.right)
+  expect.soft(shortInk.right).toBeLessThan(shortBubble.left)
+  expect.soft(longBubble.width).toBeGreaterThan(shortBubble.width)
+  expect.soft(longInk.left, 'entire read glyph stays within the viewport').toBeGreaterThanOrEqual(shell.left)
+  expect.soft(longInk.right).toBeLessThan(longBubble.left)
+  expect.soft(longMark.getBoundingClientRect().left, 'keep the entire existing tap target usable').toBeGreaterThanOrEqual(shell.left)
+  expect(longMark.contains(document.elementFromPoint(longInk.left + 1, longInk.y + longInk.height / 2))).toBe(true)
+})

@@ -4,18 +4,21 @@
   flex-direction: column;
   flex: none;
   box-sizing: border-box;
-  block-size: min(21rem, 44dvh);
+  block-size: max(0px, calc(var(--gg-phone-picker-height) - var(--gg-phone-picker-occupied)));
+  overflow: clip;
   /* Bleed only the panel and its rule to the viewport edges, not the internal grid. */
   margin-inline: calc(-1 * var(--phone-chat-dock-inline-inset, 0px));
   padding-inline: var(--phone-chat-dock-inline-inset, 0px);
   padding-bottom: env(safe-area-inset-bottom);
-  border-top: 1px solid var(--border-subtle);
   background: var(--page);
 }
 
 .gg-phone-composer-panel-scroll {
   min-block-size: 0;
-  flex: 1;
+  flex: none;
+  box-sizing: border-box;
+  border-top: 1px solid var(--border-subtle);
+  block-size: max(0px, calc(var(--gg-phone-picker-height) - env(safe-area-inset-bottom)));
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
@@ -23,4 +26,22 @@
 /* A keyboard glyph replaces the picker trigger, without the open/hover ghost fill. */
 [data-phone-shell] [data-chat-composer-host] .gg-ghost[data-phone-keyboard] {
   background: transparent;
+}
+
+/* The picker can scroll its symbols and stickers without scrolling its bottom tab row. */
+.gg-phone-composer-panel-scroll > [data-testid='chat-composer-expression-panel'],
+[data-phone-flow-expression-tabs] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+[data-phone-flow-expression-tabs] > [role='tabpanel'] { flex: 1; min-height: 0; overflow-y: auto; }
+[data-phone-flow-expression-tabs] > [data-expression-footer] { flex: none; }
+[data-phone-flow-expression-tabs] [data-expression-footer] .gg-composer-expression-tab {
+  width: 40px;
+  height: 32px;
+}
+[data-phone-flow-expression-tabs] .gg-sticker-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }

@@ -31,6 +31,7 @@ import { messageFileActions, messagePressAt, NO_PRESS, useMessageFileHandlers, t
 import { sendCaption } from './messageAlbum'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { buildBubbleStyle, messageStatusSlot } from './messageBubbleStyle'
+import { usePhoneTextBubble } from './use-phone-text-bubble'
 import { MessageBody } from './MessageBody'
 import { parseQuotedContent, selectionActions, type QuoteSelection } from './messageQuoteContent'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
@@ -138,6 +139,8 @@ export const MessageBubble = memo(function MessageBubble({
   const [showMoreMenu, setShowMoreMenu] = useState(false)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const bubbleRef = useRef<HTMLDivElement>(null)
+  const fitPhoneText = compactMobile && msg.content_type === 'text' && !msg.unreadable && !msg.retracted_at
+  usePhoneTextBubble(bubbleRef, fitPhoneText, msg.content)
   const [press, setPress] = useState(NO_PRESS)
   const [menuSelection, setMenuSelection] = useState('')
   const menuSelectionAt = useRef<Range | null>(null)
@@ -266,10 +269,10 @@ export const MessageBubble = memo(function MessageBubble({
         display: 'flex',
         flexDirection: msg.is_mine ? 'row-reverse' : 'row',
         alignItems: 'flex-start',
-        gap: compactMobile ? layout.avatarGap.phone : layout.avatarGap.desktop,
+        gap: compactMobile ? 0 : layout.avatarGap.desktop,
         // @@@msg-air - 行间留白加大 + 头像与气泡间距加大，求轻量呼吸感。
         // 合组的后续消息收紧上下距（桌面组内 1px、组间 5px；手机只留上边距，组内 0、组间 4），气泡簇视觉上归属同一发言。
-        padding: compactMobile ? `${groupedWithPrev ? 0 : 4}px ${layout.rowPadX.phone}px 0` : `${groupedWithPrev ? 1 : 5}px ${layout.rowPadX.desktop}px`,
+        padding: compactMobile ? `${groupedWithPrev ? 4 : 12}px 6px 0` : `${groupedWithPrev ? 1 : 5}px ${layout.rowPadX.desktop}px`,
       }}
     >
       {/* Avatar — both sent and received；一组只在组尾画一个头像(sticky 贴滚动区底边),其余几条用等宽占位保持气泡对齐 */}
@@ -300,8 +303,8 @@ export const MessageBubble = memo(function MessageBubble({
           //      真正封顶(见 bubbleStyle.maxWidth);封顶后气泡内的 .katex-display/pre 的 overflow-x-auto 才在气泡
           //      内横滚。直接给 flex 列上 container-type 会把 auto flex-basis 的内容尺寸算成 0 → 列塌成 0,故必须显式 flexBasis。
           //   ③ 桌面上(手机没有按钮条)这一列再宽出按钮条那一格(--gg-msg-actions-w,messageBubbleChrome.css @@@message-actions),气泡最宽仍是 70%。
-          flexBasis: compactMobile ? `${100 * layout.column.phone}%` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
-          maxWidth: compactMobile ? `${100 * layout.column.phone}%` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
+          flexBasis: compactMobile ? 'calc(100% - 90px)' : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
+          maxWidth: compactMobile ? 'calc(100% - 90px)' : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
           minWidth: 0,
           containerType: 'inline-size',
           gap: '3px',
@@ -364,7 +367,7 @@ export const MessageBubble = memo(function MessageBubble({
 
           <div
             ref={bubbleRef}
-            data-message-bubble data-star-slot={timestamp.star ? '' : undefined}
+            data-message-bubble data-phone-chat-bubble={compactMobile || undefined} data-phone-fit-text={fitPhoneText || undefined} data-star-slot={timestamp.star ? '' : undefined}
             data-testid={AUTOMATION_TEST_IDS.messageBubbleActionTarget}
             style={phone.selecting ? { ...bubbleStyle, userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'default' } : bubbleStyle} data-message-reply-footer={!showSender && !!replyQuote && showReplyQuote || undefined} data-bubble-tail={!card && !msg.is_whisper && !groupedWithNext ? (msg.is_mine ? 'mine' : 'other') : undefined}
             {...bubbleMenuGestures(longPress, openMenuAt, phone.selecting)}

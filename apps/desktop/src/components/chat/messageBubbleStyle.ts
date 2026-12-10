@@ -20,12 +20,12 @@ export function buildBubbleStyle(
   const borderRadius = isMine ? `${big} ${top} ${joined} ${big}` : `${top} ${big} ${big} ${joined}`
   return {
     position: 'relative', // 右下角的时间(BubbleTime inline)钉在气泡自己身上
-    width: 'var(--gg-message-bubble-width, fit-content)',
+    width: 'var(--gg-phone-fitted-width, var(--gg-message-bubble-width, fit-content))',
     // 桌面上同一行里给按钮条留着一格(MessageActionBar.tsx @@@message-actions),气泡最宽让出它,窄窗口里也不被压扁。
     maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))',
     minWidth: '44px',
     // 手机、桌面都是 8×12。
-    padding: `8px ${layout.bubblePadX}px`,
+    padding: compactMobile ? '6px 10px' : `8px ${layout.bubblePadX}px`,
     // #7333 桌面气泡正文是「消息与长段正文」那一档(16/24);手机 15/20,一屏多放几行(≥ #1787 的移动 14 下限)。
     fontSize: compactMobile ? 'var(--font-prose-phone)' : 'var(--font-prose)',
     lineHeight: compactMobile ? 'var(--lh-prose-phone)' : 'var(--lh-prose)',
@@ -65,6 +65,6 @@ export function messageStatusSlot(compactMobile: boolean): CSSProperties {
   return {
     width: compactMobile ? 'var(--msg-avatar-gutter-touch)' : 15, height: compactMobile ? 'var(--msg-avatar-gutter-touch)' : 15,
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-    position: 'absolute', right: '100%', bottom: compactMobile ? -14 : 0, marginRight: compactMobile ? -8 : 4, zIndex: 1,
+    position: 'absolute', right: '100%', bottom: compactMobile ? -6 : 0, marginRight: compactMobile ? -10 : 4, zIndex: 1,
   }
 }

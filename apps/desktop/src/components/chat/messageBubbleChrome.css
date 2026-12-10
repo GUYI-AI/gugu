@@ -158,3 +158,10 @@
 @media (pointer: fine) {
   .msg-time[data-inline] .gg-message-star { top: calc(50% + 1px); }
 }
+
+/* Ordinary phone prose follows the fitted text column; code and other block renderers retain their own alignment. */
+[data-phone-fit-text] .gg-md > :is(p, ul, ol) { text-align: justify; }
+[data-phone-chat-bubble] .msg-time[data-inline] { right: 10px; bottom: 4px; }
+[data-phone-chat-bubble][data-bubble-tail]::before { width: 6px; height: 10px; mask-size: 6px 10px; }
+[data-phone-chat-bubble][data-bubble-tail='other']::before { left: -6px; }
+[data-phone-chat-bubble][data-bubble-tail='mine']::before { right: -6px; }
