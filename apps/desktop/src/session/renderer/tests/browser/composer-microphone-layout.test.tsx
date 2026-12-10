@@ -63,16 +63,25 @@ it.each([
   const editor = query<HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }>('[contenteditable]')
   const mic = query('[data-voice-microphone]')
   const attach = query('[data-phone-attachment], [data-testid="chat-composer-attach-menu"], [data-slot="composer-actions-start"] button[aria-label="文件"]')
-  const send = query('button[aria-label="发送消息"]')
+  const sendButton = () => query('button[aria-label="发送消息"]')
+  const attachIcon = attach.querySelector('svg')!.getBoundingClientRect().toJSON()
+  const attachmentColor = getComputedStyle(attach).color
   expect(attach).not.toBeNull()
-  expect(send).not.toBeNull()
+  expect(!!sendButton()).toBe(!phone)
   const records = []
   for (const lines of phone ? [1, 2, 4, 12] : [1]) {
     editor.editor.commands.setContent(Array.from({ length: lines }, (_, n) => `<p>第 ${n + 1} 行文字</p>`).join(''))
     await until('draft laid out', () => !!query('[data-slot="composer"][data-phone-multiline]') === (phone && lines > 1))
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
     const rect = (element: Element) => element.getBoundingClientRect()
-    const icon = mic.querySelector('svg')!, attachIcon = attach.querySelector('svg')!
+    const icon = mic.querySelector('svg')!
+    const send = sendButton()
+    const expression = query('[data-testid="chat-composer-expressions"]')
+    if (phone) {
+      expect(query('[data-phone-attachment]')).toBeNull()
+      expect(rect(expression).left).toBe(rect(mic).right)
+      expect(rect(expression).right).toBe(rect(send).left)
+    }
     const gaps = ['start', 'end'].flatMap(side => {
       const buttons = [...query(`[data-slot="composer-actions-${side}"]`).querySelectorAll('button')]
         .map(rect).filter(box => box.width > 0 && box.height > 0).sort((a, b) => a.left - b.left)
@@ -83,9 +92,9 @@ it.each([
       radius: icon.querySelector('rect')?.getAttribute('rx'),
       scrollHeight: query('[data-slot="composer-input"]').scrollHeight, clientHeight: query('[data-slot="composer-input"]').clientHeight,
       mic: rect(mic).toJSON(), send: rect(send).toJSON(), attachment: rect(attach).toJSON(),
-      icon: rect(icon).toJSON(), attachIcon: rect(attachIcon).toJSON(),
+      icon: rect(icon).toJSON(), attachIcon,
       micGlyphTranslate: getComputedStyle(icon).translate,
-      micColor: getComputedStyle(mic).color, attachmentColor: getComputedStyle(attach).color,
+      micColor: getComputedStyle(mic).color, attachmentColor,
       alignment: rect(send).bottom - rect(mic).bottom, horizontalGap: rect(send).left - rect(mic).right,
       input: rect(query('[data-slot="composer-input"]')).toJSON(),
       startGap: getComputedStyle(query('[data-slot="composer-actions-start"]')).gap,
@@ -118,7 +127,7 @@ it.each([
       expect.soft(m.endGap).toBe('0px')
       expect.soft(m.alignment, `${m.lines} lines`).toBe(0)
       expect.soft([m.mic.width, m.mic.height]).toEqual([44, 44])
-      expect.soft(m.horizontalGap).toBe(-2)
+      expect.soft(m.horizontalGap).toBe(40)
       if (m.lines === 12) expect.soft(m.scrollHeight).toBeGreaterThan(m.clientHeight)
     } else {
       expect.soft(m.gaps).toEqual(m.gaps.map(() => 2))

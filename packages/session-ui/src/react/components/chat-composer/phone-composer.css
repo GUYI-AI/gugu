@@ -183,3 +183,31 @@
 }
 
 [data-slot='composer'][data-phone-capsule][data-phone-expanded][data-phone-attachment-row] button[data-phone-attachment] { margin-bottom: 8px; }
+
+/* Conversations share one row of phone actions. Their viewport edges differ
+   (chat 12px, agent 16px); reserve the same readable width at either inset.
+   These insets do not depend on whether the rightmost action is Attach or Send. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions]:not([data-phone-expanded]) [data-slot='composer-input'] {
+  padding-inline: 16px max(114px, calc(100% - 100vw + 146px));
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions][data-phone-attachment-row]:not([data-phone-expanded]) [data-slot='composer-input'] { min-height: 104px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions] [data-voice-microphone] { margin-right: 86px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions] :is([data-phone-expressions], [data-phone-attachment]) {
+  grid-column: 3;
+  grid-row: 3;
+  justify-self: end;
+  align-self: end;
+  margin: 0 2px var(--phone-composer-action-bottom) 0;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  z-index: 1;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions] [data-phone-expressions] {
+  /* Keep the 44px microphone and right-action targets; the centre target fits between them. */
+  margin-right: 46px;
+  width: 40px;
+  min-width: 40px;
+}

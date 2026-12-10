@@ -411,8 +411,7 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
   try {
     root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" currentUserId={userId}
       personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
-    await page.getByTestId('chat-composer-attach-menu').click()
-    await page.getByTestId('chat-composer-attach-expressions').click()
+    await page.getByTestId('chat-composer-expressions').click()
     const picker = page.getByRole('dialog', { name: 'Emoji & stickers' })
     await expect.element(picker).toBeVisible()
     const footer = picker.element().querySelector('[data-expression-footer]')!
