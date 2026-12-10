@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { RuntimeAuth } from '@gugu/core'
 import { egress } from '@gugu/core/shared/egress'
 import { anySignal } from '@gugu/core/shared/anySignal'
-import { createTeamApi, type TeamTransport } from '../../src/session/shared/team/api'
+import { createTeamApi } from '../../src/session/shared/team/api'
 import * as read from '../../src/session/shared/team/readers'
 import type { CurrentTeamContext } from '../../src/session/shared/team/types'
 import { describeWindow, parseRows } from './list-window.mjs'
@@ -35,45 +35,55 @@ class TeamReadError extends Error {
   constructor(readonly status: number, readonly hint: unknown) { super(`Team read was refused (HTTP ${status}).`) }
 }
 
-function teamTransport({ supabaseUrl, anonKey, fetcher = egress.fetch }: TeamReadOptions, auth: RuntimeAuth, signal: AbortSignal, teamId?: string) {
+async function openTeam({ supabaseUrl, anonKey, fetcher = egress.fetch, getAuth }: TeamReadOptions, signal: AbortSignal) {
+  const auth = await getAuth(signal)
+  if (!auth) return null
   const base = supabaseUrl.replace(/\/$/, '')
   const headers = { apikey: anonKey, Authorization: `Bearer ${auth.accessToken}` }
   const json = (response: Response) => response.json().catch(() => { throw new Error('Invalid team read response.') })
-  const teamBilling: TeamTransport = async ({ endpoint, action, method, body }) => {
+  const billing = (teamId?: string) => createTeamApi(async ({ endpoint, action, method, body }) => {
     if (endpoint !== 'team-billing' || method !== 'GET') throw new Error('Team Agent tools only read team billing.')
     const parameters = new URLSearchParams({ action, ...(teamId ? { team_id: teamId } : {}) })
     for (const [key, value] of Object.entries(body ?? {})) if (value !== undefined) parameters.set(key, String(value))
     const response = await fetcher(`${base}/functions/v1/team-billing?${parameters}`, { method, headers, signal })
     return { ...read.object(await json(response), 'team billing'), status: response.status }
-  }
-  return {
-    billing: createTeamApi(teamBilling),
-    async rpc(name: 'team_disclosure_settings' | 'team_org_members_page' | 'team_agents_page' | 'team_activity_page', args: object = {}) {
-      const response = await fetcher(`${base}/rest/v1/rpc/${name}`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(args), signal })
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null) as { hint?: unknown } | null
-        throw new TeamReadError(response.status, payload?.hint)
-      }
-      return read.object(await json(response), name)
-    },
-  }
-}
-
-type TeamScope = ReturnType<typeof teamTransport> & { team: CurrentTeamContext; disclosure: ReturnType<typeof teamDisclosure> }
-type MembersArgs = z.infer<typeof membersInput>
-type UsageArgs = z.infer<typeof usageInput>
-
-async function openTeam(options: TeamReadOptions, signal: AbortSignal): Promise<TeamScope | null> {
-  const auth = await options.getAuth(signal)
-  if (!auth) return null
-  const reads = teamTransport(options, auth, signal)
-  const team = await reads.billing.context(signal)
+  })
+  const team = await billing().context(signal)
   if (team.kind !== 'team' || team.member_state !== 'active') return null
   if (team.member_identity_id !== auth.userId) throw new Error('The team identity does not match the signed-in owner.')
+  const rpcHeaders = { ...headers, 'Content-Type': 'application/json' }
+  async function readResponse(request: Promise<Response>, field: string) {
+    const response = await request
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null) as { hint?: unknown } | null
+      throw new TeamReadError(response.status, payload?.hint)
+    }
+    return read.object(await json(response), field)
+  }
   // The same rollout must include #625; a pre-disclosure team directory is not safe to expose here.
-  const disclosure = teamDisclosure(await reads.rpc('team_disclosure_settings'))
-  return { ...teamTransport(options, auth, signal, team.team_id), team, disclosure }
+  const disclosure = teamDisclosure(await readResponse(fetcher(`${base}/rest/v1/rpc/team_disclosure_settings`, {
+    method: 'POST', headers: rpcHeaders, body: JSON.stringify({}), signal,
+  }), 'team_disclosure_settings'))
+  return {
+    team, disclosure, billing: billing(team.team_id),
+    members: (args: MembersArgs, page: number, size: number, query?: string) => readResponse(fetcher(`${base}/rest/v1/rpc/team_org_members_page`, {
+      method: 'POST', headers: rpcHeaders, signal,
+      body: JSON.stringify({ p_tab: args.status ?? 'active', p_roles: args.role ? [args.role] : undefined,
+        p_unit_ids: args.department && args.department !== 'unassigned' ? [args.department] : undefined,
+        p_include_unassigned: args.department === 'unassigned', p_query: query, p_page: page, p_page_size: size }),
+    }), 'team_org_members_page'),
+    agents: (seat: string, page: number, size: number) => readResponse(fetcher(`${base}/rest/v1/rpc/team_agents_page`, {
+      method: 'POST', headers: rpcHeaders, signal, body: JSON.stringify({ p_owner_id: seat, p_lifecycle: 'active', p_page: page, p_page_size: size }),
+    }), 'team_agents_page'),
+    activity: (seat: string, agentId: string) => readResponse(fetcher(`${base}/rest/v1/rpc/team_activity_page`, {
+      method: 'POST', headers: rpcHeaders, signal, body: JSON.stringify({ p_member_id: seat, p_agent_user_id: agentId, p_limit: 1 }),
+    }), 'team_activity_page'),
+  }
 }
+
+type TeamScope = NonNullable<Awaited<ReturnType<typeof openTeam>>>
+type MembersArgs = z.infer<typeof membersInput>
+type UsageArgs = z.infer<typeof usageInput>
 
 function readWindow(value: string | number | undefined) {
   const win = parseRows(value, 20)
@@ -105,12 +115,6 @@ function memberPresentation(row: Record<string, unknown>) {
   }
 }
 
-function memberFilters(args: MembersArgs) {
-  return { p_tab: args.status ?? 'active', p_roles: args.role ? [args.role] : undefined,
-    p_unit_ids: args.department && args.department !== 'unassigned' ? [args.department] : undefined, p_include_unassigned: args.department === 'unassigned',
-    p_query: args.name ?? '' }
-}
-
 function findMemberNumber<T extends { gugu_number?: unknown }>(rows: T[], address: string, hasNext: boolean) {
   const row = rows.find(row => guguNumber(row.gugu_number) === address)
   if (row) return row
@@ -118,30 +122,29 @@ function findMemberNumber<T extends { gugu_number?: unknown }>(rows: T[], addres
   throw new Error('That Gugu number is not in your current team view.')
 }
 
-async function memberByNumber(scope: TeamScope, address: string, filters: ReturnType<typeof memberFilters>) {
+async function memberByNumber(scope: TeamScope, address: string, args: MembersArgs) {
   // The roster's non-active tabs do not accept a search query (and a pending invite may have no Gugu number).
-  const reply = await scope.rpc('team_org_members_page', { ...filters, p_page: 1, p_page_size: 100,
-    p_query: filters.p_tab === 'active' ? address.slice(5) : undefined })
+  const reply = await scope.members(args, 1, 100, (args.status ?? 'active') === 'active' ? address.slice(5) : undefined)
   return findMemberNumber(teamRows(reply, scope.team), address, reply.has_next === true)
 }
 
-async function orgPage(scope: TeamScope, rpc: 'team_org_members_page' | 'team_agents_page', filters: object, win: ReturnType<typeof readWindow>) {
+async function orgPage(team: CurrentTeamContext, loadPage: (page: number, size: number) => Promise<Record<string, unknown>>, win: ReturnType<typeof readWindow>) {
   const size = win.to - win.from + 1
   const page = Math.floor((win.from - 1) / size) + 1
-  const reply = await scope.rpc(rpc, { ...filters, p_page: page, p_page_size: size })
+  const reply = await loadPage(page, size)
   if (reply.agent_count_bucket !== undefined) return { bucket: agentBucket.parse(reply.agent_count_bucket) }
   const offset = (win.from - 1) % size
   const total = read.revision(reply.total_count, 'team rows total')
-  const first = teamRows(reply, scope.team).slice(offset)
+  const first = teamRows(reply, team).slice(offset)
   const second = offset && first.length < size && win.from + first.length <= total
-    ? teamRows(await scope.rpc(rpc, { ...filters, p_page: page + 1, p_page_size: size }), scope.team) : []
+    ? teamRows(await loadPage(page + 1, size), team) : []
   const items = [...first, ...second].slice(0, size)
   return { window: describeWindow(win, total, items.length), items }
 }
 
 async function recentAgentActivity(scope: TeamScope, seat: string, agentId: string) {
   try {
-    const reply = await scope.rpc('team_activity_page', { p_member_id: seat, p_agent_user_id: agentId, p_limit: 1 })
+    const reply = await scope.activity(seat, agentId)
     const latest = read.list(reply.events, 'events')[0]
     if (latest === undefined) return null
     const event = read.object(latest, 'activity')
@@ -155,17 +158,16 @@ async function recentAgentActivity(scope: TeamScope, seat: string, agentId: stri
 
 async function teamMembers(scope: TeamScope, args: MembersArgs) {
   const win = readWindow(args.rows)
-  const filters = memberFilters(args)
   if (!args.member) {
-    const page = await orgPage(scope, 'team_org_members_page', filters, win)
+    const page = await orgPage(scope.team, (page, size) => scope.members(args, page, size, args.name ?? ''), win)
     if (!page.items) throw new Error('Invalid team member list.')
     return { ...page.window, items: page.items.map(memberPresentation) }
   }
-  const row = await memberByNumber(scope, args.member, filters)
+  const row = await memberByNumber(scope, args.member, args)
   const selected = memberPresentation(row)
-  if (filters.p_tab !== 'active') return { member: selected }
+  if (args.status && args.status !== 'active') return { member: selected }
   const seat = read.text(row.id, 'member seat')
-  const page = await orgPage(scope, 'team_agents_page', { p_owner_id: seat, p_lifecycle: 'active' }, win)
+  const page = await orgPage(scope.team, (page, size) => scope.agents(seat, page, size), win)
   if (!page.items) {
     const { agent_counts: _counts, agent_count_bucket: _bucket, ...person } = selected
     return { member: person, agent_count_bucket: page.bucket }
@@ -216,7 +218,7 @@ async function teamUsage(scope: TeamScope, args: UsageArgs) {
   const win = readWindow(args.rows)
   const { billing, team } = scope
   const address = args.member
-  const target = address ? read.text((await memberByNumber(scope, address, memberFilters({}))).identity_id, 'member identity') : undefined
+  const target = address ? read.text((await memberByNumber(scope, address, {})).identity_id, 'member identity') : undefined
   if (team.role === 'member' && target && target !== team.member_identity_id) throw new Error('You can read only your own team usage as a member.')
   if (target === team.member_identity_id || team.role === 'member') {
     if (win.to > 100) throw new Error('Own usage details support the first 100 records.')
@@ -234,10 +236,6 @@ async function teamUsage(scope: TeamScope, args: UsageArgs) {
 
 function teamDisclosure(d: Record<string, unknown>) {
   return { groups: disclosureSetting.parse(d.groups), agents: disclosureSetting.parse(d.agents), activity: disclosureSetting.parse(d.activity) }
-}
-
-async function teamInfo({ team, disclosure }: TeamScope) {
-  return { team_name: team.team_name, role: team.role, disclosure }
 }
 
 function readTool<S extends z.ZodType>(name: string, description: string, schema: S, call: (scope: TeamScope, args: z.infer<S>) => Promise<object>) {
@@ -259,7 +257,8 @@ function readTool<S extends z.ZodType>(name: string, description: string, schema
 }
 
 const definitions = [
-  readTool('team_info', 'Read your owner’s team name, role and personal disclosure settings.', z.object({}).strict(), teamInfo),
+  readTool('team_info', 'Read your owner’s team name, role and personal disclosure settings.', z.object({}).strict(),
+    async ({ team, disclosure }) => ({ team_name: team.team_name, role: team.role, disclosure })),
   readTool('team_members', 'Read team members as your owner. Filter by department ID, role, membership status or name. Use member as gugu:<number> to show disclosed Agents, status and recent activity.', membersInput, teamMembers),
   readTool('team_usage', 'Read current-month team credits. Members see their own usage. Admins also see member amounts, caps, team balance and latest top-ups. Use member as gugu:<number>.', usageInput, teamUsage),
 ] as const
