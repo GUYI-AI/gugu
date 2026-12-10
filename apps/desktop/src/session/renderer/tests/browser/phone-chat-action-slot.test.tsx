@@ -193,7 +193,6 @@ it.each(variants)('$surface/$theme: keeps three phone actions in place at 347px'
   const record = async (state: string) => {
     if (captureStage) await capture(prefix + '-' + state)
     const result = u.snapshot()
-    if (captureStage) console.info('PHONE_CHAT_ACTIONS', JSON.stringify({ surface, theme, state, ...result, dpr: window.devicePixelRatio }))
     return result
   }
   const empty = await record('empty')
