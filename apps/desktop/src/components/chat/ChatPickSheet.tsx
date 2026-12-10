@@ -1,7 +1,8 @@
-import { Fragment, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
-import { MessageSquare, X } from '@/lib/icons'
+import { ChevronRight, MessageSquare, X } from '@/lib/icons'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { Avatar, type AvatarProps } from '../Avatar'
 import { SelectionCheckbox } from '../contacts/ContactSearch'
@@ -81,6 +82,28 @@ const TOPIC_ROW_STYLE: CSSProperties = { paddingLeft: 40 }
 const MORE_TOPICS_STYLE: CSSProperties = { width: '100%', justifyContent: 'flex-start', paddingLeft: 40, color: 'var(--text-secondary)' }
 const TOPIC_MARK = <MessageSquare size={13} className="shrink-0 self-center" style={{ color: 'var(--faint-fg)' }} />
 
+/** Selection and disclosure are siblings: opening topics never picks the chat, even in single-select sheets. */
+function TopicGroup({ id, row, searching, children }: {
+  id: string; row: ReactNode; searching: boolean; children: ReactNode
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const topicsId = useId()
+  const { translate } = useSessionMessages()
+  return <>
+    <div className="flex items-center">
+      <div className="min-w-0 flex-1">{row}</div>
+      {!searching && <IconButton data-pick-disclosure={id} aria-expanded={expanded} aria-controls={topicsId}
+        aria-label={translate(expanded ? 'sidebar.collapseTopics' : 'sidebar.expandTopics')}
+        onClick={() => setExpanded(open => !open)}>
+        <ChevronRight aria-hidden size={16} className={expanded ? 'rotate-90' : undefined} />
+      </IconButton>}
+    </div>
+    <div id={topicsId} className="gg-topic-subrows" hidden={!searching && !expanded}>
+      {(searching || expanded) && children}
+    </div>
+  </>
+}
+
 /** Shared by forwarding, places and dispatch. Callers supply search results, content and pick actions. */
 export function ChatPickSheet(props: ChatPickSheetProps) {
   const { t } = useTranslation('messaging')
@@ -91,27 +114,28 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
   const renderRow = (row: ChatPickRow, topic = false): ReactNode => {
     seen.set(row.id, row)
     const checked = selected.has(row.id)
+    const pick = (
+      <ListRow key={row.id}
+        data-pick-row={row.id}
+        role="option"
+        aria-selected={checked}
+        mobile={mobile}
+        style={topic ? TOPIC_ROW_STYLE : undefined}
+        onClick={() => props.onToggle(row.id)}
+        leading={<>{!single && <SelectionCheckbox checked={checked} />}{row.avatar ? <Avatar size={mobile ? 'md' : 'sm'} {...row.avatar} /> : TOPIC_MARK}</>}
+        title={row.name}
+        accessory={row.badge}
+        meta={row.trailing}
+        subtitle={row.hint}
+      />
+    )
+    if (!row.topics?.length && !row.moreTopics) return pick
     return (
-      <Fragment key={row.id}>
-        <ListRow
-          data-pick-row={row.id}
-          role="option"
-          aria-selected={checked}
-          mobile={mobile}
-          style={topic ? TOPIC_ROW_STYLE : undefined}
-          onClick={() => props.onToggle(row.id)}
-          leading={<>{!single && <SelectionCheckbox checked={checked} />}{row.avatar ? <Avatar size={mobile ? 'md' : 'sm'} {...row.avatar} /> : TOPIC_MARK}</>}
-          title={row.name}
-          accessory={row.badge}
-          meta={row.trailing}
-          subtitle={row.hint}
-        />
-        {row.topics?.length || row.moreTopics ? <div className="gg-topic-subrows">
-          {row.topics?.map((one) => renderRow(one, true))}
-          {row.moreTopics ? <Button variant="ghost" size="sm" data-pick-more-topics={row.id} aria-expanded={false} style={MORE_TOPICS_STYLE}
-            onClick={() => props.onMoreTopics?.(row.id)}>{t('chatList.moreTopics', { count: row.moreTopics })}</Button> : null}
-        </div> : null}
-      </Fragment>
+      <TopicGroup key={row.id} id={row.id} row={pick} searching={!!query.trim()}>
+        {row.topics?.map((one) => renderRow(one, true))}
+        {row.moreTopics ? <Button variant="ghost" size="sm" data-pick-more-topics={row.id} aria-expanded={false} style={MORE_TOPICS_STYLE}
+          onClick={() => props.onMoreTopics?.(row.id)}>{t('chatList.moreTopics', { count: row.moreTopics })}</Button> : null}
+      </TopicGroup>
     )
   }
   const list = rows.map(row => renderRow(row))

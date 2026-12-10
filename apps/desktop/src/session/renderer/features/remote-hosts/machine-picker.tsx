@@ -10,7 +10,7 @@ import { openDeviceRecovery } from '@/lib/deviceActionsIntent';
 // 触发器里只放:机器种类图标 · (别的机器才有的)在线点 · 名字 · (离线时)淡色「离线」 · 箭头。
 // 系统与连法只在菜单行里:行的写法同项目选择器的行(图标 + 名字,右边一段淡色的 small)。
 import type { ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRightIcon, Cloud, Monitor, Plus, Server, Smartphone, User } from '@/lib/icons';
+import { Check, ChevronDown, ChevronRightIcon, Cloud, Monitor, Plus, Server, Smartphone, User, type IconComponent } from '@/lib/icons';
 import { cn } from '@renderer/utils/utils';
 import {
   DropdownMenu,
@@ -99,12 +99,26 @@ function MachineTile({ machine, solid, dot = true }: { machine: MachineChoice | 
 /**
  * 一台机器的一行:种类图标 · (别的机器才有的)在线点 · 名字 · 右边淡色的状态(machineMeta)。选择器菜单与安装卡的设备表同一副,
  * ❌ 各处再拼一个;`trailing` 是行尾的勾(安装卡多选)。外层的行容器由用处给(菜单项 / label)。
+ * `twoLine`:手机的菜单里一行放不下名字和「离线 · X 前」(名字被挤成「Ma…」),状态排到名字下面一行。
  */
-export function MachineRow({ machine, meta, trailing, hideConnectionDot }: { machine: MachineChoice; meta: ReactNode; trailing?: ReactNode; hideConnectionDot?: boolean }) {
+export function MachineRow({ machine, meta, trailing, hideConnectionDot, twoLine }: { machine: MachineChoice; meta: ReactNode; trailing?: ReactNode; hideConnectionDot?: boolean; twoLine?: boolean }) {
+  const lead = <>
+    <MachineKindIcon machine={machine} className="size-3.5" />
+    {!machine.isLocal && !hideConnectionDot ? <MachineDot machine={machine} /> : null}
+  </>;
+  if (twoLine) return (
+    <>
+      {lead}
+      <span className="grid min-w-0 flex-1 leading-tight">
+        <span title={machine.label} className="truncate">{machine.label}</span>
+        {meta ? <small title={typeof meta === 'string' ? meta : undefined} data-slot="machine-meta" className="truncate text-foreground-muted">{meta}</small> : null}
+      </span>
+      {trailing ? <span className="flex shrink-0 pl-2">{trailing}</span> : null}
+    </>
+  );
   return (
     <>
-      <MachineKindIcon machine={machine} className="size-3.5" />
-      {!machine.isLocal && !hideConnectionDot ? <MachineDot machine={machine} /> : null}
+      {lead}
       <span title={machine.label} className="min-w-0 truncate">
         {machine.label}
       </span>
@@ -140,24 +154,28 @@ function triggerLabel(chosen: { label: string } | null | undefined, machineCount
   return chosen?.label ?? translate(machineCount === 0 ? 'session.deviceNone' : 'session.deviceSelect');
 }
 
-/** The trigger's leading icon: the account, the selected machine's kind, or a plain monitor before anything is picked. */
-function TriggerIcon({ account, machine, className }: { account: boolean; machine: MachineChoice | null; className: string }) {
-  if (account) return <User aria-hidden="true" className={cn('shrink-0', className)} />;
+/** The trigger's leading icon: the first row's own, the selected machine's kind, or a plain monitor before anything is picked. */
+function TriggerIcon({ account, machine, className }: { account: IconComponent | null; machine: MachineChoice | null; className: string }) {
+  if (account) { const Icon = account; return <Icon aria-hidden="true" className={cn('shrink-0', className)} />; }
   if (machine) return <MachineKindIcon machine={machine} className={className} />;
   return <Monitor aria-hidden="true" className={cn('shrink-0', className)} />;
 }
 
-/** The optional non-machine first row (the account's own connections), set apart from the machines. */
-function AccountRow({ account, selected, onSelect }: { account: { id: string; label: string }; selected: boolean; onSelect: (id: string) => void }) {
+/** The optional non-machine first row (the account's own connections, or every device at once), set apart from the machines. */
+function AccountRow({ account, selected, onSelect }: { account: NonMachineChoice; selected: boolean; onSelect: (id: string) => void }) {
+  const Icon = account.icon ?? User;
   return <>
     <DropdownMenuItem data-device-id={account.id} data-selected={selected ? 'true' : 'false'} onClick={() => onSelect(account.id)}>
-      <User aria-hidden="true" className="size-3.5 shrink-0" />
+      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="min-w-0 truncate">{account.label}</span>
       {selected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
     </DropdownMenuItem>
     <DropdownMenuSeparator />
   </>;
 }
+
+/** A first row that is no machine. `icon`: what it stands for, the account's person when left out. */
+type NonMachineChoice = { id: string; label: string; icon?: IconComponent };
 
 type MachinePickerProps = {
   machines: readonly MachineChoice[];
@@ -206,8 +224,15 @@ type MachinePickerProps = {
    * 点了调 `onPick`,❌ 当场选中 —— 那一步做完,由上层再选它。
    */
   elsewhere?: { machines: readonly MachineChoice[]; onPick: (machineId: string) => void };
-  /** A choice that is no machine, listed first: the account itself (its connections). Selected = `selectedId === account.id`. */
-  account?: { id: string; label: string };
+  /** Opened by something drawn elsewhere (an App page's `<gugu-device-picker>`): only the menu, open at that box, until `onClose`. */
+  popup?: { at: DOMRect; onClose: () => void };
+  /**
+   * A choice that is no machine, listed first: the account itself (its connections), or every device at once (the usage
+   * page's device filter). Selected = `selectedId === account.id`.
+   */
+  account?: NonMachineChoice;
+  /** The phone's pages: a machine's state goes under its name (see `MachineRow`'s `twoLine`). */
+  twoLineRows?: boolean;
 };
 
 export function MachinePicker({
@@ -229,6 +254,8 @@ export function MachinePicker({
   metaOf,
   elsewhere,
   account,
+  popup,
+  twoLineRows = false,
 }: MachinePickerProps) {
   const { translate, locale } = useSessionMessages();
   const ordered = orderMachines(machines, locale);
@@ -290,7 +317,7 @@ export function MachinePicker({
         </span>
         <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-foreground-muted" />
       </> : <>
-        <TriggerIcon account={accountSelected} machine={selected} className={iconSize} />
+        <TriggerIcon account={accountSelected ? account.icon ?? User : null} machine={selected} className={iconSize} />
         {selected && !selected.isLocal && !stateInHeading && !hideConnectionDot ? <MachineDot machine={selected} /> : null}
         {/* 长名字截断,悬停看全名。 */}
         <span title={label} className={cn('min-w-0 truncate', compact ? 'max-w-[160px]' : 'max-w-[14rem]')}>
@@ -355,9 +382,10 @@ export function MachinePicker({
     </>
   );
   return (
-    <DropdownMenu onOpenChange={(open) => { if (!open) search?.onChange(''); }}>
-      <DropdownMenuTrigger render={trigger()} />
+    <DropdownMenu open={popup ? true : undefined} onOpenChange={(open) => { if (!open) { search?.onChange(''); popup?.onClose(); } }}>
+      {popup ? null : <DropdownMenuTrigger render={trigger()} />}
       <DropdownMenuContent
+        anchor={popup ? { getBoundingClientRect: () => popup.at } : undefined}
         side={side ?? (compact ? 'top' : 'bottom')}
         align={align}
         className={searchableMenuClassName}
@@ -401,7 +429,7 @@ export function MachinePicker({
                     <MachineLines label={machine.label} meta={rowMeta} muted={offline} />
                   </>
                 ) : (
-                  <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} />
+                  <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} twoLine={twoLineRows} />
                 )}
                 {isSelected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
               </DropdownMenuItem>

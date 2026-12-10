@@ -55,7 +55,7 @@ export type ProviderAccountSecretStore = {
   atomicSecretCompareAndSwap?(db: AppDb, key: string, expectedSealed: string, replacement: string): Promise<(tx: DrizzleTx) => boolean>;
 };
 
-/** `vault:<credentialId>`: a secret kept in the person's password vault (a GitHub token); any other ref is the app's own
+/** `vault:<credentialId>`: a secret kept in the person's password vault (a GitHub token, on a host that has one); any other ref is the app's own
  * encrypted store. The ref says where its secret lives; the registry never asks which provider it belongs to. */
 export const vaultCredentialRef = (credentialId: string) => `vault:${credentialId}`;
 export const vaultCredentialOf = (ref: string) => (ref.startsWith('vault:') ? ref.slice('vault:'.length) : null);
