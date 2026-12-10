@@ -35,6 +35,8 @@
   min-height: 0;
   border-bottom: 0.5px solid var(--border-strong);
 }
+/* Signed 12-11 chat page: 48px App header, not the native system status bar. Other phone headers stay unchanged. */
+[data-phone-shell] .gg-pane-header[data-mobile][data-centered][data-chat-area-header] { height: 48px; }
 [data-phone-shell] .gg-scroll-top-fade { mask-image: none; animation: none; }
 [data-phone-shell] .gg-pane-header[data-mobile][data-centered] .gg-phone-conversation-heading {
   display: flex;

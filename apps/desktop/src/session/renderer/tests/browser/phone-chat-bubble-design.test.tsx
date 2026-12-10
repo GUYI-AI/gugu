@@ -41,7 +41,7 @@ afterEach(() => {
   writeThemePreference(originalTheme)
 })
 
-async function mount(theme: 'light' | 'dark', width: number) {
+async function mount(theme: 'light' | 'dark', width: number, longText = words.repeat(2)) {
   await page.viewport(width, 704)
   writeThemePreference(theme)
   setLocalePreference('zh-CN')
@@ -62,7 +62,7 @@ async function mount(theme: 'light' | 'dark', width: number) {
   }
   state.write(active.id, () => [
     message({ id: 'incoming', chat_id: active.id, seq: 10, sender_user_id: 'qa-reader', content: '资料收到了，谢谢。', created_at: '2026-11-21T08:00:00Z' }),
-    ...['收到。', words.repeat(2)].map((content, index) => message({
+    ...['收到。', longText].map((content, index) => message({
       id: ['short-outgoing', 'long-outgoing'][index], chat_id: active.id, seq: 11 + index,
       sender_user_id: 'user-1', is_mine: true, to_user_ids: ['qa-reader'], readers: ['qa-reader'], content,
       created_at: '2026-11-21T08:01:00Z',
@@ -120,4 +120,65 @@ it.each([
   expect.soft(longInk.right).toBeLessThan(longBubble.left)
   expect.soft(longMark.getBoundingClientRect().left, 'keep the entire existing tap target usable').toBeGreaterThanOrEqual(shell.left)
   expect(longMark.contains(document.elementFromPoint(longInk.left + 1, longInk.y + longInk.height / 2))).toBe(true)
+})
+
+function renderedTextLines(body: Element) {
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+  const range = document.createRange()
+  const lines = new Map<number, string>()
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent ?? ''
+    for (let index = 0; index < text.length; index++) {
+      range.setStart(node, index)
+      range.setEnd(node, index + 1)
+      const top = Math.round(range.getBoundingClientRect().top * 64) / 64
+      lines.set(top, (lines.get(top) ?? '') + text[index])
+    }
+  }
+  return [...lines.values()]
+}
+
+it.each([347, 390])('%s px: fitting keeps the original longest line instead of rewrapping to the narrowest same-line-count bubble', async width => {
+  const host = await mount('light', width, '请帮我确认一下设备当前登录的是哪个账号')
+  const bubble = host.querySelector<HTMLElement>('[data-msg-id="long-outgoing"] [data-message-bubble]')!
+  const body = bubble.querySelector('.gg-md')!
+  const fitted = bubble.style.getPropertyValue('--gg-phone-fitted-width')
+  const fittedLines = renderedTextLines(body)
+  bubble.style.removeProperty('--gg-phone-fitted-width')
+  const originalLines = renderedTextLines(body)
+  bubble.style.setProperty('--gg-phone-fitted-width', fitted)
+  expect(fittedLines).toEqual(originalLines)
+})
+
+async function settledReceiptAt(host: HTMLElement, width: number) {
+  await page.viewport(width, 704)
+  const bubble = host.querySelector<HTMLElement>('[data-msg-id="long-outgoing"] [data-message-bubble]')!
+  const body = bubble.querySelector('.gg-md')!
+  await until('the phone frame responds to the actual viewport resize', () => host.querySelector('[data-phone-shell]')!.getBoundingClientRect().width === width)
+  for (let frame = 0; frame < 5; frame++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  const fitted = bubble.style.getPropertyValue('--gg-phone-fitted-width')
+  const lines = renderedTextLines(body)
+  bubble.style.removeProperty('--gg-phone-fitted-width')
+  const originalLines = renderedTextLines(body)
+  bubble.style.setProperty('--gg-phone-fitted-width', fitted)
+  const padding = getComputedStyle(bubble)
+  const shell = host.querySelector('[data-phone-shell]')!.getBoundingClientRect()
+  const mark = host.querySelector('[data-msg-id="long-outgoing"] [data-testid="message-read-receipt"]')!.getBoundingClientRect()
+  expect(lines).toEqual(originalLines)
+  expect(padding.paddingLeft).toBe('10px')
+  expect(padding.paddingRight).toBe(padding.paddingLeft)
+  expect(mark.left).toBeGreaterThanOrEqual(shell.left)
+  expect(mark.right).toBeLessThanOrEqual(shell.right)
+  const ink = host.querySelector('[data-msg-id="long-outgoing"] [data-testid="message-read-receipt"] svg')!.getBoundingClientRect()
+  expect(ink.right).toBeLessThan(bubble.getBoundingClientRect().left)
+  return { lines, fitted, bubbleWidth: bubble.getBoundingClientRect().width, markLeft: mark.left, markRight: mark.right }
+}
+
+it.each(['light', 'dark'] as const)('%s: a 347→390→347 resize preserves the original line ends without feeding the fitted width back into itself', async theme => {
+  const host = await mount(theme, 347, '请帮我确认一下设备当前登录的是哪个账号')
+  const first = await settledReceiptAt(host, 347)
+  const wide = await settledReceiptAt(host, 390)
+  const restored = await settledReceiptAt(host, 347)
+  expect(wide.lines).not.toEqual(first.lines)
+  expect(restored).toEqual(first)
 })

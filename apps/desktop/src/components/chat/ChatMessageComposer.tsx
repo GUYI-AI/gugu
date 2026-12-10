@@ -36,7 +36,7 @@ import { compressImage, sendsCompressed, type ImageSource } from '@/lib/files/co
 import { Popover } from '../ui/Popover'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { Camera, Check, Image, Paperclip, Smile } from '@/lib/icons'
+import { Camera, Check, Image, Paperclip, PhoneChatPaperclip, Smile } from '@/lib/icons'
 import { useComposerVerbTakeover } from './useComposerVerbTakeover'
 import { ChatComposerContextBands } from './ChatComposerContextBands'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
@@ -281,7 +281,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
               aria-controls={phonePanelOpen ? phonePanelId : undefined} aria-expanded={attachOpen}
               disabled={!expressionsEnabled} data-testid="chat-composer-attach-menu" data-phone-attachment=""
               data-phone-keyboard={attachOpen || undefined}
-              onClick={() => togglePhonePicker('attachments')}>{attachOpen ? <PhoneComposerKeyboardIcon /> : <Paperclip />}</ComposerToolbarButton>,
+              onClick={() => togglePhonePicker('attachments')}>{attachOpen ? <PhoneComposerKeyboardIcon /> : <PhoneChatPaperclip />}</ComposerToolbarButton>,
           } : undefined}
           toolbarExtra={!mobile && <><ComposerAttachButton glyph={attachGlyph} actions={attachMenu} disabled={disabled} mobile={mobile} onPickFile={() => fileInputRef.current?.click()} />
               <Popover.Root open={expressionsOpen} onOpenChange={open => { if (open && expressionsEnabled) openPicker('expressions'); else closePicker() }}>

@@ -1,10 +1,11 @@
 /* Only the phone chat host with an in-flow attachment picker uses this draft layout. */
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-draft-inline-end: 116px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-draft-inline-end: 116px; -webkit-font-smoothing: auto; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-draft-send] { --gg-phone-draft-inline-end: 152px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'] {
   border-radius: 24px;
   background: var(--muted);
 }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-bar'] { border-radius: 20px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar']::after {
   content: '';
   position: absolute;
@@ -18,7 +19,9 @@
   max-height: 48px;
   padding: 0 var(--gg-phone-draft-inline-end) 0 16px;
   border-block-width: 12px;
+  border-color: transparent;
   border-radius: 24px;
+  background: transparent;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline][data-phone-chat-actions] [data-slot='composer-input'] {
   min-height: 84px;
@@ -52,6 +55,7 @@
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) {
   color: var(--muted-fg);
+  padding: 0;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-voice-microphone] > svg { translate: none; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] { border-width: 4px 2px; }

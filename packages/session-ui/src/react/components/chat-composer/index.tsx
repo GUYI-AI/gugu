@@ -7,7 +7,7 @@
 import { Button } from '@session-ui/react/primitives/button';
 import { ComposerToolbarButton } from './composer-toolbar-button';
 import { cx } from '@session-ui/styles/utilities/cx';
-import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, Plus, ShieldCheck } from '../../../icons'
+import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, PhoneChatArrowUp, PhoneChatMic, Plus, ShieldCheck, type IconComponent } from '../../../icons'
 import { ToolbarDisclosureProvider, useToolbarDisclosure } from './use-toolbar-disclosure'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ComboboxPopover } from '../combobox-popover';
@@ -943,7 +943,7 @@ function renderComposerToolbar(
 
         {beforeSubmit}
         {phoneChat?.attachment ? <div data-slot="composer-phone-chat-tools">
-          {props.voice && <ComposerMicrophone voice={props.voice} disabled={disabled} />}
+          {props.voice && <ComposerMicrophone voice={props.voice} disabled={disabled} icon={PhoneChatMic} />}
           {phoneChat.expressions}
           {phoneChat.attachment}
           {!state.showPhoneAttach && renderComposerSendActions(props, state, translate)}
@@ -1092,7 +1092,7 @@ function renderComposerSendActions(props: ChatComposerProps, state: ComposerInte
   const { showStop } = state;
   if (state.queue.queueEdit) return renderComposerSaveActions(state, state.queue.queueEdit, translate);
   if (!showSubmitButton) return null;
-  return showStop ? renderComposerStopAction(props, state, translate) : renderComposerSendAction(state, translate);
+  return showStop ? renderComposerStopAction(props, state, translate) : renderComposerSendAction(state, translate, state.phoneCapsule && props.phoneChatActions?.attachment ? PhoneChatArrowUp : ArrowUp);
 }
 
 function renderComposerSaveActions(state: ComposerInteraction, queueEdit: ComposerQueuedPromptEdit, translate: Translate) {
@@ -1140,7 +1140,7 @@ function renderComposerStopAction(props: ChatComposerProps, state: ComposerInter
   );
 }
 
-function renderComposerSendAction(state: ComposerInteraction, translate: Translate) {
+function renderComposerSendAction(state: ComposerInteraction, translate: Translate, SendIcon: IconComponent) {
   const {
     phoneCapsule, mobile, handleSubmit, editorRef, disabled, canSubmit,
   } = state;
@@ -1156,7 +1156,7 @@ function renderComposerSendAction(state: ComposerInteraction, translate: Transla
       disabled={disabled || !canSubmit}
       aria-label={translate('composer.sendMessage')}
     >
-      <ArrowUp />
+      <SendIcon />
     </Button>
   );
 }
