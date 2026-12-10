@@ -9,12 +9,12 @@ type Input = {
   visible: boolean
   oldest: MentionJumpTarget | null
   scrollerRef: RefObject<HTMLElement | null>
-  onHandled: (target: ChatMessagePosition) => void | Promise<void>
   onError: (error: unknown) => void
 }
 
 /**
- * Only the exact mounted row can complete an @ action. This intentionally does
+ * Jump to the exact mounted row. The real viewport observer settles @ whether
+ * reached by this shortcut or by ordinary scrolling. This intentionally does
  * not run the first-unread window/commit path: that path may fall forward to a
  * neighbour or write the ordinary read watermark.
  */
@@ -35,17 +35,14 @@ export function useMentionJump(input: Input) {
     const anchor = oldest.anchor ?? oldest
     const current = () => {
       const read = latest.current
-      const next = read.oldest
+      // Restoring an older window can replace the scroller element. The
+      // mounted chat surface still owns the jump and checks the new exact row.
       return inFlight.current === job && read.visible && read.accountId === accountId && read.chatId === chatId
-        && next?.message_id === oldest.message_id && next.seq === oldest.seq
-        && (next.anchor ?? next).message_id === anchor.message_id && (next.anchor ?? next).seq === anchor.seq
     }
     void requestUnreadMessageReveal({
       chatId, locator: { message_id: anchor.message_id, message_seq: anchor.seq, first_call: null },
       visibleAlbumMember: anchor.message_id !== oldest.message_id ? oldest : undefined,
-    }, current, viewport).then(async () => {
-      if (current()) await latest.current.onHandled(oldest)
-    }).catch((error: unknown) => {
+    }, current, viewport).catch((error: unknown) => {
       if (current() && !(error instanceof DOMException && error.name === 'AbortError')) latest.current.onError(error)
     }).finally(() => {
       if (inFlight.current !== job) return

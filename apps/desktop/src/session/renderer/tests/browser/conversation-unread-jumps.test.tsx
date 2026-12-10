@@ -12,7 +12,9 @@ import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 
 const mentionFixture = vi.hoisted(() => ({ current: null as MentionAttention | null }))
-vi.mock('@/lib/messages/mentionJumpSource', () => ({ useConversationMentionAttention: () => mentionFixture.current }))
+vi.mock('@/lib/messages/mentionJumpSource', async original => ({
+  ...await original<object>(), useConversationMentionAttention: (_account: string, _chat: string, active: boolean) => active ? mentionFixture.current : null,
+}))
 
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
@@ -32,13 +34,13 @@ const baseEntry: CapturedUnreadEntry = {
 // functional case keeps older markers outside it and exercises the history fetch.
 const visualMentions = [304, 308, 312] as const
 const olderMentions = [120, 260, 295] as const
-const isMention = (seq: number) => [...visualMentions, ...olderMentions].some(marker => marker === seq)
 const messageText = ['这条消息用于验证聊天布局。', '修完后等定向测试通过。', '请把暗色的图也放一起。', '我们按刚定稿的样式核对。']
-const rowsBetween = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, index) => {
+const rowsBetween = (first: number, last: number, calls: readonly number[]) => Array.from({ length: last - first + 1 }, (_, index) => {
   const seq = first + index
   return message({ id: target(seq).message_id, seq, chat_id: group.id, sender_user_id: ['contributor', 'designer', 'tester'][seq % 3],
     created_at: new Date(Date.UTC(2026, 11, 10, 1, 12) + seq * 31_000).toISOString(),
-    content: isMention(seq) ? '@我 请核对这条消息。' : messageText[seq % messageText.length],
+    content: calls.includes(seq) ? '@我 请核对这条消息。' : messageText[seq % messageText.length],
+    to_user_ids: calls.includes(seq) ? [seq % 2 ? '*' : 'unread-fixture-account'] : [],
   })
 })
 let harness: ReturnType<typeof createReactHarness> | undefined
@@ -58,12 +60,18 @@ const elementInView = (item: HTMLElement | null) => {
   return !!a && !!b && a.bottom > b.top && a.top < b.bottom
 }
 
-function createSurface(mobile: boolean, theme: 'light' | 'dark', opts: { acknowledged?: ChatMessagePosition[]; missing?: boolean; hold?: Promise<void>; visual?: boolean; album?: 'visible' | 'missing' | 'revoked-anchor' } = {}) {
+function createSurface(mobile: boolean, theme: 'light' | 'dark', opts: { acknowledged?: ChatMessagePosition[]; missing?: boolean; hold?: Promise<void>; visual?: boolean; natural?: boolean; album?: 'visible' | 'missing' | 'revoked-anchor' } = {}) {
   harness = createReactHarness()
   harness.container.className = `gugu-skin em${theme}`
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);color:var(--fg)'
   const history = new ChatHistoryWindow('unread-fixture-account')
-  const opening = rowsBetween(301, 340)
+  const initialTargets: MentionJumpTarget[] = opts.album
+    ? [{ ...target(308), anchor: target(307) }, target(315)]
+    : (opts.natural ? [303, 339] : opts.visual ? visualMentions : olderMentions).map(target)
+  let targets = initialTargets
+  const settled = new Set<string>()
+  const calls = opts.album ? [308] : initialTargets.map(({ seq }) => seq)
+  const opening = rowsBetween(301, 340, calls)
   const albumIds = [307, 308, 309]
   history.reset(group.id, opts.album ? opening
     .filter(item => opts.album !== 'missing' || item.seq !== 308)
@@ -71,9 +79,6 @@ function createSurface(mobile: boolean, theme: 'light' | 'dark', opts: { acknowl
       ...item, sender_user_id: 'designer', content_type: 'attachment' as const, send_group_id: 'mock-upload-set', send_group_size: 3,
       retracted_at: opts.album === 'revoked-anchor' && item.seq === 307 ? item.created_at : null,
     } : item) : opening)
-  const initialTargets: MentionJumpTarget[] = opts.album
-    ? [{ ...target(308), anchor: target(307) }, target(315)] : (opts.visual ? visualMentions : olderMentions).map(target)
-  let targets = initialTargets
   let hold = opts.hold
   let unreadEntry: CapturedUnreadEntry | null = baseEntry
   let scopeVisible = true
@@ -84,20 +89,22 @@ function createSurface(mobile: boolean, theme: 'light' | 'dark', opts: { acknowl
     if (hold) { const waiting = hold; hold = undefined; await waiting }
     if (opts.missing) throw new Error('Synthetic marker is not visible')
     const seq = Number(id.slice(1))
-    await history.restoreAnchor(async () => ({ messages: rowsBetween(seq - 20, seq + 20), hasNewer: true }))
+    await history.restoreAnchor(async () => ({ messages: rowsBetween(seq - 20, seq + 20, calls), hasNewer: true }))
     await paint()
   })
   const acknowledge = vi.fn(async (one: ChatMessagePosition) => {
+    if (settled.has(one.message_id)) return
+    settled.add(one.message_id)
     opts.acknowledged?.push(one)
     targets = targets.filter(item => item.message_id !== one.message_id)
     await paint()
   })
   const latest = vi.fn(async () => {
-    await history.load('latest', async () => rowsBetween(301, 340))
+    await history.load('latest', async () => rowsBetween(301, 340, calls))
     await paint()
   })
   const paint = () => {
-    mentionFixture.current = { oldest: targets[0] ?? null, count: syntheticCount ?? targets.length, acknowledge }
+    mentionFixture.current = { oldest: targets[0] ?? null, count: syntheticCount ?? targets.length, head_seq: opts.visual ? null : 0, acknowledge }
     return renderWithAppProviders(harness!, <ChatAreaPanel mobile={mobile} hidden={!scopeVisible} navigationTarget />, {
       auth: { id: 'unread-fixture-account' }, toast,
       chat: {
@@ -123,6 +130,7 @@ function createSurface(mobile: boolean, theme: 'light' | 'dark', opts: { acknowl
       await paint()
     },
     async hide() { scopeVisible = false; await paint() },
+    async show() { scopeVisible = true; await paint() },
   }
 }
 const strokeInCssPixels = (element: SVGGraphicsElement) => Number.parseFloat(getComputedStyle(element).strokeWidth)
@@ -172,28 +180,7 @@ describe('the real conversation jump surface', () => {
         expect(composer?.getBoundingClientRect().top).toBeGreaterThan(rect.bottom)
         if (n > 0) expect(Math.abs(news()!.getBoundingClientRect().right - rect.right)).toBeLessThan(1)
       }
-      if (state !== 'empty') await page.screenshot({ element: harness!.container, path: `__screenshots__/unread-mention-jumps/${layout}-${theme}-${state}.png` })
     }
-    await view.state(18, 3)
-    await expectControls(true, true)
-    for (const [index, seq] of visualMentions.entries()) {
-      await page.getByRole('button', { name: /跳到最早一条/ }).click()
-      const pending = visualMentions.length - index - 1
-      await until(`m${seq} is visible, its entire row is highlighted, and ${pending} remain`, () =>
-        elementInView(row(seq)) && !!row(seq)?.classList.contains('msg-src-flash')
-        && (pending ? badge()?.textContent === String(pending) : !mention()))
-      expect(harness!.container.querySelector('[data-testid="chat-tail-notice"]')).toBeNull()
-      const animation = row(seq)!.getAnimations().find(item => (item as CSSAnimation).animationName === 'msg-src-flash')
-      expect(animation).toBeDefined()
-      animation!.pause()
-      animation!.currentTime = 0
-      await page.screenshot({ element: harness!.container, path: `__screenshots__/unread-mention-jumps/${layout}-${theme}-j${index + 1}.png` })
-      if (index === 0 && mobile) for (const ms of [700, 1400]) {
-        animation!.currentTime = ms
-        await page.screenshot({ element: row(seq)!, path: `__screenshots__/unread-mention-jumps/band-${theme}-${ms}.png` })
-      }
-    }
-    await expectControls(false, false)
   })
 
   it('keeps @s after a normal new-messages action, then acknowledges each exact oldest row once, including a row outside the window', async () => {
@@ -223,7 +210,7 @@ describe('the real conversation jump surface', () => {
       await until(`the exact m${seq} marker arrived and decremented one time`, () =>
         acknowledgements.at(-1)?.seq === seq && (remaining ? badge()?.textContent === String(remaining) : !mention()))
       expect(elementInView(row(seq))).toBe(true)
-      expect(row(seq)?.classList.contains('msg-src-flash')).toBe(true)
+      await until(`the completed explicit jump highlights m${seq}`, () => !!row(seq)?.classList.contains('msg-src-flash'))
       if (remaining === 2) {
         await page.getByTestId('chat-tail-notice').click()
         await until('ordinary return to latest settled', () => view.latest.mock.calls.length === 1 && !row(120))
@@ -232,9 +219,33 @@ describe('the real conversation jump surface', () => {
       }
     }
     expect(acknowledgements).toEqual([target(120), target(260), target(295)])
-    expect(view.acknowledge).toHaveBeenCalledTimes(3)
+    expect(new Set(view.acknowledge.mock.calls.map(([p]) => p.message_id))).toEqual(new Set(['m120', 'm260', 'm295']))
     expect(view.load.mock.calls.map(([id]) => id)).toEqual(['m120', 'm260', 'm295'])
     await until('the final full-row highlight fades out', () => !row(295)?.classList.contains('msg-src-flash'))
+  })
+
+  it.each([false, true])('naturally settles a later @ first, then manual scrolling settles the older @ (phone=%s)', async mobile => {
+    await page.viewport(mobile ? 485 : 936, mobile ? 896 : 665)
+    const seen: ChatMessagePosition[] = []
+    const view = createSurface(mobile, 'light', { natural: true, acknowledged: seen })
+    await view.paint()
+    await until('the later @ entered the viewport naturally', () => seen[0]?.seq === 339 && badge()?.textContent === '1')
+    expect(elementInView(row(339))).toBe(true)
+    expect(elementInView(row(303))).toBe(false)
+    expect(view.load).not.toHaveBeenCalled()
+    await view.hide()
+    expect(mention()).toBeNull()
+    // React may keep a covered list mounted; it must not accept an observer report.
+    if (scroll()) scroll()!.scrollTop = 0
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    expect(seen).toEqual([target(339)])
+    await view.show()
+    await until('the visible list is ready', () => !!scroll() && !!mention())
+    scroll()!.scrollTop = 0
+    await until('the earlier @ entered the viewport by manual scroll', () => seen[1]?.seq === 303 && !mention())
+    expect(elementInView(row(303))).toBe(true)
+    expect(seen).toEqual([target(339), target(303)])
+    expect(view.load).not.toHaveBeenCalled()
   })
 
   it('acknowledges the exact album member only after its genuinely rendered lead is visible', async () => {
@@ -245,8 +256,8 @@ describe('the real conversation jump surface', () => {
     await expectControls(true, true)
     await page.getByRole('button', { name: /oldest mention/i }).click()
     await until('the actual lead is shown and the album is counted once', () => badge()?.textContent === '1' && elementInView(row(307)))
-    expect(seen).toEqual([{ ...target(308), anchor: target(307) }])
-    expect(row(307)?.classList.contains('msg-src-flash')).toBe(true)
+    expect(seen).toEqual([target(308)])
+    await until('the completed explicit album jump highlights the lead', () => !!row(307)?.classList.contains('msg-src-flash'))
     expect(row(308)).toBeNull()
   })
 

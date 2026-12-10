@@ -8,7 +8,8 @@ const wire = vi.hoisted(() => ({ subscribe: vi.fn(), unsubscribe: vi.fn(), rpc: 
 vi.mock('../realtimeChannel', () => ({ subscribePrivateTopic: wire.subscribe, unsubscribePrivateTopic: wire.unsubscribe }))
 vi.mock('../supabase', () => ({ chatDb: { rpc: wire.rpc } }))
 const one = { message_id: 'm1', seq: 101 }, two = { message_id: 'm2', seq: 112 }
-const empty = { count: 0, oldest: null }
+const empty = { count: 0, oldest: null, head_seq: 0 }
+const snapshotOf = (count: number, oldest: MentionJumpSnapshot['oldest'], head_seq = 0) => ({ count, oldest, head_seq })
 const turns = async () => { for (let i = 0; i < 8; i++) await Promise.resolve() }
 function suspended<T>() {
   let resolve!: (value: T) => void
@@ -21,7 +22,7 @@ it('both devices on the same private account refresh immediately after the exact
   const callbacks = new Set<Handle>()
   const views = new Map<string, MentionAttention | null>()
   let queue = [one, two]
-  const snapshot = () => ({ oldest: queue[0] ?? null, count: queue.length })
+  const snapshot = () => snapshotOf(queue.length, queue[0] ?? null)
   const emit = (topic: string, payload: unknown) => {
     for (const item of callbacks) if (item.topic === topic && item.event === 'mention_jumps_changed') item.run(payload)
   }
@@ -32,11 +33,10 @@ it('both devices on the same private account refresh immediately after the exact
   })
   wire.unsubscribe.mockImplementation((handle: Handle) => { callbacks.delete(handle) })
   wire.rpc.mockImplementation(async (name: string, args: { p_chat_id: string; p_message_id?: string; p_seq?: number }) => {
-    if (name === 'read_mention_jumps') return { data: snapshot(), error: null }
+    if (name === 'read_mention_jumps' || name === 'open_mention_jumps') return { data: snapshot(), error: null }
     expect(name).toBe('acknowledge_mention_jump')
     expect(args.p_chat_id).toBe('room')
-    expect(args.p_message_id).toBe(queue[0]?.message_id)
-    expect(args.p_seq).toBe(queue[0]?.seq)
+    expect(args.p_seq).toBe(queue.find(item => item.message_id === args.p_message_id)?.seq)
     queue = queue.filter(marker => marker.message_id !== args.p_message_id)
     emit('user:same-user', { chat_id: args.p_chat_id }) // one directional server-like broadcast (no count or message id)
     return { data: snapshot(), error: null }
@@ -59,15 +59,15 @@ it('both devices on the same private account refresh immediately after the exact
   const c = await device('other', 'other-user', 'room'), d = await device('another-room', 'same-user', 'another')
   const check = (id: string, expected: MentionJumpSnapshot) => expect(views.get(id)).toMatchObject(expected)
   try {
-    check('phone', { count: 2, oldest: one })
-    await act(async () => { await views.get('desktop')!.acknowledge(one); await turns() })
-    for (const id of ['desktop', 'phone']) check(id, { count: 1, oldest: two })
-    for (const id of ['other', 'another-room']) check(id, { count: 2, oldest: one })
+    check('phone', snapshotOf(2, one))
+    await act(async () => { await views.get('desktop')!.acknowledge(two); await turns() })
+    for (const id of ['desktop', 'phone']) check(id, snapshotOf(1, one))
+    for (const id of ['other', 'another-room']) check(id, snapshotOf(2, one))
     const phoneHandler = [...callbacks].filter(item => item.topic === 'user:same-user' && item.event === 'mention_jumps_changed')[1]!
     await b() // real unmount, not a mock cleanup signal
     const phoneReadAfterUnmount = views.get('phone')
     await act(async () => {
-      await views.get('desktop')!.acknowledge(two)
+      await views.get('desktop')!.acknowledge(one)
       phoneHandler.run({ chat_id: 'room' }) // even a callback already queued at teardown is inert
       await turns()
     })
@@ -86,12 +86,12 @@ it('both devices on the same private account refresh immediately after the exact
 it('never paints an older read after an ack, retains the exact unsettled marker on failure, and refuses writes after a scope change', async () => {
   const old = suspended<MentionJumpSnapshot>()
   let live = true
-  const previous = { count: 2, oldest: one }, next = { count: 1, oldest: two }
+  const previous = snapshotOf(2, one), next = snapshotOf(1, two, one.seq)
   const publish = vi.fn()
   let notify = () => {}
   const port: MentionJumpPort = {
-    read: vi.fn()
-      .mockResolvedValueOnce(previous).mockReturnValueOnce(old.promise).mockResolvedValue(next),
+    open: vi.fn().mockResolvedValue(previous),
+    read: vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue(next),
     acknowledge: vi.fn().mockResolvedValueOnce(next).mockRejectedValueOnce(new Error('Synthetic offline')).mockResolvedValue(empty),
     subscribe: (_uid, _chat, run) => { notify = run; return () => {} },
   }
@@ -121,12 +121,79 @@ it('never paints an older read after an ack, retains the exact unsettled marker 
 
 it('rejects missing IDs and malformed counts rather than guessing a marker', () => {
   expect(parseMentionJumpSnapshot(empty)).toEqual(empty)
-  expect(parseMentionJumpSnapshot({ count: 100, oldest: one })).toEqual({ count: 100, oldest: one })
-  const album = { count: 1, oldest: { ...two, anchor: one } }
+  expect(parseMentionJumpSnapshot(snapshotOf(100, one))).toEqual(snapshotOf(100, one))
+  const album = snapshotOf(1, { ...two, anchor: one })
   expect(parseMentionJumpSnapshot(album)).toEqual(album)
   for (const bad of [
-    undefined, [], { count: 0, oldest: one }, { count: 1, oldest: null }, { count: 101, oldest: one },
-    { count: 1, oldest: { message_id: '', seq: 4 } }, { count: 1, oldest: { message_id: 'm1', seq: '4' } },
-    { count: 1, oldest: { ...two, anchor: { ...one, seq: 0 } } },
+    undefined, [], snapshotOf(0, one), snapshotOf(1, null), snapshotOf(101, one), snapshotOf(0, null, -1),
+    snapshotOf(1, { message_id: '', seq: 4 }), { count: 1, oldest: { message_id: 'm1', seq: '4' }, head_seq: 0 },
+    snapshotOf(1, { ...two, anchor: { ...one, seq: 0 } }),
   ]) expect(() => parseMentionJumpSnapshot(bad)).toThrow('Invalid mention jump snapshot')
+})
+
+
+it('opens explicitly once and only queries after own targeted @, recalls, private hidden/handled and reconnect', async () => {
+  const callbacks = new Map<string, { run: (payload: unknown) => void; reconnect?: () => void }>()
+  wire.subscribe.mockImplementation((topic: string, event: string, run: (payload: unknown) => void, flags?: { onSubscribed?: () => void }) => {
+    const key = `${topic}/${event}`
+    callbacks.set(key, { run, reconnect: flags?.onSubscribed })
+    return key
+  })
+  wire.unsubscribe.mockImplementation((key: string) => callbacks.delete(key))
+  wire.rpc.mockClear().mockResolvedValue({ data: empty, error: null })
+  const source = openMentionJumpSource({
+    accountId: 'here', chatId: 'room', current: () => true, publish: vi.fn(), failed: vi.fn(),
+  })
+  const emit = (channel: string, event: string, payload: unknown) => callbacks.get(`${channel}/${event}`)?.run(payload)
+  const emitMessage = (rest: Record<string, unknown>) => emit('chat:room', 'message', {
+    row: { chat_id: 'room', sender_user_id: 'sender', is_whisper: false, thread_root_id: null, ...rest },
+  })
+  const names = () => wire.rpc.mock.calls.map(([name]) => name)
+  try {
+    await turns()
+    expect(names()).toEqual(['open_mention_jumps'])
+    emitMessage({ to_user_ids: [] })
+    emitMessage({ to_user_ids: ['other'] })
+    emitMessage({ to_user_ids: ['here'], sender_user_id: 'here' })
+    emitMessage({ to_user_ids: ['here'], is_whisper: true })
+    emitMessage({ to_user_ids: ['here'], thread_root_id: 'thread' })
+    emitMessage({ to_user_ids: ['here'], chat_id: 'other' })
+    emit('chat:room', 'hidden', { ev: 3, seq: 6 })
+    emit('chat:room', 'room', { kind: 'roster' })
+    emit('user:here', 'row', { chat_id: 'room', seq: 6 })
+    emit('user:here', 'mention_jumps_changed', { chat_id: 'other' })
+    await turns()
+    expect(names()).toEqual(['open_mention_jumps'])
+    for (const change of [
+      () => emitMessage({ to_user_ids: ['here'] }), () => emitMessage({ to_user_ids: ['*'] }),
+      () => emitMessage({ retracted_at: 'recalled' }), () => emitMessage({ deleted_at: 'deleted' }),
+      () => emit('user:here', 'row', { chat_id: 'room' }),
+      () => emit('user:here', 'mention_jumps_changed', { chat_id: 'room' }),
+      () => callbacks.get('chat:room/message')?.reconnect?.(),
+    ]) { change(); await turns() }
+    expect(names()).toEqual(['open_mention_jumps', ...Array(7).fill('read_mention_jumps')])
+  } finally { source.close() }
+})
+
+it('deduplicates seen rows, skips an exact queued write after losing the foreground, and never submits historical rows', async () => {
+  const settled = suspended<MentionJumpSnapshot>()
+  const acknowledge = vi.fn().mockReturnValue(settled.promise)
+  const published = vi.fn()
+  const source = openMentionJumpSource({
+    accountId: 'a', chatId: 'r', current: () => true, publish: published, failed: vi.fn(),
+  }, { open: async () => snapshotOf(2, one, 99), read: async () => empty, acknowledge, subscribe: () => () => {} })
+  let foreground = true
+  try {
+    await turns()
+    const first = source.acknowledge(one, () => foreground)
+    expect(source.acknowledge(one, () => foreground)).toBe(first)
+    const next = source.acknowledge(two, () => foreground)
+    await turns()
+    expect(acknowledge.mock.calls).toEqual([['r', one]])
+    foreground = false
+    settled.resolve(snapshotOf(1, two, one.seq))
+    await Promise.all([first, next])
+    await source.acknowledge(one)
+    expect(acknowledge.mock.calls).toEqual([['r', one]])
+  } finally { source.close() }
 })

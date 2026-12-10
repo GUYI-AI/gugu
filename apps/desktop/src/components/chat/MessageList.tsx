@@ -26,7 +26,7 @@ import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { TopicAnchorCard } from './TopicAnchorCard'
 import { shouldShowTimeDivider } from './messageRowTime'
 import { visibleReplyQuoteIds } from './replyQuoteVisibility'
-import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
+import { MESSAGE_SEEN_THRESHOLDS, messageSeen, rowIntersectsViewport } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
 import { useLongPress } from '@/hooks/useLongPress'
 import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
@@ -111,6 +111,7 @@ export interface MessageListRowProps {
   onForward: (msg: MessageItem | readonly MessageItem[]) => void
   onDelete: (messageId: string) => void
   onVisible: (msg: MessageItem) => void
+  onMentionVisible?: (messages: readonly MessageItem[], stillVisible: () => boolean) => void
   memberProfileOpener: MemberProfileOpener | undefined
   // @@@5856 开话题(从本消息长出一条线)+ 本消息底下已有的话题锚点卡。锚点是溯源不是父容器:
   // 卡片只是双向连接的一端,话题本身在会话列表里缩进挂在来源那条线底下。
@@ -162,6 +163,7 @@ const SELECT_ROW_STYLE: CSSProperties = { display: 'flex', alignItems: 'center',
 const SELECT_BUBBLE_STYLE: CSSProperties = { flex: 1, minWidth: 0, pointerEvents: 'none' }
 type Handlers = Pick<MessageListRowProps, 'onReaction' | 'onQuote' | 'onForward' | 'onDelete' | 'onToggleSelect'> & {
   onVisible: (msg: MessageItem) => void
+  onMentionVisible?: (messages: readonly MessageItem[], stillVisible: () => boolean) => void
   /** Read at the moment of a click: a selection change re-renders the rows it flips, not the album's other files. */
   isSelected: (messageId: string) => boolean
   onShowMessage?: (id: string) => void
@@ -283,25 +285,36 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
   }, [album, handlers])
   const reported = !view || shared.readOnly ? null : (whole?.newest ?? view.msg)
 
+  const mentionLead = view?.msg
   useEffect(() => {
     const node = anchorRef.current?.closest<HTMLElement>('[data-msg-id]')
     if (!reported || !node) return
-    const report = () => handlers.onVisible(reported)
     if (typeof IntersectionObserver === 'undefined') {
+      const report = () => handlers.onVisible(reported)
       seenRows.set(id, report)
       report()
       return () => { seenRows.delete(id) }
     }
-    // Measured against the message scroller, so "fills the view" means the chat column, not the window.
+    const root = node.closest<HTMLElement>('[data-unread-stream-surface]')
+    const mention = handlers.onMentionVisible
+    const members = mention && mentionLead && !mentionLead.retracted_at && !mentionLead.unreadable ? album ?? [mentionLead] : null
+    let alive = true, visibleForRead = false, visibleForMention = false
+    const stillVisible = () => alive && !!root && rowIntersectsViewport(node, root)
+    const report = () => {
+      if (visibleForRead) handlers.onVisible(reported)
+      if (visibleForMention && members && stillVisible()) mention?.(members, stillVisible)
+    }
+    // Keep the ordinary read threshold; @ needs only a positive intersection.
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some(messageSeen)) {
-        seenRows.set(id, report)
-        report()
-      } else seenRows.delete(id)
-    }, { root: node.closest<HTMLElement>('[data-unread-stream-surface]'), threshold: [...MESSAGE_SEEN_THRESHOLDS] })
+      const entry = entries.at(-1)
+      if (!entry || !alive) return
+      visibleForRead = messageSeen(entry)
+      visibleForMention = !!members && entry.isIntersecting && entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0
+      if (visibleForRead || visibleForMention) { seenRows.set(id, report); report() } else seenRows.delete(id)
+    }, { root, threshold: members ? [0, Number.EPSILON, ...MESSAGE_SEEN_THRESHOLDS.slice(1)] : [...MESSAGE_SEEN_THRESHOLDS] })
     observer.observe(node)
-    return () => { observer.disconnect(); seenRows.delete(id) }
-  }, [handlers, id, reported, seenRows])
+    return () => { alive = false; observer.disconnect(); seenRows.delete(id) }
+  }, [album, handlers, id, mentionLead, reported, seenRows])
 
   // @@@virtuoso-oob-guard (#461) - 行由 rows.slice 给出、不会越界;这一行只为收窄类型。
   if (!view) return null
@@ -484,16 +497,21 @@ export function MessageList({
     return {
       onReaction: call('onReaction'), onQuote: call('onQuote'), onForward: call('onForward'), onDelete: call('onDelete'), onToggleSelect: call('onToggleSelect'),
       onVisible: (message: MessageItem) => { if (landedRef.current) latest.current.onVisible(message) },
+      onMentionVisible: (messages: readonly MessageItem[], stillVisible: () => boolean) => {
+        if (landedRef.current) latest.current.onMentionVisible?.(messages, stillVisible)
+      },
       isSelected: (messageId: string) => latest.current.selectedIds.has(messageId),
       ...Object.fromEntries(OPTIONAL_HANDLERS.map((key) => [key, call(key)])),
     } as Required<Handlers>
   })
   // An optional handler that is not given hides its menu item: only whether each is given is part of the rows' view.
   const given = OPTIONAL_HANDLERS.map((key) => (rowProps[key] ? '1' : '0')).join('')
+  const hasMentionObserver = !!rowProps.onMentionVisible
   const handlers = useMemo<Handlers>(() => ({
     ...stableHandlers,
+    onMentionVisible: hasMentionObserver ? stableHandlers.onMentionVisible : undefined,
     ...Object.fromEntries(OPTIONAL_HANDLERS.map((key, i) => [key, given[i] === '1' ? stableHandlers[key] : undefined])),
-  }), [given, stableHandlers])
+  }), [given, hasMentionObserver, stableHandlers])
   // 气泡里的名字(@、引用、Agent 卡)只认名字 / 头像 / 是否在群;agent 的运行态每翻一次,整张表就是新的,
   // 递下去会打穿每一只可见气泡的 memo(连同正文的 markdown 重新解析)。发送者自己的状态照旧走 memberProfile。
   const bubbleMemberProfiles = useStructurallyShared(useMemo(() => withoutLiveStatus(rowProps.memberProfiles), [rowProps.memberProfiles]))
@@ -516,7 +534,7 @@ export function MessageList({
   // Without re-rendering or re-observing any row.
   const [seenRows] = useState<SeenRows>(() => new Map())
   const appActive = useAppActive()
-  useEffect(() => { if (appActive) for (const report of [...seenRows.values()]) report() }, [appActive, rowProps.onVisible, seenRows])
+  useEffect(() => { if (appActive) for (const report of [...seenRows.values()]) report() }, [appActive, rowProps.onVisible, rowProps.onMentionVisible, seenRows])
   const { start, end } = useFlowList({ scrollerRef: ownScrollerRef, contentRef, resetKey, rowIds, landing: initialTopMostItemIndex, followTail, atBottomThreshold: 80, onAtBottomChange, onStartReached, handleRef: listRef })
   // Each mounted row's place and the count are written here: as row props, every row element would re-render on each new
   // message (the count grows, and a full loaded window slides by one, which moves every row's position). Only a value that

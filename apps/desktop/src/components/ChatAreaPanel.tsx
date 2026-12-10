@@ -50,7 +50,8 @@ import { MessageLoadFailure } from './chat/MessageLoadFailure'
 import { ChatBottomDock } from './chat/ChatBottomDock'
 import { MentionJump } from './chat/ConversationUnreadJumps'
 import { useMentionJump } from './chat/useMentionJump'
-import { useConversationMentionAttention } from '../lib/messages/mentionJumpSource'
+import { useConversationMentionAttention, visibleMentionTarget } from '../lib/messages/mentionJumpSource'
+import { isAppActive, useAppActive } from '../lib/messages/onScreenChat'
 import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerControls'
 import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
 import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
@@ -253,12 +254,26 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     viewportKey, remember: true, navigate: surfaceVisible, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
   })
 
-  const mentionAttention = useConversationMentionAttention(user?.id, activeChatId, surfaceVisible && isRoomChatSurface)
-  const showMentionJump = surfaceVisible && isRoomChatSurface && !!mentionAttention?.oldest && mentionAttention.count > 0
+  const appActive = useAppActive()
+  const mentionPresented = surfaceVisible && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface && appActive
+  const mentionAttention = useConversationMentionAttention(user?.id, activeChatId, mentionPresented)
+  const mentionHead = mentionAttention?.head_seq
+  const acknowledgeMention = mentionAttention?.acknowledge
+  const observeMention = useCallback((members: readonly MessageItem[], stillVisible: () => boolean) => {
+    const roomIsForeground = () => isAppActive() && scrollerRef.current?.ownerDocument.visibilityState === 'visible'
+    if (!user?.id || !activeChatId || mentionHead == null || !roomIsForeground() || !stillVisible()) return
+    for (const member of members) {
+      const target = visibleMentionTarget(member, user.id, activeChatId, mentionHead)
+      if (!target) continue
+      void acknowledgeMention?.(target, roomIsForeground).catch(onHistoryError)
+      break // One rendered album is one mention.
+    }
+  }, [activeChatId, user?.id, mentionHead, acknowledgeMention, onHistoryError, scrollerRef])
+  const showMentionJump = mentionPresented && !!mentionAttention?.oldest && mentionAttention.count > 0
   const mentionJump = useMentionJump({
-    accountId: user?.id, chatId: activeChatId, visible: showMentionJump,
+    accountId: user?.id, chatId: activeChatId, visible: mentionPresented,
     oldest: mentionAttention?.oldest ?? null, scrollerRef,
-    onHandled: target => mentionAttention?.acknowledge(target), onError: onHistoryError,
+    onError: onHistoryError,
   })
 
   // #1708 来源消息(群右栏工作区 App 的 gugu.showMessage):不在加载段里的先按锚点载进来,再定位 + 闪烁;载不到 → fail-loud toast。
@@ -329,6 +344,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     onForward: handleForward,
     onDelete: handleDelete,
     onVisible: handleMessageVisible,
+    onMentionVisible: mentionHead == null ? undefined : observeMention,
     memberProfileOpener: Object.keys(messageMemberProfiles).length > 0 ? messageProfile.mainOpener : undefined,
     // @@@5856 消息 ⋯ 菜单「开话题」→ 从这条消息开一条真的话题并换成主会话。
     // 悄悄话的守卫内联在 MessageBubble(`onOpenTopic && !msg.is_whisper`,按每条消息判、那边冻结
@@ -358,7 +374,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     handleQuote, showMessage,
     handleForward,
     handleDelete,
-    handleMessageVisible,
+    handleMessageVisible, mentionHead, observeMention,
     messageProfile.mainOpener,
     activeChat?.kind, topicSurface.openTopicFromMessage, topicSurface.anchorsByMessageId,
     agentFlood.noticeMessageId, agentFlood.reload,
