@@ -82,8 +82,9 @@ export function createConnectionRuntime(input: {
         return result.admissionId
       },
       apply: async effect => {
-        if (!route) throw new ConnectionError('route-changed','CONNECTION_ROUTE_CHANGED')
-        await routing.assert(route,true)
+        // A failed authority check forbids the effect; it is not a lost provider result.
+        if (!route) throw new ConnectionEffectRefused('CONNECTION_ROUTE_CHANGED')
+        await routing.assert(route,true).catch(() => { throw new ConnectionEffectRefused('CONNECTION_ROUTE_CHECK_FAILED') })
         if (effect.validationError) throw new ConnectionEffectRefused(effect.validationError)
         try { await input.local.applyConnection({ operation: effect.operation,data: effect.data }) }
         catch (error) {
