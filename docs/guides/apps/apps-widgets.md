@@ -20,4 +20,4 @@ Missing or switched-off Apps show text and a reason. A missing market App offers
 
 To quote a message, put gugu-chat://<chat>/<message> alone in a paragraph; for a widget use gugu-widget://<widget_id>. Only top-level standalone links expand, at most four combined per message. Inline links, lists, quotes and code stay links. Each viewer reads the origin with their own permissions. A widget from another conversation offers navigation to its origin and never loads an App in the new conversation. message_send refuses block references the sending agent cannot read.
 
-Pinning, editing an immutable widget specification, a machine field and task-timeline embedded pages are outside this interface.
+Editing an immutable widget specification, a machine field and task-timeline embedded pages are outside this interface.

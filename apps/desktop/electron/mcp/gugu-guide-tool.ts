@@ -21,15 +21,6 @@ export const APP_REFERENCE_TOPICS: readonly { topic: string; about: string; text
 
 export const GUIDE_TOPICS: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = [...APP_GUIDE_TOPICS, ...APP_REFERENCE_TOPICS, EXPERT_GUIDE]
 
-/** Topics that left guide_read, so an agent remembering one learns where it went. */
-const GUIDE_MOVED: Readonly<Record<string, string>> = {
-  widgets: 'It is now apps-widgets',
-  ...Object.fromEntries(['apps-assistant', 'apps-bindings-manage', 'apps-bindings-assistant', 'apps-bindings-phone']
-    .map((topic) => [topic, 'It retired with the personal assistant (12-01); the binding is apps-bindings'])),
-  'apps-together': 'It is now part of apps',
-  visuals: 'Its rules are in your instructions',
-}
-
 const GUIDE_DESCRIPTIONS = {
   // One tool for the index and the guides (MCP surface review 11-16: guide_topics was 7 calls in 454 sessions).
   guide_read: 'Read one how-to guide in full; without a topic, the guides there are, one line each.',
@@ -54,7 +45,7 @@ export function registerGuguGuideTools(server: McpServer): void {
     async ({ topic }) => {
       if (!topic) return { content: [{ type: 'text', text: JSON.stringify(GUIDE_TOPICS.map(({ topic, about }) => ({ topic, about }))) }] }
       const guide = GUIDE_TOPICS.find((entry) => entry.topic === topic)
-      if (!guide) throw new Error(`no guide named ${topic}; guide_read without a topic lists them${GUIDE_MOVED[topic] ? `. ${GUIDE_MOVED[topic]}` : ''}`)
+      if (!guide) throw new Error(`no guide named ${topic}; guide_read without a topic lists them`)
       if (guide.picture !== 'look' || !lookPicture) return { content: [{ type: 'text', text: guide.text }] }
       // The picture fails loudly into the answer, never silently: the text still stands on its own.
       const picture = await lookPicture().catch((error: unknown) => error instanceof Error ? error : new Error(String(error)))

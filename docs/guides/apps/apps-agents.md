@@ -53,7 +53,7 @@ Needs `agents:read` (or `agents:read:all` / `agents:read:all-machines`, which co
   null deviceId means remote listing failed. Missing there is unknown, not deleted. Poll for remote changes.
   With `agents:read:all-machines`, `devices` is the host machine directory, including zero-task machines:
   `[{deviceId,label,online,thisMachine,checkedAt}]`. Other scopes receive `[]`. IDs are raw; call with `device:<id>`.
-  `thisMachine` identifies this native host; always false on phones. The directory includes zero-task hosts.
+  `thisMachine` identifies this native host; always false on phones.
 
 Needs `agents:control` (or `agents:control:all` / `agents:control:all-machines`):
 
