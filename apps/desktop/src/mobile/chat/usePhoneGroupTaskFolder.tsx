@@ -21,6 +21,13 @@ function chosenPlace(offered: readonly Place[], chosenKey: string | null, usable
   return phone ?? null
 }
 
+function startLocation(chosen: Place | null, rowOf: (deviceId: string) => CreateMachine | undefined) {
+  if (!chosen) return { machine: undefined, cwd: undefined, placeReady: false }
+  if (isPhone(chosen)) return { machine: chosen.phone, cwd: undefined, placeReady: true }
+  const { deviceId, path } = chosen.folder
+  return { machine: rowOf(deviceId), cwd: path, placeReady: !!path }
+}
+
 /**
  * Where a new task starts, in a group or not — the desktop's rule (agent-creation-block, owner 12-06: one component): the
  * folder decides the computer. The folders offered are `agentFolderPlaces`'; one whose computer does not take work now
@@ -51,8 +58,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
 
   const offered = usableFirst<Place>(folders.map((folder) => ({ folder })), usable, phones.map((phone) => ({ phone })))
   const chosen = chosenPlace(offered, chosenKey, usable, defaultFolder(places, remembered, available))
-  const machine = !chosen ? undefined : isPhone(chosen) ? chosen.phone : rowOf(chosen.folder.deviceId)
-  const cwd = chosen && !isPhone(chosen) ? chosen.folder.path : undefined
+  const { machine, cwd, placeReady } = startLocation(chosen, rowOf)
   const onlineComputers = rows.filter(row => row.device.is_online && row.available && !isPhoneDevice(row.device))
   const known = !rows.some(row => row.available) || reading.state !== 'unknown' && memory.state !== 'unknown'
   const pick = (key: string) => {
@@ -60,7 +66,6 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
     setChosenKey(key)
     setPicker(null)
   }
-  const placeReady = !!chosen && (isPhone(chosen) || !!cwd)
   return {
     machine,
     onlineComputer: onlineComputers[0],

@@ -31,7 +31,7 @@ import { AgentWatchScreen } from '../../components/session-watch/AgentWatchChrom
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { visibleMachines } from '../../components/session-watch/machine-list'
-import { createMachines } from '../../components/session-watch/create-target'
+import { createMachines, type CreateMachine } from '../../components/session-watch/create-target'
 import { CreateTarget, type CreationConfiguration } from '../../components/session-watch/CreateTarget'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
@@ -162,6 +162,13 @@ export function CreateSessionSheet({ group, onClose, onCreated }: GroupSheet & P
   </PhoneComposerSheet>
 }
 
+/** When the picked place is unavailable, keep a pending send on its original machine only. */
+function editingMachineFor(place: Pick<ReturnType<typeof useNewTaskPlace>, 'machine' | 'onlineComputer'>, kept: CreateMachine | undefined, submittedDeviceId: string | null) {
+  if (place.machine) return place.machine
+  if (submittedDeviceId) return kept?.device.device_id === submittedDeviceId ? kept : undefined
+  return place.onlineComputer ?? kept
+}
+
 function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id ?? null
@@ -181,7 +188,7 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
   // The computer chosen before stays while it cannot take work (gone offline, being created on), as it is now: the draft
   // stays and the page says why it cannot send.
   const kept = previous.current.machine && rows.find((row) => row.device.device_id === previous.current.machine!.device.device_id)
-  const editingMachine = machine ?? (submittedDeviceId ? (previous.current.machine?.device.device_id === submittedDeviceId ? kept : undefined) : place.onlineComputer ?? kept)
+  const editingMachine = editingMachineFor(place, kept, submittedDeviceId)
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
     <CreateTarget machine={machine ?? kept} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${agentCardGroup?.chatId ?? ''}`}
