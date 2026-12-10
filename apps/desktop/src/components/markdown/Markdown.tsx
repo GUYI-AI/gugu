@@ -1,4 +1,4 @@
-import { lazy, Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
+import { lazy, Suspense, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { Element as HastElement, ElementContent, Root } from 'hast'
@@ -11,6 +11,7 @@ import { documentToHtml } from '@gugu/session-chat-ui/markdown-html'
 import { highlightCodeBlocks } from '@gugu/session-chat-ui/highlight'
 import { drawFigures, layFigures, type FigureHost } from '@gugu/session-chat-ui/markdown-figures'
 import { openDiagramViewer } from '@/lib/imageViewer'
+import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
@@ -138,6 +139,7 @@ function finish(root: HTMLElement, labels: FigureHost['labels']): () => void {
       setPageHeight: shared.setHtmlRenderHeight,
       openLink: (url) => void (followLink(url) || window.open(url, '_blank', 'noopener,noreferrer')),
       viewMermaid: (chart, drawn) => { const svg = shared.peekMermaid(chart); if (svg) openDiagramViewer(svg, drawn) },
+      viewSvg: openDiagramViewer,
     })
   }
   if (caches) run(caches)
@@ -185,6 +187,7 @@ export const Markdown = memo(function Markdown({
 }: MarkdownProps) {
   const { t } = useTranslation(['common', 'messaging'])
   const openWebLink = useOpenWebLink()
+  const shown = useContext(SurfaceShownContext)
   const root = useRef<HTMLDivElement>(null)
   const [slots, setSlots] = useState<Slot[]>([])
   useEffect(() => hookFilePillCopy(), [])
@@ -208,16 +211,17 @@ export const Markdown = memo(function Markdown({
     const taken = takeSlots(painted, { chat: trust === 'chat', pictures })
     setSlots((held) => (held.length === taken.length && held.every((slot, index) => slot.host === taken[index]!.host) ? held : taken))
     // The transcript's own words for a diagram and a page: one figure, one name.
-    return finish(painted, {
+    return shown ? finish(painted, {
       diagram: translateSessionMessage('transcript.mermaidDiagram'),
       diagramFailed: translateSessionMessage('transcript.mermaidError'),
       viewDiagram: translateSessionMessage('transcript.viewMermaid'),
+      viewSvg: translateSessionMessage('transcript.viewSvg'),
       page: translateSessionMessage('transcript.htmlRenderTitle'),
       expandPage: translateSessionMessage('transcript.htmlRenderExpand'),
       closePage: translateSessionMessage('transcript.htmlRenderClose'),
       svgFailed: (reason) => t(`messaging:message.svgFigure.${SVG_FAILURE[reason]}`),
-    })
-  }, [html, trust, pictures, t])
+    }) : undefined
+  }, [html, trust, pictures, t, shown])
 
   /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
   const follow = (href: string, event: WebLinkClick): boolean => {
