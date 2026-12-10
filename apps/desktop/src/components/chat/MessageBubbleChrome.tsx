@@ -88,19 +88,21 @@ export function BubbleTime({ iso, isMine, inline, replyMark, hideTime, star }: {
 }
 
 // @@@1345 已读进度圆环：环填充比例=read/total。空环=已发出无人读(#5649 起渲染)；部分=进度弧；满=实心 + 对比色勾。@@@live-accent (Refs #6105) 弧与满环从 --primary(#fff/#000)改到 --live:「已读完成」是 live 态,画的是真实读数不是装饰灯。
-export function ReadReceiptRing({ read, total }: { read: number; total: number }) {
+export function ReadReceiptRing({ read, total, phoneChat = false }: { read: number; total: number; phoneChat?: boolean }) {
   const frac = total > 0 ? Math.max(0, Math.min(1, read / total)) : 0
-  const r = 5.5
+  const size = phoneChat ? 16 : 15
+  const center = size / 2
+  const r = phoneChat ? 6.75 : 5.5
   const circ = 2 * Math.PI * r
   const full = frac >= 1
   return (
-    <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} fill="none" aria-hidden="true">
       {/* @@@1483 QA round 1: the 12% divider token was nearly invisible on white. Use --faint-fg for a visible ring below the read accent. */}
-      <circle cx="7.5" cy="7.5" r={r} fill="none" stroke="var(--faint-fg)" strokeWidth="1.5" />
+      <circle cx={center} cy={center} r={r} fill="none" stroke="var(--faint-fg)" strokeWidth="1.5" />
       {frac > 0 && !full && (
         <circle
-          cx="7.5"
-          cy="7.5"
+          cx={center}
+          cy={center}
           r={r}
           fill="none"
           stroke="var(--live)"
@@ -108,14 +110,14 @@ export function ReadReceiptRing({ read, total }: { read: number; total: number }
           strokeDasharray={circ}
           strokeDashoffset={circ * (1 - frac)}
           strokeLinecap="round"
-          transform="rotate(-90 7.5 7.5)"
+          transform={`rotate(-90 ${center} ${center})`}
         />
       )}
       {full && (
         <>
-          <circle cx="7.5" cy="7.5" r={r + 0.4} fill="var(--live)" />
+          <circle cx={center} cy={center} r={phoneChat ? 8 : r + 0.4} fill="var(--live)" />
           {/* 勾用 --primary-fg(=--primary-fg)：两侧主题各自落在背景那一端,画在 --live 上都够对比。❌ 别用恒 #fff 的 surface-white,深色侧白勾压亮蓝会糊 */}
-          <path d="M5 7.6l1.8 1.8 3.3-3.6" stroke="var(--primary-fg)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path d={phoneChat ? 'm4.6 8.2 2.2 2.2 4.6-4.6' : 'M5 7.6l1.8 1.8 3.3-3.6'} stroke="var(--primary-fg)" strokeWidth={phoneChat ? 2.4 : 1.5} strokeLinecap="round" strokeLinejoin="round" />
         </>
       )}
     </svg>

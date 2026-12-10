@@ -160,6 +160,8 @@
 }
 
 /* Ordinary phone prose follows the fitted text column; code and other block renderers retain their own alignment. */
+[data-phone-chat-bubble] { -webkit-font-smoothing: auto; }
+[data-phone-fit-text] .gg-md { --md-gap: 8px; --md-indent: 20px; --md-li-gap: 0px; }
 [data-phone-fit-text] .gg-md > :is(p, ul, ol) { text-align: justify; }
 [data-phone-chat-bubble] .msg-time[data-inline] { right: 10px; bottom: 4px; }
 [data-phone-chat-bubble][data-bubble-tail]::before { width: 6px; height: 10px; mask-size: 6px 10px; }

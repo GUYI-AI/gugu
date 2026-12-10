@@ -359,7 +359,7 @@ export const MessageBubble = memo(function MessageBubble({
                 title={readReceiptLabel(readReceiptRead, readReceiptTotal, t)}
                 style={{ ...messageStatusSlot(compactMobile), border: 0, background: 'transparent', padding: 0, cursor: readReceiptHandle ? 'pointer' : 'default' }}
               >
-                <ReadReceiptRing read={readReceiptRead} total={readReceiptTotal} />
+                <ReadReceiptRing read={readReceiptRead} total={readReceiptTotal} phoneChat={compactMobile} />
               </button>
             )
             return readReceiptHandle ? <Popover.Trigger handle={readReceiptHandle} payload={msg.id} render={ring} /> : ring

@@ -2,6 +2,7 @@ import { createRef } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
+import { ReadReceiptRing } from '@/components/chat/MessageBubbleChrome'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
@@ -116,6 +117,9 @@ it.each([
   expect.soft(shortBubble.right).toBe(longBubble.right)
   expect.soft(shortInk.right).toBeLessThan(shortBubble.left)
   expect.soft(longBubble.width).toBeGreaterThan(shortBubble.width)
+  expect.soft(longInk.width).toBe(16)
+  expect.soft(longMark.querySelector('[fill="var(--live)"]')!.getAttribute('r')).toBe('8')
+  expect.soft(getComputedStyle(longBubbleNode).getPropertyValue('-webkit-font-smoothing')).toBe('auto')
   expect.soft(longInk.left, 'entire read glyph stays within the viewport').toBeGreaterThanOrEqual(shell.left)
   expect.soft(longInk.right).toBeLessThan(longBubble.left)
   expect.soft(longMark.getBoundingClientRect().left, 'keep the entire existing tap target usable').toBeGreaterThanOrEqual(shell.left)
@@ -181,4 +185,26 @@ it.each(['light', 'dark'] as const)('%s: a 347→390→347 resize preserves the 
   const restored = await settledReceiptAt(host, 347)
   expect(wide.lines).not.toEqual(first.lines)
   expect(restored).toEqual(first)
+})
+
+it('keeps the original desktop receipt size and disk without the phone-chat presentation', async () => {
+  harness = createReactHarness()
+  await harness.render(<ReadReceiptRing read={1} total={1} />)
+  const svg = harness.container.querySelector('svg')!
+  expect(svg.getAttribute('width')).toBe('15')
+  expect(svg.getAttribute('viewBox')).toBe('0 0 15 15')
+  expect(svg.querySelector('[fill="var(--live)"]')!.getAttribute('r')).toBe('5.9')
+})
+
+it.each([347, 390])('%s px: phone paragraphs and tight lists use the signed 8px rhythm and 20px indent', async width => {
+  const host = await mount('light', width, '先核对外观。\n\n再检查这两项：\n\n- 颜色一致\n- 尺寸一致')
+  const body = host.querySelector('[data-msg-id="long-outgoing"] .gg-md')!
+  const paragraphs = body.querySelectorAll(':scope > p')
+  const list = body.querySelector('ul')!
+  const items = list.querySelectorAll('li')
+  expect(paragraphs).toHaveLength(2)
+  expect(paragraphs[1].getBoundingClientRect().top - paragraphs[0].getBoundingClientRect().bottom).toBe(8)
+  expect(list.getBoundingClientRect().top - paragraphs[1].getBoundingClientRect().bottom).toBe(8)
+  expect(getComputedStyle(list).paddingLeft).toBe('20px')
+  expect(items[1].getBoundingClientRect().top - items[0].getBoundingClientRect().bottom).toBe(0)
 })
