@@ -1,5 +1,7 @@
 .gg-phone-room-controls { min-width: 0; }
 /* Wider than the desktop's 240px menu: the phone's rows are set larger, and a topic or agent name needs the room. */
 .gg-menu.gg-phone-room-menu { width: 300px; }
+/* A row with a long press of its own: the system's long press (callout, text selection) stays out of it. */
+.gg-phone-menu-held { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 
 .gg-phone-existing-readonly { color: var(--text-secondary); }
