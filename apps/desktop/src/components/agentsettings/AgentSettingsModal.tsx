@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactUser } from '@gugu/core/shared/types/contacts'
 import type { AgentSettingsTab } from './types'
 import { resolveAgentSettingsTab } from './resolveAgentSettingsTab'
 import {
@@ -11,6 +11,7 @@ import {
 } from './agentSettingsStyles'
 import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
+import { Unknown } from '../ui/Unknown'
 import { Avatar } from '../Avatar'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { AgentProfilePane } from './AgentProfilePane'
@@ -71,7 +72,8 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
     if (mobileShell) setMobilePane('detail')
   }
 
-  const paneProps = { agent, onClose: requestClose }
+  // The forms take what they edit from the profile once, when they mount, and save it back: they mount when it is held.
+  const paneProps = hasProfile(agent) ? { agent, onClose: requestClose } : null
 
   if (accountStatus !== 'active') return null
 
@@ -253,6 +255,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
         data-active-tab={activeTab}
         style={mobileShell ? { padding: '20px 16px max(24px, env(safe-area-inset-bottom))', display: showDetail ? (activeTab === 'profile' ? 'flex' : 'block') : 'none' } : undefined}
       >
+        {!paneProps ? <Unknown className="w-48" /> : <>
         <div className={cx(agentSettingsPaneClass(activeTab === 'profile'), 'gg-as-pane-profile')}>
           <AgentProfilePane {...paneProps} />
         </div>
@@ -268,6 +271,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
           <AgentAiModelPane {...paneProps} />
         </div>
         {ownsAgent && activeTab === 'webhooks' && showDetail && <AgentWebhookPane key={paneProps.agent.id} agent={paneProps.agent} />}
+        </>}
 
       </div>
     )

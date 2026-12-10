@@ -4,7 +4,7 @@
 // group, the device a group sits under. The first frame after a restart has the stored cells already: the stored rosters
 // are said before the stored list is painted, so no frame places a group under the wrong device.
 import { describe, expect, it } from 'vitest'
-import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { commonGroupForAgent } from '../../../../apps/desktop/src/components/contacts/agentContactRequest'
 import { partitionContactsByDevice } from '../../../../apps/desktop/src/components/contacts/contactsByDevice'
@@ -12,12 +12,12 @@ import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localS
 import { openImRepository, replaceChatRowsAndIdentities } from '../../../../apps/desktop/src/lib/imRepository'
 import { publishLocalFirstFrame } from '../../../../apps/desktop/src/lib/messages/chatSnapshotPublication'
 import { contactGroupChatsOf, sharedGroupAgentsOf } from '../../../../apps/desktop/src/lib/groups/contactGroupChats'
-import { chat } from '../../../support/testHarness'
+import { chat, contact } from '../../../support/testHarness'
 
 const ME = 'me'
 const studio: Device = { device_id: 'studio', machine_id: 'machine-studio', label: 'Studio', hostname: 'Studio', platform: 'darwin',
   status: 'online', last_seen_at: '', is_online: true, is_current_device: false, capabilities: { terminals: [], runtimes: [] } }
-const myAgent: ContactUser = { id: 'agent-mine', display_name: 'Mine', avatar: null, bio: null, device_id: 'studio', owner_user_id: ME } as ContactUser
+const myAgent = contact({ id: 'agent-mine', display_name: 'Mine', device_id: 'studio', owner_user_id: ME })
 const groupRow = (id: string) => chat({ id, kind: 'group', name: id, peer_user_id: null, status: 'active' })
 const seat = (user_id: string) => ({ user_id, role: 'member', type: user_id.startsWith('agent') ? 'agent' : 'human', listen_mode: null })
 

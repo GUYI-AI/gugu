@@ -44,6 +44,7 @@ vi.mock('../../../../apps/desktop/src/store/chatContext', () => {
     deleteChat: vi.fn(),
     patchChat: vi.fn(),
     identitiesById,
+    profilesById: {},
     getImRepository: getImRepositoryMock,
     subscribeAccountRevision: () => () => undefined,
   })
@@ -92,7 +93,6 @@ const sharedGroupAgent: ContactUser = {
   id: 'shared-agent',
   display_name: 'Shared Agent',
   avatar: null,
-  bio: null,
   type: 'agent',
   owner_user_id: 'other-owner',
 }
@@ -130,7 +130,7 @@ describe('ContactsProvider shared-group Agent projection', () => {
   it('publishes an external Agent from an active group row of the chat projection, with the identity the projection carries', async () => {
     const before = readPerfCounters().contactsProviderRenders
     identitiesById[sharedGroupAgent.id] = sharedGroupAgent
-    identitiesById['other-owner'] = { id: 'other-owner', display_name: 'Owner', avatar: null, bio: null, type: 'human' }
+    identitiesById['other-owner'] = { id: 'other-owner', display_name: 'Owner', avatar: null, type: 'human' }
     chatState.chats.push(sharedGroupRow)
     const harness = await renderProvider()
 
@@ -149,7 +149,7 @@ describe('ContactsProvider shared-group Agent projection', () => {
 
 describe('ContactsProvider keeps an unchanged contact the same object across a full re-read', () => {
   it('a refetch that renames one agent replaces that contact only; the rest stay the objects rows already hold', async () => {
-    const agent = (id: string, name: string): ContactUser => ({ id, display_name: name, avatar: null, bio: null, type: 'agent', owner_user_id: 'user-1' })
+    const agent = (id: string, name: string): ContactUser => ({ id, display_name: name, avatar: null, type: 'agent', owner_user_id: 'user-1' })
     contactsServiceMock.getContacts.mockResolvedValueOnce([agent('a', 'A'), agent('b', 'B'), agent('c', 'C')])
     const harness = await renderProvider()
     try {

@@ -1,5 +1,6 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { readDisplayIdentities } from '../identityReadAdapter'
+import { readPeopleInto } from '../account/readPeopleInto'
+import { isOwnedAgent } from '../agents/ownedAgentConversation'
 import { imSelectors, type AccountImRepository } from '../imRepository'
 import { installIdentityDirectoryBridge, publishIdentityDirectory, publishProfileDirectory, type IdentityDirectorySnapshot, type ProfileDirectorySnapshot } from '../identityDirectoryBridge'
 import { rendererLogger } from '../log'
@@ -27,22 +28,26 @@ const inFlight = new WeakMap<AccountImRepository, Set<string>>()
  *
  * 会话列表投影只为**当前成员**索要身份;退群 / 被移出的成员没有成员行,投影闭包再不会为他索要 ——
  * 于是在任何没提交过他身份的设备上,他的历史消息永远空名字、资料卡点不开(#5610 §2.3)。
- * 消息窗口是这些 id 的唯一引用方,所以由它补齐身份。身份读失败以错误结束(调用方已记日志)。
+ * 消息窗口是这些 id 的唯一引用方,所以由它补齐身份。我自己的 agent 连资料一起补:已归档的不在联系人读取里,
+ * 名单又只带身份,没有资料就不知道它住在哪台机器(头像上的手机标记)。身份读失败以错误结束(调用方已记日志)。
  */
 export function completeWindowIdentities(repository: AccountImRepository, chatId: string, messages: readonly MessageItem[]): Promise<void> {
-  return ensureIdentities(repository, messageReferencedUserIds(messages), { chatId })
+  const snapshot = repository.snapshot()
+  const identities = imSelectors.identitiesById(snapshot), profiles = imSelectors.profilesById(snapshot)
+  const held = (id: string) => !!identities[id] && (!!profiles[id] || !isOwnedAgent(identities[id], repository.accountId))
+  return ensureIdentities(repository, held, messageReferencedUserIds(messages), { chatId })
 }
 
 /**
- * 把「还没有身份」的 id 读进本地库 —— 本地身份缓存(IM repository)唯一的按需补取口。消息窗口与会话页投递卡
+ * 把「还没有」(`held` 说了算)的 id 读进本地库 —— 本地身份缓存(IM repository)唯一的按需补取口。消息窗口与会话页投递卡
  * (经 identityDirectoryBridge,#6306)共用它,于是共用同一张「问过、库里没有」的缓期表,不会为同一个 id 各读各的。
  */
 async function ensureIdentities(
   repository: AccountImRepository,
+  held: (id: string) => boolean,
   ids: readonly string[],
   context: Record<string, unknown>,
 ): Promise<void> {
-  const committed = new Set(repository.snapshot().identity.map((row) => row.id))
   let absent = absentUntil.get(repository)
   if (!absent) absentUntil.set(repository, absent = new Map())
   let reading = inFlight.get(repository)
@@ -50,19 +55,18 @@ async function ensureIdentities(
   const now = Date.now()
   const wanted = new Set<string>()
   for (const id of ids) {
-    if (!committed.has(id) && !reading.has(id) && (absent.get(id) ?? 0) <= now) wanted.add(id)
+    if (!held(id) && !reading.has(id) && (absent.get(id) ?? 0) <= now) wanted.add(id)
   }
   if (wanted.size === 0) return
   const asked = [...wanted]
   for (const id of asked) reading.add(id)
   try {
-    const identities = await readDisplayIdentities(asked, 'message-window')
+    const identities = await readPeopleInto(repository, asked, 'message-window')
     for (const identity of identities) wanted.delete(identity.id)
     for (const id of wanted) {
       absent.set(id, now + ABSENT_RETRY_MS)
       log.error({ ...context, userId: id }, '[resolve-fail #1624] message sender has no identity row')
     }
-    if (identities.length > 0) await repository.putIdentities(identities)
   } finally {
     for (const id of asked) reading.delete(id)
   }
@@ -70,6 +74,7 @@ async function ensureIdentities(
 
 /**
  * 本地身份缓存的订阅(#6306):聊天页的 state 与会话页的身份目录读的是同一份 identitiesById,缺的 id 交回 ensureIdentities。
+ * 会话页要的是两格:只随名单来过身份、没读过资料的人也算缺(@@@profile-cell)。
  */
 export function subscribeIdentities(
   repository: AccountImRepository,
@@ -79,7 +84,7 @@ export function subscribeIdentities(
   const identities = repository.subscribe(imSelectors.identitiesById, (identities) => {
     onIdentities(identities)
     publishIdentityDirectory(identities, (ids) => {
-      void ensureIdentities(repository, ids, { source: 'session-page delivery card' })
+      void ensureIdentities(repository, (id) => !!imSelectors.profilesById(repository.snapshot())[id], ids, { source: 'session-page delivery card' })
         .catch((error) => directoryLog.error({ error, ids }, 'ensure identities for session page failed'))
     })
   })

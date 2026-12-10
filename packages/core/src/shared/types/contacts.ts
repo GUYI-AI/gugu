@@ -10,22 +10,32 @@ export interface ContactUser {
   // @@@no-peer-email (#635) - email is never fetched for peers (PII; see contacts CONTACT_USER_SELECT).
   // Absent on every contact model; own email comes from the auth session, not this type.
   email?: string | null
-  // A profile-cell field (@@@profile-cell): absent while only the identity cell is held.
-  bio?: string | null
   type?: 'human' | 'agent'
   alias?: string | null
   owner_user_id?: string | null
-  agent_public?: boolean | null
-  desired_status?: AgentDesiredStatus | null
   removed_at?: string | null
-  session_archived_at?: string | null
-  session_lifecycle_revision?: number
   created_at?: string | null
-  updated_at?: string | null
   // An agent's engine is not a contact field: it is presence's `agentType` (@@@agent-engine), read where it is shown.
-  // @@@1761 'cloud:' 前缀 = 云 agent 运行时标记（isCloudAgentMarked 判定用）
-  device_id?: string | null
   project_path?: string | null
+}
+
+/**
+ * @@@contact-profile — the profile cell (@@@profile-cell) of a contact. It is held apart from the identity and may not
+ * have been read yet, so these are not fields of `ContactUser`: not read is not "none", "private" or "online". A surface
+ * asks `hasProfile` first and leaves the item out until it is; whatever writes a profile back takes a `ContactWithProfile`.
+ */
+interface ContactProfile {
+  bio: string | null
+  agent_public: boolean | null
+  desired_status: AgentDesiredStatus | null
+  // @@@1761 'cloud:' 前缀 = 云 agent 运行时标记（isCloudAgentMarked 判定用）
+  device_id: string | null
+}
+export type ContactWithProfile = ContactUser & ContactProfile
+
+/** The projection lays the whole profile cell on a contact or none of it, so one of its fields tells. */
+export function hasProfile(contact: ContactUser): contact is ContactWithProfile {
+  return 'agent_public' in contact
 }
 
 export interface FriendRequest {

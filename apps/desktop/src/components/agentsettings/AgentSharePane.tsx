@@ -21,7 +21,7 @@ import { useQrCode } from '../../lib/qrCode'
 import type { AgentSettingsPaneProps } from './types'
 import { useContactsStore } from '../../store/contactsContext'
 import { createContactQrPayload, createGuguQrUrl } from '@gugu/core/shared/qrPayload'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactUser, ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { asClass, cx, shareSegmentButtonClass } from './agentSettingsStyles'
 import { ShareAgentModal } from '../contacts/ShareAgentModal'
 import { Button } from '../ui/Button'
@@ -41,17 +41,16 @@ function FwdPanel({ contacts, agent }: { contacts: ContactUser[]; agent: Contact
 }
 
 /** 对外分享 tab content — 设计稿 lines 1084-1088。
- *  公开与否、咕咕号每次渲染都从通讯录读(setAgentPublic 之后由 putIdentities 更新),与 AgentShareHost 的名片同一份数据;
+ *  公开与否、咕咕号来自 AgentSettingsModal 每次渲染从通讯录读的那一份(setAgentPublic 之后由 putIdentities 更新),与 AgentShareHost 的名片同一份数据;
  *  开关两个方向都走 setAgentPublic。公开且号到了就是个人短码链接 + QR。 */
-export function ExtPanel({ agent }: { agent: ContactUser }) {
+export function ExtPanel({ agent }: { agent: ContactWithProfile }) {
   const { t } = useTranslation('agents')
-  const { contacts, setAgentPublic } = useContactsStore()
-  const current = contacts.find((c) => c.id === agent.id) ?? agent
-  const number = current.gugu_number
+  const { setAgentPublic } = useContactsStore()
+  const number = agent.gugu_number
   const shareUrl = typeof number === 'number' && Number.isInteger(number) && number > 0
     ? createGuguQrUrl(createContactQrPayload(number))
     : null
-  const isPublic = current.agent_public === true
+  const isPublic = agent.agent_public === true
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)

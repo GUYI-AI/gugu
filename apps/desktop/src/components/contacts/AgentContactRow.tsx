@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import type { AgentRowActions } from '@/hooks/useAgentRowActions'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactUser } from '@gugu/core/shared/types/contacts'
 import { useAgentDisplayStatus } from '@/hooks/useAgentDisplayStatus'
 import { useRowContextMenu } from '@/hooks/useRowContextMenu'
 import { displayName } from '@/lib/contactsListSort'
@@ -77,7 +77,7 @@ export const AgentContactRow = memo(function AgentContactRow({
         title={shownName}
         accessory={
           <>
-            {allowsLiveActions && contact.agent_public ? <Chip>{ct('panel.shared')}</Chip> : null}
+            {allowsLiveActions && hasProfile(contact) && contact.agent_public ? <Chip>{ct('panel.shared')}</Chip> : null}
           </>
         }
         meta={

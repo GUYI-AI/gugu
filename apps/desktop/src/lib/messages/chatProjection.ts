@@ -66,7 +66,7 @@ import {
 } from '../accountRevisionCoordinator'
 import { imSelectors, type AccountImRepository } from '../imRepository'
 import { readDisplayIdentities } from '../identityReadAdapter'
-import { identityFromRow, profileFromRow, type Identity, type Profile } from '../displayIdentity'
+import { cellsToWrite, identityFromRow, profileFromRow, type Identity, type Profile } from '../displayIdentity'
 import { rendererLogger } from '../log'
 import { chatDb } from '../supabase'
 import { composerCardLine } from '../composerCardCopy'
@@ -512,17 +512,14 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
 
   const identitySnapshot = (): Identity[] => {
     const next = [...identitiesById.values()].map(cached => {
-      const current = held?.identity(cached.id)
-      // Stored/unchanged cells have no publication authority over the shared owner.
-      // A fresh read loses that authority if another identity arrived during its GET
-      // or while its list publication waited for the repository transaction.
-      const identity = current && (!readBefore.has(cached) || (current !== readBefore.get(cached) && current !== cached))
-        ? current : cached
+      const now = { identity: held?.identity(cached.id), profile: held?.profiles()[cached.id] }
+      // @@@people-read-order — a fresh read loses its say if another writer stored the person during its GET or while
+      // its list publication waited for the repository transaction; a cell that was not read here never had one.
       // A profile read goes with it until one is stored: the repository then holds another object, this read's or a
       // later writer's, and the list has nothing more to say of it.
-      const profile = cache.get(entityKey('profile', cached.id))?.value as Profile | null | undefined
-      const stored = held?.profiles()[cached.id]
-      return profile && stored !== profile && stored === profileBefore.get(profile) ? { ...profile, ...identity } : identity
+      const read = cache.get(entityKey('profile', cached.id))?.value as Profile | null | undefined
+      const profile = read && read !== now.profile ? read : undefined
+      return cellsToWrite({ identity: cached, profile }, { identity: readBefore.get(cached), profile: profile && profileBefore.get(profile) }, now)
     })
     if (identities && identities.length === next.length && next.every((value, index) => value === identities![index])) return identities
     return identities = Object.freeze(next) as Identity[]

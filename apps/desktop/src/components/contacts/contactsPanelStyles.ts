@@ -1,6 +1,6 @@
 // 通讯录(ContactsPanel)和它拆出去的详情页(ContactDetail)共用的样式与小函数:原样从 ContactsPanel.tsx 搬出(那个文件行数冻结、只减不增)。
 import type { KeyboardEvent } from 'react'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { formatDate, i18n } from '../../i18n'
 import { cn } from '@/lib/cn'
 
@@ -49,7 +49,7 @@ export function formatDateTime(value?: string | null): string {
   })
 }
 
-export function getAgentProjectPath(contact: ContactUser): string | null {
+export function getAgentProjectPath(contact: ContactWithProfile): string | null {
   if (contact.project_path) return contact.project_path
   const match = contact.bio?.match(/项目目录：\s*([^·]+)/)
   return match?.[1]?.trim() || null

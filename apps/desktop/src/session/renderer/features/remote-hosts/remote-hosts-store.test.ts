@@ -313,7 +313,9 @@ describe('会话目录 → @ 与侧栏身份(directoryPeers)', () => {
     const { installIdentityDirectoryBridge, publishIdentityDirectory, publishProfileDirectory } = await import('@/lib/identityDirectoryBridge');
     installIdentityDirectoryBridge();
     const ensure = vi.fn();
-    publishIdentityDirectory({ 'agent-b': { id: 'agent-b', display_name: 'Codex 8', gugu_number: 1208 } as never }, ensure);
+    const named = (id: string, display_name: string, gugu_number: number) => ({ id, display_name, gugu_number }) as never;
+    publishIdentityDirectory({ 'agent-b': named('agent-b', 'Codex 8', 1208), 'agent-named': named('agent-named', 'Codex 9', 1209) }, ensure);
+    publishProfileDirectory({ 'agent-b': { id: 'agent-b', session_archived_at: null } as never });
     const store = new RemoteHostsStore();
     const { runInAction } = await import('mobx');
     const host = (id: string, isOnline: boolean, link: 'open' | 'connecting' | 'closed') =>
@@ -325,7 +327,7 @@ describe('会话目录 → @ 与侧栏身份(directoryPeers)', () => {
     const session = (conversationId: string, agentUserId: string | null, harness = 'codex') =>
       ({ conversationId, harness, agent: agentUserId ? { userId: agentUserId } : null }) as never;
     runInAction(() => (store.directory = {
-      'dev-b': { projects: [], sessions: [session('s-b1', 'agent-b'), session('s-b2', 'agent-unknown'), session('s-b3', null), session('s-b4', 'agent-b', 'claude'), session('s-b5', 'agent-b', 'future-harness')], cached: false, loading: false, error: null },
+      'dev-b': { projects: [], sessions: [session('s-b1', 'agent-b'), session('s-b2', 'agent-unknown'), session('s-b3', null), session('s-b4', 'agent-b', 'claude'), session('s-b5', 'agent-b', 'future-harness'), session('s-b6', 'agent-named')], cached: false, loading: false, error: null },
       'dev-d': { projects: [], sessions: [], cached: false, loading: false, error: null },
     }));
 
@@ -338,8 +340,8 @@ describe('会话目录 → @ 与侧栏身份(directoryPeers)', () => {
       { sessionId: 's-b4', identity: codex8, engine: 'claude-code' },
       { sessionId: 's-b5', identity: codex8, engine: 'future-harness' },
     ]);
-    // 身份缓存里还没有的那个 agent:交给缓存补取,这一轮不出行(❌ 拿 id 冒充名字)。
-    expect(ensure).toHaveBeenCalledWith(['agent-unknown']);
+    // 身份或资料还没有的 agent:交给缓存补取,这一轮不出行(❌ 拿 id 冒充名字、❌ 把没读到当成没归档)。
+    expect(ensure).toHaveBeenCalledWith(['agent-unknown', 'agent-named']);
     // 阴控:dev-c 在线、列表还没到 —— 必须报出来;dev-d 读到了、真的一条都没有,dev-e 离线,都不报。
     expect(notRead.map((d) => d.id)).toEqual(['dev-c']);
 

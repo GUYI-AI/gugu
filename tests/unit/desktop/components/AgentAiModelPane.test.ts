@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import {
   clickElement,
+  contact,
   createNode,
   createReactHarness,
   selectValue,
@@ -72,15 +72,13 @@ import { followRendererSession, queryClient } from '../../../../apps/desktop/src
 
 let harness: ReturnType<typeof createReactHarness>
 
-const agent = {
+const agent = contact({
   id: 'agent-model-test',
   owner_user_id: 'owner-model-test',
   display_name: 'Model Test',
-  avatar: null,
-  bio: null,
   type: 'agent',
   device_id: 'device-1',
-} satisfies ContactUser
+})
 
 // A catalog as read (with its menu details): one restored from the snapshot carries none and is not drawn by the pane.
 const catalog = [{

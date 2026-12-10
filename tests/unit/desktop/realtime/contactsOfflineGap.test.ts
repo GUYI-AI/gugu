@@ -21,7 +21,7 @@ vi.mock('../../../../apps/desktop/src/store/chatContext', () => {
   const subscribeAccountRevision = (...args: never[]) => coordinatorRef.subscribe!(...args)
   const store = () => ({
     refreshChats: vi.fn(), chats: [], rosterIds: {}, loadingChats: false, chatsLoadFailed: false,
-    deleteChat: vi.fn(), patchChat: vi.fn(), identitiesById, getImRepository: async () => ({ putIdentities: async () => undefined }),
+    deleteChat: vi.fn(), patchChat: vi.fn(), identitiesById, profilesById: {}, getImRepository: async () => ({ putIdentities: async () => undefined }),
     subscribeAccountRevision,
   })
   return { useChatStore: store, useChatStoreReader: () => store, useStoreValueBy: <T>(read: (value: ReturnType<typeof store>) => T) => read(store()) }

@@ -30,3 +30,15 @@ export const identityFromRow = (value: unknown): Identity => identitySchema.pars
 export const profileFromRow = (value: unknown): Profile => profileSchema.parse(value)
 /** A full read's row: both cells must be in it. */
 export const displayIdentityFromRow = (value: unknown): DisplayIdentity => ({ ...profileSchema.parse(value), ...identitySchema.parse(value) })
+
+type PersonCells = { identity?: Identity; profile?: Profile }
+
+/**
+ * @@@people-read-order — what a read of a person may write: each cell only over the one held when the read went out
+ * (`before`). A cell somebody stored since (I saved my agent, another read answered first) stays, and the two cells are
+ * judged apart: this answer may be older, and its versions cannot tell.
+ */
+export function cellsToWrite(read: PersonCells & { identity: Identity }, before: PersonCells, now: PersonCells): Identity | DisplayIdentity {
+  const identity = now.identity && now.identity !== before.identity ? now.identity : read.identity
+  return read.profile && now.profile === before.profile ? { ...read.profile, ...identity } : identity
+}

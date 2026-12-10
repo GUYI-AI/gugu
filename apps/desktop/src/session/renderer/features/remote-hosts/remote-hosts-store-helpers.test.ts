@@ -153,7 +153,7 @@ describe('machineListMissing', () => {
 
 describe('directoryPeerOf', () => {
   it('shapes a directory session into a roster row', () => {
-    expect(directoryPeerOf(summary(), 'agent-1', identity())).toEqual({
+    expect(directoryPeerOf(summary(), 'agent-1', identity(), profile())).toEqual({
       sessionId: 'conv-1',
       title: 'Fix the build',
       identity: { users: { id: 'agent-1', display_name: 'Codex 8', gugu_number: 42 } },
@@ -166,11 +166,10 @@ describe('directoryPeerOf', () => {
     const archived = directoryPeerOf(summary(), 'agent-1', identity(), profile({ session_archived_at: '2026-03-01T00:00:00.000Z' }));
     expect(archived.identity.users).toEqual({ id: 'agent-1', display_name: 'Codex 8', gugu_number: 42, session_archived_at: '2026-03-01T00:00:00.000Z' });
     expect(directoryPeerOf(summary(), 'agent-1', identity(), profile({ session_archived_at: null })).identity.users).not.toHaveProperty('session_archived_at');
-    expect(directoryPeerOf(summary(), 'agent-1', identity()).identity.users).not.toHaveProperty('session_archived_at');
   });
 
   it('keeps an unknown harness and a missing number and time', () => {
-    const peer = directoryPeerOf(summary({ harness: 'some-new-harness', lastInteractedAt: null }), 'agent-2', identity({ gugu_number: null }));
+    const peer = directoryPeerOf(summary({ harness: 'some-new-harness', lastInteractedAt: null }), 'agent-2', identity({ gugu_number: null }), profile());
     expect(peer.engine).toBe('some-new-harness');
     expect(peer.last_active_at).toBeNull();
     expect(peer.identity.users.gugu_number).toBeNull();

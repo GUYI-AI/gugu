@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { vi } from 'vitest'
 import type { Editor } from '../../packages/session-ui/node_modules/@tiptap/core'
 import type { ChatItem, Device, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { ToastContext, type ToastContextValue } from '../../apps/desktop/src/components/toastContext'
 import { AuthContext, type AuthUser } from '../../apps/desktop/src/store/auth'
 import { followRendererSession, queryClient } from '../../apps/desktop/src/lib/replica'
@@ -327,13 +327,17 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
   }
 }
 
-export function contact(overrides: Partial<ContactUser>): ContactUser {
+/** A contact whose profile is held (the contacts read answers both cells). */
+export function contact(overrides: Partial<ContactWithProfile>): ContactWithProfile {
   return {
     id: 'contact-1',
     display_name: 'Contact One',
     avatar: 'https://db.example/storage/v1/object/public/avatars/fixture-owner.fixture-agent.png',
     email: 'contact@example.com',
     bio: null,
+    agent_public: null,
+    desired_status: null,
+    device_id: null,
     type: 'human',
     ...overrides,
   }

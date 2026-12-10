@@ -118,7 +118,7 @@ export interface AccountImRepository {
   readonly accountId: string
   snapshot(): ImRepositorySnapshot
   transaction<T>(mutate: (transaction: ImRepositoryTransaction) => T | Promise<T>): Promise<T>
-  putIdentities(rows: readonly unknown[]): Promise<void>
+  putIdentities(rows: IdentityPublication): Promise<void>
   subscribe<T>(selector: Selector<T>, listener: Listener<T>): () => void
   reset(): Promise<void>
   close(): void
@@ -315,7 +315,7 @@ function createAccountRepository(
       return run
     },
     putIdentities(rows) {
-      return this.transaction((transaction) => { for (const row of rows) transaction.putIdentity(row) })
+      return this.transaction((transaction) => { for (const row of typeof rows === 'function' ? rows() : rows) transaction.putIdentity(row) })
     },
     subscribe<T>(selector: Selector<T>, listener: Listener<T>) {
       ensureOpen()

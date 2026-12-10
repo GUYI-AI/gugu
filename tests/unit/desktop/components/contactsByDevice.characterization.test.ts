@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { partitionContactsByDevice } from '@/components/contacts/contactsByDevice'
+import { contact } from '../../../support/testHarness'
 
 function device(deviceId: string, machineId: string, label: string, current = false): Device {
   return {
@@ -12,7 +13,7 @@ function device(deviceId: string, machineId: string, label: string, current = fa
 }
 
 function agent(id: string, deviceId: string, owner = 'owner'): ContactUser {
-  return { id, display_name: id, avatar: null, bio: null, device_id: deviceId, owner_user_id: owner }
+  return contact({ id, display_name: id, device_id: deviceId, owner_user_id: owner })
 }
 
 function group(id: string): ContactGroupChat {

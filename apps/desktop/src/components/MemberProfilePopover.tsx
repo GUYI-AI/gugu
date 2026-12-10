@@ -6,16 +6,13 @@ import { useContactsStore } from '../store/contactsContext'
 import { useAuth } from '../store/auth'
 import { useChatStore } from '../store/chatContext'
 import { useMobileShell } from '../hooks/useMobileShell'
+import { useReadShownProfiles } from '../hooks/useReadShownProfiles'
 import { Popover } from './ui/Popover'
 import { Sheet } from './ui/Sheet'
 import { useTranslation } from 'react-i18next'
-import { useEffect, useState, type ReactNode } from 'react'
-import { readRequiredDisplayIdentities } from '../lib/identityReadAdapter'
-import { rendererLogger } from '../lib/log'
+import { useState, type ReactNode } from 'react'
 import { searchInChat } from '@renderer/features/global-search/search-session'
 import { isDom } from '@shared/dom-realm'
-
-const profileLog = rendererLogger('people/profile-card')
 
 const adjacentSettingsSelector = '[data-testid="sidebar-profile-button"], [data-testid="sidebar-profile-menu"], [data-testid="sidebar-settings-nav"], [data-testid="settings-panel"]'
 
@@ -92,17 +89,9 @@ export function MemberProfilePopover({
 }) {
   const { t } = useTranslation('contacts')
   const { user } = useAuth()
-  const { identitiesById, profilesById, getImRepository } = useChatStore('identitiesById', 'profilesById', 'getImRepository')
+  const { identitiesById, profilesById } = useChatStore('identitiesById', 'profilesById')
   const memberId = profile.member.id
-  const profileHeld = Object.hasOwn(profilesById, memberId)
-  useEffect(() => {
-    if (profileHeld) return
-    // @@@profile-cell — a profile is read where it is shown: a card for someone whose profile cell is not held reads
-    // their full row once (it fills both cells); list and roster reads bring only the identity.
-    void getImRepository()
-      .then(async (repository) => repository.putIdentities(await readRequiredDisplayIdentities([memberId], 'profile-card')))
-      .catch((error: unknown) => profileLog.error({ memberId, error }, 'profile card read failed'))
-  }, [getImRepository, memberId, profileHeld])
+  useReadShownProfiles([memberId], 'profile-card')
   const width = 284
   const gap = 10
   const { contacts, updateContactAlias } = useContactsStore()
@@ -111,7 +100,9 @@ export function MemberProfilePopover({
     ? { alias: contact.alias ?? null, onSave: (alias: string) => updateContactAlias(contact.id, alias) }
     : undefined
   const isSelf = user?.id === profile.member.id
-  const bio = profilesById[profile.member.id]?.bio ?? profile.member.bio ?? (isSelf ? user.bio : contact?.bio) ?? null
+  // A profile that was read says whether there is a bio: an empty one is no bio. My own, until read, is the signed-in one.
+  const held = profilesById[memberId]
+  const bio = held ? held.bio : isSelf ? user.bio ?? null : null
   const email = profile.member.email ?? (isSelf ? user.email : null)
   const displayName = identitiesById[profile.member.id]?.display_name ?? profile.member.displayName
   const enrichedMember = bio !== profile.member.bio || email !== profile.member.email || displayName !== profile.member.displayName

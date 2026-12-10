@@ -58,7 +58,8 @@ export function ContactsProvider({ children, active = true }: { children: React.
   const groupChats = useStoreValueBy((store) => contactGroupChatsOf(store.chats), (store) => contactGroupChatsOf(store.chats))
   // 群里别人的 agent(不是我的、也不在通讯录里):身份就在投影带回来的那份里。
   const rosterIds = useStoreValueBy((store) => store.rosterIds, (store) => [store.rosterIds])
-  const sharedGroupAgents = useMemo(() => sharedGroupAgentsOf(groupChats, rosterIds, identitiesById, userId), [groupChats, rosterIds, identitiesById, userId])
+  const sharedGroupAgents = useMemo(() => sharedGroupAgentsOf(groupChats, rosterIds, identitiesById, userId)
+    .map((identity) => projectContact(identity, profilesById[identity.id], { id: identity.id })), [groupChats, rosterIds, identitiesById, profilesById, userId])
   // @@@6418 我管理的群收到的入群申请 —— 与好友申请同归「新的请求」。管理的群集合变了(新建群、被设为管理员、群解散)才重读;
   // 同一组群的其它字段变化不触发。错误单独记,❌ 连累好友申请那一路。
   const managedGroupKey = managedGroupChats(groupChats).map((group) => group.id).sort().join(',')

@@ -22,7 +22,7 @@ import { Avatar } from '../Avatar'
 import { CopyValue } from '../CopyValue'
 import { ContactGroupAvatar } from './ContactSearch'
 import { OwnedAgentNameEditor } from './OwnedAgentNameEditor'
-import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { platform } from '../../platform'
@@ -89,7 +89,8 @@ function HumanDetail({
   onOpenGroupChat?: (group: ContactGroupChat) => void
 }) {
   const name = displayName(contact)
-  const hasFields = Boolean(contact.email || contact.bio)
+  const bio = hasProfile(contact) ? contact.bio : null
+  const hasFields = Boolean(contact.email || bio)
 
   return (
     <>
@@ -133,7 +134,7 @@ function HumanDetail({
           }
         />
         {hasFields && contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
-        {hasFields && contact.bio ? <FieldRow label={ct('profile.bio')} value={contact.bio} /> : null}
+        {hasFields && bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
       </FieldList>
 
       <CommonGroups
@@ -173,7 +174,9 @@ function AgentDetail({
   const [visibilitySaving, setVisibilitySaving] = useState(false)
   const { status, presence, opening, openRuntime: handleOpenRuntime } = useAgentDisplayStatus(contact.id)
   const { tone: statusTone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199
-  const desiredStatus = contact.desired_status === 'offline' ? 'offline' : 'online'
+  // Not read yet = null: what it would say is left out, and so are the two switches that write its opposite.
+  const profile = hasProfile(contact) ? contact : null
+  const desiredStatus = profile?.desired_status === 'offline' ? 'offline' : 'online'
   const isOwned = Boolean(user?.id && contact.owner_user_id === user.id)
   const sourceText = isOwned ? ct('profile.ownedSource') : contact.owner_user_id ? ct('profile.otherOwnerSource') : ct('common.unknown')
   const [desiredStatusSaving, setDesiredStatusSaving] = useState(false)
@@ -190,21 +193,21 @@ function AgentDetail({
     setShowShareModal(false)
   }, [allowsLiveActions])
   const togglePublic = async () => {
-    if (!isOwned || !allowsLiveActions || visibilitySaving) return
+    if (!profile || !isOwned || !allowsLiveActions || visibilitySaving) return
     setVisibilitySaving(true)
     try {
-      await onSetAgentPublic(contact.id, !contact.agent_public)
+      await onSetAgentPublic(contact.id, !profile.agent_public)
     } finally {
       setVisibilitySaving(false)
     }
   }
   const toggleDesiredStatus = async () => {
-    if (!isOwned || !allowsLiveActions || desiredStatusSaving) return
+    if (!profile || !isOwned || !allowsLiveActions || desiredStatusSaving) return
     setDesiredStatusSaving(true)
     setDesiredStatusFailed(false)
     try {
       const next = desiredStatus === 'offline' ? 'online' : 'offline'
-      await commitManualAgentDesiredStatus(contact, next, () => onSetAgentDesiredStatus(contact.id, next))
+      await commitManualAgentDesiredStatus(profile, next, () => onSetAgentDesiredStatus(contact.id, next))
     } catch (error) {
       rendererLogger('agents/pause').error({ error }, 'pause agent failed')
       setDesiredStatusFailed(true)
@@ -225,9 +228,9 @@ function AgentDetail({
             <Chip>{ct('common.agent')}</Chip>
             <AgentContactStatusChip agentId={contact.id} tone={statusTone} label={statusLabel} />
           </div>
-          {contact.bio ? (
+          {profile?.bio ? (
             <p className="!mt-2 max-w-[620px] text-sm text-[var(--muted-fg)]">
-              {contact.bio}
+              {profile.bio}
             </p>
           ) : null}
         </div>
@@ -264,15 +267,15 @@ function AgentDetail({
             onClick={() => setShowShareModal(true)}
           />
         ) : null}
-        {isOwned ? (
+        {isOwned && profile ? (
           <ActionButton
-            icon={contact.agent_public ? <EyeOff size={15} /> : <Eye size={15} />}
-            label={visibilitySaving ? ct('profile.saving') : contact.agent_public ? ct('profile.setPrivate') : ct('profile.setPublic')}
+            icon={profile.agent_public ? <EyeOff size={15} /> : <Eye size={15} />}
+            label={visibilitySaving ? ct('profile.saving') : profile.agent_public ? ct('profile.setPrivate') : ct('profile.setPublic')}
             disabled={visibilitySaving}
             onClick={togglePublic}
           />
         ) : null}
-        {isOwned ? (
+        {isOwned && profile ? (
           <ActionButton
             icon={<Power size={15} />}
             label={
@@ -309,18 +312,18 @@ function AgentDetail({
           }
         />
         {statusLabel ? <FieldRow label={ct('profile.currentStatus')} value={statusLabel} /> : null}
-        {allowsLiveActions ? <FieldRow label={ct('profile.desiredStatus')} value={desiredStatus === 'offline' ? ct('profile.manualOffline') : ct('profile.online')} /> : null}
+        {allowsLiveActions && profile ? <FieldRow label={ct('profile.desiredStatus')} value={desiredStatus === 'offline' ? ct('profile.manualOffline') : ct('profile.online')} /> : null}
         <FieldRow label={ct('profile.source')} value={sourceText} />
         <FieldRow label={ct('profile.createdAt')} value={formatDateTime(contact.created_at)} />
-        {allowsLiveActions ? (
+        {allowsLiveActions && profile ? (
           <FieldRow
             label={ct('profile.publicStatus')}
-            value={contact.agent_public ? ct('profile.publicValue') : ct('profile.privateValue')}
+            value={profile.agent_public ? ct('profile.publicValue') : ct('profile.privateValue')}
           />
         ) : null}
-        <FieldRow label={ct('profile.projectPath')} value={getAgentProjectPath(contact) ?? ct('profile.unconfigured')} />
+        {profile ? <FieldRow label={ct('profile.projectPath')} value={getAgentProjectPath(profile) ?? ct('profile.unconfigured')} /> : null}
         {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
-        {contact.bio ? <FieldRow label={ct('profile.bio')} value={contact.bio} /> : null}
+        {profile?.bio ? <FieldRow label={ct('profile.bio')} value={profile.bio} /> : null}
       </FieldList>
       <CommonGroups
         contactId={contact.id}

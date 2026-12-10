@@ -131,7 +131,7 @@ describe('forward helpers', () => {
     expect(found.moreTopics).toBeUndefined()
   })
   it('offers friends and own agents with no conversation listed; not someone else\'s agent, a removed one, or oneself', () => {
-    const contact = (patch: Partial<ContactUser>): ContactUser => ({ id: 'x', display_name: 'X', avatar: null, bio: null, type: 'human', ...patch })
+    const contact = (patch: Partial<ContactUser>): ContactUser => ({ id: 'x', display_name: 'X', avatar: null, type: 'human', ...patch })
     const contacts = [
       contact({ id: 'me', display_name: 'Me' }),
       contact({ id: 'talked', display_name: 'Talked' }),
@@ -204,7 +204,7 @@ describe('ForwardMessageDialog: whom, then the send', () => {
 
   it('offers a friend with no conversation under 联系人; sending reaches the private chat it opens, and unticks the friend', async () => {
     const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void) => { sent('dm-u9') })
-    await open({ onForward, contacts: [{ id: 'u9', display_name: 'Nine', avatar: null, bio: null, type: 'human' }] })
+    await open({ onForward, contacts: [{ id: 'u9', display_name: 'Nine', avatar: null, type: 'human' }] })
     expect($('[data-pick-section="people"]')!.textContent).toContain('联系人')
     await click($('[data-pick-row="person:u9"]'))
     expect(sentTo()).toEqual(['person:u9'])

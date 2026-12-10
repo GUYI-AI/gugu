@@ -1,11 +1,11 @@
 // 通讯录「群聊」那一格的读法:从会话投影派生(纯函数,零 IO)。
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 import type { Identity } from '../displayIdentity'
 
 // @@@1752 — display_name 排序改客户端后必须全端确定：localeCompare 依赖运行时 ICU/系统语言
 // （Electron/web/Capacitor 可各不同）→ 用码点比较（与 DB collation 不逐字相同，但单一确定）。
-function compareByDisplayName(a: ContactUser, b: ContactUser): number {
+function compareByDisplayName(a: Identity, b: Identity): number {
   const an = a.display_name ?? ''
   const bn = b.display_name ?? ''
   return an < bn ? -1 : an > bn ? 1 : 0
@@ -40,7 +40,7 @@ export function sharedGroupAgentsOf(
   rosterIds: Readonly<Record<string, readonly string[]>>,
   identitiesById: Readonly<Record<string, Identity>>,
   userId: string | null,
-): ContactUser[] {
+): Identity[] {
   if (!userId) return []
   const ids = new Set(groups.flatMap((group) => rosterIds[group.id] ?? []))
   return [...ids]

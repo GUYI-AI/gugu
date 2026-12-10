@@ -69,12 +69,12 @@ export function machineListMissing(hosts: Iterable<Pick<RemoteHostState, 'synced
 }
 
 /** 会话目录里一条有咕咕身份的会话 → 名册(session_peers)那一行(RemoteHostsStore.directoryPeers)。 */
-export function directoryPeerOf(session: SessionpageSessionSummary, id: string, identity: Identity, profile?: Profile) {
+export function directoryPeerOf(session: SessionpageSessionSummary, id: string, identity: Identity, profile: Profile) {
   return {
     sessionId: session.conversationId,
     title: session.title,
     identity: { users: { id, display_name: identity.display_name, gugu_number: identity.gugu_number,
-      ...(profile?.session_archived_at != null ? { session_archived_at: profile.session_archived_at } : {}) } },
+      ...(profile.session_archived_at != null ? { session_archived_at: profile.session_archived_at } : {}) } },
     engine: engineOf(session.harness),
     last_active_at: session.lastInteractedAt,
   };

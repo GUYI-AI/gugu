@@ -509,7 +509,6 @@ function useShellContactChatHandlers({
       display_name: target.displayName,
       avatar: target.avatar,
       email: target.email,
-      bio: target.bio,
       type: target.type,
       alias: contact?.alias ?? null,
     }, undefined, undefined, true)

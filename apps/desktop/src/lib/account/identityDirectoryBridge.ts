@@ -5,7 +5,7 @@
 // ❌ 另建缓存、❌ 经主进程转一份拷贝。形制同 selfIdentityBridge(window 全局 + getSnapshot / subscribe)。
 //
 // - getSnapshot():聊天页订阅到的那一份 identitiesById 本身(引用,不拷贝);没登录 / 本地库还没打开 = null。
-// - ensure(ids):缓存里没有的 id 交回 IM repository 按需补取(ensureIdentities),结果照常经 putIdentities
+// - ensure(ids):缓存里没有身份或没有资料的 id 交回 IM repository 按需补取(ensureIdentities),结果照常经 putIdentities
 //   写入、经订阅送达;会话页自己不查库。
 //
 // 桥只由咕咕壳的 bundle 装(chatMessageWindowPublication.ts 在模块加载时装上,store/chat.tsx 静态引入它),会话页 bundle 只读:两个 bundle 各有一份本模块,

@@ -4,7 +4,7 @@
 // not fresh are read, 200 to a request.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { createReactHarness, typeInto } from '../../../support/testHarness'
+import { contact, createReactHarness, typeInto } from '../../../support/testHarness'
 
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase', async (original) => ({
@@ -31,8 +31,8 @@ vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async (origi
 const { MemberPicker } = await import('@/components/member-picker/MemberPicker')
 const { setPresenceBusContext, subscribeAgentPresence, AGENT_PRESENCE_EVENT_WINDOW_MS } = await import('@/lib/agentPresenceStore')
 
-const agents = Array.from({ length: 300 }, (_, index): ContactUser => ({
-  id: `agent-${String(index).padStart(3, '0')}`, display_name: `Helper ${index}`, avatar: null, bio: null, type: 'agent', owner_user_id: 'me',
+const agents = Array.from({ length: 300 }, (_, index) => contact({
+  id: `agent-${String(index).padStart(3, '0')}`, display_name: `Helper ${index}`, type: 'agent', owner_user_id: 'me',
 }))
 // The one agent that runs Codex is the last: never drawn before the search.
 const engineOf = (id: string) => (id === 'agent-299' ? 'codex' : 'claude-code')

@@ -58,6 +58,7 @@ import { chatService } from '../../lib/chat'
 import { groupAgentDisplayStatus } from '../../lib/groupAgentStatus'
 import type { Identity } from '../../lib/displayIdentity'
 import { useAgentDisplayStatuses } from '../../hooks/useAgentDisplayStatus'
+import { useReadShownProfiles } from '../../hooks/useReadShownProfiles'
 import { useAgentEngineTypes, useAgentModelNames } from '../../hooks/useAgentModelName'
 import { useShownAgentStatus } from './useAgentsOnCloudComputer'
 import { useAuth } from '../../store/auth'
@@ -237,6 +238,9 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
 
   const agents = useMemo<GroupAgentItem[]>(() => snapshot?.agents ?? [], [snapshot])
   const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents])
+  // Where somebody else's agent lives is in its profile: read as the panel opens (@@@profile-read-on-show).
+  const othersAgents = useMemo(() => agentIds.filter((id) => identities[id] && identities[id].owner_user_id !== user?.id), [agentIds, identities, user?.id])
+  useReadShownProfiles(othersAgents, 'member-panel')
   const agentStatuses = useAgentDisplayStatuses(agentIds)
   const agentModels = useAgentModelNames(agentIds)
   const agentEngines = useAgentEngineTypes(agentIds)

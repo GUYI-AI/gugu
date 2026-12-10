@@ -1,4 +1,4 @@
-import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 
 export type AgentRequestState = 'available' | 'requesting' | 'requested' | 'joined'
 
@@ -24,5 +24,5 @@ export function requestStateForAgent({
   if (commonGroup) return 'joined'
   if (requestingAgentId === agent.id) return 'requesting'
   if (sentRequestIds.has(agent.id)) return 'requested'
-  return agent.agent_public ? 'available' : null
+  return hasProfile(agent) && agent.agent_public ? 'available' : null
 }
