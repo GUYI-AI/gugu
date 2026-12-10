@@ -73,7 +73,7 @@ export function ChatBottomDock({ reserve, inFlow, above, running = false, childr
   return (
     <>
       {reserve && !inFlow && <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)] shrink-0" />}
-      <div ref={ref} data-chat-bottom-dock="" data-running-status={running || undefined} className={`${composerSlotClass} ${inFlow ? 'relative! shrink-0' : 'absolute!'}${mobile ? ' gg-phone-chat-dock' : ''}`}>
+      <div ref={ref} data-chat-bottom-dock="" data-phone-composer-flow={inFlow || undefined} data-running-status={running || undefined} className={`${composerSlotClass} ${inFlow ? 'relative! shrink-0' : 'absolute!'}${mobile ? ' gg-phone-chat-dock' : ''}`}>
         <div className={`${composerSlotInnerClass} pb-0! pointer-events-none!`}>{above}</div>
         <div className={composerSlotInnerClass}>{children}</div>
       </div>

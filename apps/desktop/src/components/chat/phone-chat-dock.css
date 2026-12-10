@@ -10,6 +10,10 @@
 .gg-phone-chat-dock[data-running-status] [data-phone-composer-controls]:not([data-editing]) { padding-top: 0; }
 .gg-phone-chat-dock .rtb-more { display: inline-flex; align-items: center; }
 
+/* The open picker contains the bottom safe area itself. Do not leave either wrapper gap outside it. */
+[data-chat-bottom-dock][data-phone-composer-flow] { --phone-composer-bottom-pad: 0px; }
+[data-chat-bottom-dock][data-phone-composer-flow] > :last-child { padding-bottom: 0; }
+
 /* An open picker already takes layout space beside the transcript; do not reserve its height a second time. */
 [data-phone-picker-open] [data-chat-dock-padding] { height: 0; }
 /* Sticky transcript chrome avoids only a dock that overlaps the scroll viewport. */

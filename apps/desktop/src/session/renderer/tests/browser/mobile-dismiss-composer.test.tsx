@@ -291,15 +291,48 @@ it.each(['attachments', 'expressions'] as const)('dismisses %s with Escape throu
   expect(document.activeElement?.matches('[contenteditable]')).toBe(false)
 })
 
+function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement) {
+  const viewport = root.getBoundingClientRect(), bounds = panel.getBoundingClientRect()
+  expect.soft(viewport.width).toBe(390)
+  expect.soft(bounds.left).toBeCloseTo(viewport.left, 2)
+  expect.soft(bounds.right).toBeCloseTo(viewport.right, 2)
+  expect.soft(bounds.bottom).toBeCloseTo(viewport.bottom, 2)
+  // The existing 44dvh slot is about 292px in the 390 × 665 review viewport.
+  expect.soft(bounds.height).toBeCloseTo(viewport.height * 0.44, 1)
+  expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(366)
+}
+
+it.each(['light', 'dark'] as const)('fits both %s pickers to the screen and leaves the keyboard controls unfilled', async theme => {
+  const { root } = await renderGroup({ theme })
+  for (const kind of ['attachments', 'expressions'] as const) {
+    const attachment = kind === 'attachments'
+    const trigger = attachment ? attachmentButton(root) : directExpressions(root)
+    await tapCenter(trigger)
+    await expect.element(attachment ? attachments() : expressions()).toBeVisible()
+    expectEdgeToEdgePanel(root, sharedPanel(root)!)
+    expect(trigger.hasAttribute('data-phone-keyboard')).toBe(true)
+    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual([attachment ? 44 : 40, 44])
+    await page.elementLocator(trigger).hover()
+    await until('the toolbar hover transition is settled', () => trigger.getAnimations().every(animation => animation.playState !== 'running'))
+    expect.soft(getComputedStyle(trigger).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+    expect.soft(getComputedStyle(trigger).backgroundImage).toBe('none')
+  }
+})
+
 it.runIf(panelEvidence).each(['light', 'dark'] as const)('captures real %s phone composer layouts', async theme => {
   const { root } = await renderGroup({ theme })
-  const snap = (state: string) => page.screenshot({ element: root, path: `__screenshots__/mobile-composer-panel/${theme}-${state}.png` })
+  const snap = async (state: string, keyboard?: HTMLElement) => {
+    await commands.parkPointer()
+    await page.screenshot({ element: root, path: `__screenshots__/mobile-composer-panel/${theme}-${state}.png` })
+    if (keyboard) await page.screenshot({ element: keyboard, path: `__screenshots__/mobile-composer-panel/${theme}-keyboard-${state}.png` })
+  }
   await snap('closed')
-  await openAttachments(root)
-  await snap('attachments')
-  await tapCenter(directExpressions(root))
+  const attachment = await openAttachments(root)
+  await snap('attachments', attachment)
+  const emoji = directExpressions(root)
+  await tapCenter(emoji)
   await expect.element(expressions()).toBeVisible()
-  await snap('expressions')
+  await snap('expressions', emoji)
 })
 
 it.runIf(!!capture)('does not dismiss during a real Android scroll or long press', async () => {
