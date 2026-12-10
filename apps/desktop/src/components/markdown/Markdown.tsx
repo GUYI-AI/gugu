@@ -19,6 +19,7 @@ import { filePictureKey, pictureBox, webPictureKey } from './pictureBox'
 import { displayAgentReferences, isMentionMarkerUrl } from '../../lib/mentionMdast'
 import { FILE_PILL_CLASS, hookFilePillCopy, rehypeGroupFilePills } from './filePills'
 import { LINK_PILL_CLASS, linkPillTarget, rehypeLinkPills } from './linkPills'
+import { rehypeWholeNames } from './wholeNames'
 import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
 import { MentionPill } from './MentionPill'
@@ -58,6 +59,8 @@ interface MarkdownProps {
   sourceLines?: boolean
   /** A chat message: its `msg:` / `session:` ids are pills, messages resolved in this chat (the dialect's messageChat). */
   messageChat?: string
+  /** A phone bubble: file names and paths wrap whole. */
+  wholeNames?: boolean
 }
 
 const EXTERNAL_LINK = /^(https?:|mailto:|tel:)/i
@@ -184,6 +187,7 @@ export const Markdown = memo(function Markdown({
   className,
   sourceLines = false,
   messageChat,
+  wholeNames = false,
 }: MarkdownProps) {
   const { t } = useTranslation(['common', 'messaging'])
   const openWebLink = useOpenWebLink()
@@ -196,8 +200,8 @@ export const Markdown = memo(function Markdown({
   // One object per HTML: React puts `__html` in the page again whenever the object is another one, which would drop the hosts.
   const html = useMemo(
     () => ({ __html: documentToHtml(displayAgentReferences(content), { trust, hardBreaks, frontmatter, messageChat, sourceLines },
-      [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS)]) }),
-    [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker])
+      [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS), ...(wholeNames ? [rehypeWholeNames] : [])]) }),
+    [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, wholeNames])
   const pictures = !!renderImage
   // Before the first paint: the hosts are in place and their components drawn in the same frame as the words.
   useLayoutEffect(() => {

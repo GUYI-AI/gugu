@@ -43,6 +43,10 @@
   --md-cell-pad: 0.3em 0.75em 0.3em 0;
   line-height: 1.5;
 }
+[data-phone-shell] [data-message-bubble] .gg-md--compact { line-height: var(--lh-prose-phone); }
+
+/* A file name or path in a phone bubble: it moves to the next line whole, and breaks inside only when longer than a line. */
+.gg-md-nb { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 
 .gg-md--comfortable {
   --md-gap: 0.9em;
