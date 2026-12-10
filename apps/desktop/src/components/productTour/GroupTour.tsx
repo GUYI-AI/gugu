@@ -20,7 +20,7 @@ export function GroupTour({ userId, request }: { userId: string; request: GroupT
     if (request && request !== finished && chatId && view.focusedChatId !== chatId) followLink(conversationLink(chatId))
   }, [request, finished, chatId, view.focusedChatId])
   if (!request || request === finished || (chatId && view.focusedChatId !== chatId)) return null
-  return <ProductTour key={request.at} userId={userId} chatId={chatId} replay
+  return <ProductTour key={request.at} userId={userId} chatId={chatId} replay standalone
     steps={[...GROUP_BUILD_STEPS, ...GROUP_INSIDE_STEPS]} start={chatId ? 'agent' : 'menu'}
     onDone={(status) => {
       setFinished(request)

@@ -32,6 +32,7 @@ import { readStoredThemePackSlots } from '@renderer/lib/theme/theme-pack-store'
 import { writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { FirstRunInstallProvider } from './FirstRunInstallProvider'
 import { UI_EVENTS } from '../../lib/uiEvents'
+import { readSidebarChatSignals, subscribeSidebarChatSignals } from '@/lib/sidebarChatsBridge'
 
 import { ReferralCodePreview } from '../referralPreview/ReferralPreview'
 import { HelpImproveCheck } from '../HelpImprove'
@@ -45,7 +46,7 @@ type GateState =
   | { kind: 'harness' }
   | { kind: 'terminal' }
   | { kind: 'tourChoice' }
-  | { kind: 'tour'; steps: readonly TourStepId[]; start: TourStepId; replay: boolean; chatId?: string }
+  | { kind: 'tour'; run: number; steps: readonly TourStepId[]; start: TourStepId; replay: boolean; chatId?: string }
   | { kind: 'films' }
   | { kind: 'done' }
 
@@ -69,6 +70,7 @@ export function FirstRunGate(props: { user: AuthUser; children: ReactNode }) {
 function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode }) {
   const { t } = useTranslation('main')
   const [state, setState] = useState<GateState>({ kind: 'loading' })
+  const tourRun = useRef(0)
   const [groupTourRequest, setGroupTourRequest] = useState<GroupTourRequest | null>(null)
   const done = useCallback(() => { rememberFirstRunDone(user.id); setState({ kind: 'done' }) }, [user.id])
   // 退回上一页时「已填的内容还在」(规范 7-2):选过的 Agent 记在这里,称呼和身份由 FirstRunProfile 从账号读回。
@@ -122,21 +124,36 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     const start = from && steps.includes(from) ? from
       : from === 'resizeSidebar' ? steps.find((step) => TOUR_STEPS.indexOf(step) > TOUR_STEPS.indexOf(from)) ?? 'menu'
       : 'menu'
-    setState({ kind: 'tour', steps, start, replay, ...(chatId ? { chatId } : {}) })
+    setState({ kind: 'tour', run: ++tourRun.current, steps, start, replay, ...(chatId ? { chatId } : {}) })
   }, [])
   // 「帮助与导览」(规范 4.3):从第 n 步继续、从头开始、看功能短片。老账号也只从这里看,❌ 自动重放。
   useEffect(() => {
     if (platform.kind !== 'electron') return
+    let stopWaiting: (() => void) | undefined
     const reopen = (event: Event) => {
+      stopWaiting?.()
       const detail = (event as CustomEvent<ProductTourRequest | undefined>).detail
       setGroupTourRequest(null)
       if (detail?.mode === 'films') setState({ kind: 'films' })
       else if (detail?.mode === 'group') { setState({ kind: 'done' }); setGroupTourRequest({ at: Date.now() }) }
-      else startTour(detail?.mode === 'resume' ? detail.step : null, true, detail?.mode === 'resume' ? detail.chatId : undefined)
+      else if (detail?.mode === 'resume' && detail.chatId) {
+        const { chatId, step } = detail
+        // A list not yet read (or a failed read) cannot tell us that the group is gone.
+        const resume = () => {
+          const groups = readSidebarChatSignals()?.listedGroups
+          if (!groups) return
+          stopWaiting?.()
+          if (groups.has(chatId)) startTour(step, true, chatId)
+          else startTour(null)
+        }
+        stopWaiting = subscribeSidebarChatSignals(resume)
+        resume()
+      }
+      else startTour(detail?.mode === 'resume' ? detail.step : null)
     }
     window.addEventListener(UI_EVENTS.reopenProductTour, reopen)
-    return () => window.removeEventListener(UI_EVENTS.reopenProductTour, reopen)
-  }, [startTour])
+    return () => { stopWaiting?.(); window.removeEventListener(UI_EVENTS.reopenProductTour, reopen) }
+  }, [startTour, user.id])
 
   // 新用户的明暗跟随系统(owner 11-26),不再问(owner、俊杰 12-05:选主题那一步去掉):走完引导时,这台电脑从没选过
   // 主题(连「咕咕默认」也没点过)就写一次「跟随系统」。出厂值仍是浅色(@@@1424);这台电脑上选过的 ❌ 被改。
@@ -177,7 +194,7 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
       {state.kind === 'tourChoice' && <div className="ta-first-run ta-first-run-overlay window-drag-region" data-ta-scope data-testid="first-run-tour-choice">
         <FirstRunTourChoice onBack={() => setState({ kind: 'terminal' })}
           onDone={(tour) => { rememberFirstRunDone(user.id); afterFirstRun(tour) }} /></div>}
-      {state.kind === 'tour' && <ProductTour key={user.id} userId={user.id} steps={state.steps} start={state.start} chatId={state.chatId} replay={state.replay} onDone={(status) => {
+      {state.kind === 'tour' && <ProductTour key={`${user.id}:${state.run}`} userId={user.id} steps={state.steps} start={state.start} chatId={state.chatId} replay={state.replay} onDone={(status) => {
         done()
         // 走完导览(❌ 跳过)才请用户去 GitHub 点 Star。
         if (status === 'done') void offerGithubStar(user.id).catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed'))

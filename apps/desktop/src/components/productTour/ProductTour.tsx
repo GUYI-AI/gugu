@@ -4,18 +4,22 @@ import './product-tour.css'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } from '@/lib/groupTour'
 import { followLink } from '@/lib/guguLinks'
+import { isImeComposing } from '@/lib/ime'
 import { setComposerVerb } from '@/lib/composerVerbBridge'
 import { conversationLink } from '@gugu/core/shared/ui/guguLink'
-import { prepareProductTourTask, TOUR_GROUP_CREATED, TOUR_TASK_CREATED } from '@/lib/productTourTask'
+import { prepareProductTourTask, TOUR_GROUP_CREATED, TOUR_TASK_CANCELLED, TOUR_TASK_CREATED } from '@/lib/productTourTask'
 import { findGroupBuildTarget, findGroupInsideTarget } from './groupTourTargets'
 import { useTranslation } from 'react-i18next'
 import { rememberProductTourState, saveProductTourState, type ProductTourState, type TourStepId } from '../../lib/productTour'
 import { rendererLogger } from '../../lib/log'
 import { setTourOnScreen } from '../../lib/sidebarChatsBridge'
+import { isSheetOpen } from '../ui/sheetStack'
 import { TourBubble } from './TourBubble'
 import { PAD, placed, useElementTarget, useTourTarget, type Target, type TourPlacement } from './tourTargets'
 
 const log = rendererLogger('product-tour')
+// The embedded composer uses another renderer bundle, so its menus may not share this module's back stack.
+const OPEN_SURFACE = ':is([role="menu"], [role="dialog"], [role="alertdialog"], [data-slot="combobox-content"])[data-open]:not(.product-tour-bubble, [hidden], [hidden] *, [inert] *)'
 
 /** 四块围住 `box`(外扩 PAD)的遮罩。 */
 function around(rect: DOMRect, pad = PAD) {
@@ -36,7 +40,13 @@ function around(rect: DOMRect, pad = PAD) {
  * `reach`:点击能落到的那一块比亮着的大(群引导在弹窗里那两步:亮的是群名框 / 底部按钮,整张弹窗照常能点),遮罩只画不拦,
  * 拦点击的是 `reach` 外面那一圈透明的。
  */
-export function Spotlight({ rect, reach, tight }: { rect: DOMRect; reach?: DOMRect; tight?: boolean }) {
+export function Spotlight({ anchor, rect, reach, tight }: { anchor: HTMLElement; rect: DOMRect; reach?: DOMRect; tight?: boolean }) {
+  // A menu or dialog being taught (the "+" menu or the group-name sheet) is not a layer above the guide.
+  useLayoutEffect(() => {
+    const surface = anchor.closest(OPEN_SURFACE)
+    surface?.setAttribute('data-product-tour-anchor-surface', '')
+    return () => surface?.removeAttribute('data-product-tour-anchor-surface')
+  }, [anchor])
   const lit = around(rect, tight ? 0 : PAD)
   const swallow = (event: React.SyntheticEvent) => { event.preventDefault(); event.stopPropagation() }
   const catcher = (style: React.CSSProperties, shade: boolean, key: number) => <div key={key} className={shade ? 'product-tour-shade' : 'product-tour-catcher'} style={style} onPointerDown={swallow} onClick={swallow} aria-hidden />
@@ -59,17 +69,22 @@ export function Spotlight({ rect, reach, tight }: { rect: DOMRect; reach?: DOMRe
  * 功能栏导览(规范 2、4.1 第 6 步):遮罩挖空目标 + 带箭头的卡片(TourBubble)+ 「n / N」+ 结束引导 / 上一步 / 下一步。
  * 走到哪一步、跳过还是走完都记在账号上;跳过以后不再自动弹出,只能从「帮助与导览」继续或重来(规范 4.3)。
  */
-export function ProductTour({ userId, steps, start, chatId: initialChatId, replay = false, onDone }: {
+export function ProductTour({ userId, steps, start, chatId: initialChatId, replay = false, standalone = false, onDone }: {
   userId: string
   steps: readonly TourStepId[]
   start: TourStepId
   chatId?: string
   replay?: boolean
+  /** The separate group guide must not update either copy of the full tour's progress. */
+  standalone?: boolean
   onDone: (status: 'skipped' | 'done') => void
 }) {
   const { t } = useTranslation('productTour')
   const [step, setStep] = useState(start)
   const [chatId, setChatId] = useState(initialChatId)
+  // A group made during this run cannot have a topic. Decide its route before the first count is drawn.
+  const [freshGroup] = useState(() => !initialChatId && GROUP_BUILD_STEPS.includes(start as never))
+  const [numberFromGroup] = useState(() => standalone && Boolean(initialChatId))
   const [error, setError] = useState<string | null>(null)
   const saveTail = useRef(Promise.resolve())
   const card = useRef<HTMLDivElement>(null)
@@ -94,6 +109,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, repla
   }, [taskPhase, chatId, taskCopy])
 
   const persist = (at: TourStepId, status: ProductTourState['status'], group = chatId) => {
+    if (standalone) return
     const state: ProductTourState = { step: at, status, ...(group ? { chatId: group } : {}) }
     rememberProductTourState(state)
     saveTail.current = saveTail.current.catch(() => undefined).then(() => saveProductTourState(userId, state)).catch((cause) => {
@@ -128,9 +144,18 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, repla
       cancelAnimationFrame(navigationFrame)
       navigationFrame = requestAnimationFrame(() => { if (!ended.current) { followLink(conversationLink(group)); setStep('mention') } })
     }
+    const cancelled = (event: Event) => {
+      if (step === 'task' && (event as CustomEvent<{ chatId: string }>).detail.chatId === chatId) setStep('agent')
+    }
     window.addEventListener(TOUR_GROUP_CREATED, created)
     window.addEventListener(TOUR_TASK_CREATED, sent)
-    return () => { cancelAnimationFrame(navigationFrame); window.removeEventListener(TOUR_GROUP_CREATED, created); window.removeEventListener(TOUR_TASK_CREATED, sent) }
+    window.addEventListener(TOUR_TASK_CANCELLED, cancelled)
+    return () => {
+      cancelAnimationFrame(navigationFrame)
+      window.removeEventListener(TOUR_GROUP_CREATED, created)
+      window.removeEventListener(TOUR_TASK_CREATED, sent)
+      window.removeEventListener(TOUR_TASK_CANCELLED, cancelled)
+    }
   }, [build, step, chatId])
 
   useEffect(() => {
@@ -157,14 +182,19 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, repla
   useEffect(() => {
     if (!creating) return
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); exit('skipped') }
+      // A candidate picker or an open menu/sheet owns this Escape, not the guide behind it.
+      if (event.key !== 'Escape' || isImeComposing(event) || isSheetOpen() || document.querySelector(OPEN_SURFACE)) return
+      event.preventDefault()
+      event.stopPropagation()
+      exit('skipped')
     }
     document.addEventListener('keydown', key, true)
     return () => document.removeEventListener('keydown', key, true)
   })
 
   if (closed) return null
-  const route = chatId && findGroupInsideTarget('mention', chatId) && !findGroupInsideTarget('topic', chatId) ? steps.filter((at) => at !== 'topic') : steps
+  const omitTopic = freshGroup || Boolean(chatId && findGroupInsideTarget('mention', chatId) && !findGroupInsideTarget('topic', chatId))
+  const route = steps.filter((at) => !(omitTopic && at === 'topic') && !(numberFromGroup && GROUP_BUILD_STEPS.includes(at as never)))
   if (!creating) {
     const rest = route.filter((at) => !GROUP_BUILD_STEPS.includes(at as never) && at !== 'agent' && at !== 'task')
     return <TourSteps steps={rest} start={step} useTarget={useRecognizeTarget} targetScope={chatId} testIdPrefix="product-tour"
@@ -176,7 +206,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, repla
   const reach = 'reach' in target ? target.reach as HTMLElement | null : undefined
   const copy = tourCopy(t, step)
   return <div key={step} className="contents">
-    <Spotlight rect={rect} reach={reach?.getBoundingClientRect()} />
+    <Spotlight anchor={target.element} rect={rect} reach={reach?.getBoundingClientRect()} />
     <TourBubble anchor={target.element} anchorRect={target.getRect ? rect : undefined} {...placed(tourPlacement(step))}
       collisionPadding={12} positionerClassName="product-tour-positioner" popupRef={card}
       initialFocus={false} finalFocus={false} testId={`product-tour-step-${step}`} buttonTestIdPrefix="product-tour"
@@ -304,7 +334,7 @@ export function TourSteps<S extends string>({ steps, start, useTarget, targetSco
   if (ended || !target || !rect) return null
   const { title, body } = copy(step)
   return <>
-    <Spotlight rect={rect} tight={tightSpotlight?.(step)} />
+    <Spotlight anchor={target.element} rect={rect} tight={tightSpotlight?.(step)} />
     <TourBubble
       anchor={target.element} {...placed(placement?.(step))} collisionPadding={12} positionerClassName="product-tour-positioner"
       popupRef={card} initialFocus={focusTarget}

@@ -3,9 +3,9 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clickElement, createNode, createReactHarness } from '../../../support/testHarness'
 
-const io = vi.hoisted(() => ({ save: vi.fn(async () => {}), notify: vi.fn(), dismiss: vi.fn(), follow: vi.fn() }))
+const io = vi.hoisted(() => ({ save: vi.fn(async () => {}), remember: vi.fn(), notify: vi.fn(), dismiss: vi.fn(), follow: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/productTour', async (original) => ({
-  ...await original<Record<string, unknown>>(), saveProductTourState: io.save,
+  ...await original<Record<string, unknown>>(), saveProductTourState: io.save, rememberProductTourState: io.remember,
 }))
 vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: io.notify, dismissNotice: io.dismiss }))
 vi.mock('../../../../apps/desktop/src/lib/guguLinks', () => ({ followLink: io.follow }))
@@ -106,7 +106,7 @@ describe('Tour V2: one real group and task, then recognition', () => {
     const h = await mount()
     try {
       expect(card()?.dataset.testid).toBe('product-tour-step-menu')
-      expect(card()?.textContent).toContain('1 / 14')
+      expect(card()?.textContent).toContain('1 / 13')
       expect([...card()!.querySelectorAll('button')].map(b => b.textContent)).toEqual(['结束引导'])
       const item = el('button', box(200, 90, 160, 32), { 'data-testid': 'sidebar-create-create-group' })
       await act(async () => { document.body.append(item) }); await frames()
@@ -128,21 +128,43 @@ describe('Tour V2: one real group and task, then recognition', () => {
     } finally { h.cleanup() }
   })
 
-  it('walks all fourteen steps with one count; waits for the first successful send and returns to the group', async () => {
-    const ui = groupUI()
+  it('leaves a composing Escape to the group-name input but still handles an ordinary Escape', async () => {
+    const h = await mount()
+    try {
+      await act(async () => openSheet('name')); await frames()
+      const input = document.querySelector('[data-testid="create-group-name"]')!
+      expect(card()?.dataset.testid).toBe('product-tour-step-name')
+      for (const options of [{ isComposing: true }, { keyCode: 229 }]) {
+        const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...options })
+        await act(async () => input.dispatchEvent(event))
+        expect(event.defaultPrevented).toBe(false)
+        expect(card()?.dataset.testid).toBe('product-tour-step-name')
+        expect(h.done).not.toHaveBeenCalled()
+      }
+      await act(async () => { document.querySelector('[data-testid="create-group-modal"]')!.remove() }); await frames()
+      await act(async () => plus.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+      expect(h.done).toHaveBeenCalledExactlyOnceWith('skipped')
+    } finally { h.cleanup() }
+  })
+
+  it('keeps one 13-step count for the new group, waits for the first successful send, and returns to that group', async () => {
+    const ui = groupUI(false)
+    const freshRoute = TOUR_STEPS.filter(step => step !== 'topic')
     const shell = el('div', box(0, 0, 1100, 800), { 'data-workspace-shell': '' })
     shell.append(sidebar, el('div', box(316, 0, 8, 700), { 'data-sidebar-resize-handle': '' }))
     sidebar.append(el('div', box(60, 100, 260, 500), { 'data-region': 'sidebar-scroll' }), el('button', box(60, 650, 200, 32), { 'data-testid': 'me-menu-trigger' }))
     document.body.append(shell)
     const h = await mount()
     try {
+      expect(card()?.textContent).toContain('1 / 13')
       await announce(TOUR_GROUP_CREATED); await frames()
       expect(card()?.dataset.testid).toBe('product-tour-step-agent')
+      expect(card()?.textContent).toContain('4 / 13')
       expect(button('next')).toBeNull()
       expect(readProductTourTask('another-group')).toBeUndefined()
       await clickElement(ui.agent); await frames()
       expect(card()?.dataset.testid).toBe('product-tour-step-task')
-      expect(card()?.textContent).toContain('5 / 14')
+      expect(card()?.textContent).toContain('5 / 13')
       expect(button('next')).toBeNull()
       // A failed send or success in another group cannot complete the guided task.
       await announce(TOUR_TASK_CREATED, 'another-group'); await frames()
@@ -151,10 +173,10 @@ describe('Tour V2: one real group and task, then recognition', () => {
       expect(io.follow.mock.calls.at(-1)?.[0]).toContain(GROUP)
       expect(card()?.dataset.testid).toBe('product-tour-step-mention')
       expect(button('previous')).toBeNull()
-      for (let index = 6; index < TOUR_STEPS.length; index++) {
+      for (let index = 6; index < freshRoute.length; index++) {
         await clickElement(button('next')!); await frames()
-        expect(card()?.dataset.testid).toBe(`product-tour-step-${TOUR_STEPS[index]}`)
-        expect(card()?.textContent).toContain(`${index + 1} / 14`)
+        expect(card()?.dataset.testid).toBe(`product-tour-step-${freshRoute[index]}`)
+        expect(card()?.textContent).toContain(`${index + 1} / 13`)
       }
       expect(h.done).not.toHaveBeenCalled()
       await clickElement(button('next')!)
@@ -202,14 +224,18 @@ describe('Tour V2: one real group and task, then recognition', () => {
     } finally { h.cleanup() }
   })
 
-  it('only the standalone group replay shows the group completion notice', async () => {
+  it('a standalone group replay with a topic starts from 1 / 5 and finishes without overwriting full progress', async () => {
     groupUI()
     publishSidebarChatSignals({ listedGroups: new Set([GROUP]), latestGroup: GROUP })
     publishSidebarChatView({ focusedChatId: GROUP, groups: [] })
     const h = createReactHarness()
     try {
       await h.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 1 } })); await frames()
+      const firstCount = card()?.textContent
       for (let at = 0; at < 5; at++) { await clickElement(button('next')!); await frames() }
+      expect(io.save).not.toHaveBeenCalled()
+      expect(io.remember).not.toHaveBeenCalled()
+      expect(firstCount).toContain('1 / 5')
       expect(io.notify).toHaveBeenCalledOnce()
       expect(io.notify.mock.calls[0][0].key).toBe('group-tour-done')
       expect(card()).toBeNull()
@@ -255,8 +281,8 @@ describe('Tour V2: one real group and task, then recognition', () => {
     } finally { h.cleanup() }
   })
 
-  it('Help outside a group opens the latest real group; with no group it starts at the real +', async () => {
-    groupUI()
+  it('Help outside a group opens the latest real group at 1 / 4 without a topic; with no group it starts at the real +', async () => {
+    groupUI(false)
     publishSidebarChatSignals({ listedGroups: new Set([GROUP]), latestGroup: GROUP })
     const h = createReactHarness()
     try {
@@ -265,6 +291,7 @@ describe('Tour V2: one real group and task, then recognition', () => {
       expect(card()).toBeNull()
       await act(async () => publishSidebarChatView({ focusedChatId: GROUP, groups: [] })); await frames()
       expect(card()?.dataset.testid).toBe('product-tour-step-agent')
+      expect(card()?.textContent).toContain('1 / 4')
     } finally { h.cleanup() }
     publishSidebarChatView({ focusedChatId: null, groups: [] })
     publishSidebarChatSignals({ listedGroups: new Set(), latestGroup: null })

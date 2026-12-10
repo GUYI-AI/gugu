@@ -1,4 +1,4 @@
-import { productTourTaskCreated, useProductTourTask } from '@/lib/productTourTask';
+import { productTourTaskCancelled, productTourTaskCreated, useProductTourTask } from '@/lib/productTourTask';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVerb, useComposerVerbRequest } from '@/lib/composerVerbBridge';
@@ -74,7 +74,10 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
       lastUsedLabel={translate('groupAgent.lastUsed')}
       composer={{
         placeholder: translate('groupAgent.placeholder'),
-        verb: composerVerbLook('task', { label: translate('sessionDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' }),
+        verb: composerVerbLook('task', {
+          label: translate('sessionDispatch.agent'), testId: 'task-dispatch',
+          onCancel: () => { cancelComposerVerb(chatId, draftKey); if (tourTask) productTourTaskCancelled(chatId); },
+        }),
         agentCardChatId: chatId,
         birthChatId: chatId,
         tourTask,

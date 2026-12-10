@@ -2,6 +2,7 @@ import { useRef, useSyncExternalStore } from 'react'
 /** The shell and session page share this one-shot handoff through their existing window. */
 export const TOUR_GROUP_CREATED = 'gugu:tour-group-created'
 export const TOUR_TASK_CREATED = 'gugu:tour-task-created'
+export const TOUR_TASK_CANCELLED = 'gugu:tour-task-cancelled'
 const KEY = '__GUGU_PRODUCT_TOUR_TASK__'
 const CHANGED = 'gugu:tour-task-changed'
 export type ProductTourTask = { chatId: string; prompt: string }
@@ -23,6 +24,10 @@ export function readProductTourTask(chatId: string): ProductTourTask | undefined
 
 export function productTourTaskCreated(chatId: string): void {
   window.dispatchEvent(new CustomEvent(TOUR_TASK_CREATED, { detail: { chatId } }))
+}
+
+export function productTourTaskCancelled(chatId: string): void {
+  window.dispatchEvent(new CustomEvent(TOUR_TASK_CANCELLED, { detail: { chatId } }))
 }
 
 function subscribe(listener: () => void) {
