@@ -6,6 +6,7 @@
 // 父提交上没有文件夹:这里每一格都红。
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { destroyCodeMirror } from '../../../support/destroyCodeMirror'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { EditorView } from '@codemirror/view'
 import { undo } from '@codemirror/commands'
@@ -154,7 +155,10 @@ const goTop = () => {
 
 const noticeResized: Array<() => void> = []
 let leavePage = () => {}
-afterAll(() => leavePage())
+afterAll(() => {
+  leavePage()
+  destroyCodeMirror(document)
+})
 beforeAll(async () => {
   reset()
   const html = readFileSync(resolve(process.cwd(), 'apps/desktop/preinstalled-apps/workspace/index.html'), 'utf8')

@@ -19,6 +19,7 @@ import { bestKeywordMatches } from '../../src/session/shared/extensions/query-sc
 import { firstSentence } from './first-sentence'
 import { listWindowShape, windowList } from './list-window.mjs'
 import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-budget.mjs'
+import { toolFamilyWords } from './register-gugu-tool.mjs'
 
 /**
  * 原生列出的工具。投递信封、平台提示词、会话自述块、身份块里点名的必须在这里;其余按真实用量挑
@@ -166,12 +167,13 @@ const toolArgsSchema = z.preprocess(
  * off the server, never written by hand: a hand-written list missed experts when they were added (gugu-dev#2265).
  */
 const catalogListDescription = (families: readonly string[]) =>
-  `Tools not in your tool list — installed Apps' and {${families.join(',')}}_* — each row: signature (? = optional) and what it does; an exact tool name as name gives its full definition. A skill line names a SKILL.md to read when your task matches.`
+  `Tools not in your tool list — installed Apps' and {${families.join(',')}}_* — each row: signature (? = optional) and what it does. A family row stands for several tools: give it as name (group_) for their rows; an exact tool name as name gives its full definition. A skill line names a SKILL.md to read when your task matches.`
 const CATALOG_CALL_DESCRIPTION = 'Run a catalog_list tool by name, with the same checks and results as a listed one; wrong arguments come back with its definition.'
 
+const familyOf = (name: string) => name.split('_')[0]!
 /** The families (`expert` of `expert_list`) of this server's tools that only the catalog holds, in name order. */
 function catalogFamilies(server: McpServer, listedTools: ReadonlySet<string>): string[] {
-  return [...new Set(unlistedTools(server, listedTools).map((tool) => tool.name.split('_')[0]))].sort()
+  return [...new Set(unlistedTools(server, listedTools).map((tool) => familyOf(tool.name)))].sort()
 }
 
 const text = (value: unknown): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] })
@@ -245,6 +247,12 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
         const retired = retiredToolRefusal(wanted)
         if (retired) throw new Error(retired)
       }
+      const ownTools = unlistedTools(server, listedTools)
+      const toolRow = (tool: Pick<CatalogTool, 'name' | 'description' | 'inputSchema' | 'listed'>) =>
+        ({ call: callOf(tool.name, tool.inputSchema), about: firstSentence(tool.description), ...(tool.listed === false ? { native: true } : {}) })
+      // A family as its row writes it (`group_`) is an address, as a whole tool name is: exactly its tools, the number the row says.
+      const family = ownTools.filter((tool) => `${familyOf(tool.name)}_` === wanted)
+      if (family.length > 0) return text(windowList(family.map(toolRow), { ...args, name: undefined }, { namesOf: () => [], catalog: true }))
       // A row is `{ call, about }`: `call` already starts with the name (上下文工程第一批 P6 dropped the `name` copy, −11% per listing).
       // A name search also finds the tools already in the session's own list: an agent that looked an App up by name, got nothing and hand-wrote its files (小修汇总 3).
       const searched = Boolean(wanted)
@@ -253,14 +261,22 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
         row: { skill: skill.name, app: skill.extensionId, about: firstSentence(skill.description), read: join(skill.dir, 'SKILL.md') },
         text: `${skill.name} ${skill.extensionId} ${skill.description}`,
       }))
-      const visible = [...unlistedTools(server, listedTools), ...await source()]
-        .filter(tool => searched || tool.listed !== false)
+      const appTools = await source()
+      if (!searched) {
+        // Without a name: what the installed Apps bring, whole and first (5 of 65 rows, at both ends, before), then 咕咕's own,
+        // a row a family. A family of one is that tool's row.
+        const words = toolFamilyWords(server)
+        const families = Map.groupBy(ownTools, (tool) => familyOf(tool.name))
+        const rows = [
+          ...skillEntries.map(({ row }) => row),
+          ...appTools.filter((tool) => tool.listed !== false).map(toolRow),
+          ...[...families].map(([name, tools]) => tools.length === 1 ? toolRow(tools[0]!) : { family: `${name}_`, tools: tools.length, about: words[name] }),
+        ]
+        return text(windowList(rows, args, { namesOf: () => [], catalog: true }))
+      }
       // …and so do 咕咕's own listed tools (#7317).
-      const own = searched ? ownListedTools(server, lists).map(tool => ({ ...tool, listed: false })) : []
-      const toolEntries = [...visible, ...own].map((tool) => ({
-        row: { call: callOf(tool.name, tool.inputSchema), about: firstSentence(tool.description), ...(tool.listed === false ? { native: true } : {}) },
-        text: `${tool.name} ${tool.description}`,
-      }))
+      const own = ownListedTools(server, lists).map(tool => ({ ...tool, listed: false as const }))
+      const toolEntries = [...ownTools, ...appTools, ...own].map((tool) => ({ row: toolRow(tool), text: `${tool.name} ${tool.description}` }))
       type Row = (typeof skillEntries)[number]['row'] | (typeof toolEntries)[number]['row']
       const rows = bestKeywordMatches<Row>([...skillEntries, ...toolEntries], args.name)
       return text(windowList(rows, { ...args, name: undefined }, { namesOf: () => [], catalog: true }))

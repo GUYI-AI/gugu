@@ -249,7 +249,9 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
     if (items.length === 0 && !emptyLabel) return null;
 
     // Position above or below the caret depending on available space.
-    const spaceBelow = window.innerHeight - anchorRect.bottom;
+    // The caret and its popup share a document; a detached chat portal has its own viewport.
+    const viewportHeight = portalContainer.ownerDocument.defaultView?.innerHeight ?? 0;
+    const spaceBelow = viewportHeight - anchorRect.bottom;
     const spaceAbove = anchorRect.top;
     const openAbove = spaceBelow < 200 && spaceAbove > spaceBelow;
 
@@ -257,7 +259,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
       ? {
           position: 'fixed',
           left: anchorRect.left,
-          bottom: window.innerHeight - anchorRect.top + 4,
+          bottom: viewportHeight - anchorRect.top + 4,
         }
       : {
           position: 'fixed',

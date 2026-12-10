@@ -45,8 +45,11 @@ function responseText(value: unknown): string {
 /** 模型拿得到的全部工具:tools/list 列出的,加上 catalog_list 里的(各自经 catalog_list 按精确名字给的完整定义)。 */
 async function reachableTools(client: Client): Promise<Array<{ name: string; inputSchema: unknown }>> {
   const listed = (await client.listTools()).tools
-  const catalog = JSON.parse(responseText(await client.callTool({ name: 'catalog_list', arguments: {} }))) as { items: Array<{ call: string }> }
-  const described = await Promise.all(catalog.items.map(async ({ call }) =>
+  const rowsOf = async (name?: string): Promise<Array<{ call: string }>> => {
+    const { items } = JSON.parse(responseText(await client.callTool({ name: 'catalog_list', arguments: { name } }))) as { items: Array<{ call: string; family?: string }> }
+    return (await Promise.all(items.map((row) => row.family ? rowsOf(row.family) : [row]))).flat()
+  }
+  const described = await Promise.all((await rowsOf()).map(async ({ call }) =>
     JSON.parse(responseText(await client.callTool({ name: 'catalog_list', arguments: { name: call.slice(0, call.indexOf('(')) } }))) as { name: string; inputSchema: unknown }))
   return [...listed, ...described]
 }

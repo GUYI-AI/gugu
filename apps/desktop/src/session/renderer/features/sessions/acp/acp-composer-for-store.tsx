@@ -111,7 +111,7 @@ import {
   type McpSessionPanelAdapterServer,
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
-import { GUGU_CLIENT_COMMAND_MCP, isGuguClientCommand } from '@gugu/session-core/acp/commands';
+import { CONTEXT_COMMAND, GUGU_CLIENT_COMMAND_MCP, isGuguClientCommand } from '@gugu/session-core/acp/commands';
 import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
@@ -241,7 +241,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   const handleSubmit = useCallback(
     // The draft and quote stay in the composer until the outbox accepts the send.
     (value: string, insert = false) => {
-      const id = store.draftSubmissionId, quote = getSessionQuote(store);
+      // A quote ahead of `/compact` or `/clear` would make it an ordinary message: it stays in the composer.
+      const id = store.draftSubmissionId, quote = CONTEXT_COMMAND.test(value) ? null : getSessionQuote(store);
       return sendWhenReady(value, (text, annotations, onAccepted) =>
         store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations, insert, () => {
           onAccepted();

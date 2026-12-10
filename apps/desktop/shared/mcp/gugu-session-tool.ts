@@ -29,6 +29,7 @@ import {
   matchesAgentStatus,
   pinnedFilterSchema,
 } from '@gugu/core/shared/listWindow.mjs'
+import { describeToolFamilies } from './register-gugu-tool.mjs'
 
 export type { SessionDispatcher } from './sessionpage-tool-registrar'
 
@@ -377,5 +378,6 @@ export function registerGuguSessionTools(
   runAction: SessionDispatcher | undefined,
   track: GuguMcpRequestTracker,
 ): void {
+  describeToolFamilies(server, { session: 'Sessions: search what was said, stop, archive, move; ask your owner with a card; devices, harnesses, models to start one on; your task\'s tabs.' })
   registerSessionpageTools(server, SESSION_TOOL_DEFS, runAction, (tool) => `${tool} is unavailable for this grant`, track)
 }
