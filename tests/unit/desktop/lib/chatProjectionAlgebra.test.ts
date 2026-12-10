@@ -75,7 +75,7 @@ it('reads a conversation, my seat and its aliases as the lines they belong to, e
     entityKey('identity', 'peer'),
   ].map(key => [key, '1'] as const))
   const planned = planWave({ dirty, inflight: new Map() }, '1', userId => userId === 'peer' ? ['d-1'] : [])
-  expect(Object.fromEntries(planned.groups)).toEqual({ line: [['d-1', 'g-1']], identity: [['peer']] })
+  expect(Object.fromEntries(planned.groups)).toEqual({ line: [['d-1', 'g-1']], profile: [['peer']] })
   // Every key named is in flight as named; my alias for someone I have no conversation with reads nothing here.
   expect([...planned.claimed].sort()).toEqual([...dirty.keys()].sort())
   expect([...planned.next.inflight.keys()].sort()).toEqual([...dirty.keys()].sort())

@@ -66,7 +66,7 @@ import {
 } from '../accountRevisionCoordinator'
 import { imSelectors, type AccountImRepository } from '../imRepository'
 import { readDisplayIdentities } from '../identityReadAdapter'
-import { identityFromRow, type DisplayIdentity, type Identity } from '../displayIdentity'
+import { identityFromRow, profileFromRow, type DisplayIdentity, type Identity, type Profile } from '../displayIdentity'
 import { rendererLogger } from '../log'
 import { chatDb } from '../supabase'
 import { composerCardLine } from '../composerCardCopy'
@@ -221,13 +221,14 @@ export function readProjectionCursor(repository: AccountImRepository | null): st
 }
 
 /**
- * What memory already holds: the chat list's rows and the repository's identities (see @@@one-row-object).
+ * What memory already holds: the chat list's rows and the repository's identities and profiles (see @@@one-row-object).
  * `durable`: the list and its people as the repository stored them at the committed cursor, or null when they are not a
  * complete list (nothing stored, or a row whose people are missing locally).
  */
 type HeldObjects = {
   rows: () => readonly ChatItem[]
   identity: (id: string) => DisplayIdentity | undefined
+  profiles: () => Readonly<Record<string, Profile>>
   durable?: () => { rows: readonly ChatItem[]; identities: readonly DisplayIdentity[] } | null
 }
 
@@ -260,6 +261,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   // (contacts, lifecycle) publish to the same repository while this owner keeps its cells.
   // Keyed by the value read: two reads of one person in a batch (by id, and in a list's people[]) each keep their own.
   let readBefore = new WeakMap<DisplayIdentity, DisplayIdentity | undefined>()
+  // The same for a profile read: the one held when the read went out.
+  let profileBefore = new WeakMap<Profile, Profile | undefined>()
   let identities: DisplayIdentity[] | undefined
   const linkPeer = (chatId: string, peer: string | null | undefined): void => {
     if (!peer) return
@@ -480,17 +483,22 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   }
 
   const readers: Record<ReadFamily, FamilyReader> = {
-    identity: async (ids, signal) => {
-      // The by-id read (agent_changed, my own identity): the full row, so publication fills both cells (@@@profile-cell).
-      const before = new Map(ids.map(id => [id, held?.identity(id)]))
-      const found = await readDisplayIdentities([...ids], 'list', signal)
-      const byId = new Map<string, unknown>()
-      for (const identity of found) {
-        const value = shareObject(held?.identity(identity.id), identity)
-        readBefore.set(value, before.get(identity.id))
-        byId.set(identity.id, value)
+    profile: async (ids, signal, _onExtraRead, alongside) => {
+      // The by-id read (agent_changed, my own identity): the full row, so it answers both cells (@@@profile-read).
+      const before = new Map(ids.map(id => [id, { identity: held?.identity(id), profile: held?.profiles()[id] }]))
+      const found = new Map((await readDisplayIdentities([...ids], 'list', signal)).map(row => [row.id, row]))
+      const profiles = new Map<string, unknown>()
+      for (const id of ids) {
+        const row = found.get(id)
+        if (!row) { alongside('identity', id, null); continue }
+        const identity: DisplayIdentity = shareObject(held?.identity(id), identityFromRow(row))
+        readBefore.set(identity, before.get(id)?.identity)
+        alongside('identity', id, identity)
+        const profile = shareObject(held?.profiles()[id], profileFromRow(row))
+        profileBefore.set(profile, before.get(id)?.profile)
+        profiles.set(id, profile)
       }
-      return indexExact(ids, byId)
+      return indexExact(ids, profiles)
     },
     line: async (ids, signal, onReferenceRead, alongside) => (await readListRows(ids, signal, onReferenceRead, alongside)).lines,
     roster: async (ids, signal, _onExtraRead, alongside) => {
@@ -508,8 +516,13 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // Stored/unchanged cells have no publication authority over the shared owner.
       // A fresh read loses that authority if another identity arrived during its GET
       // or while its list publication waited for the repository transaction.
-      return current && (!readBefore.has(cached) || (current !== readBefore.get(cached) && current !== cached))
+      const identity = current && (!readBefore.has(cached) || (current !== readBefore.get(cached) && current !== cached))
         ? current : cached
+      // A profile read goes with it until one is stored: the repository then holds another object, this read's or a
+      // later writer's, and the list has nothing more to say of it.
+      const profile = cache.get(entityKey('profile', cached.id))?.value as Profile | null | undefined
+      const stored = held?.profiles()[cached.id]
+      return profile && stored !== profile && stored === profileBefore.get(profile) ? { ...profile, ...identity } : identity
     })
     if (identities && identities.length === next.length && next.every((value, index) => value === identities![index])) return identities
     return identities = Object.freeze(next) as DisplayIdentity[]
@@ -1160,6 +1173,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       unpublished.clear()
       identitiesById.clear()
       readBefore = new WeakMap()
+      profileBefore = new WeakMap()
       identities = undefined
       planner = EMPTY_PLANNER
       setRows([])

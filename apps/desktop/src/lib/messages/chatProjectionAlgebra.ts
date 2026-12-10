@@ -17,7 +17,7 @@ import { compareChatsByActivityDesc, fallbackChatName, isRoomChat } from '@gugu/
 
 /** 实体族 = 批量取数的单位:一个族一波,该族这一轮要的键按**有界批**放进 `in()`(见 FAMILY_BATCH_KEYS)。 */
 const ENTITY_FAMILIES = [
-  'chat', 'membership', 'identity', 'line', 'override', 'roster',
+  'chat', 'membership', 'identity', 'profile', 'line', 'override', 'roster',
 ] as const
 export type EntityFamily = typeof ENTITY_FAMILIES[number]
 
@@ -36,7 +36,7 @@ const FAMILY_SET: ReadonlySet<string> = new Set(ENTITY_FAMILIES)
  * ⇒ 一波的发数 = `Σ ⌈键/K_族⌉`,批间并行 ⇒ **仍是一波**;有界批只放大发数,不放大串行深度。
  */
 const FAMILY_BATCH_KEYS: Readonly<Record<ReadFamily, number>> = {
-  identity: IN_FILTER_CHUNK,
+  profile: IN_FILTER_CHUNK,
   // my_list reads at most 200 conversations at once.
   line: 200,
   // list_rosters reads at most 200 rooms by id.
@@ -47,8 +47,10 @@ const FAMILY_BATCH_KEYS: Readonly<Record<ReadFamily, number>> = {
  * @@@line-carries — the families that have a read of their own. A conversation, my seat in it and its aliases (the
  * `chat`, `membership` and `override` cells) have none: the line read (my_list) answers them alongside the line, so a
  * key of theirs is read as the lines it settles (`readAs`).
+ * @@@profile-read — a person read by id is their full row: the `profile` cell is the answer and the `identity` cell comes
+ * alongside. The list and roster reads carry identities only, so they never settle a profile key.
  */
-export type ReadFamily = 'identity' | 'line' | 'roster'
+export type ReadFamily = 'profile' | 'line' | 'roster'
 
 /**
  * The keys whose read settles `key`. A contact's alias reaches the list only on our direct conversation's row: a
@@ -59,6 +61,7 @@ export function readAs(key: EntityKey, chatsOf: (userId: string) => Iterable<str
   switch (family) {
     case 'chat': return [entityKey('line', id)]
     case 'membership': return [entityKey('line', splitMembershipId(id).chatId)]
+    case 'identity': return [entityKey('profile', id)]
     case 'override': return id.startsWith('group/')
       ? [entityKey('line', id.slice('group/'.length))]
       : [...chatsOf(id)].map(chatId => entityKey('line', chatId))
@@ -311,7 +314,8 @@ function relationOperationKeys(event: string, entityId: string | null): EntityKe
   switch (event) {
     case 'agent_changed':
       if (!entityId) throw new Error(`${event} revision requires entity_id`)
-      return [entityKey('identity', entityId)]
+      // Any of the person's fields: only their full row answers it (@@@profile-read).
+      return [entityKey('profile', entityId)]
     case 'friendship_changed':
     case 'friend_requests_changed':
       return entityId ? [entityKey('override', entityId)] : []

@@ -194,6 +194,7 @@ export function useChatProjectionBinding(deps: {
       ownerRef.current = { accountId, owner: createChatProjection(accountId, {
         rows: () => chatsRef.current,
         identity: (id) => repositoryRef.current?.accountId === accountId ? imSelectors.identitiesById(repositoryRef.current.snapshot())[id] : undefined,
+        profiles: () => repositoryRef.current?.accountId === accountId ? imSelectors.profilesById(repositoryRef.current.snapshot()) : {},
         durable: () => repositoryRef.current?.accountId === accountId ? readDurableList(repositoryRef.current) : null,
       }) }
     }

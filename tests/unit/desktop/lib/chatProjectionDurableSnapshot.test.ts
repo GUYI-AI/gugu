@@ -2,7 +2,7 @@
 // @@@durable-snapshot — a warm start adopts the stored list at the committed cursor and reads nothing; afterwards only
 // what the journal names is read, and a stored conversation the journal touches is read whole before it is re-assembled.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DisplayIdentity } from '../../../../apps/desktop/src/lib/displayIdentity'
+import { identityFromRow, type DisplayIdentity } from '../../../../apps/desktop/src/lib/displayIdentity'
 import { displayIdentity } from '../../../support/testHarness'
 import { listRostersAnswer, myListAnswer } from '../../../support/myListAnswer'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
@@ -43,10 +43,10 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
   })
   return chain
 }
-// A read's people are the server's identities, the same ones a by-id read answers.
+// A read's people are the server's identities, the same ones a by-id read answers, without their profile fields.
 async function servedPeople<T extends { people: Array<{ id: string }> }>(data: T): Promise<T> {
   const served = await delayedIdentities
-  return served ? { ...data, people: data.people.map(person => served.find(one => one.id === person.id) ?? person) } : data
+  return served ? { ...data, people: data.people.map(person => { const one = served.find(each => each.id === person.id); return one ? identityFromRow(one) : person }) } : data
 }
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
   chatDb: { from: (table: string) => builder(table), rpc: (fn: string, args: { p_chat_ids?: readonly string[] }) => builder(`rpc:${fn}`, args) },
@@ -136,7 +136,7 @@ it('publishes a trusted group mention while another conversation still needs a l
 describe('warm start adopts the stored list', () => {
   it('reads nothing at start, nor on a refresh after the cursor moved', async () => {
     const stored = await storedList()
-    const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined, durable: () => stored })
+    const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined, profiles: () => ({}), durable: () => stored })
     expect((await projection.hydrate('9', signal())).map(row => row.id)).toEqual(['d-1', 'g-2', 'g-1'])
     expect(await projection.hydrate('40', signal())).toHaveLength(3)
     expect(calls).toEqual([])
@@ -144,7 +144,7 @@ describe('warm start adopts the stored list', () => {
 
   it('an alias change re-assembles the stored DM from its own cells instead of dropping it', async () => {
     const stored = await storedList()
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
+    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, profiles: () => ({}), durable: () => stored })
     await projection.hydrate('9', signal())
     // My alias for the peer reaches the list on our conversation's row (@@@line-carries): no table of aliases is read.
     const lines = rowsByKey.get('rpc:my_list') as Array<{ chat: { id: string } }>
@@ -158,7 +158,7 @@ describe('warm start adopts the stored list', () => {
 
   it('my name for a group changing reads that one row of my list, and no table', async () => {
     const stored = await storedList()
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
+    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, profiles: () => ({}), durable: () => stored })
     await projection.hydrate('9', signal())
     calls.length = 0
     const lines = rowsByKey.get('rpc:my_list') as Array<{ chat: { id: string } }>
@@ -170,7 +170,7 @@ describe('warm start adopts the stored list', () => {
 
   it('a contact I have no conversation with reads nothing for the list (the contacts domain holds that alias)', async () => {
     const stored = await storedList()
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
+    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, profiles: () => ({}), durable: () => stored })
     await projection.hydrate('9', signal())
     calls.length = 0
     const rows = await projection.advance([{ revision: '10', event: 'friendship_changed', chatId: null, entityId: 'u-group-only' }], '10', signal())
@@ -181,7 +181,7 @@ describe('warm start adopts the stored list', () => {
 
   it('a stored person is still read when an operation names them', async () => {
     const stored = await storedList()
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
+    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, profiles: () => ({}), durable: () => stored })
     await projection.advance([{ revision: '7', event: 'agent_changed', chatId: null, entityId: PEER }], '9', signal())
     expect(calls.filter(call => call.key === 'identity').flatMap(call => call.ids ?? [])).toContain(PEER)
     expect(wholeReads()).toBe(0)
@@ -189,7 +189,7 @@ describe('warm start adopts the stored list', () => {
 
   it.each(['personal-delete', 'membership-removed'] as const)('replays %s while the app was closed into authoritative removal facts', async (kind) => {
     const stored = await storedList()
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
+    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, profiles: () => ({}), durable: () => stored })
     await projection.hydrate('9', signal())
     expect(projection.isConversationDeleted('g-1')).toBe(false)
     expect(projection.isMembershipRevoked('g-1')).toBe(false)
@@ -215,7 +215,7 @@ describe('warm start adopts the stored list', () => {
   it('does not invent a removal fact for a stale layout id absent from the stored snapshot', async () => {
     const complete = await storedList()
     const stored = { ...complete, rows: complete.rows.filter(row => row.id !== 'g-1') }
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
+    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, profiles: () => ({}), durable: () => stored })
     await projection.hydrate('10', signal())
     expect(projection.isConversationDeleted('g-1')).toBe(false)
     expect(projection.isMembershipRevoked('g-1')).toBe(false)
@@ -225,7 +225,7 @@ describe('warm start adopts the stored list', () => {
   it.each(['personal-delete', 'membership-removed', 'archived'] as const)('verifies a stale restored layout id after %s was already committed', async (kind) => {
     const complete = await storedList()
     const stored = { ...complete, rows: complete.rows.filter(row => row.id !== 'g-1') }
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
+    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, profiles: () => ({}), durable: () => stored })
     await projection.hydrate('10', signal())
     // My seat is read with its row: deleted for me or removed, my_list leaves g-1 out (SPEC §2.1: not listed = gone).
     const lines = rowsByKey.get('rpc:my_list') as Array<{ chat: Record<string, unknown> & { id: string } }>
@@ -244,7 +244,7 @@ describe('warm start adopts the stored list', () => {
 
   it('a failed restored-id read retains the unknown block and is not retried on publication or unrelated journal work', async () => {
     const stored = await storedList()
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
+    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, profiles: () => ({}), durable: () => stored })
     await projection.hydrate('10', signal())
     errorsByKey.set('rpc:my_list', { message: 'offline' })
     await expect(projection.readRestoredLayoutMemberships(['g-1'], '10', signal())).rejects.toThrow('offline')
@@ -258,7 +258,7 @@ describe('warm start adopts the stored list', () => {
   })
 
   it('a whole read again is one my_list read and says the revision it is as of; without again it takes the one made', async () => {
-    const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined, durable: () => null })
+    const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined, profiles: () => ({}), durable: () => null })
     await projection.hydrate('9', signal())
     expect((await projection.readWhole('9', signal(), false)).revision).toBe('0')
     expect(wholeReads()).toBe(1)
@@ -268,7 +268,7 @@ describe('warm start adopts the stored list', () => {
   })
 
   it('without a whole stored list it reads the whole list and every group roster once: no key set, no member rows, no aliases', async () => {
-    const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined, durable: () => null })
+    const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined, profiles: () => ({}), durable: () => null })
     expect(await projection.hydrate('9', signal())).toHaveLength(3)
     expect(wholeReads()).toBe(1)
     expect(calls.filter(call => call.key !== 'rpc:my_list' && call.key !== 'identity').map(call => [call.key, call.ids])).toEqual([['rpc:list_rosters', undefined]])
@@ -292,10 +292,12 @@ describe('identity publication ordering', () => {
     const projection = createChatProjection(VIEWER, {
       rows: () => imSelectors.chats(repository.snapshot()),
       identity: id => held()[id],
+      profiles: () => imSelectors.profilesById(repository.snapshot()),
       durable: () => stored,
     })
     await projection.hydrate('9', signal())
-    const latest = { ...held()[PEER]!, display_name: 'hello', avatar: '/new.png' }
+    // A by-id read answers the full row.
+    const latest = displayIdentity(PEER, { ...held()[PEER]!, display_name: 'hello', avatar: '/new.png' })
     const publish = async (rows: ChatItem[], deferred = false) => replaceChatRowsAndIdentities(repository, rows, deferred ? projection.identities : projection.identities())
     const label = () => {
       const row = imSelectors.chats(repository.snapshot()).find(row => row.id === 'd-1')!
@@ -337,7 +339,7 @@ describe('identity publication ordering', () => {
   it('does not let a delayed projection GET overwrite an identity changed while it was in flight', async () => {
     const f = await fixture()
     try {
-      const old = f.held()[PEER]!
+      const old = displayIdentity(PEER, f.held()[PEER]!)
       const resolve = deferredIdentity()
       const reading = f.projection.advance([{ revision: '10', event: 'agent_changed', chatId: null, entityId: PEER }], '10', signal())
       await vi.waitFor(() => expect(calls.some(call => call.key === 'identity')).toBe(true))
@@ -387,6 +389,7 @@ it('publishes a newly listed DM together with its previously unknown identity', 
     const projection = createChatProjection(VIEWER, {
       rows: () => imSelectors.chats(repository.snapshot()),
       identity: id => imSelectors.identitiesById(repository.snapshot())[id],
+      profiles: () => imSelectors.profilesById(repository.snapshot()),
       durable: () => stored,
     })
     await projection.hydrate('9', signal())
@@ -444,5 +447,74 @@ describe('projection lifecycle and scheduler', () => {
     // The key waits on its clock (listChannelLines.test.ts: the clock and a channel standing read it).
     expect(await reread()).toBeNull()
     expect(projection.ledger().at(-1)).toMatchObject({ ok: true, requests: 0 })
+  })
+})
+
+// A list read answers who people are, never their profile: only a full row settles what agent_changed says of a person.
+describe('a changed profile is read again', () => {
+  async function fixture() {
+    const { createMemoryLocalSyncDb } = await import('../../../../apps/desktop/src/lib/localSyncDb')
+    const { openImRepository, imSelectors, replaceChatRowsAndIdentities } = await import('../../../../apps/desktop/src/lib/imRepository')
+    const person = (bio: string) => displayIdentity(PEER, { display_name: `name-${PEER}`, bio })
+    const stored = await storedList()
+    const repository = await openImRepository(VIEWER, { adapter: createMemoryLocalSyncDb(), initialize: async () => {} })
+    await replaceChatRowsAndIdentities(repository, stored.rows, stored.identities)
+    await repository.putIdentities([person('old')])
+    const projection = createChatProjection(VIEWER, {
+      rows: () => imSelectors.chats(repository.snapshot()),
+      identity: id => imSelectors.identitiesById(repository.snapshot())[id],
+      profiles: () => imSelectors.profilesById(repository.snapshot()),
+      durable: () => stored,
+    })
+    await projection.hydrate('9', signal())
+    delayedIdentities = Promise.resolve([person('new'), displayIdentity(VIEWER)])
+    calls.length = 0
+    const publish = () => replaceChatRowsAndIdentities(repository, projection.current(), projection.identities)
+    const bio = () => imSelectors.profilesById(repository.snapshot())[PEER]?.bio
+    const fullReads = () => calls.filter(call => call.key === 'identity' && call.ids?.includes(PEER)).length
+    return { repository, projection, person, publish, bio, fullReads }
+  }
+  type Projection = ReturnType<typeof createChatProjection>
+  const changed = (projection: Projection) => projection.advance([{ revision: '10', event: 'agent_changed', chatId: null, entityId: PEER }], '10', signal())
+  const rowRead = (projection: Projection) => projection.applyChannel([{ kind: 'reread', chat_ids: ['d-1'] }], '10', signal())
+
+  it.each<[string, (projection: Projection) => Promise<unknown>]>([
+    ['the event alone', changed],
+    ['after a whole list read at the same cursor', async (projection) => { await projection.readWhole('10', signal(), true); await changed(projection) }],
+    ['after one row read at the same cursor', async (projection) => { await rowRead(projection); await changed(projection) }],
+    ['in one batch with a row read', projection => Promise.all([rowRead(projection), changed(projection)])],
+    ['after a whole list read at an older cursor', async (projection) => { await projection.readWhole('9', signal(), true); await changed(projection) }],
+  ])('%s: one full read, and the new profile is stored', async (_order, act) => {
+    const f = await fixture()
+    try {
+      await act(f.projection)
+      await f.publish()
+      expect({ bio: f.bio(), fullReads: f.fullReads() }).toEqual({ bio: 'new', fullReads: 1 })
+      // The same revision again is free.
+      await changed(f.projection)
+      expect(f.fullReads()).toBe(1)
+    } finally { f.repository.close() }
+  })
+
+  it('a later list publication does not take back a profile another reader stored since', async () => {
+    const f = await fixture()
+    try {
+      await changed(f.projection)
+      await f.publish()
+      await f.repository.putIdentities([f.person('saved here')])
+      await f.publish()
+      expect(f.bio()).toBe('saved here')
+    } finally { f.repository.close() }
+  })
+
+  it('a profile read that changed nothing is not published again', async () => {
+    const f = await fixture()
+    try {
+      delayedIdentities = Promise.resolve([f.person('old')])
+      await changed(f.projection)
+      await f.publish()
+      expect(f.projection.identities()).toBe(f.projection.identities())
+      expect(f.bio()).toBe('old')
+    } finally { f.repository.close() }
   })
 })
