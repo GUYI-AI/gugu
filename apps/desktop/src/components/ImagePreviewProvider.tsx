@@ -491,6 +491,28 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
     }
   }, [copying, current, t, toast, mobile, ownWindow, confirm])
 
+  useEffect(() => {
+    if (!ownWindow) return
+    const view = windowOf(viewer.root)
+    const doc = view.document
+    const wantsImage = (event: Event) => {
+      if (!event.isTrusted || event.defaultPrevented || !pswp.isOpen || pswp.isDestroying || viewer.root.hasAttribute('data-annotating')) return false
+      const field = doc.activeElement
+      if (field instanceof view.HTMLElement && (field.isContentEditable || field.matches('input,textarea,select'))) return false
+      return doc.getSelection()?.isCollapsed !== false
+    }
+    // Use the native Copy command (which the macOS Edit menu can take before renderer keydown). Chromium consults
+    // beforecopy to enable it without a selection. Leave text selections to the browser and image bytes to the toolbar.
+    const beforeCopy = (event: Event) => { if (wantsImage(event)) event.preventDefault() }
+    const copy = (event: Event) => { if (wantsImage(event)) void handleCopy() }
+    doc.addEventListener('beforecopy', beforeCopy)
+    doc.addEventListener('copy', copy)
+    return () => {
+      doc.removeEventListener('beforecopy', beforeCopy)
+      doc.removeEventListener('copy', copy)
+    }
+  }, [ownWindow, viewer.root, pswp, handleCopy])
+
   const readStatus = () => {
     const slide = pswp.currSlide
     if (!slide) return null
