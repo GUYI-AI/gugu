@@ -245,7 +245,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
   const onHistoryError = useCallback((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'), [toast])
-  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, emptyMessageViewport, dismissMobileComposer, onMessageAreaTap } = useChatAreaMessageViewport({
+  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap } = useChatAreaMessageViewport({
     line: { messages, messageWindow, unreadEntry, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
     chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
     viewportKey, remember: true, navigate: surfaceVisible, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
@@ -433,7 +433,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     <AgentCardMentionScope chatId={activeChat.id} candidates={composerGroupMembers}
       enabled={isRoomChatSurface && authStatus === 'authenticated' && surfaceVisible && tabs.chatUp && !selectMode && !groupCollabError && !whisperTarget && (!quoteText || (!!quoteText.source && !quoteText.source.is_whisper))}
       revealComposer={mobile && tabs.infoShown ? closeInfoTab : undefined} insert={setMentionToInsert}>
-    <div ref={surfaceElement} data-chat-surface={activeChatId}
+    <div ref={surfaceElement} data-chat-surface={activeChatId} data-phone-picker-open={mobile && phonePickerOpen || undefined}
       style={{
         flex: 1,
         minWidth: 0,
@@ -558,7 +558,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
       {/* @@@1506 - Agent 运行状态：输入框上方的轻量浮动文字（owner #1506：无重白板，打字时也能瞥见）。群聊列出在跑的 agent（可点 → @mention）；
           单聊是运行中/思考中（流式正文仍留消息流）。运行条那一行是固定高的一行(群、agent 私聊才有),没有底,消息从它后面滚过;运行条出现、消失不改变布局。 */}
-      <ChatBottomDock reserve={chatListRows.length === 0} running={isRoomChatSurface && !chrome?.hideRunningStatus && groupRunTokens.length > 0} above={isRoomChatSurface && !chrome?.hideRunningStatus && <RunningBarSlot>
+      <ChatBottomDock reserve={chatListRows.length === 0} inFlow={mobile && phonePickerOpen} running={isRoomChatSurface && !chrome?.hideRunningStatus && groupRunTokens.length > 0} above={isRoomChatSurface && !chrome?.hideRunningStatus && <RunningBarSlot>
       {!chrome?.hideRunningStatus && (
         // @@@1696 群聊运行态：横排单行「运行 token」(流光动词) + cap +N。数据 = 在跑(transient)的 agent，
         // stateKey 由 presence recentActions 的最新 kind 派生，展示文案由 RunningTokenBar 翻译；
@@ -615,6 +615,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         {chrome?.composerHeader}{phoneRoomControls}
         <ChatMessageComposer
           mobileDismissRef={mobile ? dismissMobileComposer : undefined}
+          onPhonePanelOpenChange={mobile ? setPhonePickerOpen : undefined}
           onSend={async (content, opts) => {
             await sendMessage(content, opts)
           }}

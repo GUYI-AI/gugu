@@ -17,10 +17,10 @@ import './sticker-library/stickerPicker.css'
 type Tab = 'stickers' | 'emoji'
 type Props = {
   accountId?: string | null; shelfUserId?: string | null; canStage: boolean; mobile: boolean; onClose: () => void
-  allowMessageInteraction?: boolean
+  inFlow?: boolean
   onEmoji: (emoji: string) => void; onSticker: (id: string, signal: AbortSignal) => Promise<boolean>
 }
-export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, allowMessageInteraction }: Props) {
+export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, inFlow }: Props) {
   const { t, i18n } = useTranslation('messaging')
   const tr = (k: string) => t('composerExpressions.' + k)
   const enabled = !!shelfUserId && canStage
@@ -68,7 +68,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     </div>
   </section>
   const emoji = <div ref={emojiGrid} role="toolbar" aria-label={tr('emoji')} onKeyDown={move}
-    className="max-h-[min(21rem,44dvh)] overflow-y-auto">
+    className={inFlow ? undefined : 'max-h-[min(21rem,44dvh)] overflow-y-auto'}>
     {recent.length > 0 && section('recent', recent, 0)}
     {section('all', all, recent.length)}
   </div>
@@ -109,6 +109,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2">
     <PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}
   </PopoverContent>
-  return <Sheet titleId={id + '-title'} mobileFitContent focusFrame backgroundInteractive={allowMessageInteraction} onClose={onClose}>
+  if (inFlow) return <section aria-label={tr('title')} data-testid="chat-composer-expression-panel">{body}</section>
+  return <Sheet titleId={id + '-title'} mobileFitContent focusFrame onClose={onClose}>
     <Dialog.Header className="px-3 py-2" closeLabel={tr('close')}><Dialog.Title id={id + '-title'}>{tr('title')}</Dialog.Title></Dialog.Header>{body}</Sheet>
 }

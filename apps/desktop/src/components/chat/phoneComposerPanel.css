@@ -1,0 +1,18 @@
+/* Replacing one picker with another must not change the transcript's available height. */
+.gg-phone-composer-panel {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  box-sizing: border-box;
+  block-size: min(21rem, 44dvh);
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--page);
+}
+
+.gg-phone-composer-panel-scroll {
+  min-block-size: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
