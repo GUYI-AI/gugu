@@ -19,7 +19,7 @@ export const popupHeader = style({
 });
 
 export const popupList = style({
-  maxHeight: 'min(240px, var(--combobox-space-above, 240px))',
+  maxHeight: '240px',
   overflowY: 'auto',
   // The 4px above the first and below the last item is the list's own padding (GrowingList `padding`).
   padding: '0 4px',

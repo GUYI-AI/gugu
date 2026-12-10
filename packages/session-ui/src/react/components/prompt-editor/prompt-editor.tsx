@@ -260,7 +260,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     clearOnSubmit = true,
     onMentionInsert,
     onMentionMenuOpenChange,
-    anchorMentionsToComposer,
     mentionProvider,
     renderMentionIcon,
     queryMentions,
@@ -735,7 +734,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
             emptyLabel={mentionProvider?.emptyLabel}
             keepActiveOnChange={mentionSuggestion.refreshed}
             anchorRect={mentionSuggestion.rect}
-            above={anchorMentionsToComposer ? editorDom?.closest<HTMLElement>('[data-slot="composer-bar"]') : undefined}
             onSelect={(popupItem) => {
               const original = mentionSuggestion.items.find((m) => m.id === popupItem.id);
               if (original) mentionSuggestion.onSelect(original);

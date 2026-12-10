@@ -73,13 +73,21 @@ function renderComposer(mode: 'pop-out' | 'main' | 'phone', theme: 'light' | 'da
   return doc
 }
 
+function readCaret(doc: Document) {
+  const suggestion = doc.querySelector('.suggestion')!
+  const range = doc.createRange()
+  range.selectNodeContents(suggestion)
+  return range.getBoundingClientRect()
+}
+
 function measure(doc: Document) {
   const bar = doc.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
   const menu = doc.querySelector<HTMLElement>('[data-slot="composer-menu"]')!
   const first = menu.querySelector<HTMLElement>('[data-popup-item-index="0"]')!
   const list = menu.querySelector<HTMLElement>('[data-growing-list]')!
   return {
-    span: window.innerHeight - doc.defaultView!.innerHeight,
+    viewportHeight: doc.defaultView!.innerHeight,
+    caret: readCaret(doc),
     composer: bar.getBoundingClientRect(),
     menu: menu.getBoundingClientRect(),
     first: first.getBoundingClientRect(),
@@ -89,7 +97,7 @@ function measure(doc: Document) {
 
 it.each([
   ['pop-out', 'light'], ['pop-out', 'dark'], ['main', 'light'], ['main', 'dark'], ['phone', 'light'], ['phone', 'dark'],
-] as const)('keeps the %s group topic mention picker above the %s composer', async (mode, theme) => {
+] as const)('positions the %s group mention picker at its caret in %s theme', async (mode, theme) => {
   await page.viewport(mode === 'phone' ? 390 : 1120, 900)
   const doc = renderComposer(mode, theme)
   await until('real TipTap composer', () => !!doc.querySelector('[data-testid="chat-composer"][contenteditable]'))
@@ -107,22 +115,15 @@ it.each([
   }
   const [single, multi] = measurements
   expect(multi!.composer.top).toBeLessThan(single!.composer.top)
-  for (const { composer, menu, first, list } of measurements) {
-    expect(Math.abs(menu.bottom - composer.top)).toBeLessThanOrEqual(1)
-    expect(first.top).toBeGreaterThanOrEqual(Math.max(0, list.top) - 1)
-    expect(first.bottom).toBeLessThanOrEqual(list.bottom + 1)
-  }
-  if (frame) {
-    frame.style.height = '205px'
-    await until('open menu follows a resize in its own document', () => {
-      const { composer, menu } = measure(doc)
-      return composer.top < multi!.composer.top && Math.abs(menu.bottom - composer.top) <= 1
-    })
-    const { menu, first, list } = measure(doc)
-    expect(menu.top).toBeGreaterThanOrEqual(-1)
+  for (const { caret, menu, first, list, viewportHeight } of measurements) {
+    const spaceBelow = viewportHeight - caret.bottom
+    const above = spaceBelow < 200 && caret.top > spaceBelow
+    expect(Math.abs(menu.left - caret.left)).toBeLessThanOrEqual(1)
+    expect(Math.abs(above ? menu.bottom - caret.top + 4 : menu.top - caret.bottom - 4)).toBeLessThanOrEqual(1)
+    expect(menu.top).toBeGreaterThanOrEqual(0)
+    expect(menu.bottom).toBeLessThanOrEqual(viewportHeight)
     expect(first.top).toBeGreaterThanOrEqual(list.top - 1)
     expect(first.bottom).toBeLessThanOrEqual(list.bottom + 1)
-    expect(doc.querySelector('[data-growing-list]')!.scrollHeight).toBeGreaterThan(list.height)
   }
   await userEvent.keyboard('{ArrowDown}{Enter}')
   await until('selecting a candidate still inserts an actual mention', () => !!editor.querySelector('[data-mention-id]'))
