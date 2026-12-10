@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next'
 import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
 import { searchComposerEmoji } from '@gugu/core/shared/ui/stickerExpressions'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
-import { warmStickerLibrary } from '@/lib/stickers/stickerLibraryReplica'
 import { Dialog } from '../ui/Dialog'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
 import { Heart, Smile } from '@/lib/icons'
@@ -34,7 +33,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
   const recentPicks = useRef(prefs.recent)
   const id = useId(), emojiGrid = useRef<HTMLDivElement>(null), picked = useRef(false)
   const defaultTab = useRef<HTMLButtonElement>(null), emojiSearch = useRef<HTMLInputElement>(null)
-  useEffect(() => { if (enabled) { void loadShelf(); warmStickerLibrary(shelfUserId) } }, [enabled, shelfUserId])
+  useEffect(() => { if (enabled) void loadShelf() }, [enabled])
   const emojiQuery = enabled ? '' : query.trim()
   const matches = emojiQuery ? new Set(searchComposerEmoji(emojiQuery)) : null
   const all = matches ? REACTIONS.filter(item => matches.has(item.emoji)) : REACTIONS

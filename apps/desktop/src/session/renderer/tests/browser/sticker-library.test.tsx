@@ -468,3 +468,28 @@ it('opens again on the stickers it showed last, without the loading tiles, while
     release()
   } finally { again.unmount(); host.remove(); await fixture.close() }
 })
+
+it('opens Favorites on its stickers the first time too: the composer reads the first page before the picker is opened', async () => {
+  const remote = fakeLibrary(), userId = 'test-sticker-first-open'
+  remote.items.push(...stickerFixtures(3))
+  const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
+  host.style.cssText = 'position:absolute;top:420px;width:720px'
+  applyLocalePreference('en-US', false)
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  let release = () => {}
+  const loading: boolean[] = []
+  const watch = new MutationObserver(() => loading.push(!!document.querySelector('[data-sticker-loading]')))
+  try {
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-first-open" currentUserId={userId} personalStickerShelf
+      onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+    await until('both lists are read with the picker still closed', () => rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page').length === 2)
+    await Promise.all(rpc.mock.results.map(result => result.value))
+    release = remote.holdReads()
+    watch.observe(document.body, { childList: true, subtree: true })
+    await page.getByTestId('chat-composer-expressions').click()
+    const dialog = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    await dialog.getByRole('tab', { name: 'Favorites', exact: true }).click()
+    await expect.element(dialog.getByRole('button', { name: 'Send Fixture 0' })).toBeVisible()
+    expect(loading).not.toContain(true)
+  } finally { watch.disconnect(); release(); root.unmount(); host.remove(); publishRendererSession('SIGNED_OUT', null) }
+})
