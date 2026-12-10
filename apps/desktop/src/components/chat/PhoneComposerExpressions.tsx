@@ -1,9 +1,6 @@
-import { lazy } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Smile } from '@/lib/icons'
 import { ComposerToolbarButton } from './ComposerAttachButton'
-
-export const ComposerExpressionPicker = lazy(() => import('./ComposerExpressionPicker'))
 
 export function PhoneComposerKeyboardIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
