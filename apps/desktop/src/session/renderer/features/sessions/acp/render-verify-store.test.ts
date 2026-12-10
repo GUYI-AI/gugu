@@ -100,14 +100,15 @@ async function play(familyName: string, variant: Variant, path: Letter[]) {
   return { family: familyName, variant, string: path.join(' '), steps };
 }
 
-// Every PR runs a small even sample, enough to show the chain still runs; the report of a whole run is asked for with
-// RV_STORE_CAP (1000 takes about four minutes on a hosted runner, most of it in one family).
-const STORE_CAP = Number(process.env.RV_STORE_CAP ?? 50);
+// How many strings a family plays at most. The check is for changes to how a conversation is drawn: on a pull request
+// setup-community (@@@render-verify-store) sets 0 (skipped) when the change touches none of that, a small sample when it
+// does. Everywhere else it runs whole: about four minutes, most of it in one family.
+const STORE_CAP = Number(process.env.RV_STORE_CAP ?? 1000);
 
 /** Findings are kept apart by the record's and the host's shape, as in the state layer. */
 const shapeOf = (v: Variant) => (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
 
-describe('render-verify: the session store between the host and the page', () => {
+describe.skipIf(STORE_CAP === 0)('render-verify: the session store between the host and the page', () => {
   for (const family of FAMILIES) {
     it(family.name, { timeout: 900_000 }, async () => {
       const all = interleavings(family.lanes).filter(family.legal).map((p) => [...p, ...family.tail]);
