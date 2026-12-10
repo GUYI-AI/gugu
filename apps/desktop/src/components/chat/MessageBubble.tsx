@@ -9,7 +9,6 @@ import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { Popover } from '../ui/Popover'
 import { useTranslation } from 'react-i18next'
 import { useToast } from '../toastContext'
-import { downloadAttachment } from '../../lib/attachmentBytes'
 import { GroupAvatarSlot } from './StickyGroupAvatar'
 import { MessageSenderAvatar } from './MessageSenderAvatar'
 import { platform } from '../../platform'
@@ -141,6 +140,7 @@ export const MessageBubble = memo(function MessageBubble({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const bubbleRef = useRef<HTMLDivElement>(null)
   const [menuLink, setMenuLink] = useState<HTMLAnchorElement | null>(null)
+  const [menuFile, setMenuFile] = useState<string | null>(null)
   const [menuSelection, setMenuSelection] = useState('')
   const menuSelectionAt = useRef<Range | null>(null)
   const commentOn = (at: Range | DOMRect, text: string) => {
@@ -171,7 +171,20 @@ export const MessageBubble = memo(function MessageBubble({
   }, [showMenu, showMoreMenu, showEmojiPicker])
   // Words a person can pick: a text message's, or a picture's caption under it. One menu for both (复制 · 引用 · 评论).
   const hasWords = msg.content_type === 'text' || !!sendCaption(album ?? [msg])
-  const messageActions = (close: () => void) => ({
+  // @@@message-menu-file - Download and Save as sticker belong to a file: a press on one picture or file acts on that one,
+  // a press on the words offers neither, the toolbar's menu acts on the whole message.
+  const pressedFiles = (): readonly MessageItem[] => {
+    const all = album ?? [msg]
+    return menuFile ? all.filter(row => row.id === menuFile) : hasWords ? [] : all
+  }
+  const fileActions = (rows: readonly MessageItem[], close: () => void) => {
+    const first = rows[0], media = mediaAttachment && first ? parseAttachmentContent(first.content, first) : null
+    return !first || !media ? {} : {
+      stickerSource: { message: first, media, streaming },
+      onDownload: media.source.kind === 'gone' ? undefined : () => { void downloadSendFiles(rows).catch((error) => toast(t('chatArea.downloadFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))); close() },
+    }
+  }
+  const messageActions = (close: () => void, files: readonly MessageItem[]) => ({
     isRetracted: !!msg.retracted_at, content: copyText, hasHoverBar: !compactMobile, hasSelection: !compactMobile && !!menuSelection, onClose: close,
     onReply: () => { onQuote(msg); close() },
     onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
@@ -181,8 +194,7 @@ export const MessageBubble = memo(function MessageBubble({
     ...messageLinkActions(menuLink, (text) => void handleCopyText(text), close),
     onForward: () => { onForward(msg); close() },
     star: msg.seq > 0 ? msg : undefined,
-    stickerSource: { message: msg, media: mediaAttachment, streaming },
-    onDownload: mediaAttachment && mediaAttachment.source.kind !== 'gone' ? () => { void (album ? downloadSendFiles(album) : downloadAttachment(mediaAttachment.source, mediaAttachment.fileName)).catch((error) => toast(t('chatArea.downloadFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))); close() } : undefined,
+    ...fileActions(files, close),
     onDelete: () => { onDelete(msg.id); close() },
     onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
     onOpenTopic: onOpenTopic && canSourceTopic(msg) ? () => { onOpenTopic(msg.id); close() } : undefined,
@@ -329,7 +341,7 @@ export const MessageBubble = memo(function MessageBubble({
           react: { open: showEmojiPicker, onOpenChange: setEmojiPickerOpen, content: showEmojiPicker && (
             <DeferredEmojiQuickPicker popover onPick={(emoji) => { onReaction(msg.id, emoji); setShowEmojiPicker(false) }} onClose={() => setShowEmojiPicker(false)} />
           ) },
-          more: { open: showMoreMenu, onOpenChange: setMoreMenuOpen, content: (narrow) => showMoreMenu && <MsgMoreMenu {...messageActions(() => setShowMoreMenu(false))} hasHoverBar={!narrow} /> },
+          more: { open: showMoreMenu, onOpenChange: setMoreMenuOpen, content: (narrow) => showMoreMenu && <MsgMoreMenu {...messageActions(() => setShowMoreMenu(false), album ?? [msg])} hasHoverBar={!narrow} /> },
           onReply: () => { onQuote(msg) },
         }}>
           {msg.is_mine && !msg.retracted_at && sendState && (
@@ -364,7 +376,11 @@ export const MessageBubble = memo(function MessageBubble({
             data-testid={AUTOMATION_TEST_IDS.messageBubbleActionTarget}
             style={phone.selecting ? { ...bubbleStyle, userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'default' } : bubbleStyle} data-message-reply-footer={!showSender && !!replyQuote && showReplyQuote || undefined} data-bubble-tail={!card && !msg.is_whisper && !groupedWithNext ? (msg.is_mine ? 'mine' : 'other') : undefined}
             {...bubbleMenuGestures(longPress, openMenuAt, phone.selecting)}
-            onPointerDownCapture={(e) => setMenuLink(isDom(e.target, 'Element') ? e.target.closest<HTMLAnchorElement>('a[href]') : null)}
+            onPointerDownCapture={(e) => {
+              const pressed = isDom(e.target, 'Element') ? e.target : null
+              setMenuLink(pressed?.closest<HTMLAnchorElement>('a[href]') ?? null)
+              setMenuFile(pressed?.closest<HTMLElement>('[data-message-file], [data-message-words]')?.dataset.messageFile ?? null)
+            }}
           >
             {/* 名字只在群里收到的、一组的第一条上(DM 头栏已经说了是谁);Agent 卡 自己写着是谁发的。 */}
             {showSender && <BubbleSender member={memberProfile} displayName={avatarName} senderId={msg.sender_user_id} replyMark={replyQuote} profile={compactMobile ? null : profile} webhook={msg.via_webhook ? { chatId: msg.chat_id, id: msg.via_webhook } : null} />}
@@ -393,8 +409,8 @@ export const MessageBubble = memo(function MessageBubble({
 
       {/* ── 右键:指针处的同一份菜单。手机长按:同一份动作,气泡浮起、菜单贴在它上下(owner 11-05 方案 A;返回键先关它) ── */}
       {compactMobile
-        ? phone.mounted && !phone.selecting && <MsgMoreMenu lift={{ open: showMenu, bubble: bubbleRef, touchY: menuPos.y, mine: msg.is_mine }} {...messageActions(() => setShowMenu(false))} />
-        : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false))} />}
+        ? phone.mounted && !phone.selecting && <MsgMoreMenu lift={{ open: showMenu, bubble: bubbleRef, touchY: menuPos.y, mine: msg.is_mine }} {...messageActions(() => setShowMenu(false), pressedFiles())} />
+        : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false), pressedFiles())} />}
       {phone.selecting && phone.source && <PhoneTextSelection source={phone.source} onDone={() => phone.setSelecting(false)} onComment={hasWords ? (words) => commentOn(bubbleRef.current!.getBoundingClientRect(), words) : undefined} />}
 
     </div></ReplyFailureRecovery>

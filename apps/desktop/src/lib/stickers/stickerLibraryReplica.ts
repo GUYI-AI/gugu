@@ -11,14 +11,21 @@ function cursorOf(key: string | null): StickerLibraryCursor | null {
   return { beforeAt, beforeId }
 }
 
-/** The server owns the order and membership; page blobs exist only for the open account-scoped view. */
+/** The server owns the order and membership. The first page stays with the account, so the shelf opens on what it showed
+ *  last and is read again behind it; searches and later pages leave with the open view. */
 export const stickerLibraryPage = replica({
-  name: 'personalStickerPage', scope: 'account', keep: 0, fresh: 0, networkMode: 'always',
+  name: 'personalStickerPage', scope: 'account', keep: (_owner: string, _view: 'recent' | 'all', query: string, cursor: string | null) => query || cursor ? 0 : Infinity, fresh: 0, networkMode: 'always',
   read: async (owner, expected: string, view: 'recent' | 'all', query: string, cursor: string | null) => {
     if (owner !== expected) throw new StickerLibraryError('revoked')
     return listStickerPage(owner, { view, collectionId: null, query }, cursorOf(cursor), readSignal())
   },
 })
+
+/** The shelf's first page, read while the person is still on another tab, unless it is already held. */
+export function warmStickerLibrary(owner: string) {
+  for (const view of ['all', 'recent'] as const)
+    if (stickerLibraryPage.peek(owner, view, '', null).state === 'unknown') void stickerLibraryPage.prefetch(owner, view, '', null)
+}
 
 export const refreshStickerLibrary = (owner: string) => {
   if (replicaAccount().id === owner) void stickerLibraryPage.refresh(owner)

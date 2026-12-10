@@ -115,7 +115,7 @@ async function mountLibrary() {
   render.render(<CustomStickerShelf userId={session.user.id} query="" onPickSticker={picked} onSent={() => {}} />)
   await until('library can be imported into', () => !!root.querySelector('[data-library-card]'))
   return {
-    root, picked,
+    root, picked, unmount: () => render.render(null),
     close: async () => {
       render.unmount()
       root.remove()
@@ -218,7 +218,8 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     expect(dialog.getByRole('searchbox').elements()).toHaveLength(0)
     const searchField = dialog.getByRole('searchbox', { name: 'Search stickers' })
     expect(dialog.getByRole('tab').elements()).toHaveLength(2)
-    expect(rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page')).toHaveLength(0)
+    // Read while Emoji is still open, so Favorites opens drawn.
+    await until('the first page is on its way', () => rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page').length === 2)
 
     const emojiButton = emoji.element() as HTMLButtonElement
     emojiButton.focus()
@@ -442,3 +443,29 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
     await page.viewport(1600, 900)
   }
 }, 15_000)
+
+it('opens again on the stickers it showed last, without the loading tiles, while it reads them again', async () => {
+  const remote = fakeLibrary(), fixture = await mountLibrary()
+  const host = document.body.appendChild(document.createElement('div')), again = createRoot(host)
+  const shelf = (open: boolean) => open && <CustomStickerShelf userId="test-sticker-library" query="" onPickSticker={async () => true} onSent={() => {}} />
+  try {
+    await fixture.add(await raster('cat.png', '#147c22'))
+    await until('the sticker is shown', () => fixture.root.querySelectorAll('[data-library-card]').length === 1 && remote.items.length === 1
+      && !!fixture.root.querySelector('[data-tile="1"]'))
+    again.render(shelf(true))
+    await until('a second shelf shows it', () => !!host.querySelector('[data-tile="1"]'))
+    again.render(shelf(false)); fixture.unmount()
+    await until('no shelf is open', () => !document.querySelector('[data-sticker-window]'))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    const release = remote.holdReads()
+    const loading: boolean[] = []
+    const watch = new MutationObserver(() => loading.push(!!host.querySelector('[data-sticker-loading]')))
+    watch.observe(host, { childList: true, subtree: true })
+    again.render(shelf(true))
+    await until('the shelf is drawn', () => host.childElementCount > 1)
+    expect(host.querySelector('[data-tile="1"]'), 'drawn while the read is still on its way').not.toBeNull()
+    watch.disconnect()
+    expect(loading).not.toContain(true)
+    release()
+  } finally { again.unmount(); host.remove(); await fixture.close() }
+})
