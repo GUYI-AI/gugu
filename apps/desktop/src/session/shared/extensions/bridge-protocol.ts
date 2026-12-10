@@ -381,7 +381,7 @@ export interface ExtensionHostContext {
   navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean };
   /** A host modal's initial data, under the opener's context and existing grants. @app On a dialog's page: the `data` it was opened with. */
   modal?: { data?: unknown };
-  /** An App-owned, non-activating native surface; content and control rules belong to the App. @app On a floating surface: its id and `data`. */
+  /** An App-owned, non-activating native surface; content and control rules belong to the App. @app On a floating surface: its `id`, `data` and whether it is `decorative`. */
   surface?: { id: string; data?: unknown; decorative?: boolean };
   /**
    * The conversation this surface is in (its panel, 「在本群打开」, a session's tab): a group, a topic or a private chat, with who is in

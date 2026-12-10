@@ -32,7 +32,7 @@ In `manifest.json`:
 <!-- table: manifest - subtitle author categories localized engines examples homepage repository license -->
 - `subtitle`: One line under the name, up to 30 characters.
 - `author`: Shown under the name, not verified.
-- `categories`: 1 to 4 slugs. Sections are `research`, `productivity`, `developer`; others go under 其他.
+- `categories`: 1 to 4 slugs. Sections are `research`, `productivity`, `developer`; any other goes under Other.
 - `localized`: The words in other languages, by tag: `name`, `subtitle`, `examples`, `tabs.<tab>.title`, `tabs.<tab>.toolbar.<id>`, `prompts.<name>`.
 - `engines`: `{ "gugu": ">=x.y.z" }`: the oldest gugu it runs on. The market picks by it.
 - `examples`: 1 to 3 things to say to an agent with it, up to 80 characters; a click starts a task with one.

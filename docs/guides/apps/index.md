@@ -63,7 +63,7 @@ A folder: `manifest.json` and its files. `app_create` writes it from `manifest` 
 
 ## `window.gugu`
 
-`gugu` is there before your first script: never import it. Each page lists its calls as `gugu.x(…): what it answers`, with
+`gugu` is there before your first script: never import it. Each page lists its calls as `gugu.readData(path: string): string | null`: what you give, what it answers, and then
 what it needs. All are asynchronous. "Not on a phone", "a page only" and the like: elsewhere the member is not there (`typeof gugu.x`).
 "API n": needs `apiVersion` n. `Off` is the function that stops it.
 

@@ -563,7 +563,7 @@ export const extensionManifestSchema = z
       )
       .min(1)
       .max(4)
-      .optional().describe('1 to 4 slugs. Sections are `research`, `productivity`, `developer`; others go under 其他.'),
+      .optional().describe('1 to 4 slugs. Sections are `research`, `productivity`, `developer`; any other goes under Other.'),
     version: z.string().regex(VERSION_PATTERN, { message: 'must be a semver core "x.y.z"' }).describe('`x.y.z`.'),
     /**
      * Bridge/manifest contract revision. Bump only with a migration story.

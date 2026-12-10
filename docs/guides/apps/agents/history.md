@@ -66,7 +66,7 @@ A message: `{ messageId, sender, text, turnId, seq, startedAt }`. Only what was 
 `read({ filePath, source, offset?, limit?, view?, device? })`, a file `index` gave → `{ source, providerSessionId, title, cwd, fileName, turns, total, nextOffset }`, 50 turns unless you say, each `{ role, content, createdAt }`.
 
 `view: 'context'` gives instead what the session had loaded, without the contents: `loaded` (`{ path, kind, scope, chars, truncated, at }`, `kind` `instruction-file`, `rendered-total` or `base-instructions`), `nested` (`{ path, at }`) and `refs`,
-the files its tools named. What was not recorded is left out.
+the files its tools named. What was not recorded is left out; `at` may be `null`.
 
 Both read the computer of the page's session, or `device`, where the same version of your App is installed and allowed. An answer is up to 1 MB: page.
 

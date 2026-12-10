@@ -63,7 +63,7 @@ async function run(topic: string, gugu: Gugu, html = 'main.html') {
   await new AsyncFunction('glue', script)(glue)
 }
 
-type Live = { data: Record<string, any>; text: string; toJSON(): Record<string, any>; entry: { id: string } }
+type Live = { data: Record<string, Record<string, unknown>>; text: string; toJSON(): Record<string, Record<string, unknown>>; entry: { id: string } }
 /** A chat's file over the real runtime: what the page opens, and the same file as someone else sees it (`other`). */
 async function live(content: object | string, context: object = {}) {
   const page = await loadPage<Live>(typeof content === 'string' ? 'text' : 'json')
@@ -346,7 +346,7 @@ const runs: Record<string, () => Promise<void>> = {
     const { gugu, other } = await live({ turn: 'user:lin' }, { layout: { visible: false } })
     const notify = vi.fn(async () => undefined)
     await run('apps/agents/notify', { ...gugu, notify, onNotificationClicked: () => off })
-    other.data.turn = ME
+    Object.assign(other.data, { turn: ME })
     await shows(() => expect(notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Your move', tag: 'item-1' })))
     expect($('#turn').textContent).toBe('Your move')
   },

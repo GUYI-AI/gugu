@@ -67,7 +67,7 @@ form.addEventListener('submit', (event) => {
 
 <!-- table: calls showContextMenu onCommand -->
 - `gugu.showContextMenu(menu: { x: number; y: number; items: MenuItem[]; file?: Entry; selection?: Selection; place?: { at: Record<string, string> } }): string | null` (a page only): gugu's menu at `x`, `y`: the picked id, or `null`. `file`: with gugu's own rows for a file you show (API 68).
-- `gugu.onCommand(handler: (id: string) => void): Off` (a page only): One of your manifest's `menu` or `toolbar` entries was picked: its id.
+- `gugu.onCommand(handler: (id: string) => void): Off` (a page only): One of your manifest's `menu` or `toolbar` entries was picked: its id. The pick is a click.
 <!-- /table -->
 <!-- table: manifest contributes.tabs menu toolbar -->
 - `menu`: Up to 8 `{ "id", "title" }` in the tab's right-click menu.

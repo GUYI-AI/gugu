@@ -38,11 +38,11 @@ It is the same App: one of its versions runs at a time, and the data, the chats 
 A link `…://app/<id>?device=<id>&variant=<name>` names one fork on one computer; opening it only shows it. `app_manage` works on exactly that one, never on one here of the same name:
 
 <!-- table: args app_manage -->
-
+- `url`: The link of an App or a fork, with its device and variant.
+- `operation`: read: its folder, what it is based on and what is new upstream. switch: that fork runs from now on. remove: after the person agrees, only the fork goes.
 <!-- /table -->
 
-- `url`: that link. `operation`: `read` (unless you say), its folder, what it is based on and what is new upstream; `switch`; `remove`, which asks the person.
-- `remove` goes back to the original first when the fork was on, then deletes the fork's entry and its copy. The original, the data and the source folder stay. Do not uninstall the App to remove a fork.
+`remove` goes back to the original first when the fork was on, then deletes the fork's entry and its copy. The original, the data and the source folder stay. Do not uninstall the App to remove a fork.
 
 ## A new version upstream
 

@@ -66,7 +66,7 @@ onClick('#open', () => gugu.files.openWith(entry))
 `openWith`:
 
 - `ask: true`: the person picks the App. Else the one they always use, or that claims it; none: gugu's preview, or its details. Gone, or not yours to read: `not-found`.
-- `intent`: `navigate` (unless you say), `newTab` (a double click), `beside`. `peek: true`: beside your page, left as it is.
+- `intent`: `navigate` (unless you say), `newTab` (a double click), `beside`. `peek: true`: beside your page, left as it is. A mounted folder's file always opens so.
 - `at`: the place in it, as that App's `onLink` query.
 - `tab`: a tab of your own that claims the file, instead of the person's choice. A chat's file only, without `ask`.
 - `among`: the files it was picked from, in your order, to leaf through. `origin`: the picture's box on your page, to grow from (both API 57).

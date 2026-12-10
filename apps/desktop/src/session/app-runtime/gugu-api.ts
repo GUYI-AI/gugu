@@ -428,7 +428,7 @@ export interface GuguApi {
 
   /** gugu's menu at `x`, `y`: the picked id, or `null`. `file`: with gugu's own rows for a file you show (API 68). */
   showContextMenu(menu: { x: number; y: number; items: MenuItem[]; file?: Entry; selection?: Selection; place?: { at: Record<string, string> } }): Promise<string | null>;
-  /** One of your manifest's `menu` or `toolbar` entries was picked: its id. */
+  /** One of your manifest's `menu` or `toolbar` entries was picked: its id. The pick is a click. */
   onCommand(handler: (id: string) => void): Off;
   /** One line in gugu's toast, up to 80 characters, every 2 s at most, while your page has the focus. @since 44 */
   toast(text: string): Promise<unknown>;

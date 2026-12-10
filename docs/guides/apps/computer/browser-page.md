@@ -79,7 +79,7 @@ draw()
 - `gugu.sessionMessage(message: { intent: 'pause' | 'continue' })` (needs `agents:tools`; in a click or key; a computer's page only): The same call.
 <!-- /table -->
 
-The page is the calling task's: never name a task, a window or a partition. `url` and `tab` do not go together. `showTaskPages` leaves the person's current tab; when to show again is yours to decide. A page that cannot be placed is taken off, and `error` says why.
+The page is the calling task's: never name a task, a window or a partition. `url` and `tab` do not go together. On a computer without a desktop all of it is `unavailable`. `showTaskPages` leaves the person's current tab; when to show again is yours to decide. A page that cannot be placed is taken off, and `error` says why.
 `taskMessage` sends an ordinary message: it was sent, not obeyed. `failed` may have been sent: do not repeat it. A page an agent works cannot send it.
 
 ## The lease

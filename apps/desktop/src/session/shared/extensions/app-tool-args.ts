@@ -110,6 +110,8 @@ export function appCheckTargetError(args: { tab_kind?: unknown; message_id?: unk
 
 /** A resource reference selects the installed copy on its registered device, never a local namesake. */
 export const APP_MANAGE_ARGS = {
-  url: z.string().refine((url) => parseGuguLink(url)?.kind === 'app-detail', { message: 'Use an App resource URL: gugu://app/<id>?device=<id>&variant=<slug>' }),
-  operation: z.enum(['read', 'switch', 'remove']).default('read'),
+  url: z.string().refine((url) => parseGuguLink(url)?.kind === 'app-detail', { message: 'Use an App resource URL: gugu://app/<id>?device=<id>&variant=<slug>' })
+    .describe('The link of an App or a fork, with its device and variant.'),
+  operation: z.enum(['read', 'switch', 'remove']).default('read')
+    .describe('read: its folder, what it is based on and what is new upstream. switch: that fork runs from now on. remove: after the person agrees, only the fork goes.'),
 };

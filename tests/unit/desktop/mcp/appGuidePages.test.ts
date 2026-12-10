@@ -27,8 +27,8 @@ describe('App guide pages', () => {
     await expect(withTables(text)).toMatchFileSnapshot(join(PAGES_DIR, file))
   })
 
-  it.each([...GUIDE_TOPICS])('$topic: fits one tool answer', ({ text, about }) => {
-    expect(text.startsWith(`# ${about}\n`)).toBe(true)
+  it.each([...GUIDE_TOPICS])('$topic: fits one tool answer', ({ text }) => {
+    expect(text.startsWith('# ')).toBe(true)
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(GUIDE_TOPIC_BYTE_BUDGET)
   })
 

@@ -69,7 +69,7 @@ none of them. A topic's `chat` is its group.
 - `tabId?: string`: Which of your open tabs this is.
 - `navigation?`: What `navigation.go` can do now.
 - `modal?`: On a dialog's page: the `data` it was opened with.
-- `surface?`: On a floating surface: its id and `data`.
+- `surface?`: On a floating surface: its `id`, `data` and whether it is `decorative`.
 - `chat?`: The chat the page is in. In a session's tab: the person's private chat with its agent.
 - `workspace?`: The working copy the page is on: the session's, or a chat's mounted folder.
 - `file?`: The file it was opened for, for good: `files.open(ctx.file)`.
