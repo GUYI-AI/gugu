@@ -70,7 +70,7 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
     // My agent's archive, through the one agent archive confirmation (lib/archiveOwnedAgent), as contacts and its settings.
     else if (action === 'archive' && canArchive) {
       void confirmOwnedAgentArchive(ownedAgent.id, name, removeOwnedAgent).then((archived) => {
-        if (archived) toast(t('toast.deletedAgent', { ns: 'contacts' }), 'success')
+        if (archived) toast(t(archived, { ns: 'contacts' }), 'success')
       }, (error: unknown) => {
         log.error({ error: String(error), chatId: chat.id }, 'archive agent failed')
         toast(t('toast.deleteAgentFailed', { ns: 'contacts' }), 'error', messageForUser(error))
