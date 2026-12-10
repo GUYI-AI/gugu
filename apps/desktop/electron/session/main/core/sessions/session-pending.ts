@@ -178,7 +178,7 @@ export const lifeStore: LifeStore = {
         .orderBy(asc(sessionPending.seq)).all();
       if (rows.length !== ids.length) return false;
       if (revision.kind === 'order') {
-        // The rows trade places: each seq slot stays (a stop's barrier still splits the queue where it did), its row changes.
+        // Only the slots trade owners; a user stop follows the message ID.
         const slots = rows.map(row => row.pending.seq);
         tx.delete(sessionPending).where(inArray(sessionPending.seq, slots)).run();
         revision.messageIds.forEach((id, index) => tx.insert(sessionPending).values({ ...rows.find(row => row.message.id === id)!.pending, seq: slots[index]! }).run());

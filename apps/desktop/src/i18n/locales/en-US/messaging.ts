@@ -2,6 +2,7 @@ import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
   "composerExpressions": {
+    "keyboard": "Show keyboard",
     "findStickers": "Search stickers",
     "findEmoji": "Search emoji",
     "empty": "No matches",
@@ -465,6 +466,8 @@ export default {
       "listeningTitle": "Actively listening · {{count}} notified",
       "mentionsTitle": "Only the {{count}} you mentioned",
       "directedTitle": "Only these {{count}} notified",
+      "pending": "Checking recipients…",
+      "error": "Couldn’t confirm recipients",
       "everyoneTitle": "Notify everyone",
       "passiveTitle": "No active listeners. Pick an agent to mention.",
       "withoutMentions": "Without mentions, notify {{count}} active listeners",
@@ -1007,6 +1010,7 @@ export default {
   },
   "outbox": {
     "selectFileAgain": "Upload interrupted. Select the file again.",
+    "clearWhileWorking": "The agent is still working. Send /clear when it has finished.",
     "sourceNotSent": "The original message was not sent. Retry it before forwarding again.",
     "followedNotSent": "The preceding message was not sent. Resend it first.",
     "sourceDiscarded": "The original message was discarded before it was sent",

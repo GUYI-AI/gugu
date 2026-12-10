@@ -24,6 +24,7 @@ export async function changePhoneConversationQueue({ store, agent, action, inter
       job.status = 'cancelled'; job.finishedAt = new Date().toISOString()
     } else if (action.kind === 'send-now') {
       if (job.queueEdit) throw failure('请先完成这条排队消息的编辑')
+      delete job.held
       reorder([job.id, ...queued.filter(other => other.id !== job.id).map(other => other.id)])
       await interrupt?.(agent)
     } else throw failure('不支持这个队列操作')

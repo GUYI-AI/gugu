@@ -259,6 +259,7 @@ const fallbackMessages = {
   'transcript.teamCreditsExhausted': 'Team credits have run out. AI use is paused for everyone. Ask an administrator to top up.',
   'transcript.rechargeCredits': 'Top up',
   'transcript.viewMermaid': 'View Mermaid diagram',
+  'transcript.viewSvg': 'View SVG image',
   'transcript.mermaidDiagram': 'Mermaid diagram',
   'transcript.mermaidError': 'Could not render diagram',
   'transcript.stopGenerating': 'Stop generating',

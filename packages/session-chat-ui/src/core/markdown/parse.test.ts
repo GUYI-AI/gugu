@@ -15,7 +15,6 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { CommandProvider } from './command-provider';
 import type { HtmlBlock, MathBlock } from './document';
 import { blockPlainText } from './plain-text';
 import type { MentionProvider } from './mention-provider';
@@ -37,11 +36,10 @@ function htmlBlocks(blocks: ReturnType<typeof parseMarkdownToBlocks>): HtmlBlock
 /** The painted markup of every text run, in one element. `null` = no mention provider at all. */
 function rendered(
   text: string,
-  mentionProvider: MentionProvider | null = echoProvider,
-  commandProvider?: CommandProvider
+  mentionProvider: MentionProvider | null = echoProvider
 ): HTMLElement {
   const root = document.createElement('div');
-  root.innerHTML = htmlBlocks(parseMarkdownToBlocks('t', text, mentionProvider ?? undefined, commandProvider))
+  root.innerHTML = htmlBlocks(parseMarkdownToBlocks('t', text, mentionProvider ?? undefined))
     .map((block) => block.html)
     .join('');
   return root;
@@ -216,27 +214,12 @@ describe('links retain their parsed inline meaning', () => {
   });
 });
 
-// ── /command slash tokens ─────────────────────────────────────────────────
+// ── /commands ────────────────────────────────────────────────────────────────
 
-describe('/command slash tokens', () => {
-  it('resolves /review at start of line', () => {
-    const commandProvider: CommandProvider = {
-      resolve: (name) => (name === 'review' ? { name: 'review' } : null),
-    };
-    const found = chips(rendered('/review the changes', null, commandProvider));
-    expect(found).toHaveLength(1);
-    expect(found[0]!.textContent).toBe('/review');
-    expect(found[0]!.dataset.mentionTone).toBe('command');
-  });
-
-  it('does not match a slash in the middle of a path', () => {
-    const commandProvider: CommandProvider = {
-      resolve: (name) => ({ name }),
-    };
-    // Bare text — the slash in "path/to" is NOT at line start or after whitespace
-    // so SLASH_PATTERN should not match it.
-    expect(chips(rendered('See path/to/file', null, commandProvider))).toHaveLength(0);
-  });
+it('leaves a /command as the words it is', () => {
+  const root = rendered('/review the changes, then /compact');
+  expect(chips(root)).toHaveLength(0);
+  expect(root.textContent).toBe('/review the changes, then /compact');
 });
 
 // ── Which nodes share a text run ─────────────────────────────────────────────
@@ -346,7 +329,7 @@ describe('text runs', () => {
   });
 
   it('continues ids from startN (streaming tails)', () => {
-    expect(parseMarkdownToBlocks('t', 'a\n\n$$\nx\n$$', undefined, undefined, 7).map((block) => block.id)).toEqual([
+    expect(parseMarkdownToBlocks('t', 'a\n\n$$\nx\n$$', undefined, 7).map((block) => block.id)).toEqual([
       't#7',
       't#8',
     ]);

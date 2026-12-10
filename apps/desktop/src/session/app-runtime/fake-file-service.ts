@@ -349,9 +349,9 @@ export async function loadPage<File>(type: 'text' | 'json' = 'text', options: { 
     clipboard: { writeText: async () => undefined },
     ...(options.checkPage ? { checkPage: { report: vi.fn(async (_counts: unknown) => undefined) } } : {}),
   };
-  const gugu = createGugu(host as never, { files: async () => runtime }) as { files: { open(file: unknown): Promise<File> } };
+  const gugu = createGugu(host as never, { files: async () => runtime, codemirror: () => import('./codemirror-entry') }) as Record<string, unknown> & { files: { open(file: unknown): Promise<File> } };
   const open = () => gugu.files.open({ id: 'item-1' });
-  return { service, host, open, STALL_MS, internals, bindText };
+  return { service, host, gugu, open, STALL_MS, internals, bindText };
 }
 
 export async function until(check: () => boolean, ms = 3000): Promise<void> {

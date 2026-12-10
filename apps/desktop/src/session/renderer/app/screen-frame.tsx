@@ -5,6 +5,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { sessionPeek } from './session-peek';
 import { screenPark, sessionPageHost } from './screen-block-boxes';
 import { SurfaceBox } from '@renderer/lib/layout/place-in';
+import { ChatAreaEmpty } from '@/components/chat/ChatAreaEmpty';
 import { Settings } from '@/lib/icons';
 import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
 import { participantSplitSizes } from '@renderer/features/chats/group-participant-width';
@@ -53,7 +54,7 @@ import { getDraggedScreenContent, hasDraggedScreenContent } from '@renderer/lib/
  */
 export const ScreenFrame = observer(function ScreenFrame() {
   const layout = screenLayout.layout;
-  if (!layout) return null;
+  if (!layout) return <ChatAreaEmpty />;
   return (
     // 工作区的锚点:页签全屏(tab-fullscreen.ts)的那一格贴到这里的四条边上。
     <div className="flex h-full min-h-0 min-w-0 flex-1 bg-[var(--screen-ground,var(--color-background-tertiary))]" data-screen-frame="" style={{ anchorName: WORKSPACE_ANCHOR } as CSSProperties}>

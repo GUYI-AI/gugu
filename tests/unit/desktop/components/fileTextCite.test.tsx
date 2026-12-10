@@ -9,6 +9,7 @@ import { selectedTextQuote, selectionCite, selectionPosition } from '@/component
 import { i18n } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
 import { readFileSync } from 'node:fs'
+import { until } from '../../../support/awaitCondition'
 
 const copy = vi.hoisted(() => vi.fn(async (_text: string) => {}))
 vi.mock('@/lib/copyTextWithFeedback', () => ({ copyTextWithFeedback: copy }))
@@ -126,16 +127,13 @@ describe('file source ranges', () => {
   it('maps a selected line inside a rendered Markdown code fence', async () => {
     const content = '# Heading\n\n```ts\nconst one = 1;\nconst two = 2;\n```'
     await markdown(content)
-    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
-    let chosen: Text | null = null
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (node.textContent?.includes('const two')) { chosen = node as Text; break }
-    }
-    expect(chosen).not.toBeNull()
+    // Colouring the code splits a line into one span per token, some time after the first paint.
+    const tokens = () => [...host.querySelectorAll('pre code span')]
+    await until('the code is coloured', () => tokens().some(token => token.textContent?.trim() === 'two'))
+    const two = tokens().findIndex(token => token.textContent?.trim() === 'two')
     const range = document.createRange()
-    const start = chosen!.textContent!.indexOf('const two')
-    range.setStart(chosen!, start)
-    range.setEnd(chosen!, start + 9)
+    range.setStart(tokens()[two - 1]!.firstChild!, 0)
+    range.setEnd(tokens()[two]!.firstChild!, ' two'.length)
     expect(fileTextRange(host, range, content, 'markdown')).toEqual({ startLine: 5, endLine: 5, text: 'const two' })
   })
 })

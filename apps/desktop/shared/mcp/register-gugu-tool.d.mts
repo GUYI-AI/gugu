@@ -14,6 +14,10 @@ export interface GuguToolRegistration {
   preflight?: (args: unknown) => void
 }
 
+/** What each family of tools (`group` of `group_create`) is for; said where its tools are registered. */
+export declare function describeToolFamilies(server: McpServer, words: Readonly<Record<string, string>>): void
+export declare function toolFamilyWords(server: McpServer): Readonly<Record<string, string>>
+
 export declare function registerGuguTool(
   server: McpServer,
   def: GuguToolRegistration,

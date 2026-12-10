@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { AppMenuEvents } from './app/app-menu-events';
 import { AuxWindowHost } from './app/aux-window-host';
 import { SessionCreateEmbedRoot } from './app/session-create-embed-root';
-import { Workspace } from './app/workspace';
+import { Workspace, WorkspacePageModal } from './app/workspace';
 import { AppViewLayer } from './features/apps/app-view-layer';
 import { HarnessUpdateNotices } from './features/apps/installed/HarnessUpdateNotices';
 import { IntegrationsProvider } from './features/integrations/integrations-provider';
@@ -47,6 +47,7 @@ function AppContent() {
                     <AppViewLayer />
                     <AuxWindowHost />
                     {renderContent()}
+                    <WorkspacePageModal />
                   </ThemeProvider>
                 </RightSidebarProvider>
               </WorkspaceViewProvider>

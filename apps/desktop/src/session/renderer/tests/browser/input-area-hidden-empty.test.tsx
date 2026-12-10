@@ -48,14 +48,14 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   expect(editor.innerText.trim()).toBe('')
   expect(scroller.scrollHeight).toBeLessThanOrEqual(scroller.clientHeight)
   const card = host.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
-  const attach = host.querySelector<HTMLElement>('[data-slot="composer-actions-start"] button')!
-  const send = host.querySelector<HTMLElement>('[data-slot="composer-actions-end"] button')!
+  // Microphone, emoji and attachment share the right end, so the text must stop before the first of their icons.
+  // The touch targets are wider than the icons and may reach a few pixels into the empty editor.
+  const icons = [...host.querySelectorAll<SVGElement>('[data-slot="composer-actions-end"] button svg')].map(icon => icon.getBoundingClientRect())
+  const attach = host.querySelector<HTMLElement>('[data-slot="composer-actions-end"] [data-phone-attachment]')!.getBoundingClientRect()
   expect(card.getBoundingClientRect().height).toBeLessThanOrEqual(60)
-  expect(attach.getBoundingClientRect().width).toBeGreaterThanOrEqual(44)
-  expect(attach.getBoundingClientRect().right).toBeLessThanOrEqual(editor.getBoundingClientRect().left)
-  expect(send.getBoundingClientRect().width).toBeGreaterThanOrEqual(44)
-  expect(send.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
-  expect(editor.getBoundingClientRect().right).toBeLessThanOrEqual(send.getBoundingClientRect().left)
+  expect(attach.width).toBeGreaterThanOrEqual(44)
+  expect(attach.height).toBeGreaterThanOrEqual(44)
+  expect(editor.getBoundingClientRect().right).toBeLessThanOrEqual(Math.min(...icons.map(icon => icon.left)))
 
   const input = page.getByTestId('chat-composer')
   await input.fill('First line\nSecond line\nThird line')
@@ -87,5 +87,6 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   await page.viewport(1280, 900)
   await until('wide web uses the desktop composer', () => !host!.querySelector('[data-mobile-group]'))
   expect(editor.getAttribute('data-placeholder')).toBe(i18n.t('composer.placeholder', { ns: 'messaging' }))
+  const send = host.querySelector<HTMLElement>('[data-slot="composer-actions-end"] button')!
   expect(send.getBoundingClientRect().top).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().bottom)
 })

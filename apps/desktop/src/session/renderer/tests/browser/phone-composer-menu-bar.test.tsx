@@ -96,7 +96,7 @@ it('human direct messages keep the shared paperclip inside the input and open th
   for (const name of ['photos', 'camera', 'file']) expect(harness.container.querySelector(`[data-testid="chat-composer-attach-${name}"]`)).not.toBeNull()
 })
 
-it('stages and removes a recent photo while sharing the existing ten-file limit', async () => {
+it('a picked recent photo swaps Attach for Send; removing it restores the picker', async () => {
   await page.viewport(390, 844)
   setLocalePreference('zh-CN')
   document.documentElement.setAttribute('data-phone-shell', '')
@@ -116,26 +116,16 @@ it('stages and removes a recent photo while sharing the existing ten-file limit'
   const recent = page.getByRole('region', { name: '最近照片' })
   await expect.element(recent).toBeVisible()
   const first = recent.getByRole('button', { name: photos[0].name })
-  const last = recent.getByRole('button', { name: photos[11].name })
   const staged = () => harness!.container.querySelectorAll('[data-slot="composer-attachment"]').length
   await until('the visible thumbnail is loaded', () => media.thumbnail.mock.calls.some(([id]) => id === '1'))
   expect(media.thumbnail.mock.calls.some(([id]) => id === '12')).toBe(false)
   await first.click()
-  await expect.element(first).toHaveAttribute('aria-pressed', 'true')
-  expect(staged()).toBe(1)
-  await first.click()
-  await expect.element(first).toHaveAttribute('aria-pressed', 'false')
-  expect(staged()).toBe(0)
-  for (const photo of photos.slice(0, 10)) {
-    const tile = recent.getByRole('button', { name: photo.name, exact: true })
-    await tile.click()
-    await expect.element(tile).toHaveAttribute('aria-pressed', 'true')
-  }
-  await last.click()
-  await until('the scrolled thumbnail is loaded', () => media.thumbnail.mock.calls.some(([id]) => id === '12'))
-  await expect.element(last).toHaveAttribute('aria-pressed', 'false')
-  expect(staged()).toBe(10)
-  await paperclip.click()
+  await until('the photo is staged and attachment panel closes', () => staged() === 1 && !harness!.container.querySelector('[data-phone-attachment]'))
+  await expect.element(recent).not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: '发送消息' })).toBeEnabled()
+  const chip = harness!.container.querySelector('[data-slot="composer-attachment"]')!
+  await page.elementLocator(chip.querySelector('button[aria-label^="移除"]')!).click()
+  await until('removing the draft restores the paperclip', () => staged() === 0 && !!harness!.container.querySelector('[data-phone-attachment]'))
   media.list.mockResolvedValue([])
   await paperclip.click()
   await expect.element(page.getByTestId('chat-composer-attach-photos')).toBeVisible()

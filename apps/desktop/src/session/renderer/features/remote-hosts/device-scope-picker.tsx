@@ -7,7 +7,7 @@ import { devicesModel } from '@/store/devicesCache';
 // (`PageHeader` 读它);❌ 挂在左栏列头下、搜索框旁、设置行里,❌ 按页各选各的。
 import { metadataSeparator } from '@/i18n/format'
 import { observer } from 'mobx-react-lite';
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, type ComponentProps, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatRelativeTime } from '@/i18n/format';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
@@ -39,10 +39,12 @@ export function useSelectedRemoteDevice(store: DeviceScopeStore): SelectedRemote
 export const DeviceScopePicker = observer(function DeviceScopePicker({
   store,
   variant = 'inline',
+  popup,
 }: {
   store: DeviceScopeStore;
   /** sidebar = 资源库左栏列头下那一格(TeamSwitcher 形)。 */
   variant?: 'inline' | 'sidebar';
+  popup?: ComponentProps<typeof MachinePicker>['popup'];
 }) {
   const { translate } = useSessionMessages();
   useEffect(() => remoteHostsStore.start(), []);
@@ -64,6 +66,7 @@ export const DeviceScopePicker = observer(function DeviceScopePicker({
       // title, settings group title).
       stateInHeading
       variant={variant}
+      popup={popup}
     />
   );
 });

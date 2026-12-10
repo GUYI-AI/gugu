@@ -29,7 +29,7 @@ import { CONVERSATION_EXPAND_H, CONVERSATION_FOOTER_H, conversationBubbleKey, co
 export { isConversationMessage } from './conversation-body';
 import { ConversationNarration, conversationNarrationHeight } from './ConversationNarration';
 import { measureUserMessage } from './user-message-metrics';
-import { CONVERSATION_UTTERANCE_GAP } from '@session-chat/core/spacing';
+import { conversationGaps } from '@session-chat/core/spacing';
 import { actionGap, conversationGutter, userMessageActionsHeight, type MessageVars } from './metrics';
 import { conversationRoot, conversationHeader, conversationHeadBreak, conversationName, conversationTime, conversationProcessButton, conversationProcessChevron, conversationTimeSeparator, conversationReferenceSeparator } from './conversation-message.css';
 
@@ -63,7 +63,7 @@ type BodyHeight = (item: ChatMessage, ctx: MeasureCtx, vars: MessageVars) => num
 
 /** `bodyHeight` sizes each bubble's body: measured for the row's height, or the row's cheap estimate (estimateUserMessage). */
 export function conversationMessageHeight(item: ChatMessage, ctx: MeasureCtx, vars: MessageVars, bodyHeight: BodyHeight = measureUserMessage): number {
-  return segments(item).reduce((height, segment, index) => height + singleHeight(segment, ctx, vars, bodyHeight) + (index ? CONVERSATION_UTTERANCE_GAP : 0), 0);
+  return segments(item).reduce((height, segment, index) => height + singleHeight(segment, ctx, vars, bodyHeight) + (index ? conversationGaps(ctx.theme.layout?.phone).utterance : 0), 0);
 }
 
 function conversationSenderName(item: ChatMessage, ctx: MeasureCtx): string {
@@ -125,7 +125,7 @@ export function ConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; 
     <ConversationNarration data={props.data} ctx={props.ctx} />
   }>
     <Show when={(props.data.guguDelivery?.segments.length ?? 0) > 1} fallback={<SingleConversationMessage {...props} />}>
-      <For each={segments(props.data)}>{(segment, index) => <div style={{ 'margin-top': index() ? `${CONVERSATION_UTTERANCE_GAP}px` : '0' }}><SingleConversationMessage {...props} data={segment} /></div>}</For>
+      <For each={segments(props.data)}>{(segment, index) => <div style={{ 'margin-top': index() ? `${conversationGaps(props.ctx.measureCtx?.().theme.layout?.phone).utterance}px` : '0' }}><SingleConversationMessage {...props} data={segment} /></div>}</For>
     </Show>
   </Show>;
 }
@@ -151,7 +151,7 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
   return <div class={conversationRoot} data-agent-conversation-message={props.data.id} data-side={subject() ? 'left' : 'right'}
     data-conversation-part={props.data.conversationPart} {...rvAttributes(saidMarker(props.data))}>
     <Show when={props.data.conversationPart !== 'body' && head().height > 0}>
-    <div class={conversationHeader} style={{ height: `${head().height}px`, 'column-gap': `${head().gap}px` }}>
+    <div class={conversationHeader} style={{ height: `${head().height}px`, 'column-gap': `${head().gap}px`, 'padding-bottom': `${head().gapBelow}px` }}>
       <Show when={head().name}>{label => <SenderName class={conversationName} name={label().text} target={senderTarget()} style={{ width: `${head().nameWidth}px` }} />}</Show>
       <Show when={head().wrap}><span class={conversationHeadBreak} aria-hidden="true" /></Show>
       {reference()}

@@ -285,8 +285,8 @@ export function ContactsProvider({ children, active = true }: { children: React.
 
   const removeOwnedAgent = useCallback(
     async (agentId: string, options?: { removeSocialIdentity?: boolean }) => {
-      // The host archive is the receipt: once it resolves the archive happened, and a failed
-      // re-read below cannot turn it into a failure. Views reload their authority.
+      // The archive reports its authoritative receipt before views reload. A failed re-read
+      // cannot turn a confirmed archive into a failure.
       await contactsService.removeOwnedAgent(agentId, options)
       try {
         await (await getImRepository()).putIdentities(await readRequiredDisplayIdentities([agentId]))
