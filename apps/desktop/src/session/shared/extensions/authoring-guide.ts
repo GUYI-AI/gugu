@@ -113,6 +113,15 @@ upgrade or revoked permission reloads the entry: keep real data in files.
 Every page has gugu's look, light and dark: semantic HTML is styled already; no fonts, sizes, colours or
 radii of your own; icons \`<gugu-icon>\`, people \`<gugu-avatar>\` (\`apps-ui\`).
 
+## One of the person's computers
+
+An App about a computer (its disk, its processes) lets the person pick which: place \`<gugu-device-picker></gugu-device-picker>\`
+(API 81) anywhere in the page. gugu draws the list and remembers the pick for your App until it restarts; never list
+computers yourself. It needs no permission, and you learn only the picked one: \`(await gugu.getContext()).device\` is
+\`{ id, name, online }\`, absent: this computer. The element fires \`change\`. Then \`gugu.callProgram(tool, args, { device: ctx.device?.id })\`
+runs your program there (\`agents:tools\`, the App installed there too: \`apps-programs\`), and \`dispatch\`'s \`spawn.device\`
+starts an agent there (\`agents:control:all-machines\`). Hidden on a phone.
+
 ## Several people at once
 
 Ids of people and agents are \`user:<uuid>\`, as in MCP. \`f.presence.set(state)\` shares something
@@ -488,9 +497,10 @@ picture below this text is every piece, each captioned with the markup that draw
 
 - \`<gugu-icon name="bell">\` (\`size="md|lg"\`): gugu's icons, named as lucide names them — bell, users, search, settings, plus, x, check, pin, trash-2, chevron-right, refresh, ellipsis… \`customElements.get('gugu-icon').names\` lists them all; a wrong name comes back from \`app_check\` as a hint naming the close ones. \`label="…"\` when it alone says something.
 - \`<gugu-avatar user="user:…">\` (\`size="xs|sm|md|lg"\`, \`name\` to show the name): a member of this chat, with their face. From API 27, declare \`chat:read\`; the elements share one member read per chat. Someone not in it: \`label="their name"\`.
-- \`<gugu-time datetime="…">\` (ISO or ms): 刚刚 / 3 分钟前 / 08:20 / 昨天 14:20 / 10月3日, kept current, in the person's language.
+- \`<gugu-time datetime="…">\` (ISO or ms): 刚刚 / 3 分钟前 / 08:20 / 昨天 14:20 / 10月3日, kept current, in their language.
 - \`<gugu-empty icon="checklist"><strong>No votes yet</strong><small>Start one</small></gugu-empty>\`, with a \`button.primary\` last in it when there is something to do.
 - \`<gugu-file-mark name="a.pdf" tile>\` (API 56): a file as gugu draws it; \`folder\` (API 63): a folder.
+- \`<gugu-device-picker>\`: \`apps\`.
 
 ## Markdown
 
