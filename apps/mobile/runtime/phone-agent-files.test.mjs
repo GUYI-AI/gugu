@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import photon from '@silvia-odwyer/photon-node'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -9,7 +10,7 @@ import { receivePhoneArtifact, phoneFileSender, phoneFileTools, registerArtifact
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 import { canonicalTestSticker } from '../../../tests/support/animatedStickerFixture.ts'
 import { prepareAgentStickerImage } from '../../../packages/core/src/shared/ui/agentStickerWrites.ts'
-import { sourceFrames } from '../../../packages/core/src/shared/ui/stickerAnimation.ts'
+import { sourceFrames, stickerWebpFirstFrame } from '../../../packages/core/src/shared/ui/stickerAnimation.ts'
 import { phoneStickerScale } from './image-preview.mjs'
 import { phoneCommunicationTools } from './phone-agent-tools.mjs'
 import { drawImagePreviews } from '../../../packages/core/src/cloud/attachmentsApi.ts'
@@ -137,7 +138,18 @@ test('phone decodes the first frame without flattening the saved animated pictur
   assert.equal(animated, true)
   assert.equal(picture.picture_b64, bytes.toString('base64'))
   assert.equal(picture.thumbnail_type, 'image/png')
-  assert.equal(sourceFrames(Buffer.from(picture.thumbnail_b64, 'base64'), picture.thumbnail_type), 1)
+  const still = Buffer.from(picture.thumbnail_b64, 'base64')
+  assert.equal(sourceFrames(still, picture.thumbnail_type), 1)
+  const expected = await phoneStickerScale(stickerWebpFirstFrame(bytes), 'image/webp', { max: 96 })
+  const rgba = png => {
+    const image = photon.PhotonImage.new_from_byteslice(png)
+    try { return { width: image.get_width(), height: image.get_height(), pixels: image.get_raw_pixels() } }
+    finally { image.free() }
+  }
+  const decoded = rgba(still)
+  assert.deepEqual(decoded, rgba(expected.bytes))
+  assert.deepEqual([decoded.width, decoded.height], [96, 48])
+  assert(decoded.pixels.some((byte, i) => i % 4 === 3 && byte < 255))
 })
 
 test('phone sticker mutations are in the catalog and trust only a current stored owner-panel task', async t => {
