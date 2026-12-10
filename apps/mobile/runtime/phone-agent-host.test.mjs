@@ -426,6 +426,31 @@ test('two minutes offline preserves the same queued task; a successful heartbeat
   } finally { await fx.close() }
 })
 
+test('owner Stop keeps a network-deferred input queued past its deadline; Send now starts fresh', async () => {
+  let time = 0, offline = true, turns = 0
+  const fx = await fixture(async () => { turns++; return { status: 'done', text: 'done' } }, {
+    preparationOptions: { now: () => time, wait: async ms => { time += ms }, random: () => 1 },
+    prepare: ({ cloud }) => {
+      const access = cloud.modelAccess
+      cloud.modelAccess = body => body.action === 'issue' && offline ? Promise.reject(new TypeError('fetch failed')) : access(body)
+    },
+  })
+  const job = async () => Object.values(JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8')).jobs)[0]
+  try {
+    const { conversationId } = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'wait' }], randomUUID())
+    await untilNetworkQueued(fx)
+    await fx.host.invoke('sessionTimeline.sessionCancel', [{ conversationId }], randomUUID())
+    offline = false; time += 31 * 60_000
+    await fx.host.handle({ type: 'configure', config: fx.config })
+    const held = await job()
+    assert.equal(held.held, true)
+    assert.equal(held.status, 'queued')
+    assert.equal(turns, 0)
+    await fx.host.invoke('sessionTimeline.sessionQueue', [{ conversationId, action: { kind: 'send-now', id: held.id } }], randomUUID())
+    await until(() => turns === 1, fx.events)
+  } finally { await fx.close() }
+})
+
 test('a process restart retains the queued network wait and resumes the original task once', async () => {
   let time = 0, journal, turns = 0
   const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: 'acceptance-computer', name: '个人助理', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
@@ -755,6 +780,34 @@ test('remote session_stop waits for Pi to end and returns its final state with q
     assert.deepEqual(fx.messages, [])
     assert.deepEqual(journal.artifacts ?? {}, {})
   } finally { releaseTurn(); await stopping?.catch(() => undefined); await fx.close() }
+})
+
+test("a stop by the person holds their waiting follow-up until they send it now; nothing starts it on its own", async () => {
+  let releaseTurn
+  const turnGate = new Promise(resolve => { releaseTurn = resolve })
+  const prompts = []
+  const fx = await fixture(async (command) => {
+    prompts.push(command.prompt)
+    if (prompts.length === 1) { await turnGate; return { status: 'cancelled', text: '' } }
+    return { status: 'done', text: '好的' }
+  })
+  try {
+    const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: '产生一份文件' }], randomUUID())
+    await until(() => prompts.length === 1, fx.events)
+    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: '追加要求', clientRequestId: randomUUID() }], randomUUID())
+    await fx.host.invoke('sessionTimeline.sessionCancel', [{ conversationId: created.conversationId }], randomUUID())
+    releaseTurn()
+    const journal = async () => JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
+    await until(async () => Object.values((await journal()).jobs).some(job => job.prompt === '产生一份文件' && job.status !== 'running'), fx.events)
+    const followUp = Object.values((await journal()).jobs).find(job => job.prompt === '追加要求')
+    assert.equal(followUp.status, 'queued')
+    assert.equal(followUp.held, true)
+    await until(() => fx.host.state().execution === null, fx.events)
+    assert.deepEqual(prompts, ['产生一份文件'])
+    await fx.host.invoke('sessionTimeline.sessionQueue', [{ conversationId: created.conversationId, action: { kind: 'send-now', id: followUp.id } }], randomUUID())
+    await until(() => prompts.length === 2, fx.events)
+    assert.deepEqual(prompts, ['产生一份文件', '追加要求'])
+  } finally { releaseTurn(); await fx.close() }
 })
 
 test('the native task page approves a fixed phone operation once while a forged remote UI source is refused', async () => {

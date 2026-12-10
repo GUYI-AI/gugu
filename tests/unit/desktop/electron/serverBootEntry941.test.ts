@@ -65,7 +65,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const sessionHooks = new Map<string, (id: string) => void>()
   const rows: Record<string, Array<{ id: string }>> = { sessions: [], projects: [] }
   const states: Array<{ conversationId: string; runtime: 'acp'; status: { status: 'working'; detail: 'running' } }> = []
-  const pending = new Map<string, { queued: number[]; dispatching: number[] }>()
+  const pending = new Map<string, { queued: number[]; dispatching: number[]; ownIds?: Record<number, string> }>()
   const lifeRows = new Map<string, { archived: boolean; hold: Hold | null }>()
   const noop: unknown = new Proxy(function () { return noop }, {
     get(_target, key) {
@@ -392,7 +392,7 @@ describe('real session host boot entry', () => {
     { archived: false, hold: { reason: 'start-failed', barrier: 1 as never, stage: 'identity', awaitsPerson: true, cause: { name: 'IdentityMissing', message: 'Needs the person' } } },
   ] satisfies Array<{ archived: boolean; hold: Hold | null }>)('does not block upgrades on an old queue held for a person or archived ($hold.reason)', async row => {
     const result = await boot('')
-    result.pending.set('stopped', { queued: [1], dispatching: [] })
+    result.pending.set('stopped', { queued: [1], dispatching: [], ownIds: { 1: 'stopped-row' } })
     result.lifeRows.set('stopped', row)
     expect(result.activity()).toEqual({ busy: false, busyAgents: 0 })
   })
