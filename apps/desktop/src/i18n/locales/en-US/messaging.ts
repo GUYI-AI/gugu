@@ -466,6 +466,8 @@ export default {
       "listeningTitle": "Actively listening · {{count}} notified",
       "mentionsTitle": "Only the {{count}} you mentioned",
       "directedTitle": "Only these {{count}} notified",
+      "pending": "Checking recipients…",
+      "error": "Couldn’t confirm recipients",
       "everyoneTitle": "Notify everyone",
       "passiveTitle": "No active listeners. Pick an agent to mention.",
       "withoutMentions": "Without mentions, notify {{count}} active listeners",

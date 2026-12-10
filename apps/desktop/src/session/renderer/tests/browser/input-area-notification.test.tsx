@@ -1,16 +1,28 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { notificationAudience } from '@/components/chat/notificationAudience'
+import { composerCitedEditors } from '@/lib/citedFileEditors'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
 import { followRendererSession } from '@/lib/replica'
 import { ownSettings } from '@/lib/ownSettings'
+import { publishRendererSession } from '@/lib/sessionPublication'
+import { UI_EVENTS } from '@/lib/uiEvents'
+import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
+import { ThemeProvider } from '@/store/theme'
+import { writeThemePreference } from '@renderer/lib/theme/host-theme'
+import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
+import type { Session } from '@supabase/supabase-js'
+import type { ChatMessageComposerProps } from '@/components/chat/chatComposerModels'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
+import '@renderer/index.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
 
 const members = Array.from({ length: 7 }, (_, i) => ({ id: `notification-agent-${i}`, name: `Agent ${i}`, type: 'agent' as const }))
 const agents: GroupAgentItem[] = members.map(member => ({ id: member.id, type: 'agent', role: 'member', account_status: 'active',
@@ -18,7 +30,9 @@ const agents: GroupAgentItem[] = members.map(member => ({ id: member.id, type: '
   current_task_id: null, current_task_title: null, last_action: null, last_active_at: null }))
 let harness: ReturnType<typeof createReactHarness>
 let preferences: ReturnType<typeof readDevicePreferences>
-const send = vi.fn(async (_text: string, _options?: { toUserIds?: string[] | null }) => {})
+const send = vi.fn<ChatMessageComposerProps['onSend']>(async () => {})
+const attach = vi.fn<NonNullable<ChatMessageComposerProps['onSendAttachments']>>(async () => {})
+const readEditors = vi.fn<(itemId: string) => Promise<{ data: { created_by: string | null; updated_by: string | null } | null; error: Error | null }>>()
 // The explanation's "seen" is a key of the account's own `user` settings row (lib/composerNotificationIntro), which the
 // replica holds for the signed-in account: sign `user-1` in before the replica module loads.
 const account = vi.hoisted(() => (localStorage.setItem('gugu.readModel.v1.account', 'user-1'), { row: {} as Record<string, unknown>, writes: [] as unknown[] }))
@@ -36,17 +50,19 @@ vi.mock('@/lib/supabase', async original => ({
   chatDb: { rpc: audienceRpc },
 }))
 
-async function mount(roster: GroupAgentItem[] | null = agents, quote?: React.ComponentProps<typeof ChatMessageComposer>['quoteContent']) {
+async function mount(roster: GroupAgentItem[] | null = agents, quote?: ChatMessageComposerProps['quoteContent'],
+  props?: Pick<ChatMessageComposerProps, 'chatId' | 'onSendAttachments' | 'groupMembers'>) {
   const active = roster?.filter(agent => agent.listen_mode === 'active').map(agent => agent.id) ?? []
-  audienceRpc.mockImplementation(async (name: string, args: { p_to_user_ids: string[] | null; p_reply_to_message_id: string | null }) => {
+  audienceRpc.mockImplementation((name: string, args: { p_to_user_ids: string[] | null; p_reply_to_message_id: string | null; p_item_id: string }) => {
+    if (name === 'workspace_get_as') return { select: () => ({ single: () => readEditors(args.p_item_id) }) }
     if (name !== 'preview_message_notifications') throw new Error('Unexpected RPC: ' + name)
     const addressed = args.p_to_user_ids ?? (args.p_reply_to_message_id ? [members[2].id] : null)
-    return { data: { directed: !!addressed, everyone: false, everyoneAccepted: false,
+    return Promise.resolve({ data: { directed: !!addressed, everyone: false, everyoneAccepted: false,
       activeIds: active, agentIds: members.map(member => member.id), rawActiveCount: active.length,
-      blockedCount: 0, recipientIds: addressed ?? active }, error: null }
+      blockedCount: 0, recipientIds: addressed ?? active }, error: null })
   })
-  await renderWithAppProviders(harness, <LocalizationProvider><ChatMessageComposer chatId="notification-room" currentUserId="user-1"
-    isGroupChat groupMembers={members} groupAgents={roster} quoteContent={quote} onSend={send} /></LocalizationProvider>)
+  await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider><ChatMessageComposer chatId="notification-room" currentUserId="user-1"
+    isGroupChat groupMembers={members} groupAgents={roster} quoteContent={quote} onSend={send} {...props} /></LocalizationProvider></ThemeProvider>)
 }
 async function type(text = 'hello') {
   const input = page.getByTestId('chat-composer')
@@ -63,9 +79,15 @@ beforeEach(async () => {
   account.row = { composerNotificationIntro: 'seen' }; account.writes = []; ownSettings.set(['user'], account.row)
   setLocalePreference('zh-CN'); await page.viewport(1100, 760)
   harness = createReactHarness(); harness.container.style.cssText = 'position:absolute;left:24px;top:340px;width:894px'
-  send.mockClear()
+  send.mockClear(); attach.mockClear()
+  readEditors.mockReset()
+  readEditors.mockResolvedValue({ data: { created_by: members[2].id, updated_by: 'user-1' }, error: null })
 })
-afterEach(() => { harness.cleanup(); writeDevicePreferences(preferences) })
+afterEach(() => {
+  harness.cleanup(); writeDevicePreferences(preferences)
+  publishRendererSession('SIGNED_OUT', null)
+  document.documentElement.removeAttribute('data-phone-shell')
+})
 
 it('shows nothing before input or while the roster is unread', async () => {
   await mount(null); await type()
@@ -237,3 +259,212 @@ it('keeps sending available when the backend has no preview RPC', async () => {
   await until('sent without a preview', () => send.mock.calls.length === 1)
   expect(send.mock.calls[0][1]).toMatchObject({ toUserIds: [] })
 })
+
+const fileId = 'c0123456-1234-4123-8123-c01234567890'
+const beginDraft = async (chatId: string, quote?: ChatMessageComposerProps['quoteContent']) => {
+  publishRendererSession('SIGNED_IN', { user: { id: 'user-1' }, access_token: 'fixture-only' } as Session)
+  const draft = sessionAnnotations.forConversation({ kind: 'chat', chatId })
+  draft.clear()
+  await mount(agents, quote, { chatId, onSendAttachments: attach,
+    groupMembers: [...members, { id: 'user-1', name: 'Me', type: 'human' }] })
+  await expect.element(page.getByTestId('chat-composer')).toBeVisible()
+  return draft
+}
+type Draft = Awaited<ReturnType<typeof beginDraft>>
+const addFileComment = (draft: Draft) => draft.add({
+  kind: 'file', file: { name: 'plan.md', target: groupFileLink(fileId, { at: { line: 5 } }) },
+  places: [], text: 'Selected file text', annotation: 'Review this paragraph',
+})
+async function sampleImage() {
+  const canvas = new OffscreenCanvas(65, 48)
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#64748b'; ctx.fillRect(0, 0, 65, 48)
+  return new File([await canvas.convertToBlob()], 'capture.png', { type: 'image/png' })
+}
+function addAttachment(file: File) {
+  window.dispatchEvent(new CustomEvent(UI_EVENTS.composerAttachFiles, { detail: { files: [file] } }))
+}
+const replyQuote = { messageId: 'my-message', senderName: 'Me', content: '@Agent 2',
+  source: { sender_user_id: 'user-1', to_user_ids: [members[2].id], is_whisper: false } }
+const previewNode = () => harness.container.querySelector<HTMLElement>('[data-testid=composer-notification]')
+const displayedRecipientNames = () => [...(previewNode()?.querySelectorAll('[data-order]') ?? [])]
+  .map(el => el.getAttribute('aria-label')?.replace('只通知 ', ''))
+const sendButton = () => page.getByRole('button', { name: '发送消息', exact: true })
+const rpcRecipientIds = () => audienceRpc.mock.calls.filter(([name]) => name === 'preview_message_notifications')
+  .at(-1)?.[1]?.p_to_user_ids as string[] | null | undefined
+const draftCases: ReadonlyArray<{
+  id: string; edit: (draft: Draft) => unknown; addressed?: boolean; attachment?: boolean; reply?: boolean; own?: boolean; comment?: boolean
+}> = [
+  { id: 'plain text', edit: () => type('Review please') },
+  { id: 'structural mention', addressed: true, edit: async () => {
+    await type('Review please'); await page.getByRole('button', { name: '只通知 Agent 2', exact: true }).click()
+  } },
+  { id: 'opening agent call', addressed: true, edit: () => type('Agent 2: review please') },
+  { id: 'reply', reply: true, edit: () => type('Review please') },
+  { id: 'attachment only', attachment: true, edit: () => addAttachment(new File(['a'], 'plan.txt', { type: 'text/plain' })) },
+  { id: 'image only', attachment: true, edit: async () => addAttachment(await sampleImage()) },
+  { id: 'web comment only', attachment: true, comment: true, edit: async draft => draft.add({
+    kind: 'browser', browserId: 'fixture', url: 'https://example.test', selector: null, targetPath: null,
+    rect: { x: 0, y: 0, width: 32, height: 32 }, viewport: { width: 65, height: 48, scrollX: 0, scrollY: 0 },
+    text: '', annotation: 'Check this button', screenshot: await sampleImage(),
+  }) },
+  { id: 'file comment only', addressed: true, comment: true, edit: addFileComment },
+  { id: 'message comment only', addressed: true, comment: true, edit: draft => draft.add({
+    kind: 'message', messageId: 'quoted-2', authorId: members[2].id, authorName: members[2].name, text: 'Earlier note', annotation: 'Review this',
+  }) },
+  { id: 'file comment plus text', addressed: true, comment: true, edit: async draft => { addFileComment(draft); await type('Review please') } },
+  { id: 'comment on own file', own: true, comment: true, edit: addFileComment },
+]
+it.each(draftCases)('address contract: $id', async entry => {
+  const draft = await beginDraft('address-matrix-' + entry.id, entry.reply ? replyQuote : undefined)
+  if (entry.own) readEditors.mockResolvedValue({ data: { created_by: 'user-1', updated_by: 'user-1' }, error: null })
+  await entry.edit(draft)
+  const expectedWire = entry.addressed ? [members[2].id] : []
+  const expectedPreview = entry.addressed || entry.attachment ? expectedWire : null
+  const expectedPeople = entry.addressed || entry.reply ? [members[2].name] : entry.attachment ? [] : members.map(member => member.name).slice(0, 5)
+  await until('composition preview uses final draft recipients', () =>
+    !!previewNode() && JSON.stringify(displayedRecipientNames()) === JSON.stringify(expectedPeople))
+  const visibleRecipientNames = displayedRecipientNames()
+  const previewIds = rpcRecipientIds()
+  expect(previewIds).toEqual(expectedPreview)
+  await sendButton().click()
+  await until('composer dispatch entered actual submit route', () => send.mock.calls.length + attach.mock.calls.length === 1)
+  const call = entry.attachment ? attach.mock.calls[0] : send.mock.calls[0]
+  expect(call?.[1]?.toUserIds).toEqual(expectedWire)
+  expect(previewIds ?? []).toEqual(call?.[1]?.toUserIds)
+  if (entry.reply) expect(call?.[1]?.replyToMessageId).toBe(replyQuote.messageId)
+  if (entry.comment) expect(call?.[1]?.annotations).toHaveLength(1)
+  if (entry.addressed) expect(visibleRecipientNames).toEqual(call?.[1]?.toUserIds?.map(id => members.find(member => member.id === id)?.name))
+})
+it('address contract: typing keeps confirmed file author visible without reading the same link again', async () => {
+  const draft = await beginDraft('address-flicker')
+  const answer = { data: { created_by: members[2].id, updated_by: 'user-1' }, error: null }
+  let settle = () => {}
+  const held = new Promise<typeof answer>(resolve => { settle = () => resolve(answer) })
+  addFileComment(draft)
+  await type('Review ')
+  await until('confirmed file author', () => displayedRecipientNames()[0] === 'Agent 2')
+  const before = readEditors.mock.calls.length
+  readEditors.mockReturnValue(held)
+  const states: (string | null)[] = []
+  const observer = new MutationObserver(() => states.push(previewNode()?.textContent ?? null))
+  observer.observe(harness.container, { childList: true, subtree: true, characterData: true })
+  try {
+    await userEvent.type(page.getByTestId('chat-composer'), 'after typing')
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    expect(previewNode()?.textContent ?? '').toContain('只通知 Agent 2')
+    expect(states).not.toContain(null)
+    expect(readEditors.mock.calls.slice(before)).toEqual([])
+    await sendButton().click()
+    await until('same confirmed author sent', () => send.mock.calls.length === 1)
+    expect(send.mock.calls[0][1]?.toUserIds).toEqual([members[2].id])
+    expect(readEditors.mock.calls.slice(before)).toEqual([])
+  } finally { observer.disconnect(); settle() }
+})
+
+it('submits file comments through the main Send action in the phone shell', async () => {
+  await page.viewport(390, 844)
+  document.documentElement.setAttribute('data-phone-shell', '')
+  harness.container.style.cssText = 'position:fixed;left:8px;bottom:18px;width:374px'
+  const draft = await beginDraft('address-phone-comment')
+  addFileComment(draft)
+  await until('phone composer shows the file author', () => displayedRecipientNames()[0] === members[2].name)
+  await expect.element(sendButton()).toBeEnabled()
+  await sendButton().click()
+  await until('phone main action sent', () => send.mock.calls.length === 1)
+  expect(send.mock.calls[0][1]).toMatchObject({ toUserIds: [members[2].id], annotations: [expect.anything()] })
+  expect(readEditors.mock.calls).toEqual([[fileId]])
+})
+
+it('joins the pending first lookup when submitting instead of reading the same file twice', async () => {
+  const draft = await beginDraft('address-submit-pending')
+  let complete!: (value: Awaited<ReturnType<typeof readEditors>>) => void
+  readEditors.mockReturnValue(new Promise(resolve => { complete = resolve }))
+  addFileComment(draft)
+  await until('file lookup started', () => readEditors.mock.calls.length === 1)
+  await expect.element(page.getByTestId('composer-notification-status')).toHaveTextContent('正在确认收件人…')
+  try {
+    await sendButton().click()
+    expect(send).not.toHaveBeenCalled()
+    expect(readEditors).toHaveBeenCalledTimes(1)
+  } finally {
+    complete({ data: { created_by: members[2].id, updated_by: 'user-1' }, error: null })
+  }
+  await until('the pending lookup resolved the send', () => send.mock.calls.length === 1)
+  expect(send.mock.calls[0][1]?.toUserIds).toEqual([members[2].id])
+  expect(readEditors).toHaveBeenCalledTimes(1)
+})
+
+it('keeps known file authors during recheck, then exposes the old default route if that lookup fails', async () => {
+  const draft = await beginDraft('address-refetch-failed')
+  addFileComment(draft)
+  await until('the first confirmed recipient was painted', () => previewNode()?.dataset.kind === 'directed')
+  let complete!: (value: Awaited<ReturnType<typeof readEditors>>) => void
+  readEditors.mockReturnValue(new Promise(resolve => { complete = resolve }))
+  const refresh = composerCitedEditors.refresh([fileId])
+  await until('the recheck called the backend', () => readEditors.mock.calls.length === 2)
+  expect(page.getByTestId('composer-notification-status').elements()).toHaveLength(0)
+  expect(displayedRecipientNames()).toEqual([members[2].name])
+  complete({ data: null, error: new Error('synthetic denied file lookup') })
+  await refresh
+  await until('fallback audience requested', () => rpcRecipientIds() === null)
+  await expect.element(page.getByTestId('composer-notification-status')).toHaveTextContent('无法确认收件人')
+  expect(previewNode()).toBeNull()
+  await sendButton().click()
+  await until('fallback send was dispatched', () => send.mock.calls.length === 1)
+  expect(send.mock.calls[0][1]?.toUserIds).toEqual([])
+  expect(readEditors).toHaveBeenCalledTimes(2)
+})
+
+it('preserves a message-comment author when the cited file read fails', async () => {
+  const draft = await beginDraft('address-first-file-failed')
+  readEditors.mockResolvedValue({ data: null, error: new Error('synthetic denied file lookup') })
+  addFileComment(draft)
+  draft.add({
+    kind: 'message', messageId: 'quoted-3', authorId: members[3].id, authorName: members[3].name,
+    text: 'Earlier note', annotation: 'Review both',
+  })
+  await until('the remaining explicit recipients were checked', () => rpcRecipientIds()?.[0] === members[3].id)
+  await expect.element(page.getByTestId('composer-notification-status')).toHaveTextContent('无法确认收件人')
+  await sendButton().click()
+  await until('message author received the send', () => send.mock.calls.length === 1)
+  expect(send.mock.calls[0][1]?.toUserIds).toEqual([members[3].id])
+  expect(readEditors.mock.calls).toEqual([[fileId]])
+})
+
+it('shows the approved English pending and failure copy without changing the send action', async () => {
+  setLocalePreference('en-US')
+  const draft = await beginDraft('address-english-status')
+  let complete!: (value: Awaited<ReturnType<typeof readEditors>>) => void
+  readEditors.mockReturnValue(new Promise(resolve => { complete = resolve }))
+  addFileComment(draft)
+  const status = page.getByTestId('composer-notification-status')
+  await expect.element(status).toHaveTextContent('Checking recipients…')
+  const send = page.getByRole('button', { name: 'Send message', exact: true })
+  await expect.element(send).toBeEnabled()
+  complete({ data: null, error: new Error('synthetic denied file lookup') })
+  await expect.element(status).toHaveTextContent('Couldn’t confirm recipients')
+  await expect.element(send).toBeEnabled()
+})
+
+const evidence = import.meta.env.VITE_COMPOSER_ADDRESS_CAPTURE
+if (evidence) for (const [width, height] of [[1440, 900], [390, 844]]) for (const theme of ['light', 'dark'] as const) {
+  for (const subject of ['attachment', 'file-comment'] as const) {
+    it(`capture address ${subject} ${width} ${theme}`, async () => {
+      await page.viewport(width, height)
+      writeThemePreference(theme)
+      if (width < 720) document.documentElement.setAttribute('data-phone-shell', '')
+      harness.container.style.cssText = `position:fixed;left:${width < 720 ? 8 : 220}px;bottom:${width < 720 ? 18 : 220}px;width:${width < 720 ? 374 : 1000}px`
+      const draft = await beginDraft(`capture-${width}-${theme}-${subject}`)
+      if (subject === 'file-comment') {
+        addFileComment(draft)
+        await until('annotation tray is mounted', () => !!harness.container.querySelector('[data-composer-annotations]'))
+      } else {
+        addAttachment(new File(['fixture'], 'plan.txt', { type: 'text/plain' }))
+        await until('attachment chip is staged', () => !!harness.container.querySelector('[data-slot=composer-attachment]'))
+      }
+      if (evidence === 'after') await expect.element(page.getByTestId('composer-notification')).toBeVisible()
+      await page.screenshot({ path: `../../../../../../../test-results/composer-address-241/${evidence}-${subject}-${width}-${theme}.png`, animations: 'disabled' })
+    })
+  }
+}
