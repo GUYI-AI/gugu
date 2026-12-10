@@ -45,4 +45,6 @@ export interface ChatMessageComposerProps {
   entryActive?: boolean
   /** The owning phone message surface can close this composer without touching its draft. */
   mobileDismissRef?: Ref<() => void>
+  /** Lay out the phone transcript above the dock while an inline picker is open. */
+  onPhonePanelOpenChange?: (open: boolean) => void
 }

@@ -257,11 +257,15 @@ it.each(variants)('$surface/$theme: the dedicated emoji action opens the existin
   }
   expect(u.expression().getAttribute('aria-expanded')).toBe('false')
   await page.elementLocator(u.expression()).click()
-  const picker = page.getByRole('dialog')
+  expect(u.expression().getAttribute('aria-expanded')).toBe('true')
+  // The phone IM surface now draws the picker below its input; the agent surface still opens a sheet.
+  const picker = surface === 'im'
+    ? page.getByTestId('chat-composer-phone-panel').getByRole('region', { name: '表情与表情包', exact: true })
+    : page.getByRole('dialog', { name: '表情与表情包', exact: true })
   await expect.element(picker).toBeVisible()
   await expect.element(picker).toHaveTextContent('所有表情')
   if (captureStage) {
-    await until('real expression sheet finished entering', () => {
+    await until('real expression picker finished entering', () => {
       const sheet = picker.element()
       return !sheet.hasAttribute('data-starting-style') && sheet.getAnimations({ subtree: true }).every(anim => anim.playState === 'finished')
     })
