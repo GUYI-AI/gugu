@@ -49,7 +49,7 @@ function probe(why: 'back' | 'focus'): void {
   const realtime = dataClient.realtime
   if (!socketWanted()) return // nothing subscribed (signed out): nothing to bring back
   if (realtime.isConnected()) { void realtime.sendHeartbeat(); return }
-  if (why === 'back' && osSaysOnline()) { socketClock.forget('socket'); reconnect() }
+  if (why === 'back' && osSaysOnline()) { socketClock.clear('socket'); reconnect() }
 }
 
 /**
@@ -81,7 +81,7 @@ export function installConnectionSignals(): void {
   // @@@host-answers: an answer another process of this app got is a request answered (the owner counts it as its own).
   platform.subscribeHostCloudAnswers(() => noteRequest('answered'))
   const callbacks = dataClient.realtime.stateChangeCallbacks
-  callbacks.open.push(['gugu-connection-owner', () => { socketClock.answered('socket'); noteSocket('open') }])
+  callbacks.open.push(['gugu-connection-owner', () => { socketClock.clear('socket'); noteSocket('open') }])
   callbacks.close.push(['gugu-connection-owner', socketEnded])
   dataClient.realtime.onHeartbeat((status) => { if (status === 'timeout' || status === 'disconnected') socketEnded() })
 }

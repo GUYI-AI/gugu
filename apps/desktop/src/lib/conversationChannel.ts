@@ -254,19 +254,19 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
    * channel standing call this, whichever comes first; the second finds the number held and reads only what came between.
    */
   const refresh = () => serial(async () => {
-    if (held === null) { await open(); clock.answered(chatId); return }
+    if (held === null) { await open(); clock.clear(chatId); return }
     const since = await ports.eventsSince(held)
     if (stopped || held === null) return
     if (since.truncated) { pending.clear(); held = null; await open(); return }
     for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
     await drain()
-    clock.answered(chatId)
+    clock.clear(chatId)
   })
   /**
    * A return — the app back (@@@back), or a wave holding this channel answered (@@@wave), the same two moments the list
    * reads at: the clock starts over and the conversation reads now.
    */
-  const back = () => { if (stopped) return; clock.forget(chatId); void refresh() }
+  const back = () => { if (stopped) return; clock.clear(chatId); void refresh() }
   const stopWake = ports.wake(back)
   const topic = chatChannel(chatId)
   const stopWave = ports.answered(topic, () => {

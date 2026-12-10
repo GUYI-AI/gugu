@@ -226,7 +226,7 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
         active.onStatus(status, error)
         if (status === 'SUBSCRIBED' || String(status).endsWith('.SUBSCRIBED')) {
           setRegistryStatus(id, 'subscribed')
-          closedClock.answered(id)
+          closedClock.clear(id)
           noteChannel(current.label, 'stood')
           registry.get(id)?.onSubscribed()
           return
@@ -272,7 +272,7 @@ export function unsubscribeAuthenticatedRealtimeChannel(channel: ManagedRealtime
   const id = channelIds.get(channel as object)
   if (id) {
     setRegistryStatus(id, 'closed')
-    closedClock.forget(id)
+    closedClock.clear(id)
     const entry = registry.get(id)
     if (entry) forgetChannel(entry.label)
     const channelToRemove = entry?.channel ?? channel

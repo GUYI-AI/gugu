@@ -380,7 +380,7 @@ export function createOutbox(deps: {
         return
       }
       items.delete(item.id)
-      clock.answered(item.id)
+      clock.clear(item.id)
       // What could not go because this one had not goes now; a refused one, or one that follows a discarded write, waits for the person.
       for (const row of items.values()) if (row.state === 'failed' && row.failure?.reason === 'unreachable' && row.dependsOn.includes(item.id)) items.set(row.id, { ...row, retryAt: 0 })
       publish()
@@ -413,7 +413,7 @@ export function createOutbox(deps: {
         due.push({ ...item, retryAt: 0 })
       }
     }
-    for (const item of due) { clock.forget(item.id); items.set(item.id, item) }
+    for (const item of due) { clock.clear(item.id); items.set(item.id, item) }
     if (due.length) publish()
     pump()
   }
@@ -494,7 +494,7 @@ export function createOutbox(deps: {
     async retry(id) {
       const item = items.get(id)
       if (!item || item.state !== 'failed' || discarding.has(id)) return
-      clock.forget(id)
+      clock.clear(id)
       await put({ ...item, state: 'queued', attempts: 0, failure: undefined, retryAt: undefined })
       pump()
     },
@@ -512,7 +512,7 @@ export function createOutbox(deps: {
       catch (error) { discarding.delete(id); pump(); throw error }
       discarding.delete(id)
       items.delete(id)
-      clock.forget(id)
+      clock.clear(id)
       const failed = failedDependents()
       for (const row of failed) items.set(row.id, row)
       publish()

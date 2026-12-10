@@ -37,7 +37,7 @@ export function requestMessageAgentWakes(ids: readonly string[]): void {
   const asked = account
   void loadMessageAgentWakes(wanted).then((loaded) => {
     if (asked !== account) return
-    for (const id of wanted) clock.answered(id)
+    for (const id of wanted) clock.clear(id)
     for (const [id, agents] of loaded) known.set(id, agents)
   }, (error: unknown) => {
     if (asked !== account) return

@@ -347,7 +347,7 @@ function cool(entry: Entry): void {
 
 function dropEntry(entry: Entry): void {
   entries.delete(entry.agentUserId)
-  presenceClock.forget(entry.agentUserId)
+  presenceClock.clear(entry.agentUserId)
 }
 
 // @@@3839 缓存必须有界,否则一个长会话里的 agent 知识只增不减。淘汰只碰没有订阅者的 entry:
@@ -498,7 +498,7 @@ async function runSnapshotBatch(due: Entry[]): Promise<void> {
       .schema('identity')
       .rpc('get_agent_presence_batch', { p_agent_user_ids: ids })
     if (error) throw new Error(error.message)
-    for (const id of ids) presenceClock.answered(id)
+    for (const id of ids) presenceClock.clear(id)
     const results = readBatchResults(data)
     const answers = asked.map(([entry, at]) => ({ entry, at, answer: results ? readSnapshotPayload(entry, results) : 'Invalid agent presence batch snapshot' }))
     const payloads = answers.flatMap(({ entry, answer }) => (live(entry) && typeof answer !== 'string' ? [answer] : []))

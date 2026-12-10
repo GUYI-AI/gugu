@@ -55,10 +55,9 @@ import {
   type PreviewValue,
   aliasKey,
 } from '../chatProjectionAlgebra'
-import { readAliasChange, readIdentityRemoval } from '../accountRevisionOperations'
+import { readAliasChange, readIdentityRemoval, readRevisionResourceKey } from '../accountRevisionOperations'
 import { ACCOUNT_REVISION_CURSOR_KEY, type AccountRevisionOperation } from '../accountRevisionRuntime'
 import {
-  readRevisionResourceKey,
   type AccountRevisionEvent,
   type AccountRevisionListener,
   type AccountRevisionResync,
@@ -622,7 +621,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       merge(admitRead(cells, sent))
       // 请求过但一个批都没提到的键(理论上不该有)也要出在途表,否则它会被永久扣住。
       planner = settleWave(planner, [...settled, ...claimed])
-      for (const key of claimed) listClock.answered(key)
+      for (const key of claimed) listClock.clear(key)
       planner = settleCarriedReads(planner, carried, cursor)
 
       const missing = [...missingDependencies(cache, viewerId, settled), ...incompleteTouched(settled)]
@@ -709,7 +708,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         if (!batchSignal.aborted) snapshotClock.failed('snapshot')
         throw error
       }
-      snapshotClock.answered('snapshot')
+      snapshotClock.clear('snapshot')
       listRequests = 2
     } else if (planner.dirty.size === 0 && unpublished.size === 0) {
       // 排队期间上一批把这些键一起排掉了(共享脏位)⇒ 这一批无事可做。
@@ -1102,7 +1101,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       let backRead: Promise<void> | null = null
       const readWholeNow = (trigger: string): Promise<void> => {
         wholeWanted = true
-        snapshotClock.forget('snapshot')
+        snapshotClock.clear('snapshot')
         return schedule({ head: cursor(), from: cursor(), trigger: [trigger] }, false, signal()).then(published)
           .then(() => announceTopicLines([])).catch((error: unknown) => {
             if (signal().aborted) return

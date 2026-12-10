@@ -14,10 +14,6 @@ import type { AccountImRepository } from '../imRepository'
 import { rendererLogger } from '../log'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
 
-export {
-  ACCOUNT_REVISION_EVENTS,
-  readRevisionResourceKey,
-} from '../accountRevisionOperations'
 export type { AccountRevisionEvent } from '../accountRevisionOperations'
 
 const coordinatorLog = rendererLogger('chat/account-revision')

@@ -8,7 +8,7 @@
 // - A push that names a key on its clock does not read it (`waiting`) and does not clear the clock.
 // - Only a return clears clocks (`back`): the channel that feeds these reads stood again, or the link came back. A cleared
 //   clock that was waiting runs its read now.
-// - A read that answers clears its own key (`answered`). An answer that says "no" (not found, not viewable) is an answer.
+// - A read that answers clears its own key (`clear`). An answer that says "no" (not found, not viewable) is an answer.
 import { linkUp } from './connectionOwner'
 
 const DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000]
@@ -20,10 +20,9 @@ export function retryDelayMs(failures: number): number {
 
 export type ReadClock<Key> = {
   failed(key: Key): void
-  answered(key: Key): void
+  clear(key: Key): void
   waiting(key: Key): boolean
   back(): void
-  forget(key: Key): void
   stop(): void
 }
 
@@ -69,7 +68,7 @@ export function createReadClock<Key>(read: (key: Key) => void, runs: () => boole
       clock.timer = tick
       clocks.set(key, clock)
     },
-    answered(key) {
+    clear(key) {
       const clock = clocks.get(key)
       if (clock?.timer) untick(key, clock.timer)
       clocks.delete(key)
@@ -83,11 +82,6 @@ export function createReadClock<Key>(read: (key: Key) => void, runs: () => boole
         if (clock.timer) untick(key, clock.timer)
         run(key)
       }
-    },
-    forget(key) {
-      const clock = clocks.get(key)
-      if (clock?.timer) untick(key, clock.timer)
-      clocks.delete(key)
     },
     stop() {
       for (const [key, clock] of clocks) if (clock.timer) untick(key, clock.timer)

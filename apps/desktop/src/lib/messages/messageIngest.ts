@@ -34,12 +34,6 @@ export async function retireClosedMessageAccount(accountId: string): Promise<voi
   if (!desktopIpc()) await phoneMessages().retireAccount(accountId)
 }
 
-/** Read-only access cannot acquire either renderer write method. */
-export function localMessageQueries(): Omit<MessageStore, 'ingest' | 'clearAccount'> {
-  const { windows, page, coverage, hiddenIds } = store()
-  return { windows, page, coverage, hiddenIds }
-}
-
 /** Filter display-only network results using the same tombstones that reject late page and channel writes. */
 export async function visibleMessageRows<T extends MessageKey>(accountId: string, rows: T[]): Promise<T[]> {
   if (!rows.length) return rows

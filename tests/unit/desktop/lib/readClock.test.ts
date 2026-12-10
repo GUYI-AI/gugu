@@ -27,7 +27,7 @@ it('a push does not read a key on its clock; an answer clears it', () => {
   clock.failed('a')
   expect(clock.waiting('a')).toBe(true)
   expect(clock.waiting('b')).toBe(false)
-  clock.answered('a')
+  clock.clear('a')
   expect(clock.waiting('a')).toBe(false)
 })
 
@@ -61,7 +61,7 @@ it('keys that failed together are read again in one task', async () => {
   await Promise.resolve()
   await vi.advanceTimersByTimeAsync(1_000)
   expect(tasks.filter((t) => t.length)).toEqual([['a', 'b', 'c']])
-  clock.answered('a')
+  clock.clear('a')
   clock.failed('b'); clock.failed('c')
   await Promise.resolve()
   await vi.advanceTimersByTimeAsync(2_000)
