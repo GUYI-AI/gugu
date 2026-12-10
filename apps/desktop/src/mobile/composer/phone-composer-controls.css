@@ -23,7 +23,7 @@
 .gg-phone-composer-sheet-close { position: relative; border-radius: 50%; }
 .gg-phone-composer-sheet-close::before { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: var(--hover); }
 .gg-phone-composer-sheet-close > svg { position: relative; width: 16px; height: 16px; }
-.gg-phone-composer-sheet-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; }
+.gg-phone-composer-sheet-list { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; }
 .gg-phone-composer-sheet-footer { flex: 0 0 auto; border-top: 1px solid var(--border-color); padding: 8px 12px; }
 .gg-phone-composer-choice { display: flex; align-items: center; width: 100%; min-width: 0; min-height: 44px; padding: 8px; gap: 10px; text-align: left; white-space: normal; font-size: var(--font-body); border-radius: 10px; }
 .gg-phone-composer-choice[data-selected] { background: var(--hover); }

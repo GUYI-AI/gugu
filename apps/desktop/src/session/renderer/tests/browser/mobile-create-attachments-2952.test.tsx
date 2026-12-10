@@ -553,3 +553,28 @@ it('a short New agent page keeps the hint and never draws half the pigeon', asyn
   await page.viewport(390, 844)
   await expect.element(page.elementLocator(ink)).toBeVisible()
 })
+
+
+it('the phone folder chooser exposes the bottom of its confirmation button without scrolling', async () => {
+  fixture.empty = true
+  await mount('light', false, false, 411)
+  setLocalePreference('en-US')
+  await page.getByTestId('agent-watch-create-folder').click()
+  await page.getByTestId('phone-task-browse-folder').click()
+  const useFolder = page.getByRole('button', { name: 'Use this folder', exact: true })
+  await expect.element(useFolder).toBeEnabled()
+  const button = useFolder.element() as HTMLButtonElement
+  const list = button.closest('.gg-phone-composer-sheet-list')!
+  const { left, top, width, height } = button.getBoundingClientRect()
+  expect(list.scrollTop).toBe(0)
+  const targets = [.2, .5, .8].map(fraction => {
+    const hit = document.elementFromPoint(left + width / 2, top + height * fraction)
+    return button.contains(hit) ? 'button' : hit?.classList.contains('gg-phone-composer-shade') ? 'shade' : 'other'
+  })
+  expect(targets).toEqual(['button', 'button', 'button'])
+  // Check the unscrolled hit targets before invoking Playwright, which otherwise scrolls to an obscured button.
+  await useFolder.click({ position: { x: width / 2, y: height * .8 } })
+  await until('the selected folder is shown in the original create page', () =>
+    document.querySelector('[data-testid="agent-watch-create-folder"]')?.textContent?.includes('selected') === true)
+  expect(fixture.create).not.toHaveBeenCalled()
+})
