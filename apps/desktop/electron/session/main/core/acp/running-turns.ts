@@ -1,3 +1,4 @@
+import { openHostActivitySummary } from './activity-summary-host';
 import { sessionSummarySchema, transcriptTurnSchema, type AcpRuntimeApiContract, type SessionSummary, type TranscriptTurn } from '@gugu/session-core/acp';
 import { ReplicaState } from '@gugu/session-wire';
 import type { ContractClient } from '@gugu/session-wire/api';
@@ -22,6 +23,7 @@ type Client = Pick<ContractClient<AcpRuntimeApiContract>, 'sessions' | 'session'
 export async function watchRunningTurns(client: Client): Promise<{ committed(sessionId: string, turn: TranscriptTurn): void; dispose(): void }> {
   const watched = new Map<string, { providerId: string; replica: ReplicaState<TranscriptTurn | null>; timer: ReturnType<typeof setTimeout> | null; latest: TranscriptTurn | null }>();
   const committed = new Set<string>();
+  const summary = openHostActivitySummary();
 
   const write = (sessionId: string) => {
     const one = watched.get(sessionId);
@@ -45,6 +47,7 @@ export async function watchRunningTurns(client: Client): Promise<{ committed(ses
         onChange: (turn) => {
           one.latest = turn;
           runningTurnIs(sessionId, turn);
+          summary?.observe(sessionId, turn);
           one.timer ??= setTimeout(() => write(sessionId), COPY_EVERY_MS);
         },
       }),
@@ -79,6 +82,7 @@ export async function watchRunningTurns(client: Client): Promise<{ committed(ses
     },
     dispose() {
       stopInserts();
+      summary?.dispose();
       void sessions.dispose();
       for (const sessionId of [...watched.keys()]) unwatch(sessionId);
     },
