@@ -25,7 +25,7 @@ export function FailedSendStatus({ reason, label, onRetry, onDiscard }: {
       <span className="overflow-hidden text-ellipsis">{label ?? t('message.sendStatus.failed')}</span>
     </DropdownMenu.Trigger>
     <DropdownMenu.Content data-testid="message-send-failed-menu" aria-label={t('message.sendStatus.failedActions')}
-      side="top" align="end" sideOffset={4} style={{ minWidth: 96 }}>
+      side="top" align="end" sideOffset={4}>
       {failureReason && <div className="max-w-72 break-words px-3 py-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{failureReason}</div>}
       {onRetry && <MenuItem render={<button type="button" />} nativeButton data-testid="message-send-retry"
         onClick={() => run(onRetry)}>{t('message.sendStatus.resend')}</MenuItem>}

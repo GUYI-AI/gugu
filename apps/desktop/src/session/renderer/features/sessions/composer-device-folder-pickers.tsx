@@ -136,7 +136,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
           : machine ? `${labelOf(machine)} · ${translate('groupAgent.chooseFolder')}` : translate('groupAgent.chooseFolder')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className={cn("w-80 max-w-[calc(100vw-2rem)]", searchableMenuClassName)}>
+      <DropdownMenu.Content side="top" align="start" className={searchableMenuClassName}>
         <MenuSearch
           value={search}
           onChange={setSearch}
@@ -149,13 +149,14 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
             key={JSON.stringify([folder.deviceId, folder.path])}
             className="items-start [&>svg]:h-5"
             icon={<Folder size={14} />}
-            title={folder.path}
+            data-testid="group-agent-folder-option"
+            tooltip={<><div>{folder.path}</div><div>{labelOf(folder.deviceId)}</div></>}
             checked={sameFolder(choice, folder)}
             disabled={!available(folder)}
             onClick={() => onPick(folder)}
           >
-            <span className="block whitespace-normal wrap-anywhere">{folderName(folder.path)}</span>
-            <span className="block whitespace-normal wrap-anywhere text-[length:var(--font-caption)] text-(--em-foreground-muted)">
+            <span className="block truncate">{folderName(folder.path)}</span>
+            <span className="block truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">
               {labelOf(folder.deviceId)}
               {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
             </span>

@@ -102,7 +102,7 @@ export const enUSSessionWorkflowMessages = {
   'sessionHistory.sortTitle': 'Alphabetical',
   'sessionHistory.sortAdded': 'Created',
   'sessionHistory.filterDefault': 'gugu agents',
-  'sessionHistory.sourceLocal': '{engine} session, not imported',
+  'sessionHistory.sourceLocal': '{engine} · Not imported',
   'sessionHistory.untitled': 'Untitled agent',
   'sessionHistory.importingCount_one': 'Imported {count}…',
   'sessionHistory.importingCount_other': 'Imported {count}…',
