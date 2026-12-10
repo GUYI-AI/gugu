@@ -146,6 +146,43 @@ beforeEach(() => {
 });
 
 describe('App workspace file operations', () => {
+  describe('existing chatFile discovery for New tab', () => {
+    const name = '輪廻転生.code-reincarnation.json';
+    const manifest = { id: 'code-reincarnation', contributes: { tabs: [{ name: 'main', chatFile: name, opensFiles: { chat: ['.code-reincarnation.json'] } }] } } as never;
+    const list = () => fixture().files.appInChat(CHAT, manifest, true);
+    it('returns the existing file of this chat by id without opening or moving it', async () => {
+      const path = `.appdata/code-reincarnation/${name}`;
+      backend.rpc.mockImplementation((op, args) => op === 'workspace_list_as' && args.p_name === name
+        ? ok([{ ...document, filename: name, path }])
+        : op === 'workspace_get_as' ? ok([{ ...document, filename: name, path }]) : originalRpc(op, args));
+      expect(await list()).toMatchObject({ files: [{ itemId: DOC, name }] });
+      expect(backend.document).not.toHaveBeenCalled();
+    });
+    it('returns no file for an absent name', async () => {
+      expect(await list()).toEqual({ files: [] });
+    });
+    it('can discover a legacy copy without moving it, but not a different App’s private copy', async () => {
+      const row = { ...document, filename: name, path: 'Archives/' + name };
+      backend.rpc.mockImplementation((op, args) => op === 'workspace_list_as'
+        ? ok(args.p_folder ? [] : [row]) : op === 'workspace_get_as' ? ok([row]) : originalRpc(op, args));
+      expect(await list()).toMatchObject({ files: [{ itemId: DOC }] });
+      row.path = '.appdata/another-app/' + name;
+      expect(await list()).toEqual({ files: [] });
+      expect(backend.rpc.mock.calls.map(([op]) => op)).not.toContain('workspace_move_as');
+    });
+    it('leaves an empty group unchanged when New tab asks twice', async () => {
+      const made: string[] = [];
+      backend.rpc.mockImplementation((op, args) => {
+        if (op === 'workspace_create_document_as' || op === 'workspace_mkdir_as') made.push(op);
+        return originalRpc(op, args);
+      });
+      const answers = await Promise.all([list(), list()]);
+      expect(made).toEqual([]);
+      expect(answers).toEqual([{ files: [] }, { files: [] }]);
+      expect(backend.rpc.mock.calls.every(([op]) => op === 'workspace_list_as')).toBe(true);
+    });
+  });
+
   it('lists a folder and retained file metadata, then reports named files that are gone', async () => {
     const { files } = fixture();
     const entries = await files.groupFiles(CHAT, { folder: '/Pages/', limit: 5, offset: 2 });

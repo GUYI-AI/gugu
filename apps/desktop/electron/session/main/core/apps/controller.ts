@@ -304,10 +304,10 @@ export const appsController = createRPCController({
   },
 
   /** An App picked in a chat, not as a page of its own (its card's 「Open」, 摩擦单 F51; API 14 `chatFile`): the file it names there, or its files there. */
-  appInChat: async (args: { chatId: string; extensionId: string }) => {
+  appInChat: async (args: { chatId: string; extensionId: string; existingOnly?: boolean }) => {
     try {
       const files = await import('@main/core/apps/app-files');
-      return { success: true as const, data: await files.appInChat(String(args?.chatId ?? ''), String(args?.extensionId ?? '')) };
+      return { success: true as const, data: await files.appInChat(String(args?.chatId ?? ''), String(args?.extensionId ?? ''), args?.existingOnly === true) };
     } catch (error) {
       log.warn('Failed to open an App in a chat:', error);
       // Its detail goes along (a folder rule's line and words), as an App is told it.
