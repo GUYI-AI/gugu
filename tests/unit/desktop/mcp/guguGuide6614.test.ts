@@ -7,6 +7,7 @@ import { APP_GUIDE_TOPICS } from '../../../../apps/desktop/src/session/shared/ex
 import { BRIDGE_VERBS } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
 import { EXTENSION_CAPABILITIES } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
 import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
+import { pageFiles, topicOfPage } from './appGuideTables'
 import { APP_REFERENCE_TOPICS, GUIDE_TOPIC_BYTE_BUDGET, GUIDE_TOPICS } from '../../../../apps/desktop/electron/mcp/gugu-guide-tool'
 
 // 扩展指南是手写的散文,所以它会过期(#6177 删掉旧判据后就过期过)。这里对着三处源码判覆盖:
@@ -115,7 +116,7 @@ describe('扩展指南与源码对得上 (#6614)', () => {
     const sizes = APP_GUIDE_TOPICS.map(({ topic, text }) => ({ topic, bytes: Buffer.byteLength(text, 'utf8') }))
     process.stdout.write(`[guide-topic-bytes] ${JSON.stringify(sizes)}\n`)
     // The six App guides, every page of the interface reference and the expert manager's.
-    const reference = readdirSync(DOCS_DIR).sort().map((name) => name.replace(/\.md$/, ''))
+    const reference = [...readdirSync(DOCS_DIR).filter((name) => name.startsWith('apps-')).sort().map((name) => name.replace(/\.md$/, '')), ...pageFiles().map(topicOfPage)]
     expect(reference).toContain('apps-agents')
     expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(['apps', 'apps-files', 'apps-page', 'apps-ui', 'apps-programs', 'apps-fork', ...reference, 'expert-manager'])
     for (const { topic, about, text } of APP_REFERENCE_TOPICS) expect(text.startsWith(`# ${about}\n`) && about.length > 0, topic).toBe(true)

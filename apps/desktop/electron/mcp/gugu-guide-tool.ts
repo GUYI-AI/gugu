@@ -15,9 +15,14 @@ export const GUIDE_TOPIC_BYTE_BUDGET = TOOL_OUTPUT_BYTE_BUDGET
  * The App interface reference, bundled from the docs of this same commit: an agent reads about the interface its own
  * client has, never a newer one. The files stay in docs/guides/apps because released clients link to them there.
  */
-const referencePages = import.meta.glob('../../../../docs/guides/apps/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const referencePages = import.meta.glob('../../../../docs/guides/apps/**/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+/** `docs/guides/apps/ui/menus.md` is the page `apps/ui/menus`. */
+const topicOf = (path: string) => {
+  const name = path.slice(path.indexOf('guides/apps/') + 'guides/apps/'.length, -'.md'.length)
+  return name.startsWith('apps-') ? name : `apps/${name}`
+}
 export const APP_REFERENCE_TOPICS: readonly { topic: string; about: string; text: string }[] = Object.entries(referencePages)
-  .map(([path, text]) => ({ topic: path.slice(path.lastIndexOf('/') + 1, -'.md'.length), about: text.slice('# '.length, text.indexOf('\n')), text }))
+  .map(([path, text]) => ({ topic: topicOf(path), about: text.slice('# '.length, text.indexOf('\n')), text }))
 
 export const GUIDE_TOPICS: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = [...APP_GUIDE_TOPICS, ...APP_REFERENCE_TOPICS, EXPERT_GUIDE]
 
