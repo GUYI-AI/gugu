@@ -19,7 +19,7 @@
  *   or the latest 100. What is still true is not history and is kept, however old: a card the person closed that still
  *   holds is what keeps it closed.
  */
-export type NotificationKind = 'agent' | 'password' | 'card' | 'event'
+export type NotificationKind = 'agent' | 'password' | 'card' | 'event' | 'group-join-request'
 type NotificationTone = 'needs_user' | 'error' | 'handled' | 'info'
 
 export interface NotificationEntry {
@@ -36,6 +36,8 @@ export interface NotificationEntry {
   tone?: NotificationTone
   /** A card's or event's tier: its icon, as on the deck. */
   tier?: 'error' | 'warning' | 'success' | 'info'
+  /** An authorised managed join request, never a cached contact or project identity. */
+  groupJoinRequestId?: string
   /** An agent session's row opens that session, from history too. */
   agent?: { userId?: string; deviceId: string; sessionId: string }
 }
@@ -44,9 +46,14 @@ const HISTORY_MS = 7 * 24 * 60 * 60 * 1000
 const HISTORY_MAX = 100
 const STORAGE_PREFIX = 'gugu.notifications.v1:'
 
+const GROUP_JOIN_KIND = 'group-join-request'
+type JoinReadMark = Pick<NotificationEntry, 'key' | 'at' | 'read' | 'handled'>
+
 interface CentreState {
   account: string | null
   entries: NotificationEntry[]
+  /** Opaque device-local seen markers, never a source of visible group/identity content. */
+  joinReadMarks: Map<string, JoinReadMark>
   listeners: Set<() => void>
 }
 
@@ -55,7 +62,7 @@ interface CentreState {
 const CENTRE = Symbol.for('gugu.notification.centre')
 function centre(): CentreState {
   const holder = globalThis as { [CENTRE]?: CentreState }
-  holder[CENTRE] ??= { account: null, entries: [], listeners: new Set() }
+  holder[CENTRE] ??= { account: null, entries: [], joinReadMarks: new Map(), listeners: new Set() }
   return holder[CENTRE]
 }
 
@@ -98,9 +105,19 @@ function publish(entries: NotificationEntry[]): void {
   const state = centre()
   state.entries = prune(entries)
   if (state.account) {
-    try { localStorage.setItem(STORAGE_PREFIX + state.account, JSON.stringify(state.entries)) } catch { /* The window keeps them. */ }
+    for (const entry of state.entries) if (entry.kind === GROUP_JOIN_KIND) state.joinReadMarks.set(entry.key, joinReadMark(entry))
+    const stored = state.entries.filter(entry => entry.kind !== GROUP_JOIN_KIND)
+    for (const [key, mark] of state.joinReadMarks) {
+      if (mark.handled && !historyKeeps(mark.handled.at)) { state.joinReadMarks.delete(key); continue }
+      stored.push({ ...mark, kind: GROUP_JOIN_KIND, title: '' })
+    }
+    try { localStorage.setItem(STORAGE_PREFIX + state.account, JSON.stringify(prune(stored))) } catch { /* The window keeps them. */ }
   }
   for (const listener of state.listeners) listener()
+}
+
+function joinReadMark({ key, at, read, handled }: NotificationEntry): JoinReadMark {
+  return { key, at, read, handled: handled ? { at: handled.at, outcome: '' } : undefined }
 }
 
 function readStored(account: string): NotificationEntry[] {
@@ -113,11 +130,58 @@ export function setNotificationAccount(account: string | null): void {
   if (state.account === account) return
   const loose = state.account ? [] : state.entries
   state.account = account
+  state.joinReadMarks.clear()
   if (!account) { publish([]); return }
   const stored = readStored(account)
-  const byKey = new Map(stored.map(entry => [entry.key, entry]))
+  const byKey = new Map<string, NotificationEntry>()
+  for (const entry of stored) {
+    if (entry.kind === GROUP_JOIN_KIND) state.joinReadMarks.set(entry.key, joinReadMark(entry))
+    else byKey.set(entry.key, entry)
+  }
   for (const entry of loose) byKey.set(entry.key, { ...byKey.get(entry.key), ...entry })
   publish([...byKey.values()])
+}
+
+export type ManagedJoinNotification = {
+  requestId: string
+  at: number
+  title: string
+  detail: string
+  outcome: string | null
+}
+
+/**
+ * The existing managed-join replica is the sole permission-checked source. Its unknown/revoked view
+ * suppresses requests entirely, including after disk restore. Realtime packets are only wake-ups.
+ */
+export function setManagedJoinNotifications(account: string, source: readonly ManagedJoinNotification[] | null, now = Date.now()): void {
+  const state = centre()
+  if (state.account !== account) return
+  const keys = new Set<string>()
+  const rows: NotificationEntry[] = []
+  for (const item of source ?? []) {
+    const key = `group-join-request:${item.requestId}`
+    if (keys.has(key)) continue
+    keys.add(key)
+    const prior = state.joinReadMarks.get(key)
+    const previous = prior?.at === item.at ? prior : undefined
+    const decidedAt = previous?.handled?.at ?? (previous ? now : item.at)
+    if (item.outcome !== null && !historyKeeps(decidedAt, now)) continue
+    rows.push({
+      key, kind: GROUP_JOIN_KIND, at: item.at, title: item.title, detail: item.detail, groupJoinRequestId: item.requestId,
+      read: item.outcome !== null || (!previous?.handled && previous?.read === true),
+      handled: item.outcome !== null ? { at: decidedAt, outcome: item.outcome } : undefined,
+    })
+  }
+  let discarded = false
+  if (source !== null) {
+    for (const key of state.joinReadMarks.keys()) {
+      if (!keys.has(key)) { state.joinReadMarks.delete(key); discarded = true }
+    }
+  }
+  const previousRows = state.entries.filter(entry => entry.kind === GROUP_JOIN_KIND)
+  if (!discarded && JSON.stringify(previousRows) === JSON.stringify(rows)) return
+  commit([...state.entries.filter(entry => entry.kind !== GROUP_JOIN_KIND), ...rows])
 }
 
 export const cardKey = (noticeKey: string) => `card:${noticeKey}`
