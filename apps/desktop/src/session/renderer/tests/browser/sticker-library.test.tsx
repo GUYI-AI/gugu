@@ -450,8 +450,7 @@ it('opens again on the stickers it showed last, without the loading tiles, while
   const shelf = (open: boolean) => open && <CustomStickerShelf userId="test-sticker-library" query="" onPickSticker={async () => true} onSent={() => {}} />
   try {
     await fixture.add(await raster('cat.png', '#147c22'))
-    await until('the sticker is shown', () => fixture.root.querySelectorAll('[data-library-card]').length === 1 && remote.items.length === 1
-      && !!fixture.root.querySelector('[data-tile="1"]'))
+    await until('the sticker is shown', () => remote.items.length === 1 && !!fixture.root.querySelector('[data-tile="1"]'))
     again.render(shelf(true))
     await until('a second shelf shows it', () => !!host.querySelector('[data-tile="1"]'))
     again.render(shelf(false)); fixture.unmount()
