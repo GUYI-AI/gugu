@@ -13,7 +13,7 @@ export const CLAUDE_CODE_MCP_TOOL_DESCRIPTION_BUDGET = 2048
 // 截中间:模型元数据的 truncation_policy 缺省 `bytes(10_000)`,记入历史时再乘 1.2 = 12 000 字节(codex-rs 0.156.1
 // `with_serialization_allowance`、`truncate_middle_chars`),超了就丢中段(#6615 W-22 实测一篇 20.5KB 的指南丢了 42%)。
 // 代码模式下脚本常把结果再 JSON 化一遍(换行、引号转义会变长),所以留出余量,取 8 000。
-// 用它的:guide_read 的每篇指南;群文件夹 App 的 read 每一页也按这个数切(folder.mjs 的 PAGE_BYTES,写进指南 apps-programs)。
+// 用它的:guide_read 的每篇指南;群文件夹 App 的 read 每一页也按这个数切(folder.mjs 的 PAGE_BYTES,写进指南 apps/agents)。
 export const TOOL_OUTPUT_BYTE_BUDGET = 8_000
 
 // @@@listed-tools-budget — 原生 tools/list 列出的那组工具(GUGU_LISTED_TOOLS)整组的预算,按 estimatePromptTokens 计 tools/list

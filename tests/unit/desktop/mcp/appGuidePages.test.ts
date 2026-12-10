@@ -1,19 +1,19 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appRuntimeScriptTag } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
-import { EXTENSION_API_VERSION } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
+import { describe, expect, it } from 'vitest'
 import { HOST_ELEMENTS } from '../../../../apps/desktop/src/session/app-runtime/ui/ui-elements'
-import { GUIDE_TOPIC_BYTE_BUDGET } from '../../../../apps/desktop/electron/mcp/gugu-guide-tool'
-import { exampleOf, pageFiles, PAGES_DIR, readPage, tablesIn, topicOfPage, withTables } from './appGuideTables'
+import { EXTENSION_TOOL_CONFINEMENT_API_VERSION } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
+import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
+import { APP_GUIDE_PAGES, GUIDE_TOPIC_BYTE_BUDGET, GUIDE_TOPICS } from '../../../../apps/desktop/electron/mcp/gugu-guide-tool'
+import { apiMembers, pageFiles, PAGES_DIR, readPage, tablesIn, topicOfPage, withTables } from './appGuideTables'
 
 // The App guide pages against the code they teach: their interface tables are what the code says, what the code offers is on
-// a page, and their examples run. A new element, attribute, token or class with no words for it turns this red.
+// a page, and every page they name is there. Their examples run in appGuideExamples.test.ts. A new element, attribute, token or
+// class with no words for it turns this red.
 
 const pages = pageFiles().map((file) => ({ file, topic: topicOfPage(file), text: readPage(file) }))
 const page = (topic: string) => pages.find((entry) => entry.topic === topic)!.text
-const exampleText = pages.map(({ text }) => Object.values(exampleOf(text)).join('\n')).join('\n')
 
 /** The look's own classes and roles, as ui.css selects them. */
 function lookMarkup(): string[] {
@@ -23,13 +23,46 @@ function lookMarkup(): string[] {
 }
 
 describe('App guide pages', () => {
-  it.each(pages)('$topic: its tables are what the code says (`vitest -u` rewrites them)', async ({ file, text }) => {
+  it.each(pages)('$topic: its tables are what the code says (`vitest --update` rewrites them)', async ({ file, text }) => {
     await expect(withTables(text)).toMatchFileSnapshot(join(PAGES_DIR, file))
   })
 
-  it.each(pages)('$topic: fits one tool answer', ({ text }) => {
-    expect(text).toMatch(/^# \S/)
+  it.each([...GUIDE_TOPICS])('$topic: fits one tool answer', ({ text, about }) => {
+    expect(text.startsWith(`# ${about}\n`)).toBe(true)
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(GUIDE_TOPIC_BYTE_BUDGET)
+  })
+
+  it('guide_read serves every page, `apps` first, without the markers of its tables', () => {
+    expect(APP_GUIDE_PAGES.map(({ topic }) => topic)).toEqual(pages.map(({ topic }) => topic).sort())
+    expect(GUIDE_TOPICS[0]!.topic).toBe('apps')
+    expect(APP_GUIDE_PAGES.filter(({ text }) => text.includes('<!-- ')).map(({ topic }) => topic)).toEqual([])
+    expect(APP_GUIDE_PAGES.filter(({ picture }) => picture).map(({ topic }) => topic)).toEqual(['apps/ui'])
+  })
+
+  it('the pages older clients read say where each went, by its path in the repository', () => {
+    const old = readdirSync(PAGES_DIR).filter((name) => name.startsWith('apps-'))
+    expect(old).toContain('apps-agents.md')
+    for (const name of old) {
+      const text = readFileSync(join(PAGES_DIR, name), 'utf8')
+      expect(text, name).toMatch(/^Moved to \[docs\/guides\/apps\/.*\.\n$/)
+      for (const [, path, link] of text.matchAll(/\[docs\/guides\/apps\/([\w/-]+\.md)\]\(([\w/-]+\.md)\)/g)) {
+        expect(link, name).toBe(path)
+        expect(pageFiles(), name).toContain(path)
+      }
+    }
+  })
+
+  it('every call and tool the words name is there', () => {
+    const all = pages.map(({ text }) => text).join('\n')
+    const members = [...apiMembers().keys()]
+    const named = [...new Set([...all.matchAll(/\bgugu\.([a-z]\w*(?:\.[a-z]\w*)?)\(/g)].map(([, name]) => name!))]
+    expect(named.filter((name) => !members.includes(name))).toEqual([])
+    expect(APP_TOOL_DEFS.map(({ name }) => name).filter((name) => !all.includes(`\`${name}`))).toEqual([])
+  })
+
+  it.each(pages)('$topic: every page it names is there', ({ text }) => {
+    const named = [...text.matchAll(/`(apps(?:\/[a-z-]+)*)`/g)].map(([, name]) => name!)
+    expect(named.filter((name) => !pages.some(({ topic }) => topic === name))).toEqual([])
   })
 
   it('each table is on one page', () => {
@@ -38,79 +71,18 @@ describe('App guide pages', () => {
     expect(new Set(tables).size).toBe(tables.length)
   })
 
-  it('every element is used in an example that runs', () => {
-    expect(Object.keys(HOST_ELEMENTS).filter((name) => !exampleText.includes(`<${name}`) && !exampleText.includes(`'${name}'`))).toEqual([])
-  })
-
   it('every class and role the look styles is on apps/ui', () => {
     const markup = lookMarkup()
     expect(markup).toEqual(expect.arrayContaining(['.card', '.primary', 'role="tab"']))
     expect(markup.filter((name) => !page('apps/ui').includes(name))).toEqual([])
   })
 
+  it('the tools\' limits are dated as the code dates them', () => {
+    expect(page('apps/computer/programs')).toContain(`API ${EXTENSION_TOOL_CONFINEMENT_API_VERSION}:`)
+  })
+
   it('turns red for an element with no words on its page', () => {
     const more = { ...HOST_ELEMENTS, 'gugu-badge': { says: 'a count', attributes: {} } }
     expect(withTables(page('apps/ui/components'), more)).not.toBe(page('apps/ui/components'))
-  })
-})
-
-let pushContext: (context: object) => void
-/** Runs a page's example as an App page runs: its HTML, then its script, over this `gugu`. */
-async function run(topic: string, gugu: Record<string, unknown>) {
-  const { 'main.html': html, 'app.js': script } = exampleOf(page(topic))
-  expect(html, 'the sandbox runs no inline script').not.toMatch(/<script(?![^>]*\bsrc=)|\son\w+=/)
-  vi.stubGlobal('gugu', gugu)
-  // ui.js read the context when it loaded; this page's comes as the host pushes a new one.
-  pushContext(await (gugu.getContext as undefined | (() => Promise<object>))?.() ?? {})
-  document.body.innerHTML = html!
-  const AsyncFunction = (async () => undefined).constructor as new (code: string) => () => Promise<void>
-  await new AsyncFunction(script!)()
-}
-
-describe('the examples on the pages run', () => {
-  beforeAll(async () => {
-    // jsdom has no constructable stylesheets and no `part`; what an element draws needs neither here.
-    class Sheet { replaceSync(): void { /* no layout in jsdom */ } }
-    vi.stubGlobal('CSSStyleSheet', Sheet)
-    Object.defineProperty(Element.prototype, 'part', { configurable: true, get: () => ({ add: () => undefined }) })
-    // gugu.js's own tag says the App's API version, as the host writes it into the page.
-    document.head.innerHTML = appRuntimeScriptTag(EXTENSION_API_VERSION)
-    vi.stubGlobal('gugu', { onContextChanged: (handler: typeof pushContext) => { pushContext = handler } })
-    await import('../../../../apps/desktop/src/session/app-runtime/ui/ui-entry')
-  })
-  const reportError = vi.fn(async (_message: string) => undefined)
-  beforeEach(() => reportError.mockClear())
-  afterEach(() => {
-    expect(reportError.mock.calls, 'an example reports no error and no hint').toEqual([])
-    document.body.innerHTML = ''
-  })
-  const $ = (selector: string) => document.querySelector<HTMLElement>(selector)!
-
-  it('apps/ui: a name typed is a row', async () => {
-    await run('apps/ui', { reportError })
-    expect($('#count').textContent).toBe('0 coming')
-    $('input').setAttribute('value', '<b>tea</b>')
-    $('form').dispatchEvent(new Event('submit', { cancelable: true }))
-    expect([...document.querySelectorAll('#people li strong')].map((row) => row.textContent)).toEqual(['<b>tea</b>'])
-    expect($('#count').textContent).toBe('1 coming')
-  })
-
-  it('apps/ui/components: lists the picked computer\'s files, and says when there are none', async () => {
-    const files = [{ name: 'report.pdf', by: 'user:lin', at: new Date(Date.now() - 180_000).toISOString() }]
-    const callProgram = vi.fn(async () => ({ structuredContent: { files } }))
-    const context = { locale: 'en', chat: { id: 'chat-1' }, device: { id: 'device:mini', name: 'Mini', online: true } }
-    await run('apps/ui/components', {
-      reportError, callProgram, chooseDevice: async () => undefined, getContext: async () => context,
-      chats: { members: async () => ({ members: [{ id: 'user:lin', name: 'Lin', kind: 'human' }] }) },
-    })
-    await vi.waitFor(() => expect($('#files gugu-avatar').shadowRoot!.textContent).toContain('Lin'))
-    expect(callProgram).toHaveBeenCalledWith('list_exports', {}, { device: 'device:mini' })
-    expect($('#files gugu-file-mark').dataset.fileIcon).toBe('pdf')
-    expect($('#files gugu-time').shadowRoot!.textContent).toBe('3 min ago')
-    expect($('#none').hidden).toBe(true)
-    files.length = 0
-    $('#refresh').click()
-    await vi.waitFor(() => expect($('#none').hidden).toBe(false))
-    expect($('#none').shadowRoot!.querySelector('svg')).not.toBeNull()
   })
 })

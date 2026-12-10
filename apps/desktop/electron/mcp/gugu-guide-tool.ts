@@ -3,7 +3,6 @@
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { APP_GUIDE_TOPICS } from '../../src/session/shared/extensions/authoring-guide'
 import type { AppPicture } from '../../src/session/shared/extensions/extension-check'
 import { EXPERT_GUIDE } from './expert-guide'
 import { assertMcpToolDescriptionWithinBudget, TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
@@ -12,26 +11,27 @@ import { assertMcpToolDescriptionWithinBudget, TOOL_OUTPUT_BYTE_BUDGET } from '.
 export const GUIDE_TOPIC_BYTE_BUDGET = TOOL_OUTPUT_BYTE_BUDGET
 
 /**
- * The App interface reference, bundled from the docs of this same commit: an agent reads about the interface its own
- * client has, never a newer one. The files stay in docs/guides/apps because released clients link to them there.
+ * The App guide, one page a subject (docs/guides/apps), bundled from the docs of this same commit: an agent reads about the
+ * interface its own client has, never a newer one. The `apps-*.md` beside them are not part of it: they tell the agents of
+ * older clients, which read the repository, where each page went.
  */
-const referencePages = import.meta.glob('../../../../docs/guides/apps/**/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-/** `docs/guides/apps/ui/menus.md` is the page `apps/ui/menus`. */
-const topicOf = (path: string) => {
-  const name = path.slice(path.indexOf('guides/apps/') + 'guides/apps/'.length, -'.md'.length)
-  return name.startsWith('apps-') ? name : `apps/${name}`
-}
-export const APP_REFERENCE_TOPICS: readonly { topic: string; about: string; text: string }[] = Object.entries(referencePages)
-  .map(([path, text]) => ({ topic: topicOf(path), about: text.slice('# '.length, text.indexOf('\n')), text }))
+const appPages = import.meta.glob(['../../../../docs/guides/apps/**/*.md', '!../../../../docs/guides/apps/apps-*.md'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+/** `docs/guides/apps/ui/menus.md` is the page `apps/ui/menus`, `index.md` is `apps`. */
+const topicOf = (path: string) => `apps/${path.slice(path.indexOf('guides/apps/') + 'guides/apps/'.length, -'.md'.length)}`.replace(/\/index$/, '')
+export const APP_GUIDE_PAGES: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = Object.entries(appPages)
+  // The markers around a generated table (appGuideTables.ts) are for whoever changes the page.
+  .map(([path, text]) => ({ topic: topicOf(path), about: text.slice('# '.length, text.indexOf('\n')), text: text.replace(/^<!-- .* -->\n/gm, '') }))
+  .map((page) => page.topic === 'apps/ui' ? { ...page, picture: 'look' as const } : page)
+  .sort((a, b) => a.topic < b.topic ? -1 : 1)
 
-export const GUIDE_TOPICS: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = [...APP_GUIDE_TOPICS, ...APP_REFERENCE_TOPICS, EXPERT_GUIDE]
+export const GUIDE_TOPICS: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = [...APP_GUIDE_PAGES, EXPERT_GUIDE]
 
 const GUIDE_DESCRIPTIONS = {
   // One tool for the index and the guides (MCP surface review 11-16: guide_topics was 7 calls in 454 sessions).
   guide_read: 'Read one how-to guide in full; without a topic, the guides there are, one line each.',
 } as const
 
-// apps-ui 那张图:这一版的样子,由 main 在隐藏页里现画(extension-look-picture.ts)。只有能开隐藏页的宿主给得出 ——
+// apps/ui 那张图:这一版的样子,由 main 在隐藏页里现画(extension-look-picture.ts)。只有能开隐藏页的宿主给得出 ——
 // 咕咕 server 上是 null,那篇指南就只有字(它的正文本来就自足)。进程级的一件事实,加载会话页模块时定一次(main.ts)。
 let lookPicture: (() => Promise<AppPicture>) | null = null
 

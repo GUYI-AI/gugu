@@ -433,7 +433,7 @@ function checkWording(report: AppCheckReport, ok: boolean, hints: number,
   const heard = hints ? ` Hints (advice to you, not failures): ${hints} — read them.` : '';
   // The pictures go back as images (the tool registrar turns `pictures` into image blocks after this JSON).
   const look = report.pictures?.length
-    ? `Look at the ${report.pictures.length} pictures after this text (${report.pictures.map((picture) => picture.label).join('; ')}): fix what looks wrong — cut off, crowded, unreadable, colours of your own instead of gugu's (guide apps-ui) — until it looks right. `
+    ? `Look at the ${report.pictures.length} pictures after this text (${report.pictures.map((picture) => picture.label).join('; ')}): fix what looks wrong — cut off, crowded, unreadable, colours of your own instead of gugu's (guide apps/ui) — until it looks right. `
     : '';
   // #7126 Electron's own scripts failing while they started the page: gugu's problem, said as such, never counted in ok.
   const host = report.host?.length

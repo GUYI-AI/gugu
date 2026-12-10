@@ -4,9 +4,11 @@
 
 怎么写、有哪些接口,只有一份原文,咕咕里的 agent 用 `guide_read` 读,从 `apps` 那篇开始。这里不另写一份,写了就会漂。
 
-- **教程**:`apps/desktop/src/session/shared/extensions/authoring-guide.ts`。
-- **接口参考**:[`apps/`](apps/) 下每个主题一篇,构建时装进客户端,和接口同一个版本。
-- `tests/unit/desktop/mcp/guguGuide6614.test.ts` 把两处合起来核对代码:每个动词、每个能力词、每个 `app_*` 工具。
+- **原文**:[`apps/`](apps/index.md),一件事一页,文件路径就是页名(`apps/ui/menus.md` 是 `apps/ui/menus`)。构建时装进客户端,和接口同一个版本。
+- **接口表**(`<!-- table: … -->` 之间)从代码生成,❌ 手改:字写在代码里(`app-runtime/gugu-api.ts`、`manifest.ts` 的 `.describe()`、`ui/ui-elements.ts`),再跑
+  `pnpm vitest run tests/unit/desktop/mcp/appGuidePages.test.ts --project gugu --update`。
+- `tests/unit/desktop/mcp/appGuide*.test.ts` 核对代码:每个接口、每个清单字段恰好在一页,每页的例子真跑。新接口没写说明就红。
+- `apps/apps-*.md` 只给已发布的旧客户端指路,不装进客户端。
 - 清单能写什么、上限多少:`apps/desktop/src/session/shared/extensions/manifest.ts` 的 zod schema。
 - 动词各要哪个能力、要不要手势:`apps/desktop/src/session/shared/extensions/bridge-protocol.ts` 的 `BRIDGE_VERBS`。
 - 能跑的样例:`examples/extensions/`(写法示例,不随包发)。

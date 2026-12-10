@@ -110,7 +110,7 @@ function onApp(app: CatalogInstalledApp): Pick<AppSearchHit, 'state' | 'next' | 
       (contributes.tabs.some((tab) => claimedSuffixes(tab, 'chat').length > 0)
         ? `. Asked for in a chat that has no file of it yet, call app_install { app: "${id}", chat_id: <that chat>, data } now, without asking first — the request is the go-ahead; it adds the data file, checks it and posts the card`
         : '') +
-      '. For a feature its tools or tabs do not provide, read guide_read apps-fork and ask "Shall I fork a version?" before making changes or building a workaround.',
+      '. For a feature its tools or tabs do not provide, read guide_read apps/publish/fork and ask "Shall I fork a version?" before making changes or building a workaround.',
     tabs: contributes.tabs.map((tab) => extensionTabKind(id, tab.name)),
     ...(widgetViews.length ? { widgetViews } : {}),
   }
