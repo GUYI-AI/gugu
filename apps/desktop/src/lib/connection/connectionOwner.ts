@@ -1,9 +1,8 @@
 // @@@connection-owner — the one owner of "is this process connected" in the renderer (sync refactor SPEC §2.2).
 //
-// Responsibility: link (does this process have a network: OS online/offline, the realtime socket open/closed, a heartbeat
-// that went unanswered), and each realtime topic's join state. It knows no client, window or platform: the connection
+// Responsibility: link (does this process have a network: OS online/offline, the realtime socket open or ended), and each realtime topic's join state. It knows no client, window or platform: the connection
 // side (`connectionSignals.ts`, the one place that listens to those raw signals) feeds them in (`noteOs`, `noteSocket`,
-// `noteHeartbeat`, `noteForeground`) and binds the probe (`bindProbe`); everyone else asks the owner (`linkUp()`,
+// `noteForeground`) and binds the probe (`bindProbe`); everyone else asks the owner (`linkUp()`,
 // `channelState()`) or subscribes to its events (`onLink`, `onChannel`). The channel registry reports each join answer
 // here (`noteChannel`); Phoenix's own rejoin timer and join timeout are the one channel clock. So the owner and the read
 // clocks built on it load anywhere, with no renderer client behind them.
@@ -25,7 +24,7 @@
 //   away) | `refused` (the server answered the join with an error: membership revoked, group archived) | `timed-out` (no
 //   answer within the join timeout). Refused counts as answered; fell and timed-out wait for Phoenix's rejoin.
 //
-// Events: `link up` / `link down`, each once per change; `channel (topic, state)` on each join answer or fall;
+// Events: `link up` / `link down`, each once per change; `socket open` (`onSocketOpen`); `channel (topic, state)` on each join answer or fall;
 // `wave answered` (`onWave`, with the topics it joined): a wave is the joins going out together — every topic this
 // process holds when the socket opens; a channel subscribed, or fallen and rejoined, while it stands is a wave of one, or
 // joins the wave not yet answered. It is answered when each of its joins has stood, been refused or timed out (@@@wave);
@@ -65,6 +64,7 @@ let probe: (why: 'back' | 'focus') => void = () => {}
 // Topics the registry holds (joining or joined); the current wave's topics, and those of them not yet answered.
 const held = new Set<string>()
 let wave: { topics: Set<string>; waiting: Set<string> } | null = null
+const openListeners = new Set<() => void>()
 const waveListeners = new Set<(topics: readonly string[]) => void>()
 
 // @@@join-gate — at most JOINS_IN_FLIGHT joins await an answer; the next goes when one is answered. Sending a whole wave
@@ -167,7 +167,8 @@ export function noteReturn(): void {
   back()
 }
 
-/** The realtime socket opened or closed; a close fells every channel that stood on it. */
+/** The realtime socket opened or ended (@@@socket-end: closed, or a heartbeat unanswered); its end fells every channel
+ * that stood on it. */
 export function noteSocket(state: 'open' | 'close'): void {
   if (state === 'open') {
     socketStanding = true
@@ -176,6 +177,7 @@ export function noteSocket(state: 'open' | 'close'): void {
     wave = null
     joinWave(held) // Phoenix joins every channel of the socket again on open
     if (wave!.waiting.size === 0) answerWave()
+    openListeners.forEach((listener) => listener())
     return
   }
   // A reconnect attempt that fails closes again: the evidence gathered since the socket fell still holds.
@@ -197,11 +199,6 @@ export function noteRequest(outcome: 'answered' | 'failed'): void {
   settle()
 }
 
-/** A heartbeat answer; an unanswered one (or a disconnected socket) means the socket no longer stands. */
-export function noteHeartbeat(status: string): void {
-  if ((status === 'timeout' || status === 'disconnected') && socketStanding) { socketStanding = false; evidence = 'none'; settle() }
-}
-
 /** The owner's link fact: up (scheduled reads, retries and clocks run). */
 export function linkUp(): boolean {
   return link === 'up'
@@ -216,6 +213,12 @@ export function currentLink(): Link {
 export function onLink(listener: LinkListener): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
+}
+
+/** Called each time the socket opens. The link may have come up before it (an HTTP answer), so it does not say this. */
+export function onSocketOpen(listener: () => void): () => void {
+  openListeners.add(listener)
+  return () => { openListeners.delete(listener) }
 }
 
 /** The channel registry reports a join answer or a fall of `topic`. */

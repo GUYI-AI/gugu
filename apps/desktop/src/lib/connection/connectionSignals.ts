@@ -7,7 +7,8 @@ import { dataClient } from '../supabase'
 import { platform } from '../../platform'
 import { rendererLogger } from '../log'
 import { gateRealtimeConnect, restartRealtimeSocket, realtimeTokenExpired, wantFreshRealtimeToken } from '../account/realtimeSessionManager'
-import { bindProbe, noteForeground, noteHeartbeat, noteOs, noteRequest, noteSocket, osSaysOnline } from './connectionOwner'
+import { closedChannelWaits } from '../account/realtimeChannel'
+import { bindProbe, noteForeground, noteOs, noteRequest, noteSocket, osSaysOnline } from './connectionOwner'
 import { createReadClock } from './readClock'
 
 const log = rendererLogger('connection/signals')
@@ -16,8 +17,8 @@ let installed = false
 /**
  * Open the socket again. @@@attempt-or-next — a tick that opens nothing leaves the next one due, so the clock never stops
  * while a socket is wanted:
- * - nothing subscribed (signed out, or between a channel and its replacement): no socket is wanted; the next subscribe
- *   connects it (realtime-js `subscribe` on a closed socket), through the socket gate;
+ * - nothing subscribed (signed out): no socket is wanted; the next subscribe connects it (realtime-js `subscribe` on a
+ *   closed socket), through the socket gate;
  * - already open or opening: that attempt's open or close answers the clock;
  * - the token it would join with has expired (@@@realtime-fresh-token): the session's owner is asked for a fresh one,
  *   whose push opens the socket; the clock asks again on its next step until then. A refresh that keeps failing shows
@@ -25,10 +26,13 @@ let installed = false
  */
 function reconnect(): void {
   const realtime = dataClient.realtime
-  if (realtime.getChannels().length === 0 || realtime.isConnected() || realtime.isConnecting()) return
+  if (!socketWanted() || realtime.isConnected() || realtime.isConnecting()) return
   if (realtimeTokenExpired()) { wantFreshRealtimeToken(); socketClock.failed('socket'); return }
   restartRealtimeSocket()
 }
+
+/** A channel the server closed has left the library and waits for an open socket to be subscribed again: it wants one too. */
+const socketWanted = (): boolean => dataClient.realtime.getChannels().length > 0 || closedChannelWaits()
 
 // @@@socket-clock — a closed socket is reconnected on its retry clock (SPEC §2.3: 1 / 2 / 5 / 10 s, then 10 s), not by the
 // library's own timer (its reconnectAfterMs is off, supabase.ts). The socket is one of the ways the link is found
@@ -43,9 +47,24 @@ const socketClock = createReadClock<'socket'>(reconnect, osSaysOnline, SOCKET_DE
  * heartbeat. Either way a heartbeat over an open socket finds one that died while the app slept. */
 function probe(why: 'back' | 'focus'): void {
   const realtime = dataClient.realtime
-  if (realtime.getChannels().length === 0) return // nothing subscribed (signed out): nothing to bring back
+  if (!socketWanted()) return // nothing subscribed (signed out): nothing to bring back
   if (realtime.isConnected()) { void realtime.sendHeartbeat(); return }
   if (why === 'back' && osSaysOnline()) { socketClock.forget('socket'); reconnect() }
+}
+
+/**
+ * @@@socket-end — the one end of a socket, whoever says it first: its close, or a heartbeat that went unanswered. The
+ * library waits ~1.5 s for the close of a socket it gives up and then drops the handler, so on a dead link the close never
+ * comes; and its own reconnect is off (@@@socket-clock). Saying it twice changes nothing.
+ * @@@one-join-per-channel — what was buffered for a socket that closed is dropped with it. A channel subscribed while
+ * the socket was down buffers its join; the socket closing errs the channel, and on the next open Phoenix rejoins it —
+ * the buffered join would go out too, a second join of the same topic that the server answers by closing the first
+ * (reconnect joins must equal channels). Every channel is joined afresh on open, so nothing buffered is lost.
+ */
+function socketEnded(): void {
+  dataClient.realtime.sendBuffer.length = 0
+  noteSocket('close')
+  socketClock.failed('socket')
 }
 
 export function installConnectionSignals(): void {
@@ -63,14 +82,6 @@ export function installConnectionSignals(): void {
   platform.subscribeHostCloudAnswers(() => noteRequest('answered'))
   const callbacks = dataClient.realtime.stateChangeCallbacks
   callbacks.open.push(['gugu-connection-owner', () => { socketClock.answered('socket'); noteSocket('open') }])
-  // @@@one-join-per-channel — what was buffered for a socket that closed is dropped with it. A channel subscribed while
-  // the socket was down buffers its join; the socket closing errs the channel, and on the next open Phoenix rejoins it —
-  // the buffered join would go out too, a second join of the same topic that the server answers by closing the first
-  // (reconnect joins must equal channels). Every channel is joined afresh on open, so nothing buffered is lost.
-  callbacks.close.push(['gugu-connection-owner', () => {
-    dataClient.realtime.sendBuffer.length = 0
-    noteSocket('close')
-    socketClock.failed('socket')
-  }])
-  dataClient.realtime.onHeartbeat(noteHeartbeat)
+  callbacks.close.push(['gugu-connection-owner', socketEnded])
+  dataClient.realtime.onHeartbeat((status) => { if (status === 'timeout' || status === 'disconnected') socketEnded() })
 }

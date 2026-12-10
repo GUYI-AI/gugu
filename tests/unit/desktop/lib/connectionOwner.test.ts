@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // (this file runs in node and mocks nothing), and so does the read clock built on it.
 import {
   _resetConnectionOwnerForTesting, bindProbe, channelState, currentLink, forgetChannel, linkUp, noteChannel, noteForeground, noteReturn,
-  noteHeartbeat, noteJoining, noteOs, noteRequest, noteSocket, onBack, onChannel, onLink, onWave,
+  noteJoining, noteOs, noteRequest, noteSocket, onBack, onChannel, onLink, onWave,
 } from '../../../../apps/desktop/src/lib/connection/connectionOwner'
 import { createReadClock } from '../../../../apps/desktop/src/lib/connection/readClock'
 
@@ -38,7 +38,7 @@ describe('connection owner', () => {
     noteSocket('open')
     noteRequest('failed') // a request failing while the socket stands is a read failure, not link-down
     expect(currentLink()).toBe('up')
-    noteHeartbeat('timeout')
+    noteSocket('close')
     expect(currentLink()).toBe('unknown')
     expect(seen).toEqual(['unknown', 'up', 'down', 'unknown', 'up', 'unknown'])
   })

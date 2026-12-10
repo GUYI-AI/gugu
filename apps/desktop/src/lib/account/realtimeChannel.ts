@@ -1,6 +1,7 @@
 import { dataClient } from '../supabase'
 import { ensureRealtimeAuth, onRealtimeAuthPushed } from '../realtimeSessionManager'
-import { admitJoin, forgetChannel, noteChannel, noteJoining, onLink } from '../connection/connectionOwner'
+import { admitJoin, forgetChannel, noteChannel, noteJoining, onSocketOpen } from '../connection/connectionOwner'
+import { createReadClock } from '../connection/readClock'
 
 export type ManagedRealtimeChannel = ReturnType<typeof dataClient.channel>
 type ManagedRealtimeChannelFactory = () => ManagedRealtimeChannel
@@ -58,28 +59,28 @@ const privateTopicBuses = new Map<string, PrivateTopicBus>()
 let nextChannelId = 1
 let nextPrivateUserEventBusListenerId = 1
 
-// @@@one-channel-clock - Phoenix is the one clock for channels (SPEC §2.2/§2.3): it rejoins an errored or timed-out
-// channel on its own rejoin timer (1/2/5/10 s) and whenever the socket reopens, with its own 10 s join timeout. While the
-// socket is down, Phoenix keeps each channel and anything pushed waits in the socket's buffer, so this registry never
-// replaces a channel then. A channel is replaced only where Phoenix cannot rejoin it: the server closed it (CLOSED), or its
-// token never reached the socket (auth_error); that happens when the credential is pushed or the link is back, never on a
-// timer of ours.
+// @@@one-channel-clock - a channel is on one clock at a time (SPEC §2.2/§2.3). Errored or timed out: Phoenix's, which
+// rejoins it on its own rejoin timer (1/2/5/10 s) and whenever the socket reopens, with its own 10 s join timeout. While
+// the socket is down, Phoenix keeps each channel and anything pushed waits in the socket's buffer, so this registry never
+// replaces a channel then. Closed by the server (CLOSED): Phoenix has dropped it, so it is replaced here, on the same steps
+// and only while the socket is open; a server that closes instead of answering the join is asked every 10 s, not in a loop. Whether
+// it may still be read is the server's answer to that join: a refused one is an errored channel, Phoenix's again. A channel
+// whose token never reached the socket (auth_error) is replaced when the credential is pushed. The socket opening replaces
+// both now.
 const socketOpen = (): boolean => dataClient.realtime.isConnected()
 
-const needsNewChannel = (entry: InternalRealtimeChannelRegistryEntry): boolean =>
-  entry.status === 'auth_error' || (entry.status === 'error' && entry.lastError === 'CLOSED')
-const replaceDropped = () => {
-  for (const [id, entry] of registry.entries()) if (needsNewChannel(entry)) retryNow(id)
+const closedByServer = (entry: InternalRealtimeChannelRegistryEntry | undefined): boolean =>
+  entry?.status === 'error' && entry.lastError === 'CLOSED'
+const closedClock = createReadClock<string>((id) => { if (closedByServer(registry.get(id))) retryNow(id) }, socketOpen, [1_000, 2_000, 5_000, 10_000])
+const replaceUnauthed = () => {
+  for (const [id, entry] of registry.entries()) if (entry.status === 'auth_error') retryNow(id)
 }
-onRealtimeAuthPushed(replaceDropped)
+onRealtimeAuthPushed(replaceUnauthed)
+onSocketOpen(() => { replaceUnauthed(); closedClock.back() })
 
-// Link back (connection owner): channels Phoenix cannot rejoin are replaced now; the owner itself probes the socket.
-// Hooked with the first channel, so importing this module installs nothing.
-let linkHooked = false
-function hookLink(): void {
-  if (linkHooked) return
-  linkHooked = true
-  onLink((link) => { if (link === 'up') replaceDropped() })
+/** A channel the server closed waits for an open socket to be replaced; the library no longer counts it as a channel. */
+export function closedChannelWaits(): boolean {
+  return [...registry.values()].some(closedByServer)
 }
 
 export function subscribePrivateUserEventBus(
@@ -220,10 +221,12 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
       const channel = current.channel
       const handleSubscribeStatus = (status: string, error?: Error) => {
         const active = registry.get(id)
-        if (!active || active.channel !== channel) return
+        // The library has let go of a channel the server closed: what its unanswered join says later (a timeout) is nothing.
+        if (!active || active.channel !== channel || closedByServer(active)) return
         active.onStatus(status, error)
         if (status === 'SUBSCRIBED' || String(status).endsWith('.SUBSCRIBED')) {
           setRegistryStatus(id, 'subscribed')
+          closedClock.answered(id)
           noteChannel(current.label, 'stood')
           registry.get(id)?.onSubscribed()
           return
@@ -232,11 +235,12 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
           const latestStatus = registry.get(id)?.status
           if (status === 'CLOSED' && (latestStatus === 'reconnecting' || latestStatus === 'closed')) return
           // A join answered with an error over an open socket is the server refusing it; an error without that is the
-          // socket going away. Either way Phoenix rejoins it (@@@one-channel-clock); only CLOSED needs a new channel.
+          // socket going away. Either way Phoenix rejoins it; one the server closed is ours to replace (@@@one-channel-clock).
           const refused = status === 'CHANNEL_ERROR' && !!error && socketOpen()
           setRegistryStatus(id, 'error', status)
+          // Let go before it is said to have fallen: no join of it is awaited until its replacement's.
+          if (status === 'CLOSED') { forgetChannel(current.label); closedClock.failed(id) }
           noteChannel(current.label, refused ? 'refused' : status === 'TIMED_OUT' ? 'timed-out' : 'fell')
-          if (status === 'CLOSED') forgetChannel(current.label) // Phoenix will not rejoin it; its replacement joins anew
           console.error(`[Realtime] ${current.label} subscribe status: ${status}`, error ?? '')
         }
       }
@@ -268,6 +272,7 @@ export function unsubscribeAuthenticatedRealtimeChannel(channel: ManagedRealtime
   const id = channelIds.get(channel as object)
   if (id) {
     setRegistryStatus(id, 'closed')
+    closedClock.forget(id)
     const entry = registry.get(id)
     if (entry) forgetChannel(entry.label)
     const channelToRemove = entry?.channel ?? channel
@@ -315,7 +320,6 @@ function ensureRegistryEntry(
 ): string {
   const existing = channelIds.get(channel as object)
   if (existing) return existing
-  hookLink()
   const id = `rt-${nextChannelId}`
   nextChannelId += 1
   channelIds.set(channel as object, id)
@@ -352,7 +356,7 @@ function retryNow(id: string): void {
   if (!current) return
   // @@@closed-is-terminal - unsubscribe sets 'closed' synchronously before its async removeChannel
   if (current.status === 'closed' || !current.shouldSubscribe()) return
-  if (!socketOpen()) return // the link coming back replaces it (@@@one-channel-clock)
+  if (!socketOpen()) return // the socket opening replaces it (@@@one-channel-clock)
   setRegistryStatus(id, 'reconnecting', current.lastError)
   void current.channel
     .unsubscribe()

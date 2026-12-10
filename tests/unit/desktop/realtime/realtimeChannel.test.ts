@@ -9,20 +9,20 @@ type FakeChannel = {
   _subscribe: (status: string, error?: Error) => void
   _broadcast: (event: string, payload: unknown) => void
 }
-const { authPushedListeners, linkListeners } = vi.hoisted(() => ({
+const { authPushedListeners, openListeners } = vi.hoisted(() => ({
   authPushedListeners: new Set<() => void>(),
-  linkListeners: new Set<(link: 'up' | 'down') => void>(),
+  openListeners: new Set<() => void>(),
 }))
-// The connection owner says when the link is back (its own probing is tested in connectionOwner.test.ts).
+// The connection owner says when the socket opens; connectionRecovery.test.ts runs the same over the real client.
 vi.mock('../../../../apps/desktop/src/lib/connection/connectionOwner', () => ({
   linkUp: () => true,
-  onLink: (listener: (link: 'up' | 'down') => void) => { linkListeners.add(listener); return () => linkListeners.delete(listener) },
+  onSocketOpen: (listener: () => void) => { openListeners.add(listener); return () => openListeners.delete(listener) },
   noteChannel: vi.fn(),
   noteJoining: vi.fn(),
   forgetChannel: vi.fn(),
   admitJoin: vi.fn((_topic: string, send: () => void) => send()),
 }))
-const linkBack = () => linkListeners.forEach((listener) => listener('up'))
+const socketOpens = () => openListeners.forEach((listener) => listener())
 let fakeChannel: FakeChannel
 function makeFakeChannel(): FakeChannel {
   let callback: SubscribeCallback | null = null
@@ -129,7 +129,7 @@ describe('realtime channel registry', () => {
     subscribeAuthenticatedRealtimeChannel(fakeChannel as never, 'chat:list')
     await flushAuthQueue()
     fakeChannel._subscribe('CLOSED')
-    linkBack()
+    socketOpens()
     expect(fakeChannel.unsubscribe, 'a channel the server closed is replaced').toHaveBeenCalledTimes(1)
   })
   it('says a channel cleanup failure out loud', async () => {
@@ -164,7 +164,7 @@ describe('realtime channel registry', () => {
     await flushAuthQueue()
     firstChannel._subscribe('SUBSCRIBED')
     firstChannel._subscribe('CLOSED')
-    linkBack()
+    socketOpens()
     expect(firstChannel.unsubscribe).toHaveBeenCalledTimes(1)
     unsubscribeAuthenticatedRealtimeChannel(ownerHandle)
     resolveRetryUnsub()
@@ -173,9 +173,9 @@ describe('realtime channel registry', () => {
     expect(dataClient.channel).toHaveBeenCalledTimes(1)
     expect(secondChannel.subscribe).not.toHaveBeenCalled()
   })
-  // @@@one-channel-clock: Phoenix rejoins an errored channel itself; a channel the server closed is replaced when the
-  // link is back, never on a timer of ours.
-  it('leaves an errored channel to Phoenix, and replaces one the server closed when the link is back', async () => {
+  // @@@one-channel-clock: Phoenix rejoins an errored channel itself; a channel the server closed is replaced on our clock,
+  // which waits while the socket is down and goes when it opens.
+  it('leaves an errored channel to Phoenix, and replaces one the server closed when the socket opens', async () => {
     vi.useFakeTimers()
     const firstChannel = makeFakeChannel()
     const secondChannel = makeFakeChannel()
@@ -189,10 +189,12 @@ describe('realtime channel registry', () => {
     await flushAuthQueue()
     expect(firstChannel.unsubscribe).not.toHaveBeenCalled()
     expect(dataClient.channel).toHaveBeenCalledTimes(1)
+    vi.mocked(dataClient.realtime.isConnected).mockReturnValue(false)
     firstChannel._subscribe('CLOSED')
     vi.advanceTimersByTime(60_000)
+    vi.mocked(dataClient.realtime.isConnected).mockReturnValue(true)
     expect(firstChannel.unsubscribe).not.toHaveBeenCalled()
-    linkBack()
+    socketOpens()
     expect(firstChannel.unsubscribe).toHaveBeenCalledTimes(1)
     await flushAuthQueue()
     await flushAuthQueue()
@@ -215,7 +217,7 @@ describe('realtime channel registry', () => {
       vi.advanceTimersByTime(30_000)
       await flushAuthQueue()
     }
-    linkBack()
+    socketOpens()
     await flushAuthQueue()
     // nothing was queued for the socket to flush on its return: no leave, no second channel, no second join
     expect(channel.unsubscribe).not.toHaveBeenCalled()
@@ -249,7 +251,7 @@ describe('realtime channel registry', () => {
     vi.mocked(dataClient.realtime.isConnected).mockReturnValue(false)
     for (const channel of made.values()) channel._subscribe('CHANNEL_ERROR')
     for (let i = 0; i < 10; i++) { vi.advanceTimersByTime(30_000); await flushAuthQueue() }
-    linkBack()
+    socketOpens()
     vi.mocked(dataClient.realtime.isConnected).mockReturnValue(true)
     for (const channel of made.values()) channel._subscribe('SUBSCRIBED')
     vi.advanceTimersByTime(60_000)
@@ -282,8 +284,8 @@ describe('realtime channel registry', () => {
     expect(vi.mocked(noteChannel).mock.calls).toEqual([
       ['chat:g:head', 'fell'], ['chat:g:head', 'stood'], ['chat:g:head', 'refused'], ['chat:g:head', 'timed-out'],
     ])
-    linkBack()
-    expect(first.unsubscribe, 'Phoenix rejoins a refused or timed-out channel; the link coming back does not replace it').not.toHaveBeenCalled()
+    socketOpens()
+    expect(first.unsubscribe, 'Phoenix rejoins a refused or timed-out channel; the socket opening does not replace it').not.toHaveBeenCalled()
   })
 
   it('cleans up the recovered physical channel when the owner releases a stale handle', async () => {
@@ -297,7 +299,7 @@ describe('realtime channel registry', () => {
     await flushAuthQueue()
     firstChannel._subscribe('SUBSCRIBED')
     firstChannel._subscribe('CLOSED')
-    linkBack()
+    socketOpens()
     await flushAuthQueue()
     await flushAuthQueue()
     secondChannel._subscribe('SUBSCRIBED')
@@ -363,7 +365,7 @@ describe('realtime channel registry', () => {
     await flushAuthQueue()
     firstChannel._subscribe('SUBSCRIBED')
     firstChannel._subscribe('CLOSED')
-    linkBack()
+    socketOpens()
     expect(firstChannel.unsubscribe).toHaveBeenCalledTimes(1)
     await flushAuthQueue()
     await flushAuthQueue()
@@ -384,5 +386,21 @@ describe('realtime channel registry', () => {
     expect(dataClient.channel).toHaveBeenCalledTimes(1)
     expect(fakeChannel.subscribe).toHaveBeenCalledTimes(1)
     expect(lateSubscribed).toHaveBeenCalledTimes(1)
+  })
+  it('a channel the server closed on a healthy socket is subscribed again, and its owner told that it stands', async () => {
+    vi.useFakeTimers()
+    const first = makeFakeChannel(), replacement = makeFakeChannel()
+    vi.mocked(dataClient.channel).mockReturnValueOnce(first as never).mockReturnValueOnce(replacement as never)
+    const onSubscribed = vi.fn()
+    subscribeAuthenticatedRealtimeChannel(() => dataClient.channel('chat:g'), 'chat:g', { onSubscribed })
+    await flushAuthQueue()
+    first._subscribe('SUBSCRIBED')
+    first._subscribe('CLOSED')
+    await vi.advanceTimersByTimeAsync(999)
+    expect(replacement.subscribe).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(replacement.subscribe).toHaveBeenCalledTimes(1)
+    replacement._subscribe('SUBSCRIBED')
+    expect(onSubscribed).toHaveBeenCalledTimes(2)
   })
 })
