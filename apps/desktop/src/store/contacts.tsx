@@ -23,7 +23,7 @@ import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
 import { useTranslation } from 'react-i18next'
 import { managedJoinNotification } from '../lib/groups/groupJoinNotificationModel'
-import { setManagedJoinNotifications, setNotificationAccount } from '../lib/notification-center'
+import { setManagedJoinNotifications } from '../lib/notification-center'
 
 const NO_RELATIONS: ContactRelation[] = []
 const NO_GROUPS: ContactGroup[] = []
@@ -91,7 +91,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
 
   useEffect(() => {
     if (!userId) return
-    setNotificationAccount(userId)
     const rows = joinRequestsReading.state === 'value' && !joinRequestsReading.error ? joinRequestsReading.value : null
     if (!rows?.length) {
       setManagedJoinNotifications(userId, rows === null ? null : [])

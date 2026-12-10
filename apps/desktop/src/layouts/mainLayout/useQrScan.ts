@@ -46,5 +46,6 @@ export function useQrScan(setActiveTab: (tab: SidebarTab) => void, toast: Return
     }
     openScanRoute(route)
   }
-  return { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan }
+  const clearScanRoute = useCallback(() => setScanSeed(null), [])
+  return { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, clearScanRoute, handleScan }
 }

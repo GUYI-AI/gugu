@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #5661 通讯录里的外部 Agent 只来自共同 active group。群和成员 id 来自会话投影,身份就是投影带回来的那份
 // (投影只把身份已到的成员放进 member_user_ids),❌ 另拉一张群表、另读一遍身份。
-import { act } from 'react'
+import { act, useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness, unread } from '../../../support/testHarness'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -78,12 +78,15 @@ vi.mock('../../../../apps/desktop/src/hooks/useIdentityLifecycle', () => ({ useI
 
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { ContactsProvider } from '../../../../apps/desktop/src/store/contacts'
+import { groupJoinRequests } from '../../../../apps/desktop/src/lib/contactsReplicas'
 import { readPerfCounters } from '../../../../apps/desktop/src/lib/perfCounters'
 import { useContactsStore, type ContactsContextValue } from '../../../../apps/desktop/src/store/contactsContext'
 import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 
 let store: ContactsContextValue | null = null
 function Capture() {
+  // The real NeedsYouHost attaches the notification account as a descendant of ContactsProvider.
+  useEffect(() => { setNotificationAccount(authUser.id) }, [])
   store = useContactsStore()
   return null
 }
@@ -340,12 +343,27 @@ describe('ContactsProvider read and action boundaries', () => {
   })
 })
 
-it('reads the actual Contacts revision listener and publishes only authorized join requests, without mounting its panel', async () => {
-  const join = {
-    id: 'join-controlled', chat_id: 'group-1', requester_user_id: 'sender-join', requester_type: 'human',
-    requester_name: 'Requester', requester_avatar: null, requested_by_user_id: null, message: null, status: 'pending',
+const pendingJoin = () => ({
+    id: 'join-controlled', chat_id: 'group-1', requester_user_id: 'sender-join', requester_type: 'human' as const,
+    requester_name: 'Requester', requester_avatar: null, requested_by_user_id: null, message: null, status: 'pending' as const,
     created_at: new Date().toISOString(), group: { id: 'group-1', name: 'Project', avatar_url: null },
-  }
+})
+
+it('publishes the first authorised reading when the shell and contacts mount together, without a second revision', async () => {
+  const join = pendingJoin()
+  chatState.chats.push({ ...sharedGroupRow, my_role: 'admin' })
+  // Exercise the earliest possible value: it exists on the first render, before account registration.
+  groupJoinRequests.set(['group-1'], [join])
+  managedRequests.mockResolvedValue([join])
+  const harness = await renderProvider()
+  try {
+    expect(readEntries()).toMatchObject([{ groupJoinRequestId: join.id, read: false }])
+    expect(unreadCount()).toBe(1)
+  } finally { harness.cleanup() }
+})
+
+it('reads the actual Contacts revision listener and publishes only authorized join requests, without mounting its panel', async () => {
+  const join = pendingJoin()
   chatState.chats.push({ ...sharedGroupRow, my_role: 'admin' })
   const harness = await renderProvider()
   try {

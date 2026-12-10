@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+import { i18n } from '@/i18n';
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom';
 import type { GroupInvitation } from '@/lib/groupInvitations';
 import '@/i18n/registerMainCatalog';
@@ -15,6 +16,7 @@ vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<obj
 vi.mock('@/lib/chat', () => import('../../../../../../../tests/support/contactsChatServiceTestDouble'));
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'));
 const { ContactsPanel } = await import('@/components/ContactsPanel');
+const { PhonePartnersPage } = await import('@/mobile/partners/PhonePartnersPage');
 let harness: ReturnType<typeof createReactHarness>;
 beforeEach(async () => { await page.viewport(1100, 760); });
 afterEach(() => { harness?.cleanup(); });
@@ -48,4 +50,22 @@ it('a group invitation row in the contacts modal shows who invites and to which 
   // Readable, not squeezed: the name is whole and the line has room for its words.
   expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
   expect(subtitle.getBoundingClientRect().width).toBeGreaterThan(200);
+});
+
+it('opens the existing desktop Requests page from an outside request without clicking the sidebar', async () => {
+  const opened = vi.fn();
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <ContactsPanel onRequestsOpened={opened} />, { contacts: {} });
+  await expect.element(page.getByTestId('new-requests')).toBeInTheDocument();
+  expect(opened).toHaveBeenCalledTimes(1);
+});
+
+it('opens the same Requests page in the phone Partners stack', async () => {
+  await page.viewport(390, 844);
+  const opened = vi.fn();
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User' };
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onOpenMe={vi.fn()} onPushedChange={vi.fn()} onRequestsOpened={opened} />, { contacts: {} });
+  await expect.element(page.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab'), selected: true })).toBeInTheDocument();
+  expect(opened).toHaveBeenCalledTimes(1);
 });

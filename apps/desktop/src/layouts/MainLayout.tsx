@@ -744,6 +744,8 @@ type ShellView = {
   phoneRootTab: SidebarTab
   watchParentTab: SidebarTab | null
   externalContactId: string | undefined
+  openContactRequests: () => void
+  onRequestsOpened?: () => void
   setPartnersPushed: SetState<boolean>
   handleSwitchToChat: SwitchToChat
   settingsSection: ActiveSection
@@ -774,7 +776,7 @@ type ShellView = {
   setOpenedPhoneApp: SetState<PhoneApp | null>
   openChatBlock: OpenChatBlock
   setActiveChatId: ShellChatStore['setActiveChatId']
-} & ReturnType<typeof useEmbeddedSessionPage> & ReturnType<typeof useQrScan> & ReturnType<typeof useShellLinkRoutes> & ReturnType<typeof useShellContactChatHandlers>
+} & ReturnType<typeof useEmbeddedSessionPage> & Omit<ReturnType<typeof useQrScan>, 'clearScanRoute'> & ReturnType<typeof useShellLinkRoutes> & ReturnType<typeof useShellContactChatHandlers>
 
 function renderPagerChatList({
   chatsAreBlocks, mobile, activeTab, showCreateSurface, chatListHidden, user,
@@ -821,7 +823,7 @@ function renderPagerChatList({
 function renderPagerPages(view: ShellView) {
   const {
     mobile, activeTab, user, phoneChatShown, phoneRootTab, watchParentTab,
-    externalContactId, scanSeed, selectTab, setPartnersPushed, handleSwitchToChat, handleOpenGroupChat,
+    externalContactId, onRequestsOpened, scanSeed, selectTab, setPartnersPushed, handleSwitchToChat, handleOpenGroupChat,
     settingsSection, settingsPane, setSettingsPane,
   } = view
   return {
@@ -838,6 +840,7 @@ function renderPagerPages(view: ShellView) {
             user={user}
             active={activeTab === 'contacts' || (phoneChatShown && phoneRootTab === 'contacts') || (activeTab === 'tasks' && watchParentTab === 'contacts')}
             externalContactId={externalContactId}
+            onRequestsOpened={onRequestsOpened}
             scanSeed={scanSeed}
             onOpenMe={() => selectTab('settings')}
             onPushedChange={setPartnersPushed}
@@ -1049,7 +1052,7 @@ function renderDirectChatPicker({
 }
 
 function renderContactsDialog({
-  contactsModal, selectTab, pageUnderContacts, t, externalContactId, scanSeed,
+  contactsModal, selectTab, pageUnderContacts, t, externalContactId, onRequestsOpened, scanSeed,
   contactsSwitchToChat, contactsOpenGroupChat, openAgentCreateDraftFromContacts,
 }: ShellView) {
   return (
@@ -1058,7 +1061,7 @@ function renderContactsDialog({
         {/* The ✕ takes the modal's top-right corner (--pane-corner-reserve): headers at the edge and the drawer's close leave
             it that room (tokens.css, ContactsPageFrame). */}
         <div data-contacts-modal="" className="relative flex min-h-0 flex-1 flex-col [--pane-corner-reserve:calc(var(--control-h-lg)+var(--spacing-lg)+4px-var(--pane-pad-x))]">
-          <ContactsPanel externalContactId={externalContactId} mobile={false} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
+          <ContactsPanel externalContactId={externalContactId} onRequestsOpened={onRequestsOpened} mobile={false} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
           <ModalClose floating onClose={() => selectTab(pageUnderContacts.current)} />
         </div>
       </Sheet>
@@ -1121,7 +1124,7 @@ function renderMainShell(view: ShellView) {
     mobile, shellRootRef, effectsActive, selectTab, pendingRequestCount, settingsModalOpen,
     settingsSection, setSettingsSection, addCustomModel, setAddCustomModel, setSettingsModalOpen, cameraPermissionSheetOpen,
     setCameraPermissionSheetOpen, sessionHostAvailable, openSettingsSection, screenTab, user, slotOpenProfileChat,
-    handleOpenSessionpageAgentFile,
+    handleOpenSessionpageAgentFile, openContactRequests,
   } = view
   const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile)
   const desktopSessionHost = !mobile && sessionHostAvailable
@@ -1177,7 +1180,7 @@ function renderMainShell(view: ShellView) {
       <MessageForwardHost />
       {/* 摩擦单 F6: an install is consented to here, over whatever view is on screen. */}
       <AppConsentSheet />
-      <NeedsYouHost />
+      <NeedsYouHost onOpenContactRequests={openContactRequests} />
       <AgentFailureSlotHost />
 
       {/* @@@822 frameless 自绘窗口控制(Windows/Linux 右上角 min/max/close);Mac/web 自渲染为 null。
@@ -1457,7 +1460,7 @@ function InnerLayout({
   }), [setActiveTab, mobile, shellTab])
   const { sessionSlotRef, composerSlotRef, emdashFrameHomeRef } = useEmbeddedSessionPage({ sessionHostAvailable, mobile, activeTab, setActiveTab, screenTab, showCreateSurface, showSessionCreate, phoneChatShown })
   const { toast } = useToast()
-  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(setActiveTab, toast, t)
+  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, clearScanRoute, handleScan } = useQrScan(setActiveTab, toast, t)
 
   const openSettingsSection = useOpenSettingsSection({ mobile, setActiveTab, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel, settingsLinkedRef })
 
@@ -1465,6 +1468,14 @@ function InnerLayout({
     setSettingsSection, mobile, settingsLinkedRef, setSettingsPane, setActiveTab, setSettingsModalOpen,
     shellTab, activeChatId, focusComposerForUserEntry,
   }), [setActiveTab, shellTab, activeChatId, focusComposerForUserEntry, mobile])
+  const [requestsOpening, setRequestsOpening] = useState(false)
+  const finishOpeningRequests = useCallback(() => setRequestsOpening(false), [])
+  const openContactRequests = useCallback(() => {
+    setExternalContactId(undefined)
+    clearScanRoute()
+    setRequestsOpening(true)
+    selectTab('contacts')
+  }, [clearScanRoute, selectTab])
   useTeamNavigation(useCallback((section) => {
     if (team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')
   }, [team.status, openSettingsSection]))
@@ -1535,7 +1546,8 @@ function InnerLayout({
     selectTab, pendingRequestCount, sessionHostAvailable, screenTab, tabs, pagerTab,
     phoneLayerOpen, phoneChatShown, tabBarVisible, tabBarMounted, chatsAreBlocks, activeTab, showCreateSurface,
     chatListHidden, setSessionCreateOpen, shellTab, focusComposerForUserEntry, openAgentCreateDraftFromContacts, showSessionCreate,
-    phoneRootTab, watchParentTab, externalContactId, setPartnersPushed, handleSwitchToChat, settingsSection,
+    phoneRootTab, watchParentTab, externalContactId, openContactRequests, onRequestsOpened: requestsOpening ? finishOpeningRequests : undefined,
+    setPartnersPushed, handleSwitchToChat, settingsSection,
     settingsPane, setSettingsPane, phoneChatPage, activeChatId, leavePhoneChat, shownChatId,
     chatOpenNonce, exitPhoneSessions, watchCreateRequest, watchCreateFromCurrentRoute, watchOpenRequest, addCustomModel,
     setAddCustomModel, setSettingsSection, settingsLinkedRef, exitPhoneLayer, chooseDmContact, setChooseDmContact,

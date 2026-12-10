@@ -33,6 +33,7 @@ import { ContactsGroupSectionState } from './contacts/ContactsSectionState'
 import { ContactsSectionNav } from './contacts/ContactsDeviceSections'
 import { useContactsSections, type ContactsSection } from './contacts/contactsSections'
 import { ContactsSectionPane } from './contacts/ContactsSectionPane'
+import { useContactsRequestRoute } from './contacts/useContactsRequestRoute'
 import { useDesktopContactSearch } from './contacts/ContactsSearchPane'
 import type { ContactsRowHandlers } from './contacts/ContactRows'
 import { ContactSearch } from './contacts/ContactSearch'
@@ -61,6 +62,7 @@ import { ContactDetail, GroupChatRow, PaneBackButton } from './contacts/ContactD
 import { ct, profileBodyClass, groupChatListCountLabel, groupChatListTitle, groupChatSummaryLabel } from './contacts/contactsPanelStyles'
 interface ContactsPanelProps {
   externalContactId?: string
+  onRequestsOpened?: () => void
   mobile?: boolean
   scanSeed?: { route: QrScanRoute; token: number } | null
   onSwitchToChat?: (target: ContactUser) => void
@@ -497,6 +499,7 @@ function GroupChatsDetail(props: GroupChatsDetailProps) {
 // memo: the panel stays mounted behind the other tabs; a tab switch must not re-render it (@@@shell-tab-store).
 export const ContactsPanel = memo(function ContactsPanel({
   externalContactId,
+  onRequestsOpened,
   mobile = false,
   scanSeed,
   onSwitchToChat,
@@ -791,10 +794,12 @@ export const ContactsPanel = memo(function ContactsPanel({
     setSelectedContactIds(new Set())
   }
 
-  const finishContactSelectionMode = () => {
+  const finishContactSelectionMode = useCallback(() => {
     setContactSelectionMode(false)
     setSelectedContactIds(new Set())
-  }
+  }, [])
+  const closeDetail = useCallback(() => { setSelectedContactId(null); setSelectedSidebarGroupId(null) }, [])
+  const selectNewFriends = useContactsRequestRoute(onRequestsOpened, setQuery, finishContactSelectionMode, setSelectedNav, closeDetail)
 
   const handleRemoveContact = async (contact: ContactUser) => {
     const owned = isOwnedAgent(contact, user?.id)
@@ -941,7 +946,6 @@ export const ContactsPanel = memo(function ContactsPanel({
       return null
     })()
     const section = sections.find((s) => s.key === selectedSectionKey) ?? sections[0]!
-    const closeDetail = () => { setSelectedContactId(null); setSelectedSidebarGroupId(null) }
     const cpaneRight = search.pane ? search.pane
       : selectedNav === 'add_friend' ? <AddFriendSearch seed={addFriendSeed} autoFocus showHeader mode={addFriendMode} />
       : selectedNav === 'new_friends' ? <NewFriendsPanel onOpenGroupChat={onOpenGroupChat} />
@@ -962,13 +966,7 @@ export const ContactsPanel = memo(function ContactsPanel({
           onEnterSelectionMode={enterContactSelectionMode}
           onFinishSelectionMode={finishContactSelectionMode}
           onCreateGroupFromSelection={() => setShowGroupModal(true)}
-          onSelectNewFriends={() => {
-            setQuery('')
-            setContactSelectionMode(false)
-            setSelectedContactIds(new Set())
-            setSelectedNav('new_friends')
-            closeDetail()
-          }}
+          onSelectNewFriends={selectNewFriends}
           onSelectAddFriend={selectAddFriendDesktop}
         />
         {cpaneRight}

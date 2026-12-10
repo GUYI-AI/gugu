@@ -1,9 +1,11 @@
+import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { ChatListPanel } from '@/components/ChatListPanel'
 import { NeedsYouHost } from '@/components/needsYou/NeedsYouHost'
 import { SidebarOneListFoot } from '@renderer/features/sidebar/sidebar-one-list-chrome'
 import { installShellSlots } from '@/lib/shellSlots'
+import { entryOf, setManagedJoinNotifications } from '@/lib/notification-center'
 import { i18n } from '@/i18n'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -136,4 +138,24 @@ it('the desktop bell pops its list beside itself, a menu\'s way: a row acts and 
   await until('once more', () => shown())
   await userEvent.click(bell)
   await until('the bell closes it', () => !shown())
+})
+
+it('opens the existing requests destination from a group join row and reads only that row', async () => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  const openRequests = vi.fn()
+  const key = 'group-join-request:join-1'
+  await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost onOpenContactRequests={openRequests} /></>)
+  await act(async () => {
+    setManagedJoinNotifications('user-1', [{ requestId: 'join-1', at: Date.now(), title: 'Join requester', detail: 'Test group', outcome: null }])
+  })
+  const bell = page.getByTestId('notification-toggle')
+  await userEvent.click(bell)
+  await expect.element(page.getByRole('option', { name: /Join requester/ })).toBeVisible()
+  expect(entryOf(key)?.read).toBe(false)
+  await userEvent.click(page.getByRole('option', { name: /Join requester/ }))
+  expect(openRequests).toHaveBeenCalledTimes(1)
+  expect(entryOf(key)?.read).toBe(true)
+  expect(entryOf('agent:host/task-1')?.read).toBe(false)
 })
