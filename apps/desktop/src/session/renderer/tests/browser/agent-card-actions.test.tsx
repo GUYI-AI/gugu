@@ -200,7 +200,6 @@ it.each(desktopAppearances)('keeps equal, unclipped desktop profile actions ($lo
   const padding = getComputedStyle(row.parentElement!)
   const overflow = [mention, session].map(button => button.scrollWidth - button.clientWidth)
   const readings = { ...appearance, widths: [first.width, second.width], insets, overflow }
-  console.info('AGENT_CARD_GEOMETRY', JSON.stringify(readings))
   expect.soft(Math.abs(first.width - second.width), JSON.stringify(readings)).toBeLessThan(0.5)
   expect.soft(insets[0]).toBeCloseTo(parseFloat(padding.paddingInlineStart), 0)
   expect.soft(insets[1]).toBeCloseTo(parseFloat(padding.paddingInlineEnd), 0)
