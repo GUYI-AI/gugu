@@ -242,8 +242,9 @@ export class RealtimeTranscription {
       case 'conversation.item.input_audio_transcription.completed':
         if (!flight || flight.item !== event.item_id || event.content_index !== 0 || typeof event.transcript !== 'string') break
         clearTimeout(this.responseTimer)
-        this.deps.partial(''); this.partial = ''
+        // Final text replaces the editor's provisional marker; clear it only after insertion.
         this.deps.append(event.transcript)
+        this.deps.partial(''); this.partial = ''
         this.turns.shift(); this.inFlight = undefined; this.earlyTranscription = []
         this.write(() => this.deps.journal.remove(flight.turn.id))
         this.publish(); this.pump(); this.completeIfDrained(); break

@@ -1,4 +1,9 @@
-import { useState } from 'react'
+import { createRef, useState } from 'react'
+import { page } from 'vitest/browser'
+import { Paperclip } from '@/lib/icons'
+import { PhoneComposerExpressionButton } from '@/components/chat/PhoneComposerExpressions'
+import { ComposerToolbarButton } from '@/components/chat/ComposerAttachButton'
+import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -26,10 +31,11 @@ class FakeSocket implements VoiceSocket {
   onmessage: ((event: MessageEvent) => void) | null = null
   onclose: ((event: CloseEvent) => void) | null = null
   sent: string[] = []
+  constructor(private readonly autoCommit = true) {}
   send(raw: string) {
     const event = JSON.parse(raw); this.sent.push(event.type)
     if (event.type === 'session.update') queueMicrotask(() => this.event('session.updated'))
-    if (event.type === 'input_audio_buffer.commit') queueMicrotask(() => {
+    if (this.autoCommit && event.type === 'input_audio_buffer.commit') queueMicrotask(() => {
       this.event('input_audio_buffer.committed', { item_id: 'tail' })
       this.event('conversation.item.input_audio_transcription.completed', { item_id: 'tail', content_index: 0, transcript: '最后一句' })
     })
@@ -101,4 +107,52 @@ it('ignores cancelled microphone frames and failures after a new recording start
   // The stale frame (level .9) drew nothing: every bar is still the silent placeholder.
   expect([...row()!.querySelectorAll<HTMLElement>('[data-slot="voice-waveform"] i')].map(bar => bar.style.height)).not.toContain('20px')
   expect(dispose).toHaveBeenCalledOnce()
+})
+
+it.each([
+  { width: 347, theme: 'light' }, { width: 347, theme: 'dark' },
+  { width: 390, theme: 'light' }, { width: 390, theme: 'dark' },
+])('renders actual streaming dictation in the phone composer at $width px ($theme)', async ({ width, theme }) => {
+  await page.viewport(width, 844)
+  const socket = new FakeSocket(false)
+  const editor = createRef<PromptEditorRef>()
+  host = document.body.appendChild(document.createElement('div'))
+  host.setAttribute('data-theme', theme)
+  host.style.cssText = 'position:fixed;inset:auto 12px 8px;'
+  root = createRoot(host)
+  root.render(<SessionLocalizationProvider><VoiceChatComposer
+    mobile editorApiRef={editor} onSubmit={vi.fn()}
+    createVoiceAccess={() => ({ connect: async () => ({ socket, model: 'gpt-live-transcribe', release: vi.fn() }), dispose: vi.fn() })}
+    phoneChatActions={{
+      expressions: <PhoneComposerExpressionButton inFlow open={false} onClick={() => {}} />,
+      attachment: <ComposerToolbarButton aria-label="Add" data-phone-attachment=""><Paperclip /></ComposerToolbarButton>,
+    }} />
+  </SessionLocalizationProvider>)
+  await until('phone editor and its actual tool row', () => !!editor.current && !!host!.querySelector('[data-voice-microphone]'))
+  editor.current!.setText('左边右边')
+  const editable = host.querySelector('[contenteditable]') as HTMLElement & { editor: { commands: { setTextSelection: (pos: number) => void } } }
+  editable.focus()
+  editable.editor.commands.setTextSelection(3)
+  await until('the cursor is in the middle', () => document.getSelection()?.anchorOffset === 2)
+  const mic = host.querySelector<HTMLButtonElement>('[data-voice-microphone]')!
+  await page.elementLocator(mic).click()
+  await until('the audio gateway is ready', () => !!capture.audio && socket.sent.includes('session.update'))
+  capture.audio!(new Uint8Array(144000).fill(0x22), .7)
+  capture.audio!(new Uint8Array(14400), 0)
+  await until('a phrase is committed to the fake gateway', () => socket.sent.includes('input_audio_buffer.commit'))
+  socket.event('input_audio_buffer.committed', { item_id: 'segment' })
+  socket.event('conversation.item.input_audio_transcription.delta', { item_id: 'segment', content_index: 0, delta: '临时字' })
+  await until('the real composer paints the provisional text', () => host!.querySelector('.gugu-dictation-partial')?.textContent === '临时字')
+  expect(editable.textContent).toBe('左边临时字右边')
+  expect(editor.current!.getText()).toBe('左边右边')
+  expect(mic.hasAttribute('data-listening')).toBe(true)
+  if (import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE) {
+    await page.screenshot({ path: `__screenshots__/phone-chat-actions/d2-voice-composer/${width}-${theme}-voice.png`, animations: 'disabled' })
+  }
+  editable.editor.commands.setTextSelection(1)
+  socket.event('conversation.item.input_audio_transcription.completed', { item_id: 'segment', content_index: 0, transcript: '定稿' })
+  await until('normalized final lands at the same location', () => editor.current!.getText() === '左边定稿右边')
+  expect(host.querySelector('.gugu-dictation-partial')).toBeNull()
+  await page.elementLocator(mic).click()
+  await until('same mic stops listening', () => !mic.hasAttribute('data-listening'))
 })
