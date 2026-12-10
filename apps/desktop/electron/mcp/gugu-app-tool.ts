@@ -16,6 +16,7 @@ import {
 } from './sessionpage-tool-registrar'
 import { APP_RUNTIME_GLUE_MODULE } from '../../src/session/shared/extensions/app-runtime-protocol'
 import { APP_CHECK_ARGS, APP_CREATE_ARGS, APP_INSTALL_ARGS, APP_PACK_ARGS, APP_MANAGE_ARGS, appCheckTargetError } from '../../src/session/shared/extensions/app-tool-args'
+import { describeToolFamilies } from './register-gugu-tool.mjs'
 
 export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
   {
@@ -102,6 +103,7 @@ export function registerGuguAppTools(
   runAppAction: SessionDispatcher | undefined,
   track: GuguMcpRequestTracker,
 ): void {
+  describeToolFamilies(server, { app: 'Apps: find installed and market ones, make, install, check, pack; look after a fork.' })
   registerSessionpageTools(
     server,
     APP_TOOL_DEFS.filter((def) => def.action !== 'check' || appCheckAvailable),
