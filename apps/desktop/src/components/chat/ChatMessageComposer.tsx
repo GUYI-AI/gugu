@@ -91,7 +91,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   // 手机附件面板。
   const [attachOpen, setAttachOpen] = useState(false)
   const hasDraft = !!text.trim() || attachments.length > 0
-  useLayoutEffect(() => { if (hasDraft) setAttachOpen(false) }, [hasDraft])
+  // A closed panel has nothing to reset on the first keystroke (#6200).
+  useLayoutEffect(() => { if (attachOpen && hasDraft) setAttachOpen(false) }, [attachOpen, hasDraft])
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false)
   const inChatSlot = useInChatSlot()
   const takenOver = useComposerVerbTakeover(chatId)

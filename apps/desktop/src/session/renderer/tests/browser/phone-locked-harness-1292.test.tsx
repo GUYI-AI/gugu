@@ -120,7 +120,8 @@ it.each([false, true])(
       await userEvent.click(attachment)
       expect(chooseFile).toHaveBeenCalledOnce()
     }
-    ;(editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }).editor.commands.setContent('<p>第一行</p><p>第二行</p>')
+    const richEditor = editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }
+    richEditor.editor.commands.setContent('<p>第一行</p><p>第二行</p>')
     await until('text switches the final action to Send', () => !!harness.container.querySelector('button[aria-label="发送消息"]'))
     expect(harness.container.querySelector('[data-phone-attachment]')).toBeNull()
     expect(locked).not.toBeNull()
