@@ -590,8 +590,10 @@ async function createPhoneAgentFromCommand(host, command, signal) {
 
 async function cancelPhoneAgent(host, agent, options = {}) {
   const { store, cancelTurn } = host
-  if (options.jobId && (host.activeJob?.id !== options.jobId || host.activeJob.agentUserId !== agent.agentUserId || host.activeJob.status !== 'running')) return { cancelled: false, stale: true }
-  let cancelled = Boolean(host.activeJob?.agentUserId === agent.agentUserId)
+  // A deferred attempt can still be unwinding while its input is already queued again.
+  const running = host.activeJob?.agentUserId === agent.agentUserId && host.activeJob.status === 'running' ? host.activeJob : null
+  if (options.jobId && running?.id !== options.jobId) return { cancelled: false, stale: true }
+  let cancelled = Boolean(running)
   // A person's stop (holdsOwnInput) holds their own waiting words, queued for them to send now or delete; nothing starts
   // them on its own. Deliveries are not theirs to send or delete, and every other stop cancels what waits.
   if (!options.jobId) for (const job of Object.values(store.state.jobs)) if (job.agentUserId === agent.agentUserId && job.status === 'queued') {
@@ -599,8 +601,8 @@ async function cancelPhoneAgent(host, agent, options = {}) {
     else { job.status = 'cancelled'; job.finishedAt = new Date().toISOString() }
     cancelled = true
   }
-  if (host.activeJob?.agentUserId === agent.agentUserId) {
-    host.activeJob.cancelRequested = true
+  if (running) {
+    running.cancelRequested = true
     host.activeController?.abort(Object.assign(new Error('任务已取消'), { cancelled: true }))
     cancelTurn(agent.sessionId)
   }

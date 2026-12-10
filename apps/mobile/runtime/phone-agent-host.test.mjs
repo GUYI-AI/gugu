@@ -130,7 +130,7 @@ function fakeCloud() {
   return { cloud, commands, calls, messages, notices, inboxRows, history, devices, users }
 }
 
-async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, preparationOptions = {} } = {}) {
+async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, onEmit = () => undefined, preparationOptions = {} } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-host-'))
   const previousHome = process.env.GUGU_AGENT_HOME
   process.env.GUGU_AGENT_HOME = root
@@ -142,7 +142,7 @@ async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cance
   const config = { ownerId, deviceId, installId, supabaseUrl: 'https://test.invalid', supabaseAnonKey: 'public', accessToken: 'private', refreshToken: 'private', grants: { calendar: true, photos: true }, deviceRow: { device_id: deviceId, user_id: ownerId, label: '测试手机', hostname: 'test-phone', platform: 'android', capabilities: { actions: { v: 1, actions: [] } } } }
   await prepare({ root, ...fake, events })
   const host = await startPhoneAgentHost(config, {
-    runTurn, cancelTurn, emit: (event) => events.push(event), nativeCall, preparationOptions,
+    runTurn, cancelTurn, emit: (event) => { events.push(event); onEmit(event) }, nativeCall, preparationOptions,
     cloudFactory: (_config, onSession) => { authChanged = onSession; return fake.cloud },
     actionFactory,
     resolveIdentities: async () => new Map([[ownerId, { displayName: '主人', guguNumber: 1, isAgent: false }], [agentId, { displayName: '手机智能体', guguNumber: 2, isAgent: true }]]),
@@ -427,28 +427,42 @@ test('two minutes offline preserves the same queued task; a successful heartbeat
 })
 
 test('owner Stop keeps a network-deferred input queued past its deadline; Send now starts fresh', async () => {
-  let time = 0, offline = true, turns = 0
+  let time = 0, offline = true, turns = 0, preparationFailed = false, stopping
   const fx = await fixture(async () => { turns++; return { status: 'done', text: 'done' } }, {
     preparationOptions: { now: () => time, wait: async ms => { time += ms }, random: () => 1 },
     prepare: ({ cloud }) => {
       const access = cloud.modelAccess
-      cloud.modelAccess = body => body.action === 'issue' && offline ? Promise.reject(new TypeError('fetch failed')) : access(body)
+      cloud.modelAccess = body => {
+        if (body.action !== 'issue' || !offline) return access(body)
+        preparationFailed = true
+        return Promise.reject(new TypeError('fetch failed'))
+      }
+    },
+    onEmit: (event) => {
+      // Stop as soon as the retry is durably published as queued, while the previous attempt still unwinds.
+      const session = event.type === 'host_state' && event.execution === null && event.sessions.find(item => item.lastJobStatus === 'queued')
+      if (preparationFailed && session && !stopping) {
+        stopping = fx.host.invoke('sessionTimeline.sessionCancel', [{ conversationId: session.sessionId }], randomUUID())
+        void stopping.catch(() => undefined)
+      }
     },
   })
   const job = async () => Object.values(JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8')).jobs)[0]
   try {
     const { conversationId } = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'wait' }], randomUUID())
-    await untilNetworkQueued(fx)
-    await fx.host.invoke('sessionTimeline.sessionCancel', [{ conversationId }], randomUUID())
+    await until(() => !!stopping, fx.events)
+    await stopping
     offline = false; time += 31 * 60_000
     await fx.host.handle({ type: 'configure', config: fx.config })
     const held = await job()
     assert.equal(held.held, true)
     assert.equal(held.status, 'queued')
+    assert.equal(held.networkWait, undefined)
+    assert.equal(held.cancelRequested, undefined, 'Stop holds the queued input, not its finished attempt')
     assert.equal(turns, 0)
     await fx.host.invoke('sessionTimeline.sessionQueue', [{ conversationId, action: { kind: 'send-now', id: held.id } }], randomUUID())
     await until(() => turns === 1, fx.events)
-  } finally { await fx.close() }
+  } finally { await stopping?.catch(() => undefined); await fx.close() }
 })
 
 test('a process restart retains the queued network wait and resumes the original task once', async () => {
