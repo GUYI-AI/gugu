@@ -97,19 +97,21 @@ export function toGitHubAccount(account: ProviderAccount): GitHubAccount {
  * Store a GitHub account in the generic provider account registry: constructs
  * the `${host}:${providerAccountId}` account id and maps the identity fields
  * into the generic meta blob. A token goes into the password vault (over this
- * account's credential there, when it has one) and the row points at it.
+ * account's credential there, when it has one) and the row points at it; on a
+ * host without a vault (`tokens` null) it goes into the registry's own store,
+ * where every other connector's secret is.
  */
 export async function upsertGitHubAccount(
   store: Pick<GitHubAccountStore, 'upsertAccount' | 'getAccount' | 'relocateSecret'>,
   input: GitHubAccountUpsert,
-  tokens?: GitHubTokenVault
+  tokens?: GitHubTokenVault | null
 ): Promise<GitHubAccountUpsertResult> {
   const host = normalizeGitHubHost(input.providerAccount.host);
   const accountId = `${host}:${input.providerAccount.providerAccountId}`;
   const existing = await store.getAccount(GITHUB_PROVIDER_ID, accountId);
   let credentialRef: string | undefined;
-  if (input.accessToken !== undefined) {
-    if (!tokens) throw new Error('A GitHub token is kept in the password vault, which this caller did not pass');
+  if (input.accessToken !== undefined && tokens !== null) {
+    if (tokens === undefined) throw new Error('A GitHub token needs the host\'s vault (null when it has none), which this caller did not pass');
     const previous = existing ? vaultCredentialOf(existing.credentialRef) ?? undefined : undefined;
     credentialRef = vaultCredentialRef(await tokens.save(
       { origin: `https://${host}`, name: 'GitHub', account: input.providerAccount.login, password: input.accessToken },
@@ -119,7 +121,7 @@ export async function upsertGitHubAccount(
   const { account, status } = await store.upsertAccount({
     providerId: GITHUB_PROVIDER_ID,
     accountId,
-    ...(credentialRef ? { credentialRef } : {}),
+    ...(credentialRef ? { credentialRef } : { secret: input.accessToken }),
     meta: {
       providerAccountId: input.providerAccount.providerAccountId,
       host,
