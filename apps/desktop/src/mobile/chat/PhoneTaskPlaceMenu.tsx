@@ -17,6 +17,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
   onPick: (key: string) => void; onClose: () => void; anchor: RefObject<HTMLButtonElement | null>
 }) {
   const { t } = useTranslation('mobileCreateControls')
+  const { t: tc } = useTranslation('common')
   const { label: machineLabel } = useMachineLabel()
   const folderRow = (folder: FolderPlace) => {
     const row = rowOf(folder.deviceId)
@@ -30,11 +31,13 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
           const text = isPhone(place) ? { title: machineLabel(place.phone.device), subtitle: undefined } : folderRow(place.folder)
           const selected = !!chosen && placeKey(chosen) === key
           const off = !usable(place)
+          const device = isPhone(place) ? place.phone.device : rowOf(place.folder.deviceId)?.device
+          const status = off ? tc(device?.is_online === false ? 'connection.deviceOffline' : 'connection.unreachable') : null
           return (
             <ListRow key={key} mobile role="radio" aria-checked={selected} aria-disabled={off || undefined} data-option-id={key}
               data-testid={isPhone(place) ? 'phone-task-folder-phone' : 'phone-task-folder'} title={text.title} subtitle={text.subtitle}
               selected={selected} leading={isPhone(place) ? <Smartphone className="size-4" /> : <Folder className="size-4" />}
-              trailing={selected ? <Check className="size-4" /> : null} onClick={off ? undefined : () => onPick(key)} />
+              trailing={status ? <span className="text-xs text-foreground-muted">{status}</span> : selected ? <Check className="size-4" /> : null} onClick={off ? undefined : () => onPick(key)} />
           )
         })}
       </div>

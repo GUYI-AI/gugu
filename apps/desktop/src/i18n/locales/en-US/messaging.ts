@@ -598,7 +598,6 @@ export default {
       "noAgents": "No Agents",
       "online": "Online",
       "offline": "Offline",
-      "offlineHint": "{{device}} is offline. Its folders are still here.",
       "local": "Local",
       "addOn": "Add a folder on one of these devices",
       "addDevice": "Add a new device…",

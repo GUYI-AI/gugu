@@ -1,3 +1,5 @@
+import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice'
+import { devicesModel } from '@/store/devicesCache'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { importJobs } from './import-queue'
 import { AgentHomePreparationStatus } from './AgentHomePreparationStatus'
@@ -269,7 +271,11 @@ export function RemoteImportSources({ machine, ...props }: RowsProps & { machine
     <SettingsGroup title={t('settings.dataImport.deviceTab')} note={t('settings.dataImport.remoteDescription')}>
       {machine?.isOnline && !machine.cloudComputer
         ? <AppImportRows key={machine.id} {...props} deviceId={machine.id} deviceName={machine.label} />
-        : <SettingsRow title={reason} />}
+        : <MachineConnectionEmpty reason={reason} onRetry={async () => {
+          await devicesModel.refresh()
+          const reading = devicesModel.peek()
+          return reading.state === 'value' && !reading.error && reading.value.some(row => row.device_id === machine?.id && row.is_online)
+        }} />}
     </SettingsGroup>
   )
 }

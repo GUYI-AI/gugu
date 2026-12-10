@@ -143,7 +143,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const agentStatus = agentStatusReading.state === 'value' ? agentStatusReading.value : null;
   const inventoryError = refreshFailure(installed) ?? refreshFailure(revokedReading) ?? refreshFailure(agentStatusReading);
   const notice = deviceScopeNotice(
-    { remote, error: inventoryError, hasData: installed.state === 'value', now: Date.now(), cloud: remoteHostsStore.cloudScope(remote?.deviceId) },
+    { remote, error: inventoryError, hasData: installed.state === 'value', cloud: remoteHostsStore.cloudScope(remote?.deviceId) },
     translate
   );
   const showConfirm = useShowModal('confirmActionModal');
@@ -289,7 +289,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     } catch (error) {
       log.error('extension inventory unreadable:', error);
       // 别的机器:那一句话在页头(deviceScopeNotice,从读数来),不弹 toast。
-      if (remoteRef.current) return;
+      if (remoteRef.current) return false;
       // The toast reaches whoever is on the other tab.
       toast({
         title: translateRef.current('apps.loadFailed'),
@@ -1011,7 +1011,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         {header(location.detail && (
           <Button variant="ghost" size="sm" onClick={() => closePage({ ...location, detail: undefined })}>{translate('common.back')}</Button>
         ))}
-        <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} />
+        <DeviceScopeNoticeLine notice={notice} onRetry={refresh} />
       </div>
     );
   }
@@ -1057,7 +1057,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     return (
       <div className="mk" data-testid="apps-product" ref={rootRef}>
         {tabsRow}
-        {notice && <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} noHeading />}
+        {notice && <DeviceScopeNoticeLine notice={notice} onRetry={refresh} noHeading />}
         <div className="pt-10 pb-14">{productPage(detail)}</div>
       </div>
     );
@@ -1094,7 +1094,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     return (
       <div className="mk" data-testid="apps-manage" ref={rootRef}>
         {!detail.fromApp && tabsRow}
-        {notice && <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} />}
+        {notice && <DeviceScopeNoticeLine notice={notice} onRetry={refresh} />}
         <AppManagePage
           key={managed.id}
           manifest={managed}
@@ -1164,7 +1164,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const shownTab = listing ? null : tab;
   return (
     <div className="mk" data-testid="apps-store" ref={rootRef}>
-      {notice && <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} />}
+      {notice && <DeviceScopeNoticeLine notice={notice} onRetry={refresh} />}
       <MarketShell tabs={tabs} scope={scope} add={add}
         scopeLabel={tab === 'skills' ? undefined : translate(installedPlace ? 'apps.tabInstalled' : 'apps.tabMarket')}
         // The Installed page and Skills put their own search here (InstalledItems); Experts search the page's list on both sides.

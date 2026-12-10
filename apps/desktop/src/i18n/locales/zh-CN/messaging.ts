@@ -594,7 +594,6 @@ export default {
       "noAgents": "暂无智能体",
       "online": "在线",
       "offline": "离线",
-      "offlineHint": "「{{device}}」离线，文件夹仍保留在这里",
       "local": "本机",
       "addOn": "在以下设备上添加文件夹",
       "addDevice": "添加新设备…",

@@ -112,7 +112,10 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', async () => {
       },
       syncProjects: mocks.syncProjects,
       sessionsOf: (id: string) => ({ sessions: world.digests[id] ?? [], live: false }),
-      connectionState: () => 'connected',
+      connectionState(id: string) {
+        const host = this.hosts.get(id);
+        return host ? host.device.isOnline ? 'connected' : 'offline' : null;
+      },
       // #7199 选了睡着的云电脑才会叫醒 / 读叫醒没成的原因;这几台都不是云电脑。
       wakeCloudComputer: async () => false,
       wakeFailure: () => null,
@@ -393,6 +396,28 @@ describe('会话历史(按目录分节)核心合同', () => {
       head: [],
       tail: [],
     });
+  });
+
+  it('aggregates offline and failed directory reads, and keeps the offline machine selectable', async () => {
+    mocks.remoteListDirectories.mockImplementation((machine: string) => machine === 'dev-d22'
+      ? Promise.reject(new Error('raw RPC after 12000 ms'))
+      : Promise.resolve(directoryPageOf([], { directories: [] })));
+    render();
+    const banner = screen.getByTestId('machine-connection-notice');
+    await expect.element(banner).toHaveTextContent('2 台机器暂时连不上');
+    await expect.element(banner).not.toHaveTextContent('12000');
+    await banner.getByRole('button', { expanded: false }).click();
+    await expect.element(banner.getByText('off 离线。')).toBeVisible();
+    await expect.element(banner.getByText('暂时连不上 d22。')).toBeVisible();
+
+    click('session-history-machine');
+    const offline = screen.getByTestId('session-history-machine-dev-off');
+    await expect.element(offline).toBeVisible();
+    await expect.element(offline).toHaveTextContent('离线');
+    expect(offline.element().matches('[aria-disabled="true"], :disabled')).toBe(false);
+    expect(offline.element().parentElement?.lastElementChild).toBe(offline.element());
+    await offline.click();
+    await expect.element(screen.getByTestId('machine-connection-empty')).toBeVisible();
   });
 
   it('k4/k5 routes find by focus while the real history SearchInput stays mounted', async () => {
