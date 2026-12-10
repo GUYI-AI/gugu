@@ -12,6 +12,7 @@ import type { IntegrationCliTool } from '@gugu/session-plugins/integrations';
 import JSZip from 'jszip';
 import { log } from '@main/lib/logger';
 import { resolvesInside } from '@shared/extensions/path-containment';
+import { releaseAssetSuffix } from '@shared/integration-cli-platform';
 import { cliToolsRoot } from './cli-paths';
 import { preinstalledCliDirectory, preinstalledCliVersions } from './cli-preinstalled';
 import { DWS_LINUX_PRODUCT, installManagedProduct, managedProductRoot } from './cli-managed-products';
@@ -126,7 +127,9 @@ async function install(tool: IntegrationCliTool): Promise<InstalledCliTool> {
       } else if (tool === 'dws') {
         await installDws(packageDir, platform, staging);
       } else if (tool === 'tmeet') {
-        await fs.copyFile(path.join(packageDir, 'dist', TMEET_BINARY[platform]), path.join(staging, 'bin', cliBinaryName(recipe.bin)));
+        const binary = TMEET_BINARY[platform as keyof typeof TMEET_BINARY];
+        if (!binary) throw new Error(`tmeet publishes no ${platform} binary.`);
+        await fs.copyFile(path.join(packageDir, 'dist', binary), path.join(staging, 'bin', cliBinaryName(recipe.bin)));
         await installTmeetSkills(staging, report);
       } else {
         await fs.copyFile(path.join(packageDir, 'bin', cliBinaryName(recipe.bin)), path.join(staging, 'bin', cliBinaryName(recipe.bin)));
@@ -153,7 +156,7 @@ async function installFeishu(platform: CliPlatform, staging: string, report: Rep
   const archiveName = feishuArchiveName(platform);
   const archive = path.join(staging, 'download', archiveName);
   await downloadFeishuBinary(platform, (url) => downloadTo(url, archive, 'sha256', 'hex', report));
-  await execFileAsync('tar', ['-xzf', archive, '-C', path.join(staging, 'bin'), 'lark-cli']);
+  await installArchiveBinary(archive, 'lark-cli', staging);
   const sourceArchive = path.join(staging, 'download', 'source.tgz');
   await downloadTo(`https://codeload.github.com/larksuite/cli/tar.gz/${FEISHU_SKILLS_COMMIT}`, sourceArchive, 'sha256', 'hex', report);
   const source = path.join(staging, 'download', 'source');
@@ -337,11 +340,27 @@ async function sha256File(file: string): Promise<string> {
   return createHash('sha256').update(await fs.readFile(file)).digest('hex');
 }
 
+/** Release archive (`.zip` on Windows, `.tar.gz` elsewhere) → only its program, into `bin/`. */
+async function installArchiveBinary(archive: string, bin: string, staging: string): Promise<void> {
+  const name = cliBinaryName(bin);
+  const target = path.join(staging, 'bin', name);
+  if (archive.endsWith('.zip')) {
+    const binary = (await JSZip.loadAsync(await fs.readFile(archive))).file(name);
+    if (!binary) throw new Error(`${path.basename(archive)} 没有 ${name} 程序。`);
+    await fs.writeFile(target, await binary.async('nodebuffer'));
+    return;
+  }
+  const unpacked = `${archive}.unpacked`;
+  await fs.mkdir(unpacked, { recursive: true });
+  await execFileAsync('tar', ['-xzf', archive, '-C', unpacked]);
+  if (!existsSync(path.join(unpacked, name))) throw new Error(`${path.basename(archive)} 没有 ${name} 程序。`);
+  await fs.copyFile(path.join(unpacked, name), target);
+}
+
 /** dws 的 npm 包:`assets/` 里各平台归档 + `checksums.txt` + `dws-skills.zip`。 */
 async function installDws(packageDir: string, platform: CliPlatform, staging: string): Promise<void> {
   const assets = path.join(packageDir, 'assets');
-  const [os, arch] = platform.split('-') as [string, string];
-  const archiveName = platform === 'win32-x64' ? 'dws-windows-amd64.zip' : `dws-${os}-${arch === 'x64' ? 'amd64' : arch}.tar.gz`;
+  const archiveName = `dws-${releaseAssetSuffix(platform)}`;
   const checksums = await fs.readFile(path.join(assets, 'checksums.txt'), 'utf8');
   const expected = checksums
     .split('\n')
@@ -350,14 +369,7 @@ async function installDws(packageDir: string, platform: CliPlatform, staging: st
   if (!expected) throw new Error(`dws checksums.txt does not list ${archiveName}`);
   const archive = path.join(assets, archiveName);
   if ((await sha256File(archive)) !== expected) throw new Error(`${archiveName} does not match dws checksums.txt`);
-  if (platform === 'win32-x64') {
-    const binary = (await JSZip.loadAsync(await fs.readFile(archive))).file('dws.exe');
-    if (!binary) throw new Error(`${archiveName} 没有 dws.exe 程序。`);
-    await fs.writeFile(path.join(staging, 'bin', 'dws.exe'), await binary.async('nodebuffer'));
-  } else {
-    await execFileAsync('tar', ['-xzf', archive, '-C', path.join(staging, 'bin')]);
-  }
-  if (!existsSync(path.join(staging, 'bin', cliBinaryName('dws')))) throw new Error(`${archiveName} 没有 dws 程序。`);
+  await installArchiveBinary(archive, 'dws', staging);
 
   // 只要单技能那一套(`mono/`,一个 `dws` skill + 它的参考文档),不要按产品拆开的几十个。
   const zip = await JSZip.loadAsync(await fs.readFile(path.join(assets, 'dws-skills.zip')));

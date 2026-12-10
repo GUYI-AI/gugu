@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { releaseAssetSuffix } from '@shared/integration-cli-platform';
 import type { CliPlatform, CliToolRecipe } from './cli-tools';
 
 export const FEISHU_CLI_VERSION = '1.0.98';
@@ -9,10 +11,12 @@ export const FEISHU_BINARY_SHA256: Partial<Record<CliPlatform, string>> = {
   'darwin-x64': '44a4ff98e969385fc4bb4d701735ba319307e50560fa6c4c956178d70ccc3525',
   'linux-arm64': 'f798b26ce4b369d70411945e7f66bbe4382c411bc47d81950a662de7b69b41ed',
   'linux-x64': '4a12dcb7a0aab25986d8bcd046cb45b08278531a9aac3a12b53cf3d94738fe80',
+  'win32-arm64': '6a111ccfed1f89eca95fbf7a9ef0ae941b9017409a864bf6cd93becc430dc810',
+  'win32-x64': 'b13a5d710f9afe327b34bfe68c4a736a574d4d97274f6da862e912dfada1ccdc',
 };
 
 export function feishuArchiveName(platform: CliPlatform): string {
-  return `lark-cli-${FEISHU_CLI_VERSION}-${platform.replace('-x64', '-amd64')}.tar.gz`;
+  return `lark-cli-${FEISHU_CLI_VERSION}-${releaseAssetSuffix(platform)}`;
 }
 
 export function parseFeishuStatus(stdout: string): boolean {
@@ -50,4 +54,9 @@ export const feishuCliRecipe: CliToolRecipe = {
   loginTimeoutMs: 15 * 60_000,
   statusArgs: ['auth', 'status', '--json'],
   parseStatus: parseFeishuStatus,
+  // Windows registry keys are per app (`appsecret:<appId>`, `<appId>:<openId>`) and login runs
+  // `config init --new`, so these remove only Gugu's own app; the user's own lark-cli is untouched.
+  // No config yet = no app of Gugu's in the registry (and `config remove` would refuse).
+  windowsResetArgs: (home) => existsSync(path.join(home, 'config', 'config.json'))
+    ? [['auth', 'logout'], ['config', 'remove']] : [],
 };

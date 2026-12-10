@@ -64,11 +64,14 @@ export type CliToolRecipe = {
   statusArgs: string[];
   /** 已登录 → true;未登录 → false;读不懂 → 抛错(❌ 当成未登录)。 */
   parseStatus(stdout: string): boolean;
+  /** Windows keeps this tool's credentials in the registry, outside `home`: disconnect runs these
+   * scoped commands, in order, before deleting `home`. */
+  windowsResetArgs?(home: string): string[][];
 };
 
 const DWS_VERSION = '1.0.64';
 const WECOM_VERSION = '1.3.4';
-const WECOM_INTEGRITY: Record<CliPlatform, string> = {
+const WECOM_INTEGRITY: Partial<Record<CliPlatform, string>> = {
   'win32-x64': 'sha512-FomGDkkDVZpKB9GZjAdMvR7491z9DMiaEzYQyDkA+3Yx6I100gJFnIJ31VZr6oMIRrZCT19GzNP+7c4DzuoPbg==',
   'darwin-arm64': 'sha512-mktTGWYWqwE5exPs/vdiYcwas77G7DPEhAmj1Hl0LqQHUp6tfwplSfJQ/TaESZvmKtoqDglrywtIQeJ0ksFsWA==',
   'darwin-x64': 'sha512-w9TuS95c06uyqbylxNjBCtC3GvR/6Vf6WK1zvsIcif7ivUq6Gu5scssagbD6rBWwhQUJ6o2MQKufpa439mL8bg==',
@@ -114,11 +117,11 @@ const wecom: CliToolRecipe = {
   tool: 'wecom-cli',
   bin: 'wecom-cli',
   version: WECOM_VERSION,
-  binaryPackage: (platform) => ({
-    name: `@wecom/cli-${platform}`,
-    version: WECOM_VERSION,
-    integrity: WECOM_INTEGRITY[platform],
-  }),
+  binaryPackage(platform) {
+    const integrity = WECOM_INTEGRITY[platform];
+    if (!integrity) throw new Error(`wecom-cli publishes no ${platform} package.`);
+    return { name: `@wecom/cli-${platform}`, version: WECOM_VERSION, integrity };
+  },
   env: (home) => ({ WECOM_CLI_CONFIG_DIR: path.join(home, 'config'), WECOM_CLI_ACCESS_TOKEN: '' }),
   loginArgs: (work) => ['auth', 'init', '--noninteractive', '--no-browser', '--output-qrcode', wecomQrPath(work)],
   // wecom-cli 自己的扫码等待是 5 分钟。
@@ -147,6 +150,7 @@ const dwsWindows: CliToolRecipe = {
   binaryPackage: () => ({ name: 'dingtalk-workspace-cli', version: '1.0.68',
     integrity: 'sha512-ONgoyNSUGN9o7M/1UR4ZAjXrLiPn5DaTXN8Y2LsmshVExYNtpU0Ko/DcPl2ulutw6Xfw2CPBSsgZhRCfRzoQqA==',
   }),
+  windowsResetArgs: () => [['auth', 'reset']],
 };
 
 export function cliToolRecipe(tool: IntegrationCliTool, platform: NodeJS.Platform = process.platform): CliToolRecipe {

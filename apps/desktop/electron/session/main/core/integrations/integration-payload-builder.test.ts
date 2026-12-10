@@ -6,8 +6,8 @@ import { integrationListCopy } from '@/components/connections/connection-integra
 it('uses the execution host to hide unsupported CLI entries while retaining working applications', () => {
   const catalog = (platform: string, arch: string) => buildIntegrationListPayload('zh-CN', undefined, undefined, { platform, arch });
   const cliIds = (entries: ReturnType<typeof catalog>) => entries.filter(item => item.auth.methods.some(method => method.kind === 'cli')).map(item => item.id).sort();
-  expect(cliIds(catalog('win32', 'x64'))).toEqual(['dingtalk', 'wecom']);
-  expect(cliIds(catalog('win32', 'arm64'))).toEqual([]);
+  expect(cliIds(catalog('win32', 'x64'))).toEqual(['dingtalk', 'feishu', 'wecom']);
+  expect(cliIds(catalog('win32', 'arm64'))).toEqual(['dingtalk', 'feishu']);
   for (const platform of ['darwin', 'linux']) for (const arch of ['x64', 'arm64']) {
     expect(cliIds(catalog(platform, arch))).toEqual(['dingtalk', 'feishu', 'tencent-meeting', 'wecom']);
   }
