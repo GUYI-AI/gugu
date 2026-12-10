@@ -110,7 +110,11 @@ export function panelTabsOf(chatId: string): ChatPanelTab[] {
 export function chatPageOrigin(slot: string): { chatId: string; tabId: string; pane: PaneStore } | null {
   for (const [chatId, layout] of layouts) {
     for (const { tab, pane } of tabsOf(layout)) {
-      if (tab.kind === CHAT_PANEL_TAB_KIND && groupPageSlot(chatId, tab.tabId) === slot) return { chatId, tabId: tab.tabId, pane };
+      if (tab.kind !== CHAT_PANEL_TAB_KIND) continue;
+      // The desktop stamps the tab; the phone stamps its current history page (older frames stay mounted).
+      if (groupPageSlot(chatId, tab.tabId) === slot || groupPageSlot(chatId, tab.tabId, pane.navigationOf(tab.tabId)?.index ?? 0) === slot) {
+        return { chatId, tabId: tab.tabId, pane };
+      }
     }
   }
   return null;
