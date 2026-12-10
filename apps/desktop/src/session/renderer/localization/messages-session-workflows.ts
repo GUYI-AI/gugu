@@ -152,6 +152,7 @@ export const enUSSessionWorkflowMessages = {
   'session.deviceNone': 'No devices available',
   'session.deviceSelect': 'Select device',
   'session.deviceOffline': 'Offline',
+  'session.remoteDevice': 'This device',
   'session.deviceLocal': 'This computer',
   // 「咕咕」是品牌常量，不随 locale 翻译（见 foundation/localization）；英文侧同样保留原字。
   'session.deviceEmpty': 'No Gugu devices on your account yet',
@@ -789,6 +790,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'session.deviceNone': '无可用设备',
   'session.deviceSelect': '选择设备',
   'session.deviceOffline': '离线',
+  'session.remoteDevice': '这台设备',
   'session.deviceLocal': '本机',
   'session.deviceEmpty': '账号下暂无咕咕设备',
   'session.deviceNoOtherMachines': '暂无其他机器。',

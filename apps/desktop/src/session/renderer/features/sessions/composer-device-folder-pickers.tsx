@@ -8,6 +8,7 @@ import { log } from '@renderer/utils/logger';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { hostAcceptsWork } from '@shared/remote-hosts';
+import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sameFolder } from './agent-folder-default';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
@@ -55,23 +56,33 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavail
   const { translate } = useSessionMessages();
   const labelOf = useComposerDeviceLabel();
   const localDeviceId = useThisDeviceId();
-  const offline = (id: string | null) => Boolean(id && id !== localDeviceId && !hostAcceptsWork(remoteHostsStore.device(id)));
+  const statusOf = (id: string | null) => {
+    if (!id || id === localDeviceId) return undefined;
+    const device = remoteHostsStore.device(id);
+    if (hostAcceptsWork(device)) return undefined;
+    const state = remoteHostsStore.connectionState(id);
+    if (state === 'offline' && device?.signInExpiredAt === undefined) return translate('session.deviceOffline');
+    return machineUnavailableReason(state, labelOf(id), translate, undefined, device?.signInExpiredAt);
+  };
   const { search, shown } = useMenuSearch(ids, labelOf);
   return (
     <>
       {search ? <MenuSearch {...search} /> : null}
-      {shown.map((id) => (
+      {shown.map((id) => {
+        const status = statusOf(id);
+        return (
         <MenuItem
           key={id ?? 'local'}
-          className={offline(id) ? 'text-(--em-foreground-muted)' : undefined}
+          className={status ? 'text-(--em-foreground-muted)' : undefined}
           icon={<Monitor size={14} />}
-          shortcut={offline(id) ? translate('session.deviceOffline') : undefined}
+          shortcut={status}
           disabled={unavailable(id)}
           onClick={() => onPick(id)}
         >
           {labelOf(id)}
         </MenuItem>
-      ))}
+        );
+      })}
       {remoteHostsStore.canAddMachine ? (
         <>
           <MenuSeparator />

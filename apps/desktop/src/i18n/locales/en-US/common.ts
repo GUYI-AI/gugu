@@ -48,6 +48,7 @@ export default {
     "signInOnDevice": "Sign in to Gugu with the same email on “{{device}}” to continue the original agents.",
     "online": "Online",
     "connecting": "Connecting",
+    "unreachable": "Temporarily unreachable",
     "deviceOffline": "Device offline",
     "lastSeen": "Last online {{time}}",
     "retry": "Reconnect"
