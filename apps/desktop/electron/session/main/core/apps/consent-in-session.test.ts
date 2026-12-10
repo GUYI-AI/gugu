@@ -172,3 +172,41 @@ describe('an agent’s App install, asked as an approval in its session (D-31)',
     expect(vi.mocked(log.warn)).not.toHaveBeenCalled();
   });
 });
+
+// The App's card is in the chat before the ask is answered (`app_install { market, chat_id }`): installing from it, on a
+// sheet that showed the same manifest, answers the agent's ask.
+describe('an install agreed to on the App\'s card', () => {
+  const pending = (itemId: string, request: Record<string, unknown>, source = 'app-install') =>
+    [itemId, { request: { itemId, origin: { source, payload: { request } } }, answered: vi.fn(), withdraw: vi.fn(), detach: vi.fn() }] as never;
+
+  it('answers the asks about that manifest, as an install with its fingerprint, and leaves every other ask asked', async () => {
+    const { answerInstallAsksFromCard } = await import('./consent-in-session');
+    const { hostAsks } = await import('../asks/host-asks');
+    hostAsks.set('session-a', new Map([
+      pending('same', { manifest: { id: 'reader' }, manifestDigest: 'digest-r' }),
+      pending('newer', { manifest: { id: 'reader' }, manifestDigest: 'digest-r2' }),
+      pending('fork', { manifest: { id: 'reader' }, manifestDigest: 'digest-r', removeVariant: { name: 'mine', active: true } }),
+    ]));
+    hostAsks.set('session-b', new Map([
+      pending('other-kind', { manifestDigest: 'digest-r' }, 'device-capability'),
+      pending('same-too', { manifest: { id: 'reader' }, manifestDigest: 'digest-r' }),
+    ]));
+    const respond = vi.fn(async (_input: Record<string, unknown>) => ({ ok: true, value: { accepted: true } }));
+    try {
+      await answerInstallAsksFromCard('digest-r', async () => ({ ask: vi.fn(), respond }) as never);
+    } finally {
+      hostAsks.clear();
+    }
+    expect(respond.mock.calls.map(([input]) => input)).toEqual([
+      { conversationId: 'session-a', itemId: 'same', kind: 'permission', optionId: 'install', digest: 'digest-r', by: 'card' },
+      { conversationId: 'session-b', itemId: 'same-too', kind: 'permission', optionId: 'install', digest: 'digest-r', by: 'card' },
+    ]);
+  });
+
+  it('reads no timeline when nothing waits on that manifest', async () => {
+    const { answerInstallAsksFromCard } = await import('./consent-in-session');
+    const timeline = vi.fn();
+    await answerInstallAsksFromCard('digest-r', timeline as never);
+    expect(timeline).not.toHaveBeenCalled();
+  });
+});

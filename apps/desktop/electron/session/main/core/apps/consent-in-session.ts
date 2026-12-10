@@ -5,6 +5,7 @@ import { log } from '@main/lib/logger';
 import {
   APP_INSTALL_DECLINE_OPTION,
   APP_INSTALL_OPTION,
+  appInstallAskOf,
   type AppInstallAsk,
   type AppConsentRequester,
   type AppInstallConsentRequest,
@@ -145,5 +146,31 @@ export async function askInstallInSession(
   } finally {
     // Answered on another surface (or ran out): the sheet here goes.
     void dependencies.closeWindow(requestId).catch(() => undefined);
+  }
+}
+
+/**
+ * The person installed an App from its card in a chat, on a sheet that showed this manifest (`manifestDigest`). An agent
+ * here may be waiting on them for the same install: `app_install { market, chat_id }` put that card in the chat and asks
+ * in its session. Their yes on the card is the answer to that ask too — the same manifest, on this computer — so it is
+ * settled the way every surface settles it (the session's `respond`, the first answer wins) and the agent's call goes on
+ * as the market's install. An ask about another manifest (the market's version moved on since the card) stays asked.
+ */
+export async function answerInstallAsksFromCard(
+  manifestDigest: string,
+  timeline: ConsentInSessionDependencies['timeline'] = defaults.timeline
+): Promise<void> {
+  const { hostAsks } = await import('../asks/host-asks');
+  const waiting = [...hostAsks].flatMap(([conversationId, asks]) =>
+    [...asks.values()].flatMap(({ request }) => {
+      const install = appInstallAskOf(request.origin)?.request;
+      return install && !install.removeVariant && install.manifestDigest === manifestDigest ? [{ conversationId, itemId: request.itemId }] : [];
+    })
+  );
+  if (waiting.length === 0) return;
+  const { respond } = await timeline();
+  for (const { conversationId, itemId } of waiting) {
+    const result = await respond({ conversationId, itemId, kind: 'permission', optionId: APP_INSTALL_OPTION, digest: manifestDigest, by: 'card' });
+    if (!result.ok) log.warn(`The install agreed to on the App's card did not answer the ask in session ${conversationId}: ${result.error.message}`);
   }
 }
