@@ -181,6 +181,8 @@ it.each(desktopAppearances)('keeps equal, unclipped desktop profile actions ($lo
   const [mention, session] = [...row.querySelectorAll('button')]
   expect([mention.textContent, session.textContent]).toEqual(appearance.locale === 'zh-CN' ? ['@ TA', '打开会话'] : ['@ Mention', 'Open session'])
   await page.screenshot({ animations: 'disabled', path: `__screenshots__/agent-card-insets/${appearance.locale}-${appearance.theme}.png` })
+  expect(getComputedStyle(mention).backgroundColor, 'two equal choices look equal').toBe(getComputedStyle(session).backgroundColor)
+  expect(getComputedStyle(mention).color).toBe(getComputedStyle(session).color)
   const card = row.closest<HTMLElement>('.gg-pop')!
   const edges = card.getBoundingClientRect()
   const first = mention.getBoundingClientRect()
