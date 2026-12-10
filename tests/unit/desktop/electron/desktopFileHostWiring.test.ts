@@ -57,6 +57,10 @@ function loadFileWiring() {
     registerNativeFileIpc,
     ipcMain,
     sessionpageSurfaceKey: (id: string) => `taskpage:${id}`,
+    // The account tools (gugu-dev#2548): one per login, the same for every session.
+    platformAudioTranscription: () => ({ tool: 'transcription' }),
+    platformVideoGeneration: () => ({ tool: 'video' }),
+    platformImageGeneration: () => ({ tool: 'image' }),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-file-host.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {
@@ -103,11 +107,21 @@ describe('desktop file host wiring', () => {
     expect(f.registerNativeFileIpc).toHaveBeenCalledExactlyOnceWith(f.ipcMain, f.nativeFiles, expect.any(Function))
     expect(f.sessionSocialBridge({}, 'record', action, 'session')).toMatchObject({
       attachments: f.attachmentUploads, grantKey: 'taskpage:record', ownerReads: 'session', runHostAction: action,
+      transcribeAudio: { tool: 'transcription' },
+      generateVideo: { tool: 'video' },
+      generateImage: { tool: 'image' },
     })
     expect(f.sessionSocialBridge({}, 'terminal', action, 'terminal')).toMatchObject({
       attachments: f.attachmentUploads, grantKey: 'taskpage:terminal', ownerReads: 'terminal', runSessionAction: action,
+      transcribeAudio: { tool: 'transcription' },
+      generateVideo: { tool: 'video' },
+      generateImage: { tool: 'image' },
     })
-    expect(f.sessionSocialBridge({}, 'side', action)).not.toHaveProperty('ownerReads')
+    const side = f.sessionSocialBridge({}, 'side', action)
+    expect(side).not.toHaveProperty('ownerReads')
+    expect(side).toHaveProperty('transcribeAudio', { tool: 'transcription' })
+    expect(side).toHaveProperty('generateVideo', { tool: 'video' })
+    expect(side).toHaveProperty('generateImage', { tool: 'image' })
   })
 
   it('every way a file goes into a chat asks the one publisher, which reads this device\'s setting as the account', async () => {

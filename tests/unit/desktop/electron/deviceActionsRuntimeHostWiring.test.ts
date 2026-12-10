@@ -34,7 +34,7 @@ function setup() {
   const getRuntime: () => Runtime = runInNewContext(outputText + '\ndeviceActionsRuntime', {
     ...hostExports,
     installResourceMonitorHost: (read: () => Runtime | null) => { readRuntime = read },
-    deviceRuntimeHost: { notifyHostInfoChanged },
+    state: { deviceRuntimeHost: { notifyHostInfoChanged } },
     SERVER_MODE: false,
   })
   return { createDeviceActionsRuntime, getRuntime, peek: () => readRuntime(), runtime, notifyHostInfoChanged }

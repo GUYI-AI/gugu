@@ -76,7 +76,7 @@ function SessionScheduleChip({ machine, schedules }: { machine: string | null; s
           <span className="shrink-0 tabular-nums">{translate('sessionSchedule.more', { count: more })}</span>
         ) : null}
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-96 gap-0 p-2" data-testid="session-schedule-list">
+      <PopoverContent side="top" align="start" menu className="w-96 min-w-0 max-w-96" data-testid="session-schedule-list">
         <div className="px-2 pt-1 pb-2 text-xs text-foreground-muted">
           {translate('sessionSchedule.listTitle', { count: schedules.length })}
         </div>

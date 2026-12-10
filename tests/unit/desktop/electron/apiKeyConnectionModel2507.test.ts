@@ -5,6 +5,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pluginRegistry } from '@gugu/session-plugins/agents'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const listAgents = vi.fn<(...args: unknown[]) => Promise<unknown>>()
@@ -47,7 +48,8 @@ const {
   sessionBundleModelFor,
 } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model')
 const { createSessionpagePlatformHooks } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-hooks')
-const { connectionModelLaunch, notOnPlatform } = await import('../../../../apps/desktop/electron/sessionpage/connection-model-launch')
+const { connectionModelLaunch, isConnectionLaunch, notOnPlatform } = await import('../../../../apps/desktop/electron/sessionpage/connection-model-launch')
+const { providerDeliversModelViaConfigFile, providerUsesSessionProcessConfig } = await import('../../../../apps/desktop/electron/capability-bundle')
 
 
 const SESSION = 'conv-2507'
@@ -130,6 +132,22 @@ describe('connectionModelLaunch: a connection in the platform launch shape, neve
     expect(Object.keys(document.provider['api-key-connection'].models).sort()).toEqual(['m-1', 'm-2', 'm-3'])
   })
 
+  it.each(['dsh', 'hermes', 'qwen', 'opencode', 'pi'])('%s: the declared model set of a several-model connection includes the start model', (providerId) => {
+    const launch = connectionModelLaunch({ providerId, surface: 'cui', name: NAME, endpoint: ENDPOINT, apiKey: KEY, models: ['m-1', 'm-2'] })
+    expect(launch.modelCapability?.platformModels?.map(({ id }) => id)).toEqual(['m-1', 'm-2'])
+  })
+
+  it('dsh: a several-model connection starts on the selected model', () => {
+    const launch = connectionModelLaunch({ providerId: 'dsh', surface: 'cui', name: NAME, endpoint: ENDPOINT, apiKey: KEY, protocol: 'anthropic-messages', models: ['deepseek-flash', 'deepseek-v4-pro'] })
+    const materialized = pluginRegistry.get('dsh')!.behavior.sessionBundle!.materialize(
+      { surface: 'acp', lifecycle: 'fresh', cwd: tmpdir() },
+      { mcpServers: [], env: { GUGU_HOME: mkdtempSync(join(tmpdir(), 'gugu-dsh-connection-')) }, model: launch.modelCapability, autonomy: null, promptBlocks: {}, packages: [] } as never,
+    )
+    const rows = JSON.parse(materialized.artifacts[0]!.content) as { id: string; config?: { model?: string; models?: { id: string }[] } }[]
+    expect(rows.find(({ id }) => id === 'acp')?.config?.model).toBe('deepseek-flash')
+    expect(rows.find(({ id }) => id === 'llm-deepseek')?.config?.models?.map(({ id }) => id)).toEqual(['deepseek-flash', 'deepseek-v4-pro'])
+  })
+
   it('an address that only speaks Chat Completions: pi writes `openai-completions`, opencode the openai-compatible package', async () => {
     const chat = { name: NAME, endpoint: ENDPOINT, apiKey: KEY, models: ['m-1', 'm-2'], protocol: 'openai-chat-completions' as const }
     const opencode = JSON.parse(connectionModelLaunch({ providerId: 'opencode', surface: 'cui', ...chat }).spawnEnv.OPENCODE_CONFIG_CONTENT!)
@@ -142,6 +160,27 @@ describe('connectionModelLaunch: a connection in the platform launch shape, neve
   it('refuses an agent with no platform model writer', () => {
     expect(() => connectionModelLaunch({ providerId: 'kiro', surface: 'cui', name: NAME, endpoint: ENDPOINT, apiKey: KEY, models: ['m'] }))
       .toThrow(/custom models need this harness's model writer/)
+  })
+
+  // These harnesses take their model neither from a process config nor from the session bundle's file, so on the
+  // ACP leg the connection reaches them only as the bundle's process environment; nothing else carries it.
+  it.each([
+    ['gemini', 'gemini-generate-content'], ['qwen', 'openai-chat-completions'], ['copilot', 'openai-responses'], ['hermes', 'openai-responses'], ['zcode', 'openai-responses'],
+  ] as const)('%s: the connection rides the process environment, its only channel on the ACP leg', (providerId, protocol) => {
+    expect(providerUsesSessionProcessConfig(providerId)).toBe(false)
+    expect(providerDeliversModelViaConfigFile(providerId, 'acp')).toBe(false)
+    const launch = connectionModelLaunch({ providerId, surface: 'cui', name: NAME, endpoint: ENDPOINT, apiKey: KEY, protocol, models: ['user-model'] })
+    expect(isConnectionLaunch(launch)).toBe(true)
+    const values = Object.values(launch.spawnEnv)
+    expect(values.some((value) => value.includes(KEY)), providerId).toBe(true)
+    expect(values.some((value) => value.includes('user-model')), providerId).toBe(true)
+    // The platform envelope injects only a platform launch's `env`; a connection's is empty, so this is the one copy.
+    expect(launch.env).toEqual({})
+  })
+
+  it('qoder: a connection is refused, since its writer needs a session settings document', () => {
+    expect(() => connectionModelLaunch({ providerId: 'qoder', surface: 'cui', name: NAME, endpoint: ENDPOINT, apiKey: KEY, protocol: 'openai-chat-completions', models: ['m'] }))
+      .toThrow(/cannot ride a session settings document/)
   })
 
   it('feeds the Gemini writer its native endpoint and local token', () => {
@@ -186,6 +225,8 @@ describe('platform hooks: the connection only where the session is not on platfo
     expect(connectionModel).toHaveBeenCalledWith({ providerId: 'pi', surface: 'cui', sessionId: SESSION })
     expect(acp.platformProvider).toEqual({ baseUrl: ENDPOINT, apiKey: KEY })
     expect(acp.modelCapability?.model).toBe('user-model')
+    // The session bundle carries it to engines the envelope injector skips (gemini, qwen, zcode…).
+    expect(isConnectionLaunch(acp)).toBe(true)
 
     const { platform: pty, reusedHeld } = await h.ptyPlatform(ptyInfo(null))
     expect(connectionModel).toHaveBeenLastCalledWith({ providerId: 'pi', surface: 'tui', sessionId: SESSION })
@@ -206,6 +247,7 @@ describe('platform hooks: the connection only where the session is not on platfo
     const withConnection = await hooks(connectionModel).acpPlatformModel(acpInfo({ modelId: 'glm-5.3' }))
     expect(connectionModel).not.toHaveBeenCalled()
     expect(withConnection.accessSessionId).toBe('sess-platform')
+    expect(isConnectionLaunch(withConnection)).toBe(false)
     expect(withConnection.modelCapability?.platformProvider?.apiKey).not.toBe(KEY)
     expect(JSON.stringify(withConnection)).not.toContain(ENDPOINT)
     await releasePlatformModelForSession(SESSION)
@@ -222,5 +264,6 @@ describe('platform hooks: the connection only where the session is not on platfo
     const plain = await hooks().acpPlatformModel(acpInfo(null))
     expect(acp).toEqual(plain)
     expect(notOnPlatform(acp)).toBe(true)
+    expect(isConnectionLaunch(acp)).toBe(false)
   })
 })

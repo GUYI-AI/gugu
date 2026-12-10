@@ -1,6 +1,6 @@
 import type { WorkingCopyPart } from '@shared/extensions/working-copy-upload';
 import type { TabOpenIntent } from '@shared/view-state';
-import { fileRefOf, type AppFileChunk, type AppFileEntry, type AppFileOpened, type AppFileSearch, type AppFileRef,
+import { fileRefOf, type AppFileChunk, type AppFileEntry, type AppFolderRules, type AppFileOpened, type AppFileSearch, type AppFileRef,
   type AppFileText, type AppFileUpload, type AppPlace, type ChatListOptions } from '@shared/extensions/app-runtime-protocol';
 import type { BridgeErrorCode, ErrorDetail, ExtensionFileChangeBatch, PageCounts } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndexOptions, AppSessionIndex, AppSessionReadOptions, AppSessionRead } from '@shared/extensions/app-sessions';
@@ -79,6 +79,9 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     create(args: { place: AppPlace; name: string; content: string; sourceMessageIds?: string[]; folder?: string; ifExists?: 'use'; readOnly?: boolean }): Promise<AppFileEntry>;
     /** 子文件夹: a chat's folder at `path`, made all the way down; one already there is answered as it is. */
     mkdir(args: { place: AppPlace; path: string }): Promise<AppFileEntry>;
+    /** A chat folder's rules, and their replacement (`revision`: the one read; not given, whatever is there is replaced). */
+    rules(args: { place: AppPlace }): Promise<AppFolderRules>;
+    setRules(args: { place: AppPlace; rules: string; revision?: number }): Promise<AppFolderRules>;
     /** 子文件夹: into another folder (`folder`, '' the top; not given, where it is), renamed too when `name` is given. */
     move(args: { ref: AppFileRef; folder?: string; name?: string }): Promise<AppFileEntry>;
     remove(args: { ref: AppFileRef }): Promise<void>;
@@ -89,6 +92,8 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     reveal?(args: { ref: AppFileRef }): Promise<void>;
     openInApps?(args: Record<string, never>): Promise<Array<{ id: string; label: string }>>;
     openIn?(args: { ref: AppFileRef; app: string }): Promise<void>;
+    terminalOffer?(args: { workspace: string }): Promise<{ ok: true } | { ok: false; reason: string } | null>;
+    openTerminal?(args: { workspace: string }): Promise<void>;
     /** 「设为临时 / 一直保留」: the cloud copy of a chat file this person uploaded, cleared after their temporary period or kept. */
     keep(args: { refs: AppFileRef[]; how: 'temporary' | 'permanent' }): Promise<{ changed: number }>;
     watch(args: { watchId: string; place: AppPlace & { folder?: string; id?: string }; on: boolean }): Promise<void>;
@@ -119,10 +124,6 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
   readonly messages?: {
     history(args: Record<string, unknown>): Promise<unknown>;
     search(args: Record<string, unknown>): Promise<unknown>;
-  };
-  /** `gugu.projects`: this computer's projects, each one's folder a place (`{ workspace: project.workspace }`). */
-  readonly projects?: {
-    list(): Promise<unknown>;
   };
   /** `gugu.chats` (`app-files-core.ts`): the chats whoever reads is in; `members` names its chat. */
   readonly chats?: {
@@ -160,7 +161,7 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
  * - `read-only`: a write to a file opened read-only;
  * - `file-unavailable`: `files.open(…)` got no answer from the file service in time (摩擦单 F28): the message says at which step.
  */
-export type GuguErrorCode = BridgeErrorCode | 'file-unavailable';
+type GuguErrorCode = BridgeErrorCode | 'file-unavailable';
 
 export function guguError(code: GuguErrorCode, message: string, detail?: ErrorDetail): Error & { code: GuguErrorCode; detail?: ErrorDetail } {
   const error = new Error(message) as Error & { code: GuguErrorCode; detail?: ErrorDetail };
@@ -174,7 +175,7 @@ export function guguError(code: GuguErrorCode, message: string, detail?: ErrorDe
  * The preload rejects with a plain `{ code, message }` because contextBridge would strip `code`
  * from an Error (extension-bridge-preload.ts `call`).
  */
-export function rethrowCoded(reason: unknown): never {
+function rethrowCoded(reason: unknown): never {
   if (reason && typeof reason === 'object' && !(reason instanceof Error)) {
     const { code, message, detail } = reason as { code?: unknown; message?: unknown; detail?: ErrorDetail };
     if (typeof code === 'string' && typeof message === 'string') throw guguError(code as GuguErrorCode, message, detail);

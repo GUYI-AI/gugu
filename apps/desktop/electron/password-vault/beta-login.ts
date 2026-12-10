@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
-import { browserWebContentsRegistry as browsers, log } from '../sessionpage/host-api/password-vault'
+import { browserWebContentsRegistry as browsers } from '../sessionpage/host-api/password-vault'
+import { log } from '../sessionpage/host-api/password-vault-log'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { passwordGrantLevel, type PasswordApproval, type PasswordExtraValue, type PasswordItem } from '@gugu/core/shared/passwordBetaProtocol'
 import type { GuguMcpContext } from '../acp-engine-utils'
@@ -51,7 +52,7 @@ interface BetaLoginHost {
   assertCurrent(): void
   changed(): void
   describe(agentId: string, sessionId: string): { agentName: string; sessionTitle: string }
-  /** Grant subjects that identify the caller (its Agent, its project). */
+  /** Grant subjects that identify the caller (its Agent). */
   subjects(agentId: string, sessionId: string): string[]
   denied(): boolean
   deliver(sessionId: string, requestId: string, status: string): Promise<void>

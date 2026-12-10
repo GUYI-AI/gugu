@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awaitFact } from '../../../../../../../tests/support/awaitFact';
@@ -11,6 +12,7 @@ import { EXTENSION_API_VERSION_MIN_SUPPORTED } from '@shared/extensions/manifest
 import type { AppInstallAsk } from '@shared/extensions/host-actions';
 import type { QueuedPrompt } from '@gugu/session-core/acp/client';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
+import { SessionRecordNotFoundError } from '@gugu/session-core/session-record';
 import type {
   PendingRequest,
   RecordCursor,
@@ -38,6 +40,9 @@ type Row = {
   config?: unknown;
 };
 
+/** A cursor the host does not know: its first push to such a subscriber is the whole snapshot. */
+const UNKNOWN = { epoch: 'unknown', seq: 0 };
+
 const state = vi.hoisted(() => ({
   rows: [] as Array<{ session: Record<string, unknown>; project: Record<string, unknown> }>,
   /** 项目表里的本机项目(含还没有会话的)。 */
@@ -59,6 +64,9 @@ const state = vi.hoisted(() => ({
   pendingWatchAvailable: true,
   pendingWatchCalls: [] as string[],
   pendingWatchDisposed: 0,
+  /** Held: the watch's first reading is not in until the test calls `readLive` (`watchSessionState`'s `onRead`). */
+  liveReadHeld: false,
+  readLive: null as null | (() => void),
   /** 用例手里的那根线：调它就等于运行时报了一批新的待答审批。 */
   emitPending: null as null | ((requests: PendingRequest[], queuedPrompts: Pick<QueuedPrompt, 'id' | 'text' | 'origin'>[], reply?: null, terminals?: readonly import('@gugu/session-core/acp/client').TerminalState[], active?: import('@gugu/session-core/acp/client').TranscriptTurn | null) => void),
   /** 活运行时报的会话选项(live-options 的桩);默认三格都没有。 */
@@ -75,6 +83,7 @@ const state = vi.hoisted(() => ({
   }),
   /** The session life's pending rows, by message id (`sessionLife().read`); none unless a case queues some. */
   lifePending: [] as string[],
+  lifeKind: 'ready' as string,
 }));
 
 const persistedQuestions = vi.hoisted(() => new Map<string, Settlement[]>());
@@ -134,8 +143,9 @@ vi.mock('@main/db/client', () => ({
   },
 }));
 
+vi.mock('../sessions/session-pending', async (importOriginal) => ({ ...await importOriginal<object>(), isLifeSession: () => true }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
-  read: () => ({ pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
+  read: () => ({ kind: state.lifeKind, pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
   enqueue: state.forkEnqueue,
 }) }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
@@ -182,6 +192,7 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
     const declared = id === 'claude';
     return {
       capabilities: {
+        mcp: { kind: 'none' },
         // hermes 声明了权限档表(impl/hermes/permission-modes.ts 的 HERMES_PERMISSION_MODES 同形);别的家在这里都没声明。
         ...(id === 'hermes'
           ? { autoApprove: { kind: 'supported', modes: { edit: { id: 'default' }, 'full-access': { id: 'yolo' } } } }
@@ -203,6 +214,7 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
 // ❌ 不用 importOriginal:真 write-bridge 会把 ACP 运行时宿主(electron app-scope)一起拉起来,
 // 而这一组用例问的是服务层的账,不是写侧的实现。桩里自带同一个错误类型,`instanceof` 仍然成立
 // (被测模块和用例拿到的是同一个被 mock 的模块对象)。
+vi.mock('./conversation-queue', () => ({ makeRoomForInsert: vi.fn(async () => {}) }));
 vi.mock('./write-bridge', () => {
   class SessionWriteError extends Error {
     readonly code: string;
@@ -285,11 +297,17 @@ vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
 vi.mock('./live-permissions', () => ({
   watchSessionState: async (
     conversationId: string,
-    onChange: (requests: PendingRequest[], queuedPrompts: Pick<QueuedPrompt, 'id' | 'text' | 'origin'>[], reply?: null, terminals?: readonly import('@gugu/session-core/acp/client').TerminalState[], active?: import('@gugu/session-core/acp/client').TranscriptTurn | null) => void
+    onChange: (requests: PendingRequest[], queuedPrompts: Pick<QueuedPrompt, 'id' | 'text' | 'origin'>[], reply?: null, terminals?: readonly import('@gugu/session-core/acp/client').TerminalState[], active?: import('@gugu/session-core/acp/client').TranscriptTurn | null) => void,
+    onRead: () => void = () => undefined
   ) => {
     state.pendingWatchCalls.push(conversationId);
-    if (!state.pendingWatchAvailable) return null;
+    if (!state.pendingWatchAvailable) {
+      onRead();
+      return null;
+    }
     state.emitPending = (requests, queue, reply, terminals = [], active) => onChange(requests, queue, reply, terminals, active);
+    state.readLive = onRead;
+    if (!state.liveReadHeld) onRead();
     return {
       dispose: () => {
         state.pendingWatchDisposed += 1;
@@ -338,6 +356,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
     epoch: 'e1',
     disposed: 0,
     listenerCount: () => listeners.size,
+    syncInserts: () => undefined,
     getCursor: () => ({ epoch: 'e1', seq: 0 }),
     getSnapshot: (): TimelineSnapshot => ({
       cursor: { epoch: 'e1', seq: 0 },
@@ -350,12 +369,13 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
       ok: true,
       batch: { from: cursor.seq, cursor, turns: [], removedTurnIds: [], settlements: [] },
     }),
-    getOlder: ({ beforeTurnId }: { beforeTurnId: string; limit?: number }) => ({
+    getOlder: async ({ beforeTurnId }: { beforeTurnId: string; limit?: number }) => ({
       epoch: 'e1',
       turns: [],
       // 把入参回显出来,用例才判得出「服务层把 beforeTurnId 原样递下去了」。
       hasOlder: beforeTurnId === 'has-more',
     }),
+    async *pages() { yield []; },
     subscribe: (_cursor, listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -466,12 +486,15 @@ describe('session timeline service', () => {
     service.setSessionTimelineFactory(null);
     service.setConnectionConfigRootResolver(null);
     state.pendingWatchAvailable = true;
+    state.liveReadHeld = false;
+    state.readLive = null;
     state.pendingWatchCalls = [];
     state.pendingWatchDisposed = 0;
     state.emitPending = null;
     state.nativeUnread = [];
     state.rows = [row()];
     state.lifePending = [];
+    state.lifeKind = 'ready';
     state.projects = [];
     state.deliverText = vi.fn(async () => ({ accepted: 'started' as const }));
     state.forkEnqueue.mockReset().mockImplementation(forkStore.enqueue);
@@ -564,9 +587,9 @@ describe('session timeline service', () => {
     }) + '\n';
     await writeFile(file, line('question', 'user', 'The last prompt'));
     const opened: SessionTimeline[] = [];
-    const factory = vi.fn(async ({ readMode }: { readMode?: 'snapshot' }) => {
-      const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: 'record', roots: [root] },
-        { readMode }), { sessionId: 'conv-1' });
+    const factory = vi.fn(async () => {
+      const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: 'record', roots: [root] }),
+        { sessionId: 'conv-1' });
       const dispose = timeline.dispose.bind(timeline);
       let disposed = 0;
       opened.push(Object.assign(timeline, { dispose: () => { disposed++; dispose(); }, disposals: () => disposed }));
@@ -582,7 +605,6 @@ describe('session timeline service', () => {
       await appendFile(file, line('answer', 'assistant', 'LATE REPLY'));
       await watching;
       expect(settled).toBe(true);
-      expect(factory.mock.calls[0][0]).not.toHaveProperty('readMode');
       expect((opened[0] as unknown as { disposals: () => number }).disposals()).toBe(1);
 
       const stop = new AbortController();
@@ -758,9 +780,44 @@ describe('session timeline service', () => {
     state.lifePending = ['msg-1'];
     expect(await firstTurnText()).toEqual([]);
     // Nothing holds it (never admitted, or withdrawn): the stand-in is the only place it is shown.
-    state.lifePending = ['another-input'];
+    state.lifePending = [];
+    expect(await firstTurnText()).toEqual(['hi']);
+    // Words without a creation queue (a first turn with files) are sent afterwards as an ordinary input: before an agent
+    // session exists nothing has taken them, their sender draws them, then their pending row.
+    state.rows = [row({ providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
+    state.lifePending = [];
+    expect(await firstTurnText()).toEqual([]);
+    state.lifePending = ['conv-1:creation:0'];
+    expect(await firstTurnText()).toEqual([]);
+    // A terminal leg has no pending rows: its stand-in always says it.
+    state.rows = [row({ runtime: 'pty', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
     expect(await firstTurnText()).toEqual(['hi']);
     expect(factory).not.toHaveBeenCalled();
+  });
+
+  it('a page that opened the stand-in while its first message with files is on its way reads no finished first turn', async () => {
+    // The order the create box meets for a first turn with files (use-create-session-callback `filesAfterCreation`): the
+    // session row is written with the words only (`firstUtterance`, no creation queue), the page subscribes, and only then
+    // are the words sent as an ordinary input under the creation id. Rows and ids as the product writes them (gd#2493).
+    const factory = vi.fn(async () => makeTimeline().timeline);
+    service.setSessionTimelineFactory(factory);
+    state.rows = [row({ providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi', startupOrigin: 'session-page' } })];
+    state.lifePending = [];
+    const userTexts = (result: TimelineAfterResult) => (result.ok ? result.batch.turns : result.snapshot.turns)
+      .flatMap((turn) => turn.items.filter((item) => item.kind === 'message' && item.role === 'user').map((item) => (item as { text: string }).text));
+    const events: Array<{ result: TimelineAfterResult }> = [];
+    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN },
+      (event) => events.push(event as never))).toMatchObject({ ok: true });
+    // Still its sender's: ❌ a finished turn under the id the page draws it with.
+    expect(userTexts(events.at(-1)!.result)).toEqual([]);
+
+    const { sessionLifeViewChannel } = await import('@shared/core/sessions/sessionEvents');
+    state.lifePending = ['conv-1:creation:0'];
+    broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-1' });
+    // Its pending row draws it now: the stand-in already says nothing, so nothing is swapped.
+    expect(events).toHaveLength(1);
+    expect(factory).not.toHaveBeenCalled();
+    service.unsubscribe('sub-1');
   });
 
   it('单一目录之前绑在非原生连接上的会话:用户根优先,那条连接自己的配置根排最后兜底;原生会话不带它', async () => {
@@ -938,6 +995,26 @@ describe('session timeline service', () => {
       startFailure: 'platform_model_unreachable',
     });
     expect(sessions.find((s) => s.conversationId === 'conv-3')).not.toHaveProperty('recordState');
+  });
+
+  it('reads a history image without opening or catching up the record', async () => {
+    const { timeline } = makeTimeline();
+    const image = { mimeType: 'image/png', data: 'aGVsbG8=' };
+    timeline.readToolImage = vi.fn(async () => image);
+    const catchUp = vi.spyOn(timeline, 'catchUp');
+    const factory = vi.fn(async () => timeline);
+    service.setSessionTimelineFactory(factory);
+    const request = { conversationId: 'conv-1', itemId: 'screenshot', index: 0 };
+
+    await expect(service.readToolImage(request)).resolves.toMatchObject({ ok: false, error: { code: 'timeline_unavailable' } });
+    expect(factory).not.toHaveBeenCalled();
+    await service.snapshot({ conversationId: 'conv-1' });
+    catchUp.mockClear();
+
+    await expect(service.readToolImage(request)).resolves.toEqual({ ok: true, value: image });
+    expect(timeline.readToolImage).toHaveBeenCalledExactlyOnceWith('screenshot', 0);
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(catchUp).not.toHaveBeenCalled();
   });
 
   it('同一条会话只开一份 timeline（两个端看同一个 epoch）', async () => {
@@ -1295,6 +1372,20 @@ describe('session timeline service', () => {
     expect(opened.get('sess-2')!.timeline.listenerCount()).toBe(0);
   });
 
+  it('keeps the timeline of a session whose row names its record file, as every reader asks for it again', async () => {
+    let opens = 0;
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => { opens += 1; return timeline; });
+    // An imported Claude session: its row names the file it was imported from; the locator names none.
+    state.rows = [row({ providerSessionId: 'sess-1', config: { type: 'acp', nativeRecord: { providerSessionId: 'sess-1', path: '/home/me/.claude/projects/-work/sess-1.jsonl' } } })];
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true });
+    await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null }, () => {});
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true });
+    expect(opens).toBe(1);
+    expect(timeline.disposed).toBe(0);
+    service.unsubscribe('sub-1');
+  });
+
   it('a subscriber of a session not started yet gets its timeline the moment the session gets its agent session, with no record wait', async () => {
     const opened = new Map<string, ReturnType<typeof makeTimeline>>();
     service.setSessionTimelineFactory(async ({ locator }) => {
@@ -1302,10 +1393,10 @@ describe('session timeline service', () => {
       opened.set(locator!.providerSessionId, fake);
       return fake.timeline;
     });
-    state.rows = [row({ provider: 'codex', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
+    state.rows = [row({ provider: 'codex', providerSessionId: null, config: { type: 'acp', initialQueue: [{ text: 'hi' }] } })];
     const events: Array<{ result: TimelineAfterResult }> = [];
     const statuses: unknown[] = [];
-    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null, recordEvents: true },
+    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN },
       (event) => events.push(event as never), (status) => statuses.push(status))).toMatchObject({ ok: true });
     // Subscribed at once, to the stand-in: the first push is its snapshot, the first message.
     expect(events).toHaveLength(1);
@@ -1322,6 +1413,211 @@ describe('session timeline service', () => {
     expect(events.at(-1)?.result).toMatchObject({ ok: true });
     service.unsubscribe('sub-1');
     expect(opened.get('thread-1')!.timeline.listenerCount()).toBe(0);
+  });
+
+  it('a session whose agent keeps no record gugu reads is read from its journal the moment its first turn runs', async () => {
+    // Antigravity: gugu's journal is its record, and the first turn reaches the journal only when it ends.
+    const opened: Array<ReturnType<typeof makeTimeline>> = [];
+    service.setSessionTimelineFactory(async ({ locator, journal }) => {
+      expect(locator).toBeNull();
+      expect(journal?.providerSessionId).toBe('conv-1');
+      const fake = makeTimeline();
+      opened.push(fake);
+      return fake.timeline;
+    });
+    state.rows = [row({ provider: 'antigravity', providerSessionId: 'agy-1', agentStatus: 'idle', config: { type: 'acp', firstUtterance: 'hi' } })];
+    const events: Array<{ result: TimelineAfterResult }> = [];
+    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN },
+      (event) => events.push(event as never))).toMatchObject({ ok: true });
+    // Nothing ran yet: the stand-in says the first message.
+    expect(events[0]!.result).toMatchObject({ ok: false, snapshot: { turns: [{ items: [{ role: 'user', text: 'hi' }] }] } });
+    expect(opened).toHaveLength(0);
+
+    const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+    state.rows = [row({ provider: 'antigravity', providerSessionId: 'agy-1', agentStatus: 'working', config: { type: 'acp', firstUtterance: 'hi' } })];
+    broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { lastInteractedAt: '2026-12-07T05:45:00Z' } });
+    // The running turn is drawn from the journal's timeline, which takes the live turn; a stand-in takes none.
+    await awaitFact('the journal timeline attached', () => opened[0]?.timeline.listenerCount() === 1 || undefined);
+    service.unsubscribe('sub-1');
+  });
+
+  describe('a record its agent has not written yet (@@@record-arrival)', () => {
+    // The factory finds no record (as Claude Code's, written after the first prompt) until the file is there; the wait
+    // watches the very file the harness reported (`nativeRecord`), on the real file system.
+    const notWrittenYet = async ({ reported = true } = {}) => {
+      const dir = await mkdtemp(join(tmpdir(), 'gugu-record-arrival-service-'));
+      const file = join(dir, 'sess-1.jsonl');
+      const opened: string[] = [];
+      service.setSessionTimelineFactory(async ({ locator }) => {
+        if (!existsSync(file)) throw new SessionRecordNotFoundError(`no record for ${locator!.providerSessionId} yet`, [file]);
+        opened.push(locator!.providerSessionId);
+        return makeTimeline().timeline;
+      });
+      state.rows = [row({ providerSessionId: 'sess-1', config: { type: 'acp', firstUtterance: 'hi',
+        ...(reported ? { nativeRecord: { providerSessionId: 'sess-1', path: file } } : {}) } })];
+      const events: Array<{ result: TimelineAfterResult }> = [];
+      const statuses: Array<{ error?: { code: string } }> = [];
+      expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN },
+        (event) => events.push(event as never), (status) => statuses.push(status as never))).toMatchObject({ ok: true });
+      return { dir, file, opened, events, statuses };
+    };
+    const userTexts = (result: TimelineAfterResult) => (result.ok ? result.batch.turns : result.snapshot.turns)
+      .flatMap((turn) => turn.items.filter((item) => item.kind === 'message' && item.role === 'user').map((item) => (item as { text: string }).text));
+
+    it('a reader gets the stand-in, and the subscription follows the record the moment it is written, with no clock', async () => {
+      const { dir, file, opened, events, statuses } = await notWrittenYet();
+      expect(userTexts(events.at(-1)!.result), 'the stand-in says the first message').toEqual(['hi']);
+      expect(await service.snapshot({ conversationId: 'conv-1' }), 'a read is the stand-in too, not record_not_found')
+        .toMatchObject({ ok: true, value: { cursor: { epoch: 'stand-in:conv-1' } } });
+      await writeFile(file, '{"type":"queue-operation"}\n');
+      await awaitFact('the subscription followed the record', () => opened.length > 0 || undefined);
+      expect(opened).toEqual(['sess-1']);
+      expect(statuses).toEqual([]);
+      service.unsubscribe('sub-1');
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it('the first message leaving its pending row before the record is written keeps the stand-in held: no finished turn is drawn in between', async () => {
+      // The pending row draws the first message with the turn's progress; a stand-in made now would say it as a finished
+      // turn and the page would take the row over to that (only the agent's name left until the record lands).
+      state.lifePending = ['conv-1:creation:0'];
+      const { dir, file, opened, events } = await notWrittenYet();
+      expect(userTexts(events.at(-1)!.result), 'the pending row draws it, not the stand-in').toEqual([]);
+      const pushed = events.length;
+      const { sessionLifeViewChannel } = await import('@shared/core/sessions/sessionEvents');
+      state.lifePending = [];
+      broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-1' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(events.length, 'no stand-in made now reaches the page').toBe(pushed);
+      await writeFile(file, '{"type":"queue-operation"}\n');
+      await awaitFact('the subscription followed the record', () => opened.length > 0 || undefined);
+      service.unsubscribe('sub-1');
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it("following the written record waits for the live runtime's first reading: the page is never told no turn is running", async () => {
+      // A real build (two takes): attached at once, the record's first push came 1–17 ms before the runtime's reading,
+      // with no running turn in it; the page drew a frame with the turn's progress gone.
+      state.liveReadHeld = true;
+      const { dir, file, events } = await notWrittenYet();
+      const record = makeTimeline();
+      service.setSessionTimelineFactory(async () => {
+        if (!existsSync(file)) throw new SessionRecordNotFoundError('no record yet', [file]);
+        return record.timeline;
+      });
+      const pushed = events.length;
+      state.readLive = null;
+      await writeFile(file, '{"type":"queue-operation"}\n');
+      await awaitFact('the record opened and its live watch began', () => state.readLive ?? undefined);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(record.timeline.listenerCount(), 'not attached before the reading').toBe(0);
+      expect(events.length, 'the stand-in stays what the page shows').toBe(pushed);
+      state.readLive!();
+      await awaitFact('attached once the reading is in', () => record.timeline.listenerCount() === 1 || undefined);
+      service.unsubscribe('sub-1');
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it('a harness that reported no record path opens no watch: the session row changing is what the viewer follows', async () => {
+      const { dir, file, opened, statuses } = await notWrittenYet({ reported: false });
+      const { openRecordWatches } = await import('./record-arrival');
+      expect(openRecordWatches()).toBe(0);
+      await writeFile(file, '{"type":"queue-operation"}\n');
+      const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+      broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { nativeLastMessage: true } });
+      await awaitFact('the subscription followed the record', () => opened.length > 0 || undefined);
+      expect(statuses).toEqual([]);
+      service.unsubscribe('sub-1');
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it('its session stopping before the record is written ends the wait and tells the viewer the record is not there', async () => {
+      const { dir, statuses } = await notWrittenYet();
+      const { sessionLifeViewChannel } = await import('@shared/core/sessions/sessionEvents');
+      state.lifeKind = 'dormant';
+      broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-1' });
+      await awaitFact('the viewer heard it', () => statuses.length > 0 || undefined);
+      expect(statuses[0]).toMatchObject({ error: { code: 'record_not_found' } });
+      await rm(dir, { recursive: true, force: true });
+    });
+  });
+
+  describe('a Codex record read as any other: a snapshot, then a subscription from its cursor', () => {
+    // The reader does not subscribe first or wait for a first push for one harness: these go through the real Codex
+    // source and a real timeline, on the real file system.
+    const THREAD = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
+    const rollout = new URL('../../../../../../../packages/session-core/src/session-record/__fixtures__/codex-rollout.jsonl', import.meta.url);
+    const codex = async () => {
+      const root = await mkdtemp(join(tmpdir(), 'gugu-codex-snapshot-first-'));
+      const { createSessionRecordSource, createSessionTimeline } = await import('@gugu/session-core/session-record');
+      // The stores the desktop knows of: `known`. A record reported elsewhere is read where it was reported.
+      // A store is a `sessions` directory, as the desktop passes it: the source watches its date directories, and a
+      // root above `sessions` would leave the rollout's directory unwatched and the push up to the timing of one event.
+      const known = join(root, 'known', 'sessions');
+      service.setSessionTimelineFactory(async ({ locator, onError }) =>
+        createSessionTimeline(createSessionRecordSource({ ...locator!, roots: [known] }), { sessionId: 'conv-1', onError }));
+      const file = (store: string) => join(root, store, 'sessions', '2026', '06', '18', `rollout-2026-06-18T07-03-21-${THREAD}.jsonl`);
+      const write = async (store: string) => {
+        await mkdir(join(file(store), '..'), { recursive: true });
+        await writeFile(file(store), await readFile(rollout));
+      };
+      const events: TimelineAfterResult[] = [];
+      const statuses: unknown[] = [];
+      const read = async () => {
+        const first = await service.snapshot({ conversationId: 'conv-1' });
+        if (!first.ok) throw new Error(`${first.error.code}: ${first.error.message}`);
+        expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: first.value.cursor },
+          (event) => events.push(event.result), (status) => statuses.push(status))).toMatchObject({ ok: true });
+        return first.value;
+      };
+      const turnsNow = async () => {
+        const now = await service.snapshot({ conversationId: 'conv-1', limit: 1_000 });
+        return now.ok ? now.value.turns.map((turn) => turn.id) : [];
+      };
+      const done = async () => {
+        service.unsubscribe('sub-1');
+        service.resetSessionTimelineService();
+        await rm(root, { recursive: true, force: true });
+      };
+      return { file, write, events, statuses, read, turnsNow, done };
+    };
+
+    it('a new session whose rollout is not written yet: the snapshot is the empty timeline, and the record arrives as batches after its cursor', async () => {
+      const { write, events, statuses, read, turnsNow, done } = await codex();
+      state.rows = [row({ provider: 'codex', providerSessionId: THREAD })];
+      const first = await read();
+      expect(first.turns).toEqual([]);
+      expect(first.cursor.epoch.startsWith('stand-in:'), 'the timeline itself, not a stand-in').toBe(false);
+      expect(events, 'nothing came after the cursor yet').toEqual([]);
+
+      await write('known');
+      await awaitFact('the record was pushed', async () => ((await turnsNow()).length > 0 && events.length > 0) || undefined);
+      // Every push continues the snapshot: same epoch, no reset, and together they name every turn the host now holds.
+      expect(events.every((result) => result.ok && result.batch.cursor.epoch === first.cursor.epoch)).toBe(true);
+      const pushed = new Set(events.flatMap((result) => (result.ok ? result.batch.turns.map((turn) => turn.id) : [])));
+      expect([...pushed].sort()).toEqual((await turnsNow()).sort());
+      expect(statuses).toEqual([]);
+      await done();
+    });
+
+    it('an old session whose rollout is in a store the desktop does not know: the subscription follows the location its agent reports on resume', async () => {
+      const { file, write, events, statuses, read, turnsNow, done } = await codex();
+      await write('elsewhere');
+      state.rows = [row({ provider: 'codex', providerSessionId: THREAD })];
+      const first = await read();
+      expect(first.turns, 'not found in the stores it knows').toEqual([]);
+
+      const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+      state.rows = [row({ provider: 'codex', providerSessionId: THREAD, config: { nativeRecord: { providerSessionId: THREAD, path: file('elsewhere') } } })];
+      broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { nativeRecordPath: true } });
+      await awaitFact('the reported record was pushed', () => events.some((result) => !result.ok && result.snapshot.turns.length > 0) || undefined);
+      // The record is another timeline: it comes as a reset with its whole snapshot, which the reader swaps in.
+      const reset = events.find((result) => !result.ok)!;
+      expect(!reset.ok && reset.snapshot.cursor.epoch).not.toBe(first.cursor.epoch);
+      expect((await turnsNow()).length).toBeGreaterThan(0);
+      expect(statuses).toEqual([]);
+      await done();
+    });
   });
 
   it('send 把写侧的失败 code 原样带出来', async () => {
@@ -1374,7 +1670,7 @@ describe('session timeline service', () => {
   });
 
   it('reports admission from the refusing boundary, never from a diagnostic code', async () => {
-    expect(await service.send({ conversationId: 'conv-1', text: 'hello', clientMessageId: 'input', files: [{}] as never })).toMatchObject({ ok: false,
+    expect(await service.send({ conversationId: 'conv-1', text: 'hello', clientMessageId: 'input', attachments: [{}] as never })).toMatchObject({ ok: false,
       error: { code: 'invalid_request', admission: 'rejected' } });
     for (const admission of ['rejected', 'uncertain'] as const) {
       state.deliverText = vi.fn(async () => { throw new SessionWriteError('identical-code', 'identical reason', admission); });
@@ -2076,7 +2372,7 @@ describe('session timeline service', () => {
  * 手机点开附件卡(#7193):机器只读这条会话**真的**打开过的文件,依据是宿主记下的那一份(sessions/session-outputs.ts)。
  * 判据喂记录 + 临时文件;阴控是同一个目录里、记录里没有的文件 —— 必须被拒。
  */
-const { mkdtempSync, writeFileSync } = await import('node:fs');
+const { mkdirSync, mkdtempSync, writeFileSync } = await import('node:fs');
 
 describe('readOpenedFile', () => {
   const dir = mkdtempSync(join(tmpdir(), 'opened-file-'));
@@ -2112,6 +2408,19 @@ describe('readOpenedFile', () => {
     expect(result.ok && Buffer.from(result.value.data, 'base64').toString('utf8')).toBe('<h1>汇报</h1>');
     expect(await service.readOpenedFile({ conversationId: 'conv-2', path: report, offset: 0, length: 1024 })).toMatchObject({ ok: false, error: { code: 'not_opened' } });
     expect(await service.readOpenedFile({ conversationId: 'conv-1', path: other, offset: 0, length: 1024 })).toMatchObject({ ok: false, error: { code: 'not_opened' } });
+  });
+
+  it('a picture the agent saved in the file store and opened is read though no working copy holds it; its neighbour is not', async () => {
+    const store = join(dir, 'gugu-home', 'file-store', 'bac4eb');
+    mkdirSync(store, { recursive: true });
+    const picture = join(store, 'image-bac4ebf54d60.jpeg');
+    const neighbour = join(store, 'image-0000000000aa.jpeg');
+    writeFileSync(picture, 'jpeg');
+    writeFileSync(neighbour, 'jpeg');
+    openedOutputs.set('conv-1', [{ kind: 'file', path: picture }]);
+    const result = await service.readOpenedFile({ conversationId: 'conv-1', path: picture, offset: 0, length: 1024 });
+    expect(result.ok && Buffer.from(result.value.data, 'base64').toString('utf8')).toBe('jpeg');
+    expect(await service.readOpenedFile({ conversationId: 'conv-1', path: neighbour, offset: 0, length: 1024 })).toMatchObject({ ok: false, error: { code: 'not_opened' } });
   });
 
   it('打开过、后来被删了:如实说文件不在了', async () => {

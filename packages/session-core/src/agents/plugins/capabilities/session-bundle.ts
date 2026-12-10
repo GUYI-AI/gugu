@@ -14,8 +14,6 @@ import type { ISessionBundleBehavior } from './session-bundle-materialization';
 
 export type {
   AgentConfigRoot,
-  AgentConfigRootCarryExclusion,
-  AgentConfigRootSeedFile,
   AgentFirstRunState,
   AgentFirstRunStateContext,
   AgentFirstRunStateFormat,
@@ -296,6 +294,12 @@ const agentConfigRootSchema = z
         .strict()
     ),
     historySession: z.custom<NonNullable<AgentConfigRoot['historySession']>>((value) => typeof value === 'function').optional(),
+    historyClosure: z.custom<NonNullable<AgentConfigRoot['historyClosure']>>((value) => typeof value === 'function').optional(),
+    signIn: z.object({
+      link: z.array(importPathSchema(false)).optional(),
+      keys: z.array(z.object({ path: importPathSchema(false), keys: z.array(z.string().min(1)).min(1) }).strict()).optional(),
+      evidence: z.string().min(1),
+    }).strict().optional(),
     legacyCleanup: z.array(z.object({
       path: importPathSchema(false),
       update: z.custom<NonNullable<AgentConfigRoot['legacyCleanup']>[number]['update']>((value) => typeof value === 'function'),
@@ -431,7 +435,7 @@ const sessionRuntimeCompatibilitySchema = z.discriminatedUnion('kind', [
     kind: z.literal('semver-supported-floor'),
     supportedFloor: semverSchema,
     unsupportedFrom: semverSchema.optional(),
-    unsupportedHint: z.string().min(1).optional(),
+    unsupportedHintKey: z.string().min(1).optional(),
     versionArgs: z.array(z.string().min(1)).min(1),
     runtime: z.enum(['harness', 'node']).optional(),
   }).strict(),

@@ -34,6 +34,7 @@ import type { TerminalState } from '@gugu/session-core/acp/client';
  */
 
 import { batch, createMemo, createRoot, createSignal } from 'solid-js';
+import { createStore } from 'solid-js/store';
 import type { BackgroundCommandEntry } from '@session-chat/lib/background-command-roster';
 import type { SubagentRosterEntry } from '@session-chat/lib/subagent-roster';
 import type { ChatContext } from '../chat-context';
@@ -88,6 +89,13 @@ export type ChatSessionState = {
   setPendingMessages(messages: readonly PendingPrompt[]): void;
   setTerminals(terminals: readonly TerminalState[]): void;
   setGenerating(generating: boolean): void;
+  /**
+   * The host's one word for whether the turn it draws next is still starting, and at which phase: its agent's lifecycle
+   * is not working yet. The live line reads it once no input copy carries the phase (the turn holds the input), as the
+   * host's composer reads the same value (gugu-dev#2316). null when it is not starting; a host that never says leaves it
+   * null.
+   */
+  setTurnStarting(starting: PendingPrompt['starting'] | null): void;
   /** 写这条会话此刻的状态；null = 没有条件要说。 */
   setCondition(condition: SessionCondition | null): void;
   /**
@@ -95,13 +103,17 @@ export type ChatSessionState = {
    * 转录把它画成列表末尾的一行,见 `BackgroundTasksItem`。
    */
   setBackgroundTasks(sessions: BackgroundTasks): void;
-  setDeliveredMessages(messages: ReadonlyMap<string, DeliveryMessagePresentation>): void;
+  publishDeliveredMessages(updates: ReadonlyMap<string, DeliveryMessagePresentation>): void;
   /** The host's drawn size of one sent message's MessageBody slot (`onMessageBodyMount`); rows re-measure with it. */
   setBodySize(messageId: string, size: BodySize): void;
+  /** What the host read of a chat file a message links (`onFileLinksShown`), each time it changes: its pills are built with it. */
+  setFileReading(href: string, reading: FileReading): void;
 };
 
 /** A MessageBody as the host drew it, in px. */
 export type BodySize = { width: number; height: number };
+export type { FileReading } from '../core/markdown/to-html';
+import type { FileReading } from '../core/markdown/to-html';
 
 export type ChatSessionSnapshot = {
   readonly permissions: readonly AcpPermissionRequest[];
@@ -116,6 +128,8 @@ export type ChatSessionSnapshot = {
    * 「跑完了没」—— 跑完之前没有哪一段算最终回复,也就没有哪一段该有复制按钮。
    */
   readonly generating: boolean;
+  /** See `setTurnStarting`. */
+  readonly turnStarting: PendingPrompt['starting'] | null;
   /**
    * 这条会话此刻的状态（引擎没装 / 要登录 / 连接断了 …），没有就是 null。
    * 由宿主写；转录把它画成列表末尾的一行。❌ 它不是历史，见 `SessionConditionItem` 抬头。
@@ -123,9 +137,11 @@ export type ChatSessionSnapshot = {
   readonly condition: SessionCondition | null;
   /** 见 `setBackgroundTasks`。 */
   readonly backgroundTasks: BackgroundTasks;
-  readonly deliveredMessages?: ReadonlyMap<string, DeliveryMessagePresentation>;
+  deliveredMessage(id: string): DeliveryMessagePresentation | undefined;
   /** Last drawn size of a sent message's slot; kept with the conversation so a remounted view measures it at once. */
   bodySize(messageId: string): BodySize | undefined;
+  /** What the host read of the chat files messages link, by link; kept with the conversation like `bodySize`. */
+  readonly fileReadings: ReadonlyMap<string, FileReading>;
   terminalSnapshot(terminalId: string): TerminalState | null;
 };
 
@@ -250,8 +266,9 @@ export function createChatState(ctx: ChatContext, opts?: ChatStateOptions): Chat
 
   createRoot((dispose) => {
     disposeRoot = dispose;
-    transcript = createTranscript();
-    parseCaches = createParseCaches(ctx.mentionProvider, ctx.commandProvider, opts?.uri);
+    transcript = createTranscript(ctx.folderFileSize);
+    parseCaches = createParseCaches(ctx.mentionProvider, ctx.commandProvider, opts?.uri,
+      () => ({ readings: session.state.fileReadings, unreadable: ctx.translate('transcript.fileUnavailable') }));
     viewState = createViewState();
     [getExpandedUserId, setExpandedUserId] = createSignal<string | null>(null);
     session = createSessionState(transcript);
@@ -311,7 +328,7 @@ export type BackgroundTasks = {
   readonly subagents: readonly SubagentRosterEntry[];
 };
 
-export const NO_BACKGROUND_TASKS: BackgroundTasks = { commands: [], subagents: [] };
+const NO_BACKGROUND_TASKS: BackgroundTasks = { commands: [], subagents: [] };
 
 /** 画出来会不会不一样:条目、名字、子智能体的起点与走到第几步、能不能停。 */
 function sameBackgroundTasks(a: BackgroundTasks, b: BackgroundTasks): boolean {
@@ -326,8 +343,9 @@ function sameBackgroundTasks(a: BackgroundTasks, b: BackgroundTasks): boolean {
 }
 
 function createSessionState(transcript: TranscriptApi): ChatSessionState {
-  const [deliveredMessages, setDeliveredMessages] = createSignal<ReadonlyMap<string, DeliveryMessagePresentation>>(new Map());
+  const [deliveries, writeDelivery] = createStore<Record<string, DeliveryMessagePresentation | undefined>>(Object.create(null));
   const [bodySizes, setBodySizes] = createSignal<ReadonlyMap<string, BodySize>>(new Map());
+  const [fileReadings, setFileReadings] = createSignal<ReadonlyMap<string, FileReading>>(new Map());
   const [permissions, setPermissions] = createSignal<readonly AcpPermissionRequest[]>([]);
   const [plan, setPlan] = createSignal<SessionPlans | null>(null);
   const [pendingPrompt, setPendingPrompt] = createSignal<PendingPrompt | null>(null);
@@ -336,6 +354,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
   });
   const [pendingMessages, setPendingMessages] = createSignal<readonly PendingPrompt[]>([]);
   const [generating, setGenerating] = createSignal(false);
+  const [turnStarting, setTurnStarting] = createSignal<PendingPrompt['starting'] | null>(null);
   const [condition, setCondition] = createSignal<SessionCondition | null>(null);
   // 宿主每来一条消息都会重算一遍花名册;内容没变就别惊动转录(那会重排最后一档)。
   const [backgroundTasks, setBackgroundTasks] = createSignal<BackgroundTasks>(NO_BACKGROUND_TASKS, {
@@ -370,12 +389,14 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     get generating() {
       return generating();
     },
+    get turnStarting() { return turnStarting(); },
     get condition() {
       return condition();
     },
     get nativePublicationFailures() { return nativePublicationFailures(); },
-    get deliveredMessages() { return deliveredMessages(); },
+    deliveredMessage: id => deliveries[id],
     bodySize: (messageId) => bodySizes().get(messageId),
+    get fileReadings() { return fileReadings(); },
     get backgroundTasks() {
       return backgroundTasks();
     },
@@ -392,13 +413,21 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     setPendingMessages,
     setNativePublicationFailures: ids => setNativePublicationFailures(new Set(ids)),
     setGenerating,
+    setTurnStarting,
     setCondition,
     setBackgroundTasks,
-    setDeliveredMessages,
+    publishDeliveredMessages(updates) {
+      batch(() => { for (const [id, presentation] of updates) writeDelivery(id, presentation); });
+    },
     setBodySize: (messageId, size) => {
       const known = bodySizes().get(messageId);
       if (known && known.width === size.width && known.height === size.height) return;
       setBodySizes(new Map(bodySizes()).set(messageId, size));
+    },
+    setFileReading: (href, reading) => {
+      const known = fileReadings().get(href);
+      if (known && known.name === reading.name && known.reason === reading.reason) return;
+      setFileReadings(new Map(fileReadings()).set(href, reading));
     },
     setTerminals: (next) => setTerminals(new Map(next.map(terminal => [terminal.terminalId, terminal]))),
   };

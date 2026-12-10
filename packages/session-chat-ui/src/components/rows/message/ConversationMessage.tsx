@@ -1,5 +1,6 @@
 /** @jsxImportSource solid-js */
-import { PasswordRequestCard, passwordRequest, passwordCardHeight } from './PasswordRequestCard';
+import { PasswordRequestCard, passwordCardHeight } from './PasswordRequestCard';
+import { passwordRequest } from '@session-chat/state/message-presentation';
 import { conversationSpeaker, messageReplyReference } from '@session-chat/state/conversation-density';
 import { For, Show, createMemo } from 'solid-js';
 import { conversationHeaderLayout } from './conversation-header-layout';
@@ -22,6 +23,7 @@ import { BACKGROUND_TASKS_TOGGLE } from '@session-chat/state/flatten';
 import { segmentItem } from './DeliveryCard';
 import { isMessageEditing } from './message-editor-metrics';
 import { UserMessageCard } from './UserMessageCard';
+import { rvAttributes, saidMarker } from '@session-chat/state/rv-marker';
 import { ConversationReplyReference } from './ConversationReplyReference';
 import { CONVERSATION_EXPAND_H, CONVERSATION_FOOTER_H, conversationBubbleKey, conversationCanCollapse, conversationTailLane } from './conversation-body';
 export { isConversationMessage } from './conversation-body';
@@ -147,7 +149,7 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
     head={quoteLabel(quote()) || undefined} text={quote().text || translate('transcript.showOriginalMessage')} />}</Show>;
   const bodyCtx: RenderCtx = { ...props.ctx, measureCtx: () => ({ ...conversationContext(props.ctx.measureCtx!(), props.data), replyMarkInBubble: head().referenceInBubble }) };
   return <div class={conversationRoot} data-agent-conversation-message={props.data.id} data-side={subject() ? 'left' : 'right'}
-    data-conversation-part={props.data.conversationPart}>
+    data-conversation-part={props.data.conversationPart} {...rvAttributes(saidMarker(props.data))}>
     <Show when={props.data.conversationPart !== 'body' && head().height > 0}>
     <div class={conversationHeader} style={{ height: `${head().height}px`, 'column-gap': `${head().gap}px` }}>
       <Show when={head().name}>{label => <SenderName class={conversationName} name={label().text} target={senderTarget()} style={{ width: `${head().nameWidth}px` }} />}</Show>

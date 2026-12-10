@@ -14,7 +14,7 @@ import {
 } from './session-bundle';
 import { cursorMcpAdapter } from './mcp';
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'cursor',
     name: 'Cursor',

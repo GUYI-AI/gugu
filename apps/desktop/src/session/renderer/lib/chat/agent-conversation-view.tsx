@@ -1,7 +1,7 @@
-import { connectDeliveredMessagePresentation, openTranscriptImage, resolveDeliveredAttachment } from './delivered-message-presentation';
+import { connectDeliveredMessagePresentation, deliveredVideo, heldDeliveredAttachment, openTranscriptImage, resolveDeliveredAttachment } from './delivered-message-presentation';
 import { rendererLogger } from '@/lib/log';
 import { nativeChatAppearance } from './native-chat-appearance.css';
-import { ChatComposer } from '@gugu/session-ui/react/components';
+import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatTranscript, type ChatTranscriptProps } from './chat-transcript';
@@ -49,7 +49,7 @@ function usePasswordReveal(view: RefObject<ChatView | null>, state: ChatTranscri
 function conversationCommands(hostCommands: ChatTranscriptProps['commands']): TranscriptCommands {
   const resolveAttachment: NonNullable<ChatTranscriptProps['commands']>['resolveAttachment'] = attachment =>
     /^gugu-(message-)?file:\/\//.test(attachment.id) ? resolveDeliveredAttachment(attachment.id) : hostCommands?.resolveAttachment?.(attachment) ?? Promise.resolve(null);
-  return { ...hostCommands, resolveAttachment,
+  return { ...hostCommands, resolveAttachment, heldAttachment: attachment => heldDeliveredAttachment(attachment.id), resolveVideo: deliveredVideo,
     // A picture opens in the shared viewer here, for every host; a file goes to its host.
     onViewAttachment: arg => arg.attachment.kind === 'file' || arg.attachment.kind === 'annotation' ? hostCommands?.onViewAttachment?.(arg)
       : openTranscriptImage(arg.attachment, arg.thumb, resolveAttachment),
@@ -190,10 +190,10 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
   // Composer-only renders must not republish commands and remeasure history.
   const commands = useMemo(() => conversationCommands(hostCommands), [hostCommands]);
   useEffect(() => {
-    if (!props.state?.session?.setDeliveredMessages) return;
-    return connectDeliveredMessagePresentation(props.state, async id => {
+    if (!props.state?.session?.publishDeliveredMessages) return;
+    return connectDeliveredMessagePresentation(props.state, async (id, signal) => {
       const [{ chatService }, { getCurrentAuthUserId }] = await Promise.all([import('@/lib/chat'), import('@/lib/supabase')]);
-      return chatService.getMessageById(id, await getCurrentAuthUserId());
+      return chatService.getMessageById(id, await getCurrentAuthUserId(), signal);
     }, (messageId, error) => rendererLogger('chat/delivery-presentation').warn({ messageId, error }, 'Could not load original attachment message'));
   }, [props.state]);
   const hasComposerContent = !!composerContent;

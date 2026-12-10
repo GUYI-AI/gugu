@@ -8,7 +8,9 @@
 import type { McpServer } from '@agentclientprotocol/sdk';
 import type { GuguPermissionMode } from '@gugu/session-core/acp';
 import type { SessionPlatformModel } from '@main/core/sessions/platform-model-selection';
+import type { BirthGroup } from '@shared/core/sessions/create-session';
 import type { SessionAppDelivery } from '@shared/core/sessions/sessions';
+import type { SessionpageChatContext } from '@shared/prompt-injection';
 
 /** The slice of the ACP start input the injector needs to decide what (if anything) to inject. */
 export interface EmdashSessionStartInfo {
@@ -68,7 +70,6 @@ export interface EmdashSessionStartInfo {
   startupOrigin?: 'chat-page' | 'session-page';
   initialMessageId?: string;
   initialMessageText?: string;
-  initialMessageFiles?: import('@gugu/session-core/session-record/contract').TurnFile[];
   /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
   taskChatId?: string;
   /** Provider session recorded on the conversation row; `null` = never started (first spawn / restart). */
@@ -142,10 +143,12 @@ export interface EmdashSessionIdentity {
   guguAgentUserId: string;
   chatId: string;
   agentIdentityFacts?: { specialFocus: string | null };
-  projectContext?: { projectId: string; projectName: string; projectPath: string; groupChatId: string; groupName: string; membership?: 'member' | 'unconfirmed' };
+  chatContext?: SessionpageChatContext;
+  /** A creation in a chat: the chat's answer (ProvisionedSessionpageAgent `admission`). */
+  admission?: Promise<void>;
 }
 
-export interface EmdashIdentityRequest {
+interface EmdashIdentityRequest {
   sessionId: string;
   sourceSessionId?: string;
   providerId: string;
@@ -153,10 +156,14 @@ export interface EmdashIdentityRequest {
   cwd: string;
   displayName?: string;
   lifecycle: 'fresh' | 'fork' | 'resume';
+  /** The leg the identity serves; absent = the ACP start this hook was made for. A creation also binds a PTY session. */
+  surface?: 'acp' | 'tui';
+  /** A creation in a chat, before its row exists: the identity is minted and admitted there; its answer is `admission`. */
+  birthGroup?: BirthGroup;
 }
 
 /** The single ACP identity step: bind (or reuse) the session's gugu identity. Throws when it cannot. */
-export type EmdashIdentityProvisioner = (request: EmdashIdentityRequest) => Promise<EmdashSessionIdentity | null>;
+type EmdashIdentityProvisioner = (request: EmdashIdentityRequest) => Promise<EmdashSessionIdentity | null>;
 
 let provisioner: EmdashIdentityProvisioner | null = null;
 

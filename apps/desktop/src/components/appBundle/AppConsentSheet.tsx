@@ -1,6 +1,5 @@
-import { useEffect, useId, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import {
   APP_CONSENT_ANSWER_EVENT,
   APP_CONSENT_EVENT,
@@ -64,39 +63,6 @@ export function AppConsentSheet() {
   )
 }
 
-/** One computer's row in InstallConsentSheet's device list: the one asked for (no id, always ticked) or another to tick. */
-function consentDeviceRow(id: string, choice: MachineChoice, disabledReason: string | undefined, alsoOn: string[], setAlsoOn: Dispatch<SetStateAction<string[]>>) {
-  const blocked = !id || disabledReason !== undefined || !machineTakesInstall(choice)
-  const ticked = !id || alsoOn.includes(id)
-  return (
-    <label
-      key={id}
-      data-device-id={id}
-      title={disabledReason}
-      className={`flex min-h-8 items-center gap-2 rounded-sm px-2 py-1 text-sm text-foreground ${blocked ? (id ? 'opacity-50' : '') : 'cursor-pointer hover:bg-row-hover'}`}
-    >
-      <input
-        type="checkbox"
-        className="sr-only"
-        data-testid={id ? `app-consent-also-on-${id}` : 'app-consent-device-target'}
-        disabled={blocked}
-        checked={ticked}
-        onChange={(event) => setAlsoOn((ids) => (event.target.checked ? [...ids, id] : ids.filter((one) => one !== id)))}
-      />
-      <MachineRow
-        machine={choice}
-        meta={disabledReason ?? machineMeta(choice, translateSessionMessage)}
-        trailing={<Check aria-hidden="true" className={`size-3.5 ${ticked ? '' : 'invisible'}`} />}
-      />
-    </label>
-  )
-}
-
-/** InstallConsentSheet's grant line under the list: what installing gives (first install, or the chat it adds). */
-function consentGrantNote(ask: Ask, t: TFunction<'messaging'>) {
-  return ask.given ? <div data-testid="app-consent-grant" className={`!mt-2 ${ask.alsoOn?.length ? 'px-2' : ''} text-[length:var(--font-caption)] leading-normal text-[var(--text-tertiary)]`}>{ask.given.first ? t('chatArea.appEnable.devicesHint') : t('chatArea.appEnable.addsChat', { name: ask.given.chat.name })}</div> : null
-}
-
 function InstallConsentSheet() {
   const { t } = useTranslation('messaging')
   /** Every ask not yet answered, oldest first: a second one waits its turn, ❌ drawn over the first and leaving it unanswered. */
@@ -133,13 +99,37 @@ function InstallConsentSheet() {
     }
     window.dispatchEvent(new CustomEvent(APP_CONSENT_ANSWER_EVENT, { detail }))
   }
+  // The requested computer has no id and stays ticked. Other eligible computers can be selected.
+  function consentDeviceRow(id: string, choice: MachineChoice, disabledReason: string | undefined) {
+    const blocked = !id || disabledReason !== undefined || !machineTakesInstall(choice)
+    const ticked = !id || alsoOn.includes(id)
+    return (
+      <label key={id} data-device-id={id} title={disabledReason}
+        className={`flex min-h-8 items-center gap-2 rounded-sm px-2 py-1 text-sm text-foreground ${blocked ? (id ? 'opacity-50' : '') : 'cursor-pointer hover:bg-row-hover'}`}
+      >
+        <input
+          type="checkbox"
+          className="sr-only"
+          data-testid={id ? `app-consent-also-on-${id}` : 'app-consent-device-target'}
+          disabled={blocked}
+          checked={ticked}
+          onChange={(event) => setAlsoOn((ids) => (event.target.checked ? [...ids, id] : ids.filter((one) => one !== id)))}
+        />
+        <MachineRow
+          machine={choice}
+          meta={disabledReason ?? machineMeta(choice, translateSessionMessage)}
+          trailing={<Check aria-hidden="true" className={`size-3.5 ${ticked ? '' : 'invisible'}`} />}
+        />
+      </label>
+    )
+  }
   return (
     // The visible title names the sheet (`titleId`): without it the sheet adds a hidden copy, and the title is read twice.
     <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" testId="app-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
       <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
         <div className="flex items-center gap-2">
           {ask.requester ? <RequesterFace requester={ask.requester} /> : null}
-          <div id={titleId} className="min-w-0 text-[length:var(--font-title)] font-semibold text-[var(--text-primary)]">
+          <div id={titleId} className="min-w-0 text-[length:var(--font-title)] font-semibold text-[var(--fg)]">
             {ask.title}
           </div>
         </div>
@@ -151,12 +141,12 @@ function InstallConsentSheet() {
             // installed on too (owner 10-16). Offline ones are listed, greyed, as everywhere a machine is picked. With no other
             // computer there is nothing to choose: no list (the title and the band say which computer).
             <fieldset className="!mt-3 flex flex-col" data-testid="app-consent-devices">
-              <legend className="pb-1 text-[length:var(--font-body)] font-semibold text-[var(--text-primary)]">{t('chatArea.appEnable.devices')}</legend>
+              <legend className="pb-1 text-[length:var(--font-body)] font-semibold text-[var(--fg)]">{t('chatArea.appEnable.devices')}</legend>
               {[{ id: '', choice: targetChoice(ask.machine, t('chatArea.appEnable.machine')), disabledReason: undefined as string | undefined },
-                ...ask.alsoOn.map((machine) => ({ id: machine.id, choice: hostChoice(machine.id, machine.label), disabledReason: machine.disabledReason }))].map(({ id, choice, disabledReason }) => consentDeviceRow(id, choice, disabledReason, alsoOn, setAlsoOn))}
+                ...ask.alsoOn.map((machine) => ({ id: machine.id, choice: hostChoice(machine.id, machine.label), disabledReason: machine.disabledReason }))].map(({ id, choice, disabledReason }) => consentDeviceRow(id, choice, disabledReason))}
             </fieldset>
           ) : null}
-          {consentGrantNote(ask, t)}
+          {ask.given ? <div data-testid="app-consent-grant" className={`!mt-2 ${ask.alsoOn?.length ? 'px-2' : ''} text-[length:var(--font-caption)] leading-normal text-[var(--text-secondary)]`}>{ask.given.first ? t('chatArea.appEnable.devicesHint') : t('chatArea.appEnable.addsChat', { name: ask.given.chat.name })}</div> : null}
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" data-testid="app-consent-cancel" onClick={() => answer('declined')}>

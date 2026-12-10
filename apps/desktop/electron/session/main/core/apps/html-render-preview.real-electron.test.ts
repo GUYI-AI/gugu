@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { HTML_RENDER_BUBBLE_WIDTH } from '@gugu/session-chat-ui/html-render';
+import { HTML_RENDER_PREVIEW_WIDTH } from '@gugu/session-chat-ui/html-render';
 
 const electron = process.env.GUGU_BROWSER_REAL_ELECTRON;
 let temporary = '';
@@ -22,7 +22,7 @@ describe.skipIf(!electron)('html_preview with real Electron', () => {
     fs.writeFileSync(entry, `
 import { app, nativeImage } from 'electron';
 import { previewHtmlRender } from ${JSON.stringify(path.join(repo, 'apps/desktop/electron/html-render-preview'))};
-import { HTML_RENDER_BUBBLE_WIDTH } from ${JSON.stringify(path.join(repo, 'packages/session-chat-ui/src/core/html-render/page'))};
+import { HTML_RENDER_PREVIEW_WIDTH } from ${JSON.stringify(path.join(repo, 'packages/session-chat-ui/src/core/html-render/page'))};
 const PAGE = '<div style="height:300px"><div id="bar" style="width:200px;height:40px;background:var(--c1)"></div></div><script>console.error("page says hi"); setTimeout(() => { location.href = "https://example.org/"; }, 0);</script>';
 const pixel = (image, x, y) => { const bitmap = image.toBitmap(); const at = (y * image.getSize().width + x) * 4; return [bitmap[at + 2], bitmap[at + 1], bitmap[at]]; };
 app.on('window-all-closed', () => {}); // the fixture's windows come and go; it exits itself
@@ -30,13 +30,16 @@ app.whenReady().then(async () => {
   const results = {};
   for (const appearance of ['light', 'dark']) {
     try {
-      const preview = await previewHtmlRender({ html: PAGE, width: HTML_RENDER_BUBBLE_WIDTH, appearance }, new AbortController().signal);
+      const preview = await previewHtmlRender({ html: PAGE, width: HTML_RENDER_PREVIEW_WIDTH, appearance }, new AbortController().signal);
       const image = nativeImage.createFromBuffer(Buffer.from(preview.picture.data, 'base64'));
-      results[appearance] = { ...preview, picture: { ...image.getSize(), corner: pixel(image, HTML_RENDER_BUBBLE_WIDTH - 20, 200), bar: pixel(image, 100, 28) } };
+      results[appearance] = { ...preview, picture: { ...image.getSize(), corner: pixel(image, HTML_RENDER_PREVIEW_WIDTH - 20, 200), bar: pixel(image, 100, 28) } };
     } catch (error) {
       results[appearance] = { error: String(error && error.stack || error) };
     }
   }
+  const widePage = '<style>::-webkit-scrollbar{width:15px;height:15px}</style><div style="width:440px;height:120.25px">Wide chart</div>';
+  const widePreview = await previewHtmlRender({ html: widePage, width: HTML_RENDER_PREVIEW_WIDTH, appearance: 'light' }, new AbortController().signal);
+  results.overflow = { contentHeight: widePreview.contentHeight, height: widePreview.height };
   console.log('PREVIEW_RESULT=' + JSON.stringify(results));
   app.exit(0);
 });
@@ -60,8 +63,12 @@ app.whenReady().then(async () => {
     const line = stdout.split('\n').find(line => line.startsWith('PREVIEW_RESULT='));
     expect(line, stdout + '\n' + stderr).toBeDefined();
     results = JSON.parse(line!.slice('PREVIEW_RESULT='.length));
-  }, 120_000);
+  });
   afterAll(() => { if (temporary) fs.rmSync(temporary, { recursive: true, force: true }); });
+
+  it('reserves space for a classic horizontal scrollbar and the fractional final pixel', () => {
+    expect(results.overflow).toEqual({ contentHeight: 152, height: 152 });
+  });
 
   it.each([
     ['light', [255, 255, 255], [0x2a, 0x78, 0xd6]],
@@ -71,7 +78,7 @@ app.whenReady().then(async () => {
     expect(preview, JSON.stringify(results[appearance])).not.toHaveProperty('error');
     expect(preview.contentHeight).toBe(316);
     expect(preview.height).toBe(316);
-    expect({ width: preview.picture.width, height: preview.picture.height }).toEqual({ width: HTML_RENDER_BUBBLE_WIDTH, height: 316 });
+    expect({ width: preview.picture.width, height: preview.picture.height }).toEqual({ width: HTML_RENDER_PREVIEW_WIDTH, height: 316 });
     // The theme's background and its first chart colour, within a JPEG's error: the page stayed on itself, themed.
     preview.picture.corner.forEach((channel, index) => expect(Math.abs(channel - background[index]!)).toBeLessThanOrEqual(4));
     preview.picture.bar.forEach((channel, index) => expect(Math.abs(channel - bar[index]!), JSON.stringify(preview.picture)).toBeLessThanOrEqual(4));

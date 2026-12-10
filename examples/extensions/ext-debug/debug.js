@@ -565,7 +565,7 @@ if (!window.gugu) {
   // 干活的真 agent —— 一个调试面板不该往别人的会话里投轮次、更不该把它停掉。
   let ownAgentId = null;
   action('do-spawn', 'dispatch new agent', async () => {
-    const { to: { agent: agentId } } = await window.gugu.dispatch('这是扩展调试台起的一个 agent，回一句「收到」就好。', { to: { new: true }, spawn: { title: '调试台起的' } });
+    const { to: { agent: agentId } } = await window.gugu.dispatch('这是扩展调试台起的一个 agent，回一句「收到」就好。', { to: { new: true }, spawn: { title: '调试台起的', chat: 'not_in_any_chat' } });
     ownAgentId = agentId;
     void rebuild();
     return `起来了：${agentId.slice(0, 8)}…（左边多出一条会话，标题前有个小方块图标，悬停显示「由扩展「…」发起」）`;

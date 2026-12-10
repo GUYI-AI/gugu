@@ -51,7 +51,7 @@ export function createAgentRuntimeStatePublisher(options: {
       modelName: state.modelName ?? previous?.modelName ?? null,
       runtimeKind: state.runtimeKind ?? null, runtimeLabel: state.runtimeLabel ?? null }
     const edge = !samePublishedStatus(previous, next)
-      || previous?.runtimeKind !== next.runtimeKind || previous?.runtimeLabel !== next.runtimeLabel
+      || previous?.runtimeKind !== next.runtimeKind || previous.runtimeLabel !== next.runtimeLabel
     const snapshot = state.recentActions == null ? null : { actions: [...state.recentActions], lastActionAt: state.lastActionAt ?? null }
     const before = recent.get(id)
     const publication = recentActionsPublication(before, snapshot, (options.nowMs ?? Date.now)(), edge)

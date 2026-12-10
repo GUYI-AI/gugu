@@ -39,7 +39,6 @@ export type PrivateTopicHandle = {
   eventName: string
   listenerId: number
 }
-export type PrivateUserEventBusHandle = PrivateTopicHandle
 
 type PrivateUserEventBusOptions = {
   onSubscribed?: () => void
@@ -139,18 +138,19 @@ export function runStaleSubscriptionCheck(now: number = Date.now()): void {
   }
 }
 
-const staleWatchdogTimer = setInterval(() => runStaleSubscriptionCheck(), STALE_CHECK_INTERVAL_MS)
+// Runs while any channel is registered: started by the first registration, stopped when the last one is removed.
+let staleWatchdogTimer: ReturnType<typeof setInterval> | undefined
 
 export function subscribePrivateUserEventBus(
   userId: string,
   eventName: string,
   onEvent: (payload: unknown) => void,
   options: PrivateUserEventBusOptions = {},
-): PrivateUserEventBusHandle {
+): PrivateTopicHandle {
   return subscribePrivateTopic(`gugu:user:${userId}:events`, eventName, onEvent, options)
 }
 
-export const unsubscribePrivateUserEventBus = (handle: PrivateUserEventBusHandle): void => unsubscribePrivateTopic(handle)
+export { unsubscribePrivateTopic as unsubscribePrivateUserEventBus, type PrivateTopicHandle as PrivateUserEventBusHandle }
 
 /** Listen to one event of a private topic; the topic's channel is opened with its first listener and closed with its last. */
 export function subscribePrivateTopic(
@@ -343,6 +343,10 @@ export function unsubscribeAuthenticatedRealtimeChannel(channel: ManagedRealtime
         .then((status) => {
           if (status === 'ok') {
             registry.delete(id)
+            if (registry.size === 0) {
+              clearInterval(staleWatchdogTimer)
+              staleWatchdogTimer = undefined
+            }
             return
           }
           markRemoveChannelFailure(id, entry?.label ?? id, status)
@@ -393,6 +397,7 @@ export function _resetRealtimeChannelRegistryForTesting(): void {
   nextChannelId = 1
   nextPrivateUserEventBusListenerId = 1
   clearInterval(staleWatchdogTimer)
+  staleWatchdogTimer = undefined
 }
 
 /**
@@ -436,6 +441,7 @@ function ensureRegistryEntry(
   nextChannelId += 1
   const now = Date.now()
   channelIds.set(channel as object, id)
+  staleWatchdogTimer ??= setInterval(() => runStaleSubscriptionCheck(), STALE_CHECK_INTERVAL_MS)
   registry.set(id, {
     id,
     label,

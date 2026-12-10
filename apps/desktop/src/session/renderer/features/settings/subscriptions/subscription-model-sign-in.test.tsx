@@ -27,6 +27,11 @@ vi.mock('@/components/settings/SubscriptionModelQuota', () => ({
   SubscriptionModelQuota: ({ children, enabled }: { children: (quota: ReactNode, brand: string) => ReactNode; enabled: boolean }) =>
     <>{children(fixture.hasQuota && enabled ? <span data-inline-quota /> : null, 'ChatGPT')}</>,
 }));
+// The ••• menu's actions render as plain buttons marked `menu`, so a test can tell the row's end from the menu.
+vi.mock('@/components/settings/RowMoreMenu', () => ({ RowMoreMenu: ({ actions }: { actions: Array<{ label: string; onSelect: () => void; testId?: string }> }) => <>{actions.map(action => {
+  fixture.buttons.push({ 'data-testid': action.testId, onClick: action.onSelect, menu: true });
+  return <button key={action.label} data-testid={action.testId} data-menu-item>{action.label}</button>;
+})}</> }));
 vi.mock('@renderer/lib/ui/button', () => ({ Button: (props: Record<string, unknown>) => {
   fixture.buttons.push(props);
   return <button {...Object.fromEntries(Object.entries(props).filter(([key]) => key !== 'size' && key !== 'variant'))} />;
@@ -43,22 +48,36 @@ function render(kind: 'native' | 'account') {
   const onSignIn = vi.fn();
   const html = renderToStaticMarkup(<SubscriptionModelRows agent={agent} machine={null} busy={false}
     connections={[{ id: kind === 'native' ? 'native' : 'saved', kind, name: '', current: true }]}
-    onSignIn={onSignIn} onRemove={vi.fn()} onSelect={vi.fn()} onRename={vi.fn()} onRetry={vi.fn()} />);
+    onSignIn={onSignIn} onRemove={vi.fn()} removable={() => true} onSelect={vi.fn()} onRename={vi.fn()} onRetry={vi.fn()} />);
   return { html, onSignIn };
 }
 
-it('keeps re-login visible for an authenticated saved account whose auth file still exists', () => {
+it('leaves an authenticated saved account in its normal state', () => {
+  expect(render('account').html).not.toContain('subscriptions.connections.signInAgain');
+});
+it('lets the current saved account re-login when the runtime reports expiry despite the local auth file', () => {
+  fixture.expired = true;
   const result = render('account');
+  expect(result.html).toContain('subscriptions.connections.expired');
   expect(result.html).toContain('subscriptions.connections.signInAgain');
   (fixture.buttons.find(button => button['data-testid'] === 'model-sign-in-saved')!.onClick as () => void)();
   expect(result.onSignIn).toHaveBeenCalledWith('saved');
 });
-it.each([false, true])('shows native status and logs into that same connection with expired=%s', expired => {
-  fixture.expired = expired;
+it('marks the terminal login and offers no re-login on it while it is signed in', () => {
   const result = render('native');
-  expect(result.html).toContain(expired ? 'subscriptions.connections.expired' : 'subscriptions.connections.signedIn');
-  expect(result.html).toContain('subscriptions.connections.signInAgain');
-  (fixture.buttons.find(button => button['data-testid'] === 'model-sign-in-native')!.onClick as () => void)();
+  expect(result.html).toContain('subscriptions.connections.fromTerminal');
+  expect(result.html).not.toContain('subscriptions.connections.signInAgain');
+  expect(fixture.buttons.filter(button => button['data-testid'] === 'model-sign-in-native')).toEqual([]);
+});
+it('leads an expired terminal login to adding an account, never to signing that login in again', () => {
+  fixture.expired = true;
+  const result = render('native');
+  expect(result.html).toContain('subscriptions.connections.expired');
+  expect(result.html).not.toContain('subscriptions.connections.signInAgain');
+  const signIn = fixture.buttons.find(button => button['data-testid'] === 'model-sign-in-native')!;
+  expect(signIn.menu).toBeFalsy();
+  expect(result.html).toContain('customModels.signInAccount');
+  (signIn.onClick as () => void)();
   expect(result.onSignIn).toHaveBeenCalledWith('native');
 });
 it('does not offer an OAuth re-login action for an API-key connection', () => {
@@ -73,11 +92,10 @@ it.each(['ChatGPT Plus', 'Plus'])('shows the saved plan %s with the brand exactl
   expect(html).not.toContain('ChatGPT ChatGPT');
 });
 
-it('moves re-login beside the inline quota while keeping native status visible', () => {
+it('ends the row with the usage, then •••, while the description still says it is the terminal login', () => {
   fixture.hasQuota = true;
   const { html } = render('native');
-  expect(html).toContain('<div class="gg-model-subscription-usage"><span data-inline-quota="true"></span></div>');
-  expect(html).toContain('<div class="gg-model-subscription-actions"><button');
-  expect(html).toContain('subscriptions.connections.signedIn');
-  expect(fixture.buttons.filter(button => button['data-testid'] === 'model-sign-in-native')).toHaveLength(1);
+  expect(html).toContain('<div class="gg-model-row-actions"><span data-inline-quota="true"></span><button');
+  expect(html).toContain('subscriptions.connections.fromTerminal');
+  expect(fixture.buttons.filter(button => button['data-testid'] === 'model-sign-in-native')).toEqual([]);
 });

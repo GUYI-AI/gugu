@@ -1,21 +1,20 @@
 import { err, ok, type Result } from '@gugu/session-shared';
 import { toIntegrationError } from '../../../integrations/helpers/error';
-import { USER_OPT_FIELDS } from '../../../integrations/impl/asana/client';
+import { asanaGet, USER_OPT_FIELDS } from '../../../integrations/impl/asana/client';
 import type {
-  AsanaClient,
-  AsanaResponse,
+  AsanaCredentials,
   AsanaUser,
   AsanaWorkspace,
 } from '../../../integrations/impl/asana/types';
 import type { IntegrationError } from '../../../integrations/types';
 
 export async function resolveAsanaWorkspace(
-  client: AsanaClient
+  credentials: AsanaCredentials
 ): Promise<Result<AsanaWorkspace, IntegrationError>> {
   try {
-    const response = (await client.users.getUser('me', {
+    const response = await asanaGet<AsanaUser>(credentials, '/users/me', {
       opt_fields: USER_OPT_FIELDS,
-    })) as AsanaResponse<AsanaUser>;
+    });
 
     const workspaceGid = response.data?.workspaces?.[0]?.gid;
     if (!workspaceGid) {

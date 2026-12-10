@@ -75,7 +75,7 @@ const agentActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('bump'), source_dir: z.string().min(1) }),
   z.object({ action: z.literal('install'), ...APP_INSTALL_ARGS }),
   z.object({ action: z.literal('manage'), ...APP_MANAGE_ARGS, consent: handedConsentSchema.optional() }),
-  // #6646 Built by the host from `app_install { source_message_id }` after it read the message as this agent: the card's
+  // #6646 Built by the host from `app_install { file }` after it read the file and the message that sent it as this agent: the card's
   // message (#7290), which the install reads again as `reader`, that agent — who published it is the server's word on
   // it, never a URL.
   z.object({
@@ -111,7 +111,8 @@ const agentActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('pack_installed'), id: z.string().min(1) }),
   // D-31 Built by the host for `app_install { device }`: the other machine handed back its ask, asked here as this agent's.
   z.object({ action: z.literal('ask_install'), request: z.custom<AppInstallConsentRequest>((value) => typeof value === 'object' && value !== null) }),
-  z.object({ action: z.literal('check'), ...APP_CHECK_ARGS, widget: WIDGET_CHECK_SCHEMA.optional() }),
+  // item_id: the chat file the host read from `file` as this agent (app-tool-host withMessageAttachment), or its own check.
+  z.object({ action: z.literal('check'), ...APP_CHECK_ARGS, item_id: z.string().min(1).optional(), widget: WIDGET_CHECK_SCHEMA.optional() }),
 ]);
 
 /**
@@ -208,8 +209,8 @@ function groupJsonNote(suffix: string, sourceDir: string, ownAppJs: boolean): st
   const dir = JSON.stringify(sourceDir);
   // F40 The whole rest is one call: install here, the chat's data file, a check on it, the card — then one message.
   const install =
-    `app_install {"source_dir":${dir},"chat_id":"<the chat>","data":{"title":"<what the chat calls it>",` +
-    `"content":<what it starts with, as JSON>}} (or "data":{"item_id":"…"}: one in the chat) — installs it on ` +
+    `app_install {"source_dir":${dir},"chat_id":"<the chat>","data":{"file_path":"<a file you wrote, named with its file type>"}}` +
+    ` (or "data":{"file":"<its gugu-file:// link>"}: one in the chat) — installs it on ` +
     `your owner's computer, checks the App on that data file, and sends the card when the check is ok; then tell the chat, with the ` +
     'link it gives back. On a fix: install again with the same chat_id and data — the data file is kept.';
   if (ownAppJs) return `The ${suffix} files of a chat open in it; your app.js is in place. Next: ${install} `;
@@ -543,7 +544,7 @@ async function sessionFileOf(
   callerSessionId: string | undefined
 ): Promise<{ sessionId: string; filePath: string }> {
   if (action.chat_id || action.item_id) {
-    throw new Error('app_check: file_path is a file of your working copy, in a session — give it without chat_id and item_id');
+    throw new Error('app_check: file_path is a file of your working copy, in a session — give it without chat_id and file');
   }
   const root = callerWorkspaceRoot ? await callerWorkspaceRoot() : null;
   if (!root || !callerSessionId) throw new Error('app_check: file_path needs a session with a working copy');
@@ -568,8 +569,8 @@ function createNext({ newlyAsked, asks }: ReturnType<typeof installPlan>): strin
 function tabKinds(manifest: ExtensionManifest) {
   return manifest.contributes.tabs.map((tab) => {
     const chatFiles = claimedSuffixes(tab, 'chat');
-    // F40 The chat files a tab opens: what app_install { data } names the chat's data file after.
-    return { name: tab.name, tab_kind: extensionTabKind(manifest.id, tab.name), ...(chatFiles.length > 0 ? { chat_files: [...chatFiles] } : {}) };
+    // F40 The chat files a tab opens, and the one it names for a chat (`chatFile`): what app_install { data } names the chat's data file after.
+    return { name: tab.name, tab_kind: extensionTabKind(manifest.id, tab.name), ...(chatFiles.length > 0 ? { chat_files: [...chatFiles] } : {}), ...(tab.chatFile ? { chat_file: tab.chatFile } : {}) };
   });
 }
 
@@ -596,13 +597,13 @@ function installNext(
   const chatTab = manifest.contributes.tabs.find((tab) => claimedSuffixes(tab, 'chat').length > 0);
   // 摩擦单 F114① (S23: an App claiming a working copy's TODO.md was never checked on it) A session's file is checked as a group's is.
   const sessionTab = manifest.contributes.tabs.find((tab) => claimedSuffixes(tab, 'session').length > 0);
-  const checked = chatTab ?? sessionTab ?? manifest.contributes.tabs[0];
+  const checked = chatTab ?? sessionTab ?? manifest.contributes.tabs.at(0);
   const parts = leftOut.map((message) => `No agent gets this skill: ${message}`);
   if (checked?.hostPage) {
     parts.push('Open its tab_kind to review the host settings page. Use Check connection there to start its programs and read their actual status.');
   } else if (checkAvailable && checked) {
     const onFile = chatTab
-      ? ',"item_id":"<a file of the chat it opens>"'
+      ? ',"file":"<the gugu-file:// link of a chat file it opens>"'
       : sessionTab ? ',"file_path":"<a file of your working copy it opens>"' : '';
     parts.push(`app_check {"tab_kind":"${extensionTabKind(manifest.id, checked.name)}"${onFile}} until it is ok.`);
   }
@@ -702,9 +703,9 @@ function pinnedNext(result: { id: string; version: string; pinned?: true }, afte
 /** A name rather than an id: the market's own search, taken only when it finds one App. */
 async function onlyMatch(market: Pick<CloudAppMarket, 'list'>, asked: string): Promise<CloudMarketEntry> {
   const listing: CloudMarketListing = await market.list({ search: asked });
-  const [only, ...more] = listing.extensions;
-  if (only && more.length === 0) return only;
+  const only = listing.extensions.at(0);
   if (!only) throw new Error(`app_install: the market has no App "${asked}" — check its name with the person`);
+  if (listing.extensions.length === 1) return only;
   const found = listing.extensions.map((entry) => `${entry.manifest.id} (${entry.manifest.name})`).join(', ');
   throw new Error(
     `app_install: "${asked}" matches ${listing.total} Apps in the market: ${found}${listing.hasMore ? ', …' : ''} — pass market with one of these ids`
@@ -945,7 +946,7 @@ async function manageAppForAgent(action: AppAgentActionOf<'manage'>, dependencie
 
 async function installAppForAgent(action: AppAgentActionOf<'install'>, dependencies: AppAgentActionDependencies): Promise<unknown> {
   if ([action.source_dir, action.market, action.app].filter((given) => given !== undefined).length !== 1) {
-    throw new Error('app_install takes exactly one of source_dir, source_message_id, market or app');
+    throw new Error('app_install takes exactly one of source_dir, file, market or app');
   }
   // A Gugu server has no window to run a page in: app_check is not offered as the next step there.
   const following = { checkAvailable: dependencies.checkSurface !== undefined && !dependencies.headless, sentToGroup: action.chat_id !== undefined };

@@ -65,7 +65,7 @@ describe('#4467 平台票结清账本', () => {
   it('records an issued session and drops it only after a successful revoke', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({
       session_id: 'access-1', relay_url: 'https://relay.test', token: 'secret-token', model: 'm',
-      protocol: 'anthropic-messages', expires_at: '2026-09-22T20:00:00.000Z',
+      protocol: 'anthropic-messages', expires_at: '2026-09-22T20:00:00.000Z', context_window: 1000000, reasoning_efforts: [],
     })).mockResolvedValueOnce(Response.json({ charged_credits: 0 }))
 
     await issuePlatformModelAccess({
@@ -169,7 +169,7 @@ describe('#4467 平台票结清账本', () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(Response.json({
         session_id: 'orphan', relay_url: 'https://relay.test', token: 't', model: 'm',
-        protocol: 'anthropic-messages', expires_at: '2026-09-22T20:00:00.000Z',
+        protocol: 'anthropic-messages', expires_at: '2026-09-22T20:00:00.000Z', context_window: 1000000, reasoning_efforts: [],
       }))
       .mockResolvedValueOnce(Response.json({ error: 'HTTP 429' }, { status: 429 }))
 

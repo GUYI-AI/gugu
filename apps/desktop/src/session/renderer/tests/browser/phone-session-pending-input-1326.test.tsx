@@ -15,7 +15,7 @@ import { ModalRenderer } from '@renderer/lib/modal/modal-renderer';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 
-const { retry, resend, discard } = vi.hoisted(() => ({ retry: vi.fn(async () => {}),
+const { retry, resend, discard, start } = vi.hoisted(() => ({ retry: vi.fn(async () => {}), start: vi.fn(async () => {}),
   resend: vi.fn(async (_sessionId: string, _messageId: string, _options?: NativeInputRetryOptions): Promise<NativeInputRetryResult> => ({ kind: 'done' })),
   discard: vi.fn(async () => {}) }));
 const hostLife = vi.hoisted(() => ({ view: null as LifeView | null }));
@@ -24,7 +24,7 @@ vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLife
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), retrySessionInputs: retry }));
 vi.mock('@gugu/core/cloud/config', async original => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({ chatView: 'double' }) } });
-vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...(await original<object>()), fetchSessionOptions: vi.fn(() => new Promise(() => {})), fetchOlder: hostHistory.read, machineRpc: () => ({ sessions: { lifeRetryUnknown: resend, lifeDiscard: discard } }) }));
+vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...(await original<object>()), fetchSessionOptions: vi.fn(() => new Promise(() => {})), fetchOlder: hostHistory.read, machineRpc: () => ({ sessions: { lifeRetryUnknown: resend, lifeDiscard: discard, lifeStart: start } }) }));
 
 // A timeline that has had its first snapshot: until then an unknown receipt is not placed.
 const loaded = () => ({ ...emptyAgentWatchTimeline(), cursor: { epoch: 'e', seq: 0 } });
@@ -37,6 +37,7 @@ afterEach(async () => {
   resend.mockReset();
   resend.mockResolvedValue({ kind: 'done' });
   discard.mockClear();
+  start.mockClear();
   hostLife.view = null;
   hostHistory.read.mockReset();
   await i18n.changeLanguage('en-US');
@@ -109,19 +110,17 @@ it('uses the ordinary pending projection on the phone, keeping acceptance and au
   expect(bounds.width).toBeGreaterThan(100);
   expect(bounds.height).toBeGreaterThan(10);
   await act(async () => { state().rows = []; changed(); });
-  await until('host acknowledgement changes the spinner to receiving dots', () => !!harness.container.querySelector('[data-send-state="receiving"]'));
+  await until('host acknowledgement: three dots, waiting to be received', () => !!harness.container.querySelector('svg[data-send-state="receiving"]'));
   expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(1);
   const received = harness.container.querySelector('[data-user-card]')!.getBoundingClientRect();
   expect([received.top, received.height]).toEqual([bounds.top, bounds.height]);
   const status = harness.container.querySelector('[data-send-state="receiving"]')!;
-  expect(status.textContent).toBe('');
-  expect(status.querySelectorAll('circle')).toHaveLength(3);
+  expect(status.querySelectorAll('circle.gg-receive-dot')).toHaveLength(3);
   expect(getComputedStyle(status).position).toBe('absolute');
   await page.screenshot({ path: '__screenshots__/1344-phone-receiving.png' });
   await act(async () => { state().rows = [{ ...input, failure: { code: 'host-offline' } }]; changed(); });
   await until('offline input waits for automatic delivery', () => !!harness.container.querySelector('[data-send-state="waiting"]'));
-  expect(harness.container.querySelector('[data-send-state="waiting"] button')).toBeNull();
-  expect(harness.container.textContent).toContain('Waiting to send');
+  expect(harness.container.querySelector('svg[data-send-state="waiting"]')).not.toBeNull();
   expect(harness.container.querySelector('[data-send-state="failed"]')).toBeNull();
   for (const failure of [{ code: 'host-not-ready' }, { code: 'send-failed', message: 'connection refused' }] as const) {
     await act(async () => { state().rows = [{ ...input, failure }]; changed(); });
@@ -129,8 +128,7 @@ it('uses the ordinary pending projection on the phone, keeping acceptance and au
     expect(harness.container.querySelector('[data-send-state="waiting"] button')).toBeNull();
     expect(harness.container.querySelector('[data-send-state="failed"]')).toBeNull();
   }
-  expect(harness.container.querySelector('[data-send-state="waiting"]')?.getAttribute('title')).toBe('connection refused');
-  expect(harness.container.textContent).toContain('Waiting to send: Send interrupted');
+  expect(harness.container.querySelector('svg[data-send-state="waiting"] title')?.textContent).toContain('Send interrupted');
   expect(retry).not.toHaveBeenCalled();
   expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(1);
 });
@@ -265,7 +263,7 @@ it.each([
   await act(async () => { await userEvent.click(document.querySelector<HTMLElement>('[data-testid="message-send-retry"]')!); });
   await until('the existing native delivery confirmation is open', () => !!document.querySelector('[role="dialog"]'));
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-  expect(dialog.textContent).toContain(locale === 'zh-CN' ? 'Agent 那边的对话记录' : "the agent's conversation record");
+  expect(dialog.textContent).toContain(locale === 'zh-CN' ? '智能体那边的对话记录' : "the agent's conversation record");
   expect(dialog.textContent).toContain(locale === 'zh-CN' ? '再次发送可能产生重复' : 'could create a duplicate');
   expect(dialog.textContent).not.toMatch(/原生记录|native history/i);
   expect(dialog.textContent).not.toContain('native_tail_does_not_cover_history');
@@ -277,4 +275,29 @@ it.each([
   if (confirmed) expect(resend).toHaveBeenNthCalledWith(2, 'phone-task', 'tail-input', { allowConfirmation: true, confirmation: 'phone-row-consent' });
   expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(1);
   expect(send).not.toHaveBeenCalled(); expect(retry).not.toHaveBeenCalled(); expect(discard).not.toHaveBeenCalled();
+});
+
+// A stop (spec agent-dm-rendering §二, #224): the stopped turn ends with one line, no 「继续」; what the stop held waits in the
+// queue above the composer, as on the desktop.
+it.each([true, false])('a stop: the held message waits in the queue, the stopped turn is one line with no action (held: %s)', async held => {
+  await page.viewport(390, 844);
+  hostLife.view = { sessionId: 'phone-task', version: 1, kind: 'ready', stage: null, hold: held ? 'user-stop' : null, failure: null, lastExit: null, nativeSession: null,
+    pending: held ? { count: 1, items: [{ seq: 1, messageId: 'held', kind: 'session-direct', text: 'held words', preview: 'held words', state: 'queued', discardable: true, failure: null }] } : { count: 0, items: [] } };
+  const send = vi.fn(async () => {});
+  const timeline = loaded();
+  timeline.turns = [{ id: 'stopped-turn', seq: 0, initiator: 'user', items: [{ kind: 'message', id: 'stopped-turn:user', seq: 0, role: 'user', text: 'earlier work' }],
+    outcome: { kind: 'cancelled', reason: 'cancelled' } }] as never;
+  harness = createReactHarness();
+  harness.container.style.cssText = 'height:700px;width:390px;display:flex;flex-direction:column';
+  await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="device" sessionId="phone-task" agentName="Agent" nativeRecord
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking={false}
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} });
+  await until('the stopped line', () => !!harness.container.querySelector('[data-slot="turn-outcome-stopped"]'));
+  expect(harness.container.querySelector('[data-slot="turn-outcome"] button'), 'a stopped turn offers no action').toBeNull();
+  if (held) {
+    await until('the held message waits in the queue', () => !!harness.container.querySelector('[data-queued-prompt-id="held"]'));
+    expect([...harness.container.querySelectorAll('[data-user-card]')].some(card => card.textContent?.includes('held words')), 'not in the conversation').toBe(false);
+  }
+  expect(send).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
 });

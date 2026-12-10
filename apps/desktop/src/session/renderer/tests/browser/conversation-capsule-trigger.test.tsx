@@ -12,15 +12,23 @@ import { ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
 import { ChatWorkspaceTabContext } from '@renderer/features/tabs/chat-workspace-context';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
-import { writeDevicePreferences } from '@/lib/devicePreferences';
+import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences';
+
+import { initializeGroupDetailsEntryHint, useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint';
+import { publishChatSummaries } from '@/lib/chatSummariesBridge';
+import { closeInfoTab, infoTabOf, openInfoTab } from '@renderer/features/chats/chat-tabs/chat-layouts';
+
+import { useMobxReading } from '@/lib/mobxReadable';
 
 let harness: ReturnType<typeof createReactHarness>;
 beforeEach(() => writeDevicePreferences({ groupDetailsEntryHint: false }));
-afterEach(() => { harness?.cleanup(); writeDevicePreferences({ groupDetailsEntryHint: false }); });
+afterEach(() => { harness?.cleanup(); closeInfoTab(chat.id); publishChatSummaries([]); writeDevicePreferences({ groupDetailsEntryHint: false }); });
 
 const chat = { id: 'chat-1', kind: 'group', name: 'w' } as unknown as ChatItem;
 
-function Capsule({ kind = 'group' }: { kind?: 'group' | 'dm' | 'topic' }) {
+function Capsule({ kind = 'group', visible = true }: { kind?: 'group' | 'dm' | 'topic'; visible?: boolean }) {
+  const infoShown = useMobxReading(() => Boolean(infoTabOf(chat.id)?.shown), []);
+  useGroupDetailsEntryHintCompletion(visible && kind === 'group' && infoShown);
   // The chat's title slot (ChatPartSlot part="title"): the element the chat's head portals its name into.
   const [title, setTitle] = useState<HTMLElement | null>(null);
   return (
@@ -58,13 +66,57 @@ it.each(['group', 'dm', 'topic'] as const)('entry hints only decorate groups: %s
   expect(!!row.querySelector('.group-details-entry-label')).toBe(kind === 'group');
   if (kind === 'group') {
     expect(getComputedStyle(row, '::after').animationIterationCount).toBe('1');
-    // It is one sweep per opening, not an acknowledgement or a view-count dismissal.
+    // Opening only the title popover does not complete the Details tour.
     await userEvent.keyboard('{Escape}');
     await waitFor(() => !document.querySelector('[data-testid="conversation-card"]'));
     await userEvent.click(trigger);
     const reopened = await waitFor(() => document.querySelector<HTMLElement>('.group-details-entry-row'));
     expect(reopened.querySelector('.group-details-entry-label')).not.toBeNull();
   }
+});
+
+it.each(['group', 'dm', 'topic'] as const)('visiting Details completes the device hint only for a group: %s', async kind => {
+  publishChatSummaries([{ id: chat.id, kind, name: 'w', calls: 0, first_unread: null }]);
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <Capsule kind={kind} />);
+  await userEvent.click(document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!);
+  // The actual card action opens the shared Details tab; just opening its popover above leaves the preference on.
+  expect(readDevicePreferences().groupDetailsEntryHint).toBe(true);
+  await userEvent.click(await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]')));
+  expect(infoTabOf(chat.id)?.shown).toBe(true);
+  await waitFor(() => readDevicePreferences().groupDetailsEntryHint === (kind !== 'group'));
+  initializeGroupDetailsEntryHint(); // A later launch must not enable the completed tour again.
+  expect(readDevicePreferences().groupDetailsEntryHint).toBe(kind !== 'group');
+  if (kind === 'group') {
+    expect(document.querySelector('[data-testid="group-details-entry-dot"]')).toBeNull();
+    await userEvent.click(document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!);
+    const row = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]'));
+    expect(row.querySelector('.group-details-entry-label')).toBeNull();
+    writeDevicePreferences({ groupDetailsEntryHint: true });
+    await waitFor(() => document.querySelector('[data-testid="group-details-entry-dot"]'));
+  }
+});
+
+it('retained Details in a hidden chat does not complete the tour until that chat becomes visible', async () => {
+  publishChatSummaries([{ id: chat.id, kind: 'group', name: 'w', calls: 0, first_unread: null }]);
+  openInfoTab(chat.id, 'main');
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <Capsule visible={false} />);
+  expect(readDevicePreferences().groupDetailsEntryHint).toBe(true);
+  await renderWithAppProviders(harness, <Capsule visible />);
+  await waitFor(() => readDevicePreferences().groupDetailsEntryHint === false);
+});
+
+it('a restored visible group Details tab completes the tour on mount', async () => {
+  publishChatSummaries([{ id: chat.id, kind: 'group', name: 'w', calls: 0, first_unread: null }]);
+  openInfoTab(chat.id, 'main');
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <Capsule />);
+  await waitFor(() => readDevicePreferences().groupDetailsEntryHint === false);
+  expect(document.querySelector('[data-testid="group-details-entry-dot"]')).toBeNull();
 });
 
 it('turning the switch off removes both cues from an already open group card, and back on restores them', async () => {
@@ -128,7 +180,7 @@ it.each(['switch-alpha', '群详情入口提示验收：一个超过页签宽度
 // render the card closes in, and the closing card handed focus back to the name: the prompt was up but typing went nowhere.
 function CapsuleWithSearch() {
   const [searching, setSearching] = useState(false);
-  useEffect(() => commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.globalSearch', hideFromPalette: true, execute: () => setSearching(true) }] }), []);
+  useEffect(() => commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.searchPanel', hideFromPalette: true, execute: () => setSearching(true) }] }), []);
   return <><Capsule />{searching ? <input autoFocus data-probe="search-input" onKeyDown={(event) => { if (event.key === 'Escape') setSearching(false); }} /> : null}</>;
 }
 

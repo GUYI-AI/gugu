@@ -102,6 +102,15 @@ function honoredByModel(
 
 
 /**
+ * 目录里那份档位是不是 `modelId` 的事实。目录在 harness 当前选中的模型(`selected`)上读,档位跟着模型走,
+ * 所以只有它(或没点名模型 = 就用它)才是;harness 没说当前是哪个时,无从区分,照旧当会话级。
+ */
+function catalogLevelsDescribe(state: HarnessCatalogState, modelId: string | null): boolean {
+  if (state.kind !== 'ready' || !state.selected || !modelId) return true;
+  return modelId === state.selected;
+}
+
+/**
  * 从目录合成一份「models 能力」，专供 `resolveModelEfforts` 查档位。
  *
  * 为什么需要它：推理强度控件的档位不是从 `ComposerModelOption` 来的（那个类型根本没有
@@ -110,8 +119,9 @@ function honoredByModel(
  * 不到 —— 于是强度控件对每个模型都消失。这是换数据源时最容易漏掉的**静默退化**：不报错、
  * 没日志，只是那个控件从此不出现。
  *
- * ⚠️ ACP 把档位给成**会话级**一份（`category="thought_level"`），不是每模型一份，所以这里每个
- * 模型挂的是同一份 —— ❌ 不因为目标形状是 per-model 就假装它们各不相同。
+ * ⚠️ ACP 报的 `thought_level` 是**会话当前那个模型**的档位:换了模型,harness 会按新模型重报
+ * (agy 1.5.25 实测:Hydrogen 报 low…xhigh,切到 Carbon 整项不报)。目录是在 `selected` 上读的,
+ * 所以这份档位只挂在 `selected` 上 —— ❌ 挂到每个模型上,别的模型就会摆出不属于它的档位。
  *
  * 档位 id 过滤到插件自己声明的词表内：composer 拿 id 去查文案，查不到就是个没名字、点了会被
  * CLI 拒的选项。
@@ -128,6 +138,7 @@ export function harnessCatalogToModelsCapability(
   if (state.kind !== 'ready' || state.models.length === 0) return null;
   const known = new Set(effortOptionIds);
   const effortIds = state.efforts.map((e) => e.id).filter((id) => known.has(id));
+  const readOn = (modelId: string) => catalogLevelsDescribe(state, modelId);
   return {
     kind: 'selectable',
     // harness 自己当前选中的那个 —— 默认值也该由它说了算，❌ 不用插件静态表里那个钉死的 id。
@@ -137,13 +148,13 @@ export function harnessCatalogToModelsCapability(
         model.id,
         {
           name: model.name,
-          ...(effortIds.length ? { effortIds } : {}),
+          ...(effortIds.length && readOn(model.id) ? { effortIds } : {}),
           // `selectedEffort` 是 harness 自己当前的档位（`thought_level` 的 currentValue）——
           // 不把它接成 `defaultEffortId`，`resolveModelEfforts` 的 defaultId 恒为 null，composer
           // 那个档位标签就从「默认（中）」退化成「默认」，甚至整块不渲染（触发器只在
           // `selectedEffortItem ?? defaultEffortItem` 非空时才画）。
           // 这与 `effortIds` 是同一处静默退化，之前只救了一半。
-          ...(state.selectedEffort && known.has(state.selectedEffort)
+          ...(state.selectedEffort && known.has(state.selectedEffort) && readOn(model.id)
             ? { defaultEffortId: state.selectedEffort }
             : {}),
         },
@@ -153,23 +164,6 @@ export function harnessCatalogToModelsCapability(
 }
 
 
-/**
- * 从活目录取**会话级**推理档位,composer 直接用,不绕 modelId。
- *
- * 为什么不继续走 `harnessCatalogToModelsCapability` + `resolveModelEfforts`:那条路要先有一个
- * 在 `modelOptions` 里查得到的 modelId。而选「咕咕提供的模型」时会话的 model 恒为 null
- * (模型由网关签发的 token 钉死,再报一个只会打架),于是 `resolveModelEfforts` 的
- * `if (!modelId) return null` 当场短路 —— 推理强度控件对**每个平台模型**都不出现。
- * 那正是这次要修的:引擎明明有六档,付费模型上一档都调不到。
- *
- * ACP 把档位给成会话级一份(`category="thought_level"`),它本来就与 modelId 无关,所以这里
- * 直接取,不再假装它是 per-model 的 —— 绕那一圈只是为了迁就插件静态表的形状。
- *
- * 原生 harness 模型的档位来自活会话;平台模型的档位来自插件声明。两者在调用方通过同一个
- * resolver 合并:活会话只是发现声明之外的原生档位,声明一致时仍是唯一的目录真值。
- *
- * `ready` 之外一律 null —— 调用方于是使用插件声明或已有 model resolver 的结果。
- */
 /**
  * 插件自己声明的那份档位全集 —— 活目录读不到、又没有 harness modelId 可查时的**最后**一档。
  *
@@ -329,11 +323,21 @@ export function platformEffortFacts(
  *                   (平台模型:再与该模型在目录里认的档位取交集)
  */
 export function resolveCreateEfforts(input: CreateEffortsInput): ResolvedModelEfforts | null {
+  if (input.platformModel && input.effortCapability?.kind === 'model-catalog') {
+    // A native account's default model is a different route, even when its display name matches.
+    if (!input.model || input.state.kind !== 'ready' || input.state.targetModel !== input.model) return null;
+  }
+  return resolveCatalogEfforts(input);
+}
+
+function resolveCatalogEfforts(input: CreateEffortsInput): ResolvedModelEfforts | null {
   const effortOptions =
     input.effortCapability?.kind === 'selectable'
       ? (input.effortCapability as { effortOptions: ResolvedModelEfforts['options'] }).effortOptions
       : undefined;
-  const liveEfforts = harnessCatalogToEfforts(input.state, effortOptions);
+  // 目录档位是 `selected` 那个模型的;点名了别的自家模型,它们就不是这个模型的事实(见 catalogLevelsDescribe)。
+  const ownOther = !input.platformModel && !catalogLevelsDescribe(input.state, input.model);
+  const liveEfforts = ownOther ? null : harnessCatalogToEfforts(input.state, effortOptions);
   const declaredEfforts = pluginDeclaredEfforts(effortOptions);
   const liveModelsCapability = harnessCatalogToModelsCapability(
     input.state,

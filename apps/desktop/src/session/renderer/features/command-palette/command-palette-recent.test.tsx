@@ -15,7 +15,6 @@ import { sessionRegistry } from '@renderer/features/sessions/stores/session-regi
 import type { SessionPageStore } from '@renderer/features/sessions/stores/session-store';
 import { SidebarStore } from '@renderer/features/sidebar/sidebar-store';
 import { CommandPaletteModal } from './command-palette-modal';
-import { sidebarOf } from '@renderer/features/sidebar/mirror-account-projects.testing';
 
 type ProjectManager = ConstructorParameters<typeof SidebarStore>[0];
 const fixture = vi.hoisted(() => ({
@@ -28,6 +27,7 @@ const fixture = vi.hoisted(() => ({
   focusTab: vi.fn<(id: string) => void>(),
   markOpened: vi.fn(),
   search: vi.fn(),
+  names: vi.fn<(query: string, limit: number, enabled?: boolean) => void>(),
 }));
 
 // Keep the actual opener, account publication, task registry, Palette, ranking and
@@ -78,7 +78,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => 
 vi.mock('@renderer/lib/components/agent-status-indicator', () => ({ AgentStatusIndicator: () => null }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ openGlobalSearch: vi.fn() }));
 vi.mock('@/lib/guguLinks', () => ({ followLink: vi.fn() }));
-vi.mock('./palette-chats', () => ({ useNameMatches: () => ({ chats: [], people: [] }), openConversation: vi.fn(), openIdentity: vi.fn() }));
+vi.mock('./palette-chats', () => ({ useNameMatches: (query: string, limit: number, enabled?: boolean) => { fixture.names(query, limit, enabled); return { chats: [], people: [] }; }, openConversation: vi.fn(), openIdentity: vi.fn() }));
 
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 Element.prototype.scrollIntoView ??= () => {};
@@ -111,6 +111,7 @@ beforeEach(() => {
   fixture.focusTab.mockClear();
   paneEntries.clear();
   fixture.markOpened.mockClear();
+  fixture.names.mockClear();
   fixture.search.mockReset().mockImplementation(async () => fixture.results);
   generation = 0;
   pages = new Map();
@@ -140,7 +141,7 @@ beforeEach(() => {
       mountedProject: { sessionManager: { sessions: pages, provisionSession: vi.fn(async () => {}) } } }]]),
     mountProject: vi.fn(async () => {}),
   } as unknown as ProjectManager;
-  fixture.sidebar = sidebarOf(fixture.projects);
+  fixture.sidebar = new SidebarStore(fixture.projects);
   fixture.results = freshIds.map(id => ({ kind: 'session', id, projectId: PROJECT, title: id,
     subtitle: '', score: 0, lastInteractedAt: pages.get(id)!.data.lastInteractedAt }));
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -248,7 +249,7 @@ describe('renderer task opening and empty Recent', () => {
   });
 
   it('keeps the real sidebar ordering and shared interaction timestamps unchanged', async () => {
-    const sidebarIds = () => fixture.sidebar!.placement.entries.get(PROJECT)!.map(row => row.id);
+    const sidebarIds = () => fixture.sidebar!.placement.entries.filter(row => row.projectId === PROJECT).map(row => row.id);
     expect(sidebarIds()).toEqual(allIds);
     const beforeTimes = sharedTimes();
     openOld();
@@ -291,6 +292,13 @@ describe('palette search reading', () => {
       unregister();
       trigger.remove();
     }
+  });
+
+  it('lists no contacts or groups by name until words are typed, as global search', async () => {
+    await emptyPalette();
+    expect(fixture.names).toHaveBeenLastCalledWith('', 20, false);
+    await typed('fresh-1');
+    await vi.waitFor(() => expect(fixture.names).toHaveBeenLastCalledWith('fresh-1', 20, true));
   });
 
   it('holds the result rows while the words are being searched, never "no results" first', async () => {

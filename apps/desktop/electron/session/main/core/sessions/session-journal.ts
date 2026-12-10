@@ -5,7 +5,6 @@ import { appendFile, mkdir, open, readdir, readFile, rename, rm, writeFile } fro
 import { join } from 'node:path';
 import { app } from 'electron';
 import { markHistoryReverted, type TranscriptTurn } from '@gugu/session-core/acp';
-import { UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 import type { JournalLine, SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
@@ -16,9 +15,9 @@ import { keepNativePromptReceipts } from './native-prompt-receipts';
 import { keyedSerialQueue } from './keyed-serial-queue';
 
 /**
- * Gugu's journal of each session (`@gugu/session-core` `sources/gugu-journal.ts` reads it): what no agent record
- * holds, one whole turn per line. The turns of a harness gugu has no record reader for, the turns gugu adds to
- * any session (an agent's notification to its owner), and a recorded turn's end that only the runtime saw (`recorded`).
+ * Gugu's journal of each session (`@gugu/session-core` `sources/gugu-journal.ts` reads it): every turn its runtime
+ * committed, as the host drew it, one whole turn per line (`recorded`: its agent keeps a record of it too), and the
+ * turns gugu adds to any session (an agent's notification to its owner).
  * A line is `{ id, at, turn }`; a later line with the same id is that turn again, changed (a late tail, a revision),
  * and takes its place.
  *
@@ -67,13 +66,7 @@ export function journalHasTurns(sessionId: string): boolean {
 
 export function appendJournalTurn(sessionId: string, turn: TranscriptTurn, recorded = false): Promise<void> {
   const line: JournalLine = { id: journalLineId(turn), at: turn.startedAt ?? Date.now(), turn, ...(recorded ? { recorded: true as const } : {}) };
-  return queued(sessionId, () => appendLine(sessionId, line, false));
-}
-
-/** `appendJournalTurn`, unless the journal already holds a line for this turn (same id): then nothing is written. */
-function appendJournalTurnOnce(sessionId: string, turn: TranscriptTurn): Promise<void> {
-  const line: JournalLine = { id: journalLineId(turn), at: turn.startedAt ?? Date.now(), turn };
-  return queued(sessionId, () => appendLine(sessionId, line, true));
+  return queued(sessionId, () => appendLine(sessionId, line));
 }
 
 /**
@@ -96,16 +89,12 @@ async function lastLinesOf(sessionId: string): Promise<Map<string, string>> {
   return lines;
 }
 
-/**
- * Inside the session's queue: appends `line`, unless the journal's last line of its id is the same line, or with
- * `once`, unless the journal has a line of its id at all.
- */
-async function appendLine(sessionId: string, line: JournalLine, once: boolean): Promise<void> {
+/** Inside the session's queue: appends `line`, unless the journal's last line of its id is the same line. */
+async function appendLine(sessionId: string, line: JournalLine): Promise<void> {
   const known = await lastLinesOf(sessionId);
   const text = JSON.stringify(line);
   const hash = digest(text);
-  const last = known.get(line.id);
-  if (once ? last !== undefined : last === hash) return;
+  if (known.get(line.id) === hash) return;
   await mkdir(root(), { recursive: true });
   await appendFile(fileOf(sessionId), `${text}\n`, 'utf8');
   known.set(line.id, hash);
@@ -205,53 +194,16 @@ export function mergeIntoJournal(sessionId: string, incoming: readonly JournalLi
 }
 
 /**
- * A person's input the agent took but keeps no record of (`UNRECORDED_PROMPT`: a Codex `/goal` command is a thread goal,
- * not a user message). The record's turn has the agent's work and no input, so the input is kept here as a turn of its
- * own; the timeline places it before the record's turn by when it started.
- */
-function journalUnrecordedInput(sessionId: string, turn: TranscriptTurn): void {
-  const items = turn.items.filter((item) => item.kind === 'message' && item.role === 'user' && item._meta?.[UNRECORDED_PROMPT] === true);
-  if (items.length === 0) return;
-  // A turn of its own, so not under the name of the turn it asked for (`@@@turn-identity`).
-  const { referenceId: _name, ...rest } = turn;
-  const input: TranscriptTurn = { ...rest, id: `${turn.id}~input`, items, outcome: { kind: 'done' }, endedAt: turn.startedAt };
-  // A turn can be committed again (a reconnect commits the same turn once more): its input is written once.
-  void appendJournalTurnOnce(sessionId, input).catch((error: unknown) => {
-    log.warn('sessionJournal: an unrecorded input was not written', { sessionId, error: String(error) });
-  });
-}
-
-/**
- * Gugu's own notices on a turn (`session-notice`: the session opened on another model, or under another permission than
- * the one picked) are events only the runtime saw; an agent's record never has them. They are kept here as a turn of their
- * own, placed by when the turn started. A notice the provider sent (`provider-notice`) comes with the record and stays there.
- */
-function journalRuntimeNotices(sessionId: string, turn: TranscriptTurn): void {
-  const items = turn.items.filter((item) => item.kind === 'session-notice' && item.code !== 'provider-notice');
-  if (items.length === 0) return;
-  const notices: TranscriptTurn = { ...turn, id: `${turn.id}~notices`, items, outcome: { kind: 'done' }, endedAt: turn.startedAt };
-  // Committed again on a reconnect: written once.
-  void appendJournalTurnOnce(sessionId, notices).catch((error: unknown) => {
-    log.warn('sessionJournal: a session notice was not written', { sessionId, error: String(error) });
-  });
-}
-
-/**
- * A turn the runtime committed, kept here when its agent keeps no record gugu reads. With a record, the record has
- * the turn, but not always how it ended when that was not a plain finish: a failure only the runtime saw (the engine
- * died mid-turn, a prompt never delivered; a revision when the exit comes after), or a stop the agent wrote no end
- * for (Qwen answers a kill with a cancelled turn and leaves its record open). Such a turn is kept as `recorded`, for
- * its outcome. A replay is history the runtime read back, already here.
+ * A turn the runtime committed, kept here as its host drew it: the journal is where what was drawn, and in which order,
+ * is kept (what the agent wrote, the messages sent into the turn where they stood, gugu's own notices, an input the
+ * agent keeps no record of, how the turn ended). An agent's record of the same turn (`recorded`) is read beside it, for
+ * what only the record holds (`withJournalTurns`). A replay is history the runtime read back, already here.
  */
 export function journalCommittedTurn(event: { sessionId: string; providerId?: string; source: string; turn: TranscriptTurn }): Promise<void> {
   if (event.source === 'replay') return Promise.resolve();
   const provider = event.providerId ?? db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, event.sessionId)).get()?.provider;
   const recorded = sessionRecordHarnessForProvider(provider) !== null;
-  if (recorded) journalUnrecordedInput(event.sessionId, event.turn);
-  if (recorded) journalRuntimeNotices(event.sessionId, event.turn);
-  if (recorded && event.turn.outcome?.kind !== 'error' && event.turn.outcome?.kind !== 'cancelled') return Promise.resolve();
-  // A recorded turn gives the record's copy its end and, when the record holds less, its items (`withJournalTurns`);
-  // the record's copy keeps its own terminals. Their copy here would be read by nobody, and would make every exit of a
+  // The record's copy keeps its own terminals. Their copy here would be read by nobody, and would make every exit of a
   // terminal the turn started a changed line.
   const { terminals: _terminals, ...ended } = event.turn;
   return appendJournalTurn(event.sessionId, recorded ? ended : event.turn, recorded).catch((error: unknown) => {

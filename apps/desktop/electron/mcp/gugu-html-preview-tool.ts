@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { HTML_RENDER_BUBBLE_WIDTH, HTML_RENDER_MAX_BYTES, HTML_RENDER_MAX_HEIGHT, HTML_RENDER_MIN_HEIGHT } from '@gugu/session-chat-ui/html-render'
+import { HTML_RENDER_PREVIEW_WIDTH, HTML_RENDER_MAX_BYTES, HTML_RENDER_MAX_HEIGHT, HTML_RENDER_MIN_HEIGHT } from '@gugu/session-chat-ui/html-render'
 import type { GuguMcpRequestTracker } from '../gugu-mcp-host'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 
@@ -10,7 +10,7 @@ import { registerGuguTool } from './register-gugu-tool.mjs'
 export interface HtmlPreviewRequest { html: string; width: number; appearance: 'light' | 'dark' }
 export interface HtmlPreviewResult {
   width: number
-  /** The page's own height; `height` is that as the reader's frame takes it (clamped). */
+  /** The page's own height at the preview width, before applying the frame bounds. */
   contentHeight: number
   height: number
   consoleMessages: { level: string; text: string }[]
@@ -34,20 +34,19 @@ async function pageSource(args: z.infer<typeof schema>): Promise<string> {
 }
 
 /**
- * `html_preview`: draws an ```html-render page off screen as a chat draws it and returns its picture and height, which
- * goes into the fence's header (```html-render height=N) so the reader's frame opens at it. In the catalog; the
- * platform prompt names it.
+ * `html_preview` draws a page for visual and console inspection at the requested viewport.
+ * The message measures its own height at the reader's width.
  */
 export function registerGuguHtmlPreviewTool(server: McpServer, preview: HtmlPreview, track: GuguMcpRequestTracker): void {
   registerGuguTool(server, {
     name: 'html_preview',
-    description: `Draw an html-render page as a chat shows it, before you send it. Returns a picture, its height and console output. Send the page as a \`\`\`html-render height=<height> fence. html or an absolute .html path, at most ${HTML_RENDER_MAX_BYTES / 1024} KB; width default ${HTML_RENDER_BUBBLE_WIDTH}, the chat figure's viewport (narrower bubbles can shrink it); appearance light or dark.`,
+    description: `Preview an html-render page at a sample viewport. Returns a picture, its height at that width, and console output. Send a plain html-render fence; chat sizes it at the reader's width. Provide html or an absolute .html path, at most ${HTML_RENDER_MAX_BYTES / 1024} KB; example width default ${HTML_RENDER_PREVIEW_WIDTH}; appearance light or dark.`,
     schema,
   }, async (raw, signal) => {
     const args = raw as z.infer<typeof schema>
     const html = await pageSource(args)
     if (Buffer.byteLength(html) > HTML_RENDER_MAX_BYTES) throw new Error(`html_preview: the page is over ${HTML_RENDER_MAX_BYTES / 1024} KB, which a chat shows as code`)
-    const result = await preview({ html, width: args.width ?? HTML_RENDER_BUBBLE_WIDTH, appearance: args.appearance ?? 'light' }, signal)
+    const result = await preview({ html, width: args.width ?? HTML_RENDER_PREVIEW_WIDTH, appearance: args.appearance ?? 'light' }, signal)
     const clamped = result.contentHeight > HTML_RENDER_MAX_HEIGHT || result.contentHeight < HTML_RENDER_MIN_HEIGHT
       ? ` The page is ${result.contentHeight} px; a chat frame is ${HTML_RENDER_MIN_HEIGHT}–${HTML_RENDER_MAX_HEIGHT} px.`
       : ''
@@ -55,7 +54,7 @@ export function registerGuguHtmlPreviewTool(server: McpServer, preview: HtmlPrev
     return {
       content: [
         { type: 'image' as const, data: result.picture.data, mimeType: result.picture.mimeType },
-        { type: 'text' as const, text: `${text}\nFence header: \`\`\`html-render height=${result.height}${clamped}` },
+        { type: 'text' as const, text: `${text}\nSend a plain html-render fence. Chat measures its height.${clamped}` },
       ],
     }
   }, track)

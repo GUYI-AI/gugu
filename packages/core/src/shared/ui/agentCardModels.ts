@@ -1,4 +1,4 @@
-import { transcriptFileRefSchema } from '../turnFiles'
+import { withFileLinkLines } from './fileLinkLines'
 import { parseQuestionAnswers, questionAnswerError, type SettlementQuestion } from '../questionAnswer'
 
 export type QuestionCardResult =
@@ -20,8 +20,7 @@ export interface AgentCard {
   v: 1
   /** Published card messages use this discriminator across client versions. */
   type: 'task'
-  files?: Array<import('../turnFiles').TranscriptFileRef>
-  /** The person's words, verbatim. */
+  /** The person's words, verbatim; the files sent with them are folder files linked after them (`fileLinkLines`). */
   text: string
   agentUserId: string
   agentName: string
@@ -98,12 +97,11 @@ export function parseComposerCard(content: string | null | undefined): ComposerC
   try { card = JSON.parse(content) } catch { return null }
   if (!isObject(card) || card.v !== 1 || !isText(card.text) || !isText(card.deviceId) || typeof card.machineLabel !== 'string') return null
   if (card.type === 'task' && isText(card.agentUserId) && isText(card.agentName) && isText(card.sessionId) && isText(card.projectId)) {
-    if (card.files !== undefined) {
-      const files = transcriptFileRefSchema.array().safeParse(card.files)
-      if (!files.success) return null
-      return { ...card, files: files.data } as unknown as AgentCard
-    }
-    return card as unknown as AgentCard
+    // @@@legacy-shim - a card posted before files were linked in its words kept them in `files` ({itemId, name, …}): read
+    // as the same lines. Expires with those cards (owner call; posted by 0.3.16 and older).
+    const { files, ...rest } = card
+    const legacy = Array.isArray(files) ? files.filter((file): file is { itemId: string; name: string } => isObject(file) && isText(file.itemId) && isText(file.name)) : []
+    return (legacy.length ? { ...rest, text: withFileLinkLines(card.text as string, legacy) } : rest) as unknown as AgentCard
   }
   if (card.type === 'schedule' && isText(card.automationId) && isText(card.scheduleLabel)) {
     return card as unknown as ScheduleCard
@@ -137,7 +135,7 @@ export function isQuestionCardSettlement(value: unknown): value is QuestionCardS
  */
 export function serializeComposerCard(card: ComposerCard): string {
   const { v, type, text, ...rest } = card
-  return JSON.stringify({ v, type, text, ...rest, ...(card.type === 'task' && card.files ? { files: card.files.map(file => transcriptFileRefSchema.parse(file)) } : {}) })
+  return JSON.stringify({ v, type, text, ...rest })
 }
 
 // Whole escapes only: a cut that lands inside one (`\`, `\u12`) ends the words just before it.

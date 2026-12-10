@@ -6,4 +6,4 @@ import { verifyReleaseSignature } from '@shared/extensions/release/release-contr
 import { releaseChecks } from '@shared/extensions/release/release-trust'
 
 export * from '@shared/extensions/release/release-trust'
-export const { verifyMarketRelease, verifyReleaseProof } = releaseChecks(verifyReleaseSignature)
+export const { verifyMarketRelease } = releaseChecks(verifyReleaseSignature)

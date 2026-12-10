@@ -31,7 +31,7 @@ import { EXTENSION_API_VERSION, EXTENSION_TOOL_CONFINEMENT_API_VERSION } from '.
 /** Where the host-integration App APIs went (MCP surface review 11-16: 0 reads in 454 sessions): public docs, not guide_read. */
 export const APP_REFERENCE_DOCS_URL = 'https://github.com/GUYI-AI/gugu/tree/dev/docs/guides/apps';
 
-export const APP_GUIDE_START = `# Making a gugu App — start here
+const APP_GUIDE_START = `# Making a gugu App — start here
 
 An App is something people open and use at once — in a chat's side panel or in a session: a vote,
 a board, a form, a small game. When people have many things to act on together, an App beats asking
@@ -54,9 +54,9 @@ When one of these tools is not in your tool list, it is in \`catalog_list\`.
    \`html\`…\`\` is markup only: no \`@click\` / \`onclick=\${fn}\` — a function goes in as text. Listen once, by
    delegation: \`$('#shared').addEventListener('click', (e) => { const b = e.target.closest('[data-vote]'); if (b) f.data.votes[me] = b.dataset.vote })\`.
 2. \`app_install\` with \`source_dir\`, \`chat_id\` and \`data\` (\`{file_path}\` of the starting file, written on this
-   computer and named with the App's file type, or \`{item_id}\` of a file already in the chat): one call makes the data
+   computer and named with the App's file type, or \`{file}\`, the gugu-file:// link of a file already in the chat): one call makes the data
    file, checks the App on it and posts its card.
-3. \`app_check\` — runs a tab as a hidden page (a chat App: on its file, \`item_id\`) and reads back whether
+3. \`app_check\` — runs a tab as a hidden page (a chat App: on its file, \`file\`) and reads back whether
    it loaded, its errors (a \`hint\` is advice), console, a snapshot and pictures. After every install:
    fix, reinstall and check until \`ok\` and it looks right; only then tell the person it is done.
 4. \`app_search\` — what is installed now. \`app_pack\` — only to share it without installing it.
@@ -129,7 +129,7 @@ judge (werewolf): the judge is an agent whose owner does not play, and it tells 
 privately; asking for a private answer, it tells them plainly to whisper it.
 `;
 
-export const APP_GUIDE_PAGE = `# window.gugu — the API your page calls
+const APP_GUIDE_PAGE = `# window.gugu — the API your page calls
 
 ## Where your page runs
 
@@ -157,7 +157,7 @@ Free:
   \`chat\`: \`{ id, name, kind: 'group' | 'dm', groupId, members? }\`; \`groupId\` is null in DMs. Topics use their source chat.
   API ≤26 includes \`members\`; API ≥27 omits it: call \`gugu.chats.members({ chat: ctx.chat.id })\` (\`chat:read\`).
   Members: \`{ id: 'user:<uuid>', name, kind: 'human' | 'agent', avatar? }\`; \`avatar\` is a \`data:\` image. Pick from these; never copy them into files.
-  \`session\`: \`{ id, agentId?, projectId?, root?, deviceId?, deviceLabel? }\`; \`agentId\` is \`user:<uuid>\`.
+  \`session\`: \`{ id, agentId?, chatId?, root?, deviceId?, deviceLabel? }\`; \`agentId\` is \`user:<uuid>\`.
   Local \`root\` needs \`files:*\`; remote sessions carry \`deviceId\` instead. \`file\`: open with \`files.open(ctx.file)\`.
   \`operator\`: \`{ kind: 'person', guguNumber? }\` (API 32: own 咕咕号; \`null\`: none/unread) or \`{ kind: 'agent', id }\`. \`capabilities\`: current grants, revocations applied.
 - \`gugu.navigation.go(-1|1)\` → boolean; own history/chat opener. State: \`getContext().navigation\`.
@@ -177,9 +177,10 @@ Handing something to someone (\`apiVersion\` 15):
 
 - \`dispatch(text, { to?, draft?, refs?, images?, visible?, delivery?, key?, spawn?, offer? })\` → \`{ to, id?, deferred? }\` |
   \`{ cancelled: true }\`. \`to\`: \`{ chat, member }\` (a whisper as the operator; \`visible: true\`: the chat sees it),
-  \`{ agent }\` (as \`session_message\`; \`delivery: 'queue' | 'defer'\`, \`key\` replaces your waiting one), \`{ new: true }\`
+  \`{ agent }\` (sent as if typed into its box), \`{ new: true }\`
   (\`spawn\`: \`session_spawn\`'s words; answers \`{ to: { agent } }\`). \`draft: true\`: only into \`{ chat }\`'s / \`{ agent }\`'s
   composer (or \`refs\`' chat; \`images: [blob]\` a chat's) — they send it, or not.
+- \`delivery\` / \`key\`: leave them out unless you need exactly what they do; almost no App does. \`key\` is no de-duplication.
 - No \`to\` (a click or key): gugu's sheet shows the text (theirs to edit), the pills and whom — the chat's agents and people,
   their own agents, a new agent (\`offer\`: \`chat\` \`agent-in-chat\` \`person-in-chat\` \`my-agent\` \`new-agent\`); their press is the
   consent, no capability. Never a picker of your own.
@@ -212,9 +213,9 @@ Free:
 
 - \`linkTo(target)\` (API 13), desktop/phone/programs → a resource link: \`{ kind: 'chat', chat, message? }\`;
   \`{ kind: 'file', file, at? }\` (chat file id/entry); \`{ kind: 'session', session }\`;
-  \`{ kind: 'project', project }\`; \`{ kind: 'app', app?, tab?, path?, query?, chat?, session? }\`.
+  \`{ kind: 'app', app?, tab?, path?, query?, chat?, session? }\`.
   App defaults: yourself, your first tab; at most one chat/session. Stored chat/file links are build-independent;
-  \`external: true\` uses the build scheme for OS invocation (email/browser), as App/session/project links do. Never spell schemes.
+  \`external: true\` uses the build scheme for OS invocation (email/browser), as App/session links do. Never spell schemes.
 - \`openLink(url)\` (API 13), desktop/phone → opens the resource, no capability. Page click/key required (including native \`<a>\` and \`gugu.markdown\`);
   programs/background pages only generate links.
 - \`onLink(fn)\` → \`{ tab, path, query, file }\`: that link, a pill to your file (\`refs\`; \`file\`: id) or (API 7)
@@ -340,9 +341,9 @@ const save = () => gugu.writeData('save.json', JSON.stringify(state))
 `;
 
 
-export const APP_GUIDE_FILES = `# gugu.files — shared live files
+const APP_GUIDE_FILES = `# gugu.files — shared live files
 
-Claim a file's name/suffix and open it live; don't bundle data (\`app_install\` data \`{item_id}\`).
+Claim a file's name/suffix and open it live; don't bundle data (\`app_install\` data \`{file}\`).
 Top-level await needs \`<script type="module">\`.
 
 ## App data
@@ -356,12 +357,12 @@ source-chat preference; omit options to read it.
 Topic file addresses go to the source chat; messages keep the topic's.
 
 A call names a file (an entry, \`ctx.file\`, \`{ chat | workspace, name }\`) or a place:
-\`{ chat: ctx.chat.id }\` / \`{ workspace: ctx.workspace.id }\`. A session tab has both.
-\`gugu.projects.list()\` → \`{ projects: [{ id, name, workspace }] }\`, ids as agents say.
+\`{ chat: ctx.chat.id }\` / \`{ workspace: ctx.workspace.id }\`. A session tab has both. A group's folders:
+\`ctx.chat.folders[].workspace\`.
 
 - \`ctx.file\`: no capability. The host picked your claim (\`opensFiles\`, e.g. \`{"chat":[".vote.json"]}\`, most
   specific wins) or "open with". Session claims: \`"session"\`.
-- \`"chatFile": "x.board.json"\` (API 14): in chat, \`ctx.file\` is this top-level file, initially \`{}\`: fill it.
+- \`"chatFile": "x.board.json"\` (API 14): in chat, \`ctx.file\` is that file in the chat's hidden \`.appdata/<App id>/\` (made there as \`{}\`): fill it.
 - \`"sideWidth": 480\` (API 16): chat-side tab width in px; default: half.
 - A name claims one file (\`"session":["TODO.md"]\`); suffixes: your own format. Preserve unknown data.
   Changing course, remove your topics/files or ask. Session files in search-skipped folders hear disk changes on write only.
@@ -383,7 +384,7 @@ A call names a file (an entry, \`ctx.file\`, \`{ chat | workspace, name }\`) or 
 - \`gugu.files.openWith(entry)\`: claim or "always use"; \`{ ask: true }\`: pick among all.
   \`intent\`: \`'navigate'\` (default), \`'newTab'\` (double-click), \`'beside'\`.
   \`{ at }\`: opener's \`link\` place. Unclaimed: preview, or details/download. \`{ peek: true }\`: beside this page
-  (always for project files). Gone/unreadable: \`not-found\`.
+  (always for mounted-folder files). Gone/unreadable: \`not-found\`.
 - \`gugu.files.openWith(entry, { tab: 'explore' })\`: your own tab claiming the chat file in \`opensFiles.chat\`;
   no picker/default read or write. \`at\`/\`peek\` work. Invalid/empty/missing/unclaimed tab, \`ask\`, workspace/local:
   \`invalid\`. Gesture/read permissions remain. Old hosts ignore \`tab\` (ordinary opener); no feature detection.
@@ -458,7 +459,7 @@ Every failure is an Error with a \`code\`: \`denied\`, \`not-found\`, \`ambiguou
 
 
 
-export const APP_GUIDE_UI = `# How an App page looks — gugu's look is there already
+const APP_GUIDE_UI = `# How an App page looks — gugu's look is there already
 
 Every App page gets gugu's own look before its first line: a stylesheet, all of it in \`@layer gugu\` (the lowest, so
 anything you write wins — no \`!important\`), and four elements of the host. Plain semantic HTML looks like gugu, in
@@ -552,7 +553,7 @@ Also from manifest.json: \`icon\` (PNG, ❌ SVG), \`author\` (shown, not verifie
 `;
 
 
-export const APP_GUIDE_FORK = `# Change an existing App — a fork
+const APP_GUIDE_FORK = `# Change an existing App — a fork
 
 When a person asks an App to do something it does not support, or its own code has a bug,
 offer to fork a version for them. Ask before starting: "This App does not support that yet.
@@ -585,7 +586,7 @@ migrate their data to make your new code work.
 3. Call \`app_install {source_dir:"<returned-source-directory>"}\`: the host recognizes the
    fork, installs it as a variant and makes it active. Explain any new permissions; only the
    person can approve them in the existing consent panel. A refusal leaves it uninstalled.
-4. Call \`app_check\` with the returned \`tab_kind\` (and \`item_id\` for a chat file). Exercise
+4. Call \`app_check\` with the returned \`tab_kind\` (and \`file\`, its link, for a chat file). Exercise
    the requested feature using the App's actual tools or page, and verify the person's
    existing data is still there. Fix, reinstall and check until it works; then report the
    active variant and what changed. Do not call it done from an install result alone.

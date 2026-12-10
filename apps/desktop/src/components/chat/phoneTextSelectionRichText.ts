@@ -134,7 +134,7 @@ export function phoneTextSelectionRichText(source: PhoneTextSelectionSource): Na
     const codeContainers = new Map<HTMLElement, { start: number; end: number; first: HTMLElement; last: HTMLElement }>()
     for (const [element, range] of entries) {
       const pre = element.closest<HTMLElement>('pre')
-      const container = element.closest<HTMLElement>('[data-streamdown="code-block"]') ?? pre
+      const container = element.closest<HTMLElement>('.gg-md-code') ?? pre
       if (!container) continue
       const old = codeContainers.get(container)
       codeContainers.set(container, { start: old?.start ?? range.start, end: range.end, first: old?.first ?? element, last: element })

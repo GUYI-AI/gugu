@@ -50,7 +50,7 @@ export function passwordAskOf(origin: { source: string; payload?: unknown } | un
   return view && typeof view.requestId === 'string' && typeof view.origin === 'string' && typeof view.sessionId === 'string' && typeof view.agent === 'string'
     ? view as PasswordRequestView : null
 }
-export interface PasswordGrantCandidate { subject: string; name: string; kind: 'agent' | 'project'; project?: string }
+export interface PasswordGrantCandidate { subject: string; name: string }
 /** Cross-device sync (#2481). joining: this device waits for approval on another device, `code` once both sides are
  * ready · blocked: this device joined before with a key it no longer has · ready: the account's devices and requests. */
 interface PasswordSyncDevice { deviceId: string; label: string; platform: string; current: boolean }
@@ -109,7 +109,7 @@ export function takePasswordFill(): string | undefined {
   delete scope[FILL_KEY]
   return typeof value === 'string' ? value : undefined
 }
-/** The strongest level any of the caller's subjects (its Agent, its project) holds on a credential. */
+/** The strongest level any of the caller's subjects (its Agent) holds on a credential. */
 export function passwordGrantLevel(grants: readonly PasswordGrant[], subjects: readonly string[]): 'read' | 'write' | undefined {
   let level: 'read' | 'write' | undefined
   for (const grant of grants) if (subjects.includes(grant.subject)) level = level === 'write' ? 'write' : grant.level

@@ -7,22 +7,41 @@ import { IMAGE_PREVIEW, type ScaleImage, type ScaledImage } from '../../../share
  */
 export async function scaleImage(file: Blob, { fit, max, type, quality }: ScaleImage): Promise<ScaledImage> {
   const bitmap = await createImageBitmap(file)
-  try {
-    const canvas = document.createElement('canvas'), scale = Math.min(1, max / (fit === 'width' ? bitmap.width : Math.max(bitmap.width, bitmap.height)))
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const context = canvas.getContext('2d'); if (!context) throw new Error('Image scaling is unavailable')
-    // The default ('low') aliases a 7× reduction: a 12 MP photo's preview came out speckled and several times larger.
-    context.imageSmoothingQuality = 'high'
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Image scaling is unavailable')), type, quality))
-    return { blob, width: canvas.width, height: canvas.height }
-  } finally { bitmap.close() }
+  try { return await scaleBitmap(bitmap, { fit, max, type, quality }) }
+  finally { bitmap.close() }
 }
 
-/** An image's own pixel size; none where this renderer cannot decode it (a local decoder need not read every uploadable format). */
-export async function imageSize(file: Blob): Promise<{ width: number; height: number } | undefined> {
-  const bitmap = await createImageBitmap(file).catch(() => null)
-  if (!bitmap) return undefined
+/** Make several sizes from one decoded source. Square previews pad without cropping. */
+export async function scaleBitmap(bitmap: ImageBitmap, { fit, max, type, quality }: ScaleImage, square = false): Promise<ScaledImage> {
+  const scale = Math.min(1, max / (fit === 'width' ? bitmap.width : Math.max(bitmap.width, bitmap.height)))
+  const width = Math.max(1, Math.round(bitmap.width * scale)), height = Math.max(1, Math.round(bitmap.height * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = square ? max : width; canvas.height = square ? max : height
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Image scaling is unavailable')
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(bitmap, Math.floor((canvas.width - width) / 2), Math.floor((canvas.height - height) / 2), width, height)
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Image scaling is unavailable')), type, quality))
+  return { blob, width: canvas.width, height: canvas.height }
+}
+
+type ImageSize = { width: number; height: number }
+const measured = new WeakMap<Blob, Promise<ImageSize | undefined>>()
+
+/**
+ * An image's own pixel size; none where this renderer cannot decode it (a local decoder need not read every uploadable
+ * format). Decoded once per file: a picture picked into a composer starts at once (attachmentFileSelection), so a send
+ * that measures its pictures before drawing them (sendAttachmentBatch, holdTurnFile) finds the answer ready.
+ */
+export function imageSize(file: Blob): Promise<ImageSize | undefined> {
+  let size = measured.get(file)
+  if (!size) measured.set(file, size = decodedSize(file))
+  return size
+}
+
+async function decodedSize(file: Blob): Promise<ImageSize | undefined> {
+  let bitmap: ImageBitmap
+  try { bitmap = await createImageBitmap(file) } catch { return undefined }
   try { return { width: bitmap.width, height: bitmap.height } } finally { bitmap.close() }
 }
 

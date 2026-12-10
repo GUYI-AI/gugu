@@ -1,7 +1,8 @@
-import { afterEach, it, onTestFinished, vi } from 'vitest'
+import { afterEach, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { openTestImRepository } from '../../../../../../../tests/support/openTestImRepository'
 import '@/i18n/registerContactsCatalog'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -11,8 +12,6 @@ vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 
 const { chatService } = await import('@/lib/chat')
-const { openImRepository } = await import('@/lib/imRepository')
-const { createMemoryLocalSyncDb } = await import('@/lib/localSyncDb')
 
 // A whisper is decided per message by the backend, whatever the conversation (a group or one of its topics): a card opened
 // on a message in a topic offers Whisper to that topic's participants, and choosing it puts the composer in whisper mode.
@@ -28,8 +27,7 @@ async function until<T>(read: () => T | null | undefined, what: string): Promise
 it.each(['topic', 'group'] as const)('a card opened on a message in a %s offers Whisper, which puts the composer in whisper mode', async (kind) => {
   await page.viewport(1100, 800)
   harness = createReactHarness()
-  const repository = await openImRepository('owner', { adapter: createMemoryLocalSyncDb() })
-  onTestFinished(() => repository.close())
+  const repository = await openTestImRepository('owner')
   const room = chat(kind === 'topic'
     ? { id: 'topic-1', kind: 'topic', name: 'Plans', source_chat_id: 'group-1' }
     : { id: 'group-1', kind: 'group', name: 'Team' })
@@ -50,5 +48,5 @@ it.each(['topic', 'group'] as const)('a card opened on a message in a %s offers 
   const card = await until(() => document.querySelector<HTMLElement>('[data-testid="message-avatar-profile-menu"]'), 'the profile card')
   const whisper = await until(() => [...card.querySelectorAll<HTMLElement>('button')].find((button) => button.textContent?.trim() === 'Whisper'), 'the Whisper action')
   whisper.click()
-  await until(() => document.body.textContent?.includes('Whisper to Mate, visible only to you both.'), 'the whisper band')
+  await until(() => document.querySelector('[aria-label="Send publicly"]') && document.body.textContent?.includes('Whisper to Mate'), 'the whisper card')
 })

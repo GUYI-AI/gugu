@@ -9,9 +9,12 @@ import { onNativeMessagePreviewChanged } from './native-preview-events';
 import { log } from '@main/lib/logger';
 import {
   sessionChangedChannel,
+  sessionLifeViewChannel,
 } from '@shared/core/sessions/sessionEvents';
 import { readSessionRow, recordReadable } from './session-rows';
-import { acquire, entries, evict, fail, onRecordSourceFailed, release, type SessionTimelineResult, type TimelineEntry } from './timeline-entries';
+import { stopRecordWait, waitForRecord } from './record-arrival';
+import { sessionLife } from '@main/core/sessions/session-life';
+import { acquireForReader, entries, evict, fail, onRecordSourceFailed, release, standInOutdated, type SessionTimelineResult, type TimelineEntry } from './timeline-entries';
 
 /** 正文订阅:接上、跟着行换记录、记录源失败时的出口。 */
 
@@ -22,6 +25,9 @@ type ActiveSubscription = {
 };
 
 const subscriptions = new Map<string, ActiveSubscription>();
+
+/** A session in one of these life kinds runs no agent: no record is coming from it (session-life `terminal`). */
+const SESSION_STOPPED: ReadonlySet<string> = new Set(['dormant', 'failed', 'archived']);
 
 function recordSourceFailed(conversationId: string, error: unknown): void {
   const failure = { code: 'record_watch_failed', message: (error as Error)?.message ?? String(error) };
@@ -69,9 +75,13 @@ export async function subscribe(
   unsubscribe(subscriptionId);
   let stopped = false;
   let teardown: (() => void) | null = null;
-  let attached: { entry: TimelineEntry; cursor: RecordCursor } | null = null;
+  // Widened by hand: TypeScript keeps a plain `null` initializer narrowed across the awaits below.
+  let attached = null as { entry: TimelineEntry; cursor: RecordCursor } | null;
   let stopFollow = () => {};
   let stopPublication = () => {};
+  let leaveRecordWait: (() => void) | null = null;
+  // Arrivals followed that still found no record to read: past a few, the record is there but cannot be read. Say so.
+  let arrivalsUnread = 0;
   const mine = {
     conversationId: input.conversationId,
     stop: () => {
@@ -79,6 +89,7 @@ export async function subscribe(
       stopped = true;
       stopFollow();
       stopPublication();
+      leaveRecordWait?.();
       teardown?.();
     },
     fail: (error: { code: string; message: string }) => {
@@ -92,9 +103,21 @@ export async function subscribe(
   const forget = () => { if (subscriptions.get(subscriptionId) === mine) subscriptions.delete(subscriptionId); };
 
   const attach = async (cursor: RecordCursor | null): Promise<SessionTimelineResult<null>> => {
-    const acquired = await acquire(input.conversationId);
+    const acquired = await acquireForReader(input.conversationId);
     if (!acquired.ok) return acquired;
     const entry = acquired.value;
+    // The record is not written yet and a stand-in is held: keep it and wait. ❌ a stand-in made now: once the first
+    // message has left its pending row, one made now says it as a finished turn, and the page would take the row still
+    // showing the turn's progress over to that (the progress gone until the record lands, as if the turn had ended).
+    if (acquired.notWritten && attached?.entry.standIn) {
+      release(entry);
+      if (acquired.waiting) awaitRecord(acquired.waiting);
+      return stopped ? fail('unsubscribed', '订阅在建好之前就被退掉了') : { ok: true, value: null };
+    }
+    // Following, so the reader is shown something already: keep it until the new timeline has the live runtime's first
+    // reading. ❌ attached at once: its first push would say no turn is running (a frame with the turn's progress gone,
+    // 1–17 ms before the reading arrives). ❌ on a first attach: a stuck runtime must not keep a reader from the record.
+    if (attached && entry !== attached.entry) await entry.liveRead;
     if (stopped || entry === attached?.entry) {
       release(entry);
       return stopped ? fail('unsubscribed', '订阅在建好之前就被退掉了') : { ok: true, value: null };
@@ -102,7 +125,7 @@ export async function subscribe(
     const attachment = { entry, cursor: cursor ?? entry.timeline.getCursor() };
     let unsubscribeTimeline: () => void;
     try {
-      unsubscribeTimeline = entry.timeline.subscribe(cursor ?? (input.recordEvents ? { epoch: 'initial-record', seq: 0 } : null), (result) => {
+      unsubscribeTimeline = entry.timeline.subscribe(cursor, (result) => {
         if (stopped) return;
         attachment.cursor = result.ok ? result.batch.cursor : result.snapshot.cursor;
         emit({ subscriptionId, result: nativePublicationResult(input.conversationId, result) });
@@ -121,7 +144,30 @@ export async function subscribe(
       }
     };
     previous?.();
+    if (!entry.standIn) arrivalsUnread = 0;
+    if (acquired.waiting) awaitRecord(acquired.waiting);
     return { ok: true, value: null };
+  };
+
+  // @@@record-arrival - on a stand-in because its record is not written yet: follow the record the moment it is
+  // (`waitForRecord`), through this subscription, a reset with the whole snapshot (desktop and phone read it alike).
+  // A wait that ends without the record says so to the viewer: not written in the window, or its session stopped, is a
+  // record that is not there (`record_not_found`); watching that failed is `record_watch_failed`. ❌ no clock, ❌ no
+  // falling back to asking again.
+  const awaitRecord = (file: string) => {
+    if (leaveRecordWait || stopped) return;
+    leaveRecordWait = waitForRecord(input.conversationId, file, (end) => {
+      leaveRecordWait = null;
+      if (stopped) return;
+      if (end.kind === 'arrived') {
+        if (++arrivalsUnread > 3) return mine.fail({ code: 'record_watch_failed', message: `The record was written but could not be read: ${end.path}` });
+        return follow();
+      }
+      if (end.kind === 'stopped' && end.reason === 'reset') return;
+      mine.fail(end.kind === 'failed'
+        ? { code: 'record_watch_failed', message: end.error.message }
+        : { code: 'record_not_found', message: end.kind === 'timeout' ? 'The agent did not write its record in time.' : 'The session stopped before its agent wrote a record.' });
+    });
   };
 
   stopPublication = onNativePublicationState(event => {
@@ -129,24 +175,38 @@ export async function subscribe(
     const cursor = attached.cursor;
     emit({ subscriptionId, result: { ok: true, batch: { from: cursor.seq, cursor, turns: [], removedTurnIds: [], settlements: [], nativePublicationFailures: event.failures } } });
   });
-  // The row moved to another agent record (see @@@record-moved), or got its first one while a stand-in was read:
+  // The row moved to another agent record (see @@@record-moved), or got its first one while a stand-in was read, or a
+  // stand-in no longer says what one made now would (its first message became a pending row: `standInOutdated`):
   // follow it. A cursor from no epoch of the new timeline makes it answer with a reset and a whole snapshot, which the
   // viewer swaps in for what it holds.
+  const follow = () => {
+    void attach({ epoch: 'record-moved', seq: 0 }).then((result) => {
+      if (!result.ok && result.error.code !== 'unsubscribed') {
+        log.warn('sessionTimeline: following the moved record failed', { conversationId: input.conversationId, error: result.error });
+      }
+    });
+  };
+  const standInMoved = (entry: TimelineEntry) => {
+    const row = entry.standIn ? readSessionRow(input.conversationId) : null;
+    return !!row && standInOutdated(entry, row);
+  };
   stopFollow = tapMainEvents((channel, data) => {
-    if (channel !== sessionChangedChannel.name || !attached) return;
+    if (!attached) return;
+    if (channel === sessionLifeViewChannel.name) {
+      if ((data as { sessionId?: string }).sessionId !== input.conversationId) return;
+      // Its session stopped: no record is coming from it, and the wait ends (with its watches).
+      if (leaveRecordWait && SESSION_STOPPED.has(sessionLife().read(input.conversationId).kind)) return stopRecordWait(input.conversationId);
+      if (standInMoved(attached.entry)) follow();
+      return;
+    }
+    if (channel !== sessionChangedChannel.name) return;
     const { sessionId, changes } = data as { sessionId?: string; changes?: { providerSessionId?: unknown; nativeRecordPath?: true } };
     if (sessionId !== input.conversationId) return;
     const next = changes?.providerSessionId;
     const moved = changes?.nativeRecordPath === true || (attached.entry.standIn
       ? recordReadable(input.conversationId)
       : typeof next === 'string' && !!attached.entry.providerSessionId && next !== attached.entry.providerSessionId);
-    if (!moved) return;
-    void attach({ epoch: 'record-moved', seq: 0 }).then((result) => {
-      // A record that is not there yet keeps its stand-in, which goes on asking (`recordAvailable`).
-      if (!result.ok && result.error.code !== 'unsubscribed' && result.error.code !== 'record_not_found') {
-        log.warn('sessionTimeline: following the moved record failed', { conversationId: input.conversationId, error: result.error });
-      }
-    });
+    if (moved) follow();
   });
 
   const first = await attach(input.cursor);
@@ -156,6 +216,8 @@ export async function subscribe(
     forget();
     return first;
   }
+  // A life change between reading the stand-in and attaching it found nothing attached to follow: read it once now.
+  if (attached && standInMoved(attached.entry)) follow();
   return { ok: true, value: { subscriptionId } };
 }
 

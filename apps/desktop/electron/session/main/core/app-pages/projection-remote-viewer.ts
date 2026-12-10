@@ -7,11 +7,7 @@ import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPage
 import type { ProjectionRemotePacketEvent, ProjectionRemotePageStateEvent } from './projection-remote-host';
 import { PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, PROJECTION_REMOTE_RPC } from '@shared/extensions/projection-remote-rpc';
 
-/**
- * #1607 node 5, the person's side: a page here watches its App's projection on the machine its session is on, over this
- * computer's device connection to that machine (projection-remote-host.ts). The page sees the same packets as for a
- * projection on this computer.
- */
+/** #1607 node 5. A page watches on its session's machine over the device link, using the local projection packet format. */
 export type ProjectionRemoteCaller = {
   call(deviceId: string, type: string, payload: unknown, options: { timeoutMs: number }): Promise<DeviceRpcResponse<unknown>>;
 };

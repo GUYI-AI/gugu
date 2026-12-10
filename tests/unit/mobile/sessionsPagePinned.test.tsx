@@ -280,7 +280,7 @@ describe('ProjectsPage — 所有机器一页', () => {
     const phoneRow = harness.container.querySelector<HTMLButtonElement>('[data-session-id="phone-task"]')!
     expect(phoneRow.disabled).toBe(false)
     expect(phoneRow.dataset.supported).toBe('true')
-    expect(metaOf('phone-task')).toMatch(/手机 Agent|Phone Agent/)
+    expect(metaOf('phone-task')).toMatch(/手机智能体|Phone Agent/)
     expect(metaOf('phone-task').toLowerCase()).not.toContain('pi')
     expect(metaOf('desktop-task')).toContain('codex')
     // A directory's working flag cannot replace this identified agent's unobserved presence.
@@ -295,7 +295,7 @@ describe('ProjectsPage — 所有机器一页', () => {
     write('phone', [summary('phone-task', 2, { harness: 'pi', supported: false, recordState })])
     write('mac', [summary('desktop-pi', 1, { harness: 'pi', supported: true })])
     await renderPage([phone, mac])
-    expect(metaOf('phone-task')).toMatch(/手机 Agent|Phone Agent/)
+    expect(metaOf('phone-task')).toMatch(/手机智能体|Phone Agent/)
     expect(metaOf('phone-task').toLowerCase()).not.toContain('pi')
     expect([...harness.container.querySelectorAll('[data-session-id="desktop-pi"] .gg-aw-item-part')].map((part) => part.textContent)).toContain('pi')
   })
@@ -369,11 +369,11 @@ describe('ProjectsPage — 所有机器一页', () => {
     expect(groups().map(heading)).toEqual(['Repo'])
   })
 
-  it('页头是「项目」、右上只有一颗 +,点它交给上层去选机器', async () => {
+  it('页头是「文件夹」、右上只有一颗 +,点它交给上层去选机器', async () => {
     write('mac', [summary('m1', 1)])
     const onCreate = vi.fn()
     await renderPage([mac], { onCreate })
-    expect(['项目', 'Projects']).toContain(harness.container.querySelector('.gg-pane-title')?.textContent)
+    expect(['文件夹', 'Folders']).toContain(harness.container.querySelector('.gg-pane-title')?.textContent)
     const actions = harness.container.querySelectorAll('.gg-pane-actions button')
     expect(actions).toHaveLength(1)
     await act(async () => (actions[0] as HTMLButtonElement).click())

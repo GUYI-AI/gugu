@@ -39,6 +39,8 @@ import type { SelfIdentity } from './lib/self-identity';
 export type ChatActor = { id: string; type: 'human' | 'agent'; name: string };
 
 export type ChatContextOptions = {
+  /** Known on this device before the first frame; a host can warm later reads in the background. */
+  folderFileSize?: (itemId: string) => { width: number; height: number } | undefined;
   actor?: (address: string) => ChatActor | null;
   subscribeActors?: (listener: () => void) => () => void;
   /** Resolved host locale. Changes use the existing translator subscription. */
@@ -106,6 +108,7 @@ export type ChatContextOptions = {
 };
 
 export type ChatContext = {
+  readonly folderFileSize?: ChatContextOptions['folderFileSize'];
   readonly actor: (address: string) => ChatActor | null;
   /** Reactive host locale, sharing the translation epoch. */
   readonly locale: () => SupportedLocale;
@@ -254,6 +257,7 @@ export function createChatContext(opts: ChatContextOptions): ChatContext {
 
   return {
     actor,
+    folderFileSize: opts.folderFileSize,
     get theme() {
       return themeSignal.theme();
     },

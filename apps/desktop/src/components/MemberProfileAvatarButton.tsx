@@ -40,7 +40,7 @@ export function MemberProfileAvatarButton({
     <Popover.Trigger
       handle={profile.handle}
       payload={profile.payload}
-      className="gg-pressable border border-transparent bg-transparent data-[popup-open]:border-[var(--accent)] data-[popup-open]:bg-[var(--accent-tint-row)]"
+      className="gg-pressable border border-transparent bg-transparent data-[popup-open]:border-[var(--primary)] data-[popup-open]:bg-[var(--accent-tint-row)]"
       data-testid={testId}
       data-group-member-id={member.id}
       data-group-member-type={member.type}
@@ -66,6 +66,8 @@ export function MemberProfileAvatarButton({
         padding: 0,
         cursor: 'pointer',
         flexShrink: 0,
+        // 手机长按头像是 App 自己的手势(群消息里 = @ 他),❌ 弹系统的图片菜单(存储到相册 / 拷贝)。
+        WebkitTouchCallout: 'none',
       }}
     >
       <Avatar

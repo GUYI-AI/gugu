@@ -5,7 +5,7 @@
 // A kind declares only its own part: how to send (idempotently on the id), which lane orders it, how two writes of the
 // same id merge. The rest is here, once:
 //   · lanes run in parallel; inside a lane one write is in flight at a time, first in first out;
-//   · a write that is queued, sending or backing off holds its lane; a failed or held one does not;
+//   · a write that is queued, sending or backing off holds its lane; a failed one does not;
 //   · merge happens at enqueue (a read position keeps the larger seq; a reaction keeps the last wish);
 //   · one backoff (retries after 1 s, 4 s and 15 s, then failed) and one timeout per attempt (an AbortSignal);
 //   · a write is bound to the account it was enqueued under: only that account's drain sends it, with that account's
@@ -14,10 +14,11 @@
 //     comes online, or its kind says its target became ready; a refused one waits for the person.
 // Drain triggers: enqueue, ack, a backoff timer, those recovery signals. Nothing polls.
 
+import { flushSync } from 'react-dom'
 import { noteBackendRequestFailed, subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
 import { rendererLogger } from '../log'
 
-export type OutboxState = 'queued' | 'sending' | 'waiting' | 'failed' | 'held'
+export type OutboxState = 'queued' | 'sending' | 'waiting' | 'failed'
 /**
  * unreachable: the target did not answer (sent again automatically on recovery); rejected: the target refused it;
  * needs-file: the bytes are gone and must be chosen again; dependency: a write it depends on was discarded.
@@ -30,7 +31,7 @@ export interface OutboxItem<P = unknown> {
   id: string
   kind: string
   lane: string
-  /** Lane order: max(now, previous + 1) at enqueue; a released held write takes a fresh one. */
+  /** Lane order: max(now, previous + 1) at enqueue. */
   order: number
   /** Ids of other writes that must be confirmed first. */
   dependsOn: string[]
@@ -114,21 +115,24 @@ export interface OutboxAccount {
   credential(): string | null
 }
 
+interface OutboxEnqueueOptions {
+  id?: string
+  dependsOn?: readonly string[]
+  /** Runs synchronously after persistence succeeds and before any reader can see the row. */
+  beforePublish?: () => void
+}
+
 export interface Outbox {
   register<P, R>(kind: OutboxKind<P, R>): () => void
   registered(name: string): boolean
-  enqueue<P>(kind: string, payload: P, options?: { id?: string; dependsOn?: readonly string[]; hold?: boolean }): Promise<OutboxItem<P>>
-  /** held → queued at the lane's end, optionally with a new payload. */
-  release<P>(id: string, payload?: P): Promise<OutboxItem<P> | null>
-  /** A queued, held or failed write's payload (not one in flight). */
+  enqueue<P>(kind: string, payload: P, options?: OutboxEnqueueOptions): Promise<OutboxItem<P>>
+  /** A queued or failed write's payload (not one in flight). */
   edit<P>(id: string, payload: P): Promise<OutboxItem<P> | null>
   /** failed → queued with a fresh attempt budget. */
   retry(id: string): Promise<void>
   discard(id: string): Promise<void>
   /** A kind fails one of its own writes (its bytes could not go up). */
   fail(id: string, failure: OutboxFailure): Promise<void>
-  /** New lane order for these held writes, reusing their current order values. */
-  reorder(ids: readonly string[]): Promise<void>
   get<P = unknown>(id: string): OutboxItem<P> | undefined
   items(): readonly OutboxItem[]
   subscribe(listener: () => void): () => void
@@ -224,7 +228,8 @@ export function createOutbox(deps: {
     for (const row of rows) {
       // A write that died in flight is sent again: the id makes the replay harmless. A start is itself a sign the target
       // may be back, so an unreachable failure from the last run goes again too (still shown failed until confirmed).
-      const item = row.state === 'sending' ? { ...row, state: 'queued' as const }
+      // A write held by a queue this build no longer has (a composer queue before its host held it) goes now: its host waits it.
+      const item = row.state === 'sending' || (row.state as string) === 'held' ? { ...row, state: 'queued' as const }
         : row.state === 'failed' && row.failure?.reason === 'unreachable' && row.retryAt !== 0 ? { ...row, retryAt: 0 } : row
       if (item !== row) restarted.push(item)
       lastOrder = Math.max(lastOrder, item.order)
@@ -261,7 +266,7 @@ export function createOutbox(deps: {
   function pump(): void {
     if (disposed || !account) return
     const lanes = new Set<string>()
-    for (const item of items.values()) if (item.state !== 'held') lanes.add(item.lane)
+    for (const item of items.values()) lanes.add(item.lane)
     for (const lane of lanes) if (!busy.has(lane)) void runLane(lane, generation)
   }
 
@@ -275,7 +280,7 @@ export function createOutbox(deps: {
   function head(lane: string): OutboxItem | null {
     const rows = [...items.values()].filter((item) => item.lane === lane).sort((a, b) => a.order - b.order)
     for (const item of rows) {
-      if (item.state === 'held' || discarding.has(item.id)) continue
+      if (discarding.has(item.id)) continue
       if (item.state === 'failed') {
         // Unreachable failures go again only when something says the target is back (retryAt cleared by a trigger).
         if (item.failure?.reason === 'unreachable' && item.retryAt === 0) return item
@@ -405,7 +410,7 @@ export function createOutbox(deps: {
     return { owner, gen }
   }
 
-  async function enqueueInTurn(name: string, payload: unknown, id: string, options: { dependsOn?: readonly string[]; hold?: boolean }): Promise<OutboxItem<never>> {
+  async function enqueueInTurn(name: string, payload: unknown, id: string, options: OutboxEnqueueOptions): Promise<OutboxItem<never>> {
     const kind = kinds.get(name)
     if (!kind) throw new Error(`Outbox kind ${name} is not registered`)
     const { owner, gen } = await requireLoaded()
@@ -420,14 +425,23 @@ export function createOutbox(deps: {
     } else {
       lastOrder = Math.max(now(), lastOrder + 1)
       item = { accountId: owner, id, kind: name, lane: kind.lane(payload), order: lastOrder, dependsOn: [...options.dependsOn ?? []],
-        payload, state: options.hold ? 'held' : 'queued', attempts: 0, rev: 0 }
+        payload, state: 'queued', attempts: 0, rev: 0 }
     }
     // Durable first: a write the disk did not take is not accepted, and nothing in memory says otherwise.
     await persist(owner, [item])
     if (!current(gen)) throw new Error('The account changed before the write was queued')
-    items.set(id, item)
-    publish()
-    notify(item)
+    const publishItem = () => {
+      // A UI update cannot undo a durable enqueue.
+      try { options.beforePublish?.() } catch (error) {
+        log.error({ error: String(error), kind: item.kind }, 'outbox beforePublish failed')
+      }
+      items.set(id, item)
+      publish()
+      notify(item)
+    }
+    // Commit the submitting editor and the pending row together.
+    if (options.beforePublish) flushSync(publishItem)
+    else publishItem()
     pump()
     return item as OutboxItem<never>
   }
@@ -456,16 +470,6 @@ export function createOutbox(deps: {
       enqueuing.set(id, turn)
       void turn.catch(() => undefined).then(() => { if (enqueuing.get(id) === turn) enqueuing.delete(id) })
       return turn
-    },
-    async release(id, payload) {
-      const item = items.get(id)
-      if (!item || item.state !== 'held' || discarding.has(id)) return null
-      lastOrder = Math.max(now(), lastOrder + 1)
-      const released: OutboxItem = { ...item, state: 'queued', order: lastOrder, rev: item.rev + 1,
-        ...(payload === undefined ? {} : { payload, lane: kindOf(item)?.lane(payload) ?? item.lane }) }
-      await put(released)
-      pump()
-      return released as OutboxItem<never>
     },
     async edit(id, payload) {
       const item = items.get(id)
@@ -507,16 +511,6 @@ export function createOutbox(deps: {
       const item = items.get(id)
       if (item) await fail(item, failure, generation)
       pump()
-    },
-    async reorder(ids) {
-      const rows = ids.map((id) => items.get(id))
-      if (rows.some((row) => !row || row.state !== 'held')) throw new Error('Only held writes can be reordered')
-      const orders = rows.map((row) => row!.order).sort((a, b) => a - b)
-      const moved = rows.map((row, index) => ({ ...row!, order: orders[index]! }))
-      for (const row of moved) items.set(row.id, row)
-      publish()
-      for (const row of moved) notify(row)
-      if (moved.length) await persist(moved[0]!.accountId, moved)
     },
     registered: (name) => kinds.has(name),
     get: (id) => items.get(id) as OutboxItem<never> | undefined,

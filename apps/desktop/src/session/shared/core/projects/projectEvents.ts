@@ -30,17 +30,3 @@ export const projectVisibilityChangedChannel = defineEvent<{
 
 /** A user reconnected the retained root; even the same path needs a fresh provider after recovery. */
 export const projectRootRestoredChannel = defineEvent<{ project: Project }>('project:root-restored');
-
-/**
- * #7341 第二步 这台机器上某个本地项目绑的项目群变了(并进来 / 撤销 / 第一个会话建了群 / 项目没了忘掉):
- * 收到后重读 `projects.listProjectGroupBindings()`。
- */
-export const projectGroupBindingChangedChannel = defineEvent<{
-  projectId: string;
-}>('project:group-binding-changed');
-
-/**
- * 这台机器的项目刚记上账号(identity.publish_device_projects_v2 成了):账号上的项目(list_my_projects)此刻才有它们,
- * 这台电脑的窗口就在这时重读。❌ 在项目建好那一刻读 —— 那时还没记上(断网时更要等重连后那次记上)。
- */
-export const deviceProjectsPublishedChannel = defineEvent<Record<string, never>>('project:device-projects-published');

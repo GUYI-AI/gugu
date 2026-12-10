@@ -1,15 +1,14 @@
 // #7341 项目挂的文件夹,打在真 SQLite 与真目录上:一个文件夹只属于一个项目、挂两次不出两行、摘下不删行。
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import { computeWorkspaceKey } from '@main/core/workspaces/workspace-key';
+import { inspectProjectPath } from './createProject';
 import { createLocalProject } from './create-local-project';
 import { getProjectById, getProjects } from './getProjects';
-import { runProjectAgentAction } from '../project-agent-actions';
-import { setProjectGroupHost } from '../project-group-host';
 import { onActivitySignal } from '../../activity/signals';
 
 const mocks = vi.hoisted(() => ({
@@ -20,8 +19,12 @@ const mocks = vi.hoisted(() => ({
   created: vi.fn(),
 }));
 
+vi.mock('@main/core/mcp-library/service', () => ({ mcpLibraryService: { list: async () => [] } }));
+// Admission to the birth chat is tested in createSession.test.ts; here the chat admits the agent.
+vi.mock('@main/core/sessions/session-birth-identity', () => ({ bindBirthIdentity: async () => ({ admitted: Promise.resolve() }) }));
+vi.mock('@main/core/sessions/impl/harness-availability', () => ({ checkLocalHarnessAvailable: async () => null }));
 vi.mock('@main/core/projects/project-manager', () => ({
-  projectManager: { openProject: mocks.opened },
+  projectManager: { openProject: mocks.opened, getProject: (id: string) => ({ id }) },
 }));
 vi.mock('@main/core/projects/project-events', () => ({
   projectEvents: { _emit: mocks.created },
@@ -104,10 +107,45 @@ describe('project folders', () => {
 
   afterEach(async () => {
     vi.useRealTimers();
-    setProjectGroupHost(null);
     fixture.close();
     mocks.db = undefined;
     await rm(tmp, { recursive: true, force: true });
+  });
+
+  it('resolves a mount through a directory alias to the existing project workspace', async () => {
+    const alias = path.join(tmp, 'shortcut');
+    await symlink(rootA, alias, 'dir');
+    const inspection = await inspectProjectPath({ type: 'local', path: alias });
+    expect(inspection.existingProject?.id).toBe('project-a');
+    expect(inspection.existingFolderPath).toBe(rootA);
+    expect(await listProjectFolders('project-a')).toMatchObject({ success: true, data: [{ path: inspection.existingFolderPath }] });
+  });
+
+  async function createGroupSession(id: string, chatId: string) {
+    const { createSession } = await import('../../sessions/operations/createSession');
+    return createSession({
+      projectId: 'project-a', birthGroup: { chatId, asTask: true, folder: { deviceId: 'device', path: rootA } },
+      workspaceConfig: { version: '2', workspace: { kind: 'repository-instance', workspaceId: 'ws-root-a' } },
+      sessionConfig: { version: '1', name: 'Review', initialSession: {
+        id, provider: 'codex', title: 'Review', origin: { kind: 'create', firstUtterance: 'Review' },
+      } },
+    });
+  }
+
+  it('creates a separate session for each group in the same workspace', async () => {
+    for (const group of ['hello-a', 'hello-b']) {
+      expect(await createGroupSession('agent-' + group, group)).toMatchObject({ success: true });
+    }
+    const rows = fixture.sqlite.prepare(`SELECT workspace_id, json_extract(config, '$.birthChatId') AS chat,
+      json_extract(config, '$.birthFolder.path') AS folder FROM sessions ORDER BY id`).all();
+    expect(rows).toEqual(['hello-a', 'hello-b'].map(chat => ({ workspace_id: 'ws-root-a', chat, folder: rootA })));
+  });
+
+  it('discards the chosen group folder when creation rolls back', async () => {
+    fixture.sqlite.exec("CREATE TRIGGER reject_session BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'create refused'); END");
+    await expect(createGroupSession('failed-agent', 'group')).rejects.toThrow('create refused');
+    expect(fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get('failed-agent')).toBeUndefined();
+    expect(mocks.emitted.filter((event) => event.name === 'session:created')).toEqual([]);
   });
 
   it('a folder place names only a folder a project still holds', async () => {
@@ -140,46 +178,6 @@ describe('project folders', () => {
         ['project.folder_detached', 'project-a', attached.workspaceId],
       ]);
     } finally { off(); }
-  });
-
-  it('MCP 把本机另一个项目根目录接进来时先确认,共享群后原目录与会话仍在,撤销可恢复', async () => {
-    const groups = new Map([['project-a', 'chat-a'], ['project-b', 'chat-b']]);
-    setProjectGroupHost({
-      listBindings: async (ids) => ({ success: true, data: ids.flatMap((projectId) => {
-        const chatId = groups.get(projectId);
-        return chatId ? [{ projectId, chatId }] : [];
-      }) }),
-      ensureGroup: async ({ projectId }) => ({ success: true, data: { chatId: groups.get(projectId)!, changed: false } }),
-      bindToGroup: async ({ projectId }, chatId, expectedChatId) => {
-        const previousChatId = groups.get(projectId) ?? null;
-        expect(previousChatId).toBe(expectedChatId);
-        groups.set(projectId, chatId);
-        return { success: true, data: { movedAgents: 1, previousChatId, changed: true } };
-      },
-      unbind: async ({ projectId }) => {
-        groups.delete(projectId);
-        return { success: true, data: { changed: true, expectedChatId: null } };
-      },
-    });
-    await writeFile(path.join(rootB, 'keep.txt'), 'original');
-    fixture.sqlite.exec("INSERT INTO sessions (id, project_id, workspace_id) VALUES ('source-session', 'project-b', 'ws-root-b')");
-
-    const pending = await runProjectAgentAction({ projectId: 'project-a' }, { action: 'project_add_folder', path: rootB }) as { needs_confirmation: boolean; source_project_id: string; sessions: number };
-    expect(pending).toMatchObject({ project_id: 'chat-a', needs_confirmation: true, source_project_id: 'chat-b', sessions: 1 });
-    expect(groups.get('project-b')).toBe('chat-b');
-    expect(workspaceRow('ws-root-b')?.project_id).toBeNull();
-
-    const joined = await runProjectAgentAction({ projectId: 'project-a' }, {
-      action: 'project_add_folder', path: rootB, merge_existing: true, source_project_id: pending.source_project_id,
-    }) as { undo: { tool: 'project_restore_device'; project_id: string; path: string; expected_chat_id: string } };
-    expect(groups.get('project-b')).toBe('chat-a');
-    expect(joined.undo).toEqual({ tool: 'project_restore_device', project_id: 'chat-b', path: rootB, expected_chat_id: 'chat-a' });
-    expect((await listProjectFolders('project-b')).success).toBe(true);
-    expect((fixture.sqlite.prepare("SELECT project_id FROM sessions WHERE id = 'source-session'").get() as { project_id: string }).project_id).toBe('project-b');
-    expect(await readFile(path.join(rootB, 'keep.txt'), 'utf8')).toBe('original');
-
-    await runProjectAgentAction({}, { action: joined.undo.tool, project_id: joined.undo.project_id, path: joined.undo.path, expected_chat_id: joined.undo.expected_chat_id });
-    expect(groups.get('project-b')).toBe('chat-b');
   });
 
   /** 挂上的时间来自时钟:钉住它,先后与「是这一次挂的」才判得出来。 */

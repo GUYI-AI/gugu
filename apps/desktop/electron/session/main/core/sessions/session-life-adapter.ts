@@ -1,9 +1,11 @@
 import type {
-  ExitFact, Gen, Have, SerializedError, StageName, StageOut, Timing,
+  ExitFact, Gen, Have, PendingView, SerializedError, StageName, StageOut, Timing,
 } from '@gugu/core/local/session-life/types';
 import type { AcpStartStage } from '@gugu/session-core/acp';
 import type { SessionMessage, SessionMessageDelivery } from '@shared/core/sessions/sessions';
+import type { QueuedPromptEdit } from '@gugu/session-core/acp/client';
 import type { AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader';
+import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
 
 /** One inbox row an inbox-batch settles: marked read (with what acceptance records) when the agent accepts the batch. */
 export type PendingSource = AgentInboxSource & { readonly agentUserId: string };
@@ -30,23 +32,55 @@ export interface PendingRow {
 }
 
 export interface LegAdapter {
-  readonly leg: 'acp' | 'claude-tui' | 'codex' | 'pty';
+  readonly leg: 'acp' | 'pty';
   readonly timing: Timing;
-  /** A stage that fails with `awaitsPerson: true` on its error says only the person can resolve it (see StartFailedHold). */
+  /** A stage that fails with `awaitsPerson` / `recheckOnInput` on its error sets them on the hold (see StartFailedHold). */
   run<K extends StageName>(at: K, have: Have<K>, ctx: { gen: Gen; signal: AbortSignal }): Promise<StageOut[K]>;
-  dispatch(have: StageOut, row: PendingRow, ctx: { gen: Gen; signal: AbortSignal }): Promise<
+  /** steer: it goes in even while the agent works; otherwise only an idle agent takes it (`agent-busy` leaves it queued). */
+  dispatch(have: StageOut, row: PendingRow, ctx: { gen: Gen; signal: AbortSignal; steer: boolean }): Promise<
     | { result: 'accepted'; nativeReceiptId: string | null }
     | { result: 'rejected-before-admission'; cause: SerializedError }
     /** The channel was gone before it took a byte: the row goes back to the queue for a fresh run (once). */
     | { result: 'channel-lost'; cause: SerializedError }
+    | { result: 'agent-busy' }
   >;
+  /** The agent's own busy/idle signal on this run's channel: a waiting row goes out when it is idle. */
+  onAgent(have: StageOut, cb: (busy: boolean) => void): () => void;
   teardown(have: Partial<StageOut>, ctx: { gen: Gen | null }): Promise<void>;
   /** Native account cleanup also waits for work deliberately detached from a
    * normal interactive stop (for example a late platform ticket release). */
   closureDrain?(): Promise<void>;
   onExit(have: Pick<StageOut, 'process'>, cb: (exit: ExitFact) => void): () => void;
   /** The step its process reports while the channel opens (LifeView `stage.step`); a leg whose process reports none omits it. */
-  onStartStep?(cb: (step: LegStartStep | null) => void): () => void;
+  onStartStep?(cb: (step: LegStartStep) => void): () => void;
 }
 
 export type LegStartStep = Readonly<{ at: AcpStartStage; since: number }>;
+
+/** What the life reducer reads of a session's rows: their states, and which waiting rows may go in mid-reply. A person's
+ * message (queue) and a personal DM wait for the agent unless inserted; other deliveries go in where the harness takes them. */
+export function pendingView(rows: readonly PendingRow[]): PendingView {
+  const queued = rows.filter(row => row.state === 'queued')
+  return {
+    queued: queued.map(row => row.seq),
+    dispatching: rows.filter(row => row.state === 'dispatching').map(row => row.seq),
+    inserted: queued.filter(row => row.message.delivery?.steerIfBusy).map(row => row.seq),
+    eager: queued.filter(row => !row.message.delivery?.queue && !isHumanDmDelivery(row.message.text)).map(row => row.seq),
+    editing: queued.filter(row => row.message.delivery?.queueEdit).map(row => row.seq),
+  }
+}
+
+/** The person's changes to their waiting messages: the words (and the edit they are making there), insert, the order. */
+export type QueuedRevision =
+  | { readonly kind: 'text'; readonly messageId: string; readonly text: string; readonly queueEdit?: QueuedPromptEdit | null }
+  | { readonly kind: 'insert'; readonly messageId: string }
+  | { readonly kind: 'order'; readonly messageIds: readonly string[] };
+
+/** The delivery a revision leaves on a row (order changes none). */
+export function revisedDelivery(delivery: SessionMessageDelivery | undefined, revision: Exclude<QueuedRevision, { kind: 'order' }>): SessionMessageDelivery {
+  const base: SessionMessageDelivery = delivery ?? { queue: true, origin: 'manual' };
+  if (revision.kind === 'insert') return { ...base, steerIfBusy: true };
+  if (revision.queueEdit === undefined) return base;
+  const { queueEdit: _previous, ...rest } = base;
+  return revision.queueEdit ? { ...rest, queueEdit: revision.queueEdit } : rest;
+}

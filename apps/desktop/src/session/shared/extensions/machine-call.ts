@@ -24,7 +24,7 @@ export function followsSessionMachine(method: string, args: Record<string, unkno
 }
 
 /** The session whose working copy a `machine: 'place'` call names (`place`, or the file `ref`), or null for a chat's. */
-export function placeSessionOf(args: Record<string, unknown>): string | null {
+function placeSessionOf(args: Record<string, unknown>): string | null {
   for (const named of [args.place, args.ref]) {
     const workspace = (named as { workspace?: unknown } | null | undefined)?.workspace
     if (typeof workspace === 'string' && workspace.startsWith('session:')) return workspace.slice('session:'.length)
@@ -45,7 +45,7 @@ export function folderElsewhereRefusal(method: string, has: (capability: 'files:
 /** Why the answering machine does not do this call for a page elsewhere, or null when it does. */
 export function notOnSessionMachine(method: string, args: Record<string, unknown>): Error | null {
   if (followsSessionMachine(method, args)) return null
-  // A project folder names its own machine: no session to follow, and a place verb is that machine's.
+  // A group folder names its own machine: no session to follow, and a place verb is that machine's.
   if (verbFacts(method)?.machine === 'place' && workspaceFolder((args.place ?? args.ref) as { workspace?: string } | null | undefined)) return null
   return Object.assign(new Error(`${method} is done where the page is, not on its session's machine`), { code: 'invalid' })
 }

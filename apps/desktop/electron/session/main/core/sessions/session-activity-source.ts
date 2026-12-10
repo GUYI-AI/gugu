@@ -11,7 +11,7 @@ export function activitySourceOf(turn: TranscriptTurn | null): string | undefine
   if (turn.items.filter(item => item.kind === 'message' && item.role === 'user').length !== 1) return undefined;
   const facts = replySource(turn);
   const link = facts?.sourceLink ? parseConversationLink(facts.sourceLink) : null;
-  return link?.messageId && link.messageId === facts?.messageId?.replace(/^msg:/, '').toLowerCase() ? facts?.sourceLink : undefined;
+  return link?.messageId && link.messageId === facts?.messageId?.replace(/^msg:/, '').toLowerCase() ? facts.sourceLink : undefined;
 }
 
 export async function readCurrentActivitySource(sessionId: string): Promise<string | undefined> {
@@ -31,12 +31,18 @@ export function activityInputOf(turn: TranscriptTurn | null): { source_link: str
 }
 
 export async function readCurrentActivityInput(sessionId: string): Promise<ReturnType<typeof activityInputOf>> {
+  const turn = await readActiveTurn(sessionId);
+  return turn === undefined ? undefined : activityInputOf(turn);
+}
+
+/** The session's running turn as the runtime holds it (null: none running); undefined when the runtime is not up. */
+export async function readActiveTurn(sessionId: string): Promise<TranscriptTurn | null | undefined> {
   const client = await peekAcpRuntimeClient();
   if (!client) return undefined;
   const replica = new ReplicaState<TranscriptTurn | null>(client.session.state({ sessionId }, 'activeTurn'), { schema: transcriptTurnSchema.nullable() });
   try {
     await replica.ready;
-    return activityInputOf(replica.current());
+    return replica.current();
   } finally { await replica.dispose(); }
 }
 

@@ -14,25 +14,26 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client';
  * 替身只有一样东西:**这个人发出去的第一句话**(会话上还记着,带附件的路径 mention 一并在里面)。
  * 为什么没起来、怎么再试,由各端按会话摘要里的原因码画成转录末尾的一行(那一行随状态走,❌ 进记录)。
  *
- * 真记录出现之后(再试一次成功了):订阅的人收到一批换了世代的空增量 —— 那是客户端「整份重拉」的信号,
- * 重拉时宿主已经换成真时间线。❌ 不把替身和真记录拼成一份。
+ * 替身自己不问真记录有没有出现:真记录一写出来,订阅就跟过去(`subscriptions.ts`,@@@record-arrival),
+ * 推给读者一份换了世代的整份快照。❌ 不把替身和真记录拼成一份。
  */
-export const STAND_IN_EPOCH_PREFIX = 'stand-in:';
+const STAND_IN_EPOCH_PREFIX = 'stand-in:';
 
-export type StandInTimelineInput = {
+type StandInTimelineInput = {
   sessionId: string;
   /** 第一句话;没有(存量空壳)就是空转录。 */
   firstMessage: string | null;
+  /**
+   * 这一句在别处用的那个 id(`creationMessageId`)。替身和宿主的首轮行、以及会话页从发送那一刻画的那条,
+   * 说的是**同一条消息**,所以必须是同一个 id —— ❌ 替身另起一个 `<turnId>-user`:两个 id 对不上,
+   * 按 id 归并的那几处全都匹配不上,同一句就会同时画两份(gd#2304:冷启动时并存最久 7.3 秒)。
+   */
+  firstMessageId: string;
   /** 会话行上的创建时间(epoch ms);拿不到就不标时间(缺席 = 不知道,❌ 冒充「现在」)。 */
   createdAt: number | null;
-  /** 真记录此刻能读了吗。订阅期间按 `pollMs` 问一次。 */
-  recordAvailable: () => boolean;
-  pollMs?: number;
-  setInterval?: (run: () => void, ms: number) => unknown;
-  clearInterval?: (handle: unknown) => void;
 };
 
-export function standInTurns(input: Pick<StandInTimelineInput, 'sessionId' | 'firstMessage' | 'createdAt'>): TranscriptTurn[] {
+function standInTurns(input: Pick<StandInTimelineInput, 'sessionId' | 'firstMessage' | 'firstMessageId' | 'createdAt'>): TranscriptTurn[] {
   const text = input.firstMessage?.trim();
   if (!text) return [];
   const turnId = `stand-in-${input.sessionId}`;
@@ -50,7 +51,7 @@ export function standInTurns(input: Pick<StandInTimelineInput, 'sessionId' | 'fi
       items: [
         {
           kind: 'message',
-          id: `${turnId}-user`,
+          id: input.firstMessageId,
           seq: 0,
           role: 'user',
           text,
@@ -66,9 +67,6 @@ export function createStandInTimeline(input: StandInTimelineInput): SessionTimel
   const cursor: RecordCursor = { epoch, seq: 0 };
   const turns = standInTurns(input);
   const snapshot = (): TimelineSnapshot => ({ cursor, turns, settlements: [], hasOlder: false });
-  const every = input.setInterval ?? ((run, ms) => setInterval(run, ms));
-  const stop = input.clearInterval ?? ((handle) => clearInterval(handle as ReturnType<typeof setInterval>));
-  const timers = new Set<unknown>();
 
   return {
     epoch,
@@ -78,35 +76,19 @@ export function createStandInTimeline(input: StandInTimelineInput): SessionTimel
       from.epoch === epoch
         ? { ok: true, batch: { from: from.seq, cursor, turns: [], removedTurnIds: [], settlements: [] } }
         : { ok: false, reset: 'epoch_changed', snapshot: snapshot() },
-    getOlder: () => ({ epoch, turns: [], hasOlder: false }),
+    getOlder: async () => ({ epoch, turns: [], hasOlder: false }),
+    async *pages() { yield snapshot().turns; },
     subscribe: (from, listener: (result: TimelineAfterResult) => void) => {
-      let done = false;
       // A reader that holds nothing of this timeline gets it whole at once, as from a record's timeline.
       if (from && from.epoch !== epoch) listener({ ok: false, reset: 'epoch_changed', snapshot: snapshot() });
-      const handle = every(() => {
-        if (done || !input.recordAvailable()) return;
-        done = true;
-        stop(handle);
-        timers.delete(handle);
-        // 换了世代的空增量 = 「整份重拉」:客户端的 reducer 见世代不同就要一份新快照。
-        listener({
-          ok: true,
-          batch: { from: 0, cursor: { epoch: `${epoch}:replaced`, seq: 0 }, turns: [], removedTurnIds: [], settlements: [] },
-        });
-      }, input.pollMs ?? 2_000);
-      (handle as { unref?: () => void } | null)?.unref?.();
-      timers.add(handle);
-      return () => {
-        done = true;
-        stop(handle);
-        timers.delete(handle);
-      };
+      return () => {};
     },
     settle: () => {
       throw new Error('这条会话还没有开出来,没有可回答的请求');
     },
     syncPendingRequests: () => undefined,
     syncQueuedPrompts: () => undefined,
+    syncInserts: () => undefined,
     syncTerminals: () => {},
     syncLiveReply: () => undefined,
     syncActiveTurn: () => undefined,
@@ -115,9 +97,6 @@ export function createStandInTimeline(input: StandInTimelineInput): SessionTimel
     questionOpen: () => false,
     cancelSettlement: () => undefined,
     releaseSettlement: () => undefined,
-    dispose: () => {
-      for (const handle of timers) stop(handle);
-      timers.clear();
-    },
+    dispose: () => {},
   };
 }

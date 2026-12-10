@@ -2,7 +2,6 @@ import type { ActivityAction } from '../../activity/actions';
 import type { MessagePreviewEntry, MessagePreviewProjection } from '@gugu/session-core/session-record/message-preview';
 import type { SessionSummary } from '@gugu/session-core/acp';
 import type { AgentStatus, AgentStatusDetail } from '@gugu/core/shared/agentStatus';
-import type { ProjectAgentAction } from '../../projects/project-agent-actions';
 import type { sessions } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import type { SessionMessageThen } from '@gugu/core/local/agent/deliveryEnvelope';
@@ -17,15 +16,14 @@ export type SessionCallerContext = {
 
 export type SessionAction =
   | { action: 'list_harnesses' }
-  | { action: 'list_models'; harness?: string; transport?: SessionRuntime; force?: boolean }
+  | { action: 'list_models'; harness?: string; transport?: SessionRuntime; force?: boolean; output_modalities?: string }
   | {
       action: 'spawn';
       prompt: string;
       source_link?: string;
       title?: string;
-      /** The `project` parameter, decoded at the host boundary: a project id (its project group chat id), or a folder on this machine. */
-      project_id?: string;
-      project_path?: string;
+      /** The child's working directory on this machine; absent = the caller's working copy (remote: the task workspace). */
+      cwd?: string;
       parent_session_id?: string | null;
       transport?: SessionRuntime;
       /** Canonical plugin id returned by session_list_harnesses. */
@@ -33,7 +31,7 @@ export type SessionAction =
       /** A model id returned by session_list_models — `platform:<id>` for a Gugu model, otherwise harness-native. */
       model?: string;
       thinking?: string;
-      /** A group of the owner's the child is born in — joined once its identity is minted (persisted on the session row). */
+      /** A group of the owner's the child is born in — joined once its identity is minted (persisted on the session row); absent = in no chat. */
       chat_id?: string;
     }
   | { action: 'ask_user'; questions: Array<{ question: string; header?: string; options: Array<{ label: string; description?: string }>; multi_select?: boolean }>; source_link?: string }
@@ -74,8 +72,9 @@ export type SessionAction =
   | { action: 'set_parent'; session_id: string; parent_session_id: string | null }
   /** #7221 schedule_*:建只给自己;看与取消可指名主人的另一条会话(agent-schedules.ts)。 */
   | AgentScheduleAction
-  | ProjectAgentAction
-  | ActivityAction;
+  | ActivityAction
+  /** session_search: what was said in this machine's sessions, as the search panel finds it. */
+  | { action: 'session_search'; query: string; limit?: number };
 
 export type SessionSnapshot = {
   session_id: string;
@@ -86,10 +85,14 @@ export type SessionSnapshot = {
   parent_session_id: string | null;
   /** 父级的远端祖先暂时够不着,与 session_set_parent 同一条回执。 */
   not_reached?: string[];
-  /** The project's id (its project group chat id); null for a session in no project group. */
-  project_id: string | null;
-  /** 跨机省略 project 时,说明实际落点及推导或回落原因。 */
-  project_note?: string;
+  /** The chat the session was created in (sessionBornInChatId); null = in no chat. */
+  chat_id: string | null;
+  /**
+   * session_get only: whether this session's agent holds a seat in chat_id (birthChatSeat). Being created in a chat does
+   * not seat it there: the join can wait for approval or fail, and then `chat_join_failure` says why.
+   */
+  chat_membership?: 'member' | 'unconfirmed';
+  chat_join_failure?: string;
   title: string;
   provider_id: string;
   /** Panel (acp) or terminal (pty). Reported explicitly so a caller never has to infer the shape from
@@ -123,17 +126,13 @@ export type SessionPreview =
  * spawn 回执里那句「跟这条新 child 的对话该落在哪」——机器可读，交到 caller 手上的时刻**正是**它
  * 决定怎么跟 child 说话的那一刻。
  *
- * 它此前只有一种形状（`session_message`，字面量类型：结构上说不出别的话），于是不管这条会话有没有
- * 项目群，回执都把往来钉死在一条不进任何 chat 的点对点管道上——而 child 信封的 arrival 又按同一条
- * 通道回信，父子全部对话就此从群里消失（#4566：owner 真机四个 child 全部私发 parent，群里 exact 0）。
- * 会话自己的 `<gugu_project_context>` 早就说了默认走项目群，但那是散文、这是字段，字段赢。
- *
- * 所以这里有两种形状，由一个事实分派：**这条会话有没有项目群**。
+ * 它此前只有一种形状（`session_message`），于是父子全部对话从群里消失（#4566：owner 真机四个 child 全部私发 parent，
+ * 群里 exact 0）。所以这里有两种形状，由一个事实分派：**child 生在哪个群里**（session_spawn 的 chat_id）。
  */
 export type SessionMessageRoute =
-  /** 有群：对话属于那个群，child 用它自己的 typed session 地址点名。 */
+  /** 生在群里：对话属于那个群，child 用它自己的 typed session 地址点名。 */
   | { tool: 'message_send'; chat_id: string; to_user_ids: [string] }
-  /** 无群（task-home / 无项目）：没有可见的落点，点对点仍是唯一去处。 */
+  /** 不在任何群里：没有可见的落点，点对点仍是唯一去处。 */
   | { tool: 'session_message'; to: [string] };
 
 export type SessionRow = typeof sessions.$inferSelect;

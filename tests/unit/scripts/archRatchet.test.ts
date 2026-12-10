@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { compare, entries, explain, facadeNames, main, report, type Cruise } from '../../../scripts/checks/arch-ratchet.mts'
+import { checkGraphLeaves, compare, entries, explain, facadeNames, main, report, type Cruise } from '../../../scripts/checks/arch-ratchet.mts'
 
 const E = 'apps/desktop/electron'
 const STATIC = ['local', 'import']
@@ -36,6 +36,20 @@ describe('layer rules', () => {
       'scripts/build/x.mjs': [[`${E}/session/host.ts`, STATIC]],
       'packages/core/src/a.ts': [['node:fs', ['core']]],
     }))).toEqual([])
+  })
+
+  test.each([
+    ['apps/desktop/src/session/shared/extensions/release/release-contract.d.mts', false],
+    ['apps/desktop/src/session/shared/extensions/release/release-contract-web.d.mts', false],
+    ['apps/desktop/src/session/shared/contract.test.ts', true],
+    ['apps/desktop/src/session/shared/fixtures/contract.ts', true],
+    ['apps/desktop/src/components/types.d.ts', true],
+    ['apps/desktop/src/components/types.ts', false],
+    ['packages/session-chat-ui/src/Turn.stories.tsx', true],
+    ['packages/core/src/paths.ts', false],
+    ['scripts/build/render.mjs', true],
+  ])('treats %s as a graph leaf only when no architecture rule checks its imports', (path, leaf) => {
+    expect(checkGraphLeaves.test(path)).toBe(leaf)
   })
 
   test('the session contract may import neutral types but cannot depend on a process', () => {

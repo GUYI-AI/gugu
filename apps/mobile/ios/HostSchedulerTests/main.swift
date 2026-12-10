@@ -116,9 +116,6 @@ private final class Fixture {
             }
             return try GuguIOSInboxDelivery(row: row, projection: result)
         }
-        // GUYI-AI/gugu-dev#1992 rules kept for the agent's next turn go in with the next input it starts, taken once.
-        try scheduler.keep(agent: try f.agent, key: "host:group-rules:\(chat)", text: "<group_rules>old</group_rules>")
-        try scheduler.keep(agent: try f.agent, key: "host:group-rules:\(chat)", text: "<group_rules>\(rulesText)</group_rules>")
         let delivery = try project(sourceRow)
         let inboxJob = try f.store.inboxJobID(agentId: f.agentId, sourceMessageId: source)
         var allPartsBeforeReceipt = false
@@ -132,10 +129,6 @@ private final class Fixture {
         } }; _ = try inbox.get(); try f.waitStatus(inboxJob, "done")
         try require(allPartsBeforeReceipt && f.model.calls == 3, "Inbox receipt preceded durable input/route/source or ran another source identity")
         cases.append("shared_inbox_projection_atomically_admits_recipient_execution_with_original_source_and_route_before_receipt")
-        let started = try f.store.record("inputs", id: inboxJob)
-        try require(started?["deferredTexts"] as? [String] == ["<group_rules>\(rulesText)</group_rules>"] && started?["prompt"] as? String == delivery.prompt
-            && ((try f.store.snapshot()["deferred"] as? [String: [String: String]])?[f.agentId] ?? [:]).isEmpty, "Kept rules did not go in once, latest only, with the next input")
-        cases.append("kept_rules_go_in_with_the_next_input_once_latest_per_key")
         sourceRow["sender_display_name"] = "Renamed sender"; sourceRow["chat_name"] = "Renamed group"
         let renamed = try project(sourceRow)
         try require(renamed.prompt != delivery.prompt, "Duplicate-projection negative control did not change rendered facts")

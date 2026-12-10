@@ -1,4 +1,4 @@
-import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, type SessionContextLimit } from '@gugu/session-core/models/context-threshold'
+import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, type SessionContextLimit } from '@gugu/session-core/models/context-threshold'
 import { platformModelAccessEnv, resolveGuguHome } from '@gugu/core'
 import type {
   CapabilityPackage,
@@ -73,6 +73,8 @@ export interface SessionCapabilityBundle {
   apps: readonly AgentAppContribution[]
   /** The built-in tool groups switched off in the library: `<gugu_apps>` leaves out the lines that name their tools. */
   guguToolsOff?: readonly string[]
+  /** Who the agent is and its groups' rules, for a harness with no SessionStart hook (core `SessionCapabilityBundle.sessionContext`). */
+  sessionContext?: string
   /** #6387 Which extension each extension program in `mcpServers` came from (for the `/mcp` panel). */
   appServerOrigins: readonly { name: string; extensionId: string }[]
   /** #7199 这台机器上 Browser Use App 装着、开着、许给 agent 工具(buildSessionBundle 读一次;交给各家物化器,见 core 那一格)。 */
@@ -345,7 +347,8 @@ async function withSessionContextThreshold<T extends BuildSessionBootstrapBundle
     additionalEnv: {
       ...deps.additionalEnv,
       ...(threshold.tokens ? { [CONTEXT_THRESHOLD_ENV]: String(threshold.tokens) } : {}),
-      [CONTEXT_WINDOW_ENV]: String(threshold.maximum),
+      ...(threshold.maximum && { [CONTEXT_WINDOW_ENV]: String(threshold.maximum) }),
+      ...(threshold.window ? { [CONTEXT_WINDOW_OVERRIDE_ENV]: String(threshold.window) } : {}),
     },
   }
 }
@@ -541,11 +544,39 @@ export function setSessionLibrarySkillBridge(bridge: ((sessionId: string) => Pro
   sessionLibrarySkillBridge = bridge
 }
 
+/**
+ * The skills of the expert this agent carries (`identity.agent_expert_skills_as`), on the same path as the library's.
+ * The host registers it; a failed read leaves them out and says so, like the library's.
+ */
+let sessionExpertSkillBridge: ((agentUserId: string) => Promise<ExtensionSkill[]>) | null = null
+
+export function setSessionExpertSkillBridge(bridge: ((agentUserId: string) => Promise<ExtensionSkill[]>) | null): void {
+  sessionExpertSkillBridge = bridge
+}
+
+/**
+ * The carried expert's skills for one session. A backend without expert skills (the RPC is missing) or any failed read
+ * leaves them out and says so: the expert itself still reaches the session through its body; the session starts.
+ */
+export async function sessionExpertSkills(agentUserId: string): Promise<ExtensionSkill[]> {
+  if (!sessionExpertSkillBridge || !agentUserId) return []
+  return sessionExpertSkillBridge(agentUserId).catch((error: unknown) => {
+    createLogger('capability-bundle').warn({ error: (error as Error).message }, 'expert skills left out of the session')
+    return []
+  })
+}
+
 /** Host-owned search; availability is read after the platform injector has finished. */
-let sessionWebSearchBridge: ((sessionId: string) => import('./mcp/gugu-web-search-tool').SessionWebSearch) | null = null
+let sessionWebSearchBridge: ((sessionId: string) => import('./mcp/gugu-web-search-tool').SessionWebSearchSource) | null = null
 
 export function setSessionWebSearchBridge(bridge: typeof sessionWebSearchBridge): void {
   sessionWebSearchBridge = bridge
+}
+
+/** Skills that reach one session by name: a later source never repeats a name an earlier one already brought. */
+function withoutTakenNames(skills: readonly ExtensionSkill[], later: readonly ExtensionSkill[]): ExtensionSkill[] {
+  const taken = new Set(skills.map((skill) => skill.name))
+  return [...skills, ...later.filter((skill) => !taken.has(skill.name))]
 }
 
 export async function buildSessionBundle(
@@ -576,6 +607,7 @@ export async function buildSessionBundle(
       return []
     })
     : []
+  const expertSkills = await sessionExpertSkills(deps.agentUserId)
   const bootstrap = buildSessionBootstrapBundle(await withSessionContextThreshold(deps))
   const taken = [...bootstrap.mcpServers, ...socialBridge, ...integrations, ...apps.servers]
   // 密钥(env 值、Authorization)与用户自己的那批同一种转换:换成 GUGU_SESSION_MCP_ENV_* 引用,值随 env 走。
@@ -592,7 +624,7 @@ export async function buildSessionBundle(
   return {
     ...bootstrap,
     env: { ...bootstrap.env, ...library.env },
-    appSkills: [...apps.skills, ...integrationSkills, ...librarySkills],
+    appSkills: withoutTakenNames([...apps.skills, ...integrationSkills, ...librarySkills], expertSkills),
     apps: apps.apps,
     guguToolsOff: await guguToolsOff(),
     appServerOrigins: apps.origins,
@@ -658,6 +690,7 @@ export function buildAcpModelCapability(input: {
     displayName: string
     contextWindow?: number | null
     reasoningEfforts?: readonly string[] | null
+    inputImage?: boolean
   }[]
   /**
    * composer 为这条会话选的**起始**推理档。缺席 = 没选,那就别往下发任何档位键 ——
@@ -881,6 +914,7 @@ function toCoreSessionBundle(bundle: SessionCapabilityBundle): CoreSessionCapabi
     promptBlocks: bundle.promptBlocks,
     packages: bundle.packages,
     extensionSkills: bundle.appSkills,
+    ...(bundle.sessionContext ? { sessionContext: bundle.sessionContext } : {}),
     ...(bundle.browserUse ? { browserUse: true as const } : {}),
     ...(bundle.disableNativeBrowser ? { disableNativeBrowser: true as const } : {}),
   }
@@ -1117,7 +1151,7 @@ function guguToolNamingLine(
   if (mcp.kind !== 'supported') return ''
   // 形态按**腿**读(Antigravity 两条腿是两个程序,工具进模型的方式不同);`app-server` 腿的模型面
   // 就是它背后那个协议进程的,与 acp 同读。
-  const names = mcpToolNamesOn(mcp.toolNames, surface === 'tui' ? 'tui' : 'acp')
+  const names = mcpToolNamesOn(mcp, surface === 'tui' ? 'tui' : 'acp')
   switch (names.kind) {
     case 'listed':
       return `Your harness lists each Gugu tool as \`${names.prefix}<tool>\` (e.g. \`${names.prefix}message_send\`).\n`

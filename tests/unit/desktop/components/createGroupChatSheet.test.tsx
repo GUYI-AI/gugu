@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { groupAvatarColorIndex } from '@gugu/core/shared/ui/groupAvatar'
+import { CreateGroupChatSheet } from '../../../../apps/desktop/src/components/CreateGroupChatModal'
+import { contactsService } from '../../../../apps/desktop/src/lib/contacts'
+import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
+
+// The picker reads the contacts again when it opens: answered as the context holds them, no IM library opened.
+vi.mock('../../../../apps/desktop/src/lib/imRepository', async (original) => ({
+  ...await original<object>(), openedImRepository: async () => ({ putIdentities: async () => undefined }),
+}))
+vi.mock('../../../../apps/desktop/src/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
+vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
+
+const id = '6f1c2b0e-5a4d-4c3b-8a29-1d0e9f8c7b6a'
+const providers = { auth: { id: 'owner-1' }, contacts: { contacts: [contact({ id: 'alice', display_name: 'Alice' })], groupChats: [] } }
+let h: ReturnType<typeof createReactHarness>
+beforeEach(() => {
+  h = createReactHarness()
+  vi.spyOn(crypto, 'randomUUID').mockReturnValue(id)
+  vi.spyOn(contactsService, 'getContacts').mockResolvedValue(providers.contacts.contacts)
+})
+afterEach(() => { h.cleanup(); vi.restoreAllMocks() })
+const q = <T extends HTMLElement = HTMLButtonElement>(testId: string) => document.querySelector<T>(`[data-testid="${testId}"]`)!
+const alice = () => vi.waitFor(() => document.querySelector<HTMLElement>('[data-contact-option="alice"]')!)
+
+it('names the group first, keeps the picks across back, and skips to a group of one under the id its face was drawn from', async () => {
+  const create = vi.fn().mockResolvedValue(id), created = vi.fn()
+  await renderWithAppProviders(h, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={created} />, { ...providers, chat: { chats: [], createGroupChat: create } })
+  const name = () => q<HTMLInputElement>('create-group-name')
+  expect(q('create-group-next').disabled).toBe(true)
+  await typeInto(name(), '   ')
+  expect(q('create-group-next').disabled).toBe(true)
+  await typeInto(name(), '杭州出行')
+  expect(q('create-group-next').disabled).toBe(false)
+  expect(q('create-group-modal').querySelector('[data-group-face]')!.innerHTML).toContain(`--avatar-group-text-${groupAvatarColorIndex(id) + 1}`)
+
+  await clickElement(q('create-group-next'))
+  await clickElement(await alice())
+  await clickElement(q('member-picker-back'))
+  expect(name().value).toBe('杭州出行')
+  await clickElement(q('create-group-next'))
+  expect((await alice()).getAttribute('aria-selected')).toBe('true')
+
+  await clickElement(q('create-group-skip'))
+  expect(create).toHaveBeenCalledExactlyOnceWith('杭州出行', [], null, id)
+  expect(created).toHaveBeenCalledExactlyOnceWith(id)
+})
+
+it('creating with members needs at least one picked', async () => {
+  const create = vi.fn().mockResolvedValue(id)
+  await renderWithAppProviders(h, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={vi.fn()} />, { ...providers, chat: { chats: [], createGroupChat: create } })
+  await typeInto(q<HTMLInputElement>('create-group-name'), 'Trip')
+  await clickElement(q('create-group-next'))
+  const confirm = () => [...document.querySelectorAll('button')].find((b) => b.textContent === '创建群聊')!
+  await alice()
+  expect(confirm().disabled).toBe(true)
+  await clickElement(await alice())
+  await clickElement(confirm())
+  expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, id)
+})

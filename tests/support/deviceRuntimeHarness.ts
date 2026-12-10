@@ -9,7 +9,7 @@ import {
   type DeviceHeartbeatTableClient,
 } from '@gugu/core'
 
-export async function isolatedHome(prefix: string): Promise<string> {
+async function isolatedHome(prefix: string): Promise<string> {
   return await mkdtemp(join(tmpdir(), prefix))
 }
 
@@ -31,7 +31,7 @@ const TEST_SENDER_USER_ID = 'owner-1'
 const TEST_MESSAGE_CONTENT = 'please continue'
 const TEST_GREETING_CHAT_ID = 'chat-1234567890'
 
-export const TEST_AGENT_CREATE_PAYLOAD = {
+const TEST_AGENT_CREATE_PAYLOAD = {
   agent_user_id: TEST_AGENT_USER_ID,
   display_name: TEST_AGENT_NAME,
   agent_type: TEST_AGENT_TYPE,
@@ -39,7 +39,7 @@ export const TEST_AGENT_CREATE_PAYLOAD = {
   greeting_chat_id: TEST_GREETING_CHAT_ID
 }
 
-export const TEST_AGENT_DELIVER_PAYLOAD = {
+const TEST_AGENT_DELIVER_PAYLOAD = {
   agent_user_id: TEST_AGENT_USER_ID,
   chat_id: TEST_CHAT_ID,
   message_id: TEST_MESSAGE_ID,
@@ -102,7 +102,7 @@ export function deviceCommandRow(input: {
   return row
 }
 
-export type MemoryCommandClientOptions = {
+type MemoryCommandClientOptions = {
   compare?: 'string' | 'strict'
   insertError?: string
   singleError?: string
@@ -181,7 +181,7 @@ export class MemoryHeartbeatClient implements DeviceHeartbeatTableClient {
 // device+pending 过滤 → 按 COALESCE(payload.agent_user_id, id) 分组(等价 deviceCommandOrderingKey)→ 组内
 // created_at ASC(id 兜底)取前 perAgent → 整体 created_at ASC。真值由迁移 dry-run 实证,本 sim 让 dispatcher
 // 测试能验证「busy agent 不饿死他 agent + agent 内 FIFO」。
-export function simulateFairPendingFetch(
+function simulateFairPendingFetch(
   rows: MemoryCommandRow[],
   args: Record<string, unknown>
 ): { data: unknown[]; error: null } {
@@ -211,7 +211,7 @@ export function simulateFairPendingFetch(
 // device 匹配 + status='running' + 持有实例为空(legacy)或不在「活实例集」(心跳过期/缺失) → 重置 pending。
 // 活实例集由 runtime_instance_heartbeat 维护(见下)。真值由迁移 dry-run 实证;本 sim 让 tick 测试能验证
 // 「活兄弟在途命令不被清、死实例孤儿被回收」。
-export function simulateRecoverOrphaned(
+function simulateRecoverOrphaned(
   rows: MemoryCommandRow[],
   args: Record<string, unknown>,
   liveInstances: ReadonlySet<string>
@@ -231,7 +231,7 @@ export function simulateRecoverOrphaned(
   return { data: count, error: null }
 }
 
-export type MemoryRuntimeInstanceRow = { instance_id: string; device_id: string; last_heartbeat_at: string }
+type MemoryRuntimeInstanceRow = { instance_id: string; device_id: string; last_heartbeat_at: string }
 
 export class MemoryDeviceCommandClient implements DeviceCommandTableClient {
   // @@@1676 — runtime_instance_heartbeat 注册的活实例集(无时钟,登记即视为活;孤儿回收据此判活)。
@@ -305,7 +305,7 @@ export class MemoryDeviceCommandClient implements DeviceCommandTableClient {
 }
 
 /** #5041 — runtime_instances 表:select(...).eq(...) 直接 await 出行;#156 停机时 delete().eq('instance_id') 删自己那一行。 */
-export class MemoryRuntimeInstanceTable {
+class MemoryRuntimeInstanceTable {
   constructor(private instances: Map<string, MemoryRuntimeInstanceRow>, private live?: Set<string>) {}
 
   delete() {
@@ -443,7 +443,7 @@ export class MemoryRuntimeIdentityClient
 }
 
 /** `get_agent_presence_batch` 的一条 `presence` 结果(与 identity.build_agent_presence_payload 同形),按需覆盖字段。 */
-export function presenceRow(agentUserId: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+function presenceRow(agentUserId: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     status: 'presence',
     presence: {
@@ -460,16 +460,6 @@ export function presenceRow(agentUserId: string, overrides: Record<string, unkno
       ...overrides,
     },
   }
-}
-
-export function pollOnlyMemoryDeviceCommandClient(
-  rows: MemoryCommandRow[],
-  label: string
-): MemoryDeviceCommandClient {
-  return new MemoryDeviceCommandClient(rows, {
-    insertError: `insert is not used by ${label}`,
-    singleError: `single is not used by ${label}`
-  })
 }
 
 class MemoryDeviceCommandTable {

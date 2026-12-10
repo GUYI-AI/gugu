@@ -1,4 +1,5 @@
 /** @jsxImportSource solid-js */
+import { codexReplyText } from '@gugu/core/shared/reasoningText.mjs';
 import { render } from 'solid-js/web';
 import { createSignal } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
@@ -40,6 +41,18 @@ async function mount(raw: ChatMessage, width = 600, commands: ChatCommands = {},
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   return { host, item, ctx, update: (next: ChatMessage) => setData(normalizeMessage(next)), dispose: () => { dispose(); host.remove(); } };
 }
+
+it('copies only projected Codex reply text', async () => {
+  const writeClipboardText = vi.fn(async (_text: string) => {});
+  const raw = 'Answer.<oai-mem-citation>synthetic</oai-mem-citation>';
+  const view = await mount({ kind: 'message', id: 'reply', role: 'assistant', text: codexReplyText(raw) }, 600, { writeClipboardText });
+  try {
+    expect(view.host.textContent).toContain('Answer.');
+    expect(view.host.outerHTML).not.toMatch(/synthetic|oai-mem-citation/);
+    view.host.querySelector<HTMLButtonElement>('[data-slot="message-copy"]')!.click();
+    expect(writeClipboardText).toHaveBeenCalledExactlyOnceWith('Answer.');
+  } finally { view.dispose(); }
+});
 
 it('does not render the removed quote-to-composer footer action for a legacy host callback', async () => {
   const quote = vi.fn();
@@ -101,10 +114,10 @@ it('uses the same bounded Markdown preview in the standalone shared transcript',
 });
 
 it('draws the reader\'s own delivered message with a file and words once each, at its measured height (#2629)', async () => {
-  // The stored shape of a task started from a chat message: the words in a delivery envelope, the pasted text as a file.
+  // The stored shape of a task started from a chat message: the words in a delivery envelope, the pasted text a folder
+  // file linked after them.
   const view = await mount({ kind: 'message', id: 'own-delivery', role: 'user',
-    text: '<gugu_delivery route="chat" msg="msg:own" from="Owner" from_id="user:owner" from_type="human" chat="1" chat_kind="group"><![CDATA[Are the results out?]]></gugu_delivery>',
-    files: [{ itemId: 'pasted', name: 'pasted-text.txt', mimeType: 'text/plain', sizeBytes: 18407 }] });
+    text: '<gugu_delivery route="chat" msg="msg:own" from="Owner" from_id="user:owner" from_type="human" chat="1" chat_kind="group"><![CDATA[Are the results out?\n\n[pasted-text.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)]]></gugu_delivery>' });
   try {
     const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
     expect(row.offsetHeight).toBe(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!));

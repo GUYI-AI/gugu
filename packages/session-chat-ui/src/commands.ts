@@ -57,10 +57,18 @@ export type ChatCommands = {
   onRechargeCredits?: () => void;
   /** Retry the same durable input identity, in place. */
   onRetrySend?: (itemId: string) => void;
+  /**
+   * The chat files a painted block's pills link (`gugu-file://…`): the host follows each and hands its name, or why it
+   * cannot be read, to `ChatState.session.setFileReading` whenever that changes; the pills are built with it. The
+   * returned cleanup runs when the block is no longer painted.
+   */
+  onFileLinksShown?: (hrefs: readonly string[]) => void | (() => void);
+  /** The containing surface's existing popup layer, outside the transcript pane. */
+  popupContainer?: () => HTMLElement | undefined;
   /** Mount the host's tooltip or source popover without coupling Solid to the host UI framework. */
   onTooltipMount?: (target: { root: HTMLElement; text: string; head?: string; onOpenOriginal?: () => void; originalLabel?: string }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */
-  onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; unknown?: boolean; retryable: boolean; discardable?: boolean }) => void | (() => void);
+  onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; retryable: boolean; discardable?: boolean }) => void | (() => void);
   canDiscardSend?: (itemId: string) => boolean;
   onDiscardSend?: (itemId: string) => void;
   /** A recycled row supplies live getters; the host returns its DOM-listener cleanup. */
@@ -126,16 +134,28 @@ export type ChatCommands = {
   onViewAttachment?: (arg: {
     attachment: ChatAttachment;
     itemId: string;
-    source: 'user-message';
+    source: 'user-message' | 'tool-output';
     /** 被点的那张缩略图(文件 chip 没有)。 */
     thumb?: HTMLElement;
   }) => void;
+
+  /** Fetch a tool result image from its own conversation record without loading the other media. */
+  readToolImage?: (itemId: string, index: number) => Promise<{ mimeType: string; data: string } | null>;
 
   /**
    * Resolve an attachment id to a displayable data URL. Used for committed
    * messages whose transcript stores attachment metadata but not bytes.
    */
   resolveAttachment?: (attachment: { id: string; name: string }) => Promise<string | null>;
+
+  /** A picture this device holds itself (one it sent), drawn in the first frame with no read; null: resolve it. */
+  heldAttachment?: (attachment: { id: string; name: string }) => string | null;
+
+  /**
+   * Where a published video (its file link) is read in ranges, for its first frame as the cover of its output tile.
+   * The tile releases it when it is no longer drawn. Null: no such address (the tile shows no cover).
+   */
+  resolveVideo?: (href: string) => Promise<{ url: string; release: () => void } | null>;
 
   /**
    * Called when the user clicks the stop button on the current user message
@@ -162,40 +182,12 @@ export type ChatCommands = {
    * **把那条指令还给输入框**。要不要真的再跑一次，由用户看过之后自己按发送 ——
    * 副作用的风险归判断得了它的那个人。
    *
-   * ⚠️ 上游 stopped-run 的 continue 则是**另一回事，且它是能做的** —— 见下面的 `onContinueTurn`。
-   * 本注释此前把 retry 与 continue 并列说成「都不存在」，那句话是**错的**：它把「原样续写被切断的
-   * 那半句」（= rewind，确实没有）与「在同一个活着的会话里接着往下跑」（= 再发一条指令，一直都有）
-   * 混成了一件事。两者的区别在下面那条回调里逐句写明。
-   *
    * ⇒ 宿主实现里 ❌ 不许把它接成 `sendPrompt`。接成发送就是把「取回」偷换成「重发」，
    * 那正是这张票拒绝交付的那个会骗人的按钮。
    *
    * 与 `onStop` 一样，这个回调是控件的开关：宿主不注入 ⇒ 那一行不渲染任何按钮。
    */
   onRestorePrompt?: (arg: { itemId: string; text: string; source: 'turn-outcome' }) => void;
-
-  /**
-   * 用户在**被停止**的收尾行上按了「继续」（上游 `elements-stopped-run` 的 Continue）。
-   * 宿主应当**向同一个还活着的会话再发一条指令**，让 agent 接着往下跑。
-   *
-   * # 为什么这个能接，而 `onRestorePrompt` 明令不许接成发送
-   *
-   * 两件事的差别不在「发不发」，在**发的是哪一条、发进哪个上下文**：
-   * - `onRestorePrompt` 是把**出错那一轮的原指令**重新发一遍。那一轮抛出来之前 agent 可能
-   *   已经写过文件、调过工具，而不能退回的 agent 没有 rewind ⇒ 再发一次是在一段**已经含着那次失败与
-   *   它的副作用**的上下文后面追加第二条同样的指令。**重发不是重试**，所以那条至今不许接。
-   * - 这个回调发的是一条**新的、意思是「接着往下」的指令**，而 `cancel` 之后会话是活的、
-   *   上下文里带着刚才那半截输出 ⇒ agent 读到的是「你写到一半被打断了，继续」。
-   *   它不假装能原样续写那半句话（那是 rewind，协议里依然没有），它做的就是它说的那件事。
-   *
-   * ⚠️ 参照上游：`aui.message.reload()` 同样**不恢复**被切断的文本，官方文档原话是
-   * “Restarts generation; it does not resume the cut-off text.” ⇒ 「继续 = 在同一轮上重新起跑」
-   * 是上游自己的语义，不是本仓的降级。本仓这条因为发进活会话，实际比 reload 更接近字面的「继续」。
-   *
-   * 与 `onStop` / `onRestorePrompt` 一样，这个回调**同时是控件的开关**：宿主不注入就不渲染按钮。
-   * 只有 `cancelled` 那一支会渲染它 —— 失败 / 中断没有「接着往下」这回事。
-   */
-  onContinueTurn?: (arg: { itemId: string; source: 'turn-outcome' }) => void;
 
   /** A failed compaction's 「重试」: the host sends `/compact` again, as the person would type it. */
   onRetryCompaction?: () => void;
@@ -208,12 +200,6 @@ export type ChatCommands = {
   onRetryPhoneSession?: (arg: { itemId: string; jobId: string }) => Promise<boolean>;
   canRetryPhoneSession?: (jobId: string) => boolean;
 
-  /** The person pressed 「丢弃」 on a stopped turn; the view hides it either way, the host may have more to take back. */
-  onDiscardTurn?: (arg: { turnId: string }) => void;
-  /** False: this stopped turn offers no 「丢弃」. Absent: it does. */
-  canDiscardTurn?: (turnId: string) => boolean;
-  /** Live transcript identity, read while rendering cached outcome rows. */
-  isLatestTurn?: (turnId: string) => boolean;
 
   /**
    * 计划审批卡（#7139）上点了一个选项：宿主用会话自己的 `requestId` / `optionId` 答那条待批请求
@@ -250,11 +236,20 @@ export type ChatCommands = {
   /** A web link's click, after product links and workspace files have had their own openers. */
   onOpenWebLink?: (href: string, click: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>) => boolean;
 
+  /** A markdown link clicked whose address the sanitizer removed (a scheme Gugu does not open): the host says it cannot open it. */
+  onUnopenableLink?: () => void;
+
   /**
    * 点了一张附件卡(#7193):agent 用 `session_open_in_tab` 打开过的那份文件 / 网页。宿主重新打开它 ——
    * 桌面与对话顶部「输出」里点那一条同一个动作。不接 = 卡片只看不点。
    */
   onOpenOutput?: (arg: { output: OpenedOutput; itemId: string }) => void;
+
+  /**
+   * An opened image's bytes for its card's thumbnail, read where the file is. null or a failed read: no thumbnail, the
+   * card keeps its icon. Not given: every card keeps its icon.
+   */
+  readOutputImage?: (output: OpenedOutput) => Promise<Blob | null>;
 
   /**
    * 这一份在这一端打不开时,卡上说为什么(手机上那台电脑的 localhost 网页:手机够不着)。

@@ -9,14 +9,17 @@ import type { AccountRevisionOperation } from '../accountRevisionOperations'
 export { ACCOUNT_REVISION_CURSOR_KEY } from '../accountRevisionCursor'
 export type { AccountRevisionOperation } from '../accountRevisionOperations'
 const ACCOUNT_REVISION_SKIPPED_KEY = 'account-revision-skipped'
-const DEFAULT_PAGE_SIZE = 100
+// sync_since's own cap (`revision page limit must be between 1 and 500`): catch-up time is round trips, so take the largest.
+export const REVISION_PAGE_SIZE = 500
 // R1 — drain 失败(网络、服务端报错、页序号不连续)后从已提交游标整体重拉的退避节拍。
 const DRAIN_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
-// @@@bounded-catch-up — past this many rows behind, replaying costs more than reading the whole account once
-// (one sync_snapshot ≈ 1.9 s; one sync_since page of 100 ≈ 50–140 ms ⇒ break-even ≈ 2,000 rows). sync_since returns no
-// head, and the start / resubscribe wakes carry none, so a drain counts the rows it has replayed instead: after this many
-// with more still to come it stops and takes the snapshot. Worst case = this many rows + one snapshot.
-export const RESNAPSHOT_AFTER_ROWS = 2000
+// @@@bounded-catch-up — past this many rows behind the server head, replaying costs more than reading the whole account
+// once. Measured 12-07 on the shared test backend (desktop, presence no longer in the log since gugu-supabase#583): a page
+// of 500 ≈ 19 KB and 80–110 ms end to end; sync_snapshot of a 349-chat account ≈ 132 KB and 1.4–2.0 s, caught up 2.5–2.7 s.
+// Paging caught up 3932 rows in 1.0 s and 7951 rows in 2.1 s. On a phone link (100 ms RTT, 1 MB/s) a page costs ≈ 0.2 s
+// and a heavy account's snapshot (880 KB) ≈ 1.6 s, so the crossover is ≈ 8 pages. A drain learns the head before it pages
+// (the wake's, else `head()`), so a client this far behind reads the snapshot at once instead of paging first.
+export const RESNAPSHOT_AFTER_ROWS = 8 * REVISION_PAGE_SIZE
 const runtimeLog = rendererLogger('chat/account-revision-runtime')
 
 export type AccountRevisionPage = {
@@ -31,6 +34,8 @@ type RawRevisionPage = {
 
 export type AccountRevisionSource = {
   syncSince: (cursor: string, limit: number, signal: AbortSignal) => Promise<AccountRevisionPage>
+  /** The server's head revision for this account now (decimal string; `'0'` before its first revision). */
+  head: (signal: AbortSignal) => Promise<string>
   /**
    * `onWake` 收到的是广播里**服务端此刻的 head revision**(十进制字符串),
    * 拿不到时为 `null` = head 未知。head 是这条通知的全部信息量,也是它的用途:
@@ -44,7 +49,7 @@ export type AccountRevisionSource = {
   ) => () => void
   /**
    * Replace this account's local state with the server's whole account (the cold start's snapshot) and move the cursor to
-   * its revision. Taken when the cursor is too far behind (RESNAPSHOT_AFTER_ROWS) or no longer on the server (revision gap).
+   * its revision. Taken when the cursor is too far behind the head (RESNAPSHOT_AFTER_ROWS) or no longer on the server (revision gap).
    */
   resnapshot: (signal: AbortSignal) => Promise<void>
 }
@@ -79,7 +84,7 @@ export function createAccountRevisionRuntime(
   accountId: string,
   repository: AccountImRepository,
   source: AccountRevisionSource,
-  pageSize = DEFAULT_PAGE_SIZE,
+  pageSize = REVISION_PAGE_SIZE,
   scheduling?: AccountRevisionScheduling,
 ): AccountRevisionRuntime {
   if (!accountId) throw new Error('account revision runtime requires accountId')
@@ -225,22 +230,29 @@ export function createAccountRevisionRuntime(
     return !isCovered(pendingHead, readCursor())
   }
 
-  const drain = async (runGeneration: number): Promise<void> => {
+  const drain = async (runGeneration: number, wakeHead: string | null): Promise<void> => {
     if (replayPending) {
       await replaySkipped(runGeneration)
       replayPending = false
     }
+    let knownHead = wakeHead
     do {
       wakePending = false
       pendingHead = null
       unknownHeadPending = false
+      const signal = abortController?.signal
+      if (!signal) return
+      // The distance decides replay vs snapshot before the first page: a head the wake did not carry is read first.
+      const head = knownHead ?? await source.head(signal)
+      if (!currentRun(runGeneration)) return
       let cursor = readCursor()
-      let hasMore = true
-      let replayed = 0
+      if (BigInt(head) - BigInt(cursor) > BigInt(RESNAPSHOT_AFTER_ROWS)) {
+        await resnapshot(signal, { reason: 'far-behind', cursor, head })
+        cursor = readCursor()
+      }
+      let hasMore = BigInt(head) > BigInt(cursor)
       let gapResnapshotted = false
       while (currentRun(runGeneration) && hasMore) {
-        const signal = abortController?.signal
-        if (!signal) return
         if (scheduling) await scheduling.beforeRequest(signal)
         if (!currentRun(runGeneration)) return
         // One snapshot per drain answers a gap; a gap right after it (snapshot revision behind the journal) is an error
@@ -254,7 +266,6 @@ export function createAccountRevisionRuntime(
           gapResnapshotted = true
           await resnapshot(signal, { reason: 'revision-gap', cursor })
           cursor = readCursor()
-          replayed = 0
           continue
         }
         if (scheduling) await scheduling.beforeApply(signal)
@@ -264,13 +275,8 @@ export function createAccountRevisionRuntime(
         if (hasMore && page.operations.length === 0) {
           throw new Error('account revision page claims more rows but is empty')
         }
-        replayed += page.operations.length
-        if (hasMore && replayed >= RESNAPSHOT_AFTER_ROWS && currentRun(runGeneration)) {
-          await resnapshot(signal, { reason: 'far-behind', cursor, replayedRows: replayed })
-          cursor = readCursor()
-          replayed = 0
-        }
       }
+      knownHead = unknownHeadPending ? null : pendingHead
     } while (currentRun(runGeneration) && lateWakeNeedsDrain())
     caughtUp = true
   }
@@ -289,7 +295,7 @@ export function createAccountRevisionRuntime(
     }
     draining = true
     const runGeneration = generation
-    const running = drain(runGeneration)
+    const running = drain(runGeneration, head)
     drainPromise = running
     void running.then(
       () => {

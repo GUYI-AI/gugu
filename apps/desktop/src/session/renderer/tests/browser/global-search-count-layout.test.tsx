@@ -24,7 +24,8 @@ vi.mock('@/platform', async (original) => {
   return { ...actual, platform: new Proxy(actual.platform, { get: (target, key, receiver) =>
     key === 'kind' && native.enabled ? 'capacitor' : Reflect.get(target, key, receiver) }) }
 })
-vi.mock('@renderer/lib/commands/use-command-provider', () => ({
+vi.mock('@renderer/lib/commands/use-command-provider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@renderer/lib/commands/use-command-provider')>()),
   useCommandProvider: ({ getCommands }: { getCommands: () => typeof commands.current }) => { commands.current = getCommands() },
 }))
 vi.mock('@/lib/shellTab', async (original) => ({ ...await original<object>(), useShellTabStore: () => ({ searchLeft: () => undefined }) }))
@@ -75,7 +76,7 @@ for (const [width, height] of [[390, 844], [1180, 820]] as const) {
     const visibleHeight = vi.spyOn(viewport, 'height', 'get').mockReturnValue(height)
     vi.spyOn(viewport, 'offsetTop', 'get').mockReturnValue(0)
     flushSync(() => root.render(<PhoneSearchFixture />))
-    flushSync(() => commands.current.find(command => command.id === 'app.globalSearch')!.execute())
+    flushSync(() => commands.current.find(command => command.id === 'app.searchPanel')!.execute())
     await until('the full-screen phone search is shown', () => document.querySelector('[data-testid=global-search]') !== null)
 
     visibleHeight.mockReturnValue(360)

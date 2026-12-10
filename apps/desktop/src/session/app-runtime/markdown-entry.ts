@@ -5,6 +5,7 @@ import type { MarkdownTrust } from '@gugu/session-shared/markdown/dialect';
 import { APP_RUNTIME_MARKDOWN_CSS } from '@shared/extensions/app-runtime-protocol';
 import { revealMarkdownAnchor } from '../../components/markdown/revealAnchor';
 import { renderMermaidDiagram } from '@gugu/session-chat-ui/mermaid';
+import { drawFigures } from '@gugu/session-chat-ui/markdown-figures';
 import { guguError } from './host';
 
 /**
@@ -61,17 +62,15 @@ let highlighter: Promise<{ hl: ChatHighlighter; paint: (code: HTMLElement, resul
 const MAX_HIGHLIGHTED = 200;
 const highlighted = new Map<string, HighlightResult>();
 
-const MERMAID = 'pre > code.language-mermaid, pre > code.language-mmd';
-
 function colourCode(root: HTMLElement): void {
-  const blocks = [...root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')].filter((code) => !code.matches(MERMAID));
+  const blocks = [...root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')].filter((code) => !code.closest('.gg-md-figure'));
   if (blocks.length === 0) return;
   highlighter ??= import('@gugu/session-chat-ui/highlight').then((m) => ({ hl: m.createDefaultHighlighter(), paint: m.paintHighlight }));
   // Once loaded, this runs as a microtask, before the page paints: a re-render does not flash uncoloured code.
   void highlighter.then(({ hl, paint }) => {
     for (const code of blocks) {
       const lang = /language-(\S+)/.exec(code.className)?.[1];
-      const text = code.textContent ?? '';
+      const text = code.textContent;
       const key = `${lang}\u0000${text}`;
       const done = () => {
         let result = highlighted.get(key) ?? null;
@@ -89,37 +88,31 @@ function colourCode(root: HTMLElement): void {
   });
 }
 
-// ── mermaid: the renderer the host's documents use (securityLevel strict), one diagram at a time ──
+// ── mermaid: the renderer and the drawing the host's documents use (securityLevel strict) ──
 
 const MAX_DIAGRAMS = 50;
 const diagrams = new Map<string, string>();
+const undraw = new WeakMap<HTMLElement, () => void>();
 
+/**
+ * An App page draws diagrams only (`figures` below): a figure or a page fence stays the code it is. A chart pele cannot
+ * draw shows its source. No viewer, no page: those verbs of the host's drawing are never reached here.
+ */
 function drawDiagrams(root: HTMLElement): void {
-  for (const code of root.querySelectorAll<HTMLElement>(MERMAID)) {
-    const pre = code.parentElement!;
-    const chart = code.textContent ?? '';
-    const show = (svg: string) => {
-      const box = document.createElement('div');
-      box.className = 'gg-md-mermaid';
-      if (pre.dataset.line) box.dataset.line = pre.dataset.line;
-      if (code.dataset.fileSourceStart) Object.assign(box.dataset, { fileSourceStart: code.dataset.fileSourceStart, fileSourceEnd: code.dataset.fileSourceEnd });
-      box.innerHTML = svg;
-      pre.replaceWith(box);
-    };
-    const hit = diagrams.get(chart);
-    if (hit !== undefined) {
-      show(hit);
-      continue;
-    }
-    // A chart pele cannot draw stays the code block it was.
-    renderMermaidDiagram(chart)
-      .then((svg) => {
-        if (diagrams.size >= MAX_DIAGRAMS) diagrams.delete(diagrams.keys().next().value!);
-        diagrams.set(chart, svg);
-        if (pre.isConnected) show(svg);
-      })
-      .catch(() => undefined);
-  }
+  undraw.get(root)?.();
+  const zh = /^zh\b/i.test(document.documentElement.lang);
+  undraw.set(root, drawFigures(root, {
+    labels: { diagram: '', diagramFailed: zh ? '无法渲染图表' : 'Could not render diagram', viewDiagram: '', page: '', expandPage: '', closePage: '' },
+    peekMermaid: (chart) => diagrams.get(chart) ?? null,
+    renderMermaid: (chart, signal) => renderMermaidDiagram(chart, signal).then((svg) => {
+      if (diagrams.size >= MAX_DIAGRAMS) diagrams.delete(diagrams.keys().next().value!);
+      diagrams.set(chart, svg);
+      return svg;
+    }, () => null),
+    pageHeight: () => undefined,
+    setPageHeight: () => undefined,
+    openLink: () => undefined,
+  }));
 }
 
 // ── links: one policy for every App page, the host's ──
@@ -182,7 +175,7 @@ function imageOf(file: unknown, src: string): { ref: object } | null {
 }
 
 /** `url` once read; `failed` the host's reason; neither once settled: not a picture (a text file), the chip it was. */
-type Picture = { settled: boolean; url?: string; failed?: string; chat?: string; id?: string; updatedAt?: string | null };
+type Picture = { settled: boolean; url?: string; failed?: string; chat?: string; id?: string; name?: string; updatedAt?: string | null };
 const MAX_PICTURES = 100;
 /** Per file named: read once for the page however often its documents render, so a re-render paints it at once. */
 const pictures = new Map<string, Picture>();
@@ -195,13 +188,13 @@ function forget(key: string): void {
 }
 
 async function readPicture(gugu: LinkVerbs, { ref }: { ref: object }): Promise<Omit<Picture, 'settled'>> {
-  const opened = (await gugu.files.open(ref)) as { type?: string; entry?: { id?: string; chat?: string; updatedAt?: string | null; contentType?: string }; blob?(): Promise<Blob>; close?(): void };
+  const opened = (await gugu.files.open(ref)) as { type?: string; entry?: { id?: string; chat?: string; name?: string; updatedAt?: string | null; contentType?: string }; blob?(): Promise<Blob>; close?(): void };
   if (opened.type !== 'binary' || !opened.entry?.contentType?.startsWith('image/') || !opened.blob) {
     opened.close?.();
     return {};
   }
-  const { id, chat, updatedAt } = opened.entry;
-  return { url: URL.createObjectURL(await opened.blob()), id, chat, updatedAt };
+  const { id, chat, name, updatedAt } = opened.entry;
+  return { url: URL.createObjectURL(await opened.blob()), id, chat, name, updatedAt };
 }
 
 /** A picture's file changed (its `updatedAt`), or gone: read it again where it is shown (`files.onChanged`, its chat). */
@@ -222,7 +215,7 @@ function fill(slot: HTMLElement, picture: Picture | undefined): void {
   if (!picture?.settled) slot.dataset.ggImage = 'loading';
   else if (picture.url) {
     slot.dataset.ggImage = 'shown';
-    slot.replaceChildren(Object.assign(document.createElement('img'), { className: 'gg-md-img', src: picture.url, alt: slot.textContent ?? '' }));
+    slot.replaceChildren(Object.assign(document.createElement('img'), { className: 'gg-md-img', src: picture.url, alt: slot.textContent }));
   } else if (picture.failed) {
     slot.dataset.ggImage = 'failed';
     slot.append(` — ${picture.failed}`);
@@ -272,7 +265,7 @@ function paint(entry: Rendered): void {
   // Images stay nodes, painted as link chips (the HTML loads nothing; `paintImages` fills those naming a file); the
   // transcript's HTML, sanitized once.
   // `sourceLines`: each block says the text's lines it came from (`data-line="3-5"`): a page finds a line's block by it.
-  root.innerHTML = documentToHtml(text, { trust: options.trust, frontmatter: options.frontmatter, keepImageNodes: true, sourceLines: options.sourceLines });
+  root.innerHTML = documentToHtml(text, { trust: options.trust, frontmatter: options.frontmatter, keepImageNodes: true, sourceLines: options.sourceLines, figures: ['mermaid'] });
   const copyLabel = /^zh\b/i.test(document.documentElement.lang) ? '复制' : 'Copy';
   for (const button of root.querySelectorAll('[data-gg-copy]')) {
     if (!entry.gugu.clipboard) {
@@ -322,7 +315,18 @@ function handleRenderedClick(root: HTMLElement, gugu: LinkVerbs, made: Rendered,
   const link = (event.target as Element | null)?.closest?.('a[href]');
   if (!link || !root.contains(link)) return;
   event.preventDefault();
-  followLink(root, gugu, made.options.file, link.getAttribute('href') ?? '', event);
+  const href = link.getAttribute('href') ?? '';
+  // A picture drawn here opens as the image it was read as, named: the host opens it in the viewer at once. As a bare
+  // link (`gugu-file://<id>`) the host would not know it is an image until it looked it up, and would swap this page's
+  // tab for a waiting page meanwhile.
+  const image = link.getAttribute('data-gg-image') === 'shown' ? imageOf(made.options.file, href) : null;
+  const picture = image && pictures.get(JSON.stringify(image));
+  if (image && picture?.url) {
+    void gugu.files.openWith?.({ ...(picture.name ? { name: picture.name } : {}), ...image.ref })
+      ?.catch((error: unknown) => gugu.reportError(error instanceof Error ? error.message : String(error)));
+    return;
+  }
+  followLink(root, gugu, made.options.file, href, event);
 }
 
 /** `render(element, text, options)`: exported for the runtime's own tests; a page reaches it only through `gugu.markdown()`. */

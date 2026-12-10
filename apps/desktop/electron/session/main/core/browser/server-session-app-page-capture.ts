@@ -55,8 +55,7 @@ export class SessionAppPageCapture {
         if (live() && !this.captureFailed) { this.captureFailed = true; this.failed(error); }
       } finally {
         if (live()) {
-          this.timer = setTimeout(() => { this.tail = this.tail.then(capture); }, 250);
-          this.timer.unref?.();
+          this.timer = setTimeout(() => { this.tail = this.tail.then(capture); }, 250).unref();
         }
       }
     };

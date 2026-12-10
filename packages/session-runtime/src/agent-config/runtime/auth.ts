@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { agentRunContextKey, type AgentRunContext } from '@gugu/session-core/acp';
+import { suppressBrowserLaunch } from '@gugu/session-core/agents/browser-launch';
 import type { AgentAuthStatus, AgentHostError } from '@gugu/session-core/agents/plugins';
 import { PtyRegistry, type PtyExitInfo, type PtySession } from '@gugu/session-core/pty';
 import type { AgentConfigAuthError, AuthStatusModelState } from '@gugu/session-core/workspace-server';
@@ -31,19 +32,13 @@ const URL_PATTERN = /https?:\/\/[^\s"'<>]+/gi;
  */
 const ANSI_PATTERN = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g;
 
-/**
- * 一趟登录 / 一份读数的键 —— 「哪一家 × 哪个程序」(#6335)。主程序就是 providerId 本身
- * (与改之前逐字节一致);伴随程序另占一格,两个程序的登录进程与读数互不顶替。
- */
-function authKey(providerId: string, program: string | undefined, connectionId?: string): string {
-  const key = program === undefined ? providerId : `${providerId}\u0000${program}`;
-  return connectionId ? `${key}\u0000connection:${connectionId}` : key;
+/** 一趟登录 / 一份读数的键:这一家,连同它写明的连接。 */
+function authKey(providerId: string, connectionId?: string): string {
+  return connectionId ? `${providerId}\u0000connection:${connectionId}` : providerId;
 }
 
 type LoginContext = {
   providerId: string;
-  /** 登哪个程序;缺席 = 主程序。 */
-  program: string | undefined;
   connectionId?: string;
   methodId: string;
   generation: string;
@@ -54,6 +49,7 @@ type LoginContext = {
   runContext: AgentRunContext;
   /** #6264 从别的电脑发起:跑这家的 `headlessArgs`(见 plugin-host `buildLoginCommand`)。 */
   headless: boolean;
+  manualBrowser: boolean;
 };
 
 /**
@@ -64,7 +60,6 @@ type LoginContext = {
  */
 type LoginSession = {
   providerId: string;
-  program: string | undefined;
   connectionId?: string;
   generation: string;
   pty: PtySession | null;
@@ -81,22 +76,20 @@ type LoginLease = {
 
 type StatusRead = {
   providerId: string;
-  program: string | undefined;
   runContext: AgentRunContext;
 };
 
 /**
- * 一次读数问的是什么:这一家 × 这个程序 × 解析好的这一份运行上下文(CLI、env、凭据目录,连同它解析到的连接)。
+ * 一次读数问的是什么:这一家 × 解析好的这一份运行上下文(CLI、env、凭据目录,连同它解析到的连接)。
  * ❌ 带调用方写的 `connectionId`:「不写(= 当前的)」和「写明 native」解析到同一份上下文时是同一个问题,
  * 各问一次就是同一刻同一份凭据问了两遍(gugu-dev#1874)。读数写回哪一位另按 `authKey` 算。
  */
 function readingKey(input: StatusRead): string {
-  return `${authKey(input.providerId, input.program)}\u0000${agentRunContextKey(input.runContext)}`;
+  return `${authKey(input.providerId)}\u0000${agentRunContextKey(input.runContext)}`;
 }
 
 type StatusProbe = {
   providerId: string;
-  program: string | undefined;
   connectionId?: string;
   runContext: AgentRunContext;
 };
@@ -150,7 +143,7 @@ export class AgentAuthManager {
       }
     });
     this.ptys = new PtyRegistry(deps.ptySpawner);
-    // 键是 `authKey`(这一家 × 这个程序);上下文里带着拆开的 providerId / program。
+    // 键是 `authKey`(这一家 × 连接);上下文里带着拆开的 providerId。
     this.loginSource = createManagedSource<string, LoginSession, LoginContext>({
       key: (key) => key,
       scope: this.scope,
@@ -163,10 +156,10 @@ export class AgentAuthManager {
         });
       },
     });
-    // 在途去重按「这一家 × 这个程序 × 这一份 CLI」:用户换了拷贝之后发起的那次,❌ 不许并进换之前那次的结果。
+    // 在途去重按「这一家 × 这一份 CLI」:用户换了拷贝之后发起的那次,❌ 不许并进换之前那次的结果。
     this.probeStatus = deduplicateRequests(
       (input: StatusProbe) =>
-        this.probeAndUpdate(input.providerId, input.program, input.runContext, input.connectionId),
+        this.probeAndUpdate(input.providerId, input.runContext, input.connectionId),
       {
         key: (input) => this.probeKey(input),
       }
@@ -186,27 +179,32 @@ export class AgentAuthManager {
   async refreshAuthStatus(
     providerId: string,
     runContext: AgentRunContext,
-    program?: string,
     connectionId?: string
   ): Promise<Result<AgentAuthStatus, AgentConfigAuthError>> {
     if (!this.hasProvider(providerId)) return err({ type: 'unknown-provider', providerId });
-    // 失效标记只管主程序(#6264);换回它时要用上一次读数的那份 CLI。
-    if (program === undefined) {
-      this.lastRunContext.set(authExpiryKey(providerId, runContext.connectionId), runContext);
-      if (!connectionId) this.currentConnection.set(providerId, runContext.connectionId ?? 'native');
-    }
-    const recent = this.recentReadings.get(readingKey({ providerId, program, runContext }));
+    // 换回失效标记那一格时要用上一次读数的那份 CLI(#6264)。
+    this.lastRunContext.set(authExpiryKey(providerId, runContext.connectionId), runContext);
+    if (!connectionId) this.currentConnection.set(providerId, runContext.connectionId ?? 'native');
+    const recent = this.recentReadings.get(readingKey({ providerId, runContext }));
     if (recent && Date.now() - recent.at < AUTH_PROBE_REUSE_MS) {
       // 读数可能是替别的位(别的 connectionId 写法)探的:这一位也照它更新,与新探一次时一样。
-      this.publishReading(providerId, program, runContext, connectionId, recent.status);
+      this.publishReading(providerId, runContext, connectionId, recent.status);
       return ok(recent.status);
     }
-    return ok(await this.probeStatus({ providerId, program, connectionId, runContext }));
+    return ok(await this.probeStatus({ providerId, connectionId, runContext }));
   }
 
   /** 在途去重按位(`authKey`)× 这一份上下文 × 作废的页码:作废之后发起的 ❌ 并进作废之前在途的那次。 */
   private probeKey(input: StatusProbe): string {
-    return `${this.invalidations}\u0000${authKey(input.providerId, input.program, input.connectionId)}\u0000${agentRunContextKey(input.runContext)}`;
+    return `${this.invalidations}\u0000${authKey(input.providerId, input.connectionId)}\u0000${agentRunContextKey(input.runContext)}`;
+  }
+
+  /**
+   * A usage reading that names the account (Antigravity's status line) can name a sign-in that was anonymous when its status
+   * was last read: the next status read probes again instead of reusing the anonymous one.
+   */
+  forgetSignIn(providerId: string): void {
+    this.forgetRecentReadings(providerId);
   }
 
   /** 作废这家的复用读数;已经在途的探测(开始在作废之前)探完也不许再存。 */
@@ -256,14 +254,13 @@ export class AgentAuthManager {
     this.deps.logger.info('AgentAuthManager: sign-in works again, expiry cleared', { providerId });
     const runContext = this.lastRunContext.get(authExpiryKey(providerId, connectionId));
     if (runContext) {
-      const status = await this.probeStatus({ providerId, program: undefined, runContext, connectionId });
+      const status = await this.probeStatus({ providerId, runContext, connectionId });
       if ((this.currentConnection.get(providerId) ?? 'native') === (connectionId ?? 'native')) {
-        this.updateStatus(providerId, undefined, status);
+        this.updateStatus(providerId, status);
       }
     } else
       this.publish(
         providerId,
-        undefined,
         (current) => ({ ...current, status: { kind: 'unknown' } }),
         connectionId
       );
@@ -274,23 +271,22 @@ export class AgentAuthManager {
     providerId: string,
     methodId: string,
     runContext: AgentRunContext,
-    program?: string,
-    options: { headless?: boolean } = {},
+    options: { headless?: boolean; manualBrowser?: boolean } = {},
     connectionId?: string
   ): Promise<Result<void, AgentConfigAuthError>> {
     if (!this.hasProvider(providerId)) return err({ type: 'unknown-provider', providerId });
-    const key = authKey(providerId, program, connectionId);
+    const key = authKey(providerId, connectionId);
     this.forgetRecentReadings(providerId);
     await this.releaseLogin(key, undefined, { force: true });
     const generation = randomUUID();
     const lease = this.loginSource.acquire(key, {
       providerId,
-      program,
       methodId,
       connectionId,
       generation,
       runContext,
       headless: options.headless === true,
+      manualBrowser: options.manualBrowser === true,
     });
     this.loginLeases.set(key, { generation, lease });
     try {
@@ -308,28 +304,42 @@ export class AgentAuthManager {
 
   async cancelLogin(
     providerId: string,
-    program?: string,
     connectionId?: string
   ): Promise<Result<void, AgentConfigAuthError>> {
     if (!this.hasProvider(providerId)) return err({ type: 'unknown-provider', providerId });
     // 协议登录那一趟:scope 收尾时 abort ⇒ runAcpAuthenticate 的 finally 收掉整个进程组。
-    await this.releaseLogin(authKey(providerId, program, connectionId), undefined, { force: true });
-    this.publish(providerId, program, (current) => ({ ...current, login: null }), connectionId);
+    await this.releaseLogin(authKey(providerId, connectionId), undefined, { force: true });
+    this.publish(providerId, (current) => ({ ...current, login: null }), connectionId);
+    return ok();
+  }
+
+  /** The CLI's own sign-out: the credentials change right here, so the next reading is probed afresh, as after a sign-in. */
+  async signOut(
+    providerId: string,
+    runContext: AgentRunContext,
+    connectionId?: string
+  ): Promise<Result<void, AgentConfigAuthError>> {
+    if (!this.hasProvider(providerId)) return err({ type: 'unknown-provider', providerId });
+    const signedOut = await this.deps.agentHost.signOut(providerId, runContext);
+    this.forgetRecentReadings(providerId);
+    if (!signedOut.success) return err({ type: 'invalid-state', message: agentConfigAuthErrorMessage(signedOut.error) });
+    const status = await this.probeStatus({ providerId, connectionId, runContext });
+    // A sign-in kept somewhere the CLI's sign-out does not reach must not look removed.
+    if (status.kind === 'authenticated') return err({ type: 'invalid-state', message: 'The CLI signed out, but this sign-in still reads as signed in' });
     return ok();
   }
 
   sendLoginInput(
     providerId: string,
     data: string,
-    program?: string,
     connectionId?: string
   ): Result<void, AgentConfigAuthError> {
     if (!this.hasProvider(providerId)) return err({ type: 'unknown-provider', providerId });
-    const session = this.currentLogin(authKey(providerId, program, connectionId));
+    const session = this.currentLogin(authKey(providerId, connectionId));
     if (!session?.pty) return noLogin(providerId);
     session.pty.write(data);
     // 交了码 ⇒ 提示收起,直到 CLI 再要一次(#2507)。
-    if (session.output?.noteInput()) this.publishLoginOutput(providerId, program, connectionId, session.output);
+    if (session.output?.noteInput()) this.publishLoginOutput(providerId, connectionId, session.output);
     return ok();
   }
 
@@ -337,11 +347,10 @@ export class AgentAuthManager {
     providerId: string,
     cols: number,
     rows: number,
-    program?: string,
     connectionId?: string
   ): Result<void, AgentConfigAuthError> {
     if (!this.hasProvider(providerId)) return err({ type: 'unknown-provider', providerId });
-    const session = this.currentLogin(authKey(providerId, program, connectionId));
+    const session = this.currentLogin(authKey(providerId, connectionId));
     if (!session?.pty) return noLogin(providerId);
     session.pty.resize(cols, rows);
     return ok();
@@ -350,13 +359,11 @@ export class AgentAuthManager {
   markUrlHandled(
     providerId: string,
     urlId: string,
-    program?: string,
     connectionId?: string
   ): Result<void, AgentConfigAuthError> {
     if (!this.hasProvider(providerId)) return err({ type: 'unknown-provider', providerId });
     this.publish(
       providerId,
-      program,
       (current) => {
         if (current.login?.pendingUrl?.id !== urlId) return current;
         return {
@@ -372,8 +379,8 @@ export class AgentAuthManager {
     return ok();
   }
 
-  loginOutput(providerId: string, program?: string, connectionId?: string): LiveLog | null {
-    return this.currentLogin(authKey(providerId, program, connectionId))?.pty?.output ?? null;
+  loginOutput(providerId: string, connectionId?: string): LiveLog | null {
+    return this.currentLogin(authKey(providerId, connectionId))?.pty?.output ?? null;
   }
 
   dispose(): Promise<void> {
@@ -381,17 +388,17 @@ export class AgentAuthManager {
   }
 
   private async createLoginSession(context: LoginContext, scope: Scope): Promise<LoginSession> {
-    const { providerId, program, connectionId } = context;
-    const key = authKey(providerId, program, connectionId);
-    if (this.acpAuthenticateMethodId(providerId, program, context.methodId) !== null) {
-      return this.createAcpLoginSession(context, scope);
+    const { providerId, connectionId } = context;
+    const key = authKey(providerId, connectionId);
+    const codexBrowser = providerId === 'codex' && context.manualBrowser && !context.headless;
+    if (codexBrowser || this.acpAuthenticateMethodId(providerId, context.methodId) !== null) {
+      return this.createAcpLoginSession(context, scope, codexBrowser);
     }
     const loginCommand = await this.deps.agentHost.buildLoginCommand(
       providerId,
       context.methodId,
       context.runContext,
-      program,
-      { headless: context.headless }
+      { headless: context.headless, manualBrowser: context.manualBrowser }
     );
     if (!loginCommand.success) throw new Error(agentConfigAuthErrorMessage(loginCommand.error));
     const { command, args, env } = loginCommand.data;
@@ -403,7 +410,6 @@ export class AgentAuthManager {
     const reader = new LoginOutputReader();
     this.publish(
       providerId,
-      program,
       (current) => ({
         ...current,
         login: {
@@ -438,7 +444,7 @@ export class AgentAuthManager {
         replaceExisting: false,
         onData: (chunk) => {
           if (reader.push(chunk) && this.isCurrentLogin(key, context.generation)) {
-            this.publishLoginOutput(providerId, program, connectionId, reader);
+            this.publishLoginOutput(providerId, connectionId, reader);
           }
           outputLine += chunk;
           const end = Math.max(outputLine.lastIndexOf('\n'), outputLine.lastIndexOf('\r'));
@@ -454,18 +460,14 @@ export class AgentAuthManager {
     scope.add(() => {
       if (this.ptys.get(key) === pty) this.ptys.dispose(key);
     });
-    return { providerId, program, connectionId, generation: context.generation, pty, acp: null, seenUrls, output: reader };
+    return { providerId, connectionId, generation: context.generation, pty, acp: null, seenUrls, output: reader };
   }
 
-  /** 这家这个程序的这个方法若是协议登录,返回厂商自报的 `methodId`;否则 null(走终端那条)。 */
-  private acpAuthenticateMethodId(
-    providerId: string,
-    program: string | undefined,
-    methodId: string
-  ): string | null {
-    const auth = this.deps.agentHost.resolveProgramAuth(providerId, program);
-    if (!auth.success || !auth.data) return null;
-    const method = auth.data.methods.find((candidate) => candidate.id === methodId);
+  /** 这家的这个方法若是协议登录,返回厂商自报的 `methodId`;否则 null(走终端那条)。 */
+  private acpAuthenticateMethodId(providerId: string, methodId: string): string | null {
+    const auth = this.deps.agentHost.resolveAuthProvider(providerId)?.auth;
+    if (auth?.kind !== 'supported') return null;
+    const method = auth.methods.find((candidate) => candidate.id === methodId);
     return method?.kind === 'acp-authenticate' ? method.methodId : null;
   }
 
@@ -473,31 +475,28 @@ export class AgentAuthManager {
    * 协议登录那一趟(`acp-authenticate`)。
    *
    * 起进程**与真会话同一条** `buildAcpSpawn`(同一份可执行文件、同一份 env —— 含插件自己加的回环
-   * NO_PROXY),所以登进去的就是会话会用的那个配置根。❌ 不加模型目录探针那条 `BROWSER` 屏蔽:
-   * 这是用户亲手点的登录,浏览器就该弹出来。
+   * NO_PROXY)。Codex 的显式网页授权沿用 CLI 登录的连接环境，app-server 返回链接给界面。
    *
    * 结局写进 `login.outcome`;无论成败都重读一次登录态 —— 登没登上只有 harness 的凭据说了算。
    * 模型目录的强制重读由界面在关窗时做(`AgentAccountSection` 的 refreshAfterLogin),与终端登录同一条。
    */
-  private async createAcpLoginSession(context: LoginContext, scope: Scope): Promise<LoginSession> {
-    const { providerId, program, connectionId } = context;
-    const key = authKey(providerId, program, connectionId);
-    const upstreamMethodId = this.acpAuthenticateMethodId(providerId, program, context.methodId)!;
-    const spawn = await this.deps.agentHost.buildAcpSpawn(providerId, {
-      cwd: this.deps.agentHost.homeDir,
-      runContext: context.runContext,
-      authProgram: program ?? null,
-    });
+  private async createAcpLoginSession(context: LoginContext, scope: Scope, codexBrowser: boolean): Promise<LoginSession> {
+    const { providerId, connectionId } = context;
+    const key = authKey(providerId, connectionId);
+    const upstreamMethodId = codexBrowser ? context.methodId : this.acpAuthenticateMethodId(providerId, context.methodId)!;
+    const cwd = this.deps.agentHost.homeDir;
+    const spawn = codexBrowser
+      ? await this.deps.agentHost.buildLoginCommand(providerId, context.methodId, context.runContext)
+          .then(result => result.success ? ok({ ...result.data, cwd }) : result)
+      : await this.deps.agentHost.buildAcpSpawn(providerId, { cwd, runContext: context.runContext, });
     if (!spawn.success) throw new Error(agentConfigAuthErrorMessage(spawn.error));
     if (!this.isCurrentLogin(key, context.generation)) {
       throw new Error('Login was superseded while resolving the ACP spawn');
     }
     const abort = new AbortController();
-    scope.add(() => abort.abort());
     const seenUrls = new Set<string>();
     this.publish(
       providerId,
-      program,
       (current) => ({
         ...current,
         login: {
@@ -513,14 +512,19 @@ export class AgentAuthManager {
     );
     const run = (this.runAcpAuthenticate ?? runAcpAuthenticate)({
       spawn: {
-        command: spawn.data.command,
-        args: spawn.data.args,
-        env: spawn.data.env,
+        command: codexBrowser ? spawn.data.env.GUGU_CODEX_BIN?.trim() || spawn.data.command : spawn.data.command,
+        args: codexBrowser ? ['app-server'] : spawn.data.args,
+        env: context.manualBrowser && !codexBrowser ? suppressBrowserLaunch(spawn.data.env) : spawn.data.env,
         cwd: spawn.data.cwd,
       },
+      ...(codexBrowser ? { codexBrowser: true } : {}),
       methodId: upstreamMethodId,
       signal: abort.signal,
       onUrl: (url) => this.detectUrl(context, seenUrls, url),
+    });
+    scope.add(async () => {
+      abort.abort();
+      await run.catch(() => undefined);
     });
     void run.then(
       (outcome) => this.handleAcpLoginOutcome(context, outcome),
@@ -529,7 +533,6 @@ export class AgentAuthManager {
     );
     return {
       providerId,
-      program,
       connectionId,
       generation: context.generation,
       pty: null,
@@ -547,12 +550,14 @@ export class AgentAuthManager {
     context: LoginContext,
     outcome: Awaited<ReturnType<typeof runAcpAuthenticate>>
   ): Promise<void> {
-    const { providerId, program, generation, connectionId } = context;
-    const key = authKey(providerId, program, connectionId);
+    const { providerId, generation, connectionId } = context;
+    const key = authKey(providerId, connectionId);
     if (!this.isCurrentLogin(key, generation)) return;
+    if (outcome.kind === 'failed') {
+      this.deps.logger.warn('AgentAuthManager: ACP sign-in failed', { providerId, connectionId, message: outcome.message });
+    }
     this.publish(
       providerId,
-      program,
       (current) => (current.login ? { ...current, login: { ...current.login, outcome } } : current),
       connectionId
     );
@@ -560,7 +565,7 @@ export class AgentAuthManager {
     if (this.scope.disposed || outcome.kind === 'cancelled') return;
     // 凭据就在这一刻换了:登录进行中探到的读数(多半是「没登录」)❌ 再复用。
     this.forgetRecentReadings(providerId);
-    await this.probeStatus({ providerId, program, connectionId, runContext: context.runContext }).catch(
+    await this.probeStatus({ providerId, connectionId, runContext: context.runContext }).catch(
       (error: unknown) => {
         this.deps.logger.warn('AgentAuthManager: failed to refresh auth after ACP login', {
           providerId,
@@ -571,24 +576,37 @@ export class AgentAuthManager {
   }
 
   private async handleLoginExit(context: LoginContext, info: PtyExitInfo & { tail?: string }): Promise<void> {
-    const { providerId, program, generation, connectionId } = context;
-    const key = authKey(providerId, program, connectionId);
+    const { providerId, generation, connectionId } = context;
+    const key = authKey(providerId, connectionId);
     if (!this.isCurrentLogin(key, generation)) return;
+    // The harness's own words are the only record of why a sign-in did not finish.
+    if (info.exitCode !== 0 || info.signal) {
+      this.deps.logger.warn('AgentAuthManager: sign-in command did not finish', {
+        providerId, connectionId, exitCode: info.exitCode, signal: info.signal, tail: info.tail,
+      });
+    }
     this.publishLoginExit(context, info);
     await this.releaseLogin(key, generation);
     if (this.scope.disposed) return;
     // 凭据就在这一刻换了:登录进行中探到的读数(多半是「没登录」)❌ 再复用。
     this.forgetRecentReadings(providerId);
     // 登录命令正常走完 = 这台机器上刚换上了一份新凭据 ⇒「登录已失效」到此为止,下面那次探测给的是真读数。
-    // 非 0 退出(取消、失败)不撤:旧凭据还是那份坏的。失效标记只挂在主程序上(#6264)。
+    // 非 0 退出(取消、失败)不撤:旧凭据还是那份坏的(#6264)。
     if (
-      program === undefined &&
       info.exitCode === 0 &&
       this.expiry.clear(authExpiryKey(providerId, context.runContext.connectionId))
     ) {
       this.deps.logger.info('AgentAuthManager: signed in again, expiry cleared', { providerId });
     }
-    await this.probeStatus({ providerId, program, connectionId, runContext: context.runContext }).catch(
+    await this.probeStatus({ providerId, connectionId, runContext: context.runContext }).then(
+      (status) => {
+        // A clean exit that left no sign-in where this account reads it: the credential went somewhere else.
+        if (info.exitCode === 0 && status.kind !== 'authenticated') {
+          this.deps.logger.warn('AgentAuthManager: sign-in command finished but the account is not signed in', {
+            providerId, connectionId, status: status.kind, tail: info.tail,
+          });
+        }
+      },
       (error: unknown) => {
         this.deps.logger.warn('AgentAuthManager: failed to refresh auth after login exit', {
           providerId,
@@ -617,20 +635,19 @@ export class AgentAuthManager {
 
   private async probeAndUpdate(
     providerId: string,
-    program: string | undefined,
     runContext: AgentRunContext,
     connectionId?: string
   ): Promise<AgentAuthStatus> {
-    const key = authKey(providerId, program, connectionId);
+    const key = authKey(providerId, connectionId);
     const generation = this.nextStatusGeneration(key);
-    const status = await this.readStatus({ providerId, program, runContext, epoch: this.invalidations });
-    if (this.statusGenerations.get(key) === generation) this.publishReading(providerId, program, runContext, connectionId, status);
+    const status = await this.readStatus({ providerId, runContext, epoch: this.invalidations });
+    if (this.statusGenerations.get(key) === generation) this.publishReading(providerId, runContext, connectionId, status);
     return status;
   }
 
   /** 真去问 CLI,并按 `readingKey` 记下读数;问的时候有人登录 / 登出 / 标记失效(`invalidations` 翻了页)就不记。 */
   private async readAndRemember(input: StatusRead & { epoch: number }): Promise<AgentAuthStatus> {
-    const status = await this.probe(input.providerId, input.program, input.runContext);
+    const status = await this.probe(input.providerId, input.runContext);
     const key = readingKey(input);
     if (status.kind !== 'unknown' && this.invalidations === input.epoch) {
       this.recentReadings.set(key, { at: Date.now(), providerId: input.providerId, status });
@@ -643,7 +660,6 @@ export class AgentAuthManager {
   /** 把读数写到请求的那一位(`connectionId` 缺席 = 当前选中的连接;它不再是当前的就不写)。 */
   private publishReading(
     providerId: string,
-    program: string | undefined,
     runContext: AgentRunContext,
     connectionId: string | undefined,
     status: AgentAuthStatus
@@ -652,26 +668,22 @@ export class AgentAuthManager {
       !runContext.connectionId ||
       connectionId !== undefined ||
       this.currentConnection.get(providerId) === runContext.connectionId;
-    if (!this.scope.disposed && selected) this.updateStatus(providerId, program, status, connectionId);
+    if (!this.scope.disposed && selected) this.updateStatus(providerId, status, connectionId);
   }
 
   private async probe(
     providerId: string,
-    program: string | undefined,
     runContext: AgentRunContext
   ): Promise<AgentAuthStatus> {
     try {
-      const status = await this.inProbeLane(() => this.deps.agentHost.checkAuthStatus(providerId, runContext, program));
+      const status = await this.inProbeLane(() => this.deps.agentHost.checkAuthStatus(providerId, runContext));
       if (!status.success) {
         this.deps.logger.warn('AgentAuthManager: spawn context resolution failed', {
           providerId,
-          program,
           error: agentConfigAuthErrorMessage(status.error),
         });
         return { kind: 'unknown' };
       }
-      // 失效标记只挂在主程序上(#6264):伴随程序的读数照它自己的答。
-      if (program !== undefined) return status.data;
       await this.expiry.reload();
       // 「登录已失效」的前提是凭据还在。CLI 自己说没登录(从没登上 / 退出了)⇒ 这一格不成立,连盘上的一起撤掉 ——
       // 留着,下次开机读数探到之前就先被说成「登录已失效」(10-07 mac1:没 key 的 MiMo、没登录的 Claude)。
@@ -694,8 +706,8 @@ export class AgentAuthManager {
   }
 
   private detectUrl(context: LoginContext, seenUrls: Set<string>, chunk: string): void {
-    const { providerId, program, generation, connectionId } = context;
-    if (!this.isCurrentLogin(authKey(providerId, program, connectionId), generation)) return;
+    const { providerId, generation, connectionId } = context;
+    if (!this.isCurrentLogin(authKey(providerId, connectionId), generation)) return;
     const url = Array.from(chunk.replace(ANSI_PATTERN, '').matchAll(URL_PATTERN), (match) =>
       stripTrailingUrlPunctuation(match[0])
     ).find((candidate) => isAuthorizationUrl(candidate) && !seenUrls.has(candidate));
@@ -704,7 +716,6 @@ export class AgentAuthManager {
 
     this.publish(
       providerId,
-      program,
       (current) => {
         if (!current.login || current.login.pendingUrl) return current;
         return {
@@ -722,14 +733,12 @@ export class AgentAuthManager {
   /** 设备码 / 「要码」提示变了才发(#2507);转圈重绘不发。 */
   private publishLoginOutput(
     providerId: string,
-    program: string | undefined,
     connectionId: string | undefined,
     reader: LoginOutputReader
   ): void {
     const reading = reader.reading();
     this.publish(
       providerId,
-      program,
       (current) => {
         if (!current.login) return current;
         return { ...current, login: { ...current.login, ...reading } };
@@ -739,11 +748,10 @@ export class AgentAuthManager {
   }
 
   private publishLoginExit(context: LoginContext, exit: PtyExitInfo & { tail?: string }): void {
-    const { providerId, program, generation, connectionId } = context;
-    if (!this.isCurrentLogin(authKey(providerId, program, connectionId), generation)) return;
+    const { providerId, generation, connectionId } = context;
+    if (!this.isCurrentLogin(authKey(providerId, connectionId), generation)) return;
     this.publish(
       providerId,
-      program,
       (current) => {
         if (!current.login) return current;
         return {
@@ -760,13 +768,11 @@ export class AgentAuthManager {
 
   private updateStatus(
     providerId: string,
-    program: string | undefined,
     status: AgentAuthStatus,
     connectionId?: string
   ): void {
     this.publish(
       providerId,
-      program,
       (current) => ({
         status,
         login: status.kind === 'authenticated' ? null : current.login,
@@ -780,20 +786,19 @@ export class AgentAuthManager {
       ...current,
       status: applyAuthExpiry(current.status, this.expiry.has(authExpiryKey(providerId, connectionId))),
     });
-    if (connectionId) this.publish(providerId, undefined, update, connectionId);
+    if (connectionId) this.publish(providerId, update, connectionId);
     const current = this.currentConnection.get(providerId) ?? 'native';
-    if (current === (connectionId ?? 'native')) this.publish(providerId, undefined, update);
+    if (current === (connectionId ?? 'native')) this.publish(providerId, update);
   }
 
   private publish(
     providerId: string,
-    program: string | undefined,
     update: (current: AuthStatusModelState) => AuthStatusModelState,
     connectionId?: string
   ): void {
     if (this.scope.disposed) return;
-    const current = this.install.getAuth(providerId, program, connectionId);
-    this.install.updateAuth(providerId, update(current), program, connectionId);
+    const current = this.install.getAuth(providerId, connectionId);
+    this.install.updateAuth(providerId, update(current), connectionId);
   }
 
   private hasProvider(providerId: string): boolean {
@@ -850,6 +855,6 @@ function noLogin(providerId: string): Result<void, AgentConfigAuthError> {
 
 export function authExpiryKey(providerId: string, connectionId?: string): string {
   return connectionId && connectionId !== 'native'
-    ? authKey(providerId, undefined, connectionId)
+    ? authKey(providerId, connectionId)
     : providerId;
 }

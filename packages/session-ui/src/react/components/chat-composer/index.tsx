@@ -6,7 +6,7 @@
  */
 import { Button } from '@session-ui/react/primitives/button';
 import { cx } from '@session-ui/styles/utilities/cx';
-import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, Plus, Search, ShieldCheck } from '../../../icons'
+import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, Plus, ShieldCheck } from '../../../icons'
 import { ToolbarDisclosureProvider, useToolbarDisclosure } from './use-toolbar-disclosure'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ComboboxPopover } from '../combobox-popover';
@@ -26,9 +26,11 @@ import type { ComposerPermissionRequest } from './permission-band';
 import { QueuedPromptsBand } from './queued-prompts-band';
 import type { ComposerQueuedPrompt } from './queued-prompts-band';
 import * as styles from './chat-composer.css';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import './composer-contract.css';
 import { splitDroppedFiles } from './composer-drop-files';
 import { useMessages } from '../../localization/message-provider';
+import type { SubmitChord } from '../prompt-editor/types';
 
 export type { MentionItem, CommandItem };
 export type {
@@ -49,21 +51,17 @@ export type {
   ComposerEffortItem,
   ComposerEffortOption,
   ComposerModelFact,
-  ComposerModelGroup,
   ComposerModelItem,
   ComposerModelOption,
-  ComposerModelUnlock,
   ComposerModelUpgrade,
   ComposerNotice,
   ComposerNoticeVariant,
-  ComposerPermissionModeItem,
   ComposerPermissionModeOption,
 } from './composer-options';
 export { stopReasonNotice } from './composer-notice';
 export {
   PASTED_TEXT_AS_FILE_MIN_CHARS,
   formatAttachmentSize,
-  isImageFile,
   pastedTextFile,
 } from './composer-attachment-file';
 export { ComposerAttachmentChip } from './composer-attachment-chip';
@@ -76,12 +74,11 @@ export {
 export type { AttachmentPreviewKind, AttachmentPreviewText } from './composer-attachment-preview';
 export {
   ComposerModelMenu,
-  modelTitle,
+  modelMatchesSearch,
   resolveComposerModelPanel,
 } from './composer-model-menu';
-export type { ComposerModelPanel } from './composer-model-menu';
-export { ComposerAgentSelector, buildAgentGroups } from './composer-agent-selector';
-export type { AgentGroup, ComposerAgentSelectorProps } from './composer-agent-selector';
+export { ComposerAgentSelector } from './composer-agent-selector';
+export type { ComposerAgentSelectorProps } from './composer-agent-selector';
 
 import type {
   ComposerAgentOption,
@@ -90,7 +87,6 @@ import type {
   ComposerEffortOption,
   ComposerModelItem,
   ComposerModelOption,
-  ComposerModelUnlock,
   ComposerModelUpgrade,
   ComposerNotice,
   ComposerPermissionModeItem,
@@ -105,15 +101,20 @@ import {
   readImageAttachment,
 } from './composer-attachment-file';
 import { ComposerAttachmentStrip } from './composer-attachment-strip';
-import { ComposerModelMenu, resolveComposerModelPanel } from './composer-model-menu';
+import { ComposerModelMenu, resolveComposerModelPanel, type ComposerModelMenuProps } from './composer-model-menu';
 import { ComposerAgentLoading, ComposerAgentSelector } from './composer-agent-selector';
 import { usePhoneComposer } from './use-phone-composer';
 import './phone-composer.css';
 
+import { ComposerMicrophone, ComposerRecordingRow, type ComposerVoice } from './composer-voice';
+export type { ComposerVoice } from './composer-voice';
+
 export type ComposerQueuedPromptEdit = { id: string; text: string; originalDraftText: string; pending?: boolean };
 
 export interface ChatComposerProps {
-  editorOptions?: Pick<import('../prompt-editor/types').PromptEditorProps, 'inputTestId' | 'inputRef' | 'enterBehavior' | 'clearOnSubmit' | 'emptyHint'>;
+  /** The host owns audio, credentials and draft lifetime; this package only draws controls. */
+  voice?: ComposerVoice;
+  editorOptions?: Pick<import('../prompt-editor/types').PromptEditorProps, 'inputTestId' | 'inputRef' | 'enterBehavior' | 'clearOnSubmit' | 'emptyHint' | 'onMentionMenuOpenChange'>;
   mobile?: boolean;
   /** Scope phone action behavior separately from a compact desktop preview. */
   phoneActions?: boolean;
@@ -152,18 +153,16 @@ export interface ChatComposerProps {
   modelMenuOpenRequest?: number;
   /** 宿主要把权限档菜单打开:每变一次开一次(#1878「这个模型不支持 Auto」那一行上的按钮)。 */
   permissionMenuOpenRequest?: number;
-  registerModelMenuCommand?: import('./composer-model-menu').ComposerModelMenuProps['registerOpenCommand'];
+  registerModelMenuCommand?: ComposerModelMenuProps['registerOpenCommand'];
   /** Failure/recovery copy stays inside the model setting; other settings remain usable. */
   modelSettingNotice?: string | null;
   /** A passing fact shown inside the open model menu only; unlike `modelSettingNotice` it does not replace the trigger. */
   modelMenuNotice?: string;
   onModelMenuOpen?: () => void;
-  /** Shows the model unlock row and keeps the panel available when there are no models. */
-  modelUnlock?: ComposerModelUnlock | null;
-  /** 点了那枚标签。宿主决定这一步做什么;composer 只知道「这一行的点击不是选中」。 */
-  onModelUnlock?: (anchor?: HTMLElement) => void;
+  modelCatalogRetry?: ComposerModelMenuProps['catalogRetry'];
   /** 模型面板底部「管理模型」—— 宿主打开设置里的「模型」那一页(#7056)。不给 = 不画。 */
   onManageModels?: () => void;
+  manageModelsNotice?: string;
   /** 模型面板底部「升级解锁更多模型」(免费档才有,见 `ComposerModelUpgrade`)。 */
   modelUpgrade?: ComposerModelUpgrade | null;
   onModelUpgrade?: () => void;
@@ -195,8 +194,8 @@ export interface ChatComposerProps {
   onInputChange?: (text: string) => void;
   /** Called after a mention node is inserted. Raw insertText entries do not trigger this. */
   onMentionInsert?: (item: MentionItem) => void;
-  /** Handles sends while working, e.g. queue or confirm interruption. Omission blocks the send. */
-  onSubmitWhileWorking?: (text: string) => void | Promise<void>;
+  /** Handles sends while working. `chord`: Enter, or Mod+Enter for the host's other way. Omission blocks the send. */
+  onSubmitWhileWorking?: (text: string, chord: SubmitChord) => void | Promise<void>;
   onStop?: () => void;
   onAttach?: () => void;
   /** Toolbar context usage. Null shows an empty ring for an existing session; omission hides it. */
@@ -212,10 +211,8 @@ export interface ChatComposerProps {
   onAttachmentsChange?: (next: ComposerAttachment[]) => void;
   /** Lets the host handle pasted and dropped images instead of the data-URL path. */
   onImageFilesDropped?: (files: File[], source?: 'paste' | 'drop') => void;
-  /** Places images at their draft markers. Phone capsules retain their photo tiles and quality controls. */
+  /** Places images at their draft markers. Phone capsules retain their photo tiles. */
   inlineImages?: boolean;
-  onAttachmentQualityChange?: (id: string) => void;
-  attachmentQualityLocked?: boolean;
   /** Given: each attachment chip has a 「只读」 toggle (off by default); read-only is decided when the message is sent. */
   onAttachmentReadOnlyChange?: (id: string) => void;
   /** Hands ordinary files to the host for filesystem path mentions. */
@@ -296,7 +293,7 @@ export function ChatComposer(props: ChatComposerProps) {
 function useComposerInteraction(props: ChatComposerProps) {
   const {
     mobile = false, phoneActions = mobile, disabled = false, isWorking = false,
-    canSubmit: hostCanSubmit, onSubmitWhileWorking, attachments = [],
+    canSubmit: hostCanSubmit, onSubmitWhileWorking, onStop, attachments = [],
     inlineImages: inlineImagesWanted = false, queuedPrompts = [], notice, editorApiRef,
     onFilesDropped, onDataDropped, dataDropTypes,
   } = props;
@@ -317,8 +314,8 @@ function useComposerInteraction(props: ChatComposerProps) {
   const retainedNotice = useRetainedComposerNotice(notice);
   const files = useComposerAttachments(props, editorRef, attachments, inlineImages, queue.queueEdit);
   const { canSubmit, showStop } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit,
-    phoneActions, phoneSubmitting, submitsWhileWorking: !!onSubmitWhileWorking, isWorking });
-  const handleSubmit = (text: string) => submitComposerText(text, props, {
+    phoneActions, phoneSubmitting, submitsWhileWorking: !!onSubmitWhileWorking, isWorking, stoppable: !!onStop });
+  const handleSubmit = (text: string, chord: SubmitChord = 'enter') => submitComposerText(text, chord, props, {
     disabled, mobile, phoneActions, isWorking, canSubmit, attachmentCount: attachments.length, rootRef,
     phoneSubmittingRef, setPhoneSubmitting, phoneEditor, queue,
   });
@@ -497,7 +494,7 @@ type ComposerSubmission = {
   queue: ComposerQueueEditing;
 };
 
-async function submitComposerText(text: string, props: ChatComposerProps, state: ComposerSubmission) {
+async function submitComposerText(text: string, chord: SubmitChord, props: ChatComposerProps, state: ComposerSubmission) {
   const {
     onSubmit, onSubmitWhileWorking, canSubmit: hostCanSubmit,
   } = props;
@@ -511,10 +508,10 @@ async function submitComposerText(text: string, props: ChatComposerProps, state:
   // Attachment-only sends are valid for both images and ordinary files.
   if (!text.trim() && attachmentCount === 0 && hostCanSubmit !== true) return;
   // While the agent is actively working, route to the host's conflict handler
-  // (e.g. queueing or a cancel-and-send confirmation) instead of submitting.
+  // (for example, enqueueing or interrupting the turn) instead of submitting.
   if (isWorking && !onSubmitWhileWorking) return;
   if (!isWorking && (disabled || !canSubmit)) return;
-  const submit = isWorking ? onSubmitWhileWorking! : onSubmit;
+  const submit = isWorking ? (value: string) => onSubmitWhileWorking!(value, chord) : onSubmit;
   if (!mobile || (!phoneActions && isWorking)) { submit(text); return; }
   return submitComposerFromPhone(text, submit, state);
 }
@@ -606,7 +603,7 @@ function dropComposerFiles(
 function composerMenuValues(props: ChatComposerProps) {
   const {
     modelOptions, agentOptions, selectedAgent, agentLocked = false, hideLockedAgent = false,
-    effortOptions, modelUnlock, modelMenuNotice, modelSettingNotice, contextThresholds,
+    effortOptions, modelCatalogRetry, modelMenuNotice, modelSettingNotice, contextThresholds,
     contextUsage, selectedModel, modelUnknown,
   } = props;
 
@@ -620,8 +617,7 @@ function composerMenuValues(props: ChatComposerProps) {
   const modelPanel = resolveComposerModelPanel({
     modelCount: modelItems.length,
     effortCount: effortItems.length,
-    unlock: Boolean(modelUnlock),
-    notice: Boolean(modelMenuNotice || modelSettingNotice),
+    notice: Boolean(modelMenuNotice || modelSettingNotice || modelCatalogRetry),
   });
   const findContextThreshold: ComposerContextThresholds = (model, window) =>
     contextThresholds?.(model, window ?? (model === selectedModel ? contextUsage?.size : undefined));
@@ -639,8 +635,8 @@ function renderComposerModel(
 ) {
   const {
     selectedModel, modelUnknown, onModelChange, effortOptionsForModel, modelMenuOpenRequest,
-    registerModelMenuCommand, modelSettingNotice, modelMenuNotice, onModelMenuOpen, modelUnlock,
-    onModelUnlock, onManageModels, modelUpgrade, onModelUpgrade, selectedEffort, onEffortChange,
+    registerModelMenuCommand, modelSettingNotice, modelMenuNotice, onModelMenuOpen, modelCatalogRetry,
+    onManageModels, manageModelsNotice, modelUpgrade, onModelUpgrade, selectedEffort, onEffortChange,
     defaultEffort, pickedEffort, fastMode, onFastModeChange, renderFastModeHint,
   } = props;
   const {
@@ -664,9 +660,9 @@ function renderComposerModel(
       settingNotice={modelSettingNotice}
       menuNotice={modelMenuNotice}
       onOpen={onModelMenuOpen}
-      modelUnlock={modelUnlock}
-      onModelUnlock={onModelUnlock}
+      catalogRetry={modelCatalogRetry}
       onManageModels={onManageModels}
+      manageModelsNotice={manageModelsNotice}
       modelUpgrade={modelUpgrade}
       onModelUpgrade={onModelUpgrade}
       contextThresholds={findContextThreshold}
@@ -801,7 +797,7 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
   const modelControl = renderComposerModel(props, state, menus);
   const promptEditor = renderComposerPromptEditor(props, state, translate);
   return (
-    <div ref={rootRef} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
+    <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
         event.preventDefault(); finishQueueEdit(null);
       }
@@ -821,7 +817,7 @@ function renderComposerBar(
 ) {
   const {
     permissionRequest, notice, tone, attachmentStatus, attachmentExtra, onViewAttachment,
-    onAttachmentsChange, onRetryAttachment, onAttachmentQualityChange, attachmentQualityLocked, onAttachmentReadOnlyChange,
+    onAttachmentsChange, onRetryAttachment, onAttachmentReadOnlyChange,
   } = props;
   const {
     disabled, dragActive, phoneCapsule, phoneEditor, handlePaste, handleDragOver, handleDragLeave,
@@ -843,7 +839,7 @@ function renderComposerBar(
     >
       {/* Attachment chips — anatomy vendored from assistant-ui (#5269), see composer-attachment-chip.tsx */}
       {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra}
-        onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment} onQualityChange={onAttachmentQualityChange} qualityLocked={disabled || attachmentQualityLocked}
+        onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment}
         onReadOnlyChange={onAttachmentReadOnlyChange} readOnlyLocked={disabled} />}
 
       {renderComposerEditorArea(props, state, promptEditor)}
@@ -899,6 +895,7 @@ function renderComposerToolbar(
   const {
     selectedAgentItem, currentContextThreshold,
   } = menus;
+  if (props.voice?.recording) return <ComposerRecordingRow voice={props.voice} disabled={disabled} phone={state.phoneCapsule} />;
   return (
     <div
       data-slot="composer-toolbar"
@@ -934,6 +931,7 @@ function renderComposerToolbar(
         {!renderHeader && modelControl}
 
         {beforeSubmit}
+        {props.voice && <ComposerMicrophone voice={props.voice} disabled={disabled} />}
 
         {renderComposerSendActions(props, state, translate)}
       </div>
@@ -988,14 +986,8 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       className={cx('gg-composer-permission-trigger', permissionModeIsFirst && styles.permissionModeTrigger)}
       contentStyle={{ minWidth: '12rem' }}
       openRequest={permissionMenuOpenRequest}
-      // 面板自己不留内距 —— 与模型/agent 面板同一族,见 @@@composer-panel-row。
-      contentClassName={styles.composerPanelContent}
-      // 底排不画下拉箭头 —— 见 composer-model-menu.tsx 的 @@@composer-no-chevron。
-      // ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
+      // 权限键不画下拉箭头:ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
       hideChevron
-      // 与模型面板同一族的行与搜索框 —— 见 @@@composer-panel-row。
-      itemClassName={styles.composerPanelItem}
-      searchLeftAddon={<Search />}
       renderTrigger={(selected) => (
         <span
           data-slot="composer-permission-mode"
@@ -1035,12 +1027,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       )}
       renderItemDetail={renderComposerPermissionDetail}
       renderItem={(item) => (
-        <div
-          className={styles.composerPanelItemText}
-          data-permission-mode-id={item.id}
-        >
-          <span className={styles.composerPanelItemName}>{item.name}</span>
-        </div>
+        <span className={menu.menuRowLabel} data-permission-mode-id={item.id}>{item.name}</span>
       )}
     />
   );

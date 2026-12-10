@@ -13,6 +13,7 @@ import { Avatar } from '../Avatar'
 import { validateAgentAvatarFileCode, type AgentAvatarValidationCode } from '../../lib/agentAvatar'
 import { Button } from '../ui/Button'
 import { AgentPauseRow } from './AgentPauseRow'
+import { AgentFailureAutoReplyRow } from './AgentFailureAutoReplyRow'
 import './AgentProfilePane.css'
 
 const AVATAR_VALIDATION_KEYS = {
@@ -190,7 +191,7 @@ export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
         />
         {/* exact 718 shipped this as 0px: tokens.css's unlayered reset wins over mt-1. I18n must preserve that measured shape. */}
         <div
-          className="mt-1 text-[length:var(--font-caption)] text-[var(--faint-fg)]"
+          className="mt-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]"
         >
           {t('settings.profile.uploadHint')}
         </div>
@@ -220,6 +221,7 @@ export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
 
         <div className="gg-agent-profile-manage">
           <AgentPauseRow agent={agent} />
+          {isOwnedAgent ? <AgentFailureAutoReplyRow agent={agent} /> : null}
           <Button className="gg-as-profile-danger" variant="danger" onClick={handleDelete} disabled={!isOwnedAgent || saving || removing}>
             {removing ? t('settings.profile.deleting') : t('settings.profile.deleteAgent')}
           </Button>

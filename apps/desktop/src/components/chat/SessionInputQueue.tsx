@@ -1,21 +1,22 @@
 import { retrySessionInput, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
-import { sessionInputBubbles } from '@/lib/sessionInput'
-import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import { useTranslation } from 'react-i18next'
 import { readMessageQuote } from '@gugu/core/shared/ui/messageQuote'
 import { conversationQuoteText } from '@session-chat/state/conversation-quote-text'
+import { inputSendLook } from '@session-chat/state/pending-prompt'
 import { MessageSendingIndicator } from './MessageSendingIndicator'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { messageForUser } from '@/lib/userFacingError'
-import { sessionInputFailureText, sessionInputWaitingReason } from '@/lib/pendingSessionInput'
+import { senderInputDelivery } from '@/lib/pendingSessionInput'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { Button } from '@/components/ui/Button'
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read'
 
-/** Draw undelivered inputs from their current owner: the sender outbox or the host session. */
-export function SessionInputQueue({ sessionId, waitingForConnection, life = null, inTranscript = [] }: {
-  sessionId: string; waitingForConnection: boolean; life?: LifeView | null
+/**
+ * This sender's inputs its host does not hold yet; once held, the transcript draws them. One of three looks
+ * (`inputSendLook`): sending (a ring, its reason in the tooltip) or failed with its resend in place.
+ */
+export function SessionInputQueue({ sessionId, waitingForConnection, inTranscript = [] }: {
+  sessionId: string; waitingForConnection: boolean
   /** Inputs already drawn in the transcript or composer queue: one place per message. */
   inTranscript?: readonly string[]
 }) {
@@ -23,37 +24,27 @@ export function SessionInputQueue({ sessionId, waitingForConnection, life = null
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
   const drawnIds = new Set(mobile ? inTranscript.map(nativeMessageKey) : inTranscript)
-  const hostPending = life?.pending.items ?? []
-  const queuedFailures = new Map(mobile ? pending.flatMap(input => input.queued === true && input.failure
-    && !hostPending.some(row => row.messageId === input.id) ? [[input.id, input.failure] as const] : []) : [])
-  const sender = pending.filter(input => !input.sendQueue && (waitingForConnection || queuedFailures.has(input.id))
-    && (!mobile || input.queued !== true || input.failure))
-  const bubbles = sessionInputBubbles(sender, hostPending, life?.hold ?? null)
-    .filter(bubble => !drawnIds.has(mobile ? nativeMessageKey(bubble.id) : bubble.id) && !pending.some(input => input.id === bubble.id && input.queued === false))
+  // An ordinary input is the transcript's; one sent while the agent worked is the composer queue's until it fails to go.
+  const inputs = pending.filter(input => input.queued === true ? !!input.failure : input.queued !== false && waitingForConnection)
+    .filter(input => !drawnIds.has(mobile ? nativeMessageKey(input.id) : input.id))
   const retry = (id: string) => { void runNativeInputAction(sessionId, id, pending.find(input => input.id === id)?.deviceId ?? null, () => retrySessionInput(id)) }
-  if (!bubbles.length) return null
+  if (!inputs.length) return null
   return <div className="flex flex-col gap-2 px-3 py-2" data-native-input-queue="" data-composer-top-band="pending">
-    {bubbles.map(bubble => <div key={bubble.id} className="flex flex-col items-end gap-1" data-native-input-id={bubble.id}>
-      <div className="flex items-end justify-end gap-1">
-        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[var(--radius-thread)] bg-[var(--chat-bubble-user)] px-4 py-2 text-[length:var(--font-body)] text-[var(--chat-bubble-user-fg)]">
-          {bubble.from ? <div className="text-xs text-foreground-muted" data-delivered-from="">{t('message.deliveredFrom', { name: bubble.from })}</div> : null}
-          {conversationQuoteText(readMessageQuote(bubble.text)?.body ?? bubble.text)}
+    {inputs.map(input => {
+      const delivery = senderInputDelivery(input)
+      return <div key={input.id} className="flex flex-col items-end gap-1" data-native-input-id={input.id}>
+        <div className="flex items-end justify-end gap-1">
+          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[var(--radius-thread)] bg-[var(--chat-bubble-user)] px-4 py-2 text-[length:var(--font-body)] text-[var(--chat-bubble-user-fg)]">
+            {conversationQuoteText(readMessageQuote(input.text)?.body ?? input.text)}
+          </div>
+          {inputSendLook(delivery) === 'sending' ? <MessageSendingIndicator label={t('message.sendStatus.sending')}
+            title={delivery.reason ? `${t('message.sendStatus.sending')}: ${delivery.reason}` : t('message.sendStatus.sending')} /> : null}
         </div>
-        {bubble.state === 'sending' ? <MessageSendingIndicator label={t('message.sendStatus.sending')} /> : null}
+        {inputSendLook(delivery) === 'failed' ? <div className="flex items-center gap-2 text-xs text-[var(--danger-fg)]" role="alert" data-send-state="failed">
+          <span>{t('message.sendStatus.failed')}{delivery.reason ? ` : ${delivery.reason}` : ''}</span>
+          <Button type="button" variant="ghost" size="sm" className="shrink-0 text-[var(--danger-fg)]" onClick={() => retry(input.id)}>{translateSessionMessage('transcript.retrySend')}</Button>
+        </div> : null}
       </div>
-      {queuedFailures.has(bubble.id) ? <div className="flex items-center gap-2 text-xs text-[var(--danger-fg)]" role="alert" data-send-state="failed">
-        <span>{t('message.sendStatus.failed')} : {sessionInputFailureText(queuedFailures.get(bubble.id)!)}</span>
-        <Button type="button" variant="ghost" size="sm" className="shrink-0 text-[var(--danger-fg)]" onClick={() => retry(bubble.id)}>{translateSessionMessage('transcript.retrySend')}</Button>
-      </div> : bubble.state === 'waiting' ? <div className="text-xs text-foreground-muted" role="status" data-send-state="waiting" title={sessionInputFailureText(bubble.failure)}>{translateSessionMessage('transcript.waitingToSend')} : {sessionInputWaitingReason(bubble.failure)}</div> : null}
-      {bubble.state === 'undelivered' ? <div className="flex items-center gap-2 text-xs text-[var(--danger-fg)]" role="alert" data-send-state="undelivered" title={sessionInputFailureText(bubble.failure)}>
-        <span>{t('message.sendStatus.notSentWillResend')}</span>
-        <Button type="button" variant="ghost" size="sm" className="shrink-0 text-[var(--danger-fg)]" onClick={() => retry(bubble.id)}>{translateSessionMessage('transcript.retrySend')}</Button>
-      </div> : null}
-      {bubble.state === 'stopped' ? <div className="text-xs text-foreground-muted" role="status" data-send-state="stopped">{t('message.sendStatus.stopped')}</div> : null}
-      {bubble.state === 'failed' ? <div className="flex items-center gap-2 text-sm">
-        <span role="alert">{bubble.hostReason ? messageForUser(bubble.hostReason) : t('message.sendStatus.failed')}</span>
-      </div> : null}
-      {bubble.state === 'unknown' ? <div className="text-xs text-foreground-muted" role="status">{t('message.sendStatus.unknownNotResent')}</div> : null}
-    </div>)}
+    })}
   </div>
 }

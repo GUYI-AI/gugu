@@ -8,11 +8,12 @@ import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaP
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition, unread } from '../../../support/testHarness'
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
-import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
+import { openImRepository, provideImRepositoryOpener, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { chatTabSlotKey, InChatSlot, installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { isFolderItem } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, panelTabsOf, showChatOnly, showChatTab, shownPanelTab } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
+import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { publishChatSummaries } from '../../../../apps/desktop/src/lib/chatSummariesBridge'
 
 const { getImRepositoryMock } = vi.hoisted(() => ({ getImRepositoryMock: vi.fn() }))
@@ -56,13 +57,18 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
 
 let harness: ReturnType<typeof createReactHarness>
 let repository: AccountImRepository
+let withdrawOpener = () => {}
 let actions: HTMLElement
 let title: HTMLElement
 
 beforeEach(async () => {
+  // The assertions use Chinese labels; persist the same locale that settings writes read.
+  setLocalePreference('zh-CN')
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
   harness = createReactHarness()
   repository = await openImRepository('user-1', { adapter: createMemoryLocalSyncDb() })
+  // The chat provider offers its opener to readers outside it (@@@one-opener).
+  withdrawOpener = provideImRepositoryOpener('user-1', { open: async () => repository, now: () => repository })
   getImRepositoryMock.mockReset()
   getImRepositoryMock.mockResolvedValue(repository)
   actions = document.body.appendChild(document.createElement('span'))
@@ -71,17 +77,17 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  repository.close()
+  withdrawOpener(); repository.close()
   harness.cleanup()
   actions.remove()
   title.remove()
 })
 
-async function renderPanel(blockHost?: { actions: HTMLElement | null; icon?: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, project = false, hideRunningStatus = false) {
+async function renderPanel(blockHost?: { actions: HTMLElement | null; icon?: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, inSlot = false, hideRunningStatus = false) {
   shell.mobile = mobile
   const chrome = hideRunningStatus ? { placeholder: 'Chat', attachGlyph: null, hideRunningStatus: true } : undefined
   const panel = createNode(ChatAreaPanel, { openNonce: 0, blockHost, mobile, ...(chrome ? { chrome } : {}) })
-  await renderWithAppProviders(harness, project ? createNode(InChatSlot.Provider, { value: { projectName: 'Settings project' } }, panel) : panel, {
+  await renderWithAppProviders(harness, inSlot ? createNode(InChatSlot.Provider, { value: true }, panel) : panel, {
     chat: {
       getImRepository: getImRepositoryMock,
       activeChatId: 'group-1',
@@ -166,15 +172,16 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
     })
   }
 
-  it('an empty project keeps its home in the chat column while its info opens beside it', async () => {
-    publishChatSummaries([{ id: 'group-1', kind: 'group', ...unread(0), name: 'Settings project', last_message_at: null }])
+  it('an empty group keeps its chat column while its info opens beside it', async () => {
+    publishChatSummaries([{ id: 'group-1', kind: 'group', ...unread(0), name: 'Settings group', last_message_at: null }])
     try {
       await renderPanel({ actions, title, tabs: null }, 'group', false, true)
-      const home = harness.container.querySelector('[data-chat-part="empty"]')
-      expect(home, 'the project home has a place inside the same conversation surface').not.toBeNull()
+      const column = harness.container.querySelector('[data-testid="session-chat-panel"]')
+      expect(column, 'an empty group draws the same conversation surface as any group').not.toBeNull()
+      expect(harness.container.querySelector('[data-chat-part="empty"]'), 'no separate empty-group page').toBeNull()
       await openDetailsFromCapsule()
       expect(infoTabOf('group-1')?.shown, 'the group info is a tab beside the chat').toBe(true)
-      expect(harness.container.contains(home)).toBe(true)
+      expect(harness.container.contains(column)).toBe(true)
     } finally {
       await act(async () => { closeInfoTab('group-1') })
     }

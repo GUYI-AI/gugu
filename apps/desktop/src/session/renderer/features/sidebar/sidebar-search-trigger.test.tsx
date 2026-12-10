@@ -25,7 +25,7 @@ function SessionProbe() {
 }
 let unregister: () => void;
 beforeEach(async () => {
-  unregister = commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.globalSearch', execute: () => {} }] });
+  unregister = commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.searchPanel', execute: () => {} }] });
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
   await act(async () => root.render(<><SidebarSearchTrigger /><SessionProbe /></>));
@@ -44,10 +44,7 @@ it('with a group open, only content results are scoped to that group', async () 
   expect(chips).toEqual([{ kind: 'in', chatId: 'grp-1', contentOnly: true }]);
 });
 
-it('a project, or no group, opens it unscoped', async () => {
-  runInAction(() => innerSidebarChat.set({ kind: 'project', chatId: 'project-chat' }));
-  await click();
-  expect(chips).toEqual([]);
+it('no group opens it unscoped', async () => {
   runInAction(() => innerSidebarChat.set(null));
   await click();
   expect(chips).toEqual([]);

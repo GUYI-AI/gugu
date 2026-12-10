@@ -16,15 +16,6 @@ import { i18n } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
 import { createReactHarness, device, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
-import { runInAction } from 'mobx'
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store'
-
-// The task folder card's project is the account project of this group (accountProjectsStore); 'machine' has its folder.
-beforeEach(() => runInAction(() => {
-  accountProjectsStore.list = [{ chatId: 'position-task', name: '测试项目', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [{ deviceId: 'machine', localProjectId: 'project' }] }]
-  accountProjectsStore.status = 'ready'
-}))
-afterEach(() => accountProjectsStore.clear())
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -51,7 +42,13 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...aw
     selectedCredential: 'credentialed', models: [{ id: 'model', name: '测试模型', source: 'harness' }] })),
 }))
 vi.mock('@/lib/attachmentsEndpoint', async original => ({ ...await original<object>(),
-  placeTurnFile: async (file: File) => ({ itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }),
+  placeFolderFile: async (file: File) => ({ itemId: file.name, name: file.name }),
+}))
+// The group has one of my folders mounted: 'machine' /fixture, offered by the new-task folder control.
+vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
+  useAgentCreationMounts: (chatId: string | null) => chatId === 'position-task'
+    ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-11-07T00:00:00.000Z' }], stale: false, error: null }
+    : { state: 'unknown' },
 }))
 vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLifeView: () => ({ view: null, error: null }) }))
 
@@ -65,12 +62,9 @@ cases.push(...(['single', 'agent', 'new-task'] as const).flatMap(surface =>
 let harness: ReturnType<typeof createReactHarness>
 const screenshotHead = import.meta.env.VITE_QA_SOURCE_HEAD as string | undefined
 
-function ProjectSessionComposer() {
+function GroupTaskComposer() {
   const base = useDevicesStore()
-  return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [], { projects: [{
-    localProjectId: 'project', name: '测试项目', rootPath: '/fixture', createdAt: '2026-11-07T00:00:00Z', chatId: 'position-task',
-    folders: [{ workspaceId: 'workspace', kind: 'root', path: '/fixture', attachedAt: null }],
-  }] })] }}><PhoneGroupAgentCreation chatId="position-task" name="测试项目" /></DevicesContext.Provider>
+  return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><PhoneGroupAgentCreation chatId="position-task" name="测试群" /></DevicesContext.Provider>
 }
 
 function Composer({ surface }: { surface: Surface }) {
@@ -78,7 +72,7 @@ function Composer({ surface }: { surface: Surface }) {
     sessionId="position-session" agentName="Codex" agentUserId="agent" harness="codex" sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false}
     agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
-  if (surface === 'new-task') return <ProjectSessionComposer />
+  if (surface === 'new-task') return <GroupTaskComposer />
   return <ChatMessageComposer chatId={`position-${surface}`} isGroupChat={surface !== 'single'} onSend={vi.fn()} />
 }
 
@@ -91,7 +85,7 @@ beforeEach(async () => {
   harness.container.setAttribute('data-phone-shell', '')
   harness.container.setAttribute('data-ta-scope', '')
   document.body.style.margin = '0'
-  harness.container.style.cssText = 'position:relative;width:390px;height:760px;background:var(--bg);color:var(--text-primary);display:flex;flex-direction:column'
+  harness.container.style.cssText = 'position:relative;width:390px;height:760px;background:var(--bg);color:var(--fg);display:flex;flex-direction:column'
 })
 afterEach(() => {
   harness.cleanup()
@@ -129,7 +123,7 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
     await until('group creation sheet mounts', () => !!document.querySelector('[data-testid="phone-group-agent-sheet"]'))
     composerHost = document.querySelector<HTMLElement>('[data-testid="phone-group-agent-sheet"]')!
     await page.getByTestId('agent-watch-create-folder').click()
-    await page.getByTestId('project-folder-paper').click()
+    await page.getByTestId('phone-task-folder').click()
   }
   await until('normal file picker mounts', () => !!composerHost.querySelector('input[type="file"][multiple]'))
   await pick(composerHost, count)

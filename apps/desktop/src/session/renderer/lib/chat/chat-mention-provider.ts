@@ -4,7 +4,7 @@ import { parseIssueMentionToken } from '@shared/core/issues/issue-context';
 import { pickIconVariant } from '../components/agent-icon-variant';
 import { workspaceFileMentionProvider } from './workspace-file-mention-provider';
 
-export { issueMentionToken, parseIssueMentionToken, type IssueMentionTarget } from '@shared/core/issues/issue-context';
+export { issueMentionToken, parseIssueMentionToken } from '@shared/core/issues/issue-context';
 
 type IntegrationIconInput = {
   id: string;

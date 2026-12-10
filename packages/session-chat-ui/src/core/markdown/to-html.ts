@@ -1,8 +1,8 @@
 /**
  * to-html — parsed mdast → transcript blocks, and a whole document → one HTML string.
  *
- * Each run of text-like top-level nodes becomes one `html` block; top-level code,
- * display math and mermaid split the runs and keep kinds of their own. The hast
+ * Each run of text-like top-level nodes becomes one `html` block, code blocks included; top-level
+ * display math, diagrams, figures and pages split the runs and keep kinds of their own. The hast
  * pipeline is the shared dialect's (sanitized, math typeset), so the transcript
  * paints the markup every other markdown surface paints. The whole
  * tree goes through one `toHast` call: link and footnote definitions resolve
@@ -32,12 +32,13 @@ import {
   type MarkdownDialectOptions,
 } from '@gugu/session-shared/markdown/dialect';
 import { fileLabelParts } from '@gugu/session-shared/markdown';
+import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import type { Element, ElementContent, Root as HastRoot } from 'hast';
 import { toHtml } from 'hast-util-to-html';
 import type { Nodes, Root, RootContent } from 'mdast';
 import { toHast, type State } from 'mdast-util-to-hast';
-import { unified } from 'unified';
-import { fenceClosed, HTML_RENDER_LANGUAGE, readHtmlRenderDeclaredHeight } from '../html-render/page';
+import { unified, type PluggableList } from 'unified';
+import { fenceClosed, HTML_RENDER_LANGUAGE, HTML_RENDER_MAX_BYTES, readHtmlRenderDeclaredHeight } from '../html-render/page';
 import type { Block, BlockId, HtmlBlock } from './document';
 import type { MdastMention } from './mdast-mention';
 
@@ -59,9 +60,21 @@ function mentionLabel(mention: MdastMention): string {
   return mention.tone === 'command' ? mention.label : (mention.name ?? mention.label);
 }
 
-function mentionChip(mention: MdastMention): Element {
+/**
+ * A chat file a message links, as the host read it (`ChatSessionState.setFileReading`): its own name, and why it cannot
+ * be opened from here. Its pill is built with it, so it is measured at the width its name paints at.
+ */
+export type FileReading = { readonly name: string | null; readonly reason: string | null };
+
+/** What the transcript's file pills are built with: each link's reading, and what an unread-and-unnamed one says. */
+export type FileLinkReadings = { readonly readings: ReadonlyMap<string, FileReading>; readonly unreadable: string };
+
+function mentionChip(mention: MdastMention, files?: FileLinkReadings): Element {
   const id = mention.target ?? mention.label;
-  const text = mentionLabel(mention);
+  const read = mention.mentionKind === 'file' ? files?.readings.get(id) : undefined;
+  // Named the way the chat's pill names it: the file's own name once read, the link's words before (a bare link has none).
+  const words = mentionLabel(mention);
+  const text = read?.name ?? (read?.reason != null && (!words || words === id) ? files!.unreadable : words);
   // A file's place stays whole: the name is what gets cut when the pill is too wide (`fileLabelParts`).
   const { name, place } = mention.mentionKind === 'file' ? fileLabelParts(text) : { name: text, place: '' };
   const span = (className: string, value: string): Element => element('span', { className: [className] }, [{ type: 'text', value }]);
@@ -82,9 +95,23 @@ function mentionChip(mention: MdastMention): Element {
     dataMentionEngine: mention.engine,
     dataMentionTitle: mention.title,
     dataMentionTone: mention.tone,
-    // The label is cut to one line: the whole of it, then where it points.
-    title: [text, ...(text === id ? [] : [id]), ...(mention.title ? [mention.title] : [])].join('\n'),
+    dataUnavailable: read?.reason != null ? 'true' : undefined,
+    // The label is cut to one line: the whole of it, then where it points (an unreadable file: why).
+    title: read?.reason ?? [text, ...(text === id ? [] : [id]), ...(mention.title ? [mention.title] : [])].join('\n'),
   }, mention.mentionKind ? [icon, ...label] : label);
+}
+
+/**
+ * A link to a chat's file is a file pill, as an `@[name](gugu-file://…)` mention is: a file mentioned in prose is drawn
+ * one way however it was written (the chat bubble draws it so too). Its words are the name until the host has read the
+ * file's own (`onFileLinksShown`); a bare link has no words but itself, so it is the file's mark alone until then.
+ */
+function fileLinkChip(link: Element, files?: FileLinkReadings): Element | null {
+  const href = typeof link.properties.href === 'string' ? link.properties.href : '';
+  if (!parseGroupFileLink(href)) return null;
+  const text = link.children.map((node) => node.type === 'text' ? node.value : '').join('').trim();
+  const label = text && text !== href ? text : '';
+  return mentionChip({ type: 'mention', syntax: 'at-bracket', label: label || href, name: label, target: href, mentionKind: 'file' }, files);
 }
 
 function imageChip(image: Element, slot: boolean): Element {
@@ -95,7 +122,11 @@ function imageChip(image: Element, slot: boolean): Element {
     [{ type: 'text', value: alt }]);
 }
 
-function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
+/**
+ * `wholeDocument`: an App page's (`documentToHtml`): its images are slots the page fills, its links stay links it routes.
+ * `linked`: the chat files the transcript's pills link are added to it, for the host to read (`HtmlBlock.fileLinks`).
+ */
+function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false, files?: FileLinkReadings, linked?: Set<string>) {
   return () => (tree: HastRoot) => {
     const visit = (parent: HastRoot | Element) => {
       parent.children = parent.children.map((child) => {
@@ -103,8 +134,16 @@ function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
         const slot = typeof child.properties.id === 'string' ? child.properties.id : '';
         const index = slot.startsWith(SANITIZED_MENTION_SLOT) ? Number(slot.slice(SANITIZED_MENTION_SLOT.length)) : -1;
         const mention = Number.isInteger(index) && index >= 0 ? mentions.at(index) : undefined;
-        if (mention) return mentionChip(mention);
-        if (child.tagName === 'img') return imageChip(child, imageSlots);
+        const chip = mention ? mentionChip(mention, files)
+          // A transcript's file link is the file's pill; an App page routes its links itself.
+          : child.tagName === 'a' && !wholeDocument ? fileLinkChip(child, files) : null;
+        if (chip) {
+          const href = chip.properties.dataMentionId;
+          if (chip.properties.dataMentionKind === 'file' && typeof href === 'string' && parseGroupFileLink(href)) linked?.add(href);
+          return chip;
+        }
+        // A link's site icon (link-icons.ts) is a fixed box in the link's words, never a picture.
+        if (child.tagName === 'img' && child.properties.dataLinkIcon === undefined) return imageChip(child, wholeDocument);
         if (child.tagName === 'a') child.properties.dataPaneOpener = '';
         visit(child);
         if (child.tagName !== 'table') return child;
@@ -118,20 +157,9 @@ function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
   };
 }
 
-function artifactBlock(node: RootContent, id: BlockId, source: string | undefined): Block {
-  if (node.type === 'math') return { kind: 'math', id, tex: node.value };
-  if (node.type !== 'code') throw new Error(`not an artifact node: ${node.type}`);
-  const lang = node.lang?.toLowerCase();
-  if (lang === 'mermaid' || lang === 'mmd') return { kind: 'mermaid', id, source: node.value };
-  if (lang === 'svg') return { kind: 'svg', id, source: node.value };
-  if (lang === HTML_RENDER_LANGUAGE) {
-    const raw = source?.slice(node.position?.start.offset ?? 0, node.position?.end.offset ?? 0) ?? '';
-    // While the fence streams it is the code it is so far: the page loads once, when it is whole.
-    if (!fenceClosed(raw)) return { kind: 'code', id, code: node.value, lang: 'html' };
-    const height = readHtmlRenderDeclaredHeight(node.meta);
-    return { kind: 'html-render', id, source: node.value, ...(height === undefined ? {} : { height }) };
-  }
-  return { kind: 'code', id, code: node.value, lang: node.lang ?? undefined };
+/** A top-level node that is a block of its own (a formula); null: it is part of a text run. */
+function artifactBlock(node: RootContent): Block | null {
+  return node.type === 'math' ? { kind: 'math', id: '', tex: node.value } : null;
 }
 
 /** What a reader sees: mention labels and formula sources included, markup excluded. */
@@ -173,12 +201,17 @@ function hasPendingStrong(nodes: readonly Nodes[]): boolean {
   return false;
 }
 
-function transcriptHast(tree: Root) {
-  const artifacts: RootContent[] = [];
+function transcriptHast(tree: Root, markdown: string | undefined) {
+  const artifacts: Block[] = [];
   const mentions: MdastMention[] = [];
   const children = tree.children.map((child): RootContent => {
-    if (child.type !== 'code' && child.type !== 'math') return child;
-    artifacts.push(child);
+    const block = artifactBlock(child);
+    // While its fence streams a page is the html it is so far: it loads once, when it is whole.
+    if (!block) {
+      const open = child.type === 'code' && child.lang?.toLowerCase() === HTML_RENDER_LANGUAGE && !fenceClosed(markdown?.slice(child.position?.start.offset ?? 0, child.position?.end.offset ?? 0) ?? '');
+      return open ? { ...child, lang: 'html' } : child;
+    }
+    artifacts.push(block);
     return { type: 'ggArtifact', index: artifacts.length - 1, position: child.position } as unknown as RootContent;
   });
   const hast = toHast({ type: 'root', children }, {
@@ -195,9 +228,10 @@ function transcriptHast(tree: Root) {
 
 /** Split a parsed message into blocks; `nextId` hands out ids in document order. */
 /** `markdown` is the text `tree` was parsed from: it says whether a fence has closed yet. */
-export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: string): Block[] {
-  const { artifacts, mentions, hast } = transcriptHast(tree);
-  const rehype = unified().use(markdownRehypePlugins(TRANSCRIPT_DIALECT, [rehypeChips(mentions), rehypeLinkIcons])).freeze();
+export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: string, files?: FileLinkReadings): Block[] {
+  const { artifacts, mentions, hast } = transcriptHast(tree, markdown);
+  const linked = new Set<string>();
+  const rehype = unified().use(markdownRehypePlugins(TRANSCRIPT_DIALECT, [rehypeChips(mentions, false, files, linked), rehypeDocumentBlocks(false, FIGURES), rehypeLinkIcons])).freeze();
 
   // Which markdown nodes each html run came from (by source offset): their text feeds find and screen readers.
   const byOffset = new Map<number, RootContent>();
@@ -205,21 +239,24 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
     if (child.position?.start.offset !== undefined) byOffset.set(child.position.start.offset, child);
   }
   const claimed = new Set<RootContent>();
-  const groups: { hast: ElementContent[]; md: RootContent[] }[] = [];
+  type Group = { hast: ElementContent[]; md: RootContent[]; figure?: Figure };
+  const groups: Group[] = [];
   const blocks: (Block | { group: number })[] = [];
-  let open: { hast: ElementContent[]; md: RootContent[] } | null = null;
+  let open: Group | null = null;
   for (const node of hast.children as ElementContent[]) {
     if (node.type === 'element' && node.tagName === ARTIFACT_TAG) {
       open = null;
-      blocks.push(artifactBlock(artifacts[Number(node.properties.dataIndex)]!, '', markdown));
+      blocks.push(artifacts[Number(node.properties.dataIndex)]!);
       continue;
     }
     if (node.type === 'text' && !node.value.trim()) {
       open?.hast.push(node);
       continue;
     }
-    if (!open) {
-      open = { hast: [], md: [] };
+    // A figure is a run of its own: the words written after it repaint without it (a page would load again).
+    const figure = node.type === 'element' ? figureOf(node) : null;
+    if (!open || figure) {
+      open = figure ? { hast: [], md: [], figure } : { hast: [], md: [] };
       groups.push(open);
       blocks.push({ group: groups.length - 1 });
     }
@@ -229,14 +266,16 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
       open.md.push(source);
       claimed.add(source);
     }
+    if (figure) open = null;
   }
   // Definitions paint nothing where they stand; their text belongs with the last run (the footnote list).
-  const unclaimed = tree.children.filter((child) => !claimed.has(child) && child.type !== 'code' && child.type !== 'math');
-  groups.at(-1)?.md.push(...unclaimed);
+  const unclaimed = tree.children.filter((child) => !claimed.has(child) && !artifactBlock(child));
+  groups.findLast((group) => !group.figure)?.md.push(...unclaimed);
 
   return blocks.map((entry) => {
     if (!('group' in entry)) return { ...entry, id: nextId() } as Block;
     const group = groups[entry.group]!;
+    linked.clear();
     const clean = rehype.runSync({ type: 'root', children: group.hast } as never) as unknown as HastRoot;
     const block: HtmlBlock = {
       kind: 'html',
@@ -245,6 +284,8 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
       text: group.md.map((node) => readerText(node)).join('\n\n'),
     };
     if (hasPendingStrong(group.md as Nodes[])) block.pendingStrong = true;
+    if (linked.size) block.fileLinks = [...linked];
+    if (group.figure) block.figure = group.figure;
     return block;
   });
 }
@@ -256,15 +297,17 @@ const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;'
  * (an image is a link chip in either trust: nothing is fetched on render). Each chip with a source is marked
  * `data-gg-image`: the App page's renderer puts the picture in it when the source names a file (markdown-entry.ts).
  * `document` trust keeps raw HTML for the sanitizer to read; `chat` has turned it into text before.
+ * `surface`: the caller's own marks on the sanitized tree (a chat bubble's link pills), before the chips are made.
  */
-export function documentToHtml(text: string, options: MarkdownDialectOptions & { sourceLines?: boolean }): string {
+export function documentToHtml(text: string, options: MarkdownDialectOptions & { sourceLines?: boolean; figures?: readonly FigureKind[] }, surface: PluggableList = []): string {
   const parser = createMarkdownParser(options);
   const source = normalizeMarkdownSourceWithLines(text);
-  const tree = parser.runSync(parser.parse(source.text)) as Root;
+  // The text goes with the tree: a transform that splits a text node reads its source to keep each part's lines (hard breaks).
+  const tree = parser.runSync(parser.parse(source.text), source.text) as Root;
   // The dialect turned a leading `---` block into a yaml code node; a fenced ```yaml on line 1 starts with fences, not `---`.
   const frontmatter = !!options.frontmatter && /^---\r?\n/.test(source.text) && tree.children[0]?.type === 'code';
   const hast = toHast(tree, { allowDangerousHtml: options.trust === 'document' }) as HastRoot;
-  const after = [...(options.sourceLines ? [rehypeSourceLines(source.lineOf, source.text)] : []), rehypeChips([], true), rehypeDocumentBlocks(frontmatter)];
+  const after = [...surface, ...(options.sourceLines ? [rehypeSourceLines(source.lineOf, source.text)] : []), rehypeChips([], true), rehypeDocumentBlocks(frontmatter, options.figures ?? FIGURES)];
   const rehype = unified().use(markdownRehypePlugins(options, after)).freeze();
   return toHtml(rehype.runSync(hast as never) as unknown as HastRoot);
 }
@@ -345,32 +388,65 @@ function propertiesOf(yaml: string): [string, string][] | null {
  * blocks itself): each code block gets a head with its language and a copy button (`data-gg-copy`, which the page
  * wires), and plain `key: value` front matter reads as a property list (`dl.gg-md-props`) instead of a yaml block.
  * Both keep the block's `data-line`. Built after the sanitizer from its output: only text and fixed markup go in.
+ * A fence that is drawn (`figures`) is the box its surface draws it in (figures.ts), holding its source.
  */
-function rehypeDocumentBlocks(frontmatter: boolean) {
+function rehypeDocumentBlocks(frontmatter: boolean, figures: readonly FigureKind[]) {
   return () => (tree: HastRoot) => {
     const first = tree.children.findIndex((node) => node.type === 'element');
-    tree.children = tree.children.map((node, index) => {
-      if (node.type !== 'element' || node.tagName !== 'pre') return node;
-      const code = node.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
-      if (!code) return node;
-      const lang = ((code.properties.className as string[] | undefined) ?? []).find((name) => name.startsWith('language-'))?.slice(9) ?? '';
-      // Math is set by KaTeX after this; a diagram is drawn by the page in place of its `pre`.
-      if (lang === 'math' || lang === 'mermaid' || lang === 'mmd') return node;
-      const { dataLine, ...properties } = node.properties;
-      const line = dataLine === undefined ? {} : { dataLine };
-      const pairs = frontmatter && index === first && lang === 'yaml' ? propertiesOf(textOf(code)) : null;
-      if (pairs) {
-        const { dataFileSourceStart, dataFileSourceEnd } = code.properties;
-        const marks = dataFileSourceStart === undefined ? {} : { dataFileSourceStart, dataFileSourceEnd };
-        return element('dl', { className: ['gg-md-props'], ...line, ...marks }, pairs.flatMap(([key, value]) => [element('dt', {}, [{ type: 'text', value: key }]), element('dd', {}, [{ type: 'text', value }])]));
-      }
-      const head = element('div', { className: ['gg-md-code-head'] }, [
-        element('span', {}, lang ? [{ type: 'text', value: lang }] : []),
-        element('button', { type: 'button', className: ['gg-md-copy'], dataGgCopy: '' }),
-      ]);
-      return element('div', { className: ['gg-md-code'], ...line }, [head, { ...node, properties }]);
+    const dress = (nodes: ElementContent[], top: boolean): ElementContent[] => nodes.map((node, index) => {
+      if (node.type !== 'element') return node;
+      if (node.tagName === 'pre') return dressPre(node, top ? { figures, frontmatter: frontmatter && index === first } : null);
+      // A block inside a list item or a quote is dressed as code too; a figure is drawn only as a block of the body.
+      if (node.tagName !== 'table') node.children = dress(node.children, false);
+      return node;
     });
+    tree.children = dress(tree.children as ElementContent[], true);
   };
+}
+
+/** `body`: the `pre` is a block of the body, which may be a figure or the document's front matter. */
+function dressPre(pre: Element, body: { figures: readonly FigureKind[]; frontmatter: boolean } | null): Element {
+  const code = pre.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
+  const lang = ((code?.properties.className as string[] | undefined) ?? []).find((name) => name.startsWith('language-'))?.slice(9) ?? '';
+  // Math is set by KaTeX after this.
+  if (!code || lang === 'math') return pre;
+  const { dataLine, ...properties } = pre.properties;
+  const line = dataLine === undefined ? {} : { dataLine };
+  const { dataFileSourceStart, dataFileSourceEnd, metastring } = code.properties;
+  const marks = dataFileSourceStart === undefined ? {} : { dataFileSourceStart, dataFileSourceEnd };
+  const figure = body && figureOf(pre);
+  if (figure && body.figures.includes(figure.kind)) {
+    const declared = figure.kind === HTML_RENDER_LANGUAGE ? readHtmlRenderDeclaredHeight(typeof metastring === 'string' ? metastring : undefined) : undefined;
+    const box = { className: ['gg-md-figure', FIGURE_CLASS[figure.kind]], dataGgFigure: figure.kind, ...(declared === undefined ? {} : { dataDeclared: declared }), ...line, ...marks };
+    return element('div', box, [{ ...pre, properties }]);
+  }
+  const pairs = body?.frontmatter && lang === 'yaml' ? propertiesOf(textOf(code)) : null;
+  if (pairs) return element('dl', { className: ['gg-md-props'], ...line, ...marks }, pairs.flatMap(([key, value]) => [element('dt', {}, [{ type: 'text', value: key }]), element('dd', {}, [{ type: 'text', value }])]));
+  return codeFigure({ ...pre, properties }, lang, line);
+}
+
+export type FigureKind = 'mermaid' | 'svg' | 'html-render';
+type Figure = { kind: FigureKind; source: string };
+const FIGURES: readonly FigureKind[] = ['mermaid', 'svg', HTML_RENDER_LANGUAGE];
+const FIGURE_CLASS: Record<FigureKind, string> = { mermaid: 'gg-md-mermaid', svg: 'gg-md-svg-box', 'html-render': 'gg-md-html-render' };
+
+/** The figure a code block is the source of (its fence names one); a page too large to frame is the code it is. */
+function figureOf(pre: Element): Figure | null {
+  const code = pre.tagName === 'pre' ? pre.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code') : undefined;
+  const lang = ((code?.properties.className as string[] | undefined) ?? []).find((name) => name.startsWith('language-'))?.slice(9);
+  const kind = lang === 'mmd' ? 'mermaid' : FIGURES.find((known) => known === lang);
+  if (!code || !kind) return null;
+  const source = textOf(code).replace(/\n$/, '');
+  return kind === HTML_RENDER_LANGUAGE && new TextEncoder().encode(source).length > HTML_RENDER_MAX_BYTES ? null : { kind, source };
+}
+
+/** A code block as every surface paints it: its language and a copy button (`data-gg-copy`, which the surface answers) above its `pre`. */
+function codeFigure(pre: Element, lang: string, properties: Element['properties'] = {}): Element {
+  const head = element('div', { className: ['gg-md-code-head'] }, [
+    element('span', {}, lang ? [{ type: 'text', value: lang }] : []),
+    element('button', { type: 'button', className: ['gg-md-copy'], dataGgCopy: '' }),
+  ]);
+  return element('div', { className: ['gg-md-code'], ...properties }, [head, pre]);
 }
 
 /** Text that must never be read as markdown (hook output): one paragraph, spaces and line breaks kept. */

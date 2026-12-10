@@ -100,6 +100,8 @@ export type Command =
       type: 'Prompt';
       prompt: QueuedPrompt;
       steerIfBusy?: boolean;
+      /** Refuse (`session_busy`) instead of queueing: the caller keeps the input until the agent is idle. */
+      noQueue?: boolean;
     }
   | { type: 'QueuePrompt'; prompt: QueuedPrompt; retainIdentity?: boolean }
   | { type: 'ReserveQueuedPrompt'; id: string }
@@ -225,9 +227,11 @@ function decidePrompt(
     if (cmd.steerIfBusy && s.phase.kind !== 'cancelling') {
       return ok([{ type: 'PromptSteered', prompt: cmd.prompt }]);
     }
+    if (cmd.noQueue) return acpErr.sessionBusy('The agent is working');
     return ok([{ type: 'PromptQueued', prompt: cmd.prompt }]);
   }
   if (s.phase.kind === 'starting') {
+    if (cmd.noQueue) return acpErr.sessionBusy('The agent is starting');
     // A session cell exists before provider session/new completes. Hold manual prompts in the
     // same runtime queue as every other queued prompt; SessionReady owns the first drain.
     return ok([{ type: 'PromptQueued', prompt: cmd.prompt }]);
@@ -254,7 +258,7 @@ function decideQueueEdit(
     : acpErr.invalidState('The queued message is no longer available for editing');
   // Acquiring/updating an edit never replaces the committed prompt with a stale client echo.
   const input = cmd.queueEdit ? { text: prompt.text, origin: prompt.origin,
-    hiddenContext: prompt.hiddenContext, attachments: prompt.attachments, files: prompt.files, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey } : cmd.input;
+    hiddenContext: prompt.hiddenContext, attachments: prompt.attachments, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey } : cmd.input;
   const queueEdit = cmd.queueEdit && !prompt.queueEdit ? { ...cmd.queueEdit, draftText: prompt.text } : cmd.queueEdit;
   return ok([{ type: 'QueuedPromptEdited', id: cmd.id, input, updatedAt: cmd.updatedAt,
     ...(queueEdit !== undefined ? { queueEdit } : {}) }]);
@@ -607,7 +611,7 @@ function dequeuePromptEffects(queuedPrompts: readonly QueuedPrompt[]): {
 type MergeKind = 'alone' | 'typed' | 'envelope';
 
 function mergeKind(prompt: QueuedPrompt): MergeKind {
-  if (prompt.origin === 'manual' || prompt.attachments?.length || prompt.files?.length || prompt.annotations?.length) return 'alone';
+  if (prompt.origin === 'manual' || prompt.attachments?.length || prompt.annotations?.length) return 'alone';
   return prompt.origin === 'typed' ? 'typed' : 'envelope';
 }
 

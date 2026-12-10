@@ -7,6 +7,7 @@ import { db } from '@main/db/client';
 import { messages, sessions } from '@main/db/schema';
 import { sessionLife } from '../session-life';
 import { displayStatus } from '@shared/core/sessions/session-life';
+import { sessionBornInChatId } from '@shared/core/sessions/sessions';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { sessionModelFromDecision, type SessionModel } from '../session-model-fact';
 import { sessionReportedModels } from '../session-reported-model';
@@ -58,14 +59,12 @@ export function snapshot(
   row: SessionRow,
   summaries: Record<string, SessionSummary>,
   model: SessionModel,
-  /** Outward project ids (project-public-id.ts): a session in no project group has project_id null. */
-  outward: (localProjectId: string) => string | null,
 ): SessionSnapshot {
-  const metadata = sessionMetadata(row, outward);
+  const metadata = sessionMetadata(row);
   return { ...metadata, model, runtime: metadata.transport === 'acp' ? (summaries[row.id] ?? null) : null };
 }
 
-export function sessionMetadata(row: SessionRow, outward: (localProjectId: string) => string | null): Omit<SessionSnapshot, 'model' | 'runtime'> {
+export function sessionMetadata(row: SessionRow): Omit<SessionSnapshot, 'model' | 'runtime'> {
   const transport = transportOf(row);
   const status = parseAgentStatus(row.agentStatus);
   const remoteSpawner = row.config?.spawnedByRemote;
@@ -75,7 +74,7 @@ export function sessionMetadata(row: SessionRow, outward: (localProjectId: strin
     spawned_by_session_id: sessionSpawnerId(row),
     ...(!row.spawnedBySessionId && remoteSpawner ? { spawned_by_device_id: remoteSpawner.deviceId } : {}),
     parent_session_id: sessionParentId(row),
-    project_id: outward(row.projectId),
+    chat_id: sessionBornInChatId(row.config),
     title: sessionName(row),
     provider_id: row.provider ?? 'unknown',
     transport,
@@ -96,9 +95,7 @@ export function byLastActiveDesc(a: { session_id: string; last_active_at: string
 export function sessionStatus(row: SessionRow): SessionSnapshot['status'] {
   // #6720 Archived rows leave the active session list but remain available to session history.
   if (row.archivedAt) return 'archived';
-  if (transportOf(row) === 'acp') return displayStatus(sessionLife().status(row.id), parseAgentStatus(row.agentStatus));
-  if (row.config?.spawnStartupState === 'starting') return 'starting';
-  return parseAgentStatus(row.agentStatus);
+  return displayStatus(sessionLife().status(row.id), parseAgentStatus(row.agentStatus));
 }
 
 // Capability-bundle A2: session-page actions apply to both panel and terminal; the bridge has already rejected non-session-page callers.

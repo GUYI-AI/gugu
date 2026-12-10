@@ -6,6 +6,7 @@ import { queryClient } from '@/lib/replica';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { setLocalePreference } from '@/i18n';
 import { CustomModelsGroup } from '@/components/settings/CustomModelsGroup';
+import { ModelImportDialog } from '@/components/settings/ModelImportDialog';
 import { CustomModelDialog } from '@/components/settings/CustomModelDialog';
 import { CustomModelRouteRepairHost } from '@/components/settings/CustomModelRouteRepairHost';
 import { Sheet } from '@/components/ui/Sheet';
@@ -25,12 +26,16 @@ import '@gugu/session-ui/theme/semantic.css';
 import '@gugu/session-ui/styles/base.css';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
-import '@/lib/focus-modality';
 import { ToastContext } from '@/components/toastContext';
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
 // only through remote-hosts-store, so load it here as before.
 import '@renderer/lib/stores/app-state';
-const state = vi.hoisted(() => ({ rows: [] as CustomModelConnection[], saved: null as SaveCustomModel | null, reads: [] as unknown[], probe: null as CustomModelProtocolProbe | null, probes: [] as unknown[], testResult: null as ConnectionModelList | null, agents: [] as unknown[], saveError: null as string | null, toasts: [] as unknown[][] }));
+const state = vi.hoisted(() => ({
+  rows: [] as CustomModelConnection[], saved: null as SaveCustomModel | null, reads: [] as unknown[],
+  probe: null as CustomModelProtocolProbe | null, probes: [] as unknown[],
+  probeFor: null as ((input: { listOnly?: boolean }) => Promise<CustomModelProtocolProbe>) | null,
+  testResult: null as ConnectionModelList | null, agents: [] as unknown[], saveError: null as string | null, toasts: [] as unknown[][],
+}));
 const catalog = vi.hoisted(() => ({ results: new Map<string, CustomModelEffortResult>() }));
 vi.mock('@renderer/lib/stores/use-agents', async (importOriginal) => ({
   ...await importOriginal<typeof import('@renderer/lib/stores/use-agents')>(),
@@ -42,13 +47,16 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRunt
     id, result: catalog.results.get(id) ?? { kind: 'found', catalogId: id, name: id, efforts: [] },
   })) }),
   testCustomModel: async (input: unknown) => { state.reads.push(input); return { success: true, data: state.testResult ?? { kind: 'unlisted', reason: 'no-list' } }; },
-  detectCustomModelProtocols: async (input: unknown) => { state.probes.push(input); return { success: true, data: state.probe }; },
+  detectCustomModelProtocols: async (input: { listOnly?: boolean }) => {
+    state.probes.push(input);
+    return { success: true, data: state.probeFor ? await state.probeFor(input) : state.probe ?? emptyCatalog };
+  },
   saveCustomModel: async (input: SaveCustomModel) => { if (state.saveError) return { success: false, error: { message: state.saveError } }; state.saved = input; return { success: true, data: { ...input, id: input.id ?? '481825a8-60b9-4c83-8d1b-f104e3db0269', credentialRef: 'ref', keySaved: true } }; },
 }) }));
 let root: Root, host: HTMLDivElement;
-beforeEach(() => { queryClient.clear(); catalog.results.clear(); setLocalePreference('en-US'); state.rows = []; state.saved = null; state.reads = []; state.probe = null; state.probes = []; state.testResult = null; state.agents = []; state.saveError = null; state.toasts = []; host = document.createElement('div'); host.className = 'gugu-skin emlight'; document.body.append(host); root = createRoot(host); });
+beforeEach(() => { queryClient.clear(); catalog.results.clear(); setLocalePreference('en-US'); state.rows = []; state.saved = null; state.reads = []; state.probe = null; state.probes = []; state.probeFor = null; state.testResult = null; state.agents = []; state.saveError = null; state.toasts = []; host = document.createElement('div'); host.className = 'gugu-skin emlight'; document.body.append(host); root = createRoot(host); });
 afterEach(() => { root.unmount(); host.remove(); });
-const record = (): CustomModelConnection => ({ id: '481825a8-60b9-4c83-8d1b-f104e3db0269', name: 'Existing provider', credentialRef: 'ref', keySaved: false, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' }], models: [] });
+const record = (): CustomModelConnection => ({ id: '481825a8-60b9-4c83-8d1b-f104e3db0269', name: 'Existing provider', credentialRef: 'ref', keySaved: false, confirmedAt: 1, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' }], models: [] });
 // One model's form, for the tests of its fields: a saved connection with no model yet opens it, as a new connection did before
 // gugu-dev#1969 (a new one now offers the models its address lists to check).
 const unnamed = (group: 'custom' | 'api' = 'custom'): CustomModelConnection => {
@@ -259,11 +267,11 @@ it('opens model settings from the composer without requesting the add-model dial
   const onOpen = vi.fn<(event: Event) => void>();
   window.addEventListener(UI_EVENTS.openSettings, onOpen, { once: true });
   try {
-    composerModelFooter([]).onManageModels();
+    composerModelFooter([], null).onManageModels();
     expect(onOpen).toHaveBeenCalledTimes(1);
     const event = onOpen.mock.calls[0]?.[0];
     expect(event).toBeInstanceOf(CustomEvent);
-    expect((event as CustomEvent).detail).toEqual({ section: 'model', action: undefined });
+    expect((event as CustomEvent).detail).toEqual({ section: 'model', action: undefined, machine: null });
   } finally {
     window.removeEventListener(UI_EVENTS.openSettings, onOpen);
   }
@@ -289,7 +297,7 @@ it('says a saved key this device cannot read as unreadable, not as missing (#404
   expect(row()?.textContent).toContain('The saved key can’t be read on this device right now');
   expect(row()?.textContent).not.toContain('No key saved on this device');
 });
-it('keeps coding plans separate and groups API and custom models by their connections', async () => {
+it('lists Coding Plans with the API and custom models, each grouped by its connection', async () => {
   state.rows = [
     { ...record(), endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://plan.test/v1' }], id: 'plan', preset: 'kimi-coding', keySaved: true, models: [{ id: 'plan-model' }] },
     { ...record(), endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://api.test/v1' }], id: 'api', preset: 'deepseek', keySaved: true, models: [{ id: 'api-model' }] },
@@ -297,22 +305,35 @@ it('keeps coding plans separate and groups API and custom models by their connec
   ];
   render(<CustomModelsGroup />);
   await until('all three existing connections render', () => document.querySelectorAll('[data-custom-connection]').length === 3);
-  expect(document.querySelector('[data-custom-connection="plan"]')?.closest('section')?.getAttribute('data-testid')).toBe('settings-coding-plans');
+  // A Coding Plan is an API key on a preset address: it sits with the person's own models, not with the account sign-ins.
+  expect(document.querySelector('[data-custom-connection="plan"]')?.closest('section')?.getAttribute('data-testid')).toBe('settings-custom-models');
   expect(document.querySelector('[data-custom-connection="api"]')?.closest('section')?.getAttribute('data-testid')).toBe('settings-custom-models');
   const custom = document.querySelector('[data-custom-connection="custom"]')!;
   expect(custom.closest('section')?.getAttribute('data-testid')).toBe('settings-custom-models');
   expect(custom.textContent).toContain('Existing provider');
 });
-it.each([
-  ['coding-plan', 'Add plan', 'Claude subscription', 'ChatGPT subscription', 'DeepSeek'],
-  ['api', 'Add API key', 'DeepSeek', 'OpenAI', 'Claude subscription'],
-] as const)('the %s dialog offers only providers from its own card', async (group, title, first, second, absent) => {
-  render(<CustomModelDialog machine={null} group={group} onClose={() => {}} />);
-  await expect.element(page.getByRole('dialog', { name: title, exact: true })).toBeVisible();
+it('the sign-in dialog offers the three accounts as rows, with only Cancel below them', async () => {
+  render(<CustomModelDialog machine={null} group="coding-plan" onClose={() => {}} />);
+  const dialog = page.getByRole('dialog', { name: 'Sign in', exact: true });
+  await expect.element(dialog).toBeVisible();
+  const rows = [...document.querySelectorAll<HTMLElement>('.gg-plan-choice')];
+  const words = (row: HTMLElement) => [...row.querySelectorAll('.gg-plan-choice-product, .gg-plan-choice-maker')].map(part => part.textContent);
+  expect(rows.map(words)).toEqual([['ChatGPT', 'OpenAI'], ['Claude', 'Anthropic'], ['Gemini', 'Google']]);
+  expect(page.getByTestId('custom-model-provider').query()).toBeNull();
+  const footer = document.querySelector('.gg-model-dialog-footer')!;
+  expect([...footer.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Cancel']);
+});
+it('the API key dialog offers the API providers, the Coding Plans and a custom address, no account', async () => {
+  render(<CustomModelDialog machine={null} group="api" onClose={() => {}} />);
+  await expect.element(page.getByRole('dialog', { name: 'Add API key', exact: true })).toBeVisible();
   await userEvent.click(page.getByTestId('custom-model-provider'));
-  await expect.element(page.getByRole('option', { name: first, exact: true })).toBeVisible();
-  await expect.element(page.getByRole('option', { name: second, exact: true })).toBeVisible();
-  expect(page.getByRole('option', { name: absent, exact: true }).query()).toBeNull();
+  await expect.element(page.getByRole('option', { name: 'DeepSeek', exact: true })).toBeVisible();
+  const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(option => option.textContent);
+  const plans = providerPresets.filter(preset => preset.group === 'coding-plan');
+  expect(plans).toHaveLength(4);
+  for (const plan of plans) expect(document.querySelector(`[role="option"] [data-provider-id="${plan.id}"]`), plan.id).not.toBeNull();
+  expect(options).toContain('Custom');
+  expect(options).not.toContain('Claude subscription');
 });
 it('edits an address and model name with the saved key without returning the key', async () => {
   const existing = { ...record(), keySaved: true, models: [{ id: 'model:a' }] };
@@ -490,7 +511,8 @@ it.each(failures)('the saved connection’s Test connection action preserves %s'
   state.rows = [{ ...record(), keySaved: true, models: [{ id: 'model' }] }];
   state.testResult = { kind: 'unlisted', reason };
   render(<Sheet ariaLabel="Settings" zIndex="var(--z-settings)" onClose={() => {}}><CustomModelsGroup /></Sheet>);
-  await userEvent.click(page.getByRole('button', { name: 'Test connection', exact: true }));
+  await userEvent.click(page.getByRole('button', { name: 'More', exact: true }));
+  await userEvent.click(page.getByRole('menuitem', { name: 'Test connection', exact: true }));
   await expect.element(page.getByRole('status')).toHaveTextContent(text);
 });
 const found = (): CustomModelConnection => ({ ...record(), id: 'found', name: 'OpenAI', preset: 'openai', keySaved: true, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1' }], discovered: { source: 'shell-env', keyLast4: 'abcd' } });
@@ -508,7 +530,8 @@ it('the saved preset connection’s Test connection action says the unread list 
   state.rows = [{ ...record(), id: 'preset', name: 'OpenAI', preset: 'openai', keySaved: true, models: [{ id: 'model' }] }];
   state.testResult = { kind: 'unlisted', reason: 'dns' };
   render(<Sheet ariaLabel="Settings" zIndex="var(--z-settings)" onClose={() => {}}><CustomModelsGroup /></Sheet>);
-  await userEvent.click(page.getByRole('button', { name: 'Test connection', exact: true }));
+  await userEvent.click(page.getByRole('button', { name: 'More', exact: true }));
+  await userEvent.click(page.getByRole('menuitem', { name: 'Test connection', exact: true }));
   await expect.element(page.getByRole('status')).toHaveTextContent('Could not read the model list.');
 });
 const keyField = () => document.querySelector<HTMLInputElement>('[data-testid=custom-model-key]')!;
@@ -576,19 +599,19 @@ it('an address the background check could not resolve is said before saving, and
   expect(state.saved).toMatchObject({ unverified: true, unverifiedReason: { reason: 'dns', modelId: 'my-model' } });
   expect(state.toasts).toEqual([]);
 });
-it('a converted third-party model is selectable and tagged with its vendor; an IP address gets no tag', async () => {
+it('a converted third-party model is selectable and tagged with its vendor; an IP relay is tagged with its saved name', async () => {
   const chat = (id: string, baseUrl: string, model: string): CustomModelConnection => ({ ...record(), id, name: id, keySaved: true, endpoints: [{ protocol: 'openai-chat-completions', baseUrl }], models: [{ id: model }] });
   const models = customComposerOptions([
     chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0001', 'https://api.deepseek.com/v1', 'deepseek-v4-flash'),
     chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0002', 'https://open.bigmodel.cn/api/paas/v4', 'glm-5.3'),
-    chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0003', 'http://10.0.0.8:8000/v1', 'local-model'),
+    { ...chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0003', 'http://10.0.0.8:8000/v1', 'local-model'), name: 'Lab relay' },
     { ...chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0004', 'https://no-key.example/v1', 'hidden-model'), keySaved: false },
   ], { id: 'claude', name: 'Claude', capabilities: { modelProtocols: ['anthropic-messages'], customModel: { convertFrom: ['openai-chat-completions'] } } }, translateSessionMessage);
-  expect(Object.values(models).map(({ tag, disabled }) => [tag, disabled])).toEqual([['deepseek', undefined], ['bigmodel', undefined], [undefined, undefined]]);
+  expect(Object.values(models).map(({ tag, disabled }) => [tag, disabled])).toEqual([['deepseek', undefined], ['bigmodel', undefined], ['Lab relay', undefined]]);
   render(<ChatComposer modelOptions={models} selectedModel={Object.keys(models)[0]} onModelChange={() => {}} onSubmit={() => {}} onStop={() => {}} />);
   await userEvent.click(page.getByTestId('composer-model-trigger'));
-  await until('the tags render', () => document.querySelectorAll('[data-slot=composer-model-tag]').length === 2);
-  expect([...document.querySelectorAll('[data-slot=composer-model-tag]')].map((tag) => tag.textContent)).toEqual(['deepseek', 'bigmodel']);
+  await until('the tags render', () => document.querySelectorAll('[data-slot=composer-model-tag]').length === 3);
+  expect([...document.querySelectorAll('[data-slot=composer-model-tag]')].map((tag) => tag.textContent)).toEqual(['deepseek', 'bigmodel', 'Lab relay']);
   // The trigger names only the model: nothing of the vendor besides the model's own label.
   expect(document.querySelector('[data-slot=composer-model-trigger-label]')?.textContent).toBe('deepseek-v4-flash');
   expect(document.querySelector('[data-testid=composer-model-trigger]')?.textContent?.replace('deepseek-v4-flash', '')).not.toContain('deepseek');
@@ -638,6 +661,7 @@ it('owner 11-24: own models say the plan as sold, the vendor while the tier is u
   expect(ownModelTag('codex', { credentialKind: 'api-key' })).toBe('openai');
   expect(ownModelTag('claude', { plan: { payer: 'api-key' } })).toBe('anthropic');
   expect(ownModelTag('claude', { plan: { payer: 'custom-endpoint', endpoint: 'relay.example.com' } })).toBe('example');
+  expect(ownModelTag('claude', { plan: { payer: 'custom-endpoint', endpoint: '10.0.0.8:8000' } })).toBe('10.0.0.8:8000');
   expect(ownModelTag('pi', { credentialKind: 'subscription' })).toBeUndefined();
 });
 // owner 2026-11-26 20:12/20:32/20:46: the person typed this key, so a refusal does not stop the save or drop the key, and no
@@ -884,7 +908,7 @@ it('a save the settings process refuses is said beside Save, translated, with th
   expect(dialogBody().scrollHeight).toBeGreaterThan(dialogBody().clientHeight);
   await userEvent.click(page.getByTestId('custom-model-save'));
   const failure = page.getByTestId('custom-model-save-failure');
-  await expect.element(failure).toHaveTextContent('还有 Agent 在用这个地址，请新加一条配置。');
+  await expect.element(failure).toHaveTextContent('还有智能体在用这个地址，请新加一条配置。');
   expect(failure.element().closest('.gg-model-dialog-footer')).toBe(page.getByTestId('custom-model-save').element().parentElement);
   const box = failure.element().getBoundingClientRect();
   expect(box.top >= 0 && box.bottom <= window.innerHeight).toBe(true);
@@ -934,13 +958,118 @@ it('adding a connection whose address lists no models says so, and saves the nam
   render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
-  await expect.element(page.getByText('This address does not list its models. Type the model name.')).toBeVisible();
+  await expect.element(page.getByText('Could not read the model list.')).toBeVisible();
+  // Nothing to search: no search field covers the one where the name is typed.
+  expect(page.getByTestId('custom-model-picker').query()).toBeNull();
   await userEvent.fill(page.getByRole('textbox', { name: 'Model name', exact: true }), 'typed-model');
   await userEvent.click(page.getByRole('button', { name: 'Add model', exact: true }));
   await expect.element(page.getByTestId('custom-model-picker').getByRole('button', { name: 'Remove typed-model' })).toBeVisible();
   await userEvent.click(page.getByTestId('custom-model-save'));
   await until('the form saved', () => state.saved !== null);
   expect(state.saved?.models.map(({ id }) => id)).toEqual(['typed-model']);
+});
+
+const emptyCatalog: CustomModelProtocolProbe = { endpoints: [], models: [], failures: [{ step: 'models', reason: 'no-list' }] };
+const catalogSearch = () => page.getByTestId('custom-model-picker').getByRole('combobox');
+
+it('reopens an unconfirmed catalog with its saved names, then reads the address without testing any models', async () => {
+  const connection = { ...record(), keySaved: true, confirmedAt: undefined, models: [{ id: 'deepseek' }], catalogModels: ['stored-model'] };
+  const { promise, resolve } = Promise.withResolvers<CustomModelProtocolProbe>();
+  state.probeFor = () => promise;
+  render(<CustomModelDialog machine={null} connection={connection} manageCatalog onClose={() => {}} />);
+  await userEvent.click(catalogSearch());
+  await expect.element(page.getByRole('option', { name: 'stored-model' })).toBeVisible();
+  await until('the saved catalog is refreshed', () => state.probes.length > 0);
+  expect(state.probes).toEqual([{ baseUrl: 'https://provider.test/v1', modelId: 'deepseek', connectionId: connection.id, listOnly: true }]);
+  resolve({ ...emptyCatalog, models: ['fresh-model'], failures: [] });
+  await expect.element(page.getByRole('option', { name: 'fresh-model' })).toBeVisible();
+  expect(page.getByRole('option', { name: 'stored-model' }).query()).toBeNull();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByTestId('custom-model-picker').getByRole('button', { name: 'Remove deepseek' })).toBeVisible();
+  await expect.element(page.getByTestId('custom-model-recognized')).toHaveTextContent('Recognized: takes OpenAI Responses');
+});
+
+it('keeps the early catalog when automatic detection finds no list and when a manual test fails', async () => {
+  const connection = { ...record(), keySaved: true, models: [{ id: 'deepseek' }] };
+  const { promise, resolve } = Promise.withResolvers<CustomModelProtocolProbe>();
+  let manual: 'empty' | 'failed' | undefined;
+  state.probeFor = ({ listOnly }) => {
+    if (manual === 'failed') throw new Error('Request failed');
+    if (manual === 'empty') return Promise.resolve({ ...emptyCatalog, endpoints: connection.endpoints });
+    return listOnly ? Promise.resolve({ ...emptyCatalog, models: ['early-mini'], failures: [] }) : promise;
+  };
+  render(<CustomModelDialog machine={null} connection={connection} manageCatalog onClose={() => {}} />);
+  await userEvent.click(catalogSearch());
+  await expect.element(page.getByRole('option', { name: 'early-mini' })).toBeVisible();
+  resolve(emptyCatalog);
+  const retained = page.getByText('Could not refresh the model list. Showing the previous list.');
+  await expect.element(retained).toBeVisible();
+  await expect.element(page.getByRole('option', { name: 'early-mini' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  manual = 'empty';
+  await userEvent.click(page.getByTestId('custom-model-test'));
+  await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('Connected');
+  await expect.element(retained).toBeVisible();
+  await userEvent.click(catalogSearch());
+  await expect.element(page.getByRole('option', { name: 'early-mini' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  manual = 'failed';
+  await userEvent.click(page.getByTestId('custom-model-test'));
+  await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('Request failed');
+  await expect.element(retained).toBeVisible();
+  await userEvent.click(catalogSearch());
+  await userEvent.click(page.getByRole('option', { name: 'early-mini' }));
+  await expect.element(page.getByRole('button', { name: 'Remove early-mini' })).toBeVisible();
+});
+
+it('sorts case-insensitive matches by prefix, word boundary and substring, then by position', async () => {
+  const connection = { ...record(), keySaved: true, models: [{ id: 'remote-id', label: 'A Mini' }] };
+  state.probe = { ...emptyCatalog, models: ['gemini-4-hydrogen', 'gpt-4.1-mini', 'gpt-5-mini', 'MiniMax-M2', 'gemini-3-mini'], failures: [] };
+  render(<CustomModelDialog machine={null} connection={connection} manageCatalog onClose={() => {}} />);
+  await userEvent.click(catalogSearch());
+  await userEvent.fill(catalogSearch(), 'MiNi');
+  await expect.element(page.getByRole('option', { name: 'gemini-4-hydrogen' })).toBeVisible();
+  expect([...document.querySelectorAll('[role=option]')].map(option => option.textContent))
+    .toEqual(['MiniMax-M2', 'A Mini', 'gpt-5-mini', 'gpt-4.1-mini', 'gemini-3-mini', 'gemini-4-hydrogen']);
+});
+
+it.each(['NSOSStatusErrorDomain Code=-25308', 'Secure secret storage is unavailable on this system.'])('explains how to save a key after a storage failure (%s)', async message => {
+  state.saveError = message;
+  const connection = { ...record(), keySaved: true, models: [{ id: 'model' }] };
+  state.probe = { ...emptyCatalog, endpoints: connection.endpoints };
+  render(<CustomModelDialog machine={null} connection={connection} manageCatalog onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-replacement');
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await expect.element(page.getByTestId('custom-model-save-failure')).toHaveTextContent('System keychain unavailable. The API key was not saved. Unlock the keychain and allow Gugu access before saving.');
+  expect(state.saved).toBeNull();
+});
+it.each(['api', 'custom'] as const)('shows advanced fields only while a new %s connection has a selected model', async group => {
+  const model = 'glm-5-air';
+  state.testResult = { kind: 'listed', models: [model] };
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: [model], failures: [] };
+  render(<CustomModelDialog machine={null} group={group} onClose={() => {}} />);
+  if (group === 'api') {
+    await userEvent.click(page.getByTestId('custom-model-provider'));
+    await userEvent.click(page.getByRole('option', { name: 'Zhipu Open Platform', exact: true }));
+  } else {
+    await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  }
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  const picker = page.getByTestId('custom-model-picker');
+  const advanced = page.getByTestId('custom-model-advanced');
+  const protocol = page.getByTestId('custom-model-custom-protocol');
+  await expect.element(page.getByTestId('custom-model-add-all')).toBeVisible();
+  await userEvent.click(picker.getByRole('combobox'));
+  await expect.element(page.getByRole('option', { name: model, exact: true })).toBeVisible();
+  expect(advanced.query()).toBeNull();
+  expect(protocol.query()).toBeNull();
+  await userEvent.click(page.getByRole('option', { name: model, exact: true }));
+  await userEvent.keyboard('{Escape}');
+  await expect.element(advanced).toBeVisible();
+  await expect.element(protocol).toBeVisible();
+  await userEvent.click(picker.getByRole('button', { name: 'Remove ' + model }));
+  expect(advanced.query()).toBeNull();
+  expect(protocol.query()).toBeNull();
 });
 it('a preset offers the models its list read returned as candidates for the name', async () => {
   state.testResult = { kind: 'listed', models: ['glm-5', 'glm-5-air'] };
@@ -1040,7 +1169,12 @@ it('manages connection settings and stages catalog changes until the connection 
   await userEvent.click(option);
   const chip = picker.getByRole('button', { name: 'Remove catalog-model' });
   await expect.element(chip).toBeVisible();
+  // Picking from a filtered list closes it (Base UI multiple mode, input outside the popup); reopened, it shows the pick.
+  await until('the filtered list closes after the pick', () => option.query() === null);
+  await userEvent.click(search);
   await expect.element(option).toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{Escape}');
+  await until('the list closes before its chip is removed', () => option.query() === null);
   await userEvent.click(chip);
   expect(chip.query()).toBeNull();
   await userEvent.click(search);
@@ -1080,12 +1214,16 @@ it('applies advanced changes to all selected models and preserves their other se
   const protocol = advanced.getByTestId('custom-model-custom-protocol');
   await expect.element(protocol).toBeVisible();
   const protocolRow = protocol.element().parentElement!;
-  // The same order as one model's form: the thinking options, Fast, then Custom protocol with its routes under it.
-  expect(protocolRow.previousElementSibling?.textContent).toBe(translateSessionMessage('customModels.fast'));
+  // As one model's form: the connection's own setting, Custom protocol with its routes under it, comes before the
+  // settings of the models it applies to (the applicable model, then Tool calling and the rest).
+  expect(protocolRow.parentElement!.previousElementSibling?.textContent).toBe(translateSessionMessage('customModels.advancedConfig'));
+  const scope = advanced.getByTestId('custom-model-scope');
+  await expect.element(scope).toHaveTextContent('All models');
   await userEvent.click(protocol);
   const routes = advanced.getByTestId('custom-model-routes');
   await expect.element(routes).toBeVisible();
-  expect(protocolRow.nextElementSibling).toBe(routes.element());
+  expect(protocolRow.parentElement!.nextElementSibling).toBe(routes.element());
+  expect(routes.element().compareDocumentPosition(scope.element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await userEvent.click(protocol);
   expect(routes.query()).toBeNull();
   const image = advanced.getByRole('checkbox', { name: 'Image input', exact: true });
@@ -1166,4 +1304,38 @@ it('shows a setting the selected models disagree on as a dash, not as unchecked'
   expect(box(mixed).mark).toBe(true);
   expect(box(mixed).fill).toBe(box(checked).fill);
   expect(box(mixed).glyph).not.toBe(box(checked).glyph);
+});
+
+// Import is drawn by the shell's settings Sheet, outside the model settings theme/portal scope.
+it('keeps the sequential import form inside the settings sheet and its themed popup layer', async () => {
+  const candidate: CustomModelConnection = { ...record(), pendingImport: true, confirmedAt: undefined, keySaved: false,
+    models: [{ id: 'relay-model' }], discovered: { source: 'codex-provider', keyLast4: '1234', keyAvailable: true } };
+  render(<Sheet onClose={() => {}}><ModelImportDialog connections={[candidate]} onClose={() => {}} /></Sheet>);
+  await expect.element(page.getByTestId('custom-model-dialog')).toBeVisible();
+  const dialog = page.getByTestId('custom-model-dialog').element();
+  expect(dialog.closest('.gg-sheet-content')).not.toBeNull();
+  expect(dialog.closest('.gugu-skin')).not.toBeNull();
+});
+it('keeps review and the existing model connection actions on one row', async () => {
+  state.rows = [{ ...record(), name: 'Legacy relay', keySaved: true, confirmedAt: undefined, models: [{ id: 'relay-model' }] }];
+  render(<div className="gg-model-page"><CustomModelsGroup /></div>);
+  await expect.element(page.getByRole('button', { name: 'Review', exact: true })).toBeVisible();
+  const actions = document.querySelector('[data-custom-connection] .gg-model-row-actions')!;
+  const centers = [...actions.children].map(child => { const box = child.getBoundingClientRect(); return box.top + box.height / 2; });
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+});
+
+it('aligns a pending channel icon with saved rows and leaves 14px after the import description', async () => {
+  const candidate: CustomModelConnection = { ...record(), pendingImport: true, confirmedAt: undefined, keySaved: false,
+    models: [{ id: 'relay-model' }], discovered: { source: 'codex-provider', keyLast4: '1234', keyAvailable: true } };
+  state.rows = [candidate];
+  render(<div className="gg-model-page"><CustomModelsGroup /></div>);
+  await expect.element(page.getByRole('button', { name: 'Use it', exact: true })).toBeVisible();
+  const row = document.querySelector('[data-custom-connection]')!;
+  expect(row.querySelector('.gg-settings-row-leading svg')).not.toBeNull();
+  await userEvent.click(page.getByRole('button', { name: 'Use it', exact: true }));
+  await until('the confirmation form finishes moving', settled);
+  const note = document.querySelector('.gg-model-import-description')!;
+  const provider = page.getByTestId('custom-model-provider').element().closest('.gg-model-field')!;
+  expect(provider.getBoundingClientRect().top - note.getBoundingClientRect().bottom).toBe(14);
 });

@@ -1,4 +1,6 @@
 import { messageForUser } from '@/lib/userFacingError';
+import { toast } from '@renderer/lib/hooks/use-toast'
+import { chatFolderOf } from '@/lib/messages/chatFolder'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -14,6 +16,8 @@ import { displayNameOf, openerAhead, openerChoice } from '../../session/shared/e
 import { installPackageOf, packageKey, type SharedPackage } from '../appBundle/sharedPackages'
 import { sharedAppPackages } from '../appBundle/packageReplicas'
 import { useReplica } from '../../lib/replica'
+import { folderChatOf } from '../../lib/guguLinks'
+import { usePrivateChatFolderChat } from '../../lib/sessionConversation'
 import { Unknown } from '../ui/Unknown'
 import { marketOffers } from './marketOffers'
 import { parseExtensionTabKind, type ExtensionManifest } from '../../session/shared/extensions/manifest'
@@ -21,9 +25,9 @@ import type { AppOrigin } from '../../session/shared/extensions/upgrade'
 import { availableInstallOffers, type AppInstallOffer, type MarketOffer } from '../appBundle/installOffers'
 import { groupUpdateFor } from '@renderer/lib/apps/app-card-state'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
-import { groupPageSlot, isFolderItem, isWaitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
+import { folderItem, groupPageSlot, isFolderItem, isWaitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { PageLoading } from '../../lib/loading/PageLoading'
-import { closeChatTab, panelFull, replacePanelItem, chatPaneOf, chatTabShown, setPanelFull, showChatOnly } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
+import { closeChatTab, openPanelItem, panelFull, replacePanelItem, chatPaneOf, chatTabShown, setPanelFull, showChatOnly } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { refusedLine } from '../appBundle/installedHere'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
@@ -117,7 +121,9 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   const folderName = useChatFolderName()
   const { chats } = useChatStore('chats')
   const chat = chats.find((row) => row.id === chatId)
-  const resourceChat = chat?.kind === 'topic' ? chat.source_chat_id ?? undefined : chat?.id
+  // The folder this conversation shows (`folderChatOf`): a topic's source's, an agent's private chat its agent's folder.
+  const agentFolder = usePrivateChatFolderChat(chat?.kind === 'dm' ? chatId : null)
+  const resourceChat = folderChatOf(chat, () => agentFolder) ?? undefined
   const desktop = platform.kind === 'electron'
   const { user } = useAuth()
   const installedReading = useInstalledApps(HERE_HOST)
@@ -130,6 +136,10 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   // On the phone no strip brings a tab back: at its first page, leaving it closes it, which shows its 上一页.
   const back = () => (pane?.navigationOf(tabId)?.index ?? 0) > 0 || (backIsPanel && !mobile) ? pane?.go(tabId, -1) : closeChatTab(chatId, tabId)
   const close = () => closeChatTab(chatId, tabId)
+  // 「在群文件夹中显示」: the chat's folder, at the folder holding this file, the file picked (the folder App's `reveal`).
+  const showInFolder = item.itemId ? () => void chatFolderOf(item.itemId!)
+    .then((folder) => openPanelItem(chatId, folderItem(), { from: tabId, viewState: { root: 'chat', folder, reveal: item.itemId } }))
+    .catch((error: unknown) => toast({ title: t('chatArea.filePreview.showInFolderFailed'), description: messageForUser(error), variant: 'destructive' })) : undefined
   const [installingOffer, setInstallingOffer] = useState(false)
   /** Why the offered App did not install, said under the offer: E-05's `refusedLine`, or that it failed. */
   const [offerFailed, setOfferFailed] = useState<string | null>(null)
@@ -378,19 +388,19 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
         </div>
       ) : null}
       {update && updateAsk === 'ask' && updateFailed ? (
-        <div className="border-b border-[var(--border)] !px-3 !py-1 text-[length:var(--font-caption)] text-[var(--text-error)]" data-testid="group-app-slot-update-failed">
+        <div className="border-b border-[var(--border)] !px-3 !py-1 text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="group-app-slot-update-failed">
           {t('chatArea.openWith.installFailed')}<br />{updateFailed}
         </div>
       ) : null}
       {offer ? (
         <div className="flex flex-col items-start gap-2 border-b border-[var(--border)] !p-4" data-testid="group-app-slot-offer" data-offer-from={offer.from.kind}>
-          <div className="text-[length:var(--font-body)] font-semibold text-[var(--text-primary)]">{t('chatArea.openWith.offer', { name: offer.appName })}</div>
+          <div className="text-[length:var(--font-body)] font-semibold text-[var(--fg)]">{t('chatArea.openWith.offer', { name: offer.appName })}</div>
           <div className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">
             {t('chatArea.openWith.offerWhy', { name: offer.appName })}
             {offer.from.kind === 'market' ? ' ' + t('chatArea.openWith.offerFromMarket') : null}
           </div>
           {offerFailed ? (
-            <div className="text-[length:var(--font-caption)] text-[var(--text-error)]" data-testid="group-app-slot-offer-failed">
+            <div className="text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="group-app-slot-offer-failed">
               {t('chatArea.openWith.installFailed')}<br />{offerFailed}
             </div>
           ) : null}
@@ -408,7 +418,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
       <AppPeekSlot sessionId={null} tabId={slot} chatId={chatId} narrow={mobile}>
         {/* A file asked for, its host not answered yet: the page waits. */}
         {isWaitingItem(item) ? <div className="relative min-h-0 flex-1" data-testid="group-app-slot-opening"><PageLoading /></div> : null}
-        {item.file && (!mobile || visible !== false) ? <MessageFilePreview fill chatId={chatId} tabbed={tabbed} mobile={mobile} message={item.message} onForward={onForward} file={{ kind: 'file', document: item.file.document, fileName: item.fileName ?? item.title, mimeType: item.file.contentType, sizeBytes: item.file.size, source: { kind: 'item', itemId: item.itemId! } }} onBack={mobile || backIsPanel ? back : undefined} onClose={close} /> : null}
+        {item.file && (!mobile || visible !== false) ? <MessageFilePreview fill chatId={chatId} tabbed={tabbed} mobile={mobile} message={item.message} onForward={onForward} {...(desktop ? { onShowInFolder: showInFolder } : {})} file={{ kind: 'file', document: item.file.document, fileName: item.fileName ?? item.title, mimeType: item.file.contentType, sizeBytes: item.file.size, source: { kind: 'item', itemId: item.itemId! } }} onBack={mobile || backIsPanel ? back : undefined} onClose={close} /> : null}
         {desktop ? item.file || !kind ? null : (
           offerUnknown || offerFolds ? (
             <div className="min-h-0 flex-1" data-testid="group-app-slot-raw-folded" />

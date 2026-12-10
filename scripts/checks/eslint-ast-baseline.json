@@ -7,7 +7,7 @@
   {
     "rule": "cast-any",
     "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-store.session-absent.test.ts",
-    "count": 6
+    "count": 5
   },
   {
     "rule": "cast-any",
@@ -321,11 +321,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/agents/qwen-upgrade-sign-in.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/app-pages/projection-remote-host.ts",
     "count": 1
   },
@@ -386,16 +381,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/environment-import/connectors.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/environment-import/skills.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/integrations/integration-credential-store.ts",
     "count": 1
   },
@@ -407,11 +392,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/projects/operations/assistant-project-cleanup.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/projects/project-agent-actions.ts",
     "count": 1
   },
   {
@@ -547,11 +527,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/sessionpage/sessionpage-platform-search.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/sessionpage/sessionpage-project-group-binding.ts",
     "count": 1
   },
   {
@@ -701,16 +676,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/chat/GroupWebhookPages.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/components/chat/hover-owner.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/chat/MessageBubble.tsx",
     "count": 1
   },
@@ -811,11 +776,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/needsYou/NeedsYouSessionRow.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/NewFriendsPanel.tsx",
     "count": 1
   },
@@ -847,11 +807,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/components/session-watch/CreateTarget.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/components/session-watch/phone-send-queue-host.ts",
     "count": 1
   },
   {
@@ -1086,11 +1041,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledManager.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledSkills.tsx",
     "count": 1
   },
@@ -1151,11 +1101,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/projects/components/main-panel/project-folder-card.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sample-project/sample-conversion.ts",
     "count": 1
   },
@@ -1177,7 +1122,7 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-composer-for-store.tsx",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "complexity",
@@ -1231,22 +1176,12 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/session-dispatch-composer.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/sessions-panel.tsx",
     "count": 1
   },
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/view/session-machine-status.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/settings/agents-page/AgentSignInModal.tsx",
     "count": 1
   },
   {
@@ -1272,11 +1207,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/settings/components/resource-timeline.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/settings/subscriptions/connection-status.tsx",
     "count": 1
   },
   {
@@ -1471,11 +1401,6 @@
   },
   {
     "rule": "complexity",
-    "file": "packages/core/src/cloud/deviceRpcProtocol.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/core/src/cloud/deviceRuntime.ts",
     "count": 1
   },
@@ -1517,11 +1442,6 @@
   {
     "rule": "complexity",
     "file": "packages/session-chat-ui/src/lib/subagent-roster.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/session-chat-ui/src/state/conversation-messages.ts",
     "count": 1
   },
   {
@@ -1582,11 +1502,6 @@
   {
     "rule": "complexity",
     "file": "packages/session-core/src/session-record/sources/copilot-events.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/session-plugins/src/agents/impl/antigravity/stop-hooks.ts",
     "count": 1
   },
   {
@@ -1732,11 +1647,6 @@
   {
     "rule": "complexity",
     "file": "tests/unit/desktop/electron/serverSshInstall.test.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "tests/unit/desktop/lib/teamProvisionSaga.test.ts",
     "count": 1
   },
   {
@@ -1947,7 +1857,7 @@
   {
     "rule": "test-tmp-path",
     "file": "apps/desktop/electron/session/main/core/sessions/impl/session-provider-respawn.test.ts",
-    "count": 6
+    "count": 4
   },
   {
     "rule": "test-tmp-path",
@@ -2018,11 +1928,6 @@
     "rule": "test-tmp-path",
     "file": "apps/desktop/src/session/renderer/lib/editor/workspace-resource-path.test.ts",
     "count": 5
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/localization/locale-store.test.ts",
-    "count": 2
   },
   {
     "rule": "test-tmp-path",

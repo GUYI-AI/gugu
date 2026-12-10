@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DependencyId, Installation } from '@gugu/session-core/deps/runtime';
-import { resolveActiveInstallation, resolveCommandPath } from '@gugu/session-core/deps/runtime';
+import { isDesktopAppExecutable, resolveActiveInstallation, resolveCommandPath } from '@gugu/session-core/deps/runtime';
 import type { IHostDependencyStore } from '@main/core/dependencies/host-dependency-store';
 import type { IExecutionContext } from '@gugu/session-core/exec';
 import { log } from '@main/lib/logger';
@@ -114,7 +114,6 @@ function cacheKey(providerId: string, connectionId?: string): string {
  */
 export async function resolveAgentExecutable({
   providerId,
-  dependencyId = providerId,
   binaryName,
   ctx,
   hostDependencyStore,
@@ -123,12 +122,6 @@ export async function resolveAgentExecutable({
   connectionId,
 }: {
   providerId: string;
-  /**
-   * 依赖管理器里那一行的 id —— 选择、探测缓存按它读。缺省 = `providerId`。
-   * 某条腿跑的是伴随程序时(#6335,Antigravity 终端腿的 `agy` = `antigravity-cli`)它与插件 id 不同;
-   * 报错里的 `providerId` 仍是插件 id:修复入口开的是那一家的面板。取值一律来自 `agentProgramFor`。
-   */
-  dependencyId?: string;
   binaryName: string;
   ctx: IExecutionContext;
   /** Store for reading the persisted host-scoped installation selection. */
@@ -143,7 +136,7 @@ export async function resolveAgentExecutable({
   connectionId?: string;
 }): Promise<string> {
   const hostId = connectionId ?? 'local';
-  const selection = await hostDependencyStore.getSelection(hostId, dependencyId as DependencyId);
+  const selection = await hostDependencyStore.getSelection(hostId, providerId as DependencyId);
   const harnessName = binaryName.trim() || providerId;
   const searched: string[] = [];
   // Every concrete location we were told to look at, kept so a failure can be classified:
@@ -205,7 +198,7 @@ export async function resolveAgentExecutable({
   }
 
   // Auto-resolution with in-memory cache
-  const key = cacheKey(dependencyId, connectionId);
+  const key = cacheKey(providerId, connectionId);
   const cached = resolvedPathCache.get(key);
   if (cached) {
     const resolvedCachedPath = await resolveCommandPath(cached, ctx);
@@ -235,6 +228,13 @@ export async function resolveAgentExecutable({
 
   // Live resolution via execution context
   const resolved = await resolveCommandPath(harnessName, ctx);
+  // Discovery skips a same-named desktop app (`isDesktopAppExecutable`); this lookup must not hand it back.
+  if (resolved && await isDesktopAppExecutable(resolved, ctx)) {
+    throw new HarnessNotInstalledError(providerId, harnessName, [
+      `"${harnessName}" on PATH is a desktop app, not the ${harnessName} CLI: ${resolved}`,
+      `Fix: install the ${harnessName} CLI in agent settings, or choose the CLI's executable path there, then retry.`,
+    ].join('\n'));
+  }
   if (resolved) {
     resolvedPathCache.set(key, resolved);
     return resolved;

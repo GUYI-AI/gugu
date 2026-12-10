@@ -3,7 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import type { ChatCommands, TranscriptTurn } from '@gugu/session-chat-ui';
 import type { PromptEditorRef } from '@gugu/session-ui/react/components';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
-import { withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
+import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
 import { showRendererContentMenu, showRendererMessageMenu } from '@/lib/contentContextMenu';
 import { openSentFile } from '@renderer/lib/chat/sent-message-open';
 import { rendererLogger } from '@/lib/log';
@@ -13,7 +13,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AcpChatStore } from './acp-chat-store';
 import { selectedMessageText, sessionMessageQuoteSource } from './session-message-quote';
-import { restoreSessionQuote, setSessionQuote, turnFileAttachment } from './session-quote-draft';
+import { linkedFileAttachment, restoreSessionQuote, setSessionQuote } from './session-quote-draft';
 import { sessionForwardPieces } from './session-message-forward';
 import { openForward } from '@/components/chat/forwardToChats';
 import { bindMessageQuoteTouchMenu } from './message-quote-touch-menu';
@@ -21,9 +21,17 @@ import { openCommentLine } from '../annotations/selection-line';
 import { selectLinkForMenu } from '@/lib/selectLinkForMenu';
 import { isWebLink } from '@shared/link-menu';
 import { openWebLink } from '@renderer/lib/open-web-link';
+import { isDom } from '@shared/dom-realm';
 
 type Target = Parameters<NonNullable<ChatCommands['onMessageTextMount']>>[0];
 const log = rendererLogger('session/message-actions');
+
+/** Android keeps its own selection handles. Undefined: not an Android selection; null: its range was let go. */
+function androidSelectionRange(root: HTMLElement, selected: boolean): Range | null | undefined {
+  if (!selected || Capacitor.getPlatform() !== 'android') return undefined;
+  const live = root.ownerDocument.getSelection();
+  return live?.rangeCount ? live.getRangeAt(0).cloneRange() : null;
+}
 
 /** What a task page adds to the chat's message menu: the desktop edits and forks; the phone lifts the bubble as the chat's phone menu does. */
 type SessionMessageActions = {
@@ -86,13 +94,13 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const unavailable = sentBody?.querySelector('[data-attachment-unavailable]');
       const file = carried?.content_type === 'attachment' ? parseAttachmentContent(carried.content, carried.session_file
         ? { ...carried, session_file: { ...carried.session_file, session_id: sessionId } } : carried) : null;
-      const quotedFiles = selection !== undefined ? [] : file ? [file] : (message.files ?? []).map(turnFileAttachment);
+      const quotedFiles = selection !== undefined ? [] : file ? [file] : readFileLinkLines(message.text).files.map(linkedFileAttachment);
       return { carried, file, quotedFiles, unavailable };
     };
     const open = (event: MouseEvent) => {
       const { store: current, actions: acts, translate: translateCurrent } = latest.current;
       if (!current) return;
-      const clicked = event.target instanceof Element ? event.target : null;
+      const clicked = isDom(event.target, 'Element') ? event.target : null;
       const anchor = clicked?.closest<HTMLAnchorElement>('a[href]') ?? null;
       // A link right-clicked with nothing selected before the press is selected first (@@@link-menu).
       const before = !acts.phone && pressed?.selection === undefined && selectLinkForMenu(anchor) ? null : pressed;
@@ -103,8 +111,9 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const text = selection ?? message.text;
       const { carried, file, quotedFiles, unavailable } = messageFiles(message, current.sessionId, clicked, selection);
       if (!text.trim() && !quotedFiles.length) return;
-      const range = selection !== undefined && Capacitor.getPlatform() === 'android'
-        ? root.ownerDocument.getSelection()?.getRangeAt(0).cloneRange() : undefined;
+      const range = androidSelectionRange(root, selection !== undefined);
+      // The range was let go after the press: the system keeps the event.
+      if (range === null) return;
       event.preventDefault();
       event.stopPropagation();
       // Android's handles stay with the system: Copy reads the adjusted selection.
@@ -129,8 +138,8 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
           onCopy: usable(() => copy(text)),
           // Phone selections are copied only. Quotes need a durable source.
           ...(source && (selection === undefined || !acts.phone) ? { onQuoteToComposer: usable(() => {
-            // A picture placed in the words is one of the files: the card shows it, so its place in the words goes.
-            const words = selection ?? withoutFileImages(text, id => quotedFiles.some(quoted => quoted.source.kind === 'item' && quoted.source.itemId === id)).trim();
+            // The files linked after the words are the quote's files: the card shows them, so their lines go.
+            const words = selection ?? (quotedFiles.length && !file ? readFileLinkLines(text).text : text).trim();
             setSessionQuote(current, { source, text: words, sender: sender ?? '', ...(quotedFiles.length ? { files: quotedFiles } : {}) });
             editor.current?.focus('end');
           }) } : {}),

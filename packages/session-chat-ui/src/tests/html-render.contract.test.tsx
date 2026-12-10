@@ -2,9 +2,9 @@
 import { CachesContext } from '@session-chat/components/contexts/CachesContext';
 import { CommandsContext } from '@session-chat/components/contexts/CommandsContext';
 import { ThemeContext } from '@session-chat/components/contexts/ThemeContext';
-import { htmlRenderBlockDef } from '@session-chat/components/rows/markdown/html-render/html-render.def';
+import { htmlBlockDef } from '@session-chat/components/rows/markdown/html/html.def';
 import { htmlRenderDocument, keepHtmlRenderPage } from '@session-chat/core/html-render/page';
-import type { HtmlRenderBlock } from '@session-chat/core/markdown/document';
+import type { HtmlBlock } from '@session-chat/core/markdown/document';
 import { parseMarkdownToBlocks } from '@session-chat/core/markdown/parse';
 import { makeContractCtx } from '@session-chat/tests/contract';
 import { createSignal } from 'solid-js';
@@ -15,27 +15,31 @@ import { until } from '../../../../tests/support/awaitCondition';
 
 let dispose: (() => void) | undefined;
 let root: HTMLDivElement | undefined;
-afterEach(() => { dispose?.(); root?.remove(); });
+let popupLayer: HTMLDivElement | undefined;
+afterEach(() => { dispose?.(); root?.remove(); popupLayer?.remove(); });
 
 describe('html-render page expand', () => {
-  it('opens the page over the window inside the chat root, and closes on Escape and on the close button', async () => {
-    const block = parseMarkdownToBlocks('t', '```html-render\n<div>bars</div>\n```')[0] as HtmlRenderBlock;
+  it('opens the page in the host popup layer outside the chat root, and closes on Escape and on the close button', async () => {
+    const block = parseMarkdownToBlocks('t', '```html-render\n<div>bars</div>\n```')[0] as HtmlBlock;
     const ctx = makeContractCtx({ width: 480 });
-    const measured = htmlRenderBlockDef.measure(block, ctx);
+    const measured = htmlBlockDef.measure(block, ctx);
     root = document.createElement('div');
     root.setAttribute('data-chat-root', '');
     root.style.position = 'relative';
-    document.body.appendChild(root);
-    const Render = htmlRenderBlockDef.Render;
+    popupLayer = document.createElement('div');
+    document.body.append(root, popupLayer);
+    const Render = htmlBlockDef.Render;
     dispose = render(() => (
       <ThemeContext.Provider value={() => ctx.theme}>
         <CachesContext.Provider value={ctx.caches}>
-          <Render node={measured} />
+          <CommandsContext.Provider value={() => ({ popupContainer: () => popupLayer })}>
+            <Render node={measured} />
+          </CommandsContext.Provider>
         </CachesContext.Provider>
       </ThemeContext.Provider>
     ), root);
 
-    const dialog = () => root!.querySelector('[role="dialog"]');
+    const dialog = () => popupLayer!.querySelector('[role="dialog"]');
     await until('the page mounts in view', () => root!.querySelectorAll('iframe').length === 1);
     expect(dialog()).toBeNull();
 
@@ -43,7 +47,7 @@ describe('html-render page expand', () => {
     expect(dialog()).not.toBeNull();
     expect(getComputedStyle(dialog()!.parentElement!).position).toBe('fixed');
     // Both frames are the same opaque sandbox, never one with more rights.
-    expect([...root.querySelectorAll('iframe')].map((frame) => frame.getAttribute('sandbox'))).toEqual(['allow-scripts', 'allow-scripts']);
+    expect([...root.querySelectorAll('iframe'), ...popupLayer.querySelectorAll('iframe')].map(frame => frame.getAttribute('sandbox'))).toEqual(['allow-scripts', 'allow-scripts']);
 
     // Escape inside the open dialog (focus starts on its close button).
     await until('the close button has focus', () => document.activeElement === dialog()?.querySelector('button[aria-label="Close"]'));
@@ -67,16 +71,16 @@ describe('html-render page scheme', () => {
     window.addEventListener('message', onMessage);
     host.dataset.theme = 'dark';
     const source = "```html-render\n<script>parent.postMessage({ scheme: getComputedStyle(document.documentElement).colorScheme, fg: getComputedStyle(document.documentElement).color }, '*')</script>\n```";
-    const block = parseMarkdownToBlocks('t', source)[0] as HtmlRenderBlock;
+    const block = parseMarkdownToBlocks('t', source)[0] as HtmlBlock;
     const ctx = makeContractCtx({ width: 480 });
     root = document.createElement('div');
     root.style.color = 'rgb(245, 245, 245)'; // a dark surface paints light text; the page's text follows it
     document.body.appendChild(root);
-    const Render = htmlRenderBlockDef.Render;
+    const Render = htmlBlockDef.Render;
     const unrender = render(() => (
       <ThemeContext.Provider value={() => ctx.theme}>
         <CachesContext.Provider value={ctx.caches}>
-          <Render node={htmlRenderBlockDef.measure(block, ctx)} />
+          <Render node={htmlBlockDef.measure(block, ctx)} />
         </CachesContext.Provider>
       </ThemeContext.Provider>
     ), root);
@@ -104,16 +108,16 @@ describe('html-render page near the viewport', () => {
   it('mounts the frame only near the viewport, keeps the box height while away, and remounts at the reported height', async () => {
     const source = '```html-render\n<div style="height:300px">bars</div>\n```\n\nafter';
     const blocks = parseMarkdownToBlocks('t', 'before\n\n' + source);
-    expect(blocks.map((block) => block.kind)).toEqual(['html', 'html-render', 'html']);
-    const block = blocks[1] as HtmlRenderBlock;
+    expect(blocks.map((block) => (block as HtmlBlock).figure?.kind ?? 'text')).toEqual(['text', 'html-render', 'text']);
+    const block = blocks[1] as HtmlBlock;
     const ctx = makeContractCtx({ width: 480 });
     root = document.createElement('div');
     root.style.cssText = 'position:fixed;top:0;left:0;width:480px;height:400px;overflow:auto';
     const stack = root.appendChild(document.createElement('div'));
     stack.style.cssText = 'position:relative;height:8000px';
     document.body.appendChild(root);
-    const Render = htmlRenderBlockDef.Render;
-    const [node, setNode] = createSignal(htmlRenderBlockDef.measure(block, ctx));
+    const Render = htmlBlockDef.Render;
+    const [node, setNode] = createSignal(htmlBlockDef.measure(block, ctx));
     dispose = render(() => (
       <ThemeContext.Provider value={() => ctx.theme}>
         <CachesContext.Provider value={ctx.caches}>
@@ -122,9 +126,9 @@ describe('html-render page near the viewport', () => {
       </ThemeContext.Provider>
     ), stack);
     const frame = () => stack.querySelector('iframe');
-    await until('the page reports its height', () => ctx.caches.htmlRenderHeight(block.source) === 316);
+    await until('the page reports its height', () => ctx.caches.htmlRenderHeight(block.figure!.source, 480) === 316);
     // The row re-measures from the report, as a transcript row does.
-    setNode(htmlRenderBlockDef.measure(block, ctx));
+    setNode(htmlBlockDef.measure(block, ctx));
     const box = stack.querySelector<HTMLElement>('[data-block-id]')!;
     expect(box.offsetHeight).toBe(316);
 
@@ -139,9 +143,9 @@ describe('html-render page near the viewport', () => {
   });
 
   it('opens at the height the fence header declares before the page has reported', () => {
-    const block = parseMarkdownToBlocks('t', '```html-render height=420\n<div>bars</div>\n```')[0] as HtmlRenderBlock;
-    expect(block.height).toBe(420);
-    expect(htmlRenderBlockDef.measure(block, makeContractCtx({ width: 480 })).height).toBe(420);
+    const block = parseMarkdownToBlocks('t', '```html-render height=420\n<div>bars</div>\n```')[0] as HtmlBlock;
+    expect(block.html).toContain('data-declared="420"');
+    expect(htmlBlockDef.measure(block, makeContractCtx({ width: 480 })).height).toBe(420);
   });
 });
 
@@ -184,9 +188,9 @@ const forge = () => parent.postMessage({ jsonrpc: '2.0', method: 'ui/open-link',
 window.addEventListener('load', forge);
 window.addEventListener('message', forge);
 </script>`;
-    const block = parseMarkdownToBlocks('t', '```html-render\n' + source + '\n```')[0] as HtmlRenderBlock;
+    const block = parseMarkdownToBlocks('t', '```html-render\n' + source + '\n```')[0] as HtmlBlock;
     const ctx = makeContractCtx({ width: 480 });
-    const measured = htmlRenderBlockDef.measure(block, ctx);
+    const measured = htmlBlockDef.measure(block, ctx);
     const opened: string[] = [];
     let forged = 0;
     const onMessage = (event: MessageEvent) => {
@@ -203,7 +207,7 @@ window.addEventListener('message', forge);
     elsewhere.textContent = 'elsewhere';
     root.appendChild(elsewhere);
     document.body.appendChild(root);
-    const Render = htmlRenderBlockDef.Render;
+    const Render = htmlBlockDef.Render;
     const unmount = render(() => (
       <ThemeContext.Provider value={() => ctx.theme}>
         <CachesContext.Provider value={ctx.caches}>

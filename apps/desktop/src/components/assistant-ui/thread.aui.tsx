@@ -2,7 +2,6 @@ import { notify } from '@/lib/notices';
 import { PhoneAttachmentMenuBar } from '@/mobile/composer/PhoneAttachmentMenuBar';
 import { messageForUser } from '@/lib/userFacingError';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
-import { MAX_ATTACHMENT_BYTES } from "@gugu/session-core/session-record/contract";
 import { ChatComposer, MessageProvider, formatAttachmentSize, type ComposerAttachment, type PromptEditorRef } from "@gugu/session-ui/react/components";
 import { SessionUiTheme } from "@/components/sessionpage/SessionUiTheme";
 import { useLocale } from "@/i18n";
@@ -30,7 +29,7 @@ import {
   ToolGroupRoot,
   ToolGroupTrigger,
 } from "./tool-group.aui";
-import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerAttachmentPlacement, useComposerAttachmentReplace, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
+import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerAttachmentPlacement, useComposerAttachmentReplace, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
 import { useAuiCopy } from "./copy";
 import { TooltipIconButton } from "./tooltip-icon-button";
 import { Button } from "@/components/ui/Button";
@@ -333,6 +332,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
   const { resolvedLocale } = useLocale();
   const { theme } = useTheme();
   const mobile = useMobileShell();
+  const Composer = useComposerComponent() ?? ChatComposer;
   const composer = useAui().composer;
   const { text, attachments, isEmpty, canSend } = useAuiState((s) => s.composer);
   const fileSelection = useAttachmentFileSelection(attachments, composer);
@@ -376,7 +376,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
       previewUrl: file ? previews.current.get(file) : undefined,
       state: failed ? 'error' : progress !== undefined ? 'uploading' : 'done', progress,
       meta: failed ? status.message : progress !== undefined ? `${progress}%` : file ? formatAttachmentSize(file.size) : undefined,
-      cancelable: true, retryable: failed && !!file && file.size <= MAX_ATTACHMENT_BYTES };
+      cancelable: true, retryable: failed && !!file };
   });
   const addFiles = (files: File[]) => fileSelection.choose(files).forEach(picked => {
     void composer.addAttachment(picked.file).catch((error: unknown) => {
@@ -390,7 +390,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
     <SessionUiTheme theme={theme}>
       <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
         {capabilities.attachments && <input ref={picker} type="file" multiple hidden onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />}
-        <ChatComposer editorApiRef={receiveEditor} mobile={mobile} placeholder={placeholder}
+        <Composer editorApiRef={receiveEditor} mobile={mobile} placeholder={placeholder}
           renderPhoneHeader={mobile && capabilities.attachments && attachmentPlacement === 'menu' ? () => <PhoneAttachmentMenuBar disabled={isDisabled} onOpen={() => picker.current?.click()} /> : undefined}
           editorOptions={{ enterBehavior: submitOnEnter ? 'submit' : 'newline', clearOnSubmit: false }}
           disabled={isDisabled} canSubmit={!sendDisabled && canSend && (!isRunning || capabilities.queue)}

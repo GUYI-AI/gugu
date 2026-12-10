@@ -31,7 +31,34 @@ function groupOf(facts: DeliveryReadFacts | null | undefined): string | undefine
   return facts?.chatKind === 'group' && facts.sourceLink ? parseConversationLink(facts.sourceLink)?.chatId : undefined;
 }
 
-type Quoted = { item: ChatMessage; text: string; from?: string; fromId?: string; self?: boolean; chatId?: string };
+type Quoted = { item: ChatMessage; text: string; from?: string; fromId?: string; self?: boolean; chatId?: string; sentChat?: string };
+
+function conversationFacts(turn: TranscriptTurn) {
+  const groups = new Map<string, string>(), messages = new Map<string, Quoted>(), quotes = new Set<string>();
+  for (const item of turn.items) {
+    if (item.kind !== 'message') continue;
+    const data = item as ChatMessage;
+    const envelope = readDeliveryEnvelope(item.text);
+    const first = envelope?.segments[0]?.facts;
+    const quote = first?.replyTo?.messageId.replace(/^msg:/, '') ?? data.sentReplyTo;
+    if (quote) quotes.add(quote);
+    messages.set(item.id, { item: data, text: envelope ? envelope.segments.map(segment => safeDeliveredBody(segment.body)).join('\n\n') : data.text, from: first?.from ?? undefined, fromId: first?.fromId ?? undefined, self: data.role === 'assistant' || undefined, chatId: groupOf(first) });
+    for (const { facts, body } of envelope?.segments ?? []) {
+      const chatId = groupOf(facts);
+      if (chatId) {
+        groups.set(chatId, chatId);
+        if (facts?.chat) groups.set(facts.chat, chatId);
+      }
+      const canonical = facts?.messageId?.replace(/^msg:/, '');
+      if (canonical) messages.set(canonical, { item: data, text: safeDeliveredBody(body), from: facts?.from ?? undefined, fromId: facts?.fromId ?? undefined, chatId });
+    }
+    const sentId = /:sent:([^:]+)$/.exec(item.id)?.[1];
+    if (sentId) messages.set(sentId, { item: data, text: data.text, self: true, sentChat: data.sentChat });
+  }
+  return { groups, messages, quotes };
+}
+type TurnProjection = { facts: ReturnType<typeof conversationFacts>; dependencies?: readonly unknown[]; result?: TranscriptTurn };
+export type ConversationProjectionCache = WeakMap<TranscriptTurn, TurnProjection>;
 
 /**
  * View-only reply anchors; persisted messages and delivery envelopes stay untouched.
@@ -39,34 +66,33 @@ type Quoted = { item: ChatMessage; text: string; from?: string; fromId?: string;
  * to message_send (`sentReplyTo`). ❌ Falling back to "the input before it" — a direct output has no
  * reply target, and a guessed one reads as a reply to someone else (owner 10-28 新管家截图).
  */
-export function conversationMessages(turns: readonly TranscriptTurn[]): TranscriptTurn[] {
+export function conversationMessages(turns: readonly TranscriptTurn[], cache?: ConversationProjectionCache): TranscriptTurn[] {
   // 群号 / 对话 id → 对话 id,只收这段记录里见过的群投递:agent 自己发出去的那条只知道它填的 chat_id,
   // 认得出是个群才写群名;❌ 认不出就按群猜(私聊的 chat_id 也长这样)。
-  const groups = new Map<string, string>();
-  for (const turn of turns) for (const item of turn.items) {
-    if (item.kind !== 'message') continue;
-    for (const segment of readDeliveryEnvelope(item.text)?.segments ?? []) {
-      const chatId = groupOf(segment.facts);
-      if (!chatId) continue;
-      groups.set(chatId, chatId);
-      if (segment.facts?.chat) groups.set(segment.facts.chat, chatId);
+  const groups = new Map<string, string>(), messages = new Map<string, Quoted>();
+  const entries = turns.map(turn => {
+    let entry = cache?.get(turn);
+    if (!entry) {
+      entry = { facts: conversationFacts(turn) };
+      cache?.set(turn, entry);
     }
-  }
-  const messages = new Map<string, Quoted>();
-  for (const turn of turns) for (const item of turn.items) {
-    if (item.kind !== 'message') continue;
-    const data = item as ChatMessage;
-    const envelope = readDeliveryEnvelope(item.text);
-    const first = envelope?.segments[0]?.facts;
-    messages.set(item.id, { item: data, text: envelope ? envelope.segments.map(segment => safeDeliveredBody(segment.body)).join('\n\n') : data.text, from: first?.from ?? undefined, fromId: first?.fromId ?? undefined, self: data.role === 'assistant' || undefined, chatId: groupOf(first) });
-    for (const segment of envelope?.segments ?? []) {
-      const canonical = segment.facts?.messageId?.replace(/^msg:/, '');
-      if (canonical) messages.set(canonical, { item: data, text: safeDeliveredBody(segment.body), from: segment.facts?.from ?? undefined, fromId: segment.facts?.fromId ?? undefined, chatId: groupOf(segment.facts) });
+    for (const [id, group] of entry.facts.groups) groups.set(id, group);
+    for (const [id, source] of entry.facts.messages) messages.set(id, source);
+    return entry;
+  });
+  return turns.map((turn, index) => {
+    const entry = entries[index];
+    const dependencies: unknown[] = [];
+    for (const id of entry.facts.quotes) {
+      const source = messages.get(id);
+      dependencies.push(source, source?.sentChat && groups.get(source.sentChat));
     }
-    const sentId = /:sent:([^:]+)$/.exec(item.id)?.[1];
-    if (sentId) messages.set(sentId, { item: data, text: data.text, self: true, chatId: data.sentChat ? groups.get(data.sentChat) : undefined });
-  }
-  return turns.map(turn => ({ ...turn, items: turn.items.map(item => {
+    if (entry.result && dependencies.every((value, i) => Object.is(value, entry.dependencies![i]))) return entry.result;
+    entry.dependencies = dependencies;
+    return entry.result = { ...turn, items: turn.items.map(item => project(item, turn)) };
+  });
+
+  function project(item: TranscriptTurn['items'][number], turn: TranscriptTurn): TranscriptTurn['items'][number] & Pick<ChatMessage, 'conversationReply'> {
     if (item.kind !== 'message') return item;
     const data = { ...item, sourceItemId: messageReferenceId(turn, item.id) };
     const native = readMessageQuote(data.text);
@@ -79,7 +105,9 @@ export function conversationMessages(turns: readonly TranscriptTurn[]): Transcri
     const original = messages.get(quoted);
     if (!original) return { ...data, conversationReply: { itemId: quoted, text: reply?.preview ?? '', unloaded: true,
       ...(reply?.from ? { from: reply.from } : {}), ...(reply?.fromId ? { fromId: reply.fromId } : {}) } };
+    // A delivered message later in the transcript can identify the destination of an earlier send.
+    const chatId = original.sentChat ? groups.get(original.sentChat) : original.chatId;
     return { ...data, conversationReply: { itemId: original.item.id, messageId: quoted, text: conversationQuoteText(original.text), ...(original.from ? { from: original.from } : {}),
-      ...(original.fromId ? { fromId: original.fromId } : {}), ...(original.self ? { self: true } : {}), ...(original.chatId ? { chatId: original.chatId } : {}) } };
-  }) }));
+      ...(original.fromId ? { fromId: original.fromId } : {}), ...(original.self ? { self: true } : {}), ...(chatId ? { chatId } : {}) } };
+  }
 }

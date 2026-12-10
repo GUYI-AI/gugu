@@ -1,7 +1,5 @@
 /** @jsxImportSource solid-js */
-import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
-import { fileImageLinks, withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
-import { safeDeliveredBody, type DeliveryMessagePresentation } from '@session-chat/state/delivery-presentation';
+import { presentedMessage } from '@session-chat/state/delivery-presentation';
 import { rowTranslator } from '../readable-label';
 import { ConversationMessage, conversationMessageHeight, isConversationMessage } from './ConversationMessage';
 import { StreamContext, createStreamAnimation } from '@session-chat/components/contexts/StreamContext';
@@ -13,31 +11,12 @@ import type { MeasureCtx, Measured, RenderCtx } from '@session-chat/core/define'
 import { layoutBlockStack } from '@session-chat/core/layout/block-stack';
 import type { Block } from '@session-chat/core/markdown/document';
 import { blockPlainText } from '@session-chat/core/markdown/plain-text';
-import type { SegmentCtx } from '@session-chat/core/units';
 import { defineUnit } from '@session-chat/core/units';
 import { useChatTranslator } from '@session-chat/localization';
 import { For, Show, createMemo } from 'solid-js';
 import { ScheduledPrompt, isScheduledPrompt, scheduledPromptHeight, scheduledPromptParts } from './ScheduledPrompt';
-import type { ChatAttachment, ChatMessage } from '@session-chat/model';
-import type { MessageItem } from '@gugu/core/shared/types/chat';
-import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels';
-import { sentChatMessage } from '@gugu/session-core/session-record/sent-message';
-import { annotationTargetName } from '@gugu/session-core/acp/client';
-import { passwordRequest } from './PasswordRequestCard';
+import type { ChatMessage } from '@session-chat/model';
 
-/**
- * What an agent handed its owner in the timeline (an owner notification), as chat messages for the host's MessageBody:
- * its words, then each file kept in the session's folder. A file-only note's text is the file's name: not said twice.
- */
-function ownerNotificationMessages(item: ChatMessage): MessageItem[] | undefined {
-  const note = item.ownerNotification;
-  if (!note || passwordRequest(item)) return undefined;
-  const files = (note.files ?? []).map((file, index) => sentChatMessage({ id: `${note.requestId}:file:${index}`, chat_id: '', at: item.at,
-    content: attachmentEnvelope(file.name, file.sizeBytes, file.mimeType), content_type: 'attachment', session_file: { path: file.path, sha256: file.sha256 } }));
-  const text = item.text.trim() && item.text !== note.files?.[0]?.name
-    ? [sentChatMessage({ id: note.requestId, chat_id: '', at: item.at, content: item.text, content_type: 'text' })] : [];
-  return [...text, ...files];
-}
 import {
   effectiveMessageVars,
   type MessageVars,
@@ -46,9 +25,6 @@ import { InputSendStatus, inputSendStatusHeight } from './InputSendStatus';
 import { UserMessageCard } from './UserMessageCard';
 import { estimateUserMessage, measureUserMessage } from './user-message-metrics';
 import { DELIVERY_VARS, DeliveryCard, estimateDelivery, measureDelivery } from './DeliveryCard';
-import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { sessionProtocolText } from '@gugu/core/shared/ui/taskProtocolText';
-import { parseHookNotice } from '@session-chat/lib/hook-notice';
 import { messageQuestionAnswer } from '@session-chat/state/message-presentation';
 import {
   HOOK_NOTICE_VARS,
@@ -65,117 +41,10 @@ import {
   srOnly,
 } from './message.css';
 
+export { messageFromItem, normalizeMessage } from '@session-chat/state/message-presentation';
+
 /** 主人的回答一行:高度是常量,不换行(长了截断)。 */
 const QUESTION_ANSWER_H = 24;
-
-function messageDeliveryPresentation(
-  item: ChatMessage,
-  deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined,
-) {
-  const originalDelivery = item.guguDelivery ?? readDeliveryEnvelope(item.text);
-  const originalAttachments = originalDelivery?.segments.flatMap(segment => deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.attachments ?? []);
-  const segments = originalDelivery?.segments.map(segment => ({ ...segment, body: sessionProtocolText(deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.text ?? safeDeliveredBody(segment.body)) }));
-  const guguDelivery = originalDelivery ? {
-    ...originalDelivery,
-    body: segments!.map(segment => segment.body).join('\n\n'),
-    segments: segments!,
-  } : null;
-  return { guguDelivery, originalAttachments };
-}
-
-function attachmentDisplayFields(attachment: ChatAttachment): ChatAttachment {
-  return {
-    id: attachment.id,
-    name: attachment.name,
-    ...(attachment.kind ? { kind: attachment.kind } : {}),
-    ...(attachment.href ? { href: attachment.href } : {}),
-    ...(attachment.dataUrl ? { dataUrl: attachment.dataUrl } : {}),
-    ...(attachment.imageDimensions ? { imageDimensions: attachment.imageDimensions } : {}),
-  };
-}
-
-function messageAttachments(
-  item: ChatMessage,
-  sentFiles: ChatMessage['sentAttachments'],
-  ownerFiles: ChatMessage['attachments'],
-  originalAttachments: ChatMessage['attachments'],
-): ChatMessage['attachments'] {
-  return sentFiles
-    ? sentFiles.map(file => ({
-      id: file.href.startsWith('gugu-message-file://') ? file.href : `gugu-message-file://${file.messageId}`,
-      name: file.name,
-      kind: file.kind ?? 'file',
-      href: file.href,
-    }))
-    : (ownerFiles?.length ? ownerFiles : originalAttachments?.length ? originalAttachments : item.attachments)?.map(attachmentDisplayFields);
-}
-
-function sentFileAttachment(file: NonNullable<ChatMessage['files']>[number]): ChatAttachment {
-  const href = `gugu-file://${file.itemId}`;
-  return { id: href, href, name: file.name, kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }),
-    ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}) };
-}
-
-/** The agent's echo of a sent file is that file: drawn by the file's id and size, the way the row drew it before the echo. */
-function echoedSentFile(file: ChatAttachment, unmatched: NonNullable<ChatMessage['files']>): ChatAttachment {
-  const at = unmatched.findIndex(each => each.name === file.name);
-  if (at < 0) return file;
-  const [match] = unmatched.splice(at, 1);
-  return sentFileAttachment(match);
-}
-
-function normalizeUserMessageAttachments(item: ChatMessage, normalized: ChatMessage): void {
-  // A picture placed in the words (`![Image 1](gugu-file://<id>…)`) is drawn above them on the strip, the way a chat draws
-  // a picture with its caption (owner 11-26): the words leave its place out. Each picture keeps the size it was sent with.
-  const sent = item.files ?? [];
-  const isSent = (itemId: string) => sent.some(file => file.itemId === itemId);
-  if (fileImageLinks(normalized.text).some(link => isSent(link.itemId))) normalized.text = withoutFileImages(normalized.text, isSent);
-  // An attachment the agent echoes back (a replayed turn) names no folder file, only the file's name: it is the first sent
-  // file of that name not taken yet. Echoes come in the turn's order, so two pastes both called `image.png` keep their own.
-  const unmatched = [...sent];
-  normalized.attachments = normalized.attachments?.map(file => echoedSentFile(file, unmatched));
-  const files = unmatched.map(sentFileAttachment);
-  // Each comment sent with the words is a row of its own: what it points at, and the comment.
-  const annotations = (item.annotations ?? []).map(annotation => ({ id: `annotation:${annotation.number}`, kind: 'annotation' as const,
-    name: `${annotation.number} · ${annotationTargetName(annotation.target)}`, title: annotation.target, detail: annotation.comment }));
-  if (files.length || annotations.length) normalized.attachments = [...(normalized.attachments ?? []), ...files, ...annotations];
-}
-
-export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined): ChatMessage {
-  // A message the agent sent to people is drawn by the host's MessageBody (its own text and files go with it).
-  const sentMessages = item.sentMessages ?? ownerNotificationMessages(item);
-  if (sentMessages?.length) return { ...item, sentMessages, attachments: undefined };
-  const sentFiles = item.sentAttachments ?? (item.sentAttachment ? [item.sentAttachment] : undefined);
-  const ownerFiles: ChatMessage['attachments'] = item.ownerNotification?.files?.map(file => ({ id: `path:${file.path}`, name: file.name,
-    kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }) }));
-  const { guguDelivery, originalAttachments } = messageDeliveryPresentation(item, deliveredMessage);
-  // 只有 agent 那一路会带 hook 通知：桥把它当助手消息发过来。用户自己打的字里出现同样的
-  // 形状是他引用的原文，❌ 不能拿它当钩子说话。
-  const hookNotice =
-    item.hookNotice ?? (item.role === 'assistant' ? (parseHookNotice(item.text) ?? undefined) : undefined);
-  const questionAnswer = messageQuestionAnswer(item);
-  if (questionAnswer) return { ...item, questionAnswer };
-  const normalized: ChatMessage = {
-    ...item,
-    ...(guguDelivery ? { text: guguDelivery.body, guguDelivery } : {}),
-    ...(hookNotice ? { text: hookNotice.body, hookNotice } : {}),
-    ...(sentFiles ? { text: sentFiles.flatMap(file => file.caption ? [file.caption] : []).join('\n\n') } : {}),
-    ...(ownerFiles?.length ? { text: '' } : {}),
-    attachments: messageAttachments(item, sentFiles, ownerFiles, originalAttachments),
-  };
-  // 用户消息上的附件条只画结构化附件(上传的、发出的文件)。正文里的 `@[name](path)` 是引用,
-  // 不论路径是不是绝对的,都留在正文里画成胶囊 —— 引用不是「我附了它」。
-  if (normalized.role === 'user') normalizeUserMessageAttachments(item, normalized);
-  return normalized;
-}
-
-export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage {
-  return {
-    ...normalizeMessage(item, ctx.deliveredMessage),
-    publicationFailed: !!ctx.nativePublicationFailures?.has(String(item._meta?.guguPublicationId ?? item._meta?.guguClientMessageId)),
-    streaming: ctx.active && item.role === 'assistant' && !item.ownerNotification,
-  };
-}
 
 // ── Measure ───────────────────────────────────────────────────────────────────
 
@@ -235,28 +104,20 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
   // One frontier Map per mounted instance — persists across streaming chunks
   // because the <For> in UnitRow keeps this component alive. Shared by ref with
   // StreamContext so an html block can update it after each paint without reactivity.
-  //
-  // `streaming` and `settledCount` are reactive accessors so Code.tsx effects
-  // track the per-block settled transition (fence close or blank-line boundary)
-  // and highlight each block exactly once when it crosses that boundary.
   const parsed = createMemo(() => {
     const ctx = mCtx();
-    if (!ctx) return { blocks: [] as Block[], settledCount: 0 };
-    const blocks = props.data.streaming
+    if (!ctx) return [] as Block[];
+    return props.data.streaming
       ? ctx.caches.parseBlocksStreaming(props.data.id, props.data.text)
       : ctx.caches.parseBlocks(props.data.id, props.data.text);
-    const settledCount = props.data.streaming
-      ? ctx.caches.settledBlockCount(props.data.id)
-      : blocks.length;
-    return { blocks, settledCount };
   });
 
-  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true, () => parsed().settledCount);
+  const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true);
 
   const stack = createMemo<Measured<StackLayout> | null>(() => {
     const ctx = mCtx();
     if (!ctx) return null;
-    const blocks = parsed().blocks;
+    const blocks = parsed();
     if (blocks.length === 0) return null;
     return layoutBlockStack(blocks, ctx, { isCollapsed: ctx.isCollapsed });
   });
@@ -320,14 +181,12 @@ function UserMessageRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Mes
   );
 }
 
-/**
- * Role dispatch must be reactive, not a one-shot `if`: UnitRow keeps one row
- * component per *index*, and a structural change above a row (a settled turn
- * folding or unfolding, #4874; loadOlder) hands that same component a message
- * of the other role. A plain `if` evaluated at creation would keep painting an
- * assistant reply inside the user card it was born with.
- */
 function MessageUnitRender(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
+  const data = createMemo(() => presentedMessage(props.data));
+  return <MessageContent {...props} data={data()} />;
+}
+
+function MessageContent(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   const deliveryParts = createMemo(() => scheduledPromptParts(props.data));
   const scheduled = () => props.ctx.measureCtx?.().theme.layout.agentConversation ? deliveryParts() : [];
   return (
@@ -336,7 +195,7 @@ function MessageUnitRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Mes
       fallback={<LegacyMessageUnitRender {...props} />}>
       <ConversationMessage {...props} />
     </Show>
-    }><For each={scheduled()}>{part => <Show when={isScheduledPrompt(part)} fallback={<MessageUnitRender {...props} data={part} />}>
+    }><For each={scheduled()}>{part => <Show when={isScheduledPrompt(part)} fallback={<MessageContent {...props} data={part} />}>
       <ScheduledPrompt data={part} anchorId={props.data.id} ctx={props.ctx} />
     </Show>}</For></Show>
   );
@@ -401,7 +260,8 @@ export const messageUnitDef = defineUnit<ChatMessage, MessageVars>({
     footerH: 24,
   },
 
-  estimate(item, ctx, baseVars): number {
+  estimate(raw, ctx, baseVars): number {
+    const item = presentedMessage(raw);
     const scheduled = ctx.theme.layout.agentConversation ? scheduledPromptParts(item) : [];
     if (scheduled.length) return measureMessage(item, ctx, baseVars);
     // Every row of a landing page is estimated at once; a measured body lays each html block out in the DOM.
@@ -420,7 +280,7 @@ export const messageUnitDef = defineUnit<ChatMessage, MessageVars>({
     return proseLinesHeight(lines, ctx.theme) + footer;
   },
 
-  measure: measureMessage,
+  measure: (item, ctx, vars) => measureMessage(presentedMessage(item), ctx, vars),
 
   Render: MessageUnitRender,
 });

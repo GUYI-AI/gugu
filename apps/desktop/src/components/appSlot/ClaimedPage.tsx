@@ -7,7 +7,6 @@ import { PeekCovered } from './peekCovered'
 import type { PreparedChatFile } from '../../session/shared/extensions/app-runtime-protocol'
 import { isElementVisible } from '@/lib/elementVisibility'
 
-
 /** What in an ancestor can hide the slot without moving or resizing it (`RETAINED_SURFACE_HIDDEN_STYLE`). */
 const HIDING_ATTRIBUTES = ['style', 'class', 'hidden', 'inert']
 
@@ -44,28 +43,37 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, takeOp
       if (want === (token !== null) || (!want && coveredRef.current)) return
       if (want) {
         token = appViewStore.claim(kind, { tabId: slotId, chatId, resourceChat, viewState, navigation: navigationRef.current, element, ...(itemId ? { itemId } : {}), takeOpening: () => openingRef.current?.() })
-      }
-      else if (token !== null) {
+      } else if (token !== null) {
         appViewStore.release(kind, token)
         token = null
       }
     }
     sync()
-    const stopObserving = observeClaimedPageVisibility(element, sync)
+    // Only whether the slot has an area can change the claim on a resize, read off the delivered size: `sync` reads the
+    // slot's box and style, and a slot resizes in every frame of a panel's motion, after an earlier observer of the same
+    // delivery has written styles — each read laid the whole page out again. Hiding without a size change is `restyled`'s.
+    let area: boolean | null = null
+    const resized = new ResizeObserver(([entry]) => {
+      const next = !!entry && entry.contentRect.width > 0 && entry.contentRect.height > 0
+      if (next === area) return
+      area = next
+      sync()
+    })
+    resized.observe(element)
+    const restyled = new MutationObserver(sync)
+    for (let node: HTMLElement | null = element; node; node = node.parentElement)
+      restyled.observe(node, { attributes: true, attributeFilter: HIDING_ATTRIBUTES })
     return () => {
-      stopObserving()
+      resized.disconnect()
+      restyled.disconnect()
       if (token !== null) appViewStore.release(kind, token)
     }
   }, [chatId, resourceChat, kind, itemId, slotId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation])
-  return (
-    <div ref={boxRef} className="min-h-0 flex-1">
-      {noPage ? (
-        <p className="!p-4 text-[length:var(--font-body)] text-[var(--text-secondary)]" data-testid="group-app-slot-no-page">
-          {t('chatArea.openWith.unavailable')}
-        </p>
-      ) : null}
-    </div>
-  )
+  return <div ref={boxRef} className="min-h-0 flex-1">
+    {noPage ? <p className="!p-4 text-[length:var(--font-body)] text-[var(--text-secondary)]" data-testid="group-app-slot-no-page">
+      {t('chatArea.openWith.unavailable')}
+    </p> : null}
+  </div>
 }
 
 function isClaimedPageVisible(element: HTMLElement): boolean {
@@ -73,26 +81,4 @@ function isClaimedPageVisible(element: HTMLElement): boolean {
   if (!element.isConnected || !isElementVisible(element)) return false
   const box = element.getBoundingClientRect()
   return box.width > 0 && box.height > 0
-}
-
-function observeClaimedPageVisibility(element: HTMLElement, sync: () => void): () => void {
-  // Only whether the slot has an area can change the claim on a resize, read off the delivered size: `sync` reads the
-  // slot's box and style, and a slot resizes in every frame of a panel's motion, after an earlier observer of the same
-  // delivery has written styles — each read laid the whole page out again. Hiding without a size change is `restyled`'s.
-  let area: boolean | null = null
-  const resized = new ResizeObserver(([entry]) => {
-    const next = !!entry && entry.contentRect.width > 0 && entry.contentRect.height > 0
-    if (next === area) return
-    area = next
-    sync()
-  })
-  resized.observe(element)
-  const restyled = new MutationObserver(sync)
-  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
-    restyled.observe(node, { attributes: true, attributeFilter: HIDING_ATTRIBUTES })
-  }
-  return () => {
-    resized.disconnect()
-    restyled.disconnect()
-  }
 }

@@ -17,10 +17,10 @@ const STOP = { reason: 'user-stop' as const, barrier: seq(10) }
 const FAILED = { reason: 'start-failed' as const, barrier: seq(10), stage: 'platform' as const, cause: CAUSE }
 const OUT = { reason: 'sign-out' as const, ownerUserId: 'owner', prior: null }
 
-export function pending(queued: readonly number[] = [], dispatching: readonly number[] = []): PendingView {
+export function pending(queued: readonly number[] = [], dispatching: readonly number[] = [], marks: { inserted?: readonly number[]; eager?: readonly number[]; editing?: readonly number[] } = {}): PendingView {
   const rows = Object.freeze(queued.map(seq))
   const flights = Object.freeze(dispatching.map(seq))
-  return Object.freeze({ queued: rows, dispatching: flights })
+  return Object.freeze({ queued: rows, dispatching: flights, inserted: (marks.inserted ?? []).map(seq), eager: (marks.eager ?? []).map(seq), editing: (marks.editing ?? []).map(seq) })
 }
 
 const output = (at: StageName, timing: Timing = 'next-tool-call'): StageResult => {
@@ -86,18 +86,18 @@ export const transitionCases: readonly { row: number; name: string; run: () => v
   { row: 16, name: 'sign-in does not retry stopped failed or archived sessions', run() { for (const s of [dormant(), dormant(STOP), dormant(FAILED), archived()]) noChange(s, signedIn, pending([20])) } },
   { row: 17, name: 'starting coalesces more start and delivery commands', run() { for (const e of [deliver, start]) noChange(starting(), e, pending([20])) } },
   { row: 18, name: 'each stage accumulates all earlier outputs', run() { for (let i = 0; i < STAGES.length - 1; i++) { const at = STAGES[i]; const r = decide(starting(at), { k: 'stage-ok', gen: G, out: output(at) }); const s = kind(r, 'starting'); assert.ok(s.kind === 'starting'); assert.equal(s.progress.at, STAGES[i + 1]); assert.deepEqual(Object.keys(s.progress.have), STAGES.slice(0, i + 1)) } } },
-  { row: 19, name: 'only the current channel proof admits and pumps the queue', run() { const r = decide(starting('channel'), { k: 'stage-ok', gen: G, out: output('channel') }, pending([20])); const s = kind(r, 'ready'); assert.ok(s.kind === 'ready'); assert.deepEqual(s.admission, { kind: 'awaiting', seq: 20 }); effect(r, { e: 'dispatch', gen: G, seq: seq(20) }) } },
+  { row: 19, name: 'only the current channel proof admits and pumps the queue', run() { const r = decide(starting('channel'), { k: 'stage-ok', gen: G, out: output('channel') }, pending([20])); const s = kind(r, 'ready'); assert.ok(s.kind === 'ready'); assert.deepEqual(s.admission, { kind: 'awaiting', seq: 20, idleSeen: false }); effect(r, { e: 'dispatch', gen: G, seq: seq(20), steer: false }) } },
   { row: 20, name: 'each startup failure exits through teardown and reports queued sources', run() { for (const at of STAGES) { const r = decide(starting(at), { k: 'stage-fail', gen: G, at, cause: CAUSE }, pending([5])); const s = kind(r, 'stopping'); assert.ok(s.kind === 'stopping' && s.destination.kind === 'held'); assert.deepEqual(s.destination.hold, { ...FAILED, barrier: seq(5), stage: at }); effect(r, { e: 'abort', gen: G }); effect(r, { e: 'report-failure', seqs: [seq(5)], cause: CAUSE }) } kind(decide(starting(), { k: 'exit', gen: G, exit: EXIT }), 'stopping') } },
   { row: 21, name: 'startup interruption withdraws then tears down its resources', run() { for (const reason of ['user-stop', 'sign-out', 'archive', 'delete', 'version-switch', 'idle-reap'] as const) { const r = decide(starting('process'), interrupt(reason)); kind(r, 'stopping'); assert.deepEqual(r[1].map(e => e.e), ['abort', 'teardown']) } } },
-  { row: 22, name: 'a ready free session dispatches its actual queue head', run() { effect(decide(ready(), deliver, pending([20])), { e: 'dispatch', gen: G, seq: seq(20) }) } },
+  { row: 22, name: 'a ready free session dispatches its actual queue head', run() { effect(decide(ready(), deliver, pending([20])), { e: 'dispatch', gen: G, seq: seq(20), steer: false }) } },
   { row: 23, name: 'a second delivery cannot bypass an in-flight receipt or busy leg', run() { for (const s of [ready('idle-only', 'awaiting'), ready('idle-only', 'busy')]) noChange(s, deliver, pending([20])) } },
   { row: 24, name: 'start is idempotent once ready', run() { noChange(ready(), start) } },
-  { row: 25, name: 'accepted alone marks read and either pumps or waits for idle', run() { const r = decide(ready('next-tool-call', 'awaiting'), accepted, pending([20])); assert.deepEqual(r[1].map(e => e.e), ['write-receipt', 'mark-source-read', 'dispatch']); const s = kind(decide(ready('idle-only', 'awaiting'), accepted, pending([20])), 'ready'); assert.ok(s.kind === 'ready'); assert.equal(s.admission.kind, 'busy') } },
-  { row: 26, name: 'a rejected head fails visibly and dispatches the next row', run() { const r = decide(ready('next-tool-call', 'awaiting'), rejected, pending([20])); assert.deepEqual(r[1].map(e => e.e), ['write-receipt', 'report-failure', 'dispatch']); effect(r, { e: 'dispatch', gen: G, seq: seq(20) }) } },
-  { row: 27, name: 'a manual turn closes idle-only admission without copying Activity', run() { const s = kind(decide(ready('idle-only'), { k: 'turn-busy', gen: G }), 'ready'); assert.ok(s.kind === 'ready'); assert.equal(s.admission.kind, 'busy'); assert.equal('activity' in s, false) } },
-  { row: 28, name: 'turn-busy does not erase the outstanding admission identity', run() { for (const a of ['awaiting', 'busy'] as const) noChange(ready('idle-only', a), { k: 'turn-busy', gen: G }) } },
-  { row: 29, name: 'turn-idle pumps a held idle-only queue', run() { effect(decide(ready('idle-only', 'busy'), { k: 'turn-idle', gen: G }, pending([20])), { e: 'dispatch', gen: G, seq: seq(20) }) } },
-  { row: 30, name: 'idle while free or awaiting preserves the current admission', run() { for (const a of ['free', 'awaiting'] as const) noChange(ready('idle-only', a), { k: 'turn-idle', gen: G }) } },
+  { row: 25, name: 'accepted marks read; the agent works on it, so the next row waits for its idle', run() { for (const timing of ['next-tool-call', 'idle-only'] as const) { const r = decide(ready(timing, 'awaiting'), accepted, pending([20])); assert.deepEqual(r[1].map(e => e.e), ['write-receipt', 'mark-source-read']); const s = kind(r, 'ready'); assert.ok(s.kind === 'ready'); assert.equal(s.admission.kind, 'free'); assert.equal(s.agent, 'busy') } } },
+  { row: 26, name: 'a rejected head fails visibly and dispatches the next row', run() { const r = decide(ready('next-tool-call', 'awaiting'), rejected, pending([20])); assert.deepEqual(r[1].map(e => e.e), ['write-receipt', 'report-failure', 'dispatch']); effect(r, { e: 'dispatch', gen: G, seq: seq(20), steer: false }) } },
+  { row: 27, name: 'a turn the agent runs marks it busy without copying Activity', run() { const s = kind(decide(ready('idle-only'), { k: 'turn-busy', gen: G }), 'ready'); assert.ok(s.kind === 'ready'); assert.equal(s.agent, 'busy'); assert.equal(s.admission.kind, 'free'); assert.equal('activity' in s, false) } },
+  { row: 28, name: 'turn-busy does not erase the outstanding admission identity', run() { const s = kind(decide(ready('idle-only', 'awaiting'), { k: 'turn-busy', gen: G }), 'ready'); assert.ok(s.kind === 'ready'); assert.deepEqual(s.admission, { kind: 'awaiting', seq: seq(10), idleSeen: false }) } },
+  { row: 29, name: 'turn-idle pumps the waiting queue', run() { for (const timing of ['next-tool-call', 'idle-only'] as const) effect(decide(ready(timing, 'busy'), { k: 'turn-idle', gen: G }, pending([20])), { e: 'dispatch', gen: G, seq: seq(20), steer: false }) } },
+  { row: 30, name: 'idle while free and empty changes nothing; idle while awaiting is remembered for the receipt', run() { noChange(ready('idle-only'), { k: 'turn-idle', gen: G }); const s = kind(decide(ready('idle-only', 'awaiting'), { k: 'turn-idle', gen: G }), 'ready'); assert.ok(s.kind === 'ready'); assert.deepEqual(s.admission, { kind: 'awaiting', seq: seq(10), idleSeen: true }) } },
   { row: 10, name: 'v3.2: reconfigure is the way out of a failure: leftovers torn down, the session rests for the new start', run() { assert.equal(dormant(FAILED).kind, 'failed'); const r = decide(dormant(FAILED), interrupt('reconfigure')); kind(r, 'dormant'); effect(r, { e: 'write-hold', hold: null }); for (const reason of ['user-stop', 'sign-out', 'version-switch', 'idle-reap'] as const) noChange(dormant(FAILED), interrupt(reason)) } },
   { row: 20, name: 'N4: a retry of a failed batch does not tell its rows again; a row after the failure is told', run() {
     const retry = decide(dormant(FAILED), start, pending([5, 10, 20])); const s = kind(retry, 'starting'); assert.ok(s.kind === 'starting'); assert.equal(s.told, seq(10))
@@ -128,15 +128,51 @@ export const transitionCases: readonly { row: number; name: string; run: () => v
 ]
 
 export const invariantCases: readonly { name: string; run: () => void }[] = [
-  { name: 'discarding takes only a row a person\'s stop holds, and leaves the stop in place', run() {
+  { name: 'one rule: a waiting row goes when the agent is idle; an inserted row goes first, mid-reply where the harness takes it', run() {
+    const dispatches = (t: Transition) => t[1].flatMap(e => e.e === 'dispatch' ? [[e.seq, e.steer]] : [])
+    for (const timing of ['next-tool-call', 'idle-only'] as const) {
+      // Busy: a waiting row stays; only an inserted one goes in, and only where the harness takes one mid-reply.
+      assert.deepEqual(dispatches(decide(ready(timing, 'busy'), deliver, pending([20, 21]))), [])
+      assert.deepEqual(dispatches(decide(ready(timing, 'busy'), deliver, pending([20, 21], [], { inserted: [21] }))), timing === 'next-tool-call' ? [[21, true]] : [])
+      // Idle: the inserted row first, else the head; never steered.
+      assert.deepEqual(dispatches(decide(ready(timing, 'busy'), { k: 'turn-idle', gen: G }, pending([20, 21], [], { inserted: [21] }))), [[21, false]])
+      assert.deepEqual(dispatches(decide(ready(timing, 'busy'), { k: 'turn-idle', gen: G }, pending([20, 21]))), [[20, false]])
+    }
+  } },
+  { name: 'an agent that refuses a row as busy keeps it queued until its idle; an idle seen before the receipt is not lost', run() {
+    const busy: ReceiptEvent = { k: 'receipt', gen: G, seq: seq(10), result: 'agent-busy', nativeReceiptId: null }
+    const refused = decide(ready('next-tool-call', 'awaiting'), busy, pending([10, 20]))
+    assert.deepEqual(refused[1], [{ e: 'write-receipt', seq: seq(10), receipt: { state: 'queued' } }])
+    const s = kind(refused, 'ready'); assert.ok(s.kind === 'ready'); assert.equal(s.agent, 'busy'); assert.equal(s.admission.kind, 'free')
+    effect(decide(s, { k: 'turn-idle', gen: G }, pending([10, 20])), { e: 'dispatch', gen: G, seq: seq(10), steer: false })
+    // The turn ended between dispatch and receipt: the receipt itself pumps the next row.
+    const early = decide(ready('next-tool-call', 'awaiting'), { k: 'turn-idle', gen: G }, pending([20], [10]))[0]
+    effect(decide(early, accepted, pending([20])), { e: 'dispatch', gen: G, seq: seq(20), steer: false })
+  } },
+  { name: 'an agent that never says when it is idle takes the next row once it took one', run() {
+    const channel = { at: 'channel', value: Object.freeze({ gen: G, timing: 'idle-only', noIdleSignal: true }) as AdmittedChannel } as const
+    const free = step(starting('channel'), { k: 'stage-ok', gen: G, out: channel }, pending(), CTX)[0]
+    const awaiting = decide(free, { k: 'deliver', seq: seq(10) }, pending([10]))[0]
+    const next = decide(awaiting, accepted, pending([20]))
+    effect(next, { e: 'dispatch', gen: G, seq: seq(20), steer: false })
+    const s = kind(next, 'ready'); assert.ok(s.kind === 'ready'); assert.equal(s.agent, 'idle')
+  } },
+  { name: 'a delivery after the backlog steers mid-reply; the backlog and a row being edited wait', run() {
+    const busy = decide(decide(starting('channel'), { k: 'stage-ok', gen: G, out: output('channel') }, pending([], [5]))[0], { k: 'turn-busy', gen: G })[0]
+    const steered = (q: PendingView) => decide(busy, deliver, q)[1].flatMap(e => e.e === 'dispatch' ? [[e.seq, e.steer]] : [])
+    assert.deepEqual(steered(pending([20], [], { eager: [20] })), [[20, true]])
+    assert.deepEqual(steered(pending([20], [], { eager: [20], editing: [20] })), [])
+    assert.deepEqual(steered(pending([4], [], { eager: [4] })), [])
+    assert.deepEqual(decide(ready('next-tool-call', 'busy'), { k: 'turn-idle', gen: G }, pending([20, 21], [], { editing: [20] }))[1], [])
+  } },
+  { name: 'discarding takes any queued row, never one on its way, and leaves a stop in place', run() {
     const r = decide(dormant(STOP), { k: 'discard-row', seq: seq(10) }, pending([10]))
     assert.deepEqual(r[1], [{ e: 'delete-row', seq: seq(10) }])
     assert.ok(r[0].kind === 'dormant' && r[0].hold?.reason === 'user-stop')
     assert.throws(() => decide(dormant(STOP), { k: 'discard-row', seq: seq(11) }, pending([10])), LifeProtocolError)
     assert.deepEqual(decide(stopping('user-stop'), { k: 'discard-row', seq: seq(10) }, pending([10]))[1], [{ e: 'delete-row', seq: seq(10) }])
-    assert.throws(() => decide(stopping('version-switch'), { k: 'discard-row', seq: seq(10) }, pending([10])), LifeProtocolError)
-    assert.throws(() => decide(dormant(), { k: 'discard-row', seq: seq(10) }, pending([10])), LifeProtocolError)
-    assert.throws(() => decide(ready(), { k: 'discard-row', seq: seq(10) }, pending([10])), LifeProtocolError)
+    for (const s of [stopping('version-switch'), dormant(), ready(), ready('next-tool-call', 'busy')]) assert.deepEqual(decide(s, { k: 'discard-row', seq: seq(10) }, pending([10]))[1], [{ e: 'delete-row', seq: seq(10) }])
+    assert.throws(() => decide(ready(), { k: 'discard-row', seq: seq(10) }, pending([], [10])), LifeProtocolError)
   } },
   { name: 'a failure only the person resolves: new input waits queued (deliver, settle, hydrate); an explicit start still starts it', run() {
     const AWAITS = { ...FAILED, awaitsPerson: true as const }
@@ -146,6 +182,18 @@ export const invariantCases: readonly { name: string; run: () => void }[] = [
     const stopping = decide(starting('channel'), { k: 'stage-fail', gen: G, at: 'channel', cause: CAUSE, awaitsPerson: true }, pending([5]))[0]
     assert.ok(stopping.kind === 'stopping' && stopping.destination.kind === 'held' && stopping.destination.hold.reason === 'start-failed' && stopping.destination.hold.awaitsPerson === true)
     kind(decide(stopping, { k: 'settled', gen: G }, pending([5, 20])), 'failed')
+  } },
+  { name: 'a missing engine record is checked again by new input: deliver starts it, hydrate still does not', run() {
+    const typed = { ...FAILED, awaitsPerson: true as const, recheckOnInput: true as const }
+    // Holds persisted before recheckOnInput existed name the cause only.
+    const acp = { ...FAILED, awaitsPerson: true as const, cause: { name: 'AcpStartFailed', message: 'did not start', data: '{"type":"provider_session_missing","message":"no rollout found"}' } }
+    const pty = { ...FAILED, awaitsPerson: true as const, cause: { name: 'ProviderSessionMissing', message: 'no longer has this conversation' } }
+    for (const hold of [typed, acp, pty]) {
+      kind(decide(dormant(hold), deliver, pending([20])), 'starting')
+      assert.equal(shouldStartOnHydrate(dormant(hold), pending([20])), false)
+    }
+    const waiting = dormant({ ...FAILED, awaitsPerson: true as const })
+    kind(decide(waiting, deliver, pending([20])), waiting.kind)
   } },
   { name: 'hydration and settled use the identical barrier predicate', run() { for (const h of [STOP, FAILED]) { assert.equal(shouldStartOnHydrate(dormant(h), pending([5, 10])), false); assert.equal(shouldStartOnHydrate(dormant(h), pending([20])), true) } assert.equal(shouldStartOnHydrate(dormant(OUT), pending([20])), false); assert.equal(shouldStartOnHydrate(archived(), pending([20])), false); assert.equal(shouldStartOnHydrate(dormant(), pending([20])), true) } },
   { name: 'channel readiness cannot be forged from a stale proof in a current completion', run() { assert.throws(() => decide(starting('channel'), { k: 'stage-ok', gen: G, out: { at: 'channel', value: { gen: STALE, timing: 'next-tool-call' } as AdmittedChannel } }), LifeProtocolError) } },
@@ -239,17 +287,11 @@ export const invariantCases: readonly { name: string; run: () => void }[] = [
       assert.equal(state.have.channel.timing, timing)
       const admitted = decide(state, accepted, pending([20]))[0]
       assert.ok(admitted.kind === 'ready')
-      assert.equal(admitted.admission.kind, timing === 'idle-only' ? 'busy' : 'awaiting')
+      assert.equal(admitted.admission.kind, 'free')
     }
   } },
 ]
 
-export function verifyAllCases(): void {
-  assert.deepEqual(transitionCases.map(c => c.row), Array.from({ length: 47 }, (_, i) => i + 1))
-  for (const c of transitionCases) c.run()
-  for (const c of invariantCases) c.run()
-  verifyMatrix()
-}
 
 /** An independent domain table covers every Event kind, both generation fields, and every Life variant. */
 export function verifyMatrix(): void {
@@ -258,7 +300,7 @@ export function verifyMatrix(): void {
     { name: 'signed-out', state: dormant(OUT) }, { name: 'failed', state: dormant(FAILED) },
     ...STAGES.map(at => ({ name: `starting-${at}`, state: starting(at) })),
     ...(['next-tool-call', 'idle-only'] as const).flatMap(timing => (['free', 'awaiting'] as const).map(a => ({ name: `ready-${timing}-${a}`, state: ready(timing, a) }))),
-    { name: 'ready-idle-only-busy', state: ready('idle-only', 'busy') },
+    ...(['next-tool-call', 'idle-only'] as const).map(timing => ({ name: `ready-${timing}-busy`, state: ready(timing, 'busy') })),
     ...(['user-stop', 'sign-out', 'archive', 'delete', 'version-switch'] as const).map(r => ({ name: `stopping-${r}`, state: stopping(r) })),
     { name: 'stopping-start-failed', state: stoppingFailed() }, { name: 'archived', state: archived() },
   ]
@@ -277,8 +319,8 @@ export function verifyMatrix(): void {
     switch (s.kind) {
       case 'dormant': legal = e.k === 'fault' || e.k === 'deliver' || e.k === 'signed-in' || (e.k === 'start' && s.hold?.reason !== 'sign-out') || (e.k === 'interrupt' && !(s.hold?.reason === 'sign-out' && e.reason === 'user-stop')); break
       case 'failed': legal = e.k === 'fault' || e.k === 'deliver' || e.k === 'start' || e.k === 'interrupt' || e.k === 'signed-in'; break
-      case 'starting': legal = e.k === 'fault' || e.k === 'deliver' || e.k === 'start' || e.k === 'interrupt' || e.k === 'exit' || (e.k === 'stage-ok' && e.out.at === s.progress.at) || (e.k === 'stage-fail' && e.at === s.progress.at); break
-      case 'ready': legal = e.k === 'fault' || e.k === 'deliver' || e.k === 'start' || e.k === 'interrupt' || e.k === 'exit' || (e.k === 'receipt' && s.admission.kind === 'awaiting' && s.admission.seq === e.seq) || ((e.k === 'turn-busy' || e.k === 'turn-idle') && s.have.channel.timing === 'idle-only'); break
+      case 'starting': legal = e.k === 'fault' || e.k === 'deliver' || e.k === 'start' || e.k === 'interrupt' || e.k === 'exit' || e.k === 'turn-busy' || e.k === 'turn-idle' || (e.k === 'stage-ok' && e.out.at === s.progress.at) || (e.k === 'stage-fail' && e.at === s.progress.at); break
+      case 'ready': legal = e.k === 'fault' || e.k === 'deliver' || e.k === 'start' || e.k === 'interrupt' || e.k === 'exit' || (e.k === 'receipt' && s.admission.kind === 'awaiting' && s.admission.seq === e.seq) || e.k === 'turn-busy' || e.k === 'turn-idle'; break
       case 'stopping': legal = e.k !== 'restore' && e.k !== 'signed-in'; break
       case 'archived': legal = e.k === 'fault' || e.k === 'deliver' || e.k === 'start' || e.k === 'interrupt' || e.k === 'restore' || e.k === 'signed-in'; break
     }

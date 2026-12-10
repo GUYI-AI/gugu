@@ -111,9 +111,9 @@ describe('mobile ACP replies go into the session queue (custody)', () => {
       expect.objectContaining({ messageId: 'steered-input', delivery: { queue: true, origin: 'manual', steerIfBusy: true } }),
       expect.objectContaining({ messageId: 'ordinary-input', delivery: { queue: true, origin: 'manual' } }),
     ]);
-    await expect(bridge.deliverSessionText(ptyTarget, { text: 'now', clientMessageId: 'no-terminal-steering', steerIfBusy: true }))
-      .rejects.toMatchObject({ code: 'unsupported_runtime', admission: 'rejected' });
-    expect(state.calls).toEqual([]);
+    // A terminal agent reads typed input at its own tool boundary: an insert is an ordinary delivery there.
+    await bridge.deliverSessionText(ptyTarget, { text: 'now', clientMessageId: 'terminal-insert', steerIfBusy: true });
+    expect(state.calls).toEqual(['send']);
   });
   it('admits a caption and its image as one manual input, including image-only input', async () => {
     const attachments = [{ type: 'attachment' as const, id: 'image-a', mimeType: 'image/png' as const, name: 'a.png' }];
@@ -292,34 +292,32 @@ describe('终端提问:取消键 + 把回答当消息发回', () => {
   });
 });
 
-it('ACP custody keeps the caption and the files as sent until Life admits them', async () => {
-  const files = [{ itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 1, promptText: '[附件] brief.txt (text/plain)' }];
-  await bridge.deliverSessionText(target, { text: 'original caption', clientMessageId: 'queued-file', files });
+it('ACP custody keeps the caption as sent until Life admits it', async () => {
+  await bridge.deliverSessionText(target, { text: 'original caption', clientMessageId: 'queued-file' });
   await bridge.deliverSessionText(target, { text: 'following text', clientMessageId: 'queued-text' });
   expect(state.enqueued).toEqual([
-    expect.objectContaining({ text: 'original caption', delivery: { queue: true, origin: 'manual', files } }),
+    expect.objectContaining({ text: 'original caption', delivery: { queue: true, origin: 'manual' } }),
     expect.objectContaining({ text: 'following text' }),
   ]);
 });
 
 describe('session text admission fencing', () => {
-  it('a terminal agent reads each file\'s lines after the words; the original input and the fence pass through', async () => {
-    const files = [{ itemId: 'folder-item', name: 'a.png', mimeType: 'image/png', sizeBytes: 10, promptText: '[附件] a.png (image/png)' }];
+  it('a terminal agent reads the words; the original input and the fence pass through', async () => {
     const fence = vi.fn(() => { state.calls.push('fence'); });
     state.sendStatus = 'queued';
     // Rows from before the explicit runtime field can still reach this bridge with null.
     const legacyTarget = { ...ptyTarget, runtime: null } as unknown as SessionWriteTarget;
     const result = await bridge.deliverSessionText(
       legacyTarget,
-      { text: '  Caption stays.  ', clientMessageId: 'terminal-file', files },
+      { text: '  Caption stays.  ', clientMessageId: 'terminal-file' },
       fence,
     );
     expect(result).toEqual({ accepted: 'queued' });
     expect(state.calls).toEqual(['fence', 'send']);
     expect(state.sentParams).toEqual([{
       projectId: 'p', sessionId: 'conv-1', clientMessageId: 'terminal-file',
-      text: 'Caption stays.\n\n[附件] a.png (image/png)',
-      sourceInput: { text: 'Caption stays.', files },
+      text: 'Caption stays.',
+      sourceInput: { text: 'Caption stays.' },
       kind: 'session-direct', beforeAdmission: fence,
     }]);
   });

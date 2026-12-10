@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFileResolver, FileIntegrityError, FileReadRevokedError, isFileReadRefusal, MissingFileObjectError, type FileMetadata, type FileProviders, type FileRevision } from '../../../../packages/core/src/shared/fileResolver'
 import { copyVerifiedFile } from '../../../../packages/core/src/shared/fileDigest'
 import { createFileChunkCache, createFileSink } from '../../../../apps/desktop/electron/fileSnapshot'
-import { createFileCache, createNodeFileResolver, saveFileHandle, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
+import { createFileCache, createNodeFileResolver, recordFileOrigin, saveFileHandle, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
 import { createProjectFileReader, localProjectFileProvider, openProjectFileSource } from '../../../../apps/desktop/electron/projectFileHost'
 import { ownSshFileProvider } from '../../../../apps/desktop/electron/projectFileSsh'
 import { createDesktopFileAccess } from '../../../../apps/desktop/electron/desktopFileAccess'
@@ -491,11 +491,23 @@ describe('the database\'s record decides what this device holds', () => {
   it('finds a held file by its sha, read in place, and not once the file no longer holds it', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot, fetch: never as typeof fetch, rpc: never as never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
-    expect(digest(new Uint8Array(await (await access.held(revision.sha256!))!.arrayBuffer()))).toBe(revision.sha256)
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot, fetch: never as typeof fetch, rpc: never as never, env, home, deviceStore: join(home, 'project-files'), downloads: join(home, 'Downloads', '咕咕'), settings: noSettings })
+    expect(digest(new Uint8Array(await (await access.held(revision.sha256!))!.blob.arrayBuffer()))).toBe(revision.sha256)
     expect(await access.held('f'.repeat(64))).toBeNull()
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
     expect(await access.held(revision.sha256!)).toBeNull()
+    expect(never).not.toHaveBeenCalled()
+  })
+  it('an agent\'s download of a file this device keeps is cloned from where it is, which stays writable', async () => {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const never = vi.fn(async () => { throw Error('Network must remain unused') })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot, fetch: never as typeof fetch, rpc: never as never, env, home, deviceStore: join(home, 'project-files'), downloads: join(home, 'Downloads', '咕咕'), settings: noSettings })
+    const file = await access.resolveAccount({ id: 'item' }, null, { localOnly: true })
+    if (file?.status !== 'ready') throw Error('ready expected')
+    const saved = await saveToFileStore(file, home, 'file.bin')
+    expect(digest(await readFile(saved.file_path))).toBe(revision.sha256)
+    expect((await stat(saved.file_path)).mode & 0o777).toBe(0o444)
+    expect((await stat(join(root, 'file.bin'))).mode & 0o200).toBe(0o200)
     expect(never).not.toHaveBeenCalled()
   })
   it('the composition root asks the database for a file its records lack once, as the owner, and reads it here', async () => {
@@ -507,7 +519,7 @@ describe('the database\'s record decides what this device holds', () => {
       return Response.json({ files: [{ ...renamed(), status: 'ready', ref: body.refs[0] }] })
     })
     await rm(heldFiles())
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot, fetch: network as typeof fetch, rpc: network as never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot, fetch: network as typeof fetch, rpc: network as never, env, home, deviceStore: join(home, 'project-files'), downloads: join(home, 'Downloads', '咕咕'), settings: noSettings })
     expect(await access.resolveAccount({ id: 'item' }, null, { localOnly: true }), 'a local probe never asks').toBeNull()
     const file = await access.resolveAccount({ id: 'item' }, null)
     expect(network).toHaveBeenCalledOnce()
@@ -556,7 +568,7 @@ describe('what the window reads over the network is kept in this machine\'s file
       return new Response(content.subarray(from, to + 1) as Uint8Array<ArrayBuffer>, { status: 206, headers: { 'content-range': `bytes ${from}-${to}/${content.length}` } })
     })
     const never = vi.fn(async () => { throw new Error('Unexpected request') })
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot, fetch: network as typeof fetch, rpc: never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot, fetch: network as typeof fetch, rpc: never, env, home, deviceStore: join(home, 'project-files'), downloads: join(home, 'Downloads', '咕咕'), settings: noSettings })
     const read = (id: string) => access.cloud.read(revisions[id]!, { ref: { item_id: id }, actor })
     return { access, revisions, reads, state, network, read }
   }
@@ -590,19 +602,93 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(asked).not.toHaveBeenCalled()
     // Bytes the window already knows are saved from this machine: the server is not asked at all.
     const asks = network.mock.calls.length, again = join(home, 'Downloads', 'again.bin')
-    expect(await access.download(cloudRef, actor, async () => again, await access.here(sha))).toEqual({ saved: true })
+    expect(await access.download(cloudRef, actor, async () => again, { bytes: (await access.here(sha))!, sha256: sha })).toEqual({ saved: true })
     expect(digest(await readFile(again))).toBe(sha)
     expect(network.mock.calls.length).toBe(asks)
+  })
+  it('opens a file in its system app as the person\'s own copy in Downloads: reopened as it is, a new revision beside it, never written over', async () => {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const content = Buffer.alloc(600_001, 3), next = Buffer.alloc(600_001, 4)
+    const { access, revisions, reads, read } = cloud({ remote: content, newer: next }), sha = revisions.remote!.sha256!
+    const shown = await read('remote'); await shown.dispose()
+    const opened = await access.openWith({ item_id: 'remote' }, actor, '../shown.bin', null, '../Team')
+    if ('status' in opened) throw new Error(opened.status)
+    expect(opened.path).toBe(join(home, 'Downloads', '咕咕', 'Team', 'shown.bin'))
+    expect(digest(await readFile(opened.path))).toBe(sha)
+    expect((await stat(opened.path)).mode & 0o200).toBe(0o200)
+    expect(reads.remote).toBe(1)
+    // Opened again: the same file, not written again.
+    const inode = (await stat(opened.path)).ino
+    expect(await access.openWith({ item_id: 'remote' }, actor, 'shown.bin', null, 'Team')).toMatchObject({ saved: false, path: opened.path })
+    expect((await stat(opened.path)).ino).toBe(inode)
+    // Edited in its app: opening the same revision opens the edit, from the bytes the window knows or the server's.
+    await writeFile(opened.path, 'edited')
+    expect(await access.openWith({ item_id: 'remote' }, actor, 'shown.bin', { bytes: (await access.here(sha))!, sha256: sha }, 'Team')).toMatchObject({ saved: false, path: opened.path })
+    expect(await access.openWith({ item_id: 'remote' }, actor, 'shown.bin', null, 'Team')).toMatchObject({ saved: false, path: opened.path })
+    expect(await readFile(opened.path, 'utf8')).toBe('edited')
+    // A newer revision of the same name goes beside it; the edit stays.
+    const newer = await access.openWith({ item_id: 'newer' }, actor, 'shown.bin', null, 'Team')
+    if ('status' in newer) throw new Error(newer.status)
+    expect(newer.path).toBe(join(home, 'Downloads', '咕咕', 'Team', 'shown (2).bin'))
+    expect(digest(await readFile(newer.path))).toBe(revisions.newer!.sha256)
+    expect(await readFile(opened.path, 'utf8')).toBe('edited')
+    expect((await readdir(dirname(opened.path))).sort()).toEqual(['shown (2).bin', 'shown.bin'])
+  })
+  it('opens a file this machine sent as a copy, leaving the original as the person keeps it', async () => {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const content = Buffer.alloc(1000, 6), original = join(home, 'mine.bin')
+    const { access, revisions, network } = cloud({ remote: content }), sha = revisions.remote!.sha256!
+    await writeFile(original, content)
+    await recordFileOrigin(home, sha, original)
+    const asks = network.mock.calls.length
+    const opened = await access.openWith({ item_id: 'remote' }, actor, 'mine.bin', { bytes: (await access.here(sha))!, sha256: sha }, 'Team')
+    if ('status' in opened) throw new Error(opened.status)
+    expect(opened.path).toBe(join(home, 'Downloads', '咕咕', 'Team', 'mine.bin'))
+    expect(digest(await readFile(opened.path))).toBe(sha)
+    expect(network.mock.calls.length).toBe(asks)
+    await writeFile(opened.path, 'edited')
+    expect(digest(await readFile(original))).toBe(sha)
+  })
+  // The copy this machine has may change between finding it and cloning it (the person edits the file it sent): changed
+  // bytes are not that revision, and are never saved as it.
+  it('refuses to save a copy whose bytes changed after it was found', async () => {
+    const { access, network } = cloud({})
+    const content = Buffer.alloc(1000, 8), sha = digest(content), original = join(home, 'mine.bin'), target = join(home, 'saved.bin')
+    await writeFile(original, content)
+    await recordFileOrigin(home, sha, original)
+    const found = (await access.here(sha))!
+    expect(found.path).toBe(original)
+    await writeFile(original, 'edited while it was saved')
+    await expect(access.download(ref, actor, async () => target, { bytes: found, sha256: sha })).rejects.toThrow('changed while it was saved')
+    await expect(stat(target)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect((await readdir(home)).filter(name => name.startsWith('saved.bin'))).toEqual([])
+    expect(network).not.toHaveBeenCalled()
+  })
+  it('an agent\'s download of a file this machine already read is cloned from the cache, not fetched again', async () => {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const content = Buffer.alloc(600_001, 5)
+    const { access, revisions, reads, read } = cloud({ remote: content }), sha = revisions.remote!.sha256!
+    await (await read('remote')).dispose()
+    expect(reads.remote).toBe(1)
+    const file = await access.resolveAccount({ id: 'remote' }, null)
+    if (file?.status !== 'ready') throw new Error('ready expected')
+    const saved = await saveToFileStore(file, home, 'remote.bin')
+    expect(reads.remote).toBe(1)
+    expect(digest(await readFile(saved.file_path))).toBe(sha)
+    expect((await stat(saved.file_path)).mode & 0o777).toBe(0o444)
+    // Its own file (a clone where the filesystem can), not a link: a path handed out never reaches the cache's bytes.
+    const [cachedName] = await readdir(join(home, 'file-cache', sha))
+    expect((await stat(saved.file_path)).ino).not.toBe((await stat(join(home, 'file-cache', sha, cachedName!))).ino)
   })
   it('releases known bytes when saving is cancelled or the picker rejects without asking the cloud', async () => {
     const { access, network } = cloud({})
     const known = { size: 3, read: vi.fn(async () => new Uint8Array([1, 2, 3])), dispose: vi.fn(async () => {}) }
     const pickFailure = new Error('Save picker unavailable')
 
-    await expect(access.download(ref, actor, async () => null, known)).resolves.toEqual({ saved: false })
+    await expect(access.download(ref, actor, async () => null, { bytes: known, sha256: 'a'.repeat(64) })).resolves.toEqual({ saved: false })
     expect(known.dispose).toHaveBeenCalledOnce()
     known.dispose.mockClear()
-    await expect(access.download(ref, actor, async () => { throw pickFailure }, known)).rejects.toBe(pickFailure)
+    await expect(access.download(ref, actor, async () => { throw pickFailure }, { bytes: known, sha256: 'a'.repeat(64) })).rejects.toBe(pickFailure)
     expect(known.dispose).toHaveBeenCalledOnce()
     expect(known.read).not.toHaveBeenCalled()
     expect(network).not.toHaveBeenCalled()
@@ -614,7 +700,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     const known = { size: content.length, read: vi.fn(async (offset: number, length: number) => content.subarray(offset, offset + length)), dispose: vi.fn(async () => {}) }
     const target = join(home, 'known.bin')
 
-    await expect(access.download(ref, actor, async () => target, known)).resolves.toEqual({ saved: true })
+    await expect(access.download(ref, actor, async () => target, { bytes: known, sha256: digest(content) })).resolves.toEqual({ saved: true })
     expect(await readFile(target)).toEqual(Buffer.from(content))
     expect(known.dispose).toHaveBeenCalledOnce()
     expect(network).not.toHaveBeenCalled()
@@ -747,7 +833,7 @@ describe('local read fence and verified snapshot', () => {
     await rememberProjectFile({ ...revision, workspace: { path: 'file.bin', parent_id: null, created_at: '2026-10-24T00:00:00Z', updated_at: '2026-10-24T00:00:00Z', created_by: 'owner', source_message_ids: [] } }, 'owner', env)
     const network = vi.fn(async () => { throw new Error('Unexpected network request') })
     const links = vi.fn(() => null)
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), links, tempRoot, fetch: network as typeof fetch, rpc: network, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), links, tempRoot, fetch: network as typeof fetch, rpc: network, env, home, deviceStore: join(home, 'project-files'), downloads: join(home, 'Downloads', '咕咕'), settings: noSettings })
     expect(access.handlers('realtime')).toEqual({})
     expect(Object.keys(access.handlers('ssh'))).toEqual(['file.read'])
     for (const named of [{ id: 'item' }, { chat: 'group', name: 'file.bin' }]) {
@@ -997,7 +1083,7 @@ describe('a file this device keeps goes up when someone asks for it', () => {
     })
     const rpc = vi.fn(async () => { throw new Error('The upload is settled through the attachments function') })
     const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot,
-      fetch: network as typeof fetch, rpc, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
+      fetch: network as typeof fetch, rpc, env, home, deviceStore: join(home, 'project-files'), downloads: join(home, 'Downloads', '咕咕'), settings: noSettings })
     return { upload: access.uploadHeld, calls, settled, rpc }
   }
   beforeEach(async () => { await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device') })
@@ -1038,7 +1124,7 @@ describe('where this device keeps what it sends: its own setting, read at each s
   const access = (settings: (accessToken: string) => SettingsTableClient, accountEnv: NodeJS.ProcessEnv = env) => createDesktopFileAccess({
     auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot,
     fetch: (() => { throw new Error('Network must remain unused') }) as typeof fetch, rpc: async () => { throw new Error('Nothing is published by planning') },
-    env: accountEnv, home, deviceStore: join(home, 'project-files'), settings })
+    env: accountEnv, home, deviceStore: join(home, 'project-files'), downloads: join(home, 'Downloads', '咕咕'), settings })
   beforeEach(async () => { await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device') })
 
   it('a desktop uploads by default, keeps once its own choice says so, and reads the row afresh each time', async () => {
@@ -1079,7 +1165,7 @@ describe('where this device keeps what it sends: its own setting, read at each s
     const unreachable = () => ({ from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: 'fetch failed' } }) }) }) }) }) }) as unknown as SettingsTableClient
     await expect(access(unreachable).publish.local()).rejects.toThrow('fetch failed')
     const signedOut = createDesktopFileAccess({ auth: async () => null, links: () => null, tempRoot,
-      fetch: fetch, rpc: async () => null, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
+      fetch: fetch, rpc: async () => null, env, home, deviceStore: join(home, 'project-files'), downloads: join(home, 'Downloads', '咕咕'), settings: noSettings })
     await expect(signedOut.publish.local()).rejects.toThrow('not signed in')
   })
 })

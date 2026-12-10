@@ -1,5 +1,6 @@
-import { CONTEXT_THRESHOLD_ENV, contextCompactionSettings } from '@gugu/session-core/models/context-threshold';
+import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { harnessPlatform } from './platform';
+import { nativeHistoryClosure, scanNativeRollouts } from './native-history-relocation';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { mcpToggleDirective } from '@gugu/session-core/mcp';
@@ -169,7 +170,7 @@ const CODEX_NATIVE_HOME = {
  * Where Codex reads skills. `builtIn` is the one rule for "Codex's own, not the person's": the skill library skips it, the
  * Data import of Codex skills skips it, and the managed-home copy leaves it out (Codex writes it again itself).
  */
-export const CODEX_SKILLS = {
+const CODEX_SKILLS = {
   configRoot: ['skills'],
   home: ['.agents/skills'],
   project: ['.agents/skills'],
@@ -185,14 +186,31 @@ export const codexSessionBundleDescriptor = {
     ...CODEX_NATIVE_HOME,
     credentialPaths: [{ path: 'auth.json', evidence: 'Codex file credential store; OAuth refresh tokens must not be duplicated.' }],
     importGroups: [
-      { id: 'settings', paths: [{ path: 'config.toml', isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/; settings and mcp_servers share config.toml.' },
+      { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers'], isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/' },
+      { id: 'mcp', paths: [{ path: 'config.toml', keys: ['mcp_servers'] }], evidence: 'https://developers.openai.com/codex/mcp/; settings and mcp_servers share config.toml.' },
       { id: 'rules', paths: ['AGENTS.md', 'AGENTS.override.md', 'rules/', 'prompts/', 'memories/'], evidence: 'https://developers.openai.com/codex/guides/agents-md/' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://developers.openai.com/codex/skills/' },
     ],
     historySession: (path: string) => {
       if (!/\.jsonl(?:\.(?:zst|gz))?$/.test(path)) return null;
       const id = path.split('/').at(-1)!.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i)?.[0]?.toLowerCase() ?? path;
-      return { id, primary: true };
+      return { id, primary: true, ...(path.endsWith('.jsonl') ? { appendOnly: true as const } : {}) };
+    },
+    historyClosure: async (root: string, ids: { has(id: string): boolean }, signal?: AbortSignal) => {
+      const inventory = await scanNativeRollouts(root, signal), extra = new Set<string>();
+      for (const id of new Set(inventory.filter((file) => ids.has(file.meta.id)).map((file) => file.meta.id))) {
+        // A fork base that is no longer there leaves that thread with what is there; the rest is still carried.
+        const closure = (() => {
+          try { return nativeHistoryClosure(id, inventory); }
+          catch (error) {
+            if ((error as Error).message !== 'Referenced history prefix is missing') throw error;
+            return nativeHistoryClosure(id, inventory, [], false);
+          }
+        })();
+        for (const member of closure.members) extra.add(member.toLowerCase());
+        for (const file of closure.files) extra.add(file.rolloutId.toLowerCase());
+      }
+      return { has: (id: string) => ids.has(id) || extra.has(id.toLowerCase()) };
     },
     carryExclusions: [
       ...['sessions', 'archived_sessions'].map((path) => ({ path, upgradeHistory: true, evidence: 'Native session transcripts imported when upgrading Gugu.' })),
@@ -606,7 +624,7 @@ function modelArgs(
       providerId: CODEX_PLATFORM_PROVIDER_ID,
       providerName: 'Gugu 平台额度',
       baseUrl: model.platformProvider.baseUrl,
-      // #6921 令牌能调 codex 写死的出图模型 ⇒ 打开它自己的出图工具(ACP 腿同一个函数,见 index.ts)。
+      // #6921 起步模型在搜索路由上 ⇒ 打开联网搜索(ACP 腿同一个函数,见 index.ts)。
       ...(model.platformCallableRoutes ? { callableRoutes: model.platformCallableRoutes } : {}),
       ...(model.model ? { model: model.model } : {}),
     }));
@@ -902,6 +920,11 @@ function configureCodexAcpDefaults(
   if (bundle.mcpServers.some((server) => server.alwaysLoad)) {
     env[GUGU_CODEX_DIRECT_TOOL_NAMESPACES_ENV] = JSON.stringify(codexDirectNamespaces(bundle));
   }
+  const modelWindow = bundle.model?.contextWindow;
+  const window = contextWindowOverride(bundle.env, modelWindow);
+  const threshold = contextThresholdTokens(bundle.env, window ?? modelWindow);
+  if (threshold) env[CONTEXT_THRESHOLD_ENV] = String(threshold);
+  if (window) env[CONTEXT_WINDOW_OVERRIDE_ENV] = String(window);
 }
 
 type CodexThreadConfigEntry = readonly [string, unknown];
@@ -928,10 +951,14 @@ function appendCodexAppServerMcpEntries(
 
 function codexAppServerThreadConfig(
   bundle: SessionCapabilityBundle, env: Record<string, string>,
-  threshold: ReturnType<typeof contextCompactionSettings>, toggleDirective: CodexSessionMcpToggle,
+  toggleDirective: CodexSessionMcpToggle,
 ) {
   const entries: CodexThreadConfigEntry[] = [['tools.update_plan.enabled', true]];
-  if (threshold) entries.push(['model_auto_compact_token_limit', threshold.tokens]);
+  const modelWindow = bundle.model?.contextWindow;
+  const window = contextWindowOverride(bundle.env, modelWindow);
+  const threshold = contextThresholdTokens(bundle.env, window ?? modelWindow);
+  if (window) entries.push(['model_context_window', window]);
+  if (threshold) entries.push(['model_auto_compact_token_limit', threshold]);
   appendCodexAppServerMcpEntries(entries, bundle, env);
   if (toggleDirective.kind === 'config-content') {
     for (const name of toggleDirective.disabled) {
@@ -1020,10 +1047,8 @@ export function materializeCodexSessionBundle(
   const skillRoot = extensionSkillRoot(bundle);
   if (ctx.surface === 'acp') configureCodexAcpDefaults(bundle, env, skillRoot);
   const usesAcpChannel = ctx.surface === 'acp';
-  const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow);
-  if (usesAcpChannel && threshold) env[CONTEXT_THRESHOLD_ENV] = String(threshold.tokens);
   const threadConfig = ctx.surface === 'app-server'
-    ? codexAppServerThreadConfig(bundle, env, threshold, toggleDirective)
+    ? codexAppServerThreadConfig(bundle, env, toggleDirective)
     : undefined;
   const prompt = codexSessionPrompt(ctx, bundle);
   const threadPermission = codexThreadPermission(bundle);

@@ -64,8 +64,8 @@ const SETTINGS_DEFAULTS = {
     hideContextBar: false,
     chatView: 'double' as const,
     confirmBeforeArchive: true,
-    confirmBeforeCancelAndSend: true,
-    sidebarIntro: 'collapse' as const
+    sidebarIntro: 'collapse' as const,
+    sidebarHistoryTipSeen: false
   },
   browserPreview: {
     enabled: true

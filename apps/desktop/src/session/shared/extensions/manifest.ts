@@ -131,7 +131,7 @@ const tabCommandSchema = z.strictObject({
 const MCP_SERVER_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 const mcpServerName = z.string().regex(MCP_SERVER_NAME_PATTERN, { message: `must match ${String(MCP_SERVER_NAME_PATTERN)}` });
 const mcpServerEnv = z.record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().max(4096)).optional();
-export const mcpServerContributionSchema = z.union([
+const mcpServerContributionSchema = z.union([
   z.strictObject({
     name: mcpServerName,
     // `node`, `./<in-bundle>` or a bare PATH name — ❌ an absolute path or `..`: that names
@@ -284,11 +284,12 @@ const tabContributionSchema = z.strictObject({
   opensFiles: opensFilesSchema.optional(),
   /**
    * API 14 (owner 10-24: one App's one resource is one tab): the file this tab shows when the App is opened in a chat — a
-   * name at the top of that chat's folder (`"协作看板.board.json"`), one of this tab's `opensFiles.chat` claims. The host
+   * name (`"协作看板.board.json"`) kept in that chat's hidden `.appdata/<App id>/` folder (owner 12-07), one of this tab's
+   * `opensFiles.chat` claims; a chat from before keeps it elsewhere by that name, and opening moves it in. The host
    * finds it before any of the App runs, made empty the first time (`{}` for JSON, which the App fills): so the App opened
    * from the chat and that file opened from the folder are one tab. Without it, the App in a chat is its own page.
    */
-  chatFile: z.string().trim().min(1).max(128).regex(/^[^/\\]+$/, { message: 'a file name at the top of the chat folder, without folders' }).optional(),
+  chatFile: z.string().trim().min(1).max(128).regex(/^[^/\\]+$/, { message: 'a file name, without folders (it is kept in the chat folder\'s .appdata/<App id>/)' }).optional(),
   /**
    * API 16 (owner 10-26): how wide (px) this tab's page is beside a chat or a task's conversation — a form of rows about 360,
    * a list about 480. The host gives it that much, at most half, until the person drags the divider. None: the page is the
@@ -410,7 +411,7 @@ export const AGENT_REACH = ['own', 'all', 'all-machines'] as const;
 export type AgentReach = (typeof AGENT_REACH)[number];
 
 /** A word's family (`agents:read`) and its reach (`agents:read:all` → `all`); a word without a reach suffix is `own`. */
-export function capabilityReach(word: string): { family: string; reach: AgentReach } {
+function capabilityReach(word: string): { family: string; reach: AgentReach } {
   for (const reach of ['all-machines', 'all'] as const) {
     if (word.endsWith(`:${reach}`)) return { family: word.slice(0, -(reach.length + 1)), reach };
   }
@@ -453,7 +454,7 @@ export function grantedReach(granted: readonly string[], family: string): AgentR
  * to and withdrawn on its own, from the closed list above). It was 12 when no binding had actions; the conversation
  * binding's actions each bring a capability of their own (15 today), so the assistant App alone lists 14.
  */
-export const EXTENSION_CAPABILITIES_MAX = 24;
+const EXTENSION_CAPABILITIES_MAX = 24;
 
 const permissionsSchema = z.strictObject({
   /**

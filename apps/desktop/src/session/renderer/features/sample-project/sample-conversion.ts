@@ -3,12 +3,13 @@ import { joinPath } from '@/lib/remoteFolderPath';
 import type { SampleProjectState } from '@/lib/sampleProject';
 
 /**
- * #2569 发出示例里的第一句 = 示例变成这个人自己的项目:建项目(和「新建项目」同一条路,放在默认项目目录下)→ 示例的三份文件
- * 写进去 → 项目群 → 侧栏里有了它那一行 → 打开它,这一句交给它的新任务框发出去(和项目里开新任务同一条路)→ 示例从账号上删掉(墓碑)。
+ * #2569 发出示例里的第一句 = 示例变成这个人自己的群,挂着示例的文件夹:在默认项目目录下建一个文件夹(会话引擎的项目)→ 示例的三份
+ * 文件写进去 → 建群、把这台电脑上的这个文件夹挂上去 → 侧栏里有了它那一行 → 打开它,这一句交给群里的新 Agent 框发出去 → 示例从
+ * 账号上删掉(墓碑)。
  *
  * 状态放在这里,❌ 放在示例那一块的组件里:换成项目那一刻那一块就卸了,后面几步还要接着走。状态跟着发的那个账号(`owner`):
  * 同一个窗口换了账号,上一个账号的进度、失败、建过的项目都不算数。哪一步没成都停在那一步、说出原因;写好的话一直在示例的框里。
- * 再按一次发送从账号上记着的那一步接着做(这台电脑上的 `projectId`;哪台电脑都认得的是项目群 `chatId`),❌ 另建一个项目。
+ * 再按一次发送从账号上记着的那一步接着做(这台电脑上的 `projectId`;哪台电脑都认得的是群 `chatId`),❌ 另建一个项目。
  */
 export type SampleConversionFailure =
   | { kind: 'no-default-directory' }
@@ -17,18 +18,18 @@ export type SampleConversionFailure =
   | { kind: 'create'; error: unknown }
   | { kind: 'files'; error: unknown }
   | { kind: 'group'; error: unknown }
-  /** 项目群建好了,但这个项目一直没出现在账号的项目表里(侧栏那一行就是它)。 */
+  /** 群建好了,但一直没出现在聊天列表里(侧栏那一行就是它)。 */
   | { kind: 'row' }
   /** 账号上这个键读不到、或走到哪一步没能记上(记不上,别的窗口、重启之后就不知道已经建过)。 */
   | { kind: 'record'; error: unknown }
-  /** 项目好了,但没能打开它、把这一句交给它的新任务框。 */
+  /** 群好了,但没能打开它、把这一句交给它的新 Agent 框。 */
   | { kind: 'open'; error: unknown };
 
 type SampleConversionProgress = {
   status: 'idle' | 'working' | 'handed-off';
   failure: SampleConversionFailure | null;
   /**
-   * 示例变成的那个项目的群,建好那一刻就有:它的那一行一画出来,示例那一行、那一块就让给它(同一次绘制,use-sample-project),
+   * 示例变成的那个群,建好那一刻就有:它的那一行一画出来,示例那一行、那一块就让给它(同一次绘制,use-sample-project),
    * 赶在账号上记好之前。
    */
   chatId: string | null;
@@ -73,16 +74,15 @@ export type SampleConversionDeps = {
   /** 挂上这个项目,交回它的文件夹(仓库工作区)。 */
   projectFolder: (projectId: string) => Promise<string>;
   writeFile: (projectId: string, workspaceId: string, name: string, text: string) => Promise<void>;
-  ensureGroup: (projectId: string) => Promise<string>;
+  /** 建一个群,把这个项目的文件夹(这台电脑上的)挂上去;交回群。 */
+  createGroup: (projectId: string) => Promise<string>;
   /**
-   * 这个项目群的那一行一画进左侧列表,就在画它的同一次更新里调 `open`(❌ 晚一步:那一刻示例已经让位了,项目却还没打开)。
-   * `nudge` = 这是人按的重试,可以叫项目表再读一次。false = 等不到;`open` 抛的原样抛出。
+   * 这个群的那一行一画进左侧列表,就在画它的同一次更新里调 `open`(❌ 晚一步:那一刻示例已经让位了,群却还没打开)。
+   * false = 等不到;`open` 抛的原样抛出。
    */
-  whenRowShown: (chatId: string, nudge: boolean, open: () => void) => Promise<boolean>;
-  /** 打开这台电脑上的这个项目,把这一句交给它的新任务框。 */
-  handOff: (projectId: string) => void;
-  /** 项目在别的电脑上:打开它的项目群,这一句带进群里的新任务框。 */
-  handOffToGroup: (chatId: string) => void;
+  whenRowShown: (chatId: string, open: () => void) => Promise<boolean>;
+  /** 打开这个群,把这一句交给群里的新 Agent 框。 */
+  handOff: (chatId: string) => void;
   logError: (message: string, error: unknown) => void;
 };
 
@@ -118,13 +118,12 @@ async function freeFolder(deps: SampleConversionDeps, directory: string, name: s
 }
 
 /**
- * 跑一遍(或从上次停下的那一步接着跑)。这个账号正在跑、或已经交给项目的新任务框了:什么都不做 —— 连按两下、两个地方同时按,
+ * 跑一遍(或从上次停下的那一步接着跑)。这个账号正在跑、或已经交给群里的新 Agent 框了:什么都不做 —— 连按两下、两个地方同时按,
  * 只建一个项目。不抛:失败落在 `sampleConversion.failure`。
  */
 export async function convertSampleProject(deps: SampleConversionDeps, seed: SampleProjectSeed): Promise<void> {
   const { owner } = deps;
   if (sampleConversion.owner === owner && sampleConversion.status !== 'idle') return;
-  const retry = sampleConversion.owner === owner && sampleConversion.failure !== null;
   const run = ++runs;
   set({ owner, status: 'working', failure: null, chatId: null });
   const step = async <T>(work: () => Promise<T>, failure: (error: unknown) => SampleConversionFailure): Promise<T> => {
@@ -138,11 +137,11 @@ export async function convertSampleProject(deps: SampleConversionDeps, seed: Sam
     if (run !== runs || !deps.signedIn()) throw new Superseded();
     return value;
   };
-  // 那一行画出来的那一刻打开项目、交出这一句(在 whenRowShown 的那次更新里跑);换了账号、登出了就不交。
+  // 那一行画出来的那一刻打开群、交出这一句(在 whenRowShown 的那次更新里跑);换了账号、登出了就不交。
   const handOverWhenShown = async (chatId: string, open: () => void): Promise<void> => {
     let shown: boolean;
     try {
-      shown = await deps.whenRowShown(chatId, retry, () => {
+      shown = await deps.whenRowShown(chatId, () => {
         if (run !== runs || !deps.signedIn()) throw new Superseded();
         try {
           open();
@@ -159,22 +158,21 @@ export async function convertSampleProject(deps: SampleConversionDeps, seed: Sam
   };
   try {
     const key = await step(deps.readKey, (error) => ({ kind: 'record', error }));
-    // 别处已经把它变成项目、删掉了:这里没什么要做的,示例跟着账号上的键收掉。
+    // 别处已经把它变成群、删掉了:这里没什么要做的,示例跟着账号上的键收掉。
     if (!key || key.dismissed) {
       set({ status: 'idle' });
       return;
     }
     const here = key.version === 2 && deps.projectExists(key.projectId) ? key : null;
-    if (key.version === 2 && key.chatId && !here) {
-      // 键上记着群、项目却不在这台电脑上:别的电脑已经把示例变成了账号上的项目。这台电脑 ❌ 再建一个:它那一行画出来的那一刻
-      // 打开它的群,这一句带进群里的新任务框。
+    if (key.version === 2 && key.chatId) {
+      // 键上记着群:示例已经变成了那个群(这台或别的电脑)。❌ 再建一个:它那一行画出来的那一刻打开它,这一句带进群里的新 Agent 框。
       const chatId = key.chatId;
       set({ chatId });
-      await handOverWhenShown(chatId, () => deps.handOffToGroup(chatId));
+      await handOverWhenShown(chatId, () => deps.handOff(chatId));
       await dismissHandedOver(deps);
       return;
     }
-    // 记着的项目没有群、又不在这台电脑上 = 别的电脑建到一半,还没成为账号上的项目:这里自己建。
+    // 记着的项目没有群、又不在这台电脑上 = 别的电脑建到一半:这里自己建。
     // 账号上没记上(上次记的那一下失败了):这个窗口给这个账号建过的那一个照样接着用。
     const made = madeHere.get(owner);
     let projectId = here?.projectId ?? (made && deps.projectExists(made) ? made : null);
@@ -187,26 +185,22 @@ export async function convertSampleProject(deps: SampleConversionDeps, seed: Sam
     }
     const id = projectId;
     if (!here) await step(() => deps.recordProject(id), (error) => ({ kind: 'record', error }));
-    // 群是在文件写好之后才建、才记的:记着群 = 文件已经在了,❌ 再写一遍盖掉他可能已经改过的。
-    if (!here?.chatId) {
-      await step(async () => {
-        const workspaceId = await deps.projectFolder(id);
-        for (const file of seed.files) await deps.writeFile(id, workspaceId, file.name, file.text);
-      }, (error) => ({ kind: 'files', error }));
-    }
-    const chatId = await step(() => deps.ensureGroup(id), (error) => ({ kind: 'group', error }));
-    // 群有了:从这一刻起,它那一行一画出来,示例就在同一次绘制里让给它、项目同时打开(❌ 一刻两行都在,❌ 一刻两行都不在)。
-    // 那一行什么时候画出来不由这里定(聊天列表、账号的项目表各自到),所以先挂上,再去账号上记群 —— 记的那一下慢,❌ 让两行并存。
+    // 群是在文件写好之后才建、才记的(记着群的已在上面交出去):这里文件还没写过,或写到一半。
+    await step(async () => {
+      const workspaceId = await deps.projectFolder(id);
+      for (const file of seed.files) await deps.writeFile(id, workspaceId, file.name, file.text);
+    }, (error) => ({ kind: 'files', error }));
+    const chatId = await step(() => deps.createGroup(id), (error) => ({ kind: 'group', error }));
+    // 群有了:从这一刻起,它那一行一画出来,示例就在同一次绘制里让给它、群同时打开(❌ 一刻两行都在,❌ 一刻两行都不在)。
+    // 那一行什么时候画出来不由这里定,所以先挂上,再去账号上记群 —— 记的那一下慢,❌ 让两行并存。
     set({ chatId });
-    const handedOver = handOverWhenShown(chatId, () => deps.handOff(id));
-    const recorded = here?.chatId === chatId
-      ? Promise.resolve(null)
-      : deps.recordGroup(id, chatId).then(() => null, (error: unknown) => error ?? new Error('recording the group failed'));
+    const handedOver = handOverWhenShown(chatId, () => deps.handOff(chatId));
+    const recorded = deps.recordGroup(id, chatId).then(() => null, (error: unknown) => error ?? new Error('recording the group failed'));
     try {
       await handedOver;
     } finally {
       // 交没交出去,记群没成都要留下原因(没交出去时,下次接着做会重写文件、再记一次)。
-      void recorded.then((error) => { if (error) deps.logError('recording the sample\'s project group on the account failed', error); });
+      void recorded.then((error) => { if (error) deps.logError('recording the sample\'s group on the account failed', error); });
     }
     await recorded;
     await dismissHandedOver(deps);
@@ -217,20 +211,20 @@ export async function convertSampleProject(deps: SampleConversionDeps, seed: Sam
       return;
     }
     const failure = error instanceof StepFailed ? error.failure : ({ kind: 'open', error } as const);
-    deps.logError(`turning the sample into a project stopped at ${failure.kind}`, 'error' in failure ? failure.error : failure.kind);
+    deps.logError(`turning the sample into a group stopped at ${failure.kind}`, 'error' in failure ? failure.error : failure.kind);
     set({ status: 'idle', failure });
   }
 }
 
 /**
- * 交出去那一刻就从账号上删掉示例(❌ 等任务建好:窗口一重载、任务没建成,示例就删不掉了,项目一移走它又回来)。
- * 删不掉:日志 + 说出来;读键的那一侧(use-sample-project)看到「变成的项目已在项目表里、键还没删」会再删。
+ * 交出去那一刻就从账号上删掉示例(❌ 等任务建好:窗口一重载、任务没建成,示例就删不掉了)。
+ * 删不掉:日志 + 说出来;读键的那一侧(use-sample-project)看到「变成的群已在聊天列表里、键还没删」会再删。
  */
 async function dismissHandedOver(deps: SampleConversionDeps): Promise<void> {
   try {
     await deps.dismiss();
   } catch (error) {
-    deps.logError('dismissing the sample after it became a project failed', error);
+    deps.logError('dismissing the sample after it became a group failed', error);
     deps.dismissFailed(error);
   }
 }

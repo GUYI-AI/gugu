@@ -16,7 +16,6 @@ const f = vi.hoisted(() => ({
   saveAskedAt: undefined as string | undefined,
   openIn: vi.fn(async () => undefined),
   windowsNames: false,
-  recorded: vi.fn(async () => null as { projectId: string; path: string } | null),
   token: vi.fn(async () => null as string | null),
 }));
 const editor = vi.hoisted(() => ({ listBuffers: vi.fn(), clearBuffer: vi.fn(), saveBuffer: vi.fn() }));
@@ -44,8 +43,7 @@ vi.mock('@main/lib/events', () => {
 });
 vi.mock('@main/core/app/service', () => ({ appService: { openIn: f.openIn } }));
 vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => ({ hasCapability: (_app: string, cap: string) => f.capabilities.has(cap), get: () => ({ manifest: { id: 'reader' } }) }) }));
-vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: f.token, resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
-vi.mock('@shared/extensions/app-files-core', async (original) => ({ ...(await original<object>()), recordedProjectFolder: f.recorded }));
+vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: f.token, resolveAccountFile: vi.fn(), uploadAccountKeptFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
 vi.mock('@main/core/apps/file-sync', () => ({ fileSync: {}, localFileService: { removed() {}, renamed() {} }, fileServiceUrl: vi.fn() }));
 vi.mock('@main/core/apps/app-icon', () => ({ renderAppIcon: vi.fn() }));
 vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: async (id: string) => id === 'dev-here' }) }));
@@ -191,10 +189,10 @@ describe('forward', () => {
 
   it('the limit is of all the files together', async () => {
     f.capabilities.add('files:read');
-    for (const name of ['one.bin', 'two.bin']) {
-      fs.closeSync(fs.openSync(path.join(f.root, name), 'w'));
-      fs.truncateSync(path.join(f.root, name), FORWARD_MAX_BYTES / 2 + 1);
-    }
+    // Each alone is within the limit; together they are one byte over. The small one goes first, so only a byte is read.
+    fs.writeFileSync(path.join(f.root, 'one.bin'), 'x');
+    fs.closeSync(fs.openSync(path.join(f.root, 'two.bin'), 'w'));
+    fs.truncateSync(path.join(f.root, 'two.bin'), FORWARD_MAX_BYTES);
     await expect(forwardTargets(page(), { refs: ['one.bin', 'two.bin'].map((id) => ({ workspace, id })) })).rejects.toMatchObject({ code: 'too-large' });
   });
 });
@@ -371,8 +369,8 @@ describe('listing', () => {
   });
 });
 
-describe('a project folder on another machine', () => {
-  const place = { workspace: 'folder:dev-b/w1' };
+describe('a group folder on another machine', () => {
+  const place = { workspace: 'folder:dev-b//home/b/repo' };
   it('asks for all-machines before anything goes there', async () => {
     f.capabilities.add('files:read');
     await expect(listAppFiles(page(), { place })).rejects.toThrow(/files:read:all-machines/);
@@ -390,26 +388,14 @@ describe('a project folder on another machine', () => {
     await expect(writeAppFileChunk(page(), { place, path: 'a.txt', offset: 0, data: '', done: true } as never)).rejects.toThrow(/read-only/);
     expect(f.remote).not.toHaveBeenCalled();
   });
-  it('opening one of its files opens it beside the page, in its project on that machine as the account records it', async () => {
-    f.capabilities.add('files:read').add('files:read:all-machines');
-    f.token.mockResolvedValue(`x.${Buffer.from(JSON.stringify({ sub: '22222222-2222-4222-8222-222222222222' })).toString('base64url')}.x`);
-    f.recorded.mockResolvedValueOnce({ projectId: 'p-b', path: '/home/b/repo' });
+  it('opening one of its files asks for all-machines, then opens it beside the page by its folder path on that machine', async () => {
+    f.capabilities.add('files:read');
+    await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'docs/x.pdf' } })).rejects.toThrow(/files:read:all-machines/);
+    f.capabilities.add('files:read:all-machines');
     await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'docs/x.pdf' } })).resolves.toEqual({
       kind: 'peek',
-      target: { kind: 'folder', place, deviceId: 'dev-b', projectId: 'p-b', workspaceId: 'w1', path: 'docs/x.pdf', absolutePath: '/home/b/repo/docs/x.pdf', name: 'x.pdf', ask: false },
+      target: { kind: 'mounted', place, deviceId: 'dev-b', folder: '/home/b/repo', path: 'docs/x.pdf', absolutePath: '/home/b/repo/docs/x.pdf', name: 'x.pdf', ask: false },
     });
-    expect(f.recorded).toHaveBeenLastCalledWith(expect.any(String), '22222222-2222-4222-8222-222222222222', { deviceId: 'dev-b', workspaceId: 'w1' });
-    // A Windows machine's path keeps its own separator.
-    f.recorded.mockResolvedValueOnce({ projectId: 'p-b', path: 'C:\\repo' });
-    await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'docs/x.pdf' } })).resolves.toMatchObject({ target: { absolutePath: 'C:\\repo\\docs\\x.pdf' } });
-  });
-  it('opening one of its files asks for all-machines, and says so when the account no longer has the folder', async () => {
-    f.capabilities.add('files:read');
-    await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'x.txt' } })).rejects.toThrow(/files:read:all-machines/);
-    f.capabilities.add('files:read:all-machines');
-    f.token.mockResolvedValue(`x.${Buffer.from(JSON.stringify({ sub: '22222222-2222-4222-8222-222222222222' })).toString('base64url')}.x`);
-    f.recorded.mockResolvedValueOnce(null);
-    await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'x.txt' } })).rejects.toMatchObject({ code: 'not-found' });
   });
   it('watching one of its files hears nothing, and fails nothing', async () => {
     f.capabilities.add('files:read').add('files:read:all-machines');

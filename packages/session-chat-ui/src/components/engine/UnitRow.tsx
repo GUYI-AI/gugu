@@ -3,7 +3,8 @@
  * UnitRow — unit-level row renderer driven by UNIT_REGISTRY.
  *
  * The virtualizer indexes a flat RenderUnit[] array produced by flatten().
- * Each visible unit index renders via this component.
+ * Each visible unit renders in one instance of this component; ChatRoot keys
+ * the instances by unit id, so an instance never switches units.
  *
  * Rendering:
  *   UnitDef.measure(data, ctx) → number  (content height)
@@ -63,6 +64,7 @@ import { Dynamic } from 'solid-js/web';
 import { createHeightTween } from './create-height-tween';
 import type { TweenHandle, TweenRegistry } from './tween-registry';
 import { UNIT_REGISTRY } from './unit-registry';
+import { paragraphAttributes } from '@session-chat/state/rv-marker';
 import {
   debugLabel,
   debugMismatch,
@@ -272,11 +274,6 @@ export function UnitRow(props: UnitRowProps) {
     >
       <Show when={(activityOpen() || animating()) && renderDef()}>
         {(d) => {
-          // Read `insetX()` inside the style object, not once up here: a row
-          // component lives per *index*, and a structural change above it (a
-          // settled turn folding / unfolding, #4874; loadOlder) can hand it a
-          // unit with different chrome. A captured value would keep painting
-          // the previous unit's inset.
           return (
             <div
               data-row-kind={props.unit.kind}
@@ -284,6 +281,7 @@ export function UnitRow(props: UnitRowProps) {
               classList={{ 'msg-src-flash': commands().flashMessageId === props.unit.itemId }}
               data-row-inset={insetX()}
               data-conversation-utterance={props.unit.conversationUtterance}
+              {...paragraphAttributes(props.unit.rvParagraph)}
               data-utterance-hovered={props.utteranceHovered || undefined}
               style={{
                 'padding-top': `${props.unit.activityFold ? Math.min(props.unit.gapBefore, animatedReserved()) : props.unit.gapBefore}px`,
@@ -376,23 +374,9 @@ function createRowTween(
   const rowExpanded = (): boolean =>
     activityOpen() && (props.unit.activityFold !== undefined || props.viewState.isCollapsed(props.unit.itemId) || props.expandedId === props.unit.itemId);
 
-  // A row instance lives per visible index, so a structural change above it
-  // (loadOlder prepend, #4874 turn fold / unfold, a transcript rebuild) hands
-  // this same instance a DIFFERENT unit — the hazard already documented for
-  // `insetX` further down this file. Across such a swap the two signatures are
-  // simply not comparable: they belong to different units, and reading their
-  // difference as a collapse toggle plays an animation out of nowhere. Re-base
-  // the signature instead, and report "no toggle" for that run.
   let lastExpandSig = untrack(rowExpanded);
-  let lastExpandUnitId = untrack(() => props.unit.id);
   const shouldAnimate = (): boolean => {
-    const unitId = props.unit.id;
     const cur = rowExpanded();
-    if (unitId !== lastExpandUnitId) {
-      lastExpandUnitId = unitId;
-      lastExpandSig = cur;
-      return false;
-    }
     const changed = cur !== lastExpandSig;
     lastExpandSig = cur;
     return changed;
@@ -407,66 +391,32 @@ function createRowTween(
     const reg = props.tweenRegistry;
     const getIndex = () => props.index;
 
-    // The tween entry is identified by the unit currently mounted here, and that
-    // identity is RE-READ, never captured (#5332). A key captured at mount rots
-    // the moment a structural change above the viewport hands this instance a
-    // different unit: the stale row and a freshly mounted row then claim one
-    // entry and overwrite each other's target forever, which used to take the
-    // renderer's stack with it.
-    //
-    // `unit.id` rather than `unit.itemId`: today's segmenters emit one unit per
-    // item so the two coincide, but the model explicitly allows an item to be
-    // cut into several units (core/units.ts), and only `id` is unique then. The
-    // heightmap already keys on `u.id` for the same reason.
-    //
-    // A memo, so the effect below re-runs on an actual identity change rather
-    // than on every `units()` rebuild during streaming.
-    const tweenKey = createMemo(() => props.unit.id);
+    // ChatRoot keys rows by unit id, so this row's key is fixed for its lifetime.
+    // `unit.id` rather than `unit.itemId`: an item may be cut into several units
+    // (core/units.ts) and only `id` is unique; the heightmap keys on it too.
+    const key = untrack(() => props.unit.id);
 
-    // Per-row ownership token: `unregister` must not be able to delete an entry
-    // that another live row has already claimed (a swap and a fresh mount can
-    // land in the same flush, in either order).
+    // Ownership token: when an activity-fold row unmounts mid-tween it hands the
+    // entry to activity-geometry (onActivityTweenReleased), and the row that
+    // mounts for that unit later claims it back. `unregister` must not delete an
+    // entry another claimant holds.
     const owner = {};
-
-    // The handle is reactive because a swap REPLACES the entry: everything that
-    // reads height/animating (the clip, the display view state, the debug
-    // overlay) must re-subscribe to the new entry's signals. A plain `let` would
-    // leave them subscribed to the disposed entry, freezing the row's clip.
-    const [handle, setHandle] = createSignal<TweenHandle>(
-      reg.set(untrack(tweenKey), getIndex, untrack(logicalReserved), !!props.unit.activityFold, owner)
-    );
-    let armedKey = untrack(tweenKey);
     let armedUnit = untrack(() => props.unit);
     let armedTarget = untrack(logicalReserved);
-    const release = () => {
-      if (!armedUnit.activityFold || !props.onActivityTweenReleased?.(armedUnit, armedTarget)) reg.unregister(armedKey, owner);
-    };
+    tweenHandle = reg.set(key, getIndex, armedTarget, !!armedUnit.activityFold, owner);
 
     createEffect(() => {
-      const key = tweenKey();
-      if (key !== armedKey) {
-        release();
-        armedKey = key;
-      }
       const target = logicalReserved();
       // Ownership metadata must not resubscribe the tween to every streamed
       // data object. Off-screen rows keep their previous renderer inputs.
       armedUnit = untrack(() => props.unit);
       armedTarget = target;
-      // shouldAnimate re-bases itself across a unit swap and reports no toggle,
-      // so a swap always snaps.
-      const anim = untrack(shouldAnimate);
-      const next = reg.set(key, getIndex, target, anim, owner);
-      setHandle(() => next);
+      reg.set(key, getIndex, target, untrack(shouldAnimate), owner);
     });
 
-    onCleanup(release);
-
-    tweenHandle = {
-      height: () => handle().height(),
-      animating: () => handle().animating(),
-      clipHeight: (gapBefore: number) => handle().clipHeight(gapBefore),
-    };
+    onCleanup(() => {
+      if (!armedUnit.activityFold || !props.onActivityTweenReleased?.(armedUnit, armedTarget)) reg.unregister(key, owner);
+    });
   } else {
     // Legacy path: per-row rAF tween (for stories / tests without ChatRoot).
     const localTween = createHeightTween(logicalReserved, { shouldAnimate });

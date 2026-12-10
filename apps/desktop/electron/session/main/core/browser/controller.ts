@@ -2,7 +2,9 @@ import { defaultBrowser, importDefaultBrowserCookies } from '@main/core/browser/
 import { inspectBrowserAnnotation } from './browser-annotation';
 import { isAnnotationConversation, type AnnotationConversation } from '@shared/browser-annotation';
 import { configureBrowserProfileSession } from '@main/core/browser/browser-profile-session';
+import { agentBrowserStateOf } from '@main/core/browser/agent-browser-state';
 import {
+  closeAgentBadgeLayers,
   destroyBrowserPage,
   ensureAgentBrowserPage,
   focusBrowserHost,
@@ -32,6 +34,13 @@ import {
 import { createRPCController } from '@shared/lib/ipc/rpc';
 
 export const browserController = createRPCController({
+  /** Whether an Agent holds this page and is operating it now; a tab asks when it comes on screen (events fire on change). */
+  agentState: (browserId: string) => ({ state: agentBrowserStateOf(browserId) }),
+  /** The tab no longer wants these Agent bar layers: close them by window.open name (the UI never window.close()s a layer). */
+  closeAgentBadgeLayers: (frameNames: string[]) => {
+    closeAgentBadgeLayers(frameNames);
+    return { success: true as const };
+  },
   /** `sessionId`:页签开在哪条会话里(#7191 会话的 agent 据此找到自己的页签);新建任务的草稿面板不带。 */
   registerSession: (args: { browserId: string; partition: string; sessionId?: string; conversation?: AnnotationConversation }) => {
     if (!args.browserId.trim() || !isBrowserPartition(args.partition) || (args.conversation !== undefined && (!isAnnotationConversation(args.conversation)

@@ -52,7 +52,7 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
         if (!captureFailed) log.warn('Could not watch the task browser tab', { error: String(error) });
         captureFailed = true;
       }
-      if (generation === this.generation) { this.timer = setTimeout(() => { void capture(); }, 250); this.timer.unref?.(); }
+      if (generation === this.generation) { this.timer = setTimeout(() => { void capture(); }, 250); this.timer.unref(); }
     };
     await capture();
   }
@@ -82,9 +82,11 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
       const types = { mouseMoved: 'mouseMove', mousePressed: 'mouseDown', mouseReleased: 'mouseUp', mouseWheel: 'mouseWheel' } as const;
       const type = types[params.type as keyof typeof types];
       if (!type) throw new Error('Unsupported page pointer input');
+      // @@@wheel-sign - CDP and DOM wheel deltas are positive toward the page's end; Electron's mouseWheel event takes the
+      // wheel's own direction (positive scrolls toward the start), so the sign flips here, where one becomes the other.
       this.page.sendInputEvent({ type, x: Math.round(Number(params.x) * zoom), y: Math.round(Number(params.y) * zoom),
         button: params.button === 'right' ? 'right' : params.button === 'middle' ? 'middle' : 'left', clickCount: Number(params.clickCount ?? 1),
-        ...(type === 'mouseWheel' ? { deltaX: Number(params.deltaX ?? 0), deltaY: Number(params.deltaY ?? 0), canScroll: true } : {}) });
+        ...(type === 'mouseWheel' ? { deltaX: -Number(params.deltaX ?? 0), deltaY: -Number(params.deltaY ?? 0), canScroll: true } : {}) });
       return;
     }
     if (method === 'Input.dispatchKeyEvent') {

@@ -61,7 +61,7 @@ const zcodeMemory = {
   ],
 } satisfies AgentMemoryDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'zcode',
     name: 'ZCode',
@@ -71,30 +71,20 @@ export const plugin = definePlugin(
   },
   {
     sessionBundle: zcodeSessionBundleDescriptor,
-    // 「API Key 连接」(#2507):一把 key 怎么进这一家的进程,见 ./api-key-connection.ts。
-    /**
-     * 思考档 =桥报的 configOption `thought`(category `thought_level`)的取值,逐字:low / high / max
-     * (`session/new` 实测;GLM-5.3 的推理档就是这三档,不能关)。
-     */
-    effort: {
-      kind: 'selectable',
-      effortOptions: {
-        low: { name: '低', description: '快速回应，推理较浅' },
-        high: { name: '高', description: '更深的推理，适合复杂问题' },
-        max: { name: '最高', description: '最深的推理，适合疑难问题' },
-      },
-    },
+    // The bridge's thought option describes the selected model, including personal providers.
+    effort: { kind: 'model-catalog' },
     acp: {
       kind: 'supported',
       /**
        * 三维都走 `session/set_config_option`(桥报 `model` / `mode` / `thought` 三个 configOption),
        * 应答带回新的 `currentValue`(实测 `mode=build` → 读回 `build`)⇒ `ack-read-back`。
-       * 忙时一律 `reject`:运行中改配置在 app-server 里「影响下一轮」,这一层没量过,❌ 先声明更松的。
+       * 一轮在跑时(#4846 矩阵,zcode 4.1.2,按效果量):`mode` 当轮生效(同一轮后面的写文件被 plan 拦下)⇒ `apply`;
+       * `model` / `thought` 应答当场读回,但这一轮仍是旧值、下一轮才换 ⇒ 当场发。
        */
       liveSettings: {
-        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
-        permission: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
-        effort: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
+        model: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
+        permission: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
+        effort: { channel: 'acp-config-option', configId: 'thought', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
       },
     },
     autoApprove: {

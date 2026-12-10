@@ -19,8 +19,6 @@ import { AgentHostStaleBadge } from '../../AgentHostStaleBadge'
 import { chatActivityAt, chatDisplayName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
-import { useUnavailableProjects } from '@/lib/projectRecovery'
-import { ProjectRecoverySubtitle } from '../../projects/ProjectRecoverySubtitle'
 import { chatIsAgent } from './chatListRowModel'
 
 // ── Chat row ───────────────────────────────────────────────────────────────────
@@ -84,14 +82,12 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
   const preview = latestCall?.preview ?? chatPreviewText(chat)
   const newsDot = chatLineNews(chat, unreadCount)
-  const unavailable = useUnavailableProjects(!mobile)?.find(project => project.chatId === chat.id)
 
   return (
     <>
       <ListRow
         data-chat-id={chat.id}
         data-chat-row={chat.id}
-        data-unavailable-project={unavailable?.id}
         data-join={joinPos}
         data-join-on={joinOnScreen || undefined}
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}
@@ -130,7 +126,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         // 界面减法 #66: the one list shows no time; a row pinned to it keeps the menu item's sidebar glyph.
         meta={pinnedSessionId !== undefined ? <PanelLeft size={13} strokeWidth={1.8} aria-hidden="true" /> : oneList ? undefined : formatCalendarDay(chatActivityAt(chat))}
         subtitle={
-          unavailable ? <ProjectRecoverySubtitle project={unavailable} /> : draft ? (
+          draft ? (
             <>
               {pinnedHome !== undefined && `${pinnedHome} · `}
               <span style={{ color: 'var(--color-draft)' }}>{t('chatList.draft')}</span>
@@ -140,7 +136,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         }
         // owner 10-28:agent 行不再标它在哪台机器上(「本机」/ 设备名);机器只在悬停卡与对话标题栏里说。未读在头像右上(AvatarUnread)。
         trailing={chat.is_muted ? (
-          <span className="gg-chat-row-muted" aria-label={t('chatList.muted')} title={t('chatList.muted')} style={{ color: 'var(--text-tertiary)' }}>
+          <span className="gg-chat-row-muted" aria-label={t('chatList.muted')} title={t('chatList.muted')} style={{ color: 'var(--faint-fg)' }}>
             <BellOff size={13} strokeWidth={1.8} aria-hidden="true" />
           </span>
         ) : undefined}

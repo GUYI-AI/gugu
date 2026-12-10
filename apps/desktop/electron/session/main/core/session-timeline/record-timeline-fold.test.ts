@@ -1,34 +1,80 @@
-import { expect, it, vi } from 'vitest';
-import { hostCatalog } from '../../../../../shared/host-localization';
-import { setSessionHostCopy } from '../host-copy';
-
-const state = vi.hoisted(() => ({ fold: vi.fn(), source: vi.fn(), timeline: vi.fn() }));
-vi.mock('../sessions/pty-turn-ends', () => ({}));
-vi.mock('../sessions/session-process', () => ({}));
-vi.mock('../sessions/native-prompt-receipts', () => ({}));
-vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
-vi.mock('./archive-store', () => ({ timelineArchiveFile: () => 'checkpoint', pruneTimelineArchives: vi.fn() }));
-vi.mock('./fold-client', () => ({ createFoldClient: () => ({ fold: state.fold }), FOLD_TOO_LARGE: 'ERR_SESSION_TIMELINE_FOLD_TOO_LARGE' }));
-vi.mock('./session-rows', () => ({ readSessionRow: vi.fn() }));
-vi.mock('./turn-handovers', () => ({}));
-vi.mock('@gugu/session-core/session-record', () => ({ createSessionRecordSource: state.source,
-  createSessionTimeline: state.timeline, emptyRecordSource: vi.fn() }));
-
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { foldRecord, type FoldRequest } from './fold';
 import { timelineFactory } from './record-timeline';
 
-it('reports a localized OOM read failure without trying to fold the same record on the main thread', async () => {
-  setSessionHostCopy(hostCatalog('zh-CN').sessionHost);
-  state.fold.mockRejectedValueOnce(Object.assign(new Error('Worker out of memory'), { code: 'ERR_SESSION_TIMELINE_FOLD_TOO_LARGE' }));
-  await expect(timelineFactory!({ conversationId: 'large', locator: { harness: 'claude', providerSessionId: 'large', roots: [] } }))
-    .rejects.toMatchObject({ code: 'ERR_SESSION_TIMELINE_FOLD_TOO_LARGE', message: hostCatalog('zh-CN').sessionHost.timelineRecordTooLong });
-  expect(state.source).not.toHaveBeenCalled();
-  expect(state.timeline).not.toHaveBeenCalled();
+let userData: string;
+// Each fold asked for takes the next outcome: a thread failure, a record failure, or the real fold.
+const outcomes = vi.hoisted(() => ({ next: [] as Array<'thread' | 'record' | 'fold'>, asked: 0 }));
+vi.mock('electron', () => ({ app: { getPath: () => userData } }));
+vi.mock('./session-rows', () => ({ readSessionRow: () => null }));
+vi.mock('../sessions/pty-turn-ends', () => ({}));
+vi.mock('../sessions/session-process', () => ({}));
+vi.mock('../sessions/native-prompt-receipts', () => ({ nativePromptReceipt: () => null, promptTurnsByReceipt: () => [], promptTurnByNativeId: () => null }));
+vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn() } }));
+vi.mock('./fold-client', async (importOriginal) => {
+  const { FoldThreadError } = await importOriginal<typeof import('./fold-client')>();
+  return {
+    FoldThreadError,
+    createFoldClient: () => ({
+      async fold(request: FoldRequest) {
+        outcomes.asked += 1;
+        const outcome = outcomes.next.shift() ?? 'fold';
+        if (outcome === 'thread') throw new FoldThreadError('Session timeline fold thread exited (1)');
+        if (outcome === 'record') throw Object.assign(new Error('claude 会话记录还没写出来'), { name: 'SessionRecordNotFoundError' });
+        const { archive, write } = await foldRecord(request);
+        await write();
+        return archive;
+      },
+    }),
+  };
 });
 
-it('also propagates other fold errors instead of rerunning the read on the main thread', async () => {
-  const error = new Error('checkpoint permission denied');
-  state.fold.mockRejectedValueOnce(error);
-  await expect(timelineFactory!({ conversationId: 'failed', locator: { harness: 'claude', providerSessionId: 'failed', roots: [] } })).rejects.toBe(error);
-  expect(state.source).not.toHaveBeenCalled();
-  expect(state.timeline).not.toHaveBeenCalled();
+const SESSION = 'f1b2c3d4-0000-4000-8000-000000000001';
+let records: string;
+
+beforeEach(async () => {
+  userData = await mkdtemp(join(tmpdir(), 'timeline-fold-'));
+  records = join(userData, 'records');
+  await mkdir(join(records, '-work-repo'), { recursive: true });
+  const fixture = new URL('../../../../../../../packages/session-core/src/session-record/__fixtures__/claude-session.jsonl', import.meta.url);
+  await copyFile(fixture, join(records, '-work-repo', `${SESSION}.jsonl`));
+  outcomes.next = [];
+  outcomes.asked = 0;
+});
+afterEach(() => rm(userData, { recursive: true, force: true }));
+
+const open = () => timelineFactory!({ conversationId: SESSION, locator: { harness: 'claude', providerSessionId: SESSION, roots: [records] } });
+
+it('folds again on a new thread when the fold thread failed, and opens from that fold', async () => {
+  outcomes.next = ['thread'];
+  const timeline = await open();
+  try {
+    expect(outcomes.asked).toBe(2);
+    expect(timeline.getSnapshot().turns.length).toBeGreaterThan(0);
+  } finally { timeline.dispose(); }
+});
+
+it('fails the open when the fold thread fails twice, and never reads the record here instead', async () => {
+  outcomes.next = ['thread', 'thread'];
+  await expect(open()).rejects.toMatchObject({ name: 'FoldThreadError' });
+  expect(outcomes.asked).toBe(2);
+  // The next open asks the fold again.
+  const timeline = await open();
+  timeline.dispose();
+  expect(outcomes.asked).toBe(3);
+});
+
+it('fails the open with the record\'s own failure as the fold met it, without asking again', async () => {
+  outcomes.next = ['record'];
+  await expect(open()).rejects.toMatchObject({ name: 'SessionRecordNotFoundError' });
+  expect(outcomes.asked).toBe(1);
+});
+
+it('does not ask the fold thread for a record that cannot be resumed', async () => {
+  await timelineFactory!({ conversationId: SESSION, locator: { harness: 'opencode', providerSessionId: SESSION, roots: [join(userData, 'none.db')] } })
+    .then((timeline) => timeline.dispose(), () => undefined);
+  expect(outcomes.asked).toBe(0);
 });

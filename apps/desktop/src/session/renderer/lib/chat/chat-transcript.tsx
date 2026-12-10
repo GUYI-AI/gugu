@@ -32,12 +32,16 @@ import type {
   ChatState,
   ChatView,
   ChatViewOptions,
-  TranscriptTurn,
 } from '@gugu/session-chat-ui';
 import { createElement, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useUiPortalContainer } from '@gugu/session-ui/react/primitives';
 import { Hint } from '@/components/ui/Tooltip';
 import { FailedSendStatus } from '@/components/chat/FailedSendStatus';
+import { linkedFileReading } from '@/components/markdown/linkedFileReading';
+import { chatFileMetadata } from '@/lib/fileMetadataReplica';
+import { refreshFailure, useReplicas, valueOf } from '@/lib/replica';
+import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { lendSessionFileReader } from '@/lib/sessionFileReaders';
 import { readWholeOpenedFile } from '@/components/session-watch/opened-output-open';
 import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
@@ -115,6 +119,10 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   const propsRef = useRef(props);
   propsRef.current = props;
   const shown = useContext(SurfaceShownContext);
+  const popupLayer = useUiPortalContainer();
+  const popupLayerRef = useRef(popupLayer);
+  popupLayerRef.current = popupLayer;
+  const popupContainer = useCallback(() => popupLayerRef.current, []);
   const shownRef = useRef(shown);
   shownRef.current = shown;
 
@@ -130,6 +138,29 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     setInputFailures(current => [...current, target]);
     return () => setInputFailures(current => current.filter(entry => entry !== target));
   }, []);
+
+  // The chat files the painted blocks link, followed as the chat's file pill follows them (its live replica) while a
+  // block links them: each answer, a file deleted later included, goes to the conversation's state, which builds the pill.
+  const shownLinks = useRef(new Map<string, number>());
+  const [fileLinks, setFileLinks] = useState<readonly string[]>([]);
+  const onFileLinksShown = useCallback<NonNullable<ChatCommands['onFileLinksShown']>>(hrefs => {
+    const count = (step: number) => {
+      for (const href of hrefs) {
+        const n = (shownLinks.current.get(href) ?? 0) + step;
+        if (n > 0) shownLinks.current.set(href, n); else shownLinks.current.delete(href);
+      }
+      setFileLinks([...shownLinks.current.keys()]);
+    };
+    count(1);
+    return () => count(-1);
+  }, []);
+  const fileReadings = useReplicas(chatFileMetadata, fileLinks.map(href => [parseGroupFileLink(href)?.itemId ?? ''] as [string]));
+  useEffect(() => {
+    fileLinks.forEach((href, index) => {
+      const reading = fileReadings[index]!;
+      if (reading.state !== 'unknown') propsRef.current.state.session.setFileReading(href, linkedFileReading(valueOf(reading) ?? null, refreshFailure(reading) !== null));
+    });
+  }, [fileLinks, fileReadings]);
 
   // What the agent sent to people: the slot each row reserves goes to the app's SentMessageBodyHost, which draws the
   // chat's own MessageBody there and reports its size back into this conversation's state.
@@ -166,7 +197,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
         composer: current.composer, composerPlacement: current.composerPlacement, contentOverlay: current.contentOverlay,
         stickToBottom: current.stickToBottom, padTop: current.padTop, embedded: current.embedded,
         class: current.class ? 'gg-scroll-top-fade ' + current.class : 'gg-scroll-top-fade', contentClass: current.contentClass,
-        commands: transcriptCommands({ onTooltipMount, onInputSendFailureMount, onMessageBodyMount }, current.commands),
+        commands: transcriptCommands({ popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, current.commands),
         onReachStart: current.onReachStart ? () => propsRef.current.onReachStart?.() : undefined,
         onAtBottomChange: current.onAtBottomChange ? bottom => propsRef.current.onAtBottomChange?.(bottom) : undefined,
         onActiveUserMessageVisibilityChange: current.onActiveUserMessageVisibilityChange
@@ -186,7 +217,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
       viewRef.current = null;
       if (hadView) propsRef.current.onDisposed?.();
     };
-  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount]);
+  }, [popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown]);
 
   useLayoutEffect(() => {
     viewRef.current?.setShown(shown);
@@ -202,8 +233,8 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
 
   // Push command callbacks reactively so inline functions are never stale.
   useEffect(() => {
-    viewRef.current?.setCommands(transcriptCommands({ onTooltipMount, onInputSendFailureMount, onMessageBodyMount }, props.commands));
-  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount, props.commands]);
+    viewRef.current?.setCommands(transcriptCommands({ popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, props.commands));
+  }, [popupContainer, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands]);
 
   // Layout lives on the process-long context (measurement-coupled), not on the
   // view: applying it here rather than at createChatView keeps the preference
@@ -221,7 +252,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   }), tooltips.map(renderTranscriptTooltip), inputFailures.map(entry =>
     createPortal(createElement(FailedSendStatus, {
       reason: entry.error,
-      label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage(entry.unknown ? 'transcript.sendUnknown' : 'transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
+      label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage('transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
       onRetry: entry.retryable ? () => propsRef.current.commands?.onRetrySend?.(entry.itemId) : undefined,
       onDiscard: entry.discardable === false ? undefined : () => propsRef.current.commands?.onDiscardSend?.(entry.itemId),
     }), entry.root, entry.itemId)
@@ -230,7 +261,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
 
 type TranscriptTooltip = Parameters<NonNullable<ChatCommands['onTooltipMount']>>[0];
 type TranscriptInputFailure = Parameters<NonNullable<ChatCommands['onInputSendFailureMount']>>[0];
-type TranscriptMountCommands = Pick<ChatCommands, 'onTooltipMount' | 'onInputSendFailureMount' | 'onMessageBodyMount'>;
+type TranscriptMountCommands = Pick<ChatCommands, 'popupContainer' | 'onTooltipMount' | 'onInputSendFailureMount' | 'onMessageBodyMount' | 'onFileLinksShown'>;
 
 function transcriptCommands(mountCommands: TranscriptMountCommands, commands: ChatCommands | undefined): ChatCommands {
   return {
@@ -253,15 +284,8 @@ function renderTranscriptTooltip(entry: TranscriptTooltip, index: number) {
 export type {
   ChatView,
   ChatCommands,
-  ChatViewCommand,
   ChatViewCommandId,
-  ScrollToItemOptions,
-  ChatHighlighter,
-  HighlightResult,
-  CodeToken,
-  MentionProvider,
   ChatContext,
   ChatState,
   TranscriptTurn,
 } from '@gugu/session-chat-ui';
-export type LoadOlderFn = (turns: TranscriptTurn[]) => void;

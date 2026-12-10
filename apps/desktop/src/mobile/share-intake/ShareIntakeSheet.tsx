@@ -2,18 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { formatAttachmentSize, inferAttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
-import { chatDisplayName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
+import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { IncomingShare } from '../../platform/types'
-import { Avatar, type AvatarProps } from '../../components/Avatar'
-import { IconButton } from '../../components/ui/IconButton'
-import { ListRow } from '../../components/ui/ListRow'
-import { SearchField } from '../../components/ui/SearchField'
+import { ChatPickSheet } from '../../components/chat/ChatPickSheet'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { useChatStore } from '../../store/chatContext'
 import { useAuth } from '../../store/auth'
-import { sendableConversations } from '../../components/chat/forwardMessageUtils'
+import { sendableConversations, sendablePickRows } from '../../components/chat/forwardMessageUtils'
 import { mergeShareIntoDraft } from './shareTargets'
 import './share-intake.css'
+import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
 /** 缩略图的 blob 地址在同一个 effect 里建、在它的清理里撤 —— StrictMode 重挂一次也拿到新的,❌ 在 render 里建。 */
 function Thumbnail({ file }: { file: File }) {
@@ -51,8 +49,14 @@ function SharePreview({ share }: { share: IncomingShare }) {
 /**
  * 「发送到」页(product spec):选一条会话,内容放进它的输入框,由用户按发送。
  * ❌ 选完直接发 —— 发送、上传、大小限制都走输入框那一条链路。
+ * The pick is the one conversation picker (ChatPickSheet), as forwarding's, without topics: a share lands in a draft.
  */
-export function ShareIntakeContent({ share, onDone }: { share: IncomingShare; onDone: (afterClose?: () => void) => void }) {
+export function ShareIntakeSheet({ share, open, onDone, onClosed }: {
+  share: IncomingShare
+  open: boolean
+  onDone: (afterClose?: () => void) => void
+  onClosed: () => void
+}) {
   const { t } = useTranslation('messaging')
   const { chats, identitiesById, activeChatId, drafts, draftAttachments, writeDraft, setDraftAttachments } = useChatStore(
     'chats', 'identitiesById', 'activeChatId', 'drafts', 'draftAttachments', 'writeDraft', 'setDraftAttachments',
@@ -63,10 +67,10 @@ export function ShareIntakeContent({ share, onDone }: { share: IncomingShare; on
     (chat: ChatItem) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name),
     [identitiesById],
   )
-  // The forward page's list without topics: a share lands in a conversation's draft.
-  const targets = useMemo(
-    () => sendableConversations(chats, { ownerId: user?.id, query, displayName, identitiesById, topics: false, activeChatId, drafts }).chats,
-    [chats, user?.id, query, displayName, identitiesById, activeChatId, drafts],
+  const retiredAssistantId = useRetiredAssistantId()
+  const sendable = useMemo(
+    () => sendableConversations(chats, { ownerId: user?.id, query, displayName, identitiesById, topics: false, activeChatId, drafts, retiredAssistantId }),
+    [chats, user?.id, query, displayName, identitiesById, activeChatId, drafts, retiredAssistantId],
   )
   const hasContent = Boolean(share.text) || share.files.length > 0
   const reasonText = {
@@ -75,68 +79,30 @@ export function ShareIntakeContent({ share, onDone }: { share: IncomingShare; on
     unreadable: t('shareIntake.reason.unreadable'),
   }
 
-  const sendTo = (chat: ChatItem) => {
-    const next = mergeShareIntoDraft({ text: '', attachments: draftAttachments[chat.id] ?? [] }, share, () => crypto.randomUUID())
-    if (next.text) writeDraft(chat.id, { at: 'end', text: next.text })
-    setDraftAttachments(chat.id, next.attachments)
+  const sendTo = (chatId: string) => {
+    const next = mergeShareIntoDraft({ text: '', attachments: draftAttachments[chatId] ?? [] }, share, () => crypto.randomUUID())
+    if (next.text) writeDraft(chatId, { at: 'end', text: next.text })
+    setDraftAttachments(chatId, next.attachments)
     // 与点通知进会话同一条路:选中、切到对话、手机壳下钻到会话页、聚焦输入框。
-    onDone(() => window.dispatchEvent(new CustomEvent(UI_EVENTS.notificationClicked, { detail: { chatId: chat.id } })))
+    onDone(() => window.dispatchEvent(new CustomEvent(UI_EVENTS.notificationClicked, { detail: { chatId } })))
   }
 
   return (
-      <div className="gg-si">
-        <div className="gg-si-head">
-          <IconButton aria-label={t('shareIntake.back')} size="lg" onClick={() => onDone()}>
-            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M15 5l-7 7l7 7" /></svg>
-          </IconButton>
-          <span className="gg-si-title">{t('shareIntake.title')}</span>
-        </div>
-
-        <div className="gg-si-top">
-          {hasContent ? <SharePreview share={share} /> : <span className="gg-si-note">{t('shareIntake.nothingToSend')}</span>}
-          {share.failures.length > 0 && (
-            <span data-testid="share-intake-failures" className="gg-si-failures">
-              {t('shareIntake.failures', {
-                names: share.failures
-                  .map((failure) => failure.name ? `${failure.name}(${reasonText[failure.reason]})` : reasonText[failure.reason])
-                  .join(t('shareIntake.listSeparator')),
-              })}
-            </span>
-          )}
-          {hasContent && (
-            <SearchField value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('shareIntake.searchChats')} />
-          )}
-        </div>
-
-        {hasContent && (
-          <div className="gg-si-list">
-            {targets.length === 0 && (
-              <div className="gg-si-empty">{query.trim() ? t('shareIntake.noResults') : t('shareIntake.noChats')}</div>
-            )}
-            {targets.map((chat) => {
-              const peer = chat.peer_user_id ?? ''
-              const identity = identitiesById[peer]
-              const name = displayName(chat)
-              // @@@2470: rooms key their group avatar by chat id, as in the forward picker.
-              const avatar: Pick<AvatarProps, 'avatarUrl' | 'seed' | 'variant'> = isRoomChat(chat.kind)
-                ? { avatarUrl: chat.avatar, seed: chat.id, variant: 'group' }
-                : { avatarUrl: identity?.avatar, seed: chat.peer_user_id ?? undefined, variant: 'default' }
-              return (
-                <ListRow
-                  key={chat.id}
-                  role="button"
-                  tabIndex={0}
-                  data-share-target={chat.id}
-                  mobile
-                  onClick={() => sendTo(chat)}
-                  onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); sendTo(chat) } }}
-                  leading={<Avatar {...avatar} name={name} size="sm" isAgent={identity?.type === 'agent'} />}
-                  title={name}
-                />
-              )
+    <ChatPickSheet title={t('shareIntake.title')} testId="share-intake-sheet" open={open} onClosed={onClosed} onClose={() => onDone()}
+      single rows={sendablePickRows(sendable, displayName, identitiesById)} selected={new Set()} onToggle={sendTo}
+      query={query} onQuery={setQuery} placeholder={t('shareIntake.searchChats')} listHidden={!hasContent}
+      empty={query.trim() ? t('shareIntake.noResults') : t('shareIntake.noChats')} actionLabel="" onAction={() => {}}
+      above={<div className="gg-si">
+        {hasContent ? <SharePreview share={share} /> : <span className="gg-si-note">{t('shareIntake.nothingToSend')}</span>}
+        {share.failures.length > 0 && (
+          <span data-testid="share-intake-failures" className="gg-si-failures">
+            {t('shareIntake.failures', {
+              names: share.failures
+                .map((failure) => failure.name ? `${failure.name}(${reasonText[failure.reason]})` : reasonText[failure.reason])
+                .join(t('shareIntake.listSeparator')),
             })}
-          </div>
+          </span>
         )}
-      </div>
+      </div>} />
   )
 }

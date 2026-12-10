@@ -112,13 +112,15 @@ export const backgroundTaskDismiss = style({
 });
 
 /**
- * 悬停子智能体那一行弹出的浮层(原来摘要卡里那张,w-80 / p-3 / gap-2)。portal 到 `[data-chat-root]` 下、position: fixed ——
- * 行裁在引擎给的高度里(`overflow: hidden` + 行容器 `contain: paint`),留在行里会被裁掉。
+ * Outside the pane, viewport-fixed and bounded by the same inset used for placement.
  */
 export const subagentPanel = style({
   position: 'fixed',
   zIndex: 30,
   width: 320,
+  maxWidth: 'calc(100vw - 16px)',
+  maxHeight: 'calc(100vh - 16px)',
+  overflowY: 'auto',
   boxSizing: 'border-box',
   display: 'flex',
   flexDirection: 'column',
@@ -129,6 +131,8 @@ export const subagentPanel = style({
   backgroundColor: vars.bg,
   boxShadow: `0 4px 16px color-mix(in srgb, ${vars.fg} 10%, transparent)`,
   color: vars.fg,
+  fontFamily: vars.fontSans,
+  colorScheme: vars.colorScheme,
   fontSize: vars.typeChromeFontSize,
   lineHeight: '20px',
 });

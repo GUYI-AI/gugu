@@ -7,6 +7,7 @@
   --gg-viewer-scrim: color-mix(in srgb, var(--image-bg) 80%, transparent);
 }
 .pswp.gg-image-viewer {
+  --gg-image-viewer-gallery-width: 216px;
   --pswp-bg: var(--gg-viewer-scrim);
   --pswp-placeholder-bg: color-mix(in oklab, var(--color-white) 8%, transparent);
   --pswp-root-z-index: var(--z-overlay);
@@ -80,19 +81,7 @@
   }
 }
 
-.gg-image-viewer__arrow {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-}
 
-.gg-image-viewer__arrow[data-side='prev'] {
-  left: 16px;
-}
-
-.gg-image-viewer__arrow[data-side='next'] {
-  right: 16px;
-}
 
 .gg-image-viewer__read {
   position: absolute;
@@ -168,12 +157,97 @@
 }
 
 /* @@@image-window - the viewer in a window of its own (ImagePreviewProvider): the window has no title bar of the app's
-   own, so the viewer's top bar is where the window is dragged; its buttons stay buttons. It starts clear of the Mac's
-   traffic lights (--aux-leading-reserve, set on a pop-out's body by aux-window-pool; 0 elsewhere). */
-.pswp[data-own-window] .gg-image-viewer__bar {
+   own, so the viewer's top bar (the editor's while editing) is where the window is dragged; its buttons stay buttons. It
+   starts clear of the Mac's traffic lights (--aux-leading-reserve, set on a pop-out's body by aux-window-pool; 0 elsewhere). */
+.pswp[data-own-window] :is(.gg-image-viewer__bar, .ia-editor:not([data-mobile]) .ia-header) {
   -webkit-app-region: drag;
-  padding-left: max(16px, var(--aux-leading-reserve, 0px));
 }
-.pswp[data-own-window] .gg-image-viewer__bar :is(button, a, [role='button']) {
+.pswp[data-own-window] :is(.gg-image-viewer__bar, .ia-header) :is(button, a, [role='button']) {
   -webkit-app-region: no-drag;
+}
+
+.gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__bar {
+  box-sizing: border-box;
+  height: var(--gg-image-viewer-bar-height);
+  padding: 2px 6px;
+  gap: 4px;
+  background: var(--page);
+  border-bottom: 1px solid var(--border);
+}
+.pswp[data-own-window] :is(.gg-image-viewer__chrome .gg-image-viewer__bar, .ia-editor:not([data-mobile]) .ia-header) {
+  padding-inline-start: max(6px, var(--aux-leading-reserve, 0px));
+}
+.pswp.gg-image-viewer .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__btn {
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--fg);
+}
+.pswp.gg-image-viewer .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__btn:hover {
+  background: var(--gg-viewer-control-bg-hover);
+}
+.gg-image-viewer__divider {
+  height: 18px;
+  width: 1px;
+  margin: 0 3px;
+  background: var(--border);
+}
+.gg-image-viewer__bar .gg-image-viewer__counter {
+  position: static;
+  transform: none;
+  color: var(--fg);
+  background: transparent;
+}
+.gg-image-viewer__chrome[data-mobile] .gg-image-viewer__bar { gap: 0; justify-content: space-between; }
+.gg-image-viewer__chrome[data-mobile] .gg-image-viewer__divider { display: none; }
+.gg-image-viewer__gallery {
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
+  overflow-x: auto;
+  pointer-events: auto;
+  background: var(--bg);
+}
+.gg-image-viewer__gallery button {
+  flex: 0 0 52px;
+  height: 52px;
+  padding: 2px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-control);
+}
+.gg-image-viewer__gallery button[aria-current] { border-color: var(--primary); }
+.gg-image-viewer__gallery img { width: 100%; height: 100%; object-fit: cover; }
+
+
+@media (hover: hover) {
+  .gg-image-viewer__edge {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    opacity: 0;
+  }
+  .gg-image-viewer__edge:hover, .gg-image-viewer__edge:focus-visible:not([data-pointer-focus]) { opacity: 1; }
+  .gg-image-viewer__edge[data-side='prev'] { left: 12px; }
+  .gg-image-viewer__edge[data-side='next'] { right: 12px; }
+  .pswp[data-gallery] .gg-image-viewer__edge[data-side='next'] { right: calc(var(--gg-image-viewer-gallery-width) + 12px); }
+}
+@media (hover: none) { .gg-image-viewer__edge { display: none; } }
+.gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__gallery {
+  inset: var(--gg-image-viewer-bar-height) 0 0 auto;
+  width: var(--gg-image-viewer-gallery-width);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 58px;
+  align-content: start;
+  overflow: auto;
+  padding: 8px;
+}
+.gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__gallery button { height: 58px; }
+
+.gg-image-viewer__actual-size { font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
+@media (max-width: 850px) {
+  .gg-image-viewer__bar .gg-image-viewer__save, .gg-image-viewer__bar .gg-image-viewer__copy { display: none; }
 }

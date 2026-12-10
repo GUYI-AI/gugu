@@ -5,7 +5,7 @@ import { GrowingList, type GrowingListWindow } from '@gugu/session-ui/react/grow
 import { useTranslation } from 'react-i18next'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { cn } from '@/lib/cn'
-import { X } from '@/lib/icons'
+import { ChevronLeft, X } from '@/lib/icons'
 import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { useLiveDeviceSessions,usePhoneSessionDirectory } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
@@ -32,6 +32,7 @@ import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
 import { pickerModel, projectsOf, type PickerEntry, type PickerSource } from './memberPickerModel'
 import { MemberPickerSources } from './MemberPickerSources'
+import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
 const log = rendererLogger('chat/member-picker')
 
@@ -55,7 +56,7 @@ type MemberPickerProps = PickerSelection & {
   initialSelectedIds?: readonly string[]
   /** 已经在群里的:勾着、不能取消,不进已选。 */
   lockedIds?: ReadonlySet<string>
-  /** 不能拉人进来时「人」那一页说的话(项目群 / 没有邀请权限);给了就只能选 Agent。 */
+  /** 不能拉人进来时「人」那一页说的话(没有邀请权限);给了就只能选 Agent。 */
   peopleDenied?: string
   /** Agent 行上替换任务那一句的话(添加成员时的审批状态)。 */
   agentNote?: (id: string) => ReactNode | undefined
@@ -67,17 +68,20 @@ type MemberPickerProps = PickerSelection & {
   actions?: ReactNode
   /** 一个可选的人都没有时(通讯录已读到、没在搜、没选人)画的主体;给了它,选人区和确认按钮就收起。 */
   empty?: ReactNode
-  /** 一个都不选也能确认(建群:先建只有自己的群,之后再加成员)。 */
-  allowNone?: boolean
+  /** 标题前的「‹」:回到上一步,带走当前已选(建群:回去改群名,再进来已选还在)。 */
+  onBack?: (selectedIds: string[]) => void
+  /** 紧挨在确认按钮左边的次要按钮(建群的「跳过」)。 */
+  besideConfirm?: ReactNode
   underlineMobileSources?: boolean
 }
 
-export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, allowNone = false, underlineMobileSources = false }: MemberPickerProps) {
+export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, besideConfirm, underlineMobileSources = false }: MemberPickerProps) {
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
   const { contacts, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
   const currentUserId = useAuth().user?.id ?? null
+  const retiredAssistantId = useRetiredAssistantId()
   const { chats } = useChatStore('chats')
   const devices = useDisplayDevices(useDevicesStore().devices)
   const live = useLiveDeviceSessions()
@@ -87,9 +91,9 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   // 打开时再取一次权威快照(通讯录那份 replica 经它的 store 读),在第一次渲染里就发出(❌ 等挂载后的 effect)。
   useState(() => { void reload() })
 
-  const model = useMemo(() => pickerModel({ contacts, currentUserId, devices, live,
+  const model = useMemo(() => pickerModel({ contacts, currentUserId, retiredAssistantId, devices, live,
     recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied }),
-  [contacts, currentUserId, devices, live, chats, openedAt, peopleDenied])
+  [contacts, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied])
   const { sources } = model
   const labelOf = (source: PickerSource): string => {
     if (source.kind === 'recent') return t('memberPicker.recent')
@@ -125,7 +129,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
 
   const entryOf = useMemo(() => new Map([...model.people, ...model.agents].map((entry) => [entry.contact.id, entry])), [model])
   const selectionUnavailable = selected.some(id => !entryOf.has(id))
-  const canSubmit = () => !busy && !loadingContacts && contactsStatus === 'ready' && (allowNone || selected.length > 0) && !selectionUnavailable
+  const canSubmit = () => !busy && !loadingContacts && contactsStatus === 'ready' && selected.length > 0 && !selectionUnavailable
   const readRows = () => {
     const source = sources.find(source => source.key === chosenSource)
       ?? sources.find(source => source.entries.length && !(source.kind === 'people' && peopleDenied))
@@ -202,7 +206,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
         count: result ? scopeCounts.get(source.key) ?? 0 : source.entries.length,
         picked: selected.filter(id => model.sourcesOf(id).includes(source.key)).length })),
     ]} />
-  const confirmButton = () => <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!canSubmit()} onClick={() => void confirm()}>
+  const confirmButton = () => <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!canSubmit()} onClick={() => void confirm()} className={mobile ? 'flex-1' : undefined}>
     {busy && busyLabel ? busyLabel : confirmLabel(selected.length)}
   </Button>
 
@@ -232,7 +236,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
       windowRef={(lineWindow) => { lineWindowRef.current = lineWindow }}
       renderLine={(line) => {
         const one = lines[line]!
-        if (one.kind === 'head') return <SectionLabel data-letter-section={one.letter} className="bg-[var(--modal-bg)]">{one.letter}</SectionLabel>
+        if (one.kind === 'head') return <SectionLabel data-letter-section={one.letter} className="bg-[var(--card)]">{one.letter}</SectionLabel>
         const { index } = one
         const row = visibleRows[index]!
         const id = row.entry.contact.id
@@ -244,6 +248,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     />
   )
   const closeButton = <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
+  const backButton = onBack ? <IconButton aria-label={t('common.back')} onClick={() => onBack(selected)} data-testid="member-picker-back"><ChevronLeft size={18} /></IconButton> : null
   const showEmpty = (() => empty != null && !loadingContacts && contactsStatus === 'ready' && !query && selected.length === 0
     && sources.every(s => s.entries.length === 0))()
 
@@ -299,14 +304,14 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="member-picker" data-picker-empty={showEmpty ? '' : undefined}>
       <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
-        {mobile ? closeButton : null}
-        <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--text-primary)]', mobile && 'text-center')}>{title}</h3>
-        {mobile ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : closeButton}
+        {backButton ?? (mobile ? closeButton : null)}
+        <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{title}</h3>
+        {mobile && !backButton ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : closeButton}
       </div>
       {pickerBody()}
       {footer}
-      {showEmpty ? null : mobile ? <div className="flex shrink-0 flex-col border-t border-[var(--border-subtle)] !px-3 !py-2">{confirmButton()}</div>
-        : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}{confirmButton()}</div>}
+      {showEmpty ? null : mobile ? <div className="flex shrink-0 gap-2 border-t border-[var(--border-subtle)] !px-3 !py-2">{besideConfirm}{confirmButton()}</div>
+        : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}<div className="flex items-center gap-2" data-picker-confirm-actions="">{besideConfirm}{confirmButton()}</div></div>}
     </div>
   )
 }

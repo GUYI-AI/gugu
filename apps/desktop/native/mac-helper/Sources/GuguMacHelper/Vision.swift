@@ -90,6 +90,18 @@ private func loadImage(_ path: String, page: Int) throws -> (CGImage, CGImagePro
     return (image, CGImagePropertyOrientation(rawValue: raw) ?? .up, nil)
 }
 
+// Sticker import sends only bounded, normalized bytes. It cannot request a path from the shell.
+private func stickerImage(_ encoded: String) throws -> (CGImage, CGImagePropertyOrientation, Int?) {
+    guard encoded.utf8.count <= 349_528, let bytes = Data(base64Encoded: encoded), bytes.count <= 262_144,
+          let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+          let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+          let width = props[kCGImagePropertyPixelWidth] as? Int, let height = props[kCGImagePropertyPixelHeight] as? Int,
+          width > 0, width <= 512, height > 0, height <= 512,
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { throw HelperError.invalid("invalid sticker image") }
+    return (image, .up, nil)
+}
+
 /// 「en」「ja」这种短写法换成 Vision 认的那个(en-US、ja-JP);认不出的报出来,❌ 悄悄丢掉。
 private func resolveLanguages(_ wanted: [String], supported: [String]) throws -> [String] {
     var out: [String] = []
@@ -109,9 +121,14 @@ private func round4(_ v: CGFloat) -> NSDecimalNumber { NSDecimalNumber(string: S
 
 func registerVision(_ r: Router) {
     r.on("vision.ocr") { p in
-        let path = try p.requireString("path")
         let page = p.int("page") ?? 1
-        let (image, orientation, pages) = try loadImage(path, page: page)
+        let visionImage: (CGImage, CGImagePropertyOrientation, Int?)
+        if let encoded = p.string("sticker") {
+            visionImage = try stickerImage(encoded)
+        } else {
+            visionImage = try loadImage(try p.requireString("path"), page: page)
+        }
+        let (image, orientation, pages) = visionImage
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true

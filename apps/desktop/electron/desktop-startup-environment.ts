@@ -22,8 +22,7 @@ export function configureDesktopUserData(
     // @@@app-cwd Leave the launch directory before starting children. On Windows it can be the installation directory.
     enterUserDataDirectory(directory)
     // @@@5080 Read the directory after setPath so desktop and headless see the same sessions.
-    // An isolated profile would overwrite the machine pointer with a directory that may be deleted after testing.
-    // The default desktop owns the machine-wide pointer for the headless host.
+    // Only the default desktop owns the headless pointer. An isolated profile may disappear after testing.
     if (!userDataDir) writeSharedUserDataPointer(directory)
   }
   return userDataDir
@@ -71,6 +70,9 @@ export function configureDesktopRuntimeEnvironment(
 }
 
 export function configureDesktopLaunchSwitches(devtoolsLockLogger: Pick<ReturnType<typeof createLogger>, 'warn'>): void {
+  // Electron 45's official unresponsive-frame stack collector requires this Blink feature.
+  const features = app.commandLine.getSwitchValue('enable-features').split(',').filter(Boolean)
+  app.commandLine.appendSwitch('enable-features', [...new Set([...features, 'DocumentPolicyIncludeJSCallStacksInCrashReports'])].join(','))
   // @@@yatu-cdp The UI test browser can opt in via GUGU_DEBUG_PORT. CDP stays off by default.
   // @@@devtools-lock Locked builds refuse an explicit debug port. Install launch switches before app readiness.
   if (process.env.GUGU_DEBUG_PORT) {
@@ -91,8 +93,7 @@ export function configureDesktopLaunchSwitches(devtoolsLockLogger: Pick<ReturnTy
     // 音频服务的沙箱不让它读那个文件(「Failed to read … as input」,读出来全是静音)。
     app.commandLine.appendSwitch('disable-features', 'AudioServiceSandbox')
   }
-  // @@@5637 Report mouse and hover support on Linux desktops even when X11 has no physical mouse.
-  // Without this launch switch, a VNC/X11 desktop may report pointer:none and hide Tailwind hover actions such as pin and archive.
+  // @@@5637 Keep pin/archive hover actions visible on VNC/X11 desktops that report pointer:none.
   pinDesktopPointerMedia(app.commandLine)
   // @@@no-renderer-ax Avoid background accessibility-tree work at the cost of screen-reader access to web content.
   // A platform accessibility client can leave the Chromium tree enabled after one read. Even an idle animated window then recalculates and serializes the tree every frame.

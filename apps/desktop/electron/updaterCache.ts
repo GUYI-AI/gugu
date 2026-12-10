@@ -43,7 +43,7 @@ function parse(version: string): { core: number[]; pre: string[] } | null {
   if (!match) return null
   return {
     core: [Number(match[1]), Number(match[2]), Number(match[3])],
-    pre: match[4] === undefined ? [] : match[4].split('.'),
+    pre: match.at(4) === undefined ? [] : match[4].split('.'),
   }
 }
 
@@ -63,8 +63,8 @@ function compare(a: { core: number[]; pre: string[] }, b: { core: number[]; pre:
   if (a.pre.length === 0) return 1
   if (b.pre.length === 0) return -1
   for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i += 1) {
-    const x = a.pre[i]
-    const y = b.pre[i]
+    const x = a.pre.at(i)
+    const y = b.pre.at(i)
     if (x === undefined) return -1
     if (y === undefined) return 1
     const bothNumeric = /^\d+$/.test(x) && /^\d+$/.test(y)

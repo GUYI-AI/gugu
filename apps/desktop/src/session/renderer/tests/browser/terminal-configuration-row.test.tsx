@@ -1,38 +1,81 @@
-import { createRoot, type Root } from 'react-dom/client'
-import { beforeEach, afterEach, expect, it, vi } from 'vitest'
-import { QueryClientProvider } from '@tanstack/react-query'
-import { queryClient } from '@/lib/replica'
-import { setLocalePreference } from '@/i18n'
-import { AgentHomeRow } from '@renderer/features/settings/subscriptions/AgentHomeRow'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { i18n } from '@/i18n'
+import { createReactHarness, clickElement, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { LocalImportSources } from '@/components/settings/data-import/ImportSourceRows'
+import { registerExtraImportProviders, type ImportProvider } from '@/components/settings/data-import/import-providers'
+import { terminalConfigurationProvider } from '@/components/settings/data-import/terminal-configuration-provider'
+import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
+import '@/components/settings/data-import/data-import.css'
 
-const control = vi.hoisted(() => ({ changed: false }))
+const calls = vi.hoisted(() => ({ scanHomes: vi.fn(), importHome: vi.fn(), diffHome: vi.fn(), enqueue: vi.fn() }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRuntimeClient: async () => ({
-  scanAgentHomes: async () => ({ success: true, data: [{ providerId: 'codex', name: 'Codex', sourceReadable: true,
-    userRoot: '/private/terminal/.codex', importedAt: '2026-11-19T05:56:48.000Z', sourceUpdated: control.changed,
-    needsImport: false, migration: false, groups: [], issues: [], mcpSecrets: [], projectMcpCount: 0 }] }),
+  scanAgentHomes: calls.scanHomes, importAgentHome: calls.importHome, diffAgentHome: calls.diffHome,
 }) }))
-let host: HTMLDivElement
-let root: Root
+vi.mock('@renderer/lib/ipc', async load => ({ ...await load<typeof import('@renderer/lib/ipc')>(),
+  rpc: { agents: { listIcons: async () => ({
+    codex: { kind: 'svg' as const, variants: [{ minSize: 0, light: '<svg viewBox="0 0 16 16"><path d="M4 8h8" /></svg>' }] },
+  }) } } }))
+// The queue runs the import at once, as a person's click does.
+vi.mock('@/components/settings/data-import/import-queue', () => ({
+  importJobs: { getSnapshot: () => [] }, cancelImport: vi.fn(), isActiveImport: () => false,
+  enqueueImport: (_owner: string, target: { provider: ImportProvider }) => {
+    calls.enqueue(target.provider.id)
+    void target.provider.capture!().importAll(null, () => {}, new AbortController().signal)
+  },
+}))
+
+const codex: AgentHomeScan = { providerId: 'codex', name: 'Codex', userRoot: '/fixture/.codex', sourceReadable: true,
+  importedAt: null, needsImport: true, sourceUpdated: false, migration: false, issues: [], mcpSecrets: [], projectMcpCount: 0,
+  groups: [{ id: 'settings', count: 1 }, { id: 'mcp', count: 2 }, { id: 'hooks', count: 1 }] }
+const sessions: ImportProvider = { id: 'codex-sessions-fixture', label: 'ChatGPT', iconId: 'codex', sourceId: 'codex',
+  scan: async () => ({ count: 0, pending: false }), importAll: async () => ({ imported: [], existing: 0, failed: 0 }) }
+const configuration = terminalConfigurationProvider('codex', sessions)
+let harness: ReturnType<typeof createReactHarness>
+let queryClient: QueryClient
+let unregister: () => void
+let language: string
 beforeEach(async () => {
-  queryClient.clear()
-  await setLocalePreference('zh-CN')
-  control.changed = false
-  host = document.createElement('div'); document.body.append(host); root = createRoot(host)
+  calls.scanHomes.mockResolvedValue({ success: true, data: [codex] })
+  calls.importHome.mockImplementation(async () => {
+    calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...codex, needsImport: false,
+      groups: codex.groups.map(group => ({ ...group, imported: group.id === 'settings' })) }] })
+    return { success: true, data: { issues: [] } }
+  })
+  calls.diffHome.mockResolvedValue({ success: true, data: { entries: [], issues: [] } })
+  unregister = registerExtraImportProviders([sessions, configuration])
+  queryClient = new QueryClient()
+  language = i18n.language
+  await i18n.changeLanguage('zh-CN')
+  harness = createReactHarness()
 })
-afterEach(() => { root.unmount(); host.remove(); queryClient.clear() })
-it.each([false, true])('summarizes terminal configuration without a path, seconds or indicator dot (changed: %s)', async changed => {
-  control.changed = changed
-  root.render(<QueryClientProvider client={queryClient}><AgentHomeRow providerId="codex" machine={null} /></QueryClientProvider>)
-  await until('the actual terminal import row is read', () => host.querySelector('[data-testid="agent-home-reimport-codex"]') !== null)
-  expect(host.querySelector('.gg-settings-row-title')?.textContent).toBe('终端配置')
-  const text = host.querySelector('.gg-settings-row-description')?.textContent ?? ''
-  expect(text).toContain('导入')
-  expect(text.includes('，之后在终端中有修改')).toBe(changed)
-  expect(text).not.toContain('/private/')
-  expect(text).not.toContain('●')
-  expect(text).not.toMatch(/\d{2}:\d{2}:\d{2}/)
-  expect(text).not.toContain('不会自动同步')
+afterEach(async () => {
+  harness?.cleanup(); unregister(); queryClient.clear(); vi.clearAllMocks()
+  await i18n.changeLanguage(language)
+})
+
+it('takes a terminal\'s configuration in through its app row: the ticked groups first, then the review', async () => {
+  // Import counts are read per signed-in account.
+  await renderWithAppProviders(harness, <QueryClientProvider client={queryClient}>
+    <LocalImportSources providers={[sessions, configuration]} ownerId="fixture" jobs={[]} />
+  </QueryClientProvider>, { auth: { id: 'terminal-configuration-row', nickname: 'Fixture', avatarUrl: '' }, contacts: {} })
+  // One row for the app; its configuration is a category inside it, ❌ a section of its own.
+  await expect.poll(() => harness.container.querySelectorAll('.gg-import-source').length).toBe(1)
+  await clickElement(harness.container.querySelector('.gg-import-source [aria-expanded]')!)
+  const row = () => [...harness.container.querySelectorAll('.gg-import-row')].find(element => element.textContent?.startsWith('终端配置'))!
+  const box = (id: string) => row().querySelector<HTMLInputElement>(`input[value="${id}"]`)!
+  await expect.poll(() => row()?.querySelectorAll('input[type="checkbox"]').length).toBe(3)
+  expect([box('settings').checked, box('mcp').checked, box('hooks').checked]).toEqual([true, true, false])
+  await expect.poll(() => row().querySelector('.gg-settings-row-value')?.textContent).toBe('3')
+  await clickElement(box('mcp'))
+  await expect.poll(() => row().querySelector('.gg-settings-row-value')?.textContent).toBe('1')
+  await clickElement([...row().querySelectorAll('button')].find(button => button.textContent === '导入')!)
+  expect(calls.enqueue).toHaveBeenCalledWith('codex:configuration')
+  await expect.poll(() => calls.importHome.mock.calls).toEqual([[{ providerId: 'codex', groups: ['settings'] }]])
+  // Imported: the choice is gone, and the review of the differences is one click away in the same row.
+  await expect.poll(() => row().querySelectorAll('input[type="checkbox"]').length).toBe(0)
+  await clickElement([...row().querySelectorAll('button')].find(button => button.textContent === '重新导入')!)
+  await expect.poll(() => document.querySelector('[data-testid="agent-home-reimport-dialog"]')).not.toBeNull()
 })

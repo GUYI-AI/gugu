@@ -118,7 +118,7 @@ it('fades the settings keycap in when Tab reaches its row', async () => {
   await settledOpacity(cap, 0)
 
   const openPanel = vi.fn()
-  const unregister = commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.globalSearch', execute: openPanel }] })
+  const unregister = commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.searchPanel', execute: openPanel }] })
   try {
     await page.getByTestId('sidebar-search-trigger').click()
   } finally {
@@ -130,14 +130,20 @@ it('fades the settings keycap in when Tab reaches its row', async () => {
   await settledOpacity(cap, 1)
 })
 
-it('shows the search shortcut in the search field even in the narrow sidebar', async () => {
-  // 界面减法 #46: the search is a field with 搜索 and its shortcut written in it, so the shortcut needs no tooltip.
+it.each(['hover', 'focus'])('shows the search shortcut on %s in the narrow sidebar', async (interaction) => {
   host.style.width = '200px'
   mount()
-  await until('search field mounted', () => !!host.querySelector('[data-testid="sidebar-search-trigger"]'))
-  const search = host.querySelector<HTMLElement>('[data-testid="sidebar-search-trigger"]')!
-  expect(search.textContent?.trim()).toMatch(/^(?:Search|搜索)(?:⇧⌘F|Ctrl\+Shift\+F)$/)
-  const cap = search.lastElementChild!.getBoundingClientRect()
-  expect(cap.width).toBeGreaterThan(0)
-  expect(cap.right).toBeLessThanOrEqual(search.getBoundingClientRect().right)
+  const search = page.getByTestId('sidebar-search-trigger')
+  const tooltip = () => document.querySelector<HTMLElement>('[data-slot="tooltip-popup"]')
+  await expect.element(search).toHaveAccessibleName(/^(?:Search agents|搜索智能体)$/)
+  expect(tooltip()).toBeNull()
+  if (interaction === 'hover') {
+    await search.hover()
+  } else {
+    await userEvent.tab()
+    await expect.element(search).toHaveFocus()
+  }
+  await until('search tooltip mounted', () => tooltip() !== null)
+  await expect.element(tooltip()!).toBeVisible()
+  expect(tooltip()!.textContent).toMatch(/^(?:Search agents|搜索智能体) \((?:⇧⌘F|Ctrl\+Shift\+F)\)$/)
 })

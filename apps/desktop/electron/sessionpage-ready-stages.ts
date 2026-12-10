@@ -19,11 +19,11 @@ import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
 import { provisionSessionpageAgentForSession, setSessionpageAgentCardRevoker } from './sessionpage/emdash-agent-provisioning'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
 import { createDesktopSessionTuiHostContext, createEmdashPtyChatStartupEnvelope, createEmdashPtySessionpageHook, createEmdashPtySessionpageTeardown, createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
-import { createRunSessionpageReap } from './sessionpage-platform-recovery-host'
 import { createHostLocalSessionSource } from './sessionpage/local-session-source'
 import { createSessionMcpStartupHooks } from './sessionpage/mcp-ready-gate'
 import { createSessionpageMcpInjector } from './sessionpage-mcp-injector'
 import { listCustomModelEffortFacts } from './model-access'
+import { listAccountToolModels } from './sessionpage/account-tools-ticket'
 import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-catalog'
 import { installSessionTestHooks } from './session-test-hooks'
 import { syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
@@ -113,8 +113,8 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   bootRosterLog: Parameters<typeof startSessionBootRoster>[0]['log']
   reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
-    'SERVER_MODE' | 'emdash' | 'desktopAuthProvider' | 'authProvider' | 'runSessionpageReap' |
-    'localDeviceId' | 'bootOwnerWithin' | 'getSessionpageAuth'>
+    'SERVER_MODE' | 'emdash' | 'desktopAuthProvider' | 'authProvider' |
+    'bootOwnerWithin' | 'getSessionpageAuth'>
 }
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
@@ -162,11 +162,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // @@@sessionpage TASKPAGE-FUSION — re-map every persisted session-page agent binding at boot so it stays
     // addressable BEFORE its session-page session reopens: a deliver to a mapped-but-not-live agent becomes
     // ordered local debt instead of silently passing through to a gugu-native engine spawn.
-    // @@@sessionpage TASKPAGE-FUSION — deletion sync (spec ⑨「删除必同步」): reconcile the social-side
-    // projection against the session page, reaping agents whose conversation was deleted and
-    // archiving groups whose project is gone. Runs at boot (so removals made while gugu was closed still
-    // converge) and on every session-page removal trigger. The reap itself is fail-loud/aggregated; here we only
-    // log, because a failed reconcile must not take down the app — the next trigger retries it.
     installDesktopPasswordVaultHost({
       emdash,
       getSessionpageAuth,
@@ -183,7 +178,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     })
     const sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
       liveState: id => emdash.emdashSessionArchivalState(id),
-      inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageReapTrigger(listener) })
+      inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageArchivalTrigger(listener) })
     state.sessionpageArchival = sessionpageArchival
     app.once('will-quit', sessionpageArchival.stop)
     const sessionpageIdentityHost = installDesktopSessionIdentity({
@@ -218,7 +213,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       bootReady: () => state.desktopClosureBootReady,
       desktopClosureHost,
     }))
-    // 项目的跨设备身份由宿主的群对照维护。
+    // 退役助理的项目登记清理(desktop-project-host)。
     installDesktopProjectHost({ emdash, getSessionpageAuth, localDeviceId })
     setSessionpageAgentCardRevoker(revokeAgentCards)
     const { sessionpagePlatformHooks, reconcile } = installSessionpagePlatformRecovery({
@@ -239,6 +234,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const landChatPageFirstTurn = createLandChatPageFirstTurn({
       getSessionpageAuth,
       localDeviceId,
+      privateFolderOf: (sessionId) => emdash.emdashPrivateFolder(sessionId),
       getLocalDeviceSelfSnapshot,
       envelopeSenderIdentities,
     })
@@ -246,14 +242,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     handleShellChannel(SESSION_SHELL_CHANNELS.ensureAgentAddress, (_event, input: unknown) =>
       sessionpageIdentityHost.ensureAgentAddress(input as Parameters<typeof sessionpageIdentityHost.ensureAgentAddress>[0]),
     )
-    const runSessionpageReap = createRunSessionpageReap({
-      emdash,
-      getSessionpageAuth,
-      localDeviceId,
-      primaryGuguMcpHost: () => state.primaryGuguMcpHost,
-    })
-    // The boot pass is kicked off only after bootEmdashModule resolves (see below) — it READS the session
-    // backend's database, which bootEmdashModule is what initializes.
     if (!state.isQuitting) {
       const sessionpageLocalSessionSource = createHostLocalSessionSource(app.getPath('userData'))
       state.sessionpageLocalSessionSource = sessionpageLocalSessionSource
@@ -263,7 +251,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // 返回 null,归属与绑定一格都不动(见 SessionpageSessionInfo.sourceConversationId)。
     // spec agent-provisioning:显式命名过的会话用那个名字开户;缺席才落到「<引擎 label> <序号>」。
     emdash.setEmdashIdentityProvisioner(request =>
-      provisionSessionpageAgentForSession({ ...request, surface: 'acp' }, sessionpageIdentityDeps))
+      provisionSessionpageAgentForSession({ surface: 'acp', ...request }, sessionpageIdentityDeps))
     const { openedProviderSession, sessionToolsListed } = createSessionMcpStartupHooks(() => [
       state.primaryGuguMcpHost, integrationMcp.currentHost(), currentAppGatewayHost(),
     ])
@@ -285,6 +273,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // ❌ 别在这里另加过滤或另算一份可用性:那就是第二份判据,它一定会漂。
     emdash.setPlatformModelCatalogResolver((query) => sessionpagePlatformHooks.listModels(query))
     emdash.setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(desktopAuthProvider(), ids))
+    emdash.setAccountToolModelsResolver((modalities) => listAccountToolModels(desktopAuthProvider(), modalities))
     // 同一道门的答案随 `agents.modelCatalog` 回给 composer;账号口与上面那条 IPC 同一个(现取,❌ 早到的一问落成 null)。
     emdash.setPlatformModelGate((query) => sessionpagePlatformGate({ ...query, authProvider: desktopAuthProvider() }))
 
@@ -348,11 +337,11 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     if (process.env.GUGU_SESSION_TEST_HOOKS === '1') {
       installSessionTestHooks({ emdash, createDeviceSessionpageBridge })
     }
-    return { bootOwnerWithin, runSessionpageReap, adoptSessionNames }
+    return { bootOwnerWithin, adoptSessionNames }
   }
 
   function bootSessionHost(emdash: EmdashBridgeModule, actions: ReturnType<typeof installSessionActions>) {
-    const { bootOwnerWithin, runSessionpageReap, adoptSessionNames } = actions
+    const { bootOwnerWithin, adoptSessionNames } = actions
     const emdashBoot = emdash.bootEmdashModule(ipcMain)
     void emdashBoot.then(() => { state.desktopClosureBootReady = true; desktopClosureReady.resolve(); state.deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
     watchPlatformCredentialsBoot(emdashBoot)
@@ -384,7 +373,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const ready = emdashBoot.then(
       createSessionpageBootContinuation({
         ...continuation,
-        SERVER_MODE, emdash, desktopAuthProvider, runSessionpageReap, localDeviceId, bootOwnerWithin, getSessionpageAuth,
+        SERVER_MODE, emdash, desktopAuthProvider, bootOwnerWithin, getSessionpageAuth,
         authProvider: () => state.authProvider,
       }),
       (err) => {

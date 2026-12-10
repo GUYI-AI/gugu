@@ -113,6 +113,35 @@ describe('what the list reads off the store', () => {
     side.store.dispose();
   });
 
+  it.each([false, true])('restores a saved item after three older pages only when found (present=%s)', async present => {
+    const { store, internals } = makeStore();
+    const history = Array.from({ length: 2150 }, (_, seq) => turn('older-' + seq, seq));
+    if (present) history[1800]!.items.push({ kind: 'message', id: 'saved-item', seq: 1, role: 'user', text: 'saved' });
+    const turns = history.slice(-50);
+    const older = vi.fn(async () => {
+      const before = turns[0]!.seq;
+      const page = history.slice(Math.max(0, before - 100), before);
+      turns.unshift(...page);
+      return page;
+    });
+    internals._history = { state: { turns, terminals: [] }, open: async () => {}, get hasOlder() { return turns[0]!.seq > 0; }, older, close() {} };
+    try {
+      const anchor = { kind: 'anchor', itemId: present ? 'saved-item:self' : 'former-running-turn:process:head', edge: 'top', offset: 0 } as const;
+      store.chatState.scroll.set(anchor);
+      await internals._openHistory(internals._historyGeneration);
+      expect(older).toHaveBeenCalledTimes(3);
+      expect(turns).toHaveLength(350);
+      expect(store.chatState.scroll.get()).toEqual(present ? anchor : { kind: 'tail' });
+      expect(store.canLoadOlderHistory).toBe(true);
+      // Each subsequent manual request reads the next page all the way to the first turn.
+      for (let pages = 0; pages < 18; pages++) expect(await store.loadOlderHistory()).toHaveLength(100);
+      expect(older).toHaveBeenCalledTimes(21);
+      expect(turns[0]?.id).toBe('older-0');
+      expect(turns).toHaveLength(2150);
+      expect(store.canLoadOlderHistory).toBe(false);
+    } finally { store.dispose(); }
+  });
+
   it('historyEpoch is the history generation: starting the history over moves it, reading a page does not', async () => {
     const { store, internals } = pagedSideChat(250);
     const epoch = store.historyEpoch;

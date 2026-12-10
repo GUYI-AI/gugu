@@ -7,8 +7,7 @@
 //     one; the words reach the new agent only as this first turn.
 //   · In a group the first turn is that group's delivery envelope for the card, so the agent answers in the group,
 //     quoting the card. Its message_context always says the card is the agent's first task, owed an answer as an
-//     @ would be. The group's rules reach it the way they reach any agent that joins: a group-rules notice in its inbox,
-//     kept for its next turn (GUYI-AI/gugu-dev#1992). Until the group has let it in (approval pending, or refused) it
+//     @ would be. It reads the group's rules the way any agent does (`message_rules`). Until the group has let it in (approval pending, or refused) it
 //     cannot post there: the context says to answer in its own session instead.
 //   · In a direct chat with a person the agent can never join: the card stays there and the agent gets the plain
 //     words — its answer is its own session.
@@ -28,7 +27,6 @@ interface AgentCardFirstTurnInput {
   chatId: string
   messageId: string
   text: string
-  files?: import('@gugu/session-core/session-record/contract').TurnFile[]
   deviceId: string
   machineLabel: string
   senderIdentities: Map<string, GuguIdentity>
@@ -71,7 +69,6 @@ async function writeAgentCard(input: AgentCardFirstTurnInput, chat: AgentCardCha
       v: 1,
       type: 'task',
       text,
-      ...(input.files?.length ? { files: input.files } : {}),
       agentUserId: input.agentUserId,
       agentName: agent.name,
       agentType: agent.agent_type,

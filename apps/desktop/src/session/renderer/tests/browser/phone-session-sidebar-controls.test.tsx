@@ -1,9 +1,10 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { observer } from 'mobx-react-lite'
 import { usePhoneSessionSidebar } from '@/mobile/chat/usePhoneSessionSidebar'
 import { PhoneSessionSidebarControls } from '@/mobile/chat/PhoneSessionSidebarControls'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
+import { loadChatUi } from '@renderer/lib/chat/chat-transcript'
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
 import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
 import { followRendererSession } from '@/lib/replica'
@@ -31,6 +32,10 @@ import { revealPhoneControl } from '../../../../../../../tests/support/phoneCont
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
+
+beforeAll(async () => {
+  await loadChatUi()
+})
 
 const actions = vi.hoisted(() => ({ pickModel: vi.fn(), send: vi.fn(), reloadTopics: vi.fn(), pinChat: vi.fn<(chatId: string, pinned: boolean) => Promise<void>>().mockResolvedValue(undefined), topics: null as TopicSummary[] | null, topicError: null as string | null }))
 // The renderer entry registers how the phone's App host is loaded; this page is mounted without that entry.
@@ -163,7 +168,7 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
  await document.fonts.ready
  const row=harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!
  const buttons=[...row.querySelectorAll<HTMLElement>('.gg-phone-composer-control')]
- expect(buttons.map(button=>button.textContent)).toEqual(['工作','技能','话题','Agent'])
+ expect(buttons.map(button=>button.textContent)).toEqual(['工作','技能','话题','智能体'])
  const items=row.querySelector<HTMLElement>('.gg-phone-composer-controls-items')!
  expect(items.scrollWidth).toBeLessThanOrEqual(items.clientWidth)
  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)

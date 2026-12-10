@@ -25,7 +25,7 @@ export function tierNameFromAcpResponse(response: unknown): string | null {
 }
 
 /** The account generation includes file-backed credentials and macOS keychain metadata, never its password. */
-async function accountFingerprint(ctx: TierContext): Promise<string | null> {
+export async function accountFingerprint(ctx: TierContext): Promise<string | null> {
   // Secret Service can switch accounts without touching the managed settings or token file.
   // Without a reliable identity, even a cached response from an open session may belong to a previous account.
   if (process.platform === 'linux' && !ctx.env.SSH_CONNECTION?.trim()) return null;
@@ -94,8 +94,9 @@ export async function createAgyProbeRoot(managed: string, scratch: string): Prom
   }
   const cli = join(managed, 'antigravity-cli');
   for (const entry of await readdir(cli, { withFileTypes: true }).catch(() => [])) {
-    if (!entry.isFile() && !entry.isSymbolicLink()) continue;
     const source = join(cli, entry.name); const target = join(root, 'antigravity-cli', entry.name);
+    // A saved account's vault links `brain` and `conversations` to the shared directories; only files are copied.
+    if (!(await stat(source)).isFile()) continue;
     if (entry.name === 'antigravity-oauth-token' && process.platform !== 'win32') await symlink(source, target);
     else await copyFile(source, target);
   }
@@ -148,7 +149,10 @@ async function queryTier(ctx: AgentAuthContext): Promise<AgyAcpTier> {
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Antigravity tier probe timed out')), TIMEOUT_MS); }),
     ]);
   } catch (error) {
-    return error instanceof SignedOutError ? { kind: 'not-signed-in' } : null;
+    if (error instanceof SignedOutError) return { kind: 'not-signed-in' };
+    // The row then says the tier is unknown; the cause belongs in the log, not swallowed.
+    log.warn('Antigravity tier probe failed', { error });
+    return null;
   } finally {
     clearTimeout(timer);
     // A tree that will not stop is its own fact; the tier was already read (same as the model catalog probe).

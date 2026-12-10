@@ -9,6 +9,11 @@ import {
   type GuguMcpContext,
 } from '../../../../apps/desktop/electron/acp-engine-utils'
 
+const { loadIdentities } = vi.hoisted(() => ({ loadIdentities: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-agent-identity', () => ({
+  loadSessionpageCanonicalAgentIdentities: loadIdentities,
+}))
+
 const ownerAuth = { userId: 'test-owner', accessToken: 'test-token' }
 
 function bridgeFixture() {
@@ -100,6 +105,31 @@ describe('desktop social MCP bridge', () => {
     expect(fixture.deps.attachments.drop).toHaveBeenCalledWith('fixture-message')
   })
 
+  it('uses the bound owner for the canonical sticker Agent check and rejects removed, archived and switched accounts', async () => {
+    const fixture = bridgeFixture()
+    await fixture.build()
+    const granted = fixture.socialContext()
+    const refreshed = { ...ownerAuth, accessToken: 'fresh-token' }
+    fixture.getAuth.mockResolvedValue(refreshed)
+    const active = { id: 'test-agent', display_name: 'Agent', gugu_number: null }
+    loadIdentities.mockReset().mockResolvedValueOnce([active])
+      .mockResolvedValueOnce([{ ...active, session_archived_at: '2026-01-01T00:00:00Z' }]).mockResolvedValueOnce([])
+    await expect(granted.canReadOwnedStickerLibrary?.()).resolves.toBe(true)
+    expect(loadIdentities).toHaveBeenLastCalledWith(expect.objectContaining(refreshed), ['test-agent'])
+    await expect(granted.canReadOwnedStickerLibrary?.()).resolves.toBe(false)
+    await expect(granted.canReadOwnedStickerLibrary?.()).resolves.toBe(false)
+    fixture.getAuth.mockResolvedValue({ userId: 'another-owner', accessToken: 'another-token' })
+    await expect(granted.canReadOwnedStickerLibrary?.()).rejects.toThrow('owner changed')
+    expect(loadIdentities).toHaveBeenCalledTimes(3)
+    fixture.getAuth.mockResolvedValueOnce(refreshed)
+    loadIdentities.mockResolvedValueOnce([active])
+    await expect(granted.canReadOwnedStickerLibrary?.()).rejects.toThrow('owner changed')
+    expect(loadIdentities).toHaveBeenCalledTimes(4)
+    fixture.getAuth.mockResolvedValue(refreshed)
+    loadIdentities.mockRejectedValueOnce(new Error('private fixture storage detail'))
+    await expect(granted.canReadOwnedStickerLibrary?.()).rejects.toThrow('sticker authorization could not be verified')
+  })
+
   it('preserves cancellation before and during an auth read', async () => {
     const fixture = bridgeFixture()
     await fixture.build()
@@ -129,7 +159,7 @@ describe('desktop social MCP bridge', () => {
 
     await expect(fixture.socialContext().webSearch?.run('fixture', signal))
       .rejects.toThrow('gugu MCP owner changed; revoke the old session grant')
-    expect(run).toHaveBeenCalledWith('fixture', signal)
+    expect(run).toHaveBeenCalledWith('fixture', expect.any(Function), signal)
     await expect(fixture.socialContext().attachments?.drop('fixture-message')).rejects.toThrow('gugu MCP owner changed')
     expect(fixture.deps.attachments.drop).not.toHaveBeenCalled()
   })
@@ -166,6 +196,35 @@ describe('desktop MCP tool registration', () => {
         expect(result.isError).toBe(true)
         expect(currentRun).not.toHaveBeenCalled()
       }
+    } finally {
+      await client.close()
+      await host.dispose()
+    }
+  })
+})
+
+describe('media tools: tools/list and the catalog say the same', () => {
+  it.each([false, true])('generate_image is native in catalog_list exactly when tools/list serves it (available %s)', async (available) => {
+    const fixture = bridgeFixture()
+    const image = { available: () => available, models: vi.fn(), run: vi.fn() }
+    await fixture.build({ generateImage: image as unknown as BuildSocialBridgeDeps['generateImage'] })
+    const host = createDesktopGuguMcpHost()
+    const client = new Client({ name: 'fixture', version: '1.0.0' })
+    try {
+      await host.start()
+      const grant = await host.grant('media-key', fixture.socialContext())
+      await client.connect(new StreamableHTTPClientTransport(new URL(grant.url), {
+        requestInit: { headers: { Authorization: `Bearer ${grant.capability}` } },
+      }))
+      const listed = (await client.listTools()).tools.map(({ name }) => name).includes('generate_image')
+      const found = await client.callTool({ name: 'catalog_list', arguments: { name: 'generate_image picture' } })
+      const native = JSON.stringify(found.content).includes('generate_image(')
+      const called = await client.callTool({ name: 'catalog_call', arguments: { tool: 'generate_image', args: { prompt: 'x' } } })
+      const callDirectly = JSON.stringify(called.content).includes('call it directly')
+
+      expect(listed).toBe(available)
+      expect(native).toBe(available)
+      expect(callDirectly).toBe(available)
     } finally {
       await client.close()
       await host.dispose()

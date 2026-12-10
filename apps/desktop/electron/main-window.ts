@@ -1,16 +1,17 @@
 // The main window, split out of main.ts: building the BrowserWindow from the remembered window state, its close-to-tray,
 // zoom, navigation, crash and maximize listeners, the aux-window policy, and the first load.
 import { app, BrowserWindow, screen, type Tray } from 'electron'
+import { SIDEBAR_TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { createLogger } from './lib/logger'
 import { join } from 'path'
 import { mainWindowSize } from './main-window-size'
 import { openMainWindowState } from './main-window-state'
 import { setMainWindow } from './ipc-bridge'
-import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { attachAuxWindows } from './aux-window'
 import { resourceMonitorWindow } from './resource-monitor-window'
 import { attachTabHistorySwipe } from './tab-history-swipe'
 import { watchNavigations } from './sessionpage/fatal-boot'
+import { reportShellCspViolations } from './shell-csp-report'
 import { hardenWebPreferences } from './devtools-lock'
 import { PAGE_FULLSCREEN_PREFERENCES } from './page-fullscreen'
 import type { createMainRendererGoneHandler, createMainRendererResponsivenessLog } from './renderer-crash-recovery'
@@ -18,7 +19,7 @@ import type { createMenuCloseRouting } from './menu-close-routing'
 import type { configureAutoUpdater, createUpdateHost } from './update-host'
 
 /** What the body reads and writes in main.ts. The lets stay declared there, so every other reader sees them as before. */
-export interface MainWindowDeps {
+interface MainWindowDeps {
   /** main.ts `let mainWindow`: read back after it is stored, and again inside every listener. */
   mainWindow: () => BrowserWindow | null
   /** Stores the new window in main.ts `let mainWindow` the moment it is built, as the assignment did. */
@@ -52,7 +53,7 @@ export interface MainWindowDeps {
 
 const hasSavedPosition = ({ x, y }: { x?: number; y?: number }) => x != null && y != null
 
-export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
+function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
   const {
     mainWindow, assignMainWindow, windowBackground, IS_TEST_MODE, isQuitting, tray, updateQuit,
     updaterLogger, maybeShowCloseToTrayHint, mainRendererDocument, setMainRendererDocument, menuCloseRouting,
@@ -68,9 +69,9 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
     ...mainWindowSize(display.workArea, winState),
     // @@@desktop-never-mobile (#3566): a small work area still uses the desktop shell.
     show: false,
-    // @@@822 frameless: macOS 保留原生交通灯并对齐 68px 导航栏，Windows/Linux 由 renderer 画窗口按钮。
+    // The renderer follows the sidebar’s fold progress after the main window loads.
     ...(isMac
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHT_POSITION }
+      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: SIDEBAR_TRAFFIC_LIGHT_POSITION }
       : { frame: false }),
     // @@@window-tone — 见上面那段:默认浅色,渲染层落 data-theme 后同步改写。
     backgroundColor: windowBackground(),
@@ -130,19 +131,25 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
   mainWindow()!.webContents.on('did-finish-load', () => mainWindow()?.webContents.setZoomFactor(1))
   // 页面正被导航换掉时报上来的「会话页资源没载入」不是资源坏了(sessionpage/fatal-boot.ts)。
   watchNavigations(mainWindow()!.webContents)
+  reportShellCspViolations(mainWindow()!.webContents)
   const contents = mainWindow()!.webContents
   const id = contents.id
   // A new document, a crashed renderer or a destroyed page has not claimed ⌘W.
   contents.on('did-start-navigation', (details: { isMainFrame?: boolean; isSameDocument?: boolean }) => {
     if (details.isMainFrame === false || details.isSameDocument === true) return
+    mainRendererResponsiveness.stop()
     setMainRendererDocument(mainRendererDocument() + 1)
     menuCloseRouting.release(id)
   })
   contents.on('render-process-gone', (_event, details) => {
+    mainRendererResponsiveness.onProcessGone()
     menuCloseRouting.release(id)
     void handleMainRendererGone(details.reason, details.exitCode)
   })
-  contents.once('destroyed', () => menuCloseRouting.release(id))
+  contents.once('destroyed', () => {
+    mainRendererResponsiveness.stop()
+    menuCloseRouting.release(id)
+  })
   contents.on('unresponsive', mainRendererResponsiveness.onUnresponsive)
   contents.on('responsive', mainRendererResponsiveness.onResponsive)
 

@@ -24,7 +24,7 @@
   height: 56px;
   border-radius: 16px;
   background: var(--muted);
-  color: var(--text-primary);
+  color: var(--fg);
 }
 .gg-phone-attach-icon > svg { width: 26px; height: 26px; }
 .gg-phone-recent-photos { grid-column: 1 / -1; min-width: 0; container-type: inline-size; }
@@ -48,7 +48,7 @@
   color: var(--muted-fg);
 }
 .gg-phone-recent-photo img { width: 100%; height: 100%; object-fit: cover; }
-.gg-phone-recent-photo[aria-pressed='true'] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.gg-phone-recent-photo[aria-pressed='true'] { outline: 2px solid var(--primary); outline-offset: -2px; }
 .gg-phone-recent-check {
   position: absolute;
   inset: var(--spacing-xs) var(--spacing-xs) auto auto;
@@ -57,10 +57,30 @@
   width: 20px;
   height: 20px;
   border-radius: var(--radius-capsule);
-  background: var(--accent);
+  background: var(--primary);
   color: var(--primary-fg);
 }
 .gg-phone-recent-check > svg { width: 13px; height: 13px; }
+.gg-phone-attach-original.gg-phone-attach-original {
+  grid-column: 1 / -1;
+  justify-self: start;
+  gap: var(--spacing-sm);
+  padding: 0 var(--spacing-xs);
+  font-size: var(--font-caption);
+  color: var(--text-secondary);
+  background: transparent;
+}
+/* 和最近照片上的勾同一个圆:没勾是一圈描边,勾上填满。 */
+.gg-phone-attach-original-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-capsule);
+}
+.gg-phone-attach-original[aria-pressed='true'] .gg-phone-attach-original-mark { border-color: var(--primary); background: var(--primary); color: var(--primary-fg); }
+.gg-phone-attach-original-mark > svg { width: 12px; height: 12px; }
 @keyframes gg-phone-attach-rise { from { transform: translateY(24px); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {

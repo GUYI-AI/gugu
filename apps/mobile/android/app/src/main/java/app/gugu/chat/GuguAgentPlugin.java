@@ -45,7 +45,7 @@ public class GuguAgentPlugin extends Plugin {
     }
     @PluginMethod public void configure(PluginCall call) {
         try {
-            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机 Agent 宿主需要 Android 8 或更新版本");
+            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机智能体宿主需要 Android 8 或更新版本");
             JSObject config = GuguAgentHostStore.configure(getContext(), call.getData());
             String owner = config.getString("ownerId");
             var settings = GuguAgentService.permissions(getContext());
@@ -125,7 +125,7 @@ public class GuguAgentPlugin extends Plugin {
     }
     @PluginMethod public void run(PluginCall call) {
         try {
-            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机 Agent 需要 Android 8 或更新版本");
+            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机智能体需要 Android 8 或更新版本");
             owner(call);
             UUID.fromString(call.getString("sessionId", ""));
             if (call.getString("prompt", "").trim().isEmpty()) throw new IllegalArgumentException("请先输入任务");
@@ -133,7 +133,7 @@ public class GuguAgentPlugin extends Plugin {
             if (call.getString("apiKey", "").isEmpty() || call.getString("model", "").isEmpty()) throw new IllegalArgumentException("缺少模型凭据");
             synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
                 AccountClosurePreparation.requireOpen(getContext(), owner(call));
-                if (!GuguAgentService.claim(owner(call))) throw new IllegalStateException("手机上还有一个正在运行的 Agent");
+                if (!GuguAgentService.claim(owner(call))) throw new IllegalStateException("手机上还有一个正在运行的智能体");
             }
             try {
                 ContextCompat.startForegroundService(getContext(), new Intent(getContext(), GuguAgentService.class).putExtra("command", call.getData().toString()));

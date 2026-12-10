@@ -954,10 +954,12 @@ const server = http.createServer((_request, response) => {
   response.writeHead(404)
   response.end()
 })
-let upgradeCount = 0
-server.on('upgrade', (_request, socket) => {
-  upgradeCount += 1
-  if (upgradeCount === 1) {
+server.on('upgrade', (request, socket) => {
+  // 就绪探测超时会主动断开（macOS 上对端收到 ECONNRESET），真 codex 不会因此崩，假的也不能崩。
+  socket.on('error', () => {})
+  // 就绪探测和 RPC 客户端升级的是同一个 /rpc，按请求本身区分，❌ 按到达顺序：满载时探测超时会重试，
+  // 「第一个升级」就不一定是探测。探测是裸 http.request，头以 Connection 开头；ws 客户端以 Sec-WebSocket-Version 开头。
+  if (request.rawHeaders[0] === 'Connection') {
     socket.end('HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: websocket\\r\\n\\r\\n')
     return
   }
@@ -1048,10 +1050,10 @@ while :; do sleep 1; done
     )
     expect(cmdLaunch).toMatchObject({
       command: String.raw`C:\Windows\System32\cmd.exe`,
-      args: ['/d', '/s', '/c', expect.stringContaining('custom-codex.cmd')],
+      args: ['/d', '/e:on', '/v:off', '/s', '/c', expect.stringContaining('custom-codex.cmd')],
       windowsVerbatimArguments: true
     })
-    expect(cmdLaunch.args[3]).toContain('mcp_servers.gugu.env_vars')
+    expect(cmdLaunch.args.at(-1)).toContain('mcp_servers.gugu.env_vars')
 
     const codexBin = String.raw`C:\Users\tester\AppData\Roaming\npm\codex.cmd`
     const codexNode = String.raw`C:\Users\tester\AppData\Roaming\npm\node.exe`
@@ -1085,7 +1087,7 @@ while :; do sleep 1; done
       )
     ).toMatchObject({
       command: String.raw`C:\Windows\System32\cmd.exe`,
-      args: ['/d', '/s', '/c', expect.stringContaining('custom-codex.bat')],
+      args: ['/d', '/e:on', '/v:off', '/s', '/c', expect.stringContaining('custom-codex.bat')],
       windowsVerbatimArguments: true
     })
 
@@ -1187,7 +1189,7 @@ while :; do sleep 1; done
     const opaque = resolveCodexAppServerSpawn(launcher, args, 'win32', comSpec,
       reader({ [launcher]: '@echo off\r\nset CODEX_HOME=%NOPE%\r\n"%~dp0\\bin\\codex.exe" %*\r\n' }))
     expect(opaque.command).toBe(comSpec.ComSpec)
-    expect(opaque.args[3]).toContain('codex.cmd')
+    expect(opaque.args.at(-1)).toContain('codex.cmd')
   })
 
   it('resolves the managed launcher under a home path with spaces and non-ASCII characters', () => {

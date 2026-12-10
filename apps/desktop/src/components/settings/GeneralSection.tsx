@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Capacitor } from '@capacitor/core'
 import { useTranslation } from 'react-i18next'
 import { SUPPORTED_LOCALES, useLocale, type LocalePreference } from '@/i18n'
 import { useTheme } from '../../store/theme'
@@ -12,9 +11,9 @@ import {
 } from '../../lib/notificationDiagnostics'
 import { useAppActive } from '../../lib/onScreenChat'
 import { useReplica } from '../../lib/replica'
-import { useSystemPermissionStates } from '../../lib/systemPermissions'
+import { changeSystemPermission, useSystemPermissionStates } from '../../lib/systemPermissions'
 import { platform } from '../../platform'
-import type { SystemPermission } from '../../platform/types'
+import type { SystemPermission, SystemPermissionState } from '../../platform/types'
 import { useDevicePreferences, writeDevicePreferences } from '../../lib/devicePreferences'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow, Toggle } from './SettingsPrimitives'
 import { SettingsChoice } from './SettingsChoice'
@@ -23,8 +22,8 @@ import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-
 import { useTerminalEnabled } from '@renderer/features/settings/use-terminal-enabled'
 import { HelpImproveSettingGroup } from '../HelpImprove'
 import { AndroidChatBatteryGuidance } from './AndroidChatBatteryGuidance'
-import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { useGroupDetailsEntryHint } from '../../lib/messages/groupDetailsEntryHint'
+import { VOICE_INPUT_LANGUAGES } from '../../../shared/device-preferences'
 
 const LANGUAGE_OPTIONS: readonly LocalePreference[] = ['system', ...SUPPORTED_LOCALES]
 const THEME_OPTIONS = ['light', 'dark', 'system'] as const
@@ -53,7 +52,7 @@ const NOTIFICATION_ROWS: ReadonlyArray<{
   },
 ]
 
-// 系统诊断原因只进 notificationLogger。用户文案给可执行的下一步，由 copy-leaks-internal-detail 把关。
+// 系统诊断原因只进日志。用户文案给可执行的下一步，由 copy-leaks-internal-detail 把关。
 const NOTIFICATION_HINT_KEYS = {
   accepted: 'settings.general.notificationsTestSent',
   rejected: 'settings.general.notificationsTestRejected',
@@ -76,7 +75,7 @@ const NOTIFICATION_PERMISSION: readonly SystemPermission[] = ['notifications']
  * @@@sidebar-tint 侧栏渐进底色**不在这一页** —— 2026-09-18 owner 把它归到会话页的设置里
  * (设置合一后是会话页画的「界面」那一格,features/settings/components/SidebarTintRow.tsx),真值在这台设备的偏好里(lib/devicePreferences.ts)。
  */
-export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () => void }) {
+export function GeneralSection() {
   const { t } = useTranslation('main')
   // 选中态看偏好：系统此刻是浅色时，跟随系统也不能把高亮落在「浅色」。
   const { preference: themePreference, setTheme } = useTheme()
@@ -86,7 +85,6 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
   const groupDetailsEntryHint = useGroupDetailsEntryHint()
   const themeLabel = t('settings.general.theme')
   const themeChoices = THEME_OPTIONS.map(value => ({ value, label: t(`settings.general.${value}`) }))
-  const confirmSendLabel = translateSessionMessage('settings.confirmBeforeCancelAndSend')
 
   return (
     <SettingsPage>
@@ -96,6 +94,13 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
           control={<SettingsChoice id="settings-language" label={t('settings.general.language')} mobile={mobile}
             value={preference} onChange={setPreference}
             options={LANGUAGE_OPTIONS.map(value => ({ value, label: t(`settings.general.languageOptions.${value}`) }))} />}
+        />
+        <SettingsRow
+          title={<label htmlFor="settings-voice-input-language">{t('settings.general.voiceInputLanguage')}</label>}
+          description={t('settings.general.voiceInputLanguageDescription')}
+          control={<SettingsChoice id="settings-voice-input-language" label={t('settings.general.voiceInputLanguage')} mobile={mobile}
+            value={devicePreferences.voiceInputLanguage} onChange={voiceInputLanguage => writeDevicePreferences({ voiceInputLanguage })}
+            options={VOICE_INPUT_LANGUAGES.map(value => ({ value, label: t(`settings.general.voiceInputLanguageOptions.${value}`) }))} />}
         />
         {/* 选中态跟随主题偏好。系统偏好解析为浅色时仍选中「跟随系统」。 */}
         <SettingsRow
@@ -117,14 +122,6 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
         />
       </SettingsGroup>
 
-      {platform.kind === 'capacitor' && <SettingsGroup>
-        <SettingsRow title={confirmSendLabel} control={<Toggle
-          ariaLabel={confirmSendLabel}
-          checked={devicePreferences.confirmBeforeCancelAndSend}
-          onChange={confirmBeforeCancelAndSend => writeDevicePreferences({ confirmBeforeCancelAndSend })}
-        />} />
-      </SettingsGroup>}
-
       <SettingsGroup title={t('settings.general.composerHints')}>
         {COMPOSER_HINTS.map(key => {
           const label = t(`settings.general.${key}`)
@@ -139,7 +136,7 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
 
       {/* @@@5301 通知。这一节**只管咕咕主界面这条链**(聊天新消息 + IM 侧 agent 会话的运行事件);
           会话页 agent 的通知是另一条独立的链、归任务设置面板。两个面板是既定结构,❌ 不要合并。 */}
-      <NotificationSettingsGroup devicePreferences={devicePreferences} onOpenPermissions={onOpenPermissions} />
+      <NotificationSettingsGroup devicePreferences={devicePreferences} />
 
       {/* 本机终端可见性与会话页共用设置，打开恢复终端入口和编程模式。agent 自己的 pty 独立。 */}
       {platform.capabilities.agentRuntime ? <TerminalGroup /> : null}
@@ -162,9 +159,8 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
   )
 }
 
-function NotificationSettingsGroup({ devicePreferences, onOpenPermissions }: {
+function NotificationSettingsGroup({ devicePreferences }: {
   devicePreferences: Pick<ReturnType<typeof useDevicePreferences>, 'chatMessages' | 'chatSound'>
-  onOpenPermissions: () => void
 }) {
   const { t } = useTranslation('main')
   // product spec:手机上「通用 → 通知」同时如实显示系统权限;读不到真值的宿主上恒为空、不渲染。
@@ -178,14 +174,14 @@ function NotificationSettingsGroup({ devicePreferences, onOpenPermissions }: {
   } | null>(null)
   const [bannerSeen, setBannerSeen] = useState<boolean | null>(null)
   const [settingsUnavailable, setSettingsUnavailable] = useState(false)
-  const ios = platform.kind === 'capacitor' && Capacitor.getPlatform() === 'ios'
-  const openNotificationSettings = async () => {
-    if (!ios) return onOpenPermissions()
+  const turnOnNotifications = async (state: SystemPermissionState) => {
     setSettingsUnavailable(false)
     try {
-      setSettingsUnavailable(!(await platform.openSystemPermissionSettings('notifications')))
+      setSettingsUnavailable(!(await changeSystemPermission('notifications', state)))
     } catch {
       setSettingsUnavailable(true)
+    } finally {
+      await refreshSystemNotificationState()
     }
   }
   const foreground = useAppActive()
@@ -196,7 +192,6 @@ function NotificationSettingsGroup({ devicePreferences, onOpenPermissions }: {
     if (testSilent !== undefined && foreground) void androidNotificationProblem.refresh(testSilent)
   }, [foreground, testSilent])
   const notificationPermission = systemNotificationStates.notifications
-  const notificationBlocked = notificationPermission === 'prompt' || notificationPermission === 'blocked'
 
   if (platform.kind === 'capacitor' && !platform.capabilities.notifications) return null
   return (
@@ -213,16 +208,19 @@ function NotificationSettingsGroup({ devicePreferences, onOpenPermissions }: {
     >
       {/* 系统权限的**状态与开关入口只在「权限」页**(product spec)。owner 2026-09-15:
           「手机端通用这有通知,怎么权限这还有通知,这是我困糊的点」—— 同一个事实只显示一处。
-          只有系统确实拦着时才出这一行指路;读不到系统状态的宿主上不出现 —— 不知道就不说。 */}
-      {notificationBlocked && androidProblem !== 'app-disabled' && (
+          只有通知没开时才出这一行,点下去和「本机控制」那一行是同一个动作(changeSystemPermission):
+          还没问过就弹系统授权框,系统已拒绝才去系统设置。读不到系统状态的宿主上不出现 —— 不知道就不说。 */}
+      {(notificationPermission === 'prompt' || notificationPermission === 'blocked') && androidProblem !== 'app-disabled' && (
         <SettingsRow
           data-testid="settings-notifications-blocked"
           stack
-          description={t('settings.general.notificationsBlocked')}
+          description={t(notificationPermission === 'prompt' ? 'settings.general.notificationsOff' : 'settings.general.notificationsBlocked')}
           control={(
             <>
-              <Button variant="secondary" size="sm" onClick={() => { void openNotificationSettings() }}>
-                {ios ? t('devices.deviceActions.openSystemSettings', { ns: 'settings' }) : t('settings.general.notificationsBlockedAction')}
+              <Button variant="secondary" size="sm" onClick={() => { void turnOnNotifications(notificationPermission) }}>
+                {notificationPermission === 'prompt'
+                  ? t('settings.general.notificationsTurnOn')
+                  : t('devices.deviceActions.openSystemSettings', { ns: 'settings' })}
               </Button>
               {settingsUnavailable && <SettingsNote role="status">
                 {t('settings.permissions.settingsUnreachable', { name: t('settings.permissions.notifications') })}

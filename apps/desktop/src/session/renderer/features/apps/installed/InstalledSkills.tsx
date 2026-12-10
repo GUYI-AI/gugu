@@ -1,11 +1,13 @@
-import { useState, type ReactNode } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BookOpen, Plus } from '@/lib/icons'
 import { platform } from '@/platform'
 import { Button as MarketButton } from '@renderer/lib/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group'
 import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host'
-import { retryOf, useReplica } from '@/lib/replica'
+import { onAccountChange, replicaAccount, retryOf, useReplica } from '@/lib/replica'
+import { rendererLogger } from '@/lib/log'
+import { useConfirm } from '@renderer/lib/modal/modal-surface'
 import { notify } from '@/lib/notices'
 import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel'
 import { useManagementAgents } from '@renderer/lib/stores/use-agents'
@@ -13,6 +15,7 @@ import { SHARED_SKILLS_GROUP, type LibrarySkill } from '@shared/skill-library'
 import type { InstalledItem } from './installed-item'
 import type { InstalledGroupHead } from './InstalledItems'
 import { libraryAppSkills, skillFile, useSkillLibrary } from './use-skill-library'
+import { pickShare, rememberShareAllConfirmed, useShareAllConfirmed } from './share-all-confirm'
 
 type Render = (items: readonly InstalledItem[], state: { loading?: boolean; error?: boolean; groupHeads?: ReadonlyMap<string, InstalledGroupHead> }) => ReactNode
 
@@ -31,6 +34,9 @@ export function useAgentNames(): (ids: readonly string[]) => string {
 }
 
 /** Where a library skill comes from, said so the person knows whether it is the original folder or a copy. */
+/** Data import sources that have a name in the library (`installedManager.importedFrom`). */
+const IMPORTED_FROM = ['chatgpt', 'grok-bot', 'workbuddy'] as const
+
 function useSkillSource(): (skill: LibrarySkill) => string {
   const { t } = useTranslation('main')
   const names = useAgentNames()
@@ -41,7 +47,7 @@ function useSkillSource(): (skill: LibrarySkill) => string {
         : t('installedManager.source.harness', { names: names(source.readers) })
       case 'folder': return t('installedManager.source.folder', { path: source.path })
       case 'imported': return t('installedManager.source.imported', {
-        from: t(`installedManager.importedFrom.${source.from === 'chatgpt' ? 'chatgpt' : 'unknown'}`),
+        from: t(`installedManager.importedFrom.${IMPORTED_FROM.find((one) => one === source.from) ?? 'unknown'}`),
       })
     }
   }
@@ -90,6 +96,9 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
   const names = useAgentNames()
   const apps = useReplica(libraryAppSkills, [keepLibraryHost(host).key], { read: host.remote?.online !== false })
   const [opened, setOpened] = useState<Opened | null>(null)
+  const confirm = useConfirm()
+  const userId = useSyncExternalStore(onAccountChange, () => replicaAccount().id)
+  const confirmedReading = useShareAllConfirmed(userId)
   if (opened) return <SkillFileView dir={opened.dir} name={opened.name} meta={opened.meta} onBack={() => setOpened(null)} />
   const reading = library.list
   if (reading.state !== 'value' || apps.state === 'unknown') {
@@ -145,10 +154,19 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
         title,
         lead: groupHeads.size === 0 ? t('installedManager.importedSkills') : undefined,
         aside: <ToggleGroup className="mk-scope" size="sm" aria-label={title} value={[skill.enabled ? 'all' : 'own']}
-          onValueChange={([value]) => {
-            if (!value || (value === 'all') === skill.enabled) return
-            void library.setShared(skill.group!, value === 'all').catch(() => notify({ tier: 'error', title: t('installedManager.shareSaveFailed') }))
-          }}>
+          onValueChange={([value]) => pickShare(value, {
+            shared: skill.enabled,
+            confirmed: confirmedReading.state === 'value' && confirmedReading.value,
+            ask: (go) => confirm({
+              title: t('installedManager.shareAllConfirmTitle'),
+              description: t('installedManager.shareAllConfirmBody', { source: title, count: rows.length }),
+              confirmLabel: t('installedManager.shareAllConfirm'), variant: 'default', onSuccess: go,
+            }),
+            remember: () => (userId ? rememberShareAllConfirmed(userId) : Promise.resolve()).then(() => undefined, (error: unknown) => {
+              rendererLogger('installed/skills').error({ error: String(error) }, 'remember share-all confirmation failed')
+            }),
+            share: (all) => void library.setShared(skill.group!, all).catch(() => notify({ tier: 'error', title: t('installedManager.shareSaveFailed') })),
+          })}>
           <ToggleGroupItem value="own">{t('installedManager.shareOwn', { names: own })}</ToggleGroupItem>
           <ToggleGroupItem value="all">{t('installedManager.shareAll')}</ToggleGroupItem>
         </ToggleGroup>,

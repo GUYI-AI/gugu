@@ -19,9 +19,8 @@ import { WebhookSenderName } from './WebhookSenderCard'
 // #3934 Webhook 不是人:名字取一个固定色相(设计稿),旁边一直带「Webhook」标签。
 const WEBHOOK_NAME_HUE = 250
 
-// @@@owner-fit-batch: one pre-paint observer measures all rows before any write. Per-message
-// layout accounted for ~0.5 s of a 2 s conversation switch in the owner-scale profile.
-// The owner's switch profile spent ~0.5 s of 2 s in per-row layouts when a row measured immediately after the previous row wrote.
+// @@@owner-fit-batch: one pre-paint observer measures all rows before any write. Measuring each row immediately after
+// the previous row wrote forced per-message layout, ~0.5 s of a 2 s conversation switch in the owner's profile.
 let ownerFit: ResizeObserver | undefined
 function ownerFitObserver(): ResizeObserver {
   return ownerFit ??= new ResizeObserver((entries) => {
@@ -83,12 +82,12 @@ export function BubbleSender({ member, displayName, senderId, replyMark, profile
   )
 }
 
-/** 气泡右下角的时间。inline = 和最后一行正文同一行(正文末尾由 .msg-time-room 留出位子);否则单独占气泡最后一行。 */
-export function BubbleTime({ iso, isMine, inline, replyMark, hideTime }: { iso: string; isMine: boolean; inline: boolean; replyMark?: ReactNode; hideTime?: boolean }) {
-  return <span data-message-time="true" data-mine={isMine || undefined} data-inline={inline || undefined} className="msg-time">{replyMark}{!hideTime && fmtMsgTime(iso)}</span>
+/** 气泡右下角的时间。inline = 和最后一行正文同一行(正文末尾由 .gg-md-tail-room 留出位子);否则单独占气泡最后一行。 */
+export function BubbleTime({ iso, isMine, inline, replyMark, hideTime, star }: { iso: string; isMine: boolean; inline: boolean; replyMark?: ReactNode; hideTime?: boolean; star?: ReactNode }) {
+  return <span data-message-time="true" data-mine={isMine || undefined} data-inline={inline || undefined} className="msg-time">{replyMark}{!hideTime && fmtMsgTime(iso)}{star}</span>
 }
 
-// @@@1345 已读进度圆环：环填充比例=read/total。空环=已发出无人读(#5649 起渲染)；部分=进度弧；满=实心 + 对比色勾。@@@live-accent (Refs #6105) 弧与满环从 --accent(#fff/#000)改到 --live:「已读完成」是 live 态,画的是真实读数不是装饰灯。
+// @@@1345 已读进度圆环：环填充比例=read/total。空环=已发出无人读(#5649 起渲染)；部分=进度弧；满=实心 + 对比色勾。@@@live-accent (Refs #6105) 弧与满环从 --primary(#fff/#000)改到 --live:「已读完成」是 live 态,画的是真实读数不是装饰灯。
 export function ReadReceiptRing({ read, total }: { read: number; total: number }) {
   const frac = total > 0 ? Math.max(0, Math.min(1, read / total)) : 0
   const r = 5.5
@@ -96,8 +95,8 @@ export function ReadReceiptRing({ read, total }: { read: number; total: number }
   const full = frac >= 1
   return (
     <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
-      {/* @@@1483 QA round 1: the 12% divider token was nearly invisible on white. Use --text-tertiary for a visible ring below the read accent. */}
-      <circle cx="7.5" cy="7.5" r={r} fill="none" stroke="var(--text-tertiary)" strokeWidth="1.5" />
+      {/* @@@1483 QA round 1: the 12% divider token was nearly invisible on white. Use --faint-fg for a visible ring below the read accent. */}
+      <circle cx="7.5" cy="7.5" r={r} fill="none" stroke="var(--faint-fg)" strokeWidth="1.5" />
       {frac > 0 && !full && (
         <circle
           cx="7.5"
@@ -115,8 +114,8 @@ export function ReadReceiptRing({ read, total }: { read: number; total: number }
       {full && (
         <>
           <circle cx="7.5" cy="7.5" r={r + 0.4} fill="var(--live)" />
-          {/* 勾用 --text-on-accent(=--primary-fg)：两侧主题各自落在背景那一端,画在 --live 上都够对比。❌ 别用恒 #fff 的 surface-white,深色侧白勾压亮蓝会糊 */}
-          <path d="M5 7.6l1.8 1.8 3.3-3.6" stroke="var(--text-on-accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          {/* 勾用 --primary-fg(=--primary-fg)：两侧主题各自落在背景那一端,画在 --live 上都够对比。❌ 别用恒 #fff 的 surface-white,深色侧白勾压亮蓝会糊 */}
+          <path d="M5 7.6l1.8 1.8 3.3-3.6" stroke="var(--primary-fg)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </>
       )}
     </svg>

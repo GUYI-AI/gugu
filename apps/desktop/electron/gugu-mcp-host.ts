@@ -12,6 +12,8 @@ import type { ServicePermissionRuntime } from './permissions/runtime'
 import type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
 export type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
 const MCP_PATH = '/mcp'
+/** `<grant url>` + this = the session context of that grant's session (see `handleSessionContext`). */
+const SESSION_CONTEXT_SUFFIX = '/session-context'
 const MCP_BODY_MAX_BYTES = 40 * 1024 * 1024
 const MCP_DRAIN_TIMEOUT_MS = 5_000
 const MCP_PAYLOAD_TOO_LARGE = Symbol('MCP_PAYLOAD_TOO_LARGE')
@@ -118,6 +120,8 @@ export class GuguMcpHost<TContext> {
     invariantOf: (context: TContext) => GuguMcpGrantInvariant,
     persistence?: GuguMcpHostPersistence,
     private readonly permissions: ServicePermissionRuntime = defaultServicePermissionRuntime(),
+    /** What a session holding this grant is told at its start (SessionStart hook, `GET <grant url>/session-context`). */
+    private readonly sessionContext?: (context: TContext) => Promise<string>,
   ) {
     this.createMcpServer = createMcpServer
     this.invariantOf = invariantOf
@@ -422,6 +426,7 @@ export class GuguMcpHost<TContext> {
   private async handleMcp(record: GrantRecord<TContext>, request: IncomingMessage, response: ServerResponse): Promise<void> {
     try {
       if (record.revoked) return void response.writeHead(401).end()
+      if ((request.url?.split('?')[0] ?? '').endsWith(SESSION_CONTEXT_SUFFIX)) return await this.handleSessionContext(record, request, response)
       const mcpSessionId = request.headers['mcp-session-id']
       if (typeof mcpSessionId === 'string' && mcpSessionId) {
         const runtime = record.clientsByMcpSession.get(mcpSessionId)
@@ -466,6 +471,24 @@ export class GuguMcpHost<TContext> {
       log.error({ err: error }, 'MCP request failed')
       if (!response.headersSent) response.writeHead(500).end()
     }
+  }
+  /** The session context of the grant at `url` (a harness with no SessionStart hook gets it when its session opens). */
+  async sessionContextAt(url: string): Promise<string> {
+    const record = [...this.grants.values()].find((grant) => this.grantUrl(grant.slot) === url && !grant.revoked)
+    if (!record) throw new Error('session context: no live Gugu MCP grant at this URL')
+    if (!this.sessionContext) throw new Error('session context: this host does not serve one')
+    return this.sessionContext(record.context)
+  }
+  /**
+   * The harness's SessionStart hook reads this on start, resume and compaction. The answer is already in the shape both
+   * Claude Code and Codex take from a SessionStart hook's stdout. A failure answers 5xx: the hook fails and says so.
+   */
+  private async handleSessionContext(record: GrantRecord<TContext>, request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (request.method !== 'GET' || !this.sessionContext) return void response.writeHead(404).end()
+    const additionalContext = await this.sessionContext(record.context)
+    log.info({ grantKey: record.key, chars: additionalContext.length, rooms: (additionalContext.match(/<group_rules /g) ?? []).length }, 'session context read by the session start hook')
+    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+    response.end(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } }))
   }
   private async initializeClient(record: GrantRecord<TContext>, request: IncomingMessage,
     response: ServerResponse, body: unknown): Promise<void> {

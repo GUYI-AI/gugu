@@ -4,6 +4,7 @@ import { i18n } from '@/i18n'
 import { agentFailureText } from '../agentTurnFailure'
 import { displayAgentReferences } from '../mentionMdast'
 import { markdownPlainText } from '../markdownPlainText'
+import { sendGroupPreview } from '../sendGroupPreview'
 
 // @@@system-notice-text A system row in the reader's language. The server stores one Chinese sentence in content for
 // agents and old clients; the marker says what kind of row it is (systemNotice.ts), so old rows read right too. Only
@@ -67,8 +68,11 @@ export function systemNoticeText(notice: SystemNotice | null, content: string): 
   }
 }
 
-/** The chat list's last-message line: a system row in the viewer's language, anything else its stored preview. */
-export function chatPreviewText(chat: Pick<ChatItem, 'last_message_preview' | 'last_message_notice'>): string {
-  return chat.last_message_notice ? systemNoticeText(chat.last_message_notice, chat.last_message_preview ?? '')
-    : markdownPlainText(displayAgentReferences(chat.last_message_preview ?? '', (_id, label) => `@${label}`))
+/**
+ * The chat list's last-message line, drawn in the viewer's language: files sent at once as their count, a system row as
+ * its notice, anything else its stored preview. Words are made here, not stored, so a language switch redraws them.
+ */
+export function chatPreviewText(chat: Pick<ChatItem, 'last_message_preview' | 'last_message_notice' | 'last_message_send_group_size'>): string {
+  return sendGroupPreview(chat.last_message_send_group_size) ?? (chat.last_message_notice ? systemNoticeText(chat.last_message_notice, chat.last_message_preview ?? '')
+    : markdownPlainText(displayAgentReferences(chat.last_message_preview ?? '', (_id, label) => `@${label}`)))
 }

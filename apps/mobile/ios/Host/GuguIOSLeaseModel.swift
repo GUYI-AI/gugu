@@ -13,6 +13,9 @@ final class GuguIOSLeaseModel: GuguModelCompleting {
     private let agentId: String
     private let sessionId: String
     private var modelId: String
+    /// A model chosen but not yet leased: a task runs on the model it started on, so this becomes the lease model at the
+    /// first lease-free request that carries it (as the JS phone host, #4846).
+    private var nextModelId: String?
     private let broker: GuguIOSCloudBroker
     private let store: GuguIOSBackendStore
     private let check: () throws -> Void
@@ -39,6 +42,9 @@ final class GuguIOSLeaseModel: GuguModelCompleting {
         queue.async {
             do {
                 try self.check()
+                if self.grant == nil, self.issuingJobId == nil, let next = self.nextModelId, body["model"] as? String == next {
+                    self.modelId = next; self.nextModelId = nil
+                }
                 guard !self.stopped, context.ownerId == self.binding.ownerId, context.installationId == self.binding.installationId,
                       context.agentUserId == self.agentId, context.sessionId == self.sessionId, body["model"] as? String == self.modelId else {
                     throw Self.failure("model_lease_mismatch", "Model request differs from the native session")
@@ -88,10 +94,15 @@ final class GuguIOSLeaseModel: GuguModelCompleting {
         queue.async {
             do {
                 try self.check()
-                guard !self.stopped, !id.isEmpty, self.grant == nil, self.issuingJobId == nil, self.requests.isEmpty else { throw Self.failure("session_busy", "Current model lease must finish before changing selection") }
-                let rows = try self.store.snapshot()["leases"] as? [String: [String: Any]] ?? [:]
-                guard !rows.values.contains(where: { $0["agentId"] as? String == self.agentId && $0["sessionId"] as? String == self.sessionId && $0["status"] as? String != "settled" }) else { throw Self.failure("model_cleanup_pending", "Original model cleanup is still pending") }
-                try persist(); self.modelId = id; completion(.success(()))
+                guard !self.stopped, !id.isEmpty else { throw Self.failure("host_not_ready", "Native model session is unavailable") }
+                // Recorded now; a task started before this keeps its model, the next task starts on this one (see `complete`).
+                if self.grant == nil, self.issuingJobId == nil {
+                    let rows = try self.store.snapshot()["leases"] as? [String: [String: Any]] ?? [:]
+                    guard !rows.values.contains(where: { $0["agentId"] as? String == self.agentId && $0["sessionId"] as? String == self.sessionId && $0["status"] as? String != "settled" }) else { throw Self.failure("model_cleanup_pending", "Original model cleanup is still pending") }
+                }
+                try persist()
+                self.nextModelId = id == self.modelId ? nil : id
+                completion(.success(()))
             } catch { completion(.failure(error)) }
         }
     }

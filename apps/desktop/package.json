@@ -8,8 +8,6 @@
     "@base-ui/react": "^1.6.0",
     "@dicebear/collection": "^9.4.2",
     "@dicebear/core": "^9.4.2",
-    "@headless-tree/core": "^1.7.0",
-    "@headless-tree/react": "^1.7.0",
     "@silurus/ooxml": "0.88.0",
     "@visactor/react-vchart": "^2.1.7",
     "@visactor/vchart": "^2.1.7",
@@ -19,7 +17,7 @@
     "jszip": "3.10.1",
     "katex": "^0.16.47",
     "lottie-web": "5.13.0",
-    "pdfjs-dist": "5.6.205",
-    "streamdown": "^2.7.0"
+    "opencc-js": "1.4.2",
+    "pdfjs-dist": "5.6.205"
   }
 }

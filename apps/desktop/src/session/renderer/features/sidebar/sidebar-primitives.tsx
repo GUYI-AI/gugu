@@ -24,10 +24,8 @@ const sidebarGroupInsetX = 'px-3';
  * 唯独顶部那一组动作行(搜索 / 新建任务 / 导入会话 / 已安排 / 设置)的图标停在 list body 的
  * 边上(12px),于是整组比它下面的所有东西向左突出 8px —— owner 圈的「不统一」就是这 8px。
  *
- * ⚠️ **树里的行(项目行 / 会话行 / 状态分组标题)不在这一列上了**(2026-09-07,owner 拍板给折叠
- * 箭头开恒宽车道,并要求项目行与会话行同形)。它们让出车道之后落在更右边,数由
- * `sidebar-row-metrics.ts` 算,❌ 别把它们改回来对齐这里 —— 那等于把车道又填掉。
- * 这一列现在管的是**分区级**的东西:分区标题,以及顶部/底部那几行动作。
+ * 会话行不在这一列上:它们的左内距由 `sidebar-row-metrics.ts` 算。
+ * 这一列管的是**分区级**的东西:分区标题,以及顶部/底部那几行动作。
  *
  * 行本身吃不下内距(见上),所以它加在行内的**内容容器**上:底色与光标 ring 仍然铺满整行,
  * 内容对齐到公共列。
@@ -73,7 +71,7 @@ export const sidebarRowShortcutClass =
 /**
  * 行尾动作(置顶 / 归档)与它底下那格时间的显隐 —— **两者互为补集**,所以配方写在一起。
  *
- * 判据只有两条:**指针落在这一行**,或**这两枚钮里有一枚真的拿到了焦点**。
+ * 判据只有两条:**指针落在这一行**,或**键盘焦点落在这两枚钮之一**(鼠标点过留下的焦点不算,@@@focus-modality)。
  *
  * ❌ 不认「这一行是键盘光标」,❌ 不认「这一行被选中」。#5642 想守的是「看不见却能 Enter 触发归档」,
  * 而焦点那一条已经守住了它 —— 按不到看不见的按钮,因为 Tab 到它的同一刻它就现形了。
@@ -86,16 +84,16 @@ export const sidebarRowShortcutClass =
  * 一层亮的条件就是另一层灭的条件,不会再出现两层同时缺席的缝。
  *
  * 两层都保留挂载以便键盘能到达按钮;只有此刻可见的那层参与宽度布局。
- * 静止时标题只让出时间/状态的宽度,悬浮或按钮获得焦点时才让出动作的实际宽度。
+ * 静止时标题只让出时间/状态的宽度,悬浮或键盘焦点落在钮上时才让出动作的实际宽度。
  */
 export const sidebarRowActionsSlotClass =
   'group/row-actions relative ml-2 flex h-6 shrink-0 items-center justify-end';
 
 export const sidebarRowHoverActionsClass =
-  'pointer-events-none absolute inset-y-0 right-0 z-10 flex translate-x-1 items-center justify-end gap-1 opacity-0 group-hover/row:relative group-hover/row:pointer-events-auto group-hover/row:translate-x-0 group-hover/row:opacity-100 group-focus-within/row-actions:relative group-focus-within/row-actions:pointer-events-auto group-focus-within/row-actions:translate-x-0 group-focus-within/row-actions:opacity-100';
+  'pointer-events-none absolute inset-y-0 right-0 z-10 flex translate-x-1 items-center justify-end gap-1 opacity-0 group-hover/row:relative group-hover/row:pointer-events-auto group-hover/row:translate-x-0 group-hover/row:opacity-100 group-row-actions-kbd-focus:relative group-row-actions-kbd-focus:pointer-events-auto group-row-actions-kbd-focus:translate-x-0 group-row-actions-kbd-focus:opacity-100';
 
 export const sidebarRowRestActionsClass =
-  'pointer-events-none inset-y-0 right-0 flex shrink-0 items-center justify-end opacity-100 group-hover/row:absolute group-hover/row:opacity-0 group-focus-within/row-actions:absolute group-focus-within/row-actions:opacity-0';
+  'pointer-events-none inset-y-0 right-0 flex shrink-0 items-center justify-end opacity-100 group-hover/row:absolute group-hover/row:opacity-0 group-row-actions-kbd-focus:absolute group-row-actions-kbd-focus:opacity-0';
 
 export const SidebarContainer = React.forwardRef<
   HTMLDivElement,
@@ -143,7 +141,7 @@ export const SidebarMenu = React.forwardRef<HTMLDivElement, React.HTMLAttributes
 );
 SidebarMenu.displayName = 'SidebarMenu';
 
-export const SidebarItemMiniButton = React.forwardRef<
+const SidebarItemMiniButton = React.forwardRef<
   HTMLButtonElement,
   React.ButtonHTMLAttributes<HTMLButtonElement>
 >(({ className, ...props }, ref) => (
@@ -179,7 +177,7 @@ SidebarItemMiniButton.displayName = 'SidebarItemMiniButton';
 //      选中行是蓝 tint 7%(#f1f6fe)。同一个「选中」,侧栏比主体深五倍。
 //   ② 按下 == 选中 —— active: 与 data-[active=true]: 以前同取 tertiary-2,按一下就长得像选中。
 //   ③ 明暗不一致 —— tertiary-1/2 浅色映到 neutral-4/5、暗色映到 background-1/2,而暗色下
-//      --card 与 --bg-elevated 同色 ⇒ 暗色里 hover/按下/选中**三态同一个色**,全都分不出。
+//      --card 与 --card 同色 ⇒ 暗色里 hover/按下/选中**三态同一个色**,全都分不出。
 // 叠色还顺带解决「行已选中时行内小钮要不要再深一档」——叠色天然叠加,不需要特例。
 // #7333 视觉规范:侧栏是导航 ⇒ 行是胶囊(rounded-full = --radius-capsule);键盘焦点走全局 :focus-visible 环,
 // 不再在这里压掉(outline 跟着胶囊圆角走)。

@@ -31,43 +31,43 @@ gugu is a desktop and Android client. You run Claude Code, Codex and other agent
 
 <table>
 <tr>
-<td width="50%" valign="top"><h3>01 · Workspace</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-workspace-en-light-20261109b.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-workspace-en-dark-20261109b.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-workspace-en-light-20261109b.webp" width="100%" alt="Animation: a document tab is dragged to the right edge and the view splits into the group chat and the document">
+<td width="50%" valign="top"><h3>01 · Workspace</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-workspace-en-light-20261203.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-workspace-en-dark-20261203.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-workspace-en-light-20261203.webp" width="100%" alt="Animation: a document tab is dragged to the right edge and the view splits into the group chat and the document">
 </picture></a><p>Chats, files and Apps side by side. Drag a tab to the edge to split the view.</p></td>
-<td width="50%" valign="top"><h3>02 · Files and delivery</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-files-en-light-20261109b.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-files-en-dark-20261109b.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-files-en-light-20261109b.webp" width="100%" alt="Animation: a person asks an agent in the group to add questions to a document and keeps typing; the questions appear in the same open document">
+<td width="50%" valign="top"><h3>02 · Files and delivery</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-files-en-light-20261203.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-files-en-dark-20261203.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-files-en-light-20261203.webp" width="100%" alt="Animation: a person asks an agent in the group to add questions to a document and keeps typing; the questions appear in the same open document">
 </picture></a><p>Every group has a folder. Ask an agent to edit a file and its changes land in the copy you have open, while you keep typing.</p></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><h3>03 · Personal assistant</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-assistant-en-light-20261109b.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-assistant-en-dark-20261109b.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-assistant-en-light-20261109b.webp" width="100%" alt="Animation: a person asks the personal assistant for a reminder and it appears under Scheduled">
+<td width="50%" valign="top"><h3>03 · Personal assistant</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-assistant-en-light-20261203.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-assistant-en-dark-20261203.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-assistant-en-light-20261203.webp" width="100%" alt="Animation: a person asks the personal assistant for a reminder and it appears under Scheduled">
 </picture></a><p>Your own gugu remembers what you asked and sets reminders and schedules for you.</p></td>
-<td width="50%" valign="top"><h3>04 · Models and subscriptions</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-models-en-light-20261109b.png"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-models-en-dark-20261109b.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-models-en-light-20261109b.png" width="100%" alt="The engine menu and the model menu of a new task">
+<td width="50%" valign="top"><h3>04 · Models and subscriptions</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-models-en-light-20261203.png"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-models-en-dark-20261203.png">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-models-en-light-20261203.png" width="100%" alt="The engine menu and the model menu of a new task">
 </picture></a><p>Pick an engine and a model for each task: gugu's models, an API key, or your own Claude Code and Codex sign-ins.</p></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><h3>05 · Agent teamwork</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-teamwork-en-light-20261109b.png"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-teamwork-en-dark-20261109b.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-teamwork-en-light-20261109b.png" width="100%" alt="A project tree with a lead agent and three sub-agents, next to the lead's summary table naming each sub-agent">
+<td width="50%" valign="top"><h3>05 · Agent teamwork</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-dark-20261203.png">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-teamwork-en-light-20261203.png" width="100%" alt="A project tree with a lead agent and three sub-agents, next to the lead's summary table naming each sub-agent">
 </picture></a><p>Hand a big job to one agent. It starts sub-agents named for their jobs, and the project tree shows who did what.</p></td>
-<td width="50%" valign="top"><h3>06 · Gugu Apps</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-apps-en-light-20261109b.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-apps-en-dark-20261109b.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-apps-en-light-20261109b.webp" width="100%" alt="Animation: Calendar is installed from the market and opened as a tab beside the group chat">
+<td width="50%" valign="top"><h3>06 · Gugu Apps</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-light-20261203.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-dark-20261203.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-apps-en-light-20261203.webp" width="100%" alt="Animation: Calendar is installed from the market and opened as a tab beside the group chat">
 </picture></a><p>Install an App from the market and open it beside the chat. People use its page; agents use its tools.</p></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><h3>07 · MCP and Skills</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-tools-en-light-20261109b.png"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-tools-en-dark-20261109b.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-tools-en-light-20261109b.png" width="100%" alt="An MCP server added in the library, and the tools, Skills and permissions an installed App gives agents">
+<td width="50%" valign="top"><h3>07 · MCP and Skills</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-tools-en-light-20261203.png"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-tools-en-dark-20261203.png">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-tools-en-light-20261203.png" width="100%" alt="An MCP server added in the library, and the tools, Skills and permissions an installed App gives agents">
 </picture></a><p>Add MCP servers in the library. Installed Apps bring their own tools and Skills for agents.</p></td>
-<td width="50%" valign="top"><h3>08 · Devices and actions</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-devices-en-light-20261109b.png"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-devices-en-dark-20261109b.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-card-devices-en-light-20261109b.png" width="100%" alt="Adding a machine over a remote tunnel: one install command, then waiting for the machine">
+<td width="50%" valign="top"><h3>08 · Devices and actions</h3><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-devices-en-light-20261203.png"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-devices-en-dark-20261203.png">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-card-devices-en-light-20261203.png" width="100%" alt="Adding a machine over a remote tunnel: one install command, then waiting for the machine">
 </picture></a><p>Run agents on this computer, or add a server over SSH or a remote tunnel with one command.</p></td>
 </tr>
 </table>
@@ -78,20 +78,20 @@ Apps are open source and reviewed before they reach the market. If the one you w
 
 <table>
 <tr>
-<td width="50%" valign="top"><h3>Context</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-context-en-light-20261109b.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-context-en-dark-20261109b.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-context-en-light-20261109b.webp" width="100%" alt="The Context App">
+<td width="50%" valign="top"><h3>Context</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-light-20261203.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-dark-20261203.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-light-20261203.webp" width="100%" alt="The Context App">
 </picture></a></p><p>Check the rules and memory of your Claude and Codex projects, and preview every fix before it applies.</p></td>
-<td width="50%" valign="top"><h3>Data Lens</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-data-en-light-20261109b.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-data-en-dark-20261109b.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-data-en-light-20261109b.webp" width="100%" alt="A Data Lens chart in a chat">
+<td width="50%" valign="top"><h3>Data Lens</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261204.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-dark-20261204.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261204.webp" width="100%" alt="A Data Lens chart in a chat">
 </picture></a></p><p>Point an agent at a CSV, spreadsheet or SQLite file in the chat and get charts back as a card.</p></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><h3>Gugu Office</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-office-en-light-20261109b.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-office-en-dark-20261109b.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-office-en-light-20261109b.webp" width="100%" alt="A deck open in Gugu Office">
-</picture></a></p><p>Work on the same deck or spreadsheet with an agent. Its edits are saved as the file's next version.</p></td>
+<td width="50%" valign="top"><h3>Gugu Office</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-light-20261203.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-dark-20261203.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-light-20261203.webp" width="100%" alt="A deck open in Gugu Office">
+</picture></a></p><p>Work on the same deck or spreadsheet with an agent. Its edits go straight into that file.</p></td>
 <td width="50%" valign="top"><h3>Arcade</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-dark-20261109b.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp" width="100%" alt="Two people playing a real-time game in their group">
@@ -104,8 +104,8 @@ Apps are open source and reviewed before they reach the market. If the one you w
 As you read this, an average of 30 gugu agents are actively developing gugu, and over 100 are born and retired every day.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-statue-en-dark-20261109b.gif">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-statue-en-light-20261109b.gif" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu statue being built brick by brick">
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204c.gif">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-light-20261204c.gif" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu statue being built brick by brick">
 </picture>
 
 <table>
@@ -140,6 +140,16 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 ## Contributing
 
 Contribute code, documentation, translations or Apps: [Contributing](CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
+
+## Contributors
+
+Thanks to everyone who has contributed to gugu.
+
+<p><a href="https://github.com/GUYI-AI/gugu/graphs/contributors"><img src="https://github.com/GUYI-AI/gugu/releases/download/contributors-wall/gugu-contributors.png" width="640" alt="Avatars of gugu contributors"></a></p>
+
+## Credits
+
+First introduced on [LINUX DO](https://linux.do).
 
 ## License
 

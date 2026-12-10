@@ -9,7 +9,7 @@ const { focusComposer, nav } = vi.hoisted(() => ({
   focusComposer: vi.fn(),
   nav: {
     clearPendingArchive: vi.fn(),
-    expandProjectOrFocusComposer: vi.fn(() => true),
+    handOffToComposer: vi.fn(() => true),
     leaveComposer: vi.fn(() => true),
     syncFocusFromElement: vi.fn(),
   },
@@ -64,7 +64,7 @@ it('hands typing to the composer without consuming it and claims a handled navig
   expect(focusComposer).toHaveBeenCalledOnce();
   expect(nav.clearPendingArchive).toHaveBeenCalledOnce();
   expect(press(sidebar, 'ArrowRight').defaultPrevented).toBe(true);
-  expect(nav.expandProjectOrFocusComposer).toHaveBeenCalledOnce();
+  expect(nav.handOffToComposer).toHaveBeenCalledOnce();
 });
 
 it('handles a composer Escape already prevented by the editor', () => {
@@ -72,7 +72,7 @@ it('handles a composer Escape already prevented by the editor', () => {
   editor.addEventListener('keydown', event => event.preventDefault());
 
   expect(press(editor, 'ArrowRight').defaultPrevented).toBe(true);
-  expect(nav.expandProjectOrFocusComposer).not.toHaveBeenCalled();
+  expect(nav.handOffToComposer).not.toHaveBeenCalled();
   expect(nav.clearPendingArchive).not.toHaveBeenCalled();
   expect(press(editor, 'Escape').defaultPrevented).toBe(true);
   expect(nav.leaveComposer).toHaveBeenCalledOnce();

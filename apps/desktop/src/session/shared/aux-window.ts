@@ -17,6 +17,9 @@ export const AUX_WINDOW_SHOW = 'aux-window:show';
  */
 export const AUX_WINDOW_HIDE = 'aux-window:hide';
 
+/** Focus an existing native child by its name; an empty name addresses its owning main window. */
+export const AUX_WINDOW_FOCUS = 'aux-window:focus';
+
 /** 构建角标也要浮在原生网页视图之上,不参与宿主文档里的网页遮挡判定。 */
 export const BUILD_TAG_WINDOW_NAME = `${AUX_WINDOW_NAME_PREFIX}build-tag`;
 
@@ -47,6 +50,24 @@ export const HOST_LAYER_SHOW = 'host-layer:show';
 
 export function isHostLayerWindowName(frameName: string): boolean {
   return frameName.startsWith(`${HOST_LAYER_WINDOW_NAME}:`);
+}
+
+/**
+ * The bar at the bottom of a browser page an Agent was lent (who is operating it, and a pause/continue request to that
+ * Agent). The page is a native view drawn above the window's UI, so the bar is a layer of the window sized to the bar
+ * (electron/foundation/window-layers.ts). Every open gets a fresh name ending in the page's browserId: a reloaded UI never
+ * gets the old layer back, and closing by name never closes the layer opened right after it.
+ */
+export const AGENT_BADGE_WINDOW_NAME_PREFIX = 'gugu-agent-badge:';
+
+export function agentBadgeWindowName(browserId: string): string {
+  return `${AGENT_BADGE_WINDOW_NAME_PREFIX}${crypto.randomUUID()}:${browserId}`;
+}
+
+export function agentBadgeOfFrame(frameName: string): { browserId: string } | null {
+  if (!frameName.startsWith(AGENT_BADGE_WINDOW_NAME_PREFIX)) return null;
+  const match = /^[^:]+:(.+)$/.exec(frameName.slice(AGENT_BADGE_WINDOW_NAME_PREFIX.length));
+  return match ? { browserId: match[1] } : null;
 }
 
 export function isAuxWindowRequest(url: string, frameName: string): boolean {

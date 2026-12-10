@@ -1,3 +1,4 @@
+import { expressionRpcFault } from '../../../packages/core/src/shared/ui/agentExpressionCompatibility.ts'
 import { createClient } from '@supabase/supabase-js'
 import { uuid } from './phone-agent-store.mjs'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -5,7 +6,7 @@ import { phoneRequestFailure, phoneRequestOperation } from './phone-agent-networ
 import { anySignal } from '../../../packages/core/src/shared/anySignal.ts'
 import { serverNow, withServerClock } from '../../../packages/core/src/shared/serverClock.ts'
 
-export function jwtClaims(token) {
+function jwtClaims(token) {
   try { return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) } catch { throw new Error('owner access token is malformed') }
 }
 /** A session's `expires_at` is on this device's clock, like the WebView sessions it is handed to; a JWT's `exp` is on the backend's. */
@@ -146,8 +147,13 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
   const identity = client.schema('identity')
   const chat = client.schema('chat')
   const rpc = async (schema, name, args) => {
-    const { data, error } = await (schema === 'identity' ? identity : chat).rpc(name, args)
-    if (error) throw new Error(`${name}: ${error.message}`)
+    const { data, error, status } = await (schema === 'identity' ? identity : chat).rpc(name, args)
+    if (error) {
+      const failure = new Error(`${name}: ${error.message}`)
+      const metadata = expressionRpcFault(schema, name, status, error)
+      if (metadata) failure.expressionRpcFault = metadata
+      throw failure
+    }
     return data
   }
   return {

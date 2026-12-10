@@ -21,13 +21,17 @@
   background: transparent;
 }
 
-/* Centered conversation headers reserve two complete line boxes, even with larger body text. */
+/* Centered conversation headers reserve two complete line boxes (24 + 18), even with larger body text. A solid head
+   ended by one half-pixel hairline, as phone apps do: the line is the message stream's top edge, so the stream no longer
+   fades out under it (owner 12-05 picked B3: a transparent head over a 16px fade read as a floating band). */
 [data-phone-shell] .gg-pane-header[data-mobile][data-centered] {
   --font-title: 16px;
   --lh-title: 24px;
-  height: 52px;
+  height: 44px;
   min-height: 0;
+  border-bottom: 0.5px solid var(--border-strong);
 }
+[data-phone-shell] .gg-scroll-top-fade { mask-image: none; animation: none; }
 [data-phone-shell] .gg-pane-header[data-mobile][data-centered] .gg-phone-conversation-heading {
   display: flex;
   border-width: 0;
@@ -77,18 +81,6 @@
   max-height: 100%;
   object-fit: contain;
 }
-.gg-phone-message-avatar { display: inline-flex; position: relative; }
-/* The same corner as Avatar's status mark (.av-status): bottom-right, 2px outside the edges, 14px at the phone's 48px. */
-.gg-phone-message-avatar-badge {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 14px;
-  height: 14px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
 
 [data-phone-shell] .gg-settings-nav-pane[data-mobile] .gg-settings-nav-item {
   min-height: 56px;
@@ -120,17 +112,6 @@
   margin-top: var(--spacing-xs);
   font-size: var(--phone-font-caption);
   line-height: var(--lh-body);
-}
-
-[data-phone-shell] .gg-mobile-composer-row {
-  padding: var(--spacing-xs);
-  border-radius: var(--radius-thread);
-  background: var(--muted);
-}
-
-[data-phone-shell] .gg-mobile-composer-row:focus-within {
-  outline: 1px solid var(--border-strong);
-  outline-offset: 0;
 }
 
 [data-phone-shell] .ta-phone-chat {

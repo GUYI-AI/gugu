@@ -17,13 +17,17 @@ import {
   type ToolItemView
 } from '../test-support';
 import { toolDisplayName, type ToolCallItem } from '../../acp/models/turns/tool-calls';
+import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCodexJsonlSource } from './codex-jsonl';
-import { sentMessageOf } from '../sent-message';
+import { readRecordImage } from './record-images';
+import { sentChatMessagesOf } from '../sent-message';
 import { SessionRecordNotFoundError } from './shared';
 import { TailReader } from './tail-reader';
 
 const FIXTURE = fileURLToPath(new URL('../__fixtures__/codex-rollout.jsonl', import.meta.url));
 const THREAD_ID = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
+/** One turn of a Codex 0.174.0 rollout whose `exec` code made a picture (juma3, Beta 0.3.19, 2026-12-06); ids kept, base64 cut. */
+const EXTENSION_IMAGE_FIXTURE = fileURLToPath(new URL('../__fixtures__/codex-0174-image-extension.jsonl', import.meta.url));
 
 const disposers: Array<() => void | Promise<void>> = [];
 
@@ -588,6 +592,145 @@ describe('codex rollout 记录源', () => {
       return { ...staged, timeline };
     }
 
+    it('replays a native generation once and preserves failed status after the model-facing result', async () => {
+      const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: '2026-12-04T02:40:00Z', type, payload });
+      const event = (type: string, call_id: string, more = {}) => line('event_msg', { type, call_id, ...more });
+      const call = (call_id: string) => line('response_item', { type: 'function_call', namespace: 'image_gen', name: 'imagegen', arguments: '{}', call_id });
+      const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+      const { timeline } = await build([
+        call('successful'), event('image_generation_begin', 'successful'),
+        event('image_generation_end', 'successful', { status: 'completed', result: pixel }),
+        line('response_item', { type: 'function_call_output', call_id: 'successful', output: 'Saved the image' }),
+        call('failed'), event('image_generation_begin', 'failed'),
+        event('image_generation_end', 'failed', { status: 'failed', result: '' }),
+        line('response_item', { type: 'function_call_output', call_id: 'failed', output: 'The image service returned an error' }),
+      ]);
+      const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      expect(tools).toMatchObject([
+        { toolCallId: 'successful', title: 'image_gen.imagegen', status: 'done', images: [{ mimeType: 'image/png', data: pixel }] },
+        { toolCallId: 'failed', title: 'image_gen.imagegen', status: 'error', outputText: 'The image service returned an error' },
+      ]);
+    });
+
+    it('Codex 0.174 records an exec-made picture as an Extension item: drawn while the turn runs and after reopening from the archive', async () => {
+      const lines = (await readFile(EXTENSION_IMAGE_FIXTURE, 'utf8')).split('\n').filter((line) => line.trim());
+      const generation = JSON.parse(lines.find((line) => line.includes('"Extension"'))!).payload.item as { id: string; result: string };
+      const picture = { mimeType: 'image/jpeg', data: generation.result };
+      const running = lines.findIndex((line) => line.includes('"custom_tool_call_output"')) + 1;
+      const { root, file } = await stage(lines.slice(0, running));
+      const open = async (archive?: TimelineArchive) => {
+        const source = createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }, { pollIntervalMs: 50 });
+        const timeline = await createSessionTimeline(source, { sessionId: 'conv-codex', archive, readRecordImage });
+        disposers.push(() => timeline.dispose());
+        return timeline;
+      };
+      const generated = (timeline: Awaited<ReturnType<typeof open>>) => collectItems(timeline.getSnapshot().turns)
+        .filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'))
+        .filter((item) => item.title === 'image_gen.imagegen');
+
+      const live = await open();
+      expect(live.getSnapshot().turns.at(-1)?.outcome).toBeUndefined();
+      expect(generated(live)).toMatchObject([{ toolCallId: generation.id, status: 'done', images: [picture] }]);
+      await expect(live.readToolImage!(generated(live)[0]!.id, 0)).resolves.toEqual(picture);
+
+      await appendFile(file, lines.slice(running).join('\n') + '\n');
+      await vi.waitFor(() => expect(live.getSnapshot().turns.at(-1)?.outcome).toMatchObject({ kind: 'done' }), { timeout: 5000 });
+      const archive = JSON.parse(JSON.stringify(await live.archive!())) as TimelineArchive;
+      live.dispose();
+
+      const reopened = await open(archive);
+      expect(generated(reopened)).toMatchObject([{ toolCallId: generation.id, status: 'done' }]);
+      await expect(reopened.readToolImage!(generated(reopened)[0]!.id, 0)).resolves.toEqual(picture);
+    });
+
+    describe('a picture in the runtime turn in progress is read from the record copy of its tool call', () => {
+      // As the runtime publishes its turn: the item under its own id, its pictures cut down to refs (trimItemsForTransport).
+      const runtimeTurn = (recorded: ToolCallItem): TranscriptTurn => {
+        const { images, ...rest } = recorded;
+        return {
+          id: 'runtime:turn:1', seq: 0, initiator: 'user',
+          items: [
+            { kind: 'message', id: 'runtime:message:1', seq: 0, role: 'user', text: 'draw it' },
+            { ...rest, id: 'runtime:tool:1', seq: 1, imageRefs: (images ?? []).map(({ mimeType, data }) => ({ mimeType, chars: data.length })) },
+          ],
+        } as TranscriptTurn;
+      };
+      const shownItem = (timeline: Awaited<ReturnType<typeof build>>['timeline']) =>
+        timeline.getSnapshot().turns.find((turn) => turn.id === 'runtime:turn:1')?.items.find((item) => item.id === 'runtime:tool:1') as ToolCallItem | undefined;
+      const recordedItem = async (lines: string[], match: (item: ToolCallItem) => boolean) => {
+        const { timeline } = await build(lines);
+        const item = collectItems(timeline.getSnapshot().turns).find((one): one is ToolCallItem => 'toolCallId' in one && match(one as ToolCallItem))!;
+        timeline.dispose();
+        return item;
+      };
+      const extension = async () => {
+        const lines = (await readFile(EXTENSION_IMAGE_FIXTURE, 'utf8')).split('\n').filter((line) => line.trim());
+        const generation = JSON.parse(lines.find((line) => line.includes('"Extension"'))!).payload.item as { result: string };
+        const running = lines.findIndex((line) => line.includes('"custom_tool_call_output"')) + 1;
+        return { lines, running, written: lines.findIndex((line) => line.includes('"Extension"')), picture: { mimeType: 'image/jpeg', data: generation.result } };
+      };
+
+      it('the record already holds it: the item is shown with its ref and reads the picture', async () => {
+        const { lines, running, picture } = await extension();
+        const runtime = runtimeTurn(await recordedItem(lines, (item) => item.title === 'image_gen.imagegen'));
+        const { timeline } = await build(lines.slice(0, running));
+        timeline.syncActiveTurn(runtime);
+        expect(shownItem(timeline)?.imageRefs).toEqual([{ mimeType: 'image/jpeg', chars: picture.data.length }]);
+        await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual(picture);
+      });
+
+      it('the record writes it later: the item is shown without a ref, then published again with it, and reads the picture', async () => {
+        const { lines, written, running, picture } = await extension();
+        const runtime = runtimeTurn(await recordedItem(lines, (item) => item.title === 'image_gen.imagegen'));
+        const { timeline, file } = await build(lines.slice(0, written));
+        timeline.syncActiveTurn(runtime);
+        expect(shownItem(timeline)).toMatchObject({ status: 'done' });
+        expect(shownItem(timeline)?.imageRefs).toBeUndefined();
+        await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toBeNull();
+        const cursor = timeline.getSnapshot().cursor;
+
+        await appendFile(file, lines.slice(written, running).join('\n') + '\n');
+        await vi.waitFor(() => {
+          const after = timeline.getAfter(cursor);
+          const update = after.ok ? after.batch.turns.find((turn) => turn.id === 'runtime:turn:1') : undefined;
+          expect(update?.items.find((item) => item.id === 'runtime:tool:1')).toMatchObject({ imageRefs: [{ mimeType: 'image/jpeg', chars: picture.data.length }] });
+        }, { timeout: 5000 });
+        await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual(picture);
+      });
+
+      it('a picture recorded by the older image_generation_begin/_end events takes the same path', async () => {
+        const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: '2026-12-04T02:40:00Z', type, payload });
+        const event = (type: string, more = {}) => line('event_msg', { type, call_id: 'call_draw', ...more });
+        const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+        const started = [
+          line('response_item', { type: 'function_call', namespace: 'image_gen', name: 'imagegen', arguments: '{}', call_id: 'call_draw' }),
+          event('image_generation_begin'),
+        ];
+        const ended = event('image_generation_end', { status: 'completed', result: pixel });
+        const runtime = runtimeTurn(await recordedItem([...started, ended], (item) => item.title === 'image_gen.imagegen'));
+        const { timeline, file } = await build(started);
+        timeline.syncActiveTurn(runtime);
+        expect(shownItem(timeline)?.imageRefs).toBeUndefined();
+        await appendFile(file, ended + '\n');
+        await vi.waitFor(() => expect(shownItem(timeline)?.imageRefs).toEqual([{ mimeType: 'image/png', chars: pixel.length }]), { timeout: 5000 });
+        await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual({ mimeType: 'image/png', data: pixel });
+      });
+
+      it('a browser screenshot takes the same path', async () => {
+        const line = (payload: unknown) => JSON.stringify({ timestamp: '2026-12-06T09:19:00.000Z', type: 'response_item', payload });
+        const call = line({ type: 'function_call', name: 'browser_take_screenshot', namespace: 'mcp__browser_use', arguments: '{}', call_id: 'call_shot' });
+        const output = line({ type: 'function_call_output', call_id: 'call_shot', output: [{ type: 'input_image', image_url: 'data:image/png;base64,iVBORBBBB', detail: 'auto' }] });
+        const runtime = runtimeTurn(await recordedItem([call, output], (item) => item.kind === 'mcp-tool-call' && item.tool === 'browser_take_screenshot'));
+        expect(runtime.items[1]).toMatchObject({ kind: 'mcp-tool-call', server: 'browser_use' });
+        const { timeline, file } = await build([call]);
+        timeline.syncActiveTurn(runtime);
+        expect(shownItem(timeline)?.imageRefs).toBeUndefined();
+        await appendFile(file, output + '\n');
+        await vi.waitFor(() => expect(shownItem(timeline)?.imageRefs).toEqual([{ mimeType: 'image/png', chars: 9 }]), { timeout: 5000 });
+        await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual({ mimeType: 'image/png', data: 'iVBORBBBB' });
+      });
+    });
+
     it('MCP 工具记成 namespace + 名字:按 mcp__<server>__<tool> 认成 MCP 调用(#6900,手机看 Codex 会话)', async () => {
       const call = (name: string, namespace: string, args: unknown) => JSON.stringify({
         timestamp: '2026-10-05T08:25:43.440Z',
@@ -629,9 +772,25 @@ describe('codex rollout 记录源', () => {
         { mimeType: 'image/jpeg', data: '/9j/AAAA' },
         { mimeType: 'image/png', data: 'iVBORBBBB' },
       ]);
-      expect(pictures.outputText).toBe('Wall time: 3.7 seconds\nOutput:\nPicture: 952 wide, light');
+      expect(pictures.outputText).toBe('Picture: 952 wide, light');
       expect(words.outputText).toBe('only words');
       expect(words).not.toHaveProperty('images');
+    });
+
+    // #4854 (a real record, 12-07): file_put's answer is read back as the tool gave it, so its link is known; Codex's
+    // "Wall time" item before it is its framing, not the answer.
+    it('a file_put read back: its answer is the tool JSON, without Codex\'s Wall time item', async () => {
+      const line = (payload: unknown) => JSON.stringify({ timestamp: '2026-12-07T14:34:12.000Z', type: 'response_item', payload });
+      const answer = '{"status":"put","file":"gugu-file://1325e9d6-c8f0-4f23-bc36-daba40129266","path":"d.md","type":"document"}';
+      const { timeline } = await build([
+        line({ type: 'function_call', name: 'file_put', namespace: 'mcp__gugu', arguments: JSON.stringify({ chat_id: 'gugu:1', file_path: '/home/me/d.md' }), call_id: 'call_put' }),
+        line({ type: 'function_call_output', call_id: 'call_put', output: [
+          { type: 'input_text', text: 'Wall time: 1.6564 seconds\nOutput:' },
+          { type: 'input_text', text: answer },
+        ] }),
+      ]);
+      const [put] = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      expect(put).toMatchObject({ kind: 'mcp-tool-call', server: 'gugu', tool: 'file_put', outputText: answer });
     });
 
     // Code mode (11-23, a real record): the model's call is `exec` and its script output; the MCP call the script made,
@@ -643,7 +802,7 @@ describe('codex rollout 记录源', () => {
       const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
       expect(tools.map((tool) => tool.kind)).toEqual(['unknown-tool-call', 'mcp-tool-call']);
       expect(tools[1]).toMatchObject({ server: 'gugu', tool: 'catalog_call', status: 'done' });
-      expect(sentMessageOf(tools[1]!)).toMatchObject({ id: '00000000-0000-4000-8000-0000000000b1', chat_id: '00000000-0000-4000-8000-0000000000d1', content_type: 'widget' });
+      expect(sentChatMessagesOf(tools[1]!)[0]).toMatchObject({ id: '00000000-0000-4000-8000-0000000000b1', chat_id: '00000000-0000-4000-8000-0000000000d1', content_type: 'widget' });
     });
 
     // 复核 10f3ea946c:同一批图别存两份(rawOutput 一份、images 一份 —— 真记录里存档 6.7 → 13.4 MB)。

@@ -79,10 +79,10 @@ describe('desktop startup delegates', () => {
       show: () => order.push('show'),
       focus: () => order.push('focus'),
     }
-    const globals = { mainWindow: null as typeof window | null }
+    const globals = { state: { mainWindow: null as typeof window | null } }
     const focus = wiring<() => void>('focusMainWindow', globals)
     focus()
-    globals.mainWindow = window
+    globals.state.mainWindow = window
     window.isDestroyed.mockReturnValueOnce(true)
     focus()
     expect(order).toEqual([])
@@ -102,9 +102,9 @@ describe('desktop startup delegates', () => {
     }) => void>()
     const noop = () => undefined
     const globals = {
-      createMainWindow, mainWindow: null as object | null, windowBackground: noop,
-      IS_TEST_MODE: true, isQuitting: false, trayHost: { currentTray: noop },
-      maybeShowCloseToTrayHint: noop, mainRendererDocument: 0, menuCloseRouting: {},
+      createMainWindow, state: { mainWindow: null as object | null, isQuitting: false, mainRendererDocument: 0 },
+      windowBackground: noop, IS_TEST_MODE: true, trayHost: { currentTray: noop },
+      maybeShowCloseToTrayHint: noop, menuCloseRouting: {},
       handleMainRendererGone: noop, mainRendererResponsiveness: {}, loadMainWindowContents: noop,
     }
     const create = wiring<(load?: boolean) => void>('createWindow', globals)
@@ -129,10 +129,10 @@ describe('desktop startup delegates', () => {
     const noop = () => undefined
     const desktopAuthProvider = vi.fn(noop)
     const globals = {
-      startDeviceRuntime, mainWindow: null as object | null, deviceRuntimeHost: null as object | null, desktopAuthProvider,
+      startDeviceRuntime, state: { mainWindow: null as object | null, deviceRuntimeHost: null as object | null }, desktopAuthProvider,
       SERVER_MODE: false, stableMcpPersistence: noop, integrationMcp: { serversFor: noop }, integrationMcpLogger: {},
       loadEmdashBridge: noop, ensureServerTunnelEndpoint: noop, desktopClosureHost: noop,
-      createPrimaryDeviceRpcHandlers: noop, uploadHeldFile: noop, deviceLabelOption: noop, localCapabilitiesOnce: noop,
+      createPrimaryDeviceRpcHandlers: noop, uploadHeldFile: noop, deviceLabelOption: noop, localCapabilitiesOnce: noop, localDeviceId: noop,
       createDeviceSessionpageBridge: noop, onLocalAgentRosterRemoved: noop, claimFreeCreditsForOwner: noop,
       showAuthExpiredNotification: noop, serverDeviceRemovedHandler: noop,
     }
@@ -142,7 +142,7 @@ describe('desktop startup delegates', () => {
     const deps = startDeviceRuntime.mock.calls[0][0]
     const host = {}, window = {}
     deps.setDeviceRuntimeHost(host)
-    globals.mainWindow = window
+    globals.state.mainWindow = window
     expect(deps.deviceRuntimeHost()).toBe(host)
     expect(deps.mainWindow()).toBe(window)
     expect(deps.desktopAuthProvider).toBe(desktopAuthProvider)
@@ -154,7 +154,7 @@ describe('desktop startup delegates', () => {
     const noop = () => undefined
     const localDeviceId = vi.fn(async () => 'local')
     const globals = {
-      buildDeviceSessionpageBridge, localDeviceId, authProvider: null as object | null,
+      buildDeviceSessionpageBridge, localDeviceId, state: { authProvider: null as object | null },
       getSessionpageLocalDelivery: noop, stopSessionpageAgent: noop, retireSessionpageAgent: noop,
       ensureSessionpageSessionReady: noop, applyAgentModelSelectionOnDevice: noop, desktopAuthProvider: noop, loadEmdashBridge: noop,
     }
@@ -162,7 +162,7 @@ describe('desktop startup delegates', () => {
     expect(buildDeviceSessionpageBridge).not.toHaveBeenCalled()
     const bridge = create()
     const auth = {}
-    globals.authProvider = auth
+    globals.state.authProvider = auth
     expect(bridge.authProvider()).toBe(auth)
     expect(localDeviceId).not.toHaveBeenCalled()
     await expect(bridge.localDeviceId()).resolves.toBe('local')
@@ -193,7 +193,7 @@ describe('desktop startup delegates', () => {
     const globals = {
       createDesktopClosureV2Host, desktopClosureReady: boot, loadEmdashBridge,
       desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, accountId,
-      pushedHumanAuth: pending,
+      state: { pushedHumanAuth: pending },
     }
     const read = wiring<() => Promise<object>>('desktopClosureV2Host', globals)
     const [readDeps] = createDesktopClosureV2Host.mock.calls[0]
@@ -210,7 +210,7 @@ describe('desktop startup delegates', () => {
 
     const { auth } = createHost.mock.calls[0][0]
     await expect(auth()).resolves.toBe(pending)
-    globals.pushedHumanAuth = { userId: 'next-account' }
-    await expect(auth()).resolves.toBe(globals.pushedHumanAuth)
+    globals.state.pushedHumanAuth = { userId: 'next-account' }
+    await expect(auth()).resolves.toBe(globals.state.pushedHumanAuth)
   })
 })

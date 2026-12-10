@@ -5,6 +5,8 @@
  *
  * 画法沿用原来「输出」卡里后台命令 / 子智能体那两节(同一套密度面板、同一套图标和措辞),只是从浮层挪进了列表。
  */
+import { chatThemeStyle, useTheme } from '@session-chat/components/contexts/ThemeContext';
+import { useViewShown } from '@session-chat/view-visibility';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { IconSquareTerminal, IconStop, IconUser, IconX } from '@session-chat/components/primitives/icons';
 import type { BackgroundCommandEntry } from '@session-chat/lib/background-command-roster';
@@ -241,6 +243,7 @@ export function BackgroundTasksList(props: {
 
   // 悬停子智能体那一行 → 它的工具时间线。状态按 id 记在单子上,❌ 记在行里:名单每来一次更新条目都是新对象,
   // <For> 会把行换掉,记在行里浮层就跟着每次更新闪一下。
+  const shown = useViewShown();
   const anchors = new Map<string, HTMLElement>();
   const [hoveredId, setHoveredId] = createSignal<string | null>(null);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -248,6 +251,11 @@ export function BackgroundTasksList(props: {
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => setHoveredId(id), delay);
   };
+  createEffect(() => {
+    if (shown()) return;
+    clearTimeout(hoverTimer);
+    setHoveredId(null);
+  });
   onCleanup(() => clearTimeout(hoverTimer));
   const hovered = createMemo(() => {
     const id = hoveredId();
@@ -343,7 +351,7 @@ export function BackgroundTasksList(props: {
           );
         }}
       </For>
-      <Show when={hovered()}>
+      <Show when={shown() && hovered()}>
         {(agent) => (
           <SubagentPanel
             agent={agent()}
@@ -363,8 +371,8 @@ export function BackgroundTasksList(props: {
  *
  * ⚠️ 这些调用**不**在主消息列表里出现,这儿是唯一能看到它们的地方 —— ❌ 嫌长截掉几条,太长给滚动。
  *
- * portal 到 `[data-chat-root]`:它带着宿主给的字号变量(inline)和主题类的继承;它自己没有 transform / contain,
- * 所以里面的 position: fixed 按窗口算,不被行或根的 overflow 裁。
+ * Use the host’s existing popup layer: fixed positioning inside a transcript pane does not escape its stacking context.
+ * Carry the transcript’s typography; inherit light/dark tokens from the host layer.
  */
 function SubagentPanel(props: {
   agent: SubagentRosterEntry;
@@ -374,6 +382,8 @@ function SubagentPanel(props: {
   onLeave: () => void;
 }) {
   const translate = useChatTranslator();
+  const commands = useCommands();
+  const theme = useTheme();
   const [pos, setPos] = createSignal<{ top: number; left: number } | null>(null);
   let panelEl: HTMLDivElement | undefined;
   let placementKey: string | undefined;
@@ -403,6 +413,8 @@ function SubagentPanel(props: {
   onMount(() => {
     const observer = new ResizeObserver(place);
     observer.observe(panelEl!);
+    const anchor = props.anchor();
+    if (anchor) observer.observe(anchor);
     onCleanup(() => observer.disconnect());
   });
   window.addEventListener('scroll', onScrollOrResize, true);
@@ -412,7 +424,7 @@ function SubagentPanel(props: {
     window.removeEventListener('resize', onScrollOrResize);
   });
 
-  const mount = (): Node => props.anchor()?.closest('[data-chat-root]') ?? document.body;
+  const mount = (): Node => commands().popupContainer?.() ?? props.anchor()?.ownerDocument.body ?? document.body;
 
   return (
     <Portal mount={mount()}>
@@ -423,7 +435,9 @@ function SubagentPanel(props: {
         }}
         class={subagentPanel}
         data-slot="subagent-hover-panel"
+        data-chat-overlay=""
         style={{
+          ...chatThemeStyle(theme()),
           top: `${pos()?.top ?? 0}px`,
           left: `${pos()?.left ?? 0}px`,
           // 量好位置之前先不露:第一帧在 (0,0) 闪一下。

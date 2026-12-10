@@ -7,7 +7,8 @@
  * paint adds on top never moves a box:
  *  - mention icons fill a fixed-size slot the measurement already reserved;
  *  - streaming fades the text appended since the last paint (opacity only);
- *  - code nested inside a list or quote is coloured in place (monospace, no wrap).
+ *  - code is coloured in place (monospace, no wrap);
+ *  - a figure is drawn in the box the measurement sized (figures.ts).
  */
 
 import { useCaches } from '@session-chat/components/contexts/CachesContext';
@@ -17,13 +18,15 @@ import { useTheme } from '@session-chat/components/contexts/ThemeContext';
 import { BlockFrame } from '@session-chat/components/engine/block-frame';
 import { FileMark, MentionAtIcon, MentionIssueIcon, MentionSymbolIcon } from '@session-chat/components/primitives/icons';
 import { defineBlock } from '@session-chat/components/rows/markdown/block-def';
-import type { ChatCaches } from '@session-chat/core/caches';
-import { paintHighlight } from '@session-chat/core/highlight/highlighter';
+import { highlightCodeBlocks } from '@session-chat/core/highlight/highlighter';
+import { drawFigures } from '@session-chat/core/markdown/figures';
 import type { Measured, MeasureCtx } from '@session-chat/core/define';
 import type { HtmlLeafLayout } from '@session-chat/core/layout/layout-types';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
 import { hookLinkIconFallback } from '@gugu/session-shared/markdown/dialect';
-import { createEffect, createMemo, on, onCleanup, untrack } from 'solid-js';
+import { useChatTranslator } from '@session-chat/localization';
+import { useViewShown } from '@session-chat/view-visibility';
+import { createEffect, createMemo, createRoot, on, onCleanup, untrack } from 'solid-js';
 import { render } from 'solid-js/web';
 import { applyBodyType, applyTailRoom, htmlBlockClass, measureHtml } from './layout';
 
@@ -76,7 +79,7 @@ function splitWords(text: string): string[] {
 function fadeFreshText(root: HTMLElement, from: number, gapMs: number): number {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
-      node.parentElement?.closest('.katex, .gg-md-mention') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+      node.parentElement?.closest('.katex, .gg-md-mention, .gg-md-code, .gg-md-figure') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
   const texts: { node: Text; start: number }[] = [];
   let offset = 0;
@@ -109,21 +112,13 @@ function fadeFreshText(root: HTMLElement, from: number, gapMs: number): number {
   return offset;
 }
 
-function highlightNestedCode(root: HTMLElement, caches: ChatCaches): void {
-  for (const code of root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')) {
-    const lang = /language-(\S+)/.exec(code.className)?.[1];
-    if (!lang) continue;
-    void caches.highlightWhenReady(code.textContent ?? '', lang).then((result) => {
-      if (result && code.isConnected) paintHighlight(code, result);
-    });
-  }
-}
-
 function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
   const commands = useCommands();
   const caches = useCaches();
   const stream = useStreamAnimation();
   const theme = useTheme();
+  const translate = useChatTranslator();
+  const viewShown = useViewShown();
   let root!: HTMLDivElement;
   let lastPaint = -Infinity;
   hookLinkIconFallback();
@@ -141,7 +136,36 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
         const id = untrack(() => props.node.layout.id);
         root.innerHTML = html;
         onCleanup(hydrateMentionIcons(root));
-        highlightNestedCode(root, caches);
+        // The chat files its pills link: the host reads them, and the block is built again with what it read.
+        const files = untrack(() => props.node.layout.raw.fileLinks);
+        const shown = files && commands().onFileLinksShown?.(files);
+        if (shown) onCleanup(shown);
+        for (const button of root.querySelectorAll('[data-gg-copy]')) button.setAttribute('aria-label', translate('transcript.copyCode'));
+        if (untrack(() => props.node.layout.raw.figure)) {
+          onCleanup(drawFigures(root, {
+            labels: {
+              diagram: translate('transcript.mermaidDiagram'),
+              diagramFailed: translate('transcript.mermaidError'),
+              viewDiagram: translate('transcript.viewMermaid'),
+              page: translate('transcript.htmlRenderTitle'),
+              expandPage: translate('transcript.htmlRenderExpand'),
+              closePage: translate('transcript.htmlRenderClose'),
+            },
+            peekMermaid: caches.peekMermaid,
+            renderMermaid: caches.renderMermaid,
+            pageHeight: (source, width) => untrack(() => caches.htmlRenderHeight(source, width)),
+            setPageHeight: caches.setHtmlRenderHeight,
+            popupContainer: () => commands().popupContainer?.(),
+            onExpandedPage: dismiss => createRoot(dispose => {
+              createEffect(() => { if (!viewShown()) { dispose(); dismiss(); } });
+              return dispose;
+            }),
+            openLink: (url) => void (commands().onOpenLink?.(url) || window.open(url, '_blank', 'noopener,noreferrer')),
+            viewMermaid: (chart, thumb) => commands().onViewMermaid?.({ chart, blockId: id, source: 'mermaid-block', thumb }),
+          }));
+        }
+        // While the reply is written its last code block grows with every paint: it is coloured once it is whole.
+        highlightCodeBlocks(root, caches, stream?.streaming() ? root.querySelector<HTMLElement>(':scope > .gg-md-code:last-child pre > code') : null);
         // A reply that just committed is parsed whole (one block where streaming had many): its text is already on screen.
         if (stream?.streaming()) {
           const now = performance.now();
@@ -163,11 +187,26 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
       if (mention.dataset.mentionKind === 'file' && commands().onOpenLink?.(mention.dataset.mentionId ?? '')) return;
       commands().onClickMention?.({
         id: mention.dataset.mentionId ?? '',
-        label: mention.dataset.mentionLabel ?? mention.textContent ?? '',
+        label: mention.dataset.mentionLabel ?? mention.textContent,
         kind: mention.dataset.mentionKind as MentionKind,
         itemId: props.node.layout.id,
         source: 'prose-mention',
       });
+      return;
+    }
+    // A markdown link the sanitizer kept without its address still looks like a link: its click is said, not dropped.
+    if (target.closest('a[data-pane-opener]:not([href])')) {
+      event.preventDefault();
+      commands().onUnopenableLink?.();
+      return;
+    }
+    const copy = target.closest('[data-gg-copy]');
+    if (copy) {
+      const write = commands().writeClipboardText;
+      void Promise.resolve(write?.((copy.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '').replace(/\n$/, '')) ?? Promise.reject(new Error('The transcript host does not provide clipboard writing'))).then(
+        () => { copy.setAttribute('data-copied', ''); setTimeout(() => copy.removeAttribute('data-copied'), 1500); },
+        (error: unknown) => commands().onCopyError?.(error),
+      );
       return;
     }
     const link = target.closest<HTMLAnchorElement>('a[href]');
@@ -191,21 +230,25 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
 
 export const htmlBlockDef = defineBlock<HtmlBlock, HtmlLeafLayout>({
   kind: 'html',
-  margin: () => ({ top: 6, bottom: 6 }),
+  margin: (block) => (block.figure ? { top: 8, bottom: 8 } : { top: 6, bottom: 6 }),
 
   measure(block: HtmlBlock, ctx: MeasureCtx): Measured<HtmlLeafLayout> {
     const width = Math.max(1, ctx.width);
-    const metrics = measureHtml(block, width, ctx.theme);
+    // A reactive read: the block is measured again when its page reports its height.
+    const figure = block.figure;
+    const metrics = measureHtml(block, width, ctx.theme, figure?.kind === 'html-render' ? ctx.caches.htmlRenderHeight(figure.source, width) : undefined);
+    // A diagram and a page fill the row; a figure and text are as wide as they are.
+    const contentWidth = figure && figure.kind !== 'svg' ? width : metrics.width;
     const layout: HtmlLeafLayout = {
       kind: 'html',
       id: block.id,
       top: 0,
       height: metrics.height,
-      contentWidth: metrics.width,
+      contentWidth,
       html: block.html,
       raw: block,
     };
-    return { height: metrics.height, width: metrics.width, layout };
+    return { height: metrics.height, width: contentWidth, layout };
   },
 
   domFromContentOnly: true,

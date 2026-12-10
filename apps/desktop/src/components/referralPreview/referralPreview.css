@@ -17,5 +17,5 @@
 .gg-referral-friend{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gg-referral-activity time{font-size:var(--font-caption);color:var(--muted-fg);white-space:nowrap}
 .gg-referral-paid,.gg-referral-pending{margin-left:auto;font-size:var(--font-caption);white-space:nowrap}
-.gg-referral-paid{font-weight:600;color:var(--green)}
+.gg-referral-paid{font-weight:600;color:var(--ok)}
 .gg-referral-pending{color:var(--muted-fg)}

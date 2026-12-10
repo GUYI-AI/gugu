@@ -3,9 +3,11 @@ import { chatActor } from '@renderer/lib/chat/actor-identity'
 import { chatDisplayName } from '@renderer/lib/chat/chat-name'
 import { readChatSummary, resolveChatId, useChatSummaries } from '@/lib/chatSummariesBridge'
 import { translateSessionMessage } from '../../localization/locale-store'
-import { readSignal, refreshFailure, replica, useReplica, valueOf, type Reading } from '@/lib/replica'
+import { readSignal, refreshFailure, replica, replicaAccount, useReplica, valueOf, type Reading } from '@/lib/replica'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
+import { subscribeMessageGone } from '@/lib/messageGone'
+import { visibleMessageRows } from '@/lib/messageIngest'
 import { chatDb } from '@/lib/supabase'
 import { rpc } from '@renderer/lib/ipc'
 import { excerpt, type SessionTurnHit, type SessionTurnIndexStatus } from '@shared/core/search'
@@ -13,15 +15,19 @@ import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
 import { rankPaletteMatches } from '../command-palette/palette-rank'
-import type { SearchChip, SearchFacet, SearchKind } from './search-session'
+import { relevance, type RankFacts } from './search-rank'
+import type { SearchChip, SearchFacet } from './search-session'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { composerCardLine } from '@/lib/composerCardCopy'
 import { markdownPlainText } from '@/lib/markdownPlainText'
+import { subscribeStarChange, watchMessageStars } from '@/lib/messages/messageStar'
 
 /** One page per source: the counts beside the filters are these rows, shown as "100+" when a source returns a full page. */
 export const SEARCH_LIMIT = 100
 
-type MessageRow = { id: string; chat_id: string; sender_user_id: string | null; sender_name: string; content_type: string; content: string | null; created_at: string; file_item_id: string | null }
+type MessageRow = { id: string; chat_id: string; sender_user_id: string | null; sender_name: string; content_type: string; content: string | null; created_at: string; file_item_id: string | null; starred?: boolean
+  /** The message calls the reader (an @, @all or a reply to them): the database's rule, the one the @me filter uses. */
+  mentions_reader: boolean }
 
 export type SearchHit =
   | { kind: 'message'; id: string; group: string; chatId: string; messageId: string; senderId: string | null; sender: string | null; text: string; at: string; file: boolean; fileName: string | null }
@@ -50,14 +56,30 @@ export interface SearchView {
 const messageSearch = replica({
   name: 'messageSearch',
   scope: 'account',
-  read: async (_owner, query: string, chatId: string | null): Promise<MessageRow[]> => {
+  read: async (owner, query: string, chatId: string | null, from: string | null, starred: boolean, kinds: readonly string[]): Promise<MessageRow[]> => {
     // Words typed on leave this search unshown: its request stops, and the database stops running it.
-    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT }).abortSignal(readSignal())
+    // Every filter is the database's (sender, stars, kinds), so a filter finds older messages than the newest page.
+    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT,
+      p_from: from ? [from] : null, p_starred: starred, p_kinds: kinds.length ? kinds : null }).abortSignal(readSignal())
     if (error) throw new Error(error.message)
-    return data as MessageRow[]
+    return visibleMessageRows(owner, data as MessageRow[])
   },
   fresh: 5_000,
   keep: 30_000,
+  watch: watchMessageStars(() => { void messageSearch.refresh() }),
+})
+
+// A star set or removed changes what a search for stars finds, and every row's starred.
+subscribeStarChange(() => { void messageSearch.refresh() })
+
+// A cached search can be opened again before its next read. Remove the hidden hit from that answer as soon as the device commits the hide.
+subscribeMessageGone((_chatId, _seq, local) => {
+  if (!local || replicaAccount().id !== local.accountId) return
+  for (const { args, reading } of messageSearch.entries()) {
+    if (reading.state === 'value' && reading.value.some(row => row.id === local.messageId)) {
+      messageSearch.set(args, reading.value.filter(row => row.id !== local.messageId))
+    }
+  }
 })
 
 const sessionTurnSearch = replica({
@@ -77,32 +99,29 @@ const sessionTurnSearch = replica({
   refreshEvery: (value) => value?.index.state === 'preparing' ? 2_000 : false,
 })
 
-/** Which quick-filter kinds a message is: a picture or video, any other file, a link, or one that @-mentions `me`. */
-export function messageKinds(row: Pick<MessageRow, 'content_type' | 'content' | 'file_item_id'>, me: string | null): Set<SearchKind> {
-  const kinds = new Set<SearchKind>()
-  const content = row.content ?? ''
-  if (row.content_type === 'attachment' || row.file_item_id !== null) {
-    const attachment = parseAttachmentContent(content)
-    kinds.add(attachment?.kind === 'image' || /\.(mp4|mov|m4v|webm|mkv)$/i.test(attachment?.fileName ?? '') ? 'media' : 'file')
-  } else if (/https?:\/\/\S/i.test(content)) kinds.add('link')
-  if (me && content.includes(`user:${me}`)) kinds.add('mention')
-  return kinds
-}
-
 /** The first main-timeline message (not a system notice, as search leaves them out) of `chatId` sent on or after the local day `day` (YYYY-MM-DD); null when none. */
 export async function firstMessageOn(chatId: string, day: string): Promise<string | null> {
   const from = new Date(`${day}T00:00:00`)
   if (Number.isNaN(from.getTime())) throw new Error(`Not a date: ${day}`)
-  const { data, error } = await chatDb.from('messages_view').select('id').eq('chat_id', chatId).is('deleted_at', null).is('thread_root_id', null)
-    .neq('content_type', 'system').gte('created_at', from.toISOString()).order('seq', { ascending: true }).limit(1)
-  if (error) throw new Error(error.message)
-  return (data as { id: string }[] | null)?.[0]?.id ?? null
+  const accountId = replicaAccount().id
+  if (!accountId) throw new Error('Date search requires an account')
+  let after = 0
+  for (;;) {
+    const { data, error } = await chatDb.from('messages_view').select('id,chat_id,seq').eq('chat_id', chatId)
+      .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([accountId])).is('thread_root_id', null)
+      .neq('content_type', 'system').gte('created_at', from.toISOString()).gt('seq', after).order('seq', { ascending: true }).limit(SEARCH_LIMIT)
+    if (error) throw new Error(error.message)
+    const rows = (data ?? []) as { id: string; chat_id: string; seq: number }[]
+    const [first] = await visibleMessageRows(accountId, rows)
+    if (first || rows.length < SEARCH_LIMIT) return first?.id ?? null
+    after = rows[rows.length - 1]!.seq
+  }
 }
 
 /** Milliseconds of a hit's time: cloud messages are ISO; local task turns are SQLite CURRENT_TIMESTAMP (UTC, no zone). */
 export const instant = (at: string) => Date.parse(/[TZ+]/.test(at.slice(10)) ? at : `${at.replace(' ', 'T')}Z`)
 
-/** Who is signed in, as the task workspace learns it (the same bridge its chats read): for the @me filter. */
+/** Who is signed in, as the task workspace learns it (the same bridge its chats read). */
 export function useSelfId(): string | null {
   const bridge = readSelfIdentityBridge()
   return useSyncExternalStore((listener) => bridge?.subscribe(listener) ?? (() => {}), () => bridge?.getSnapshot()?.userId ?? null)
@@ -146,11 +165,14 @@ function resolveSearchText(text: string, chips: readonly SearchChip[],
   return { query, scopes, unresolved, inChat, inSession, from, kinds, runnable }
 }
 
+/** What a message says, as a person reads it: a file's name, or the text without its markup. */
+const messageText = (row: MessageRow, fileName: string | null) => fileName ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? '')))
+
 function toMessageHit(row: MessageRow, query: string): Extract<SearchHit, { kind: 'message' }> {
   const fileName = parseAttachmentContent(row.content)?.fileName ?? null
   return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
     sender: row.sender_user_id === null ? null : row.sender_name,
-    text: excerpt(fileName ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? ''))), query), at: row.created_at, file: row.file_item_id !== null, fileName }
+    text: excerpt(messageText(row, fileName), query), at: row.created_at, file: row.file_item_id !== null, fileName }
 }
 
 function toSessionHit(hit: SessionTurnHit, me: string | null): SearchHit {
@@ -160,11 +182,12 @@ function toSessionHit(hit: SessionTurnHit, me: string | null): SearchHit {
     title: hit.title, itemId: hit.itemId, role: hit.role, text: activity ?? hit.excerpt, activity: activity !== null, at: hit.at }
 }
 
-const inFacet = (facet: SearchFacet, kind: SearchHit['kind'], file: boolean) =>
+/** Which tab shows a result: every tab is All filtered by kind, for hits and names alike. */
+export const inFacet = (facet: SearchFacet, kind: SearchHit['kind'], file: boolean) =>
   facet === 'all' || (facet === 'task' ? kind === 'task' : kind === 'message' && (facet === 'message' || file))
 const answered = <V>(reading: Reading<V>) => reading.state === 'value' && !reading.previous ? reading.value : null
 
-/** Merge the cloud messages and this device's indexed session turns newest first. */
+/** Merge the cloud messages and this device's indexed session turns: by relevance when searching everywhere, else newest first. */
 export function useGlobalSearch(text: string, chips: readonly SearchChip[], facet: SearchFacet, sessions: boolean): SearchView {
   const summaries = useChatSummaries()
   const identities = useIdentities()
@@ -175,13 +198,14 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const turnsAnswer = runnable && !!query && sessions && !from && kinds.length === 0
   const turnsApply = turnsAnswer && !inChat
   const options = { keepPrevious: true }
-  const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null] : null, options)
+  const fromId = from?.userId ?? null, starred = kinds.includes('starred')
+  const kindsAsked = kinds.filter((kind) => kind !== 'starred').sort()
+  const messages = useReplica(messageSearch, messagesApply ? [query, inChat?.chatId ?? null, fromId, starred, kindsAsked] : null, options)
   // Read outside in: as well so removing the chip can report what it will add.
-  const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null] : null, options)
+  const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, fromId, starred, kindsAsked] : null, options)
   // Read indexed turns even inside a chat so removing the in: chip can report the newly visible turns.
   const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query] : null, options)
-  const shownRow = (row: MessageRow) => row.content_type !== 'system' && (!from || row.sender_user_id === from.userId)
-    && kinds.every(kind => messageKinds(row, me).has(kind))
+  const shownRow = (row: MessageRow) => row.content_type !== 'system'
   const shownTurn = (hit: SessionTurnHit) => !inSession || hit.sessionId === inSession.taskId
   const hiddenHits = () => {
     if (!runnable || !query || !inChat) return null
@@ -195,7 +219,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     }
   }
   const error = () => {
-    if (messagesApply && messageSearch.key(query, null) === null) return new Error(translateSessionMessage('globalSearch.signedOut'))
+    if (messagesApply && messageSearch.key(query, null, null, false, []) === null) return new Error(translateSessionMessage('globalSearch.signedOut'))
     if (messagesApply && !online && messages.state === 'unknown') return new Error(translateSessionMessage('globalSearch.offline'))
     return (messagesApply ? refreshFailure(messages) : null) ?? refreshFailure(everywhere) ?? (turnsApply ? refreshFailure(turns) : null)
   }
@@ -205,10 +229,23 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     const previous = applied.some(reading => reading.state === 'value' && reading.previous)
     const rows = (messagesApply ? valueOf(messages) : undefined) ?? []
     const turnHits = (turnsApply ? valueOf(turns)?.hits : undefined) ?? []
-    const messageHits = rows.filter(shownRow).map(row => toMessageHit(row, query))
-    const sessionHits = turnHits.filter(shownTurn).map(hit => toSessionHit(hit, me))
+    // Searching everywhere goes by relevance; inside one conversation or task, or with no words, newest first.
+    const ranked = !!query && !inChat && !inSession
+    const now = Date.now()
+    const close = (chatId: string) => { const summary = summaries.get(chatId); return summary?.kind === 'dm' || summary?.pinned === true }
+    const score = (facts: RankFacts) => ranked ? relevance(facts, query, now) : 0
     // Parse each timestamp once. Calling instant in the sort comparator would parse O(n log n) timestamps.
-    const all = [...messageHits, ...sessionHits].map(hit => ({ hit, at: instant(hit.at) })).sort((a, b) => b.at - a.at).map(entry => entry.hit)
+    const messageEntries = rows.filter(shownRow).map(row => {
+      const hit = toMessageHit(row, query), at = instant(hit.at)
+      return { hit, at, score: score({ text: messageText(row, hit.fileName), at, mentionsMe: row.mentions_reader, close: close(row.chat_id) }) }
+    })
+    const sessionEntries = turnHits.filter(shownTurn).map(turn => {
+      const hit = toSessionHit(turn, me), at = instant(hit.at)
+      return { hit, at, score: score({ text: turn.excerpt, at, mentionsMe: false, close: false }) }
+    })
+    const messageHits = messageEntries.map(entry => entry.hit)
+    const sessionHits = sessionEntries.map(entry => entry.hit)
+    const all = [...messageEntries, ...sessionEntries].sort((a, b) => b.score - a.score || b.at - a.at).map(entry => entry.hit)
     // Hold only nonempty previous results while these words are unanswered.
     // Keep only results that have rows. Reusing an empty result would say nothing found for a query that has not run yet.
     const known = !runnable || (!pending && !(previous && all.length === 0))

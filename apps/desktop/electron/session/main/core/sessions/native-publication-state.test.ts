@@ -8,10 +8,12 @@ vi.mock('./native-publication-journal', () => ({
   onNativePublicationQueued: () => () => {},
   pendingNativePublications: () => [{ id: 'publication-a', sessionId: 'session-a', ownerUserId: 'owner-a', deviceId: 'device-a', agentUserId: 'agent-a', chatId: 'chat-a' } as NativePublication],
   saveNativePublication: vi.fn(), nativePublicationInputId: () => [],
+  rememberNativePublicationRefusal: (id: string) => ({ id, sessionId: 'session-a', refused: true }),
 }));
 vi.mock('../session-timeline/session-rows', () => ({ readSessionRow: () => ({ runtime: 'acp' }), recordReadable: () => true }));
 vi.mock('../session-timeline/timeline-entries', () => ({
-  acquire: async () => ({ ok: true, value: { timeline: { getCursor: () => ({ epoch: 'e', seq: 1 }), subscribe: () => () => {} } } }),
+  // Subscriptions read through `acquireForReader` (a record not written yet is a stand-in to a reader).
+  acquireForReader: async () => ({ ok: true, value: { timeline: { getCursor: () => ({ epoch: 'e', seq: 1 }), subscribe: () => () => {} } } }),
   release: vi.fn(), entries: new Map(), evict: vi.fn(), onRecordSourceFailed: vi.fn(),
   fail: (code: string, message: string) => ({ ok: false, error: { code, message } }),
 }));

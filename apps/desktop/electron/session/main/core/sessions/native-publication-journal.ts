@@ -7,6 +7,8 @@ export type NativePublicationContext = { ownerUserId: string; deviceId: string; 
 export type NativePublication = NativePublicationContext & {
   id: string; order: number; sessionId: string; projectId: string; occurredAt: string; chatId?: string;
   ack?: { accountRevision: string; already: boolean };
+  refused?: true;
+  messageAliases?: string[];
 };
 export type PublicationDb = Pick<AppDb, 'select' | 'insert'>;
 const PREFIX = 'native-personal-publication:';
@@ -41,9 +43,7 @@ export function queueNativePublication(context: NativePublicationContext, sessio
 export function nativeInputPublication(sessionId: string, inputId: string, source: PublicationDb = db): NativePublication | undefined {
   const id = readPublicationValue<string>(inputKey(sessionId, inputId), source);
   if (!id) return undefined;
-  const entry = readPublicationValue<NativePublication>(PREFIX + id, source);
-  if (!entry) throw new Error('Native input publication receipt is missing');
-  return entry;
+  return readNativePublication(id, source);
 }
 
 /** The input's stable admission ID is an alias, not a freshly generated ID at transcript settlement. */
@@ -69,14 +69,42 @@ export function pendingNativePublications(source: PublicationDb = db): NativePub
     .map(row => JSON.parse(row.value) as NativePublication).filter(entry => !entry.ack).sort((a, b) => a.order - b.order);
 }
 
+export function readNativePublication(id: string, source: PublicationDb = db): NativePublication {
+  const entry = readPublicationValue<NativePublication>(PREFIX + id, source);
+  if (!entry) throw new Error('Native publication receipt is missing');
+  return entry;
+}
+
 export function saveNativePublication(entry: NativePublication, source: PublicationDb = db): void {
-  const before = readPublicationValue<NativePublication>(PREFIX + entry.id, source);
-  if (!before || before.ownerUserId !== entry.ownerUserId || before.deviceId !== entry.deviceId
+  const before = readNativePublication(entry.id, source);
+  if (before.ownerUserId !== entry.ownerUserId || before.deviceId !== entry.deviceId
     || before.sessionId !== entry.sessionId || before.occurredAt !== entry.occurredAt
     || before.agentUserId && before.agentUserId !== entry.agentUserId || before.chatId && before.chatId !== entry.chatId) {
     throw new Error('Native publication identity changed');
   }
-  writePublicationValue(PREFIX + entry.id, entry, source);
+  // A receipt can arrive after the live turn linked its record aliases. Saving the transport result keeps them.
+  const ack = entry.ack ?? before.ack;
+  writePublicationValue(PREFIX + entry.id, {
+    ...entry, ack, refused: ack ? undefined : before.refused, messageAliases: ack ? undefined : before.messageAliases,
+  }, source);
+}
+
+export function rememberNativePublicationRefusal(id: string): NativePublication {
+  const entry = readNativePublication(id);
+  if (entry.ack || entry.refused) return entry;
+  const refused = { ...entry, refused: true as const };
+  writePublicationValue(PREFIX + id, refused, db);
+  return refused;
+}
+
+export function bindNativePublicationMessage(id: string, aliases: readonly string[], source: PublicationDb): boolean {
+  const entry = readNativePublication(id, source);
+  if (entry.ack) return false;
+  const previous = entry.messageAliases ?? [];
+  const next = [...new Set([...previous, ...aliases])];
+  if (previous.length === next.length) return false;
+  writePublicationValue(PREFIX + id, { ...entry, messageAliases: next }, source);
+  return true;
 }
 
 export function onNativePublicationQueued(listener: () => void): () => void {

@@ -15,6 +15,7 @@
  *   3. Register the UnitDef in UNIT_REGISTRY.
  */
 
+import { projectedToolUnit } from '@session-chat/core/units';
 import { compactionStepUnitDef, compactionUnitDef } from '@session-chat/components/rows/boundary/compaction.def';
 import type { TranscriptCompaction } from '@gugu/session-core/acp';
 import { activityUnitDef } from '@session-chat/components/rows/agent-activity/activity.def';
@@ -23,9 +24,10 @@ import { sessionConditionUnitDef } from '@session-chat/components/rows/boundary/
 import { backgroundTasksUnitDef } from '@session-chat/components/rows/background-tasks/background-tasks.def';
 import { sessionNoticeUnitDef } from '@session-chat/components/rows/boundary/session-notice.def';
 import { daySeparatorUnitDef } from '@session-chat/components/rows/day-separator/day-separator.def';
-import { messageFromItem, messageUnitDef } from '@session-chat/components/rows/message/message.def';
+import { messageUnitDef } from '@session-chat/components/rows/message/message.def';
+import { messageFromItem } from '@session-chat/state/message-presentation';
 import { fileChangeSummaryUnitDef } from '@session-chat/components/rows/file-change-summary/file-change-summary.def';
-import { openedOutputUnitDef } from '@session-chat/components/rows/opened-output/opened-output.def';
+import { turnOutputsUnitDef } from '@session-chat/components/rows/turn-outputs/turn-outputs.def';
 import { agentSendToUnitDef } from '@session-chat/components/rows/agent-send/agent-send.def';
 import { planFromItem, planUnitDef } from '@session-chat/components/rows/plan/plan.def';
 import { resourceLinkUnitDef } from '@session-chat/components/rows/resource-link/resource-link.def';
@@ -43,6 +45,8 @@ import {
 import { subagentFromItem, subagentUnitDef } from '@session-chat/components/rows/tools/subagent/subagent.def';
 import { toolGroupUnitDef } from '@session-chat/components/rows/tools/tool-group/tool-group.def';
 import { toolFromItem, toolUnitDef } from '@session-chat/components/rows/tools/tool/tool.def';
+import { toolFailureText } from '@session-chat/components/rows/tools/tool/tool.layout';
+import { toolStepDetail } from '@session-chat/lib/tool-step-detail';
 import { turnOutcomeUnitDef } from '@session-chat/components/rows/turn-outcome/turn-outcome.def';
 import { turnProcessUnitDef } from '@session-chat/components/rows/turn-process/turn-process.def';
 import { turnCompletionUnitDef } from '@session-chat/components/rows/turn-process/turn-completion.def';
@@ -155,7 +159,7 @@ const agentSendSegmenter: ItemSegmenter = {
 };
 
 function toToolGroupNode(item: ToolNode, ctx: SegmentCtx): ItemNode {
-  const header = item.kind === 'tool-group' ? toolFromItem(item, ctx) : toUnitData(item, ctx);
+  const header = item.kind === 'tool-group' ? toolFromItem(item, ctx) : toolPresenter(item).read(item, ctx);
   const children =
     item.kind === 'tool-group'
       ? item.children.map((child: ToolNode) => toToolGroupNode(child, ctx))
@@ -165,23 +169,26 @@ function toToolGroupNode(item: ToolNode, ctx: SegmentCtx): ItemNode {
   return { item: header, children };
 }
 
-function toUnitData(item: ToolNode, ctx: SegmentCtx): ToolPresentationData {
-  switch (item.kind) {
-    case 'execute-tool-call':
-      return executeFromItem(item, ctx);
-    case 'read-tool-call':
-      return readFileOpFromItem(item, ctx);
-    case 'patch-tool-call':
-      return patchDiffFromItem(item, ctx);
-    case 'create-plan-tool-call':
-      return planFromItem(item, ctx);
-    case 'spawn-subagent-tool-call':
-      return subagentFromItem(item, ctx);
-    case 'tool-group':
-      return toolFromItem(item, ctx);
-    default:
-      return toolFromItem(item, ctx);
-  }
+type ToolPresenter = { kind: string; read: (item: ToolNode, ctx: SegmentCtx) => ToolPresentationData };
+function presenter<K extends ToolNode['kind']>(type: K, kind: string, read: (item: Extract<ToolNode, { kind: K }>, ctx: SegmentCtx) => ToolPresentationData): [K, ToolPresenter] {
+  return [type, { kind, read: (item, ctx) => read(item as Extract<ToolNode, { kind: K }>, ctx) }];
+}
+const toolPresenters = new Map<ToolNode['kind'], ToolPresenter>([
+  presenter('execute-tool-call', 'execute', executeFromItem), presenter('read-tool-call', 'file-op', readFileOpFromItem),
+  presenter('patch-tool-call', 'diff', patchDiffFromItem), presenter('create-plan-tool-call', 'plan', planFromItem),
+  presenter('spawn-subagent-tool-call', 'subagent', subagentFromItem),
+]);
+const genericPresenter: ToolPresenter = { kind: 'tool', read: toolFromItem };
+const toolPresenter = (tool: ToolNode) => toolPresenters.get(tool.kind) ?? genericPresenter;
+
+function stepData(tool: Exclude<ToolNode, { kind: 'tool-group' }>, ctx: SegmentCtx) {
+  return conversationStepData(tool, ctx.translate);
+}
+
+function failedStep(tool: Exclude<ToolNode, { kind: 'tool-group' }>, ctx: SegmentCtx) {
+  const detail = toolStepDetail(tool);
+  return { ...toolFromItem(tool, ctx), name: stepData(tool, ctx).actionLabel,
+    ...(detail ? { inputSummary: detail, request: detail } : {}) };
 }
 
 function toolNodeSegment(kind: ToolNode['kind']): ItemSegmenter {
@@ -190,29 +197,34 @@ function toolNodeSegment(kind: ToolNode['kind']): ItemSegmenter {
     chrome: COMPOSITE_CHROME,
     segment(item, ctx) {
       const tool = item as ToolNode;
+      // A failed call that says why is the shared tool row MCP uses (owner 2026-12-03 three layers): its chevron, the
+      // error mark at the end and the `!` reason under it are one component, ❌ a second drawing in the step row. The
+      // row keeps the step's words: what it did, and the command or argument it did it with.
+      if (ctx.agentConversation && tool.kind !== 'tool-group' && tool.kind !== 'mcp-tool-call' && tool.status === 'error'
+        && !isQuestionOrPlanToolName(toolCallName(tool))) {
+        const result = 'toolCallId' in tool ? tool.outputText ?? tool.rawOutput : undefined;
+        if (toolFailureText({ id: tool.id, status: tool.status, result })) return [projectedToolUnit('tool', tool, failedStep, ctx)];
+      }
       // MCP keeps the shared tool row: its server/tool and expandable request/result are part of the call.
       if (ctx.agentConversation && tool.kind !== 'tool-group' && tool.kind !== 'mcp-tool-call' && !isQuestionOrPlanToolName(toolCallName(tool))) {
-        const row = unit('conversation-step', tool, conversationStepData(tool, ctx.translate), { key: 'self' });
+        const row = projectedToolUnit('conversation-step', tool, stepData, ctx);
         row.chrome = MESSAGE_CHROME;
         return [row];
       }
       // 派发子智能体那一行**永远是一行**:它下面挂着的是那个子智能体自己跑的调用,
       // 而那些 ❌ 不进主消息列表(owner 2026-09-05),所以这里不许走成可展开的组。
       // 那批调用没有丢 —— 花名册按 `parentToolCallId` 收走了,显示在面板上它那张卡上。
-      if (tool.kind === 'spawn-subagent-tool-call') {
-        const data = toUnitData(tool, ctx);
-        return [unit(data.kind, tool, data, { key: 'self' })];
-      }
+      if (tool.kind === 'spawn-subagent-tool-call') return [projectedToolUnit('subagent', tool, subagentFromItem, ctx)];
       // 计划审批是一张卡，不是一行工具（#7139）。
       if ('toolCallId' in tool && isPlanApprovalToolName(toolCallName(tool))) {
-        return [unit('plan-review', tool, planReviewFromItem(tool, ctx), { key: 'self' })];
+        return [projectedToolUnit('plan-review', tool, planReviewFromItem, ctx)];
       }
       const children = tool.kind === 'tool-group' ? tool.children : tool.children;
       if (children && children.length > 0) {
-        return [unit('tool-group', tool, toToolGroupNode(tool, ctx), { key: 'self' })];
+        return [projectedToolUnit('tool-group', tool, toToolGroupNode, ctx)];
       }
-      const data = toUnitData(tool, ctx);
-      return [unit(data.kind, tool, data, { key: 'self' })];
+      const presenter = toolPresenter(tool);
+      return [projectedToolUnit<ToolNode, ToolPresentationData>(presenter.kind, tool, presenter.read, ctx)];
     },
   };
 }
@@ -290,10 +302,10 @@ export const SEGMENTERS: Record<string, ItemSegmenter> = {
   'turn-completion': nativePassthrough<SyntheticItem>('turn-completion', (item) => item, MESSAGE_CHROME),
   'tool-run': nativePassthrough<SyntheticItem>('tool-run', (item) => item, COMPOSITE_CHROME),
   'file-change-summary': nativePassthrough<SyntheticItem>('file-change-summary', (item) => item, MESSAGE_CHROME),
-  'opened-output': {
-    kind: 'opened-output',
+  'turn-outputs': {
+    kind: 'turn-outputs',
     segment: (item, ctx) => [{
-      ...unit('opened-output', item, item, { key: 'self' }),
+      ...unit('turn-outputs', item, item, { key: 'self' }),
       chrome: ctx.agentConversation ? MESSAGE_CHROME : COMPOSITE_CHROME,
     }],
   },
@@ -338,6 +350,6 @@ export const UNIT_REGISTRY: Record<string, RegistryUnitDef> = {
   'conversation-step': conversationStepUnitDef as unknown as RegistryUnitDef,
   'plan-review': planReviewUnitDef as unknown as RegistryUnitDef,
   'file-change-summary': fileChangeSummaryUnitDef as unknown as RegistryUnitDef,
-  'opened-output': openedOutputUnitDef as unknown as RegistryUnitDef,
+  'turn-outputs': turnOutputsUnitDef as unknown as RegistryUnitDef,
   'agent-send-to': agentSendToUnitDef as unknown as RegistryUnitDef,
 };

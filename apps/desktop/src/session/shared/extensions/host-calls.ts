@@ -81,8 +81,6 @@ export const HOST_CALLS = {
   // The chats whoever reads is in, and one's members (`chat:read`): `{ chat }` names it.
   'chats.list': { verb: 'chatsList', pack: () => ({}) },
   'chats.members': { verb: 'chatsMembers' },
-  // This computer's projects (`files:read`): each one's folder is a place, `{ project: id }`.
-  'projects.list': { verb: 'projectsList', pack: () => ({}) },
   // `gugu.cloud.*` (31), composed in create-gugu.ts (`on` rides on subscribe + `onCloudHeard`).
   'cloud.read': { verb: 'cloudRead', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },
   'cloud.write': { verb: 'cloudWrite', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },
@@ -143,11 +141,15 @@ export const HOST_CALLS = {
   'appFiles.rename': { verb: 'filesRename' },
   'appFiles.keep': { verb: 'filesKeep' },
   'appFiles.mkdir': { verb: 'filesMkdir' },
+  'appFiles.rules': { verb: 'filesRules' },
+  'appFiles.setRules': { verb: 'filesSetRules' },
   'appFiles.move': { verb: 'filesMove' },
   'appFiles.writeChunk': { verb: 'filesWriteChunk' },
   'appFiles.reveal': { verb: 'filesReveal' },
   'appFiles.openInApps': { verb: 'filesOpenInApps' },
   'appFiles.openIn': { verb: 'filesOpenIn' },
+  'appFiles.terminalOffer': { verb: 'filesTerminalOffer' },
+  'appFiles.openTerminal': { verb: 'filesOpenTerminal' },
   'appFiles.downloadStop': { verb: 'filesDownloadStop' },
   'appFiles.watch': { verb: 'filesWatch' },
   'appFiles.replace': { verb: 'filesReplace' },
@@ -213,7 +215,7 @@ export const HOST_EVENTS = {
 } satisfies Record<string, HostEvent>;
 
 export type HostMember = keyof typeof HOST_CALLS | keyof typeof HOST_EVENTS;
-export type HostCaller = 'page' | 'background' | 'program';
+type HostCaller = 'page' | 'background' | 'program';
 
 /**
  * #6387 Events a page may not be listening for yet when they arrive — a link, command or banner click that opened this page

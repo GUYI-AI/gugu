@@ -14,6 +14,7 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import { CreateOptionsPill, ModelChoices } from '@/components/session-watch/CreateOptionsPill';
 import { setLocalePreference } from '@/i18n';
 import type { CreateSelection } from '@/components/session-watch/create-session-form';
+import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model';
 import '@/i18n';
 import '@/styles/tokens.css';
 import '@/components/session-watch/agent-watch.css';
@@ -43,9 +44,14 @@ const OPTIONS = {
   ],
   lastUsed: null,
 } as unknown as Parameters<typeof CreateOptionsPill>[0]['options'];
+// #4561: Codex offers its directory only through the subscription in effect (rows carry its plan), never as bare native rows.
+const m2 = subscriptionModelOptionId('personal', 'm2');
 const MODELS = {
   harness: 'codex', transport: 'acp', selected: null, selectedEffort: null, harnessState: 'ready', harnessReason: null, guguReason: null,
-  models: [{ id: 'm1', name: 'Model 1', source: 'harness' }, { id: 'm2', name: 'Model 2', source: 'harness' }],
+  models: [
+    { id: subscriptionModelOptionId('personal', 'm1'), name: 'Model 1', description: 'ChatGPT Plus', source: 'harness' },
+    { id: m2, name: 'Model 2', description: 'ChatGPT Plus', source: 'harness' },
+  ],
   efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
 } as unknown as Parameters<typeof CreateOptionsPill>[0]['models'];
 
@@ -66,7 +72,7 @@ it('create options: picking a model, then a thinking level keeps the sheet open;
 
   await click(`${sheet} [data-testid="agent-watch-create-options-drill"][data-dimension="model"]`);
   await until('the model page', () => q(`${sheet} [data-dimension="model"][role="radiogroup"]`) != null && !atRoot());
-  await click(`${sheet} [data-testid="agent-watch-create-choice"][data-dimension="model"][data-option-id="m2"]`);
+  await click(`${sheet} [data-testid="agent-watch-create-choice"][data-dimension="model"][data-option-id="${m2}"]`);
   await until('back on the root page after picking a model', atRoot);
   expect(q(sheet), 'the sheet is still open').toBeTruthy();
   expect(summary('model')).toBe('Model 2');
@@ -97,6 +103,8 @@ it('localizes the phone model list while preserving the native selection ID', as
     const onPick = vi.fn();
     const models = {
       ...MODELS!,
+      // Claude Code's own directory: the host reports these rows for the claude harness, not codex.
+      harness: 'claude',
       models: [
         { id: 'default', name: 'Default (recommended)', source: 'harness', description: 'Sonnet 5.5' },
         { id: 'haiku', name: 'Haiku 5.5', source: 'harness', description: 'Fastest for quick answers' },

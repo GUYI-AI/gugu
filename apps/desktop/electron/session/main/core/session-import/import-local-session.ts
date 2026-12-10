@@ -8,7 +8,6 @@ import { createLocalProject } from '@main/core/projects/operations/create-local-
 import { ensureRepositoryWorkspace } from '@main/core/projects/operations/ensure-repository-workspace';
 import { getLocalProjectByPath } from '@main/core/projects/operations/getProjects';
 import { openProject } from '@main/core/projects/operations/openProject';
-import { ensureRegisteredProjectGroup } from '@main/core/projects/operations/project-groups';
 import { sessionService } from '@main/core/sessions/session-service';
 import { log } from '@main/lib/logger';
 import { db } from '@main/db/client';
@@ -62,7 +61,6 @@ function importFailure(code: ImportErrorCode, name: string, context: Record<stri
  * 建任务时报成 project-not-found —— 一个指向错误方向的报错（项目明明在）。
  * 更糟的是重试：第二次会走「这个目录已经是项目了」的复用分支，同样不挂 → 永久失败。
  * 所以这里对**两条路**都显式挂一次并检查结果。
- * 挂上之后再补它的项目群(和人打开这个文件夹时一样):侧栏只按项目群认项目,没有群的项目里的会话全平铺在列表里。
  */
 async function mountImportProject<T extends { id: string; path: string }>(project: T): Promise<T> {
   const opened = await openProject(project.id);
@@ -74,7 +72,6 @@ async function mountImportProject<T extends { id: string; path: string }>(projec
       message,
     });
   }
-  await ensureRegisteredProjectGroup(project);
   return project;
 }
 
@@ -188,13 +185,16 @@ export async function bindLocalSession(
           title,
           // 导入是另一个动词:历史本来就在引擎那边，咕咕只是把它认领进来 ——
           // 带上 provider 自己的会话 id，第一次启动就 resume 它而不是开新的。
-          origin: { kind: 'import', providerSessionId: providerSessionId },
+          // Claude's record is found by its id under a config root; the imported file names the root it is in. (A Codex
+          // record's place is stored when Codex reports it, `session-record-location.ts`.)
+          origin: { kind: 'import', providerSessionId: providerSessionId, ...(params.engine === 'claude-code' ? { recordPath: params.filePath } : {}) },
           type: runtime,
           // 档位显式写进记录:缺席时终端腿会退回「不加旗标」= harness 自己挑档(#7366)。与新建缺省同一个答案。
           permissionMode: NEW_SESSION_PERMISSION_MODE,
         },
       },
       workspaceConfig: buildWorkspaceConfigFromPreset('repo-root', { repositoryWorkspaceId }),
+      ...(params.birthGroup && { birthGroup: params.birthGroup }),
     });
     if (!created.success) {
       // ❌ 别在这里再写一次「导入失败：」——界面已经带了这个前缀，重复一遍只是噪音。

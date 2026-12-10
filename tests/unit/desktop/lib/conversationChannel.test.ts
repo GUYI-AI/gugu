@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
-const { attachConversationChannel, attachMyCopies, conversationOpened, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+const { SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationOpened, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 type Ports = Parameters<typeof attachConversationChannel>[3]
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001'
@@ -75,6 +75,45 @@ describe('a conversation\'s channel', () => {
     expect(r.ports.failed).not.toHaveBeenCalled()
   })
 
+  // gugu#4903 A send's rows are one transaction but one event each: landed one by one, the reader drew the first file
+  // alone and redrew the album as the rest came. Its members wait for the rest of the send, briefly.
+  it('lands a send of several files as one span, its first members waiting for the rest', async () => {
+    const r = rig()
+    r.bus.subscribed(); await settle()
+    const ofSend = { content_type: 'attachment', send_group_id: 'send-1', send_group_size: 3 }
+    r.emit('message', message(6, 6))
+    r.emit('message', message(7, 7, ofSend))
+    await settle()
+    // What came before the send lands; the send's first file waits.
+    expect(r.landed).toEqual([{ from: 5, to: 6, evs: [6] }])
+    expect(heldConversationEv(B, CHAT)).toBe(6)
+    r.emit('message', message(8, 8, ofSend))
+    await settle()
+    expect(r.landed).toHaveLength(1)
+    r.emit('message', message(9, 9, ofSend))
+    await settle()
+    expect(r.landed).toEqual([{ from: 5, to: 6, evs: [6] }, { from: 6, to: 9, evs: [7, 8, 9] }])
+    r.stop()
+  })
+
+  it('a send written in parts, or a change to one of its rows, waits no longer than the hold', async () => {
+    vi.useFakeTimers()
+    try {
+      const r = rig()
+      r.bus.subscribed(); await vi.advanceTimersByTimeAsync(0)
+      r.emit('message', message(6, 6, { content_type: 'attachment', send_group_id: 'send-1', send_group_size: 3 }))
+      await vi.advanceTimersByTimeAsync(SEND_HOLD_MS - 1)
+      expect(r.landed).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(r.landed).toEqual([{ from: 5, to: 6, evs: [6] }])
+      // A message of no send lands at once again.
+      r.emit('message', message(7, 7))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(r.landed.at(-1)).toEqual({ from: 6, to: 7, evs: [7] })
+      r.stop()
+    } finally { vi.useRealTimers() }
+  })
+
   it('fills a gap in the numbers with events_since, then lands them in order', async () => {
     const numbered = [readConversationEvent(CHAT, 'hidden', { ev: 6, seq: 1 }, B), readConversationEvent(CHAT, 'message', message(2, 7), B)]
     const r = rig(undefined, async ev => ({ truncated: false, events: numbered.filter(event => 'ev' in event && event.ev > ev) as never }))
@@ -113,9 +152,6 @@ describe('a conversation\'s channel', () => {
   it('when the app wakes, reads what it missed without waiting for its channel to stand again', async () => {
     const r = rig(undefined, async ev => ({ truncated: false, events: ev === 5
       ? [readConversationEvent(CHAT, 'message', message(6, 6), B) as never] : [] }))
-    // Not opened yet: a wake has no number to read from.
-    r.wake(); await settle()
-    expect(r.ports.eventsSince).not.toHaveBeenCalled()
     r.bus.subscribed(); await settle()
     r.wake(); await settle()
     expect(r.ports.eventsSince).toHaveBeenCalledWith(5)
@@ -127,6 +163,24 @@ describe('a conversation\'s channel', () => {
     r.stop()
     expect(r.wakes.size).toBe(0)
     expect(r.ports.failed).not.toHaveBeenCalled()
+  })
+
+  it('when the app wakes holding no number, opens the conversation without waiting for its channel', async () => {
+    const opens = [{ ev: 5, room: ROOM }, { ev: 9, room: ROOM }]
+    const r = rig(undefined, async ev => { if (ev === 5) throw new Error('offline'); return { truncated: false, events: [] } })
+    r.ports.open.mockImplementation(async () => opens.shift()!)
+    // Not opened yet: the wake opens it, and the channel standing later reads only what came between.
+    r.wake(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    r.bus.subscribed(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    expect(r.ports.eventsSince).toHaveBeenLastCalledWith(5)
+    // That read failed while offline and dropped the number: the next wake opens again, with the channel still down.
+    expect(r.ports.failed).toHaveBeenCalledTimes(1)
+    r.wake(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    r.emit('message', message(10, 10)); await settle()
+    expect(r.landed).toEqual([{ from: 9, to: 10, evs: [10] }])
   })
 
   it('reads and room versions carry no number: another member\'s read lands, mine does not; a room kind is read past the open', async () => {

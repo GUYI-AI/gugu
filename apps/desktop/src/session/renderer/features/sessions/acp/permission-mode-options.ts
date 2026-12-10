@@ -9,7 +9,7 @@ import {
 import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins';
 import type { ComposerPermissionModeOption } from '@gugu/session-ui/react/components';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
-import type { SessionMessageValues } from '@renderer/localization/locale-store';
+import { isSessionMessageKey, type SessionMessageValues } from '@renderer/localization/locale-store';
 import { liveSettingOptions } from '../session-config/live-setting-options';
 
 type Translate = (key: SessionMessageLookupKey, values?: SessionMessageValues) => string;
@@ -80,9 +80,11 @@ export function localizePermissionModeOptions(
   nameForTier?: (tier: GuguPermissionMode) => string
 ): Options | null {
   if (!options) return null;
+  // The host names its own reasons and labels by message key; a harness's own mode names pass through as they are.
+  const shown = <T extends string | undefined>(text: T) => (text && isSessionMessageKey(text) ? translate(text) : text);
   if (!modeMap) return Object.fromEntries(Object.entries(options).map(([id, option]) => [id, { ...option,
-    name: option.name.startsWith('taskConfig.') ? translate(option.name as SessionMessageLookupKey) : option.name,
-    description: option.description?.startsWith('taskConfig.') ? translate(option.description as SessionMessageLookupKey) : option.description,
+    name: shown(option.name),
+    description: shown(option.description),
   }]));
 
   const labels: Record<GuguPermissionMode, { name: string; description: string }> = {
@@ -113,7 +115,7 @@ export function localizePermissionModeOptions(
     const id = reportedIdFor(rung, options, modeMap);
     if (!id) continue;
     const reason = options[id].disabled ? options[id].description : undefined;
-    const description = reason?.startsWith('taskConfig.') ? translate(reason as SessionMessageLookupKey) : reason ?? labels[rung].description;
+    const description = shown(reason) ?? labels[rung].description;
     collapsed[id] = { ...options[id], ...labels[rung], description, destructive: isDestructivePermissionMode(id), name: nameForTier?.(rung) ?? labels[rung].name };
   }
 

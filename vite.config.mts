@@ -1,7 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import electron, { type ElectronOptions } from 'vite-plugin-electron'
-import renderer from 'vite-plugin-electron-renderer'
 import { fileURLToPath } from 'node:url'
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
@@ -11,7 +10,7 @@ import { createRequire } from 'node:module'
 import {
   rendererChunkCycleGuard,
   rendererAsciiOutput,
-  entryAwareRendererManualChunk,
+  rendererCodeSplitting,
   guguEntryReachabilityPlugin,
   type EntryReachability,
 } from './scripts/build/renderer-chunking.mjs'
@@ -21,7 +20,7 @@ import { devNodeExternals, type DependencyManifest } from './scripts/build/dev-n
 import { NODE_ESM_BUNDLE } from './scripts/build/node-esm-bundle.mjs'
 import { activateDbEnv, serverChannelForDb } from './scripts/build/build-env-preflight.mts'
 import { serverPackageIdentity } from './scripts/build/server-package-identity.mts'
-import { rendererNodeShimGuard } from './scripts/build/renderer-node-shim-guard.mts'
+import { rendererNodeBuiltinGuard } from './scripts/build/renderer-node-builtin-guard.mts'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import solid from 'vite-plugin-solid'
 import { emdashAliasEntries } from './apps/desktop/electron/sessionpage/emdash-aliases.mjs'
@@ -159,15 +158,17 @@ const sessionMainVite: ElectronOptions['vite'] = {
   },
   // 与渲染层同一条(@@@renderer-ascii-output,#6484):V8 把每个模块的源码常驻堆里,一个非 Latin-1 字符
   // 就让整份按双字节存。主进程与几个 helper 各自常驻一份(10-27 Linux 2 实测主进程堆 125 MB 里源码串 38.6 MB)。
-  // 不压缩,只去掉注释、非 ASCII 转义;esbuild 不经手的依赖代码由 rendererAsciiOutput() 收尾。
-  esbuild: { charset: 'ascii', legalComments: 'none' },
+  // 不压缩,只去掉注释(output.comments);非 ASCII 转义全部由 rendererAsciiOutput() 在产物上做。
   build: {
     // ❌ 不压缩主进程图。并图前这张图由 esbuild 单独打、从不压缩;并图后 vite lib 构建默认用 esbuild 压缩,
     // 而 esbuild 压缩会把 xterm(TUI 屏幕解析)里 TypeScript 枚举 `var V;(fn)(V||(V={}))` 的声明丢掉、
     // 只剩 `void 0||(t={})` —— 严格模式下终端一发 DECRQM 就 ReferenceError。verify-emdash-bundle-no-undef
     // 守卫在 build:app 里抓到(mac1 实测:minify=false 即过)。主进程在 Node 里跑,压缩只省磁盘、还毁日志栈。
     minify: false,
-    rollupOptions: {
+    rolldownOptions: {
+      // vite-plugin-electron builds this graph as a client environment, so Vite defaults rolldown to
+      // platform 'browser', which leaves `import.meta.url` in the CJS output as `{}.url`. This is Node code.
+      platform: 'node',
       // 原生 addon(better-sqlite3 / node-pty / @parcel/watcher / cpu-features)运行时提供,
       // 绝不内联;清单是 verify-packaged-natives 探针的单一来源。
       // #7191 浏览器工具(@playwright/mcp + 它锁定的 playwright-core)运行时从 app/node_modules 加载:它们靠 __dirname
@@ -182,6 +183,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
         // 用 intro ❌ banner:banner 排在 rollup 写的 `'use strict';` **前面**,把指令序言变成
         // 一条普通字符串语句,整个 chunk 静默退出严格模式(review 抓到);intro 在指令之后。
         intro: SESSIONPAGE_NODE18_BANNER,
+        comments: false,
       },
     },
   },
@@ -599,6 +601,7 @@ export default defineConfig(({ command }) => ({
   // Electron sub-builds write here while the renderer server is live. Generated output must not
   // feed back into the renderer watcher; source changes are already handled by the Electron plugin.
   server: {
+    headers: isElectronTarget ? { 'Document-Policy': 'include-js-call-stacks-in-crash-reports' } : undefined,
     watch: { ignored: ['**/dist-electron/**', '**/.ci-cache/**'] },
   },
   optimizeDeps: {
@@ -628,10 +631,8 @@ export default defineConfig(({ command }) => ({
   // @@@renderer-ascii-output — 渲染层产物只出 ASCII(非 ASCII 字符转义成 \uXXXX,语义不变)。Blink 把每个
   // 脚本的源码常驻在渲染进程里,只要源码里有一个非 Latin-1 字符(中文文案就是),整份就按 UTF-16 存、
   // 内存翻倍。mac1 2026-09-25:登录后渲染进程里脚本源码串 27 MB,全部是双字节(#6484)。
-  // JS 压缩这一步(vite 的 esbuild renderChunk)读这里的 charset;esbuild 不转的正则字面量等残留
-  // 由 rendererAsciiOutput()(scripts/build/renderer-chunking.mts)收尾。CSS 由 lightningcss 压缩(build.cssMinify),
-  // 样式表文本不常驻成脚本源码,不在这条约束里。
-  esbuild: { charset: 'ascii' },
+  // 转义由 rendererAsciiOutput()(scripts/build/renderer-chunking.mts)在压缩之后对整个产物做。CSS 由 lightningcss
+  // 压缩(build.cssMinify),样式表文本不常驻成脚本源码,不在这条约束里。
   // @@@engine-floor - light-dark() stays as written: lightningcss would rewrite it into variables that only rules declaring
   // a literal color-scheme set, and our surfaces set color-scheme through var() (inverted user bubbles). See
   // scripts/build/engine-floor.mts for what an older engine does with it.
@@ -659,7 +660,7 @@ export default defineConfig(({ command }) => ({
     // cssTarget follows target; lightningcss minifies to it, writing an sRGB declaration ahead of every oklch()/lab().
     target: ENGINE_FLOOR_BUILD_TARGET,
     cssMinify: 'lightningcss',
-    rollupOptions: {
+    rolldownOptions: {
       // @@@task-fusion (#2802) — 会话页是本次 rollup 的第二个入口。
       // ⚠️ HTML 入口必须落在 root(apps/desktop)之内:vite:build-html 拒收路径逃出 root 的 HTML。
       // @@@task-web-host — 会话页在两个目标下都是入口:web 目标由无头宿主(session/headless)供后端,
@@ -670,7 +671,7 @@ export default defineConfig(({ command }) => ({
         // #1163 keeps editor/emoji dependencies behind their dynamic import. #2438 narrows the
         // React chunk to the dependency-free core and rejects static cross-chunk cycles at build time.
         // 两个入口后按可达性分 chunk:只被会话页用到的模块不该压进咕咕首屏。
-        manualChunks: entryAwareRendererManualChunk(reachability),
+        codeSplitting: rendererCodeSplitting(reachability),
       },
     },
   },
@@ -689,6 +690,7 @@ export default defineConfig(({ command }) => ({
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_BUILD_TAG__: JSON.stringify(buildTag),
     __GUGU_TEST_NOTES__: JSON.stringify(buildTestNotes),
+    __GUGU_TARGET__: JSON.stringify(guguTarget),
     // #7199 云电脑管家的地址:开发实例用它指到本机假服务 / 隧道;不设 = 这套库的 /functions/v1/cloud-computer。
     __GUGU_CLOUD_COMPUTER_URL__: JSON.stringify(process.env.GUGU_CLOUD_COMPUTER_URL ?? ''),
     // @@@task-web-host — dev serve 下把无头宿主的地址与 token 直接交给渲染层;生产 web 构建为 null,
@@ -709,8 +711,8 @@ export default defineConfig(({ command }) => ({
     // 并入本体后它们不再各自 tsdown 出 dist,而是由这一次构建直接编 .css.ts —— 少一套构建。
     vanillaExtractPlugin(),
     rendererChunkCycleGuard(),
-    // #1931 A Node built-in imported by renderer code becomes a shim calling `require`, which the renderer lacks: no build.
-    rendererNodeShimGuard(fileURLToPath(new URL('.', import.meta.url))),
+    // #1931 The renderer has no Node: our own source importing a Node built-in fails the build (both targets).
+    rendererNodeBuiltinGuard(fileURLToPath(new URL('.', import.meta.url))),
     // ⚠️ 必须在 rendererAsciiOutput() 之前:ASCII 转义要最后收尾(#6484),顺序由 obfuscateOwnChunks7195 测试钉住。
     ...(obfuscateRenderer ? [obfuscateOwnChunks({ version: appVersion })] : []),
     rendererAsciiOutput(),
@@ -723,10 +725,7 @@ export default defineConfig(({ command }) => ({
     // The phone serves the App runtime and the preinstalled Apps from this bundle (phoneAppsPlugin).
     ...(isElectronTarget || command !== 'build' ? [] : [phoneAppsPlugin(fileURLToPath(new URL('./dist/', import.meta.url)))]),
     ...(isElectronTarget
-      ? [
-          ...(separateElectronBuild ? [] : [electron(electronBuildEntries)]),
-          renderer(),
-        ]
+      ? separateElectronBuild ? [] : [electron(electronBuildEntries)]
       : // 网页版:同一套主进程图以无头宿主入口构建;dev 下由插件拉起并热重启(见 sessionHostBuildEntries)。
         // build 走 scripts/build/build-electron-app.mts 的两阶段(理由同 electronBuildEntries 的注释:渲染层
         // 与会话页主进程图共用一个 node 进程会 OOM,CI 的 build:renderer 实撞 4GB 顶爆)。

@@ -61,15 +61,19 @@ const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
 };
 
 /**
- * What is packed for a reader that asked (`taskhost.open {pack}`): an answer. A page of history is one, and the bulk
- * of what a device link carries. Pushed events go as they are: they are small, and the link reads a terminal's output
- * off the frame itself to tell a machine in use from one merely connected (server/device-link-host.ts `isTunnelUse`).
+ * What is packed for a reader that asked (`taskhost.open {pack}`): any frame (toPieces packs only the long ones), but a
+ * terminal's output, which the link reads off the frame itself to tell a machine in use from one merely connected
+ * (server/device-link-host.ts `isTunnelUse`). A page of history is the bulk of what a device link carries; a timeline
+ * pushed whole (a reader reopening after this machine rebuilt it) is the same page, and a live turn's pushes carry its
+ * changed items whole.
  * Measured on a real 3055-turn conversation read back to its first turn: 38 folded pages, 18.7MB as written on the
  * line, 6.1MB packed; packing all of them took 0.26 s on this side and unpacking 0.03 s on the other.
  */
-function packAnswer(frame: string): string | null {
-  return frame.startsWith('{"t":"result"') ? gzipSync(frame).toString('base64') : null;
+function packFrame(frame: string): string | null {
+  return TERMINAL_OUTPUT_FRAME.test(frame.slice(0, 256)) ? null : gzipSync(frame).toString('base64');
 }
+
+const TERMINAL_OUTPUT_FRAME = /^\{"t":"event","channel":"pty:data[."]/;
 
 let installed: FrameSessionHost | null = null;
 
@@ -143,15 +147,14 @@ function openDeviceWindow(
     flushScheduled = false;
     const frames = outbox;
     outbox = [];
-    for (const pieces of toPieces(frames, packed ? packAnswer : undefined)) {
+    for (const pieces of toPieces(frames, packed ? packFrame : undefined)) {
       const batch: SessionHostFrameBatch = { client, seq: outSeq++, frames: pieces };
       void Promise.resolve(publish({ type: SESSION_HOST_FRAME_EVENT, ...batch })).catch((error: unknown) =>
         log.warn('[session-host-device] push failed', { client, error: String(error) })
       );
     }
   };
-  const joiner = createPieceJoiner((frame) => frameCb?.(frame));
-  const order = createSeqOrderer<SessionHostPiece[]>(joiner);
+  const order = createSeqOrderer<SessionHostPiece[]>(createPieceJoiner((frame) => frameCb?.(frame)));
   const socket: FrameSocket = {
     send: (frame) => {
       if (closed) return;
@@ -175,12 +178,7 @@ function openDeviceWindow(
   };
   // #7233 开它的发问端那条线没了(宿主空闲关 / 让位 / 收摊):帧推不过去了,窗口一并关掉;发问端重新报到后会重开一条。
   const stopWatchingAsker = asker?.onDetached(() => shut('asker detached'));
-  const link: ClientLink = {
-    receive: (seq, pieces) => {
-      order(seq, pieces);
-    },
-    close: shut,
-  };
+  const link: ClientLink = { receive: order, close: shut };
   clients.set(client, link);
   // 开与关成对落盘(关那句在 shut 里),两头的日志才对得上是哪一条窗口(桌面那头按同一个 client 记,remoteSessionHost)。
   // 用 warn 是因为会话进程默认只落 warn 及以上(@gugu/session-shared/logger 的 resolveLogLevel):frame-host 那句

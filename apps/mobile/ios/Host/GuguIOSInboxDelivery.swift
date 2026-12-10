@@ -7,9 +7,6 @@ struct GuguIOSInboxDelivery {
     let chatId: String
     let prompt: String
     let route: [String: Any]
-    /// GUYI-AI/gugu-dev#1992 Set on the server's group-rules notice: kept under this key for the agent's next turn,
-    /// never a turn of its own.
-    let deferKey: String?
 
     init(row: [String: Any], projection: [String: Any]) throws {
         func fail() -> GuguHostFailure { .init(code: "cloud_protocol_error", message: "Projected inbox identity differs from its authoritative source") }
@@ -27,11 +24,6 @@ struct GuguIOSInboxDelivery {
         let thread = row["thread_root_id"] as? String ?? (row["is_thread_root"] as? Bool == true ? id : nil)
         guard route["senderUserId"] as? String == sender, route["threadRootId"] as? String == thread,
               route["whisper"] as? Bool == (row["is_whisper"] as? Bool == true) else { throw fail() }
-        var deferKey: String?
-        if let key = value["deferKey"] as? String {
-            guard key == "host:group-rules:\(chat)", row["content_type"] as? String == "system", sender == nil else { throw fail() }
-            deferKey = key
-        }
-        self.sourceMessageId = id; self.chatId = chat; self.prompt = prompt; self.route = route; self.deferKey = deferKey
+        self.sourceMessageId = id; self.chatId = chat; self.prompt = prompt; self.route = route
     }
 }

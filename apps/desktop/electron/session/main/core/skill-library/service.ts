@@ -21,7 +21,7 @@ const real = (path: string) => fs.realpath(path).catch(() => path);
  * 导入来的那几份的来处;
  * 技能本身每次现读 —— 引用的就是原件,没有第二份状态会过期。
  */
-export class SkillLibraryService {
+class SkillLibraryService {
   constructor(private readonly onProblem: (message: string) => void = (message) => log.warn({ message }, 'skill library: left out')) {}
 
   /**

@@ -67,5 +67,8 @@ export async function openGroupApp(app: GroupApp, chatId: string, open: (appId: 
   const result = await appsHere.installAttachment({ ...installPackageOf(app.card), chatId })
   if (!result.success) return log.error({ appId: app.extensionId, error: result.error }, 'the group App picked in its group did not install')
   if (result.data && isInstallRefused(result.data)) return log.info({ appId: app.extensionId, reason: result.data.reason }, 'the group App picked in its group was refused')
+  // The person cancelling the install (declined, dismissed, timed out) answers `installed: false`: nothing to open, and
+  // opening an App that is not here reads its file as missing.
+  if (!result.data?.installed) return log.info({ appId: app.extensionId, outcome: result.data?.outcome }, 'the group App picked in its group was not installed')
   open(app.extensionId)
 }

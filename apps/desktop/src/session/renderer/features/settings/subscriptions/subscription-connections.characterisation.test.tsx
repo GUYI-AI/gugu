@@ -45,7 +45,6 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
 vi.mock('@renderer/lib/modal/modal-surface', () => ({ useSurfaceModal: () => host.signIn }));
 vi.mock('@renderer/features/library/library-host', () => ({ useLibraryHost: () => ({}) }));
 vi.mock('../agents-page/agent-account', () => ({
-  agentSignsInOnly: () => false,
   resolveSignInMethod: () => host.addAccount ? { kind: 'cli-login', id: 'vendor-login', headlessArgs: [] } : null,
 }));
 vi.mock('../agents-page/use-agent-sign-in', () => ({ useAgentSignIn: () => ({ openSignIn: vi.fn() }) }));
@@ -63,13 +62,6 @@ vi.mock('@/components/settings/SubscriptionModelRows', () => ({
   ),
   SubscriptionAccountField: () => null,
 }));
-vi.mock('./ConnectionSettingsRows', () => ({
-  AccountSignInRow: () => null,
-  ConnectionSettingsRows: ({ children, form, onAdd, signIn }: {
-    children?: ReactNode; form?: ReactNode; onAdd?: () => void; signIn?: ReactNode;
-  }) => <section>{signIn}<button type="button" data-testid="add-connection" onClick={onAdd} />{form}{children}</section>,
-}));
-vi.mock('./AgentHomeRow', () => ({ AgentHomeRow: () => null }));
 vi.mock('@renderer/lib/ui/dialog', () => ({
   Dialog: ({ children, open }: { children?: ReactNode; open: boolean }) => open ? children : null,
   DialogContent: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -84,8 +76,11 @@ vi.mock('@renderer/lib/ui/dropdown-menu', () => {
   const Group = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     DropdownMenu: Group, DropdownMenuTrigger: Group, DropdownMenuContent: Group, DropdownMenuRadioGroup: Group,
-    DropdownMenuRadioItem: Group, DropdownMenuSeparator: Group, DropdownMenuSub: Group,
+    DropdownMenuSeparator: Group, DropdownMenuSub: Group,
     DropdownMenuSubTrigger: Group, DropdownMenuSubContent: Group,
+    DropdownMenuRadioItem: ({ value: _value, closeOnClick: _closeOnClick, ...props }: ComponentProps<'button'> & { closeOnClick?: boolean }) => (
+      <button type="button" {...props} />
+    ),
     DropdownMenuItem: ({ children, onClick, disabled }: ComponentProps<'button'>) => (
       <button type="button" onClick={onClick} disabled={disabled}>{children}</button>
     ),
@@ -137,25 +132,57 @@ it('lists the native connection for a coding plan and removes it when the payer 
 
 it('opens a requested sign-in with the selected connection exactly once', async () => {
   host.addAccount = true;
+  host.listed = [{ ...native, current: false }, { ...expired, current: true }];
+  host.createConnection.mockResolvedValue({ success: true, data: { ...expired, id: 'sign-in-attempt' } });
   const signInRequested = {};
   const onOpenChange = vi.fn();
-  await render({ settingsRows: true, signInRequested, onOpenChange });
-  await render({ settingsRows: true, signInRequested, onOpenChange });
-  expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    providerId: agent.id, connectionId: 'native', steps: [{ methodId: 'vendor-login' }],
-  }));
-  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, undefined);
+  await render({ signInRequested, onOpenChange });
+  await render({ signInRequested, onOpenChange });
+  await vi.waitFor(() => expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    providerId: agent.id, connectionId: 'sign-in-attempt', step: { methodId: 'vendor-login' },
+  })));
+  expect(host.createConnection).toHaveBeenCalledExactlyOnceWith({ providerId: agent.id, kind: 'account', reauthenticateConnectionId: expired.id });
+});
+
+it('turns a requested sign-in on the CLI login into adding an account: the host signs in only Gugu accounts', async () => {
+  host.addAccount = true;
+  const signInRequested = {};
+  await render({ signInRequested });
+  await render({ signInRequested });
+  expect(host.signIn).not.toHaveBeenCalled();
+  expect(node.querySelector('h2')?.textContent).toBe('subscriptions.connections.addTitle');
 });
 
 it('keeps an expired saved account unselectable and available for re-login', async () => {
   host.addAccount = true;
-  await render({ settingsRows: true, open: true });
+  const attempt = { id: 'sign-in-attempt', kind: 'account', name: 'Saved', current: false } satisfies HarnessConnection;
+  host.createConnection.mockResolvedValue({ success: true, data: attempt });
+  await render({ open: true });
   const option = node.querySelector('[data-testid="connection-expired"]')!;
   expect(option.querySelector<HTMLButtonElement>('[data-testid="connection-use-expired"]')?.disabled).toBe(true);
   expect(option.textContent).toContain('subscriptions.connections.expired');
   const signIn = [...option.querySelectorAll('button')].find(button => button.textContent === 'subscriptions.connections.signInAgain')!;
-  await act(async () => signIn.click());
-  expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ connectionId: 'expired' }));
+  await act(async () => {
+    signIn.click();
+    await vi.waitFor(() => expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ connectionId: attempt.id })));
+  });
+  expect(host.createConnection).toHaveBeenCalledExactlyOnceWith({
+    providerId: agent.id, kind: 'account', reauthenticateConnectionId: expired.id,
+  });
+});
+
+it('explains a busy re-login in the menu without offering to stop or switch sessions', async () => {
+  host.addAccount = true;
+  host.createConnection.mockResolvedValue({ success: false, error: {
+    type: 'invalid-state', message: 'still using this connection', sessionsBusy: { providerId: 'codex', count: 1 },
+  } });
+  await render({ open: true });
+  const row = node.querySelector('[data-testid="connection-expired"]')!;
+  const signIn = [...row.querySelectorAll('button')].find(button => button.textContent === 'subscriptions.connections.signInAgain')!;
+  await act(async () => { signIn.click(); });
+  await vi.waitFor(() => expect(node.textContent).toContain('subscriptions.connections.reauthenticationBusy'));
+  expect(node.textContent).not.toContain('subscriptions.connections.closeAndSwitch');
+  expect(host.signIn).not.toHaveBeenCalled();
 });
 
 it('opens the form directly from a request for an empty provider with a supported connection method', async () => {
@@ -173,8 +200,8 @@ it('creates a vendor-key connection and adopts it when no connection is current'
   const created = { id: 'new-key', name: 'Personal', kind: 'account', current: false } satisfies HarnessConnection;
   host.createConnection.mockResolvedValue({ success: true, data: created });
   host.selectConnection.mockResolvedValue({ success: true, data: created });
-  await render({ settingsRows: true });
-  await act(async () => node.querySelector<HTMLButtonElement>('[data-testid="add-connection"]')!.click());
+  await render({ open: true });
+  await act(async () => [...node.querySelectorAll('button')].find(button => button.textContent?.includes('subscriptions.connections.add'))!.click());
   const form = node.querySelector('form')!;
   form.querySelector<HTMLInputElement>('input[name="name"]')!.value = ' Personal ';
   form.querySelector<HTMLInputElement>('input[name="apiKey"]')!.value = ' example-fixture-key ';

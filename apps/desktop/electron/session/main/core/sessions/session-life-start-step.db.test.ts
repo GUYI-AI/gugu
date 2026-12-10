@@ -21,7 +21,7 @@ afterEach(() => { fixture.close(); mocks.db = undefined; });
 /** The `channel` stage waits until the test opens it; the leg reports its steps through `report`. */
 function rig() {
   const channel = Promise.withResolvers<void>();
-  let report: ((step: LegStartStep | null) => void) | null = null;
+  let report: ((step: LegStartStep) => void) | null = null;
   const unsubscribed = vi.fn();
   const published: LifeView[] = [];
   const owner = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => lifeStore,
@@ -34,11 +34,11 @@ function rig() {
       },
       dispatch: async () => ({ result: 'accepted', nativeReceiptId: 'native' }),
       teardown: async () => {},
-      onExit: () => () => {},
+      onExit: () => () => {}, onAgent: () => () => {},
       onStartStep: (cb) => { report = cb; return unsubscribed; } } satisfies LegAdapter),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
-  return { owner, channel, published, unsubscribed, report: (step: LegStartStep | null) => report?.(step), subscribed: () => report !== null };
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
+  return { owner, channel, published, unsubscribed, report: (step: LegStartStep) => report?.(step), subscribed: () => report !== null };
 }
 
 it('shows the step the leg reports inside channel, and drops it once the session is ready', async () => {
@@ -91,5 +91,18 @@ it('keeps the step a channel start failed on in its failure', async () => {
   r.channel.reject(new Error('handshake closed'));
   await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('failed'));
   expect(r.owner.read('s').failure).toMatchObject({ at: 'channel', step: 'opening-session', message: 'handshake closed' });
+  await r.owner.signOut();
+});
+
+it('lets a caller of startAndAwait go on once the engine is up, before its delivery channel comes up', async () => {
+  const r = rig(); await r.owner.signIn('A');
+  await r.owner.startAndAwait('s');
+  expect(r.owner.read('s').kind).toBe('starting');
+  expect(r.owner.read('s').stage?.at).toBe('channel');
+  r.channel.resolve();
+  await r.owner.quiescent('s');
+  expect(r.owner.read('s').kind).toBe('ready');
+  // A run already up answers at once.
+  await r.owner.startAndAwait('s');
   await r.owner.signOut();
 });

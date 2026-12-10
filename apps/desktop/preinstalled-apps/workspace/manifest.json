@@ -9,11 +9,10 @@
     }
   },
   "author": "咕咕",
-  "version": "0.2.91",
-  "apiVersion": 68,
+  "version": "0.2.98",
+  "apiVersion": 74,
   "platforms": ["desktop", "phone"],
   "entry": "index.html",
-  "icon": "icon.png",
   "permissions": {
     "capabilities": ["files:read:all-machines", "files:write", "agents:tools", "chat:read"]
   },
@@ -22,13 +21,11 @@
       {
         "name": "main",
         "title": "文件",
-        "icon": "icon.png",
         "sideWidth": 480
       },
       {
         "name": "file",
         "title": "文件",
-        "icon": "icon.png",
         "opensFiles": { "chat": [".md", ".json", ".txt"], "session": ["*"] },
         "sideWidth": 480
       }

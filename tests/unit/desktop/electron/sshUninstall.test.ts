@@ -256,7 +256,7 @@ describe('#6264 从这台机器上卸载咕咕 server:远端脚本', () => {
       await exited
       fs.rmSync(home, { recursive: true, force: true })
     }
-  }, 15_000)
+  })
 
   it('reads the fixed account and retained history once, skipping rollback aliases', () => {
     const home = tmp()

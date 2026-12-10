@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest'
-import { agentTaskHomes, withoutAgentDm, sidebarPinnedRows } from '@/lib/sidebarOneList'
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest'
+import { agentTaskHomes, oneListShows, sidebarFreshLines, withoutAgentDm, sidebarPinnedRows } from '@/lib/sidebarOneList'
+import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
+
+let uninstall = () => {}
+afterEach(() => uninstall())
 
 const session = (conversationId: string, agentId: string, parentConversationId?: string) =>
   ({ conversationId, projectId: 'p', agent: { userId: agentId }, parentConversationId }) as never
 const rows = (sessions: never[]) =>
-  agentTaskHomes([{ deviceId: 'd', projects: [], sessions }], { firstRead: false, accountProject: () => false })
+  agentTaskHomes([{ sessions }])
 
 describe('agent rows', () => {
   it('places a fork under its listed parent or on its own row if the parent is missing', () => {
@@ -27,5 +32,52 @@ describe('agent rows', () => {
     expect(withoutAgentDm(tasks, [])).toEqual(tasks)
     expect(withoutAgentDm(tasks, [{ kind: 'dm', peerUserId: 'new-agent' }])).toEqual([tasks[0]])
     expect(withoutAgentDm(tasks, [{ kind: 'group', peerUserId: null }])).toEqual(tasks)
+  })
+
+  it('one rule for every list (desktop sidebar, phone Messages, web): an agent of mine that lives in a group is no row', () => {
+    const homes = { withTopLevelSession: new Set(['standalone']), onlyForks: new Set<string>(),
+      inGroups: new Set(['in-group', 'pinned']), pinned: new Set(['pinned']) }
+    uninstall = installOwnedAgentEntry({ open: () => false, owns: (id) => id !== 'person' })
+    const dm = (peer: string) => ({ kind: 'dm' as const, peer_user_id: peer })
+    expect(oneListShows(dm('in-group'), true, homes), 'it is reached from its group').toBe(false)
+    expect(oneListShows(dm('pinned'), true, homes), 'pinned to the sidebar keeps its row').toBe(true)
+    expect(oneListShows(dm('standalone'), false, homes), 'a standalone agent with a task is a row before its DM has a message').toBe(true)
+    expect(oneListShows(dm('person'), true, homes)).toBe(true)
+    expect(oneListShows(dm('person'), false, homes), 'an empty DM with a person is not a row yet').toBe(false)
+    expect(oneListShows({ kind: 'topic', peer_user_id: null }, true, homes)).toBe(false)
+  })
+})
+
+// gugu-dev#2304 — where a just-created agent's row goes in the chat list. The list hands it the rows that are not
+// pinned, in its own order (newest first); the row must land where the agent's conversation will, so it never moves.
+describe('a just-created agent\'s row among the conversations', () => {
+  const chat = (id: string, at: string) => ({ id, at: Date.parse(at) })
+  const activityOf = (row: { at: number }) => row.at
+  const order = (lines: ReturnType<typeof sidebarFreshLines<{ sessionId: string; time: number }, { id: string; at: number }>>) =>
+    lines.map((line) => line.fresh ? `task:${line.fresh.sessionId}` : line.chat.id)
+
+  it('is placed by its creation time, as its conversation will be placed by its activity', () => {
+    const chats = [chat('newest', '2026-12-05T10:00:00.000Z'), chat('older', '2026-12-05T08:00:00.000Z')]
+    const fresh = [{ sessionId: 'just-created', time: Date.parse('2026-12-05T09:00:00.000Z') }]
+    expect(order(sidebarFreshLines(fresh, chats, activityOf))).toEqual(['newest', 'task:just-created', 'older'])
+  })
+
+  // The rows the list hands over never include its pinned ones, so the first place here is the one under them.
+  it('newer than every row it is given, it takes the first place: under the pinned conversations, above the rest', () => {
+    const chats = [chat('newest', '2026-12-05T10:00:00.000Z'), chat('older', '2026-12-05T08:00:00.000Z')]
+    const fresh = [{ sessionId: 'just-created', time: Date.parse('2026-12-05T10:00:05.000Z') }]
+    expect(order(sidebarFreshLines(fresh, chats, activityOf))).toEqual(['task:just-created', 'newest', 'older'])
+  })
+
+  it('several keep their own order, and the conversations keep theirs when a time is shared', () => {
+    const at = '2026-12-05T10:00:00.000Z'
+    const chats = [chat('first', at), chat('second', at)]
+    const fresh = [{ sessionId: 'a', time: Date.parse('2026-12-05T10:00:02.000Z') }, { sessionId: 'b', time: Date.parse('2026-12-05T10:00:01.000Z') }]
+    expect(order(sidebarFreshLines(fresh, chats, activityOf))).toEqual(['task:a', 'task:b', 'first', 'second'])
+  })
+
+  it('none to place leaves the conversations exactly as they came', () => {
+    const chats = [chat('a', '2026-12-05T10:00:00.000Z'), chat('b', '2026-12-05T09:00:00.000Z')]
+    expect(order(sidebarFreshLines([], chats, activityOf))).toEqual(['a', 'b'])
   })
 })

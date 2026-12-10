@@ -75,11 +75,15 @@ export interface GeneratedSymlink {
   skill?: string;
 }
 
+/**
+ * A run-scoped view of a shared directory: each entry of `sourcePath` is linked into `path`, except the entries this
+ * session already wrote there (its artifacts and overlays are applied first), which stay its own. Use it for a config
+ * root several sessions read at once, where some files carry one session's values (its MCP token, its model).
+ */
 export interface DirectorySymlinkOverlay {
   sourcePath: string;
   path: string;
   optionalSource: boolean;
-  conflict: 'fail';
   /**
    * 只接源目录里以这些后缀结尾的**顶层文件**;省略 = 接全部条目(既有行为)。
    *

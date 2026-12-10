@@ -117,7 +117,6 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
 
     '@main/core/projects/operations/migrate-project-kind': { migrateProjectKind: () => [] },
     '@main/core/usage/run-interval-recorder': { closeInterruptedRunIntervals: fault('interval'), installRunIntervalRecorder: noop },
-    '@main/core/sessions/sendMessage': { claimInterruptedDispatches: fault('dispatch') },
     '@main/core/sessions/session-deferred-messages': { claimInterruptedDeferredMessages: fault('deferred'), installDeferredMessageDelivery: delivery },
     '@main/core/agent-hooks/presence-interrupt': { reconcileSurvivorsWithPresence: (names: ReadonlySet<string>) => presenceProbe?.reconciliation(names) ?? Promise.resolve() },
     '@main/core/agent-status/agent-status-writer': { agentStatusWriter: {
@@ -398,7 +397,7 @@ describe('real session host boot entry', () => {
     expect(result.activity()).toEqual({ busy: false, busyAgents: 0 })
   })
 
-  it.each(['interval', 'status', 'dispatch', 'deferred'])('continues registration after %s recovery throws and projects the failure to Devices', async operation => {
+  it.each(['interval', 'status', 'deferred'])('continues registration after %s recovery throws and projects the failure to Devices', async operation => {
     const result = await boot(operation)
     expect(result.registered).toHaveBeenCalledOnce()
     expect(result.failures).toEqual([expect.objectContaining({ message: `refused ${operation}` })])
@@ -449,7 +448,7 @@ describe('real session host boot entry', () => {
     expect(result.readFailures()).toEqual([])
   })
 
-  it('reads archived sidebar facts and omits workspace names', async () => {
+  it('reads archived sidebar facts', async () => {
     const getSessions = vi.fn(async () => [
       { id: 'pinned', projectId: 'project', title: 'Project task', agentStatus: 'idle', isPinned: true },
       { id: 'archived', projectId: 'workspace', title: 'Archived task', lastInteractedAt: '2026-12-01T00:00:00Z' },
@@ -463,10 +462,7 @@ describe('real session host boot entry', () => {
     ]))
     const result = await boot('', false, undefined, false, undefined, {
       getSessions,
-      getProjects: async () => [
-        { id: 'project', name: 'Project', kind: 'project' },
-        { id: 'workspace', name: 'Home folder', kind: 'workspace' },
-      ],
+      getProjects: async () => [],
       listSessionStates: () => ({ projects: [], sessions: [] }),
       agentIdsBySession: async () => new Map(),
       sessionPlatformModels,
@@ -474,9 +470,9 @@ describe('real session host boot entry', () => {
     })
     const facts = await result.readFacts()
     expect(facts).toEqual([
-      { sessionId: 'pinned', projectId: 'project', title: 'Project task', projectName: 'Project', status: { status: 'idle', detail: null }, isPinned: true, lastInteractedAt: null,
+      { sessionId: 'pinned', projectId: 'project', title: 'Project task', status: { status: 'idle', detail: null }, isPinned: true, lastInteractedAt: null,
         model: { source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' } },
-      { sessionId: 'archived', projectId: 'workspace', title: 'Archived task', projectName: '', status: null, isPinned: false, lastInteractedAt: '2026-12-01T00:00:00Z',
+      { sessionId: 'archived', projectId: 'workspace', title: 'Archived task', status: null, isPinned: false, lastInteractedAt: '2026-12-01T00:00:00Z',
         model: { source: 'gugu', id: 'actual-platform', spawn_model_id: 'platform:actual-platform' } },
     ])
     expect(JSON.parse(JSON.stringify(facts))).toEqual(facts)

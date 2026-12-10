@@ -28,7 +28,7 @@
  */
 
 /** Chromium `--blink-settings` 的值:只钉 primary 的 hover(2)+ pointer fine(4);available* 不碰。 */
-export const LINUX_POINTER_BLINK_SETTINGS = 'primaryHoverType=2,primaryPointerType=4'
+const LINUX_POINTER_BLINK_SETTINGS = 'primaryHoverType=2,primaryPointerType=4'
 
 /** 只在 Linux 桌面钉指针能力;其它平台 Chromium 的设备读数是对的,不动。 */
 function shouldPinDesktopPointerMedia(platform: NodeJS.Platform): boolean {

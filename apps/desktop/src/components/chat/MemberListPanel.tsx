@@ -100,7 +100,7 @@ const MEMBER_LIST_ROWS_STYLE: React.CSSProperties = { padding: '0 8px' }
 // 后面的分区与前一段之间:8px 留白。
 const MEMBER_LIST_NEXT_SECTION_STYLE: React.CSSProperties = { ...MEMBER_LIST_ROWS_STYLE, paddingTop: 'var(--spacing-sm)' }
 const MEMBER_LIST_PANEL_STYLE: React.CSSProperties = { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }
-const MEMBER_LIST_TITLE_STYLE: React.CSSProperties = { fontSize: 'var(--font-title)', fontWeight: 600, color: 'var(--text-primary)' }
+const MEMBER_LIST_TITLE_STYLE: React.CSSProperties = { fontSize: 'var(--font-title)', fontWeight: 600, color: 'var(--fg)' }
 // 话题改名那一格:占满标题与右侧动作之间的余量。与本文件其余样式同形走常量 ——
 // ❌ 不就地写内联样式块(check-ui-visual-spec 的那条棘轮是纯文本计数,连注释里的字面量都算)。
 const TOPIC_NAME_EDIT_STYLE: React.CSSProperties = { flex: 1, minWidth: 0 }
@@ -280,8 +280,34 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
     onReload: reload,
   })
 
-  const { topicName, canRenameTopic, handleRenameTopic } = useMemberListTopicName(chatId, chatKind, chatName, settings)
-  const { engineLabel, deviceLabel, roleLabel } = useMemberListLabels(contacts, devices, t, tContacts)
+  // 管理能力来自服务端;话题参与角色不授予改名权。
+  const [renamed, setRenamed] = useState<string | null>(null)
+  useEffect(() => { setRenamed(null) }, [chatId, chatName])
+  const topicName = renamed ?? chatName ?? null
+  const viewerIsManager = settings?.can_manage === true
+  const canRenameTopic = chatKind === 'topic' && viewerIsManager
+  const handleRenameTopic = useCallback(async (next: string) => {
+    const updated = await chatService.updateGroupChatSettings(chatId, { name: next })
+    setRenamed(updated.name ?? next)
+  }, [chatId])
+  // 引擎:先认权威快照,取不到再退回主人的联系人档(见文件头「引擎」那条)。
+  const engineLabel = useCallback((agent: GroupAgentItem): string | null => {
+    if (agent.client) return agent.client
+    const agentType = nullableAgentType(contacts.find((contact) => contact.id === agent.id)?.agent_type)
+    return agentType ? getAgentTypeLabel(agentType) : null
+  }, [contacts])
+
+  const deviceLabel = useCallback((identity: DisplayIdentity | undefined): string | null => {
+    // 与聊天标题栏、会话列表同一个判据与叫法(本机 / 咕咕云 / 设备名)。
+    return agentLocationText(resolveAgentLocation(identity?.device_id, devices), t)
+  }, [devices, t])
+
+  // 普通成员不写「成员」(人人都是);只有群主、管理员这类特殊角色才标。
+  const roleLabel = useCallback((role: GroupMemberRole): string | null => (
+    role === 'owner'
+      ? tContacts('profile.roles.owner')
+      : role === 'admin' ? tContacts('profile.roles.admin') : null
+  ), [tContacts])
 
   const { needle, shownPeople, shownAgents, nothingMatches, myAgents, otherAgents } = visibleMemberRoster(people, agentMembers, {
     query, identities, currentUserId: user?.id, engineLabel, deviceLabel, agentModels,
@@ -335,52 +361,6 @@ type MemberRowLabels = {
   agentModels: ReturnType<typeof useAgentModelNames>
 }
 type MemberRowControls = Pick<ReturnType<typeof useGroupMemberPanelControls>, 'profileTrigger' | 'rowActions'>
-
-function useMemberListTopicName(
-  chatId: string,
-  chatKind: MemberListPanelProps['chatKind'],
-  chatName: MemberListPanelProps['chatName'],
-  settings: GroupChatSettingsState['settings'],
-) {
-  // 管理能力来自服务端;话题参与角色不授予改名权。
-  const [renamed, setRenamed] = useState<string | null>(null)
-  useEffect(() => { setRenamed(null) }, [chatId, chatName])
-  const topicName = renamed ?? chatName ?? null
-  const viewerIsManager = settings?.can_manage === true
-  const canRenameTopic = chatKind === 'topic' && viewerIsManager
-  const handleRenameTopic = useCallback(async (next: string) => {
-    const updated = await chatService.updateGroupChatSettings(chatId, { name: next })
-    setRenamed(updated.name ?? next)
-  }, [chatId])
-  return { topicName, canRenameTopic, handleRenameTopic }
-}
-
-function useMemberListLabels(
-  contacts: ReturnType<typeof useContactsStore>['contacts'],
-  devices: ReturnType<typeof useDevicesStore>['devices'],
-  t: MemberListTranslate,
-  tContacts: TFunction<'contacts'>,
-) {
-  // 引擎:先认权威快照,取不到再退回主人的联系人档(见文件头「引擎」那条)。
-  const engineLabel = useCallback((agent: GroupAgentItem): string | null => {
-    if (agent.client) return agent.client
-    const agentType = nullableAgentType(contacts.find((contact) => contact.id === agent.id)?.agent_type)
-    return agentType ? getAgentTypeLabel(agentType) : null
-  }, [contacts])
-
-  const deviceLabel = useCallback((identity: DisplayIdentity | undefined): string | null => {
-    // 与聊天标题栏、会话列表同一个判据与叫法(本机 / 咕咕云 / 设备名)。
-    return agentLocationText(resolveAgentLocation(identity?.device_id, devices), t)
-  }, [devices, t])
-
-  // 普通成员不写「成员」(人人都是);只有群主、管理员这类特殊角色才标。
-  const roleLabel = useCallback((role: GroupMemberRole): string | null => (
-    role === 'owner'
-      ? tContacts('profile.roles.owner')
-      : role === 'admin' ? tContacts('profile.roles.admin') : null
-  ), [tContacts])
-  return { engineLabel, deviceLabel, roleLabel }
-}
 
 function visibleMemberRoster(
   people: UnifiedMember[],

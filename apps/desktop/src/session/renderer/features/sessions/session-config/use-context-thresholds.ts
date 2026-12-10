@@ -1,24 +1,57 @@
 import { useReplica } from '@/lib/replica';
 import { appSettingsModel, LOCAL_SETTINGS_HOST_KEY, writeAppSetting, type SettingsMeta } from '@renderer/features/settings/app-settings-client';
-import { contextThresholdForWindow, contextThresholdKey, contextThresholdMinimum, defaultAutoCompactTokens, supportsContextThreshold } from '@gugu/session-core/models/context-threshold';
+import { contextThresholdForWindow, contextThresholdKey, contextThresholdMinimum, contextWindowMinimum, supportsAbsoluteContextThreshold, supportsContextThreshold, supportsContextWindow } from '@gugu/session-core/models/context-threshold';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import type { ComposerContextThresholds } from '@gugu/session-ui/react/components';
+
+type SelectContextWindow = (choice: SessionContextChoice, effort?: string) => Promise<void>;
+
+function contextWindowControl(
+  harness: string,
+  model: string,
+  maximum: number | undefined,
+  choice: SessionContextChoice | undefined,
+  select: SelectContextWindow | undefined,
+) {
+  const windowMinimum = contextWindowMinimum(harness);
+  const ownChoice = choice?.model === model ? choice : undefined;
+  const windowMaximum = ownChoice?.modelWindow ?? (ownChoice?.window === maximum ? undefined : maximum);
+  const selectedWindow = ownChoice?.window;
+  const canSetWindow = supportsContextWindow(harness, model)
+    && (windowMaximum === undefined || windowMaximum >= windowMinimum);
+  return {
+    minimum: contextThresholdMinimum(harness), maximum: selectedWindow ?? maximum ?? 0,
+    selectedWindow, windowMinimum, windowMaximum,
+    selectWindow: canSetWindow && select ? async (window: number, effort?: string) => {
+      if (!Number.isSafeInteger(window) || window < windowMinimum || (windowMaximum != null && window > windowMaximum)) {
+        throw new Error('Context window is out of range');
+      }
+      await select({ model, window, ...(windowMaximum != null && { modelWindow: windowMaximum }) }, effort);
+    } : undefined,
+  };
+}
 
 export function useContextThresholds(
   harness: string | null | undefined,
   machine: string | null | undefined,
   choice?: SessionContextChoice,
-  select?: (choice: SessionContextChoice, effort?: string) => Promise<void>,
+  select?: SelectContextWindow,
   /** Makes a saved threshold take effect on a running session (it reaches the harness only at spawn). */
   apply?: (model: string) => Promise<void>,
 ): ComposerContextThresholds {
   const host = machine ?? LOCAL_SETTINGS_HOST_KEY;
-  const reading = useReplica(appSettingsModel, harness && supportsContextThreshold(harness) ? ['contextThresholds', host] : null);
+  const canSetThreshold = Boolean(harness && supportsContextThreshold(harness));
+  const reading = useReplica(appSettingsModel, canSetThreshold ? ['contextThresholds', host] : null);
   return (model, maximum) => {
-    if (!harness || !maximum) return undefined;
-    const minimum = contextThresholdMinimum(harness);
-    if (!supportsContextThreshold(harness)) return { minimum, maximum, value: null, unsupported: true };
-    if (reading.state !== 'value') return undefined;
+    if (!harness) return undefined;
+    const windowControl = contextWindowControl(harness, model, maximum, choice, select);
+    const { minimum, maximum: limit } = windowControl;
+    if (!canSetThreshold) return windowControl.selectWindow ? { ...windowControl, value: null } : undefined;
+    if (limit === 0 && !supportsAbsoluteContextThreshold(harness)) return {
+      ...windowControl, value: null,
+      setWindowFirst: Boolean(windowControl.selectWindow),
+    };
+    if (reading.state !== 'value' || (limit > 0 && limit <= minimum)) return { ...windowControl, value: null };
     const key = contextThresholdKey(harness, model);
     const stored = (reading.value as SettingsMeta<'contextThresholds'>).value[key];
     const write = async (change: (existing: typeof stored) => typeof stored | undefined) => {
@@ -33,24 +66,16 @@ export function useContextThresholds(
       await writeAppSetting('contextThresholds', next, host);
       return true;
     };
-    const selectedWindow = choice?.model === model && choice.window > minimum && choice.window <= maximum ? choice.window : undefined;
-    const limit = selectedWindow ?? maximum;
-    const defaultTokens = defaultAutoCompactTokens(harness, model, limit);
-    const tokens = selectedWindow && stored ? contextThresholdForWindow(stored, selectedWindow).tokens : stored?.tokens;
+    const tokens = stored && limit > 0 ? contextThresholdForWindow(stored, limit).tokens : stored?.tokens;
     return {
-      minimum, maximum: limit, selectedWindow,
-      ...(defaultTokens !== undefined && { defaultTokens }),
-      value: tokens != null && tokens >= minimum && tokens < limit ? tokens : null,
+      ...windowControl,
+      value: tokens != null && tokens >= minimum && (limit === 0 || tokens < limit) ? tokens : null,
       set: async (value) => {
-        if (value !== null && (!Number.isSafeInteger(value) || value < minimum || value >= limit)) {
+        if (value !== null && (!Number.isSafeInteger(value) || value < minimum || (limit > 0 && value >= limit))) {
           throw new Error('Context threshold is out of range');
         }
-        if (await write(() => value === null ? undefined : { tokens: value, maximum })) await apply?.(model);
+        if (await write(() => value === null ? undefined : { tokens: value, ...(limit > 0 && { maximum: limit }) })) await apply?.(model);
       },
-      selectWindow: select && (async (window, effort) => {
-        if (!Number.isSafeInteger(window) || window <= minimum || window > maximum) throw new Error('Context window is out of range');
-        await select({ model, window }, effort);
-      }),
     };
   };
 }

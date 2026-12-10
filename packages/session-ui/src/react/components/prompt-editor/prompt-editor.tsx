@@ -27,6 +27,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   useMemo,
@@ -43,6 +44,7 @@ import { buildMentionExtension } from './extensions/mention';
 import { buildSlashCommandExtension } from './extensions/slash-command';
 import { buildSubmitKeymap } from './extensions/submit-keymap';
 import { buildPromptHistoryKeymap } from './extensions/prompt-history-keymap';
+import { Dictation, beginDictation } from './extensions/dictation';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
 import { compactMentionPath } from './mention-pill-helpers';
 import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, serializeDoc, serializeNode, type InlineImageAttrs, type MentionAttrs } from './serialize';
@@ -52,6 +54,7 @@ import type {
   PromptEditorProps,
   PromptEditorRef,
   RenderMentionIcon,
+  SubmitChord,
 } from './types';
 import * as styles from './prompt-editor.css';
 import { FileMark } from '../../../file-mark';
@@ -256,6 +259,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     onSubmit,
     clearOnSubmit = true,
     onMentionInsert,
+    onMentionMenuOpenChange,
     mentionProvider,
     renderMentionIcon,
     queryMentions,
@@ -330,7 +334,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   const [mentionActiveOptionId, setMentionActiveOptionId] = useState<string | null>(null);
   const [commandActiveOptionId, setCommandActiveOptionId] = useState<string | null>(null);
   const portalContainer = useUiPortalContainerOrBody();
-  // The host hides the composer (a phone chat page it left stays mounted): the portaled menus go with it.
+  // The menus are portaled out of the composer, so whatever hides the composer (a session switched away from, a phone
+  // chat page it left, both of which stay mounted) never reaches them: they show only while the editor is on screen.
   const [menusHidden, setMenusHidden] = useState(false);
 
   // We capture the editor in a stable ref so the submit handler can read the doc.
@@ -344,13 +349,13 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [notifyDocumentClear]);
 
   // Stable submit callback that reads the doc from the current editor.
-  const handleSubmitFromKeymap = useCallback(() => {
+  const handleSubmitFromKeymap = useCallback((chord: SubmitChord = 'enter') => {
     const ed = editorRef.current;
     if (!ed) return;
-    const text = serializeDoc(ed.state.doc);
     if (!onSubmitRef.current) return;
+    const text = serializeDoc(ed.state.doc);
     if (clearOnSubmitRef.current) clearDocument(ed);
-    onSubmitRef.current(text);
+    onSubmitRef.current(text, chord);
   }, [clearDocument]);
 
   const mentionExtension = useMemo(() => buildMentionExtension(
@@ -438,6 +443,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         // live once sent, read by the one message dialect. A click here only places the caret.
         link: false,
       }),
+      Dictation,
       mentionExtension,
       slashExtension,
       submitKeymap,
@@ -518,6 +524,16 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     return () => inputRef?.(null);
   }, [editorDom, inputRef]);
 
+  useEffect(() => {
+    // jsdom has no IntersectionObserver (every Chromium does): there nothing is ever hidden, so the menus just show.
+    if (!editorDom || typeof IntersectionObserver === 'undefined') return;
+    // Not a ResizeObserver: a retained page is hidden with content-visibility:hidden, whose skipped subtree gets no
+    // resize delivery, while an IntersectionObserver reports it as not intersecting (as it does for display:none).
+    const observer = new IntersectionObserver(([entry]) => setMenusHidden(!entry!.isIntersecting));
+    observer.observe(editorDom);
+    return () => observer.disconnect();
+  }, [editorDom]);
+
   // Keep stable ref to editor.
   editorRef.current = editor;
 
@@ -533,6 +549,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [editor, editorDom]);
 
   useImperativeHandle(ref, () => ({
+    beginDictation() {
+      return editor ? beginDictation(editor) : null;
+    },
     focus(position) {
       editor?.commands.focus(position);
     },
@@ -552,6 +571,12 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     },
     insertText(text, position) {
       if (!editor) return;
+      if (position === 'selection') {
+        // The editor's model keeps its selection while a picker owns DOM focus.
+        // Insert literal text as one undoable edit; don't reparse the rest of the draft.
+        editor.view.dispatch(editor.state.tr.insertText(text).scrollIntoView());
+        return;
+      }
       editor.commands.insertContentAt(position === 'start' ? 0 : editor.state.doc.content.size,
         plainTextDoc(text, mentionProviderRef.current?.resolve).content);
     },
@@ -603,9 +628,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       for (const range of gone.reverse()) tr.delete(range.from, range.to);
       if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
     },
-    setMenusHidden(hidden) {
-      setMenusHidden(hidden);
-    },
     setMentionPending(id, pending) {
       if (!editor) return;
       let changed = false;
@@ -626,6 +648,17 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
 
   const mentionActive = mentionSuggestion.items.length > 0 || Boolean(mentionProvider?.emptyLabel && mentionSuggestion.rect);
   const commandActive = commandSuggestion.items.length > 0;
+  const mentionMenuOpen = mentionActive && !menusHidden;
+  useLayoutEffect(() => {
+    if (!onMentionMenuOpenChange) return;
+    if (mentionMenuOpen) {
+      onMentionMenuOpenChange(true);
+      return;
+    }
+    // Give the event that closed the picker time to finish before another popup can handle it.
+    const frame = requestAnimationFrame(() => onMentionMenuOpenChange(false));
+    return () => cancelAnimationFrame(frame);
+  }, [mentionMenuOpen, onMentionMenuOpenChange]);
 
   /**
    * @@@aui-combobox-aria —— 菜单开着的时候,把编辑器接成一个 editable combobox。
@@ -681,12 +714,12 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       <div className={cx(styles.editorWrapper, className)}>
         <EditorContent editor={editor} className={styles.editorContent} aria-disabled={disabled} />
         {isEmpty && (
-          <span aria-hidden={emptyHint ? undefined : true} className={styles.editorPlaceholder}>
+          <span aria-hidden={emptyHint ? undefined : true} data-slot="prompt-editor-placeholder" className={styles.editorPlaceholder}>
             {emptyHint ?? placeholder}
           </span>
         )}
       </div>
-      {mentionActive && !menusHidden &&
+      {mentionMenuOpen &&
         createPortal(
           <ComboboxPopup
             ref={mentionPopupRef}

@@ -23,9 +23,9 @@ it('reads each cited file once and addresses its creator and last editor among t
   expect(await citeRecipientIds('chat', citation, 'sender', ['sender', 'creator'])).toEqual(['creator'])
 })
 
-it('reports a refused file read and leaves the recipients empty', async () => {
-  const error = new Error('permission denied')
-  single.mockResolvedValue({ data: null, error })
+it('reports a refused file read, with what the database said, and leaves the recipients empty', async () => {
+  // supabase-js returns a PostgREST error as a plain object: it goes to the log as it is, so its fields reach the line.
+  single.mockResolvedValue({ data: null, error: { message: 'permission denied for function workspace_get_as', code: '42501', details: null, hint: null } })
   await expect(citeRecipientIds('chat', citation, 'sender', ['creator'])).resolves.toEqual([])
-  expect(logError).toHaveBeenCalledWith({ chatId: 'chat', error: String(error) }, 'cited file editors unreadable')
+  expect(logError).toHaveBeenCalledWith({ chatId: 'chat', error: { message: 'permission denied for function workspace_get_as', code: '42501', details: null, hint: null } }, 'cited file editors unreadable')
 })

@@ -1,4 +1,5 @@
 import { harnessPlatform } from './platform';
+import { contextCompactionSettings, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import {
   dirname,
   join,
@@ -14,6 +15,7 @@ import type {
   SessionMaterializationContext,
   SessionMcpServer,
 } from '@gugu/session-core/agents/plugins';
+import { platformModelAcceptsImages } from '@gugu/session-core/agents/plugins';
 import {
   assertSessionMcpStdioEnv,
   sessionMcpAuthorization,
@@ -46,6 +48,13 @@ export const qwenSessionBundleDescriptor = {
   nativeHome: QWEN_NATIVE_HOME,
   configRoot: {
     ...QWEN_NATIVE_HOME,
+    signIn: {
+      keys: [
+        { path: '.env', keys: ['*_KEY', '*_TOKEN', 'OPENAI_BASE_URL', 'OPENAI_API_BASE', 'OPENAI_MODEL', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_MODEL', 'GEMINI_MODEL', 'GOOGLE_MODEL', 'QWEN_MODEL', 'QWEN_DEFAULT_AUTH_TYPE'] },
+        { path: 'settings.json', keys: ['security'] },
+      ],
+      evidence: 'Qwen Code reads provider API keys from <QWEN_HOME>/.env and settings.json security.auth (selectedType, apiKey). API keys do not rotate, so they are copied; the rest of .env (runtime overrides such as QWEN_HOME) is not. OAuth credentials rotate under a per-home lock: a person signed in that way signs in again.',
+    },
     importGroups: [
       { id: 'settings', paths: [{
         path: 'settings.json',
@@ -72,7 +81,8 @@ export const qwenSessionBundleDescriptor = {
       const match = /^projects\/([^/]+)\/chats\/(?:archive\/)?([0-9a-fA-F-]{32,36})\.(jsonl|ledger\.jsonl|worktree\.json|pr\.json)$/.exec(path);
       if (!match) return null;
       const [, project, sessionId, suffix] = match;
-      return { id: `${project}/${sessionId!.toLowerCase()}`, primary: suffix === 'jsonl' };
+      const primary = suffix === 'jsonl';
+      return { id: `${project}/${sessionId!.toLowerCase()}`, providerSessionId: sessionId!.toLowerCase(), primary, ...(primary ? { appendOnly: true as const } : {}) };
     },
     carryExclusions: [{
       path: 'projects', upgradeHistory: true,
@@ -374,7 +384,10 @@ const QWEN_PLATFORM_AUTH_TYPE = 'openai';
  * ⚠️ **同一 authType 下按 `id` + `baseUrl` 去重**,重复的只留一条 warning 就丢。
  *    所以这里自己先去重,别把重复交给它去丢。
  */
-function platformModelPatch(bundle: SessionCapabilityBundle): Record<string, unknown> | null {
+function platformModelPatch(bundle: SessionCapabilityBundle): {
+  modelProviders: Record<string, Record<string, unknown>[]>;
+  model: { name: string; baseUrl: string };
+} | null {
   const model = bundle.model;
   if (!model || model.dialect !== 'qwen-openai-env') return null;
   const platform = model.platformProvider;
@@ -391,9 +404,15 @@ function platformModelPatch(bundle: SessionCapabilityBundle): Record<string, unk
     const id = entry.id.trim();
     if (!id || seen.has(id)) continue;
     seen.add(id);
+    // 没写 `modalities` 时 qwen 按型号名猜(`defaultModalities`),咕咕网关的别名它猜成只收文字,图片块被它拦下。
+    const generationConfig = {
+      ...(id === selected && model.contextWindow ? { contextWindowSize: model.contextWindow } : {}),
+      ...(platformModelAcceptsImages(model, id) ? { modalities: { image: true } } : {}),
+    };
     models.push({
       id,
       name: entry.displayName?.trim() || id,
+      ...(Object.keys(generationConfig).length ? { generationConfig } : {}),
       // 每条都显式钉端点:这一组只在咕咕的中转上成立,省略会落到 authType 的默认端点。
       baseUrl: platform.baseUrl,
       // ⚠️ 只有**名字**。见上面那条凭据红线。
@@ -476,7 +495,17 @@ function systemSettingsDelivery(
   // 咕咕的 hooks 只有终端腿消费(descriptor `hooks.channel = 'session-env'`)⇒ 终端腿**总会**交付这份 settings。
   // ACP 腿只在有 MCP 或平台模型时才要它 —— 两半各自可选,没配 MCP 但选了咕咕模型的会话同样要有 `modelProviders`。
   const hooks = surface === 'tui' ? nestedHooksObject(qwenHookSpecs()) : null;
-  if (!hooks && bundle.mcpServers.length === 0 && !modelPatch) return null;
+  const window = contextWindowOverride(bundle.env, bundle.model?.contextWindow);
+  const threshold = contextCompactionSettings(bundle.env, window ?? bundle.model?.contextWindow);
+  // 两条腿选中的那一条都从这一层拿收图:ACP 腿的模型只走环境变量,没有 `modelProviders` 那一条可写。
+  const selected = bundle.model?.platformProvider ? bundle.model.model?.trim() : undefined;
+  const images = !!selected && platformModelAcceptsImages(bundle.model!, selected);
+  const generationConfig = {
+    ...(window ? { contextWindowSize: window } : {}),
+    ...(images ? { modalities: { image: true } } : {}),
+  };
+  const hasGenerationConfig = Object.keys(generationConfig).length > 0;
+  if (!hooks && bundle.mcpServers.length === 0 && !modelPatch && !hasGenerationConfig && !threshold) return null;
   const servers = Object.fromEntries(
     bundle.mcpServers.map((server) => {
       if (server.transport === 'stdio') {
@@ -508,6 +537,8 @@ function systemSettingsDelivery(
       patch: {
         ...(bundle.mcpServers.length > 0 ? { mcpServers: servers } : {}),
         ...(modelPatch ?? {}),
+        ...(hasGenerationConfig ? { model: { ...modelPatch?.model, generationConfig } } : {}),
+        ...(threshold ? { context: { autoCompactThreshold: (threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve) } } : {}),
         // ⚠️ 这是 qwen 的 **system** 层:它与用户层的 hooks 并列装载、各事件 concat,
         //    用户自己的 hooks 照常生效。条目都带 `GUGU_HOOK_PORT` 守卫 —— 咕咕以外的进程读到也是 no-op。
         // 管理员的系统级 settings 里若已有同名事件的 hooks,与咕咕的**拼接**(`concatArraysUnder`),

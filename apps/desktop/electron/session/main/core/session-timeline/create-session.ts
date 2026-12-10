@@ -1,10 +1,14 @@
+import { platformModelIdFromOption } from '@shared/platform-model-id';
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
 import { customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { createFailureLogFields } from './create-failure-log-fields';
-import { catalogAllowsAutoReview, turnFileSchema } from '@gugu/session-core/acp/client';
+import { catalogAllowsAutoReview } from '@gugu/session-core/acp/client';
+import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
+import { withLegacyTurnFiles } from './input-admission';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { canonicalPath } from '@gugu/session-core/files';
 import { desc, eq, isNull, sql } from 'drizzle-orm';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { DEFAULT_SESSION_VIEW } from '@shared/core/sessions/new-session-defaults';
@@ -303,10 +307,14 @@ export async function createModels(
     const view = await resolveSessionView(agent, request.sessionView);
     if (!view.ok) return fail('session_view_rejected', view.message);
     const { listLocalModels, probeHarnessCatalogState } = await import('@main/core/agents/session-discovery');
+    const requestedModel = request.model?.trim() || null;
+    const platformId = requestedModel && platformModelIdFromOption(requestedModel);
+    const customRef = customModelRefFromOption(requestedModel);
+    const useRoutedCatalog = agent.capabilities?.effort?.kind === 'model-catalog' && Boolean(platformId || customRef);
     const [catalog, state] = await Promise.all([
       listLocalModels(request.harness, { transport: sessionRuntimeOfView(view.view) }),
       probeHarnessCatalogState(request.harness, sessionRuntimeOfView(view.view),
-        request.model?.trim() && !request.model.trim().startsWith('platform:') && !customModelRefFromOption(request.model) ? runtimeModelId(request.model.trim()) : undefined),
+        useRoutedCatalog ? requestedModel ?? undefined : !platformId && !customRef ? runtimeModelId(requestedModel) : undefined),
     ]);
     // 默认模型在这台机器上有没有凭据(#6264):远端创建框据此决定默认挪不挪到平台模型,与桌面同一个读数。
     const [selectedCredential, harnessAuth] = await Promise.all([
@@ -315,9 +323,7 @@ export async function createModels(
     ]);
     // 推理档与桌面 composer 同一个 resolver:活目录 → 插件声明 → 按模型查静态表;平台模型再与该模型
     // 在目录里认的档取交集(#6447)。
-    const requestedModel = request.model?.trim() || null;
-    const platformModel = !!requestedModel && requestedModel.startsWith('platform:');
-    const customRef = customModelRefFromOption(requestedModel);
+    const platformModel = !!platformId;
     const customRecords = await (await import('@main/core/agents/custom-models')).listCustomModels();
     const reviewConnection = customRef ? customRecords.find(record => record.id === customRef.connectionId) : undefined;
     // Claude on a gateway (a Gugu model or a connection): the host's reviewer decides, the one the session launches with.
@@ -340,7 +346,7 @@ export async function createModels(
       state,
       effortCapability: agent.capabilities?.effort,
       staticModelsCapability: agent.capabilities?.models,
-      model: platformModel ? null : (runtimeModelId(requestedModel) ?? catalog.selected),
+      model: useRoutedCatalog ? requestedModel : (runtimeModelId(requestedModel) ?? catalog.selected),
       platformModel: customEfforts ? { reasoningEfforts: customEfforts } : platformEffortFacts(
         platformModel ? requestedModel : null,
         catalog.models.map((m) => ({ id: m.id, reasoningEfforts: m.reasoning_efforts ?? null })),
@@ -357,12 +363,12 @@ export async function createModels(
     const hostReviewer = hostReview?.ok ? hostReview.reviewer : undefined;
     const reviewByHaiku = hostReviewer?.kind === 'connection' && hostReviewer.byHaiku === true;
     const reviewReason = hostReview && !hostReview.ok ? reviewer.CLAUDE_REVIEW_REASON_KEYS[hostReview.reason] : undefined;
-    const cliVersion = state.kind === 'ready' || state.kind === 'auth-required' ? state.cliVersion : undefined;
+    const { cliVersion, permissionModes: native } = state.kind === 'ready' || state.kind === 'auth-required' ? state : {};
     const floor = agent.capabilities?.autoApprove?.modes?.['ai-review']?.reviewRequirements?.minimumCliVersion;
     const versionTooOld = cliVersion && floor && cliVersion.split('.').reduce((n, part) => n * 10000 + Number(part), 0) < floor.split('.').reduce((n, part) => n * 10000 + Number(part), 0);
     const permissionOptions = buildSessionPermissionOptions({
       modeMap: agent.capabilities?.autoApprove?.modes,
-      native: state.kind === 'ready' || state.kind === 'auth-required' ? state.permissionModes : undefined,
+      native,
       structuralFullAccess: request.harness === 'grok',
       leg: sessionpageLegOfView(view.view),
       review: { allowed: reviewAllowed, byHaiku: reviewByHaiku,
@@ -497,17 +503,18 @@ function creationInstallFailure(provider: AgentProviderId, error: unknown): Crea
   return fail('harness_install_failed', message);
 }
 
-/** The first turn the request names: its words, and what titles the session (the words, else its files' names). */
-function requestedFirstTurn(request: SessionpageSessionCreateRequest): CreateSessionResult<{ prompt: string; titleSource: string }> {
-  const prompt = request.prompt.trim();
-  if (request.files !== undefined && (!request.taskChatId?.trim() || !turnFileSchema.array().safeParse(request.files).success)) {
-    return fail('invalid_request', 'First-turn files go with a card in a chat, each a file of its folder');
-  }
-  if (request.fileNames !== undefined && (request.files !== undefined || !Array.isArray(request.fileNames)
+/**
+ * The first turn the request names: its words with the links of its files (`fileLinkLines`), and what titles the session
+ * (the words, else its files' names).
+ */
+function requestedFirstTurn(request: SessionpageSessionCreateRequest): CreateSessionResult<{ prompt: string; words: string; fileNames: string[]; titleSource: string }> {
+  const prompt = withLegacyTurnFiles(request.prompt, (request as { files?: unknown }).files).trim();
+  if (request.fileNames !== undefined && (!Array.isArray(request.fileNames)
     || request.fileNames.some(name => typeof name !== 'string' || !name.trim()))) return fail('invalid_request', 'Invalid first-turn file names');
-  const fileNames = request.fileNames ?? request.files?.map(file => file.name) ?? [];
+  const linked = readFileLinkLines(prompt);
+  const fileNames = request.fileNames ?? linked.files.map(file => file.name);
   if (!prompt && !fileNames.length) return fail('prompt_empty', '要开一条会话,总得先有一句话');
-  return { ok: true, value: { prompt, titleSource: prompt || fileNames.join(' ') } };
+  return { ok: true, value: { prompt, words: linked.text, fileNames, titleSource: linked.text || fileNames.join(' ') } };
 }
 
 async function createSessionSteps(
@@ -516,11 +523,15 @@ async function createSessionSteps(
 ): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
   const firstTurn = requestedFirstTurn(request);
   if (!firstTurn.ok) return firstTurn;
-  const { prompt, titleSource } = firstTurn.value;
+  const { prompt, words, fileNames, titleSource } = firstTurn.value;
   // The first turn is sent by the caller once the session and its agent's DM exist (`fileNames`).
   const firstTurnLater = !!request.fileNames?.length;
 
-  const resolved = await resolveProjectWorkspace({ projectId: request.projectId, projectPath: request.projectPath });
+  // Only a folder (the phone's new task: the folder decides the computer, #4475): its project is the one that folder is in.
+  const folderProject = !request.projectId?.trim() && !request.projectPath?.trim() && request.cwd?.trim()
+    ? await projectOfFolder(request.cwd) : null;
+  if (folderProject && !folderProject.ok) return folderProject;
+  const resolved = await resolveProjectWorkspace({ projectId: folderProject?.value ?? request.projectId, projectPath: request.projectPath });
   if (!resolved.ok) return resolved;
   const { projectId } = resolved.value;
   const folder = request.cwd?.trim() ? await resolveProjectFolderWorkspace(projectId, request.cwd) : null;
@@ -596,7 +607,6 @@ async function createSessionSteps(
       const agentCardChatId = request.taskChatId?.trim() || undefined;
       const agentCardMessageId = agentCardChatId && !firstTurnLater ? randomUUID() : undefined;
       const sessionId = randomUUID();
-      const files = request.files ?? [];
       // 与桌面 composer 同一个翻译点。首轮内容的投递方式跟着腿走:聊天腿把第一句放进 ACP 启动队列,
       // 终端腿放进 initialPrompt(与 use-create-session-callback 对 startup-capable provider 的做法同)。
       const initialSession = {
@@ -604,8 +614,8 @@ async function createSessionSteps(
           id: sessionId,
           provider,
           sessionView,
-          prompt: request.prompt,
-          attachmentNames: request.fileNames ?? files.map(file => file.name),
+          prompt: words,
+          attachmentNames: fileNames,
           permissionMode,
           model,
           effort,
@@ -613,9 +623,7 @@ async function createSessionSteps(
           ...(platformModel !== undefined ? { platformModel } : {}),
           startupOrigin: 'session-page',
         }),
-        // A terminal reads one text: the files' lines after the words.
-        ...(!firstTurnLater ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const, ...(files.length ? { files } : {}) }] }
-          : { initialPrompt: [prompt, ...files.map(file => file.promptText)].filter(Boolean).join('\n\n') }) : {}),
+        ...(!firstTurnLater ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const }] } : { initialPrompt: prompt }) : {}),
         ...(agentCardChatId ? { taskChatId: agentCardChatId, ...(agentCardMessageId ? { initialMessageId: agentCardMessageId } : {}) } : request.initialMessageId ? { initialMessageId: request.initialMessageId } : {}),
       };
       const params: CreateSessionParams = {
@@ -643,9 +651,18 @@ async function createSessionSteps(
       //    (#6264 走查实测:侧栏一行灰字、红点,点不动)。改为照常进这条会话:第一句话在转录里,
       //    失败原因是其后的一行、可以再试一次(spec session-always-openable)。原因码记在这台机器上,
       //    另一台桌面、另一天打开它也看得到;日志只记固定原因码。
-      const launched = await launchCreatedSession({
-        sessionId, projectId, runtime, launchWorkspace: () => sessionService.provisionWorkspace(sessionId),
-      });
+      const [launched, admitted] = await Promise.all([
+        launchCreatedSession({
+          sessionId, projectId, runtime, launchWorkspace: () => sessionService.provisionWorkspace(sessionId),
+        }),
+        // Created in a chat: the engine starts while the chat answers; a refusal takes the creation back whole.
+        createSessionOps.creationAdmitted(prepared.data),
+      ]);
+      if (!admitted.success) {
+        const { withdrawRefusedCreation } = await import('@main/core/sessions/session-birth-identity');
+        await withdrawRefusedCreation(projectId, sessionId);
+        return failStart('create_task_failed', JSON.stringify(admitted.error), provider, requestedPlatform);
+      }
       if (!launched.ok) {
         const code = classifyCreateFailure(launched.code, launched.detail, { platformModel: requestedPlatform });
         logCreateFailure(code);
@@ -740,6 +757,20 @@ export async function resolveProjectWorkspace(input: {
 }
 
 /**
+ * The project a folder of this machine is in: the one it is the root of, or the one it is attached to. None ⇒ said, ❌ the
+ * task workspace in its place (the session would start somewhere the person did not pick).
+ */
+async function projectOfFolder(cwd: string): Promise<CreateSessionResult<string>> {
+  const target = expandHome(cwd);
+  if (!isAbsolute(target)) return fail('folder_not_in_project', `文件夹要给绝对路径:${cwd}`);
+  const { getLocalProjectByPath } = await import('@main/core/projects/operations/getProjects');
+  const { getProjectOwningAttachedFolder } = await import('@main/core/projects/operations/project-folders');
+  const project = (await getLocalProjectByPath(target)) ?? (await getProjectOwningAttachedFolder(target));
+  if (!project) return fail('folder_not_in_project', `${cwd} 不在这台机器的任何项目里`);
+  return { ok: true, value: project.id };
+}
+
+/**
  * 「在项目的哪个文件夹里开工」(手机新任务:点项目文件夹卡开工)→ 那个文件夹的工作区。只认这个项目的文件夹
  * (根目录或挂上的),❌ 不替它登记一个新文件夹:不是的就说出来,会话一行都不写。
  */
@@ -749,7 +780,8 @@ async function resolveProjectFolderWorkspace(projectId: string, cwd: string): Pr
   const { listProjectFolderRefs } = await import('@main/core/projects/operations/project-folders');
   const folders = await listProjectFolderRefs(projectId);
   if (!folders) return fail('project_not_found', `这台机器上没有项目 ${projectId}`);
-  const folder = folders.find((candidate) => resolve(candidate.path) === resolve(target));
+  const canonical = canonicalPath(target);
+  const folder = folders.find((candidate) => candidate.path === canonical);
   if (!folder) return fail('folder_not_in_project', `${cwd} 不是这个项目的文件夹`);
   return { ok: true, value: folder.workspaceId };
 }

@@ -40,4 +40,4 @@ for (const hidden of [false,true]) it(`nested process pauses measurement hidden=
    expect(spies.reduce((sum,spy)=>sum+spy.mock.calls.length,0)).toBeGreaterThan(0);
   }else expect(measured).toBeGreaterThan(0);
  }finally{vi.restoreAllMocks();view.dispose();state.dispose();context.dispose();host.remove();}
-},20000);
+});

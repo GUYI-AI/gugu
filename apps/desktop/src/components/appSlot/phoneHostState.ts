@@ -43,7 +43,7 @@ export interface PhoneAppBinding {
    * owner 10-16 The session it is drawn in, on one of the person's computers (the phone has none of its own): what its
    * context says, and where its `callProgram` runs.
    */
-  session?: { id: string; deviceId: string; deviceLabel: string | null; projectId?: string; online?: boolean }
+  session?: { id: string; deviceId: string; deviceLabel: string | null; projectId?: string; chatId?: string; online?: boolean }
   itemId?: string
   /** What the App's manifest declares (preinstalled: reviewed with gugu, no consent asked). */
   capabilities: readonly ExtensionCapability[]
@@ -136,6 +136,10 @@ export const files = createAppFiles({
     if (!('id' in ref)) throw new AppFileError('invalid', 'A stored file must be resolved by its id');
     const { resolveFile, fileReader, fileReadSignal } = await import('../../lib/fileAccess');
     return resolveFile({ item_id: ref.id }, fileReader(actorId), { signal: fileReadSignal() });
+  },
+  async uploadKept(itemId, actorId) {
+    const { resolveFile, fileReader, fileReadSignal } = await import('../../lib/fileAccess');
+    await resolveFile.uploadKept({ item_id: itemId }, fileReader(actorId), fileReadSignal());
   },
   // Who opens a group file of this kind here — the same choice a tap makes (摩擦单 F39).
   async claimant(typedName) {

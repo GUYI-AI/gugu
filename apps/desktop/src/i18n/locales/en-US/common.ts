@@ -13,9 +13,6 @@ export default {
   "agentName": {
     "naming": "Generating name…"
   },
-  "needsYou": {
-    "title": "Needs you"
-  },
   "actions": {
     "copy": "Copy",
     "copyFailed": "Could not copy"
@@ -86,8 +83,7 @@ export default {
     "makePublic": "Make public",
     "makingPublic": "Making public…",
     "makePublicHint": "Make it public to get a Gugu ID and invite link.",
-    "makePublicFailed": "Could not make the agent public",
-    "title": "Share Agent"
+    "makePublicFailed": "Could not make the agent public"
   },
   "dialog": {
     "close": "Close dialog",
@@ -95,9 +91,6 @@ export default {
   },
   "errors": {
     "offline": "Could not connect. Check your network and try again."
-  },
-  "locale": {
-    "label": "Language"
   },
   "relativeTime": {
     "daysAgo": "{{count}} days ago",
@@ -116,7 +109,7 @@ export default {
     "next": "Next notice",
     "position": "Notice {{index}} of {{total}}",
     "later": "Later",
-    "clear": "Clear this notice"
+    "close": "Close"
   },
   "toast": {
     "dismiss": "Dismiss"

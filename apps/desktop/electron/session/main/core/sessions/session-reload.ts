@@ -9,7 +9,7 @@ import { announceSessionModel, recordLiveModelSwitch } from '@main/core/sessions
 import { armSwitchedModelMemory } from '@main/core/sessions/switched-model-memory'
 import { readSessionOptions } from '@main/core/session-timeline/live-options'
 import { platformModelIdFromRuntimeOption } from '@shared/platform-model-id'
-import { resolveSession, resolveWorkspace } from '@main/core/projects/utils'
+import { resolveWorkspace } from '@main/core/projects/utils'
 import { getSessions } from '@main/core/sessions/getSessions'
 import { recordedSessionModelOption } from '@main/core/sessions/utils'
 import { clearProviderSessionId, setProviderSessionId } from '@main/core/sessions/set-session-id'
@@ -19,6 +19,7 @@ import {
   forgetSessionPlatformModel,
   recordSessionPlatformModel,
 } from '@main/core/sessions/platform-model-selection'
+import { effortAfterModelChoice, recordedModelOf } from '@main/core/sessions/effort-after-model-choice'
 import { recordUnstartedSessionChoice } from '@main/core/sessions/record-unstarted-session-choice'
 import { sessionService } from '@main/core/sessions/session-service'
 import {
@@ -213,7 +214,6 @@ async function reloadEmdashSessionNow(input: {
       throw new Error(`session ${sessionId} PTY reload does not take a permission change`)
     }
     const effortChanged = input.effort !== undefined
-    const nextEffort = typeof input.effort === 'string' && input.effort.trim() ? input.effort.trim() : null
     let configBeforePatch: typeof sessions.$inferSelect.config | null = null
     const replaceProviderSession = sourceChanged && sourceChangeSession === 'replace'
     const forkProviderSession = needsNewThread
@@ -233,10 +233,14 @@ async function reloadEmdashSessionNow(input: {
       configBeforePatch = current
       const nextConfig = { ...current }
       if (input.contextChoice) nextConfig.contextChoice = input.contextChoice
-      if (effortChanged) {
-        if (nextEffort) nextConfig.effort = nextEffort
-        else delete nextConfig.effort
-      }
+      const keptEffort = effortAfterModelChoice({
+        current: current.effort,
+        effort: input.effort,
+        before: await recordedModelOf(sessionId, current),
+        after: nextModel ? { source: input.modelSource === 'platform' ? 'platform' : 'own', modelId: nextModel } : null,
+      })
+      if (keptEffort) nextConfig.effort = keptEffort
+      else delete nextConfig.effort
       if (!nextModel) {
         // 只换档位:模型与计费路都不动。
       } else if (input.modelSource === 'platform') {
@@ -271,17 +275,15 @@ async function reloadEmdashSessionNow(input: {
         .set({ config: { ...current, forkOnStartProviderSessionId: providerSessionId } })
         .where(eq(sessions.id, sessionId))
     }
-    const sessionMount = resolveSession(session.projectId, sessionId)
-    if (!sessionMount) throw new Error(`session ${sessionId} session runtime is not mounted`)
+    let replacedProviderSession = false
     try {
-      await sessionMount.sessions.stopSession(sessionId)
-      const fresh = (await getSessions()).find((candidate) => candidate.id === sessionId)
-      if (!fresh) throw new Error(`session ${sessionId} vanished during reload (${reason})`)
-      await sessionMount.sessions.startSession(
-        replaceProviderSession ? { ...fresh, providerSessionId: undefined } : fresh,
-        undefined,
-        true,
-      )
+      // Life rests the run and starts it again on the new settings; a replaced provider session is forgotten first.
+      await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' })
+      if (replaceProviderSession && providerSessionId) {
+        await clearProviderSessionId(sessionId, providerSessionId)
+        replacedProviderSession = true
+      }
+      await sessionLife().startAndAwait(sessionId, 'reconfigure')
       const resumed = (await getSessions()).find((candidate) => candidate.id === sessionId)
       // 分叉换掉 id 是本意(新 id 带着全部上下文);换掉 / 分叉之外,id 变了就是续错了。
       if (!resumed || (!replaceProviderSession && !forkProviderSession && resumed.providerSessionId !== providerSessionId)) {
@@ -301,6 +303,7 @@ async function reloadEmdashSessionNow(input: {
       }
       return { nativeSession: forkProviderSession ? 'route-switched' : resumed.providerSessionId === providerSessionId ? 'preserved' : 'replaced' }
     } catch (error) {
+      if (replacedProviderSession && providerSessionId) await setProviderSessionId(sessionId, providerSessionId)
       if (configBeforePatch) {
         const message = error instanceof Error ? error.message : String(error)
         await db.update(sessions).set({
@@ -369,10 +372,14 @@ async function reloadEmdashSessionNow(input: {
     }
     configBeforePatch = current
     const nextConfig = { ...current, ...configPatch }
-    if (input.effort !== undefined) {
-      if (input.effort) nextConfig.effort = input.effort
-      else delete nextConfig.effort
-    }
+    const keptEffort = effortAfterModelChoice({
+      current: current.effort,
+      effort: input.effort,
+      before: await recordedModelOf(sessionId, current),
+      after: nextModel ? { source: input.modelSource === 'platform' ? 'platform' : 'own', modelId: nextModel } : null,
+    })
+    if (keptEffort) nextConfig.effort = keptEffort
+    else delete nextConfig.effort
     if (nextModel && input.modelSource === 'platform') {
       // `config.model` is the harness-native half of the record; the platform model lives only in
       // the per-conversation platform KV below. The host hands that KV to the runtime as

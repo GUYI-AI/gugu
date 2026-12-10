@@ -102,15 +102,15 @@ export async function discoverLocalConnections(input: { root: string; claudeRoot
   const issues: DiscoveryIssue[] = [];
   const found = new Map<string, DiscoveredConnection>();
 
-  function add(candidate: Omit<DiscoveredConnection, 'id' | 'identity' | 'keyLast4'> & { baseUrl: string; key: string }) {
-    const { baseUrl, key, ...rest } = candidate;
+  function add(candidate: Omit<DiscoveredConnection, 'id' | 'identity' | 'keyLast4'> & { baseUrl: string; key?: string; keyReference?: string }) {
+    const { baseUrl, key, keyReference, ...rest } = candidate;
     if (!rest.preset) {
       const matches = providerPresets.filter(preset => preset.endpoints.some(endpoint => rest.endpoints.some(route =>
         endpoint.protocol === route.protocol && normalizeModelBaseUrl(endpoint.baseUrl) === route.baseUrl)));
       // Some official APIs share an endpoint with a Coding Plan. The URL cannot identify its payer there.
       if (matches.length === 1 && matches[0]!.group === 'coding-plan') rest.preset = matches[0]!.id;
     }
-    const identity = discoveryIdentity(baseUrl, key);
+    const identity = key ? discoveryIdentity(baseUrl, key) : sha256(`missing-key\0${rest.source}\0${baseUrl}\0${keyReference ?? ''}`);
     const existing = found.get(identity);
     if (existing) {
       for (const endpoint of rest.endpoints) if (!existing.endpoints.some(({ protocol }) => protocol === endpoint.protocol)) existing.endpoints.push(endpoint);
@@ -119,8 +119,8 @@ export async function discoverLocalConnections(input: { root: string; claudeRoot
       for (const alias of rest.aliases) if (!existing.aliases.includes(alias)) existing.aliases.push(alias);
       return;
     }
-    const connection: DiscoveredConnection = { ...rest, id: connectionId(identity), identity, keyLast4: keyLast4(key) };
-    secrets.set(connection, key);
+    const connection: DiscoveredConnection = { ...rest, id: connectionId(identity), identity, keyLast4: key ? keyLast4(key) : '' };
+    if (key) secrets.set(connection, key);
     found.set(identity, connection);
   }
 
@@ -207,9 +207,12 @@ export async function discoverLocalConnections(input: { root: string; claudeRoot
     const envKey = text(raw.env_key);
     const explicitKey = (envKey ? text(input.env[envKey]) : undefined) ?? text(raw.experimental_bearer_token);
     const key = explicitKey ?? (raw.requires_openai_auth === true && !envKey ? fileKey : undefined);
-    if (!key) { if (envKey) issues.push({ code: 'key-missing', where: 'config.toml', provider: id }); continue; }
+    if (!key) {
+      if (!envKey) continue;
+      issues.push({ code: 'key-missing', where: 'config.toml', provider: id });
+    }
     add({
-      source: 'codex-provider', name: text(raw.name) ?? id, preset: address === OFFICIAL_BASE ? OFFICIAL.id : null, baseUrl: address, key, aliases: [id], models: modelsFor(id), nativeHarnesses: id === defaultProvider ? ['codex'] : [],
+      source: 'codex-provider', name: text(raw.name) ?? id, preset: address === OFFICIAL_BASE ? OFFICIAL.id : null, baseUrl: address, key, keyReference: envKey, aliases: [id], models: modelsFor(id), nativeHarnesses: id === defaultProvider ? ['codex'] : [],
       endpoints: endpointsFor(address, [wire === 'chat' ? 'openai-chat-completions' : 'openai-responses']),
     });
   }

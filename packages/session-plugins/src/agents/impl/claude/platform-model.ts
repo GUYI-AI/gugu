@@ -242,6 +242,16 @@ export const platformModel: IPlatformModelBehavior = {
       // the harness makes on its own.
       spawnEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL = selectedOption
       spawnEnv.ANTHROPIC_SMALL_FAST_MODEL = selectedOption
+      // @@@no-model-fallback - a safeguard refusal on a platform session ends the turn; Claude Code must not resend
+      // the refused context, on another model or on the same one. Each resend carries the whole conversation and is
+      // billed again when the upstream refuses it again.
+      //  - CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: no resend on another model (devdb 12-05: Sonnet 5.5 picked, the
+      //    refused turn resent as claude-sonnet-5, UI still saying 5.5).
+      //  - CLAUDE_CODE_DISABLE_REFUSAL_RETRY: no "continuing once" resend on the same model (production 11-26..12-05:
+      //    every refused ~800K-token turn was sent a second time and refused again).
+      // no-model-fallback.test.ts pins both against the real binary. Native sessions keep the user's own behavior.
+      spawnEnv.CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = '1'
+      spawnEnv.CLAUDE_CODE_DISABLE_REFUSAL_RETRY = '1'
     }
     // 模型钉扎必须与中转键同一层。`--settings` 的 `env` 逐键盖过用户 settings 与进程环境
     // (claude 2.1.223 实测:文档里没写的键会从用户 settings 落下来,写了的键赢)。只导 spawnEnv

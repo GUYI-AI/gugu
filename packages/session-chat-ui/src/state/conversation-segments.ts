@@ -40,6 +40,7 @@ function continuesConversationSegment(item: ChatItem): boolean {
 
 /** A turn joined onto the one before it; `resumedAfterIdle` holds the idle stretch (maybe 0) keyed by the first joined item. */
 type ContinuedTurn = TranscriptTurn & { resumedAfterIdle?: ReadonlyMap<string, number> };
+export type ContinuedTurnCache = WeakMap<TranscriptTurn, WeakMap<TranscriptTurn, ContinuedTurn>>;
 
 /**
  * A turn the agent opened by itself because one of its tasks finished (or its context was compacted) carries on the
@@ -68,10 +69,9 @@ export function canBeContinued(turn: TranscriptTurn): boolean {
 
 /** `turn` appended to `previous`: one turn under `previous`'s id, so its process line, fold state and anchors stay put. */
 function joinContinuedTurn(previous: ContinuedTurn, turn: TranscriptTurn): ContinuedTurn {
-  const first = turn.items[0];
   const idle = previous.endedAt !== undefined && turn.startedAt !== undefined ? Math.max(0, turn.startedAt - previous.endedAt) : 0;
   const resumedAfterIdle = new Map(previous.resumedAfterIdle);
-  if (first !== undefined) resumedAfterIdle.set(first.id, idle);
+  resumedAfterIdle.set(turn.items[0].id, idle);
   const terminals = previous.terminals || turn.terminals ? [...(previous.terminals ?? []), ...(turn.terminals ?? [])] : undefined;
   const { endedAt: _endedAt, outcome: _outcome, ...rest } = previous;
   return {
@@ -100,12 +100,18 @@ export function withContinuedActiveTurn<T extends { committed: readonly Transcri
 }
 
 /** Folds every continued turn into the turn it continues (see `continuesPreviousTurn`). */
-export function joinContinuedTurns(turns: readonly TranscriptTurn[]): ContinuedTurn[] {
+export function joinContinuedTurns(turns: readonly TranscriptTurn[], cache?: ContinuedTurnCache): ContinuedTurn[] {
   const out: ContinuedTurn[] = [];
   for (const turn of turns) {
     const previous = out.at(-1);
-    if (previous !== undefined && canBeContinued(previous) && continuesPreviousTurn(turn, previous)) out[out.length - 1] = joinContinuedTurn(previous, turn);
-    else out.push(turn);
+    if (previous !== undefined && canBeContinued(previous) && continuesPreviousTurn(turn, previous)) {
+      // Both immutable inputs own the projected segment; unrelated history edits keep its identity.
+      let joins = cache?.get(previous);
+      if (!joins && cache) cache.set(previous, joins = new WeakMap());
+      let joined = joins?.get(turn);
+      if (!joined) { joined = joinContinuedTurn(previous, turn); joins?.set(turn, joined); }
+      out[out.length - 1] = joined;
+    } else out.push(turn);
   }
   return out;
 }
@@ -241,6 +247,9 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
   } else if (active && pendingInput && blocks.at(-1)?.kind === 'input') {
     // A real steer has arrived, but no subsequent event yet: one process line, no empty body.
     open().live = true;
+  } else if (active && blocks.at(-1)?.kind === 'segment' && boundary?.includes(':sent:')) {
+    // A send closed the last segment and the next step has not arrived yet: the run is still on that line.
+    (blocks.at(-1) as ConversationSegment).live = true;
   }
   if (active && !blocks.length) open().live = true;
   return blocks;

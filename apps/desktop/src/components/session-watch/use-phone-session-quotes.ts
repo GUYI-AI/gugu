@@ -16,7 +16,7 @@ const PHONE_ACTIONS = { phone: true }
 export function usePhoneSessionQuotes(input: {
   deviceId: string; sessionId: string; timeline: AgentWatchTimeline;
   draftText: string; setDraftText(text: string): void;
-  queue: ReturnType<typeof useConversationQueue>['props']; onLoadOlder(): Promise<void>;
+  queue: ReturnType<typeof useConversationQueue>['props']; onLoadOlder(until?: string): Promise<void>;
   editor: MutableRefObject<PromptEditorRef | null>; view: MutableRefObject<ChatView | null>;
 }) {
   const latest = useRef(input)
@@ -32,9 +32,9 @@ export function usePhoneSessionQuotes(input: {
     get chatState() { return { uri: sessionId, transcript: { state: { committedTurns: latest.current.timeline.turns, activeTurnSnapshot: null } } } },
     get canLoadOlderHistory() { return latest.current.timeline.hasOlder },
     historyManagedByHost: true,
-    loadOlderHistory: async () => {
+    loadOlderHistory: async (until?: string) => {
       const before = new Set(latest.current.timeline.turns.map(turn => turn.id))
-      await latest.current.onLoadOlder()
+      await latest.current.onLoadOlder(until)
       // The host publishes and lays out the fetched page; do not prepend it twice.
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
       return latest.current.timeline.turns.filter(turn => !before.has(turn.id))

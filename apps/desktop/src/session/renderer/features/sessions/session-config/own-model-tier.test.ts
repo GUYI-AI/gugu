@@ -62,3 +62,22 @@ it('adds a fresh native model to a running session menu but sends a not-yet-adve
     advertised: Object.keys(live), runningOn: 'own', catalog: [],
   })).toMatchObject({ kind: 'reload', modelId: 'new-model', source: 'harness' });
 });
+
+it('lists both subscription accounts and restarts only when switching credentials', () => {
+  const model = { id: 'same', name: 'Same model' };
+  const first = 'subscription:a:same';
+  const second = 'subscription:b:same';
+  const accounts = [
+    { connectionId: 'a', name: 'Personal', current: true, models: [model] },
+    { connectionId: 'b', name: 'Work', current: false, models: [model] },
+  ];
+  expect(ownModelTierOptions({ route: 'own', live: { same: { name: model.name } },
+    catalog: catalog({ models: [model], subscriptionGroups: accounts }) })).toEqual({
+    [first]: { name: model.name, groupLabel: 'Personal', subscriptionAccountId: 'a' },
+    [second]: { name: model.name, groupLabel: 'Work', subscriptionAccountId: 'b' },
+  });
+  expect(planModelSwitch({
+    selection: { source: 'own', modelId: second }, currentModel: first,
+    advertised: ['same'], runningOn: 'own', catalog: [],
+  })).toMatchObject({ kind: 'reload', modelId: second, source: 'harness' });
+});

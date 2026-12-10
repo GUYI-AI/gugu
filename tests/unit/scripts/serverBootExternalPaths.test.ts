@@ -19,7 +19,7 @@ function readBuildPaths() {
     const entries = [config.electronBuildEntries[0], ...config.sessionHostBuildEntries]
     const readings = []
     for (const entry of entries) {
-      const paths = entry.vite.build.rollupOptions.output.paths
+      const paths = entry.vite.build.rolldownOptions.output.paths
       const dir = mkdtempSync(join(tmpdir(), 'gugu-boot-path-'))
       try {
         const input = join(dir, 'entry.mjs')
@@ -27,7 +27,7 @@ function readBuildPaths() {
         const result = await build({ configFile: false, logLevel: 'silent', plugins: [{
           name: 'external-id-fixture',
           resolveId(id) { return id === 'boot' ? { id: ${JSON.stringify(windows)}, external: true } : null },
-        }], build: { write: false, minify: false, lib: { entry: input, formats: ['cjs'] }, rollupOptions: { output: { paths } } } })
+        }], build: { write: false, minify: false, lib: { entry: input, formats: ['cjs'] }, rolldownOptions: { output: { paths } } } })
         const output = (Array.isArray(result) ? result[0] : result).output.find(item => item.type === 'chunk')
         writeFileSync(join(dir, 'server.js'), output.code)
         writeFileSync(join(dir, 'server-boot.cjs'), 'exports.inspectAccountLayout = () => "ready"')
@@ -47,7 +47,7 @@ function readBuildPaths() {
 
 describe('shared main/server external bootstrap paths', () => {
   let readings: ReturnType<typeof readBuildPaths>
-  beforeAll(() => { readings = readBuildPaths() }, 120_000)
+  beforeAll(() => { readings = readBuildPaths() })
 
   it('maps Windows absolute bootstrap ids to the emitted sibling', () => {
     for (const reading of readings) {

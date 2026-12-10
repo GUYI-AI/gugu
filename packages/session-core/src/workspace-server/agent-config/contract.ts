@@ -26,7 +26,6 @@ import {
   agentInstallErrorSchema,
   agentInstallProgressSchema,
   agentUninstallErrorSchema,
-  authCommandSchema,
   dependencyStateSchema,
   harnessModelCredentialStatusSchema,
   hostDependencyLedgerSnapshotSchema,
@@ -88,7 +87,7 @@ const commonAgentConfigContract = defineContract({
     error: agentConfigAuthErrorSchema,
   }),
   cancelLogin: fallible({
-    input: authCommandSchema,
+    input: providerCommandSchema,
     data: z.void(),
     error: agentConfigAuthErrorSchema,
   }),
@@ -108,7 +107,7 @@ const commonAgentConfigContract = defineContract({
     error: agentConfigAuthErrorSchema,
   }),
   refreshAuthStatus: fallible({
-    input: authCommandSchema,
+    input: providerCommandSchema,
     data: agentAuthStatusSchema,
     error: agentConfigAuthErrorSchema,
   }),
@@ -120,7 +119,7 @@ const commonAgentConfigContract = defineContract({
     data: harnessModelCredentialStatusSchema,
     error: agentConfigAuthErrorSchema,
   }),
-  loginOutput: liveLog({ key: authCommandSchema }),
+  loginOutput: liveLog({ key: providerCommandSchema }),
   // 「订阅」页(product spec):这家用户自己的登录由谁付钱、什么套餐 / 这一期还剩多少。
   readSubscription: fallible({
     input: providerCommandSchema,
@@ -168,7 +167,7 @@ export type AgentConfigContract = typeof agentConfigContract;
 export const startLoginRuntimeCommandSchema = startLoginCommandSchema.extend({
   runContext: agentRunContextSchema,
 });
-export const authStatusRuntimeCommandSchema = authCommandSchema.extend({
+export const authStatusRuntimeCommandSchema = providerCommandSchema.extend({
   runContext: agentRunContextSchema,
 });
 export const modelCredentialRuntimeCommandSchema = modelCredentialCommandSchema.extend({
@@ -210,6 +209,12 @@ export const agentConfigRuntimeContract = defineContract({
   refreshAuthStatus: fallible({
     input: authStatusRuntimeCommandSchema,
     data: agentAuthStatusSchema,
+    error: agentConfigAuthErrorSchema,
+  }),
+  /** The CLI's own sign-out (`logoutArgs`) in the CLI that `runContext` names; the sign-in reading is read afresh after it. */
+  signOut: fallible({
+    input: authStatusRuntimeCommandSchema,
+    data: z.void(),
     error: agentConfigAuthErrorSchema,
   }),
   modelCredential: fallible({

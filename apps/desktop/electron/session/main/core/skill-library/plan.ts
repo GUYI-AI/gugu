@@ -3,8 +3,8 @@ import { SHARED_SKILLS_GROUP, type LibrarySkill, type LibrarySkillSource } from 
 
 /**
  * #1800 Which Imported group a library skill sits in (owner msg:2eed1d6f): one harness's own folder is that harness, a home
- * folder several harnesses read is the shared group, a Data import copy is its source. The ChatGPT import reads Codex's
- * home (its import source is `codex`), so its copies are Codex's. A folder the person added is the main list: no group.
+ * folder several harnesses read is the shared group, a Data import copy is its source. Copies an earlier ChatGPT import
+ * made (`from: 'chatgpt'`) came from Codex's home, so they are Codex's. A folder the person added is the main list: no group.
  */
 export function importGroupOf(source: LibrarySkillSource): string | undefined {
   switch (source.kind) {
@@ -34,7 +34,7 @@ export function planLibrarySkills(skills: readonly LibrarySkill[], own: Readonly
   });
 }
 
-/** #1800 Where copies from outside sources live (Data import → ChatGPT and the like): the skill library lists them. */
+/** #1800 Where copies from outside apps live (Data import → Grok Bot, WorkBuddy): the skill library lists them. */
 export function importedSkillsRoot(): string {
   const home = process.env.GUGU_HOME?.trim();
   if (!home) throw new Error('GUGU_HOME is not set, so the skill library has no folder');

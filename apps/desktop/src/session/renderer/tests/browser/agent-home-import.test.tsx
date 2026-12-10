@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createReactHarness, clickElement } from '../../../../../../../tests/support/testHarness'
-import { agentConfigImportHomes, openAgentHomeImport } from '@renderer/features/settings/subscriptions/ensure-agent-home'
+import { agentConfigImportHomes, openAgentHomeImportPage } from '@renderer/features/settings/subscriptions/ensure-agent-home'
 import { readAgentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
 import { AgentHomePreparationStatus } from '@/components/settings/data-import/AgentHomePreparationStatus'
 import { AgentHomeSkippedFiles } from '@/components/settings/data-import/AgentHomeSkippedFiles'
@@ -11,6 +11,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
 import { UI_EVENTS } from '@/lib/uiEvents'
+import { persistentNotices } from '@/lib/notices'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
 
@@ -18,7 +19,7 @@ const calls = vi.hoisted(() => ({ scanHomes: vi.fn(), importHome: vi.fn(), diffH
 vi.mock('@/lib/notices', async (load) => ({ ...await load<typeof import('@/lib/notices')>(), notify: calls.notice, dismissNotice: calls.dismiss }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async (machine: string | null = null) => { calls.machines.push(machine); return ({
-    scanAgentHomes: calls.scanHomes, importAgentHome: calls.importHome, diffAgentHome: calls.diffHome, reimportAgentHome: calls.reimportHome,
+    listCustomModels: async () => ({ success: true, data: [] }), scanAgentHomes: calls.scanHomes, importAgentHome: calls.importHome, diffAgentHome: calls.diffHome, reimportAgentHome: calls.reimportHome,
   }); },
 }))
 // The provider ids come from this computer's icon table; another machine's (every icon, read over its link) is not asked.
@@ -82,28 +83,19 @@ it('lets a person choose Qwen configuration groups and keeps hooks unchecked ini
   await expect.poll(() => dialog()).toBeNull()
 })
 
-it('opens the import page on the requested unmarked remote host without copying data', async () => {
-  calls.scanHomes.mockResolvedValue({ success: true, data: [home] })
+it.each([null, 'remote-headless'])('opens Data Import for %s without copying data', machine => {
   const open = vi.fn()
   window.addEventListener(UI_EVENTS.openSettings, open, { once: true })
-  expect(await openAgentHomeImport('codex', 'remote-headless')).toBe(false)
-  expect(settingsDeviceStore.selected).toBe('remote-headless')
-  expect(open).toHaveBeenCalledWith(expect.objectContaining({ detail: { section: 'data-import', action: undefined } }))
-  expect(calls.machines).toEqual(['remote-headless'])
-  expect(calls.importHome).not.toHaveBeenCalled()
-})
-
-it('opens the import page for an unmarked local home without copying its data', async () => {
-  calls.scanHomes.mockResolvedValue({ success: true, data: [home] })
-  const open = vi.fn()
-  window.addEventListener(UI_EVENTS.openSettings, open, { once: true })
-  expect(await openAgentHomeImport('codex', null)).toBe(false)
+  openAgentHomeImportPage(machine)
+  expect(settingsDeviceStore.selected).toBe(machine ?? 'local')
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ detail: { section: 'data-import', action: undefined } }))
   expect(calls.importHome).not.toHaveBeenCalled()
   expect(calls.diffHome).not.toHaveBeenCalled()
 })
 
-it('offers one persistent first-install prompt and only remembers an explicit action', async () => {
+// Whether a card that was acted on or closed comes back is the notification centre's (lib/notification-center); this module only
+// hands the card to it as read when the person acts on it.
+it('offers one persistent first-install prompt; acting on it closes the card as read', async () => {
   calls.scanHomes.mockResolvedValue({ success: true, data: [home] })
   const homes = await firstInstallImportHomes.fetch()
   expect(calls.scanHomes).toHaveBeenCalledWith({ firstInstallOnly: true })
@@ -115,15 +107,15 @@ it('offers one persistent first-install prompt and only remembers an explicit ac
   const [notice] = calls.notice.mock.calls[0]!
   expect(notice).toMatchObject({ ongoing: true })
   expect(notice).not.toHaveProperty('presentation')
-  expect(localStorage.getItem(notice.key)).toBeNull()
   expect(calls.importHome).not.toHaveBeenCalled()
   const open = vi.fn()
+  const close = vi.spyOn(persistentNotices, 'close')
   window.addEventListener(UI_EVENTS.openSettings, open, { once: true })
   notice.action.onClick()
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ detail: { section: 'data-import', action: undefined } }))
-  expect(localStorage.getItem(notice.key)).toBe('1')
+  expect(close).toHaveBeenCalledExactlyOnceWith(notice.key)
   expect(calls.importHome).not.toHaveBeenCalled()
-  localStorage.removeItem(notice.key)
+  close.mockRestore()
 })
 
 it('uses the existing explicit group import for Codex without importing on mount', async () => {
@@ -301,6 +293,17 @@ it('deduplicates the existing prompt by account and machine and routes its actio
   localStorage.removeItem(notice.key)
 })
 
+// Builds before the notification centre wrote these flags when the prompt was closed; they are still read, never written.
+it('does not show a prompt an older build recorded as closed', () => {
+  localStorage.setItem('gugu.firstInstallImport.v1:old-account:local', '1')
+  localStorage.setItem('gugu.firstInstallImport.v1', '1')
+  showFirstInstallImportNotice([home], null, 'old-account')
+  showFirstInstallImportNotice([home])
+  expect(calls.notice).not.toHaveBeenCalled()
+  localStorage.removeItem('gugu.firstInstallImport.v1:old-account:local')
+  localStorage.removeItem('gugu.firstInstallImport.v1')
+})
+
 it('uses connected-machine discovery for the existing prompt and stops publishing after unmount', async () => {
   calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...home, groups: [{ id: 'settings', count: 1 }] }] })
   const stop = watchFirstInstallImportNotices('watch-account')
@@ -357,3 +360,15 @@ it('does not publish a remote discovery response after its account watcher is di
   await firstInstallImportHomes.fetch('late-machine')
   expect(calls.notice).not.toHaveBeenCalled()
 })
+
+it('uses the existing import notice for model-only discovery', () => {
+  const account = 'model-only-discovery';
+  showFirstInstallImportNotice([], null, account, 2);
+  expect(calls.notice).toHaveBeenCalledTimes(1);
+  const [notice] = calls.notice.mock.calls[0]!;
+  expect(notice.ongoing).toBe(true);
+  const close = vi.spyOn(persistentNotices, 'close');
+  notice.action.onClick();
+  expect(close).toHaveBeenCalledExactlyOnceWith(notice.key);
+  close.mockRestore();
+});

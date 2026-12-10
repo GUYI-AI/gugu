@@ -7,7 +7,8 @@ import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEv
 import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { SessionContextChoice, SessionContextUsage, SessionLibraryMcpFact } from '@shared/core/sessions/session-config';
 
-export const MAX_SESSION_TITLE_LENGTH = 100;
+/** The longest name given from now on, in characters (typed, or a harness title); a generated name is measured by display width instead (session-title-namer). */
+export const MAX_SESSION_TITLE_LENGTH = 40;
 
 /**
  * **这条会话跑成什么** —— 起哪种进程、走哪条通道的运行时事实。
@@ -95,7 +96,6 @@ export type SessionForkedFrom = {
 
 export type InitialQueuePrompt = {
   text: string;
-  files?: import('@gugu/session-core/session-record/contract').TurnFile[];
   hiddenContext?: string;
   origin: NonNullable<PromptInput['origin']>;
   /** A spawn's delegation is a session-direct message from its caller (a task exchange); absent = ordinary. */
@@ -135,6 +135,8 @@ export type SessionOrigin =
       kind: 'import';
       /** provider 自己的会话 id:第一次启动就 resume 它,而不是开新的。 */
       providerSessionId: string;
+      /** The record file it was imported from (host-validated): where its record is read, also by background reads. */
+      recordPath?: string;
     }
   | {
       kind: 'resident';
@@ -155,8 +157,11 @@ export type SessionMessage = {
  * this turn, as the next one (at once when idle); `coalesceKey` = a queued message of the same key is replaced, not
  * added to. Only the ACP adapter reads it — a terminal session is refused before anything is sent.
  */
-export type SessionMessageDelivery = { queue: true; steerIfBusy?: true; coalesceKey?: string; origin?: 'manual'; files?: import('@gugu/session-core/session-record/contract').TurnFile[]; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[];
-  annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[] };
+/** waits: sent while the agent worked, so it shows in the queue above the composer until it goes. queueEdit: the person is
+ * editing it there (nothing goes until they finish). steerIfBusy: inserted (send now). */
+export type SessionMessageDelivery = { queue: true; steerIfBusy?: true; waits?: true; queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit;
+  coalesceKey?: string; origin?: 'manual'; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[];
+  annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]; pictureSizes?: import('@gugu/session-core/acp/client').PromptInput['pictureSizes'] };
 
 export type PendingRestart = {
   status: 'restart_failed';
@@ -229,8 +234,6 @@ export type Session = {
   initialMessageId?: string;
   /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
   taskChatId?: string;
-  /** Ordinary messages waiting for the declared sessionpage transport to accept them. */
-  messageOutbox?: SessionMessage[];
   agentStatus?: AgentStatus | null;
   /** spec agent-status「附属态」:只给显示;null / 缺席 = 退回基础态的画法。 */
   agentStatusDetail?: AgentStatusDetail | null;

@@ -83,7 +83,7 @@ it.each(['closed-first', 'active-null-first', 'late-persistence'] as const)('%s:
     frames.push(promptCards());
     if (frame === 2 && order === 'late-persistence') finish();
   }
-  await until('actual terminal outcome renders', () => host.textContent?.includes('Stopped') === true);
+  await until('actual terminal outcome renders', () => host.textContent?.includes('You stopped') === true);
   expect(host.textContent).not.toContain('Thinking and working');
   expect(frames).toEqual(Array(8).fill(1));
   expect(store.chatState.transcript.state.committedTurns).toHaveLength(1);

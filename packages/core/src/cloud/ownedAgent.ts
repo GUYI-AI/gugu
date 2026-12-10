@@ -64,8 +64,10 @@ export async function provisionOwnedAgent(
   }
 }
 
-// #5331 会话页会话启动:铸身份 + 名字唯一性 + 进项目群 = **一次**往返(identity.provision_taskpage_agent)。
+// #5331 会话页会话启动:铸身份 + 名字唯一性 = **一次**往返。
 // 老链是查名字面 → 铸身份 → 查群 → 加座位/建群四发串行;owner 机器上每发 0.44 s、冷连接 1.4 s。
+// An agent created in a chat is minted and admitted there in that same trip (identity.provision_agent_in_chat): a chat
+// that refuses it rolls the mint back, so the agent never exists outside the chat it was created for.
 export interface ProvisionSessionpageAgentOneTripInput {
   supabaseUrl: string
   anonKey: string
@@ -84,12 +86,8 @@ export interface ProvisionSessionpageAgentOneTripInput {
   agentType: AgentType
   deviceId: string
   localPath?: string | null
-  /** 有项目才给:群名(= 项目名)。null ⇒ 不碰任何群。 */
-  groupName?: string | null
-  /** 映射里记着的项目群 id('' / null = 没有)。服务端核它还在不在、归档没有。 */
-  priorGroupChatId?: string | null
-  /** 要建新群时用的 id(客户端预生成,建没建看返回值)。 */
-  newGroupChatId?: string | null
+  /** The chat it is created in (asTask: a task seat); absent = created in no chat. */
+  chat?: { chatId: string; asTask: boolean } | null
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>
 }
 
@@ -97,24 +95,27 @@ export interface ProvisionedSessionpageAgentOneTrip {
   agentId: string
   /** 服务端最终定下的名字(云端撞名时会与候选名不同)。 */
   displayName: string
-  /** '' = 无项目 / 没进群。 */
-  groupChatId: string
-  groupCreated: boolean
-  /**
-   * none | active | archived | missing | foreign —— 映射里那个群在服务端看来的状态。
-   * foreign = 那个 id 不是调用者所在的群(别人的群 / 非群);服务端不往里加人,改建新群(同 archived)。
-   * pending_approval = 群开了「Agent 加入需审批」而调用者不是管理员:进了待审请求,groupChatId 为 ''。
-   * join_failed:<denial or SQLSTATE> = 入群失败,身份仍已创建,groupChatId 为 ''。
-   */
-  priorGroupState: string
+  /** What the chat answered: joined | already_member | pending_approval; null = created in no chat. */
+  chatStatus: string | null
 }
+
+/** The server answered and decided (4xx that is not a rolled-back transaction): running it again gives the same answer. */
+export class ProvisionRefusedError extends Error {
+  constructor(readonly status: number, readonly code: string | undefined, message: string) {
+    super(message)
+    this.name = 'ProvisionRefusedError'
+  }
+}
+
+/** SQLSTATEs of a transaction the database rolled back because of a concurrent one: worth running again. */
+const ROLLED_BACK_CODES = new Set(['40P01', '40001'])
 
 export async function provisionSessionpageAgentOneTrip(
   input: ProvisionSessionpageAgentOneTripInput
 ): Promise<ProvisionedSessionpageAgentOneTrip> {
   const base = input.supabaseUrl.replace(/\/$/, '')
   const doFetch = input.fetchImpl ?? egress.fetch
-  const response = await doFetch(`${base}/rest/v1/rpc/provision_taskpage_agent`, {
+  const response = await doFetch(`${base}/rest/v1/rpc/provision_agent_in_chat`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${input.accessToken}`,
@@ -131,25 +132,23 @@ export async function provisionSessionpageAgentOneTrip(
       p_agent_type: input.agentType,
       p_device_id: input.deviceId,
       p_local_path: input.localPath ?? null,
-      p_group_chat_id: input.priorGroupChatId || null,
-      p_new_group_id: input.newGroupChatId || null,
-      p_group_name: input.groupName ?? null
+      p_chat_id: input.chat?.chatId ?? null,
+      p_as_task: input.chat?.asTask ?? false
     })
   })
   if (!response.ok) {
     const detail = await response.text().catch(() => '')
-    throw new Error(`provision_taskpage_agent failed (${response.status}): ${detail}`)
+    const body = (() => { try { return JSON.parse(detail) as { code?: string; message?: string } } catch { return null } })()
+    const message = `provision_agent_in_chat failed (${response.status}): ${body?.message ?? detail}`
+    if (response.status >= 400 && response.status < 500 && !(body?.code && ROLLED_BACK_CODES.has(body.code))) {
+      throw new ProvisionRefusedError(response.status, body?.code, message)
+    }
+    throw new Error(message)
   }
   const rows = (await response.json().catch(() => null)) as
-    | Array<{ agent_id: string; display_name: string; group_chat_id: string | null; group_created: boolean; prior_group_state: string }>
+    | Array<{ agent_id: string; display_name: string; chat_status: string | null }>
     | null
   const row = Array.isArray(rows) ? rows[0] : null
-  if (!row?.agent_id) throw new Error('provision_taskpage_agent returned no agent')
-  return {
-    agentId: row.agent_id,
-    displayName: row.display_name,
-    groupChatId: row.group_chat_id ?? '',
-    groupCreated: Boolean(row.group_created),
-    priorGroupState: row.prior_group_state ?? 'none'
-  }
+  if (!row?.agent_id) throw new Error('provision_agent_in_chat returned no agent')
+  return { agentId: row.agent_id, displayName: row.display_name, chatStatus: row.chat_status ?? null }
 }

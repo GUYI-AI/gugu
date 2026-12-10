@@ -76,7 +76,7 @@ const hostApiSchema = z.array(z.object({
   }),
 }));
 
-export function firstReleaseFor(hostApi: unknown, apiVersion: number, channel: 'beta' | 'stable'): string | null {
+function firstReleaseFor(hostApi: unknown, apiVersion: number, channel: 'beta' | 'stable'): string | null {
   const parsed = hostApiSchema.safeParse(hostApi);
   if (!parsed.success) return null;
   const first = parsed.data.filter(entry => entry.apiVersion >= apiVersion && entry.firstRelease[channel])
@@ -97,6 +97,8 @@ export interface CloudMarketEntry {
   minAppVersion: string;
   /** 这版改了什么(发布时从源码的 store/whats-new.md 读的,markdown)。 */
   releaseNotes: string;
+  /** 各语言的那几份(`localizedReleaseNotes` 挑);早于这一键发布的版本没有。 */
+  releaseNotesLocalized?: Record<string, string>;
   publishedAt: string;
   /** The first published version, independent of subsequent updates. */
   firstPublishedAt: string;
@@ -160,6 +162,8 @@ export const marketIndexSchema = z.object({
           apiVersion: z.number().int(),
           minAppVersion: z.string(),
           releaseNotes: z.string(),
+          /** 各语言的「这版改了什么」,键同 `about`(索引仓 store/whats-new.<tag>.md)。可选:早于这一键发布的版本没有;坏了读作没有。 */
+          releaseNotesLocalized: z.record(z.string(), z.string()).optional().catch(undefined),
           publishedAt: z.string(),
           sha256: z.string().regex(/^[0-9a-f]{64}$/),
           bytes: z.number().int().positive(),
@@ -187,6 +191,7 @@ export interface MarketVersionHistoryEntry {
   version: string;
   publishedAt: string;
   releaseNotes: string;
+  releaseNotesLocalized?: Record<string, string>;
   apiVersion: number;
   minAppVersion: string;
   yanked: { reason: string } | null;
@@ -199,7 +204,7 @@ export interface MarketVersionHistoryEntry {
 export interface MarketUpdatesSummary {
   checkedAt: string;
   /** 有更新的:id → 这台机器能装的更新版本。 */
-  updates: Record<string, { version: string; releaseNotes: string }>;
+  updates: Record<string, { version: string; releaseNotes: string; releaseNotesLocalized?: Record<string, string> }>;
   /** 装着的那一版已被撤回:id → 原因 + 可换到哪一版(没有就 null)。 */
   yanked: Record<string, { reason: string; installable: string | null }>;
   /** 扩展已弃用:id → 说明 + 替代品。 */
@@ -251,13 +256,13 @@ export interface MarketReleaseProof {
 export type MarketInstallRecord = MarketCodeSource & { release?: MarketReleaseProof };
 
 /** The market's own repository, where gugu's own Apps' code lives. It moved here from `shuxueshuxue/gugu-apps`. */
-export const GUGU_APPS_REPO = 'GUYI-AI/gugu-apps';
+const GUGU_APPS_REPO = 'GUYI-AI/gugu-apps';
 /**
  * The same repository under its name before the move (GitHub redirects it). The index's CI still records this name for
  * every App it builds from `sources/` — the first-run Apps among them — and a published version never changes, so these
  * stay valid. Compiled releases (`release.keyId`) are recorded under the current name.
  */
-export const GUGU_APPS_REPO_FORMER_NAME = 'shuxueshuxue/gugu-apps';
+const GUGU_APPS_REPO_FORMER_NAME = 'shuxueshuxue/gugu-apps';
 
 /**
  * Whether a market version's code is in gugu's own market repository, under either of its names: gugu's own App, reviewed
@@ -300,7 +305,7 @@ export function semverCore(version: string): string | null {
 }
 
 /** 这台咕咕(appVersion)满不满足这一版的最低要求。版本号读不出 x.y.z 时按不满足算。 */
-export function appSatisfies(minAppVersion: string, appVersion: string): boolean {
+function appSatisfies(minAppVersion: string, appVersion: string): boolean {
   const app = semverCore(appVersion);
   const min = semverCore(minAppVersion);
   if (!app || !min) return false;

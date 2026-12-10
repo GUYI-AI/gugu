@@ -1,5 +1,6 @@
+import { PaneContext } from '@renderer/features/tabs/pane-context'
 import { observer } from 'mobx-react-lite'
-import { useContext, useMemo, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useContext, useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { refreshFailure, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { marketOffers } from '../appSlot/marketOffers'
@@ -23,7 +24,8 @@ import { useWidgetPresence } from './useWidgetPresence'
 import type { ResolvedWidget } from '../../lib/widgetRegistry'
 import { useConversationVisibility } from './useConversationVisibility'
 import { useStayedInView } from './useStayedInView'
-import { SentMessageSurface, widgetTabId } from './sentMessageSurface'
+import { PinnedWindowSurface, SentMessageSurface, widgetPanes, widgetTabId } from './sentMessageSurface'
+import { widgetPinWindowsOf } from './widgetPinWindows'
 import { useAuth } from '../../store/auth'
 import { messageForUser } from '../../lib/userFacingError'
 import { installPackageOf } from '../appBundle/sharedPackages'
@@ -81,10 +83,20 @@ const WidgetView = observer(function WidgetView({ message, slotMessageId, resolv
   const phone = platform.kind !== 'electron'
   const { ref, shown } = useConversationVisibility(true)
   const inTimeline = useContext(SentMessageSurface)
+  const pane = useContext(PaneContext)?.pane
+  const attachPage = useCallback((element: HTMLDivElement | null) => {
+    if (!element || !pane) return
+    widgetPanes.set(element, pane)
+    return () => { widgetPanes.delete(element) }
+  }, [pane])
+
+  const reveal = useContext(PinnedWindowSurface)
+  // Pinned when sent (the original's body says so): on desktop its line opens it in the chat's floating window.
+  const pinned = useMemo(() => !phone && !reveal && parseWidgetMessage(message.content)?.pin === true, [phone, reveal, message.content])
   // A widget's page is a process of its own, and mounting it holds a scroll frame: in a timeline it starts once the row stays.
   const stayed = useStayedInView(shown && inTimeline)
   // A task's timeline is a surface of its own beside the chat (its own tab), so it keeps its own live slot.
-  const presence = useWidgetPresence(inTimeline ? `${message.chat_id}:timeline` : message.chat_id, widgetId, ref, shown && (stayed || !inTimeline), phone)
+  const presence = useWidgetPresence(inTimeline ? `${message.chat_id}:timeline` : message.chat_id, widgetId, ref, shown && (stayed || !inTimeline), phone, reveal ?? undefined)
   const { active } = presence
   const mounted = active || presence.preload
   const target = useMemo(() => ({ workspace: null, conversation: message.chat_id, tabId: widgetTabId(widgetId, inTimeline),
@@ -92,7 +104,8 @@ const WidgetView = observer(function WidgetView({ message, slotMessageId, resolv
   const kind = `${widget.app}.${widget.view}`
   // The live page is drawn in this frame, in the list's own flow: it scrolls and clips with the bubble in the same frame.
   const [painted, setPainted] = useState(false)
-  return <div className="w-[420px] max-w-full min-w-0" data-widget-bubble={slotMessageId} data-widget-id={widgetId}>
+  const link = 'inline h-auto min-h-0 cursor-pointer border-0 p-0 align-baseline text-[length:inherit] font-normal leading-[inherit] underline underline-offset-2 [&:hover:not([data-disabled])]:bg-transparent hover:text-[var(--fg)] max-[719px]:min-h-0'
+  return <div className={reveal ? 'w-full min-w-0' : 'w-[420px] max-w-full min-w-0'} data-widget-bubble={slotMessageId} data-widget-id={widgetId}>
     <WidgetFrame height={height} element={ref}>
       {phone ? null : <WidgetSnapshot widgetId={widgetId} text={widget.text} visible={!active || !painted} inactive={!active} />}
       {mounted ? phone ? <PhoneAppFrame
@@ -100,7 +113,7 @@ const WidgetView = observer(function WidgetView({ message, slotMessageId, resolv
         placeholder={<WidgetLoading text={widget.text} />}
         onOpenWith={detail => window.dispatchEvent(new CustomEvent(APP_OPEN_WITH_EVENT, { detail }))}
         testId="widget-frame" missingTestId="widget-frame-missing"
-      /> : <div className="absolute inset-0" data-widget-page>
+      /> : <div ref={attachPage} className="absolute inset-0" data-widget-page>
         <AppPage key={user?.id} kind={kind} extensionId={widget.app} inline={target} accountId={user?.id} onPainted={setPainted} />
       </div> : <>
         {phone ? <WidgetLoading text={widget.text} loading={false} /> : null}
@@ -108,10 +121,12 @@ const WidgetView = observer(function WidgetView({ message, slotMessageId, resolv
       </>}
     </WidgetFrame>
     {/* The link follows the text: an outgoing bubble keeps its time at the right of this line. */}
-    <p className="whitespace-pre-wrap break-words text-[length:var(--font-caption)] text-[var(--text-secondary)]">
+    {reveal ? null : <p className="whitespace-pre-wrap break-words text-[length:var(--font-caption)] text-[var(--text-secondary)]">
       <span data-widget-text>{widget.text}</span>
-      {!mounted ? <>{' '}<Button variant="ghost" className="inline h-auto min-h-0 cursor-pointer border-0 p-0 align-baseline text-[length:inherit] font-normal leading-[inherit] underline underline-offset-2 [&:hover:not([data-disabled])]:bg-transparent hover:text-[var(--text-primary)] max-[719px]:min-h-0" onClick={presence.locate}>{t('message.reference.locateActive')}</Button></> : null}
-    </p>
+      {pinned && presence.inWindow ? ` · ${t('message.widgetPin.pinned')} · ${t('message.widgetPin.inWindow')}`
+        : pinned ? <>{` · ${t('message.widgetPin.pinned')} · `}<Button variant="ghost" className={link} onClick={() => widgetPinWindowsOf(user?.id).open(message.chat_id, widgetId)} data-widget-pin-open>{t('message.widgetPin.open')}</Button></>
+        : !mounted ? <>{' '}<Button variant="ghost" className={link} onClick={presence.locate}>{t('message.reference.locateActive')}</Button></> : null}
+    </p>}
   </div>
 })
 

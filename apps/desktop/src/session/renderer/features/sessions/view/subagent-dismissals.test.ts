@@ -11,8 +11,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@renderer/features/sessions/acp/acp-chat-resource-manager', () => ({
   findAcpChatStore: () => mocks.store
 }));
-vi.mock('@gugu/session-chat-ui', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@gugu/session-chat-ui')>()),
+vi.mock('@gugu/session-chat-ui/headless', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@gugu/session-chat-ui/headless')>()),
   collectSubagentRoster: () => mocks.roster
 }));
 

@@ -13,9 +13,9 @@ import { useChatStore } from '../../store/chatContext'
 // @@@group-announcements (#986) — 群公告 drawer. Design: #announce-drawer.
 // 只画内容;外壳与页头归宿主:群设置栈里是它的一页,⋯ 菜单开时是一个右栏。Admin-only post/delete; like/edit are visual stubs.
 
-const styleStateCenter: React.CSSProperties = { padding: '24px 0', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: 'var(--font-body)' }
+const styleStateCenter: React.CSSProperties = { padding: '24px 0', textAlign: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-body)' }
 const panelStyle: CSSProperties = { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }
-const countStyle: CSSProperties = { fontWeight: 400, fontSize: 'var(--font-body)', color: 'var(--text-tertiary)', marginLeft: 2 }
+const countStyle: CSSProperties = { fontWeight: 400, fontSize: 'var(--font-body)', color: 'var(--text-secondary)', marginLeft: 2 }
 const styleInlineError: React.CSSProperties = { fontSize: 'var(--font-caption)', color: 'var(--danger-fg)' }
 
 export function AnnouncementDrawer({
@@ -163,7 +163,7 @@ export function AnnouncementDrawer({
               borderRadius: 'var(--radius-surface)',
               padding: 13,
               marginBottom: 16,
-              background: 'var(--bg-elevated)',
+              background: 'var(--card)',
             }}
           >
             <textarea
@@ -180,7 +180,7 @@ export function AnnouncementDrawer({
                 outline: 'none',
                 background: 'transparent',
                 fontSize: 'var(--font-body)',
-                color: 'var(--text-primary)',
+                color: 'var(--fg)',
                 lineHeight: 1.65,
                 fontFamily: 'inherit',
               }}
@@ -197,7 +197,7 @@ export function AnnouncementDrawer({
                   padding: '0 12px',
                   border: '1px solid var(--border-subtle)',
                   borderRadius: 'var(--radius-document)',
-                  background: 'var(--bg-primary)',
+                  background: 'var(--bg)',
                   color: 'var(--text-secondary)',
                   fontSize: 'var(--font-body)',
                   cursor: 'pointer',
@@ -214,8 +214,8 @@ export function AnnouncementDrawer({
                   padding: '0 14px',
                   border: 'none',
                   borderRadius: 'var(--radius-document)',
-                  background: posting || !draft.trim() ? 'var(--bg-elevated)' : 'var(--primary)',
-                  color: posting || !draft.trim() ? 'var(--text-tertiary)' : 'var(--primary-fg)',
+                  background: posting || !draft.trim() ? 'var(--card)' : 'var(--primary)',
+                  color: posting || !draft.trim() ? 'var(--faint-fg)' : 'var(--primary-fg)',
                   fontSize: 'var(--font-body)',
                   fontWeight: 600,
                   cursor: posting || !draft.trim() ? 'default' : 'pointer',
@@ -335,7 +335,7 @@ function AnnouncementCard({
           style={{
             fontSize: 'var(--font-body)',
             fontWeight: 600,
-            color: 'var(--text-primary)',
+            color: 'var(--fg)',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -368,8 +368,8 @@ function AnnouncementCard({
               fontSize: 'var(--font-body)',
               lineHeight: 1.65,
               fontFamily: 'inherit',
-              color: 'var(--text-primary)',
-              background: 'var(--bg-elevated)',
+              color: 'var(--fg)',
+              background: 'var(--card)',
               border: '1px solid var(--border-subtle)',
               borderRadius: 'var(--radius-document)',
               padding: '7px 9px',
@@ -393,7 +393,7 @@ function AnnouncementCard({
               data-testid="announcement-edit-save"
               onClick={() => void saveEdit()}
               disabled={savingEdit || !editDraft.trim()}
-              style={{ height: 26, padding: '0 12px', border: 'none', borderRadius: 'var(--radius-document)', background: savingEdit || !editDraft.trim() ? 'var(--bg-elevated)' : 'var(--primary)', color: savingEdit || !editDraft.trim() ? 'var(--text-tertiary)' : 'var(--primary-fg)', fontSize: 'var(--font-body)', fontWeight: 600, cursor: savingEdit || !editDraft.trim() ? 'default' : 'pointer' }}
+              style={{ height: 26, padding: '0 12px', border: 'none', borderRadius: 'var(--radius-document)', background: savingEdit || !editDraft.trim() ? 'var(--card)' : 'var(--primary)', color: savingEdit || !editDraft.trim() ? 'var(--faint-fg)' : 'var(--primary-fg)', fontSize: 'var(--font-body)', fontWeight: 600, cursor: savingEdit || !editDraft.trim() ? 'default' : 'pointer' }}
             >
               {savingEdit ? t('common.saving') : t('common.save')}
             </button>
@@ -404,7 +404,7 @@ function AnnouncementCard({
           style={{
             fontSize: 'var(--font-body)',
             lineHeight: 1.65,
-            color: 'var(--text-primary)',
+            color: 'var(--fg)',
             wordBreak: 'break-word',
           }}
         >
@@ -422,7 +422,7 @@ function AnnouncementCard({
         }}
       >
         {/* Date (.ac-date) */}
-        <span style={{ fontSize: 'var(--font-caption)', color: 'var(--text-tertiary)' }}>
+        <span style={{ fontSize: 'var(--font-caption)', color: 'var(--text-secondary)' }}>
           {formatCalendarDay(announcement.createdAt)}
         </span>
 

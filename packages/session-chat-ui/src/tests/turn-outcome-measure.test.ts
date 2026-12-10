@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatCommands } from '@session-chat/commands';
 import { turnOutcomeUnitDef } from '@session-chat/components/rows/turn-outcome/turn-outcome.def';
 import { ROW_H } from '@session-chat/components/engine/row-metrics';
+import { STOPPED_LINE_H } from '@session-chat/components/rows/turn-outcome/turn-outcome.css';
 import { createChatCaches } from '@session-chat/core/caches';
 import { DEFAULT_THEME } from '@session-chat/core/theme';
 import type { TurnOutcomeItem } from '@session-chat/model';
@@ -50,15 +51,11 @@ describe('turn outcome measurement', () => {
   beforeEach(() => vi.stubGlobal('OffscreenCanvas', FixedWidthCanvas));
   afterEach(() => vi.unstubAllGlobals());
 
-  it('adds room for Continue on a narrow stopped turn and leaves interrupted turns compact', () => {
-    const commands = { onContinueTurn: vi.fn() };
+  it('a stopped turn is one line, 「你已停止」, whatever the width or the commands (spec agent-dm-rendering §二, #224)', () => {
     const stopped = { kind: 'cancelled', reason: 'cancelled' } satisfies TurnOutcomeItem['outcome'];
-    const interrupted = { kind: 'cancelled', reason: 'interrupted_for_message' } satisfies TurnOutcomeItem['outcome'];
-
-    expect(measure(stopped, { width: 100, commands })).toBeGreaterThan(measure(stopped, { width: 100 }));
-    expect(measure(interrupted, { width: 100, commands })).toBe(measure(interrupted, { width: 100 }));
-    expect(measure(stopped, { commands })).toBe(measure(stopped));
-    expect(commands.onContinueTurn).not.toHaveBeenCalled();
+    const commands = { onRestorePrompt: vi.fn() };
+    expect(measure(stopped)).toBe(STOPPED_LINE_H);
+    expect(measure(stopped, { width: 100, commands })).toBe(STOPPED_LINE_H);
   });
 
   it('reserves a refusal action in place of restoring the prompt', () => {

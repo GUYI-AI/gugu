@@ -30,6 +30,8 @@ import type { AcpStartInput } from './types';
 export type StartupNotice = {
   code: SessionNoticeCode;
   detail: string;
+  /** What the harness says it means (`IAcpBehavior.explainError`): a session-catalog key the row translates. */
+  explanation?: { key: string; params?: Record<string, string> };
   effectiveValue?: string;
 };
 
@@ -41,7 +43,6 @@ export interface SessionRecordBase {
   startupProcessExit?: AdapterExit;
   idleCompaction?: IdleCompaction;
   input: AcpStartInput;
-  sessionProgram?: string | null;
   cell: SessionCell;
   live: SessionLiveModels;
   /**
@@ -86,8 +87,6 @@ export interface SessionRecordBase {
    * 会命中上一次会话的另一轮(#6191 评审)。
    */
   liveTurnIds: Set<string>;
-  /** 回合结束钩子连续要求「继续」的次数(见 `runTurnEndHook`)。 */
-  stopHookContinuations?: number;
   /** 这一家自己报的最后一张命令表(见 `IAcpBehavior.discoverCommands`)。未到 = undefined。 */
   providerCommands?: readonly SessionCommandDefinition[];
   /** 宿主按这一家的目录约定补出来的命令;合并时同名让位给 `providerCommands`。 */

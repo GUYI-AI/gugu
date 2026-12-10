@@ -68,7 +68,7 @@ function configuration(root: string, watch: boolean, loaded: string[] = []): Inl
       minify: false,
       outDir: 'out',
       lib: { entry: join(root, 'entry.ts'), formats: ['cjs'], fileName: () => 'bundle.cjs' },
-      rollupOptions: { external: [/^node:path$/] },
+      rolldownOptions: { external: [/^node:path$/] },
     },
   }
 }
@@ -88,9 +88,13 @@ describe('Electron development dependency externalization', () => {
     const watcher = await build(configuration(root, true, loaded))
     if (!('on' in watcher)) throw new Error('Expected a Rollup watcher')
     cleanup.push(() => watcher.close())
+    // A build's END counts only after its own START: rolldown's watcher also hands the END it is
+    // emitting right now to a listener added during that emit, which would pass for the next build.
     const completed = () => new Promise<void>((resolve, reject) => {
+      let started = false
       watcher.on('event', (event) => {
-        if (event.code === 'END') resolve()
+        if (event.code === 'START') started = true
+        if (event.code === 'END' && started) resolve()
         if (event.code === 'ERROR') reject(event.error)
       })
     })
@@ -122,7 +126,7 @@ describe('Electron development dependency externalization', () => {
     expect(output()).not.toContain('91003')
     expect(runArtifact(root)).toEqual([71001, 71002, 81002, 81003, 91004, 71001, 72001, 72002, 73001, 73001, 74001])
     expect(loaded).toEqual([])
-  }, 60_000)
+  })
 
   it('shares the same Yjs constructors with bundled ESM file-content helpers', async () => {
     const root = fixture()
@@ -159,7 +163,7 @@ describe('Electron development dependency externalization', () => {
       json: { child: { value: 3 }, items: [{ value: 4 }, { value: 5 }] },
       childIsMap: true, itemsIsArray: true,
     })
-  }, 60_000)
+  })
 
   it('keeps installed dependencies bundled in ordinary production builds', async () => {
     const root = fixture()
@@ -171,5 +175,5 @@ describe('Electron development dependency externalization', () => {
     // The production artifact must run on its own, including CJS/ESM interop, without its source packages.
     rmSync(join(root, 'node_modules'), { recursive: true })
     expect(runArtifact(root)).toEqual([71001, 71002, 81002, 81003, 91003, 71001, 72001, 72002, 73001, 73001, 74001])
-  }, 60_000)
+  })
 })

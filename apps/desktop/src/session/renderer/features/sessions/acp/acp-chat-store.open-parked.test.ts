@@ -19,15 +19,19 @@
  * (请宿主起了它:`lifeStart` 被调了)。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { reaction, runInAction } from 'mobx';
-import type { AgentState, TranscriptTurn } from '@gugu/session-core/acp';
+import { observable, reaction, runInAction } from 'mobx';
+import type { AgentState, QueuedPrompt, TranscriptTurn } from '@gugu/session-core/acp';
 import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
+import { LOAD_RETRY_DELAYS_MS } from '@/components/session-watch/read-retry';
+import { activeTurnWithInputs, projectPendingMessages } from '@session-chat/state/pending-prompt';
 import { sessionLifeView } from '../stores/session-life-views';
 import { startPhase } from '@shared/core/sessions/session-life';
 
 const records = vi.hoisted(() => new Map<string, Partial<Session>>());
+/** Session page stores by id (only the sessions a case says are being created have one). */
+const pages = vi.hoisted(() => new Map<string, { state: string; phase: string | null; bornHere: boolean; data: Partial<Session> }>());
 const link = vi.hoisted(() => ({
   state: 'open' as 'open' | 'closed',
   reconnected: new Set<() => void>(),
@@ -50,6 +54,10 @@ vi.mock('../stores/session-registry', () => ({
     get: (id: string) =>
       records.has(id) ? { sessions: new Map([[id, { data: records.get(id) }]]) } : undefined,
   },
+}));
+vi.mock('../stores/session-selectors', async (original) => ({
+  ...(await original<typeof import('../stores/session-selectors')>()),
+  getSessionPageStore: (_projectId: string, sessionId: string) => pages.get(sessionId),
 }));
 // session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
 vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
@@ -178,12 +186,7 @@ const host = {
   storedPending: null as Promise<StoredPage> | null,
 };
 
-let nativeRecordChanged: ((data: unknown) => void) | undefined;
-installAcpChatStoreHost(undefined, (channel, receive) => {
-  if (channel !== 'session:changed') return () => {};
-  nativeRecordChanged = receive;
-  return () => { if (nativeRecordChanged === receive) nativeRecordChanged = undefined; };
-});
+installAcpChatStoreHost();
 timeline.read = async () => {
   host.storedReads += 1;
   if (host.storedFailure) throw host.storedFailure;
@@ -191,6 +194,7 @@ timeline.read = async () => {
   const page = host.storedPages.length > 1 ? host.storedPages.shift()! : host.storedPages[0];
   return page?.turns ?? [];
 };
+const { creationMessageId } = await import('@shared/core/sessions/session-life');
 const { AcpChatStore } = await import('./acp-chat-store');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
 await import('@renderer/lib/stores/app-state');
@@ -200,10 +204,13 @@ type Store = InstanceType<typeof AcpChatStore>;
 
 const turn = (id: string, seq: number): TranscriptTurn =>
   ({ id, seq, initiator: 'user', items: [{ kind: 'message', id: `${id}-m`, seq: 0, role: 'user', text: id }] }) as unknown as TranscriptTurn;
+/** The turn that carries a sent message's own echo: its user message has that message's id. */
+const echoOf = (id: string): TranscriptTurn =>
+  ({ id: `${id}-turn`, seq: 0, initiator: 'user', startedAt: 5000, items: [{ kind: 'message', id, seq: 0, role: 'user', text: '说一句你好' }] }) as unknown as TranscriptTurn;
 const page = (...turns: TranscriptTurn[]): StoredPage => ({ turns, originTurnIds: turns.map((t) => `origin-${t.id}`), nextCursor: null });
 
 
-const readyState = {
+const readyState: { queuedPrompts: QueuedPrompt[]; [key: string]: unknown } = {
   lifecycle: 'ready',
   activeTurnId: null,
   pendingPermissions: [],
@@ -237,6 +244,11 @@ function liveSession() {
   };
 }
 
+/** An observable page store stand-in: the chat store watches its state and phase. */
+function observableStub<T extends object>(value: T): T {
+  return observable(value);
+}
+
 let n = 0;
 /** 一条已经开起来过的会话(有 provider 会话 id):打开它就是这一组要问的。 */
 function storeFor(record: Partial<Session> = { providerId: 'claude', providerSessionId: 'prov-1' }) {
@@ -247,28 +259,222 @@ function storeFor(record: Partial<Session> = { providerId: 'claude', providerSes
 }
 
 const committedIds = (store: Store) => store.chatState.transcript.state.committedTurns.map((t) => t.id);
+/** The one copy that draws the next message: the sender's own, or its host row once the host holds it (never both). */
+const drawnNext = (store: Store) => store.chatState.session.state.pendingPrompt ?? store.chatState.session.state.pendingMessages[0] ?? null;
+/** Every copy of this message the transcript draws as still on its way. */
+const drawnCopies = (store: Store, id: string) => [store.chatState.session.state.pendingPrompt, ...store.chatState.session.state.pendingMessages].filter(input => input?.id === id);
 /** 停下了:时间线画完、问完会话表。 */
 const parked = (store: Store) => vi.waitFor(() => {
   expect(store.historyLoading).toBe(false);
   expect(store.starting).toBe(false);
 });
 
+// @@@creation-before-the-host: a session this page created is drawn from the send, before the host has prepared it.
+describe('a session this page created, before the host has prepared it', () => {
+  const creating = (text = 'Build the release notes') => {
+    const { store } = storeFor({ providerId: 'claude', firstUtterance: text, createdAt: '2026-12-05T10:00:00.000Z' });
+    const data = records.get(store.sessionId)!;
+    pages.set(store.sessionId, runInAction(() => observableStub({ state: 'unregistered', phase: 'creating', bornHere: true, data: { ...data, id: store.sessionId } })));
+    return store;
+  };
+
+  it('draws its first message, starting, under the id the host will give it, and opens no timeline and no start', async () => {
+    const store = creating();
+    host.storedReads = 0; life.reads = 0; life.start.mockClear();
+    store.bootstrap();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(store.chatState.session.state.pendingPrompt).toMatchObject({
+      id: `${store.sessionId}:creation:0`, text: 'Build the release notes', starting: 'starting', held: true,
+    });
+    expect(host.storedReads).toBe(0);
+    expect(life.reads).toBe(0);
+    expect(life.start).not.toHaveBeenCalled();
+    expect(life.viewed.has(store.sessionId)).toBe(false);
+    store.dispose();
+  });
+
+  it('opens as any session once prepared, not at registration; the host\'s row takes the drawn message over by its id, drawn once', async () => {
+    const store = creating();
+    host.storedPages = [page()]; host.storedReads = 0; life.reads = 0; life.start.mockClear();
+    store.bootstrap();
+    // Registered, the host is still preparing it (its session is not mounted yet): still nothing is opened.
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision'; });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(host.storedReads).toBe(0);
+    expect(life.reads).toBe(0);
+    expect(life.start).not.toHaveBeenCalled();
+    expect(drawnNext(store)?.id).toBe(`${store.sessionId}:creation:0`);
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+    const id = `${store.sessionId}:creation:0`;
+    life.pend(store.sessionId, 'starting', [{ seq: 1, messageId: id, preview: 'Build the release notes', text: 'Build the release notes', kind: 'ordinary', sentAt: Date.parse('2026-12-05T10:00:00.000Z'), state: 'queued', failure: null }]);
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe(id));
+    expect(drawnCopies(store, id), 'its host row draws it now, and nothing else does').toHaveLength(1);
+    store.dispose();
+  });
+
+  // gd#2304 — the drawn first message goes when the real one lands, by its id. It used to go only when a committed
+  // turn was stamped at or after the drawn one's sentAt, so a turn that carries no startedAt (or an earlier one) left
+  // both on screen: the same message drawn twice, for as long as 7 s on a real build.
+  it('the drawn first message goes when the real one lands under its id, even with nothing to compare times against', async () => {
+    const store = creating();
+    const id = `${store.sessionId}:creation:0`;
+    // The real message, already in history under the id the page drew — and no startedAt on its turn.
+    const landed = { id: 'landed', seq: 0, initiator: 'user', items: [
+      { kind: 'message', id, seq: 0, role: 'user', text: 'Build the release notes' },
+    ] } as unknown as TranscriptTurn;
+    host.storedPages = [page(landed)];
+    store.bootstrap();
+    expect(store.chatState.session.state.pendingPrompt?.id, 'drawn from the send').toBe(id);
+
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision'; });
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+    // The host has nothing pending: its row was accepted and its turn is already the one in history.
+    life.pend(store.sessionId, 'ready', []);
+
+    await vi.waitFor(() => {
+      expect(committedIds(store), 'the real turn is in history').toContain('landed');
+      expect(store.chatState.session.state.pendingPrompt, 'and the drawn one is gone, so it is drawn once').toBeNull();
+    });
+    store.dispose();
+  });
+
+  // gd#2304 — the runtime's own queue carries the first message under its own client id. The page already draws that
+  // message as the creation turn, so unless the two are reconciled the same words are drawn twice: measured on a real
+  // build, 5 creations in 16 showed it, for 14 ms to 7.3 s.
+  it('the first message is drawn once even when the runtime queues it under a client id of its own', async () => {
+    const store = creating();
+    const id = `${store.sessionId}:creation:0`;
+    const live = liveSession();
+    create.mockImplementationOnce(async () => live);
+    host.storedPages = [page()];
+    store.bootstrap();
+    expect(store.chatState.session.state.pendingPrompt?.id, 'drawn from the send').toBe(id);
+
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision'; });
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+
+    // The runtime reports the same words still queued, under an id it minted itself.
+    live.sessionState.push({ ...readyState, queuedPrompts: [
+      { id: 'runtime-queued', text: 'Build the release notes', clientMessageId: 'client-of-its-own',
+        createdAt: Date.parse('2026-12-05T10:00:00.000Z'), updatedAt: Date.parse('2026-12-05T10:00:00.000Z') },
+    ] });
+    life.pend(store.sessionId, 'starting', []);
+
+    await vi.waitFor(() => {
+      const session = store.chatState.session.state;
+      const drawn = [...(session.pendingPrompt ? [session.pendingPrompt] : []), ...session.pendingMessages]
+        .filter(row => row.text === 'Build the release notes');
+      expect(drawn.map(row => row.id), 'the first message is drawn once, not once per source').toHaveLength(1);
+    });
+    store.dispose();
+  });
+
+  // gd#2304 — while the agent starts, the host holds the first message as an accepted row and the page is still
+  // drawing it as the creation turn. On a real build the two were drawn together for as long as the start took:
+  // 14 ms with a warm engine, 7.3 s with a cold one (5 creations in 16).
+  it('the first message is drawn once while the agent starts, with the host holding it as accepted', async () => {
+    const store = creating();
+    const id = `${store.sessionId}:creation:0`;
+    host.storedPages = [page()];
+    store.bootstrap();
+    expect(store.chatState.session.state.pendingPrompt?.id, 'drawn from the send').toBe(id);
+
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision'; });
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+
+    // The host has taken it and is starting the agent: its row is accepted, and no turn exists yet.
+    life.pend(store.sessionId, 'starting', [{ seq: 1, messageId: id, preview: 'Build the release notes',
+      text: 'Build the release notes', kind: 'ordinary', sentAt: Date.parse('2026-12-05T10:00:00.000Z'),
+      state: 'accepted', failure: null }]);
+
+    await vi.waitFor(() => {
+      const session = store.chatState.session.state;
+      const drawn = [...(session.pendingPrompt ? [session.pendingPrompt] : []), ...session.pendingMessages]
+        .filter(row => row.text === 'Build the release notes');
+      expect(drawn.map(row => row.id), 'drawn once, not once per source').toHaveLength(1);
+    });
+    store.dispose();
+  });
+
+  // gd#2304 — a session with no record yet is served by the stand-in timeline (#6264), whose transcript carries this
+  // same first message under an id of its own (`stand-in-<sessionId>-user`). The page draws the first message too, as
+  // the creation turn. Unless the two are recognised as one message it is drawn twice — on a real build for as long as
+  // the agent took to start, up to 7.3 s.
+  it('the stand-in timeline\'s copy of the first message is the same message, not a second one', async () => {
+    const store = creating();
+    const text = 'Build the release notes';
+    // The stand-in names this message with the shared helper, as the host's row and the drawn turn do; before that it
+    // minted `stand-in-<sessionId>-user` of its own and the same words were drawn twice.
+    const standInTurn = { id: `stand-in-${store.sessionId}`, seq: 0, initiator: 'user', outcome: { kind: 'done' }, items: [
+      { kind: 'message', id: creationMessageId({ id: store.sessionId, initialMessageId: undefined }, 0), seq: 0, role: 'user', text },
+    ] } as unknown as TranscriptTurn;
+    host.storedPages = [page(standInTurn)];
+    store.bootstrap();
+    expect(store.chatState.session.state.pendingPrompt?.text, 'drawn from the send').toBe(text);
+
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision'; });
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+    // While the agent starts the host holds the first message as its own pending row, so the page keeps drawing the
+    // creation turn — and the stand-in transcript above carries the same words under an id of its own.
+    life.pend(store.sessionId, 'starting', [{ seq: 1, messageId: `${store.sessionId}:creation:0`, preview: text,
+      text, kind: 'ordinary', sentAt: Date.parse('2026-12-05T10:00:00.000Z'), state: 'queued', failure: null }]);
+
+    await new Promise(resolve => setTimeout(resolve, 60));
+    // Counted as the conversation draws it, ❌ as the store holds it: the host's row stays in state while the host holds
+    // it, so its receipt can be drawn on the message, and the view is what must show one bubble. So this composes the
+    // turns exactly as ChatRoot does (`projectPendingMessages`, then the rows still waiting on top) and counts the user
+    // messages the reader would see.
+    const session = store.chatState.session.state;
+    const transcript = store.chatState.transcript.state;
+    const projected = projectPendingMessages(transcript.committedTurns, transcript.activeTurnSnapshot, session.pendingMessages);
+    const drawnTurn = activeTurnWithInputs(projected.active, session.pendingPrompt, projected.waiting, transcript.committedTurns);
+    const says = (turn: TranscriptTurn | null) => (turn?.items ?? [])
+      .filter(item => item.kind === 'message' && item.role === 'user' && item.text === text).length;
+    const inTurns = projected.committed.reduce((count, turn) => count + says(turn), 0);
+    const onTop = says(drawnTurn);
+    expect(inTurns + onTop,
+      `the first message is drawn once, not once per id (history ${inTurns}, drawn on top ${onTop})`).toBe(1);
+    store.dispose();
+  });
+
+  it('a creation or a preparation that fails opens nothing; a preparation retried opens once prepared', async () => {
+    const store = creating();
+    host.storedReads = 0;
+    store.bootstrap();
+    runInAction(() => { pages.get(store.sessionId)!.phase = 'create-error'; });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(host.storedReads).toBe(0);
+    store.dispose();
+
+    const prepared = creating();
+    prepared.bootstrap();
+    host.storedPages = [page()];
+    runInAction(() => { const p = pages.get(prepared.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision-error'; });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(host.storedReads).toBe(0);
+    // Its retry prepares it: then it opens.
+    runInAction(() => { const p = pages.get(prepared.sessionId)!; p.phase = 'provision'; });
+    runInAction(() => { const p = pages.get(prepared.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+    prepared.dispose();
+  });
+});
+
 describe('sender custody uses the ordinary transcript row', () => {
-  it('attaches the Codex live client while its read-side readiness barrier is still pending', async () => {
+  it('attaches the Codex live client while its record is not written yet', async () => {
     const { store } = storeFor({ providerId: 'codex', providerSessionId: 'codex-new' });
-    let release!: (value: StoredPage) => void;
-    host.storedPending = new Promise<StoredPage>(resolve => { release = resolve; });
+    host.storedPages = [page()];
     create.mockImplementationOnce(async () => liveSession());
-    const opening = (store as unknown as { _runBootstrapInner(options: { attachOnly: true }): Promise<void> })._runBootstrapInner({ attachOnly: true });
-    try {
-      await vi.waitFor(() => expect(store.session).not.toBeNull());
-      expect(host.storedReads).toBeGreaterThan(0);
-      expect(create).toHaveBeenCalledWith(store.runtimeSessionId);
-    } finally {
-      release(page());
-      await opening;
-      store.dispose();
-    }
+    await (store as unknown as { _runBootstrapInner(options: { attachOnly: true }): Promise<void> })._runBootstrapInner({ attachOnly: true });
+    expect(host.storedReads).toBe(1);
+    expect(store.session).not.toBeNull();
+    expect(create).toHaveBeenCalledWith(store.runtimeSessionId);
+    store.dispose();
   });
   it('keeps the normal first page to one history request without a fresh lifecycle read', async () => {
     const { store } = storeFor();
@@ -301,26 +507,27 @@ describe('sender custody uses the ordinary transcript row', () => {
       sessionId: store.runtimeSessionId, accountId: 'test-owner', deviceId: null, text: 'hello', createdAt: 5000,
       queued: false, baseline: ['s0-m', 's1-m'], afterTurnId: 's1' }] });
     inputsChanged();
-    expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: 'sender-input', delivery: { state: 'sending' } });
+    expect(drawnNext(store)).toMatchObject({ id: 'sender-input', delivery: { state: 'sending' } });
     const revision = store.transcriptRevision;
     inputsChanged();
     expect(store.transcriptRevision).toBe(revision);
     inputState().rows = [];
     inputsChanged();
-    expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: 'sender-input', delivery: { state: 'receiving' } });
+    // Its sender let it go (the host acknowledged it), its host row is not seen yet: the copy holds its place, receiving.
+    expect(drawnNext(store)).toMatchObject({ id: 'sender-input', held: true, delivery: { state: 'receiving' } });
     store.chatState.transcript.history.seed([...store.chatState.transcript.state.committedTurns, turn('extra-history', 2)]);
     runInAction(() => { store.transcriptRevision++; });
-    expect(store.chatState.session.state.pendingPrompt?.id).toBe('sender-input');
+    expect(drawnNext(store)?.id).toBe('sender-input');
     const echo = { ...turn('echo', 3), startedAt: 5001,
       items: [{ kind: 'message' as const, id: 'native-user', seq: 0, role: 'user' as const, text: 'hello' }] };
     store.chatState.transcript.activeTurn.set(echo);
     runInAction(() => { store.transcriptRevision++; });
     inputsChanged();
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt).toBeNull());
+    await vi.waitFor(() => expect(drawnNext(store)).toBeNull());
     store.dispose();
   });
 
-  it('keeps sender-owned input waiting in the same row without claiming the agent is working', async () => {
+  it('keeps sender-owned input waiting in the same row: still sending (#4915), so new input queues behind it, but nothing runs to stop', async () => {
     const { store } = storeFor();
     store.bootstrap();
     await parked(store);
@@ -329,7 +536,7 @@ describe('sender custody uses the ordinary transcript row', () => {
       queued: false, failure: { code: 'send-failed', message: 'connection refused' } }] });
     inputsChanged();
     expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: 'failed-input', delivery: { state: 'waiting', retryable: false, error: 'connection refused' } });
-    expect(store.affordances.isWorking).toBe(false);
+    expect(store.affordances).toMatchObject({ isWorking: true, canCancel: false });
     store.dispose();
   });
 
@@ -404,9 +611,9 @@ describe('sender custody uses the ordinary transcript row', () => {
     const failure: Failure = { at: 'process', message: 'Provider unavailable', cause: { name: 'Error', message: 'Provider unavailable' } };
     life.pend(store.sessionId, 'failed', [pending], 'start-failed', failure);
     expect(store.loadError?.message).toBe(failure.message);
-    expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: input.id, text: input.text,
-      delivery: senderRetained ? { state: 'waiting', retryable: false, error: 'connection refused' }
-        : { state: 'failed', retryable: false, error: failure.message } });
+    // The host holds it, so its failed start draws it, once, as its failed turn; the sender's copy, kept or not, draws nothing.
+    expect(drawnCopies(store, input.id)).toEqual([]);
+    await vi.waitFor(() => expect(committedIds(store)).toContain(`${input.id}:failed`));
     expect(store.affordances.isWorking).toBe(false);
 
     // The task action starts the existing host row; it never resends the message.
@@ -423,7 +630,7 @@ describe('sender custody uses the ordinary transcript row', () => {
     runInAction(() => { store.chatState.transcript.history.seed([echo]); store.transcriptRevision++; });
     life.pend(store.sessionId, 'ready', [{ ...pending, state: 'accepted' }]);
     expect(store.loadError).toBeNull();
-    expect(store.chatState.session.state.pendingPrompt).toBeNull();
+    expect(drawnNext(store)).toBeNull();
     expect(store.chatState.transcript.state.committedTurns.flatMap(turn => turn.items).filter(item => item.id === input.id)).toHaveLength(1);
     store.dispose();
     if (machine) machineRegistry.forgetMachine(machine);
@@ -506,22 +713,23 @@ describe('#980 打开一条没在跑的会话', () => {
     const parse = store.chatState.parseCaches;
     const blocks = parse.parseBlocks('s0-m', 'a **parsed** reply');
     expect(parse.parseBlocks('s0-m', 'a **parsed** reply'), 'kept while the transcript is').toBe(blocks);
+    store.chatState.scroll.set({ kind: 'anchor', itemId: 'former-running-turn:process:head', edge: 'top', offset: 0 });
     store.releaseTranscript();
+    expect(store.chatState.scroll.get()).toEqual({ kind: 'tail' });
     expect(committedIds(store)).toEqual([]);
     expect(parse.parseBlocks('s0-m', 'a **parsed** reply'), 'parsed again: the old blocks were let go').not.toBe(blocks);
     store.dispose();
   });
 
-  it('#2075 resumes drawing an old history and attaches the live runtime when its native location arrives', async () => {
+  it('#2075 draws an old history when the host pushes its record, and attaches the live runtime it resumed', async () => {
     const { store } = storeFor({ providerId: 'codex', providerSessionId: 'native-old' });
-    host.storedFailure = Object.assign(new Error('native record not found'), { code: 'record_not_found' });
+    host.storedPages = [page()];
     store.bootstrap();
-    await vi.waitFor(() => expect(store.loadError?.kind).toBe('history_unavailable'));
-    expect(nativeRecordChanged).toBeTypeOf('function');
-    host.storedFailure = null;
+    await parked(store);
+    expect(committedIds(store)).toEqual([]);
     create.mockResolvedValue(liveSession());
     running.set(store.sessionId, 'running');
-    nativeRecordChanged!({ sessionId: store.sessionId, changes: { nativeRecordPath: true } });
+    timeline.show([turn('s0', 0), turn('s1', 1)]);
     await vi.waitFor(() => expect(committedIds(store)).toEqual(['s0', 's1']));
     await vi.waitFor(() => expect(store.session).not.toBeNull());
     expect(store.loadError).toBeNull();
@@ -529,25 +737,37 @@ describe('#980 打开一条没在跑的会话', () => {
     store.dispose();
   });
 
-  it.each([false, true])('a failed history read stays visible and retries without starting the agent (released=%s)', async (released) => {
+  it.each([false, true])('a history read that keeps failing is tried again before it is shown, and retries without starting the agent (released=%s)', async (released) => {
+    vi.useFakeTimers();
     const { store } = storeFor();
-    if (released) {
+    try {
+      if (released) {
+        store.bootstrap();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(committedIds(store)).toEqual(['s0', 's1']);
+        store.releaseTranscript();
+      }
+      host.storedReads = 0;
+      host.storedFailure = new Error('history read refused');
       store.bootstrap();
-      await parked(store);
-      store.releaseTranscript();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.loadError).toBeNull();
+      for (const delay of LOAD_RETRY_DELAYS_MS) await vi.advanceTimersByTimeAsync(delay);
+      expect(host.storedReads).toBe(LOAD_RETRY_DELAYS_MS.length + 1);
+      expect(store.loadError).toEqual({ kind: 'history_unavailable', message: 'history read refused' });
+      expect(store.historyLoading).toBe(false);
+      expect(store.showHistoryLoading).toBe(false);
+      host.storedFailure = null;
+      store.retry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(committedIds(store)).toEqual(['s0', 's1']);
+      expect(store.loadError).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+      expect(life.start).not.toHaveBeenCalled();
+    } finally {
+      store.dispose();
+      vi.useRealTimers();
     }
-    host.storedFailure = new Error('history read refused');
-    store.bootstrap();
-    await vi.waitFor(() => expect(store.loadError).toEqual({ kind: 'history_unavailable', message: 'history read refused' }));
-    expect(store.historyLoading).toBe(false);
-    expect(store.showHistoryLoading).toBe(false);
-    host.storedFailure = null;
-    store.retry();
-    await vi.waitFor(() => expect(committedIds(store)).toEqual(['s0', 's1']));
-    expect(store.loadError).toBeNull();
-    expect(create).not.toHaveBeenCalled();
-    expect(life.start).not.toHaveBeenCalled();
-    store.dispose();
   });
 
   it.each([[false, false], [false, true], [true, false], [true, true]])('a restored connection rereads idle history (released=%s, grace expired=%s)', async (released, expired) => {
@@ -638,7 +858,7 @@ describe('#980 打开一条没在跑的会话', () => {
 
     runInAction(() => store.submitPrompt('接着上次的来'));
 
-    expect(custody).toHaveBeenCalledWith(store, '接着上次的来', [], [], []);
+    expect(custody).toHaveBeenCalledWith(store, '接着上次的来', [], [], false, undefined);
     expect(life.start).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
     expect(host.storedReads).toBe(readsBefore);
@@ -727,8 +947,8 @@ describe('#2558 新建会话带着第一句', () => {
 
     const first: PendingRow = { seq: 1, messageId: 'first', preview: '看看这个项目的启动流程', text: '看看这个项目的启动流程', kind: 'ordinary', sentAt: 5000, state: 'queued', failure: null };
     life.pend(store.sessionId, 'starting', [first]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe('first'));
-    expect(store.chatState.session.state.pendingPrompt, '附件还在放、引擎还在起:那句话照样在页面上').toMatchObject({ text: '看看这个项目的启动流程', starting: 'starting' });
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('first'));
+    expect(drawnNext(store), '附件还在放、引擎还在起:那句话照样在页面上').toMatchObject({ text: '看看这个项目的启动流程', starting: 'starting' });
     expect(store.isEmpty).toBe(false);
 
     running.set(store.runtimeSessionId, 'running');
@@ -767,80 +987,85 @@ describe('the first message keeps one place while its session starts', () => {
     const { store } = storeFor(record as Partial<Session>);
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('queued')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first'));
-    expect(store.chatState.session.state.pendingPrompt).toMatchObject({ starting: label, text: '说一句你好', sentAt: 5000 });
-    expect(store.transcriptPendingId).toBe('m-first');
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    expect(drawnNext(store)).toMatchObject({ starting: label, text: '说一句你好', sentAt: 5000 });
+    expect(drawnNext(store)?.id).toBe('m-first');
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.starting).toBeUndefined());
-    expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first');
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('receiving'));
+    expect(drawnNext(store), 'the host is up, this page has no lifecycle yet: still starting, on the start\'s last word (gugu-dev#2316)').toMatchObject({ id: 'm-first', starting: `${label}:session` });
+    expect(store.affordances.isWorking, 'the composer reads the same value').toBe(true);
   });
 
   it('a dispatching message in a restoring session still shows restoring', async () => {
     const { store } = storeFor({ providerId: 'claude', providerSessionId: 'prov-old' });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
-    expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: 'm-first', starting: 'restoring' });
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    expect(drawnNext(store)).toMatchObject({ id: 'm-first', starting: 'restoring' });
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.starting).toBeUndefined());
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('receiving'));
+    expect(drawnNext(store)?.starting, 'restoring until its agent works, past the host\'s own phase, on its last word').toBe('restoring:session');
   });
 
   it('the transcript draws the queued head as its next turn from the start, not the tray above the composer', async () => {
     const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('queued')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first'));
-    expect(store.chatState.session.state.pendingPrompt?.text).toBe('说一句你好');
-    expect(store.transcriptPendingId, 'the tray leaves it out').toBe('m-first');
-    expect(store.chatState.session.state.pendingPrompt, 'its clock is the send; its label the lifecycle').toMatchObject({ sentAt: 5000, starting: 'starting' });
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    expect(drawnNext(store)?.text).toBe('说一句你好');
+    expect(store.chatState.session.state.pendingMessages.map(input => input.id), 'drawn by its host row, so the tray leaves it out').toEqual(['m-first']);
+    expect(drawnNext(store), 'its clock is the send; its label the lifecycle').toMatchObject({ sentAt: 5000, starting: 'starting' });
     expect(store.isEmpty).toBe(false);
 
     // A history seed drops it (the transcript clears pendingPrompt on new committed turns): it is drawn again.
     runInAction(() => store.chatState.session.setPendingPrompt(null));
     store.transcriptRevision += 1;
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first'));
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
 
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.starting).toBeUndefined());
-    expect(store.chatState.session.state.pendingPrompt?.sentAt, 'the same origin').toBe(5000);
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('receiving'));
+    expect(drawnNext(store), 'still starting until its agent works, never back to the first word').toMatchObject({ starting: 'starting:session', sentAt: 5000 });
 
     life.pend(store.sessionId, 'ready', [row('accepted')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBeNull());
-    expect(store.chatState.session.state.pendingPrompt, 'kept until its turn lands: no empty frame').toMatchObject({ id: 'm-first', starting: undefined, held: false });
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('accepted'));
+    expect(drawnNext(store), 'kept until its turn lands: no empty frame').toMatchObject({ id: 'm-first', starting: 'starting:session' });
+    expect(drawnCopies(store, 'm-first')).toHaveLength(1);
   });
 
   it('accepted means gone from the view (the real shape): kept, then taken once history has its turn', async () => {
     const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
     life.pend(store.sessionId, 'ready', []);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBeNull());
-    expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first');
-    runInAction(() => { store.chatState.transcript.history.seed([{ ...turn('t', 0), startedAt: 5000 }]); store.transcriptRevision += 1; });
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt).toBeNull());
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('accepted'));
+    expect(drawnNext(store)?.id).toBe('m-first');
+    // Its own turn lands (the echo carries its id): that turn draws it from here.
+    runInAction(() => { store.chatState.transcript.history.seed([echoOf('m-first')]); store.transcriptRevision += 1; });
+    await vi.waitFor(() => expect(drawnNext(store)).toBeNull());
   });
 
   it('a seed that already holds its turn, then the acceptance: the row leaves at once, with no later change to trigger it', async () => {
     const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'ready', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
-    runInAction(() => store.chatState.transcript.history.seed([{ ...turn('t', 0), startedAt: 5000 }]));
-    expect(store.chatState.session.state.pendingPrompt?.held).toBe(true);
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    runInAction(() => store.chatState.transcript.history.seed([echoOf('m-first')]));
     life.pend(store.sessionId, 'ready', []);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt).toBeNull());
+    await vi.waitFor(() => expect(drawnNext(store)).toBeNull());
   });
 
   it.each([undefined, 'prov-old'])('a failed startup or recovery keeps the queued input and redraws it once after retry (%s)', async (providerSessionId) => {
     const { store } = storeFor({ providerId: 'claude', providerSessionId, initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('queued')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
-    expect(store.chatState.session.state.pendingPrompt?.starting).toBe(providerSessionId ? 'restoring' : 'starting');
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    expect(drawnNext(store)?.starting).toBe(providerSessionId ? 'restoring' : 'starting');
     life.pend(store.sessionId, 'failed', [row('queued')], 'start-failed');
     expect(store.failedRowIds).toEqual(['m-first']);
-    expect(store.chatState.session.state.pendingPrompt).toBeNull();
+    expect(drawnNext(store)).toBeNull();
+    expect(store.affordances.isWorking, 'a failed start leaves starting, for the composer').toBe(false);
+    expect(store.chatState.session.state.turnStarting, 'and for the live line (gugu-dev#2316)').toBeNull();
     const failed = () => store.chatState.transcript.state.committedTurns.filter(t => t.id === 'm-first:failed');
     await vi.waitFor(() => expect(failed()).toHaveLength(1));
     expect(failed()[0]).toMatchObject({ startedAt: 5000, initiator: 'user', outcome: { kind: 'error', reason: 'send_failed' }, items: [{ id: 'm-first', text: '说一句你好' }] });
@@ -849,10 +1074,10 @@ describe('the first message keeps one place while its session starts', () => {
     life.pend(store.sessionId, 'starting', [row('dispatching')]);
     expect(store.failedRowIds).toEqual([]);
     expect(failed()).toHaveLength(0);
-    expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first');
+    expect(drawnNext(store)?.id).toBe('m-first');
     life.pend(store.sessionId, 'failed', [row('queued')], 'effect-fault');
     expect(failed()).toHaveLength(1);
-    expect(store.transcriptPendingId).toBeNull();
+    expect(drawnCopies(store, 'm-first'), 'drawn once, as its failed turn').toEqual([]);
     store.dispose();
   });
 
@@ -906,7 +1131,11 @@ describe('the first message keeps one place while its session starts', () => {
     store.dispose();
   });
 
-  it('stopped mid-start: stays where it was as a stopped turn; continuing puts it back as the next turn, once', async () => {
+  // What a stop holds waits in the queue above the composer (spec agent-dm-rendering §二, #224), ❌ a stopped turn of its own.
+  const queued = (store: Store) => store.queuedPrompts.map(prompt => ({ id: prompt.id, text: prompt.text, locked: !!prompt.locked }));
+  const noStoppedTurn = (store: Store) => expect(store.chatState.transcript.state.committedTurns.some(t => t.outcome?.kind === 'cancelled')).toBe(false);
+
+  it('stopped mid-start: the message waits in the queue above the composer; going again puts it back as the next turn, once', async () => {
     const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('queued')]);
@@ -914,33 +1143,25 @@ describe('the first message keeps one place while its session starts', () => {
     expect(store.affordances.canCancel).toBe(true);
 
     life.pend(store.sessionId, 'dormant', [row('queued')], 'user-stop');
-    await vi.waitFor(() => expect(store.stoppedRowId).toBe('m-first'));
-    expect(store.transcriptPendingId, 'never again says Starting').toBeNull();
-    expect(store.chatState.session.state.pendingPrompt).toBeNull();
+    await vi.waitFor(() => expect(queued(store)).toEqual([{ id: 'm-first', text: '说一句你好', locked: false }]));
+    expect(drawnNext(store), 'not in the conversation: it waits').toBeNull();
     expect(store.affordances.isWorking).toBe(false);
-    const stopped = () => store.chatState.transcript.state.committedTurns.filter(t => t.id === 'm-first:stopped');
-    await vi.waitFor(() => expect(stopped()).toHaveLength(1)); // The opening's history seed may land first: drawn again after it.
-    expect(stopped()[0]).toMatchObject({ startedAt: 5000, outcome: { kind: 'cancelled' }, items: [{ id: 'm-first', text: '说一句你好' }] });
+    noStoppedTurn(store);
 
-    // A reconciled history drops it while it is still stopped: drawn again, once.
-    runInAction(() => { store.chatState.transcript.history.seed([]); store.transcriptRevision += 1; });
-    await vi.waitFor(() => expect(stopped()).toHaveLength(1));
-
-    // The person continues: the hold is gone and the same row is on its way again.
+    // The stop lets go (sent now from the queue): the same row is on its way again, and leaves the queue.
     life.pend(store.sessionId, 'starting', [row('queued')]);
-    await vi.waitFor(() => expect(store.chatState.session.state.pendingPrompt?.id).toBe('m-first'));
-    expect(stopped(), 'the same words once').toHaveLength(0);
-    expect(store.stoppedRowId).toBeNull();
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    expect(queued(store)).toEqual([]);
   });
 
-  it('reopening a session the person stopped does not start it: the stop holds until they continue', async () => {
+  it('reopening a session the person stopped does not start it: the held message waits in the queue', async () => {
     create.mockImplementation(async () => liveSession());
     // A session the page itself starts on open (a persistent fork not yet forked): its stop still holds.
     const { store } = storeFor({ providerId: 'claude', forkFromProviderSessionId: 'prov-parent' });
     life.pend(store.sessionId, 'dormant', [row('queued')], 'user-stop');
     store.bootstrap();
-    await vi.waitFor(() => expect(store.stoppedRowId).toBe('m-first'));
-    await vi.waitFor(() => expect(store.chatState.transcript.state.committedTurns.some(t => t.id === 'm-first:stopped')).toBe(true));
+    await vi.waitFor(() => expect(queued(store).map(prompt => prompt.id)).toEqual(['m-first']));
+    noStoppedTurn(store);
     expect(life.start, 'opening never undoes a stop').not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
 
@@ -948,56 +1169,21 @@ describe('the first message keeps one place while its session starts', () => {
     await vi.waitFor(() => expect(store.session).not.toBeNull());
   });
 
-  it('继续 and 丢弃 on a stopped first message: continue only starts it; discard takes it from the host and returns the words', async () => {
-    const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
-    life.start.mockClear();
-    store.bootstrap();
-    life.pend(store.sessionId, 'dormant', [row('queued')], 'user-stop');
-    await vi.waitFor(() => expect(store.stoppedRowId).toBe('m-first'));
-    expect(store.canDiscardTurn('m-first:stopped')).toBe(true);
-    store.continueStoppedRow();
-    expect(custody, 'no prompt about continuing').not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(life.start).toHaveBeenCalledWith(store.sessionId));
-
-    store.setDraftText('已经在打的字');
-    store.discardStoppedTurn('m-first:stopped');
-    await vi.waitFor(() => expect(life.discard).toHaveBeenCalledWith(store.sessionId, 'm-first'));
-    await vi.waitFor(() => expect(store.draftText).toBe('说一句你好\n已经在打的字'));
-    life.pend(store.sessionId, 'dormant', [], 'user-stop');
-    await vi.waitFor(() => expect(store.stoppedRowId).toBeNull());
-    expect(store.chatState.transcript.state.committedTurns.some(t => t.id === 'm-first:stopped')).toBe(false);
-  });
-
-  it('a delivered row stays out of 丢弃, and a running turn keeps its place over a stopped row', async () => {
+  it('a held delivery is not the person\'s to send or delete: it stays in the conversation, waiting, and a running turn keeps its place', async () => {
     const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'dormant', [{ ...row('queued'), kind: 'session-direct' as 'ordinary', discardable: false }], 'user-stop');
-    await vi.waitFor(() => expect(store.stoppedRowId).toBe('m-first'));
-    await vi.waitFor(() => expect(store.chatState.transcript.state.committedTurns.some(t => t.id === 'm-first:stopped')).toBe(true));
-    expect(store.chatState.transcript.state.committedTurns.find(t => t.id === 'm-first:stopped')?.initiator).toBe('agent');
-    expect(store.canDiscardTurn('m-first:stopped')).toBe(false);
+    await vi.waitFor(() => expect(store.chatState.session.state.pendingMessages.map(input => [input.id, input.delivery?.state])).toEqual([['m-first', 'receiving']]));
+    expect(queued(store)).toEqual([]);
+    expect(store.chatState.session.state.pendingMessages[0]?.stopped, 'held: nothing runs for it (no process row)').toBe(true);
+    noStoppedTurn(store);
 
-    // The stopped turn leaves while a turn landed in the meantime: that turn survives the seed.
     const running = { ...turn('live', 9), items: [] };
     runInAction(() => store.chatState.transcript.activeTurn.set(running));
     life.pend(store.sessionId, 'ready', []);
-    await vi.waitFor(() => expect(store.stoppedRowId).toBeNull());
+    // Taken by the agent: drawn accepted until its echo lands, under the running turn that keeps its place.
+    await vi.waitFor(() => expect(store.chatState.session.state.pendingMessages.map(input => [input.id, input.delivery?.state])).toEqual([['m-first', 'accepted']]));
     expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe('live');
-  });
-
-  it('a discard the host refuses brings the folded turn back and says so', async () => {
-    const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
-    store.bootstrap();
-    life.pend(store.sessionId, 'dormant', [row('queued')], 'user-stop');
-    await vi.waitFor(() => expect(store.stoppedRowId).toBe('m-first'));
-    life.discard.mockRejectedValueOnce(new Error('refused'));
-    const view = store.chatState.viewState;
-    view.toggleCollapsed('m-first:stopped:discarded');
-    toasts.length = 0;
-    store.discardStoppedTurn('m-first:stopped');
-    await vi.waitFor(() => expect(toasts).toHaveLength(1));
-    expect(view.isCollapsed('m-first:stopped:discarded')).toBe(false);
-    expect(store.draftText, 'the words stay queued, not doubled').toBe('');
   });
 
   it('stopping says nothing false and an older host (no sentAt) has no clock rather than a NaN', async () => {
@@ -1005,20 +1191,21 @@ describe('the first message keeps one place while its session starts', () => {
     store.bootstrap();
     const { sentAt: _sentAt, ...old } = row('queued');
     life.pend(store.sessionId, 'starting', [old as PendingRow]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
-    expect(store.chatState.session.state.pendingPrompt).not.toHaveProperty('sentAt');
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
+    expect(drawnNext(store)?.sentAt).toBeUndefined();
     life.pend(store.sessionId, 'stopping', [row('queued')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBeNull());
+    await vi.waitFor(() => expect(drawnNext(store)?.starting).toBeUndefined());
   });
 
-  it('a row that fails goes back to the tray, where its failure and retry are', async () => {
+  // One owner: a typed row that fails stays where its host row draws it, with its failure and retry, as a delivered one does.
+  it('a row that fails stays where it is drawn, once, with its failure', async () => {
     const { store } = storeFor({ providerId: 'claude', initialQueue: [{ text: '说一句你好', origin: 'manual' }] });
     store.bootstrap();
     life.pend(store.sessionId, 'starting', [row('dispatching')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBe('m-first'));
+    await vi.waitFor(() => expect(drawnNext(store)?.id).toBe('m-first'));
     life.pend(store.sessionId, 'starting', [row('failed')]);
-    await vi.waitFor(() => expect(store.transcriptPendingId).toBeNull());
-    expect(store.chatState.session.state.pendingPrompt).toBeNull();
+    await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('failed'));
+    expect(drawnCopies(store, 'm-first')).toHaveLength(1);
   });
 });
 
@@ -1119,10 +1306,10 @@ describe('composer send through submitPrompt', () => {
   it('retires a successful retry only for its submission, while another task remains failed', async () => {
     const first = storeFor().store, second = storeFor().store;
     custody.mockRejectedValueOnce(new Error('first refused')).mockRejectedValueOnce(new Error('second refused'));
-    await expect(first.submitPrompt('same words', [], [], 'first-submission')).rejects.toThrow('first refused');
-    await expect(second.submitPrompt('same words', [], [], 'second-submission')).rejects.toThrow('second refused');
+    await expect(first.submitPrompt('same words', [], 'first-submission')).rejects.toThrow('first refused');
+    await expect(second.submitPrompt('same words', [], 'second-submission')).rejects.toThrow('second refused');
     expect(sendNotices.size).toBe(2);
-    await first.submitPrompt('same words', [], [], 'first-submission');
+    await first.submitPrompt('same words', [], 'first-submission');
     expect([...sendNotices.values()]).toHaveLength(1);
     second.dispose(); first.dispose();
   });
@@ -1130,16 +1317,16 @@ describe('composer send through submitPrompt', () => {
   it('a failed retry updates its notice; late earlier success cannot hide it', async () => {
     const { store } = storeFor();
     custody.mockRejectedValueOnce(new Error('first refused'));
-    await expect(store.submitPrompt('words', [], [], 'retry-submission')).rejects.toThrow('first refused');
+    await expect(store.submitPrompt('words', [], 'retry-submission')).rejects.toThrow('first refused');
     let finish!: () => void;
     custody.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
-    const old = store.submitPrompt('words', [], [], 'retry-submission');
+    const old = store.submitPrompt('words', [], 'retry-submission');
     custody.mockRejectedValueOnce(new Error('retry refused'));
-    await expect(store.submitPrompt('words', [], [], 'retry-submission')).rejects.toThrow('retry refused');
+    await expect(store.submitPrompt('words', [], 'retry-submission')).rejects.toThrow('retry refused');
     expect(sendNotices.size).toBe(1);
     finish(); await old;
     expect(sendNotices.size).toBe(1);
-    await store.submitPrompt('words', [], [], 'retry-submission');
+    await store.submitPrompt('words', [], 'retry-submission');
     expect(sendNotices.size).toBe(0);
     store.dispose();
   });
@@ -1157,10 +1344,10 @@ describe('composer send through submitPrompt', () => {
     const { store } = storeFor();
     store.setDraftText('first'); const first = store.draftSubmissionId;
     custody.mockRejectedValueOnce(new Error('first refused'));
-    await expect(store.submitPrompt('first', [], [], first)).rejects.toThrow('first refused');
+    await expect(store.submitPrompt('first', [], first)).rejects.toThrow('first refused');
     store.setDraftText('second');
     expect(store.draftSubmissionId).not.toBe(first);
-    await store.submitPrompt('second', [], [], store.draftSubmissionId);
+    await store.submitPrompt('second', [], store.draftSubmissionId);
     expect(sendNotices.size).toBe(1);
     store.dispose();
   });
@@ -1234,6 +1421,19 @@ describe('#980 打开那一下读不到会话表', () => {
     expect(life.start).not.toHaveBeenCalled();
     store.retry();
     await vi.waitFor(() => expect(life.start).toHaveBeenCalledWith(store.sessionId));
+  });
+  it('the engine no longer had the session, and new input started it again: the page attaches when the host says ready and the reason goes', async () => {
+    create.mockImplementation(async () => liveSession());
+    const { store } = storeFor({ providerId: 'codex', providerSessionId: 'prov-1', providerSessionState: 'missing' });
+    store.bootstrap();
+    await vi.waitFor(() => expect(store.loadError?.kind).toBe('provider_session_missing'));
+    expect(create).not.toHaveBeenCalled();
+
+    // The record is back and the host started the session for a message: session-life says ready, the page follows it.
+    life.settle(store.runtimeSessionId, 'ready');
+    await vi.waitFor(() => expect(store.session).not.toBeNull());
+    expect(store.loadError).toBeNull();
+    expect(life.start, 'the page does not start it itself').not.toHaveBeenCalled();
   });
 });
 

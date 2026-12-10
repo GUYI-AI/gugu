@@ -39,7 +39,7 @@ const chatFiles: ChatPreviewFiles = {
       contentType: found.type,
       file: {
         status: 'ready', purpose: 'file', reader: { accountId: 'account', actorId: 'account' },
-        revision: { source: 'local', file_name: path, sha256: null, size_bytes: bytes.byteLength, content_type: found.type },
+        revision: { source: 'local', file_name: path, sha256: '0'.repeat(64), size_bytes: bytes.byteLength, content_type: found.type },
         read: async (offset, length) => bytes.slice(offset, offset + length),
         async *stream() { yield bytes; },
         dispose: async () => undefined,

@@ -9,7 +9,7 @@ import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 import { readFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
@@ -23,7 +23,7 @@ import { tokenizeMarkdownMath } from '../../../../packages/core/src/shared/markd
 import { findRosterNameHits } from '../../../../packages/core/src/shared/rosterNameMatching.mjs'
 import { findMentionSpans } from '../../../../packages/core/src/shared/mentionToken.mjs'
 import { EXTENSION_ARCHIVE_MIME, resolveAttachmentMimeType } from '../../../../packages/core/src/shared/imageMime.mjs'
-import { saveToFileStore } from '@gugu/core/local/files/fileSnapshots'
+import { fileStoreDirectory, recordFileOrigin, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
 import { ATTACHMENT_PENDING_WAIT_MS, AttachmentUploadPendingError, fileRefKey, isFileIntegrityError } from '@gugu/core/shared/fileResolver'
 import { TYPED_ID_KINDS, decodeIdentityAddress, decodeTypedId, encodeTypedId } from '../../../../packages/core/src/shared/typedId.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../../packages/core/src/shared/idPrefix'
@@ -32,13 +32,21 @@ import { parseAttachmentContent } from '../../../../packages/core/src/shared/ui/
 import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widgetModels'
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
-import { attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
-import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
+import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
+import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendAttachments, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
+import { expressionBackendError, expressionRpcFault } from '../../../../packages/core/src/shared/ui/agentExpressionCompatibility'
+import { agentStickerRows, readAgentSticker, stickerNameForSend } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
+import { assertStickerReuseGroup, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../../packages/core/src/shared/ui/stickerExpressions'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
+import { AGENT_AVATAR_MAX_BYTES, replacedAgentAvatarPath, setOwnedAgentAvatar } from '../../../../packages/core/src/cloud/agentAvatar'
+import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
+import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
+import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
+import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -47,9 +55,10 @@ import {
   windowResult,
 } from './list-window.mjs'
 import { GUGU_MCP_SERVER_NAME } from './gugu-mcp-name.mjs'
+import { readTranscriptionAudio, TRANSCRIBE_AUDIO_TOOL, TRANSCRIPT_CONTENT_TYPE, transcriptionArgs, transcriptionFilename } from './gugu-audio-transcription'
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
-import { effectiveGroupRules } from '../../../../packages/core/src/local/agent/groupRules'
+import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 const log = createLogger('gugu-mcp-host')
@@ -74,11 +83,12 @@ const USER_ID_FIELDS = new Set([
   'creator_user_id', 'author_id', 'inviter_user_id', 'inviter_account_user_id', 'invitee_user_id', 'decision_user_id',
   'userId', 'agentUserId',
 ])
-const USER_ID_LIST_FIELDS = new Set(['to_user_ids', 'member_user_ids'])
+const USER_ID_LIST_FIELDS = new Set(['to_user_ids', 'member_user_ids', 'from_user_ids'])
 /** `*` in to_user_ids is @all, as the composer's @all writes it: the one way a message addresses everyone. */
 const ALL = '*'
 const MESSAGE_ID_FIELDS = new Set([
-  'reply_to_message_id', 'thread_root_id', 'source_message_id', 'message_id', 'client_message_id',
+  'reuse_sticker_from',
+  'reply_to_message_id', 'thread_root_id', 'source_message_id', 'message_id', 'client_message_id', 'around',
 ])
 const MESSAGE_ID_LIST_FIELDS = new Set(['source_message_ids'])
 /** def.messageRows 的工具(history/search):行的 `id` 就是消息 id。集合从 TOOL_DEFS 派生,❌ 不再手维护侧表。 */
@@ -355,7 +365,7 @@ function encodeImOutput(name, args, out) {
       return out
     }
   }
-  return out.replace(/\(id=([0-9a-f-]{36})\)/gi, (_m, id) => `(id=${encodeTypedId('msg', id)})`)
+  return out.replace(/\(id=([0-9a-f-]{36})(?=[,)])/gi, (_m, id) => `(id=${encodeTypedId('msg', id)}`)
 }
 
 // ── Supabase REST / Storage 原语（profile 选 schema：chat / identity） ──
@@ -402,12 +412,13 @@ async function restInsert(context, table, row, profile = 'chat', fetchImpl = egr
   })
   if (!res.ok) throw restWriteError(`INSERT ${table}`, res.status, await res.text())
 }
-/** A refused write keeps PostgREST's code / hint / details, so a caller can tell one refusal from another. */
+/** Keep PostgREST's structured refusal fields separate from the HTTP error summary. */
 export function restWriteError(what, status, body) {
   const error = new Error(`${what} → ${status} ${body}`)
   try {
     const parsed = JSON.parse(body)
     for (const key of ['code', 'hint', 'details']) if (typeof parsed?.[key] === 'string') error[key] = parsed[key]
+    if (typeof parsed?.message === 'string') error.dbMessage = parsed.message
   } catch { /* not JSON: the raw text above is all there is */ }
   error.status = status
   return error
@@ -418,15 +429,18 @@ export function restWriteError(what, status, body) {
  * 发送者自己没权限仍是 RLS 的 42501,不会走到这里。把这种拒绝还原成给 agent 看得懂的一句,其余原样抛。
  */
 async function recipientRefusal(error, chatId, deps) {
-  // 附件走 attachments 函数:同一个拒绝变成 HTTP 400 { error: 'recipient_not_member', details } (gugu-supabase#242),
-  // 悄悄话的变成 400 invalid、原文照带。
+  // The direct DB refusal has GW001 and the recipient in DETAIL. Attachments exposes the
+  // same information through its existing recipient_not_member response.
   const viaAttachments = error instanceof AttachmentsError
-  // 悄悄话的收件人由 chat.enforce_whisper_rule 判,仍是 23514「A whisper goes to a member of this chat: <id> is not a member of <chat>」。
-  const whisper = error?.code === '23514' || (viaAttachments && error.code === 'invalid')
-    ? /A whisper goes to a member of this chat: (\S+) is not a member of/.exec(error.message) : null
-  const notMember = error?.hint === 'recipient_not_member' || (viaAttachments && error.code === 'recipient_not_member')
-  if (!notMember && !whisper) return error
-  const ids = whisper ? [whisper[1]] : String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
+  const notMember = error?.code === 'GW001' || error?.hint === 'recipient_not_member'
+    || (viaAttachments && error.code === 'recipient_not_member')
+  // Mixed-version servers still send the precise old membership message for whispers.
+  const legacyMessage = viaAttachments && error.code === 'invalid' ? error.message
+    : error?.code === '23514' ? error.dbMessage : undefined
+  const oldWhisper = !notMember && typeof legacyMessage === 'string'
+    ? /^A whisper goes to a member of this chat: (\S+) is not a member of \S+$/.exec(legacyMessage) : null
+  if (!notMember && !oldWhisper) return error
+  const ids = oldWhisper ? [oldWhisper[1]] : String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
   return new Error(`Recipients are not members of chat ${chatId}: ${ids.join(', ')}. ${await addressableMembers(chatId, deps)}`)
 }
 /** Who a refused send can go to instead, so the agent corrects the address from the refusal itself rather than guessing. */
@@ -456,8 +470,9 @@ export async function restRpc(context, name, body, profile = 'chat', fetchImpl =
     body: JSON.stringify(body || {}),
   })
   if (!res.ok) {
-    const detail = rpcErrorDetail(await res.text().catch(() => ''))
-    throw new RpcHttpError(res.status, { accessToken, detail })
+    const raw = await res.text().catch(() => '')
+    const detail = rpcErrorDetail(raw)
+    throw new RpcHttpError(res.status, { accessToken, detail, expressionRpcFault: expressionRpcFault(profile, name, res.status, raw) })
   }
   // void RPC → PostgREST 回空 body(204)；空 body 上
   // res.json() 会抛 "Unexpected end of JSON input"。容忍空 body 回 null（#1216 secretary 实测抓到）。
@@ -471,7 +486,7 @@ export async function restRpc(context, name, body, profile = 'chat', fetchImpl =
  * their terms and what to do (`egressErrorText`); the egress already logged the cause.
  */
 class RpcTransportError extends Error {
-  constructor(kind = 'connect') { super(egressErrorText(kind)); this.kind = kind }
+  constructor(kind = 'connect') { super(egressErrorText(kind)); this.name = 'RpcTransportError'; this.kind = kind }
 }
 
 /** Every REST primitive below sends through here, so a request that got no answer reads the same from each of them. */
@@ -493,8 +508,10 @@ export class RpcHttpError extends Error {
   constructor(status, options = {}) {
     const detail = typeof options.detail === 'string' ? options.detail.trim() : ''
     super(detail ? `command RPC HTTP ${status}: ${detail}` : `command RPC HTTP ${status}`)
+    this.name = 'RpcHttpError'
     this.status = status
     this.detail = detail || undefined
+    if (options.expressionRpcFault) this.expressionRpcFault = options.expressionRpcFault
     this.authRetryAttempted = options.authRetryAttempted === true
     this.accessToken = options.accessToken
   }
@@ -544,10 +561,18 @@ function buildMessageRow(context, {
   }
 }
 
-function messageHistoryPage(deps, chatId, { asUserId = deps.context.agentId, threadRootId = null, beforeSeq = null, limit = 20 } = {}) {
+function messageHistoryPage(deps, chatId, { asUserId = deps.context.agentId, threadRootId = null, beforeSeq = null, aroundSeq = null, afterSeq = null, limit = 20 } = {}) {
   return deps.restRpc('message_history_as', { p_chat_id: chatId, p_as_user_id: asUserId,
-    p_thread_root_id: threadRootId, p_before_seq: beforeSeq, p_limit: limit })
+    p_thread_root_id: threadRootId, p_before_seq: beforeSeq, p_limit: limit,
+    ...(aroundSeq !== null ? { p_around_seq: aroundSeq } : {}), ...(afterSeq !== null ? { p_after_seq: afterSeq } : {}) })
 }
+
+/** message_search's filters beyond the words, the same parameters the search panel sends. */
+const searchFilters = (args) => ({
+  p_from: Array.isArray(args.from_user_ids) && args.from_user_ids.length ? args.from_user_ids.map(String) : null,
+  p_starred: args.starred === true,
+  p_kinds: Array.isArray(args.kinds) && args.kinds.length ? args.kinds : null,
+})
 
 /**
  * The message a reply answers, read once by id as this agent on any timeline of the chat (a thread reply included). Its
@@ -567,8 +592,8 @@ function createSessionState() {
     chatKinds: new Map(),
     // 入群事实只应随该 MCP session 的第一次 rules 查询展示一次；事实本身由数据库 RPC 提供。
     joinContextShown: new Set(),
-    // 话题 → 它的来源线。与 chatKinds 同理:溯源指针建立时写死、终身不变,可以记忆化。
-    topicSources: new Map(),
+    // chat → the chat whose folder holds its files (a topic: its source). Like chatKinds, fixed for life: memoised.
+    folderChats: new Map(),
   }
 }
 
@@ -581,15 +606,25 @@ function createDeps(context, injected = {}, state = createSessionState()) {
     restPatch: (path, body, profile) => restPatch(context, path, body, profile, fetchImpl),
     restPatchReturning: (path, body, profile) => restPatch(context, path, body, profile, fetchImpl, true),
     restRpc: (name, body, profile) => restRpc(context, name, body, profile, fetchImpl),
-    uploadGroupAvatar: async (path, file) => {
+    // A picture in a public bucket (a group's or an agent's face): a new key each time whose bytes never change, cached a year.
+    uploadPublicObject: async (bucket, path, file) => {
       const token = await context.getAccessToken()
       const storagePath = path.split('/').map(encodeURIComponent).join('/')
       const base = context.supabaseUrl.replace(/\/$/, '')
-      const res = await fetchImpl(`${base}/storage/v1/object/chat-media/${storagePath}`, {
-        method: 'POST', headers: restHeaders(context, token, null, { 'Content-Type': file.type, 'x-upsert': 'false' }), body: file,
+      const res = await fetchImpl(`${base}/storage/v1/object/${bucket}/${storagePath}`, {
+        method: 'POST', body: file,
+        headers: restHeaders(context, token, null, { 'Content-Type': file.type, 'x-upsert': 'false', 'cache-control': 'max-age=31536000' }),
       })
-      if (!res.ok) throw new Error(`Group avatar upload failed: ${res.status} ${await res.text()}`)
-      return `${base}/storage/v1/object/public/chat-media/${storagePath}`
+      if (!res.ok) throw new Error(`Picture upload failed: ${res.status} ${await res.text()}`)
+      return `${base}/storage/v1/object/public/${bucket}/${storagePath}`
+    },
+    removePublicObject: async (bucket, path) => {
+      const token = await context.getAccessToken()
+      const base = context.supabaseUrl.replace(/\/$/, '')
+      const res = await fetchImpl(`${base}/storage/v1/object/${bucket}`, {
+        method: 'DELETE', headers: restHeaders(context, token, null), body: JSON.stringify({ prefixes: [path] }),
+      })
+      if (!res.ok) throw new Error(`Picture removal failed: ${res.status} ${await res.text()}`)
     },
     attachmentsEndpoint: () => attachmentsEndpoint(context, fetchImpl),
     attachments: context.attachments,
@@ -637,6 +672,10 @@ async function ownerDirectChatId(address, deps) {
   if (userId !== await currentAuthUserId(deps)) {
     throw new Error(`chat_id ${address} is not a chat: an identity address works here only for your owner (your private chat with them); for anyone else use an id from message_conversations`)
   }
+  return openOwnerDirectChat(deps)
+}
+/** This agent's private chat with its owner, opened if it has none yet. */
+async function openOwnerDirectChat(deps) {
   const chatId = await deps.restRpc('open_dm', { p_target_user_id: deps.context.agentId })
   if (typeof chatId !== 'string' || !UUID_RE.test(chatId)) throw new Error('open_dm returned no chat for your owner')
   return chatId
@@ -658,6 +697,11 @@ async function resolveChatIdInput(chatId, deps) {
   // own name, not later as an unreadable member list of a chat that cannot exist. Opaque non-UUID ids still pass on.
   if (/^[0-9a-f-]+$/i.test(publicId) && publicId.includes('-')) {
     throw new Error(`chat_id ${publicId} is not a valid ID. Copy the exact chat ID from the delivery context or message_conversations; a UUID must have the 8-4-4-4-12 form.`)
+  }
+  // Hex without dashes and with a letter: the first characters of a UUID, as ids are cited in text ("8+ characters"). As
+  // an opaque id it names no chat, and every read of it comes back empty.
+  if (/^[0-9a-f]{8,}$/i.test(publicId) && /[a-f]/i.test(publicId)) {
+    throw new Error(`chat_id ${publicId} is a shortened ID. Pass the whole chat ID (8-4-4-4-12) from the delivery context or message_conversations.`)
   }
   // Production public_id values are numeric. Preserve non-production/internal opaque ids
   // used by injected callers; the schema description still directs agents to UUID ids.
@@ -682,12 +726,6 @@ export async function resolveChatIdOf(context, chatId, injected = {}) {
     throw new Error(`chat_id ${chatId} names no conversation; give its UUID (message_conversations id) or its public_id number, nothing around it`)
   }
   return resolved
-}
-
-export async function ownerGroupIdsOf(context, injected = {}) {
-  const deps = createDeps(context, injected)
-  const groups = await ownerGroupsAs(deps, deps.context.agentId, 'group_folder_list')
-  return new Set(groups.map((group) => group.chat_id))
 }
 
 /**
@@ -733,7 +771,7 @@ async function resolveWriteTarget(args, deps, toolName) {
   // A terminal session checks the owner's chat with the member list the send reads anyway (assertNotTerminalOwnerChat).
   if (ownerReads === 'session' && UUID_RE.test(chatId)) {
     const kind = await chatKindOf(deps, chatId)
-    if (kind === 'dm' || kind === 'ai') {
+    if (kind === 'dm') {
       const members = await memberRowsOfMyChat(chatId, deps)
       if (await isOwnerPrivateChat(deps, members)) return { owner: await currentAuthUserId(deps), chatId }
     }
@@ -758,7 +796,7 @@ function terminalOwnerWriteError(toolName) {
 async function assertNotTerminalOwnerChat(deps, chatId, memberRows, toolName) {
   if (deps.context.ownerReads !== 'terminal') return
   const kind = await chatKindOf(deps, chatId)
-  if ((kind === 'dm' || kind === 'ai') && await isOwnerPrivateChat(deps, memberRows)) throw terminalOwnerWriteError(toolName)
+  if (kind === 'dm' && await isOwnerPrivateChat(deps, memberRows)) throw terminalOwnerWriteError(toolName)
 }
 
 async function sendOwnerNotification(args, deps, target, recipients, file) {
@@ -896,9 +934,11 @@ function summarizeWorkspaceItem(item) {
 async function memberRowsOfMyChat(chatId, deps) {
   const rows = await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })
   if (!Array.isArray(rows) || !rows.length) {
+    // The service lists a chat's active members only when this agent or its owner sits in it: an empty list means neither
+    // does (or no chat has this id), not that the chat is empty.
     throw new Error(
-      `Could not read the member list of chat ${chatId}. This does not mean it has no members (you are one); this read failed. `
-      + 'Retry once; if it still fails the chat is not visible to you now: check with message_conversations whether you are still in it.'
+      `Could not read the member list of chat ${chatId}. Neither you nor your owner holds a seat in a chat with this ID. `
+      + 'Check that it is the whole chat ID from your delivery context or message_conversations, and that you are still in it.'
     )
   }
   return rows
@@ -913,6 +953,49 @@ async function memberRowsOfMyChat(chatId, deps) {
  * its version did not), `differs`: a second card of the same version would not reach anyone who has the first.
  * Ids come back bare: the tool layer types them once (sessionpage-tool-registrar encodes `message_id`).
  */
+/**
+ * What a session of this agent is told when it starts, resumes or is compacted (GUGU_SESSION_CONTEXT_URL, read by
+ * the harness's SessionStart hook): who it is, who its owner is, and the rules of every group and topic it is in.
+ * Read now, never remembered: a name or a room's rules may have changed since the last start.
+ */
+export async function sessionContextOf(context, injected = {}) {
+  if (context.kind !== 'social' || context.forkOf !== undefined) return ''
+  const deps = createDeps(context, injected)
+  const agentId = context.agentId
+  const [rows, chats, expert] = await Promise.all([
+    deps.restGet(`users?id=eq.${enc(agentId)}&select=display_name,gugu_number,bio,owner_user_id`, 'identity'),
+    myChats(deps),
+    carriedExpertBlock(deps, agentId),
+  ])
+  const self = rows[0]
+  if (!self) throw new Error(`session context: agent user:${agentId} is not readable`)
+  const owners = self.owner_user_id
+    ? await deps.restGet(`users?id=eq.${enc(self.owner_user_id)}&select=id,display_name,gugu_number`, 'identity')
+    : []
+  const owner = owners[0]
+  const rooms = chats.filter((chat) => (chat.kind === 'group' || chat.kind === 'topic') && chat.status === 'active')
+  const rules = await Promise.all(rooms.map(async (chat) => ({ chat, rules: await currentGroupRules(deps, chat.chat_id) })))
+  // What this session now knows: a later delivery adds <group_rules> only for a room whose rules differ from this.
+  recordSessionContextRules(agentId, rules.map(({ chat, rules: text }) => [chat.chat_id, typeof text === 'string' ? text : '']))
+  const lines = [
+    `You are the Gugu participant user:${agentId}, now named ${JSON.stringify(self.display_name ?? '')}`
+      + (self.gugu_number ? ` (gugu:${self.gugu_number})` : '') + '.',
+    ...(typeof self.bio === 'string' && self.bio.trim() ? [`Your profile says: ${self.bio.trim()}`] : []),
+    owner
+      ? `Your owner is ${JSON.stringify(owner.display_name ?? '')}, user:${owner.id}` + (owner.gugu_number ? ` (gugu:${owner.gugu_number})` : '') + '.'
+      : 'You have no owner.',
+  ]
+  const blocks = rules
+    .filter(({ rules: text }) => typeof text === 'string' && text.trim())
+    .map(({ chat, rules: text }) => `<group_rules chat_id="${chat.chat_id}" name=${JSON.stringify(chat.name ?? '')}>\n${text.trim()}\n</group_rules>`)
+  return [
+    '<agent_profile>', ...lines, '</agent_profile>',
+    ...(expert ? [expert] : []),
+    ...blocks,
+    ...(rooms.length > blocks.length ? ['Your other groups have no rules.'] : []),
+  ].join('\n')
+}
+
 export async function sendAppCardOf(context, { chatId, filePath, fileName, sha256 }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)
@@ -941,30 +1024,30 @@ export async function sendAppCardOf(context, { chatId, filePath, fileName, sha25
  * data), or (F102, `itemId`) a document already in the group, opened as it is. Judged before it goes by the same rule
  * as an upload (`workspaceUploadKind`): a `.json` must be a JSON object, and every data file is a live document.
  */
-export async function groupDataFileOf(context, { chatId, filePath, fileName, itemId }, injected = {}) {
+export async function groupDataFileOf(context, { chatId, filePath, fileName, itemId, folder }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)
   // 摩擦单 F102 (S20): the data is already in the group — that file itself, read as this agent; never a copy of it.
   if (itemId !== undefined) {
     const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'app_install')
-    if (String(item.chat_id) !== chat) throw new Error(`data.item_id ${itemId} is a file of another chat, not ${chatId}`)
-    if (item.kind !== 'document') throw new Error(`data.item_id ${itemId} (${item.filename}) is a stored file, not a document an App opens`)
+    if (String(item.chat_id) !== await folderChatIdOf(deps, chat)) throw new Error(`data.file ${groupFileLink(itemId)} is a file of another chat, not ${chatId}`)
+    if (item.kind !== 'document') throw new Error(`data.file ${groupFileLink(itemId)} (${item.filename}) is a stored file, not a document an App opens`)
     return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: true }
   }
   const args = { file_path: filePath, ...(fileName ? { file_name: fileName } : {}) }
   const name = resolveUploadName(args)
-  // An App's data file is at the top (子文件夹): looked for there only, by the name as the database keeps names (`p_exact`:
-  // its own rule, case not counted) — never worked out here.
+  // An App's data file is in `folder` (its `.appdata/<id>` for an App that names its chat file; else the top): looked for
+  // there only, by the name as the database keeps names (`p_exact`: its own rule, case not counted) — never worked out here.
   const [same] = await workspaceRpcRows(deps, 'workspace_list_as', {
-    p_chat_id: chat, p_name: name, p_kind: 'document', p_folder: '', p_exact: true, p_offset: 0, p_limit: 1,
+    p_chat_id: chat, p_name: name, p_kind: 'document', p_folder: folder ?? '', p_exact: true, p_offset: 0, p_limit: 1,
   }, 'app_install')
   if (same) return { item: summarizeWorkspaceItem(same), link: workspaceFileLink(same), reused: true }
   const { size } = await uploadTarget('app_install', args)
   const kind = size > WORKSPACE_TEXT_MAX_BYTES
     ? { kind: 'file', why: `over the ${WORKSPACE_TEXT_MAX_BYTES / 1024 / 1024} MiB of a live text file` }
-    : workspaceUploadKind(name, null, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
+    : workspaceUploadKind(name, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
   if (kind.kind !== 'document') throw new Error(`the data file ${name} was not made: ${kind.why}`)
-  const item = await putFile(args, deps, { chatId: chat, label: 'app_install' })
+  const item = await putFile(args, deps, { chatId: chat, folder: folder ?? null, label: 'app_install' })
   return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: false }
 }
 
@@ -986,7 +1069,7 @@ async function appCardIn(deps, chatId, fileName) {
 }
 
 /**
- * F5 app_check { chat_id?, item_id? }: the host runs the App as a hidden page in that group, on that file, and
+ * F5 app_check { chat_id?, file? } (the host hands the file's id here as itemId): the host runs the App as a hidden page in that group, on that file, and
  * hands the agent what the page shows — so only for a group this agent is in and a file of it the agent may read (the
  * workspace_*_as rule: the agent itself, not its owner). A file names its group; given both, they must agree.
  */
@@ -995,12 +1078,12 @@ export async function appCheckScopeOf(context, { chatId, itemId }, injected = {}
   // L5 S1 rerun: an agent passed the group's public_id ("208920") and was told the file is in some other chat. chat_id
   // reads here the way every other tool reads it — one resolver — so either spelling of the same group is that group.
   const addressed = chatId ? await requireChat({ chat_id: String(chatId) }, deps) : null
-  const chat = addressed ? (await topicSourceChatIdOf(deps, addressed)) ?? addressed : null
+  const chat = addressed ? await folderChatIdOf(deps, addressed) : null
   if (itemId) {
     const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'app_check')
     const itemChat = String(item.chat_id)
     if (chat && chat !== itemChat) {
-      throw new Error(`app_check: file ${itemId} is in chat ${itemChat}, not ${chatId}; pass its item_id alone`)
+      throw new Error(`app_check: file ${groupFileLink(itemId)} is in chat ${itemChat}, not ${chatId}; pass its file alone`)
     }
     return { chatId: itemChat, itemId: String(item.id ?? itemId) }
   }
@@ -1022,12 +1105,13 @@ async function messagesAs(deps, id, { chatId = null, as = deps.context.agentId }
 const messageAs = async (deps, id, options) => (await messagesAs(deps, id, options))[0] ?? null
 
 /**
- * #6646 app_install { source_message_id }: the host reads the message, and only for a chat this agent is in — the agent
- * names a message, never a URL. Who published it the install reads itself (app-identity.ts).
+ * #6646 app_install { file }: the .guguext by its file link, read as this agent, and only in a chat it is in. A folder
+ * file (gugu-file://) is installed from the message that sent it (the latest, when it was sent more than once); a whisper's
+ * attachment (gugu-chat://) is that message. Who published it the install reads itself from that message (app-identity.ts).
  */
-export async function appAttachmentOf(context, messageId, injected = {}) {
+export async function appAttachmentOf(context, file, injected = {}) {
   const deps = createDeps(context, injected)
-  messageId = await fullMessageId(deps, messageId)
+  const messageId = await appPackageMessageOf(deps, String(file ?? '').trim())
   const message = await messageAs(deps, messageId)
   if (!message) throw new Error(`app_install: there is no message ${messageId} you can read`)
   const attachment = parseAttachmentContent(message.content, message)
@@ -1038,6 +1122,24 @@ export async function appAttachmentOf(context, messageId, injected = {}) {
   // The message itself (#7290), old cards and new: the install reads it again as this agent — its publisher is its sender
   // (owner 10-17), its bytes from the resolver — never from here, never a URL.
   return { message_id: String(message.id), reader: context.agentId }
+}
+
+/** The message an App package link was sent in: a whisper link names it; a folder file names the messages that sent it. */
+async function appPackageMessageOf(deps, file) {
+  const conversation = parseConversationLink(file)
+  if (conversation?.messageId) return conversation.messageId
+  const link = parseGroupFileLink(file)
+  if (!link) throw new Error(`app_install: file is the .guguext's gugu-file://<item_id> link (or a whisper's gugu-chat://<chat_id>/<message_id>) — not ${JSON.stringify(file)}`)
+  const item = await folderItemAs(deps, link.itemId, deps.context.agentId)
+  if (!item) throw new Error(`app_install: there is no file ${groupFileLink(link.itemId)} you can read`)
+  const sent = []
+  for (const id of item.source_message_ids ?? []) {
+    const message = await messageAs(deps, String(id))
+    if (message) sent.push(message)
+  }
+  if (!sent.length) throw new Error(`app_install: ${groupFileLink(link.itemId)} was never sent in a message, so it has no publisher — app_pack with chat_id posts it as an App card`)
+  sent.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+  return String(sent[sent.length - 1].id)
 }
 
 /** Registry identity is authoritative; its message is read as the agent. */
@@ -1197,8 +1299,8 @@ async function chatFactsOf(deps, chatId, { fresh = false } = {}) {
 }
 
 async function currentGroupRules(deps, chatId) {
-  // 每次现读:群规是可变量(见 chatFactsOf 的注释)。话题自己没立规矩时沿用来源群的 —— 与后端写给 agent 的
-  // group-rules 通知(chat_private.group_rules_in_force)同一个判定。
+  // 每次现读:群规是可变量(见 chatFactsOf 的注释)。话题自己没立规矩时沿用来源群的
+  // (与后端 chat_private.group_rules_in_force 同一个判定)。
   return effectiveGroupRules(chatId, (id) => chatFactsOf(deps, id, { fresh: true }))
 }
 
@@ -1258,15 +1360,15 @@ async function assertIsTopic(args, deps, toolName) {
   return chatId
 }
 
-/** 话题的来源线(溯源指针,建立时写死)。非话题回 null。 */
-async function topicSourceChatIdOf(deps, chatId) {
-  if (deps.state.topicSources.has(chatId)) return deps.state.topicSources.get(chatId)
+/** The chat whose folder `chatId`'s files are in: a topic has no folder of its own, so its source chat's (fixed when the topic is made); any other chat's, its own. */
+async function folderChatIdOf(deps, chatId) {
+  if (deps.state.folderChats.has(chatId)) return deps.state.folderChats.get(chatId)
   const row = await chatFactsOf(deps, chatId)
-  // 同上:读不到那一行 = 这一读没拿到,❌ 不许把它记成「这条线没有来源」。
-  if (!row) return null
-  const sourceChatId = row.kind === 'topic' ? (row.source_chat_id ?? null) : null
-  deps.state.topicSources.set(chatId, sourceChatId)
-  return sourceChatId
+  // 读不到那一行 = 这一读没拿到,❌ 不许把它记成「这条线没有来源」。
+  if (!row) return chatId
+  const folderChatId = (row.kind === 'topic' ? row.source_chat_id : null) ?? chatId
+  deps.state.folderChats.set(chatId, folderChatId)
+  return folderChatId
 }
 
 // ── 业务逻辑（每域一个 handler，按 action 分派；deps 可注入便于单测） ──
@@ -1535,6 +1637,34 @@ function withinOutputBudget(rows) {
   return rows.filter((row) => kept.has(row))
 }
 
+/** Sticker retries use the same destination, message id and attachment. A lost response never licenses a new send. */
+async function commitStickerIntent(request, retryable, messageId) {
+  let uncertain = false
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try { return { value: await request() } }
+    catch (error) {
+      if (!retryable(error)) {
+        if (!uncertain) throw error
+        break
+      }
+      uncertain = true
+    }
+  }
+  return { receipt: JSON.stringify({ status: 'uncertain', message_id: messageId,
+    note: 'Sticker delivery could not be confirmed. Check message history for this ID before asking for a new send.' }) }
+}
+
+async function checkStickerActor(deps) {
+  const { agentId, expectedOwnerUserId, forkOf, canReadOwnedStickerLibrary } = deps.context
+  if (!agentId || !expectedOwnerUserId || forkOf !== undefined || !canReadOwnedStickerLibrary) {
+    throw new Error('A live Agent and its signed-in owner are required')
+  }
+  if (!await canReadOwnedStickerLibrary(deps.signal)) throw new Error('The current Agent is not bound to the signed-in sticker owner')
+}
+const stickerRpc = (deps) => (name, body) => deps.restRpc(name, body, 'identity').catch(() => {
+  throw new Error('Personal sticker library is unavailable on the current signed-in account')
+})
+
 async function handleMessage(args, deps) {
   const requestedAction = args.action
   const writerToolName = requestedAction === 'contact-friend'
@@ -1542,8 +1672,10 @@ async function handleMessage(args, deps) {
       : requestedAction === 'topic-invite'
         ? 'topic_invite'
         : 'message_send'
-  // message_send carries a file as well: then its text is the file's caption and may be left out.
-  const hasFile = requestedAction === 'send' && Boolean(args.file || args.file_path)
+  const stickerName = requestedAction === 'send' ? stickerNameForSend(args) : undefined
+  const reuseSticker = requestedAction === 'send' ? resolveStickerReuse(args) : undefined
+  if (reuseSticker) args.reply_to_message_id = reuseSticker
+  const hasFile = requestedAction === 'send' && Boolean(args.file || args.file_path || args.files || reuseSticker || stickerName)
   if (requestedAction === 'send' && !hasFile && !String(args.text ?? '').trim()) throw new Error('message_send: give text, a file (file / file_path), or both')
   if (args.read_only === true && !hasFile) throw new Error('message_send: read_only is for the file you send; give file or file_path')
   if (requestedAction === 'send' || requestedAction === 'contact-friend' || requestedAction === 'topic-invite') {
@@ -1599,7 +1731,11 @@ async function handleMessage(args, deps) {
   // `to_user_ids: []` written out: address no one, not even the author of the message replied to.
   const addressesNoOneExplicitly = Array.isArray(normalizeRecipientInput(args.to_user_ids)) && normalizeRecipientInput(args.to_user_ids).length === 0
   const target = args.action === 'send' ? await resolveWriteTarget(args, deps, writerToolName) : { chatId: await requireChat(args, deps) }
-  if (target.owner) return sendOwnerNotification(args, deps, target, requestedRecipients, hasFile ? await ownerNotificationFile(args, deps) : undefined)
+  if (target.owner) {
+    if (stickerName !== undefined) throw new Error('Saved stickers send only as ordinary group images')
+    if (reuseSticker) throw new Error('message_send: sticker reuse cannot substitute a native owner notification for the source chat')
+    return sendOwnerNotification(args, deps, target, requestedRecipients, hasFile ? await ownerNotificationFile(args, deps) : undefined)
+  }
   const chatId = target.chatId
   if (args.action === 'send') {
     // @@@reply-thread — 一条消息落在哪条线,只由它回的那条消息决定:回 thread 里的消息就进那个 thread,
@@ -1623,6 +1759,7 @@ async function handleMessage(args, deps) {
         memberRowsOfMyChat(chatId, deps),
         isReply ? replySourceOf(deps, chatId, replyToMessageId) : null,
       ])
+      assertStickerReuseGroup(kind, reuseSticker)
       const delivery = resolveReplyDelivery({ senderUserId: deps.context.agentId, source, toUserIds: requestedRecipients, whisper: args.whisper })
       if (!delivery) throw new Error('message_send: cannot resolve the participants of this whisper reply')
       const { isWhisper } = delivery
@@ -1631,7 +1768,9 @@ async function handleMessage(args, deps) {
       if (isWhisper && row.thread_root_id) {
         throw new Error(`message_send: a whisper can only go to the main timeline, and msg:${replyToMessageId} is in thread=${encodeTypedId('msg', row.thread_root_id)}; to say it in that thread, set whisper:false`)
       }
-      row.to_user_ids = toUserIds.length ? toUserIds : null
+      // `to_user_ids: []` written out is stored as {}, not NULL: the database keeps NULL for "not given" (a reply to the
+      // agent's own message then goes where that message went) and {} for "no one".
+      row.to_user_ids = toUserIds.length || addressesNoOneExplicitly ? toUserIds : null
       if (isWhisper) row.is_whisper = true
       else delete row.is_whisper
       // #84 名单里没有本 agent 的私聊(list_member_ids 在主人是成员时也给名单):是主人与好友的私聊就指去代发,
@@ -1644,7 +1783,7 @@ async function handleMessage(args, deps) {
       if (kind === 'group' && !memberRows.some((row) => String(row.user_id) === deps.context.agentId)) {
         throw new Error(`message_send: you are not a member of group ${chatId}. Reply in your own session or use session_message to contact another session.`)
       }
-      if ((kind === 'dm' || kind === 'ai') && isReply && !toUserIds?.length) {
+      if (kind === 'dm' && isReply && !toUserIds?.length) {
         const memberIds = [...new Set(memberRows.map((row) => String(row.user_id)))]
         const peerIds = memberIds.filter((userId) => userId !== deps.context.agentId)
         if (!memberIds.includes(deps.context.agentId) || memberIds.length !== 2 || peerIds.length !== 1) {
@@ -1655,7 +1794,7 @@ async function handleMessage(args, deps) {
         }
       }
       // A reply in a group addresses the author of the message it replies to, as in a DM (owner 11-16, msg:db712725);
-      // `to_user_ids: []` addresses no one, and a reply to the agent's own message addresses no one either.
+      // `to_user_ids: []` addresses no one. A reply to the agent's own message is left to the database.
       if (kind === 'group' && isReply && !toUserIds?.length && !addressesNoOneExplicitly
         && source.sender_user_id && source.sender_user_id !== deps.context.agentId) {
         toUserIds = [String(source.sender_user_id)]
@@ -1700,11 +1839,47 @@ async function handleMessage(args, deps) {
         }
         sendText = rec.content
       }
+      if (stickerName !== undefined && (kind !== 'group' || isWhisper)) {
+        throw new Error('Saved stickers send only as ordinary group images, not as whispers')
+      }
+      if (reuseSticker || stickerName !== undefined) {
+        const liveRecipients = new Set(memberRows.map(member => String(member.user_id)))
+        if (row.to_user_ids?.some(id => id !== '*' && !liveRecipients.has(id))) {
+          throw new Error('message_send: a sticker can address only current members of this chat; no sticker was sent')
+        }
+      }
       row.content = String(sendText ?? '')
       await assertReadableMessageReferences(deps, row.content)
-      if (hasFile) {
+      if (reuseSticker) {
+        if (isWhisper || source?.thread_root_id || source?.content_type !== 'attachment') {
+          throw new Error('message_send: reuse is only available for a public image on this chat’s main timeline')
+        }
+        const request = { p_chat_id: chatId, p_source_message_id: reuseSticker, p_message_id: row.id,
+          p_sender_user_id: deps.context.agentId, p_to_user_ids: row.to_user_ids ?? [], p_caption: row.content || null }
+        const outcome = await commitStickerIntent(async () => {
+          const rows = await deps.restRpc('sticker_reshare_as', request)
+            .catch(error => { throw expressionBackendError(error, 'sticker_reshare_as') })
+          const sent = Array.isArray(rows) ? rows[0] : rows
+          if (sent?.id !== row.id || typeof sent.file_item_id !== 'string') {
+            throw new RpcTransportError()
+          }
+          return sent
+        }, error => error instanceof RpcTransportError || error instanceof RpcHttpError && error.status >= 500, row.id)
+        if (outcome.receipt) fileReceipt = outcome.receipt
+        else {
+          const sent = outcome.value
+          fileReceipt = JSON.stringify({ status: 'sent', message_id: sent.id, ...sentAttachmentFields(sent).folder,
+            source_link: conversationLink(chatId, sent.id) })
+        }
+      } else if (hasFile) {
+        let picture
+        if (stickerName !== undefined) {
+          await checkStickerActor(deps)
+          picture = await readAgentSticker(stickerRpc(deps), stickerName)
+          await checkStickerActor(deps)
+        }
         fileReceipt = await sendFileMessage(args, deps, { chatId, messageId: row.id, toUserIds: row.to_user_ids, replyToMessageId,
-          isWhisper, threadRootId: row.thread_root_id, caption: row.content })
+          isWhisper, threadRootId: row.thread_root_id, caption: row.content, picture })
       } else {
         await postCommandMessageRow(deps, row).catch(async (error) => { throw await recipientRefusal(error, chatId, deps) })
       }
@@ -1736,7 +1911,8 @@ async function handleMessage(args, deps) {
     if (socialGroup) return JSON.stringify({ ...socialGroup, message_id: row.id, ...delivery })
     const success = requestedAction === 'topic-invite'
       ? `invited into the topic (id=${row.id}); the people named are participants now — keep talking with message_send and this topic's chat_id`
-      : `${isReply ? 'replied' : 'sent'} (id=${row.id})`
+      // The link names the chat the message went to, as resolved here: the task timeline draws the sent message from it.
+      : `${isReply ? 'replied' : 'sent'} (id=${row.id}, link=${conversationLink(chatId, row.id)})`
     return success + (delivery.delivery_note ? `; ${delivery.delivery_note}` : '') + (delivery.recipient_note ? `. ${delivery.recipient_note}` : '') + flood
   }
   // 读历史 / 搜索按 **agent 自己**的可见域:MCP 拿的是主人的 JWT,直读 messages_view 判的是主人的
@@ -1748,9 +1924,13 @@ async function handleMessage(args, deps) {
     ? (await ownerFriendOfDm(deps, chatId) ? await currentAuthUserId(deps) : deps.context.agentId)
     : null
   if (args.action === 'history') {
+    const seqArg = (value) => Number.isFinite(value) ? Math.floor(value) : null
+    // around is a message id by now (resolveMessagePrefixes turns #N and 8+ prefixes into one); the database reads by seq.
+    const around = args.around ? await messageAs(deps, String(args.around), { chatId, as: readAs }) : null
+    if (args.around && !around) throw new Error(`message_history: around names no message you can read in chat ${args.chat_id}`)
     const rows = await messageHistoryPage(deps, chatId, { asUserId: readAs,
       threadRootId: args.thread_root_id ? String(args.thread_root_id) : null,
-      beforeSeq: Number.isFinite(args.before_seq) ? Math.floor(args.before_seq) : null,
+      beforeSeq: seqArg(args.before_seq), aroundSeq: around ? Number(around.seq) : null, afterSeq: seqArg(args.after_seq),
       limit: clampLimit(args.limit, 20, 1, 100) })
     return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile)))
   }
@@ -1761,10 +1941,27 @@ async function handleMessage(args, deps) {
       p_as_user_id: readAs,
       p_before_seq: Number.isFinite(args.before_seq) ? Math.floor(args.before_seq) : null,
       p_limit: clampLimit(args.limit, 20, 1, 100),
+      ...searchFilters(args),
     })
     return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile).map((row) => searchSnippet(row, args.query))))
   }
   throw new Error(`gugu_message: unknown action ${args.action}`)
+}
+
+// message_search without chat_id: the same chat.message_search_as across every chat the agent itself is in, read as the
+// agent (p_as_user_id), never as its owner — so it finds nothing message_history could not show it. The owner's private
+// chats with friends (the one place history reads as the owner, #84) are not the agent's chats, so they stay out.
+async function searchMyChats(args, deps) {
+  if (Number.isFinite(args.before_seq)) throw new Error('message_search: before_seq pages one chat; give its chat_id too')
+  const rows = await deps.restRpc('message_search_as', {
+    p_chat_id: null,
+    p_query: String(args.query ?? ''),
+    p_as_user_id: deps.context.agentId,
+    p_before_seq: null,
+    p_limit: clampLimit(args.limit, 20, 1, 100),
+    ...searchFilters(args),
+  })
+  return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile).map((row) => searchSnippet(row, args.query))))
 }
 
 // agent 自己所在的会话,连同它在每个会话里的 role / listen_mode(chat.list_my_chats_as,按它自己的成员行判)。
@@ -1906,10 +2103,6 @@ async function ownerPinnedChatIds(deps) {
   return new Set((Array.isArray(rows) ? rows : []).map((row) => row.chat_id))
 }
 
-function localAgentStatus(row) {
-  return { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' }
-}
-
 function cloudAgentStatus(result) {
   const presence = result?.status === 'presence' ? result.presence : null
   if (!presence) return null
@@ -1942,7 +2135,7 @@ async function agentStatusReadings(deps, agentUserIds) {
       const local = await deps.context.runHostAction({ action: 'agent-status', agentUserIds })
       if (!Array.isArray(local)) throw new Error('host returned a non-list result')
       for (const row of local) {
-        readings.set(row.agentUserId, localAgentStatus(row))
+        readings.set(row.agentUserId, { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' })
       }
     } catch (err) {
       problems.push(`this machine: ${err?.message ?? err}`)
@@ -2341,7 +2534,7 @@ async function manageGroupFromTool(args, deps) {
   if (args.action === 'avatar') {
     const bytes = await readUploadBytes('group_avatar_set', args, 5 * 1024 * 1024)
     const file = new File([bytes], basename(args.file_path), { type: resolveAttachmentMimeType(args.file_path) })
-    const url = await setGroupAvatar(admin, chatId, await currentAuthUserId(deps), file, deps.uploadGroupAvatar)
+    const url = await setGroupAvatar(admin, chatId, await currentAuthUserId(deps), file, (path, picture) => deps.uploadPublicObject('chat-media', path, picture))
     return JSON.stringify({ chat_id: chatId, avatar_url: url })
   }
   throw new Error(`gugu_group: unknown action ${args.action}`)
@@ -2376,6 +2569,89 @@ async function friendsWithPinnedDm(deps, ownerUserId, friendIds) {
   return new Set(peers.map((row) => row.user_id).filter((id) => friends.has(id)))
 }
 
+// The twelve categories identity.experts accepts; the client names them.
+export const EXPERT_CATEGORIES = ['product_design', 'engineering', 'data_ai', 'marketing_growth', 'content', 'sales',
+  'operations_hr', 'finance', 'legal_compliance', 'education', 'game_dev', 'consulting']
+const EXPERT_FIELDS = {
+  name: z.string().min(1).max(40).describe('What people call it, e.g. 合同审查顾问.'),
+  profession: z.string().min(1).max(40).describe('Its job title, naming the business it serves.'),
+  category: z.enum(EXPERT_CATEGORIES),
+  description: z.string().min(1).max(200).describe('One line: what it is good at.'),
+  tags: z.array(z.string().min(1).max(20)).length(3),
+  quick_prompts: z.array(z.string().min(1).max(100)).length(3).describe('Three things a person would ask it first.'),
+  body: z.string().min(1).max(20000).describe('The system prompt: 核心能力 / 工作流程 / 输出规范 / 注意事项.'),
+}
+// Skills the expert carries: each reaches an agent wearing it as a SKILL.md at the start of its sessions.
+const EXPERT_SKILLS = z.array(z.object({
+  name: z.string().regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/).max(64).describe('kebab-case, e.g. csv-tidy.'),
+  description: z.string().min(1).max(1024).describe('When to use it: the agent loads the skill when this matches.'),
+  body: z.string().min(1).max(60000).describe('The SKILL.md text.'),
+})).max(20).optional().describe('Replaces the expert\'s skills; leave it out to keep them, [] to remove them.')
+// What expert_list shows of each expert; expert_get adds the team's people and the body.
+const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts']
+
+// The experts `agentId` reads (its owner's account's and the platform's), judged by the agent: all, or `ids`, of `kind`.
+async function expertRows(deps, agentId, { ids = null, kind = null } = {}) {
+  return deps.restRpc('experts_as', { p_as_user_id: agentId, p_ids: ids, p_kind: kind }, 'identity')
+}
+
+/** The block an agent carrying an expert is told at session start and when it puts one on: its expert, and its team. */
+export function expertBlock(expert, team) {
+  const lines = [`<expert name=${JSON.stringify(expert.name)} profession=${JSON.stringify(expert.profession)}>`, expert.body.trim()]
+  if (team) {
+    lines.push(expert.id === team.team_lead_id
+      ? team.body.trim()
+      : `You are a member of the expert team ${JSON.stringify(team.name)}, which works together in this group.`)
+  }
+  lines.push('</expert>')
+  return lines.join('\n')
+}
+
+async function carriedExpertBlock(deps, agentId) {
+  const [carried] = await deps.restRpc('agent_expert_as', { p_as_user_id: agentId }, 'identity')
+  if (!carried) return null
+  const rows = await expertRows(deps, agentId, { ids: [carried.expert_id, carried.team_id].filter(Boolean) })
+  const expert = rows.find((row) => row.id === carried.expert_id)
+  if (!expert) throw new Error(`session context: expert ${carried.expert_id} is not readable`)
+  return expertBlock(expert, carried.team_id ? rows.find((row) => row.id === carried.team_id) ?? null : null)
+}
+
+async function handleExpert(args, deps) {
+  if (args.action === 'save') {
+    // The picture is checked before anything is saved: a file that is no picture fails the whole call.
+    const picture = args.avatar_path === undefined ? null : await ownAvatarPicture(args.avatar_path, deps, 'expert_save')
+    // No skills given: the eight-argument form, which every backend has and which leaves the skills as they are.
+    const id = await deps.restRpc('save_expert', {
+      p_expert_id: args.expert_id ?? null, p_name: args.name, p_profession: args.profession, p_category: args.category,
+      p_description: args.description, p_tags: args.tags, p_quick_prompts: args.quick_prompts, p_body: args.body,
+      ...(args.skills === undefined ? {} : { p_skills: args.skills }),
+    }, 'identity')
+    // The picture goes up under the saved expert's id, so it can only follow the save: a failure there names the expert
+    // already saved, so a retry passes its expert_id instead of creating it again.
+    if (picture) await setExpertAvatar(id, picture, deps).catch((error) => {
+      throw new Error(`expert_save: expert ${id} was saved, but its picture was not (${error instanceof Error ? error.message : String(error)}). Call expert_save again with expert_id ${id} and avatar_path; do not create it again.`)
+    })
+    return JSON.stringify({ expert_id: id })
+  }
+  if (args.action === 'list') {
+    const rows = await expertRows(deps, deps.context.agentId, { kind: args.kind ?? null })
+    return rows.map((row) => ({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }))
+  }
+  if (args.action === 'get') {
+    const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
+    if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
+    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
+    return JSON.stringify({ ...expert, mine: row.owner_user_id !== null })
+  }
+  if (args.action === 'use') {
+    await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: args.expert_id, p_team_id: null }, 'identity')
+    if (args.expert_id === null) return 'Expert taken off: from now on you follow no expert.'
+    const [expert] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
+    return `Expert put on. From now on, follow it:\n${expertBlock(expert, null)}`
+  }
+  throw new Error(`expert: unknown action ${args.action}`)
+}
+
 async function handleProfile(args, deps) {
   if (args.action === 'owner-friends') {
     const ownerUserId = await currentAuthUserId(deps)
@@ -2406,7 +2682,7 @@ async function handleProfile(args, deps) {
     return humanFriends
   }
   if (args.action === 'whoami') {
-    // 自己此刻的状态都在这里现读:名字会变,所以不写进 agent 的上下文;主人是谁;在哪些群里、各是什么角色与监听档。
+    // 自己此刻的状态都在这里现读:名字会变(会话开始时 sessionContextOf 给的是那一刻的名字);主人是谁;在哪些群里、各是什么角色与监听档。
     const rows = await deps.restGet(`users?id=eq.${enc(deps.context.agentId)}&select=gugu_number,display_name,avatar,bio,owner_user_id`, 'identity')
     const { owner_user_id: ownerId = null, ...profile } = rows[0] ?? {}
     const [owners, chats] = await Promise.all([
@@ -2431,16 +2707,75 @@ async function handleProfile(args, deps) {
   if (args.action === 'update') {
     const patch = {}
     if (args.display_name !== undefined) patch.display_name = args.display_name
-    if (args.avatar !== undefined) patch.avatar = args.avatar
     if (args.bio !== undefined) patch.bio = args.bio
-    if (!Object.keys(patch).length) throw new Error('profile_update: give at least one of display_name / avatar / bio')
-    await deps.restPatch(`users?id=eq.${enc(deps.context.agentId)}`, patch, 'identity')
-    return `profile updated (${Object.keys(patch).join(', ')})`
+    if (!Object.keys(patch).length && args.avatar_path === undefined) throw new Error('profile_update: give at least one of display_name / avatar_path / bio')
+    // The picture first: it is the part that can be refused, and a refusal then changes nothing.
+    if (args.avatar_path !== undefined) await setOwnAvatar(await ownAvatarPicture(args.avatar_path, deps), deps)
+    if (Object.keys(patch).length) await deps.restPatch(`users?id=eq.${enc(deps.context.agentId)}`, patch, 'identity')
+    return `profile updated (${[...Object.keys(patch), ...(args.avatar_path !== undefined ? ['avatar'] : [])].join(', ')})`
   }
   throw new Error(`gugu_profile: unknown action ${args.action}`)
 }
 
 
+
+// An agent's own face: any picture it has (a generated one is 1024 px or more) is scaled here to WorkBuddy's avatar size, so the
+// agent never shrinks or re-encodes it itself. Scaling is this process's own decoder (deps.scaleImage: a desktop's window, a server's
+// sharp), and its re-encoding is what goes up: a file that does not decode as a picture is refused, whatever its name says.
+const AVATAR_EDGE = 256
+const AVATAR_MAX_BYTES = 100 * 1024
+async function ownAvatarPicture(filePath, deps, tool = 'profile_update') {
+  const args = { file_path: filePath }
+  const name = basename(String(filePath))
+  const { size } = await uploadTarget(tool, args)
+  if (size > AGENT_AVATAR_MAX_BYTES) {
+    throw new Error(`${tool}: ${name} is ${(size / 1024 / 1024).toFixed(1)} MB; an avatar file is at most 5 MB. Save the picture smaller (or as JPEG) and call again with that file.`)
+  }
+  const bytes = new Uint8Array(await readUploadBytes(tool, args, AGENT_AVATAR_MAX_BYTES))
+  const notPicture = `${tool}: ${name} is not a picture. avatar_path takes a PNG, JPEG, GIF or WebP file; save the picture as one of these and call again with that file.`
+  if (!imagePixelSize(bytes)) throw new Error(notPicture)
+  if (!deps.scaleImage) throw new Error(`${tool}: this host cannot scale pictures, so it cannot set an avatar`)
+  for (const quality of [0.9, 0.7, 0.5]) {
+    const scaled = await deps.scaleImage(bytes, resolveAttachmentMimeType(name), { fit: 'edge', max: AVATAR_EDGE, type: 'image/webp', quality })
+      // Its header read as a picture, so a failure here is the decoder's (a broken file, or a desktop whose window did not answer
+      // in time): say what it said, not that the file is no picture.
+      .catch((error) => { throw new Error(`${tool}: ${name} could not be scaled (${error instanceof Error ? error.message : String(error)}); try again, or save it as PNG or JPEG and call again with that file`) })
+    if (scaled.bytes.length <= AVATAR_MAX_BYTES) return new File([scaled.bytes], 'avatar.webp', { type: scaled.type })
+  }
+  throw new Error(`${tool}: ${name} stays above ${AVATAR_MAX_BYTES / 1024} KB at ${AVATAR_EDGE}×${AVATAR_EDGE} px; use a simpler picture`)
+}
+async function setOwnAvatar(file, deps) {
+  const agentId = deps.context.agentId
+  // Literal `users?…` paths: the direct-access gate (check-im-server-direct-access.mts) reads the table from each call.
+  const savedAvatar = async () => (await deps.restGet(`users?id=eq.${enc(agentId)}&select=avatar`, 'identity'))[0]?.avatar
+  return setOwnedAgentAvatar({
+    upload: (path, picture) => deps.uploadPublicObject('avatars', path, picture),
+    remove: (path) => deps.removePublicObject('avatars', path),
+    save: async (url) => {
+      const previous = await savedAvatar()
+      await deps.restPatch(`users?id=eq.${enc(agentId)}`, { avatar: url }, 'identity')
+      // A patch the row's policy filters out changes nothing and says nothing: read the column back.
+      if (await savedAvatar() !== url) throw new Error('profile_update: the avatar was not saved')
+      const replaced = replacedAgentAvatarPath(previous, url)
+      if (replaced) await deps.removePublicObject('avatars', replaced).catch((error) => log.warn({ error: String(error) }, 'replaced avatar was not removed'))
+      return url
+    },
+  }, await currentAuthUserId(deps), agentId, file)
+}
+
+// An expert's face: the same upload as an agent's own (setOwnedAgentAvatar: a new key under the owner's prefix each time,
+// the replaced picture removed), saved on the expert's row by identity.set_expert_avatar.
+async function setExpertAvatar(expertId, file, deps) {
+  return setOwnedAgentAvatar({
+    upload: (path, picture) => deps.uploadPublicObject('avatars', path, picture),
+    remove: (path) => deps.removePublicObject('avatars', path),
+    save: async (url) => {
+      const replaced = replacedAgentAvatarPath(await deps.restRpc('set_expert_avatar', { p_expert_id: expertId, p_avatar: url }, 'identity'), url)
+      if (replaced) await deps.removePublicObject('avatars', replaced).catch((error) => log.warn({ error: String(error) }, 'replaced expert avatar was not removed'))
+      return url
+    },
+  }, await currentAuthUserId(deps), `expert-${expertId}`, file)
+}
 
 /** The bytes of a file on this computer that the shared classifier makes a text document; `null` for stored bytes. */
 /** An uploaded file's bytes when it goes up as a document: a replacement of one, or a new text file the classifier makes one. */
@@ -2453,8 +2788,7 @@ async function documentUploadBytes(label, args) {
   const { size } = await uploadTarget(label, args)
   if (size > WORKSPACE_TEXT_MAX_BYTES) return null
   const bytes = await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES)
-  const contentType = resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type)
-  return workspaceUploadKind(resolveUploadName(args), contentType, new Uint8Array(bytes)).kind === 'document' ? bytes : null
+  return workspaceUploadKind(resolveUploadName(args), new Uint8Array(bytes)).kind === 'document' ? bytes : null
 }
 
 // gugu_file:send-file-as-owner = 字节经 attachments/upload 直传 OSS,再由 attachments/share 以 owner 名义发出;send-file 走声明路径
@@ -2466,22 +2800,32 @@ async function uploadForSend(args, deps, requestId, send) {
   const endpoint = await deps.attachmentsEndpoint()
   // Bind the permit to this send and its bytes. A separate send of the same file has its own message request ID.
   const sha = await blobSha256(bytes)
+  await rememberOrigin(deps, sha, (await uploadTarget('message_send_as_owner', args)).target)
   const request_id = await contentRequestId('send', requestId, deps.context.agentId, String(args.friend_user_id), sha, String(bytes.size))
   return withUploadedAttachment(endpoint, { bytes, name: fileName, contentType, sha256: sha },
     { chat_id: null, as: deps.context.agentId, request_id }, (stagingKey) => send({ endpoint, fileName, contentType, stagingKey }))
 }
 
 /**
- * A file kept on this device (its own file storage setting, read at each send): it stays here, through the one publisher
- * the composer uses — with `message`, the message carries it; without, it only goes in the folder. `next` (a folder file
- * and the stamp it was read at) makes it replace that file, kept here too. Null when this device uploads what it sends, or
- * when no publisher is wired: the ordinary upload then sends it.
+ * A file sent from this computer stays where it is: this machine reads its bytes there (`file-origins`), as it reads a
+ * file a person sent from it, and never fetches them back. A session with no gugu home has no such record to keep.
  */
-async function publishHere(local, deps, chatId, message, parentId = null) {
+async function rememberOrigin(deps, sha256, path) {
+  const home = String(deps.context.guguHome ?? '').trim()
+  if (home) await recordFileOrigin(home, sha256, path)
+}
+
+/**
+ * A file kept on this device (its own file storage setting, read at each send): it stays here, through the one publisher
+ * the composer uses, into the folder `parentId` (null: the top). `next` (a folder file and the stamp it was read at) makes
+ * it replace that file, kept here too. Null when this device uploads what it sends, or when no publisher is wired: the
+ * ordinary upload then sends it.
+ */
+async function publishHere(local, deps, chatId, parentId) {
   const publish = deps.context.publishFile
   if (!publish) return null
   return await publish(chatId, { name: local.fileName, path: local.target, size: local.size, contentType: local.contentType }, deps.context.agentId,
-    message ? { ...message, file_name: local.fileName, content_type: local.contentType } : undefined, local.next, parentId) ?? null
+    undefined, local.next, parentId) ?? null
 }
 
 /**
@@ -2505,13 +2849,16 @@ function folderWriteRefusal(label, file, error) {
 }
 
 /**
- * The folder file a replacement goes to, read under the agent's membership: in this chat, writable, a file or a text
+ * The folder file a replacement goes to, read under the agent's membership: in this chat's folder, writable, a file or a text
  * document (which decides how its bytes go up). Whether it changed since the agent read it is the server's to say, at the
  * write (the stamp in the link).
  */
 async function replacementTarget(label, deps, chatId, file, link) {
   const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: file.itemId }, label)
-  if (item.chat_id !== chatId) throw new Error(`${label}: the file belongs to another chat; nothing was written`)
+  // A topic's files are in its source chat's folder: the topic's own id names that folder too.
+  if (item.chat_id !== await folderChatIdOf(deps, chatId)) {
+    throw new Error(`${label}: ${link} is in the folder of another chat (${item.chat_id}), not of ${chatId}; nothing was written. Replace it from that chat (its chat_id), or leave out file and stamp to put your copy here as a new file.`)
+  }
   if (item.read_only === true) throw readOnlyRefusal(label, link)
   if (item.kind !== 'file' && item.kind !== 'document') throw new Error(`${label}: the target is not a file or text document; nothing was written`)
   return item
@@ -2524,15 +2871,17 @@ const nextFields = (next) => ({ item_id: next.itemId, expected_updated_at: next.
  * @@@local-file-into-folder - A file on this computer on its way into a chat's folder: message_send's file_path and
  * file_put's one route, up to whether a message goes with it. Its name (resolveUploadName), its bytes (uploadTarget,
  * read whole only when the shared classifier may make it a text document: documentUploadBytes), its type, and with
- * `file` the folder file it replaces (replacementTarget; what it replaces is the link's stamp).
+ * `file` and `stamp` the folder file it replaces, as it was read (replacementTarget).
  */
 async function localFileIntoFolder(label, args, deps, chatId) {
   const folderFile = folderFileArg(args.file, label)
+  if (!folderFile && args.stamp !== undefined) throw new Error(`${label}: stamp goes with file, the file it replaces. Nothing was written.`)
   // A replacement names what it replaces by the stamp the file was read at (gugu-dev#1865): refused before anything is
   // read or written without one.
-  if (folderFile && folderFile.stamp === undefined) {
+  const stamp = typeof args.stamp === 'string' && args.stamp.trim() ? args.stamp.trim() : undefined
+  if (folderFile && stamp === undefined) {
     const link = groupFileLink(folderFile.itemId)
-    throw new Error(`${label}: ${args.file} is not a link to change the file from. Nothing was written. Download it (download_file {file: "${link}"}), make your change on that copy, and put it back with the file link that gives.`)
+    throw new Error(`${label}: replacing ${link} needs the stamp you read it at. Nothing was written. Download it (download_file {file: "${link}"}), make your change on that copy, and put it back with the stamp that gives.`)
   }
   if (folderFile && args.read_only === true) throw new Error(`${label}: read_only is for a new file; a file you replace keeps what it is. Nothing was written.`)
   const replacement = folderFile ? await replacementTarget(label, deps, chatId, folderFile, args.file) : null
@@ -2544,15 +2893,15 @@ async function localFileIntoFolder(label, args, deps, chatId) {
     folderFile, documentBytes, target, size,
     fileName: resolveUploadName(args),
     contentType: resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type),
-    next: folderFile ? { itemId: folderFile.itemId, expectedAt: folderFile.stamp } : undefined,
+    next: folderFile ? { itemId: folderFile.itemId, expectedAt: stamp } : undefined,
   }
 }
 
 /**
  * file_put: the file into the chat's folder, no message — a new file (read-only when asked), or with `file`
- * (gugu-file://<id>?stamp=…, the moment it was read at) a replacement of that file. The same route as message_send's
- * file_path, the folder's own write (attachments/place) in place of the message commit: a file changed since it was read
- * is refused, never overwritten; a read-only file is never written.
+ * and `stamp` (the moment it was read at) a replacement of that file. message_send's file_path is this same function,
+ * then the message names the file: a file changed since it was read is refused, never overwritten; a read-only file is
+ * never written.
  */
 async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }) {
   const local = await localFileIntoFolder(label, args, deps, chatId)
@@ -2561,13 +2910,17 @@ async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }
   const publishable = !local.documentBytes && args.read_only !== true && !!deps.context.publishFile
   // A file kept on this device is published by the folder's id, made all the way down when it is not there; an upload names its path.
   const parentId = folder && publishable ? (await workspaceRpcItem(deps, 'workspace_mkdir_as', { p_chat_id: chatId, p_path: folder }, label)).id : null
-  const published = publishable ? await publishHere(local, deps, chatId, null, parentId) : null
+  const published = publishable ? await publishHere(local, deps, chatId, parentId) : null
   if (published) return published
   const endpoint = await deps.attachmentsEndpoint()
   const documentBytes = await uploadedDocumentBytes(local, label, args)
   const bytes = documentBytes ? new Uint8Array(documentBytes) : await uploadBlob(label, args, local.contentType)
+  // Hashing reads the whole file on this computer: a failure there is the file's (file_unreadable), never the upload's.
+  const sha256 = await readUploadFile(local.target, () => blobSha256(bytes instanceof Blob ? bytes : new Blob([bytes])))
+  // A live text document is not these bytes once written: only a stored file is read from where it is.
+  if (!documentBytes) await rememberOrigin(deps, sha256, local.target)
   const keep = args.temporary === true ? { keep: 'temporary' } : {}
-  return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType }, { chat_id: chatId, as: deps.context.agentId },
+  return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType, sha256 }, { chat_id: chatId, as: deps.context.agentId },
     (stagingKey) => placeAttachment(endpoint, local.next
       ? { staging_key: stagingKey, ...nextFields(local.next), as_user_id: deps.context.agentId, content_type: local.contentType, ...keep }
       : { staging_key: stagingKey, chat_id: chatId, file_name: local.fileName, folder, as_user_id: deps.context.agentId, content_type: local.contentType,
@@ -2639,6 +2992,80 @@ async function folderItemAs(deps, itemId, as) {
   }
 }
 
+// A generated picture is saved in this machine's file store (as download_file saves a file) and handed over by its path:
+// the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
+// A picture to change is read here, from its path, like any file a tool sends: its bytes never pass through the agent.
+const IMAGE_EDIT_MAX_BYTES = 20 * 1024 * 1024
+async function generateImage({ prompt, size = '1024x1024', image_path, model, options }, deps) {
+  const adapter = deps.context.generateImage
+  if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
+  const home = String(deps.context.guguHome ?? '').trim()
+  if (!home) throw new Error('generate_image: this session has no file store to save the picture in')
+  let image
+  if (image_path !== undefined) {
+    const original = new Uint8Array(await readUploadBytes('generate_image', { file_path: image_path }, IMAGE_EDIT_MAX_BYTES))
+    const type = imageContentType(original)
+    if (!type) throw new Error(`generate_image: ${basename(image_path)} is not a PNG, JPEG or WebP picture; image_path takes one of these`)
+    image = { bytes: original, contentType: type }
+  }
+  const { bytes, contentType, model: used, price_cny } = await adapter.run(
+    { prompt, size, ...(model === undefined ? {} : { model }), ...(image ? { image } : {}), ...(options === undefined ? {} : { options }) },
+    deps.signal ?? new AbortController().signal,
+  )
+  const sha256 = createHash('sha256').update(bytes).digest('hex')
+  const saved = await storeFileBytes(fileStoreDirectory(home), sha256, `image-${sha256.slice(0, 12)}.${contentType.split('/')[1]}`, contentType,
+    { size: bytes.byteLength, read: async (offset, length) => bytes.subarray(offset, offset + length) })
+  return JSON.stringify({ file_path: saved.file_path, content_type: contentType, size_bytes: bytes.byteLength, model: used, price_cny,
+    next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
+}
+
+async function generateVideo({ prompt, durationSeconds, model, options }, deps) {
+  const { generateVideo: adapter } = deps.context
+  const callId = currentGuguToolInvocation()
+  if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
+  // A video is a file the agent made: the service makes it and puts it in the agent's private chat with its owner itself,
+  // so it arrives even when this computer is offline by then. The agent shares it onward with message_send file.
+  const chatId = await openOwnerDirectChat(deps)
+  return adapter.run(
+    { chatId, callId, prompt, durationSeconds, model, options },
+    deps.signal ?? new AbortController().signal,
+  )
+}
+
+async function transcribeAudio({ audioRef, diarize = false }, deps) {
+  const { agentId, transcribeAudio: adapter } = deps.context
+  if (!adapter?.available(diarize)) throw new Error('Audio transcription is unavailable for this session and mode')
+  const source = await deps.resolveFile(audioRef, agentId, { signal: deps.signal })
+  if (source.status !== 'ready') throw new Error('This audio file is not readable')
+  const { item_id: itemId, chat_id: chatId, file_name: sourceName } = source.revision
+  let audio
+  try {
+    // A private attachment has no chat-folder item. Publish only alongside an audio file already visible in that folder.
+    const item = itemId && await folderItemAs(deps, itemId, agentId)
+    if (!chatId || !item || item.chat_id !== chatId) throw new Error('Transcription requires an audio file in a readable chat folder')
+    audio = await readTranscriptionAudio(source, deps.signal)
+  } finally {
+    await source.dispose()
+  }
+  const bytes = await adapter.run(audio, diarize, deps.signal ?? new AbortController().signal)
+  if (bytes.byteLength > WORKSPACE_TEXT_MAX_BYTES) throw new Error('The transcript is too large for a Markdown document')
+  deps.signal?.throwIfAborted()
+  const filename = transcriptionFilename(sourceName)
+  const endpoint = await deps.attachmentsEndpoint()
+  const file = await withUploadedAttachment(endpoint, { name: filename, contentType: TRANSCRIPT_CONTENT_TYPE, bytes },
+    { chat_id: chatId, as: agentId }, stagingKey => placeAttachment(endpoint, {
+      staging_key: stagingKey, chat_id: chatId, as_user_id: agentId, file_name: filename, content_type: TRANSCRIPT_CONTENT_TYPE,
+    }))
+  if (typeof file.id !== 'string' || !UUID_RE.test(file.id) || file.chat_id !== chatId ||
+    typeof file.filename !== 'string' || !/\.md$/i.test(file.filename)) {
+    throw new Error('The file service did not confirm the transcript publication')
+  }
+  return {
+    type: 'artifact.ready', index: 0, kind: 'document',
+    fileRef: { item_id: file.id }, filename: file.filename, mimeType: TRANSCRIPT_CONTENT_TYPE, sizeBytes: bytes.byteLength,
+  }
+}
+
 /**
  * download_file's one source, by its `file` link, and who reads it:
  *   - gugu-file://<item> — a folder file (whatever else the link carries: the file as it is now), read by the agent; or,
@@ -2668,7 +3095,7 @@ const downloading = new Map()
 const DOWNLOAD_CALL_BUDGET_MS = 60_000
 
 /**
- * What a downloaded copy says beside its path: `link`, the file for people; `file`, the stamp it was read at, which file_put
+ * What a downloaded copy says beside its path: `file`, the file's link; `stamp`, the moment it was read at, which file_put
  * hands back to replace it (gugu-dev#1865) — none for a read-only file, which is never written; `next`, how to change it.
  */
 function savedDownloadDetails(saved, itemId, readAt, readOnly) {
@@ -2676,8 +3103,8 @@ function savedDownloadDetails(saved, itemId, readAt, readOnly) {
   return {
     ...saved,
     ...(saved.read_only ? { note: SHARED_READ_ONLY_COPY } : {}),
-    link: groupFileLink(itemId),
-    ...(stamp ? { file: groupFileLink(itemId, { stamp }) } : {}),
+    file: groupFileLink(itemId),
+    ...(stamp ? { stamp } : {}),
     next: attachmentFolderLine(itemId, { stamp, readOnly }),
   }
 }
@@ -2740,12 +3167,13 @@ async function downloadFile(args, deps) {
   }
 }
 
-/** message_send / file_put 的 file:群文件夹里一个文件的 gugu-file 链接(?stamp= 是读到它时的那一刻,换掉它时交回)。 */
+/** file:群文件夹里一个文件的 gugu-file 链接,所有工具同一个写法;换掉它时读到它的那一刻另放在 stamp。 */
 function folderFileArg(raw, label = 'message_send') {
   if (raw === undefined || raw === null || raw === '') return null
   const text = String(raw).trim()
   const link = parseGroupFileLink(text)
   if (!link) throw new Error(`${label}: file is a gugu-file://<item_id> link, as workspace__list, message_history and download_file give it — not ${JSON.stringify(text)}`)
+  if (link.stamp !== undefined) throw new Error(`${label}: file is the file's link alone (${groupFileLink(link.itemId)}); the moment you read it goes in stamp`)
   return link
 }
 
@@ -2756,7 +3184,9 @@ function attachmentNameOf(message) {
 
 /**
  * 历史 / 搜索的一行:附件指着的群文件夹文件写成它的 link(download_file 取它,也是给人看的),替掉裸 id。
- * `file_version` is a column the backend keeps for old clients (always 1): a file is one object, so agents never see it.
+ * @@@legacy-shim - `file_version` is a column the backend keeps for 0.3.15 and older (always 1): a file is one object, so
+ * agents never see it. Drop it here when the backend drops the column, once 0.3.15 and older are under 5% of 14 days'
+ * heartbeats.
  */
 function withFolderFile(row) {
   const { file_item_id: itemId, file_version: _legacy, ...rest } = row
@@ -2765,6 +3195,7 @@ function withFolderFile(row) {
 
 /** message_send's file, for your owner: the folder file is saved here first, since an owner notification keeps a task-file snapshot. */
 async function ownerNotificationFile(args, deps) {
+  if (args.files) throw new Error('message_send: a notification to your owner carries one file (file or file_path); send the others in their chat, or one by one')
   let filePath = args.file_path
   let name = args.file_name
   let mime = args.mime_type
@@ -2796,18 +3227,6 @@ function attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, capt
   }
 }
 
-function attachmentCommitOptions(args, next, isWhisper) {
-  return {
-    ...(isWhisper ? { is_whisper: true } : {}),
-    // 换掉那个文件:读到它之后有人改过(stamp 对不上)或它是只读的,服务端就拒,什么都不写。
-    ...(next ? nextFields(next) : {}),
-    // 新文件只读:定在它被做出来的那一刻,之后谁都不能改。
-    ...(args.read_only === true ? { read_only: true } : {}),
-    // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
-    ...(args.temporary === true ? { keep: 'temporary' } : {}),
-  }
-}
-
 function attachmentUploadFailure(error) {
   const mismatch = error instanceof AttachmentsError && error.code === 'upload_mismatch'
   const tooLarge = error instanceof AttachmentsError && (error.code === 'too_large' || error.status === 413)
@@ -2823,28 +3242,9 @@ function attachmentUploadFailure(error) {
         : { upload: 'unverified', note: 'The message was sent, but its attachment recovery could not be verified. Do not send the same message again.' }
 }
 
-/**
- * The file and its message in one device publication; null when this device uploads what it sends. Never a whisper: a
- * whisper carries its bytes, as the composer's does (file_device_publish refuses one).
- */
-function publishAttachmentMessage(local, args, deps, refused, { chatId, messageId, meta, folderFile }) {
-  return publishHere(local, deps, chatId, {
-    message_id: messageId,
-    chat_id: chatId,
-    sender_user_id: deps.context.agentId,
-    ...meta,
-    // A read-only new file is marked so by its message (file_device_publish reads read_only from it).
-    ...(args.read_only === true ? { read_only: true } : {}),
-  }).catch(async (error) => {
-    const reason = String(error?.message ?? error)
-    if (folderFile && /File revision conflict/.test(reason)) throw new Error(changedSinceRead('message_send', args.file))
-    await refused(error)
-  })
-}
-
 function sentAttachmentFields(message) {
-  const folder = typeof message.file_item_id === 'string' ? { link: groupFileLink(message.file_item_id) } : {}
-  // Size and type let the task timeline draw the same file card as the chat (sentMessageOf), without reading the row back.
+  const folder = typeof message.file_item_id === 'string' ? { file: groupFileLink(message.file_item_id) } : {}
+  // Size and type let the task timeline draw the same file card as the chat (sentChatMessagesOf), without reading the row back.
   const sent = parseAttachmentContent(String(message.content ?? ''), message)
   const card = sent ? { size_bytes: sent.sizeBytes, mime_type: sent.mimeType, ...(typeof message.file_blob_id === 'string' ? { file_blob_id: message.file_blob_id } : {}) } : {}
   return { folder, card }
@@ -2855,67 +3255,163 @@ function sentAttachmentFields(message) {
  * (when it keeps what it sends) and published from it, or uploaded bytes. Who it goes to, the thread, whisper and the
  * gates (group rules, membership, addressing) are the caller's: message_send decides them for text and file alike.
  */
-async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, replyToMessageId = null, isWhisper = false, threadRootId = null, caption = '' }) {
-  const folderFile = folderFileArg(args.file)
+async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, replyToMessageId = null, isWhisper = false, threadRootId = null, caption = '', picture }) {
   // #2383 收件人合不合格由库判(与文字消息同一条规则);被拒时 recipientRefusal 说清是谁。
   const refused = async (error) => { throw await recipientRefusal(error, chatId, deps) }
   const meta = attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, caption })
-  let message
-  let fileName
-  let uploadReceipt = {}
-  // A file on this computer: the same route as file_put (localFileIntoFolder), with the message.
-  const local = args.file_path ? await localFileIntoFolder('message_send', args, deps, chatId) : null
-  if (!local) {
-    // 按引用发(attachments/share):消息指着群文件夹里的那个文件,不传字节。read_only:发出去的是它的一份只读文件
-    // (同群一个可写文件 ⇒ 服务端另做一份只读的)。
-    if (isWhisper) throw new Error('message_send: a whisper cannot carry a file of the chat\'s folder; send it openly, or a file_path')
-    message = await shareAttachment(await deps.attachmentsEndpoint(), {
-      item_id: folderFile.itemId, message_id: messageId, chat_id: chatId,
-      sender_user_id: deps.context.agentId, ...meta, ...(args.read_only === true ? { read_only: true } : {}),
-    }).catch(refused)
-    fileName = attachmentNameOf(message)
-  } else if (!local.documentBytes && !isWhisper && (message = (await publishAttachmentMessage(local, args, deps, refused, {
-    chatId, messageId, meta, folderFile,
-  }))?.message)) {
-    fileName = local.fileName
-  } else {
-    // The message goes with the file's index; its bytes follow it (owner 11-15: one path for every sender).
-    const { target, size, contentType } = local
-    const documentBytes = await uploadedDocumentBytes(local, 'message_send', args)
-    const endpoint = await deps.attachmentsEndpoint()
-    fileName = local.fileName
-    if (!deps.attachments) throw new Error('The device attachment upload host is unavailable')
-    const { declared, uploaded } = await deps.attachments.declare({ file: { path: target, name: fileName, size, contentType,
-      ...(documentBytes ? { data: new Uint8Array(documentBytes).buffer } : {}) }, chatId, as: deps.context.agentId, messageId })
-    const commit = {
-      staging_key: declared.staging_key,
-      sha256: declared.sha256,
-      size_bytes: declared.size_bytes,
-      message_id: messageId,
-      chat_id: chatId,
-      sender_user_id: deps.context.agentId,
-      file_name: fileName,
-      content_type: contentType,
-      ...meta,
-      ...attachmentCommitOptions(args, local.next, isWhisper),
-    }
-    try { message = await commitWithReplay(() => commitAttachment(endpoint, commit)) } catch (error) {
-      if (!(error instanceof AttachmentsError) || retryableAttachmentError(error)) {
-        // The message may already exist: keep delivering its bytes, and prevent the outer auth retry from resending it.
-        return JSON.stringify({ status: 'uncertain', message_id: messageId,
-          note: 'Whether the message committed is uncertain; this machine keeps delivering its bytes. Check message_history for this message_id before deciding whether to resend.' })
-      }
-      await deps.attachments.drop(messageId)
-      await refused(folderFile ? folderWriteRefusal('message_send', args.file, error) : error)
-    }
-    if (message?.id) await uploaded.catch((error) => {
-      uploadReceipt = attachmentUploadFailure(error)
-    })
+  if (args.files) return sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, refused })
+  if (args.folder !== undefined && (!args.file_path || args.file)) {
+    throw new Error('message_send: folder places a new file from file_path; a folder file you send or replace stays where it is (move it with the Files App)')
   }
+  if (isWhisper) {
+    if (!args.file_path) throw new Error('message_send: a whisper cannot carry a file of the chat\'s folder (every member sees the folder); send it openly, or a file_path, whose bytes stay with the whisper')
+    return sendWhisperFile(args, deps, { chatId, messageId, meta, refused })
+  }
+  // @@@attach-is-reference - A message's file is a file of the chat's folder, by reference. A file on this computer
+  // goes in first through file_put's own function (same arguments, same placement; 附件 unless folder says otherwise),
+  // then the message names it. One placement for both tools: never a second way into the folder.
+  const item = picture ? await placedAgentSticker(args, deps, chatId, messageId, picture)
+    : args.file_path ? await placedFileOf(args, deps, chatId) : null
+  const itemId = item ? String(item.id) : folderFileArg(args.file).itemId
+  const endpoint = await deps.attachmentsEndpoint()
+  const share = () => shareAttachment(endpoint, {
+    item_id: itemId, message_id: messageId, chat_id: chatId, sender_user_id: deps.context.agentId, ...meta,
+    // A folder file sent read-only: the server sends a read-only copy of it (a file you put read_only already is one).
+    ...(!item && args.read_only === true ? { read_only: true } : {}),
+  })
+  const outcome = picture ? await commitStickerIntent(async () => {
+    await checkStickerActor(deps)
+    const sent = await share()
+    if (!sent?.id || String(sent.id).replace(/^msg:/, '') !== messageId) throw new TypeError('Missing sticker receipt')
+    return sent
+  }, retryableAttachmentError, messageId).catch(refused) : { value: await share().catch(refused) }
+  if (outcome.receipt) return outcome.receipt
+  const message = outcome.value
   if (!message?.id) throw new Error('message_send: the server did not confirm the send')
   const { folder, card } = sentAttachmentFields(message)
   const delivery = await readSendReceipt(deps, chatId, message.id, true)
-  return JSON.stringify({ status: 'sent', message_id: message.id, file_name: fileName, ...card, ...folder, ...uploadReceipt, ...delivery,
+  return JSON.stringify({ status: 'sent', message_id: message.id, file_name: attachmentNameOf(message) ?? item?.filename, ...card, ...folder, ...delivery,
+    source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')) })
+}
+
+/** A uuid of its own for each file of a send, the same on every try of the same message (a retried send repeats none). */
+function sendGroupMemberId(messageId, index) {
+  const hex = createHash('sha256').update(`${messageId}:file:${index}`).digest('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+/**
+ * Several files sent at once (`files`): one send, as the composer's attachments are (the chat draws them as one album).
+ * Each file is the folder file it names, or one put from this computer exactly as file_put puts it (folder, read_only and
+ * temporary apply to every new one); the text is the last file's caption, and that message is the send's id.
+ */
+async function sendFileGroup(args, deps, { chatId, messageId, meta, isWhisper, refused }) {
+  if (args.file || args.file_path || args.stamp) throw new Error('message_send: give files, or file / file_path for one file; not both')
+  if (isWhisper) throw new Error('message_send: a whisper carries one new file (file_path); send several files openly')
+  if (args.files.length < 2 || args.files.length > SEND_GROUP_MAX_FILES) {
+    throw new Error(`message_send: files sends 2 to ${SEND_GROUP_MAX_FILES} files at once; one file is file or file_path, more go as further sends`)
+  }
+  const { caption, ...each } = meta
+  // Named from the send's own message id, as the phone's is (`sendFiles`): a retried send joins the same group.
+  const group = sendGroupMemberId(messageId, 'group')
+  // Every file is in the folder first; then the send's messages are written together (one transaction), so the chat
+  // receives the whole send at once.
+  const files = []
+  for (const [index, entry] of args.files.entries()) {
+    const last = index === args.files.length - 1
+    const shared = groupEntryArgs(args, entry)
+    const item = shared.file_path ? await placedFileOf(shared, deps, chatId, entry) : null
+    files.push({ item, share: {
+      item_id: item ? String(item.id) : folderFileArg(shared.file).itemId, message_id: last ? messageId : sendGroupMemberId(messageId, index),
+      chat_id: chatId, sender_user_id: deps.context.agentId, ...each, ...(last && caption ? { caption } : {}),
+      send_group_id: group, send_group_size: args.files.length,
+      ...(!item && args.read_only === true ? { read_only: true } : {}),
+    } })
+  }
+  const messages = await sendAttachments(await deps.attachmentsEndpoint(), 'share', files.map((file) => file.share)).catch(refused)
+  const sent = messages.map((message, index) => {
+    if (!message?.id) throw new Error('message_send: the server did not confirm the send')
+    const { folder, card } = sentAttachmentFields(message)
+    return { message_id: message.id, file_name: attachmentNameOf(message) ?? files[index].item?.filename, ...folder, ...card }
+  })
+  // The send is known by its last file's message, which carries the caption.
+  const id = sent.at(-1).message_id
+  const delivery = await readSendReceipt(deps, chatId, id, true)
+  return JSON.stringify({ status: 'sent', message_id: id, files: sent, ...delivery,
+    source_link: conversationLink(chatId, String(id).replace(/^msg:/, '')) })
+}
+
+/** One entry of `files` with the arguments every file of the send shares. */
+function groupEntryArgs(args, entry) {
+  return { ...entry, ...(args.folder !== undefined ? { folder: args.folder } : {}),
+    ...(args.read_only !== undefined ? { read_only: args.read_only } : {}), ...(args.temporary !== undefined ? { temporary: args.temporary } : {}) }
+}
+
+/**
+ * The folder file a send's file_path became, put once per call (`key`: the call's arguments, or the `files` entry it
+ * came from): a retried send (a refreshed sign-in) names the file the first attempt put rather than putting a second.
+ */
+const placedFiles = new WeakMap()
+async function placedFileOf(args, deps, chatId, key = args) {
+  if (!placedFiles.has(key)) {
+    const folder = args.file ? undefined : (args.folder ?? ATTACHMENTS_FOLDER)
+    placedFiles.set(key, putFile(args, deps, { chatId, folder, label: 'message_send' }))
+  }
+  return await placedFiles.get(key)
+}
+
+async function placedAgentSticker(args, deps, chatId, messageId, picture) {
+  if (!placedFiles.has(args)) {
+    placedFiles.set(args, (async () => {
+      const endpoint = await deps.attachmentsEndpoint()
+      return withUploadedAttachment(endpoint, { bytes: picture, name: picture.name, contentType: picture.type },
+        { chat_id: chatId, as: deps.context.agentId, request_id: messageId }, async stagingKey => {
+          await checkStickerActor(deps)
+          return placeAttachment(endpoint, { staging_key: stagingKey, chat_id: chatId, file_name: picture.name,
+            folder: ATTACHMENTS_FOLDER, as_user_id: deps.context.agentId, content_type: picture.type })
+        })
+    })())
+  }
+  return placedFiles.get(args)
+}
+
+/**
+ * A whisper's file: its bytes go with the whisper and stay out of the folder, which every member sees. The message goes
+ * with the file's index; its bytes follow it (owner 11-15: one path for every sender).
+ */
+async function sendWhisperFile(args, deps, { chatId, messageId, meta, refused }) {
+  if (args.file) throw new Error('message_send: a whisper carries a new file only; leave out file')
+  if (args.folder !== undefined) throw new Error('message_send: a whisper\'s file stays out of the folder; leave out folder')
+  const endpoint = await deps.attachmentsEndpoint()
+  if (!deps.attachments) throw new Error('The device attachment upload host is unavailable')
+  const local = await localFileIntoFolder('message_send', args, deps, chatId)
+  const { fileName, size, contentType } = local
+  const data = await uploadedDocumentBytes(local, 'message_send', args)
+  const { declared, uploaded } = await deps.attachments.declare({ file: { path: local.target, name: fileName, size, contentType,
+    ...(data ? { data: new Uint8Array(data).buffer } : {}) }, chatId, as: deps.context.agentId, messageId })
+  const commit = {
+    staging_key: declared.staging_key, sha256: declared.sha256, size_bytes: declared.size_bytes,
+    message_id: messageId, chat_id: chatId, sender_user_id: deps.context.agentId, file_name: fileName, content_type: contentType,
+    ...meta, is_whisper: true,
+    ...(args.read_only === true ? { read_only: true } : {}),
+    // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
+    ...(args.temporary === true ? { keep: 'temporary' } : {}),
+  }
+  let message
+  try { message = await commitWithReplay(() => commitAttachment(endpoint, commit)) } catch (error) {
+    if (!(error instanceof AttachmentsError) || retryableAttachmentError(error)) {
+      // The message may already exist: keep delivering its bytes, and prevent the outer auth retry from resending it.
+      return JSON.stringify({ status: 'uncertain', message_id: messageId,
+        note: 'Whether the message committed is uncertain; this machine keeps delivering its bytes. Check message_history for this message_id before deciding whether to resend.' })
+    }
+    await deps.attachments.drop(messageId)
+    await refused(error)
+  }
+  if (!message?.id) throw new Error('message_send: the server did not confirm the send')
+  let uploadReceipt = {}
+  await uploaded.catch((error) => { uploadReceipt = attachmentUploadFailure(error) })
+  const delivery = await readSendReceipt(deps, chatId, message.id, true)
+  return JSON.stringify({ status: 'sent', message_id: message.id, file_name: fileName, ...sentAttachmentFields(message).card, ...uploadReceipt, ...delivery,
     source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')) })
 }
 
@@ -2944,12 +3440,23 @@ const friendUserIdSchema = z.string().describe('From owner_friends_list.')
 // （见 mcp-tool-description-budget.mjs）。这两条正是最容易被用错的地方，必须写在不会被截的那一侧。
 // 绝对路径:读不到、不是文件时报错原话会说(readUploadBytes)。常驻工具的预算里省下这一句(#7335)。
 const uploadFilePathSchema = z.string().trim().min(1)
-const uploadFileNameSchema = z.string().trim().min(1).optional().describe(
-  'Default: the name on disk.'
-)
-const uploadMimeTypeSchema = z.string().optional().describe(
-  'Only if the suffix does not tell.'
-)
+/** The folder a file:// link names, in every tool: its link alone; a replacement says when it was read in `stamp`. */
+const folderFileSchema = z.string()
+/**
+ * @@@one-file-put - A file on this computer into a chat's folder: the same arguments, with the same meaning, for file_put
+ * and message_send (whose file_path is file_put's own function, then the message names the file). Only where a new file
+ * goes when folder is left out differs: file_put the top, message_send the attachments folder.
+ */
+const putFileArgs = (defaultFolder) => ({
+  file_path: uploadFilePathSchema.describe('A file on this computer.'),
+  file_name: z.string().trim().min(1).optional().describe('Default: the name on disk. Its name is its format: for Markdown end it in .md (no text suffix: a plain file).'),
+  mime_type: z.string().optional().describe('Only if the suffix does not tell.'),
+  folder: z.string().optional().describe(`Where a new file goes: a path from the top, / between folders (合同/2026; "" the top), made when missing. Left out: ${defaultFolder}.`),
+  read_only: z.boolean().optional().describe('A new file nobody can ever change.'),
+  temporary: z.boolean().optional().describe('The cloud copy expires: for a file only to be looked at.'),
+  file: folderFileSchema.optional().describe('With stamp: the folder file (gugu-file://<id>) file_path replaces; it stays where it is.'),
+  stamp: z.string().optional().describe('When you read the file you replace, as download_file or file_put gave it; refused if it changed since.'),
+})
 
 // 成员名录(message_members / topic_members 同一份):按名字、人或 agent、agent 的运行状态筛。
 const memberFilterShape = {
@@ -3001,49 +3508,81 @@ function peerRow(row, agentId) {
 
 export const TOOL_DEFS = [
   chatActivityTool(resolveChatIdInput),
+  {
+    name: 'sticker_catalog',
+    description: 'List names in your owner’s saved sticker library. Search by name if the first page is not enough. Does not send or edit stickers.',
+    schema: z.object({ query: z.string().max(64).optional() }).strict(),
+    handler: async (args, deps) => {
+      await checkStickerActor(deps)
+      const { matches, more } = await agentStickerRows(stickerRpc(deps), args.query, true)
+      await checkStickerActor(deps)
+      return JSON.stringify({ names: [...matches.values()], more })
+    },
+  },
   // ── message_ ── 聊天消息:按稳定消息 ID 写入，群发送校验群规和寻址表达，读走 messages_view;附件 = 消息的一种
   {
     name: 'message_send',
     writer: true,
-    description: 'Set destination explicitly. A reply (reply_to_message_id) addresses that message\'s author unless to_user_ids says otherwise; to_user_ids: [] addresses no one. A file goes with the text as its caption. Independent, multiple distinct calls allowed. Sessions: session_message.',
+    description: 'Set destination explicitly. A reply (reply_to_message_id) addresses that message\'s author unless to_user_ids says otherwise; to_user_ids: [] addresses no one. A file goes with the text as its caption: send a file the chat should look at this way; a file you only mention is a gugu-file:// link in the text. Independent, multiple distinct calls allowed. Sessions: session_message.',
     schema: z.object({
       chat_id: chatIdSchema.describe(CHAT_ID_DESCRIPTION),
       to_user_ids: chatRecipientsSchema,
       reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id: its msg: id or #<seq>.'),
       whisper: z.boolean().optional().describe('Only you and one recipient see it; no threads. Whisper replies inherit privacy; false explicitly publishes.'),
       text: chatMessageTextSchema.optional().describe(CHAT_MESSAGE_TEXT_RULES),
-      file: z.string().optional().describe('A chat-folder file, its gugu-file:// link; with file_path: replaced by it (the file link download_file or file_put gave).'),
-      file_path: uploadFilePathSchema.optional().describe('A file on this computer to send.'),
-      file_name: uploadFileNameSchema,
-      mime_type: uploadMimeTypeSchema,
-      temporary: z.boolean().optional().describe('The cloud copy expires: for files sent only to be looked at.'),
-      read_only: z.boolean().optional().describe('The sent file can never be changed, by anyone (a new file only; a folder file is sent as a read-only copy).'),
+      reuse_sticker_from: z.string().min(1).max(90).optional().describe(STICKER_REUSE_DESCRIPTION),
+      sticker_name: z.string().min(1).max(64).optional().describe('Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.'),
+      ...putFileArgs(`${ATTACHMENTS_FOLDER}, the attachments folder`),
+      file: folderFileSchema.optional().describe('A folder file (gugu-file://<id>) to send; with file_path and stamp, replaced by it first.'),
+      file_path: uploadFilePathSchema.optional().describe('A file on this computer: put in the folder as file_put puts it, then sent.'),
+      read_only: z.boolean().optional().describe('The sent file can never be changed, by anyone (a folder file is sent as a read-only copy).'),
+      files: z.array(z.union([
+        z.object({ file: folderFileSchema.describe('A folder file (gugu-file://<id>).') }).strict(),
+        z.object({ file_path: putFileArgs().file_path, file_name: putFileArgs().file_name, mime_type: putFileArgs().mime_type }).strict(),
+      ])).optional().describe(`2 to ${SEND_GROUP_MAX_FILES} files sent at once, as one send: each {file} or {file_path} as above; folder, read_only and temporary apply to all; the text is the caption.`),
     }),
     handler: (args, deps) => handleMessage({ ...args, action: 'send' }, deps),
   },
   {
     name: 'file_put',
     writer: true,
-    description: 'Put a file from this computer in a chat\'s folder, without a message: a new file, or with file a replacement of that file. Its name is its format: for Markdown end it in .md (no text suffix: a plain file). To change a folder file: download_file, change your copy, then file_put it back with its file link; if someone changed it since, nothing is written. A read-only file is never changed: file_put your copy as a new file. Returns link (give it to people: it opens the file as it is now) and file (only for your next file_put).',
+    description: 'Put a file from this computer in a chat\'s folder, without a message: a new file, or with file and stamp a replacement of that file. To change a folder file: download_file, change your copy, then file_put it back with its file and stamp; if someone changed it since, nothing is written. A read-only file is never changed: file_put your copy as a new file. Returns file (its link) and stamp (for your next file_put). For people to look at a file, send it: message_send with file (or file_path, which puts it too).',
     schema: z.object({
       chat_id: chatIdSchema,
-      file_path: uploadFilePathSchema.describe('A file on this computer.'),
-      file: z.string().optional().describe('The file link download_file or file_put gave (gugu-file://<id>?stamp=…): file_path replaces that file.'),
-      file_name: uploadFileNameSchema,
-      mime_type: uploadMimeTypeSchema,
-      folder: z.string().optional().describe('A new file goes in this folder (合同/2026), made when missing; left out: the top.'),
-      temporary: z.boolean().optional().describe('The cloud copy expires: for files put only to be looked at.'),
-      read_only: z.boolean().optional().describe('A new file nobody can ever change (not with file).'),
+      ...putFileArgs('the top'),
     }),
     handler: async (args, deps) => {
       const chatId = await requireChat(args, deps)
       if (args.file && args.folder !== undefined) throw new Error('file_put: folder places a new file; a replaced file stays where it is (move it with the Files App)')
       const item = await putFile(args, deps, { chatId, folder: args.folder ?? null })
-      // `link` is the one to give people (the file as it is now); `file` is what a next file_put names (its stamp) — none for a read-only file.
-      return JSON.stringify({ status: 'put', link: groupFileLink(String(item.id)),
-        ...(typeof item.updated_at === 'string' && args.read_only !== true ? { file: groupFileLink(String(item.id), { stamp: item.updated_at }) } : {}),
+      // `file` is the file's link; `stamp` is what a next file_put names with it — none for a read-only file.
+      return JSON.stringify({ status: 'put', file: groupFileLink(String(item.id)),
+        ...(typeof item.updated_at === 'string' && args.read_only !== true ? { stamp: item.updated_at } : {}),
         name: item.filename, path: item.path ?? item.filename, type: item.kind === 'document' ? 'document' : 'file' })
     },
+  },
+  {
+    name: GENERATE_IMAGE_TOOL,
+    writer: true,
+    description: 'Generate a picture from a text prompt, or change one (image_path); it is saved on this computer and its file_path returned. Use when someone asks for a picture, illustration or avatar. Models and prices: session_list_models with output_modalities image.',
+    schema: imageGenerationArgs,
+    handler: (args, deps) => generateImage(imageGenerationArgs.parse(args), deps),
+  },
+  {
+    name: GENERATE_VIDEO_TOOL,
+    writer: true,
+    structuredOutput: true,
+    description: 'Generate a video from a text prompt. Use when the user asks for video generation. The service makes it and puts it in your private chat with your owner itself, so it arrives even if this computer goes offline meanwhile. Returns its file link; share it elsewhere with message_send file. Models and prices: session_list_models with output_modalities video.',
+    schema: videoGenerationArgs,
+    handler: (args, deps) => generateVideo(videoGenerationArgs.parse(args), deps),
+  },
+  {
+    name: TRANSCRIBE_AUDIO_TOOL,
+    writer: true,
+    structuredOutput: true,
+    description: 'Transcribe a readable audio file and publish a Markdown transcript in the same chat folder.',
+    schema: transcriptionArgs,
+    handler: (args, deps) => transcribeAudio(transcriptionArgs.parse(args), deps),
   },
   {
     name: 'message_send_as_owner',
@@ -3052,9 +3591,9 @@ export const TOOL_DEFS = [
     schema: z.object({
       friend_user_id: friendUserIdSchema,
       text: chatMessageTextSchema.optional(),
-      file_path: uploadFilePathSchema.optional(),
-      file_name: uploadFileNameSchema,
-      mime_type: uploadMimeTypeSchema,
+      file_path: putFileArgs().file_path.optional(),
+      file_name: putFileArgs().file_name,
+      mime_type: putFileArgs().mime_type,
     }),
     handler: async (args, deps) => {
       const text = String(args.text ?? '')
@@ -3100,27 +3639,32 @@ export const TOOL_DEFS = [
   {
     name: 'message_history',
     messageRows: true,
-    description: 'Read a chat\'s main timeline, or one thread with thread_root_id. Rows carry seq; page back with limit and before_seq. Up to about 8 KB a call: long messages mean fewer rows.',
+    description: 'Read a chat\'s main timeline, or one thread with thread_root_id. Rows carry seq, newest first; page back with before_seq, forward with after_seq, or read around one message. Up to about 8 KB a call: long messages mean fewer rows.',
     schema: z.object({
       chat_id: chatIdSchema,
       thread_root_id: z.string().optional().describe('The thread\'s root: its msg: id or #<seq>.'),
       limit: z.number().optional(),
       before_seq: z.number().optional().describe('Only messages with seq below this value.'),
+      after_seq: z.number().optional().describe('The next messages after this seq.'),
+      around: z.string().optional().describe('A message (msg: id or #<seq>) and the messages around it, in its own thread.'),
     }),
     handler: (args, deps) => handleMessage({ ...args, action: 'history' }, deps),
   },
   {
     name: 'message_search',
     messageRows: true,
-    description: 'Search a chat\'s messages, threads and imported history included. A long hit comes back as the stretch around it (truncated: true); message_history around its seq has it whole.',
+    description: 'Search a chat\'s messages, threads, topics and imported history included; without chat_id, every chat you are in, newest first. Every word must appear; "quote" a phrase. A long hit comes back as the stretch around it (truncated: true); message_history with around has it whole.',
     schema: z.object({
-      query: z.string(),
-      chat_id: chatIdSchema,
+      query: z.string().describe('Words, all of which must appear; may be empty with from_user_ids or starred.'),
+      chat_id: chatIdSchema.optional(),
+      from_user_ids: z.array(z.string()).optional().describe('Only messages these members sent.'),
+      starred: z.boolean().optional().describe('Only messages your owner starred.'),
+      kinds: z.array(z.enum(['media', 'file', 'link', 'mention'])).optional().describe('Only messages of every kind given: media (pictures, videos), file, link, mention (of you).'),
       // 两格的意思与 message_history 相同,只在那里写一次(P5)。
       limit: z.number().optional(),
       before_seq: z.number().optional(),
     }),
-    handler: (args, deps) => handleMessage({ ...args, action: 'search' }, deps),
+    handler: (args, deps) => args.chat_id ? handleMessage({ ...args, action: 'search' }, deps) : searchMyChats(args, deps),
   },
   {
     name: 'message_members',
@@ -3152,7 +3696,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'download_file',
-    description: 'Save one chat file on this computer, as it is now, read-only; returns its file_path and sha256, its link (give it to people) and, unless the file is read-only, its file link (for file_put).',
+    description: 'Save one chat file on this computer, as it is now, read-only; returns its file_path and sha256, its file link and, unless the file is read-only, its stamp (for file_put). For people to look at it, send it (message_send file); the link in text only mentions it.',
     schema: z.object({ file: z.string().describe('gugu-file://<item_id> (a folder file), or gugu-chat://<chat_id>/<message_id> (an attachment kept outside the folder, as a whisper\'s)') }),
     handler: (args, deps) => downloadFile(args, deps),
   },
@@ -3353,13 +3897,47 @@ export const TOOL_DEFS = [
   {
     name: 'profile_update',
     writer: true,
-    description: 'Update your own gugu profile: set any of display_name / avatar / bio.',
+    description: 'Update your own gugu profile: set any of display_name / avatar_path / bio. avatar_path: an absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB, e.g. one you just generated); it is scaled to 256×256 px and becomes your face everywhere.',
     schema: z.object({
       display_name: z.string().optional(),
-      avatar: z.string().optional(),
+      avatar_path: uploadFilePathSchema.optional(),
       bio: z.string().nullable().optional(),
     }),
     handler: (args, deps) => handleProfile({ ...args, action: 'update' }, deps),
+  },
+  // ── expert_ ── 专家:平台预置的(市场)和主人名下的(本主人的 Agent 存的);挂哪个专家在 identity.agent_experts
+  {
+    name: 'expert_save',
+    writer: true,
+    description: 'Save one of your owner\'s own experts (a reusable system prompt): new without expert_id, else a whole replacement of it (expert_get it first). Only your owner and their agents see it. It can carry skills and a face (avatar_path). Returns its id. Read guide_read expert-manager first.',
+    schema: z.object({
+      expert_id: z.string().optional(),
+      ...EXPERT_FIELDS,
+      skills: EXPERT_SKILLS,
+      avatar_path: z.string().optional()
+        .describe('An absolute path to a picture on this computer (PNG, JPEG, GIF or WebP, at most 5 MB), e.g. one generate_image saved: scaled to 256×256 px, it becomes the expert\'s face.'),
+    }),
+    handler: (args, deps) => handleExpert({ ...args, action: 'save' }, deps),
+  },
+  {
+    name: 'expert_list',
+    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). No body: expert_get reads one.',
+    schema: z.object({ ...listWindowShape, kind: z.enum(['expert', 'team']).optional() }),
+    list: { namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
+    handler: (args, deps) => handleExpert({ ...args, action: 'list' }, deps),
+  },
+  {
+    name: 'expert_get',
+    description: 'One expert in full, with its body; a team with its lead and members.',
+    schema: z.object({ expert_id: z.string() }),
+    handler: (args, deps) => handleExpert({ ...args, action: 'get' }, deps),
+  },
+  {
+    name: 'expert_use',
+    writer: true,
+    description: 'Put an expert on yourself (its body becomes your instructions from now on and in every later session), or expert_id null to take it off. Only when your owner asks.',
+    schema: z.object({ expert_id: z.string().nullable() }),
+    handler: (args, deps) => handleExpert({ ...args, action: 'use' }, deps),
   },
   {
     name: 'profile_lookup',
@@ -3385,15 +3963,13 @@ export const TOOL_DEFS = [
       ...listWindowShape,
       // device 的写法在 session_spawn 上写一次(P5)。
       device: z.string().min(1).optional(),
-      project: z.string().optional().describe('Project name contains this.'),
       status: agentStatusFilterSchema,
       pinned: pinnedFilterSchema,
     }),
     list: {
       namesOf: (row) => [row?.title, row?.name],
       statusFilter: true,
-      keep: (row, args) => (!args.project || String(row?.project ?? '').toLocaleLowerCase().includes(args.project.trim().toLocaleLowerCase()))
-        && matchesAgentStatus(row, args.status)
+      keep: (row, args) => matchesAgentStatus(row, args.status)
         && (args.pinned === undefined || Boolean(row?.pinned) === args.pinned),
     },
     handler: async (args, deps) => {
@@ -3439,7 +4015,7 @@ async function dispatchTool(context, name, args, injected, state) {
   const deps = createDeps(context, injected, state)
   const decoded = await resolveMessagePrefixes(decodeImArgs(args || {}), deps)
   const out = await def.handler(decoded, deps)
-  if (def.rawOutput) return out
+  if (def.rawOutput || def.structuredOutput) return out
   // 列表工具(def.list)的 handler 回整张排好序的表,在这里按 list-window 的约定切窗(与 sessionpage 注册机同一个函数)。
   return encodeImOutput(name, decoded, def.list ? JSON.stringify(windowResult(def.list, out, decoded)) : out)
 }
@@ -3475,12 +4051,30 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
     p_text: widget.text, p_app: widget.app, p_view: widget.view, p_data: widget.data ?? null,
     p_reply_to_message_id: replyToMessageId, p_thread_root_id: source?.thread_root_id ?? null,
     ...(widget.height === undefined ? {} : { p_height: widget.height }),
+    ...(widget.pin ? { p_pin: true } : {}),
   })
   const row = Array.isArray(result) ? result[0] : result
   if (!row?.message_id || !row?.widget_id) throw new Error('widget_send: the server did not confirm the widget identity')
-  // The task timeline draws this send from its arguments and this receipt (sentMessageOf): the chat it landed in and the
+  // The task timeline draws this send from its arguments and this receipt (sentChatMessagesOf): the chat it landed in and the
   // widget's identity ride here.
   return JSON.stringify({ status: 'sent', message_id: row.message_id, widget_id: row.widget_id, source_link: conversationLink(chatId, row.message_id) })
+}
+
+/**
+ * A write a chat's folder rule refused (file_put, a file in message_send, a folder made on the way): the server's refusal
+ * already names the statement; where an agent reads that chat's rules goes with it, and for a new file, how to put it
+ * where they allow. The refusal comes from the attachments service, the REST API, or a device publication (its hint).
+ * Any other error as it is.
+ */
+export function withFolderRulesPointer(error, tool) {
+  const code = 'workspace_rule_denied'
+  const refused = error instanceof AttachmentsError ? error.code === code
+    : error instanceof RpcHttpError ? error.detail?.endsWith(code) : error?.hint === code
+  if (refused) {
+    error.message += ' — workspace__rules (in the catalog) reads them.'
+    if (tool === 'file_put' || tool === 'message_send') error.message += ' Nothing was written: give folder, a path from the top the rules allow (合同/2026).'
+  }
+  return error
 }
 
 // ── MCP server（官方 SDK） ─────────────────────────────────────────
@@ -3503,8 +4097,13 @@ export function createGuguImServer(getContext, deps = {}) {
       const fetchImpl = deps.fetch ?? egress.fetch
       const out = await dispatchTool(context, def.name, toolArgs, {
         ...deps,
+        signal,
         fetch: (input, init) => fetchImpl(input, { ...init, signal }),
-      }, state)
+      }, state).catch((error) => { throw withFolderRulesPointer(error, def.name) })
+      if (def.structuredOutput) {
+        const text = JSON.stringify({ ...out, link: groupFileLink(out.fileRef.item_id) })
+        return { content: [{ type: 'text', text }], structuredContent: out }
+      }
       return { content: [{ type: 'text', text: String(out) }] }
     }, deps.trackRequest)
   }

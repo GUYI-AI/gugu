@@ -54,7 +54,7 @@ type PlatformModelCatalogState = PlatformModelCatalog & {
  * 「不该取」的那份目录:宿主送来的回包形状不对(解析时)。「咕咕提供的模型」分组是**加法**:取不到只让这一组
  * 缺席,harness 自家模型照常可选。❌ 拿它当「还没读到」—— 那是 `known: false`。
  */
-export const NO_PLATFORM_CATALOG: PlatformModelCatalog = {
+const NO_PLATFORM_CATALOG: PlatformModelCatalog = {
   models: [],
   agentDefault: null,
   sessionSelection: undefined,

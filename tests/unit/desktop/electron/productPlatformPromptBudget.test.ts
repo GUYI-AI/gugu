@@ -24,7 +24,7 @@ describe('GUGU platform prompt budget', () => {
     ['panel', GUGU_PLATFORM_BLOCK],
     ['terminal', GUGU_TERMINAL_PLATFORM_BLOCK],
   ])('puts the unchanged inline HTML guidance first in the %s voice section', (_surface, block) => {
-    const guidance = '- html-render is a one-off visual inside the message: a short progress table, a comparison, a few numbers, a small chart. Use it whenever it reads faster than text. Anything the reader will keep, reopen or edit is a file, not a render.'
+    const guidance = '- html-render is a one-off visual inside the message: a short progress table, a comparison, a few numbers, a small chart. Use it whenever it reads faster than text. Anything the reader will keep, reopen or edit is a file, not a render. Answer a trend or a comparison with a chart.'
     const voice = block.match(/<gugu_voice>\n([\s\S]*?)\n<\/gugu_voice>/)?.[1]
     expect(voice?.split('\n')[0]).toBe(guidance)
     expect(block.split(guidance)).toHaveLength(2)
@@ -83,9 +83,9 @@ describe('a routing or usage sentence has one owner (#6634 问题 15)', () => {
   const count = (phrase: string) => everything.split(phrase).length - 1
 
   it.each([
-    // message_rules: the backlog hint is the tool's; the prompt says the rules bind you and when they arrive.
+    // message_rules: the backlog hint is the tool's; the prompt says the rules bind you and when to read them.
     ['advisory and never blocks', 'message_rules description'],
-    ['when you join and whenever they change', '<gugu_environment>'],
+    ['before you speak there', '<gugu_environment>'],
     // contact_friend / message_invite: who accepts and what pending means are theirs.
     ['must accept before joining', 'contact_friend description'],
     ['Humans accept for themselves', 'message_invite description'],

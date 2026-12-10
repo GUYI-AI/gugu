@@ -120,13 +120,12 @@ export {
 // Capability behavior interfaces — needed for dts portability
 export type {
   IAcpBehavior,
+  AcpErrorExplanation,
   AcpBridgeSource,
   AcpCommandDiscoveryContext,
   AcpStorageForkContext,
   AcpRevert,
   AcpRevertPoint,
-  AcpTurnEndContext,
-  AcpSessionPrepareContext,
   AcpSpawnContext,
   AcpSpawnResult,
   AcpProcessIo,
@@ -146,10 +145,8 @@ export type {
   AgentAuthDescriptor,
   AgentAuthMethod,
   AgentAuthStatus,
-  AgentProgramAuthDescriptor,
   HarnessModelCredentialStatus,
   IAgentAuthBehavior,
-  IAgentProgramAuthBehavior,
 } from './capabilities/auth';
 
 export { apiKeyConnectionEndpoint } from './capabilities/api-key-connection';
@@ -203,7 +200,7 @@ export type {
 } from './capabilities/platform';
 export { PLATFORM_NOT_WIRED } from './capabilities/platform';
 export type { IPlatformModelBehavior, PlatformModelInput, PlatformModelLoad } from './capabilities/platform-model';
-export { PLATFORM_PROVIDER_NAME, positiveWindow, trimmedValue } from './capabilities/platform-model';
+export { PLATFORM_PROVIDER_NAME, platformModelAcceptsImages, positiveWindow, trimmedValue } from './capabilities/platform-model';
 export type { IPlugins } from './capabilities/plugins';
 export type {
   AgentConfigRoot,

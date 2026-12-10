@@ -1,5 +1,6 @@
 import { observer } from 'mobx-react-lite';
-import { showOnScreen } from '@renderer/app/screen-layout-actions';
+import { isScreenView, showBesideOnScreen, showOnScreen } from '@renderer/app/screen-layout-actions';
+import { appState } from '@renderer/lib/stores/app-state';
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
 import { SampleProjectRowMenu } from '@renderer/features/sample-project/sample-project-row-menu';
 import { sampleProjectInView } from '@renderer/features/sample-project/sample-project-view';
@@ -9,7 +10,7 @@ import { sampleProjectLastLine } from '@/lib/sidebarOneList';
 import { OneListProjectRow } from './project-row-parts';
 
 /**
- * 示例项目那一行(#709,账号上的键说它在才有),在一张表里画成它代表的那个项目群的对话行(OneListSampleRow);
+ * 示例群那一行(#709,账号上的键说它在才有),在一张表里画成一个群的对话行(OneListSampleRow);
  * 点它马上打开那一块 —— 内容在包里,❌ 读网络。
  */
 export const SampleProjectSidebar = observer(function SampleProjectSidebar() {
@@ -19,15 +20,16 @@ export const SampleProjectSidebar = observer(function SampleProjectSidebar() {
   ) : null;
 });
 
-/** Open the sample's block. */
-export function openSampleProject(): void {
-  showOnScreen({ kind: 'sample-project' });
+/** Open the sample's block; ⌘ 点 = 拼到正看着那块右边,和对话行同一个手势(ChatRow)。 */
+export function openSampleProject(beside = false): void {
+  if (beside && isScreenView(appState.navigation.currentViewId)) showBesideOnScreen({ kind: 'sample-project' });
+  else showOnScreen({ kind: 'sample-project' });
 }
 
 /**
- * #2548 the sample in the one list, as any project group's row: a project's face, its name, then 「示例」 and the
+ * #2548 the sample in the one list, as any group's row: a group's face, its name, then 「示例」 and the
  * transcript's last message (`<sender>: <text>`). The face's colour is keyed by the sample's block kind:
- * the sample is no local project, so it has no project id of its own.
+ * the sample is no chat yet, so it has no chat id of its own.
  */
 const OneListSampleRow = observer(function OneListSampleRow({ ownerName }: { ownerName: string }) {
   const { translate, locale } = useSessionMessages();
@@ -42,7 +44,6 @@ const OneListSampleRow = observer(function OneListSampleRow({ ownerName }: { own
       selected={sampleProjectInView()}
       onOpen={openSampleProject}
       aria-label={translate('sidebar.openProject', { project: name })}
-      data-tour="sample-project"
       data-sample-project-row=""
     />
   );

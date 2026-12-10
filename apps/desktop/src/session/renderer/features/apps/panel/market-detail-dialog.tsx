@@ -1,4 +1,3 @@
-import { cn } from '@renderer/utils/utils';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Ellipsis, Trash2 } from '@/lib/icons';
 import { Sheet } from '@/components/ui/Sheet';
@@ -87,18 +86,19 @@ export function MarketDetailConfirmations({ children }: { children: ReactNode })
   );
 }
 
-export function MarketDetailDialog({ onClose, titleId, finalFocus, children }: {
+export function MarketDetailDialog({ onClose, titleId, finalFocus, fixed, children }: {
   onClose: () => void;
   titleId?: string;
   finalFocus?: () => HTMLElement | false;
+  fixed?: { width: string; height: string };
   children: ReactNode;
 }) {
   const opener = useRef(typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null);
   return (
     <Sheet onClose={onClose} titleId={titleId} testId="market-detail-dialog" dimNested
-      desktopWidth="min(704px, 100%)" desktopMaxHeight="calc(100dvh - 32px)"
+      desktopWidth={fixed?.width ?? "min(704px, 100%)"} desktopHeight={fixed?.height} desktopMaxHeight="calc(100dvh - 32px)"
       finalFocus={finalFocus ?? (() => opener.current?.isConnected ? opener.current : false)}>
-      <div className="relative flex min-h-0 flex-col">
+      <div className={`relative flex min-h-0 flex-col ${fixed ? "h-full" : ""}`}>
         <ModalClose floating onClose={onClose} />
         <ModalSurfaceProvider>
           <MarketDetailConfirmations>{children}</MarketDetailConfirmations>
@@ -109,7 +109,7 @@ export function MarketDetailDialog({ onClose, titleId, finalFocus, children }: {
 }
 
 export function MarketDetailCard({
-  titleId, name, publisher, icon, actions, devices, facts, subtitle, notice, onUninstall, alternate, children,
+  titleId, name, publisher, icon, actions, devices, facts, subtitle, notice, onUninstall, children,
 }: {
   titleId?: string;
   name: string;
@@ -121,8 +121,6 @@ export function MarketDetailCard({
   subtitle?: ReactNode;
   notice?: ReactNode;
   onUninstall?: () => void;
-  /** A second view that takes the place of the facts and children while it is shown (an agent's 高级设置). */
-  alternate?: { shown: boolean; view: ReactNode };
   children?: ReactNode;
 }) {
   const { translate } = useSessionMessages();
@@ -172,13 +170,7 @@ export function MarketDetailCard({
       <div className="min-h-0 space-y-6 overflow-y-auto px-6 pt-5 pb-6">
         {notice}
         {subtitle && <div className="leading-relaxed text-foreground-muted [&_p:first-child]:mt-0 [&_p:last-child]:mb-0">{subtitle}</div>}
-        {alternate ? (
-          // Both views share one grid cell, so switching keeps the dialog's height instead of jumping.
-          <div className="grid [&>*]:[grid-area:1/1]">
-            <div className={cn('min-w-0 space-y-6', alternate.shown && 'invisible')} inert={alternate.shown}>{details}</div>
-            <div className={cn('min-w-0', !alternate.shown && 'invisible')} inert={!alternate.shown}>{alternate.view}</div>
-          </div>
-        ) : details}
+        {details}
       </div>
     </>
   );

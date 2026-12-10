@@ -1,5 +1,6 @@
 import { i18n } from '@/i18n'
-import { dismissNotice, notify } from '@/lib/notices'
+import { customModels } from '@renderer/features/sessions/session-config/custom-models'
+import { dismissNotice, notify, persistentNotices } from '@/lib/notices'
 import { replica } from '@/lib/replica'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
@@ -27,23 +28,20 @@ function noticeKeyFor(machine: string | null, accountId?: string): string {
   return accountId ? `${key}:${encodeURIComponent(accountId)}:${encodeURIComponent(machine ?? 'local')}` : machine ? `${key}:${encodeURIComponent(machine)}` : key
 }
 
-export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], machine: string | null = null, accountId?: string): void {
+export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], machine: string | null = null, accountId?: string, modelCount = 0): void {
   const noticeKey = noticeKeyFor(machine, accountId)
-  if (!homes.length || shown.has(noticeKey)) return
-  try { if (localStorage.getItem(noticeKey) || (!machine && localStorage.getItem(key))) return } catch { /* A window can still show and dismiss this notice. */ }
+  if ((!homes.length && !modelCount) || shown.has(noticeKey)) return
+  // Closed under an older build: that build wrote these flags. Nothing writes them now; a card closed now stays in the bell.
+  try { if (localStorage.getItem(noticeKey) || (!machine && localStorage.getItem(key))) return } catch { /* No older flag to read. */ }
   shown.add(noticeKey)
-  const handled = () => {
-    try { localStorage.setItem(noticeKey, '1') } catch { /* The in-memory flag still prevents repeats in this window. */ }
-  }
   const t = i18n.getFixedT(null, 'main')
   // The card stays up: its words are read when it is drawn (NoticeText), so a language switch redraws them.
   notify({
     key: noticeKey, title: () => t('firstInstallImport.title'), description: () => machine ? t('firstInstallImport.remoteDescription', { machine: machineLabel(machine) }) : t('firstInstallImport.description'),
-    ongoing: true, onDismiss: handled,
+    ongoing: true,
     action: { label: () => t('settings.dataImport.action'), onClick: () => {
       openAgentHomeImportPage(machine)
-      handled()
-      dismissNotice(noticeKey)
+      persistentNotices.close(noticeKey)
     } },
   })
 }
@@ -57,9 +55,11 @@ export function watchFirstInstallImportNotices(accountId: string): () => void {
   let active = true
   const raised = new Set<string>()
   const read = (machine: string | null) => {
-    void firstInstallImportHomes.fetch(machine).then(homes => {
+    void Promise.allSettled([firstInstallImportHomes.fetch(machine), machine ? Promise.resolve([]) : customModels.fetch(null)]).then(([homes, models]) => {
       if (!active) return
-      showFirstInstallImportNotice(homes, machine, accountId)
+      if (homes.status === 'rejected') log.error({ error: String(homes.reason), machine }, 'read configuration import suggestions failed')
+      if (models.status === 'rejected') log.error({ error: String(models.reason), machine }, 'read model import suggestions failed')
+      showFirstInstallImportNotice(homes.status === 'fulfilled' ? homes.value : [], machine, accountId, models.status === 'fulfilled' ? models.value.filter(model => model.pendingImport).length : 0)
       raised.add(noticeKeyFor(machine, accountId))
     }).catch((error: unknown) => log.error({ error: String(error), machine }, 'read configuration import suggestions failed'))
   }

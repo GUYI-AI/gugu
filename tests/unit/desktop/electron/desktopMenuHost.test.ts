@@ -15,7 +15,7 @@ function setup() {
   }) => {})
   const live = { locked: false, settings: 'Settings' }
   const globals = {
-    ipcMain, applyApplicationMenu, mainWindow: win,
+    ipcMain, applyApplicationMenu, state: { mainWindow: win },
     focusMainWindow: vi.fn(), createMenuCloseRouting: () => menuCloseRouting,
     menuCloseChannel: { name: 'close' }, menuCloseHandlerChannel: { name: 'claim' }, menuOpenSettingsChannel: { name: 'settings' },
     isDevtoolsLocked: () => live.locked,

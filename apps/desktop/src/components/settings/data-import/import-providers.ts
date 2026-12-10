@@ -1,5 +1,7 @@
+import type { BirthGroup } from '@shared/core/sessions/create-session'
 import type { EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
-import { codexEnvironmentProviders, withCodexTaskImport } from './environment-import-providers'
+import { outsideEnvironmentProviders, withCodexTaskImport } from './environment-import-providers'
+import { terminalConfigurationProvider } from './terminal-configuration-provider'
 import { rpcOn } from '@renderer/lib/ipc'
 import { resolveImportSource, LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-source'
 import {
@@ -25,13 +27,25 @@ export type ImportProvider = {
   supportsAutomaticSync?: boolean
   localOnly?: boolean
   historyOnly?: boolean
-  scan(deviceId: string | null): Promise<{ count: number; pending: boolean } | null>
+  /** A source that keeps nothing on this computer until asked: the message the person sends it to write its data out. */
+  exportMessage?: string
+  /** Said when an import from this provider finishes without failures. */
+  doneNoteKey?: 'settings.dataImport.connectorGuideSaved'
+  /** The CLI whose terminal configuration this provider imports: its row offers the groups and the review. */
+  agentHome?: string
+  /**
+   * `warning`: an import error message (`<code>:<file>`) for something the scan could not read. `manualOnly`: only the
+   * person starts this import (a first import whose choices are theirs); automatic sync leaves it.
+   */
+  scan(deviceId: string | null): Promise<{ count: number; pending: boolean; warning?: string; manualOnly?: boolean } | null>
   openImportedSession?(session: ImportedSession, deviceId: string | null): Promise<void>
   listHistory?(deviceId: string | null): Promise<Array<ImportedSession & { importedAt: number }>>
   importAll(
     deviceId: string | null,
     onProgress: (done: number, total: number, preparation?: ImportPreparation | null) => void,
     signal: AbortSignal,
+    /** The group the agents it makes join (the person's pick before importing); only a provider of agents reads it. */
+    group?: BirthGroup,
   ): Promise<ImportResult>
 }
 
@@ -61,7 +75,7 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
       const page = await scanTranscripts(deviceId)
       return page.local ? { count: page.countsBySource[engine], pending: page.local.pending > 0 } : null
     },
-    async importAll(deviceId, onProgress, signal) {
+    async importAll(deviceId, onProgress, signal, group) {
       const result: ImportResult = { imported: [], existing: 0, failed: 0 }
       const history = rpcOn(deviceId).sessionHistory
       // Read one stable snapshot before inserting anything. Paginating only after
@@ -80,6 +94,7 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
             title: row.title,
             cwd: row.cwd,
             sessionView: source.sessionView,
+            ...(group && { birthGroup: group }),
           })
           if (imported.alreadyImported) result.existing++
           else result.imported.push({ title: row.title, projectId: imported.projectId, sessionId: imported.sessionId })
@@ -93,10 +108,15 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
   }
 }
 
+/** Whether importing from this provider makes agents (its tasks): the person picks the group they go into first. */
+export function importsAgents(provider: ImportProvider): boolean {
+  return !provider.historyOnly && !provider.agentHome && (provider.category ?? 'tasks') === 'tasks'
+}
+
 export const importProviders = (Object.keys(LOCAL_SESSION_ENGINE_LABEL) as LocalSessionEngine[]).flatMap(engine => {
-  const provider = transcriptProvider(engine)
-  return engine === 'codex' ? [withCodexTaskImport(provider), ...codexEnvironmentProviders] : [provider]
-})
+  const sessions = engine === 'codex' ? withCodexTaskImport(transcriptProvider(engine)) : transcriptProvider(engine)
+  return [sessions, terminalConfigurationProvider(LOCAL_SESSION_ENGINE_PROVIDER[engine], sessions)]
+}).concat(outsideEnvironmentProviders)
 
 const extraProviders = new Map<string, ImportProvider>()
 

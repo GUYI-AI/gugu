@@ -17,28 +17,25 @@ const TEST_LIVE_SETTINGS: LiveSettingsCapability = {
   model: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   permission: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   effort: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
 };
 
 function makeCell(agent = new FakeAcpAgent(), extra: Record<string, unknown> = {}) {
-  const boundary = createRequestActivity(new Proxy(agent, { get(target, key) { const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value; } }) as never, ({ event }) => cell.push(event), { interruptAtToolBoundary: extra.midTurnSteer === 'interrupt-at-tool-boundary' });
+  const boundary = createRequestActivity(new Proxy(agent, { get(target, key) { const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value; } }) as never, ({ event }) => cell.push(event));
   const cell = new SessionCell({
     mergeEnvelopes: stubMergeEnvelopes,
     sessionId: 'conv-1',
@@ -52,7 +49,7 @@ function makeCell(agent = new FakeAcpAgent(), extra: Record<string, unknown> = {
     ...extra,
   });
   const push = cell.push.bind(cell);
-  cell.push = (event, submitted) => { boundary.observe('session-1', event); push(event, submitted); };
+  cell.push = (event, submitted) => { boundary.observe('session-1'); push(event, submitted); };
   cell.applySessionReady();
   return { cell, agent };
 }
@@ -1050,84 +1047,6 @@ describe('SessionCell prompts', () => {
     });
   });
 
-  it('interrupt-at-tool-boundary: waits for the running tool, cancels, then sends the message as the next turn (#6335)', async () => {
-    const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { midTurnSteer: 'interrupt-at-tool-boundary' });
-    let resolveFirst!: (value: { stopReason: 'cancelled' }) => void;
-    agent.prompt = vi.fn(
-      () => new Promise<{ stopReason: 'cancelled' }>((resolve) => { resolveFirst = resolve; })
-    );
-    agent.cancel = vi.fn(async () => { resolveFirst({ stopReason: 'cancelled' }); return {}; });
-
-    const first = cell.prompt({ text: 'long task' });
-    await flushDrains();
-    const tool = { toolCallId: 'bash-1', title: 'sleep 8', toolKind: 'execute' as const, parentToolCallId: null, locations: [] };
-    cell.push({ kind: 'tool_call', ...tool, status: 'in_progress' });
-
-    const steer = await cell.prompt({ text: 'mid-turn message' }, { steerIfBusy: true });
-    expect(steer).toEqual({ success: true, data: { queued: true, steered: true } });
-    // 没有并发的第二条 session/prompt(那会让这一家断连),工具还在跑 ⇒ 还不打断。
-    expect(agent.prompt).toHaveBeenCalledTimes(1);
-    expect(agent.cancel).not.toHaveBeenCalled();
-
-    agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
-    cell.push({ kind: 'tool_update', ...tool, status: 'completed' });
-    await vi.waitFor(() => expect(agent.cancel).toHaveBeenCalledTimes(1));
-
-    await first;
-    await flushDrains();
-    expect(agent.prompt).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(agent.prompt.mock.calls[0]![0])).toContain('mid-turn message');
-    // 这一轮不是用户停的:如实标成「为新消息停下」,界面据此不给「继续 / 丢弃」。
-    expect(cell.history().committed[0]?.outcome).toEqual({ kind: 'cancelled', reason: 'interrupted_for_message' });
-  });
-
-  it('interrupt-at-tool-boundary: with no tool running it interrupts right away', async () => {
-    const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { midTurnSteer: 'interrupt-at-tool-boundary' });
-    let resolveFirst!: (value: { stopReason: 'cancelled' }) => void;
-    agent.prompt = vi.fn()
-      .mockImplementationOnce(() => new Promise<{ stopReason: 'cancelled' }>((resolve) => { resolveFirst = resolve; }))
-      .mockResolvedValue({ stopReason: 'end_turn' });
-    agent.cancel = vi.fn(async () => { resolveFirst({ stopReason: 'cancelled' }); return {}; });
-
-    const first = cell.prompt({ text: 'thinking hard' });
-    await flushDrains();
-    const firstPrompt = agent.prompt;
-    await cell.prompt({ text: 'stop and read this' }, { steerIfBusy: true });
-    expect(agent.cancel).toHaveBeenCalledTimes(1);
-    await first;
-    await flushDrains();
-    expect(firstPrompt).toHaveBeenCalledTimes(2);
-    expect(JSON.stringify(firstPrompt.mock.calls[1]![0])).toContain('stop and read this');
-  });
-
-  it('interrupt-at-tool-boundary: the user already pressed stop ⇒ the turn stays user-stopped, not "interrupted for a message"', async () => {
-    const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { midTurnSteer: 'interrupt-at-tool-boundary' });
-    let resolveFirst!: (value: { stopReason: 'cancelled' }) => void;
-    agent.prompt = vi.fn()
-      .mockImplementationOnce(() => new Promise<{ stopReason: 'cancelled' }>((resolve) => { resolveFirst = resolve; }))
-      .mockResolvedValue({ stopReason: 'end_turn' });
-    agent.cancel = vi.fn(async () => ({}));
-
-    const first = cell.prompt({ text: 'long task' });
-    await flushDrains();
-    const tool = { toolCallId: 'bash-1', title: 'sleep 8', toolKind: 'execute' as const, parentToolCallId: null, locations: [] };
-    cell.push({ kind: 'tool_call', ...tool, status: 'in_progress' });
-    await cell.prompt({ text: 'mid-turn message' }, { steerIfBusy: true });
-
-    // 用户先点了停止,然后工具才跑完、插话才走到边界。
-    await cell.cancel();
-    cell.push({ kind: 'tool_update', ...tool, status: 'completed' });
-    expect(agent.cancel).toHaveBeenCalledTimes(1);
-
-    resolveFirst({ stopReason: 'cancelled' });
-    await first;
-    await flushDrains();
-    expect(cell.history().committed[0]?.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
-  });
-
   it('uses negotiated _session/steering and promptRequired for the native ACP lane', async () => {
     const agent = new FakeAcpAgent();
     agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'injected' });
@@ -1186,6 +1105,50 @@ describe('SessionCell prompts', () => {
       'add a marker',
     ]);
     expect(active?.items.some((item) => item.kind === 'execute-tool-call')).toBe(true);
+
+    resolveFirst({ stopReason: 'end_turn' });
+    await first;
+  });
+
+  it('carries the sizes the sender measured for its linked pictures on the person\'s message', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    let resolveFirst!: (value: { stopReason: 'end_turn' }) => void;
+    agent.prompt = vi.fn(() => new Promise<{ stopReason: 'end_turn' }>((resolve) => { resolveFirst = resolve; }));
+    const pictureSizes = { '83f78a54-dd2e-464e-a3f2-63830653f64c': { width: 1600, height: 1000 } };
+
+    const first = cell.prompt({ text: 'look\n\n[shot.png](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)', pictureSizes });
+    await flushDrains();
+
+    const person = cell.history().active?.items.find((item) => item.kind === 'message' && item.role === 'user') as { _meta?: Record<string, unknown> } | undefined;
+    expect(person?._meta).toMatchObject({ guguFilePictureSizes: pictureSizes });
+    resolveFirst({ stopReason: 'end_turn' });
+    await first;
+  });
+
+  it('records each message\'s own origin (guguOrigin) on the first and the steered message, and no second owner flag', async () => {
+    const agent = new FakeAcpAgent();
+    agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'injected' });
+    const { cell } = makeCell(agent, { supportsSteering: true });
+    let resolveFirst!: (value: { stopReason: 'end_turn' }) => void;
+    agent.prompt = vi.fn(
+      () => new Promise<{ stopReason: 'end_turn' }>((resolve) => { resolveFirst = resolve; })
+    );
+
+    const first = cell.prompt({ text: 'from a chat', origin: 'communication' });
+    await flushDrains();
+    cell.push({ kind: 'tool_call', toolCallId: 'bash-1', title: 'sleep 20', toolKind: 'execute', status: 'in_progress', parentToolCallId: null, locations: [] });
+    await expect(cell.prompt({ text: 'owner steers', origin: 'manual' }, { steerIfBusy: true })).resolves.toMatchObject({ success: true });
+
+    const active = cell.history().active;
+    const metas = active?.items.filter((item) => item.kind === 'message').map((item) => (item as { _meta?: Record<string, unknown> })._meta);
+    expect(metas).toEqual([
+      expect.objectContaining({ guguOrigin: 'communication' }),
+      expect.objectContaining({ guguOrigin: 'manual' }),
+    ]);
+    // Whether the owner typed it is read from guguOrigin alone (isOwnerTypedInput); the turn's trigger is still the first prompt's.
+    for (const meta of metas ?? []) expect(meta).not.toHaveProperty('guguOwnerInput');
+    expect(active?.trigger).toEqual({ kind: 'delivery' });
 
     resolveFirst({ stopReason: 'end_turn' });
     await first;
@@ -1347,6 +1310,27 @@ describe('SessionCell prompts', () => {
     expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
   });
 
+  it('a cancel bound to a turn that already ended leaves the next turn running', async () => {
+    const { cell, agent } = makeCell();
+    const resolvers: ((value: { stopReason: string }) => void)[] = [];
+    agent.prompt = vi.fn().mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve); }));
+    const first = cell.prompt({ text: 'first' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const ended = cell.sessionState.activeTurnId!;
+    resolvers[0]!({ stopReason: 'end_turn' });
+    await first;
+    const second = cell.prompt({ text: 'second' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(cell.sessionState.activeTurnId).not.toBe(ended);
+    expect(await cell.cancel(ended)).toEqual({ success: true, data: { alreadyEnded: true } });
+    expect(agent.cancel).not.toHaveBeenCalled();
+    expect(cell.sessionState.lifecycle).toBe('working');
+    await cell.cancel(cell.sessionState.activeTurnId!);
+    resolvers[1]!({ stopReason: 'cancelled' });
+    await second;
+    expect(cell.sessionState.lastStopReason).toBe('cancelled');
+  });
+
   it('records a cancel nobody asked for as a failure when the harness reports given-up turns that way (CodeBuddy)', async () => {
     const { cell, agent } = makeCell(new FakeAcpAgent(), { turnFailure: { watchesStderr: false, cancelledWithoutCancel: true } });
     agent.prompt = vi.fn().mockResolvedValueOnce({ stopReason: 'cancelled' });
@@ -1472,6 +1456,38 @@ describe('SessionCell prompts', () => {
     cell.push({ kind: 'async_task_state', asyncTaskId: 'task-1', state: 'completed', summary: 'done' });
     expect(cell.sessionState.backgroundCommandCount).toBe(0);
     expect(cell.sessionState.backgroundCommandTaskIds).toEqual([]);
+  });
+
+  // Codex 不因后台命令跑完而开新的一轮(codex-app-server-acp.mjs `trackRunningCommand`:轮结束后才到的
+  // `_async_task_state_update`)。派生的「跑完了」一行若懒开一轮,没有谁会再收口 ⇒ 界面一直「执行中」;它归已落定那一轮(reducer `tail`)。
+  it('settles the row a background command adds after its turn ended when nothing is running', async () => {
+    const { cell, agent } = makeCell();
+    let resolvePrompt!: (value: { stopReason: 'end_turn' }) => void;
+    agent.prompt = vi.fn(() => new Promise<{ stopReason: 'end_turn' }>((resolve) => { resolvePrompt = resolve; }));
+    const turn = cell.prompt({ text: 'run two sleeps' });
+    await flushDrains();
+    cell.push({ kind: 'tool_call', toolCallId: 'exec-1', title: 'sleep 40', toolKind: 'execute', status: 'completed', parentToolCallId: null, locations: [] });
+    resolvePrompt({ stopReason: 'end_turn' });
+    await turn;
+    cell.push({ kind: 'async_task', asyncTaskId: 'proc-1', toolCallId: 'exec-1', name: 'sleep 40', taskType: 'Bash', description: 'sleep 40', showInTranscript: true, canStop: true });
+    expect(cell.transcript.activeTurn).toBeNull();
+
+    cell.push({ kind: 'async_task_state', asyncTaskId: 'proc-1', toolCallId: 'exec-1', state: 'completed' });
+    expect(cell.transcript.activeTurn, 'no turn is left running').toBeNull();
+    expect(JSON.stringify(cell.transcript.history.at(-1)?.items)).toContain('background-command-done-tool-call');
+    expect(cell.sessionState).toMatchObject({ lifecycle: 'ready', isGenerating: false, backgroundCommandCount: 0 });
+
+    // An agent that does wake on it (Claude) opens its own agent turn after the settled row; the page carries it on
+    // (session-chat-ui conversation-segments `continuesPreviousTurn`: agent-triggered, previous ends in a command-done row).
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+    cell.push({ kind: 'message', role: 'assistant', messageId: 'wake-1', text: 'both sleeps finished' });
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'idle' });
+    await flushDrains();
+    expect(cell.transcript.activeTurn).toBeNull();
+    const [settled, woke] = cell.transcript.history.slice(-2);
+    expect(JSON.stringify(settled?.items)).toContain('background-command-done-tool-call');
+    expect(woke).toMatchObject({ initiator: 'agent', trigger: { kind: 'agent' } });
+    expect(JSON.stringify(woke?.items)).toContain('both sleeps finished');
   });
 
   it('does not count a background command replayed from an earlier process', () => {
@@ -1636,6 +1652,39 @@ describe('SessionCell permissions', () => {
     await expect(
       cell.requestPermission(decodePermissionRequest(shellRequest('tool-always', ['allow_always', 'reject_once'])))
     ).resolves.toEqual({ outcome: { outcome: 'selected', optionId: 'allow-always' } });
+  });
+
+  describe('a launch-argument tier (atLaunch)', () => {
+    const modeMap = { 'read-only': { id: 'default' }, edit: { id: 'accept-edits' }, 'full-access': { id: 'skip', atLaunch: true as const } };
+    const launched = (mode: 'edit' | 'full-access') => makeCell(new FakeAcpAgent(), {
+      autoApprovePermissions: mode === 'full-access', permissionModeMap: modeMap, launchedPermissionMode: mode,
+    }).cell;
+
+    it('is offered beside the reported modes and shown selected while it is on', () => {
+      const on = launched('full-access');
+      expect(on.config.modeOptions).toMatchObject({ selected: 'skip', available: [{ id: 'skip' }] });
+      expect(launched('edit').config.modeOptions?.available.map((mode) => mode.id)).toEqual(['skip']);
+    });
+
+    it('restarts the session to enter it or leave it, and sends the agent nothing', async () => {
+      const off = launched('edit');
+      await expect(off.setMode('skip')).resolves.toEqual({ success: true, data: { status: 'restart_required', requestedValue: 'skip', channel: 'reload-session' } });
+      const on = launched('full-access');
+      await expect(on.setMode('accept-edits')).resolves.toMatchObject({ success: true, data: { status: 'restart_required' } });
+    });
+
+    it('stays put when the tier the process runs in is picked again', async () => {
+      const agent = new FakeAcpAgent();
+      const { cell } = makeCell(agent, { autoApprovePermissions: true, permissionModeMap: modeMap, launchedPermissionMode: 'full-access' });
+      await expect(cell.setMode('skip')).resolves.toEqual({ success: true, data: { status: 'applied', effectiveValue: 'skip', channel: 'reload-session' } });
+      expect(agent.setSessionMode).not.toHaveBeenCalled();
+    });
+
+    it('answers nothing for the person: the agent grants itself, what it still asks is theirs', async () => {
+      const on = launched('full-access');
+      void on.requestPermission(decodePermissionRequest(shellRequest('tool-launch', ['allow_once', 'reject_once'])));
+      expect(on.sessionState.pendingPermissions).toHaveLength(1);
+    });
   });
 
   it('never answers a question or plan approval on the user\'s behalf, even in full access', async () => {
@@ -1891,10 +1940,9 @@ describe('SessionCell config options', () => {
     options: [{ value: 'model-a', name: 'A' }, { value: 'model-b', name: 'B' }],
   }];
 
-  it('blocks input until the native setting provider confirms the pending model', async () => {
+  it('applies a model through the native setting provider', async () => {
     const agent = new FakeAcpAgent();
     const applyLiveSetting = vi.fn<NonNullable<AcpAgentApi['applyLiveSetting']>>()
-      .mockResolvedValueOnce({ status: 'pending_next_turn' })
       .mockResolvedValueOnce({ status: 'applied', effectiveValue: 'model-b' });
     Object.assign(agent, { applyLiveSetting });
     const { cell } = makeCell(agent, {
@@ -1902,17 +1950,10 @@ describe('SessionCell config options', () => {
     });
     cell.applySessionMeta({ configOptions: modelOptions('model-a') });
     try {
-      expect(await cell.setConfigOption('model', 'model-b')).toEqual({
-        success: true, data: { status: 'pending_next_turn', requestedValue: 'model-b', channel: 'provider-thread-settings' },
-      });
+      expect(await cell.setConfigOption('model', 'model-b')).toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'model-b' } });
       expect(applyLiveSetting).toHaveBeenCalledWith({
         providerSessionId: 'session-1', dimension: 'model', value: 'model-b', channel: 'provider-thread-settings', configId: 'model',
       });
-      expect(cell.liveSettingBlock).toContain('pending_next_turn');
-      expect(await cell.prompt({ text: 'waiting for confirmation' })).toMatchObject({ success: false });
-      expect(agent.prompt).not.toHaveBeenCalled();
-
-      expect(await cell.setConfigOption('model', 'model-b')).toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'model-b' } });
       expect(cell.liveSettingBlock).toBeNull();
       expect(await cell.prompt({ text: 'confirmed model' })).toMatchObject({ success: true });
     } finally { cell.dispose(); }
@@ -1996,7 +2037,7 @@ describe('SessionCell config options', () => {
     async (dimension) => {
       const { cell, agent } = makeCell(new FakeAcpAgent(), {
         liveSettings: {
-          [dimension]: { channel: 'unsupported', ack: 'none', busy: 'reject', reloadRequired: false, recovery: 'unsupported' },
+          [dimension]: { channel: 'unsupported', ack: 'none', reloadRequired: false, recovery: 'unsupported' },
         },
       });
       try {
@@ -2098,7 +2139,6 @@ describe('SessionCell config options', () => {
           channel: 'acp-config-option',
           configId: 'model',
           ack: 'ack',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -2138,7 +2178,7 @@ describe('SessionCell config options', () => {
 
   it('an acked session/set_mode moves the selected mode, at startup and later, for a provider that sends no current_mode_update', async () => {
     const liveSettings = {
-      permission: { channel: 'acp-mode', ack: 'ack', busy: 'reject', reloadRequired: false, recovery: 'none' },
+      permission: { channel: 'acp-mode', ack: 'ack', reloadRequired: false, recovery: 'none' },
     } as const satisfies LiveSettingsCapability;
     const { cell, agent } = makeCell(new FakeAcpAgent(), { providerId: 'hermes', liveSettings });
     cell.applySessionMeta({
@@ -2184,7 +2224,7 @@ describe('SessionCell config options', () => {
     expect(cell.config.modelOptions?.selected).toBe('model-a');
   });
 
-  it('applies a queue-next-turn mutation while the current turn is still in flight', async () => {
+  it('sends a change at once while the current turn is still in flight', async () => {
     const { cell, agent } = makeCell();
     cell.applySessionMeta({
       configOptions: [{
@@ -2235,61 +2275,6 @@ describe('SessionCell config options', () => {
     expect(cell.turnEnvelope).toMatchObject({ model: 'model-b', turnSequence: 2 });
   });
 
-  it('rejects a live mutation while a busy=reject turn is in flight', async () => {
-    const { cell, agent } = makeCell(new FakeAcpAgent(), {
-      liveSettings: {
-        model: {
-          channel: 'acp-config-option',
-          ack: 'ack-read-back',
-          busy: 'reject',
-          reloadRequired: false,
-          recovery: 'none',
-        },
-        permission: {
-          channel: 'unsupported',
-          ack: 'none',
-          busy: 'reject',
-          reloadRequired: false,
-          recovery: 'unsupported',
-        },
-        effort: {
-          channel: 'unsupported',
-          ack: 'none',
-          busy: 'reject',
-          reloadRequired: false,
-          recovery: 'unsupported',
-        },
-      },
-    });
-    cell.applySessionMeta({
-      configOptions: [{
-        id: 'model',
-        name: 'Model',
-        category: 'model',
-        type: 'select',
-        currentValue: 'model-a',
-        options: [{ value: 'model-a', name: 'A' }, { value: 'model-b', name: 'B' }],
-      }],
-    });
-    let resolveFirst!: (value: { stopReason: 'end_turn' }) => void;
-    agent.prompt = vi.fn().mockImplementationOnce(
-      () => new Promise((resolve) => { resolveFirst = resolve; }),
-    );
-    agent.setSessionConfigOption = vi.fn();
-
-    const first = cell.prompt({ text: 'first', origin: 'typed' });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    await expect(cell.setConfigOption('model', 'model-b')).resolves.toMatchObject({
-      success: false,
-      error: { type: 'set_config_failed', cause: { name: 'LiveSettingBusy' } },
-    });
-    expect(agent.setSessionConfigOption).not.toHaveBeenCalled();
-
-    resolveFirst({ stopReason: 'end_turn' });
-    await first;
-  });
-
   /**
    * 一条生产会话（0.2.46，真实用户）因为这条判据整条打不开：用户选的 `opus` 被 claude 的 ACP
    * 适配器规范化成它目录里的正式写法 `opus[1m]`，模型一字不差地换对了，而咕咕拿
@@ -2310,21 +2295,18 @@ describe('SessionCell config options', () => {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
@@ -2368,21 +2350,18 @@ describe('SessionCell config options', () => {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
@@ -2415,21 +2394,18 @@ describe('SessionCell config options', () => {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
@@ -2473,21 +2449,18 @@ describe('SessionCell config options', () => {
         model: {
           channel: 'reload-session',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: true,
           recovery: 'runtime-restart',
         },
         permission: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
@@ -2874,8 +2847,7 @@ describe('SessionCell idle turns and queue commands', () => {
     const active = cell.prompt({ text: 'working' });
     await Promise.resolve();
     const input = { text: 'original queued', origin: 'manual' as const, hiddenContext: 'keep context',
-      attachments: [{ type: 'attachment' as const, id: 'a1', mimeType: 'image/png' as const }],
-      files: [{ itemId: 'doc', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 1, promptText: 'prepared file context' }] };
+      attachments: [{ type: 'attachment' as const, id: 'a1', mimeType: 'image/png' as const }] };
     cell.queuePrompt(input);
     const original = cell.sessionState.queuedPrompts[0];
     expect(cell.editQueuedPrompt(original.id, input, { draftText: 'unfinished', originalDraftText: 'keep my draft' }).success).toBe(true);
@@ -2890,7 +2862,6 @@ describe('SessionCell idle turns and queue commands', () => {
     expect(agent.prompt).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(agent.prompt.mock.calls[1])).toContain('saved edit');
     expect(JSON.stringify(agent.prompt.mock.calls[1])).toContain('image-bytes');
-    expect(JSON.stringify(agent.prompt.mock.calls[1])).toContain('prepared file context');
     expect(resolveAttachment).toHaveBeenCalledOnce();
     expect(cell.promptDraft?.text).toBe('keep my draft');
     expect(cell.sessionState.queuedPrompts).toEqual([]);
@@ -3208,35 +3179,6 @@ describe('SessionCell automatic queued steering', () => {
       expect(agent.extMethod).toHaveBeenCalledOnce();
     } finally {
       ending.resolve({ stopReason: 'end_turn' });
-      await running;
-      cell.dispose();
-    }
-  });
-
-  it('leaves an interrupt-only delivery queued until the current tool releases its boundary', async () => {
-    const { cell, agent } = makeCell(new FakeAcpAgent(), { midTurnSteer: 'interrupt-at-tool-boundary' });
-    const ending = Promise.withResolvers<{ stopReason: 'cancelled' }>();
-    agent.prompt = vi.fn().mockReturnValueOnce(ending.promise).mockResolvedValue({ stopReason: 'end_turn' });
-    agent.cancel = vi.fn(async () => { ending.resolve({ stopReason: 'cancelled' }); return {}; });
-    const running = cell.prompt({ text: 'first' });
-    try {
-      await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledOnce());
-      const tool = { toolCallId: 'held-tool', toolKind: 'execute' as const, title: 'Run test command', parentToolCallId: null, locations: [] };
-      cell.push({ kind: 'tool_call', ...tool, status: 'in_progress' });
-      const guard = await holdDeliveries(cell, ['wait for this tool']);
-      expect(cell.removeQueuedPrompt(guard).success).toBe(true);
-      await flushDrains();
-      expect(cell.sessionState.queuedPrompts.map(item => item.text)).toEqual(['wait for this tool']);
-      expect(agent.cancel).not.toHaveBeenCalled();
-
-      cell.push({ kind: 'tool_update', ...tool, status: 'completed' });
-      await vi.waitFor(() => expect(agent.cancel).toHaveBeenCalledOnce());
-      await running;
-      await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledTimes(2));
-      expect(JSON.stringify(agent.prompt.mock.calls[1])).toContain('wait for this tool');
-      expect(agent.extMethod).not.toHaveBeenCalled();
-    } finally {
-      ending.resolve({ stopReason: 'cancelled' });
       await running;
       cell.dispose();
     }
@@ -3695,25 +3637,7 @@ describe('native in-place conversation revert', () => {
   });
 });
 
-describe('task file context stays separate from the person words', () => {
-  it('sends file lines for manual input while the transcript keeps only caption and public references', async () => {
-    const { cell, agent } = makeCell();
-    agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
-    cell.push({ kind: 'commands', commands: [{ name: 'review', description: '' }] });
-    const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
-    try {
-      await cell.prompt({ text: '/review', origin: 'manual', hiddenContext: 'issue context', files: [{ ...ref, promptText: '[附件] brief.txt (text/plain)\n[Not on this computer]' }] });
-      expect(agent.prompt.mock.calls[0][0].prompt).toEqual([
-        { type: 'text', text: '/review' }, { type: 'text', text: 'issue context' },
-        { type: 'text', text: '[附件] brief.txt (text/plain)\n[Not on this computer]' },
-      ]);
-      const item = cell.history().committed[0].items[0];
-      expect(item).toMatchObject({ kind: 'message', role: 'user', text: '/review', files: [ref] });
-      expect(JSON.stringify(item)).not.toContain('Not on this computer');
-      expect(JSON.stringify(item)).not.toContain('promptText');
-    } finally { cell.dispose(); }
-  });
-
+describe('comments stay separate from the person words', () => {
   it('sends the comments as one block ahead of the words and keeps them with the message', async () => {
     const { cell, agent } = makeCell();
     agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });

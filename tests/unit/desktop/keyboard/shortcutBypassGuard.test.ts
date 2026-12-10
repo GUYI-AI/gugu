@@ -31,8 +31,8 @@ const ALLOWED: Record<string, string> = {
   'apps/desktop/src/session/app-runtime/modal.ts': 'an App modal\'s focus trap',
   'apps/desktop/src/session/renderer/app/aux-layers.ts': 'input bookkeeping: which window was last used',
   'apps/desktop/src/session/renderer/app/floating-card-keys.ts': 'typing while the floating card is up goes to its composer',
+  'apps/desktop/src/session/renderer/features/apps/panel/market-rail.tsx': 'Escape out of the Marketplace rail while it is open over the content',
   'apps/desktop/src/session/renderer/features/browser/browser-annotations.tsx': 'Escape out of an active annotation',
-  'apps/desktop/src/session/renderer/features/projects/components/main-panel/project-folder-card.tsx': 'Escape out of an open folder menu',
   'apps/desktop/src/session/renderer/features/tabs/chat-workspace-chrome.tsx': 'Escape out of a full-screen tab',
   'apps/desktop/src/session/renderer/features/tabs/tab-fullscreen.ts': 'Escape out of a full-screen tab',
   'apps/desktop/src/session/renderer/features/tabs/use-chat-workspace-divider.ts': 'Escape cancels an ongoing divider drag',
@@ -40,6 +40,7 @@ const ALLOWED: Record<string, string> = {
   'apps/desktop/src/session/renderer/lib/hooks/use-arrow-key-navigation.ts': 'arrow keys inside one list',
   'apps/desktop/src/session/renderer/lib/pty/file-link-provider.ts': 'modifier state for terminal link hover',
   'apps/desktop/src/session/shared/preview/preview-link-script.ts': 'runs inside a preview page, not the app',
+  'packages/session-chat-ui/src/core/markdown/figures.ts': 'Enter on a focused diagram, Escape out of an open page dialog (each on its own element)',
 }
 
 const ROOTS = ['apps/desktop/src', 'packages']

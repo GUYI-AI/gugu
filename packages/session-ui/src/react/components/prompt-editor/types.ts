@@ -132,6 +132,8 @@ export interface CommandItem {
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface PromptEditorRef {
+  /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
+  beginDictation(): { partial(text: string): void; append(text: string): void; restore(): void } | null;
   /** Focus the editor, optionally moving the caret to a document boundary. */
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */
@@ -142,8 +144,8 @@ export interface PromptEditorRef {
   isEmpty(): boolean;
   /** Replace the editor contents with serialized plain text. */
   setText(text: string): void;
-  /** Insert serialized paragraphs at a document boundary without replacing existing content. */
-  insertText(text: string, position: 'start' | 'end'): void;
+  /** Insert serialized paragraphs at a boundary, or literal inline text over the current selection. */
+  insertText(text: string, position: 'start' | 'end' | 'selection'): void;
   /** Imperatively insert a mention node at the current cursor position. */
   insertMention(item: MentionItem): void;
   /** Ensure a mention node exists at the start of the editor, replacing duplicates. */
@@ -152,11 +154,6 @@ export interface PromptEditorRef {
   removeMention(id: string): void;
   /** Update the pending state for mention nodes with the given id. */
   setMentionPending(id: string, pending: boolean): void;
-  /**
-   * Hide (or show again) the @ / slash menus while the host hides the composer. The menus are portaled out of the
-   * composer, so the host's own `hidden` does not reach them; the suggestion itself is kept, as the draft is.
-   */
-  setMenusHidden(hidden: boolean): void;
   /** The inline images in the document, in order (their attachment ids). */
   inlineImageIds(): string[];
   /** Place pictures at the caret, or at the point under `at` (a drop's client coordinates). */
@@ -203,12 +200,15 @@ export interface PromptEditorProps {
    * 裸文字。事件照旧冒泡,所以挂在外层的宿主 `onDrop` 仍然收得到,且只收到这一次。
    */
   hostDropTypes?: readonly string[];
-  /** Called when the user submits (Enter with no open suggestion). */
-  onSubmit?: (text: string) => void;
+  /** Called when the user submits (Enter with no open suggestion). `chord`: Mod+Enter asks for the host's other way to
+   * send (`alternate`). */
+  onSubmit?: (text: string, chord?: SubmitChord) => void;
   /** Transactional edits retain their document until the host acknowledges the save. */
   clearOnSubmit?: boolean;
   /** Called after a mention node is inserted. Raw insertText entries do not trigger this. */
   onMentionInsert?: (item: MentionItem) => void;
+  /** Reports whether the mention picker is visible. */
+  onMentionMenuOpenChange?: (open: boolean) => void;
   /**
    * Preferred: typed provider for @ mention suggestions.
    * When both `mentionProvider` and `queryMentions` are provided,
@@ -248,3 +248,6 @@ export interface PromptEditorProps {
   onInlineImagesRemoved?: (ids: string[]) => void;
   className?: string;
 }
+
+/** How a send was asked for: Enter, or Mod+Enter (`alternate`). */
+export type SubmitChord = 'enter' | 'alternate';

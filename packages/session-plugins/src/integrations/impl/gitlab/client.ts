@@ -1,12 +1,13 @@
 import { err, ok, type Result } from '@gugu/session-shared';
 import { parseCredentials } from '../../helpers/credentials';
 import { toIntegrationError } from '../../helpers/error';
+import { fetchJson, type JsonRequest } from '../../helpers/http';
 import type { IntegrationCredentials } from '../../host';
 import type { IntegrationError } from '../../types';
 import {
-  type GitLabClient,
   type GitLabCredentials,
   gitLabCredentialsSchema,
+  type GitLabUser,
   type GitLabVerifiedConnection,
 } from './types';
 
@@ -16,12 +17,15 @@ export function readGitLabCredentials(
   return parseCredentials(gitLabCredentialsSchema, credentials);
 }
 
-// SDK 按需加载:只有连了这个集成才需要它,❌ 静态 import(那会把整个 SDK 拉进主进程启动路径,见 plain/sdk.ts)。
-export async function createGitLabClient(credentials: GitLabCredentials): Promise<GitLabClient> {
-  const { Gitlab } = await import('@gitbeaker/rest');
-  return new Gitlab({
-    host: credentials.instanceUrl,
-    token: credentials.apiToken,
+/** GET `path` under the instance's REST API (`<instanceUrl>/api/v4`), authenticated by the access token. */
+export function gitLabGet<T>(
+  credentials: GitLabCredentials,
+  path: string,
+  query?: JsonRequest['query']
+): Promise<T> {
+  return fetchJson<T>(`${credentials.instanceUrl}/api/v4${path}`, {
+    headers: { 'PRIVATE-TOKEN': credentials.apiToken },
+    query,
   });
 }
 
@@ -31,9 +35,8 @@ export async function verifyGitLabCredentials(
   const credentials = readGitLabCredentials(rawCredentials);
   if (!credentials.success) return err(credentials.error);
 
-  const client = await createGitLabClient(credentials.data);
   try {
-    const user = await client.Users.showCurrentUser();
+    const user = await gitLabGet<GitLabUser>(credentials.data, '/user');
     const username = user.username;
     const displayName = user.name;
 

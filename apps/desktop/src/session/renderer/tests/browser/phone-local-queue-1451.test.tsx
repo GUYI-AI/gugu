@@ -40,8 +40,6 @@ vi.mock('@/components/chat/useChatDraft', async original => {
 })
 
 const life = vi.hoisted(() => ({ view: null as LifeView | null }))
-const release = vi.hoisted(() => vi.fn(async () => null))
-vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), releaseQueuedSessionInput: release }))
 
 vi.mock('@gugu/core/cloud/config', async original => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({ chatView: 'double' }) } })
@@ -59,79 +57,29 @@ afterEach(() => {
   const own = state()
   core?.dispose(); core = undefined
   own.accountId = null; own.rows = EMPTY; own.valid = () => false; changed()
-  life.view = null; release.mockClear()
+  life.view = null
 })
 
-it('holds an opened queue until the authoritative life view arrives after history, including a late user stop', async () => {
-  await page.viewport(390, 844)
-  const timeline = emptyAgentWatchTimeline()
-  timeline.turns = [{ id: 'completed-history', seq: 1, initiator: 'user', items: [], outcome: { kind: 'done' } }]
-  Object.assign(state(), { accountId: 'owner', valid: () => true, rows: [
-    { id: 'held', accountId: 'owner', deviceId: 'host', sessionId: 'session', text: 'stay held', createdAt: 1, queued: true, sendQueue: { order: 1 } },
-  ] })
-  harness = createReactHarness()
-  harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
-  const render = () => renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
-    queueReady sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
-    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
-  await render()
-  await until('held row is rendered while life is loading', () => !!harness.container.querySelector('[data-queued-prompt-id="held"]'))
-  expect(release).not.toHaveBeenCalled()
-  life.view = { sessionId: 'session', version: 1, kind: 'ready', stage: null, hold: 'user-stop', failure: null, lastExit: null, nativeSession: null,
-    pending: { count: 0, items: [] } }
-  await render()
-  expect(release).not.toHaveBeenCalled()
-  life.view = { ...life.view, hold: null }
-  await render()
-  await until('a confirmed ready foreground permits release', () => release.mock.calls.length === 1)
-})
-
-it('keeps a held input editable from its first frame, then keeps the sent input in the transcript', async () => {
+// The phone queues nothing of its own: a message sent while the agent works goes in now (the host inserts it, or stops
+// the turn first), so its copy is in the conversation, never in the queue above the composer.
+it('draws a message sent while the agent works in the conversation, never in the queue', async () => {
   await page.viewport(390, 844)
   const timeline = emptyAgentWatchTimeline()
   const own = state()
   own.accountId = 'owner'; own.rows = EMPTY; own.valid = () => true
-  let commit!: () => void
-  const durable = new Promise<void>(resolve => { commit = resolve })
-  const send = vi.fn(async (text: string) => {
-    await durable
-    own.rows = [{ id: 'local', accountId: 'owner', deviceId: 'host', sessionId: 'session', text, createdAt: 1, queued: true, sendQueue: { order: 1 } }]
+  const text = 'goes in now'
+  const send = vi.fn(async (sent: string) => {
+    own.rows = [{ id: 'local', accountId: 'owner', deviceId: 'host', sessionId: 'session', text: sent, createdAt: 1, queued: false, steerIfBusy: true }]
     changed()
   })
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
-  const render = () => renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
+  await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
     sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
-    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} footerNotice={<SessionInputQueue sessionId="session" waitingForConnection />} />, { contacts: {} })
-  await render()
-  await page.getByTestId('prompt-editor').fill('local queue appears now')
-  const stop = harness.container.querySelector('[data-composer-action="stop"]')
-  expect(stop).toBeNull()
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
+  await page.getByTestId('prompt-editor').fill(text)
   await page.getByRole('button', { name: translateSessionMessage('composer.sendMessage'), exact: true }).click()
-  await until('submission has started', () => send.mock.calls.length === 1)
-  expect(harness.container.querySelector('[data-queued-prompt-id="local"]')).toBeNull()
-  expect(page.getByTestId('prompt-editor').element().textContent).toBe('local queue appears now')
-  await act(async () => { commit(); await durable })
-  await until('durable local queue is visible before the host responds', () => !!harness.container.querySelector('[data-queued-prompt-id="local"]'))
-  await until('the committed input is handed off from the editor', () => page.getByTestId('prompt-editor').element().textContent === '')
-  expect(harness.container.querySelector('[data-queued-prompt-id="local"]')?.textContent).toContain('local queue appears now')
-  expect(harness.container.querySelector('[data-native-input-id="local"]')).toBeNull()
-  expect(harness.container.querySelector('[data-queued-prompt-id="local"] [data-locked="true"]')).toBeNull()
-  expect(harness.container.querySelector('[data-user-card="local"]')).toBeNull()
-  await page.screenshot({ path: '__screenshots__/1344-phone-held.png' })
-  await act(async () => { own.rows = own.rows.map(input => ({ ...input, queued: false, sendQueue: undefined })); changed() })
-  await until('explicit release puts the now-sent input in the transcript', () => !!harness.container.querySelector('[data-user-card="local"]') && !!harness.container.querySelector('[data-send-state="sending"]'))
-  timeline.queuedPrompts = [{ id: 'runtime-local', clientMessageId: 'local', text: 'local queue appears now' }]
-  await act(async () => { own.rows = EMPTY; changed() })
-  await render()
-  expect(harness.container.querySelector('[data-queued-prompt-id="local"]')).toBeNull()
-  expect(harness.container.querySelector('[data-queued-prompt-id="runtime-local"]')).toBeNull()
-  await until('host custody stays on the same sent input with receiving dots', () => !!harness.container.querySelector('[data-user-card="local"]') && !!harness.container.querySelector('[data-send-state="receiving"]'))
-  timeline.queuedPrompts = []
-  timeline.turns = [{ id: 'provider-turn', seq: 1, initiator: 'user', outcome: { kind: 'done' }, items: [
-    { kind: 'message', role: 'user', id: 'provider-local', seq: 0, text: 'local queue appears now', _meta: { guguClientMessageId: 'local' } },
-  ] }]
-  await render()
+  await until('its copy is in the conversation', () => [...harness.container.querySelectorAll('[data-user-card]')].some(card => card.textContent?.includes(text)))
   expect(harness.container.querySelector('[data-queued-prompt-id]')).toBeNull()
 })
 
@@ -148,7 +96,7 @@ it.each((['accepted', 'failed'] as const).flatMap(result => (['append', 'replace
   const send = vi.fn(async (text: string) => {
     await durable
     if (result === 'failed') throw Error('storage unavailable')
-    own.rows = [{ id: 'local', accountId: 'owner', deviceId: 'host', sessionId: 'session', text, createdAt: 1, queued: true, sendQueue: { order: 1 } }]
+    own.rows = [{ id: 'local', accountId: 'owner', deviceId: 'host', sessionId: 'session', text, createdAt: 1, queued: false, steerIfBusy: true }]
     changed()
   })
   harness = createReactHarness()
@@ -182,7 +130,7 @@ it('shows and retries an online host refusal outside the normal locked queue', a
   const retry = vi.spyOn(core.outbox, 'retry').mockResolvedValue(undefined)
   own.accountId = 'owner'; own.valid = () => true
   const input = { id: 'refused-local', accountId: 'owner', deviceId: 'host', sessionId: 'session', text: 'local refused input', createdAt: 1,
-    queued: true, failure: { code: 'send-failed' as const, message: 'Provider login expired' } }
+    queued: true, failure: { code: 'send-failed' as const, message: 'Provider login expired' }, admission: 'rejected' as const }
   own.rows = [input]
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
@@ -236,7 +184,7 @@ it.each((['accepted', 'failed'] as const).flatMap(result => (['unchanged', 'shar
   const send = vi.fn(async (text: string) => {
     await durable
     if (result === 'failed') throw Error('storage unavailable')
-    own.rows = [{ id: 'remount', accountId: 'owner', deviceId: 'host', sessionId: 'session', text, createdAt: 1, queued: true, sendQueue: { order: 1 } }]
+    own.rows = [{ id: 'remount', accountId: 'owner', deviceId: 'host', sessionId: 'session', text, createdAt: 1, queued: false, steerIfBusy: true }]
     changed()
   })
   harness = createReactHarness()
@@ -275,7 +223,7 @@ it.each((['accepted', 'failed'] as const).flatMap(result => (['unchanged', 'shar
   await act(async () => { commit(); await send.mock.results[0].value.catch(() => {}) })
   phoneDraftTrace.note('commit.settled')
   await render(2)
-  if (result === 'accepted') await until('the committed input is visible after reopening', () => !!harness.container.querySelector('[data-queued-prompt-id="remount"]'))
+  if (result === 'accepted') await until('the committed input is visible after reopening', () => [...harness.container.querySelectorAll('[data-user-card]')].some(card => card.textContent?.includes('Hi')))
   else expect(own.rows).toHaveLength(0)
   expect(page.getByTestId('prompt-editor').element().textContent).toBe(result === 'accepted' && live === 'Hi' ? '' : live)
   expect(send).toHaveBeenCalledTimes(1)

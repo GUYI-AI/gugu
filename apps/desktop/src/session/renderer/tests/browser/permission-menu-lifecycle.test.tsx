@@ -147,7 +147,7 @@ it.each(['running', 'stopped', 'disconnected'].flatMap(lifecycle =>
   // A read that failed is said as one, never as an eligibility question (#4043).
   if (qualification === 'unreadable' || qualification === 'failed') {
     await page.getByRole('option', { name: '自动模式', exact: true }).hover();
-    await until('failed read explained', () => document.querySelector('[data-slot="permission-mode-detail"]')?.textContent === '读不到 Agent 的选项');
+    await until('failed read explained', () => document.querySelector('[data-slot="permission-mode-detail"]')?.textContent === '读不到智能体的选项');
   }
   if (active.knownConnection) expect(active.read.mock.calls[0][0]).toEqual({ harness: 'claude', sessionView: 'general', model: 'opus' });
   else expect(active.read).not.toHaveBeenCalled();

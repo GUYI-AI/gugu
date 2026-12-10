@@ -1,8 +1,9 @@
-import { clipboard, dialog, ipcMain, type BrowserWindow, type OpenDialogOptions } from 'electron'
+import { clipboard, ClipboardItem, dialog, ipcMain, type BrowserWindow, type OpenDialogOptions } from 'electron'
 import type { RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../src/session/shared/core/agents/platform-model'
 import { SESSION_TITLE_MODELS_CHANNEL } from '../src/session/shared/core/sessions/session-title-namer'
 import { setAccountAccessTokenSource } from './account-access-token'
+import { dialogWindowFor } from './foundation/main-window'
 import type { createDesktopFileAccess } from './desktopFileAccess'
 import { requiredIpcString, requiredSessionpageLeg } from './ipc-args'
 import { listPlatformModels } from './model-access'
@@ -20,7 +21,7 @@ interface SessionpagePlatformIpcDeps {
   handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
   desktopAuthProvider: () => RuntimeAuthProvider
   readAuth: () => Promise<RuntimeAuth | null>
-  desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'resolveAccount' | 'publish' | 'forgetFile'>
+  desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'resolveAccount' | 'uploadKept' | 'publish' | 'forgetFile'>
 }
 
 /**
@@ -51,7 +52,7 @@ export function registerSessionpagePlatformIpcHandlers(deps: SessionpagePlatform
   const readAccountAccessToken = async () => (await readAuth())?.accessToken ?? null
   setAccountAccessTokenReader(readAccountAccessToken)
   setAccountAccessTokenSource(readAccountAccessToken)
-  setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, (itemId) => desktopFiles.forgetFile(itemId))
+  setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, (itemId) => desktopFiles.forgetFile(itemId), desktopFiles.uploadKept)
 
   // #7337 设置页「用模型给会话起名」的候选:这个账号能在 Chat Completions 上用的在售平台模型(起名走的就是这条协议)。
   ipcMain.handle(SESSION_TITLE_MODELS_CHANNEL, async () => {
@@ -82,6 +83,13 @@ export function registerClipboardNotificationIpcHandlers(deps: ClipboardNotifica
     await clipboard.writeText(typeof value === 'string' ? value : String(value ?? ''))
     return true
   })
+  // A picture is written here, not with the page's navigator.clipboard: that refuses whenever the calling document is not
+  // focused, and the image viewer's own window draws a document of the main window's script.
+  ipcMain.handle('clipboard:write-image', async (_event, png: unknown) => {
+    if (!(png instanceof Uint8Array)) throw new Error('clipboard:write-image takes the PNG bytes')
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+    return true
+  })
   ipcMain.handle('notifications:show', (_event, params: unknown) => showAppNotification(params))
 }
 
@@ -91,13 +99,13 @@ interface DialogIpcDeps {
   mainWindow: () => BrowserWindow | null
 }
 
-/** The open-file and open-folder pickers, parented to the main window when there is one. */
+/** The open-file and open-folder pickers, on the window the person asked from (dialogWindowFor) when there is one. */
 export function registerDialogIpcHandlers(deps: DialogIpcDeps): void {
   ipcMain.handle('dialog:select-file', async () => {
     const options: OpenDialogOptions = { properties: ['openFile'] }
-    const mainWindow = deps.mainWindow()
-    const result = mainWindow
-      ? await dialog.showOpenDialog(mainWindow, options)
+    const parent = dialogWindowFor(deps.mainWindow())
+    const result = parent
+      ? await dialog.showOpenDialog(parent, options)
       : await dialog.showOpenDialog(options)
     if (result.canceled) return null
     return result.filePaths[0] ?? null
@@ -106,9 +114,9 @@ export function registerDialogIpcHandlers(deps: DialogIpcDeps): void {
     const options: OpenDialogOptions = {
       properties: ['openDirectory', 'createDirectory']
     }
-    const mainWindow = deps.mainWindow()
-    const result = mainWindow
-      ? await dialog.showOpenDialog(mainWindow, options)
+    const parent = dialogWindowFor(deps.mainWindow())
+    const result = parent
+      ? await dialog.showOpenDialog(parent, options)
       : await dialog.showOpenDialog(options)
     if (result.canceled) return null
     return result.filePaths[0] ?? null

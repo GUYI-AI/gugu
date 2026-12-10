@@ -36,7 +36,7 @@ type HostLoopOptions = Parameters<typeof createDeviceRuntimeHostLoop>[0]
 type DeviceRpcSubscriptionOptions = Parameters<typeof createDesktopDeviceRpcSubscription>[0]
 
 /** What the body reads and writes in main.ts. The lets it reads stay declared there, so every reader sees them as before. */
-export interface DeviceRuntimeStartDeps {
+interface DeviceRuntimeStartDeps {
   /** main.ts `const SERVER_MODE`. */
   SERVER_MODE: boolean
   /** main.ts `let mainWindow`: read on entry and again at the end, as before. */
@@ -69,6 +69,8 @@ export interface DeviceRuntimeStartDeps {
   /** main.ts `const deviceLabelOption`. */
   deviceLabelOption: { label?: () => string }
   localCapabilitiesOnce: () => Promise<DeviceCapabilities>
+  /** device-heartbeat-host's per-owner resolver: the host asks it for this computer's device id. */
+  localDeviceId: HostLoopOptions['resolveDeviceId']
   createDeviceSessionpageBridge: () => NonNullable<HostLoopOptions['runtimeBridge']>
   onLocalAgentRosterRemoved: NonNullable<HostLoopOptions['onAgentRosterRemoved']>
   claimFreeCreditsForOwner: (provider: RuntimeAuthProvider, ownerUserId: string) => Promise<void>
@@ -80,12 +82,12 @@ export interface DeviceRuntimeStartDeps {
   serverDeviceRemovedHandler: (auth: ServerAuthProvider) => (message: string) => void
 }
 
-export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
+function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   const {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, integrationMcpLogger, loadEmdashBridge, deviceRuntimeHost, setDeviceRuntimeHost,
     ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost, adoptCloudSessionNames,
-    createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce,
+    createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
     showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler,
   } = deps
@@ -156,6 +158,7 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     // 心跳带的终端 / 运行时清单用这份一次探测的结果:不传的话每 30 秒的心跳都在主进程里再起十来个子进程
     // 探一遍(which tmux / codex …),每次 spawn 都同步卡住 PTY 所在的事件循环。
     capabilities: localCapabilitiesOnce,
+    resolveDeviceId: localDeviceId,
     runtimeBridge: createDeviceSessionpageBridge(),
     onAgentRosterRemoved: onLocalAgentRosterRemoved,
     // #4277 日志按账号分文件:owner 一确立,主进程与会话页两份日志都切到 logs/users/<id>/。

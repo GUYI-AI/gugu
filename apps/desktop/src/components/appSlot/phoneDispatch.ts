@@ -3,6 +3,7 @@ import { agentReport, agentViewOf, type ListedSession } from '../../session/shar
 import type { ExtensionAgentView } from '../../session/shared/extensions/bridge-protocol'
 import { rendererLogger } from '../../lib/log'
 import { isCloudComputer } from '../../lib/cloudComputerDevice'
+import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
 import { readCachedDevices } from '../../store/devicesCache'
 import { appDeviceId } from '../../session/shared/extensions/machine-call'
 import { directoryRows, liveDeviceSessions, rowOpens } from '../../session/renderer/lib/remote-sessions/session-directory'
@@ -11,7 +12,6 @@ import { composeSessionDraft } from '@/lib/composeDraft'
 import { AppSendError, type AppDispatchPlatform, type DispatchAgent } from '../../session/shared/extensions/app-send-core'
 import { grantedReach, type ExtensionCapability } from '../../session/shared/extensions/manifest'
 import { phoneAppCaller } from './phoneProgramCall'
-import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 
 /** Read the phone's existing directory; never open another set of machine subscriptions for an App. */
 export function phoneDispatch(app: { extensionId: string; extensionName: string }, capabilities: readonly ExtensionCapability[], context: { deviceId?: string; chatId?: string | null; agents?: readonly string[] }) {
@@ -26,7 +26,7 @@ export function phoneDispatch(app: { extensionId: string; extensionName: string 
       && !listed.cached && !listed.loading && !listed.error && rowOpens(session) && session.agent
       ? [`user:${session.agent.userId}`] : []
   })
-  const computers = visibleMachines(devices, (device) => isCloudComputer(device, null)).filter((device) => device.is_online)
+  const computers = visibleMachines(devices, (device) => isCloudComputer(device, null)).filter(deviceAcceptsWork)
     .sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at))
   const inGroup = (deviceId: string) => rows.some(({ deviceId: id, session }) => id === deviceId &&
     ((context.chatId && session.chatId === context.chatId) || (session.agent && context.agents?.includes(`user:${session.agent.userId}`))))
@@ -101,7 +101,7 @@ async function locatePhoneDispatchAgent(agent: string) {
 function viewsOf(rows: ListedSession[], appId: string, capabilities: readonly ExtensionCapability[]) {
   const visible = rows.filter(({ session }) => grantedReach(capabilities, 'agents:read') === 'all-machines' || session.spawnedByExtensionId === appId)
   const ids = new Map(visible.flatMap(({ session }) => session.agent ? [[session.conversationId, `user:${session.agent.userId}`] as const] : []))
-  return visible.flatMap((row) => agentViewOf(row, ids, appId, null, accountProjectsStore.projectOfLocal(row.session.projectId, row.deviceId)?.chatId ?? null) ?? [])
+  return visible.flatMap((row) => agentViewOf(row, ids, appId, null) ?? [])
 }
 
 /** Events observe the shell's existing directory, without opening another computer subscription. */

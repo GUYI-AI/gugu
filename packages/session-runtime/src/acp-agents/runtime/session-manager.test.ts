@@ -31,6 +31,14 @@ it('keeps the native record identity with session metadata for the central reade
   } finally { await rt.dispose(); }
 });
 
+it('a cancel bound to a turn of a session with no live cell stopped nothing; an unbound one still succeeds', async () => {
+  const rt = new AcpRuntime(makeAcpHarness().deps);
+  try {
+    expect(await rt.cancelTurn('gone', 'turn-1')).toEqual({ success: true, data: { alreadyEnded: true } });
+    expect(await rt.cancelTurn('gone')).toEqual({ success: true, data: null });
+  } finally { await rt.dispose(); }
+});
+
 it('ignores a mismatched record identity without failing session open (#2075)', async () => {
   const warn = vi.fn();
   const h = makeAcpHarness();
@@ -126,7 +134,7 @@ function startupSettingsConfig(effort = 'medium', fast = 'off'): SessionConfigOp
 
 function startupSettingsHarness() {
   const setter: LiveSettingsCapability['effort'] = {
-    channel: 'acp-config-option', ack: 'ack-read-back', busy: 'queue-next-turn',
+    channel: 'acp-config-option', ack: 'ack-read-back',
     reloadRequired: false, recovery: 'none',
   };
   const h = makeAcpHarness({ liveSettings: { permission: setter, model: setter, effort: setter, fast: setter } });
@@ -139,6 +147,37 @@ function startupSettingsHarness() {
   });
   return h;
 }
+
+describe('a depth option filed outside thought_level', () => {
+  // agy 1.5 reports its thinking depth as its own option (`thinking_level`) apart from the model; a provider that does
+  // not file it under `thought_level` declares its id, and the live session treats that option as the effort axis.
+  function depthConfig(level: string): SessionConfigOption[] {
+    return [{
+      id: 'thinking_level', name: 'Thinking level', category: 'model_config', type: 'select', currentValue: level,
+      options: ['low', 'medium', 'high', 'xhigh'].map((value) => ({ value, name: value })),
+    } as unknown as SessionConfigOption];
+  }
+
+  it('shows the declared depth option as the effort levels and switches it through set_config_option', async () => {
+    const effort: LiveSettingsCapability['effort'] = {
+      channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none',
+      configId: 'thinking_level',
+    };
+    const h = makeAcpHarness({ liveSettings: { effort } });
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'depth-session', configOptions: depthConfig('medium') });
+    h.agent.setSessionConfigOption.mockImplementation(async ({ value }) => ({ configOptions: depthConfig(value) }));
+    const rt = new AcpRuntime(h.deps);
+
+    await rt.startSession(makeStartInput({ sessionId: 'depth' }));
+    // `ack-read-back`: `applied` with the effective level is only reported when the returned options are read as the effort axis.
+    await expect(rt.setModelOption('depth', 'effort', 'high')).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'high' } });
+    await expect(rt.setModelOption('depth', 'effort', 'low')).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'low' } });
+    expect(h.agent.setSessionConfigOption.mock.calls.map(([request]) => request)).toEqual([
+      { sessionId: 'depth-session', configId: 'thinking_level', value: 'high' },
+      { sessionId: 'depth-session', configId: 'thinking_level', value: 'low' },
+    ]);
+  });
+});
 
 describe('startup effort and Fast', () => {
   it('applies choices made during session creation before sending the first queued prompt', async () => {
@@ -257,53 +296,11 @@ describe('session startup boundaries', () => {
     }
   });
 
-  it.each([
-    { missing: false, mayStartFresh: true, outcome: 'initialize_failed' },
-    { missing: true, mayStartFresh: false, outcome: 'provider_session_missing' },
-    { missing: true, mayStartFresh: true, outcome: 'fresh' },
-  ])('handles a provider program lookup failure as $outcome', async ({ missing, mayStartFresh, outcome }) => {
-    const h = makeAcpHarness();
-    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
-    if (!behavior) throw new Error('test provider missing');
-    const lookup = vi.fn(() => {
-      if (missing) throw { code: -32002, message: 'Resource not found' };
-      throw new Error('program config unreadable');
-    });
-    behavior.sessionProgram = lookup;
-    const rt = new AcpRuntime(h.deps);
-    const sessionId = 'missing-program';
-
-    try {
-      const result = await rt.startSession(makeStartInput({
-        sessionId,
-        providerSessionId: 'saved-session',
-        freshIfProviderSessionMissing: mayStartFresh,
-      }));
-      expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ providerSessionId: 'saved-session' }));
-      expect(h.agent.loadSession).not.toHaveBeenCalled();
-      if (outcome === 'fresh') {
-        expect(result).toEqual({ success: true, data: { providerSessionId: 'session-1' } });
-        expect(h.agent.newSession).toHaveBeenCalledOnce();
-        expect(JSON.stringify(rt.getChatHistory(sessionId)))
-          .toContain('The saved provider conversation could not be found.');
-      } else {
-        expect(result).toMatchObject({ success: false, error: { type: outcome } });
-        expect(h.children).toEqual([]);
-      }
-    } finally {
-      await rt.dispose();
-    }
-  });
-
-  it('continues after preparation rejection and registers metadata observation before opening', async () => {
+  it('registers metadata observation before opening', async () => {
     const h = makeAcpHarness();
     const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
     if (!behavior) throw new Error('test provider missing');
     const order: string[] = [];
-    behavior.prepareSession = async () => {
-      order.push('prepare');
-      throw new Error('preparation rejected');
-    };
     const observer = vi.fn(async () => { order.push('observe'); });
     behavior.observeSessionMetadata = async () => {
       order.push('register');
@@ -318,7 +315,7 @@ describe('session startup boundaries', () => {
     try {
       await expect(rt.startSession(makeStartInput({ sessionId: 'metadata-order' })))
         .resolves.toEqual({ success: true, data: { providerSessionId: 'observed-session' } });
-      expect(order).toEqual(['prepare', 'register', 'open', 'observe']);
+      expect(order).toEqual(['register', 'open', 'observe']);
       expect(observer).toHaveBeenCalledWith({ sessionId: 'observed-session' });
     } finally {
       await rt.dispose();
@@ -331,9 +328,10 @@ describe('session startup boundaries', () => {
     if (!behavior) throw new Error('test provider missing');
     const entered = Promise.withResolvers<void>();
     const prepared = Promise.withResolvers<void>();
-    behavior.prepareSession = async () => {
+    behavior.readRules = async () => {
       entered.resolve();
       await prepared.promise;
+      return null;
     };
     const rt = new AcpRuntime(h.deps);
     const sessionId = 'stop-during-preparation';
@@ -372,7 +370,7 @@ describe('session startup boundaries', () => {
         forkFromProviderSessionId: 'stored-parent',
       }))).resolves.toEqual({ success: true, data: { providerSessionId: 'stored-child' } });
       expect(fork).toHaveBeenCalledWith(expect.objectContaining({
-        sourceProviderSessionId: 'stored-parent', sessionProgram: null, cwd: '/tmp/workspace',
+        sourceProviderSessionId: 'stored-parent', cwd: '/tmp/workspace',
       }));
       expect(h.agent.loadSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'stored-child' }));
       expect(fork.mock.invocationCallOrder[0]).toBeLessThan(h.agent.loadSession.mock.invocationCallOrder[0]);
@@ -438,6 +436,45 @@ describe('session startup boundaries', () => {
       const draft = { rev: 7, input: { text: 'still editing' } };
       expect(rt.setPromptDraft(sessionId, draft)).toMatchObject({ success: true });
       expect(live.states.draft.snapshot().data).toMatchObject({ rev: draft.rev, text: draft.input.text });
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('starts the first turn at the reported level when a stored choice is outside the model catalog', async () => {
+    const h = startupSettingsHarness();
+    const plugin = h.deps.agentHost.get('claude')!;
+    vi.spyOn(h.deps.agentHost, 'get').mockReturnValue({
+      ...plugin, capabilities: { ...plugin.capabilities, effort: { kind: 'model-catalog' } },
+    });
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'stale-effort', configOptions: startupSettingsConfig() });
+    const rt = new AcpRuntime(h.deps);
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'stale-effort', effort: 'max',
+        initialQueue: [{ text: 'first with the current model', origin: 'manual' }],
+      }))).resolves.toMatchObject({ success: true });
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption.mock.calls.map(([call]) => call.configId)).not.toContain('reasoning_effort');
+      expect(JSON.stringify(rt.getChatHistory('stale-effort'))).toContain('effort-unavailable');
+    } finally { await rt.dispose(); }
+  });
+
+  it('does not report an unavailable effort when the retry confirms the original selection', async () => {
+    const h = startupSettingsHarness();
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'confirmed-level', configOptions: startupSettingsConfig() });
+    h.agent.setSessionConfigOption.mockRejectedValueOnce(new Error('timeout'));
+    const rt = new AcpRuntime(h.deps);
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'confirmed-level', effort: 'medium',
+        initialQueue: [{ text: 'first after confirming the requested level', origin: 'manual' }],
+      }))).resolves.toMatchObject({ success: true });
+      await h.agent.called('prompt');
+      const efforts = h.agent.setSessionConfigOption.mock.calls
+        .map(([request]) => request).filter(request => request.configId === 'reasoning_effort');
+      expect(efforts.map(request => request.value)).toEqual(['medium', 'medium']);
+      expect(JSON.stringify(rt.getChatHistory('confirmed-level'))).not.toContain('effort-unavailable');
     } finally {
       await rt.dispose();
     }
@@ -2409,7 +2446,7 @@ describe('AcpRuntime session manager', () => {
   it('explains when Claude user availableModels excludes the selected platform model', async () => {
     const h = makeAcpHarness();
     const provider = h.deps.agentHost.resolveAcp('claude');
-    if (!provider) throw new Error('test provider missing'); provider.behavior.explainError = () => '你的 ~/.claude/settings.json availableModels 排除了该模型。';
+    if (!provider) throw new Error('test provider missing'); provider.behavior.explainError = () => ({ key: 'chat.modelExcludedByUserAllowlist', params: { setting: '~/.claude/settings.json availableModels' } });
     const rt = new AcpRuntime(h.deps);
     h.agent.newSession.mockResolvedValueOnce({
       sessionId: 'session-claude-model-rejected',
@@ -2430,7 +2467,7 @@ describe('AcpRuntime session manager', () => {
     expect(isOk(result)).toBe(true);
     // 那句解释是这条行唯一能让用户自己修好问题的线索 —— 它必须跟着进 detail。
     expect(JSON.stringify(rt.getChatHistory('conv-claude-model-rejected')))
-      .toContain('你的 ~/.claude/settings.json availableModels 排除了该模型');
+      .toContain('"explanation":{"key":"chat.modelExcludedByUserAllowlist","params":{"setting":"~/.claude/settings.json availableModels"}}');
   });
 
   // 会话内换平台模型、活会话没报那一条 ⇒ 渲染层走 reload(model-switch-plan)。启动注入若真漏了那条模型,
@@ -2537,8 +2574,8 @@ describe('AcpRuntime session manager', () => {
       'full-access': { id: 'bypassPermissions' },
     };
     const live = {
-      model: { channel: 'acp-config-option' as const, ack: 'ack' as const, busy: 'queue-next-turn' as const, reloadRequired: false, recovery: 'none' as const, configId: 'model' },
-      permission: { channel: 'acp-config-option' as const, ack: 'ack' as const, busy: 'queue-next-turn' as const, reloadRequired: false, recovery: 'none' as const, configId: 'mode', allowStartupDowngrade: true },
+      model: { channel: 'acp-config-option' as const, ack: 'ack' as const, reloadRequired: false, recovery: 'none' as const, configId: 'model' },
+      permission: { channel: 'acp-config-option' as const, ack: 'ack' as const, reloadRequired: false, recovery: 'none' as const, configId: 'mode', allowStartupDowngrade: true },
     };
     const options = (mode: string, model: string, offered = ['default', 'acceptEdits', 'auto', 'bypassPermissions']) => [
       { id: 'mode', name: 'Mode', category: 'mode' as const, type: 'select' as const, currentValue: mode,
@@ -3024,7 +3061,7 @@ describe('AcpRuntime session manager', () => {
       const h = makeAcpHarness({
         autoApprove: 'supported',
         bundleAutonomy: 'native',
-        liveSettings: { permission: { channel, ack: 'none', busy: 'reject', reloadRequired: channel === 'reload-session', recovery: channel === 'reload-session' ? 'runtime-restart' : 'unsupported' } },
+        liveSettings: { permission: { channel, ack: 'none', reloadRequired: channel === 'reload-session', recovery: channel === 'reload-session' ? 'runtime-restart' : 'unsupported' } },
       });
       const rt = new AcpRuntime(h.deps);
       h.agent.newSession.mockResolvedValueOnce({ sessionId: `session-dsh-${permissionMode}-${channel}` });
@@ -3219,7 +3256,7 @@ describe('AcpRuntime session manager', () => {
   });
 
   // qwen 的档位映射表(impl/qwen 里的 QWEN_PERMISSION_MODES 原样)和它权限那一维的声明(#6953 实测:
-  // set_config_option mode 有回读;一轮在跑时当场生效 ⇒ busy reject)。
+  // set_config_option mode 有回读;一轮在跑时当场生效)。
   const qwenModes = {
     plan: { id: 'plan' },
     'read-only': { id: 'default' },
@@ -3228,7 +3265,6 @@ describe('AcpRuntime session manager', () => {
   const qwenPermission = {
     channel: 'acp-config-option',
     ack: 'ack-read-back',
-    busy: 'reject',
     reloadRequired: false,
     recovery: 'none',
     allowStartupDowngrade: true,
@@ -4031,7 +4067,6 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
   const liveModel = {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'reject',
     reloadRequired: false,
     recovery: 'none',
   };
@@ -4083,6 +4118,47 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
         value: 'api-key-connection/relay-model',
       });
     }
+  });
+
+  // agy's API-key gateway shape (agy 1.5.24 measured): `session/new` lists the relay's catalog by the relay's own model
+  // ids and runs the first one. The connection's model is asserted by that id. One the relay refuses never gives way
+  // to the relay's first model: the session opens, and prompts fail with the provider's own sentence until another
+  // model is chosen — running and billing a model the user did not pick is the defect itself.
+  function gatewaySession(model: string) {
+    const h = makeAcpHarness();
+    const rt = new AcpRuntime(h.deps);
+    const input = makeStartInput({ sessionId: `gateway-${model}`, model });
+    input.runContext.customModel = { model, runtimeOption: model };
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'gateway-session', configOptions: [{
+      id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue: 'model-alpha',
+      options: [{ value: 'model-alpha', name: 'Model Alpha (Relay)' }, { value: 'model-beta', name: 'Model Beta (Relay)' }],
+    }] });
+    return { h, rt, input };
+  }
+
+  it('a new gateway session asserts the selected relay model instead of running the relay\'s first one', async () => {
+    const { h, rt, input } = gatewaySession('model-beta');
+
+    await rt.startSession(input);
+
+    expect(h.agent.setSessionConfigOption).toHaveBeenCalledExactlyOnceWith({ sessionId: 'gateway-session', configId: 'model', value: 'model-beta' });
+  });
+
+  it('a model the relay refuses opens the session but sends nothing, and never falls back to the relay\'s first model', async () => {
+    const { h, rt, input } = gatewaySession('model-zeta');
+    h.agent.setSessionConfigOption.mockRejectedValueOnce(new Error('Model "model-zeta" is not offered by the gateway'));
+
+    const started = await rt.startSession(input);
+
+    expect(isOk(started)).toBe(true);
+    // No "switched to the engine's default" notice: nothing was switched.
+    expect(JSON.stringify(rt.getChatHistory(input.sessionId))).not.toContain('model-unavailable');
+    expect(h.agent.setSessionConfigOption).toHaveBeenCalledExactlyOnceWith({ sessionId: 'gateway-session', configId: 'model', value: 'model-zeta' });
+    await expect(rt.sendPrompt(input.sessionId, { text: 'must not reach the relay' })).resolves.toMatchObject({
+      success: false,
+      error: { type: 'invalid_state', message: expect.stringContaining('model-zeta') },
+    });
+    expect(h.agent.prompt).not.toHaveBeenCalled();
   });
 
   it('does not re-send when the resumed session already reports the recorded model', async () => {

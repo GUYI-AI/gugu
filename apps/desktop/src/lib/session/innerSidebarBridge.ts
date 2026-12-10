@@ -3,7 +3,7 @@
 // (谁先起来都接得上,形制同 sidebarChatsBridge):
 //   · 「全部话题」:哪个对话的话题此刻全部摊开。会话页的分区头「搜索 / ‹ 返回」写,壳那一格读。
 //   · 话题读数:壳 → 会话页。分区头上的总数,以及收起时显示的提醒数。
-//   · 我的智能体读数:会话页 → 壳。每个项目群 / 用户群里住着的我的智能体有几个、几个在跑 —— 项目行、群行头像角上那个数(#2599)。
+//   · 我的智能体读数:会话页 → 壳。每个群里住着的我的智能体有几个、几个在跑 —— 群行头像角上那个数(#2599)。
 //   · 这一列在不在:会话页 → 壳。在的话群页头上与它重复的话题钮收起来 —— 按到哪一块,这一列就挂到哪一块,不聚焦那块的钮按下去只会换焦点。
 //   · 一个列表画成自己一行的我的智能体(#2574):壳 → 会话页。有子智能体的独立智能体那一列只开在这几行上 —— 「有自己一行」只有列表这一份判法。
 // 两边都只 import 这一个文件,❌ 各写一份键名。
@@ -15,6 +15,11 @@ export const INNER_SIDEBAR_TOPICS_SLOT_PREFIX = 'inner-topics:'
 export const innerSidebarTopicsSlotKey = (chatId: string, place: string) => `${INNER_SIDEBAR_TOPICS_SLOT_PREFIX}${chatId}#${place}`
 /** The chat a topics slot key is for. */
 export const innerSidebarTopicsSlotChat = (key: string) => key.slice(INNER_SIDEBAR_TOPICS_SLOT_PREFIX.length).split('#')[0]
+/** The column's owning pop-out; screen columns have no window destination. */
+export const innerSidebarTopicsSlotWindow = (key: string) => {
+  const place = key.slice(INNER_SIDEBAR_TOPICS_SLOT_PREFIX.length).split('#')[1]
+  return place?.startsWith('window:') ? place.slice('window:'.length) : undefined
+}
 
 export type InnerSidebarTopicsView = {
   readonly chatId: string

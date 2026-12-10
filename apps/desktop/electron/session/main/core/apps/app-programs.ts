@@ -9,7 +9,7 @@ import type { AppAgentStatus, AppProgramFailure } from '@shared/extensions/agent
 import { log } from '@main/lib/logger';
 import { OwnedStdioTransport, lastStderrLine } from '@main/core/mcp/owned-stdio-transport';
 import { appsService } from './apps-root';
-import { revokeAppProgramAccess, withAppProgramAccess } from '../sessions/app-session-calls';
+import { revokeAppProgramAccess, withAppProgramAccess } from '../session-extension-services';
 import { programRuntimePath } from './app-runtime-dir';
 import { PROGRAM_CALL_META_KEY } from '@shared/extensions/app-runtime-protocol';
 import { recordLiveWindowActivity } from './live-window-activity';
@@ -17,6 +17,7 @@ import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from '@sha
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { getSupabaseUrl } from '@gugu/core/cloud/config';
 import { firstSentence } from '../../../../foundation/first-sentence';
+import { desktopServerChannel } from '../../../../foundation/server-channel';
 import {
   attachProgramSurface,
   handedChatsAs,
@@ -198,6 +199,8 @@ export const AGENT_NAME_META_KEY = 'gugu/agentName';
 /**
  * API 69: the calling agent's face at a public address (the backend's `face` function: its uploaded picture, else its default
  * face) — what an App shows beside the agent's name outside gugu, as the GitHub App's PR stamp does. Built here, no request.
+ * Only on the production backend, whose host is the public one: an App publishes this address (a public pull request), so a
+ * client on another backend (staging, a local stack) sends none and the App shows the name alone.
  */
 export const AGENT_FACE_META_KEY = 'gugu/agentFace';
 export const SESSION_TITLE_META_KEY = 'gugu/taskTitle';
@@ -240,7 +243,9 @@ export async function callerMeta(caller: Caller, sessionContext?: CallerSessionC
   const agent = agentAddress(caller.agentUserId);
   const context = caller.agentId && sessionContext ? await sessionContext(caller.agentId) : null;
   return {
-    ...(agent ? { [AGENT_META_KEY]: agent, [AGENT_FACE_META_KEY]: `${getSupabaseUrl().replace(/\/+$/, '')}/functions/v1/face/${agent.slice('user:'.length)}.png` } : {}),
+    ...(agent ? { [AGENT_META_KEY]: agent } : {}),
+    ...(agent && desktopServerChannel() === 'stable'
+      ? { [AGENT_FACE_META_KEY]: `${getSupabaseUrl().replace(/\/+$/, '')}/functions/v1/face/${agent.slice('user:'.length)}.png` } : {}),
     ...(context ? { [SESSION_META_KEY]: context.sessionId } : {}),
     ...(context?.conversation ? { [CONVERSATION_META_KEY]: context.conversation } : {}),
     ...(context?.workspaceRoot ? { [WORKSPACE_META_KEY]: context.workspaceRoot } : {}),

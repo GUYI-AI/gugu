@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
-import { appPageProtocol, isSupportedBrowserNavigationUrl, log } from '../session-extension-services';
+import { appPageProtocol, isSupportedBrowserNavigationUrl, log, openAppProgramAccess } from '../session-extension-services';
 import type { PageProtocol } from '../browser/page-protocol';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import type { SessionAppPageEvent, SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
-import { openAppProgramAccess } from '../sessions/app-session-calls';
 import type { BridgeCaller } from './app-bridge';
 import { ownProgramResource } from './program-resource-lifetime';
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
@@ -20,6 +19,8 @@ export interface SessionAppPageNative {
   protocol: PageProtocol;
   setActive(active: boolean): void;
   release(): void;
+  /** Close the page itself (its tab), after the lease is released. */
+  closePage?(): Promise<void>;
   cleanup?(): Promise<void>;
   presentation?(): SessionAppPagePresentation | null;
   onPresentation?(listener: (value: SessionAppPagePresentation | null) => void): () => void;
@@ -27,7 +28,10 @@ export interface SessionAppPageNative {
 }
 type RecordOfPage = {
   id: string; owner: number; extensionId: string; sessionId: string; watchId: string;
-  native: SessionAppPageNative; closed: boolean; active: number; lifetime: AbortController;
+  native: SessionAppPageNative; closed: boolean; lifetime: AbortController;
+  /** Commands running on the page, and the Agent's tool calls that have used it and are still running: the page is
+   * active (operated, not throttled) while either is non-empty — for the whole call, ❌ only between its commands. */
+  active: number; calls: Set<AbortSignal>; shownActive: boolean;
   access: ReturnType<typeof openAppProgramAccess>;
   hear(event: SessionAppPageEvent): void;
   listen(): void;
@@ -46,7 +50,7 @@ export class SessionAppPages {
   private readonly closing = new Map<number, Set<Promise<void>>>();
 
   constructor(private readonly authorize: (appId: string) => void,
-    private readonly select: (input: { sessionId: string; url?: string; signal: AbortSignal; lifetime: AbortSignal }) => Promise<SessionAppPageNative>,
+    private readonly select: (input: { sessionId: string; url?: string; tab?: string; signal: AbortSignal; lifetime: AbortSignal }) => Promise<SessionAppPageNative>,
     private readonly report: (error: unknown) => void = error => log.error('App task page cleanup failed', { error: error instanceof Error ? error.message : String(error) }),
     private readonly files?: (caller: BridgeCaller, refs: unknown, signal: AbortSignal) => Promise<SessionAppPageFilePayload[]>) {}
 
@@ -93,7 +97,8 @@ export class SessionAppPages {
   async acquire(caller: BridgeCaller, args: Record<string, unknown>) {
     const from = this.caller(caller);
     if (typeof args.watchId !== 'string' || !args.watchId || args.watchId.length > 128
-      || args.url !== undefined && (typeof args.url !== 'string' || !isSupportedBrowserNavigationUrl(args.url))) {
+      || args.url !== undefined && (typeof args.url !== 'string' || !isSupportedBrowserNavigationUrl(args.url))
+      || args.tab !== undefined && (typeof args.tab !== 'string' || !args.tab || args.tab.length > 128 || args.url !== undefined)) {
       throw new Error('Invalid task page request');
     }
     let owner = this.owners.get(caller.pageId);
@@ -119,14 +124,15 @@ export class SessionAppPages {
     let admitted: RecordOfPage | undefined;
     try {
       signal.throwIfAborted();
-      native = await this.select({ sessionId: from.sessionId, ...(args.url === undefined ? {} : { url: args.url as string }), signal, lifetime: access.signal });
+      native = await this.select({ sessionId: from.sessionId, ...(args.url === undefined ? {} : { url: args.url as string }),
+        ...(args.tab === undefined ? {} : { tab: args.tab as string }), signal, lifetime: access.signal });
       signal.throwIfAborted();
       if (!owner.live || epoch !== (this.sessionEpochs.get(from.sessionId) ?? 0) || this.deletedProjects.has(native.projectId)) {
         throw new Error('The task page owner changed while acquiring the page');
       }
       const page: RecordOfPage = {
         id: randomUUID(), owner: caller.pageId, extensionId: caller.extensionId, sessionId: from.sessionId,
-        watchId: args.watchId, native, access, closed: false, active: 0, lifetime: new AbortController(),
+        watchId: args.watchId, native, access, closed: false, active: 0, calls: new Set(), shownActive: false, lifetime: new AbortController(),
         hear: event => caller.hear({ type: 'taskPage', event }), off: () => {}, listen: () => {},
       };
       admitted = page;
@@ -192,15 +198,27 @@ export class SessionAppPages {
     // a tools App does not lend native local-file authority with it.
     if (args.method === 'DOM.setFileInputFiles') throw new Error('Task page tools cannot attach local files');
     page.active++;
+    const call = caller.signal;
+    if (call && !call.aborted && !page.calls.has(call)) {
+      page.calls.add(call);
+      call.addEventListener('abort', () => { page.calls.delete(call); this.syncActive(page); }, { once: true });
+    }
     try {
       page.listen();
-      page.native.setActive(true);
+      this.syncActive(page);
       return await page.native.protocol.send(args.method, args.params as Record<string, unknown> | undefined,
         args.sessionId as string | undefined, caller.signal);
     } finally {
       page.active--;
-      if (!page.closed && page.active === 0) page.native.setActive(false);
+      this.syncActive(page);
     }
+  }
+
+  private syncActive(page: RecordOfPage): void {
+    const active = page.active > 0 || page.calls.size > 0;
+    if (page.closed || active === page.shownActive) return;
+    page.shownActive = active;
+    page.native.setActive(active);
   }
 
   async maintain(caller: BridgeCaller, args: Record<string, unknown>): Promise<unknown> {
@@ -236,12 +254,18 @@ export class SessionAppPages {
     return payloads;
   }
 
-  release(caller: BridgeCaller, id: unknown): Promise<void> {
+  async release(caller: BridgeCaller, id: unknown, closePage: unknown = false): Promise<void> {
     const page = typeof id === 'string' ? this.pages.get(id) : undefined;
     // Cleanup grants no new input. It must remain available after this call was cancelled or completed.
     if (caller.kind !== 'program' || !page || page.owner !== caller.pageId || page.extensionId !== caller.extensionId
       || caller.callingSession && caller.callingSession !== page.sessionId) throw new Error('This task page is not owned by this program');
-    return this.close(page, 'Released by its App');
+    if (typeof closePage !== 'boolean') throw new Error('Invalid task page release');
+    // Closing the page itself is an action on the person's tab: it needs the task's current call, like any command.
+    if (closePage) this.caller(caller);
+    const native = page.native;
+    if (closePage && !native.closePage) throw new Error('This host cannot close a task page');
+    await this.close(page, closePage ? 'Closed by its App' : 'Released by its App');
+    if (closePage) await native.closePage!();
   }
 
   mount(caller: BridgeCaller, args: Record<string, unknown>): void {

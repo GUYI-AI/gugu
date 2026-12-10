@@ -193,44 +193,27 @@ it('commits a Codex switch without a separate CLI sign-in status request', async
   expect(refreshed).toEqual([]);
 });
 
-it('switches to an Antigravity account signed in through agy, the program its account row reads', async () => {
+it('switches to a signed-in Antigravity account', async () => {
   const account = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Antigravity 1' });
-  // Only `agy` (the subscription program) holds this account's sign-in; the ACP server reads signed out.
   const reads: Array<string | undefined> = [];
-  worker.refreshAuthStatus = (async (input: { providerId: string; program?: string }) => {
-    reads.push(input.program);
-    return { success: true, data: { kind: input.program === 'antigravity-cli' ? 'authenticated' : 'unauthenticated' } };
+  worker.refreshAuthStatus = (async (input: { providerId: string; connectionId?: string }) => {
+    reads.push(input.connectionId);
+    return { success: true, data: { kind: 'authenticated' } };
   }) as typeof worker.refreshAuthStatus;
   try {
     expect(await host.selectConnection({ providerId: 'antigravity', connectionId: account.id })).toEqual({ success: true, data: undefined });
   } finally {
     worker.refreshAuthStatus = readFakeCliStatus;
   }
-  expect(reads[0]).toBe('antigravity-cli');
+  expect(reads[0]).toBe(account.id);
   expect(await state.fixture!.registry.getDefaultAccountId('harness:antigravity')).toBe(account.id);
 });
 
-it('reads a named Antigravity connection through agy, and the harness itself through its primary program', async () => {
-  const reads: Array<string | undefined> = [];
-  worker.refreshAuthStatus = (async (input: { program?: string }) => {
-    reads.push(input.program);
-    return { success: true, data: { kind: 'unauthenticated' } };
-  }) as typeof worker.refreshAuthStatus;
-  try {
-    await host.refreshAuthStatus({ providerId: 'antigravity', connectionId: 'native' });
-    await host.refreshAuthStatus({ providerId: 'antigravity' });
-    await host.refreshAuthStatus({ providerId: 'mimocode', connectionId: 'native' });
-  } finally {
-    worker.refreshAuthStatus = readFakeCliStatus;
-  }
-  expect(reads).toEqual(['antigravity-cli', undefined, undefined]);
-});
-
-it('removing an Antigravity account cancels the agy sign-in it started, and a key connection’s own sign-in', async () => {
+it('removing an Antigravity account cancels the sign-in it started, and a key connection’s own sign-in', async () => {
   const account = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Antigravity 1' });
   const other = await createHarnessConnection({ providerId: 'mimocode', kind: 'account', apiKey: 'other-secret' });
-  const cancelled: Array<{ providerId: string; program?: string; connectionId?: string }> = [];
-  worker.cancelLogin = (async (input: { providerId: string; program?: string; connectionId?: string }) => {
+  const cancelled: Array<{ providerId: string; connectionId?: string }> = [];
+  worker.cancelLogin = (async (input: { providerId: string; connectionId?: string }) => {
     cancelled.push(input);
     return { success: true, data: undefined };
   }) as typeof worker.cancelLogin;
@@ -241,7 +224,7 @@ it('removing an Antigravity account cancels the agy sign-in it started, and a ke
     worker.cancelLogin = async () => ({ success: true, data: undefined });
   }
   expect(cancelled).toEqual([
-    { providerId: 'antigravity', connectionId: account.id, program: 'antigravity-cli' },
+    { providerId: 'antigravity', connectionId: account.id },
     { providerId: 'mimocode', connectionId: other.id },
   ]);
 });

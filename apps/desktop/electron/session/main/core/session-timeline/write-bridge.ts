@@ -6,6 +6,7 @@ import { getAcpRuntimeClient } from '@main/core/acp/runtime-process/host';
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
 import { sendMessage } from '@main/core/sessions/sendMessage';
 import { sessionLife } from '@main/core/sessions/session-life';
+import { makeRoomForInsert } from './conversation-queue';
 import { nativePersonalInputContext } from '@main/core/sessions/native-publication-host';
 import type { Session } from '@shared/core/sessions/sessions';
 import {
@@ -97,7 +98,7 @@ export async function ensureAcpSessionLive(sessionId: string): Promise<void> {
   if (!sessionWake) {
     throw new SessionWriteError(
       'session_not_live',
-      '该会话在该设备上已没有运行中的 agent,且这台机器未接入唤醒通道'
+      '该会话在该设备上已没有运行中的智能体,且这台机器未接入唤醒通道'
     );
   }
   try {
@@ -105,7 +106,7 @@ export async function ensureAcpSessionLive(sessionId: string): Promise<void> {
   } catch (error) {
     throw new SessionWriteError(
       'session_wake_failed',
-      `这条会话的 agent 已经不在了,重新拉起也失败了:${errorMessage(error)}`
+      `这条会话的智能体已经不在了,重新拉起也失败了:${errorMessage(error)}`
     );
   }
 }
@@ -115,37 +116,39 @@ type SessionTextReceipt = { accepted: 'started' | 'queued' };
 
 async function queueAcpSessionText(
   target: SessionWriteTarget,
-  { text, clientMessageId, files, attachments, annotations, steerIfBusy }: SessionTextInput,
+  { text, clientMessageId, attachments, annotations, pictureSizes, steerIfBusy }: SessionTextInput,
   admissionFence: (() => void) | undefined,
 ): Promise<SessionTextReceipt> {
   const personalPublication = await nativePersonalInputContext({ sessionId: target.id, text, kind: 'session-direct', delivery: { origin: 'manual' } });
   admissionFence?.();
+  const messageId = clientMessageId ?? crypto.randomUUID();
   sessionLife().enqueue({
-    sessionId: target.id, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'session-direct',
-    delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(files?.length ? { files } : {}), ...(attachments?.length ? { attachments } : {}),
-      ...(annotations?.length ? { annotations } : {}) },
+    sessionId: target.id, messageId, text: text.trim(), kind: 'session-direct',
+    delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
+      ...(annotations?.length ? { annotations } : {}), ...(pictureSizes ? { pictureSizes } : {}) },
     ...(personalPublication ? { personalPublication } : {}),
   });
+  // The message is in the host's custody either way; stopping the turn for it is a second act, so its failure is logged
+  // loudly and the message still goes at the next idle.
+  if (steerIfBusy) await makeRoomForInsert(target.id, messageId).catch((error: unknown) => log.error('session-write: interrupt for an insert failed', { sessionId: target.id, error: errorMessage(error) }));
   return { accepted: 'queued' };
 }
 
 async function sendTerminalSessionText(
   target: SessionWriteTarget,
-  { text, clientMessageId, files, attachments, annotations, steerIfBusy }: SessionTextInput,
+  { text, clientMessageId, attachments, annotations }: SessionTextInput,
   admissionFence: (() => void) | undefined,
 ): Promise<SessionTextReceipt> {
-  if (steerIfBusy) throw new SessionWriteError('unsupported_runtime', '终端任务不支持立即插话', 'rejected');
   if (attachments?.length) throw new SessionWriteError('unsupported_runtime', '终端任务不能回放图片附件', 'rejected');
-  // A terminal agent reads one text: the comments go ahead of the person's words, as an ACP agent gets them, and each
-  // file's lines after them.
-  const body = [annotationPromptText(annotations), text.trim(), ...(files ?? []).map(file => file.promptText)].filter(Boolean).join('\n\n');
+  // A terminal agent reads one text: the comments go ahead of the person's words, as an ACP agent gets them.
+  const body = [annotationPromptText(annotations), text.trim()].filter(Boolean).join('\n\n');
   admissionFence?.();
   const params = {
     projectId: target.projectId,
     sessionId: target.id,
     clientMessageId: clientMessageId ?? crypto.randomUUID(),
     text: body,
-    sourceInput: { text: text.trim(), ...(files?.length ? { files } : {}), ...(annotations?.length ? { annotations } : {}) },
+    sourceInput: { text: text.trim(), ...(annotations?.length ? { annotations } : {}) },
     kind: 'session-direct' as const,
     ...(admissionFence ? { beforeAdmission: admissionFence } : {}),
   };
@@ -166,8 +169,8 @@ export async function deliverSessionText(
   input: SessionTextInput,
   admissionFence?: () => void
 ): Promise<SessionTextReceipt> {
-  const { text, files, attachments, annotations } = input;
-  if (!text.trim() && !files?.length && !attachments?.length && !annotations?.length) throw new SessionWriteError('empty_text', '消息是空的', 'rejected');
+  const { text, attachments, annotations } = input;
+  if (!text.trim() && !attachments?.length && !annotations?.length) throw new SessionWriteError('empty_text', '消息是空的', 'rejected');
 
   switch (target.runtime) {
     case 'acp':
@@ -301,9 +304,9 @@ export async function deliverQuestionAnswer(
     const { type, written } = result.error;
     const message = {
       not_found: '这条会话的终端已经不在了',
-      not_a_conversation: '这不是一条 agent 会话的终端',
+      not_a_conversation: '这不是一条智能体会话的终端',
       question_closed: '终端里的选择器已经关了(在终端里答过、拒过,或执行已停止)',
-      question_gone: '这道题问出来之后终端里的 agent 重启过,选择器已经不在了',
+      question_gone: '这道题问出来之后终端里的智能体重启过,选择器已经不在了',
       render_timeout: '写了取消键之后终端没有重画',
     }[type];
     return { ok: false, error: new SessionWriteError(type === 'not_found' ? 'session_not_live' : type, message), written };
@@ -331,7 +334,7 @@ export async function deliverQuestionAnswer(
     });
     return {
       ok: false,
-      error: new SessionWriteError('answer_not_delivered', '选择框已经关了,但回答没有发到 agent,请直接给它发一条消息'),
+      error: new SessionWriteError('answer_not_delivered', '选择框已经关了,但回答没有发到智能体,请直接给它发一条消息'),
       written: 1,
     };
   }

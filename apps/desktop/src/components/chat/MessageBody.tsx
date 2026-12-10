@@ -9,7 +9,7 @@ import { formatVoiceDuration, parseVoiceAttachmentContent } from '@gugu/core/sha
 import { openSenderFile } from '@/lib/openMessageSender'
 import { Markdown } from '../markdown/Markdown'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
-import { ComposerCardView } from './ComposerCardView'
+import { ComposerCardView, PendingAgentCardView } from './ComposerCardView'
 import { MediaAttachmentBubble } from './MediaAttachmentBubble'
 import { MessageAlbumBubble } from './MessageAlbumBubble'
 import { useMessageAlbum } from './MessageAlbumContext'
@@ -31,8 +31,9 @@ type MessageBodyProps = {
   compact: boolean
   isGroup: boolean
   senderName: string
-  /** Cards write their own time on their last row. */
+  /** Cards render their own timestamp and its actions. */
   time: ReactNode
+  star?: ReactNode
   mention?: Pick<MentionRender, 'content' | 'mentionMarker'>
   memberProfiles?: Record<string, MemberProfileCardModel>
   onOpenTopic?: (messageId: string) => void
@@ -47,6 +48,9 @@ type MessageBodyProps = {
 export function MessageBody(props: MessageBodyProps) {
   const album = useMessageAlbum(props.message.id)
   const annotations = album ? album.find((member) => member.annotations?.length)?.annotations : props.message.annotations
+  // @@@pending-agent-card - a card on its way is drawn as the card it will be (its type, when known, is its engine).
+  const pending = props.message.local_agent_card
+  if (pending) return <PendingAgentCardView messageId={props.message.id} text={props.message.content ?? ''} time={props.time} agentType={typeof pending === 'string' ? pending : undefined} />
   const body = <MessageBodyContent {...props} album={album} />
   if (!annotations?.length) return body
   // Comments sent without words are the whole message: no empty text under them.
@@ -60,19 +64,19 @@ export function MessageBody(props: MessageBodyProps) {
 }
 
 function MessageBodyContent({
-  message: msg, compact, isGroup, senderName, time, mention, memberProfiles, album, onOpenTopic, onOpenFile, onOpenWorkspaceFile, readOnly = false,
+  message: msg, compact, isGroup, senderName, time, star, mention, memberProfiles, album, onOpenTopic, onOpenFile, onOpenWorkspaceFile, readOnly = false,
 }: MessageBodyProps & { album: ReturnType<typeof useMessageAlbum> }) {
   const { t } = useTranslation('messaging')
   const card = msg.content_type === 'card' ? parseComposerCard(msg.content) : null
-  if (card?.type === 'question') return <QuestionCardView card={card} chatId={msg.chat_id} messageId={msg.id} agentUserId={msg.sender_user_id ?? ''} time={time} mobile={compact} readOnly={readOnly} />
-  if (card) return <ComposerCardView card={card} isMine={msg.is_mine} isGroup={isGroup} chatId={msg.chat_id} senderName={senderName} time={time} memberProfiles={memberProfiles} onOpenTopic={compact && onOpenTopic && card.type === 'task' ? () => onOpenTopic(msg.id) : undefined} onOpenFile={onOpenFile} />
+  if (card?.type === 'question') return <QuestionCardView card={card} chatId={msg.chat_id} messageId={msg.id} agentUserId={msg.sender_user_id ?? ''} time={star ? <span className="msg-card-time">{time}{star}</span> : time} mobile={compact} readOnly={readOnly} />
+  if (card) return <ComposerCardView card={card} messageId={msg.id} isMine={msg.is_mine} isGroup={isGroup} chatId={msg.chat_id} senderName={senderName} time={time} star={star} memberProfiles={memberProfiles} onOpenTopic={compact && onOpenTopic && card.type === 'task' ? () => onOpenTopic(msg.id) : undefined} onOpenFile={onOpenFile} />
   if (msg.content_type === 'widget') return readOnly ? <p>{parseWidgetMessage(msg.content)?.text ?? t('message.widget')}</p> : <WidgetBubble message={msg} />
   if (msg.content_type === 'attachment') {
     if (album) return <MessageAlbumBubble members={album} isMine={msg.is_mine} chatId={msg.chat_id} senderName={senderName} onOpenFile={onOpenFile} />
     const voice = parseVoiceAttachmentContent(msg.content)
     if (voice) return <VoiceAttachmentBubble fileName={voice.fileName} durationMs={voice.durationMs} transcript={voice.transcript} isMine={msg.is_mine} />
     const media = parseAttachmentContent(msg.content, msg)
-    if (media) return <MediaAttachmentBubble meta={media} messageId={msg.id} isMine={msg.is_mine} onOpenFile={onOpenFile ? (file) => onOpenFile(file, msg) : undefined} senderName={senderName} chatId={msg.chat_id} />
+    if (media) return <MediaAttachmentBubble meta={media} message={msg} isMine={msg.is_mine} onOpenFile={onOpenFile ? (file) => onOpenFile(file, msg) : undefined} senderName={senderName} chatId={msg.chat_id} />
     return <span style={{ color: 'var(--text-link)' }}>{t('message.attachment')}</span>
   }
   return <div style={compact ? { alignSelf: 'stretch', minWidth: 0, maxWidth: '100%' } : { display: 'contents' }}>{(() => {

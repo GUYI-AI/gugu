@@ -71,7 +71,7 @@ it('says why the install failed and lets the person retry from the dialog', asyn
   f.install.mockResolvedValue({ success: false, error: { type: 'command-failed', message: 'Managed installation failed.',
     cause, output: 'WARN retrying download\nERROR ' + cause, stage: 'download' } });
   await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
-    <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
+    <AgentAppDetailDialog agentId='codex' onClose={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>));
   const install = translateSessionMessage('apps.installAction');
   const button = () => [...document.querySelectorAll('button')].find(b => b.textContent === install);
@@ -81,49 +81,47 @@ it('says why the install failed and lets the person retry from the dialog', asyn
   await until('the failure is shown in the dialog', () => !!document.querySelector('[role=alert]'));
   const alert = document.querySelector('[role=alert]')!;
   expect(f.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', undefined);
-  // The tool's own cause is the first thing read, not a category guessed from it.
-  expect(alert.querySelector('p')?.textContent).toBe(cause);
+  // A sentence the person can act on; the tool's own words are in the details, once.
+  expect(alert.querySelector('p')?.textContent).toBe(translateSessionMessage('agentsPage.errCommandFailed'));
   expect(alert.querySelector('pre')?.textContent).toBe('WARN retrying download\nERROR ' + cause + '\n\nFailed at stage: download');
-  expect(alert.querySelector('[data-streamdown=code-block-copy-button]')).not.toBeNull();
-  const retry = [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('apps.retry'));
+  expect(alert.querySelector('[data-copy-button=code]')).not.toBeNull();
+  const retry = [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('agentsPage.retry'));
   expect(retry).toBeDefined();
   await act(async () => retry!.click());
   await until('retry runs the same installation', () => f.install.mock.calls.length === 2);
 });
 
 // #3287 moved installed agents into this dialog and left 高级 behind: extra arguments and env could no longer be edited.
-it('opens 高级设置 in place of the details for an installed agent, and goes back', async () => {
+it('keeps its frame when switching from Program to Advanced and back', async () => {
   f.installed = true;
   await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
-    <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
+    <AgentAppDetailDialog agentId="codex" onClose={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>));
-  const toggle = () => document.querySelector<HTMLButtonElement>('[data-testid=agent-advanced-settings]');
-  const panel = () => document.querySelector<HTMLElement>('[data-testid=agent-advanced-panel]')!.parentElement!;
-  const details = () => panel().previousElementSibling as HTMLElement;
-  await until('the 高级设置 button is offered', () => !!toggle());
-  expect(toggle()!.textContent).toBe(translateSessionMessage('agentsPage.advancedSettings'));
-  expect(toggle()!.getAttribute('aria-pressed')).toBe('false');
-  expect(panel().hasAttribute('inert')).toBe(true);
-  expect(details().hasAttribute('inert')).toBe(false);
+  await until('Program is available', () => !!document.querySelector('[data-testid=agent-installation-row]'));
+  const dialog = document.querySelector<HTMLElement>('[data-testid=market-detail-dialog]')!;
+  const tab = () => dialog.querySelector<HTMLButtonElement>('[data-testid=agent-advanced-settings]')!;
+  const program = dialog.querySelector<HTMLButtonElement>('[role=tab][aria-selected=true]')!;
+  expect(dialog.style.width).toBe('520px');
+  expect(dialog.style.height).toBe('492px');
+  expect(tab().getAttribute('aria-selected')).toBe('false');
 
-  await act(async () => toggle()!.click());
-  expect(toggle()!.getAttribute('aria-pressed')).toBe('true');
-  expect(panel().hasAttribute('inert')).toBe(false);
-  expect(panel().querySelector('[role=combobox][aria-label="Source"]')).not.toBeNull();
-  expect(details().hasAttribute('inert')).toBe(true);
+  await act(async () => tab().click());
+  expect(tab().getAttribute('aria-selected')).toBe('true');
+  expect(dialog.querySelector('[data-testid=manual-override-open]')).not.toBeNull();
   await until('the stored extra arguments are shown', () => document.querySelector<HTMLInputElement>('#agent-extraArgs')?.value === '--search');
 
-  await act(async () => toggle()!.click());
-  expect(toggle()!.getAttribute('aria-pressed')).toBe('false');
-  expect(panel().hasAttribute('inert')).toBe(true);
+  await act(async () => program.click());
+  expect(tab().getAttribute('aria-selected')).toBe('false');
+  expect(dialog.style.height).toBe('492px');
+  expect(dialog.querySelector('[data-testid=agent-advanced-panel]')).toBeNull();
 });
 
-it('offers no 高级设置 before the agent is installed', async () => {
+it('offers Advanced on the chosen device before installation', async () => {
   await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
-    <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
+    <AgentAppDetailDialog agentId="codex" onClose={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>));
   await until('the Install button is offered', () => [...document.querySelectorAll('button')].some(b => b.textContent === translateSessionMessage('apps.installAction')));
-  expect(document.querySelector('[data-testid=agent-advanced-settings]')).toBeNull();
+  expect(document.querySelector('[data-testid=agent-advanced-settings]')).not.toBeNull();
   expect(document.querySelector('[data-testid=agent-advanced-panel]')).toBeNull();
 });
 
@@ -131,7 +129,7 @@ it('opens the documented setup when there is no managed installation action', as
   const installDocs = 'https://example.test/agent-setup';
   f.override = { ...codex, installDocs, installOptions: [], installations: [], used: { kind: 'auto' } };
   await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
-    <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
+    <AgentAppDetailDialog agentId='codex' onClose={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>));
 
   const dialogButtons = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid=market-detail-dialog] button')];
@@ -147,7 +145,7 @@ it('keeps a newer environment edit when the host confirms an earlier save', asyn
   f.installed = true;
   f.config = { extraArgs: '--search', env: { EXAMPLE: '' } };
   await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
-    <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
+    <AgentAppDetailDialog agentId='codex' onClose={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>));
   const toggle = () => document.querySelector<HTMLButtonElement>('[data-testid=agent-advanced-settings]');
   await until('the settings are available', () => !!toggle());
@@ -175,9 +173,9 @@ it.each([true, false])('keeps the update action consistent with the refreshed de
     return { success: true, data: {} };
   });
   const open = () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
-    <AgentAppDetailDialog agentId="claude" onClose={() => {}} onCreate={() => {}} />
+    <AgentAppDetailDialog agentId="claude" onClose={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>);
-  const button = () => [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('apps.updateAction'));
+  const button = () => [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('agentsPage.programUpgrade'));
   await act(async () => open());
   await until('the older managed copy offers Update', () => !!button());
   await act(async () => button()!.click());
@@ -194,7 +192,7 @@ it.each([true, false])('keeps the update action consistent with the refreshed de
 it('shows the settings install row while installing: stage, source switch, measured bytes, cancel', async () => {
   f.install.mockReturnValue(new Promise(() => {}));
   await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
-    <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
+    <AgentAppDetailDialog agentId='codex' onClose={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>));
   const install = () => [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('apps.installAction'));
   await until('the Install button is offered', () => !!install());

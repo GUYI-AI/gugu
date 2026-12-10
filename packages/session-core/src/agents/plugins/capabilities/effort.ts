@@ -98,6 +98,8 @@ export const effortCapability = definePluginCapability()(
        */
       platformUndeliveredOn: z.array(z.enum(['tui', 'acp'])).optional(),
     }),
+    // The ACP model's own select option supplies the entire vocabulary.
+    z.object({ kind: z.literal('model-catalog') }),
     z.object({
       kind: z.literal('none'),
     }),

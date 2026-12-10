@@ -48,13 +48,13 @@ export class RuntimeAuthRefreshTimeoutError extends RuntimeAuthUnavailableError 
  * A JWT's claims, in Node and in a browser alike (atob, not Buffer): the phone's outer page reads tokens with these too,
  * and Buffer there quietly answered null (measured, WebView 113). Not a token ⇒ null; the signature is never read.
  */
-function tokenClaims(token: string): { sub?: unknown; exp?: unknown } | null {
+function tokenClaims(token: string): { sub?: unknown; exp?: unknown; session_id?: unknown } | null {
   const payload = token.split('.')[1]
   if (!payload) return null
   try {
     const base64 = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=')
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
-    return JSON.parse(new TextDecoder().decode(bytes)) as { sub?: unknown; exp?: unknown }
+    return JSON.parse(new TextDecoder().decode(bytes)) as { sub?: unknown; exp?: unknown; session_id?: unknown }
   } catch {
     return null
   }
@@ -63,6 +63,12 @@ function tokenClaims(token: string): { sub?: unknown; exp?: unknown } | null {
 export function userIdFromSupabaseAccessToken(accessToken: string): string | null {
   const sub = tokenClaims(accessToken)?.sub
   return typeof sub === 'string' && sub.length > 0 ? sub : null
+}
+
+/** The login (auth session) a Supabase access token belongs to: the same across refreshes, new at every sign-in. */
+export function loginSessionIdFromSupabaseAccessToken(accessToken: string): string | null {
+  const id = tokenClaims(accessToken)?.session_id
+  return typeof id === 'string' && id.length > 0 ? id : null
 }
 
 export function runtimeAuthFromSupabaseTokens(input: {

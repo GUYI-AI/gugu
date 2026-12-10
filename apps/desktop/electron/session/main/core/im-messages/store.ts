@@ -1,5 +1,5 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { ImMessageBatch, ImMessagePage } from '@shared/core/im-messages'
+import type { ImMessageBatch, ImMessagePage, MessageKey } from '@shared/core/im-messages'
 import { messageStoreOperations, requireId, type ChatAccessRow, type MessageStoreAdapter } from '@shared/core/im-message-store'
 import { encodeRest, restore, reusingStatements, type MessageSqlDatabase, type StoredMessage } from './message-row'
 
@@ -138,6 +138,7 @@ export function createImMessageStore(database: MessageSqlDatabase) {
   })
   return {
     ingest,
+    hiddenIds: (accountId: string, messages: readonly MessageKey[]) => account(accountId).hiddenIds(messages),
     windows: (accountId: string, chatIds: string[], limit: number): MessageItem[] => account(accountId).windows(chatIds, limit),
     page: (accountId: string, options: ImMessagePage) => account(accountId).page(options),
     throughRevision: (accountId: string) => account(accountId).throughRevision(),

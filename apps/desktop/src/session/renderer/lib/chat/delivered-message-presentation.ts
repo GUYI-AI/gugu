@@ -1,11 +1,16 @@
-import { hasAttachmentDeliveryHints, type ChatAttachment, type ChatState, type DeliveryMessagePresentation } from '@gugu/session-chat-ui';
+import { hasAttachmentDeliveryHints } from '@gugu/session-chat-ui/headless';
+import type { ChatAttachment, ChatState, DeliveryMessagePresentation } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
-import { createEffect, createRoot } from 'solid-js';
+import { createEffect, createRoot, untrack } from 'solid-js';
+import { rendererLogger } from '@/lib/log';
+import { withBoundedOperation } from '@gugu/core/cloud/boundedOperation';
+import { anySignal } from '@gugu/core/shared/anySignal';
+import { REST_NETWORK_TIMEOUT_MS } from '@/lib/account/authBoundedFetch';
 import { parseSentAttachmentLink, sentAttachmentLink } from '@gugu/session-core/session-record/send-receipt';
 import { groupFileLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
-import { sentFileCopy } from '@/lib/sentFileCopies';
+import { sentFileCopy, sentFilePreview } from '@/lib/sentFileCopies';
 import { openImageViewer } from '@/lib/imageViewer';
 import type { AttachmentSource } from '@gugu/core/shared/ui/attachmentModels';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -26,10 +31,86 @@ export function originalMessagePresentation(message: MessageItem): DeliveryMessa
     kind: attachment.kind === 'image' ? 'image' : 'file', ...(href ? { href } : {}), ...(size ? { imageDimensions: size } : {}) }] };
 }
 
-/** The task page and both DM hosts resolve the same source ID with the current person's permissions. */
-export function connectDeliveredMessagePresentation(state: ChatState, load: (id: string) => Promise<MessageItem | null>, onError: (id: string, error: unknown) => void): () => void {
-  const requested = new Set<string>(), results = new Map(state.session.state.deliveredMessages);
-  let live = true;
+// Bound historical reads per mounted session so one cold transcript cannot start thousands of requests together.
+const MAX_ATTACHMENT_READS = 4;
+
+type LoadMessage = (id: string, signal: AbortSignal) => Promise<MessageItem | null>;
+type ReadError = (id: string, error: unknown) => void;
+
+function sessionReads() {
+  return {
+    requested: new Set<string>(),
+    ready: new Map<string, DeliveryMessagePresentation>(),
+    counts: { cached: 0, resolved: 0, unavailable: 0, mismatched: 0, unpresentable: 0, timedOut: 0, failed: 0 },
+    active: undefined as { hosts: number; stop: () => void } | undefined,
+  };
+}
+const readsByState = new WeakMap<ChatState, ReturnType<typeof sessionReads>>();
+
+/** The task page and both DM hosts share one reader and its terminal outcomes for this ChatState. */
+export function connectDeliveredMessagePresentation(state: ChatState, load: LoadMessage, onError: ReadError): () => void {
+  const reads = readsByState.get(state) ?? sessionReads();
+  readsByState.set(state, reads);
+  const active = reads.active ??= { hosts: 0, stop: observeDeliveries(state, reads, load, onError) };
+  active.hosts++;
+  let attached = true;
+  return () => {
+    if (!attached) return;
+    attached = false;
+    if (--active.hosts === 0) {
+      active.stop();
+      reads.active = undefined;
+    }
+  };
+}
+
+function observeDeliveries(state: ChatState, reads: ReturnType<typeof sessionReads>, load: LoadMessage, onError: ReadError): () => void {
+  const { requested, ready, counts } = reads;
+  const queue: string[] = [];
+  const unfinished = new Set<string>();
+  const lifetime = new AbortController();
+  let live = true, next = 0, workers = 0, frame: number | null = null;
+
+  const publish = () => {
+    frame = null;
+    state.session.publishDeliveredMessages(ready);
+    ready.clear();
+  };
+  // A view can close between a successful read and the frame that publishes it.
+  if (ready.size) frame = requestAnimationFrame(publish);
+  const report = (phase: 'settled' | 'disposed') => rendererLogger('chat/delivery-presentation').info({
+    phase, requested: requested.size, queued: queue.length - next, inFlight: workers, ...counts,
+  }, 'Transcript attachment read outcomes');
+  async function drain() {
+    workers++;
+    try {
+      while (live && next < queue.length) {
+        const id = queue[next++]!;
+        try {
+          const message = await withBoundedOperation(REST_NETWORK_TIMEOUT_MS,
+            () => new DOMException('Original attachment read timed out', 'TimeoutError'),
+            deadline => load(id, anySignal([lifetime.signal, deadline])));
+          if (!live) return;
+          if (!message) { counts.unavailable++; continue; }
+          if (message.id !== id) { counts.mismatched++; continue; }
+          const presentation = originalMessagePresentation(message);
+          if (!presentation) { counts.unpresentable++; continue; }
+          counts.resolved++;
+          ready.set(id, presentation);
+          frame ??= requestAnimationFrame(publish);
+        } catch (error) {
+          if (!live) return;
+          if (error instanceof DOMException && error.name === 'TimeoutError') counts.timedOut++;
+          else counts.failed++;
+          onError(id, error);
+        } finally {
+          unfinished.delete(id);
+        }
+      }
+    } finally {
+      if (--workers === 0 && live) { queue.length = 0; next = 0; report('settled'); }
+    }
+  }
   const stop = createRoot(dispose => {
     createEffect(() => {
       const turns = [...state.transcript.history.get(), ...(state.transcript.state.activeTurnSnapshot ? [state.transcript.state.activeTurnSnapshot] : [])];
@@ -43,22 +124,39 @@ export function connectDeliveredMessagePresentation(state: ChatState, load: (id:
           // Plain text needs no extra read. Attachment transport hints are not a presentation.
           if (!id || requested.has(id) || !hasAttachmentDeliveryHints(segment.body)) continue;
           requested.add(id);
-          void load(id).then(message => {
-            if (!live || !message || message.id !== id) return;
-            const presentation = originalMessagePresentation(message);
-            if (presentation) { results.set(id, presentation); state.session.setDeliveredMessages(new Map(results)); }
-          }).catch(error => { if (live) onError(id, error); });
+          if (untrack(() => state.session.state.deliveredMessage(id))) counts.cached++;
+          else {
+            unfinished.add(id);
+            queue.push(id);
+          }
         }
       }
+      while (next < queue.length && workers < MAX_ATTACHMENT_READS) void drain();
     });
     return dispose;
   });
-  return () => { live = false; stop(); };
+  return () => {
+    live = false;
+    stop();
+    lifetime.abort();
+    if (frame !== null) cancelAnimationFrame(frame);
+    if (workers) report('disposed');
+    for (const id of unfinished) requested.delete(id);
+  };
 }
 
 // A message's file and a folder version never change: one read is kept for every row that draws it (`keptDataUrl`).
 export function resolveDeliveredAttachment(id: string): Promise<string | null> {
   return keptDataUrl(id, () => readDeliveredAttachment(id));
+}
+
+/** A published video's address for its tile's first frame: read in ranges where its preview plays it (`videoAddress`). */
+export async function deliveredVideo(link: string): Promise<{ url: string; release: () => void } | null> {
+  const source = deliveredSource(link);
+  if (!source) return null;
+  const { videoAddress } = await import('@/lib/attachmentBytes');
+  const address = await videoAddress(source);
+  return address && { url: address.videoUrl, release: () => void address.release() };
 }
 
 /** The file a transcript row's link names: a message's file or a chat-folder file, read as the chat reads it. */
@@ -88,6 +186,15 @@ export function openTranscriptImage(attachment: Pick<ChatAttachment, 'id' | 'nam
     return url;
   };
   openImageViewer([{ url: attachment.dataUrl ?? '', ...(attachment.dataUrl ? {} : { preview }), alt: attachment.name, file: { name: attachment.name }, thumb }]);
+}
+
+/**
+ * A picture this device sent and still holds, drawn in the row's first frame with no read: a turn's file under the id its
+ * words linked before it went into the folder, or under its folder file's (`holdTurnFile`).
+ */
+export function heldDeliveredAttachment(id: string): string | null {
+  const source = deliveredSource(id);
+  return source?.kind === 'item' ? sentFilePreview(source, source.itemId)?.previewUrl ?? null : null;
 }
 
 function readDeliveredAttachment(id: string): Promise<string | null> {

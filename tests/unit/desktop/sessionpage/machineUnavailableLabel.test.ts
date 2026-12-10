@@ -61,7 +61,11 @@ describe('machineUnavailableLabel', () => {
         ['unreachable', 'reconnecting', 'remoteHost.status.reconnecting'],
         ['updating', 'updating', 'remoteHost.status.updating'],
         ['updateFailed', 'update-failed', 'remoteHost.status.updateFailed'],
-        [null, 'outdated', 'remoteHost.status.updateFailed'],
+        [null, 'update-failed', 'remoteHost.status.updateFailed'],
+        [null, 'updating', 'remoteHost.status.updating'],
+        // A machine reached through Gugu: offline in the header's words, ❌ a separate reading that tells an account story.
+        [null, 'offline', 'remoteHost.status.offlineNever'],
+        [null, 'reconnecting', 'remoteWorkspace.noAnswer'],
       ] as const) {
         state.sshLink = sshLink
         state.connection = connection

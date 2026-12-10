@@ -29,6 +29,7 @@ export const createHarnessConnectionSchema = z.object({
   kind: z.literal('account'),
   name: z.string().trim().max(80).optional(),
   apiKey: z.string().trim().min(1).max(8192).optional(),
+  reauthenticateConnectionId: z.string().min(1).optional(),
 });
 
 export const renameHarnessConnectionSchema = harnessConnectionTargetSchema.extend({

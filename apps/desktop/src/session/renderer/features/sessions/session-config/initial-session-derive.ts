@@ -11,15 +11,12 @@ import {
 } from '@gugu/session-core/acp/client';
 import type { SessionOptionGroup } from '@gugu/session-core/session-record/contract';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
-import { agentAccessMethods, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
-import type { HarnessCatalogState } from '@renderer/lib/stores/use-harness-model-catalog';
 import type { SessionTranslate } from '@renderer/localization/use-session-messages';
 import {
   agentSupportsAutoApprove,
   agentSupportsPermissionMode,
   type AgentCapabilities,
   type AgentModelsCapability,
-  type AgentPayload,
 } from '@shared/core/agents/agent-payload';
 import { offeredInModelPicker } from '@shared/core/agents/platform-model';
 import type { NewSessionMemory } from '@shared/core/app-settings';
@@ -65,7 +62,7 @@ export function sessionpageLegForCreation(input: {
  * person's or the factory guess) — a field of the app setting `newSessionMemory` (main's settings schema), which this
  * box writes when a session starts and main's spawnAgent reads.
  */
-export type LastStartedSessionConfiguration = NonNullable<NewSessionMemory['lastStarted']>;
+type LastStartedSessionConfiguration = NonNullable<NewSessionMemory['lastStarted']>;
 
 export function resolveInitialModel(
   provider: AgentProviderId | null,
@@ -177,50 +174,6 @@ export function sessionViewLockOf({
           ? { view: 'code', reason: 'code-only' }
           : null;
   return sessionViewLock;
-}
-
-export function harnessModelUnlockOf({
-  harnessSignIn,
-  agents,
-  providerId,
-  agentDisplayName,
-  harnessCatalogState,
-  translate,
-}: {
-  harnessSignIn: ((anchor?: HTMLElement) => void) | null;
-  agents: AgentPayload[] | undefined;
-  providerId: AgentProviderId | null;
-  agentDisplayName: string;
-  harnessCatalogState: HarnessCatalogState;
-  translate: SessionTranslate;
-}) {
-  // 同一个判据算两次没有意义:能去登录才给入口,不能去就一个字都不画(控件要么真生效要么不渲染)。
-  const selectedAgentPayload = agents?.find((agent) => agent.id === providerId);
-  // The second line lists the ways in; an engine that only signs in its own CLI has one way, which the label says.
-  const accessMethodsLine = agentSignsInOnly(selectedAgentPayload) ? undefined : agentAccessMethods(selectedAgentPayload)
-    .map((method) => translate(`harnessCatalog.access.${method}`))
-    .join(' / ');
-  const harnessModelUnlock = harnessSignIn
-    ? {
-        // 这三格构成模型清单**里**的一组(组头 + 一条可点的动作),用户点开清单挑模型时才看见。
-        // 组头与登录后那一档**是同一个** `ownModelsGroup`(「你的 Codex 模型」)—— 同一档换内容
-        // 不换标题,用户才看得出「登录填的就是这一格」。它与「咕咕提供的模型 · 按积分计费」对仗。
-        groupLabel: translate('harnessCatalog.ownModelsGroup', { name: agentDisplayName }),
-        // #6264 登录过、但登录已失效(凭据还在、真用时被拒):说「重新登录」,❌ 说成从没登录过。
-        ...(harnessCatalogState.kind === 'auth-required' && harnessCatalogState.expired
-          ? {
-              label: translate('harnessCatalog.signInAgain', { name: agentDisplayName }),
-              title: translate('harnessCatalog.signInAgainHint', { name: agentDisplayName }),
-            }
-          : {
-              label: translate('harnessCatalog.unlockModels', { name: agentDisplayName }),
-              title: translate('harnessCatalog.unlockModelsHint', { name: agentDisplayName }),
-            }),
-        // Second line: the connection panel's own ways in (none for an engine with a single one).
-        ...(accessMethodsLine ? { detail: accessMethodsLine } : {}),
-      }
-    : null;
-  return harnessModelUnlock;
 }
 
 export function draftPermissionMode({

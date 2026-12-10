@@ -9,6 +9,7 @@ import {
   useHoverCard,
 } from '@session-ui/react/primitives/hover-card';
 import * as styles from './combobox-popover.css';
+import { menuShowsSearch } from '@session-ui/react/primitives/menu-search-rule';
 
 export interface ComboboxPopoverProps<T> {
   items: T[];
@@ -77,16 +78,6 @@ export interface ComboboxPopoverProps<T> {
    * 底排则靠药丸底色和 hover 已经说清了。所以是**逐处退出**,❌ 不改默认值。
    */
   hideChevron?: boolean;
-  /**
-   * 传给每一行 `Combobox.Item` 的类名。
-   *
-   * ⚠️ 行的内距/圆角挂在 Item **自己**身上(原语给的默认是 6/32/6/8)。`renderItem` 渲染的是
-   * Item **里面**那层,在那儿写内距会与原语的叠成双份 —— 所以要换行的几何,只能从这里传。
-   * composer 的三个面板靠它共用同一族行(见 chat-composer.css.ts 的 @@@composer-panel-row)。
-   */
-  itemClassName?: string;
-  /** 搜索框左侧的前缀(composer 三个面板都放一枚放大镜,对齐 assistant-ui 的 CommandInput)。 */
-  searchLeftAddon?: React.ReactNode;
 }
 
 export function ComboboxPopover<T>({
@@ -112,8 +103,6 @@ export function ComboboxPopover<T>({
   detailAlign = 'start',
   appearance = 'control',
   hideChevron = false,
-  itemClassName,
-  searchLeftAddon,
 }: ComboboxPopoverProps<T>) {
   const [open, setOpen] = React.useState(false);
   React.useEffect(() => {
@@ -124,13 +113,7 @@ export function ComboboxPopover<T>({
 
   const selectedItem = value != null ? (items.find((i) => itemToKey(i) === value) ?? null) : null;
   const triggerTitleValue = triggerTitle?.(selectedItem);
-
-  const activeDetailItem =
-    renderItemDetail && hoverCard.activeKey != null
-      ? (items.find((i) => itemToKey(i) === hoverCard.activeKey) ?? null)
-      : null;
-
-  const activeDetail = renderItemDetail && activeDetailItem ? renderItemDetail(activeDetailItem) : null;
+  const showsSearch = menuShowsSearch(items.length);
 
   const defaultFilter = React.useCallback(
     (item: T, query: string) => itemToLabel(item).toLowerCase().includes(query.toLowerCase()),
@@ -167,7 +150,9 @@ export function ComboboxPopover<T>({
       open={open}
       onOpenChange={disabled ? undefined : handleOpenChange}
       isItemEqualToValue={(a: T, b: T) => itemToKey(a) === itemToKey(b)}
-      filter={filter ?? defaultFilter}
+      // @@@no-search-no-filter - without a search field Base UI still filters by the label selected at mount, so a
+      // selection that changed since (a session whose tier the provider confirmed later) hid every row.
+      filter={showsSearch ? (filter ?? defaultFilter) : null}
       autoHighlight
     >
       <Combobox.Trigger
@@ -189,9 +174,8 @@ export function ComboboxPopover<T>({
         className={cx(styles.contentMinWidth, contentClassName)}
         style={contentStyle}
       >
-        <Combobox.Input showTrigger={false} placeholder={searchPlaceholder}
-          leftAddon={searchLeftAddon}
-        />
+        {/* A search field from the 11th choice up (@@@menu-long-list): the permission modes' four have none. */}
+        {showsSearch && <Combobox.Input placeholder={searchPlaceholder} />}
         <Combobox.List>
           {(item: T) => {
             const key = itemToKey(item);
@@ -201,7 +185,6 @@ export function ComboboxPopover<T>({
                 value={item}
                 disabled={isItemDisabled?.(item)}
                 style={isItemDisabled?.(item) ? { pointerEvents: 'auto' } : undefined}
-                className={itemClassName}
                 {...(renderItemDetail ? hoverCard.getRowHoverProps(key) : {})}
               >
                 {renderItem(item)}
@@ -217,7 +200,7 @@ export function ComboboxPopover<T>({
         )}
       </Combobox.Content>
 
-      {activeDetail != null && activeDetail !== false && (
+      {renderItemDetail && (
         <HoverCard
           anchor={anchorEl}
           ownPopup={anchorEl ?? undefined}
@@ -225,7 +208,10 @@ export function ComboboxPopover<T>({
           side={detailSide}
           align={detailAlign}
         >
-          {activeDetail}
+          {({ activeKey }) => {
+            const item = activeKey == null ? undefined : items.find((i) => itemToKey(i) === activeKey);
+            return item ? renderItemDetail(item) : null;
+          }}
         </HoverCard>
       )}
     </Combobox.Root>

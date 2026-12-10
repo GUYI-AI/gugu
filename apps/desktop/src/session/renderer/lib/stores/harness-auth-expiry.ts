@@ -22,20 +22,33 @@ export function isAuthExpired(auth: AuthStatusModelState | null | undefined): bo
  */
 export function withAuthExpiry(state: HarnessCatalogState, expired: boolean): HarnessCatalogState {
   if (!expired) return state;
+  const subscriptionGroups = state.subscriptionGroups?.filter(group => !group.current);
   switch (state.kind) {
     case 'auth-required':
-      return { ...state, expired: true };
+      return { ...state, ...(subscriptionGroups ? { subscriptionGroups } : {}), expired: true };
     case 'ready':
       return {
         kind: 'auth-required',
         authMethods: [],
         efforts: state.efforts,
         selectedEffort: state.selectedEffort,
+        ...(subscriptionGroups ? { subscriptionGroups } : {}),
         expired: true,
       };
     default:
       return state;
   }
+}
+
+/** A credential failure is scoped to its account; other subscriptions still have a usable directory. */
+export function withoutSignedOutSubscriptions(
+  state: HarnessCatalogState,
+  connectionAuth: Readonly<Record<string, AuthStatusModelState>> | undefined
+): HarnessCatalogState {
+  if (!connectionAuth || !state.subscriptionGroups?.length) return state;
+  const subscriptionGroups = state.subscriptionGroups.filter(group =>
+    connectionAuth[group.connectionId]?.status.kind !== 'unauthenticated');
+  return subscriptionGroups.length === state.subscriptionGroups.length ? state : { ...state, subscriptionGroups };
 }
 
 /** 一整份 live state 里,哪几家此刻是「登录已失效」—— 给资源库图标网格一次读完,❌ 每格各订阅一份。 */

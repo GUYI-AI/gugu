@@ -5,11 +5,12 @@ import { toSerializedError } from '@gugu/session-shared/result';
 import { randomUUID } from 'node:crypto';
 import type {
   Attempt, AuthEpoch, Effect, Event, Gen, Hold, InterruptEvent, Life,
-  PendingView, Receipt, RunStageEffect, Seq, SerializedError, StageResult,
+  PendingView, Receipt, RunStageEffect, Seq, SerializedError, StageOut, StageResult,
+  StageName,
 } from '@gugu/core/local/session-life/types';
 import type { Logger } from '@gugu/session-shared/logger';
 import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryResult } from '@shared/core/sessions/session-life';
-import type { LegAdapter, LegStartStep, PendingRow } from './session-life-adapter';
+import type { LegAdapter, LegStartStep, PendingRow, QueuedRevision } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
 import { SessionLifeOwnerDrain } from './session-life-drain';
@@ -25,6 +26,8 @@ export interface LifeStore {
   /** One transaction: body, queue row and frozen batch membership; a duplicate returns the existing row. */
   enqueue(input: EnqueuePending): { inserted: boolean; seq: Seq; state: PendingRow['state'] };
   commit(sessionId: string, effects: readonly Effect[]): void;
+  /** Change rows still queued, in one transaction; false when one of them is no longer queued (it already went). */
+  reviseQueued(sessionId: string, revision: QueuedRevision): boolean;
   /** Claim only this session's interrupted dispatches (now unknown, never replayed); returns the rows it claimed. */
   claim(sessionId: string): readonly Seq[];
   acceptedUnsettled(sessionId: string): readonly Seq[];
@@ -47,6 +50,8 @@ export interface SessionLifePorts {
   ownedBy(sessionId: string, userId: string): Promise<boolean>;
   markRead(row: PendingRow): Promise<void>;
   reportFailure(rows: readonly PendingRow[], cause: SerializedError): Promise<void>;
+  /** A person let a settled row go: its sources are settled first, so no pull hands them over again. */
+  letGo(row: PendingRow): Promise<void>;
   /** A bounded native-source lookup, shared across one reconciliation pass. It never starts an executor. */
   nativeInputs?(sessionId: string): NativeInputLookup;
   publish(view: LifeView): void;
@@ -138,14 +143,20 @@ function terminal(life: Life): boolean { return life.kind === 'dormant' || life.
  * to exist: its landed message is what the run renders, so without it the session could not start again.
  */
 function discardable(row: PendingRow): boolean {
-  return row.kind === 'ordinary' && row.turn.kind === 'prompt';
+  // The person's words whatever row kind their path writes: a side fork's `ordinary`, a session's `session-direct` send.
+  return (row.kind === 'ordinary' || row.message.delivery?.origin === 'manual') && row.turn.kind === 'prompt';
 }
 /**
- * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may resend
- * it or let it go. Inbox batches stay out (their sources were told it failed); a first turn stays out (the run needs it).
+ * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may let it
+ * go; a first turn stays out (the run needs it). An inbox batch is let go too, ❌ kept for good: its sources were told it
+ * failed, so only its resend stays out (`resendable`), and the row has no other way to leave.
  */
 function settledByHand(row: PendingRow): boolean {
-  return (row.state === 'failed' || row.state === 'unknown') && row.kind !== 'inbox-batch' && row.turn.kind === 'prompt';
+  return (row.state === 'failed' || row.state === 'unknown') && row.turn.kind === 'prompt';
+}
+/** A failed row never reached the provider, so a person may send it again; an inbox batch's sources already heard it failed. */
+function resendableFailure(row: PendingRow): boolean {
+  return row.state === 'failed' && settledByHand(row) && row.kind !== 'inbox-batch';
 }
 
 function claimResendConfirmation(
@@ -169,7 +180,7 @@ function refuseRecovery(resend: boolean, message: string): void {
 }
 
 function canRecoverRow(row: PendingRow | undefined, resend: boolean, confirmation: ResendConfirmation | undefined): row is PendingRow {
-  if (!row || !(row.state === 'unknown' || (resend && row.state === 'failed' && settledByHand(row)))) return false;
+  if (!row || !(row.state === 'unknown' || (resend && resendableFailure(row)))) return false;
   if (confirmation && (confirmation.seq !== row.seq || row.state !== 'unknown')) throw new Error('The message changed after resend confirmation');
   return true;
 }
@@ -204,6 +215,8 @@ export class SessionLife {
   private readonly draining = new Map<string, Promise<void>>();
   private readonly reconciling = new Map<string, Promise<void>>();
   private readonly reconcileAgain = new Set<string>();
+  /** Callers waiting for a run to come up (startAndAwait); each answers true once it has settled. */
+  private readonly startWaiters = new Map<string, Set<(life: Life) => boolean>>();
   private epoch = 0;
   private account: string | null = null;
   /** A newly installed owner has not yet resolved its first account transition. */
@@ -416,7 +429,7 @@ export class SessionLife {
    * one re-delivers only into ready{free}, the one state where a head must be pumped (invariant 3).
    */
   enqueue(input: EnqueuePending): { seq: Seq; state: PendingRow['state'] } {
-    const result = this.insert(input);
+    const result = this.insert(this.waiting(input));
     const sessionId = input.sessionId;
     if (result.inserted) {
       const before = this.entries.get(sessionId)?.version;
@@ -438,6 +451,18 @@ export class SessionLife {
   rejectInbox(input: Extract<EnqueuePending, { kind: 'inbox-batch' }>, cause: unknown): void {
     this.insert({ ...input, failure: toSerializedError(cause) });
     this.publish(input.sessionId, this.entry(input.sessionId));
+  }
+
+  /** The person's message sent while the agent works, or behind messages it has not taken yet (a first message while the
+   * agent starts, others waiting), waits in the queue above the composer (not inserted: that one goes now). Read here,
+   * at the moment the host takes it. */
+  private waiting(input: EnqueuePending): EnqueuePending {
+    // The person's own message, whatever row kind its path writes (a side fork's `ordinary`, a session's `session-direct`).
+    if (input.delivery?.origin !== 'manual' || input.delivery.steerIfBusy) return input;
+    const life = this.entries.get(input.sessionId)?.life;
+    const working = life?.kind === 'ready' && (life.agent === 'busy' || life.admission.kind === 'awaiting');
+    const behind = this.ports.store(input.sessionId).unaccepted(input.sessionId).some(row => row.state === 'queued' || row.state === 'dispatching');
+    return working || behind ? { ...input, delivery: { ...input.delivery, waits: true } } : input;
   }
 
   private insert(input: Parameters<LifeStore['enqueue']>[0]): ReturnType<LifeStore['enqueue']> {
@@ -473,6 +498,45 @@ export class SessionLife {
     this.send(sessionId, { k: 'start', origin });
   }
 
+  /**
+   * Start this session for a caller that needs the run up before it goes on (a terminal page attaching to its process):
+   * resolves once its engine is up — only the delivery channel left to come up, or ready — and rejects with the leg's
+   * cause once it fails, or once it rests or is archived without coming up. A terminal opens on its process; it does not
+   * wait for the harness to take messages (a host without delivery never has that channel).
+   */
+  startAndAwait(sessionId: string, origin: 'user-open' | 'retry' | 'reconfigure' = 'user-open'): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let started = false;
+      const settle = (life: Life): boolean => {
+        if (life.kind === 'starting' && life.progress.at === 'channel' || life.kind === 'ready') { resolve(); return true; }
+        if (life.kind === 'starting' || life.kind === 'stopping') { started = true; return false; }
+        if (life.kind === 'failed') {
+          reject(Object.assign(new Error(life.hold.cause.message), { name: life.hold.cause.name, cause: life.hold.cause }));
+          return true;
+        }
+        if (life.kind === 'archived') { reject(new Error('The session is archived')); return true; }
+        if (!started) return false;
+        reject(new Error('The session stopped before it started'));
+        return true;
+      };
+      const waiters = this.startWaiters.get(sessionId) ?? this.startWaiters.set(sessionId, new Set()).get(sessionId)!;
+      waiters.add(settle);
+      try {
+        this.start(sessionId, origin);
+      } catch (error) {
+        waiters.delete(settle);
+        reject(error);
+        return;
+      }
+      // A start that changed nothing publishes nothing: a run already up answers now, an archived session never starts.
+      // A failure still showing here is the one this start is clearing (a busy database replays the start), not its answer.
+      const life = this.entry(sessionId).life;
+      if (life.kind === 'ready' || life.kind === 'archived' || life.kind === 'starting' || life.kind === 'stopping') {
+        if (settle(life)) waiters.delete(settle);
+      }
+    });
+  }
+
   /** The backend is back: every session a start failure left holding rows starts again; `before` runs first for each. */
   startAfterOutage(before: (sessionId: string) => void): readonly string[] {
     if (this.account === null || this.leaving || this.quitting) return [];
@@ -484,6 +548,16 @@ export class SessionLife {
       started.push(sessionId);
     }
     return started;
+  }
+
+  /** What one session's start failed for at `stage` is there again (its workspace mounts): it starts again, as after an outage. */
+  startAfterRepair(sessionId: string, stage: StageName): boolean {
+    if (this.account === null || this.leaving || this.quitting) return false;
+    const { life } = this.entry(sessionId);
+    if (life.kind !== 'failed' || life.hold.reason !== 'start-failed' || life.hold.stage !== stage) return false;
+    if (!shouldStartAfterOutage(life, this.ports.store(sessionId).pending(sessionId))) return false;
+    this.send(sessionId, { k: 'start', origin: 'retry' });
+    return true;
   }
 
   /**
@@ -524,17 +598,36 @@ export class SessionLife {
   }
 
   /** A person discards their own message they stopped before it went, or a settled one: it is gone, and nothing sends it later. */
-  discardRow(sessionId: string, messageId: string): void {
+  async discardRow(sessionId: string, messageId: string): Promise<void> {
     const row = this.ports.store(sessionId).unaccepted(sessionId).find(item => item.message.id === messageId);
     if (!row) throw new Error(`Session ${sessionId} holds no pending row for ${messageId}`);
     // Settled rows are outside the reducer's queue, so the owner removes them directly (as recoverUnknownRow settles them).
     if (settledByHand(row)) {
+      // Deleting the row drops the source membership that kept its sources from being handed over again: settle them first.
+      if (row.sources.length) await this.ports.letGo(row);
       this.ports.store(sessionId).commit(sessionId, [{ e: 'delete-row', seq: row.seq }]);
       this.publish(sessionId, this.entry(sessionId));
       return;
     }
     if (!discardable(row)) throw new Error(`Pending ${row.seq} of session ${sessionId} cannot be discarded`);
     this.send(sessionId, { k: 'discard-row', seq: row.seq });
+  }
+
+  /** The person changes their own waiting messages. Insert sends one now (a stopped session starts for it); on a running
+   * session any change lets the queue go on (an edit that ended, an order with a new head). false: one already went. */
+  reviseQueued(sessionId: string, revision: QueuedRevision): boolean {
+    const store = this.ports.store(sessionId);
+    const ids = revision.kind === 'order' ? revision.messageIds : [revision.messageId];
+    const rows = store.unaccepted(sessionId).filter(row => ids.includes(row.message.id));
+    if (rows.some(row => !discardable(row))) throw new Error(`Session ${sessionId}: only the person's own waiting messages change`);
+    if (!store.reviseQueued(sessionId, revision)) return false;
+    const entry = this.entry(sessionId);
+    const before = entry.version;
+    // While a stop is still settling a delivery is kept, not sent: insert asks it to start again once stopped instead.
+    if (revision.kind === 'insert' && entry.life.kind === 'stopping') this.send(sessionId, { k: 'start', origin: 'user-open' });
+    else if (revision.kind === 'insert' || entry.life.kind === 'ready') this.send(sessionId, { k: 'deliver', seq: rows[0]!.seq });
+    if (entry.version === before) this.publish(sessionId, entry);
+    return true;
   }
 
   /** A person's explicit resend preserves the original row and frozen source membership.
@@ -659,13 +752,22 @@ export class SessionLife {
       commit(() => this.ports.store(sessionId).commit(sessionId, effects));
     });
   }
-  turn(sessionId: string, busy: boolean): void {
-    const entry = this.entries.get(sessionId);
-    if (entry?.life.kind !== 'ready' || entry.life.have.channel.timing !== 'idle-only') return;
-    this.send(sessionId, { k: busy ? 'turn-busy' : 'turn-idle', gen: entry.life.gen });
+  read(sessionId: string): LifeView { return this.view(sessionId, this.known(sessionId)); }
+
+  /** The live agent takes a person's message mid-reply (its admitted channel's declared timing): an insert goes into the
+   * running turn. Otherwise an insert waits for idle, and the one asking for it now stops the turn (interrupt and send). */
+  takesMidReply(sessionId: string): boolean {
+    const life = this.entries.get(sessionId)?.life;
+    return life?.kind === 'ready' && life.have.channel.timing === 'next-tool-call';
   }
 
-  read(sessionId: string): LifeView { return this.view(sessionId, this.known(sessionId)); }
+  /** An insert still waits behind the running turn of an agent that takes nothing mid-reply: stopping that turn makes room
+   * for it. Once that turn ended the row has gone (or goes at once), and nothing is in its way. */
+  insertWaitsBehindTurn(sessionId: string, messageId: string): boolean {
+    const life = this.entries.get(sessionId)?.life;
+    return life?.kind === 'ready' && life.agent === 'busy' && life.have.channel.timing !== 'next-tool-call'
+      && this.ports.store(sessionId).unaccepted(sessionId).some(row => row.message.id === messageId && row.state === 'queued');
+  }
 
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
   status(sessionId: string): LifeStatus {
@@ -845,7 +947,8 @@ export class SessionLife {
       // below is info, under the hosts' default level, so without this a rejected stage left no line at all.
       this.ports.failed(sessionId, new Error(`Start stage '${effect.at}' failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
       this.send(sessionId, { k: 'stage-fail', gen: run.gen, at: effect.at, cause: toSerializedError(error),
-        ...((error as { awaitsPerson?: unknown }).awaitsPerson === true ? { awaitsPerson: true as const } : {}) });
+        ...((error as { awaitsPerson?: unknown }).awaitsPerson === true ? { awaitsPerson: true as const } : {}),
+        ...((error as { recheckOnInput?: unknown }).recheckOnInput === true ? { recheckOnInput: true as const } : {}) });
       return;
     }
     if (run.abort.signal.aborted) { await run.adapter.teardown({ [out.at]: out.value }, { gen: run.gen }); return; }
@@ -855,11 +958,17 @@ export class SessionLife {
       run.unlisten = offStep ? () => { offExit(); offStep(); } : offExit;
     }
     this.send(sessionId, { k: 'stage-ok', gen: run.gen, out });
+    if (out.at === 'channel') {
+      const offAgent = run.adapter.onAgent({ ...effect.have, channel: out.value } as StageOut,
+        busy => this.send(sessionId, { k: busy ? 'turn-busy' : 'turn-idle', gen: run.gen }));
+      const off = run.unlisten;
+      run.unlisten = () => { off?.(); offAgent(); };
+    }
     return;
   }
 
   /** Display only, never an event: the reducer does not see it. A step of another run or past `channel` is dropped. */
-  private noteStartStep(sessionId: string, run: Run, step: LegStartStep | null): void {
+  private noteStartStep(sessionId: string, run: Run, step: LegStartStep): void {
     const entry = this.entries.get(sessionId);
     if (!entry || entry.run !== run || entry.life.kind !== 'starting' || entry.life.progress.at !== 'channel') return;
     entry.step = step;
@@ -878,7 +987,8 @@ export class SessionLife {
     }
     let result: Awaited<ReturnType<LegAdapter['dispatch']>>;
     try {
-      result = await run.adapter.dispatch(entry.life.have, this.ports.store(sessionId).row(sessionId, effect.seq), { gen: run.gen, signal: run.abort.signal });
+      result = await run.adapter.dispatch(entry.life.have, this.ports.store(sessionId).row(sessionId, effect.seq),
+        { gen: run.gen, signal: run.abort.signal, steer: effect.steer });
     } catch (error) {
       // @@@dispatch-throw - bytes may have left: the channel is no longer a proven admission path.
       // Exit records this row as unknown (never replayed) and restarts only for the rows behind it.
@@ -891,6 +1001,9 @@ export class SessionLife {
         return;
       case 'rejected-before-admission':
         this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: result.result, cause: result.cause, nativeReceiptId: null });
+        return;
+      case 'agent-busy':
+        this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: 'agent-busy', nativeReceiptId: null });
         return;
       case 'channel-lost': {
         // #552: one redelivery per row. A row that already lost a channel once fails on the second loss.
@@ -951,7 +1064,14 @@ export class SessionLife {
       nativeSession: life.kind === 'ready' && entry.reconfigured ? life.have.channel.nativeSession : null };
   }
 
-  private publish(sessionId: string, entry: Entry): void { entry.version += 1; this.ports.publish(this.view(sessionId, entry)); }
+  private publish(sessionId: string, entry: Entry): void {
+    entry.version += 1;
+    this.ports.publish(this.view(sessionId, entry));
+    const waiters = this.startWaiters.get(sessionId);
+    if (!waiters) return;
+    for (const settled of [...waiters]) if (settled(entry.life)) waiters.delete(settled);
+    if (!waiters.size) this.startWaiters.delete(sessionId);
+  }
 }
 
 let installed: SessionLife | null = null;
@@ -971,9 +1091,10 @@ export function beginSessionLifeHostQuit(): void {
 
 function pendingItem(row: PendingRow, life: Life): LifeView['pending']['items'][number] {
   return { seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
-    ...(row.message.delivery?.files?.length ? { files: row.message.delivery.files } : {}),
-    ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}), discardable: discardable(row) || settledByHand(row),
-    resendable: (row.state === 'unknown' || (row.state === 'failed' && settledByHand(row))) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
+    ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}),
+    ...(row.message.delivery?.waits ? { waits: true as const } : {}), ...(row.message.delivery?.queueEdit ? { queueEdit: row.message.delivery.queueEdit } : {}),
+    ...(row.message.delivery?.steerIfBusy ? { inserted: true as const } : {}), discardable: discardable(row) || settledByHand(row),
+    resendable: (row.state === 'unknown' || resendableFailure(row)) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
 }
 
 function stageOf(entry: Pick<Entry, 'life' | 'since' | 'step'>): LifeView['stage'] {

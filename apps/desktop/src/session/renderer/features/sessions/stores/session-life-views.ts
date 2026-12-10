@@ -1,6 +1,7 @@
 // session-life 的唯一投影(LifeView)在渲染层的镜像 —— 会话所在那台机器的宿主每次转移后经 `sessionLifeViewChannel`
 // 报来,第一次读某条会话时先向那台机器要一份当前的。只按 version 取新的,❌ 不在这里推断任何状态。
 import { observable, runInAction } from 'mobx';
+import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
 import type { LifeView } from '@shared/core/sessions/session-life';
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
@@ -158,6 +159,12 @@ export async function readSessionLife(sessionId: string): Promise<LifeView> {
 /** The person stopped this session (also mid-start): its host's session-life tears it down and holds it. */
 export function stopSessionLife(sessionId: string): Promise<void> {
   return rpcOn(machineRegistry.machineOf(sessionId)).sessions.lifeStop(sessionId);
+}
+
+/** A change to the queue above the composer, made where the session runs: its host owns the waiting messages. */
+export async function changeSessionQueue(sessionId: string, action: SessionpageQueueAction): Promise<void> {
+  const result = await rpcOn(machineRegistry.machineOf(sessionId)).sessionTimeline.sessionQueue({ conversationId: sessionId, action });
+  if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
 }
 
 /** The person discards their own message they stopped before it went. */
