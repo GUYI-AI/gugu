@@ -111,7 +111,7 @@ describe('the App palette, from tokens.css', () => {
 
   it('applies tokens.css by specificity, then source order', () => {
     const resolveOnly = (source: string) => {
-      const filler = APP_PALETTE_COLORS.concat(APP_PALETTE_SCALES).map(([, token]) => /var\((--[^),]+)/.exec(token)![1]!);
+      const filler = [...APP_PALETTE_COLORS, ...APP_PALETTE_SCALES].map(([, token]) => /var\((--[^),]+)/.exec(token)![1]!);
       const base = `:root { ${filler.map((name) => `${name}: 1px;`).join(' ')} }`;
       return appPaletteCss(`${base}\n${source}`);
     };

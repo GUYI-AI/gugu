@@ -29,14 +29,14 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
     // S1 (L5: under a minute) The common path whole, and nothing of the rest: the rest of manifest.json goes in
     // `manifest` as manifest.json writes it, checked there by the manifest's own schema — not described twice.
     description: [
-      'A chat App (a group, topic or private chat): template "group-json", your whole app.js in files["app.js"]; it looks like gugu by itself — semantic HTML, <gugu-avatar user>, <gugu-icon name> (guide apps-ui). app.js:',
+      'A chat App (a group, topic or private chat): template "group-json", your whole app.js in files["app.js"]; it looks like gugu by itself — semantic HTML, <gugu-avatar user>, <gugu-icon name> (guide apps/ui). app.js:',
       `  import { f, me, myName, $, $$, html, render } from '${APP_RUNTIME_GLUE_MODULE}'  // gugu's, not in your bundle; me: 'user:<uuid>'`,
       '  f.data.answers[me] = x  // live JSON, spread ok, never cloned; typed together: gugu.text(""), in data {"$text":""}; many adding: a map by id',
       '  f.presence.set(pos)  // per-frame state; the file: events, results (a catch)',
       '  let members = (await gugu.chats.members({ chat: (await gugu.getContext()).chat.id })).members  // { id, name, kind }: pick, never copy; manifest chat:read',
       '  // f.onChange(renderShared): render($("#shared"), html`…`) — inputs of file values too, rows by data-key; drafts, bind.text boxes: #controls',
       '  // wake only the agent it concerns: gugu.dispatch("your move", { to: { chat, member: member.id }, refs: [{ file: f.entry }] }) — state stays in the file; manifest.permissions.capabilities ["chat:relay"]',
-      '  // agents follow: a tool in tools.js, run(args, { agent }) — guide apps-programs',
+      '  // agents follow: a tool in tools.js, run(args, { agent }) — guide apps/agents/follow',
       'Then app_install with chat_id, data (in the chat already: {file}, its link, never a copy). Own pages: manifest.contributes.tabs + files["<name>.html"]. Text file: gugu.bind.text(textarea, f).',
     ].join('\n'),
     // 这一份就是主进程校验的那一份(app-tool-args.ts)。
@@ -73,7 +73,7 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
     name: 'app_check',
     // Owner 10-13: the page is kept to go on with (page), it runs where it opens. Owner 10-14: you work it — the one
     // sentence says so, and nothing else warns.
-    description: 'Run an installed App as a hidden page and work it as yourself: operations and shared-state writes are real. A widget message (message_id or widget_id) opens the original card with its data, sender and manifest size; tab_kind is inferred. Otherwise give tab_kind: file opens a chat file (its link), chat_id its side panel, file_path a session file. Returns loaded, errors with source/line (including separately labelled historical page errors), console, accessibility snapshot, pictures by default, and shown instead of changing the person’s screen or composer. Widget checks report their version, size, locale/theme or rendered:false with reason/text. Steps click/tap, fill, press and wait using roles/names from snapshot. The returned page continues where it stopped; give page with tab_kind and steps. Real operations and vote identity: the App reference docs, apps-widgets.md.',
+    description: 'Run an installed App as a hidden page and work it as yourself: operations and shared-state writes are real. A widget message (message_id or widget_id) opens the original card with its data, sender and manifest size; tab_kind is inferred. Otherwise give tab_kind: file opens a chat file (its link), chat_id its side panel, file_path a session file. Returns loaded, errors with source/line (including separately labelled historical page errors), console, accessibility snapshot, pictures by default, and shown instead of changing the person’s screen or composer. Widget checks report their version, size, locale/theme or rendered:false with reason/text. Steps click/tap, fill, press and wait using roles/names from snapshot. The returned page continues where it stopped; give page with tab_kind and steps. Real operations and vote identity: guide_read apps/ui/widgets.',
     schema: z.object(APP_CHECK_ARGS).strict().superRefine((args, ctx) => {
       const message = appCheckTargetError(args)
       if (message) ctx.addIssue({ code: 'custom', message })
