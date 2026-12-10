@@ -97,11 +97,28 @@ async function mount() {
 
 it.each(['swift', 'tern'])('a long press on %s puts the @ in the draft and closes the menu, and lifting the finger is not a short press', async id => {
   await mount()
+  // The menu is gone from under the finger by the time it lifts: that lift must not click what the menu covered, nor
+  // take the focus the mention gave the draft.
+  const clicks: string[] = []
+  const seen = (event: Event) => { clicks.push((event.target as Element).tagName) }
+  document.addEventListener('click', seen)
   await hold(id, 800)
+  document.removeEventListener('click', seen)
+  expect(clicks).toEqual([])
+  expect(document.activeElement).toBe(draft())
   expect(mentioned(id)).toBe(true)
   expect(menu()).toBeNull()
   expect(open).not.toHaveBeenCalled()
   expect(card()).toBeNull()
+  // The next press is an ordinary one again.
+  const taps: EventTarget[] = []
+  const tapped = (event: Event) => { if (event.target) taps.push(event.target) }
+  document.addEventListener('click', tapped)
+  await touch('touchStart', middle(page.getByTestId('chat-message-list').element()))
+  await touch('touchEnd')
+  await rest(300)
+  document.removeEventListener('click', tapped)
+  expect(taps).toHaveLength(1)
 })
 
 it('a short press is what it was: your own agent opens its session, another opens its card, and neither mentions', async () => {
