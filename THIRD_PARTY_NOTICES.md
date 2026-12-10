@@ -85,6 +85,9 @@ SOFTWARE.
 - Project: Lucide — https://github.com/lucide-icons/lucide
 - Used in: pinned original glyphs in `scripts/icons/solar-icons.json`, generated
   `packages/session-ui/src/icon-bodies.ts` and the shared SVG factory.
+- The chat mention-jump button uses the original [at-sign](https://github.com/lucide-icons/lucide/blob/0.564.0/icons/at-sign.svg)
+  in the `AtSignPlain` literal (ISC; see the Feather-derived MIT notice below).
+  The separate Solar `AtSign` is unchanged.
 - Full release license, including Feather-derived portions:
 
 ```text

@@ -5,6 +5,8 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 import { MessageList, type ChatListRowItem, type MessageListRowProps } from '@/components/chat/MessageList'
 import { createReactHarness, message, renderWithAppProviders } from '../../../support/testHarness'
+import { i18n } from '@/i18n/runtime'
+import '@/i18n/registerMessagingCatalog'
 
 vi.mock('@/components/chat/MessageBubble', () => ({
   MessageBubble: ({ msg }: { msg: MessageItem }) => <span data-message-sender-id={msg.sender_user_id ?? undefined}>{msg.content}</span>,
@@ -37,7 +39,8 @@ async function renderList(rows: ChatListRowItem[], props: Partial<ListProps>) {
 const scroller = () => harness.container.querySelector<HTMLElement>('[data-testid="chat-message-list"]')!
 const unreadButton = () => harness.container.querySelector<HTMLButtonElement>('[data-unread-above]')
 
-beforeEach(() => {
+beforeEach(async () => {
+  await i18n.changeLanguage('en-US')
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
     unobserve() {}
@@ -54,21 +57,31 @@ afterEach(() => {
 describe('MessageList first unread', () => {
   it('waits for the list to land before offering a jump to an older missing message', async () => {
     const rows = [row('first', 10), row('latest', 11)]
-    const unreadAbove = { messageId: 'earlier', messageSeq: 9, calls: 0, onJump: vi.fn() }
+    const unreadAbove = { messageId: 'earlier', messageSeq: 9, count: 18, onJump: vi.fn() }
     await renderList(rows, { initialTopMostItemIndex: null, unreadAbove })
     expect(scroller().parentElement?.style.visibility).toBe('hidden')
     expect(unreadButton()).toBeNull()
 
     await renderList(rows, { initialTopMostItemIndex: { index: 'LAST', align: 'end' }, unreadAbove })
     expect(scroller().parentElement?.style.visibility).toBe('')
-    expect(unreadButton()?.textContent).toMatch(/↑/)
+    expect(unreadButton()?.textContent).toBe('18 new messages')
+    expect(unreadButton()?.querySelector('svg')).not.toBeNull()
     await act(async () => unreadButton()?.click())
     expect(unreadAbove.onJump).toHaveBeenCalledTimes(1)
   })
 
+  it('does not guess a count before the opening snapshot is ready', async () => {
+    const rows = [row('first', 10), row('latest', 11)]
+    const onJump = vi.fn()
+    await renderList(rows, { unreadAbove: { messageId: 'earlier', messageSeq: 9, count: null, onJump } })
+    expect(unreadButton()).toBeNull()
+    await renderList(rows, { unreadAbove: { messageId: 'earlier', messageSeq: 9, count: 100, onJump } })
+    expect(unreadButton()?.textContent).toBe('99+ new messages')
+  })
+
   it('does not show a jump for a missing unread message newer than the loaded window', async () => {
     await renderList([row('first', 10), row('latest', 11)], {
-      unreadAbove: { messageId: 'later', messageSeq: 12, calls: 0, onJump: vi.fn() },
+      unreadAbove: { messageId: 'later', messageSeq: 12, count: 1, onJump: vi.fn() },
     })
     expect(unreadButton()).toBeNull()
   })
@@ -83,7 +96,7 @@ describe('MessageList first unread', () => {
     })
     const onSeen = vi.fn()
     await renderList(rows, {
-      unreadAbove: { messageId: 'unread-file', messageSeq: 11, calls: 0, onJump: vi.fn(), onSeen },
+      unreadAbove: { messageId: 'unread-file', messageSeq: 11, count: 1, onJump: vi.fn(), onSeen },
     })
     const drawn = [...scroller().querySelectorAll<HTMLElement>('[role="listitem"]')]
     expect(drawn.map((element) => [element.dataset.msgId, element.getAttribute('aria-posinset'), element.getAttribute('aria-setsize')]))

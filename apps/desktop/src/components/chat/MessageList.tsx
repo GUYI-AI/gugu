@@ -9,15 +9,13 @@ import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
 import { deriveMessageSendState, deriveReadReceipt, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
-import { useTranslation } from 'react-i18next'
-import { TopicAttention } from './GroupTopicsRows'
+import { NewMessagesJump } from './ConversationUnreadJumps'
 import { OPEN_AT_LATEST, useRowAboveViewport } from '@/lib/listLanding'
 import { useFlowList, type FlowListHandle, type ListLanding } from '@/lib/flowList'
 import { formatCalendarDay } from '@/i18n/format'
 import { useLocale } from '@/i18n/useLocale'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
-import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { MessageRow } from './MessageRow'
 import { MessageSenderProvider } from './MessageSenderProvider'
@@ -31,7 +29,7 @@ import { visibleReplyQuoteIds } from './replyQuoteVisibility'
 import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
 import { useLongPress } from '@/hooks/useLongPress'
-import { collapseSendGroups, newestDelivered, sameAlbums } from './messageAlbum'
+import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
 import { MessageAlbumContext } from './MessageAlbumContext'
 import { MessageQuoteSourceContext } from './messageQuoteSource'
 
@@ -359,7 +357,10 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
 
   return (
     // The row element itself (MessageRow) is drawn by the list: its position and flash change without this row's view.
-    <div ref={anchorRef} style={ROW_CONTENTS_STYLE} {...mentionGestures}>
+    <div ref={anchorRef} style={ROW_CONTENTS_STYLE} {...mentionGestures}
+      data-mention-album-members={!msg.retracted_at && !msg.unreadable && album
+        ? album.filter(member => !member.retracted_at && !member.unreadable)
+          .map(member => albumMemberPosition(member.id, member.seq)).join(' ') : undefined}>
       {view.showTimeDivider && (
         /* @@@ui-ruler 时间分隔 = Chip(小标签的唯一实现:18px 药丸、caption 字号、muted 底)。
            原来是这里自己拍的 10px 圆角 + 2/10 内距 + 裸 11px。 */
@@ -415,9 +416,6 @@ const LIST_FRAME_STYLE: CSSProperties = { position: 'relative', display: 'flex',
 // 原生滚动锚定(overflow-anchor 缺省 auto):视口上方的行变高时浏览器在同一次排版里改位置,见 lib/flowList.ts。
 // gg-chat-list: the chat's width, which decides how many message action buttons show (messageBubbleChrome.css @@@message-actions).
 const LIST_SCROLLER_STYLE: CSSProperties = { flex: 1, minHeight: 0, position: 'relative', overflowX: 'hidden', overflowY: 'auto', outline: 'none', container: 'gg-chat-list / inline-size' }
-// 与底部「N 条新消息 ↓」同一身份(强调色药丸 + 浮层阴影),位置照微信放右上角。
-const UNREAD_ABOVE_STYLE: CSSProperties = { position: 'absolute', top: 'var(--spacing-md)', right: 'var(--spacing-md)', zIndex: 'var(--z-float)', borderRadius: 'var(--radius-xl)', fontSize: 'var(--font-caption)', boxShadow: 'var(--shadow-lift)' }
-
 /**
  * 列表本体:整个消息窗口按文档流排(store 已把窗口限在 MAX_WINDOW 行内),滚动机制在 lib/flowList.ts。
  * 分页 / 未读定位这些只有主线才有的东西从外面传。
@@ -453,14 +451,12 @@ export function MessageList({
   onStartReached?: () => void
   style?: CSSProperties
   /** @@@6530 这次打开时的第一条未读:在视口上方时右上角出「↑ 新消息」,点了跳过去。 */
-  /** The first unread (or first call) above the viewport; calls > 0 shows their count, as the list's red number. */
-  unreadAbove?: { messageId: string; messageSeq: number; calls: number; onJump: () => void; onSeen?: () => void } | null
+  unreadAbove?: { messageId: string; messageSeq: number; count: number | null; onJump: () => void; onSeen?: () => void } | null
   /** 接在最后一条后面、随消息流一起滚的那一格(助理聊天里它在处理时的打字气泡);窗口没到最新处时不画。 */
   footer?: ReactNode
   /** A list only looked at (a preview): its rows take no input and report no reads; rowProps from readOnlyRowProps. */
   readOnly?: boolean
 }): ReactNode {
-  const { t } = useTranslation('messaging')
   // #2581 Files sent at once are drawn as one message: the rows of a send collapse into its first.
   const { rows: drawnRows, albums: freshAlbums } = useMemo(() => collapseSendGroups(allRows), [allRows])
   const rows = drawnRows as ChatListRowItem[]
@@ -552,7 +548,7 @@ export function MessageList({
           <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)]" />
         </div>
       </div>
-      {unreadAbove && showUnreadAbove && <Button variant="primary" size="sm" data-unread-above="" style={UNREAD_ABOVE_STYLE} onClick={unreadAbove.onJump}>{t('chatArea.unreadAbove')}<TopicAttention calls={unreadAbove.calls} unread={false} /></Button>}
+      {unreadAbove && showUnreadAbove && <NewMessagesJump count={unreadAbove.count ?? 0} onJump={unreadAbove.onJump} mobile={rowProps.mobile} />}
     </div>
     </MessageQuoteSourceContext.Provider>
     </MessageAlbumContext.Provider>

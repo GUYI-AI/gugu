@@ -73,14 +73,16 @@ export async function markChatsReadAndRefresh(deps: {
 export type OpenableUnreadTarget = {
   chatId: string
   locator: UnreadLocator
+  /** For an album: settle only if this exact member is part of the painted lead row. */
+  visibleAlbumMember?: ChatMessagePosition
 }
 
 /**
- * The 「↑ 新消息」 entry of one opening. calls: what called on you when it opened (the list's red number): the pill shows it and
- * the locator lands on the first of those; 0 = only news. consume: ends the entry (seen, jumped to, or no longer presented);
- * a newer entry for the chat survives it.
+ * The main stream's first unread and logical message count at this opening.
+ * null count means its visible rows have not been counted yet. The entry is
+ * consumed when seen, jumped to, or no longer presented.
  */
-export type CapturedUnreadEntry = OpenableUnreadTarget & { calls: number; consume: () => void }
+export type CapturedUnreadEntry = OpenableUnreadTarget & { count: number | null; consume: () => void }
 
 export type UnreadMessageRevealRequest = {
   token: string
@@ -89,6 +91,7 @@ export type UnreadMessageRevealRequest = {
   chatId: string
   messageId: string
   messageSeq: number
+  visibleAlbumMember?: ChatMessagePosition
   isCurrent?: () => boolean
   confirm: (messageId: string) => void
   reject: (reason: unknown) => void
@@ -111,6 +114,7 @@ export function requestUnreadMessageReveal(target: OpenableUnreadTarget, isCurre
       chatId: target.chatId,
       messageId: target.locator.message_id,
       messageSeq: target.locator.message_seq,
+      visibleAlbumMember: target.visibleAlbumMember,
       isCurrent,
       confirm: (messageId) => {
         if (isCurrent && !isCurrent()) {

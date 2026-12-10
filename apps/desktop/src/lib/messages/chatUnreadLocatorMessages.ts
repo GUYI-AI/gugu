@@ -1,5 +1,6 @@
 import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@gugu/core/cloud/messageItem'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { isPendingDelivery } from '@gugu/core/shared/ui/systemNotice'
 import type { UnreadLocator } from '../chatUnreadLocator'
 import { applyMessageOverlays } from '../chatMessageRevalidation'
 import { chatDb } from '../supabase'
@@ -24,6 +25,50 @@ function streamVisibilityFilter(chatId: string, userId: string, select: string) 
     .eq('chat_id', chatId).is('deleted_at', null)
     .not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
   return query.is('thread_root_id', null).eq('is_imported_history_root', false)
+}
+
+const UNREAD_COUNT_LIMIT = 100
+const COUNT_PAGE_SIZE = 128
+const UNREAD_COUNT_FIELDS = 'id,seq,sender_user_id,via_webhook,reply_to_sender_user_id,to_user_ids,content_type,client_message_id,send_group_id'
+
+/** Count the units that can actually appear in this opening, not gaps in seq.
+ * A send containing several files is a single visible unit. */
+export function addUnreadOpeningUnits(rows: readonly RawMessageRow[], viewer: string, seen: Set<string>): void {
+  for (const row of rows) {
+    if (seen.size >= UNREAD_COUNT_LIMIT) return
+    if (typeof row.id !== 'string' || !row.id || row.sender_user_id === viewer) continue
+    const sender = typeof row.sender_user_id === 'string' ? row.sender_user_id : null
+    const callsViewer = Array.isArray(row.to_user_ids) && row.to_user_ids.some(id => id === viewer || id === '*')
+      || row.reply_to_sender_user_id === viewer
+    if (!sender && !(typeof row.via_webhook === 'string' && callsViewer)) continue
+    if (isPendingDelivery({ id: row.id, sender_user_id: sender, content_type: row.content_type === 'system' ? 'system' : 'text',
+      client_message_id: typeof row.client_message_id === 'string' ? row.client_message_id : null })) continue
+    seen.add(typeof row.send_group_id === 'string' && row.send_group_id ? 'album:' + row.send_group_id : 'row:' + row.id)
+  }
+}
+
+/** The account read watermark can advance while the view opens at the tail.
+ * Count what was unread at capture time, with the same authorized main-stream
+ * visibility as jumps; never fetch message bodies or rows outside that range. */
+export async function countUnreadAtOpening(chatId: string, viewer: string, from: number, until: number, current: () => boolean): Promise<number> {
+  const seen = new Set<string>()
+  let after = from - 1
+  while (current() && after < until - 1 && seen.size < UNREAD_COUNT_LIMIT) {
+    const visible = streamVisibilityFilter(chatId, viewer, UNREAD_COUNT_FIELDS)
+    // Supabase Auth IDs are UUIDs. Filter own rows out at the source on a
+    // normal account; do not interpolate an arbitrary value in OR syntax.
+    const people = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(viewer)
+      ? visible.or(`sender_user_id.neq.${viewer},via_webhook.not.is.null`) : visible
+    const { data, error } = await people.gt('seq', after).lt('seq', until).order('seq').limit(COUNT_PAGE_SIZE)
+    if (error) throw error
+    const rows = (data ?? []) as RawMessageRow[]
+    addUnreadOpeningUnits(rows, viewer, seen)
+    if (rows.length < COUNT_PAGE_SIZE) break
+    const last = Number(rows.at(-1)?.seq)
+    if (!Number.isSafeInteger(last) || last <= after) throw new Error('Unread count page did not advance')
+    after = last
+  }
+  return seen.size
 }
 
 // 一条 stream 的一页。rowCount 与 items 分开报：messageItemFromRow 丢掉畸形行，拿映射后的条数判

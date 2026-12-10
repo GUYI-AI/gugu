@@ -3,6 +3,7 @@ import { UI_EVENTS } from '../lib/uiEvents'
 import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
 import type { UnreadMessageRevealRequest } from '../lib/chatUnreadLocator'
 import { isElementVisible } from '@/lib/elementVisibility'
+import { albumMemberPosition } from '@/components/chat/messageAlbum'
 
 function isVisibleWithinSurface(row: HTMLElement, surface: HTMLElement): boolean {
   if (!row.isConnected || !surface.isConnected || row.getClientRects().length === 0 || surface.getClientRects().length === 0) return false
@@ -78,8 +79,11 @@ export function useUnreadLocatorNavigation(input: {
     // Set the anchor before replacing its window so the new list lands before paint.
     void revealMessage(pending.messageId, pending.commit).then(() => {
       if (!isCurrent(currentChat.current)) return superseded()
-      if (!findVisibleUnreadMessageRow(scrollerRef.current, pending.messageId)) {
-        return finish(new Error('Unread locator ' + pending.messageId + ' is not visible in ' + pending.chatId))
+      const row = findVisibleUnreadMessageRow(scrollerRef.current, pending.messageId)
+      const member = pending.visibleAlbumMember
+      if (!row || (member && !row.querySelector<HTMLElement>('[data-mention-album-members]')
+        ?.dataset.mentionAlbumMembers?.split(' ').includes(albumMemberPosition(member.message_id, member.seq)))) {
+        return finish(new Error('The exact unread message is not visible in this conversation'))
       }
       setFlashMessageId(pending.messageId)
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current)

@@ -90,7 +90,7 @@ async function renderConversation(target: number, width: number, portal = false)
     return <><button onClick={pinToBottom}>Return to latest</button><div data-window-head={messages[0]?.id} style={{ height: 560, width: '100%', display: 'flex', flexDirection: 'column' }}>
       <MessageList rows={rows} rowProps={rowProps} resetKey={resetKey} listRef={listRef} scrollerRef={memory.setScrollerRef}
         initialTopMostItemIndex={memory.openLocation()} followTail={!pending && !window.hasNewer} onAtBottomChange={onAtBottomChange}
-        unreadAbove={{ messageId: `m${target}`, messageSeq: target, calls: 0, onJump: jump }} />
+        unreadAbove={{ messageId: `m${target}`, messageSeq: target, count: 18, onJump: jump }} />
     </div></>
   }
   if (portal) {
@@ -113,7 +113,10 @@ async function renderConversation(target: number, width: number, portal = false)
     frame = requestAnimationFrame(sample)
   }
   frame = requestAnimationFrame(sample)
-  await page.getByRole('button', { name: /↑/ }).click()
+  const unreadChip = () => surfaceRoot().querySelector('[data-unread-above]')
+  await until('the first unread action is visible', () => !!unreadChip())
+  expect(unreadChip()?.textContent).toBe('18 new messages')
+  await page.getByRole('button', { name: '18 new messages' }).click()
   await until('twelve animation frames after navigation are recorded', () => readings.length >= 12)
   cancelAnimationFrame(frame)
   await until('unread navigation confirms the visible row or reports its failure', () => confirmed.mock.calls.length > 0 || rejected.mock.calls.length > 0)

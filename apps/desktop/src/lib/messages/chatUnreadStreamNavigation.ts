@@ -9,8 +9,11 @@ import {
   type UnreadLocator,
   type CapturedUnreadEntry,
 } from '../chatUnreadLocator'
-import { getUnreadLocatorWindow } from '../chatUnreadLocatorMessages'
+import { countUnreadAtOpening, getUnreadLocatorWindow } from '../chatUnreadLocatorMessages'
+import { rendererLogger } from '../log'
 import { commitUnreadLocatorWindow, type UnreadLocatorCommit } from '../chatUnreadLocatorWindow'
+
+const unreadLog = rendererLogger('chat/unread-opening')
 
 type User = { id: string }
 type CancelChatOpenRef = MutableRefObject<(chatId: string, error: Error) => void>
@@ -35,9 +38,11 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
   const chatOpenWaitersRef = useRef(new Map<string, Set<{ resolve: () => void; reject: (error: Error) => void }>>())
   const locatorNavigationRef = useRef(new Map<HTMLElement | 'primary', OpenableUnreadTarget & { epoch: number }>())
   const [unreadEntries, setUnreadEntries] = useState<Partial<Record<string, CapturedUnreadEntry & { epoch: number }>>>({})
-  useEffect(() => () => { locatorNavigationRef.current.clear() }, [deps.user?.id])
+  const countingRef = useRef(new Map<string, UnreadLocator>())
+  useEffect(() => () => { locatorNavigationRef.current.clear(); countingRef.current.clear() }, [deps.user?.id])
 
   const consumeUnreadEntry = useCallback((chatId: string, locator: UnreadLocator) => {
+    if (countingRef.current.get(chatId) === locator) countingRef.current.delete(chatId)
     setUnreadEntries((previous) => {
       if (previous[chatId]?.locator !== locator) return previous
       const { [chatId]: _consumed, ...remaining } = previous
@@ -48,6 +53,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
   // A new snapshot epoch replaces the window an entry was captured against. Dropping it is a state change, so memoized
   // readers of entryFor refresh too; the epoch check in entryFor alone is only seen by whoever happens to render next.
   const dropUnreadEntry = useCallback((chatId: string) => {
+    countingRef.current.delete(chatId)
     setUnreadEntries((previous) => {
       if (!(chatId in previous)) return previous
       const { [chatId]: _dropped, ...remaining } = previous
@@ -137,16 +143,24 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
   // @@@6530 微信式打开:有未读的会话也停在最新处,与已读会话同一条路(尾部对账落定时水位提交到尾、角标清零)。
   // 第一条未读只记下来给「↑ 新消息」,点了才走上面的定位;当前会话再点仍直接定位。
   const captureUnreadEntry = useCallback((chatId: string) => {
-    const chat = deps.chatsRef.current.find((row) => row.id === chatId)
+    const { user, chatsRef } = latestDeps.current
+    const chat = chatsRef.current.find((row) => row.id === chatId)
     const locator = unreadLocatorOf(chat)
-    if (locator && chat) {
-      // Something calling on you: the pill says how many and lands on the first of them; otherwise on the first unread.
-      const calls = locator.first_call ? chat.calls : 0
-      const saved = locator.first_call ? { ...locator, message_id: locator.first_call.message_id, message_seq: locator.first_call.seq } : locator
-      const entry = { chatId, epoch: getMessageSnapshotEpoch(chatId), locator: saved, calls, consume: () => consumeUnreadEntry(chatId, saved) }
-      setUnreadEntries((previous) => ({ ...previous, [chatId]: entry }))
-    } else dropUnreadEntry(chatId) // an opening with nothing new has no first unread: an earlier opening's pill goes
-  }, [deps.chatsRef, getMessageSnapshotEpoch, consumeUnreadEntry, dropUnreadEntry])
+    if (!locator || !chat || !user) { dropUnreadEntry(chatId); return }
+    // Do not replace the first unread by a call. The two actions have separate targets.
+    const saved = { ...locator, first_call: null }
+    const epoch = getMessageSnapshotEpoch(chatId)
+    const entry = { chatId, epoch, locator: saved, count: null, consume: () => consumeUnreadEntry(chatId, saved) }
+    const current = () => countingRef.current.get(chatId) === saved
+      && latestDeps.current.user?.id === user.id && getMessageSnapshotEpoch(chatId) === epoch
+    countingRef.current.set(chatId, saved)
+    setUnreadEntries((previous) => ({ ...previous, [chatId]: entry }))
+    void countUnreadAtOpening(chatId, user.id, saved.message_seq, chat.next_message_seq, current).then((count) => {
+      if (!current()) return
+      setUnreadEntries(previous => previous[chatId]?.locator === saved
+        ? { ...previous, [chatId]: { ...entry, count } } : previous)
+    }).catch((error: unknown) => { if (current()) unreadLog.warn({ chatId, error: String(error) }, 'Could not count opened unread messages') })
+  }, [getMessageSnapshotEpoch, consumeUnreadEntry, dropUnreadEntry])
   const openUnreadChat = useCallback(async (chatId: string, alreadyOpen = latestDeps.current.activeChatIdRef.current === chatId): Promise<void> => {
     const deps = latestDeps.current
     const locator = unreadLocatorOf(deps.chatsRef.current.find((chat) => chat.id === chatId))
@@ -199,14 +213,15 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
  * StrictMode 的卸了再挂与换成新 entry 同一拍里认领回来,不算结束(微任务里再判)。
  */
 export function usePresentedUnreadEntry(entry: CapturedUnreadEntry | null | undefined, presenting: boolean): void {
-  const shown = presenting ? entry ?? null : null
-  const claimed = useRef<CapturedUnreadEntry | null>(null)
+  // Updating the count does not end this same opening.
+  const consume = presenting ? entry?.consume ?? null : null
+  const claimed = useRef<typeof consume>(null)
   useEffect(() => {
-    if (!shown) return
-    claimed.current = shown
+    if (!consume) return
+    claimed.current = consume
     return () => {
       claimed.current = null
-      queueMicrotask(() => { if (claimed.current !== shown) shown.consume() })
+      queueMicrotask(() => { if (claimed.current !== consume) consume() })
     }
-  }, [shown])
+  }, [consume])
 }

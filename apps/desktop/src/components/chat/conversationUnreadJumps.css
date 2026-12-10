@@ -1,0 +1,63 @@
+/* Both jump controls align to the existing composer column at any chat width. */
+.gg-chat-news-jump-slot.gg-chat-news-jump-slot {
+  position: absolute;
+  inset-block-start: var(--spacing-md);
+  inset-block-end: auto;
+}
+.gg-chat-news-jump-slot .gg-chat-news-jump-column {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-end: 0;
+  pointer-events: none;
+}
+.gg-chat-unread-jump {
+  --jump-border-width: 1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--fg);
+  background: var(--card);
+  border: var(--jump-border-width) solid var(--border-subtle);
+  border-radius: var(--radius-capsule);
+  box-shadow: var(--shadow-lift);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.gg-chat-unread-jump svg { flex: none; pointer-events: none; }
+.gg-chat-unread-jump:not([aria-disabled='true']):hover { background: var(--hover); }
+.gg-chat-unread-jump:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.gg-chat-news-jump {
+  height: var(--control-h-sm);
+  gap: var(--spacing-xs);
+  padding-inline: 10px;
+  font-size: var(--font-caption);
+  font-weight: var(--font-weight-regular);
+  line-height: 1;
+  white-space: nowrap;
+}
+.gg-chat-news-jump[data-mobile] {
+  height: var(--control-h-md);
+  font-size: var(--font-body);
+}
+.gg-chat-mention-jump {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: calc(100% + var(--spacing-sm));
+  width: var(--control-h-xl);
+  height: var(--control-h-xl);
+  padding: 0;
+}
+.gg-chat-mention-jump[data-mobile] {
+  inset-block-end: calc(100% + var(--spacing-xl));
+  width: calc(var(--control-h-touch) + var(--spacing-xs));
+  height: calc(var(--control-h-touch) + var(--spacing-xs));
+}
+.gg-chat-mention-jump-count {
+  position: absolute;
+  inset-block-start: calc(-1 * var(--jump-border-width));
+  left: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 2px var(--card);
+  pointer-events: none;
+}

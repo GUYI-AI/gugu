@@ -10,7 +10,7 @@ import { ChatHistoryWindow } from '@/store/chatHistoryWindow'
 import type { UnreadLocatorCommit } from '@/lib/chatUnreadLocatorWindow'
 import type { FlowListHandle } from '@/lib/flowList'
 import { useChatUnreadStreamNavigation } from '@/lib/chatUnreadStreamNavigation'
-import { getUnreadLocatorWindow } from '@/lib/chatUnreadLocatorMessages'
+import { countUnreadAtOpening, getUnreadLocatorWindow } from '@/lib/chatUnreadLocatorMessages'
 import { chat, createReactHarness, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
@@ -18,7 +18,7 @@ import '@/styles/tokens.css'
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
 vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () => 'codex' }))
-vi.mock('@/lib/chatUnreadLocatorMessages', () => ({ getUnreadLocatorWindow: vi.fn() }))
+vi.mock('@/lib/chatUnreadLocatorMessages', () => ({ countUnreadAtOpening: vi.fn(), getUnreadLocatorWindow: vi.fn() }))
 vi.mock('@/lib/readWriter', async (original) => ({ ...await original<typeof import('@/lib/readWriter')>(), writeRead: vi.fn(async () => {}) }))
 
 let harness: ReturnType<typeof createReactHarness> | undefined
@@ -47,6 +47,7 @@ async function renderConversation(width: number, naturallySeen = false) {
     anchorRows: commit.rows.filter((row) => row.seq <= target), forwardRows: commit.rows.filter((row) => row.seq > target),
     reachedTail: commit.reachedTail, tailSeq: 340,
   })
+  vi.mocked(countUnreadAtOpening).mockResolvedValue(341 - target)
   const confirmed = vi.fn(), rejected = vi.fn()
   const returnToLatest = async () => { await history.load('latest', async () => rowsBetween(301, 340)) }
   const setFollowingTail = (following: boolean | undefined) => { if (following !== undefined) history.setFollowingTail(following) }
@@ -58,7 +59,7 @@ async function renderConversation(width: number, naturallySeen = false) {
   function Slot() { return <div ref={registerSlot} /> }
   function Host() {
     const chatsRef = useRef([chat({ id: 'long-chat', last_read_seq: target - 1, next_message_seq: 341,
-      first_unread: { message_id: `m${target}`, seq: target }, calls: 0, first_call: null })])
+      first_unread: { message_id: `m${target}`, seq: target }, calls: naturallySeen ? 0 : 3, first_call: naturallySeen ? null : { message_id: 'm340', seq: 340 } })])
     const activeChatIdRef = useRef<string | null>('long-chat'), cancelChatOpenRef = useRef(noop)
     // The account's primary observer stays alive when a desktop portal closes. Its snapshot epoch does not change.
     const navigation = useChatUnreadStreamNavigation({ user: { id: 'reader' }, chatsRef, activeChatIdRef, cancelChatOpenRef,
@@ -110,7 +111,7 @@ async function renderConversation(width: number, naturallySeen = false) {
       <div data-window-head={messages[0]?.id} style={{ height: 560, width: '100%', display: hidden ? 'none' : 'flex', flexDirection: 'column' }}>
       {!emptySearch && <MessageList rows={rows} rowProps={rowProps} resetKey={resetKey} listRef={listRef} scrollerRef={memory.setScrollerRef}
         initialTopMostItemIndex={memory.openLocation()} followTail={!pending && !window.hasNewer} onAtBottomChange={onAtBottomChange}
-        unreadAbove={entry ? { messageId: entry.locator.message_id, messageSeq: entry.locator.message_seq, calls: 0, onJump: jump, onSeen: entry.consume } : null} />}
+        unreadAbove={entry ? { messageId: entry.locator.message_id, messageSeq: entry.locator.message_seq, count: entry.count, onJump: jump, onSeen: entry.consume } : null} />}
     </div></>
   }
   slotHarness = createReactHarness()
@@ -118,7 +119,7 @@ async function renderConversation(width: number, naturallySeen = false) {
   await renderWithAppProviders(harness, createElement(Host))
   await until('the long conversation has completed its initial tail layout', () => Number(scroller()?.querySelector('[aria-setsize]')?.getAttribute('aria-setsize')) === 40)
   if (!naturallySeen) {
-    await page.getByRole('button', { name: /↑/ }).click()
+    await page.getByRole('button', { name: '31 new messages' }).click()
     await until('unread navigation confirms the visible row or reports its failure', () => confirmed.mock.calls.length > 0 || rejected.mock.calls.length > 0)
     expect(confirmed).toHaveBeenCalledWith(`m${target}`)
   }

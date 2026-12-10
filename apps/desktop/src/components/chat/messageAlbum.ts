@@ -14,6 +14,10 @@ function sendKey(message: MessageItem): string | null {
 export type MessageAlbums = ReadonlyMap<string, readonly MessageItem[]>
 const NO_ALBUMS: MessageAlbums = new Map()
 
+/** Exact members in the painted row; a jump cannot settle against another album or a missing tile. */
+export const albumMemberPosition = (id: string, seq: number) => encodeURIComponent(id) + '@' + seq
+
+
 /** The words a file was sent with (the rows of a send carry them on the last one, where MessageAlbumBubble draws them). */
 export function sendCaption(rows: readonly MessageItem[]): string | undefined {
   return rows.map(row => row.content_type === 'attachment' ? parseAttachmentContent(row.content, row)?.caption : undefined).findLast(Boolean)
