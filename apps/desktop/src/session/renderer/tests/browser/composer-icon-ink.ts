@@ -65,3 +65,26 @@ export async function expectDesktopMicrophoneLower(toolbar: HTMLElement, name: s
     expect.soft(Math.abs(offset - 1), `${name}: microphone offset from ${id} is ${offset}px`).toBeLessThanOrEqual(0.5 / micInk!.dpr)
   }
 }
+
+/**
+ * Compare the same real mobile icon with/without only its optical translation.
+ * Ordinary Vitest may shrink a tall phone iframe to fit its own viewport;
+ * raster measurement is reserved for capture mode's full-sized DPR4 surface.
+ */
+export async function expectPhoneMicrophoneLower(composer: HTMLElement, name: string, button: Element) {
+  const icon = button.querySelector('svg')!
+  const y = icon.getBoundingClientRect().y
+  const painted = capture ? await readInk(composer, icon, `${name}-mic-ink`) : null
+  const original = icon.style.translate
+  try {
+    icon.style.translate = 'none'
+    expect.soft(y - icon.getBoundingClientRect().y, `${name}: SVG y offset`).toBeCloseTo(1, 5)
+    if (painted) {
+      const centered = await readInk(composer, icon, `${name}-mic-unshifted-ink`)
+      expect.soft(painted.top - centered.top, `${name}: rasterized microphone top`).toBeCloseTo(1, 5)
+      expect.soft(painted.bottom - centered.bottom, `${name}: rasterized microphone bottom`).toBeCloseTo(1, 5)
+    }
+  } finally {
+    icon.style.translate = original
+  }
+}

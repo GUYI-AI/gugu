@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { expectDesktopMicrophoneLower } from './composer-icon-ink'
+import { expectDesktopMicrophoneLower, expectPhoneMicrophoneLower } from './composer-icon-ink'
 import { ICON_BODIES, ICON_ATTRIBUTES } from '../../../../../../../packages/session-ui/src/icon-bodies'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
@@ -95,6 +95,9 @@ it.each([
     if (import.meta.env.VITE_MICROPHONE_CAPTURE) {
       await page.screenshot({ element: query('[data-slot="composer"]'), path: `__screenshots__/microphone/${import.meta.env.VITE_MICROPHONE_CAPTURE}/${name}-${lines}.png` })
     }
+    if (phone && (lines === 1 || lines === 4)) {
+      await expectPhoneMicrophoneLower(query('[data-slot="composer"]'), `${name}-${lines}`, mic)
+    }
   }
   if (!phone) {
     const emoji = query('[data-testid="chat-composer-expressions"]')
@@ -110,7 +113,7 @@ it.each([
     expect.soft(m.path).toBe('M12 19v3m7-12v2a7 7 0 0 1-14 0v-2')
     expect.soft(m.radius).toBe('3')
     if (phone) {
-      expect.soft(m.micGlyphTranslate).toBe('none')
+      expect.soft(m.micGlyphTranslate).toBe('0px 1px')
       expect.soft(m.startGap).toBe('0px')
       expect.soft(m.endGap).toBe('0px')
       expect.soft(m.alignment, `${m.lines} lines`).toBe(0)
