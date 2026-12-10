@@ -8,6 +8,7 @@ const OWNER = '00000000-0000-4000-8000-000000000001'
 const AGENT = '00000000-0000-4000-8000-000000000002'
 const GROUP = '00000000-0000-4000-8000-000000000003'
 const OTHER = '00000000-0000-4000-8000-000000000004'
+const TOPIC = '00000000-0000-4000-8000-000000000005'
 const BEFORE = '2026-12-06T15:59:59.999999Z'
 const AFTER = '2026-12-06T16:00:00+00:00'
 const MIDNIGHT = '2026-12-07T00:00:00+08:00'
@@ -54,10 +55,11 @@ describe('agent timestamps at the tool boundary', () => {
     const restRpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
       if (name === 'list_member_ids') return [{ user_id: OWNER, role: 'owner' }]
       if (name === 'list_owner_groups_as') return [{ chat_id: GROUP, name: 'Group', joined: true }]
-      if (name === 'list_topics_of_chat') return [{ chat_id: OTHER, name: 'Topic', last_message_at: AFTER }]
+      if (name === 'list_topics_of_chat') return [{ chat_id: TOPIC, name: 'Topic', last_message_at: AFTER }]
       if (name === 'list_my_chats_as' && args.p_as_user_id === AGENT) return [
         { chat_id: GROUP, name: 'First', kind: 'group', last_message_at: BEFORE },
         { chat_id: OTHER, name: 'Never posted', kind: 'group', last_message_at: null },
+        { chat_id: TOPIC, name: 'Topic', kind: 'topic', last_message_at: AFTER },
       ]
       return []
     })
@@ -74,13 +76,15 @@ describe('agent timestamps at the tool boundary', () => {
     expect(group).not.toHaveProperty('created_at')
     expect(group).not.toHaveProperty('last_message_at')
     const topic = (await read('topic_list', { chat_id: GROUP }, deps)).items[0]
-    expect(topic).toEqual({ chat_id: OTHER, name: 'Topic', last_message_at: MIDNIGHT, link: `gugu-chat://${OTHER}` })
+    expect(topic).toEqual({ chat_id: TOPIC, name: 'Topic', last_message_at: AFTER, link: `gugu-chat://${TOPIC}` })
     const chats = (await read('message_conversations', { kind: 'group' }, deps)).items
     expect(chats).toMatchObject([
       { id: GROUP, last_message_at: '2026-12-06T23:59:59.999999+08:00' },
       { id: OTHER, last_message_at: null },
     ])
     expect(chats[0]).not.toHaveProperty('created_at')
+    const topicConversation = (await read('message_conversations', { kind: 'topic' }, deps)).items[0]
+    expect(topicConversation).toMatchObject({ id: TOPIC, last_message_at: AFTER })
   })
 
   it('keeps the existing rejection from the actor RPC', async () => {

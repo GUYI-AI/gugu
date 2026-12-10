@@ -8,7 +8,7 @@ import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 import { getLocalTimeZone } from '../../src/session/shared/core/automations/timezone'
-import { formatMcpTimestamp, withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
+import { withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { createHash, randomUUID } from 'node:crypto'
@@ -1310,7 +1310,7 @@ function parseJoinContext(rows, chatId) {
   const row = Array.isArray(rows) ? rows[0] : rows
   if (!row || typeof row !== 'object') return null
   if (row.first_pull !== true) return null
-  const joinedAt = typeof row.joined_at === 'string' && row.joined_at.trim() ? formatMcpTimestamp(row.joined_at, getLocalTimeZone()) : null
+  const joinedAt = typeof row.joined_at === 'string' && row.joined_at.trim() ? row.joined_at : null
   const skipped = Number(row.skipped_before_join)
   const beforeSeq = Number(row.before_seq)
   if (!joinedAt || !Number.isSafeInteger(skipped) || skipped <= 0 || !Number.isSafeInteger(beforeSeq) || beforeSeq <= 0) {
@@ -2192,9 +2192,9 @@ async function readConversationMembers(args, deps) {
   return status.unavailable ? { items, status_unavailable: status.unavailable } : { items }
 }
 
-function showChatTimes(window) {
+function showGroupRecency(window) {
   const timeZone = getLocalTimeZone()
-  return { ...window, items: window.items.map((row) => withMcpTimestamps(row, timeZone, 'last_message_at')) }
+  return { ...window, items: window.items.map((row) => row.kind === 'group' ? withMcpTimestamps(row, timeZone, 'last_message_at') : row) }
 }
 
 async function listConversationRows(deps) {
@@ -3683,7 +3683,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'message_conversations',
-    description: 'Your conversations, most recent message first. The last_message_at time uses the owner’s local time zone and is null when none. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
+    description: 'Your conversations, most recent message first. Group last_message_at uses the owner’s local time zone and is null when none. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
     schema: z.object({
       ...listWindowShape,
       kind: z.enum(['dm', 'group', 'topic', 'ai']).optional(),
@@ -3695,7 +3695,7 @@ export const TOOL_DEFS = [
       keep: (row, args) => (!args.kind || row.kind === args.kind) && (args.pinned === undefined || row.pinned === args.pinned),
     },
     handler: (args, deps) => handleConv({ ...args, action: 'list' }, deps),
-    presentList: showChatTimes,
+    presentList: showGroupRecency,
   },
   {
     name: 'message_rules',
@@ -3725,7 +3725,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'topic_list',
-    description: 'The topics of one chat; last_message_at uses the owner’s local time zone; is_participant: whether you are in it.',
+    description: 'The topics of one chat; is_participant: whether you are in it.',
     schema: z.object({
       chat_id: chatIdSchema.describe('The source chat.'),
       ...listWindowShape,
@@ -3736,7 +3736,6 @@ export const TOOL_DEFS = [
       keep: (row, args) => args.participating === undefined || row.is_participant === args.participating,
     },
     handler: (args, deps) => handleTopic({ ...args, action: 'list' }, deps),
-    presentList: showChatTimes,
   },
   {
     name: 'topic_delete',
