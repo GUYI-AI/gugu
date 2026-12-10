@@ -81,7 +81,7 @@ export function ActivitySection({ preset }: { preset: RangePreset }) {
           <span className="gg-usage-caption">{t('usage.allDevices')}</span>
         ) : mobile ? (
           // The phone picks a device as the Installed page does; a device that is offline still has its usage on record.
-          <MachinePicker testId="usage-device-filter" align="end" offlineSelectable machines={deviceOptions}
+          <MachinePicker testId="usage-device-filter" align="end" offlineSelectable twoLineRows machines={deviceOptions}
             account={{ id: ALL_DEVICES, label: t('usage.allDevices'), icon: MonitorSmartphone }}
             selectedId={deviceId ?? ALL_DEVICES} onSelect={(id) => setDeviceId(id === ALL_DEVICES ? null : id)} />
         ) : (

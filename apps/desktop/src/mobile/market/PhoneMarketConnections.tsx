@@ -41,7 +41,7 @@ function OwnerMarketConnections({ route, mode, devices, installedDeviceId }: Pro
   return <div className="phone-market">
     {selected && mode === 'market' && devices.length > 0 && <div className="phone-market-device">
       {t('phoneMarket.device')}
-      <MachinePicker selectedId={target ?? ''} onSelect={id => setTarget(id || null)} machines={devices.map(machineChoiceFromDevice)}
+      <MachinePicker selectedId={target ?? ''} onSelect={id => setTarget(id || null)} twoLineRows machines={devices.map(machineChoiceFromDevice)}
         account={{ id: '', label: t('phoneMarket.accountConnections') }} />
     </div>}
     <SessionSettingsSection section="connectors" key={JSON.stringify([selected?.id, deviceId])} context={{

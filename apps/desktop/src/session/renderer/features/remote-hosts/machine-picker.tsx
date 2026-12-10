@@ -29,7 +29,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/toolti
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { machineAcceptsWork, machineMeta, orderMachines, type MachineChoice } from './machine-choice';
 import { remoteHostsStore } from './remote-hosts-store';
-import { useMobileShell } from '@/hooks/useMobileShell';
 
 /**
  * 在线点。连着 = live 蓝(design.md 唯一的 accent),❌ 成功绿;连着但不回话留琥珀;离线退成最淡的墨。
@@ -230,6 +229,8 @@ type MachinePickerProps = {
    * page's device filter). Selected = `selectedId === account.id`.
    */
   account?: NonMachineChoice;
+  /** The phone's pages: a machine's state goes under its name (see `MachineRow`'s `twoLine`). */
+  twoLineRows?: boolean;
 };
 
 export function MachinePicker({
@@ -251,9 +252,9 @@ export function MachinePicker({
   metaOf,
   elsewhere,
   account,
+  twoLineRows = false,
 }: MachinePickerProps) {
   const { translate, locale } = useSessionMessages();
-  const phone = useMobileShell();
   const ordered = orderMachines(machines, locale);
   const { search, shown } = useMenuSearch(ordered, (machine) => machine.label);
   const selected = machines.find((m) => m.id === selectedId) ?? null;
@@ -424,7 +425,7 @@ export function MachinePicker({
                     <MachineLines label={machine.label} meta={rowMeta} muted={offline} />
                   </>
                 ) : (
-                  <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} twoLine={phone} />
+                  <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} twoLine={twoLineRows} />
                 )}
                 {isSelected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
               </DropdownMenuItem>
