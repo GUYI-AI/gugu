@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ComponentProps } from 'react';
+import { menuShowsSearch } from '@gugu/session-ui/react/primitives';
 import { observer } from 'mobx-react-lite';
 import { ChevronDown, Folder, Monitor, Plus } from '@/lib/icons';
 import { cn } from '@/lib/cn';
@@ -82,7 +83,7 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavail
   );
 });
 
-export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastUsedLabel, available, onPick, onBrowse, onAddMachine, canBrowse, disabled, open, onOpenChange }: {
+export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastUsedLabel, available, onPick, onBrowse, onAddMachine, canBrowse, disabled, open, onOpenChange, needsFolder, finalFocus }: {
   /** The folders offered, on any of my computers. */
   folders: readonly ComposerFolderPlace[];
   choice: ComposerFolderPlace | null | undefined;
@@ -100,6 +101,9 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
   onAddMachine?: () => void;
   canBrowse: (machine: string | null) => boolean;
   disabled?: boolean;
+  /** Content is ready but still needs a folder; the caller excludes pending and open states. */
+  needsFolder?: boolean;
+  finalFocus?: ComponentProps<typeof DropdownMenu.Content>['finalFocus'];
   /** Opened by the caller too (a send with no folder asks here); omitted, the menu keeps its own open state. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -114,7 +118,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
   return (
     <DropdownMenu.Root open={open} onOpenChange={(next) => { if (!next) setSearch(''); onOpenChange?.(next); }}>
       <DropdownMenu.Trigger
-        className={`${pickerTrigger}${choice ? ' text-(--em-foreground)' : ''}`}
+        className={cn(pickerTrigger, choice && 'text-(--em-foreground)', needsFolder && 'bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)]')}
         data-testid="group-agent-folder-trigger"
         aria-label={translate('groupAgent.chooseFolder')}
         title={choice?.path}
@@ -125,37 +129,45 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
           : machine ? `${labelOf(machine)} · ${translate('groupAgent.chooseFolder')}` : translate('groupAgent.chooseFolder')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className={searchableMenuClassName}>
-        <MenuSearch
+      <DropdownMenu.Content side="top" align="start" className={cn(searchableMenuClassName, 'flex flex-col overflow-clip')} finalFocus={finalFocus}>
+        {menuShowsSearch(folders.length) && <MenuSearch
+          className="static shrink-0"
           value={search}
           onChange={setSearch}
           placeholder={translate('groupAgent.chooseFolder')}
           empty={Boolean(query) && visible.length === 0}
           noResults={translate('groupAgent.noFoldersMatch')}
-        />
-        {visible.map((folder) => (
-          <MenuItem
-            key={JSON.stringify([folder.deviceId, folder.path])}
-            className="items-start [&>svg]:h-5"
-            icon={<Folder size={14} />}
-            data-testid="group-agent-folder-option"
-            tooltip={<><div>{folder.path}</div><div>{labelOf(folder.deviceId)}</div></>}
-            checked={sameFolder(choice, folder)}
-            disabled={!available(folder)}
-            onClick={() => onPick(folder)}
-          >
-            <span className="block truncate">{folderName(folder.path)}</span>
-            <span className="block truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">
-              {labelOf(folder.deviceId)}
-              {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
-            </span>
-          </MenuItem>
-        ))}
+        />}
+        {/* Only the rows own the scrollbar; the search and action dividers keep the full surface width. */}
+        <div role="presentation" data-slot="folder-menu-list" className="min-h-0 overflow-x-hidden overflow-y-auto">
+          {visible.map((folder) => {
+            const offline = !available(folder);
+            return (
+              <MenuItem
+                key={JSON.stringify([folder.deviceId, folder.path])}
+                className="items-start [&>svg]:h-5"
+                icon={<Folder size={14} />}
+                data-testid="group-agent-folder-option"
+                tooltip={<><div>{folder.path}</div><div>{labelOf(folder.deviceId)}</div></>}
+                checked={sameFolder(choice, folder)}
+                disabled={offline}
+                shortcut={offline ? translate('session.deviceOffline') : undefined}
+                onClick={() => onPick(folder)}
+              >
+                <span className="block truncate">{folderName(folder.path)}</span>
+                <span className={cn('block truncate text-[length:var(--font-caption)]', !offline && 'text-(--em-foreground-muted)')}>
+                  {labelOf(folder.deviceId)}
+                  {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
+                </span>
+              </MenuItem>
+            );
+          })}
+        </div>
         {/* The folder says its computer, so there is no computer picker beside it: another folder is browsed on the computer
             picked here, and a computer is added here too (owner 12-03, one menu). Pinned under the list: however many
             folders there are, a new one is always one click away. */}
-        <div className={pinnedMenuFooterClassName}>
-          <MenuSubmenu icon={<Plus size={14} />} label={translate('groupAgent.otherFolder')} data-testid="group-agent-other-folder">
+        <div className={cn('static shrink-0', folders.length > 0 && pinnedMenuFooterClassName)}>
+          <MenuSubmenu icon={folders.length ? <span aria-hidden /> : undefined} label={translate(folders.length ? 'groupAgent.otherFolder' : 'groupAgent.chooseFolderMenu')} data-testid="group-agent-other-folder">
             <ComposerMachineRows ids={composerDeviceIds(localDeviceId, locale)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} onAdd={onAddMachine} />
           </MenuSubmenu>
         </div>

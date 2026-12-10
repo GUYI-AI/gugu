@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { runInAction } from 'mobx';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JSDOM } from 'jsdom';
@@ -14,6 +15,7 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import { NewSessionPage } from './new-session-page';
 import { NewSessionComposer } from './new-session-composer';
 import { AgentCreationBlock } from './agent-creation-block';
+import { ComposerFolderPicker } from './composer-device-folder-pickers';
 import { openFolderProject } from './open-folder-project';
 import { remoteInstallNote } from './remote-install-before-create';
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
@@ -27,6 +29,7 @@ import { cancelComposerVerb } from './composer-verb-tag';
 import { readComposerVerb, setComposerVerb, takeComposerCarry } from '@/lib/composerVerbBridge';
 
 const mocks = vi.hoisted(() => ({
+  realMenus: false,
   preferredProvider: undefined as string | undefined,
   notify: vi.fn(),
   dismissNotice: vi.fn(),
@@ -125,7 +128,8 @@ vi.mock('@renderer/features/sessions/hooks/useSessionSettings', () => ({
 vi.mock('@renderer/features/sessions/session-config/session-field', () => ({
   SessionField: (props: { showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void }) => {
     mocks.sessionFieldProps = props;
-    return React.createElement('div', { 'data-testid': 'active-session-composer' });
+    return React.createElement('div', { 'data-testid': 'active-session-composer', 'data-region': 'composer' },
+      React.createElement('textarea', { 'aria-label': 'Task words', defaultValue: mocks.prompt ?? mocks.initialPrompt ?? '' }));
   }
 }));
 
@@ -140,7 +144,7 @@ vi.mock('@renderer/features/sessions/session-config/initial-session-section', ()
       prompt: mocks.prompt ?? mocks.initialPrompt ?? '',
       issueContextEditorOpen: false,
       // 「这一轮带了内容」把待发附件一并算上,所以这份替身也必须有附件。
-      attachments: [],
+      attachments: options?.draft?.attachments ?? [],
     };
   }
 }));
@@ -196,16 +200,21 @@ vi.mock('@/components/ui/Menu', async (importOriginal) => {
     ...actual,
     DropdownMenu: {
       ...actual.DropdownMenu,
-      Root: passthrough,
-      Content: passthrough,
-      Trigger: ({ children, className: _className, ...props }: Props) => React.createElement('button', { type: 'button', ...props }, children),
+      Root: (props: Props) => mocks.realMenus ? React.createElement(actual.DropdownMenu.Root, props) : passthrough(props),
+      Content: (props: Props) => mocks.realMenus ? React.createElement(actual.DropdownMenu.Content, props) : passthrough(props),
+      Trigger: ({ children, ...props }: Props) => mocks.realMenus ? React.createElement(actual.DropdownMenu.Trigger, props, children) : React.createElement('button', { type: 'button', ...props }, children),
     },
-    MenuItem: ({ children, icon: _icon, shortcut, checked, onClick, disabled, title, className: _className, 'data-testid': testId }: Props) => React.createElement('button', {
-      type: 'button', role: 'menuitem', title, disabled, 'data-testid': testId, 'aria-checked': checked as boolean | undefined, onClick: disabled ? undefined : onClick,
-    }, children as React.ReactNode, shortcut as React.ReactNode),
-    MenuSearch: ({ placeholder }: Props) => React.createElement('input', { placeholder }),
-    MenuSeparator: () => null,
-    MenuSubmenu: ({ label, children, 'data-testid': testId }: Props) => React.createElement('div', { role: 'group', 'aria-label': label as string, 'data-testid': testId }, children),
+    MenuItem: (props: Props) => {
+      if (mocks.realMenus) return React.createElement(actual.MenuItem, props as React.ComponentProps<typeof actual.MenuItem>);
+      const { children, shortcut, checked, onClick, disabled, title } = props;
+      return React.createElement('button', {
+        type: 'button', role: 'menuitem', title, disabled, 'data-testid': props['data-testid'], 'aria-checked': checked as boolean | undefined, onClick: disabled ? undefined : onClick,
+      }, children as React.ReactNode, shortcut as React.ReactNode);
+    },
+    MenuSearch: (props: Props) => mocks.realMenus ? React.createElement(actual.MenuSearch, props as React.ComponentProps<typeof actual.MenuSearch>) : React.createElement('input', { placeholder: props.placeholder }),
+    MenuSeparator: (props: Props) => mocks.realMenus ? React.createElement(actual.MenuSeparator, props) : null,
+    MenuSubmenu: (props: Props) => mocks.realMenus ? React.createElement(actual.MenuSubmenu, props as React.ComponentProps<typeof actual.MenuSubmenu>)
+      : React.createElement('div', { role: 'group', 'aria-label': props.label as string, 'data-testid': props['data-testid'] }, props.children),
   };
 });
 
@@ -297,6 +306,7 @@ describe('NewSessionPage', () => {
     mocks.navigate.mockReset();
     mocks.currentView = 'project';
     mocks.sessionFieldProps = null;
+    mocks.realMenus = false;
     mocks.prompt = null;
     mocks.initialPrompt = undefined;
     mocks.onCreated = undefined;
@@ -311,6 +321,7 @@ describe('NewSessionPage', () => {
     dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
       url: 'http://localhost'
     });
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal('window', dom.window);
     vi.stubGlobal('document', dom.window.document);
     vi.stubGlobal('HTMLElement', dom.window.HTMLElement);
@@ -318,6 +329,10 @@ describe('NewSessionPage', () => {
     vi.stubGlobal('Element', dom.window.Element);
     vi.stubGlobal('Node', dom.window.Node);
     vi.stubGlobal('Event', dom.window.Event);
+    vi.stubGlobal('getComputedStyle', dom.window.getComputedStyle.bind(dom.window));
+    vi.stubGlobal('MutationObserver', dom.window.MutationObserver);
+    vi.stubGlobal('PointerEvent', dom.window.MouseEvent);
+    vi.stubGlobal('navigator', dom.window.navigator);
     installOwnedAgentEntry({ open: () => false, owns: (peer) => peer === 'my-agent' });
     publishChatSummaries([
       { id: 'task-dm', kind: 'dm', peer_user_id: 'my-agent' },
@@ -344,6 +359,8 @@ describe('NewSessionPage', () => {
     vi.stubGlobal('cancelAnimationFrame', (handle: number) =>
       clearTimeout(handle as unknown as ReturnType<typeof setTimeout>)
     );
+    dom.window.requestAnimationFrame = globalThis.requestAnimationFrame;
+    dom.window.cancelAnimationFrame = globalThis.cancelAnimationFrame;
     class ResizeObserverStub {
       observe(): void {}
       unobserve(): void {}
@@ -589,7 +606,7 @@ describe('NewSessionPage', () => {
     expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
     expect(mocks.createSessionStateProjectId).toBeUndefined();
     expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-    expect(container.querySelector('[data-testid="group-agent-other-folder"]')?.getAttribute('aria-label')).toBe('选其他文件夹…');
+    expect(container.querySelector('[data-testid="group-agent-other-folder"]')?.getAttribute('aria-label')).toBe('选择文件夹…');
     // The older project picker is gone from this page (11-30 design).
     expect(container.textContent).not.toContain('未选择项目');
     expect(container.textContent).not.toContain('不使用项目');
@@ -633,6 +650,7 @@ describe('NewSessionPage', () => {
       expect(container.querySelector('[data-testid="group-agent-device-trigger"]')).toBeNull();
       const rows = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="group-agent-folder-option"]'));
       // Design review 12-06: the ones that can be used, then the offline one, dimmed, at the bottom (`usableFirst`).
+      expect(rows).toHaveLength(3);
       expect(rows.map((row) => Array.from(row.children, (line) => line.textContent))).toEqual([
         ['gugu', '本机'], ['data', 'mac1 B'], ['asleep', 'mac1 C · 上次用的'],
       ]);
@@ -759,8 +777,8 @@ describe('NewSessionPage', () => {
   // owner 12-03 (one menu): in a group the folder menu alone says where — each folder, its computer under it; another
   // folder is browsed on a computer picked inside it, and a computer is added there too. No computer picker beside it.
   // gugu-dev#2243 rework (design review 12-05): with no folder, words make send pressable; pressing it asks for the folder
-  // (the dialog when this computer offers none), the chosen folder sends the turn, and a cancel sends nothing.
-  it('no folder, words written: send is pressable; pressing it opens the folder dialog; a cancel sends nothing, says nothing', async () => {
+  // in its existing menu; a chosen folder sends the turn, and a cancel sends nothing.
+  it('no folder, words written: send is pressable; pressing it opens the folder menu, not the dialog', async () => {
     mocks.prompt = '帮我整理一下这周的会议记录';
     folderDialog.open.mockClear();
     await renderPage();
@@ -768,7 +786,7 @@ describe('NewSessionPage', () => {
     expect(folderDialog.open).not.toHaveBeenCalled();
     expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     await act(async () => { mocks.sessionFieldProps?.onSubmit?.(); });
-    await act(async () => { await vi.waitFor(() => expect(folderDialog.open).toHaveBeenCalledOnce()); });
+    expect(folderDialog.open).not.toHaveBeenCalled();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(mocks.handleCreateSession).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain('还没有文件夹');
@@ -776,7 +794,7 @@ describe('NewSessionPage', () => {
     expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
   });
 
-  it('no folder, words written: the folder chosen in the dialog sends the turn, once', async () => {
+  it('no folder, words written: browsing from the send-opened menu sends the turn, once', async () => {
     mocks.prompt = '帮我整理一下这周的会议记录';
     folderDialog.open.mockClear();
     folderDialog.open.mockResolvedValueOnce('/work/notes');
@@ -784,6 +802,8 @@ describe('NewSessionPage', () => {
     await renderPage();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     await act(async () => { mocks.sessionFieldProps?.onSubmit?.(); });
+    const local = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(row => row.textContent === '本机')!;
+    await act(async () => local.click());
     await act(async () => { await vi.waitFor(() => expect(mocks.handleCreateSession).toHaveBeenCalledOnce()); });
     expect(openFolderProject).toHaveBeenLastCalledWith(null, '/work/notes');
     expect(mocks.createSessionStateWorkspaceId).toBe('ws-notes');
@@ -793,8 +813,8 @@ describe('NewSessionPage', () => {
   });
 
   // Design review 12-05: one rule for the New Agent page and a group's Create Agent page — nothing is asked on entry; a send
-  // with no folder asks (here: the group has no folder, so the folder dialog).
-  it('in a group with no folder: the Create Agent page asks nothing on entry; a send with words opens the folder dialog', async () => {
+  // with no folder opens the same menu, even when the group has no folders.
+  it('in a group with no folder: the Create Agent page asks nothing on entry; a send with words opens the folder menu', async () => {
     mocks.prompt = '帮我整理一下这周的会议记录';
     folderDialog.open.mockClear();
     await act(async () => {
@@ -806,7 +826,7 @@ describe('NewSessionPage', () => {
     expect(folderDialog.open).not.toHaveBeenCalled();
     expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
     await act(async () => { mocks.sessionFieldProps?.onSubmit?.(); });
-    await act(async () => { await vi.waitFor(() => expect(folderDialog.open).toHaveBeenCalledOnce()); });
+    expect(folderDialog.open).not.toHaveBeenCalled();
     expect(mocks.handleCreateSession).not.toHaveBeenCalled();
   });
 
@@ -875,7 +895,7 @@ describe('NewSessionPage', () => {
       expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('本机 · first');
     });
     expect(openFolderProject).toHaveBeenLastCalledWith(null, '/work/first');
-    const rows = Array.from(container.querySelectorAll('[data-testid="group-agent-folder-option"]')).map((row) => row.firstElementChild?.textContent);
+    const rows = Array.from(container.querySelectorAll('[data-testid="group-agent-folder-option"]')).map(row => row.firstElementChild?.textContent);
     expect(rows).toEqual(['first', 'second']);
     expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
   });
@@ -959,6 +979,163 @@ describe('NewSessionPage', () => {
     const tray = container.querySelector('[data-testid="group-agent-folder-trigger"]')!.parentElement as HTMLElement;
     expect(tray.style.backgroundColor).toBe('');
   });
+  describe('send without a folder: existing menu and send pipeline', () => {
+    beforeEach(() => {
+      mocks.realMenus = true;
+      mocks.prompt = 'keep these words';
+      folderDialog.open.mockReset().mockResolvedValue(null);
+    });
+    afterEach(async () => {
+      await act(async () => {
+        vi.restoreAllMocks();
+        runInAction(() => { (remoteHostsStore as unknown as { rosterRead: boolean }).rosterRead = false; });
+        (remoteHostsStore as unknown as { attach(bridge: RemoteHostsBridge | null): void }).attach(null);
+      });
+    });
+    const trigger = () => document.querySelector<HTMLButtonElement>('[data-testid="group-agent-folder-trigger"]')!;
+    const menu = () => document.querySelector<HTMLElement>('[data-slot="dropdown-menu-content"]');
+    const folderRow = () => document.querySelector<HTMLElement>('[data-testid="group-agent-folder-option"]');
+    const click = async (element: HTMLElement) => { await act(async () => element.click()); };
+    const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); };
+    const pressSend = async () => { await act(async () => mocks.sessionFieldProps?.onSubmit?.()); await settle(); };
+    const escape = async () => {
+      await act(async () => document.activeElement?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+      await settle();
+    };
+    async function usableButUnchosen() {
+      myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'this-computer', path: '/work/notes', created_at: '2026-12-01T00:00:00Z' }];
+      // A failed remembered/default open leaves the list available for an explicit retry, but no current choice.
+      vi.mocked(openFolderProject).mockRejectedValueOnce(new Error('fixture default open failed'));
+      await renderPage();
+      await vi.waitFor(async () => { await settle(); expect(mocks.sessionFieldProps?.canSubmit).toBe(true); });
+    }
+    async function browseLocal() {
+      const other = document.querySelector<HTMLElement>('[data-testid="group-agent-other-folder"]');
+      expect(other).not.toBeNull();
+      if (!other) return;
+      await click(other);
+      await settle();
+      const local = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(row => row.textContent === '本机');
+      expect(local).toBeDefined();
+      if (local) await click(local);
+      await settle();
+    }
+
+    it('zero folders: send opens the menu and never the native dialog', async () => {
+      await renderPage(); await pressSend();
+      expect.soft(menu()).not.toBeNull();
+      expect.soft(folderDialog.open).not.toHaveBeenCalled();
+      expect.soft(mocks.handleCreateSession).not.toHaveBeenCalled();
+      expect.soft(composerDrafts.get(NEW_SESSION_DRAFT_KEY)).toBe('keep these words');
+    });
+    it('only offline folders: send opens the menu, with disabled dim rows marked offline', async () => {
+      myMountRows.rows = [{ chat_id: 'task-dm', device_id: 'offline', path: '/work/offline', created_at: '2026-12-01T00:00:00Z' }];
+      vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue(['offline']);
+      vi.spyOn(remoteHostsStore, 'device').mockReturnValue({ id: 'offline', label: 'Offline computer', isOnline: false } as never);
+      runInAction(() => { (remoteHostsStore as unknown as { rosterRead: boolean }).rosterRead = true; });
+      await renderPage(); await pressSend();
+      expect.soft(menu()).not.toBeNull();
+      expect.soft(folderDialog.open).not.toHaveBeenCalled();
+      // Also inspect manually, so the row assertions run on the old direct-dialog path.
+      if (!menu()) await click(trigger());
+      expect.soft(folderRow()?.getAttribute('aria-disabled')).toBe('true');
+      expect.soft(folderRow()?.textContent).toContain('离线');
+    });
+    it('a usable folder: send opens the menu; picking it sends exactly once', async () => {
+      await usableButUnchosen(); await pressSend();
+      expect.soft(menu()).not.toBeNull();
+      expect.soft(folderDialog.open).not.toHaveBeenCalled();
+      await click(folderRow()!); await settle();
+      expect(mocks.handleCreateSession).toHaveBeenCalledOnce();
+      await settle();
+      expect(mocks.handleCreateSession).toHaveBeenCalledOnce();
+    });
+    it('a newly added computer without a folder still opens the menu on send', async () => {
+      const pickable = vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue([]);
+      vi.spyOn(remoteHostsStore, 'device').mockReturnValue({ id: 'new-machine', label: 'New computer', isOnline: true } as never);
+      (remoteHostsStore as unknown as { attach(bridge: RemoteHostsBridge | null): void }).attach({
+        openSessionHost: () => () => new Promise(() => {}), listDevices: () => [], subscribeDevices: () => () => {}, openAddMachine: () => {},
+      } as unknown as RemoteHostsBridge);
+      vi.spyOn(remoteHostsStore, 'connectionState').mockReturnValue('connected');
+      vi.spyOn(remoteHostsStore, 'ensureSessionWorkspace').mockResolvedValue('new-machine-project');
+      const remoteDialog = vi.spyOn(remoteHostsStore, 'pickFolder').mockResolvedValue(null);
+      vi.spyOn(remoteHostsStore, 'openAddMachine').mockImplementation(() => {});
+      await renderPage(); await click(trigger());
+      await click(document.querySelector<HTMLElement>('[data-testid="group-agent-other-folder"]')!); await settle();
+      await click(document.querySelector<HTMLElement>('[data-testid="machine-picker-add"]')!);
+      pickable.mockReturnValue(['new-machine']);
+      await renderPage(); await settle();
+      expect(trigger().textContent).toBe('New computer · 选择文件夹');
+      await vi.waitFor(async () => { await settle(); expect(mocks.sessionFieldProps?.canSubmit).toBe(true); });
+      await pressSend();
+      expect.soft(menu()).not.toBeNull();
+      expect.soft(folderDialog.open).not.toHaveBeenCalled();
+      expect.soft(remoteDialog).not.toHaveBeenCalled();
+    });
+    it('manually opening the menu and picking a folder does not send', async () => {
+      await usableButUnchosen(); await click(trigger()); await click(folderRow()!); await settle();
+      expect(mocks.handleCreateSession).not.toHaveBeenCalled();
+      expect(trigger().textContent).toBe('本机 · notes');
+    });
+    it.each(['Escape', 'outside press'])('%s cancels a pending send, restores composer focus and keeps text; manual selection then does not send', async dismiss => {
+      await usableButUnchosen(); await pressSend();
+      if (dismiss === 'Escape') await escape();
+      else {
+        await act(async () => document.body.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true, button: 0 })));
+        await act(async () => document.body.click()); await settle();
+      }
+      expect.soft(menu()).toBeNull();
+      expect.soft(document.activeElement).toBe(container.querySelector('textarea'));
+      expect.soft(composerDrafts.get(NEW_SESSION_DRAFT_KEY)).toBe('keep these words');
+      expect.soft(mocks.handleCreateSession).not.toHaveBeenCalled();
+      await click(trigger()); await click(folderRow()!); await settle();
+      expect(mocks.handleCreateSession).not.toHaveBeenCalled();
+    });
+    it('cancelling the native picker from a send-opened menu keeps the words and sends nothing', async () => {
+      await usableButUnchosen(); await pressSend(); await browseLocal();
+      expect(folderDialog.open).toHaveBeenCalledOnce();
+      expect(mocks.handleCreateSession).not.toHaveBeenCalled();
+      expect(composerDrafts.get(NEW_SESSION_DRAFT_KEY)).toBe('keep these words');
+    });
+    it('choosing another folder from a send-opened menu sends exactly once', async () => {
+      folderDialog.open.mockResolvedValueOnce('/work/other');
+      await usableButUnchosen(); await pressSend(); await browseLocal(); await settle();
+      expect(mocks.handleCreateSession).toHaveBeenCalledOnce();
+      expect(trigger().textContent).toBe('本机 · other');
+    });
+    it.each([0, 1, 10, 11])('%i folders: search is shown only above the shared threshold; empty menu has one iconless row', async count => {
+      await act(async () => root.render(localized(React.createElement(ComposerFolderPicker, {
+        folders: Array.from({ length: count }, (_, i) => ({ deviceId: 'this-computer', path: `/work/folder-${i}` })),
+        choice: null, available: () => true, onPick: vi.fn(), onBrowse: vi.fn(), canBrowse: () => true, open: true,
+      }))));
+      await settle();
+      expect.soft(menu()?.querySelector('input') !== null).toBe(count > 10);
+      const footer = document.querySelector('[data-testid="group-agent-other-folder"]')!;
+      expect.soft(footer.textContent).toBe(count ? '选其他文件夹…' : '选择文件夹…');
+      expect.soft(footer.querySelector('.gg-menu-item-icon svg')).toBeNull();
+      if (!count) {
+        expect.soft(menu()?.querySelectorAll('[role^="menuitem"]').length).toBe(1);
+        expect.soft(menu()?.querySelector('[data-slot="menu-separator"]')).toBeNull();
+      }
+    });
+    it('empty menu uses the English Choose a folder… copy too', async () => {
+      setLocalePreference('en-US');
+      await renderPage(); await click(trigger());
+      expect(document.querySelector('[data-testid="group-agent-other-folder"]')?.textContent).toBe('Choose a folder…');
+    });
+    it.each(['text', 'attachment'])('%s makes an unchosen closed folder trigger use its existing hover background', async content => {
+      if (content === 'attachment') {
+        mocks.prompt = '';
+        composerDrafts.forKey(NEW_SESSION_DRAFT_KEY).setPending([{ chip: { id: 'file', name: 'notes.txt', kind: 'file' }, file: new File(['notes'], 'notes.txt') }]);
+      }
+      await renderPage();
+      expect.soft(trigger().className.split(' ')).toContain('bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)]');
+      await click(trigger());
+      expect.soft(trigger().className.split(' ')).not.toContain('bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)]');
+      await act(async () => composerDrafts.forKey(NEW_SESSION_DRAFT_KEY).setPending([]));
+    });
+  });
+
 });
 
 describe('remoteInstallNote(#6264 别的机器上没装的家:建会话时那边当场装)', () => {
@@ -995,4 +1172,5 @@ describe('remoteInstallNote(#6264 别的机器上没装的家:建会话时那边
     expect(note?.text).toContain('正在 d22 上安装 Gemini CLI，下载中');
     expect(note?.ratio).toBeCloseTo(0.25);
   });
+
 });
