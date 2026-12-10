@@ -140,21 +140,17 @@ describe('phone first-send host readiness', () => {
     }))
   }
 
-  // Design review 12-04 (⑤): a computer with no folder keeps the controls where they are, and in the composer's place a
-  // capsule of the same shape says why, with nothing to type in or send.
-  it('outside a group, a computer with no folder: the controls stay, the composer\'s place says so, nothing to send', async () => {
+  it('outside a group, a computer with no folder asks before it creates and does not consume the draft', async () => {
     prepareCodex(true)
     await harness.render(pageOn({ ...remote, device_id: 'bare-computer' }, { onCreated: vi.fn() }))
-    await until('the folder notice', () => !!document.querySelector('[data-testid="phone-task-folder-missing"]'))
-    const notice = document.querySelector<HTMLElement>('[data-testid="phone-task-folder-missing"]')!
-    expect(notice.textContent).toBe('这台电脑还没有文件夹，先在电脑上选一个')
-    expect(notice.getAttribute('data-slot')).toBe('composer')
-    expect(notice.querySelector('[data-slot="composer-input"]')?.getAttribute('aria-disabled')).toBe('true')
-    expect(notice.querySelector('[contenteditable], button, input, textarea')).toBeNull()
-    expect(document.querySelector('[data-testid="prompt-editor"]')).toBeNull()
-    expect(document.querySelector('[data-testid="agent-watch-create-folder"]')).not.toBeNull()
-    expect(document.querySelector('[data-testid="agent-watch-create-model-device"]')).not.toBeNull()
-    expect(document.body.textContent).not.toContain('没有可用的机器')
+    await write('Find the next failing test')
+    expect(send().disabled).toBe(false)
+    await act(async () => { send().click() })
+    await until('folder menu', () => !!document.querySelector('[data-testid="phone-task-folder-card"]'))
+    expect(readComposer(input())).toBe('Find the next failing test')
+    expect(rpc.create).not.toHaveBeenCalled()
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder-card-close"]')!.click() })
+    expect(readComposer(input())).toBe('Find the next failing test')
     expect(rpc.create).not.toHaveBeenCalled()
   })
 
@@ -163,7 +159,7 @@ describe('phone first-send host readiness', () => {
   it('a folder only on an offline computer: not chosen, dimmed in the menu, and the page says no computer is available', async () => {
     prepareCodex(true)
     await harness.render(pageOn({ ...remote, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
-    await until('the notice', () => document.querySelector('[data-testid="phone-task-folder-missing"]')?.textContent === '没有可用的机器')
+    await until('the notice', () => document.querySelector('[data-testid="phone-task-folder-missing"]')?.textContent?.includes('没有在线电脑') === true)
     expect(document.querySelector('[data-testid="prompt-editor"]')).toBeNull()
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
     await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder"]'))

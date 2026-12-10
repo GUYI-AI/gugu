@@ -1,5 +1,5 @@
 import { settingsSectionsForAccount } from './sectionsForAccount'
-import type { JSX } from 'react'
+import type { JSX, Ref } from 'react'
 import { SETTINGS_GROUPS, type ActiveSection, type SettingsGroupId } from '@gugu/core/shared/enums/settingsSectionModels'
 import type { AuthUser } from '../../store/auth'
 import { Avatar } from '../Avatar'
@@ -53,6 +53,7 @@ interface SettingsNavProps {
   activeSection: ActiveSection
   sections: ActiveSection[]
   mobile?: boolean
+  scrollRef?: Ref<HTMLDivElement>
   user: AuthUser | null
   onSelect: (section: ActiveSection) => void
   // @@@1787 手机导航规范(owner):页面出口=左上返回箭头,❌桌面式右上✗
@@ -166,7 +167,7 @@ function warmSettingsSection(key: string): void {
   if (key === 'model' && platformModels.peek().state === 'unknown') void platformModels.prefetch()
 }
 
-export function SettingsNav({ activeSection, sections: availableSections, mobile = false, user, onSelect, onBack }: SettingsNavProps) {
+export function SettingsNav({ activeSection, sections: availableSections, mobile = false, scrollRef, user, onSelect, onBack }: SettingsNavProps) {
   const { t } = useTranslation('main')
   const sections = settingsSectionsForAccount(availableSections, user)
   const navTitle = t(mobile ? 'settings.my' : 'settings.title')
@@ -221,7 +222,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
           </div>
         )}
 
-        <div className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle}>
+        <div ref={scrollRef} className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle}>
           {navGroups.map((group) => {
             const caption = captionFor(group.id)
             return (

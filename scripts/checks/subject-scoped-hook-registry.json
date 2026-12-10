@@ -132,6 +132,6 @@
   },
   "apps/desktop/src/hooks/usePanelScroll.ts::usePanelScroll": {
     "how": "keyed-map",
-    "why": "Scroll positions are kept in a map by the current `key` argument and restored for that key; the only state is the attached element, which describes no subject."
+    "why": "Scroll positions are kept in a map by the current `key` argument and restored only on the scroll element attached to that key; the map belongs to the mounted navigation stack."
   }
 }

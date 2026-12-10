@@ -114,6 +114,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Save ends where the fields above it end: the rows have no inline padding here. */
+[data-phone-shell] .gg-settings-group .gg-settings-card > div.gg-settings-actions {
+  padding-inline: 0;
+}
+
 [data-phone-shell] .gg-settings-row .gg-settings-row-title {
   font-size: var(--font-prose);
   line-height: var(--lh-prose);
