@@ -60,6 +60,7 @@ const gestureCalls: Record<string, () => Promise<unknown>> = {
   credentialsChoose: () => host.credentials.choose('github.com', { hint: 'A token' }),
   pickAgent: () => host.pickAgent({}),
   openLink: () => host.openLink('gugu://ext/radar/radar'),
+  chooseDevice: () => (host as unknown as Record<string, (args: unknown) => Promise<unknown>>).chooseDevice!({ x: 0, y: 0, width: 9, height: 9, viewport: 99 }),
 }
 
 const sent = () => electron.invoke.mock.calls.map(([, request]) => request as { method: string; gesture: unknown })

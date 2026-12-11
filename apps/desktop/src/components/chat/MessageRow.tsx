@@ -11,10 +11,11 @@ type MessageRowProps = {
   /** Flashing (msg-src-flash): it was gone to. Words a search asked for are marked inside it and fade with the flash. */
   flash?: boolean
   style?: CSSProperties
+  parked?: boolean
 }
 
 /** One message's row element. Its aria-posinset and aria-setsize are written by the list, which knows when they change. */
-export function MessageRow({ messageId, children, flash = false, style }: MessageRowProps) {
+export function MessageRow({ messageId, children, flash = false, parked = false, style }: MessageRowProps) {
   const ownRef = useRef<HTMLDivElement | null>(null)
   // @@@chat-offscreen-rows 行先按真实内容排一次、画出来,浏览器记下它的真实大小(contain-intrinsic-size:auto),之后才允许
   // 被跳过(data-laid-out → 行身 content-visibility:auto)。一上来就可跳过的话,挂在屏幕外的行从没排过,只有占位高度,
@@ -36,7 +37,7 @@ export function MessageRow({ messageId, children, flash = false, style }: Messag
   const [track, setTrack] = useState<HTMLDivElement | null>(null)
   const host = useMemo(() => ({ track, want: setWantsTrack }), [track])
   return (
-    <div ref={ownRef} role="listitem" data-msg-id={messageId} className={flash ? 'gg-msg-row msg-src-flash' : 'gg-msg-row'} style={style}>
+    <div ref={ownRef} data-parked-message={parked || undefined} role={parked ? undefined : 'listitem'} data-msg-id={parked ? undefined : messageId} className={flash ? 'gg-msg-row msg-src-flash' : 'gg-msg-row'} style={style}>
       {/* z-[1]: the body's containment makes it a stacking context painted as z-index 0, after the track; above it, the avatar
           is drawn and hit beside its own bubble. */}
       {wantsTrack && <div ref={setTrack} data-avatar-track="" className="pointer-events-none absolute z-[1] flex flex-col justify-end" />}

@@ -2,9 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appState } from '@renderer/lib/stores/app-state';
 import { auxWindows } from './aux-windows';
-import { focusScreenBlock, openInWindow, placeOnScreen, resolveBlockDrop, returnToScreen, showBesideOnScreen, showInWindow, showOnScreen, windowFocused } from './screen-layout-actions';
+import { focusScreenBlock, openInWindow, placeOnScreen, resolveBlockDrop, returnToScreen, showBesideOnScreen, showInWindow, showOnScreen, windowClosed, windowFocused } from './screen-layout-actions';
 import { screenLayout, windowableContent } from './screen-layout';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
+import { openChatOnScreen } from '@renderer/features/chats/open-chat';
 
 // jsdom has no CSS.escape (block lookups escape their ids).
 globalThis.CSS ??= { escape: (value: string) => value } as typeof CSS;
@@ -148,13 +149,40 @@ describe('一个对话单独成窗(群、话题、私聊;刘威、yangchichi 12-
   beforeEach(reset);
   afterEach(reset);
 
-  it('它是屏上唯一一块:开成窗,主窗摆回之前看的', () => {
+  it('popping out the current chat leaves the main screen empty even after child focus and close', () => {
+    showOnScreen(windowed('previous-task'));
+    showOnScreen(chat('previous-group'));
+    showOnScreen(chat('work'));
+    openInWindow(chat('work'));
+    const id = auxWindows.windowOf(chat('work'))!.id;
+    windowFocused(id);
+    expect(blocksOn()).toEqual([]);
+    expect(appState.navigation.currentViewId).toBe('screen');
+    windowClosed(id);
+    expect(blocksOn()).toEqual([]);
+    expect(appState.navigation.currentViewId).toBe('screen');
+    showOnScreen(chat('previous-group'));
+    expect(blocksOn()).toEqual([chat('previous-group')]);
+  });
+
+  it('keeps other groups parked across restart when the last visible chat was detached', () => {
+    screenLayout.show(s('a'));
+    screenLayout.showBeside(s('b'));
+    showOnScreen(chat('work'));
+    openInWindow(chat('work'));
+    const persisted = JSON.parse(JSON.stringify(screenLayout.snapshot));
+    const navigation = appState.navigation;
+    const savedRoute = JSON.parse(JSON.stringify(navigation.snapshot));
+    reset(); // A new renderer has no live child windows.
+    navigation.navigate('home');
+    navigation.registerView('screen'); // The renderer registers this route before restoring navigation.
+    navigation.restoreSnapshot(savedRoute);
+    screenLayout.replaceWith(persisted);
+    expect(blocksOn()).toEqual([]);
+    expect(auxWindows.windows.size).toBe(0);
+    expect(navigation.currentViewId).toBe('screen');
     screenLayout.show(s('b'));
-    screenLayout.show(chat('g'));
-    openInWindow(chat('g'));
-    expect(auxWindows.windowOf(chat('g'))).toBeDefined();
-    expect(sessionsOn()).toEqual(['b']);
-    expect(blocksOn().some((block) => block?.kind === 'chat')).toBe(false);
+    expect(sessionsOn()).toEqual(['a', 'b']);
   });
 
   it('并排着的一块:只收掉它那块,别的块不动', () => {
@@ -177,14 +205,30 @@ describe('一个对话单独成窗(群、话题、私聊;刘威、yangchichi 12-
     expect(auxWindows.windows.size).toBe(1);
   });
 
-  it('窗拿到焦点:导航指向窗里那个对话;主窗这屏空着时不动(不换成一张空页)', () => {
+  it('opening a notification raises its existing child, or opens an unpopped chat on the main screen', () => {
+    showOnScreen(chat('work'));
+    openInWindow(chat('work'));
+    const popped = auxWindows.windowOf(chat('work'))!;
+    const focus = vi.fn();
+    auxWindows.setHandle(popped.id, { focus, closed: false } as unknown as Window);
+    openChatOnScreen('work', false);
+    expect(focus).toHaveBeenCalledOnce();
+    expect(blocksOn()).toEqual([]);
+    expect(auxWindows.windows.size).toBe(1);
+    openChatOnScreen('new-message', false);
+    expect(blocksOn()).toEqual([chat('new-message')]);
+    windowClosed(popped.id);
+    expect(blocksOn()).toEqual([chat('new-message')]);
+  });
+
+  it('focusing a standalone chat does not change the main navigation or its row', () => {
     screenLayout.show(s('b'));
     openInWindow(chat('g'));
     const id = auxWindows.windowOf(chat('g'))!.id;
     appState.navigation.navigate('session', s('b'));
     windowFocused(id);
-    expect(appState.navigation.currentViewId).toBe('chat');
-    expect((appState.navigation.viewParamsStore.chat as { chatId?: string }).chatId).toBe('g');
+    expect(appState.navigation.currentViewId).toBe('session');
+    expect(appState.navigation.viewParamsStore.session).toMatchObject(s('b'));
     expect(blocksOn()).toEqual([{ kind: 'session', ...s('b') }]);
 
     reset();

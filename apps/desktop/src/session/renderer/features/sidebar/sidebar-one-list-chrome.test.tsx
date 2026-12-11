@@ -124,7 +124,8 @@ vi.mock('@/lib/sidebarChatsBridge', () => ({
   },
 }));
 // The tooltip's text and side are what matter here; Base UI draws it only on hover.
-vi.mock('@/components/ui/Tooltip', () => ({
+vi.mock('@/components/ui/Tooltip', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/ui/Tooltip')>()),
   Hint: ({ label, side, children }: { label: string; side?: string; children: ReactElement }) => <span data-hint={label} data-hint-side={side}>{children}</span>,
 }));
 // The search box as it is, tested where it lives (it opens the search panel).

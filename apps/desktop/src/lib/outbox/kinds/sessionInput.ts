@@ -186,8 +186,8 @@ function write<T>(operation: () => Promise<T>): Promise<T> {
 }
 const sessionRows = (sessionId: string) => state().rows.filter(row => row.sessionId === sessionId)
 
-/** Checked before an input is taken (a host too old for its comments refuses here, before it is queued). */
-let beforeEnqueue: (input: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations'>) => void = () => {}
+/** Checked before an input is taken (refused here, before it is queued, its words stay in the composer). */
+let beforeEnqueue: (input: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations' | 'steerIfBusy'> & { queued: boolean }) => void = () => {}
 export function setSessionInputEnqueueCheck(check: typeof beforeEnqueue): () => void {
   beforeEnqueue = check
   return () => { if (beforeEnqueue === check) beforeEnqueue = () => {} }

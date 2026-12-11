@@ -207,7 +207,7 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // takes an absolute directory only; a group's folder is `folder:<device>/<path>` (`ctx.chat.folders`: the reader's own mounts);
 // `getAppState()` has no `activeProjectId`. An older host keeps API 71.
 // 73 (spawn-actions.ts): `dispatch`'s `spawn.project` is `spawn.cwd`, and `spawn.chat` is required: the group the agent joins,
-// or `'not_in_any_chat'`. In a group, `cwd` is one of that group's folders on the computer it starts on (omitted: its only one);
+// or `'not_in_any_chat'`. In a group, `cwd` is in one of that group's folders on the computer it starts on (omitted: its only one);
 // anything else is refused naming them. An older host takes `project` and starts an agent with no `chat` in no group.
 // 74 (app-files-core): `files.rules({ chat })` reads a chat folder's rules (text, revision, canEdit) and
 // `files.setRules({ chat }, text, { revision })` replaces them. A write a rule refuses is `denied` with
@@ -224,7 +224,9 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 79 (session-app-pages): `gugu.pages.acquire({ tab })` lends that browser tab of the calling task (session_list_tabs'
 // tab_id), or fails; never another tab in its place. An older host ignores `tab` and lends the task's usual page.
 // 80 (folder-terminals): `files.terminalOffer` / `files.openTerminal({ workspace })` for a group folder.
-export const EXTENSION_API_VERSION = 80;
+// 81 (app-device-picker): `<gugu-device-picker>`, placed anywhere in a page, opens the host's own list of the person's computers.
+// The page is told only the one they picked, as `context.device` (absent: this computer). An older host leaves the element empty.
+export const EXTENSION_API_VERSION = 81;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -255,13 +257,15 @@ export interface CheckReadings extends PageCounts {
 
 /** The chat a surface is drawn for, as `extensionChatOf` reads it (one read, both hosts). */
 export interface ExtensionChat {
+  /** @app What every `{ chat }` takes. */
   id: string;
-  /** The group's or the topic's name; a private chat's is the other one's in it, by the name they gave themselves. */
+  /** The group's or the topic's name; a private chat's is the other one's in it, by the name they gave themselves. @app A private chat's is the other one's. */
   name: string;
+  /** @app A private chat is `dm`. */
   kind: 'group' | 'topic' | 'dm';
-  /** The group: this chat for a group, the one a topic grew out of; null for a private chat and a topic of one. */
+  /** The group: this chat for a group, the one a topic grew out of; null for a private chat and a topic of one. @app A topic's group, a group itself; `null`: private. */
   groupId: string | null;
-  /** The folders the reader mounted on this group or private chat, on any of their machines. Absent: none (a topic: none). */
+  /** The folders the reader mounted on this group or private chat, on any of their machines. Absent: none (a topic: none). @app The folders the person mounted on it; needs `files:*`. */
   folders?: ExtensionChatFolder[];
 }
 
@@ -274,13 +278,15 @@ export function chatForCapabilities<T extends ExtensionChat>(chat: T, capabiliti
 
 /** One folder mounted on a group, as the account records it. Its machine may be offline, or no longer have it. */
 export interface ExtensionChatFolder {
-  /** `folder:<device>/<path>`: the place `gugu.files.list({ workspace })` lists, on that machine. */
+  /** `folder:<device>/<path>`: the place `gugu.files.list({ workspace })` lists, on that machine. @app The place: `files.list({ workspace })`. */
   workspace: string;
+  /** @app On its machine. */
   path: string;
-  /** The machine's name. */
+  /** The machine's name. @app Its name. */
   machine: string;
+  /** @app Whether that machine is. */
   online: boolean;
-  /** Whether this computer is that machine: files elsewhere are only read. Absent on a phone. */
+  /** Whether this computer is that machine: files elsewhere are only read. Absent on a phone. @app Elsewhere, files are only read. */
   thisMachine?: boolean;
 }
 
@@ -302,29 +308,32 @@ export interface ExtensionMember {
  * machine it is on) or a folder mounted on a group. `id` is what `gugu.files` names it by (`{ workspace: id }`).
  */
 export interface ExtensionWorkspace {
-  /** `session:<id>` or `folder:<device>/<path>`: the place `gugu.files.list({ workspace: id })` lists. */
+  /** `session:<id>` or `folder:<device>/<path>`: the place `gugu.files.list({ workspace: id })` lists. @app The place: `{ workspace: id }`. */
   id: string;
-  /** The session it is the working copy of; absent for a group's folder. */
+  /** The session it is the working copy of; absent for a group's folder. @app Its session; absent: a mounted folder. */
   sessionId?: string;
-  /** Its agent, `user:<uuid>` — the one id an App names an agent by (F35), `listAgents`' `agentId`. Absent: none yet. */
+  /** Its agent, `user:<uuid>` — the one id an App names an agent by (F35), `listAgents`' `agentId`. Absent: none yet. @app Its agent, `user:<uuid>`. */
   agentId?: string;
-  /** The chat its session was created in; absent: none — ❌ "". */
+  /** The chat its session was created in; absent: none — ❌ "". @app The chat the session was created in. */
   chatId?: string;
-  /** The folder every task with no project works in, shared by them all: no project's, and not this task's alone. */
+  /** The folder every task with no project works in, shared by them all: no project's, and not this task's alone. @app The folder sessions without one of their own share. */
   taskHome?: true;
   /**
    * Absolute path of its working copy — present only with `files:read` or `files:write`. Absent means "not
    * granted" (or not open on this computer), never "none": an extension must not read a missing root as permission to guess.
+   * @app Its absolute path, with `files:*`, when it is on this computer.
    */
   root?: string;
   /**
    * The machine the session is on when it is not this computer (owner 10-16): what its page shows is that machine's, and
    * its `callProgram` runs there. Absent for a session of this computer. `root` is then absent too — the program finds its
    * working copy stamped on its call (`gugu/workspaceRoot`), on its own machine.
+   * @app The other computer it is on; absent: this one.
    */
   deviceId?: string;
+  /** @app That computer's name. */
   deviceLabel?: string;
-  /** A group's folder on another computer (`folder:`): only read from here, as the chat's folders say it. */
+  /** A group's folder on another computer (`folder:`): only read from here, as the chat's folders say it. @app `false`: a mounted folder on another computer, only read. */
   thisMachine?: false;
 }
 
@@ -346,33 +355,46 @@ export type ExtensionContextOperator = { kind: 'person'; guguNumber?: number | n
  * only which of these are present — never which calls it may make, nor what a call means. Every call names its target
  * (a chat, a session, a file) itself, from these facts or anywhere else.
  */
+/** The computer the person picked in this App's `<gugu-device-picker>`: all an App is told of their computers without a capability. */
+export interface ExtensionDevice {
+  /** `device:<id>`, as `callProgram`'s `device` and `dispatch`'s `spawn.device` take it. */
+  id: string;
+  name: string;
+  online: boolean;
+}
+
+/** `<gugu-device-picker>`'s box in the page's CSS px, and the page's width, for the host to open its list there. */
+export interface ChooseDeviceArgs { x: number; y: number; width: number; height: number; viewport: number }
+
 export interface ExtensionHostContext {
-  /** Bridge revision, so an extension built against a later host can say so. */
+  /** Bridge revision, so an extension built against a later host can say so. @app The API this gugu speaks. */
   apiVersion: number;
   /**
    * Which tab this is, when several tabs of the same kind are open. Without it an extension cannot tell its own
    * instances apart. Absent on a page nobody draws — the background page, a program.
+   * @app Which of your open tabs this is.
    */
   tabId?: string;
-  /** Opaque state of this navigation page; never grants or selects a resource. */
+  /** Opaque state of this navigation page; never grants or selects a resource. @internal */
   viewState?: Record<string, unknown>;
-  /** Back may reveal this tab's host-recorded conversation opener; no target ids are exposed. */
+  /** Back may reveal this tab's host-recorded conversation opener; no target ids are exposed. @app What `navigation.go` can do now. */
   navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean };
-  /** A host modal's initial data, under the opener's context and existing grants. */
+  /** A host modal's initial data, under the opener's context and existing grants. @app On a dialog's page: the `data` it was opened with. */
   modal?: { data?: unknown };
-  /** An App-owned, non-activating native surface; content and control rules belong to the App. */
+  /** An App-owned, non-activating native surface; content and control rules belong to the App. @app On a floating surface: its `id`, `data` and whether it is `decorative`. */
   surface?: { id: string; data?: unknown; decorative?: boolean };
   /**
    * The conversation this surface is in (its panel, 「在本群打开」, a session's tab): a group, a topic or a private chat, with who is in
    * it — changes arrive by `onContextChanged`. Absent is a real answer: not in a chat. ❌ No `placement` field: an App
    * decides how to look from which of these facts are present, its capabilities and its layout (L3 评审第 2 条).
    */
-  /** Apps through API 26 receive members with the first answer; API 27+ reads them through chats.members. */
+  /** Apps through API 26 receive members with the first answer; API 27+ reads them through chats.members. @app The chat the page is in. In a session's tab: the person's private chat with its agent. */
   chat?: ExtensionChat & { members?: ExtensionMember[] };
   /**
    * The working copy this surface works on — a session's tab: that session's; a page opened on a group folder's file: that
    * folder. Absent is a real answer: it works on none. A session's tab has both: `chat` is the person's
    * private chat with that session's agent.
+   * @app The working copy the page is on: the session's, or a chat's mounted folder.
    */
   workspace?: ExtensionWorkspace;
   /**
@@ -380,21 +402,24 @@ export interface ExtensionHostContext {
    * where it lives (`{ chat, id }` or `{ workspace, id }`), so `gugu.files.open(ctx.file)` opens it, and it is the one
    * file an App that asked for nothing may open. Absent is a real answer: opened for its own sake. `readOnly`: a file
    * outside the working copy, which a page only reads.
+   * @app The file it was opened for, for good: `files.open(ctx.file)`.
    */
   file?: AppFileRef & { id: string; readOnly?: true };
-  /** API26: untrusted, immutable initial data from the sender of a message. */
+  /** API26: untrusted, immutable initial data from the sender of a message. @app In a message card: its id, the message showing it, the one it was sent in, its `data` and who sent it. */
   widget?: { id?: string; originMessageId?: string; messageId: string; data: Record<string, unknown>; sender: string | null };
-  /** Who is working this page (`user:<uuid>` for an agent). Absent on a page nobody draws — the background page, a program. */
+  /** API 81: the computer picked in this App's `<gugu-device-picker>`. Absent: this computer. It grants nothing: each call there is checked as ever. @app The computer picked in `<gugu-device-picker>`; absent: this one. */
+  device?: ExtensionDevice;
+  /** Who is working this page (`user:<uuid>` for an agent). Absent on a page nobody draws — the background page, a program. @app Who works the page: `{ kind: 'person', guguNumber }` (`null`: none, or unread) or `{ kind: 'agent', id }`. */
   operator?: ExtensionContextOperator;
-  /** BCP-47 tag of the interface language the user is reading. */
+  /** BCP-47 tag of the interface language the user is reading. @app The language the person reads, as `zh-CN`. */
   locale: string;
-  /** Whether the host is currently painting light or dark. */
+  /** Whether the host is currently painting light or dark. @app Your styles follow it by themselves. */
   themeMode: 'light' | 'dark';
-  /** The person's color theme, when one is on: `--em-*` palette values the runtime applies over ui.css. Not for pages to read: they use the `--em-*` names. */
+  /** The person's color theme, when one is on: `--em-*` palette values the runtime applies over ui.css. Not for pages to read: they use the `--em-*` names. @internal */
   themeColors?: Readonly<Record<string, string>>;
-  /** What this extension may actually do right now, after any revocations, on this host. */
+  /** What this extension may actually do right now, after any revocations, on this host. @app What you may do now, with what was taken back gone. */
   capabilities: readonly ExtensionCapability[];
-  /** How the host is showing this surface at the moment. Absent on a page nobody draws. */
+  /** How the host is showing this surface at the moment. Absent on a page nobody draws. @app How the page shows now. */
   layout?: ExtensionLayoutState;
 }
 
@@ -407,9 +432,13 @@ export type ExtensionPageFrom = Pick<ExtensionHostContext, 'tabId' | 'workspace'
 };
 
 export interface ExtensionLayoutState {
+  /** @app On screen now. */
   visible: boolean;
+  /** @app The window is. */
   fullscreen: boolean;
+  /** @app In CSS px. */
   width: number;
+  /** @app In CSS px. */
   height: number;
 }
 
@@ -456,6 +485,7 @@ export interface ExtensionAppState {
    * Read by main from the window itself, never reported by the renderer — the
    * same rule `ExtensionSurfaceMetrics` states for `fullscreen`: one truth, one
    * source, or the stale writer wins whichever way you order them.
+   * @app gugu's window is in front.
    */
   windowFocused: boolean;
   /**
@@ -465,6 +495,7 @@ export interface ExtensionAppState {
    * An App whose own `context.session.id` differs from this is being told, in
    * so many words,「用户现在看的不是我这条会话」—— which is a fact it can act on
    * (stop animating, stop polling), not an error.
+   * @app The session on screen. Not your `workspace.sessionId`: the person is elsewhere, stop animating and polling.
    */
   activeSessionId: string | null;
   /**
@@ -473,6 +504,7 @@ export interface ExtensionAppState {
    * A list, not a single field: the workspace panel splits, and each pane keeps
    * its own active tab. 「当前打开的那个 agent」is genuinely plural here, so a
    * lone `activeAgentId` would start lying the moment anyone splits the view.
+   * @app Each pane: `{ paneId, focused, activeTab: { tabId, kind, agentId?, filePath? } | null }`. The view splits: never assume the first. It says what is open, not what is painted.
    */
   panes: readonly ExtensionPaneView[];
 }
@@ -533,43 +565,50 @@ interface ExtensionPaneTab {
  * ❌ 凑一个数字冒充」).
  */
 export interface ExtensionAgentView {
-  /** `user:<uuid>`: the agent's gugu identity, the one id an App names an agent by (F35). */
+  /** `user:<uuid>`: the agent's gugu identity, the one id an App names an agent by (F35). @app `user:<uuid>`, as every call takes an agent. */
   agentId: string;
+  /** @app For `showSession`. */
   sessionId: string;
-  /** Which of the person's machines it runs on (`null` = this one; others only with `agents:read:all-machines`, their live fields `null`). */
+  /** Which of the person's machines it runs on (`null` = this one; others only with `agents:read:all-machines`, their live fields `null`). @app `null`: this computer. */
   deviceId: string | null;
+  /** @app Its name. */
   deviceLabel: string | null;
-  /** The chat its session was created in (API 72); `null`: none. */
+  /** The chat its session was created in (API 72); `null`: none. @app The chat it was created in; `null`: none. */
   chatId: string | null;
+  /** @app The session's name. */
   title: string;
-  /** Which engine is behind it, or `null` when the host never recorded one. */
+  /** Which engine is behind it, or `null` when the host never recorded one. @app Its engine: `harness` for a new one like it. */
   providerId: string | null;
   /**
    * Its model, as `dispatch` to a new agent (and `session_spawn`) take one back: a Gugu model's `platform:<id>`, else the engine's
    * own; `null` when the session never chose one (its engine's default).
+   * @app `null`: the engine's default.
    */
   model: string | null;
-  /** That model's name as gugu's model menu shows it (a Gugu model's display name). Show `modelLabel ?? model`: `null` for an engine's own model, or when the catalog cannot name it. */
+  /** That model's name as gugu's model menu shows it (a Gugu model's display name). Show `modelLabel ?? model`: `null` for an engine's own model, or when the catalog cannot name it. @app Show `modelLabel ?? model`. */
   modelLabel: string | null;
-  /** Where it runs: `'acp'` a chat panel, `'pty'` a terminal — the words `dispatch`'s `spawn` and `session_spawn` take. */
+  /** Where it runs: `'acp'` a chat panel, `'pty'` a terminal — the words `dispatch`'s `spawn` and `session_spawn` take. @app `acp` a chat panel, `pty` a terminal. */
   transport: 'acp' | 'pty';
-  /** The agent this one is listed under (its parent in the session list); null for a root. Not who spawned it. */
+  /** The agent this one is listed under (its parent in the session list); null for a root. Not who spawned it. @app The one it is listed under. */
   parentAgentId: string | null;
   /**
    * This extension started it (`dispatch` to `{ new: true }`). Such an agent lives in a session of
    * its own, and is in this extension's own scope anyway. Only「是不是我」—
    * ❌ 不给别的扩展的 id。
+   * @app You started it.
    */
   spawnedByThisExtension: boolean;
   /**
    * 基础态(spec agent-status-vocabulary):`idle` | `working` | `needs_user` | `error`;`null` = 这条会话没有状态源
    * (不发 hook 的终端会话)。
+   * @app `idle`, `working`, `needs_user`, `error`; `null`: no status.
    */
   status: string | null;
   /**
    * 细分(spec agent-status-vocabulary),与 `status` 同一次落库:`working` 是 `running` | `parked`,`needs_user` 是
    * `approval` | `question` | `plan` | `dialog`(在等人做哪件事),`idle` 是 `done`(这一轮跑完了)| `plain`(被打断、
    * 退出或还没跑过)。`error` 没有细分,为 `null`;没有状态源的会话也是 `null`。
+   * @app Finer: `running`, `parked` (only background work); `approval`, `question`, `plan`, `dialog`; `done`, `plain`.
    */
   detail: string | null;
   /**
@@ -577,29 +616,34 @@ export interface ExtensionAgentView {
    * `tone` (`running`, `parked`, `needs_user`, `error`, `done`, `idle`, `none`…) and `label`, the key of its words in
    * gugu's catalogs (`agentStatus.<label>`: `running` 运行中, `needsApproval` 等你批准…). `done` is a finished turn its
    * owner has not seen yet. Count and show by this; ❌ derive another from `status` / `detail`.
+   * @app The status as gugu draws it: `tone` (`running`, `parked`, `needs_user`, `error`, `done`: finished, not seen yet, `idle`, `none`…) and `label`, the key of its words. Show and count by it.
    */
   presentation: { tone: AgentStatusTone; label: AgentStatusLabel };
-  /** Panel sessions only; `null` for a terminal, which cannot be asked. */
+  /** Panel sessions only; `null` for a terminal, which cannot be asked. @app A turn is under way. */
   isGenerating: boolean | null;
+  /** @app How the last turn ended. */
   lastStopReason: string | null;
   /**
    * Why its engine is gone, when it went away on its own: `adapter-exit` (the engine's process exited — `exitCode` /
    * `signal`) or `start-failed` (it never started), with the runtime's `message`. `null` while it is fine or was
    * stopped on purpose. Panel sessions only — a terminal's exit is not kept; a lost session keeps it until it starts again.
+   * @app Why its engine went away by itself: `{ kind, message, exitCode, signal }`; `null`: fine, or stopped on purpose.
    */
   failure: { kind: 'adapter-exit' | 'start-failed'; message: string; exitCode: number | null; signal: string | null } | null;
   /**
    * Its newest tool call (ISO-8601), however long ago — compare it with the time yourself. A lost session keeps the last
    * one before its engine died. `null` for terminals and panel sessions not open, like the counters.
+   * @app Its newest tool call, however long ago.
    */
   lastActionAt: string | null;
-  /** Waiting on a human to approve something. Panel sessions only. */
+  /** Waiting on a human to approve something. Panel sessions only. @app More than 0: it waits for a person. */
   pendingPermissionCount: number | null;
-  /** Turns typed but not yet sent. Panel sessions only. */
+  /** Turns typed but not yet sent. Panel sessions only. @app Messages waiting to be sent to it. */
   queuedPromptCount: number | null;
   /**
    * How much context its engine last reported in use, in tokens — what the next turn reads back. Panel sessions only,
    * and only while open, like the counters: `null` is "cannot be asked", ❌ zero.
+   * @app What its next turn reads back.
    */
   contextTokens: number | null;
   /**
@@ -607,6 +651,7 @@ export interface ExtensionAgentView {
    * `resetsAt` (ISO-8601); `window` is the engine's name for the limit (`five_hour`, `seven_day`, …), `utilization` how
    * much of it is used, as the engine says it. Panel sessions only, and only while open; an engine that never reported
    * one (a terminal, an API key, gugu's models) is `null`.
+   * @app Its account's limit: `{ status: 'allowed' | 'allowed_warning' | 'rejected', resetsAt, window, utilization }`. Back off at a warning.
    */
   rateLimit: {
     status: 'allowed' | 'allowed_warning' | 'rejected';
@@ -619,6 +664,7 @@ export interface ExtensionAgentView {
    *
    * ❌ 不转成毫秒数:库里存的就是文本,转一道等于在公开面上引入一个时区/解析的
    * 猜测,而调用方拿 `Date` 一样解得动。
+   * @app When it was last used.
    */
   updatedAt: string | null;
 }
@@ -901,6 +947,8 @@ export const BRIDGE_VERBS = {
   /** The page holds a Back step of its own (a folder inside the App): the host's Back goes to it first (`onBack`). */
   navigationClaimBack: { needs: null, only: 'page' },
   showContextMenu: { needs: null, only: 'page' },
+  /** `<gugu-device-picker>` was pressed: the host's list opens at it. The pick arrives as `context.device`; the list never does. */
+  chooseDevice: { needs: null, gesture: true, only: 'page' },
   /**
    * What the app is showing right now.
    *
@@ -1247,31 +1295,27 @@ export function callRefusal(
 }
 
 /**
- * Every code a verb's failure carries out to the App (`gugu.files` and `dispatch` say which failure it was, and an App
- * branches on that) — one list, which the answer's type and the runtime's `GuguErrorCode` are made of.
- * - `denied` is the only one that means the user said no.
- * - `not-found` / `ambiguous`: `gugu.files` naming a file that is not there, or not only once.
- * - `too-large`: an upload over the workspace's per-file limit.
- * - `rate-limited`: `dispatch` to a member of a chat over the server's limit (30 a minute per person and App); later ones go through.
- * - `content-changed`: `files.replace(…, { expectedUpdatedAt })` on a file changed since it was read; a range read of a
- *   stored file whose content changed since it was opened.
- * - `read-only`: a change to a read-only file (`entry.readOnly`): `files.copy` makes a writable copy.
- * - `unavailable`: `readAgentHistory` on an agent that is there, whose conversation gugu has no way to read now (not open,
- *   and its engine keeps no record gugu reads) — apart from `not-found`, an agent you cannot see (#7126); and a `machine`
- *   verb (`callProgram`, the data folder) for a session on another machine that is offline, too old or did not answer;
- *   or `files.replace` when the machine keeping the chat's files is offline or did not take the new version in time.
- * - `not-installed` / `version-mismatch`: a `machine` verb for a session on another machine, where this App is not
- *   installed, or another version of it is.
- * - `machine-outdated`: a working copy's file call its machine is too old to do. `detail.machine` names it; the host says how to update it.
- * - `name-taken` (子文件夹): a rename or a move to a name another file of that folder already has (case not counted).
+ * Every code a verb's failure carries out to the App (`error.code`), in the words the App guide gives it: one list, which the
+ * answer's type and the runtime's `GuguErrorCode` are made of. An App branches on the code, never on the message.
  */
-export const BRIDGE_ERROR_CODES = [
-  'denied', 'invalid', 'failed', 'not-found', 'ambiguous', 'too-large', 'rate-limited', 'content-changed', 'unavailable',
-  'name-taken', 'not-installed', 'version-mismatch', 'read-only', 'machine-outdated',
-  // This computer cannot open that file: it is on another machine, with nothing here to open it through.
-  'elsewhere',
-] as const;
-export type BridgeErrorCode = (typeof BRIDGE_ERROR_CODES)[number];
+export const BRIDGE_ERRORS = {
+  denied: 'a permission you have not got (or had taken back), a click or key missing, or not the reader\'s to do. A folder rule says so in `detail`',
+  invalid: 'the call is wrong: the message says how',
+  failed: 'anything else',
+  'not-found': 'not there, or not yours to see',
+  ambiguous: 'a name several files have, or an `old` text found more than once',
+  'name-taken': 'a file of that folder has the name, in any case',
+  'read-only': 'the file refuses every change: `files.copy` it',
+  'content-changed': 'it changed since you read it: read again, merge, save',
+  'too-large': 'over the limit: an upload 25 MB, a forward from a working copy 512 MiB, a call to another computer 1 MB, an App data file 8 MB',
+  'rate-limited': 'too often: later ones go through',
+  unavailable: 'it is there, but cannot be reached or read now: try later. A call to another computer may still have run',
+  'not-installed': 'that computer has not got your App',
+  'version-mismatch': 'that computer has another version of it',
+  'machine-outdated': 'that computer\'s gugu is too old for the call; `detail.machine` names it, and gugu offers the update',
+  elsewhere: 'the file is on another computer, with nothing here to open it through',
+} as const;
+export type BridgeErrorCode = keyof typeof BRIDGE_ERRORS;
 
 /**
  * What a failure says beyond its code, for an App to branch on without reading the sentence: `reason` names which refusal
@@ -1287,7 +1331,7 @@ export type ErrorDetail = { reason: string } & Record<string, string | number>;
 export function bridgeFailure(error: unknown): { code: BridgeErrorCode; message: string; detail?: ErrorDetail } {
   const { code, detail } = (error ?? {}) as { code?: unknown; detail?: unknown };
   return {
-    code: BRIDGE_ERROR_CODES.includes(code as BridgeErrorCode) ? (code as BridgeErrorCode) : 'failed',
+    code: typeof code === 'string' && Object.hasOwn(BRIDGE_ERRORS, code) ? (code as BridgeErrorCode) : 'failed',
     message: error instanceof Error ? error.message : String(error),
     ...(detail && typeof detail === 'object' && typeof (detail as ErrorDetail).reason === 'string' ? { detail: { ...(detail as ErrorDetail) } } : {}),
   };

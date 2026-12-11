@@ -47,7 +47,6 @@ import { ContactsPanel } from '../components/ContactsPanel'
 import { SettingsPanel } from '../components/SettingsPanel'
 import { isSheetOpen, NATIVE_BACK_EVENT, pressBack, useBackLayer } from '../components/ui/sheetStack'
 import { EmdashSessionFrame } from '../components/sessionpage/EmdashSessionFrame'
-import { useSessionpageAgentInstallNavigation } from '../components/sessionpage/sessionpageAgentInstallNavigation'
 import { useOpenNewSessionOnDeviceHost } from '../components/sessionpage/openNewSessionOnDeviceHost'
 import { MobileCreatePage } from '../components/MobileAgentCreatePage'
 import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
@@ -1257,9 +1256,8 @@ function useShellFollowedChat(activeChatId: string | null, mobile: boolean, shel
 
 function useSessionCreateSurface(
   sessionHostAvailable: boolean, mobile: boolean, activeTab: SidebarTab, setActiveTab: ActiveTabSetter,
-  setSettingsModalOpen: SetState<boolean>, sessionCreateOpen: boolean, setSessionCreateOpen: SetState<boolean>,
+  setSettingsModalOpen: SetState<boolean>, sessionCreateOpen: boolean,
 ) {
-  useSessionpageAgentInstallNavigation(sessionHostAvailable, sessionCreateOpen, setSessionCreateOpen, setActiveTab)
   useOpenNewSessionOnDeviceHost(sessionHostAvailable && !mobile, setSettingsModalOpen, setActiveTab)
   // @@@create-entry-is-not-a-task-host-capability (#4287) — sessionHost 只选**用哪套装配**(常驻会话页 composer /
   // ACP-only composer),❌ 不回答「这里能不能建 agent」:并成一个布尔就凭空多出「两套都不给」的第三档,而安卓
@@ -1411,7 +1409,7 @@ function InnerLayout({
   const chatOpenNonce = useMobileChatOpenNonce(mobile, phoneChatShown ? 'chat' : 'list')
   const [sessionCreateOpen, setSessionCreateOpen] = useState(false)
   const { showSessionCreate, showCreateSurface } = useSessionCreateSurface(
-    sessionHostAvailable, mobile, activeTab, setActiveTab, setSettingsModalOpen, sessionCreateOpen, setSessionCreateOpen,
+    sessionHostAvailable, mobile, activeTab, setActiveTab, setSettingsModalOpen, sessionCreateOpen,
   )
   // gugu-dev#181 桌面上没有单独的聊天页:对话是会话页这屏的一块,打开一条对话 = 请会话页把它那块摆出来
   // (那边判)。返回真实呈现槽标识;没有块宿主时返回 null,照旧落在聊天页。

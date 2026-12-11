@@ -8,7 +8,18 @@ import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions, type Devi
 import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, type SidebarFilter, type SidebarPinnedAgent } from './sidebarChatsBridge'
 import type { OneListAgentRow } from '../innerSidebarBridge'
 import { readArchivedGroups, subscribeArchivedGroups } from '../archivedGroupsRead'
-import { agentConversationOf, isConversationOf } from '../agents/ownedAgentConversation'
+import type { DisplayIdentity } from '../displayIdentity'
+import { useAuth } from '@/store/auth'
+import { agentConversationOf, isArchivedOwnedAgent, isConversationOf } from '../agents/ownedAgentConversation'
+
+/** Exclude archived personal DMs before either pinned or ordinary rows are chosen. History reads the original DMs separately. */
+export function useLiveSidebarChats<T extends Pick<ChatItem, 'kind' | 'peer_user_id'>>(chats: readonly T[], identities: Readonly<Record<string, DisplayIdentity>>) {
+  const owner = useAuth().user?.id
+  return useMemo(() => {
+    const live = chats.filter(chat => chat.kind !== 'dm' || !isArchivedOwnedAgent(identities[chat.peer_user_id ?? ''], owner))
+    return live.length === chats.length ? chats : live
+  }, [chats, identities, owner])
+}
 
 type ConversationType = (typeof SIDEBAR_CONVERSATION_TYPES)[number]
 

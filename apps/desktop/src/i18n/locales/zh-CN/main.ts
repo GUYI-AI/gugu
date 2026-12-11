@@ -485,7 +485,7 @@ export default {
       "modelDefault": "默认",
       "modelDefaultHint": "未指定时使用该 harness 的默认模型",
       "modelLoading": "正在读取该设备的模型列表…",
-      "modelFailed": "无法读取模型列表，仍可使用默认模型创建",
+      "modelFailed": "无法读取模型列表",
       "modelNone": "此组暂无可选项",
       "modelGuguAllHidden": "咕咕模型已在设置中全部关闭",
       "modelHarnessState": {

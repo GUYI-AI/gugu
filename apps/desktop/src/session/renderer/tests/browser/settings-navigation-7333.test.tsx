@@ -75,6 +75,22 @@ afterEach(() => {
 });
 
 describe('settings navigation hierarchy and interaction (#7333)', () => {
+  it('returning from a phone settings detail keeps the list at its last visible section', async () => {
+    await page.viewport(360, 568);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: user, contacts: {} });
+    const list = () => harness.container.querySelector<HTMLElement>('.gg-settings-nav-scroll')!;
+    const help = () => harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-help"]')!;
+    help().scrollIntoView({ block: 'center' });
+    const before = list().scrollTop;
+    expect(before).toBeGreaterThan(0);
+    await userEvent.click(help());
+    const detail = harness.container.querySelector<HTMLElement>('[data-role="detail"]')!;
+    await userEvent.click(detail.querySelector<HTMLButtonElement>('button')!);
+    await until('navigation shows the settings list again', () => !!help() && help().checkVisibility({ contentVisibilityAuto: true }));
+    expect(list().scrollTop).toBe(before);
+  });
+
   it.each([
     { side: 'right', align: 'start', x: 80, y: 80, width: 200, height: 700 },
     { side: 'left', align: 'end', x: 900, y: 80, width: 200, height: 700 },

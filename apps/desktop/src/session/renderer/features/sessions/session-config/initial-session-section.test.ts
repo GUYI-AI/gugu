@@ -111,7 +111,6 @@ const mocks = vi.hoisted(() => ({
   /** The person's own prompts, as the prompt library hook reads them. */
   promptLibrary: [] as Array<{ id: string; title: string; prompt: string }>,
   navigate: vi.fn(),
-  hostInstallNavigation: vi.fn(),
   toast: vi.fn(),
   notify: vi.fn(),
   dismissNotice: vi.fn(),
@@ -1998,16 +1997,12 @@ describe('InitialSessionField', () => {
 
   it('routes an uninstalled agent action to the agent product page', async () => {
     await renderField();
-    (window as typeof window & {
-      __GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__?: (agentId: string) => void
-    }).__GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__ = mocks.hostInstallNavigation;
     const props = chatComposerProps();
     act(() => {
       props.onAgentAction?.('claude');
     });
-    expect(mocks.hostInstallNavigation).toHaveBeenCalledWith('claude');
     expect(mocks.navigate).toHaveBeenCalledWith('apps', {
-      location: { tab: 'agents', installed: undefined },
+      location: { tab: 'agents', installed: undefined, detail: undefined },
       agentDetail: { kind: 'agent-app-detail', agentId: 'claude' },
     });
   });
@@ -2505,7 +2500,6 @@ describe('InitialSessionField', () => {
     expect((panel as React.ReactElement<{ agent: { id: string }; machine: string | null }>).props)
       .toMatchObject({ agent: { id: provider }, machine });
     expect(mocks.navigate).not.toHaveBeenCalled();
-    expect(mocks.hostInstallNavigation).not.toHaveBeenCalled();
     expect(modalStore.activeModalId).not.toBe('agentSignInModal');
   }
 
@@ -2562,10 +2556,7 @@ describe('InitialSessionField', () => {
     expect(args.signInMethod?.id).toBe('qoder-login');
     expect(args.signInMethod?.description).toContain('qodercli login');
 
-    (window as typeof window & {
-      __GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__?: (agentId: string) => void
-    }).__GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__ = mocks.hostInstallNavigation;
-    mocks.navigate.mockClear(); mocks.hostInstallNavigation.mockClear();
+    mocks.navigate.mockClear();
     await act(async () => { args.onSuccess({ action: 'sign-in' }); });
 
     // #2507:「去登录」打开这一家的连接面板(「添加连接 → 账号」),❌ 跳资源库、❌ 这里再弹一个登录终端。

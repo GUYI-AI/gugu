@@ -100,6 +100,13 @@ export function CollapseHeader(props: CollapseHeaderProps) {
       // track every toggle — a spread evaluated once would freeze it at whatever
       // the row mounted as. (The same shape tool.tsx uses, for the same reason.)
       role={props.collapsible ? 'button' : undefined}
+      tabIndex={props.collapsible ? 0 : undefined}
+      onKeyDown={event => {
+        if (props.collapsible && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          event.currentTarget.click();
+        }
+      }}
       aria-expanded={props.collapsible ? (props.expanded ? 'true' : 'false') : undefined}
       data-collapse-id={props.collapsible ? props.id : undefined}
       data-collapse-anchor={props.anchorId}

@@ -64,32 +64,6 @@ const PRELOADER_DELAY_MS = 300
  */
 const viewerTop = (view: ViewerWindow) => parseFloat(view.getComputedStyle(view.document.body).getPropertyValue('--window-titlebar-height')) || 0
 
-async function fetchImageAsPngBlob(url: string): Promise<Blob> {
-  const blob = await fetchBlob(url)
-  if (blob.type === 'image/png') return blob
-  const img = new Image()
-  img.crossOrigin = 'anonymous'
-  const objectUrl = URL.createObjectURL(blob)
-  try {
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve()
-      img.onerror = () => reject(new Error('image load failed'))
-      img.src = objectUrl
-    })
-    const canvas = document.createElement('canvas')
-    canvas.width = img.naturalWidth
-    canvas.height = img.naturalHeight
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('canvas getContext failed')
-    ctx.drawImage(img, 0, 0)
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(png => png ? resolve(png) : reject(new Error('canvas toBlob failed')), 'image/png')
-    })
-  } finally {
-    URL.revokeObjectURL(objectUrl)
-  }
-}
-
 type ViewerSlide = SlideData & { item: ImageViewerItem; sizeKnown: boolean; warmed?: boolean; upgraded?: boolean; original?: string; fraction?: number; stalled?: boolean; retry?: () => void; why?: string }
 
 function slideFor(item: ImageViewerItem, view: ViewerWindow): ViewerSlide {
@@ -481,7 +455,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
     setCopying(true)
     try {
       // blob-first(#1892):先 await 拿到 Blob 再写剪贴板
-      await writeImageBlobToClipboard(await fetchImageAsPngBlob(current.full ? await current.full() : current.url))
+      await writeImageBlobToClipboard(await fetchBlob(current.full ? await current.full() : current.url))
       if (mobile || ownWindow) confirm()
       else toast(t('shell.imagePreview.copied'), 'success')
     } catch (error) {
@@ -490,6 +464,28 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
       setCopying(false)
     }
   }, [copying, current, t, toast, mobile, ownWindow, confirm])
+
+  useEffect(() => {
+    if (!ownWindow) return
+    const view = windowOf(viewer.root)
+    const doc = view.document
+    const wantsImage = (event: Event) => {
+      if (!event.isTrusted || event.defaultPrevented || !pswp.isOpen || pswp.isDestroying || viewer.root.hasAttribute('data-annotating')) return false
+      const field = doc.activeElement
+      if (field instanceof view.HTMLElement && (field.isContentEditable || field.matches('input,textarea,select'))) return false
+      return doc.getSelection()?.isCollapsed !== false
+    }
+    // Use the native Copy command (which the macOS Edit menu can take before renderer keydown). Chromium consults
+    // beforecopy to enable it without a selection. Leave text selections to the browser and image bytes to the toolbar.
+    const beforeCopy = (event: Event) => { if (wantsImage(event)) event.preventDefault() }
+    const copy = (event: Event) => { if (wantsImage(event)) void handleCopy() }
+    doc.addEventListener('beforecopy', beforeCopy)
+    doc.addEventListener('copy', copy)
+    return () => {
+      doc.removeEventListener('beforecopy', beforeCopy)
+      doc.removeEventListener('copy', copy)
+    }
+  }, [ownWindow, viewer.root, pswp, handleCopy])
 
   const readStatus = () => {
     const slide = pswp.currSlide

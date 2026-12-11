@@ -34,6 +34,16 @@ describe('一屏几块(spec session-page,#7052)', () => {
     expect([...screen.blocks.values()]).toEqual([{ kind: 'chat', chatId: 'real-group' }]);
   });
 
+  it('keeps real parked groups parked when the saved screen was intentionally empty', () => {
+    const screen = new ScreenLayoutStore();
+    screen.restore({
+      layout: null, blocks: {}, focused: null,
+      parked: [{ layout: { pane: 'real' }, blocks: { real: { kind: 'chat', chatId: 'real-group' } }, focused: 'real', entry: 'chat:real-group' }],
+    });
+    expect(screen.order).toEqual([]);
+    expect(screen.snapshot).toMatchObject({ layout: null, parked: [{ entry: 'chat:real-group' }] });
+  });
+
   it('keeps the real half of a parked split after dropping its sample companion', () => {
     const screen = new ScreenLayoutStore();
     screen.restore({

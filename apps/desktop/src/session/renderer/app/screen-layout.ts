@@ -85,7 +85,10 @@ export type ScreenGroupSnapshot = {
 };
 
 /** 存下来的:这屏那一组,加上收起来的那些组(不在屏上,点到组里任一条整组回来)。 */
-export type ScreenLayoutSnapshot = ScreenGroupSnapshot & { parked?: ScreenGroupSnapshot[] };
+export type ScreenLayoutSnapshot = Omit<ScreenGroupSnapshot, 'layout'> & {
+  layout: PaneLayoutSnapshotNode | null;
+  parked?: ScreenGroupSnapshot[];
+};
 
 let nextBlock = 1;
 const newBlockId = () => `block-${nextBlock++}`;
@@ -151,7 +154,8 @@ export class ScreenLayoutStore {
 
   get snapshot(): ScreenLayoutSnapshot | null {
     const parked = [...this.parked];
-    if (!this.layout) return parked.length > 0 ? { ...parked[0], parked: parked.slice(1) } : null;
+    // An intentionally empty screen must not promote a parked group back into the main window on restart.
+    if (!this.layout) return parked.length > 0 ? { layout: null, blocks: {}, focused: null, parked } : null;
     const current = this.currentGroup()!;
     return parked.length > 0 ? { ...current, parked } : current;
   }
@@ -170,27 +174,30 @@ export class ScreenLayoutStore {
   restore(snapshot: ScreenLayoutSnapshot): void {
     // 同一条会话、同一个 App 只在一组的一块里:读回来的记录里重了,留先出现的那块(这屏的先读)。
     const seen = new Set<string>();
-    let current = readGroup(snapshot, seen);
+    let current = snapshot.layout === null ? null : readGroup({ ...snapshot, layout: snapshot.layout }, seen);
+    const retiredCurrent = !current && snapshot.layout !== null && hasRetiredSampleBlock(snapshot.blocks);
+    if (!current && snapshot.layout !== null && !retiredCurrent) return;
     const parked = (Array.isArray(snapshot.parked) ? snapshot.parked : []).flatMap((group) => {
       const read = readGroup(group, seen);
       // A group (two blocks or more) stays a group; one block is kept only as an entry's screen saved as such.
       const entryScreen = read?.entry && group && Object.keys(group.blocks ?? {}).length === 1;
-      const retiredCompanion = Object.values(group.blocks ?? {}).some((block: { kind?: string }) => block?.kind === 'sample-project');
+      const retiredCompanion = hasRetiredSampleBlock(group.blocks);
       return read && (read.entries.length > 1 || entryScreen || retiredCompanion) ? [read] : [];
     });
-    // Retired-only screens must not hide real groups parked behind them.
-    current ??= parked.shift() ?? null;
-    if (!current) return;
-    this.blocks.replace(current.entries);
-    this.layout = current.layout;
-    for (const id of [current, ...parked].flatMap((group) => group.entries.map(([blockId]) => blockId))) {
+    // Restore a real parked group only when removing the retired sample changed this screen.
+    if (retiredCurrent) current = parked.shift() ?? null;
+    this.clearScreen();
+    const restored = current ? [current, ...parked] : parked;
+    for (const id of restored.flatMap((group) => group.entries.map(([blockId]) => blockId))) {
       const n = Number(/^block-(\d+)$/.exec(id)?.[1]);
       if (Number.isFinite(n) && n >= nextBlock) nextBlock = n + 1;
     }
-    this.focusedBlockId = null;
-    this.lastSessionBlockId = null;
-    this.focus(current.focused);
-    this.entry = current.entry ?? null;
+    if (current) {
+      this.blocks.replace(current.entries);
+      this.layout = current.layout;
+      this.focus(current.focused);
+      this.entry = current.entry ?? null;
+    }
     this.parked.replace(
       parked.map((group) => ({
         layout: snapshotOf(group.layout),
@@ -560,6 +567,10 @@ export class ScreenLayoutStore {
 /**
  * 读回一组:认不出的块、别的组已经有了的会话 / App 丢掉(`seen` 跨组共用);一块不剩、超过四块、形状坏了 = 读不出。
  */
+function hasRetiredSampleBlock(blocks: ScreenGroupSnapshot['blocks']): boolean {
+  return Object.values(blocks ?? {}).some((block: { kind?: string }) => block?.kind === 'sample-project');
+}
+
 function readGroup(
   snapshot: ScreenGroupSnapshot,
   seen: Set<string>

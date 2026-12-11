@@ -38,7 +38,6 @@ import {
   type ChatHighlighter,
   type HighlightResult,
 } from './highlight/highlighter';
-import type { CommandProvider } from './markdown/command-provider';
 import type { Block } from './markdown/document';
 import type { FileLinkReadings } from './markdown/to-html';
 import type { MentionProvider } from './markdown/mention-provider';
@@ -360,7 +359,6 @@ function readingsKey(blocks: readonly Block[], files: FileLinkReadings | undefin
 
 export function createParseCaches(
   mentionProvider?: MentionProvider,
-  commandProvider?: CommandProvider,
   uri?: string,
   /** What the host read of the chat files messages link (`ChatSessionState.setFileReading`); read reactively. */
   fileLinks?: () => FileLinkReadings
@@ -387,7 +385,7 @@ export function createParseCaches(
         blockCache.set(id, hit);
         return hit.blocks;
       }
-      const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, commandProvider, 0, uri, files);
+      const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, 0, uri, files);
       lruSet(blockCache, id, { text: markdown, files: readingsKey(blocks, files), blocks }, BLOCK_CACHE_MAX);
       return blocks;
     },
@@ -418,7 +416,6 @@ export function createParseCaches(
           id,
           settledChunk,
           mentionProvider,
-          commandProvider,
           rec.counter,
           uri
         );
@@ -436,7 +433,6 @@ export function createParseCaches(
             id,
             growingChunk,
             mentionProvider,
-            commandProvider,
             rec.counter,
             uri
           )
@@ -468,11 +464,10 @@ export function createParseCaches(
 
 export function createChatCaches(
   highlighter?: ChatHighlighter,
-  mentionProvider?: MentionProvider,
-  commandProvider?: CommandProvider
+  mentionProvider?: MentionProvider
 ): ChatCaches {
   const shared = createSharedCaches(highlighter);
-  const parse = createParseCaches(mentionProvider, commandProvider);
+  const parse = createParseCaches(mentionProvider);
   return { ...shared, ...parse };
 }
 
