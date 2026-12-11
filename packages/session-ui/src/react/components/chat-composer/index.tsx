@@ -839,6 +839,7 @@ function renderComposerBar(
   return (
     <div
       data-slot="composer-bar"
+      data-draft-attachments={(!queueEdit && stripAttachments.length > 0) || undefined}
       data-drag-active={dragActive || undefined}
     className={styles.composerShell({ hasBand: !!hasBand, dragActive, tone })}
       onPaste={queueEdit ? undefined : handlePaste}

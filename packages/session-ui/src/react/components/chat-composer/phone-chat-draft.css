@@ -5,7 +5,8 @@
   border-radius: 24px;
   background: var(--muted);
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-bar'] { border-radius: 20px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-bar'],
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'][data-draft-attachments] { border-radius: 20px; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar']::after {
   content: '';
   position: absolute;

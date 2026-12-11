@@ -58,6 +58,7 @@ it.each([
   expect(strip().hasAttribute('data-ready-photos')).toBe(false)
   await render(photos())
   expect(strip().hasAttribute('data-ready-photos')).toBe(true)
+  expect(getComputedStyle(host!.querySelector('[data-slot="composer-bar"]')!).borderRadius).toBe('20px')
   expect(host!.querySelector('[contenteditable]')).toBe(editor)
   expect(document.activeElement).toBe(editor)
   expect(selection.anchorNode).toBe(before.node)
