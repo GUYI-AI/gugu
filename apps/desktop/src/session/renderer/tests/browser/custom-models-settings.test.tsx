@@ -628,6 +628,13 @@ it('Q684: the desktop relay tag uses its saved name, with the former blank-name 
   await userEvent.click(page.getByTestId('composer-model-trigger'));
   await until('both relay tags render', () => document.querySelectorAll('[data-slot=composer-model-tag]').length === 2);
   expect([...document.querySelectorAll('[data-slot=composer-model-tag]')].map(tag => tag.textContent)).toEqual(['Team Relay', 'fallback-raw']);
+  const search = page.getByTestId('composer-model-search');
+  await userEvent.fill(search, 'team relay');
+  await until('only the saved relay matches', () =>
+    [...document.querySelectorAll('[data-slot=composer-model-tag]')].map(tag => tag.textContent).join() === 'Team Relay');
+  await userEvent.fill(search, 'gateway-raw');
+  await until('the saved relay does not match its former hostname', () =>
+    document.querySelectorAll('[data-slot=composer-model-name]').length === 0);
 });
 it('#1552: configurations sharing an address, key and provider are numbered alike in the menu and Settings; a lone one is not', async () => {
   const at = (id: string, baseUrl: string, model: string): CustomModelConnection => ({ ...record(), id, name: 'OpenAI', preset: 'openai', keySaved: true,
