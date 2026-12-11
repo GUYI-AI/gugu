@@ -148,6 +148,7 @@ export function annotationPlace(item: AnnotationSelection): string {
 }
 
 type PromptKey = Extract<keyof typeof enUSAnnotationMessages, `annotations.prompt.${string}`>;
+const PROMPT_KIND = { diff: 'annotations.prompt.diff', file: 'annotations.prompt.file', message: 'annotations.prompt.message' } as const;
 function promptCopy(locale: SupportedLocale) {
   const messages = locale === 'zh-CN' ? zhCNAnnotationMessages : enUSAnnotationMessages;
   // Only trusted coordinates and reference numbers enter templates. Page evidence stays JSON-escaped below.
@@ -229,7 +230,7 @@ function promptAnnotations(items: readonly SessionAnnotation[], locale: Supporte
     ] : [];
 
     const entry = item.kind === 'browser' ? browserAnnotationPrompt(item, item.text, copy) : [
-      copy('annotations.prompt.userComment', { number: item.number }), copy(`annotations.prompt.${item.kind}`),
+      copy('annotations.prompt.userComment', { number: item.number }), copy(PROMPT_KIND[item.kind]),
       ...target, ...evidence, copy('annotations.prompt.comment'), item.annotation,
     ].join('\n');
     const promptText = previousHeading === heading ? entry : `${copy(heading)}\n\n${entry}`;
