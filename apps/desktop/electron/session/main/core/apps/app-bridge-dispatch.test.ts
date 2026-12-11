@@ -880,7 +880,7 @@ describe('extension host method routing', () => {
   it('runs only a script the person approved in the host’s sheet, to the character', async () => {
     hooks.capabilities.add('scripts:run:all-machines');
     await bind();
-    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    await bind(AGENT_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
     const find = { name: 'Find', script: 'printf "rule\\t%s\\n" "$HOME/AGENTS.md"\n' };
     const count = { name: 'Count', script: 'wc -c\n' };
     const ran = { code: 0, stdout: 'rule\t/home/me/AGENTS.md\n', stderr: '', ended: 'exit' };
@@ -888,7 +888,7 @@ describe('extension host method routing', () => {
     // Nothing runs before their yes, and neither a page without their click nor an agent working a page can give it.
     expect(await call(PAGE, 'runScript', { script: find.script })).toMatchObject({ ok: false, code: 'denied' });
     expect(await call(PAGE, 'approveScripts', { scripts: [find] })).toMatchObject({ ok: false });
-    expect(await call(CHECK_PAGE, 'approveScripts', { scripts: [find] }, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await call(AGENT_PAGE, 'approveScripts', { scripts: [find] }, true)).toMatchObject({ ok: false, code: 'unavailable' });
     for (const scripts of [[], [{ name: ' ', script: 'x' }], [{ name: 'Big', script: 'x'.repeat(64 * 1024 + 1) }], Array.from({ length: 17 }, () => find)]) {
       expect(await call(PAGE, 'approveScripts', { scripts }, true)).toMatchObject({ ok: false, code: 'invalid' });
     }
