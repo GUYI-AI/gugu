@@ -345,7 +345,8 @@ function CreateOnMachine({
   const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, models)
   const modelReadFailed = !!cwd && modelsState === 'failed' && !models
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed')
-    : modelNeedsSignIn ? (phone ? tFlow('errors.modelRequired') : t('agentWatch.create.modelHarnessState.auth-required'))
+    : modelNeedsSignIn ? (models?.harnessAuthExpired ? tFlow('errors.modelAuthExpired')
+      : phone ? tFlow('errors.modelRequired') : t('agentWatch.create.modelHarnessState.auth-required'))
     : readingModelDefault ? t('agentWatch.create.modelLoading') : null
   const creating = pendingText !== null
   // The native retry journal is device-wide. A different group must never resume that request.
