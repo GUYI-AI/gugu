@@ -21,8 +21,8 @@ export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string 
 export type DraftContextSelection = { provider: AgentProviderId | null; choice: SessionContextChoice };
 
 /**
- * #2569 A first turn handed over from another box: the person already pressed send there (the sample project's box, before
- * the project existed). It carries context the agent gets and the person does not see, and what was picked in that box.
+ * #2569 A first turn handed over from another box: the person already pressed send there (the expert team box, before
+ * its new group existed). It carries context the agent gets and the person does not see, and what was picked in that box.
  * Kept until the task exists, so a retry carries it too.
  */
 export type ComposerHandoff = {

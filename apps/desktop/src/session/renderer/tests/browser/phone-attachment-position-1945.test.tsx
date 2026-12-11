@@ -54,8 +54,8 @@ vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLife
 
 type Surface = 'single' | 'group' | 'topic' | 'agent' | 'new-task'
 const surfaces: Surface[] = ['single', 'group', 'topic', 'agent', 'new-task']
-// Signed phone chat chips start at 8px; its text starts at 16px. Agent/create keep the prior aligned edge.
-const textBeyondAttachment: Record<Surface, number> = { single: 8, group: 8, topic: 8, agent: 0, 'new-task': 0 }
+// The main phone group has the signed 8px photo inset; other surfaces retain their aligned dev edge.
+const textBeyondAttachment: Record<Surface, number> = { single: 0, group: 8, topic: 0, agent: 0, 'new-task': 0 }
 const labels: Record<Surface, string> = { single: '普通单聊', group: '群聊', topic: '话题', agent: 'Agent 会话', 'new-task': '新建任务' }
 const cases = surfaces.flatMap(surface => (['light', 'dark'] as const).flatMap(theme =>
   [1, 5, 10].map(count => ({ surface, theme, count, width: 390 }))))
@@ -75,7 +75,7 @@ function Composer({ surface }: { surface: Surface }) {
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false}
     agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
   if (surface === 'new-task') return <GroupTaskComposer />
-  return <ChatMessageComposer chatId={`position-${surface}`} isGroupChat={surface !== 'single'} onSend={vi.fn()} />
+  return <ChatMessageComposer chatId={`position-${surface}`} isGroupChat={surface !== 'single'} signedPhoneGroup={surface === 'group'} onSend={vi.fn()} />
 }
 
 beforeEach(async () => {

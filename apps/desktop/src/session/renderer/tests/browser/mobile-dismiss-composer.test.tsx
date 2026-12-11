@@ -61,10 +61,12 @@ function phoneShell(children: ReactNode) {
   </LocalizationProvider></ThemeProvider>
 }
 
-async function renderGroup({ scrollable = false, withReaction = false, theme = 'dark' }: { scrollable?: boolean; withReaction?: boolean; theme?: 'dark' | 'light' } = {}) {
+async function renderGroup({ scrollable = false, withReaction = false, theme = 'dark', width = 390, signed = true }: {
+  scrollable?: boolean; withReaction?: boolean; theme?: 'dark' | 'light'; width?: number; signed?: boolean
+} = {}) {
   // The default browser runner's 720px host clips taller iframes. Keep the
   // normal regression fully visible; the Android evidence runner has room at 844px.
-  await page.viewport(390, capture ? 844 : 665)
+  await page.viewport(width, capture || import.meta.env.VITE_PHONE_DOCK_OCCLUSION ? 844 : 665)
   setLocalePreference('zh-CN')
   writeThemePreference(theme)
   harness = createReactHarness()
@@ -78,7 +80,7 @@ async function renderGroup({ scrollable = false, withReaction = false, theme = '
       sender_user_id: person.id, content: `供滚动测试的合成消息 ${i + 1}`,
     })), { ...sample, seq: 25 }]
     : [withReaction ? { ...sample, reactions: [{ emoji: '👍', count: 1, my_reaction: false }] } : sample])
-  await renderWithAppProviders(harness, phoneShell(<ChatAreaPanel imPage chatId={group.id} mobile navigationTarget />), {
+  await renderWithAppProviders(harness, phoneShell(<ChatAreaPanel imPage={signed} chatId={group.id} mobile navigationTarget />), {
     contacts: {}, auth: { id: 'user-1', avatarUrl: undefined },
     chat: { ...state, activeChat: group, activeChatId: group.id, chats: [group], identitiesById: { [person.id]: person },
       // ChatLineScope takes the actual reaction action from this conversation.
@@ -95,7 +97,7 @@ async function renderGroup({ scrollable = false, withReaction = false, theme = '
   if (capture) {
     expect(navigator.userAgent).toContain('Android')
     expect(navigator.maxTouchPoints).toBeGreaterThan(0)
-    expect(root.getBoundingClientRect().width).toBe(390)
+    expect(root.getBoundingClientRect().width).toBe(width)
   }
   return { root, viewport: viewport()!, reaction }
 }
@@ -228,24 +230,28 @@ it('dismisses the in-flow expression picker on the same tap that runs a message 
   expect(reaction.mock.calls).toEqual([['synthetic-bubble', '👍']])
 })
 
-it('moves the composer up, shrinks the transcript, then swaps either picker in the same slot', async () => {
-  const { root, viewport } = await renderGroup()
+it.each([{ signed: true, surface: 'ordinary phone group' }, { signed: false, surface: 'embedded phone group' }])(
+  '$surface: moves the composer up, shrinks the transcript, then swaps either picker', async ({ signed }) => {
+  const { root, viewport } = await renderGroup({ signed })
   const composer = root.querySelector<HTMLElement>('[data-chat-composer] [data-slot="composer"]')!
   const composerTop = () => composer.getBoundingClientRect().top
   const transcriptHeight = () => viewport.getBoundingClientRect().height
   const avatar = () => viewport.querySelector<HTMLElement>('[data-avatar-track] [data-chat-dock-reads]')
   await until('the group message avatar is positioned', () => (avatar()?.getBoundingClientRect().height ?? 0) > 0)
   const avatarTop = () => avatar()!.getBoundingClientRect().top
-  const closed = { top: composerTop(), height: transcriptHeight(), avatarTop: avatarTop() }
+  const bubbleBottom = () => viewport.querySelector('[data-msg-id="synthetic-bubble"] [data-message-bubble]')!.getBoundingClientRect().bottom
+  const anchor = () => signed ? bubbleBottom() - avatarTop() : avatarTop()
+  const closed = { top: composerTop(), height: transcriptHeight(), avatarAnchor: anchor() }
 
   await openAttachments(root)
   const panel = sharedPanel(root)!
   const attachmentsBounds = panel.getBoundingClientRect()
+  expect(root.querySelector('[data-testid="chat-composer-attach-original"]') !== null).toBe(signed)
   const open = { top: composerTop(), height: transcriptHeight() }
   expect(open.top).toBeLessThan(closed.top)
   expect(open.height).toBeLessThan(closed.height)
   // The flow dock already shortened the scroll viewport; its height must not also push the sticky avatar.
-  expect(avatarTop()).toBeCloseTo(closed.avatarTop, 0)
+  expect(anchor()).toBeCloseTo(closed.avatarAnchor, 0)
   expect(composer.getBoundingClientRect().bottom).toBeLessThanOrEqual(attachmentsBounds.top + 1)
   expect(viewport.getBoundingClientRect().bottom).toBeLessThanOrEqual(attachmentsBounds.top + 1)
 
@@ -253,11 +259,15 @@ it('moves the composer up, shrinks the transcript, then swaps either picker in t
   await expect.element(expressions()).toBeVisible()
   await expect.element(attachments()).not.toBeInTheDocument()
   expect(sharedPanel(root)).toBe(panel)
-  expect(panel.getBoundingClientRect().height).toBeCloseTo(attachmentsBounds.height, 0)
-  expect(composerTop()).toBeCloseTo(open.top, 0)
-  expect(transcriptHeight()).toBeCloseTo(open.height, 0)
+  // The signed group shares the keyboard slot; the embedded composer retains dev's content-height behavior.
+  expect(panel.hasAttribute('data-phone-keyboard-slot')).toBe(signed)
+  const taller = panel.getBoundingClientRect().height - attachmentsBounds.height
+  if (signed) expect(taller).toBe(0)
+  else expect(taller).toBeGreaterThan(0)
+  expect(composerTop()).toBeCloseTo(open.top - taller, 0)
+  expect(transcriptHeight()).toBeCloseTo(open.height - taller, 0)
   expect(document.querySelector('.gg-sheet-backdrop[data-sheet-mobile="true"]')).toBeNull()
-  expect(avatarTop()).toBeCloseTo(closed.avatarTop, 0)
+  expect(anchor()).toBeCloseTo(closed.avatarAnchor, 0)
 
   await tapCenter(attachmentButton(root))
   await expect.element(attachments()).toBeVisible()
@@ -265,6 +275,38 @@ it('moves the composer up, shrinks the transcript, then swaps either picker in t
   expect(sharedPanel(root)).toBe(panel)
   expect(composerTop()).toBeCloseTo(open.top, 0)
   expect(transcriptHeight()).toBeCloseTo(open.height, 0)
+})
+
+it.each([
+  { width: 347, theme: 'light' }, { width: 390, theme: 'light' },
+  { width: 347, theme: 'dark' }, { width: 390, theme: 'dark' },
+] as const)('covers the scrolled transcript behind its continuous dock at $width/$theme', async ({ width, theme }) => {
+  const { root, viewport } = await renderGroup({ width, theme, scrollable: true })
+  const dock = root.querySelector<HTMLElement>('[data-signed-phone-group] [data-chat-bottom-dock]')!
+  const pageColor = document.createElement('span')
+  pageColor.style.color = 'var(--bg)'
+  dock.appendChild(pageColor)
+  expect(getComputedStyle(dock).backgroundColor).toBe(getComputedStyle(pageColor).color)
+  pageColor.remove()
+  const bottom = viewport.scrollTop
+  viewport.scrollTop -= 56
+  await until('the transcript is genuinely away from its bottom', () => viewport.scrollTop < bottom)
+  const boundary = dock.getBoundingClientRect()
+  const behindDock = [...viewport.querySelectorAll('[data-message-bubble]')].some(message => {
+    const box = message.getBoundingClientRect()
+    return box.bottom > boundary.top + 2 && box.top < boundary.bottom - 2
+  })
+  expect(behindDock).toBe(true)
+  if (import.meta.env.VITE_PHONE_DOCK_OCCLUSION) {
+    const image = (step: string) => page.screenshot({ path: `d2-dock-occlusion/${width}-${theme}-${step}.png`, caret: 'hide', animations: 'disabled' })
+    await image('actual')
+    try {
+      dock.style.backgroundColor = 'transparent'
+      await image('transparent-control')
+    } finally {
+      dock.style.removeProperty('background-color')
+    }
+  }
 })
 
 it.each(['attachments', 'expressions'] as const)('returns the %s control to the actual editor without adding buttons', async kind => {
@@ -291,27 +333,37 @@ it.each(['attachments', 'expressions'] as const)('dismisses %s with Escape throu
   expect(document.activeElement?.matches('[contenteditable]')).toBe(false)
 })
 
-function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement) {
+function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement, signed: boolean) {
   const viewport = root.getBoundingClientRect(), bounds = panel.getBoundingClientRect()
   expect.soft(viewport.width).toBe(390)
   expect.soft(bounds.left).toBeCloseTo(viewport.left, 2)
   expect.soft(bounds.right).toBeCloseTo(viewport.right, 2)
   expect.soft(bounds.bottom).toBeCloseTo(viewport.bottom, 2)
-  // The existing 44dvh slot is about 292px in the 390 × 665 review viewport.
-  expect.soft(bounds.height).toBeCloseTo(viewport.height * 0.44, 1)
-  expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(366)
+  if (signed) {
+    expect.soft(panel.hasAttribute('data-phone-keyboard-slot')).toBe(true)
+    expect.soft(bounds.height).toBe(296)
+    expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(390)
+  } else {
+    // Embedded panels keep the original content height cap and inset.
+    expect.soft(bounds.height).toBeCloseTo(panel.firstElementChild!.firstElementChild!.getBoundingClientRect().height + 1, 1)
+    expect.soft(bounds.height).toBeLessThanOrEqual(viewport.height * 0.44)
+    expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(366)
+  }
 }
 
-it.each(['light', 'dark'] as const)('fits both %s pickers to the screen and leaves the keyboard controls unfilled', async theme => {
-  const { root } = await renderGroup({ theme })
+it.each([
+  { theme: 'light', signed: true }, { theme: 'dark', signed: true },
+  { theme: 'light', signed: false }, { theme: 'dark', signed: false },
+] as const)('fits both $theme pickers and leaves keyboard controls unfilled (signed=$signed)', async ({ theme, signed }) => {
+  const { root } = await renderGroup({ theme, signed })
   for (const kind of ['attachments', 'expressions'] as const) {
     const attachment = kind === 'attachments'
     const trigger = attachment ? attachmentButton(root) : directExpressions(root)
     await tapCenter(trigger)
     await expect.element(attachment ? attachments() : expressions()).toBeVisible()
-    expectEdgeToEdgePanel(root, sharedPanel(root)!)
+    expectEdgeToEdgePanel(root, sharedPanel(root)!, signed)
     expect(trigger.hasAttribute('data-phone-keyboard')).toBe(true)
-    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual([attachment ? 44 : 40, 44])
+    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual(signed ? [36, 40] : [attachment ? 44 : 40, 44])
     await page.elementLocator(trigger).hover()
     await until('the toolbar hover transition is settled', () => trigger.getAnimations().every(animation => animation.playState !== 'running'))
     expect.soft(getComputedStyle(trigger).backgroundColor).toBe('rgba(0, 0, 0, 0)')

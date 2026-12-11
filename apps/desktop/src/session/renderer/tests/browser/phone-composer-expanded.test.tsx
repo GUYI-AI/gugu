@@ -23,7 +23,7 @@ async function mount(width = 390, isGroupChat = false) {
   host.style.cssText = `position:fixed;bottom:0;left:0;width:${width}px;padding:8px;box-sizing:border-box`
   const send = vi.fn(async () => {})
   root = createRoot(host)
-  root.render(<LocalizationProvider><ChatMessageComposer onSend={send} isGroupChat={isGroupChat} /></LocalizationProvider>)
+  root.render(<LocalizationProvider><ChatMessageComposer onSend={send} isGroupChat={isGroupChat} signedPhoneGroup /></LocalizationProvider>)
   await until('phone editor mounted', () => !!host?.querySelector('[contenteditable]'))
   return { editor: host.querySelector<HTMLElement>('[contenteditable]')!, send }
 }

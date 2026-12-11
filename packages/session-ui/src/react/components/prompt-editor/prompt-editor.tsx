@@ -194,23 +194,23 @@ function makeSuggestionRender<T>(
       }
       apply(props);
     };
+    const close = () => {
+      if (open) {
+        open.props = null;
+        open.apply = null;
+      }
+      // 真退出是确定的,不用等 —— 而且必须取消在飞的那一拍,否则它会在退出之后
+      // 再写一次 state,把一个已经关掉的菜单重新写成「空但 rect 还在」。
+      cancelPendingClear();
+      setSuggestion(emptySuggestion());
+    };
     return {
       onStart: track,
       onUpdate: track,
-      onExit() {
-        if (open) {
-          open.props = null;
-          open.apply = null;
-        }
-        // 真退出是确定的,不用等 —— 而且必须取消在飞的那一拍,否则它会在退出之后
-        // 再写一次 state,把一个已经关掉的菜单重新写成「空但 rect 还在」。
-        cancelPendingClear();
-        setSuggestion(emptySuggestion());
-      },
+      onExit: close,
       onKeyDown({ event }: SuggestionKeyDownProps) {
         if (event.key === 'Escape') {
-          cancelPendingClear();
-          setSuggestion(emptySuggestion());
+          close();
           return true;
         }
         return popupRef.current?.onKeyDown(event) ?? false;
@@ -314,6 +314,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   queryMentionsRef.current = queryMentions;
   const queryCommandsRef = useRef(queryCommands);
   queryCommandsRef.current = queryCommands;
+  const openCommand = useRef<OpenSuggestion>({ props: null, apply: null });
 
   // Separate suggestion state for @ and / so they don't conflict.
   const [isEmpty, setIsEmpty] = useState(true);
@@ -337,6 +338,16 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   // The menus are portaled out of the composer, so whatever hides the composer (a session switched away from, a phone
   // chat page it left, both of which stay mounted) never reaches them: they show only while the editor is on screen.
   const [menusHidden, setMenusHidden] = useState(false);
+  // A new provider snapshot can arrive without a ProseMirror transaction (e.g. a host catalog read).
+  useEffect(() => {
+    const { props, apply } = openCommand.current;
+    if (menusHidden || !props || !apply) return;
+    let current = true;
+    void Promise.resolve(queryCommands?.(props.query, true) ?? []).then((items) => {
+      if (current && openCommand.current.props === props) apply({ ...props, items }, true);
+    });
+    return () => { current = false; };
+  }, [menusHidden, queryCommands]);
 
   // We capture the editor in a stable ref so the submit handler can read the doc.
   const editorRef = useRef<ReturnType<typeof useEditor> | null>(null);
@@ -397,7 +408,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     {
       items: async ({ query }: { query: string }) =>
         (await queryCommandsRef.current?.(query)) ?? [],
-      render: makeSuggestionRender<CommandItem>(setCommandSuggestion, commandPopupRef),
+      render: makeSuggestionRender<CommandItem>(setCommandSuggestion, commandPopupRef, openCommand.current),
     },
     (item: CommandItem) => {
       onCommandRef.current?.(item);

@@ -1,23 +1,21 @@
-/* Replacing one picker with another must not change the transcript's available height. */
+/* As high as what it holds, up to a keyboard's height. */
 .gg-phone-composer-panel {
   display: flex;
   flex-direction: column;
   flex: none;
   box-sizing: border-box;
-  block-size: max(0px, calc(var(--gg-phone-picker-height) - var(--gg-phone-picker-occupied)));
-  overflow: clip;
-  /* The scrollport and its bottom tabs share the full viewport width. */
+  max-block-size: min(21rem, 44dvh);
+  /* Bleed only the panel and its rule to the viewport edges, not the internal grid. */
   margin-inline: calc(-1 * var(--phone-chat-dock-inline-inset, 0px));
+  padding-inline: var(--phone-chat-dock-inline-inset, 0px);
   padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--border-subtle);
   background: var(--page);
 }
 
 .gg-phone-composer-panel-scroll {
   min-block-size: 0;
-  flex: none;
-  box-sizing: border-box;
-  border-top: 1px solid var(--border-strong);
-  block-size: max(0px, calc(var(--gg-phone-picker-height) - env(safe-area-inset-bottom)));
+  flex: 1;
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
@@ -27,8 +25,23 @@
   background: transparent;
 }
 
+/* Only the signed group shares the same measured slot across both pickers. */
+.gg-phone-composer-panel[data-phone-keyboard-slot] {
+  block-size: max(0px, calc(var(--gg-phone-picker-height) - var(--gg-phone-picker-occupied)));
+  max-block-size: none;
+  border-top: 0;
+  overflow: clip;
+  padding-inline: 0;
+}
+[data-phone-keyboard-slot] > .gg-phone-composer-panel-scroll {
+  flex: none;
+  box-sizing: border-box;
+  border-top: 1px solid var(--border-strong);
+  block-size: max(0px, calc(var(--gg-phone-picker-height) - env(safe-area-inset-bottom)));
+}
+
 /* The picker can scroll its symbols and stickers without scrolling its bottom tab row. */
-.gg-phone-composer-panel-scroll > [data-testid='chat-composer-expression-panel'],
+[data-phone-keyboard-slot] .gg-phone-composer-panel-scroll > [data-testid='chat-composer-expression-panel'],
 [data-phone-flow-expression-tabs] {
   display: flex;
   flex-direction: column;

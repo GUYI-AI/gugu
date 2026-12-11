@@ -102,7 +102,7 @@ it.each([347, 390])('uses the same measured 280px slot for the keyboard, emoji a
   await renderWithAppProviders(harness, <LocalizationProvider><PhoneViewportShell mobile style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column' }}>
     <div style={{ flex: 1, minHeight: 0 }} />
     <ChatBottomDock reserve={false}><div data-chat-composer="">
-      <ChatMessageComposer chatId="keyboard-picker-height" isGroupChat
+      <ChatMessageComposer chatId="keyboard-picker-height" signedPhoneGroup isGroupChat
         onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
     </div></ChatBottomDock>
   </PhoneViewportShell></LocalizationProvider>)

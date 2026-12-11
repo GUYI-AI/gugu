@@ -1,6 +1,6 @@
 import { replica } from '@/lib/replica'
 import { getRendererSession } from '@/lib/sessionPublication'
-import { createVoiceAccess, gatewayVoiceInvoke, VoiceAccessError, type VoiceAccess, type VoiceAccessInvoke } from './voice-access'
+import { createVoiceAccess, DeviceFreeCreditsFullError, gatewayVoiceInvoke, VoiceAccessError, type VoiceAccess, type VoiceAccessInvoke } from './voice-access'
 
 /** One speech-to-text model the service offers; `name` and `tagline` are shown as given, never written by the client. */
 interface VoiceModel { id: string; name: string; tagline: string }
@@ -49,5 +49,22 @@ export function createGatewayVoiceAccess(chooseModel = async () => {
   return chooseVoiceModel(await voiceModels.fetch(), readDevicePreferences().voiceInputModel)
 }): VoiceAccess {
   const userId = getRendererSession()?.user.id
-  return createVoiceAccess(body => gatewayVoiceInvoke(body, userId), chooseModel)
+  const access = createVoiceAccess(body => gatewayVoiceInvoke(body, userId), chooseModel)
+  return {
+    ...access,
+    async connect() {
+      try {
+        return await access.connect()
+      } catch (error) {
+        if (error instanceof VoiceAccessError && error.reason === 'no_credits' && userId && getRendererSession()?.user.id === userId) {
+          const { platform } = await import('@/platform')
+          const status = await platform.readDeviceFreeCreditsStatus?.(userId).catch(() => null)
+          if (status === 'device_full' && getRendererSession()?.user.id === userId) {
+            throw new DeviceFreeCreditsFullError()
+          }
+        }
+        throw error
+      }
+    },
+  }
 }

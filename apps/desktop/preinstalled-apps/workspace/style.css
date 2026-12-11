@@ -517,6 +517,9 @@ body[data-mode='edit'] .editor .cm-content { padding-top: 4px; }
   --background-2: var(--em-hover); --shadow-popover: var(--em-shadow-lift);
   --code-bg: var(--em-background); --code-fg: var(--em-foreground); --code-gutter: var(--em-background);
   --code-line-number: var(--em-foreground-passive); --code-selection-bg: var(--em-selected); --code-line-highlight: var(--em-hover);
+}
+/* JSON documents and source files both inherit the host syntax palette. */
+.editor {
   --syntax-keyword: var(--em-syntax-keyword);
   --syntax-string: var(--em-syntax-string);
   --syntax-number: var(--em-syntax-number);

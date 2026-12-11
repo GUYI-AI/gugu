@@ -109,7 +109,7 @@ it('selects and removes multiple photos inside one open panel and retains the in
   media.file.mockImplementation(async ({ name }: { name: string }) => new File(['fixture'], name, { type: 'image/png' }))
   harness = createReactHarness()
   await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false}>
-    <ChatMessageComposer chatId="recent-photo-test" currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+    <ChatMessageComposer chatId="recent-photo-test" signedPhoneGroup currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
   </ChatBottomDock></LocalizationProvider>)
   const paperclip = page.getByTestId('chat-composer-attach-menu')
   await paperclip.click()
@@ -161,7 +161,7 @@ it.each([
   harness = createReactHarness()
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
   await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false}>
-    <ChatMessageComposer chatId="photo-grid-geometry" currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+    <ChatMessageComposer chatId="photo-grid-geometry" signedPhoneGroup currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
   </ChatBottomDock></LocalizationProvider>)
   await page.getByTestId('chat-composer-attach-menu').click()
   await until('photo grid', () => harness!.container.querySelectorAll('.gg-phone-recent-photo').length === 20)

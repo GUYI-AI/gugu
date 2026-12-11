@@ -227,9 +227,9 @@ export interface PromptEditorProps {
   queryMentions?: (query: string) => Promise<MentionItem[]>;
   /**
    * Async callback that returns / command suggestions for the given query.
-   * Return an empty array if no commands are available.
+   * Return an empty array if no commands are available. A requery refreshes an already open list without typing.
    */
-  queryCommands?: (query: string) => Promise<CommandItem[]>;
+  queryCommands?: (query: string, requery?: boolean) => Promise<CommandItem[]>;
   /**
    * Called when a / command with behavior='execute' is selected.
    * The trigger range is deleted; text is NOT inserted.

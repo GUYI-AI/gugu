@@ -1,13 +1,12 @@
 /**
  * Claude Code's managed model policy (`availableModels`, `deniedModels`, `availableModelsMatch` from managed settings
  * files, the remote-settings cache and MDM), read with the Agent SDK's `resolveSettings` (#4019). The SDK is pinned in
- * the root package.json; `resolveSettings` is marked @alpha there, so a release can change it: a changed or failed
- * call reads as no managed policy (logged), which is what Gugu assumed before this read existed.
+ * the root package.json; `resolveSettings` is marked @alpha there, so a release can change it.
  *
  *  · Read when a Claude Auto mode verdict first needs it, never at app start (the reading process costs ~83 MB);
  *    the answer is kept until the app exits. One cache for both main-process bundles (globalThis, keyed by the
  *    session's Claude config root: the remote-settings cache lives there).
- *  · A read that fails or takes longer than READ_TIMEOUT_MS counts as no managed policy, never as "blocked".
+ *  · An unreadable policy permits no reviewer override. Only a successful read is kept.
  */
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -15,7 +14,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { app } from 'electron';
 import { fork } from '@gugu/core/local/childProcess';
-import { NO_CLAUDE_MODEL_POLICY, type ClaudeModelPolicy } from '@gugu/session-core/models/claude-model-policy';
+import type { ClaudeModelPolicy } from '@gugu/session-core/models/claude-model-policy';
 import { log } from '@main/lib/logger';
 import { desktopWorkerPath } from '../../worker-manifest';
 
@@ -93,10 +92,11 @@ export function managedClaudeModelPolicy(env: NodeJS.ProcessEnv, read: ManagedRe
     });
     return value;
   }, (error: unknown) => {
-    log.warn('[auto-review] the managed Claude settings could not be read; deciding as if there were none', {
+    cache.delete(root);
+    log.warn('[auto-review] the managed Claude settings could not be read; blocking reviewer override', {
       ms: Date.now() - started, error: error instanceof Error ? error.message : String(error),
     });
-    return NO_CLAUDE_MODEL_POLICY;
+    return managedPolicyOf({ availableModels: [] });
   });
   cache.set(root, policy);
   return policy;

@@ -1,6 +1,7 @@
 import { metadataSeparator } from '@/i18n/format'
 import { Button } from '@/components/ui/Button'
-import { billingLinksAvailable, openBillingPage } from '@/lib/appLinks'
+import { billingLinksAvailable } from '@/lib/appLinks'
+import { openDashboard } from '@/lib/session/openDashboard'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 
@@ -34,7 +35,7 @@ export function ModelMenuFooter({
           {translateSessionMessage('composer.manageModels')}
         </Button>
         {lockedModels.length > 0 && billingLinksAvailable() && (
-          <Button variant="ghost" size="sm" data-testid="agent-watch-model-upgrade" onClick={openBillingPage}>
+          <Button variant="ghost" size="sm" data-testid="agent-watch-model-upgrade" onClick={() => openDashboard()}>
             {translateSessionMessage('composer.platformModelUpgrade')}
           </Button>
         )}

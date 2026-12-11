@@ -109,6 +109,9 @@ div.gg-settings-row {
   gap: 2px;
   min-width: 0;
 }
+/* The optional control follows the body, directly or through the wrapping row’s display: contents box. */
+.gg-settings-row > .gg-settings-row-body:last-child,
+.gg-settings-row > .gg-settings-row-main > .gg-settings-row-body:last-child { grid-column-end: -1; }
 .gg-settings-row-title {
   display: flex;
   align-items: center;

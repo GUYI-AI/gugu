@@ -57,6 +57,12 @@ export function invokesCommand(
   return commands.some((command) => commandToken(command.name) === head);
 }
 
+/** Whether this text runs a command in `IAcpBehavior.withheldCommands`. Agents ignore its case and what follows it. */
+export function isWithheldCommand(text: string, withheld: readonly string[] | undefined): boolean {
+  const name = /^\s*\/(\S+)/.exec(text)?.[1];
+  return name !== undefined && withheld?.includes(name.toLowerCase()) === true;
+}
+
 /**
  * The two commands about the conversation itself, as a message's first word. While the agent works the host keeps
  * `/compact` waiting for the turn to end and refuses `/clear`; any other command is sent like any message.

@@ -438,7 +438,7 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
   const userId = 'test-sticker-footer-narrow-' + width
   publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
   try {
-    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" currentUserId={userId}
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" signedPhoneGroup currentUserId={userId}
       personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
     const trigger = page.getByTestId('chat-composer-expressions')
     await trigger.click()

@@ -1,6 +1,8 @@
 /* The slot already supplies 8px below the composer; the phone wrapper supplies only the native safe area. */
 .gg-phone-chat-dock { --phone-composer-bottom-pad: env(safe-area-inset-bottom); }
-/* The closed phone dock floats as on desktop, with tighter rows. */
+/* The signed group has one continuous opaque dock; its overlay still lets the transcript scroll. */
+[data-signed-phone-group] .gg-phone-chat-dock { background-color: var(--bg); }
+/* Other closed phone docks still float as on desktop, with tighter rows. */
 /* An empty running row collapses: the spacing is the content's margin, and :empty hides the content (no :has(): WebView < 105 drops it). */
 .gg-phone-chat-dock [data-running-bar-content]:empty { display: none; }
 /* The running strip already owns its spacing. Do not stack a desktop 42px
@@ -19,8 +21,8 @@
 [data-chat-bottom-dock][data-phone-composer-flow] .gg-phone-composer-panel { margin-top: 8px; }
 
 /* Give both fixed picker action rows the tray surface beneath their glyphs and dividers. */
-.gg-phone-chat-dock [data-phone-flow-expression-tabs] > [data-expression-footer],
-.gg-phone-chat-dock .gg-phone-attach-bar { background-color: var(--page); }
+[data-signed-phone-group] .gg-phone-chat-dock [data-phone-flow-expression-tabs] > [data-expression-footer],
+[data-signed-phone-group] .gg-phone-chat-dock .gg-phone-attach-bar { background-color: var(--page); }
 
 /* An open picker already takes layout space beside the transcript; do not reserve its height a second time. */
 [data-phone-picker-open] [data-chat-dock-padding] { height: 0; }

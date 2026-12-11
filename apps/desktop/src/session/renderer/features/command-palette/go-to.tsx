@@ -6,7 +6,7 @@ import { refreshFailure, replica, retryOf, useReplica } from '@/lib/replica';
 import { SectionLabel } from '@/components/ui/SectionLabel';
 import { Unknown } from '@/components/ui/Unknown';
 import { Search } from '@/lib/icons';
-import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList';
+import { AVATAR_PX } from '@/components/Avatar';
 import type { SearchItem } from '@shared/core/search';
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
@@ -85,7 +85,7 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
     })),
     ...(search ? [{
       id: 'search-messages', section: '', title: translate('palette.searchMessages', { query: search }),
-      face: <span className="grid shrink-0 place-items-center text-foreground/45" style={{ width: ONE_LIST_AVATAR_PX, height: ONE_LIST_AVATAR_PX }}><Search size={16} /></span>,
+      face: <span className="grid shrink-0 place-items-center text-foreground/45" style={{ width: AVATAR_PX.sm, height: AVATAR_PX.sm }}><Search size={16} /></span>,
       open: () => openGlobalSearch({ text: search }),
     }] : []),
   ];

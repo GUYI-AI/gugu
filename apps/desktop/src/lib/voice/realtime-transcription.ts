@@ -1,4 +1,4 @@
-import { VoiceAccessError } from './voice-access'
+import { DeviceFreeCreditsFullError, VoiceAccessError } from './voice-access'
 import type { TranscriptionLanguage } from './voice-language'
 /** OpenAI transcription protocol; audio and credentials never enter application logs. */
 export interface VoiceSocket {
@@ -15,7 +15,7 @@ export interface VoiceJournal {
   remove(id: string): Promise<void>
   clear(): Promise<void>
 }
-export type VoiceFailure = 'transcription' | 'storage' | 'offline-timeout'
+export type VoiceFailure = 'transcription' | 'storage' | 'offline-timeout' | 'device-free-credits-full'
 export interface VoiceState { recording: boolean; pending: boolean; offline: boolean }
 interface Dependencies {
   connect(): Promise<VoiceConnection>
@@ -213,7 +213,8 @@ export class RealtimeTranscription {
     } catch (error) {
       if (!this.active || generation !== this.generation) return
       if (error instanceof VoiceAccessError && !error.retryable) {
-        this.deps.failure('transcription', error.reason); this.dispose(); this.publish()
+        const kind = error instanceof DeviceFreeCreditsFullError ? 'device-free-credits-full' : 'transcription'
+        this.deps.failure(kind, error.reason); this.dispose(); this.publish()
       } else this.disconnected()
     } finally { this.connecting = false }
   }

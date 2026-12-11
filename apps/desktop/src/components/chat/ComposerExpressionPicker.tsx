@@ -18,14 +18,14 @@ import './sticker-library/stickerPicker.css'
 type Tab = 'stickers' | 'emoji'
 type Props = {
   accountId?: string | null; shelfUserId?: string | null; canStage: boolean; mobile: boolean; onClose: () => void
-  inFlow?: boolean
+  inFlow?: boolean; measuredSlot?: boolean
   onEmoji: (emoji: string) => void; onSticker: (id: string, signal: AbortSignal) => Promise<boolean>
 }
-export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, inFlow }: Props) {
+export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, inFlow, measuredSlot }: Props) {
   const { t, i18n } = useTranslation('messaging')
   const tr = (k: string) => t('composerExpressions.' + k)
-  const EmojiIcon = inFlow ? PhoneChatSmile : Smile
-  const FavoritesIcon = inFlow ? PhoneChatHeart : Heart
+  const EmojiIcon = measuredSlot ? PhoneChatSmile : Smile
+  const FavoritesIcon = measuredSlot ? PhoneChatHeart : Heart
   const enabled = !!shelfUserId && canStage
   const [tab, setTab] = useState<Tab>('emoji')
   const [query, setQuery] = useState('')
@@ -41,7 +41,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     const item = REACTIONS.find(e => 'emoji:' + e.emoji === key)
     return item ? [item] : []
   })
-  usePhoneEmojiRows(emojiGrid, enabled && !!inFlow && tab === 'emoji', recent.length, all.length)
+  usePhoneEmojiRows(emojiGrid, enabled && !!measuredSlot && tab === 'emoji', recent.length, all.length)
   const total = recent.length + all.length
   const finish = () => { picked.current = true; onClose() }
   const move = (event: KeyboardEvent) => {
@@ -76,7 +76,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     {recent.length > 0 && section('recent', recent, 0)}
     {section('all', all, recent.length)}
   </div>
-  const body = enabled ? <Tabs.Root data-phone-flow-expression-tabs={inFlow || undefined} value={tab} onValueChange={next => {
+  const body = enabled ? <Tabs.Root data-phone-flow-expression-tabs={measuredSlot || undefined} value={tab} onValueChange={next => {
     if ((next !== 'emoji' && next !== 'stickers') || next === tab) return
     setTab(next); setQuery(''); setActive(0)
   }}>

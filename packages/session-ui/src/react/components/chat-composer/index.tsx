@@ -187,7 +187,7 @@ export interface ChatComposerProps {
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
   /** Compact phone chat row: expressions, then attachment in the same position as Send. */
-  phoneChatActions?: { expressions: React.ReactNode; attachment?: React.ReactNode };
+  phoneChatActions?: { expressions: React.ReactNode; attachment?: React.ReactNode; signedLayout?: boolean };
   /** Host-owned recipient information immediately before the send action. */
   beforeSubmit?: React.ReactNode;
   /** Render the existing model control in a host-owned phone navigation row. */
@@ -246,7 +246,7 @@ export interface ChatComposerProps {
   /** Sent prompts, oldest first, read at each recall keypress. Omission leaves arrow keys to the caret. */
   getPromptHistory?: () => readonly string[];
   /** Async callback returning / command suggestions for the given query. */
-  queryCommands?: (query: string) => Promise<CommandItem[]>;
+  queryCommands?: import('../prompt-editor/types').PromptEditorProps['queryCommands'];
   /** Called when a / command with behavior='execute' is selected. */
   onCommand?: (item: CommandItem) => void;
   /** Session-state notice shown flush above the input (e.g. ACP stop reasons). */
@@ -303,7 +303,8 @@ function useComposerInteraction(props: ChatComposerProps) {
   } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const phoneCapsule = mobile && phoneActions;
-  const phoneEditor = usePhoneComposer(phoneCapsule, rootRef, !!props.phoneChatActions?.attachment);
+  const signedPhoneDraft = props.phoneChatActions?.signedLayout === true;
+  const phoneEditor = usePhoneComposer(phoneCapsule, rootRef, signedPhoneDraft);
   const inlineImages = inlineImagesWanted && !phoneCapsule;
   usePhoneAttachmentPresence(rootRef, phoneCapsule && !props.phoneChatActions);
   const editorRef = useRef<PromptEditorRef | null>(null);
@@ -354,7 +355,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const receiveInput = React.useCallback((input: HTMLElement | null) => { inputRef.current = input; hostInputRef?.(input); }, [hostInputRef]);
 
   return {
-    mobile, phoneActions, phoneCapsule, phoneEditor, rootRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
+    mobile, phoneActions, phoneCapsule, signedPhoneDraft, phoneEditor, rootRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
     stopPointer, toolbarDisclosure, dragActive, queuedPrompts, queue, retainedNotice, files,
     canSubmit, showStop, showPhoneAttach, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
     handleDrop, receiveEditor, setHasText,
@@ -799,14 +800,14 @@ function renderComposerTopBand(props: ChatComposerProps, retainedNotice: Compose
 
 function renderComposer(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
   const { className, renderPhoneHeader } = props;
-  const { rootRef, mobile, phoneCapsule, phoneEditor } = state;
+  const { rootRef, mobile, phoneCapsule, signedPhoneDraft, phoneEditor } = state;
   const { queueEdit, finishQueueEdit } = state.queue;
   const menus = composerMenuValues(props);
   const renderHeader = mobile ? renderPhoneHeader : undefined;
   const modelControl = renderComposerModel(props, state, menus);
   const promptEditor = renderComposerPromptEditor(props, state, translate);
   return (
-    <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && !!props.phoneChatActions && (!props.voice?.recording || !!props.phoneChatActions.attachment) || undefined} data-phone-chat-draft={phoneCapsule && !!props.phoneChatActions?.attachment || undefined} data-phone-draft-send={!state.showPhoneAttach || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
+    <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && !!props.phoneChatActions && (!props.voice?.recording || !!props.phoneChatActions.attachment) || undefined} data-phone-chat-draft={phoneCapsule && signedPhoneDraft || undefined} data-phone-draft-send={!state.showPhoneAttach || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
         event.preventDefault(); finishQueueEdit(null);
       }
@@ -829,7 +830,7 @@ function renderComposerBar(
     onAttachmentsChange, onRetryAttachment, onAttachmentReadOnlyChange,
   } = props;
   const {
-    disabled, dragActive, phoneCapsule, phoneEditor, handlePaste, handleDragOver, handleDragLeave,
+    disabled, dragActive, phoneCapsule, signedPhoneDraft, phoneEditor, handlePaste, handleDragOver, handleDragLeave,
     handleDrop,
   } = state;
   const { queueEdit } = state.queue;
@@ -853,7 +854,7 @@ function renderComposerBar(
         onReadOnlyChange={onAttachmentReadOnlyChange} readOnlyLocked={disabled} />}
 
       {renderComposerEditorArea(props, state, promptEditor)}
-      {renderComposerPhoneToggle(phoneCapsule, phoneEditor, translate, !!props.phoneChatActions?.attachment)}
+      {renderComposerPhoneToggle(phoneCapsule, phoneEditor, translate, signedPhoneDraft)}
       {renderToolbar()}
     </div>
   );
@@ -1093,7 +1094,7 @@ function renderComposerSendActions(props: ChatComposerProps, state: ComposerInte
   const { showStop } = state;
   if (state.queue.queueEdit) return renderComposerSaveActions(state, state.queue.queueEdit, translate);
   if (!showSubmitButton) return null;
-  return showStop ? renderComposerStopAction(props, state, translate) : renderComposerSendAction(state, translate, state.phoneCapsule && props.phoneChatActions?.attachment ? PhoneChatArrowUp : ArrowUp);
+  return showStop ? renderComposerStopAction(props, state, translate) : renderComposerSendAction(state, translate, state.phoneCapsule && props.phoneChatActions?.signedLayout ? PhoneChatArrowUp : ArrowUp);
 }
 
 function renderComposerSaveActions(state: ComposerInteraction, queueEdit: ComposerQueuedPromptEdit, translate: Translate) {

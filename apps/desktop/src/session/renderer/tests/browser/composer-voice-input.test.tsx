@@ -17,7 +17,7 @@ function render(voice?: ComposerVoice, mobile = false, inFlowChat = false) {
   host ??= document.body.appendChild(document.createElement('div'))
   host.style.width = mobile ? '400px' : '768px'
   root ??= createRoot(host)
-  root.render(<SessionLocalizationProvider><ChatComposer mobile={mobile} voice={voice} phoneChatActions={inFlowChat ? { expressions: '表情', attachment: '附件' } : undefined} editorApiRef={ref} onSubmit={vi.fn()} /></SessionLocalizationProvider>)
+  root.render(<SessionLocalizationProvider><ChatComposer mobile={mobile} voice={voice} phoneChatActions={inFlowChat ? { expressions: '表情', attachment: '附件', signedLayout: true } : undefined} editorApiRef={ref} onSubmit={vi.fn()} /></SessionLocalizationProvider>)
 }
 afterEach(() => { root?.unmount(); host?.remove(); root = undefined; host = undefined })
 it('keeps provisional text out of serialization, appends after user edits and restores the original rich draft on cancel', async () => {
