@@ -1,0 +1,356 @@
+/**
+ * @@@account-list - one signed-in account's synced state, put together: the cell table, what reads it (my list, the
+ * rosters, the account log) and what is drawn from it. Everything the list shows is written into the table and nowhere
+ * else; the React provider (store/chat.tsx) only holds what is published here.
+ */
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import { desktopIpc } from '../../platform/desktopIpc'
+import { nativePersonalPublicationChannel } from '../../session/shared/core/sessions/sessionEvents'
+import { readAliasChange, readIdentityRemoval, readRevisionResourceKey, type AccountRevisionOperation } from '../account/accountEvents'
+import { createAccountLog, headOf, PAGE, type AccountListeners } from '../account/accountLog'
+import type { Identity } from '../account/displayIdentity'
+import { readPeopleInto } from '../account/readPeopleInto'
+import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
+import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBridge'
+import * as channels from '../connection'
+import { requests } from '../connection/clock'
+import { link } from '../connection/link'
+import { attachMyCopies, isConversationCurrent } from '../conversationChannel'
+import { imSelectors, storeConversations, storeRosters, type AccountImRepository } from '../imRepository'
+import { rendererLogger } from '../log'
+import { announceMessageArrivals } from '../messageArrivals'
+import { announceMessageGone } from '../messageGone'
+import { ingestMessages, prefetchMessages } from '../messageIngest'
+import { messagePreviewLines } from '../messagePreviews'
+import { isChatOnScreen } from '../onScreenChat'
+import { cloudReadTarget, writeRead } from '../readWriter'
+import { subscribeRoomChanges } from '../roomChanges'
+import { announceRosterCells, announceRosterChanges, bindRosters } from '../rosterChanges'
+import { commitSeatSettings } from '../seatSettings'
+import { chatDb, dataClient } from '../supabase'
+import { announceTopicLineChange } from '../topicLineChanges'
+import { topicService } from '../topics'
+import { arrivalOf, notify, type AlertSettings } from './alerts'
+import { createCellTable } from './cells'
+import { isListed, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
+import { createInView } from './inView'
+import { aliasKey } from './listAnswers'
+import { rosterKey } from './listEvents'
+import { createListRead, type Announced, type ListNotice } from './listRead'
+import { createListView } from './listView'
+import { createLocalWrites } from './localWrites'
+import { createRosters } from './rosters'
+import { optionalText, text } from './wire'
+
+const log = rendererLogger('sync/account')
+const PEOPLE = 'people'
+
+async function ask<T>(call: PromiseLike<PostgrestSingleResponse<T>>): Promise<T> {
+  const { data, error } = await call
+  if (error) throw Object.assign(new Error(error.message), { code: error.code })
+  return data
+}
+
+/** One I just made, joined or opened, before the server's row of it comes: by its id, its name and its other side. */
+const firstRow = (chat: Pick<ChatItem, 'id' | 'kind' | 'name' | 'peer_user_id' | 'created_at'>): ListRow => ({
+  id: chat.id, list_v: '0', head_seq: chat.kind === 'dm' ? null : 0, latest_seq: 0, settings_v: null, peer_user_id: chat.peer_user_id ?? null,
+  chat: { kind: chat.kind, status: 'active', public_id: null, name: chat.name || null, avatar_url: null, created_at: chat.created_at, source_chat_id: null, pinned_message_id: null },
+  seat: { role: null, is_pinned: false, notification_level: 'all', settings_version: 0, read: { seq: 0, version: 0 }, activity: { at: null, revision: '0' } },
+  preview: null, first_unread: null, calls: 0, first_call: null, latest_call: null,
+})
+
+/** My message as the list draws it, in the server's own preview shape (chat_private.list_message_preview). */
+function sentPreview(message: MessageItem): Preview {
+  const words = message.content ?? ''
+  const refers = message.content_type === 'text' && /gugu-(?:chat|widget):\/\//i.test(words)
+  return {
+    id: message.id, seq: message.seq, created_at: message.created_at, sender_user_id: message.sender_user_id, content_type: message.content_type,
+    preview: words.slice(0, 100), ...(message.send_group_size ? { send_group_size: message.send_group_size } : {}),
+    ...(refers ? { preview_source: words.slice(0, 1024), ...(words.length > 1024 ? { preview_source_truncated: true } : {}) } : {}),
+  }
+}
+
+/** The list as a whole: not asked yet, being read for the first time, here (from the disk or the server), or not to be had. */
+export type ListLoad = { read: boolean; state: 'idle' | 'loading' | 'failed' }
+
+export type Named = { chatId: string; personId?: undefined } | { personId: string; chatId?: undefined }
+export type AccountList = ReturnType<typeof createAccountList>
+
+export function createAccountList(at: {
+  repository: AccountImRepository
+  listeners: AccountListeners
+  publish: (rows: ChatItem[]) => void
+  load: (load: ListLoad) => void
+  /** It left my list for good (left, removed, dissolved): whatever is kept for it here goes. */
+  removed: (chatId: string) => void
+  /** I may not read it any more: its messages go. */
+  unreadable: (chatId: string) => void
+  alerts: () => AlertSettings
+  /** Its window follows its newest message, with no jump to an unread one under way. */
+  atEnd: (chatId: string) => boolean
+  /** The newest message its window holds, 0 for none. */
+  newest: (chatId: string) => number
+}) {
+  const { repository } = at
+  const viewerId = repository.accountId
+  let stopped = false
+  const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
+  const table = createCellTable(viewerId, group => behind(group))
+  const people = (rows: Identity[], sent?: number): Promise<void> => repository.putIdentities(rows, sent)
+
+  // ── Who is read by id ────────────────────────────────────────────────────
+
+  /** People I hold whose own row changed, and those an answer named without them. */
+  const owed = new Set<string>()
+  let readingOwed = false
+  function readOwed(): void {
+    if (stopped || readingOwed || !owed.size || requests.waiting(PEOPLE)) return
+    const ids = [...owed]
+    owed.clear()
+    readingOwed = true
+    readPeopleInto(repository, ids).then((rows) => {
+      if (rows.length < ids.length) log.error({ asked: ids.length, answered: rows.length }, 'people the list names have no row')
+      requests.done(PEOPLE)
+    }, (error: unknown) => {
+      if (stopped) return
+      log.error({ error: String(error), people: ids.length }, 'people could not be read')
+      for (const id of ids) owed.add(id)
+      requests.failed(PEOPLE, readOwed)
+    }).finally(() => { readingOwed = false; readOwed() })
+  }
+  function unnamed(ids: readonly string[]): void {
+    if (!ids.length) return
+    const held = imSelectors.identitiesById(repository.snapshot())
+    for (const id of ids) if (!held[id]) owed.add(id)
+    readOwed()
+  }
+
+  // ── What I read ──────────────────────────────────────────────────────────
+
+  const writes = createLocalWrites({ table, commit: (id, set) => commitSeatSettings(id, viewerId, set), sendRead: (id, seq, answered) => writeRead(cloudReadTarget(id, null, seq), { answered }) })
+  const inView = createInView({ onScreen: isChatOnScreen, atEnd: id => writes.readsWhole(id) || at.atEnd(id), isCurrent: id => isConversationCurrent(viewerId, id), newest: at.newest, saw: writes.saw })
+
+  // ── What is drawn and stored ─────────────────────────────────────────────
+
+  /** The server answered my whole list in this run. */
+  let answered = false
+  const load = { read: false, state: 'idle' as ListLoad['state'] }
+  const say = (next: Partial<ListLoad>): void => { Object.assign(load, next); at.load({ ...load }) }
+
+  const view = createListView({
+    table,
+    quote: previews => messagePreviewLines(previews.map(preview => ({ preview: optionalText(preview, 'preview'), source: optionalText(preview, 'preview_source'), truncated: preview.preview_source_truncated === true }))),
+    publish: (rows) => { if (!stopped) at.publish(rows) },
+    store: cells => void storeConversations(repository, cells).catch(failed('my list could not be stored')),
+    keeps: id => list.isUndecided(id),
+  })
+
+  // ── What left ────────────────────────────────────────────────────────────
+
+  /** Out of my list for good, or of a saved screen and not to be opened any more. */
+  const gone = new Set<string>()
+  /** On a saved screen and not in my list: whether it can still be opened, once asked. */
+  const restored = new Map<string, Promise<void>>()
+  const leftForGood = (c: Conversation): boolean => !!c.listed && (c.listed.out === 'left' || c.listed.out === 'removed' || c.listed.out === 'archived')
+  const sayRemoved = (): void => publishChatRemovalFacts(viewerId, id => !stopped && gone.has(id), readRestored)
+
+  function noteGone(ids: readonly string[]): void {
+    const fresh = ids.filter(id => !gone.has(id))
+    if (!fresh.length) return
+    for (const id of fresh) { gone.add(id); at.removed(id) }
+    sayRemoved()
+  }
+
+  /** A saved screen names conversations my list does not hold: an archived or unreadable one goes from the screen. */
+  async function readRestored(ids: readonly string[]): Promise<void> {
+    if (!answered) return
+    const unknown = ids.filter(id => !table.get(id)?.listed && !restored.has(id))
+    if (unknown.length) {
+      const run = ask(chatDb.from('chats').select('id').eq('status', 'active').in('id', unknown)).then((rows: Array<{ id: string }>) => {
+        const open = new Set(rows.map(row => row.id))
+        if (!stopped) noteGone(unknown.filter(id => !open.has(id) && !isListed(table.get(id))))
+      })
+      for (const id of unknown) restored.set(id, run)
+      run.catch(() => { for (const id of unknown) restored.delete(id) })
+    }
+    await Promise.all(ids.map(id => restored.get(id)))
+  }
+
+  function leaving(keys: ReadonlySet<string>): void {
+    const left: string[] = []
+    for (const id of keys) {
+      const c = table.get(id)
+      if (!c) continue
+      if (isListed(c)) gone.delete(id)
+      else if (leftForGood(c)) left.push(id)
+    }
+    noteGone(left)
+  }
+
+  // ── What the channels say besides my rows ────────────────────────────────
+
+  const behind = (group: string): void => announceTopicLineChange(viewerId, group, { kind: 'all' })
+
+  function told({ group, event, payload }: ListNotice): void {
+    const raw = payload as Record<string, unknown>
+    const topicId = optionalText(raw, 'topic_id')
+    if (group && topicId && event === 'head') {
+      announceTopicLineChange(viewerId, group, { kind: 'message', topicId, messageId: raw.message_id as string, createdAt: (raw.preview as Preview).created_at })
+    }
+    if (event !== 'row') return
+    if (group && topicId) announceTopicLineChange(viewerId, group, { kind: 'row', topicId })
+    // Without a line: a message was deleted or recalled. Mine without a seq: deleted for me only, and not which.
+    if (raw.line === undefined) announceMessageGone(topicId ?? raw.chat_id as string, typeof raw.seq === 'number' ? raw.seq : undefined)
+  }
+
+  function announce(messages: readonly Announced[]): void {
+    if (!messages.length) return
+    view.flush()
+    const arrivals = messages.flatMap(arrivalOf)
+    announceMessageArrivals(viewerId, arrivals)
+    const rows = new Map(view.rows().map(row => [row.id, row])), identities = imSelectors.identitiesById(repository.snapshot())
+    for (const message of arrivals) {
+      const chat = rows.get(message.chat_id)
+      if (!chat) { log.error({ chatId: message.chat_id }, 'an announced message has no row'); continue }
+      void notify(message, chat, { accountId: viewerId, settings: at.alerts(), onScreen: isChatOnScreen, isCurrent: () => !stopped,
+        peerName: chat.peer_user_id ? identities[chat.peer_user_id]?.display_name ?? null : null }).catch(failed('a message could not be notified of'))
+    }
+  }
+
+  // ── Reads ────────────────────────────────────────────────────────────────
+
+  const list = createListRead({
+    viewerId, table, connection: channels, link, clock: requests, people, unnamed, announce, told, behind,
+    server: {
+      myList: ids => ask(chatDb.rpc('my_list', ids ? { p_chat_ids: [...ids] } : {})),
+      isMember: async id => await ask(chatDb.rpc('is_member', { p_chat_id: id })) === true,
+      topicsOf: async group => (await topicService.listTopicsOfChat(group)).map(topic => topic.chat_id),
+    },
+    whole: (state) => {
+      if (state === 'reading') { if (!load.read) say({ state: 'loading' }); return }
+      if (state === 'failed') { say({ state: 'failed' }); return }
+      view.flush()
+      answered = true
+      say({ read: true, state: 'idle' })
+      accountLog.whole(state.revision)
+      sayRemoved()
+    },
+    decided: (id, readable) => {
+      view.mark([id]) // settled: no longer kept on disk for the question's sake
+      if (readable) return
+      at.unreadable(id)
+      noteGone([id])
+      void ingestMessages(viewerId, { writes: [{ type: 'chatAccess', access: { chatId: id, unreadable: true } }] }).catch(failed('a conversation I may not read was not removed'))
+    },
+  })
+
+  const rosters = createRosters({
+    table, connection: channels, link, clock: requests, people, unnamed,
+    read: ids => ask(chatDb.rpc('list_rosters', { p_chat_ids: [...ids] })),
+    changed: ids => announceRosterCells(viewerId, ids),
+    moved: changes => announceRosterChanges(viewerId, changes),
+    store: rooms => void storeRosters(repository, rooms).catch(failed('rosters could not be stored')),
+  })
+
+  const accountLog = createAccountLog({
+    accountId: viewerId, listen: channels.listenAccount, onSettled: channels.onSettled, link, clock: requests, listeners: at.listeners,
+    since: cursor => ask(dataClient.schema('chat').rpc('sync_since', { p_after_revision: cursor, p_limit: PAGE })),
+    readWhole: list.refresh,
+  })
+
+  // ── What the account log says of people, names and files ─────────────────
+
+  /** A name of mine for somebody or for a group comes with its value; a person's own row is read if I hold one. */
+  async function names(operations: readonly AccountRevisionOperation[]): Promise<void> {
+    const held = imSelectors.identitiesById(repository.snapshot())
+    const gonePeople: Identity[] = []
+    for (const { event, payload } of operations) {
+      const raw = payload as Record<string, unknown>, alias = readAliasChange(payload)
+      if (alias) {
+        const key = event === 'chat_meta_changed' ? { chat_id: readRevisionResourceKey(payload, event).chatId, peer_user_id: null } : { chat_id: '', peer_user_id: text(raw, 'contact_user_id', event) }
+        table.write([{ kind: 'fact', key: aliasKey(key), value: alias.alias }])
+        continue
+      }
+      const person = event === 'agent_changed' ? held[raw.agent_user_id as string] : undefined
+      if (!person) continue
+      const removed_at = readIdentityRemoval(payload)
+      if (removed_at) gonePeople.push({ ...person, removed_at })
+      else owed.add(person.id)
+    }
+    readOwed()
+    if (gonePeople.length) await repository.putIdentities(gonePeople)
+  }
+
+  const hint = (said: unknown): void => {
+    const { accountId } = said as { accountId?: unknown }
+    if (accountId === viewerId) accountLog.wake(headOf(said))
+  }
+  const onPhone = (event: Event): void => hint((event as CustomEvent<unknown>).detail)
+  const onPush = (): void => accountLog.wake(null)
+
+  const stored = repository.snapshot()
+  table.restore(stored.chat.map(row => row.value), new Map<string, unknown>([
+    ...stored.roster.map(row => [rosterKey(row.id), row.value] as const),
+    ...stored.chat.flatMap(({ id, value, alias }) => alias === null ? [] : [[aliasKey({ chat_id: id, peer_user_id: value.peer_user_id }), alias] as const]),
+  ]))
+  const stops = [
+    table.subscribe((keys) => { leaving(keys); for (const key of keys) if (table.get(key)) inView(key) }),
+    at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, () => undefined),
+    at.listeners.subscribe('message_file_changed', (operations) => {
+      for (const { payload } of operations) { const id = readRevisionResourceKey(payload, 'message_file_changed').entityId; if (id) noteAttachmentChanged(id, 'account') }
+    }, noteAttachmentChangesSkipped),
+    subscribeRoomChanges((viewer, chatId, kind, v) => { if (viewer === viewerId && kind === 'roster') table.write([{ kind: 'fact-owed', key: rosterKey(chatId), v: String(v) }]) }),
+    attachMyCopies(viewerId, channels.listen, copies => ingestMessages(viewerId, { writes: copies })),
+    bindRosters(viewerId, rosters),
+    desktopIpc()?.eventOn(nativePersonalPublicationChannel.name, hint) ?? (() => undefined),
+  ]
+  window.addEventListener(nativePersonalPublicationChannel.name, onPhone)
+  window.addEventListener('gugu:ios-push-reconcile', onPush)
+  view.mark(table.all().map(c => c.id))
+  view.flush()
+  if (view.rows().length) say({ read: true })
+  // Their newest messages kept here, into memory: what is opened paints in its first frame, with no connection too.
+  void prefetchMessages(viewerId, view.rows().map(row => row.id)).catch(failed('kept messages could not be read'))
+  list.start()
+
+  return {
+    /** @@@in-view: something that may make this conversation read happened. */
+    inView,
+    saw: writes.saw,
+    markRead: writes.markRead,
+    set: (id: string, set: Setting): Promise<void> => writes.set(id, set),
+    /** Reads my whole list now; a failure is the caller's. */
+    async refresh(): Promise<void> { await list.refresh(); view.flush() },
+    /** These conversations' rows, read now if I do not list them. */
+    async rows(ids: readonly string[]): Promise<ChatItem[]> {
+      await list.readNow(ids.filter(id => !isListed(table.get(id))))
+      view.flush()
+      return view.rows().filter(row => ids.includes(row.id))
+    },
+    /** One I just made, joined or opened is drawn at once; the server's `joined` for it brings its row. */
+    opened(chat: Parameters<typeof firstRow>[0]): void { table.write([{ kind: 'opened', row: firstRow(chat) }]); view.flush() },
+    /** My own leaving or archiving, as the server answered it. */
+    left(id: string, reason: 'left' | 'archived', list_v: string | null): void {
+      table.write([{ kind: 'out', id, list_v, reason }])
+      if (reason === 'left') announceRosterChanges(viewerId, [{ chatId: id, memberId: viewerId, left: true }])
+      view.flush()
+    },
+    /** My name for a group or a person, as I just saved it. */
+    named(of: Named, alias: string | null): void { table.write([{ kind: 'fact', key: aliasKey({ chat_id: of.chatId ?? '', peer_user_id: of.personId ?? null }), value: alias }]) },
+    /** The server took my message: I have read as far, and the list shows it. */
+    sent(message: MessageItem): void {
+      const { id, seq, chat_id, is_whisper = false, send_group_id = null } = message
+      table.write([{ kind: 'quiet', id: chat_id, message: { id, seq, head_seq: null, mine: true, call: null, whisper: !!is_whisper, send_group_id, preview: sentPreview(message) } }])
+      writes.saw(chat_id, seq)
+    },
+    stop(): void {
+      window.removeEventListener(nativePersonalPublicationChannel.name, onPhone)
+      window.removeEventListener('gugu:ios-push-reconcile', onPush)
+      stopped = true
+      requests.done(PEOPLE)
+      clearChatRemovalFacts()
+      for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop]) stop()
+    },
+  }
+}

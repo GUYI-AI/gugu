@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { AgentSharePane } from '@/components/agentsettings/AgentSharePane'
-import { contact, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { contactWithProfile, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
 import '@/i18n/registerAgentsCatalog'
@@ -15,7 +15,7 @@ afterEach(() => { h.cleanup(); vi.restoreAllMocks() })
 for (const mobile of [false, true]) it(`shares the agent's contact short link once publishing minted its number (mobile=${mobile})`, async () => {
   await page.viewport(mobile ? 390 : 1100, mobile ? 844 : 800)
   await i18n.changeLanguage('zh-CN')
-  const agent = contact({ id: 'a1', type: 'agent', owner_user_id: 'u1' })
+  const agent = contactWithProfile({ id: 'a1', type: 'agent', owner_user_id: 'u1' })
   const setAgentPublic = vi.fn(async () => {})
   h.container.style.cssText = 'padding:24px;max-width:720px;margin:auto'
   await renderWithAppProviders(h, <AgentSharePane agent={agent} />, { auth: { id: 'u1' }, contacts: { contacts: [agent], setAgentPublic } })
@@ -43,7 +43,8 @@ for (const mobile of [false, true]) it(`shares the agent's contact short link on
   expect(setAgentPublic).toHaveBeenLastCalledWith('a1', false)
   await until('the failure is shown', () => h.container.querySelector('[role="alert"]')?.textContent === 'set_agent_public denied')
   // Once the store holds the agent as private again, the panel offers to turn it on and no longer shows the link.
-  await renderWithAppProviders(h, <AgentSharePane agent={minted} />, { auth: { id: 'u1' }, contacts: { contacts: [{ ...minted, agent_public: false }], setAgentPublic } })
+  const closed = { ...minted, agent_public: false }
+  await renderWithAppProviders(h, <AgentSharePane agent={minted} />, { auth: { id: 'u1' }, contacts: { contacts: [closed], setAgentPublic } })
   await page.getByRole('button', { name: '对外分享', exact: true }).click()
   await until('the panel offers to enable again', () => !h.container.querySelector('[data-testid="agent-share-link"]'))
   expect(page.getByRole('button', { name: '开启对外分享', exact: true }).element()).toBeTruthy()

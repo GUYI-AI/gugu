@@ -8,7 +8,7 @@ import { groupRoster } from './useRoomCollab'
 
 /**
  * A message avatar opens its card in the main conversation, which may be a topic.
- * A topic card reads its room's roster and writes its own membership row. Until
+ * A topic card reads its room's roster (the topic's roster cell, @@@roster-cell-port). Until
  * that roster confirms membership, the card only shows the agent's identity.
  */
 export function useTopicScopedMemberProfile(opts: {

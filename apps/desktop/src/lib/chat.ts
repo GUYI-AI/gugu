@@ -17,13 +17,13 @@ import {
 } from '@gugu/core/cloud/devices'
 import { markLocalDevice } from './device-labels'
 import { dataClient, chatDb, identityDb, getCurrentAuthUserId } from './supabase'
+import { decimal } from './sync/wire'
 import {
   parseAttachmentContent, type AttachmentKind, type AttachmentSource
 } from '@gugu/core/shared/ui/attachmentModels'
 import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@gugu/core/cloud/messageItem'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { readDeviceDisplayIdentities, readDisplayIdentities } from './identityReadAdapter'
-import type { DisplayIdentity } from './displayIdentity'
 import { i18n } from '@/i18n'
 import { platform } from '../platform'
 import { normalizeGroupRole } from '@gugu/core/shared/enums/groupRoleModels'
@@ -32,29 +32,23 @@ import {
   normalizeAgentDisplayName,
   normalizeAgentProjectPath
 } from '@gugu/core/shared/ui/agentModels'
-import { isListenMode } from '@gugu/core/shared/types/chat'
 import type {
   CreateAgentOptions,
   GroupAgentAccount,
   GroupAnnouncement,
   Device,
   DeviceCommand,
-  GroupAgentItem,
   ListenMode,
   GroupChatSettings,
   GroupJoinMode,
   GroupCollabSnapshot,
-  GroupMemberItem,
   GroupMemberRoleInput,
   GroupMemberRole,
   ChatStatus,
   UpdateGroupChatSettingsInput,
   GroupSchedulerState,
   GroupTaskItem,
-  GroupTaskPriority,
-  GroupTaskStatus,
-  MessageItem,
-  NotificationLevel
+  MessageItem
 } from '@gugu/core/shared/types/chat'
 import {
   loadMessageOverlays,
@@ -62,47 +56,14 @@ import {
 } from './chatMessageRevalidation'
 import { uploadCanonicalGroupAvatar } from './chatCanonicalStorage'
 import { writeIdempotentChatMessage } from './chatMessageWriter'
-import { readGroupMemberIdentities } from './chatGroupIdentity'
+import { rosterSnapshot, type GroupAgentStateRow, type GroupWorkBoard } from './rosterSnapshot'
+import type { Roster } from './sync/listAnswers'
 import { requireThreadCapableChat } from './chatThreadGate'
 import { addGroupAgent, type GroupAgentJoinOutcome, groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
 import { currentGroupAdmin } from './groupAdmin'
 export type {
   MessageOverlay,
 } from './chatMessageRevalidation'
-
-type GroupCollabMemberRow = {
-  user_id: string
-  role: GroupMemberRole | string
-  // #857 Listen Mode：成员的监听档位（chat_members.listen_mode）。
-  listen_mode?: string | null
-}
-
-type GroupCollabTaskRow = {
-  id: string
-  chat_id: string
-  title: string
-  status: GroupTaskStatus
-  owner_agent_user_id: string | null
-  reviewer_agent_user_id: string | null
-  priority: GroupTaskPriority
-  progress: number
-  last_scheduler_summary: string | null
-  sort_order: number
-  created_at: string
-  updated_at: string
-}
-
-type GroupCollabAgentStateRow = {
-  agent_user_id: string
-  client: string | null
-  runtime: string | null
-  model_source: string | null
-  tools: string[] | null
-  permission_scope: string | null
-  current_task_id: string | null
-  last_action: string | null
-  last_active_at: string | null
-}
 
 function normalizeGroupAgentType(
   value: string | null | undefined
@@ -160,64 +121,6 @@ function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
     agent_flood_threshold_effective: row.agent_flood_threshold_effective ?? null,
   }
 }
-function mapGroupCollabAgents(
-  members: GroupMemberItem[],
-  agentStates: GroupCollabAgentStateRow[],
-  sessions: GroupCollabTaskRow[],
-  listenModeByUserId: Map<string, ListenMode>
-): GroupAgentItem[] {
-  const stateByAgentId = new Map(agentStates.map((state) => [state.agent_user_id, state]))
-  const sessionTitleById = new Map(sessions.map((session) => [session.id, session.title]))
-  return members
-    .filter((member) => member.type === 'agent')
-    .map((member) => {
-      const state = stateByAgentId.get(member.id)
-      return {
-        ...member,
-        client: state?.client ?? null,
-        model_source: state?.model_source ?? null,
-        tools: state?.tools ?? [],
-        permission_scope: state?.permission_scope ?? null,
-        current_task_id: state?.current_task_id ?? null,
-        current_task_title: state?.current_task_id
-          ? (sessionTitleById.get(state.current_task_id) ?? null)
-          : null,
-        last_action: state?.last_action ?? null,
-        last_active_at: state?.last_active_at ?? null,
-        // #857 Listen Mode：从成员查询(chat_members.listen_mode)解析的 map 取，否则默认 active。
-        listen_mode: listenModeByUserId.get(member.id) ?? 'active'
-      }
-    })
-}
-
-function buildGroupCollabScheduler(
-  schedulerRow: GroupSchedulerState | null,
-  chatId: string,
-  sessions: GroupTaskItem[]
-): GroupSchedulerState {
-  const fallbackQueueCount = sessions.filter(
-    (session) => session.status !== 'done' && session.status !== 'cancelled'
-  ).length
-  const fallbackBlockedCount = sessions.filter((session) => session.status === 'review').length
-
-  if (schedulerRow) {
-    return {
-      ...schedulerRow,
-      queue_count: schedulerRow.queue_count ?? fallbackQueueCount,
-      blocked_count: schedulerRow.blocked_count ?? fallbackBlockedCount
-    }
-  }
-
-  return {
-    chat_id: chatId,
-    paused: false,
-    queue_count: fallbackQueueCount,
-    blocked_count: fallbackBlockedCount,
-    summary: null,
-    updated_at: new Date().toISOString()
-  }
-}
-
 const GET_MESSAGES_SOURCES = [
   'initialLoad',
   'loadOlder',
@@ -262,8 +165,9 @@ function deviceRpcClient(): DeviceRpcClient {
 // #1749 设备上绑定的 owned agent（删除设备的级联 UX 用：列出「连同删除」的 agent）。
 export type DeviceBoundAgent = { id: string; display_name: string; avatar: string | null }
 
-/** 群名册的一次权威加载 = 成员快照 + 成员身份,同源同出;调用方必须把 identities 一并提交,否则名册里的 id 在 identitiesById 里查不到(群成员没名字 / 空名字当 @ 匹配 key,#5610)。 */
-export type GroupCollabLoad = { snapshot: GroupCollabSnapshot; identities: DisplayIdentity[] }
+/** A room as drawn: its roster cell's seats with its work board (@@@roster-snapshot). */
+/** The room as drawn, and the work board it was drawn with (held by the caller until the room's `tasks` version moves). */
+export type GroupCollabLoad = { snapshot: GroupCollabSnapshot; board: GroupWorkBoard }
 
 /**
  * 名册读到 0 行。@@@5856 这**不是**加载故障:来源会话成员读得到话题参与者,0 行只在话题里已经没有在册的
@@ -429,25 +333,7 @@ export const chatService = {
   },
 
   async deleteMessage(messageId: string, chatId: string, userId: string): Promise<void> {
-    await ingestMessages(userId, { writes: [{ type: 'delete', chatId, id: messageId }], revisions: [] })
-  },
-
-  async setChatPinned(chatId: string, userId: string, pinned: boolean): Promise<void> {
-    const { error } = await chatDb
-      .from('chat_members')
-      .update(dbPayload({ is_pinned: pinned }))
-      .eq('chat_id', chatId)
-      .eq('user_id', userId)
-    if (error) throw new Error(error.message)
-  },
-
-  async setChatNotificationLevel(chatId: string, userId: string, level: NotificationLevel): Promise<void> {
-    const { error } = await chatDb
-      .from('chat_members')
-      .update(dbPayload({ notification_level: level }))
-      .eq('chat_id', chatId)
-      .eq('user_id', userId)
-    if (error) throw new Error(error.message)
+    await ingestMessages(userId, { writes: [{ type: 'delete', chatId, id: messageId }] })
   },
 
   async getMessageById(messageId: string, userId: string, signal?: AbortSignal): Promise<MessageItem | null> {
@@ -462,7 +348,7 @@ export const chatService = {
     if (!msg) return null
     const item = messageItemFromRow(msg as RawMessageRow, userId)
     if (!item) return null
-    const [stored] = await ingestMessages(userId, { writes: [{ type: 'put', message: item }], revisions: [] })
+    const [stored] = await ingestMessages(userId, { writes: [{ type: 'put', message: item }] })
     return stored?.type === 'put' ? stored.message : null
   },
 
@@ -484,94 +370,51 @@ export const chatService = {
   },
 
   /**
-   * Returns each OTHER member's last_read_seq, keyed by user_id (the current
-   * user is excluded). Read-receipt rendering intersects this with a message's
-   * recipients (to_user_ids), so a directed group message flips to read once
-   * its recipients — not every member — have read it. For a DM the map holds
-   * just the other person's cursor.
+   * A room's work board (scheduler, tasks, agents' work states) laid over the seats of its roster cell (@@@roster-cell):
+   * who sits in the room is the cell's, read and written by the chat projection only — this reads no member and writes
+   * nothing. A roster with no seats: this viewer no longer takes part (a topic), `GroupCollabEmptyError`.
    */
-  async getOtherMembersReadSeqs(chatId: string, userId: string): Promise<Record<string, number>> {
-    const { data, error } = await chatDb
-      .from('active_members')
-      .select('user_id, last_read_seq')
-      .eq('chat_id', chatId)
-      .neq('user_id', userId)
-    if (error) throw new Error(error.message)
-    const seqs: Record<string, number> = {}
-    for (const row of (data as { user_id: string; last_read_seq: number }[] | null) ?? []) {
-      seqs[row.user_id] = row.last_read_seq
-    }
-    return seqs
+  /** The room drawn from its roster's seats and its work board: `held` when the caller holds a current one, read otherwise. */
+  async getGroupCollab(chatId: string, roster: Roster, held?: GroupWorkBoard): Promise<GroupCollabLoad> {
+    // @@@5856: in a topic no seat is a steady state, not a fault (see GroupCollabEmptyError).
+    if (roster.seats.length === 0) throw new GroupCollabEmptyError()
+    const board = held ?? await chatService.readWorkBoard(chatId)
+    return { snapshot: rosterSnapshot(chatId, roster.seats, board), board }
   },
 
-  async getGroupCollab(chatId: string): Promise<GroupCollabLoad> {
+  /** A room's work board: its scheduler, tasks and agents' work states, three reads in one wave. */
+  async readWorkBoard(chatId: string): Promise<GroupWorkBoard> {
     const collabChatDb = dataClient.schema('chat')
-
-    const fetchSnapshotRows = async () => {
-      const [schedulerResult, membersResult, sessionsResult, agentStatesResult] =
-        await Promise.all([
-          collabChatDb
-            .from('group_scheduler_states')
-            .select('chat_id, paused, queue_count, blocked_count, summary, updated_at')
-            .eq('chat_id', chatId)
-            .maybeSingle(),
-          collabChatDb.rpc('list_member_ids', { p_chat_id: chatId }),
-          collabChatDb
-            .from('group_tasks')
-            .select(
-              'id, chat_id, title, status, owner_agent_user_id, reviewer_agent_user_id, priority, progress, last_scheduler_summary, sort_order, created_at, updated_at'
-            )
-            .eq('chat_id', chatId)
-            .order('sort_order', { ascending: true })
-            .order('updated_at', { ascending: false }),
-          collabChatDb
-            .from('group_agent_states')
-            .select(
-              'chat_id, agent_user_id, client, runtime, model_source, tools, permission_scope, current_task_id, last_action, last_active_at, updated_at'
-            )
-            .eq('chat_id', chatId)
-        ])
-
-      // 每一张表读失败都照实抛:附属表(调度 / 任务 / agent 状态)读错不再当成「空」画出来。
-      // 读不到的这一次,界面留着已读到的名册(groupRoster 这份 replica 的上一次读数);下一条成员 / 修订事件再读。
-      const read = <T>(label: string, result: { data: T; error: { message: string } | null }) => {
-        if (result.error) throw new Error(`${label}: ${result.error.message}`)
-        return result.data
-      }
-      const members = (read('active_members', membersResult) ?? []) as GroupCollabMemberRow[]
-      const tasksRaw = (read('group_tasks', sessionsResult) ?? []) as GroupCollabTaskRow[]
-      const agentStatesRaw = (read('group_agent_states', agentStatesResult) ?? []) as GroupCollabAgentStateRow[]
-      const schedulerRow = read('group_scheduler_states', schedulerResult) as GroupSchedulerState | null
-
-      const usersById = await readGroupMemberIdentities(members)
-
-      return { schedulerRow, members, tasksRaw, agentStatesRaw, usersById }
+    const [schedulerResult, tasksResult, agentStatesResult] = await Promise.all([
+      collabChatDb
+        .from('group_scheduler_states')
+        .select('chat_id, paused, queue_count, blocked_count, summary, updated_at')
+        .eq('chat_id', chatId)
+        .maybeSingle(),
+      collabChatDb
+        .from('group_tasks')
+        .select(
+          'id, chat_id, title, status, owner_agent_user_id, reviewer_agent_user_id, priority, progress, last_scheduler_summary, sort_order, created_at, updated_at'
+        )
+        .eq('chat_id', chatId)
+        .order('sort_order', { ascending: true })
+        .order('updated_at', { ascending: false }),
+      collabChatDb
+        .from('group_agent_states')
+        .select(
+          'chat_id, agent_user_id, client, runtime, model_source, tools, permission_scope, current_task_id, last_action, last_active_at, updated_at'
+        )
+        .eq('chat_id', chatId)
+    ])
+    // Each table's failure is thrown as it is: a work board that failed to read is not drawn as empty.
+    const read = <T>(label: string, result: { data: T; error: { message: string } | null }) => {
+      if (result.error) throw new Error(`${label}: ${result.error.message}`)
+      return result.data
     }
-
-    const snapshot = await fetchSnapshotRows()
-
-    const { schedulerRow, members, tasksRaw, agentStatesRaw, usersById } = snapshot
-    if (members.length === 0) {
-      // @@@5856 找茬第八轮:话题里这是稳态不是故障(见 GroupCollabEmptyError)。当成抖动重试的话,
-      // 界面会一边说「名单没加载出来,关掉再打开一次」,一边在锚点卡上写着「N 条 · M 人」——两句都不真。
-      throw new GroupCollabEmptyError()
-    }
-
-    const baseMembers = members.map((member) => {
-      const identity = usersById.get(member.user_id)
-      if (!identity) throw new Error(`Active group member identity is unavailable: ${member.user_id}`)
-      return { id: member.user_id, role: normalizeGroupRole(member.role), type: identity.type,
-        account_status: identity.type === 'agent' ? 'active' : null } as GroupMemberItem
-    })
-    const humans = baseMembers.filter((member) => member.type !== 'agent')
-    // #857 Listen Mode：从原始成员行建 user_id→listen_mode 映射（DB CHECK 约束保证合法值，非法则回落 active）。
-    const listenModeByUserId = new Map<string, ListenMode>(
-      members.map((m) => [m.user_id, isListenMode(m.listen_mode) ? m.listen_mode : 'active'])
-    )
-    const agents = mapGroupCollabAgents(baseMembers, agentStatesRaw, tasksRaw, listenModeByUserId)
-    const scheduler = buildGroupCollabScheduler(schedulerRow, chatId, tasksRaw)
-    // 名册连同身份一起出门(与 replaceChatRowsAndIdentities 同构):从前 usersById 只用来推 type 就丢掉,下游没有任何写入方。
-    return { snapshot: { scheduler, humans, agents, sessions: tasksRaw }, identities: [...usersById.values()] }
+    const tasks = (read('group_tasks', tasksResult) ?? []) as GroupTaskItem[]
+    const agentStates = (read('group_agent_states', agentStatesResult) ?? []) as GroupAgentStateRow[]
+    const scheduler = read('group_scheduler_states', schedulerResult) as GroupSchedulerState | null
+    return { scheduler, tasks, agentStates }
   },
 
   async getGroupChatSettings(chatId: string): Promise<GroupChatSettings> {
@@ -760,8 +603,10 @@ export const chatService = {
   },
 
   // @@@remove-member - Generic remove (manager removing a member, or an owner taking their own agent out); for agents this also cleans up group_agent_states.
-  async removeGroupMember(chatId: string, userId: string): Promise<void> {
-    await (await currentGroupAdmin()).remove(chatId, userId)
+  // The removed seat's list version (@@@list-v); none when the seat is not a human's (another's agent).
+  async removeGroupMember(chatId: string, userId: string): Promise<string | null> {
+    const row = await (await currentGroupAdmin()).remove(chatId, userId)
+    return row.list_v === null ? null : decimal(row, 'list_v', 'remove_group_member_as')
   },
 
   /**
@@ -775,7 +620,7 @@ export const chatService = {
   },
 
   /** Archive the group globally; hiding a row is local to the device (useLocalConversationHiding). */
-  async archiveChat(chatId: string) { await (await currentGroupAdmin()).archive(chatId) },
+  async archiveChat(chatId: string): Promise<string> { return decimal(await (await currentGroupAdmin()).archive(chatId), 'list_v', 'archive_group_as') },
 
   /**
    * Find or create a DM chat between the current user and a target user.

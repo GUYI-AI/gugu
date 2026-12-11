@@ -7,9 +7,11 @@ import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/messag
 import { initializeMessages, ingestMessages } from '../../../../apps/desktop/src/lib/messageIngest'
 import { eraseClosedImAccount } from '../../../../apps/desktop/src/lib/imRepository'
 import { openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
+import { identityFromRow } from '../../../../apps/desktop/src/lib/displayIdentity'
+import { displayIdentity } from '../../../support/testHarness'
 import { requestResult, transactionDone } from '../../../../apps/desktop/src/lib/indexedDbHandle'
 
-const names = ['messages', 'ranges', 'tombstones', 'access', 'accounts', 'overlays']
+const names = ['messages', 'ranges', 'tombstones', 'access', 'overlays']
 const stores: ReturnType<typeof createLocalMessageStore>[] = []
 afterEach(() => { for (const store of stores.splice(0)) store.close(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function fixture() {
@@ -21,9 +23,8 @@ function fixture() {
 function batch(owner: string, id: string): ImMessageBatch {
   const message = messageItemFromRow({ id, chat_id: 'room', seq: 1, sender_user_id: owner,
     content_type: 'text', content: 'private cached message', created_at: '2026-11-02T00:00:00Z' }, owner)!
-  return { writes: [{ type: 'chatAccess', access: { chatId: 'room', ownMember: true } },
-    { type: 'put', message }, { type: 'delete', chatId: 'room', id: 'absent' }], revisions: [],
-    ranges: [{ chatId: 'room', fromSeq: 1, toSeq: 1, ev: 1 }], throughRevision: '7' }
+  return { writes: [{ type: 'chatAccess', access: { chatId: 'room', viewV: 1 } },
+    { type: 'put', message }, { type: 'delete', chatId: 'room', id: 'absent' }],     ranges: [{ chatId: 'room', fromSeq: 1, toSeq: 1, ev: 1 }] }
 }
 async function snapshot(factory: IDBFactory, owner: string) {
   const db = await requestResult(factory.open('gugu.messages.v1'))
@@ -56,11 +57,46 @@ describe('trusted deletion of the separate phone message database', () => {
     }
     const previous = await requestResult(opening); previous.close()
     const store = f.open()
-    expect(await store.throughRevision(f.a)).toBe('7')
     expect((await store.windows(f.a, ['room'], 10)).map(row => row.id)).toEqual(['kept'])
     expect((await snapshot(f.factory, f.a)).retired_accounts).toEqual([])
     expect((await snapshot(f.factory, f.a)).ranges).toEqual([])
     expect(await store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).toMatchObject({ covered: false, ev: null })
+  })
+
+  // The build before kept the account log's cursor in `accounts`; the new one opens it once: the cursor goes, every row,
+  // range and access fact stays as it was (nothing is read again).
+  it('upgrades the v3 message database in place: the log cursor goes, rows, ranges and access stay', async () => {
+    const f = fixture(), opening = f.factory.open('gugu.messages.v1', 3)
+    const put = batch(f.a, 'kept').writes.find(write => write.type === 'put')!
+    if (put.type !== 'put') throw new Error('Missing message fixture')
+    opening.onupgradeneeded = () => {
+      const db = opening.result
+      db.createObjectStore('messages', { keyPath: ['accountId', 'id'] }).createIndex('chat', ['accountId', 'chatId'])
+      db.createObjectStore('ranges', { keyPath: ['accountId', 'chatId', 'root'] })
+      db.createObjectStore('tombstones', { keyPath: ['accountId', 'chatId', 'messageId'] })
+      db.createObjectStore('access', { keyPath: ['accountId', 'chatId'] })
+      db.createObjectStore('accounts', { keyPath: 'accountId' })
+      db.createObjectStore('retired_accounts', { keyPath: 'accountId' })
+      db.createObjectStore('overlays', { keyPath: ['accountId', 'chatId', 'messageId'] })
+      const tx = opening.transaction!
+      tx.objectStore('messages').put({ accountId: f.a, id: 'kept', chatId: 'room', message: put.message })
+      tx.objectStore('ranges').put({ accountId: f.a, chatId: 'room', root: '', ranges: [{ fromSeq: 1, toSeq: 1, ev: 4 }] })
+      tx.objectStore('access').put({ accountId: f.a, chatId: 'room', sourceChatId: null, ownMember: true, membershipRevoked: false,
+        archived: true, membershipRevision: '5', chatRevision: '5', viewV: null })
+      tx.objectStore('accounts').put({ accountId: f.a, through: '42' })
+    }
+    const previous = await requestResult(opening); previous.close()
+    const store = f.open()
+    expect(await store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).toMatchObject({ rows: [{ id: 'kept' }], covered: true, ev: 4 })
+    const upgraded = await requestResult(f.factory.open('gugu.messages.v1'))
+    try {
+      expect(upgraded.version).toBe(4)
+      expect([...upgraded.objectStoreNames]).not.toContain('accounts')
+    } finally { upgraded.close() }
+    // Its access fact stays: a seat I hold keeps the history, archived or not.
+    await store.ingest(f.a, { writes: [{ type: 'put', message: { ...put.message, id: 'next', seq: 2 } }] })
+    expect((await store.windows(f.a, ['room'], 10)).map(row => row.id)).toEqual(['kept', 'next'])
+    store.close()
   })
 
   it('purges every A row, rejects cached/late/reopened A writes, and keeps B unchanged', async () => {
@@ -76,7 +112,7 @@ describe('trusted deletion of the separate phone message database', () => {
     await second.clearAccount(f.a)
     first.close(); second.close()
     const reopened = f.open()
-    await expect(reopened.ingest(f.a, { writes: [], revisions: [], throughRevision: '999' })).rejects.toThrow('im_account_retired')
+    await expect(reopened.ingest(f.a, { writes: [{ type: 'chatAccess', access: { chatId: 'room', viewV: 1 } }] })).rejects.toThrow('im_account_retired')
     await expect(reopened.ingest(f.a, batch(f.a, 'after-restart'))).rejects.toThrow('im_account_retired')
     expect(await snapshot(f.factory, f.b)).toEqual(beforeB)
     await reopened.ingest(f.b, batch(f.b, 'new-b'))
@@ -125,7 +161,7 @@ describe('trusted deletion of the separate phone message database', () => {
     try {
       initializeMessages(f.a); initializeMessages(f.b)
       await ingestMessages(f.a, batch(f.a, 'a')); await ingestMessages(f.b, batch(f.b, 'b'))
-      await sync.commit([{ type: 'put', store: 'sync_state', value: { accountId: f.a, key: 'revision', value: { revision: '7' } } }])
+      await sync.commit([{ type: 'put', store: 'roster', value: { accountId: f.a, id: 'room', value: { chat_id: 'room', v: 7, seats: [] } } }])
       const beforeB = await snapshot(f.factory, f.b)
       await eraseClosedImAccount(f.a, sync)
       expect(dataRows(await snapshot(f.factory, f.a))).toEqual([])
@@ -154,14 +190,14 @@ describe('trusted deletion of the separate phone message database', () => {
         const store = opening.result.createObjectStore(name, { keyPath }); store.createIndex('accountId', 'accountId')
         if (name === 'membership') store.createIndex('accountChat', ['accountId', 'chatId'])
       }
-      opening.transaction!.objectStore('sync_state').put({ accountId: 'owner', key: 'account-revision-cursor', value: { revision: '7' } })
+      opening.transaction!.objectStore('identity').put({ accountId: 'owner', id: 'peer', value: displayIdentity('peer') })
     }
     await new Promise<void>((resolve, reject) => { opening.onsuccess = () => { opening.result.close(); resolve() }; opening.onerror = () => reject(opening.error) })
     const adapter = await openLocalSyncDb(factory)
     try {
-      expect((await adapter.loadAccount('owner')).sync_state).toEqual([{ accountId: 'owner', key: 'account-revision-cursor', value: { revision: '7' } }])
+      expect((await adapter.loadAccount('owner')).identity).toEqual([{ accountId: 'owner', id: 'peer', value: identityFromRow(displayIdentity('peer')) }])
       await adapter.retireAccount!('owner')
-      await expect(adapter.commit([{ type: 'put', store: 'sync_state', value: { accountId: 'owner', key: 'late', value: {} } }])).rejects.toThrow('retired')
+      await expect(adapter.commit([{ type: 'put', store: 'roster', value: { accountId: 'owner', id: 'late', value: { chat_id: 'late', v: 1, seats: [] } } }])).rejects.toThrow('retired')
     } finally { adapter.close() }
   })
 

@@ -7,7 +7,7 @@ import {
 } from '../../../support/agentDisplayStatusTestDouble'
 import {
   clickElement,
-  contact,
+  contactWithProfile,
   createNode,
   createReactHarness,
   renderWithAppProviders,
@@ -42,7 +42,7 @@ afterEach(() => {
   clearAgentDisplayStatusOverrides()
   harness.cleanup()
 })
-const ownedAgent = contact({
+const ownedAgent = contactWithProfile({
   id: 'agent-1',
   display_name: 'Lifecycle Agent',
   type: 'agent',

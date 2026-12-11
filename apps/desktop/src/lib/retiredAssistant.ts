@@ -14,7 +14,6 @@ import { ASSISTANT_APP_ID, pickAssistant } from '@gugu/core/shared/retiredAssist
 import { identityDb } from './supabase'
 import { rendererLogger } from './log'
 import { replica, useReplica, type Reading } from './replica'
-import { listenAccount } from './connection'
 import { chatService } from './chat'
 import type { ShellIdentity } from './shellIdentity'
 import { useAuth } from '../store/auth'
@@ -42,23 +41,19 @@ async function readRetiredAssistant(_owner: string): Promise<RetiredAssistant> {
 }
 
 /**
- * @@@client-state-model, signal tier: the binding writes no account revision. Read again on focus, bus resubscribe and
- * `agent_changed` (store/contacts). Kept for the first frame (persist name unchanged: an existing copy stays readable).
+ * @@@client-state-model: the binding writes no account revision of its own; it is read again on `agent_changed` and on a
+ * skipped stretch of the log (store/contacts), so it is `fresh: Infinity` (@@@journal-fed). Kept for the first frame
+ * (persist name unchanged: an existing copy stays readable).
  */
 export const retiredAssistant = replica({
   name: 'myAssistantAppBinding',
   scope: 'account',
   read: (owner: string): Promise<RetiredAssistant> => readRetiredAssistant(owner),
-  fresh: 60_000,
-  refreshOnFocus: true,
+  fresh: Infinity,
   // A network blip is not an answer: asked twice more before the reading is an error.
   retry: 2,
   // `{agentId, provisionDeviceId}`: two uuids, ~120 B.
   persist: { maxBytes: 256, maxEntries: 1 },
-  // One bus listener per account while anything shows it; only its resubscription matters (the first is not a resume).
-  watch: {
-    start: owner => listenAccount(owner, 'im_revision_advanced', () => undefined, (again) => { if (again) void retiredAssistant.refresh() }),
-  },
 })
 
 /** This account's retired assistant: unknown until read, then who it was (or none), or why it could not be read. */
@@ -114,15 +109,14 @@ export function useRetiredAssistantDm(assistantId: string | null): { chatId: str
     : null)
   const reading = useReplica(retiredAssistantDm, assistantId && !existing ? [assistantId] : null)
   const chatId = existing ?? (reading.state === 'value' ? reading.value : null)
-  const { upsertChat, refreshChats } = useChatStore('upsertChat', 'refreshChats')
+  const { upsertChat } = useChatStore('upsertChat')
   const listed = useRef<string | null>(null)
   const unlisted = !existing && assistantId && reading.state === 'value' ? reading.value : null
   useEffect(() => {
     if (!unlisted || !assistantId || listed.current === unlisted) return
     listed.current = unlisted
     upsertChat(createOptimisticDmChat(unlisted, assistantId))
-    void refreshChats()
-  }, [unlisted, assistantId, upsertChat, refreshChats])
+  }, [unlisted, assistantId, upsertChat])
   return { chatId, failed: chatId === null && reading.state === 'error' ? { error: messageForUser(reading.error) } : null }
 }
 

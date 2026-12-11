@@ -9,12 +9,13 @@
  */
 import { headChannel, userChannel } from '../chatChannelNames'
 import {
-  compareVersion, emptyConversation, forgetClock, isListed, lineOf, withChat, withMessage, withOut, withRow, withSeat, withoutRow,
-  type ChatFacts, type Conversation, type ListRow, type NewMessage, type OutReason, type SeatFacts,
+  compareVersion, emptyConversation, forgetClock, isListed, lineOf, withChat, withMessage, withOut, withRead, withRow, withSeat,
+  withSetting, withSettingEnded, withoutRow,
+  type ChatFacts, type Conversation, type ListRow, type NewMessage, type OutReason, type SeatFacts, type Setting,
 } from './conversation'
 
 /** A fact with no channel numbers of its own: a person, an alias, a roster. `v`: its version, where the server has one. */
-type Fact = { value: unknown; v: string | null; at: number; /** A version announced without its value. */ owedV: string | null }
+type Fact = { value: unknown; v: string | null; at: number; /** A version announced without its value, and when. */ owed: { v: string; at: number } | null }
 
 export type Change =
   | { kind: 'stood'; channel: string }
@@ -24,8 +25,17 @@ export type Change =
   | { kind: 'row'; row: ListRow }
   | { kind: 'chat'; id: string; head_seq: number; chat: ChatFacts }
   | { kind: 'message'; id: string; message: NewMessage }
+  /** One that announces nothing: mine, as the server took it, or my agent's for me. */
+  | { kind: 'quiet'; id: string; message: NewMessage }
+  /** One I just made, joined or opened: in my list until the server says otherwise. Its `joined` brings the row (@@@joined). */
+  | { kind: 'opened'; row: ListRow }
   | { kind: 'seat'; id: string; list_v: string; seat: Partial<SeatFacts> }
-  | { kind: 'out'; id: string; list_v: string; reason: OutReason }
+  /** `list_v` null: my own leaving or archiving was answered. */
+  | { kind: 'out'; id: string; list_v: string | null; reason: OutReason }
+  /** What I did here (@@@mine): a pin or a mute, how its write ended, and how far I read. */
+  | { kind: 'set'; id: string; set: Setting }
+  | { kind: 'set-ended'; id: string; set: Setting; settings_version: number | null }
+  | { kind: 'read-here'; id: string; seq: number }
   /** A group's or topic's row changed and its value did not come: a row I list is read, unless it is as of it. */
   | { kind: 'doubt'; id: string; head_seq: number }
   /** Read these whether I list them or not: one joined without its row, or an event about them was refused. */
@@ -40,7 +50,8 @@ type Writers = { [K in Change['kind']]: (change: Extract<Change, { kind: K }>) =
 
 export type CellTable = ReturnType<typeof createCellTable>
 
-export function createCellTable(viewerId: string) {
+/** `onGap`: a group's head numbers skipped something, so what it said meanwhile is not known. */
+export function createCellTable(viewerId: string, onGap: (group: string) => void = () => undefined) {
   let clock = 0
   let wholeAt = 0
   const conversations = new Map<string, Conversation>()
@@ -97,8 +108,15 @@ export function createCellTable(viewerId: string) {
     chat({ id, chat, head_seq }) { if (conversations.has(id)) update(id, c => withChat(c, chat, head_seq)) },
     // A topic I have no seat in is kept to its last messages too: the event that lists it may come after them.
     message({ id, message }) { update(id, c => withMessage(c, message, clock)) },
+    quiet({ id, message }) { update(id, c => withMessage(c, message, clock, false)) },
+    opened({ row }) {
+      update(row.id, c => isListed(c) ? c : { ...withRow(c, row, null, clock, viewerId), listed: { v: c.listed?.v ?? row.list_v, out: null, at: clock } })
+    },
     seat({ id, list_v, seat }) { update(id, c => withSeat(c, list_v, seat)) },
     out({ id, list_v, reason }) { update(id, c => withOut(c, list_v, reason, clock)) },
+    set({ id, set }) { if (conversations.has(id)) update(id, c => withSetting(c, set)) },
+    'set-ended'({ id, set, settings_version }) { if (conversations.has(id)) update(id, c => withSettingEnded(c, set, settings_version)) },
+    'read-here'({ id, seq }) { if (conversations.has(id)) update(id, c => withRead(c, seq)) },
     // Kept for one I do not list too: its row may be on its way, older than this.
     doubt({ id, head_seq }) { if ((conversations.get(id)?.base?.head_seq ?? -1) < head_seq) doubt([id]) },
     sought({ ids, list_v }) {
@@ -109,20 +127,21 @@ export function createCellTable(viewerId: string) {
     },
     head({ group, head_seq: n }) {
       const channel = headChannel(group), run = runs.get(channel)
-      if (run && n > run.to + 1) doubt(ofGroup(group))
+      if (run && n > run.to + 1) { doubt(ofGroup(group)); onGap(group) }
       if (!run || n > run.to) runs.set(channel, { from: run?.from ?? n, to: n })
     },
     readable({ id, value, sent }) { update(id, c => ({ ...c, readable: { at: sent, value } })) },
     fact({ key, value, v = null, sent: at = clock }) {
       const held = facts.get(key)
       if (held && (held.v !== null && v !== null ? compareVersion(v, held.v) < 0 : at < held.at)) return
-      facts.set(key, { value, v, at, owedV: held?.owedV ?? null })
+      facts.set(key, { value, v, at, owed: held?.owed ?? null })
       touched.add(key)
     },
     'fact-owed'({ key, v }) {
       // Kept also for a key nobody has read yet: its first read may be out already, with an older version.
-      const held = facts.get(key) ?? { value: undefined, v: null, at: 0, owedV: null }
-      if (held.owedV === null || compareVersion(held.owedV, v) < 0) facts.set(key, { ...held, owedV: v })
+      const held = facts.get(key) ?? { value: undefined, v: null, at: 0, owed: null }
+      if (held.owed !== null && compareVersion(held.owed.v, v) >= 0) return
+      facts.set(key, { ...held, owed: { v, at: clock } })
       touched.add(key)
     },
   }
@@ -146,12 +165,14 @@ export function createCellTable(viewerId: string) {
           rings.push({ id, message, sameSend })
         } else apply(change)
       }
-      for (const listener of listeners) listener(touched)
+      const keys = touched
+      for (const listener of listeners) listener(keys)
       return rings
     },
     /** What was stored on disk: old cells until they are read. */
-    restore(stored: readonly Conversation[]): void {
+    restore(stored: readonly Conversation[], known: ReadonlyMap<string, unknown> = new Map()): void {
       for (const c of stored) if (!conversations.has(c.id)) conversations.set(c.id, forgetClock(c))
+      for (const [key, value] of known) if (!facts.has(key)) facts.set(key, { value, v: null, at: 0, owed: null })
     },
     subscribe(listener: (keys: ReadonlySet<string>) => void): () => void {
       listeners.add(listener)
@@ -162,9 +183,14 @@ export function createCellTable(viewerId: string) {
     listed: (): Conversation[] => [...conversations.values()].filter(isListed),
     fact: (key: string): unknown => facts.get(key)?.value,
     isCurrent: (id: string): boolean => { const c = conversations.get(id); return !!c && isCurrent(c) },
-    factIsCurrent(key: string, channel: string): boolean {
-      const held = facts.get(key), since = stood.get(channel)
-      return !!held && since !== undefined && held.at >= since && (held.owedV === null || (held.v !== null && compareVersion(held.v, held.owedV) >= 0))
+    /** When this channel last stood, if it stands. */
+    stoodAt: (channel: string): number | undefined => stood.get(channel),
+    /** Read or pushed at `since` or later, and as new as the last version announced. */
+    factIsCurrent(key: string, since: number): boolean {
+      const held = facts.get(key)
+      if (!held || held.value === undefined || held.at < since) return false
+      const { owed } = held
+      return owed === null || (held.v !== null ? compareVersion(held.v, owed.v) >= 0 : held.at >= owed.at)
     },
     /**
      * What my list still owes the server, over channels that stand: the whole list once when my own channel stood again;
@@ -174,7 +200,7 @@ export function createCellTable(viewerId: string) {
       if (!stood.has(mine)) return []
       if (wholeAt < stood.get(mine)!) return 'all'
       return [...conversations.values()]
-        .filter(c => isListed(c) ? standing(c) && !isCurrent(c) : c.soughtAt > c.readAt).map(c => c.id)
+        .filter(c => c.soughtAt > c.readAt || (isListed(c) && standing(c) && !isCurrent(c))).map(c => c.id)
     },
   }
 }

@@ -1,0 +1,283 @@
+/**
+ * @@@list-read - when my list is read, and what its channels write (SPEC 2.2, 3, 4). The table says what is owed; this
+ * asks for it, one answer at a time, and puts what fails on the retry clock: the whole list under one key, each
+ * conversation under its own, so a bad one holds back no other.
+ *
+ * - The link is back, or this starts: the whole list at once, joins or no joins. Once the joins of that connection are
+ *   answered, once more: what was said between the first answer and a channel's standing was told to nobody.
+ * - A group's channel fell alone and stands again, its numbers skip, or an event came without its value: those
+ *   conversations by id, in one request.
+ * - Nothing else reads. A push writes its value.
+ */
+import { headChannel, userChannel } from '../chatChannelNames'
+import type { ChannelState, Channels } from '../connection/channels'
+import type { Clock } from '../connection/clock'
+import type { Link } from '../connection/link'
+import { askPeople, type Identity } from '../account/displayIdentity'
+import { rendererLogger } from '../log'
+import { cacheFate } from './access'
+import type { CellTable, Change } from './cells'
+import { isListed, type Conversation, type NewMessage } from './conversation'
+import { aliasKey, readMyList, readPeople } from './listAnswers'
+import { doubtOf, readHeadEvent, readUserEvent, type ListEvent } from './listEvents'
+
+const WHOLE = 'list'
+/** chat.my_list answers at most this many conversations by id. */
+const BATCH = 200
+const log = rendererLogger('sync/list')
+
+export type Announced = { id: string; message: NewMessage; sameSend: boolean }
+/** One event as it came, for what is drawn outside the list. `group` null: my own channel. */
+export type ListNotice = { group: string | null; event: string; payload: unknown }
+
+export type ListReadPorts = {
+  viewerId: string
+  table: CellTable
+  connection: Pick<Channels, 'listen' | 'settled' | 'onSettled'>
+  link: Pick<Link, 'onLook' | 'proofs'>
+  clock: Clock
+  server: {
+    /** chat.my_list: these conversations, or my whole list. */
+    myList: (ids: readonly string[] | null) => Promise<unknown>
+    /** chat.is_member: whether I still have a seat in it. */
+    isMember: (id: string) => Promise<boolean>
+    /** chat.list_topics_of_chat: the ids of the group's topics that still exist. */
+    topicsOf: (group: string) => Promise<readonly string[]>
+  }
+  /** People an answer or an event brought: stored before the rows that name them are drawn. */
+  people: (rows: Identity[], sent?: number) => Promise<void>
+  /** Named without their person (@@@unnamed). */
+  unnamed: (ids: readonly string[]) => void
+  /** The whole list is being read, came (with the account log's number it is as of), or could not be read. */
+  whole: (state: 'reading' | 'failed' | { revision: string }) => void
+  /** Messages to announce: only what a channel brought, once each. */
+  announce: (messages: readonly Announced[]) => void
+  /** What an event said besides my rows, after it is written. */
+  told: (notice: ListNotice) => void
+  /** This group's channel stands again after a break, or skipped something. */
+  behind: (group: string) => void
+  /** It is out of my list, and it is settled whether I may still read it: if not, its stored messages go. */
+  decided: (id: string, readable: boolean) => void
+}
+
+export type ListRead = ReturnType<typeof createListRead>
+
+export function createListRead(at: ListReadPorts) {
+  const { viewerId, table, clock, server } = at
+  let stopped = false
+  /** The whole read that is out, and how much was known of the link when it went. */
+  let whole: { proofs: number; run: Promise<void> } | null = null
+  const reading = new Set<string>()
+  const keys = new Set<string>()
+  const heads = new Map<string, () => void>()
+  /** Groups whose channel refused me since it last stood: asked about once. */
+  const refused = new Set<string>()
+  /** Out of my list, and not settled yet whether their messages stay (access.ts). */
+  const undecided = new Set<string>()
+  const asking = new Set<string>()
+  const stops: Array<() => void> = []
+
+  const retry = (key: string, run: () => void): void => { if (!stopped) { keys.add(key); clock.failed(key, run) } }
+  const done = (key: string): void => { if (keys.delete(key)) clock.done(key) }
+
+  // ── Reads ────────────────────────────────────────────────────────────────
+
+  async function read(asked: readonly string[] | null): Promise<void> {
+    const sent = table.send(), sentPeople = askPeople()
+    const { rows, people, unnamed, aliases, revision } = readMyList(await server.myList(asked))
+    if (stopped) return
+    // Without their names the rows are still right, so a store that refuses them does not hold up the list.
+    await at.people(people, sentPeople).catch((error: unknown) => log.error({ error: String(error), people: people.length }, 'the people of my list could not be stored'))
+    if (stopped) return
+    table.write([{ kind: 'read', asked, rows, sent },
+      ...aliases.map((alias): Change => ({ kind: 'fact', key: aliasKey(alias), value: alias.alias, sent }))])
+    at.unnamed(unnamed)
+    if (!asked) at.whole({ revision })
+  }
+
+  function readWhole(): Promise<void> {
+    at.whole('reading')
+    const run = read(null).then(() => done(WHOLE), (error: unknown) => {
+      if (stopped) return
+      log.error({ error: String(error) }, 'my list could not be read')
+      at.whole('failed')
+      retry(WHOLE, () => void readWhole().catch(() => undefined))
+      throw error
+    }).finally(() => { if (whole?.run === run) whole = null; pay() })
+    whole = { proofs: at.link.proofs(), run }
+    return run
+  }
+  const tryWhole = (): void => void readWhole().catch(() => undefined)
+
+  /** The link is back: a read sent before that may never be answered, one sent since is this one. */
+  function look(): void {
+    if (!whole || whole.proofs < at.link.proofs()) tryWhole()
+  }
+
+  function readIds(ids: readonly string[]): void {
+    for (const id of ids) reading.add(id)
+    read(ids).then(() => { for (const id of ids) done(`${WHOLE}:${id}`) }, (error: unknown) => {
+      log.error({ error: String(error), conversations: ids.length }, 'conversations could not be read')
+      // What failed together comes due together, and goes again as one request.
+      for (const id of ids) retry(`${WHOLE}:${id}`, later)
+    }).finally(() => { for (const id of ids) reading.delete(id); pay() })
+  }
+
+  let soon = false
+  /** Everything of this moment first: conversations that come due together are one request. */
+  function later(): void {
+    if (soon) return
+    soon = true
+    setTimeout(() => { soon = false; pay() }, 0)
+  }
+
+  /** Reads what the table owes, except what is being read or waits for its turn. */
+  function pay(): void {
+    if (stopped) return
+    const owed = table.owed()
+    if (owed === 'all') {
+      // Not before the joins are answered: the channels that stand later would owe it again.
+      if (!whole && !clock.waiting(WHOLE) && at.connection.settled()) tryWhole()
+      return
+    }
+    const ids = owed.filter(id => !reading.has(id) && !clock.waiting(`${WHOLE}:${id}`))
+    for (let i = 0; i < ids.length; i += BATCH) readIds(ids.slice(i, i + BATCH))
+  }
+
+  // ── Channels ─────────────────────────────────────────────────────────────
+
+  function took(group: string | null, event: string, payload: unknown): void {
+    let said: ListEvent
+    try {
+      said = group === null ? readUserEvent(event, payload, viewerId) : readHeadEvent(group, event, payload, viewerId)
+    } catch (error) {
+      refuse(group, event, payload, error)
+      return
+    }
+    const { people, unnamed } = readPeople(said.people, said.changes.map(change => change.kind === 'row' ? change.row.peer_user_id : null))
+    if (people.length) void at.people(people).catch((error: unknown) => log.error({ error: String(error) }, 'the people of an event could not be stored'))
+    const rung = table.write(said.changes)
+    at.unnamed(unnamed)
+    // A topic's messages reach every member of its group: one I do not list announces nothing.
+    at.announce(rung.filter(({ id }) => isListed(table.get(id))))
+    at.told({ group, event, payload })
+    later()
+  }
+
+  /** An event outside the contract is a defect on one side of it: said so loudly, and what it was about is read. */
+  function refuse(group: string | null, event: string, payload: unknown, error: unknown): void {
+    log.error({ channel: group === null ? 'user' : 'head', event, error: String(error) }, 'a list event was refused')
+    const about = doubtOf(payload, group)
+    if (about) { table.write([about]); later(); return }
+    // It names nothing, so it may have been about any of them. On the clock: a channel that keeps saying it is no storm.
+    table.write([{ kind: 'stood', channel: userChannel(viewerId) }])
+    if (!whole && !clock.waiting(WHOLE)) retry(WHOLE, tryWhole)
+  }
+
+  function follow(group: string): void {
+    const channel = headChannel(group)
+    let again = false
+    heads.set(group, at.connection.listen(channel, '*', (payload, event) => took(group, event, payload), (state: ChannelState) => {
+      if (state === 'stood') {
+        refused.delete(group)
+        table.write([{ kind: 'stood', channel }])
+        if (again) at.behind(group)
+        again = true
+      } else if (state === 'fell') table.write([{ kind: 'dropped', channel }])
+      else if (state === 'refused' && !refused.has(group)) {
+        refused.add(group)
+        table.write([{ kind: 'sought', ids: [group, ...topicsHeld(group)] }])
+      }
+    }))
+  }
+  const topicsHeld = (group: string): string[] => table.listed().filter(c => c.chat?.value.source_chat_id === group).map(c => c.id)
+
+  /** The group channels are those of the groups in my list. */
+  function followed(id: string, c: Conversation): void {
+    const wanted = isListed(c) && c.chat?.value.kind === 'group'
+    if (wanted === heads.has(id)) return
+    if (wanted) { follow(id); return }
+    heads.get(id)!()
+    heads.delete(id)
+    refused.delete(id)
+  }
+
+  // ── What stays stored ────────────────────────────────────────────────────
+
+  function decide(): void {
+    for (const id of undecided) {
+      const fate = cacheFate(table.get(id)!, table.get)
+      if ('ask' in fate) { ask(fate.ask, fate.id); continue }
+      undecided.delete(id)
+      at.decided(id, fate.keep)
+    }
+  }
+
+  function ask(what: 'seat' | 'row' | 'topics', id: string): void {
+    const key = `${what}:${id}`
+    if (asking.has(key) || clock.waiting(key)) return
+    keys.add(key)
+    clock.when(key, () => {
+      asking.add(key)
+      answerOf(what, id).then(() => { asking.delete(key); done(key); decide() }, (error: unknown) => {
+        asking.delete(key)
+        log.error({ error: String(error), what }, 'whether a conversation may still be read could not be asked')
+        retry(key, decide)
+      })
+    })
+  }
+
+  async function answerOf(what: 'seat' | 'row' | 'topics', id: string): Promise<void> {
+    if (what === 'row') { await read([id]); return }
+    const sent = table.send()
+    if (what === 'seat') {
+      const value = await server.isMember(id)
+      if (!stopped) table.write([{ kind: 'readable', id, value, sent }])
+      return
+    }
+    const still = new Set(await server.topicsOf(id))
+    if (stopped) return
+    table.write([...undecided].filter(topic => table.get(topic)!.chat?.value.source_chat_id === id)
+      .map(topic => ({ kind: 'readable', id: topic, value: still.has(topic), sent })))
+  }
+
+  function changed(ids: Iterable<string>): void {
+    for (const id of ids) {
+      const c = table.get(id)
+      if (!c) continue
+      followed(id, c)
+      if (c.listed && c.listed.out !== null) undecided.add(id)
+      else undecided.delete(id)
+    }
+    decide()
+  }
+
+  return {
+    start(): void {
+      stops.push(table.subscribe(changed), at.link.onLook(look), at.connection.onSettled(pay))
+      const channel = userChannel(viewerId)
+      stops.push(at.connection.listen(channel, '*', (payload, event) => took(null, event, payload), (state) => {
+        if (state === 'stood') table.write([{ kind: 'stood', channel }])
+        else if (state === 'fell') table.write([{ kind: 'dropped', channel }])
+      }))
+      changed(table.all().map(c => c.id))
+      keys.add(WHOLE)
+      clock.when(WHOLE, tryWhole)
+    },
+    /** Somebody asks for the whole list now; it goes whatever is known of the link, and its failure is theirs to hear. */
+    refresh: (): Promise<void> => whole?.run ?? readWhole(),
+    /** Somebody names conversations that may not be in the list yet: read now, their failure theirs to hear. */
+    async readNow(ids: readonly string[]): Promise<void> {
+      for (let i = 0; i < ids.length; i += BATCH) await read(ids.slice(i, i + BATCH))
+    },
+    /** Something was written that may have to be read. */
+    pay: later,
+    /** Out of my list, with its messages' fate open: it is stored, so that a restart goes on asking. */
+    isUndecided: (id: string): boolean => undecided.has(id),
+    stop(): void {
+      stopped = true
+      for (const stop of [...stops, ...heads.values()]) stop()
+      for (const key of keys) clock.done(key)
+    },
+  }
+}

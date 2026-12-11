@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { cacheFate } from '../../../../../apps/desktop/src/lib/sync/access'
 import { createCellTable, type CellTable, type Change } from '../../../../../apps/desktop/src/lib/sync/cells'
-import { isListed, lineOf, type Conversation } from '../../../../../apps/desktop/src/lib/sync/conversation'
+import { isListed, lineOf, readTo, type Conversation } from '../../../../../apps/desktop/src/lib/sync/conversation'
 import { readMyList } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
 import { doubtOf, readHeadEvent, readUserEvent } from '../../../../../apps/desktop/src/lib/sync/listEvents'
 import { createServer, ME, type Sent } from './server'
@@ -214,6 +214,98 @@ describe('read part way, from another device', () => {
   })
 })
 
+describe('a read of the list answered late, after I have read further', () => {
+  const calls = (table: CellTable) => lineOf(table.get('g1')!).calls
+  /** `n` messages call me; I see them one by one, and the list is read when the server has only the first of my reads. */
+  function late(n: number, last: number) {
+    const server = world(), table = readyTable(server), seen: number[] = []
+    table.subscribe(() => seen.push(calls(table)))
+    for (let i = 0; i < n; i += 1) table.write(changesOf(server.message('g1', 'other', true)[0]!))
+    table.write([{ kind: 'read-here', id: 'g1', seq: 1 }])
+    const first = changesOf(server.read('g1', 1)[0]!), answer = ask(server, table, ['g1'])
+    table.write([{ kind: 'read-here', id: 'g1', seq: last }])
+    const second = changesOf(server.read('g1', last)[0]!)
+    return { server, table, seen, first, second, answer }
+  }
+  it.each([[2, 2, 0], [3, 2, 1]])('of %i calls, %i read: the answer as of one read does not bring back what I read since', (n, last, left) => {
+    for (const order of ['echoed', 'before the echo'] as const) {
+      const { server, table, seen, first, second, answer } = late(n, last)
+      table.write(first)
+      if (order === 'echoed') table.write(second)
+      expect(calls(table), order).toBe(left)
+      const from = seen.length
+      table.write([answer()])
+      if (order !== 'echoed') table.write(second)
+      settle(server, table)
+      expect(seen.slice(from).every(value => value === left), `${order}: ${seen.slice(from).join()}`).toBe(true)
+      expect(list(table), order).toEqual(truth(server))
+    }
+  })
+
+  it('read part way while away, the row bringing calls nobody told me of: never more than are left, then one read', () => {
+    const server = world(), table = readyTable(server)
+    for (let i = 0; i < 3; i += 1) table.write(changesOf(server.message('g1', 'other', true)[0]!))
+    table.write([`user:${ME}`, ...HEADS].map(channel => ({ kind: 'dropped', channel })))
+    table.write([{ kind: 'read-here', id: 'g1', seq: 3 }])
+    server.message('g1', 'other', true)
+    stand(table)
+    const seen: number[] = []
+    table.subscribe(() => seen.push(calls(table)))
+    expect(settle(server, table)).toBe(1)
+    expect(table.owed(), 'not asked again before the server knows how far I read').toEqual([])
+    table.write(changesOf(server.read('g1', 3)[0]!))
+    expect(table.owed()).toEqual(['g1'])
+    expect(settle(server, table)).toBe(1)
+    expect(calls(table)).toBe(1)
+    expect(Math.max(...seen)).toBeLessThanOrEqual(1)
+  })
+  it('away, reading what I have while more calls come: the row that brings them never counts what I read, and none is lost', () => {
+    for (let seed = 1; seed <= 300; seed += 1) {
+      const r = random(seed), server = world(), table = readyTable(server)
+      for (let i = r.below(6); i > 0; i -= 1) table.write(changesOf(server.message('g1', 'other', r.next() < 0.7)[0]!))
+      table.write([`user:${ME}`, ...HEADS].map(channel => ({ kind: 'dropped', channel })))
+      const here = lineOf(table.get('g1')!).latest_seq
+      for (let i = r.below(5); i > 0; i -= 1) server.message('g1', 'other', r.next() < 0.7)
+      table.write([{ kind: 'read-here', id: 'g1', seq: r.below(here + 1) }])
+      const before = calls(table), read = readTo(table.get('g1')!)
+      const left = server.chats.get('g1')!.messages.filter(m => m.call && m.seq > read).length
+      stand(table)
+      // The row comes before the server has my read, then the word that it has.
+      expect(settle(server, table), `seed ${seed}`).toBe(1)
+      expect(calls(table), `seed ${seed}`).toBeLessThanOrEqual(Math.max(before, left))
+      for (const sent of server.read('g1', read)) table.write(changesOf(sent))
+      expect(settle(server, table), `seed ${seed}`).toBeLessThanOrEqual(1)
+      expect(dotted(list(table)), `seed ${seed}`).toEqual(dotted(truth(server)))
+    }
+  })
+  it('a read of the list never counts more than it did, but for messages it is the first to bring', () => {
+    for (let seed = 1; seed <= 500; seed += 1) {
+      const r = random(seed), server = world(), table = readyTable(server)
+      const events: Sent[] = [], answers: Array<() => Change> = []
+      const left = () => server.chats.get('g1')!.messages.filter(m => m.call && m.seq > readTo(table.get('g1')!)).length
+      for (let i = 0; i < 40; i += 1) {
+        const n = r.next(), all = server.chats.get('g1')!.messages.length
+        if (n < 0.35) events.push(...server.message('g1', 'other', true))
+        else if (n < 0.55) {
+          // What is drawn can be seen: no further than the last message that arrived here.
+          const seen = readTo(table.get('g1')!) + r.below(lineOf(table.get('g1')!).latest_seq - readTo(table.get('g1')!) + 1)
+          table.write([{ kind: 'read-here', id: 'g1', seq: seen }])
+        } else if (n < 0.7) events.push(...server.read('g1', Math.min(all, readTo(table.get('g1')!))))
+        else if (n < 0.8) answers.push(ask(server, table, ['g1']))
+        else if (answers.length) {
+          const before = calls(table)
+          table.write([answers.splice(r.below(answers.length), 1)[0]!()])
+          expect(calls(table), `seed ${seed}`).toBeLessThanOrEqual(Math.max(before, left()))
+        } else if (events.length) table.write(changesOf(events.shift()!))
+      }
+      for (const sent of [...events, ...server.read('g1', readTo(table.get('g1')!))]) table.write(changesOf(sent))
+      for (const answer of answers) table.write([answer()])
+      settle(server, table)
+      expect(dotted(list(table)), `seed ${seed}`).toEqual(dotted(truth(server)))
+    }
+  })
+})
+
 describe('not in my list', () => {
   it('a topic I have no seat in is never read, whatever happens in it', () => {
     const server = world(), table = readyTable(server)
@@ -266,11 +358,55 @@ describe('announced once, by a push only', () => {
     message(server)
     expect(table.write([ask(server, table, null)()])).toHaveLength(0)
   })
+  it('pictures sent together: each rings, the ones after the first as of the same send', () => {
+    const server = world(), table = createCellTable(ME)
+    stand(table); settle(server, table)
+    const rings = ['s1', 's1', 's2', null, null].map((group) => {
+      const said = server.message('g1', 'ann', false).flatMap(changesOf)
+      return table.write(said.map(change => change.kind === 'message' ? { ...change, message: { ...change.message, send_group_id: group } } : change)).map(ring => ring.sameSend)
+    })
+    expect(rings).toEqual([[false], [true], [false], [false], [false]])
+  })
+
   it('a read that brings the message first does not silence its push', () => {
     const server = world(), table = readyTable(server), push = message(server)
     table.write([ask(server, table, null)()])
     expect(table.write(push)).toHaveLength(1)
     expect(list(table)).toEqual(truth(server))
+  })
+})
+
+describe('what an event says of me', () => {
+  it('everyone called calls me; my own message calling everyone does not', () => {
+    const server = world(), table = readyTable(server)
+    for (const [sender, call] of [['other', true], [ME, false]] as const) {
+      const sent = server.message('g1', sender, call)[0]!
+      table.write(changesOf({ ...sent, payload: { ...sent.payload, calls: ['*'] } }))
+    }
+    expect(list(table)).toEqual(truth(server))
+    expect(list(table).find(row => row.id === 'g1')!.calls).toBe(1)
+  })
+  it('my agent\'s message for me is the last one shown, unread by nobody and rung by nobody', () => {
+    const server = world(), table = readyTable(server)
+    const preview = { id: 'said', seq: 1, created_at: '2026-12-01T00:00:00Z', preview: 'said', content_type: 'text', sender_user_id: ME }
+    expect(table.write(readUserEvent('sent', { chat_id: 'dm1', message_id: 'said', seq: 1, preview, agent_sender: { name: 'a' } }, ME).changes)).toEqual([])
+    expect(list(table)[0]).toMatchObject({ id: 'dm1', preview: 'said', first_unread: null, calls: 0 })
+  })
+  it('history cleared on another device: no last message, and the next one is shown', () => {
+    const server = world(), table = readyTable(server)
+    for (const sent of server.message('g1', 'other', true)) table.write(changesOf(sent))
+    const row = { ...server.myList(['g1']).rows[0]!, list_v: '99', calls: 0 }
+    for (const key of ['preview', 'first_unread', 'first_call', 'latest_call', 'latest_call_is_preview']) delete (row as Record<string, unknown>)[key]
+    table.write(readUserEvent('row', { chat_id: 'g1', list_v: '99', row }, ME).changes)
+    expect(list(table).find(one => one.id === 'g1')).toMatchObject({ preview: null, first_unread: null, calls: 0 })
+    for (const sent of server.message('g1', 'other', false)) table.write(changesOf(sent))
+    expect(list(table).find(one => one.id === 'g1')!.preview).toBe('m1')
+  })
+  it('my own activity from another device: an older one after it does not undo it', () => {
+    const table = readyTable(world())
+    const activity = (version: number, at: string) => table.write(readUserEvent('self', { chat_id: 'dm1', kind: 'activity', value: at, version, list_v: String(version) }, ME).changes)
+    activity(5, '2026-12-05T00:00:00Z'); activity(4, '2026-12-04T00:00:00Z')
+    expect(table.get('dm1')!.seat.activity!.value).toEqual({ at: '2026-12-05T00:00:00Z', revision: '5' })
   })
 })
 

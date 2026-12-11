@@ -157,7 +157,6 @@ function createOptimisticChat(
     first_call: null,
     pinned_message_id: null,
     last_read_seq: 0,
-    read_state_version: 0,
     next_message_seq: 1,
   }
 }
@@ -273,72 +272,3 @@ export function comparePinnedFirst(a: Pick<ChatItem, 'is_pinned'>, b: Pick<ChatI
 /** 叫到你的话题排前面,同档保持调用方的次序(owner N30「叫我的排最前」);没有 chat 行的话题算不叫你。 */
 export const compareAskingYouFirst = (a?: Parameters<typeof chatAttention>[0], b?: Parameters<typeof chatAttention>[0]) =>
   Number(!!b && chatAttention(b).askingYou > 0) - Number(!!a && chatAttention(a).askingYou > 0)
-
-export function upsertChatRow(chats: ChatItem[], chat: ChatItem): ChatItem[] {
-  const exists = chats.some((item) => item.id === chat.id)
-  return exists
-    ? chats.map((item) => (item.id === chat.id ? { ...item, ...chat } : item))
-    : [chat, ...chats]
-}
-
-export function mergeFetchedChatsPreservingActiveLocal(
-  fetchedChats: readonly ChatItem[],
-  currentChats: readonly ChatItem[],
-  activeChatId: string | null,
-  options: { preserveMissingActive?: boolean } = {},
-): ChatItem[] {
-  const preserveMissingActive = options.preserveMissingActive ?? true
-  const localById = new Map(currentChats.map((chat) => [chat.id, chat]))
-  const merged = fetchedChats.map((fetched) => mergeFetchedChatRow(fetched, localById.get(fetched.id), activeChatId))
-  const activeLocalChat = activeChatId
-    ? currentChats.find((chat) => chat.id === activeChatId)
-    : null
-  return preserveMissingActive && activeLocalChat && !merged.some((chat) => chat.id === activeLocalChat.id)
-    ? [activeLocalChat, ...merged]
-    : merged
-}
-
-function mergeFetchedChatRow(fetched: ChatItem, local: ChatItem | undefined, activeChatId: string | null): ChatItem {
-  if (local === fetched) return fetched
-  let next = fetched
-  // @@@1618 — 不要让 getChats 偶发的瞬态 null 对端字段覆盖已解析的值。并发创建 agent 时,新 DM 的 chat_members
-  // 行尚未提交 → getChats 的成员解析(otherUserIdMap 等)滞后返回 peer_user_id=null,会把乐观/已解析的 peer 抹掉
-  // → 「direct chat profile missing peer_user_id」warn 刷屏 + 抽屉对端资料瞬态缺失(#1618)。dm 的对端不可变:
-  // fetched 缺 peer_user_id 而本地已有时,保留本地已解析的 peer_* / avatar(成员提交后下轮 getChats 自然带上)。
-  if (fetched.kind === 'dm' && !fetched.peer_user_id && local?.peer_user_id) {
-    next = {
-      ...next,
-      peer_user_id: local.peer_user_id,
-    }
-  }
-
-  return mergeFetchedReadState(next, fetched, local, activeChatId)
-}
-
-function mergeFetchedReadState(next: ChatItem, fetched: ChatItem, local: ChatItem | undefined, activeChatId: string | null): ChatItem {
-  // Read state is one versioned member-row tuple. A request started before mark_read commits
-  // may arrive later; preserve the locally newer tuple for active and inactive rows alike. Never merge
-  // the unread fields independently from the cursor that produced it.
-  // The local version counts local advances, the server's the writes it applied, and the read outbox merges the
-  // advances of one stream into fewer writes: a fetched tuple that already holds the local cursor is
-  // not older, whatever the counts say, and its unread fields are the server's for that cursor.
-  const fetchedReadStateVersion = fetched.read_state_version ?? 0
-  const localReadStateVersion = local?.read_state_version ?? 0
-  const fetchedHoldsLocalRead = !!local && fetched.last_read_seq >= local.last_read_seq
-  const keepLocalRead = local && (
-    (localReadStateVersion > fetchedReadStateVersion && !fetchedHoldsLocalRead)
-    // Compatibility for cached rows written before read_state_version existed.
-    || (fetchedReadStateVersion === 0 && localReadStateVersion === 0
-      && fetched.id === activeChatId && fetched.last_read_seq < local.last_read_seq)
-  )
-  if (!keepLocalRead) return next
-
-  return {
-    ...next,
-    last_read_seq: local.last_read_seq,
-    read_state_version: localReadStateVersion,
-    first_unread: local.first_unread,
-    calls: local.calls,
-    first_call: local.first_call,
-  }
-}

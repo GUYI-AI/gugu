@@ -1,8 +1,9 @@
-import { afterEach, it, vi } from 'vitest'
+import { afterEach, it, onTestFinished, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { openTestImRepository } from '../../../../../../../tests/support/openTestImRepository'
+import { bindRoomsFor } from '../../../../../../../tests/support/rosterCells'
 import '@/i18n/registerContactsCatalog'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -28,6 +29,7 @@ it.each(['topic', 'group'] as const)('a card opened on a message in a %s offers 
   await page.viewport(1100, 800)
   harness = createReactHarness()
   const repository = await openTestImRepository('owner')
+  onTestFinished(bindRoomsFor('owner'))
   const room = chat(kind === 'topic'
     ? { id: 'topic-1', kind: 'topic', name: 'Plans', source_chat_id: 'group-1' }
     : { id: 'group-1', kind: 'group', name: 'Team' })

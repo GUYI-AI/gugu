@@ -3,6 +3,7 @@ import { contactsService } from './contacts'
 import { listGroupInvitations, type GroupInvitation } from './groupInvitations'
 import { listManagedGroupJoinRequests, type ManagedGroupJoinRequest } from './groupJoinRequests'
 import { joinRequestIdentityIds } from './groupAgentJoin'
+import { askPeople } from './displayIdentity'
 import { readRequiredDisplayIdentities } from './identityReadAdapter'
 import { openedImRepository } from './imRepository'
 import { replica, type Replica } from './replica'
@@ -11,26 +12,40 @@ import { replica, type Replica } from './replica'
  * The contacts domain's lists (@@@client-state-model, PR 2): one replica each, account scope, not kept across restarts
  * (they grow with the account). Each read publishes the identities it names into the IM library before it answers, so a
  * row is never shown without its identity.
+ * @@@journal-fed — a list the account log keeps current (store/contacts: its events, and a skipped stretch read whole)
+ * is `fresh: Infinity`, as the devices model: the link coming back, or one more surface showing it, reads nothing.
  */
-export type ContactRelation = Pick<ContactUser, 'id' | 'alias' | 'agent_type' | 'project_path'>
+export type ContactRelation = Pick<ContactUser, 'id' | 'alias' | 'project_path'>
 
-const relationOf = ({ id, alias, agent_type, project_path }: ContactUser): ContactRelation => ({ id, alias, agent_type, project_path })
+const relationOf = ({ id, alias, project_path }: ContactUser): ContactRelation => ({ id, alias, project_path })
+
+/** The people these rows name, each of whom must be there (a row of one who is not cannot be drawn). */
+async function readRequiredPeople(owner: string, ids: readonly string[]): Promise<void> {
+  const sent = askPeople()
+  await (await openedImRepository(owner)).putIdentities(await readRequiredDisplayIdentities(ids), sent)
+}
 
 /** Friends and own agents: the relation columns; the identity columns live in the IM library. */
 export const contactRelations = replica({
   name: 'contactRelations',
   scope: 'account',
+  fresh: Infinity,
   read: async (owner: string): Promise<ContactRelation[]> => {
+    const sent = askPeople()
     const data = await contactsService.getContacts(owner)
-    await (await openedImRepository(owner)).putIdentities(data)
+    await (await openedImRepository(owner)).putIdentities(data, sent)
     return data.map(relationOf)
   },
 })
 
-/** The account's contact labels (groups of contacts, ≠ group chats). */
+/**
+ * The account's contact labels (groups of contacts, ≠ group chats). Journal-fed: each change arrives with its value
+ * (friendship_changed, change 'contact_group'; `placeContactGroup`), so it is read only on mount and on a skipped stretch.
+ */
 export const contactGroups = replica({
   name: 'contactGroups',
   scope: 'account',
+  fresh: Infinity,
   read: (owner: string): Promise<ContactGroup[]> => contactsService.getContactGroups(owner),
 })
 
@@ -40,6 +55,7 @@ type ContactRequests = { received: FriendRequest[]; sent: FriendRequest[]; invit
 export const contactRequests = replica({
   name: 'contactRequests',
   scope: 'account',
+  fresh: Infinity,
   read: async (owner: string): Promise<ContactRequests> => {
     const [received, sent, invitations] = await Promise.all([
       contactsService.getReceivedRequests(owner),
@@ -47,7 +63,7 @@ export const contactRequests = replica({
       listGroupInvitations(),
     ])
     const ids = [...new Set([...received, ...sent].flatMap((request) => [request.sender_id, request.receiver_id]))]
-    await (await openedImRepository(owner)).putIdentities(await readRequiredDisplayIdentities(ids))
+    await readRequiredPeople(owner, ids)
     return { received, sent, invitations }
   },
 })
@@ -59,10 +75,11 @@ export const contactRequests = replica({
 export const groupJoinRequests = replica({
   name: 'groupJoinRequests',
   scope: 'account',
+  fresh: Infinity,
   keep: 60_000,
   read: async (owner: string, _managedGroups: string): Promise<ManagedGroupJoinRequest[]> => {
     const rows = await listManagedGroupJoinRequests()
-    if (rows.length) await (await openedImRepository(owner)).putIdentities(await readRequiredDisplayIdentities(joinRequestIdentityIds(rows)))
+    if (rows.length) await readRequiredPeople(owner, joinRequestIdentityIds(rows))
     return rows
   },
 })
@@ -73,11 +90,25 @@ export const userSearch = replica({
   scope: 'account',
   keep: 0,
   read: async (owner: string, query: string): Promise<ContactUser[]> => {
-    const found = await contactsService.searchUsers(query, owner)
-    await (await openedImRepository(owner)).putIdentities(found)
+    const sent = askPeople()
+    const found = await contactsService.searchUsers(query)
+    await (await openedImRepository(owner)).putIdentities(found, sent)
     return found
   },
 })
+
+/**
+ * One group's value from the account log into the list: replaced where it stands, gone on null, or placed after the last
+ * group of its sort order (the read orders by sort order, then creation: a new group is the newest).
+ */
+export function placeContactGroup(current: readonly ContactGroup[], groupId: string, group: ContactGroup | null): ContactGroup[] {
+  const at = current.findIndex((each) => each.id === groupId)
+  if (group === null) return at < 0 ? [...current] : current.filter((each) => each.id !== groupId)
+  if (at >= 0 && current[at]!.sort_order === group.sort_order) return current.map((each, index) => (index === at ? group : each))
+  const rest = current.filter((each) => each.id !== groupId)
+  const after = rest.findIndex((each) => each.sort_order > group.sort_order)
+  return after < 0 ? [...rest, group] : [...rest.slice(0, after), group, ...rest.slice(after)]
+}
 
 /**
  * Read again for an event that must be consumed: rejects when the read fails, so the account revision coordinator keeps

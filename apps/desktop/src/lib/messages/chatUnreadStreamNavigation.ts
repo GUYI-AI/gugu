@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { cloudReadTarget, writeRead } from '../readWriter'
 import {
   openStreamAtLocator as runOpenStreamAtLocator,
   requestUnreadMessageReveal,
@@ -17,12 +16,13 @@ type CancelChatOpenRef = MutableRefObject<(chatId: string, error: Error) => void
 
 type Deps = {
   user: User | null
-  chatsRef: MutableRefObject<ChatItem[]>
+  chatsRef: { readonly current: ChatItem[] }
   activeChatIdRef: MutableRefObject<string | null>
   isChatOpen: (chatId: string) => boolean
   getMessageSnapshotEpoch: (chatId: string) => number
   setActiveChatId: (chatId: string) => void
-  loadChats: (options?: { acceptEmpty?: boolean }) => Promise<void>
+  /** I saw this conversation as far as this message. */
+  saw: (chatId: string, seq: number) => void
   cancelChatOpenRef: CancelChatOpenRef
 }
 
@@ -122,8 +122,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
         },
         // An opening that landed on a message addressed to you reads as it is seen: going back up to its first
         // unread must not read past what is still below.
-        markRead: async (currentTarget, commit) => { assertCurrent(); if (!saved?.first_call) await writeRead(cloudReadTarget(currentTarget.chatId, null, commit.readSeq)) },
-        refreshChats: () => { assertCurrent(); return deps.loadChats({ acceptEmpty: true }) },
+        markRead: (currentTarget, commit) => { assertCurrent(); if (!saved?.first_call) deps.saw(currentTarget.chatId, commit.readSeq) },
       })
     } catch (error) {
       // Switching chat or choosing the latest window cancels this navigation. A

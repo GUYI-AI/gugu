@@ -54,7 +54,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
         : name === 'file_resolve_as'
         ? { data: { status: 'ready', source: 'managed-object' }, error: null }
         : { data: [{ id: DECK, chat_id: CHAT, kind: 'file', filename: 'deck.pptx', read_only: false, parent_id: null, system_role: null, path: 'deck.pptx' }], error: null })
-    return { from: () => query, rpc }
+    return { rest: {}, from: () => query, rpc }
   },
 }))
 /**

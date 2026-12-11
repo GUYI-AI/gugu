@@ -1,3 +1,5 @@
+import { useSharedGroupAgents } from '@/store/sharedGroupAgents'
+import { useRosters } from '@/lib/rosterChanges'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { myAgents, peopleContacts } from './contacts/contactSelectors'
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -40,7 +42,7 @@ import { ContactsListDock } from './contacts/ContactsListDock'
 import { GroupChatDetailPane } from './contacts/GroupChatDetailPane'
 import { sortGroupsByActivity } from './contacts/groupRowFacts'
 import { useToast } from './toastContext'
-import type { ContactGroup, ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactGroup, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 import { isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
 import { chatService } from '../lib/chat'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
@@ -506,7 +508,6 @@ export const ContactsPanel = memo(function ContactsPanel({
   useTranslation('contacts')
   const {
     contacts,
-    sharedGroupAgents,
     groups,
     groupChats,
     pendingRequestCount,
@@ -524,8 +525,10 @@ export const ContactsPanel = memo(function ContactsPanel({
   } = useContactsStore()
   const { user } = useAuth()
   const { toast } = useToast()
-  const { pinChat, setChatNotificationLevel, leaveGroup, refreshChats } = useChatStore('pinChat', 'setChatNotificationLevel', 'leaveGroup', 'refreshChats')
+  const { pinChat, setChatNotificationLevel, leaveGroup } = useChatStore('pinChat', 'setChatNotificationLevel', 'leaveGroup')
   const chats = useStoreValueBy((store) => store.chats, (store) => store.chats.map((c) => [c.id, c.kind, c.peer_user_id, c.is_pinned, c.notification_level]))
+  const rosterIds = useRosters(useMemo(() => groupChats.map((group) => group.id), [groupChats]))
+  const sharedGroupAgents = useSharedGroupAgents(true)
   const [selectedNav, setSelectedNav] = useState<LeftSel>('contacts')
   const [mobilePane, setMobilePane] = useState<MobileContactsPane>('nav')
   const [query, setQuery] = useState('')
@@ -738,7 +741,7 @@ export const ContactsPanel = memo(function ContactsPanel({
       ?? null,
     [contacts, selectedContactId, sharedGroupAgents]
   )
-  const selectedShownName = useShownAgentName({ name: selectedSidebarContact ? displayName(selectedSidebarContact) : '', agentType: selectedSidebarContact?.agent_type, createdAt: selectedSidebarContact?.type === 'agent' ? selectedSidebarContact.created_at ?? undefined : undefined })
+  const selectedShownName = useShownAgentName({ name: selectedSidebarContact ? displayName(selectedSidebarContact) : '', createdAt: selectedSidebarContact?.type === 'agent' ? selectedSidebarContact.created_at ?? undefined : undefined })
   const selectedSidebarGroup = useMemo(
     () => groupChats.find((g) => g.id === selectedSidebarGroupId) ?? null,
     [groupChats, selectedSidebarGroupId]
@@ -775,7 +778,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   }, 'push')
 
   const toggleContactSelection = (contact: ContactUser) => {
-    if (contact.type === 'agent' && isCloudAgentMarked(contact)) return
+    if (contact.type === 'agent' && (!hasProfile(contact) || isCloudAgentMarked(contact))) return
     setSelectedContactIds((current) => {
       const next = new Set(current)
       if (next.has(contact.id)) next.delete(contact.id)
@@ -816,7 +819,6 @@ export const ContactsPanel = memo(function ContactsPanel({
     onCreated={() => {
       setShowGroupModal(false)
       finishContactSelectionMode()
-      void refreshChats()
     }} />
   const groupInviteJoinModal = groupInviteJoin ? (
     <GroupInviteJoinModal key={groupInviteJoin.token} publicId={groupInviteJoin.publicId}
@@ -882,7 +884,7 @@ export const ContactsPanel = memo(function ContactsPanel({
       if (selectedSidebarContact) {
         const owned = isOwnedAgent(selectedSidebarContact, user?.id)
         if (selectedSidebarContact.type === 'agent') {
-          const commonGroup = commonGroupForAgent(selectedSidebarContact.id, groupChats)
+          const commonGroup = commonGroupForAgent(selectedSidebarContact.id, groupChats, rosterIds)
           const requestState = requestStateForAgent({
             agent: selectedSidebarContact,
             currentUserId: user?.id,

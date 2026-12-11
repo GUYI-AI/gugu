@@ -54,6 +54,10 @@
     "how": "keyed-map",
     "why": "#3938:没有自己的 state:结果按 agentUserId 存 map,每次都按当前 ids 在渲染期读 presence 快照;换一组 ids 就换订阅,行按自己的 id 取用,不会拿到别的 agent 的模型。"
   },
+  "apps/desktop/src/hooks/useAgentModelName.ts::useAgentEngineTypes": {
+    "how": "keyed-map",
+    "why": "与 useAgentModelNames 同一个实现(usePresenceValues),取 agent_type:结果按 agentUserId 存 map,渲染期按当前 ids 读 presence 快照,行按自己的 id 取用。"
+  },
   "apps/desktop/src/hooks/useTopics.ts::useTopicsOfChat": {
     "how": "subject-scoped",
     "why": "#5856:state 里带着 forChatId(这份读数是关于哪条线的),返回处在渲染期比对当前 sourceChatId —— 不符就交出空清单 + loading。切线那一帧不会把上一条线的话题端出去,锚点卡也就不会挂到别人的消息底下。晚到的响应另有 loadSeqRef 丢弃。"

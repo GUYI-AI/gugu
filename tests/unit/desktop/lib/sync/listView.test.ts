@@ -1,0 +1,72 @@
+// @vitest-environment node
+import { expect, it, vi } from 'vitest'
+import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { createCellTable } from '../../../../../apps/desktop/src/lib/sync/cells'
+import type { ListRow, Preview } from '../../../../../apps/desktop/src/lib/sync/conversation'
+import { createListView } from '../../../../../apps/desktop/src/lib/sync/listView'
+import { readMyList } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
+import { createServer, ME } from './server'
+
+/** The list as it is drawn from what my_list answered, each row first changed by `edit`. */
+async function drawn(edit: (row: ListRow) => void = () => undefined) {
+  const server = createServer(), table = createCellTable(ME), published: ChatItem[][] = []
+  server.add('d', 'dm'); server.add('g', 'group'); server.add('g/t', 'topic', 'g')
+  for (const id of ['d', 'g', 'g/t']) server.message(id, 'ann', false)
+  const { rows } = readMyList(server.myList(null))
+  rows.forEach(edit)
+  const view = createListView({ table, quote: async previews => previews.map(() => null), publish: next => published.push(next), store: () => undefined, keeps: () => false })
+  table.write([{ kind: 'read', asked: null, rows, sent: table.send() }])
+  await Promise.resolve()
+  return { table, view, published, row: (id: string) => view.rows().find(row => row.id === id)! }
+}
+const own = (at: string | null) => (row: ListRow): void => { row.seat = { ...row.seat, activity: { at, revision: '1' } } }
+
+it('my own turn with my agent later than the last message: its time, and no words', async () => {
+  const { row } = await drawn(own('2099-01-01T00:00:00.000Z'))
+  expect(row('d')).toMatchObject({ last_message_at: '2099-01-01T00:00:00.000Z', native_personal_activity_at: '2099-01-01T00:00:00.000Z', last_message_preview: null, last_message_notice: null })
+})
+
+it('earlier than it, or none: the last message', async () => {
+  for (const at of ['2001-01-01T00:00:00.000Z', null]) {
+    const { row } = await drawn(own(at))
+    expect(row('d').last_message_preview).toMatch(/^m\d/)
+    expect(row('d').last_message_at).not.toBe(at)
+  }
+})
+
+it('no last message at all: no time, no words, and the row is still there', async () => {
+  const { row } = await drawn((each) => { each.preview = null; each.first_unread = null })
+  expect(row('g')).toMatchObject({ last_message_at: null, last_message_preview: null, first_unread: null, calls: 0 })
+})
+
+it('a message my agent has not taken yet is not the last one shown', async () => {
+  const { row } = await drawn((each) => { each.preview = { ...each.preview!, content_type: 'system', sender_user_id: 'agent', client_message_id: `turn-failure:${each.preview!.id}:undelivered` } as unknown as Preview })
+  expect(row('d')).toMatchObject({ last_message_preview: null, last_message_notice: null })
+})
+
+it('in the order of their last activity; a row nothing happened to stays the object it was', async () => {
+  const { table, view, published, row } = await drawn()
+  const before = row('g')
+  table.write([{ kind: 'message', id: 'd', message: { id: 'late', seq: 2, head_seq: null, mine: false, call: 'peer', whisper: false, send_group_id: null,
+    preview: { id: 'late', seq: 2, created_at: '2099-01-01T00:00:00.000Z', preview: 'late' } } }])
+  await Promise.resolve()
+  expect(view.rows()[0]).toMatchObject({ id: 'd', last_message_preview: 'late', calls: expect.any(Number) })
+  expect(row('g')).toBe(before)
+  const times = published.length
+  table.write([{ kind: 'doubt', id: 'g', head_seq: 99 }])
+  await Promise.resolve()
+  expect(published).toHaveLength(times)
+})
+
+it('is stored as cells with my name for it; one out of my list goes from the disk, unless it is still to be asked about', async () => {
+  const server = createServer(), table = createCellTable(ME), store = vi.fn()
+  server.add('g', 'group'); server.add('h', 'group')
+  createListView({ table, quote: async () => [], publish: () => undefined, store, keeps: id => id === 'h' })
+  table.write([{ kind: 'read', asked: null, rows: readMyList(server.myList(null)).rows, sent: table.send() }, { kind: 'fact', key: 'alias:group:g', value: 'Mine' }])
+  await Promise.resolve()
+  expect(store.mock.lastCall![0].get('g')).toMatchObject({ value: { id: 'g' }, alias: 'Mine' })
+  table.write(['g', 'h'].map(id => ({ kind: 'out', id, list_v: '99', reason: 'left' })))
+  await Promise.resolve()
+  expect(store.mock.lastCall![0].get('g')).toBeNull()
+  expect(store.mock.lastCall![0].get('h')).toMatchObject({ value: { id: 'h' } })
+})

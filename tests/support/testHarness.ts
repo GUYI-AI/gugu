@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { vi } from 'vitest'
 import type { Editor } from '../../packages/session-ui/node_modules/@tiptap/core'
 import type { ChatItem, Device, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactUser, ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { ToastContext, type ToastContextValue } from '../../apps/desktop/src/components/toastContext'
 import { AuthContext, type AuthUser } from '../../apps/desktop/src/store/auth'
 import { followRendererSession, queryClient } from '../../apps/desktop/src/lib/replica'
@@ -246,6 +246,7 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     getImRepository: async () => { throw new Error('test repository not configured') },
     subscribeAccountRevision: () => () => undefined,
     identitiesById: {},
+    profilesById: {},
     chats: [],
     activeChatId: null,
     activeChat: null,
@@ -302,7 +303,8 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     deleteChat: vi.fn(async () => {}),
     leaveGroup: vi.fn(async () => {}),
     setChatNotificationLevel: vi.fn(),
-    patchChat: vi.fn(),
+    setAlias: vi.fn(),
+    markRead: vi.fn(async () => {}),
     setDraft: vi.fn(),
     keepDraft: vi.fn(),
     setDraftMentions: vi.fn(),
@@ -331,16 +333,19 @@ export function contact(overrides: Partial<ContactUser>): ContactUser {
     display_name: 'Contact One',
     avatar: 'https://db.example/storage/v1/object/public/avatars/fixture-owner.fixture-agent.png',
     email: 'contact@example.com',
-    bio: null,
     type: 'human',
     ...overrides,
   }
 }
 
+/** A contact whose profile was read too (@@@contact-profile). */
+export function contactWithProfile(overrides: Partial<ContactWithProfile>): ContactWithProfile {
+  return { bio: null, agent_public: null, desired_status: null, device_id: null, ...contact(overrides), ...overrides } as ContactWithProfile
+}
+
 export function contactsStore(overrides: Partial<ContactsContextValue> = {}): ContactsContextValue {
   return {
     contacts: [],
-    sharedGroupAgents: [],
     groups: [],
     groupChats: [],
     friendRequests: [],

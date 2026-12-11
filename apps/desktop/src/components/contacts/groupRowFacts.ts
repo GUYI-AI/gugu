@@ -1,13 +1,14 @@
+import { useRosters } from '@/lib/rosterChanges'
 import { useCallback, useMemo } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
 import { chatLineCalls, chatLineNews } from '@/lib/chatLineUnread'
-import type { DisplayIdentity } from '@/lib/displayIdentity'
+import type { Identity } from '@/lib/displayIdentity'
 import { useChatStore } from '../../store/chatContext'
 
 // 通讯录群行与群资料要的那几样事实:谁在里面、最近一次动静。全是客户端已有的:
-// 会话行(活动时刻、未读:同会话列表一个口径,叫到你的数 + 其余新消息的灰点)、身份目录(成员是人还是 Agent —— 会话列表保证 member_user_ids 的身份都在)。
+// 会话行(活动时刻、未读:同会话列表一个口径,叫到你的数 + 其余新消息的灰点)、身份目录(成员是人还是 Agent:群的名册,@@@roster-cell)。
 // ❌ 再读一次。
 
 export type GroupRowFacts = {
@@ -17,19 +18,20 @@ export type GroupRowFacts = {
   /** 其余新消息(chatLineNews)。 */
   news: boolean
   /** 人在前、Agent 在后。 */
-  members: DisplayIdentity[]
+  members: Identity[]
   humans: number
   agents: number
 }
 
 export function useGroupRowFacts(): (group: ContactGroupChat) => GroupRowFacts {
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
+  const rosterIds = useRosters(useMemo(() => chats.filter((chat) => chat.kind === 'group').map((chat) => chat.id), [chats]))
   const chatById = useMemo(() => new Map(chats.map((chat) => [chat.id, chat])), [chats])
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
   return useCallback((group) => {
     const chat = chatById.get(group.id)
     const calls = lineCalls.get(group.id) ?? 0
-    const known = (group.member_user_ids ?? []).flatMap((id) => identitiesById[id] ?? [])
+    const known = (rosterIds[group.id] ?? []).flatMap((id) => identitiesById[id] ?? [])
     const humans = known.filter((identity) => identity.type !== 'agent')
     const agents = known.filter((identity) => identity.type === 'agent')
     return {
@@ -40,7 +42,7 @@ export function useGroupRowFacts(): (group: ContactGroupChat) => GroupRowFacts {
       humans: humans.length,
       agents: agents.length,
     }
-  }, [chatById, lineCalls, identitiesById])
+  }, [chatById, lineCalls, identitiesById, rosterIds])
 }
 
 /** 置顶在前,其余按最近一次动静排(会话列表同一个键,chatActivityAt @@@2264)。 */

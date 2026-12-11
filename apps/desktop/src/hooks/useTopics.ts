@@ -12,8 +12,6 @@ import { topicService } from '../lib/topics'
 import { rendererLogger } from '../lib/log'
 import { useAuth } from '../store/auth'
 import { ingestMessages } from '../lib/messageIngest'
-import { imSelectors, openImRepositoryNow } from '../lib/imRepository'
-import { ACCOUNT_REVISION_CURSOR_KEY } from '../lib/accountRevisionRuntime'
 import { subscribeTopicLineChanges } from '../lib/topicLineChanges'
 
 const topicsLog = rendererLogger('chat/topics')
@@ -42,20 +40,16 @@ export function topicsSourceChatId(chat: Pick<ChatItem, 'id' | 'kind'> | null | 
 }
 
 /**
- * Read topics of a line and record their access facts locally, as of the local revision before the read: the account's
- * committed revision cursor, read synchronously (never ahead of the message store, so the stamp is never too new).
+ * Read the topics of a line (all of them, or the one asked) and tell the message store what the answer says: which
+ * topics are under this line, and that a watched topic left out is gone (@@@watcher-topics). A failed read tells it
+ * nothing. My seat in a topic is the chat projection's to say, not this list's.
  */
 async function readTopics(userId: string | null, sourceChatId: string, topicChatId?: string) {
-  const repository = userId ? openImRepositoryNow(userId) : null
-  const revision = repository
-    ? (imSelectors.syncState(ACCOUNT_REVISION_CURSOR_KEY)(repository.snapshot()) as { revision?: string } | undefined)?.revision ?? null
-    : null
   const rows = await topicService.listTopicsOfChat(sourceChatId, topicChatId)
   // The facts go into the message store's write queue (later page writes follow them there); the list never waits on disk.
   const record = () => {
-    if (userId) void ingestMessages(userId, { writes: rows.map(topic => ({ type: 'chatAccess', access: {
-      chatId: topic.chat_id, sourceChatId, ownMember: topic.is_participant, revision: revision ?? '0',
-    } })), revisions: [] }).catch(error => topicsLog.error({ error, sourceChatId }, 'record topic access facts failed'))
+    if (userId) void ingestMessages(userId, { writes: [{ type: 'topicList', sourceChatId, topics: rows.map(topic => topic.chat_id),
+      asked: topicChatId ?? null }] }).catch(error => topicsLog.error({ error, sourceChatId }, 'record topic access facts failed'))
   }
   return { rows, record }
 }
@@ -81,6 +75,9 @@ export function topicsBySourceMessage(topics: readonly TopicSummary[]): Map<stri
   return index
 }
 
+/** The last whole read of each line: an answer asked before it knows nothing of the topics made since. */
+const wholeReads = new Map<string, number>()
+
 /**
  * The topics of a line (account replica). Each read records their access facts locally, as of the local revision
  * before the read. fail loud:话题列不出来就说列不出来,❌ 不许静默当成「这条线上没有话题」—— 那会让来源消息底下的锚点卡
@@ -90,8 +87,10 @@ export const topicsOfChat = replica({
   name: 'topicsOfChat',
   scope: 'account',
   read: async (owner: string, sourceChatId: string): Promise<TopicSummary[]> => {
+    const key = `${owner}:${sourceChatId}`, read = (wholeReads.get(key) ?? 0) + 1
+    wholeReads.set(key, read)
     const { rows, record } = await readTopics(owner, sourceChatId)
-    record()
+    if (wholeReads.get(key) === read) record()
     return rows
   },
 })

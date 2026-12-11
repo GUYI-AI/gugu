@@ -9,6 +9,7 @@ import { observable, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { InitialResizeObserver } from '../../../../../../../tests/support/initialResizeObserver';
 import { unread } from '../../../../../../../tests/support/testHarness';
+import { bindMembers } from '../../../../../../../tests/support/rosterCells';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -164,6 +165,9 @@ type ScreenBlockContent = import('@renderer/app/screen-layout').ScreenBlockConte
 
 let host: HTMLDivElement;
 let root: Root;
+let unbindRosters = (): void => {};
+/** Who sits in these rooms. */
+const rosters = (rooms: Record<string, string[]>): void => { unbindRosters(); unbindRosters = bindMembers('me', rooms); };
 const sections = () => [...host.querySelectorAll<HTMLElement>('[data-inner-sidebar-section]')].map((section) => section.dataset.innerSidebarSection);
 // The rows of 「My agents」 (created here); 「From other groups」 is its own block below them (joinedRows).
 const sessionRows = () => [...host.querySelectorAll<HTMLElement>('[data-session-row]')].filter((row) => !row.closest('[data-inner-joined-agents]')).map((row) => row.dataset.sessionRow);
@@ -222,15 +226,17 @@ beforeEach(() => {
   ];
   state.agents = new Map([['mine-in-group', 'agent-a'], ['mine-elsewhere', 'agent-b'], ['member-only', 'agent-m'], ['shop-chat-agent', 'agent-c']]);
   publishChatSummaries([
-    { id: 'group', kind: 'group', name: 'Planning', ...unread(0), member_user_ids: ['agent-a', 'agent-m', 'human', 'someone-elses-agent'] },
-    { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0), member_user_ids: ['agent-a', 'agent-m'] },
+    { id: 'group', kind: 'group', name: 'Planning', ...unread(0) },
+    { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0) },
     { id: 'dm', kind: 'dm', ...unread(0) },
   ]);
+  rosters({ 'group': ['agent-a', 'agent-m', 'human', 'someone-elses-agent'], 'shop-chat': ['agent-a', 'agent-m'] });
   topicsView('group', { total: 2 });
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
 });
 afterEach(() => {
+  unbindRosters();
   vi.unstubAllGlobals();
   act(() => root.unmount());
   host.remove();
@@ -378,7 +384,8 @@ describe('inner sidebar', () => {
   });
 
   it('opens the group root and keeps group creation separate; no ⋯ on the head', async () => {
-    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(5), member_user_ids: ['agent-a'] }, { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0), member_user_ids: ['agent-a'] }]);
+    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(5) }, { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0) }]);
+    rosters({ 'group': ['agent-a'], 'shop-chat': ['agent-a'] });
     openChat('group');
     await render();
     const head = () => host.querySelector<HTMLElement>('[data-inner-head="group"] [data-slot="button"]')!;
@@ -746,14 +753,15 @@ describe('a standalone agent with sub-agents', () => {
       state.agents.set(session!, agent!);
     }
     publishChatSummaries([
-      { id: 'group', kind: 'group', name: 'Planning', ...unread(0), member_user_ids: ['agent-a', 'human'] },
-      { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0), member_user_ids: ['agent-a'] },
+      { id: 'group', kind: 'group', name: 'Planning', ...unread(0) },
+      { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0) },
       { id: 'dm-solo', kind: 'dm', name: 'Solo', peer_user_id: 'agent-solo', ...unread(0) },
       // A sub-agent can have a DM with me too (it wrote to me); that does not make it a row of the list.
       { id: 'dm-s1', kind: 'dm', name: 'Sub one', peer_user_id: 'agent-s1', ...unread(0) },
       { id: 'dm-b', kind: 'dm', name: 'Bee', peer_user_id: 'agent-b', ...unread(0) },
       { id: 'dm-a', kind: 'dm', name: 'Ace', peer_user_id: 'agent-a', ...unread(0) },
     ]);
+    rosters({ 'group': ['agent-a', 'human'], 'shop-chat': ['agent-a'] });
   });
 
   it('opening it, or one of its sub-agents, shows no column', async () => {

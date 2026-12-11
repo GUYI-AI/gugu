@@ -9,6 +9,7 @@ import { observable, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { InitialResizeObserver } from '../../../../../../../tests/support/initialResizeObserver';
 import { unread } from '../../../../../../../tests/support/testHarness';
+import { bindMembers } from '../../../../../../../tests/support/rosterCells';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,10 +21,11 @@ type Live = {
 };
 const state = vi.hoisted(() => ({ live: null as unknown as Live }));
 
-vi.mock('@/lib/supabase', async () => {
+vi.mock('@/lib/supabase', async (original) => {
   const { versionedSettingsClient } = await import('../../../../../../../tests/support/versionedSettingsTestDouble');
-  return { identityDb: versionedSettingsClient(io) };
+  return { ...(await original<object>()), identityDb: versionedSettingsClient(io) };
 });
+vi.mock('@/lib/connection', () => ({ listen: () => () => {}, listenTo: () => () => {}, listenAccount: () => () => {}, send: async () => {} }));
 vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: io.toast }));
 vi.mock('@renderer/localization/use-session-messages', () => ({
@@ -101,6 +103,9 @@ const { zhCNSampleProject } = await import('@renderer/features/sample-project/co
 
 let host: HTMLDivElement;
 let root: Root;
+let unbindRosters = (): void => {};
+/** Who sits in these rooms. */
+const rosters = (rooms: Record<string, string[]>): void => { unbindRosters(); unbindRosters = bindMembers('me', rooms); };
 const column = () => host.querySelector<HTMLElement>('[data-region="inner-sidebar"]');
 const sections = () => [...host.querySelectorAll<HTMLElement>('[data-inner-sidebar-section]')].map((section) => section.dataset.innerSidebarSection);
 const agentRows = () => [...host.querySelectorAll<HTMLElement>('[data-inner-sidebar-section="agents"] [role="treeitem"]')];
@@ -146,12 +151,14 @@ beforeEach(async () => {
   io.failWrite = false;
   io.toast.mockReset();
   io.rows.set('u/user', { user_id: 'u', scope: 'user', config: { sampleProject: { version: 1, dismissed: false } }, updated_at: '2026-11-12T00:00:00.000Z' });
-  publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0), member_user_ids: ['human'] }]);
+  publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0) }]);
+  rosters({ group: ['human'] });
   await lookAtSample();
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
 });
 afterEach(() => {
+  unbindRosters();
   vi.unstubAllGlobals();
   act(() => root.unmount());
   host.remove();

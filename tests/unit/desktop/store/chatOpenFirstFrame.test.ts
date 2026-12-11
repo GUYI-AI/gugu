@@ -15,26 +15,15 @@ const chatA = chat({ id: 'chatA', kind: 'dm', name: 'Agent A' })
 const chatB = chat({ id: 'chatB', kind: 'dm', name: 'Agent B' })
 let network = deferred<void>()
 let messagesByChat: Record<string, MessageItem[]> = { chatA: [msgA1], chatB: [msgB1] }
-const { openImRepositoryMock, revisionListeners, revisionCoordinatorMock, coordinatorFactory, shell, channelListeners } = vi.hoisted(() => ({
+const { openImRepositoryMock, shell, channelListeners, standing, readSeqs } = vi.hoisted(() => ({
+  /** How far each other member has read, in the answer of open_chat. */
+  readSeqs: vi.fn(async (_chatId: string): Promise<Record<string, number>> => ({})),
   /** The realtime topics' listeners, `topic|event` → each subscription's listener. */
-  channelListeners: new Map<string, Set<(payload: unknown) => void>>(),
-  coordinatorFactory: vi.fn(),
+  channelListeners: new Map<string, Set<(payload: unknown, event: string) => void>>(),
+  standing: new Set<string>(),
   shell: { native: false, channelReady: true, visibleChat: null as string | null, foreground: new EventTarget(),
     notificationState: 'granted' as 'granted' | 'prompt', askNotifications: vi.fn(async () => 'granted' as const) },
   openImRepositoryMock: vi.fn(),
-  revisionListeners: new Map<string, Set<(operations: readonly unknown[]) => void | Promise<void>>>(),
-  revisionCoordinatorMock: {
-    start: vi.fn(), stop: vi.fn(), wake: vi.fn(), resume: vi.fn(), retryPending: vi.fn(), whenIdle: vi.fn().mockResolvedValue(undefined),
-    subscribe: vi.fn((events: string | readonly string[], listener: (operations: readonly unknown[]) => void | Promise<void>) => {
-      const claimed = typeof events === 'string' ? [events] : [...events]
-      for (const event of claimed) {
-        let listeners = revisionListeners.get(event)
-        if (!listeners) revisionListeners.set(event, listeners = new Set())
-        listeners.add(listener)
-      }
-      return () => { for (const event of claimed) revisionListeners.get(event)?.delete(listener) }
-    }),
-  },
 }))
 vi.mock('../../../../apps/desktop/src/lib/onScreenChat', async (original) => ({
   ...await original<typeof import('../../../../apps/desktop/src/lib/onScreenChat')>(),
@@ -53,10 +42,10 @@ vi.mock('../../../../apps/desktop/src/platform', async (original) => {
     },
   } }
 })
-import { createChatProjectionStub, chatProjectionModuleStub } from '../../../support/chatProjectionStub'
-// @@@chat-projection — 会话列表只有一个属主:冷启与增量都走投影 ⇒ 测试在**投影这一个缝**上
-const projectionStub = createChatProjectionStub()
-vi.mock('../../../../apps/desktop/src/lib/chatProjection', () => chatProjectionModuleStub(() => projectionStub))
+import { createAccountListStub } from '../../../support/accountListStub'
+// The list is the account's (@@@account-list); these cases are about the conversation opened from it.
+const list = createAccountListStub()
+vi.mock('../../../../apps/desktop/src/lib/sync/accountList', () => ({ createAccountList: (at: Parameters<typeof list.create>[0]) => list.create(at) }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getMessages: vi.fn(async (chatId: string) => { await network.promise; return messagesByChat[chatId] ?? [] }),
@@ -65,17 +54,14 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
     sendMessage: vi.fn(async () => {}),
     getMessageById: vi.fn(async () => null),
     fetchMessageOverlays: vi.fn(async () => new Map()),
-    getOtherMembersReadSeqs: vi.fn(async () => ({})),
-    archiveChat: vi.fn(async () => {}),
+    archiveChat: vi.fn(async () => '1'),
     deleteMessage: vi.fn(async () => {}),
     toggleReaction: vi.fn(async () => {}),
-    setChatNotificationLevel: vi.fn(async () => {}),
-    setChatPinned: vi.fn(async () => {}),
     createGroupChat: vi.fn(async () => { throw new Error('noop') }),
     _callCountsBySource: {} as Record<string, number>,
   },
 }))
-vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: { archiveTopic: vi.fn(async () => {}) } }))
+vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: { archiveTopic: vi.fn(async () => '1') } }))
 // open_chat stands on the same network gate and the same rows as the page reads: it answers the conversation's rows
 // (the stored tail through the latest one) and lands them in the store as the real reader does.
 vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
@@ -87,44 +73,34 @@ vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
     openConversation: vi.fn(async (viewerId: string, chatId: string) => {
       const rows = await chatService.getMessages(chatId, viewerId, 'initialLoad', 30)
       const latest = Math.max(0, ...rows.map(row => row.seq))
-      await ingestMessages(viewerId, { writes: rows.map(message => ({ type: 'put' as const, message })), revisions: [],
+      await ingestMessages(viewerId, { writes: rows.map(message => ({ type: 'put' as const, message })),
         // As the real answer: a full page reaches back to its oldest row, a short one to the start.
         ranges: latest ? [{ chatId, threadRootId: null, fromSeq: rows.length < 30 ? 1 : Math.min(...rows.map(row => row.seq)), toSeq: latest, ev: latest }] : [] })
-      return { ev: latest, latestSeq: latest, room: { roster: 0, settings: 0, sessions: 0, announcements: 0 },
-        reads: await chatService.getOtherMembersReadSeqs(chatId, viewerId) }
+      return { ev: latest, latestSeq: latest, viewV: 0, room: { roster: 0, settings: 0, tasks: 0, announcements: 0 },
+        reads: await readSeqs(chatId) }
     }),
   }
 })
 vi.mock('../../../../apps/desktop/src/lib/connection', () => ({
   listenAccount: vi.fn(() => () => {}),
   listenTo: vi.fn(() => () => {}),
+  stands: (topic: string) => standing.has(topic),
+  onSettled: () => () => {},
   // The server answers every join at once.
-  topics: {
-    subscribe: (topic: string, eventName: string, onEvent: (payload: unknown) => void, { onSubscribed }: { onSubscribed: () => void }) => {
-      const key = `${topic}|${eventName}`
-      if (!channelListeners.has(key)) channelListeners.set(key, new Set())
-      channelListeners.get(key)!.add(onEvent)
-      if (shell.channelReady) queueMicrotask(onSubscribed)
-      return () => { channelListeners.get(key)?.delete(onEvent) }
-    },
-    unsubscribe: (stop: () => void) => stop(),
+  listen: (topic: string, eventName: string, onEvent: (payload: unknown, event: string) => void, onState?: (state: 'stood' | 'fell') => void) => {
+    const key = `${topic}|${eventName}`
+    if (!channelListeners.has(key)) channelListeners.set(key, new Set())
+    channelListeners.get(key)!.add(onEvent)
+    if (shell.channelReady) { standing.add(topic); queueMicrotask(() => onState?.('stood')) }
+    return () => { channelListeners.get(key)?.delete(onEvent) }
   },
 }))
 vi.mock('../../../../apps/desktop/src/lib/imRepository', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../../apps/desktop/src/lib/imRepository')>()
   return { ...actual, openImRepository: openImRepositoryMock }
 })
-// #5649 只替换 coordinator 工厂,payload 读取器(readRevisionResourceKey / readMessageCreatedRevision …)用真实现:
-// 它们是纯函数,复制一份假的只会在事件多带一个键时悄悄落后于真实现。
-vi.mock('../../../../apps/desktop/src/lib/accountRevisionCoordinator', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../../apps/desktop/src/lib/accountRevisionCoordinator')>()),
-  createAccountRevisionCoordinator: (...args: unknown[]) => { coordinatorFactory(...args); return revisionCoordinatorMock },
-}))
 // 消息窗落盘会顺带补发送者身份;这里不连网。
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: async () => [] }))
-vi.mock('../../../../apps/desktop/src/lib/supabaseAccountRevisionSource', () => ({
-  createSupabaseAccountRevisionSource: () => ({}),
-}))
 vi.mock('../../../../apps/desktop/src/lib/chatUnreadLocatorMessages', () => ({
   getUnreadLocatorWindow: async () => ({ anchorRows: [msgA1], forwardRows: [], reachedTail: true, tailSeq: 1 }),
 }))
@@ -146,8 +122,8 @@ const { openConversation, conversationEventsSince } = await import('../../../../
 const { topicService } = await import('../../../../apps/desktop/src/lib/topics')
 const { createMemoryLocalSyncDb } = await import('../../../../apps/desktop/src/lib/localSyncDb')
 const { ingestMessages, readMessagePage } = await import('../../../../apps/desktop/src/lib/messageIngest')
-// Seeds go through the message store's own entry: a page (no revision) or an account arrival (a revision).
-const seed = (rows: MessageItem[]) => ingestMessages('user1', { writes: rows.map(message => ({ type: 'put' as const, message })), revisions: [] })
+// Seeds go through the message store's own entry.
+const seed = (rows: MessageItem[]) => ingestMessages('user1', { writes: rows.map(message => ({ type: 'put' as const, message })) })
 /**
  * A new message on its conversation's channel, numbered by its seq (the mocked open answers ev = the latest seq).
  * It is delivered, not landed: the row reaches the store through its write queue, whose IndexedDB steps run on
@@ -155,7 +131,7 @@ const seed = (rows: MessageItem[]) => ingestMessages('user1', { writes: rows.map
  */
 const arrive = async (item: MessageItem) => {
   const row = { reactions: [], deliveries: [], delivery_blocks: [], deleted_at: null, ...item, ev: item.seq }
-  for (const listener of channelListeners.get(`chat:${item.chat_id}|message`) ?? []) listener({ ev: item.seq, row })
+  for (const listener of channelListeners.get(`chat:${item.chat_id}|*`) ?? []) listener({ ev: item.seq, row }, 'message')
   await new Promise(resolve => setTimeout(resolve, 0))
 }
 const { clearMessageWindows, initializeMessageWindows } = await import('../../../../apps/desktop/src/lib/messageWindows')
@@ -213,8 +189,7 @@ describe('打开会话的第一帧', () => {
     vi.mocked(openConversation).mockClear()
     shell.visibleChat = null
     shell.foreground = new EventTarget()
-    coordinatorFactory.mockClear()
-    vi.mocked(topicService.archiveTopic).mockReset().mockResolvedValue(undefined)
+    vi.mocked(topicService.archiveTopic).mockReset().mockResolvedValue('1')
     vi.mocked(chatService.archiveChat).mockClear()
     network = deferred<void>()
     vi.mocked(chatService.getMessages).mockClear().mockImplementation(async (id) => { await network.promise; return messagesByChat[id] ?? [] })
@@ -222,9 +197,9 @@ describe('打开会话的第一帧', () => {
     scopedFrames.length = 0
     scopedLines.clear()
     messagesByChat = { chatA: [msgA1], chatB: [msgB1] }
-    revisionListeners.clear()
-    projectionStub.reset()
-    projectionStub.rows = [chatA, chatB]
+    standing.clear()
+    list.reset()
+    list.rows = [chatA, chatB]
     const actual = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/imRepository')>('../../../../apps/desktop/src/lib/imRepository')
     repository = await actual.openImRepository('user1', { adapter: createMemoryLocalSyncDb() })
     openImRepositoryMock.mockReset()
@@ -275,19 +250,20 @@ describe('打开会话的第一帧', () => {
     await seed([msgA1])
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
-      expect(vi.mocked(openConversation)).not.toHaveBeenCalled()
+      // Read when it is opened, without waiting for its channel (SPEC §2.2).
+      await vi.waitFor(() => expect(openConversation).toHaveBeenCalledTimes(1), WAIT)
       const next = message({ id: 'topic-page-2', chat_id: 'chatA', seq: 2 })
       messagesByChat.chatA = [msgA1, next]
       await act(async () => { await scopedLines.get('chatA')!.refreshMessages() })
       expect(chatService.getMessages).toHaveBeenCalledWith('chatA', 'user1', 'initialLoad', 30)
       expect(scopedLines.get('chatA')!.messages.map(row => row.id)).toEqual(['msgA1', 'topic-page-2'])
-      expect(openConversation).not.toHaveBeenCalled()
+      expect(openConversation).toHaveBeenCalledTimes(1)
     } finally { await harness.cleanup() }
   })
 
   it('refreshes with a bounded page when the first open has painted rows but still owes its cursor', async () => {
     const firstReads = deferred<Record<string, number>>()
-    vi.mocked(chatService.getOtherMembersReadSeqs).mockReturnValueOnce(firstReads.promise)
+    readSeqs.mockReturnValueOnce(firstReads.promise)
     network.resolve()
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
@@ -307,39 +283,31 @@ describe('打开会话的第一帧', () => {
     }
   })
 
-  it('the link back on a phone resumes the account journal and catches up the open channel; a return with the link up does not', async () => {
+  it('the link back on a phone catches up the open conversation once, keeping its window; a push or a return with the link up does not', async () => {
     shell.native = true
     network.resolve()
     const harness = await mount()
-    const scheduling = coordinatorFactory.mock.calls[0]?.[3] as import('../../../../apps/desktop/src/lib/accountRevisionRuntime').AccountRevisionScheduling
-    const settled = () => scheduling.beforeRequest(new AbortController().signal)
+    const recover = () => { link.os(false); link.os(true) }
     try {
       await act(async () => { select('chatA') })
       shell.visibleChat = 'chatA'
       act(() => followCurrent(true))
       await vi.waitFor(() => expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1']), WAIT)
-      await settled()
+      await act(async () => { await conversationOpened('user1', 'chatA') })
       vi.mocked(chatService.getMessages).mockClear()
-      const recover = () => { link.os(false); link.os(true) }
       vi.mocked(conversationEventsSince).mockClear()
-      revisionCoordinatorMock.resume.mockClear()
-      revisionCoordinatorMock.wake.mockClear()
-      await act(async () => { window.dispatchEvent(new Event('gugu:ios-push-reconcile')) })
-      expect(revisionCoordinatorMock.wake).toHaveBeenCalledTimes(1)
-      expect(revisionCoordinatorMock.resume).not.toHaveBeenCalled()
+      await act(async () => {
+        window.dispatchEvent(new Event('gugu:ios-push-reconcile'))
+        shell.foreground.dispatchEvent(new Event('foreground'))
+      })
       expect(conversationEventsSince).not.toHaveBeenCalled()
       await act(async () => { recover() })
-      expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
-      expect(conversationEventsSince).toHaveBeenCalledTimes(1)
-      await settled()
       // The conversation catches up from its event number and keeps the current message window.
+      expect(conversationEventsSince).toHaveBeenCalledTimes(1)
       expect(chatService.getMessages).not.toHaveBeenCalled()
       expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1'])
     } finally { await harness.cleanup() }
-    window.dispatchEvent(new Event('gugu:ios-push-reconcile'))
-    link.os(false); link.os(true)
-    expect(revisionCoordinatorMock.wake).toHaveBeenCalledTimes(1)
-    expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
+    recover()
     expect(conversationEventsSince).toHaveBeenCalledTimes(1)
   })
 
@@ -373,45 +341,53 @@ describe('打开会话的第一帧', () => {
     } finally { harness.cleanup() }
   })
 
-  it('releases native initial priority on a failed list read', async () => {
-    shell.native = true
-    projectionStub.hydrateImpl = async () => { throw new Error('list unavailable') }
+  it.each([['a phone', true], ['a desktop', false]])('on %s a list that cannot be read holds up no conversation', async (_name, native) => {
+    shell.native = native
+    list.fails = true
+    network.resolve()
     const harness = await mount()
     try {
-      const scheduling = coordinatorFactory.mock.calls[0]?.[3] as import('../../../../apps/desktop/src/lib/accountRevisionRuntime').AccountRevisionScheduling
-      await scheduling.beforeRequest(new AbortController().signal)
-      expect(scheduling).toBeDefined()
+      await act(async () => { select('chatA') })
+      await vi.waitFor(() => expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1']), WAIT)
     } finally { harness.cleanup() }
-  })
-
-  it('does not add account scheduling on desktop', async () => {
-    const desktop = await mount()
-    try { expect(coordinatorFactory.mock.calls[0]?.[3]).toBeUndefined() } finally { desktop.cleanup() }
   })
 
   it('keeps a denied topic visible and removes it only after authoritative archival succeeds', async () => {
     network.resolve()
-    projectionStub.rows = [{ ...chatA, kind: 'topic', source_chat_id: 'source' }, chatB]
+    list.rows = [{ ...chatA, kind: 'topic', source_chat_id: 'source' }, chatB]
     const harness = await mount()
     try {
       vi.mocked(topicService.archiveTopic).mockRejectedValueOnce(new Error('Only the topic creator can delete it'))
       await act(async () => {
-        await expect(listActions.deleteChat('chatA', true)).rejects.toThrow('Only the topic creator')
+        await expect(listActions.deleteChat('chatA')).rejects.toThrow('Only the topic creator')
       })
       expect(listActions.chats.map((row) => row.id)).toContain('chatA')
       expect(chatService.archiveChat).not.toHaveBeenCalled()
-      await act(async () => { await listActions.deleteChat('chatA', true) })
+      await act(async () => { await listActions.deleteChat('chatA') })
       expect(topicService.archiveTopic).toHaveBeenLastCalledWith('chatA')
+      expect(list.left).toEqual([{ id: 'chatA', reason: 'archived', list_v: '1' }])
       expect(listActions.chats.map((row) => row.id)).not.toContain('chatA')
+    } finally { harness.cleanup() }
+  })
+
+  it('a conversation that leaves my list closes itself, not the one opened since', async () => {
+    network.resolve()
+    const harness = await mount()
+    try {
+      await act(async () => { select('chatA') })
+      await act(async () => { select('chatB'); list.removed('chatA') })
+      expect(frames.at(-1)?.activeChatId).toBe('chatB')
+      await act(async () => { list.removed('chatB') })
+      expect(frames.at(-1)?.activeChatId).toBeNull()
     } finally { harness.cleanup() }
   })
 
   it('keeps group deletion on the group archival route', async () => {
     network.resolve()
-    projectionStub.rows = [{ ...chatA, kind: 'group' }, chatB]
+    list.rows = [{ ...chatA, kind: 'group' }, chatB]
     const harness = await mount()
     try {
-      await act(async () => { await listActions.deleteChat('chatA', true) })
+      await act(async () => { await listActions.deleteChat('chatA') })
       expect(chatService.archiveChat).toHaveBeenCalledWith('chatA')
       expect(topicService.archiveTopic).not.toHaveBeenCalled()
     } finally { harness.cleanup() }
@@ -444,7 +420,7 @@ describe('打开会话的第一帧', () => {
   })
 
   it('finishes an invalidated first read so unread navigation reaches presentation confirmation', async () => {
-    projectionStub.rows = [{ ...chatA, first_unread: { message_id: 'msgA1', seq: 1 }, calls: 1, first_call: null }, chatB]
+    list.rows = [{ ...chatA, first_unread: { message_id: 'msgA1', seq: 1 }, calls: 1, first_call: null }, chatB]
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
     const confirm = vi.fn((event: Event) => {
@@ -467,7 +443,7 @@ describe('打开会话的第一帧', () => {
 
   it('selects a badged chat even if a hidden explicit scope already owns its reader', async () => {
     network.resolve()
-    projectionStub.rows = [{ ...chatA, first_unread: { message_id: 'msgA1', seq: 1 }, calls: 1, first_call: null }, chatB]
+    list.rows = [{ ...chatA, first_unread: { message_id: 'msgA1', seq: 1 }, calls: 1, first_call: null }, chatB]
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
       await vi.waitFor(() => expect(sharedAccess.read('chatA').loading).toBe(false), WAIT)
@@ -479,15 +455,13 @@ describe('打开会话的第一帧', () => {
 
   it('sends from a full off-bottom viewport without cutting off its ACK or reloading the tail', async () => {
     network.resolve()
-    projectionStub.rows = [{ ...chatA, kind: 'group' }, chatB]
+    list.rows = [{ ...chatA, kind: 'group' }, chatB]
     const ack = deferred<MessageItem>()
     vi.mocked(chatService.sendMessage).mockImplementation(() => ack.promise)
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
       await vi.waitFor(() => expect(scopedLines.get('chatA')?.messages.length).toBe(1), WAIT)
       await act(async () => {
-        // This suite replaces the account coordinator. Its line consumers now
-        // receive arrivals only after the real account repository commit.
         for (let seq = 2; seq <= 121; seq++) {
           await arrive(message({ id: `send-${seq}`, chat_id: 'chatA', seq, sender_user_id: 'a1', content: 'incoming' }))
         }
@@ -578,14 +552,14 @@ describe('打开会话的第一帧', () => {
     network.resolve()
     harness.cleanup()
   })
-  it('two panes and the primary selection share one reader and one revision owner for the same chat', async () => {
+  it('two panes and the primary selection share one reader and one channel listener for the same chat', async () => {
     const harness = await mount(createElement('div', null,
       createElement(ScopedProbe, { chatId: 'chatA' }), createElement(ScopedProbe, { chatId: 'chatA' })))
     await act(async () => { select('chatA') })
     await vi.waitFor(() => expect(chatService.getMessages).toHaveBeenCalledWith('chatA', 'user1', 'initialLoad', expect.any(Number)), WAIT)
     expect(vi.mocked(chatService.getMessages).mock.calls.filter(([id]) => id === 'chatA')).toHaveLength(1)
     // One conversation consumer, independent of pane count: one listener on the conversation's channel.
-    expect(channelListeners.get('chat:chatA|message')?.size).toBe(1)
+    expect(channelListeners.get('chat:chatA|*')?.size).toBe(1)
     await act(async () => { network.resolve() })
     await vi.waitFor(() => expect(frames.at(-1)?.messages.map((row) => row.id)).toContain('msgA1'), WAIT)
     expect(frames.at(-1)?.messageWindow).not.toBe(scopedLines.get('chatA')!.messageWindow)
@@ -625,7 +599,7 @@ describe('打开会话的第一帧', () => {
   it('does not attach the previous chat’s watermarks to bodies painted before the new watermarks arrive', async () => {
     network.resolve()
     const watermarks = deferred<Record<string, number>>()
-    vi.mocked(chatService.getOtherMembersReadSeqs).mockImplementation((chatId) => chatId === 'chatA' ? Promise.resolve({ a1: 99 }) : watermarks.promise)
+    readSeqs.mockImplementation((chatId) => chatId === 'chatA' ? Promise.resolve({ a1: 99 }) : watermarks.promise)
     const harness = await mount()
     try {
       await act(async () => { select('chatA') })
@@ -648,7 +622,7 @@ describe('打开会话的第一帧', () => {
   it('retains a peer arrival while a secondary cold page is pending', async () => {
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
-      await vi.waitFor(() => expect(channelListeners.get('chat:chatA|message')?.size).toBe(1), WAIT)
+      await vi.waitFor(() => expect(channelListeners.get('chat:chatA|*')?.size).toBe(1), WAIT)
       expect(scopedLines.get('chatA')?.messageWindowReady).toBe(false)
       // An event that comes while the open is still on the network waits for its answer, then lands after it.
       await act(async () => { await arrive(message({ id: 'live-2', chat_id: 'chatA', seq: 2, sender_user_id: 'peer', content: 'arrival' })) })
@@ -695,8 +669,8 @@ describe('第一次打开聊天时问通知权限', () => {
     network.resolve()
     shell.notificationState = 'prompt'
     shell.askNotifications.mockClear()
-    projectionStub.reset()
-    projectionStub.rows = [chatA, chatB]
+    list.reset()
+    list.rows = [chatA, chatB]
     const actual = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/imRepository')>('../../../../apps/desktop/src/lib/imRepository')
     repository = await actual.openImRepository('user1', { adapter: createMemoryLocalSyncDb() })
     openImRepositoryMock.mockReset()

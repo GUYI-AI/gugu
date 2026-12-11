@@ -11,15 +11,23 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { authService, hydrateIdentityAuthUser } from '../../../apps/desktop/src/lib/auth'
-import { supabase } from '../../../apps/desktop/src/lib/supabase'
+import { chatDb, supabase } from '../../../apps/desktop/src/lib/supabase'
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { chatService } from '../../../apps/desktop/src/lib/chat'
-import { createChatProjection } from '../../../apps/desktop/src/lib/chatProjection'
+import { readMyList, readRosters, type Roster } from '../../../apps/desktop/src/lib/sync/listAnswers'
 import { contactsService } from '../../../apps/desktop/src/lib/contacts'
 import type { ChatKind } from '@gugu/core/shared/types/chat'
 import { activateDbEnv } from '../../../scripts/build/build-env-preflight.mts'
 
 const CHAT_KINDS: ChatKind[] = ['dm', 'group']
+
+async function rosterOf(chatId: string): Promise<Roster> {
+  const { data, error } = await chatDb.rpc('list_rosters', { p_chat_ids: [chatId] })
+  if (error) throw error
+  const room = readRosters(data).rooms.find((answered) => answered.chat_id === chatId)
+  if (!room) throw new Error(`list_rosters did not answer ${chatId}`)
+  return room
+}
 
 // @@@1170-P3a 产品登录改 OTP-only(authService.login 已删),但测试账号(admin:create-account 建)仍带
 // 密码,test setup 直接走 supabase.auth.signInWithPassword API(测试基建,非产品面)登入 ALICE/BOB。
@@ -123,16 +131,15 @@ describe('Auth Service', () => {
 // ── Chat Service ───────────────────────────────────────────────────────────
 
 describe('Chat Service', () => {
-  // 会话列表的取数属主是投影(spec I7);`chatService.getChats` 那条 8 波串行链已删。
-  // 这一格守的面没变:对真库拉一次列表,拿回的每一行形状合法。
-  it('the chat-list projection hydrates to an array (may be empty for new user)', async () => {
-    const chats = await createChatProjection(aliceId).hydrate('0', new AbortController().signal)
-    expect(Array.isArray(chats), 'hydrate should return an array').toBe(true)
-    // Each chat item should have required fields if there are any
-    for (const chat of chats) {
+  // 会话列表的整读(@@@whole-answers):对真库拉一次,逐行过线上格式的校验。
+  it('the whole chat list reads to an array (may be empty for new user)', async () => {
+    const { data, error } = await chatDb.rpc('my_list', { p_chat_ids: null })
+    expect(error, 'my_list failed').toBeNull()
+    const { rows } = readMyList(data)
+    expect(Array.isArray(rows), 'my_list should answer an array of rows').toBe(true)
+    for (const chat of rows) {
       expect(chat.id, 'chat.id is missing').toBeTruthy()
-      expect(chat.kind, 'chat.kind is missing').toBeTruthy()
-      expect(CHAT_KINDS, `unexpected chat.kind: ${chat.kind}`).toContain(chat.kind)
+      expect(CHAT_KINDS, `unexpected chat.kind: ${chat.chat.kind}`).toContain(chat.chat.kind)
       expect(typeof chat.calls, 'chat.calls should be a number').toBe('number')
     }
   })
@@ -162,13 +169,13 @@ describe('Chat Service', () => {
     ])
     expect(chatId, 'created group chat id is missing').toBeTruthy()
 
-    let snapshot = (await chatService.getGroupCollab(chatId)).snapshot
+    let snapshot = (await chatService.getGroupCollab(chatId, await rosterOf(chatId))).snapshot
     let joined = snapshot.agents.find((item) => item.id === agent.id)
     expect(joined, 'agent was not visible in group collab snapshot after group creation').toBeTruthy()
     expect(joined!.role, 'agent should join as member').toBe('member')
 
     await chatService.setGroupMemberRole(chatId, agent.id, 'admin')
-    snapshot = (await chatService.getGroupCollab(chatId)).snapshot
+    snapshot = (await chatService.getGroupCollab(chatId, await rosterOf(chatId))).snapshot
     joined = snapshot.agents.find((item) => item.id === agent.id)
     expect(joined?.role, 'agent role should update to admin').toBe('admin')
 
@@ -179,7 +186,7 @@ describe('Chat Service', () => {
     expect(directed?.to_user_ids, 'directed message should target the agent user id').toEqual([agent.id])
 
     await chatService.removeGroupMember(chatId, agent.id)
-    snapshot = (await chatService.getGroupCollab(chatId)).snapshot
+    snapshot = (await chatService.getGroupCollab(chatId, await rosterOf(chatId))).snapshot
     expect(snapshot.agents.some((item) => item.id === agent.id), 'agent should be removed from group').toBe(false)
 
     await chatService.archiveChat(chatId)
@@ -197,7 +204,7 @@ describe('Chat Service', () => {
     const agent = await chatService.createOwnedAgent(agentName, { deviceId: devices[0].device_id })
     const { chat_id: chatId } = await chatService.createGroupChat(groupName, aliceId, [agent.id])
 
-    const { snapshot } = await chatService.getGroupCollab(chatId)
+    const { snapshot } = await chatService.getGroupCollab(chatId, await rosterOf(chatId))
     expect(snapshot.agents.some((item) => item.id === agent.id), 'agent should join one-invited-member group').toBe(true)
 
     await chatService.archiveChat(chatId)
@@ -213,7 +220,7 @@ describe('Contacts Service', () => {
   })
 
   it('searchUsers with a query returns an array', async () => {
-    const results = await contactsService.searchUsers('alice', aliceId)
+    const results = await contactsService.searchUsers('alice')
     expect(Array.isArray(results), 'searchUsers should return an array').toBe(true)
     // Results should NOT contain the current user
     const selfInResults = results.some((u) => u.id === aliceId)
@@ -221,7 +228,7 @@ describe('Contacts Service', () => {
   })
 
   it('searchUsers with empty string returns empty array', async () => {
-    const results = await contactsService.searchUsers('', aliceId)
+    const results = await contactsService.searchUsers('')
     expect(results, 'empty query should return []').toEqual([])
   })
 })

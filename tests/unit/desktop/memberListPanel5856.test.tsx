@@ -4,8 +4,8 @@
 // 钉的都是**会被悄悄做坏**的地方:
 //   ① 引擎/模型拿不到时**整格不渲染**,而不是「未知 / — / 默认模型」这类看着正常的假值。
 //      同样带正例:给得出值的时候这两格必须真的出现,否则「永远不渲染」也能过。
-//      引擎还多一条:权威快照的 client 全产品没有写者(恒为 null),所以它必须能从联系人档的
-//      agent_type 兜住 —— 不然 spec 要求的「每个 agent 一行显示它的引擎」在真实数据下永远是空的。
+//      引擎还多一条:权威快照的 client 全产品没有写者(恒为 null),所以它读 presence 的
+//      agent_type(@@@agent-engine)—— 不然 spec 要求的「每个 agent 一行显示它的引擎」在真实数据下永远是空的。
 //   ② 台账已经撤回过,那条系统消息上就不该再有「全部撤回」。带正例:没撤回时按钮必须在。
 //   ③ agent 数量线那一行(owner 2026-09-19「这个数字可以放在设置中,而不是硬编码」):
 //      数量线统一在来源会话设置,群与话题成员面板均不再包含设置,
@@ -19,12 +19,12 @@ import type {
 } from '../../../packages/core/src/shared/types/chat'
 import type { DisplayIdentity } from '../../../apps/desktop/src/lib/displayIdentity'
 import type { ContactUser } from '../../../packages/core/src/shared/types/contacts'
-import type { AccountRevisionListener } from '../../../apps/desktop/src/lib/accountRevisionCoordinator'
+import type { AccountRevisionListener } from '../../../apps/desktop/src/lib/account/accountLog'
 import type { ChatContextValue } from '../../../apps/desktop/src/store/chatContext'
 import { createNode, createReactHarness, displayIdentity, renderWithAppProviders, typeInto } from '../../support/testHarness'
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { setAgentDisplayStatusOverride, clearAgentDisplayStatusOverrides } from '../../support/agentDisplayStatusTestDouble'
-import { setAgentModelNameOverride, clearAgentModelNameOverrides } from '../../support/agentModelNameTestDouble'
+import { setAgentModelNameOverride, setAgentEngineOverride, clearAgentModelNameOverrides } from '../../support/agentModelNameTestDouble'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { announceRoomChange } from '../../../apps/desktop/src/lib/roomChanges'
 import { announceTopicLineChange } from '../../../apps/desktop/src/lib/topicLineChanges'
@@ -55,6 +55,7 @@ vi.mock('../../../apps/desktop/src/lib/topics', () => ({
 const { chatService, GroupCollabEmptyError } = await import('../../../apps/desktop/src/lib/chat')
 const { topicService } = await import('../../../apps/desktop/src/lib/topics')
 const { MemberListPanelFixture: MemberListPanel } = await import('../../support/MemberListPanelFixture')
+const { fixtureLoad } = await import('../../support/rosterCells')
 const { AgentFloodSystemNotice } = await import('../../../apps/desktop/src/components/chat/AgentFloodSystemNotice')
 
 const getGroupCollab = vi.mocked(chatService.getGroupCollab)
@@ -124,7 +125,7 @@ async function renderPanel(
   snapshot: GroupCollabSnapshot,
   contacts: ContactUser[] = [],
 ) {
-  getGroupCollab.mockResolvedValue({ snapshot, identities: identitiesFor(snapshot) })
+  getGroupCollab.mockResolvedValue(fixtureLoad(snapshot, identitiesFor(snapshot)))
   await renderWithAppProviders(
     harness,
     createNode(MemberListPanel, { chatId: 'chat-1', chatKind: 'group', head }),
@@ -156,9 +157,9 @@ describe('MemberListPanel archived members', () => {
   it('filters a naming placeholder by the real identity name', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-11-02T08:00:00.000Z')
-    getGroupCollab.mockResolvedValue({ snapshot: collab([agentItem('fresh')]), identities: [displayIdentity('fresh', {
+    getGroupCollab.mockResolvedValue(fixtureLoad(collab([agentItem('fresh')]), [displayIdentity('fresh', {
       type: 'agent', display_name: 'Codex 5', created_at: '2026-11-02T08:00:00.000Z',
-    })] })
+    })]))
     await renderWithAppProviders(harness, createNode(MemberListPanel, { chatId: 'chat-1', chatKind: 'group', head }), { contacts: {} })
     const search = harness.container.querySelector<HTMLInputElement>('[data-testid="member-list-search"]')!
     await typeInto(search, 'Codex 5')
@@ -213,22 +214,21 @@ describe('MemberListPanel —— agent 行的引擎/模型', () => {
     expect(row.textContent).not.toContain('stale-id')
   })
 
-  it('client 恒为 null 的真实形状下,引擎从联系人档的 agent_type 兜住', async () => {
-    await renderPanel(collab([agentItem('a1')]), [
-      { id: 'a1', agent_type: 'claude-code' } as ContactUser,
-    ])
+  it('client 恒为 null 的真实形状下,引擎读 presence 的 agent_type(@@@agent-engine)', async () => {
+    setAgentEngineOverride('a1', 'claude-code')
+    await renderPanel(collab([agentItem('a1')]))
     const row = harness.container.querySelector('[data-member-row="a1"]') as HTMLElement
     // 显示的是产品里那个名字(Claude),❌ 不是 agent_type 的机器值 claude-code。
     expect(row.querySelector('[data-agent-meta="engine"]')?.textContent).toBe('Claude')
   })
 
-  it('联系人档只覆盖主人自己的 agent:别人的 agent 不在通讯录里,引擎那一格照样空着', async () => {
-    await renderPanel(collab([agentItem('a1')]), [
-      { id: 'someone-elses-agent', agent_type: 'codex' } as ContactUser,
-    ])
+  it('presence 还没到:引擎那一格空着,❌ 默认成某个引擎', async () => {
+    setAgentEngineOverride('someone-elses-agent', 'codex')
+    await renderPanel(collab([agentItem('a1')]))
     const row = harness.container.querySelector('[data-member-row="a1"]') as HTMLElement
     expect(row.querySelector('[data-agent-meta="engine"]')).toBeNull()
     expect(row.textContent).not.toContain('Codex')
+    expect(row.textContent).not.toContain('Claude')
   })
 
 
@@ -308,7 +308,7 @@ function settingsRow(threshold: number | null, effective: number | null) {
 
 async function renderThresholdSetting(threshold: number | null, effective: number | null) {
   const snapshot = collab([agentItem('a1')], [humanItem('owner-1', { role: 'owner' })])
-  getGroupCollab.mockResolvedValue({ snapshot, identities: identitiesFor(snapshot) })
+  getGroupCollab.mockResolvedValue(fixtureLoad(snapshot, identitiesFor(snapshot)))
   getSettings.mockResolvedValue(settingsRow(threshold, effective))
   await renderWithAppProviders(
     harness,
@@ -351,7 +351,7 @@ describe('@@@5856 收一格数量线草稿', () => {
 describe('@@@5856 话题里的 agent 数量线', () => {
   it.each(['topic', 'group'] as const)('成员面板不再含阈值设置：%s', async (chatKind) => {
     const snapshot = collab([agentItem('a1')], [humanItem('owner-1', { role: 'owner' })])
-    getGroupCollab.mockResolvedValue({ snapshot, identities: identitiesFor(snapshot) })
+    getGroupCollab.mockResolvedValue(fixtureLoad(snapshot, identitiesFor(snapshot)))
     await renderWithAppProviders(harness,
       createNode(MemberListPanel, { chatId: 'chat-1', chatKind, head }),
       { auth: { id: 'owner-1' } },
@@ -408,7 +408,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     const snapshot = collab([], role ? [humanItem('owner-1', { role })] : [])
     getGroupCollab.mockImplementation(async (id) => {
       if (id === 'topic-2' || !role) throw new GroupCollabEmptyError()
-      return { snapshot, identities: identitiesFor(snapshot) }
+      return { snapshot, identities: identitiesFor(snapshot), board: { scheduler: null, tasks: [], agentStates: [] } }
     })
     const values = new Map<string, number | null>([['source-1', 9], ['topic-1', null], ['topic-2', 4]])
     const read = (id: string) => ({ ...settingsRow(values.get(id) ?? null, values.get(id) ?? values.get('source-1') ?? 5), id, can_manage: id !== 'topic-2' && (role === 'owner' || role === 'admin') })
@@ -466,7 +466,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     })
     values.set('source-1', 7)
     await act(async () => {
-      announceRoomChange('viewer', 'source-1', 'settings')
+      announceRoomChange('viewer', 'source-1', 'settings', 2)
     })
     expect(inputs()[0]).toBe(input)
     expect(document.activeElement).toBe(input)
@@ -518,7 +518,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     })
     values.set('source-1', 6)
     await act(async () => {
-      announceRoomChange('viewer', 'source-1', 'settings')
+      announceRoomChange('viewer', 'source-1', 'settings', 2)
     })
     expect(inputs()[0].value).toBe('6')
     expect(updateSettings).not.toHaveBeenCalled()
@@ -536,7 +536,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
       ? new Promise((resolve) => { resolveSettings = resolve })
       : read(id))
     await act(async () => {
-      announceRoomChange('viewer', 'source-1', 'settings')
+      announceRoomChange('viewer', 'source-1', 'settings', 2)
     })
     await change(inputs()[0], '12')
     expect(inputs()[0].value).toBe('12')

@@ -1,6 +1,8 @@
-import { displayIdentityFromRow } from './displayIdentity'
+import { displayIdentityFromRow, identityFromRow, profileFromRow } from './displayIdentity'
+import { isStoredConversation } from './sync/conversation'
+import { isStoredRoster } from './sync/listAnswers'
+import { takeOver } from './sync/olderList'
 import { createIndexedDbHandle, requestResult, transactionDone, type IndexedDbHandle } from './indexedDbHandle'
-import { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionCursor'
 import { rendererLogger } from './log'
 
 const cacheLog = rendererLogger('im/local-cache')
@@ -11,32 +13,28 @@ const cacheLog = rendererLogger('im/local-cache')
 // index entry by entry, undo-logged); deleting a whole database is deferred and takes milliseconds. So the live rows
 // are copied into a new database and the old one is deleted only after the copy read back identical.
 const DB_NAME = 'gugu.localSync.v2'
-// Version 2: a chat row carries the server's unread fields (first_unread, calls, first_call); an older build stored a
-// count instead. The upgrade empties the chat rows and the revision cursor (with the cursor kept, the list would take
-// the empty store as current), so the account snapshot builds them again. Everything else stays.
-const DB_VERSION = 2
+// Version 5 stores my list as its conversations' cells (sync/conversation.ts) and a room's roster as one row. The upgrade
+// keeps what only this device has (unsent messages), who people are, and the list as older builds drew it, taken over as
+// old cells (@@@older-list). Their seats and their revision log go: the server's are read again.
+const DB_VERSION = 5
 const MIGRATION_STORE = 'migration'
 const LEGACY_DB_NAME = 'gugu.localSync.v1'
-// v4(#7290):消息行多了指向字节的列(file_item_id / file_blob_id 等)。老客户端存下的行没有这几列,
-// 新客户端照它们画会把新式附件当成「文件已删除」(安卓从旧包升上来实测,2026-10-17)。
-// ⇒ 升级时丢掉缓存的消息窗口和从它们推出来的东西:`view`(消息窗口视图、账号修订记录)与 `sync_state`(修订游标 ——
-//   游标留着,会话列表就当本机已是最新、只拿空的消息仓推可见会话,列表变空,安卓实测)。游标归零 = 冷启动那条路:
-//   重新拿一次快照,打开会话时按新的选列取消息。会话、身份、成员、在线、发件箱照留。
-// v5:消息搬进独立的消息存储(localMessageStore,和桌面 SQLite 同一份契约)。这里的 message / stream 两张表和消息窗口、
-//   到达认领、清空历史三类视图行都删掉;它们是缓存,新存储从空开始,按页和修订重新长出来。
+// v5: messages live in their own store (localMessageStore); this one's `message` and `stream` are dropped.
 // v6 adds an owner retirement tombstone. Ordinary cache clears never remove it.
 const LEGACY_SCHEMA_VERSION = 6
+// v7 adds the stores the current schema grew since (profile, roster). Only a database that keeps serving after its
+// copy failed is opened at v7; reading it for the copy never upgrades it, so a window of an older build holding it open
+// does not block the read.
+const LEGACY_SERVING_VERSION = 7
 const RETIRED_ACCOUNTS = 'retired_accounts'
 const LEGACY_CHAT_LIST_PREFIX = 'gugu.chatListCache.v2:'
 
 export const IM_STORE_NAMES = [
   'identity',
+  'profile',
   'chat',
-  'membership',
-  'presence',
+  'roster',
   'outbox',
-  'view',
-  'sync_state',
 ] as const
 
 export type ImStoreName = (typeof IM_STORE_NAMES)[number]
@@ -46,9 +44,6 @@ export type LocalImDbOperation =
   | { type: 'put'; store: ImStoreName; value: LocalImRow }
   | { type: 'delete'; store: ImStoreName; key: IDBValidKey }
   | { type: 'clearAccount'; accountId: string }
-
-/** View rows of the message cache this database held before v5. */
-const MESSAGE_VIEW_PREFIXES = ['message-window:', 'message-revision:', 'history-cleared:']
 
 export interface LocalImDbAdapter {
   loadAccount(accountId: string): Promise<Record<ImStoreName, LocalImRow[]>>
@@ -60,12 +55,10 @@ export interface LocalImDbAdapter {
 
 const KEY_PATHS: Record<ImStoreName, string[]> = {
   identity: ['accountId', 'id'],
+  profile: ['accountId', 'id'],
   chat: ['accountId', 'id'],
-  membership: ['accountId', 'chatId', 'identityId'],
-  presence: ['accountId', 'identityId'],
+  roster: ['accountId', 'id'],
   outbox: ['accountId', 'id'],
-  view: ['accountId', 'key'],
-  sync_state: ['accountId', 'key'],
 }
 
 export async function openLocalSyncDb(indexedDb: IDBFactory = window.indexedDB): Promise<LocalImDbAdapter> {
@@ -76,7 +69,8 @@ export async function openLocalSyncDb(indexedDb: IDBFactory = window.indexedDB):
 
 type StoreRows = Record<string, unknown[]>
 type MigrationState = 'copied' | 'verified' | 'done'
-const COPIED_STORES = [...IM_STORE_NAMES, RETIRED_ACCOUNTS]
+/** What the database before this one held that is still good here. */
+const COPIED_STORES = ['identity', 'profile', 'chat', 'outbox', RETIRED_ACCOUNTS]
 
 /**
  * @@@fresh-database: open `gugu.localSync.v2`, copying `gugu.localSync.v1` into it first if it does not exist yet.
@@ -101,7 +95,7 @@ async function openCurrentDatabase(factory: IDBFactory): Promise<IDBDatabase> {
       cacheLog.error({ counts: rowCounts(copy), expected: rowCounts(source) }, 'local IM cache copy did not read back identical; keeping the previous database')
       current.close()
       await deleteDatabase(factory, DB_NAME)
-      return openLegacyDatabase(factory)
+      return openLegacyDatabase(factory, LEGACY_SERVING_VERSION)
     }
     await writeMigrationState(current, 'verified')
     state = { state: 'verified' }
@@ -118,9 +112,11 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise
     request.onupgradeneeded = (event) => {
       const transaction = request.transaction!
       const { oldVersion } = event as IDBVersionChangeEvent
-      if (oldVersion === 1) {
-        transaction.objectStore('chat').clear()
-        transaction.objectStore('sync_state').clear()
+      if (oldVersion >= 1 && oldVersion < DB_VERSION) {
+        const db = request.result
+        takeOverList(transaction.objectStore('chat'))
+        for (const name of ['presence', 'membership', 'view', 'sync_state']) if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name)
+        for (const name of IM_STORE_NAMES) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: KEY_PATHS[name] })
         return
       }
       if (oldVersion !== 0) {
@@ -152,13 +148,27 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise
 /** Every row of the previous database (opening it runs its own schema upgrades first). Reads stores, never indexes. */
 async function readLegacyRows(factory: IDBFactory): Promise<StoreRows> {
   const legacy = await openLegacyDatabase(factory)
-  try { return await readRows(legacy) } finally { legacy.close() }
+  try {
+    const rows = await readRows(legacy)
+    return { ...rows, chat: ((rows.chat ?? []) as LocalImRow[]).flatMap(takeOver) }
+  } finally { legacy.close() }
+}
+
+/** The rows an older build drew its list from, in this build's shape. */
+function takeOverList(store: IDBObjectStore): void {
+  const read: IDBRequest<LocalImRow[]> = store.getAll()
+  read.onsuccess = () => {
+    store.clear()
+    for (const row of read.result.flatMap(takeOver)) store.put(row)
+  }
 }
 
 async function readRows(db: IDBDatabase): Promise<StoreRows> {
-  const transaction = db.transaction(COPIED_STORES, 'readonly')
+  // A legacy database below LEGACY_SERVING_VERSION lacks the newer stores: a store it does not have holds no rows.
+  const stores = COPIED_STORES.filter(name => db.objectStoreNames.contains(name))
+  const transaction = db.transaction(stores, 'readonly')
   const done = transactionDone(transaction)
-  const entries = await Promise.all(COPIED_STORES.map(async name => [name, await requestResult<unknown[]>(transaction.objectStore(name).getAll())] as const))
+  const entries = await Promise.all(stores.map(async name => [name, await requestResult<unknown[]>(transaction.objectStore(name).getAll())] as const))
   await done
   return Object.fromEntries(entries)
 }
@@ -227,47 +237,12 @@ function writeOwners(operations: readonly LocalImDbOperation[]): string[] {
   }))]
 }
 
-export function clearClosedLegacyChatList(accountId: string): void {
+/** The list an early build kept in localStorage. */
+export function clearLegacyChatList(accountId: string): void {
   assertId(accountId, 'accountId')
   const key = LEGACY_CHAT_LIST_PREFIX + accountId
   window.localStorage.removeItem(key)
-  if (window.localStorage.getItem(key) !== null) throw new Error('Closed account legacy cache remains')
-}
-
-export async function migrateLegacyChatList(
-  adapter: LocalImDbAdapter,
-  accountId: string,
-  storage: Storage = window.localStorage,
-): Promise<void> {
-  assertId(accountId, 'accountId')
-  const key = `${LEGACY_CHAT_LIST_PREFIX}${accountId}`
-  const raw = storage.getItem(key)
-  if (raw === null) return
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch (error) {
-    throw new Error(`legacy chat cache ${key} is not valid JSON`, { cause: error })
-  }
-  if (!Array.isArray(parsed) || !parsed.every(isLegacyChatRow)) {
-    throw new Error(`legacy chat cache ${key} has an invalid row shape`)
-  }
-
-  const projected = parsed.slice(0, 300).map((value, order) => ({
-    accountId,
-    id: value.id,
-    order,
-    value: stripReadStateVersion(value),
-  }))
-  const before = (await adapter.loadAccount(accountId)).chat as LegacyChatProjection[]
-  await adapter.commit([
-    ...before.map((row) => ({ type: 'delete' as const, store: 'chat' as const, key: [accountId, row.id] })),
-    ...projected.map((value) => ({ type: 'put' as const, store: 'chat' as const, value })),
-  ])
-  const migrated = (await adapter.loadAccount(accountId)).chat as LegacyChatProjection[]
-  assertChatShadowEqual(projected, migrated, key)
-  storage.removeItem(key)
+  if (window.localStorage.getItem(key) !== null) throw new Error('The legacy list cache remains')
 }
 
 type MemoryStores = Record<ImStoreName, Map<string, LocalImRow>>
@@ -298,9 +273,10 @@ function applyMemoryOperations(stores: MemoryStores, operations: readonly LocalI
   }
 }
 
-function openLegacyDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
+async function openLegacyDatabase(indexedDb: IDBFactory, atLeast = LEGACY_SCHEMA_VERSION): Promise<IDBDatabase> {
+  const stored = (await indexedDb.databases()).find(database => database.name === LEGACY_DB_NAME)?.version ?? 0
   return new Promise((resolve, reject) => {
-    const request = indexedDb.open(LEGACY_DB_NAME, LEGACY_SCHEMA_VERSION)
+    const request = indexedDb.open(LEGACY_DB_NAME, Math.max(atLeast, stored))
     let migrationError: Error | null = null
     request.onupgradeneeded = (event) => {
       const db = request.result
@@ -318,19 +294,10 @@ function openLegacyDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
       if (oldVersion === 1 || oldVersion === 2) {
         migrateLegacyVersion(db, transaction, oldVersion, (error) => { migrationError = error })
       }
-      if (oldVersion === 3) {
-        for (const name of ['view', 'sync_state'] as const) transaction.objectStore(name).clear()
-      }
+      if (oldVersion >= 3) createNormalizedStores(db)
+      if (oldVersion >= 3 && request.result.version >= LEGACY_SERVING_VERSION) takeOverList(transaction.objectStore('chat'))
       if (oldVersion === 3 || oldVersion === 4) {
         for (const name of ['message', 'stream']) if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name)
-        const cursor = transaction.objectStore('view').openCursor()
-        cursor.onsuccess = () => {
-          const current = cursor.result
-          if (!current) return
-          const key = Array.isArray(current.primaryKey) ? String(current.primaryKey[1]) : ''
-          if (MESSAGE_VIEW_PREFIXES.some(prefix => key.startsWith(prefix))) current.delete()
-          current.continue()
-        }
       }
     }
     request.onerror = () => reject(migrationError ?? request.error ?? new Error('Failed to open local IM database'))
@@ -343,9 +310,7 @@ function createNormalizedStores(db: IDBDatabase): void {
   for (const name of IM_STORE_NAMES) {
     if (db.objectStoreNames.contains(name)) continue
     // Legacy schema only: it is copied into the index-free current database and deleted (@@@fresh-database).
-    const store = db.createObjectStore(name, { keyPath: KEY_PATHS[name] })
-    store.createIndex('accountId', 'accountId')
-    if (name === 'membership') store.createIndex('accountChat', ['accountId', 'chatId'])
+    db.createObjectStore(name, { keyPath: KEY_PATHS[name] }).createIndex('accountId', 'accountId')
   }
 }
 
@@ -421,16 +386,7 @@ function normalizeLegacyRows(rows: Map<string, unknown[]>, oldVersion: 1 | 2): R
     })
     normalized.identity.push({ accountId, id, value })
   }
-  for (const raw of rows.get('roster') ?? []) {
-    if (!accountId || !isRecord(raw)) throw new Error('invalid legacy roster row')
-    normalized.membership.push({
-      accountId,
-      chatId: requiredString(raw.chatId, 'roster.chatId'),
-      identityId: requiredString(raw.userId, 'roster.userId'),
-      value: raw,
-    })
-  }
-  // Legacy message windows ('messages', 'chatCursor') are a cache the v5 message store rebuilds; they are not carried.
+  // Legacy rosters and message windows ('roster', 'messages', 'chatCursor') are a cache that is read again; they are not carried.
   for (const raw of rows.get('outbox') ?? []) {
     if (!isRecord(raw)) throw new Error('invalid legacy outbox row')
     const owner = requiredString(raw.senderUserId, 'outbox.senderUserId')
@@ -482,15 +438,20 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       // Validate user-authored data first; never discard an invalid unsent message.
       const outbox = raw.outbox.map((row) => validateCurrentRow('outbox', row, accountId))
       // @@@row-level-cache - server-derived rows are a cache: one row an older build wrote in a shape this build rejects
-      // drops that row only. Everything else stays the first frame; dropping the revision cursor makes the account snapshot
-      // rebuild the dropped rows behind it. (Discarding the whole cache emptied the list after updates until the snapshot.)
+      // drops that row only, here and in the database. The whole list is read at every start, so it comes back.
       const dropped: DroppedRow[] = []
+      const removed: LocalImDbOperation[] = []
       const rows = Object.fromEntries(IM_STORE_NAMES.map((name) => [name, name === 'outbox' ? outbox : raw[name].flatMap((row) => {
-        try { return [validateCurrentRow(name, row, accountId)] } catch (error) { dropped.push(droppedRow(name, row, error)); return [] }
+        try { return [validateCurrentRow(name, row, accountId)] } catch (error) {
+          dropped.push(droppedRow(name, row, error))
+          removed.push({ type: 'delete', store: name, key: KEY_PATHS[name].map(field => (row as unknown as Record<string, string>)[field]!) })
+          return []
+        }
       })])) as Record<ImStoreName, LocalImRow[]>
       if (dropped.length === 0) return rows
-      cacheLog.error({ accountId, count: dropped.length, dropped: dropped.slice(0, 20) }, 'dropped local IM rows this build rejects; rebuilding them from the account snapshot')
-      return { ...rows, sync_state: rows.sync_state.filter((row) => row.key !== ACCOUNT_REVISION_CURSOR_KEY) }
+      cacheLog.error({ accountId, count: dropped.length, dropped: dropped.slice(0, 20) }, 'dropped local IM rows this build rejects')
+      await this.commit(removed)
+      return rows
     },
     async commit(operations) {
       if (operations.length === 0) return
@@ -580,30 +541,6 @@ function cloneRow<T extends LocalImRow>(row: T): T {
   return structuredClone(row)
 }
 
-type LegacyChatProjection = { accountId: string; id: string; order: number; value: Record<string, unknown> }
-
-function isLegacyChatRow(value: unknown): value is Record<string, unknown> & { id: string } {
-  return isRecord(value)
-    && typeof value.id === 'string'
-    && typeof value.kind === 'string'
-    && typeof value.name === 'string'
-    && typeof value.created_at === 'string'
-}
-
-function stripReadStateVersion(value: Record<string, unknown>): Record<string, unknown> {
-  const { read_state_version: _discarded, ...projection } = value
-  return projection
-}
-
-function assertChatShadowEqual(expected: LegacyChatProjection[], actual: LegacyChatProjection[], key: string): void {
-  const canonical = (rows: LegacyChatProjection[]) => rows
-    .map((row) => ({ id: row.id, order: row.order, value: stripReadStateVersion(row.value) }))
-    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
-  if (JSON.stringify(canonical(expected)) !== JSON.stringify(canonical(actual))) {
-    throw new Error(`legacy chat cache shadow mismatch under ${key}`)
-  }
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -627,18 +564,14 @@ function validateCurrentRow(store: ImStoreName, raw: unknown, accountId: string)
   if (!isRecord(raw) || raw.accountId !== accountId) throw new Error(`invalid current ${store} row`)
   try {
     keyForRow(store, raw as LocalImRow)
-    if (store === 'identity') {
-      const identity = displayIdentityFromRow(raw.value)
-      if (identity.id !== raw.id) throw new Error('identity relation')
-      return { ...raw, value: identity } as unknown as LocalImRow
-    } else if (store === 'presence') {
-      if (!isRecord(raw.value)) throw new Error('value')
+    if (store === 'identity' || store === 'profile') {
+      const value = store === 'identity' ? identityFromRow(raw.value) : profileFromRow(raw.value)
+      if (value.id !== raw.id) throw new Error(`${store} relation`)
+      return { ...raw, value } as unknown as LocalImRow
     } else if (store === 'chat') {
-      const value = raw.value
-      if (!isRecord(value) || value.id !== raw.id
-        || typeof value.kind !== 'string' || typeof value.name !== 'string' || typeof value.created_at !== 'string') throw new Error('chat')
-    } else if (store === 'membership') {
-      if (!isRecord(raw.value) || typeof raw.value.role !== 'string') throw new Error('membership')
+      if (!isStoredConversation(raw.value) || raw.value.id !== raw.id) throw new Error('chat')
+    } else if (store === 'roster') {
+      if (!isStoredRoster(raw.value) || raw.value.chat_id !== raw.id) throw new Error('roster')
     } else if (store === 'outbox') {
       if (!isRecord(raw.value) || raw.value.clientMessageId !== raw.id || raw.value.senderUserId !== accountId
         || typeof raw.value.chatId !== 'string' || !isLegacyOutboxPayload(raw.value.payload)

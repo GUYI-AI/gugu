@@ -3,7 +3,7 @@ import type { CloudComputerPresence } from '@gugu/core/shared/types/deviceHost'
 import type { AgentStatusPresentation } from '@gugu/core/shared/agentStatusPresentation'
 import type { AgentDisplayStatus, Device } from '@gugu/core/shared/types/chat'
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels'
-import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge'
+import { readIdentityDirectoryBridge, type ProfileDirectorySnapshot } from '@/lib/identityDirectoryBridge'
 import { directoryDevices, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 type ReclaimedAgents = ReadonlyMap<string, Exclude<CloudComputerPresence, 'awake'>>
@@ -12,22 +12,23 @@ type ReclaimedAgents = ReadonlyMap<string, Exclude<CloudComputerPresence, 'awake
 // 「那台睡没睡」),❌ 通讯录 / 设备 context —— 那两份每次心跳、每次改名都换,读它们的每一行就跟着全列重画。
 // 派生只在内容变了时才换引用:心跳翻了 last_seen、别的 agent 改了名,收回着的那几位没变,就还是上一份,一行也不叫醒。
 const noReclaimed: ReclaimedAgents = new Map()
-let reclaimedInputs: [IdentityDirectorySnapshot | null, readonly Device[]] | null = null
+let reclaimedInputs: [ProfileDirectorySnapshot | null, readonly Device[]] | null = null
 let reclaimed: ReclaimedAgents = noReclaimed
 
 function reclaimedAgents(): ReclaimedAgents {
-  const identities = readIdentityDirectoryBridge()?.getSnapshot() ?? null
+  // Where an agent lives is its profile cell's device_id (only agents have one).
+  const profiles = readIdentityDirectoryBridge()?.getProfiles() ?? null
   const devices = directoryDevices()
-  if (reclaimedInputs && reclaimedInputs[0] === identities && reclaimedInputs[1] === devices) return reclaimed
-  reclaimedInputs = [identities, devices]
+  if (reclaimedInputs && reclaimedInputs[0] === profiles && reclaimedInputs[1] === devices) return reclaimed
+  reclaimedInputs = [profiles, devices]
   const byDevice = new Map<string, Exclude<CloudComputerPresence, 'awake'>>()
   for (const device of devices) {
     if (device.cloud_computer === 'asleep' || device.cloud_computer === 'waking') byDevice.set(device.device_id, device.cloud_computer)
   }
   const out = new Map<string, Exclude<CloudComputerPresence, 'awake'>>()
-  for (const identity of byDevice.size === 0 || !identities ? [] : Object.values(identities)) {
-    const presence = identity.type === 'agent' && identity.device_id ? byDevice.get(identity.device_id) : undefined
-    if (presence) out.set(identity.id, presence)
+  for (const profile of byDevice.size === 0 || !profiles ? [] : Object.values(profiles)) {
+    const presence = profile.device_id ? byDevice.get(profile.device_id) : undefined
+    if (presence) out.set(profile.id, presence)
   }
   const same = out.size === reclaimed.size && [...out].every(([id, presence]) => reclaimed.get(id) === presence)
   if (!same) reclaimed = out.size === 0 ? noReclaimed : out

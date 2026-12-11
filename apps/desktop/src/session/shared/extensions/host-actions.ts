@@ -184,6 +184,15 @@ export interface EnablePlace {
 }
 export const HERE_ALL = 'here:all';
 
+/**
+ * Who an App is given to, as the host answers it: this computer's half (`hereGiven`, kept with the install) and the chats the
+ * account's rows give it at (`enabled`). The places themselves are drawn from the person's chat list (`placesOfChats`).
+ */
+export interface AppGiven {
+  hereGiven: string[];
+  enabled: string[];
+}
+
 /** An App installed here that did not come from a chat: where it came from (none when never kept) and its version. */
 export interface InstalledOver {
   from: AppOrigin | undefined;

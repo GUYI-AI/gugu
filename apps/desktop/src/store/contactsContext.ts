@@ -11,7 +11,6 @@ export type ContactsLoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 export interface ContactsContextValue {
   contacts: ContactUser[]
-  sharedGroupAgents: ContactUser[]
   groups: ContactGroup[]
   groupChats: ContactGroupChat[]
   /** 「新的请求」的好友 / Agent 列表:收到的与我发出的,含已处理的。 */
@@ -51,7 +50,6 @@ export interface ContactsContextValue {
 
 const EMPTY_CONTACTS: ContactsContextValue = {
   contacts: [],
-  sharedGroupAgents: [],
   groups: [],
   groupChats: [],
   friendRequests: [],
@@ -67,7 +65,7 @@ const EMPTY_CONTACTS: ContactsContextValue = {
   contactsStatus: 'idle',
   groupChatsStatus: 'idle',
   sendRequest: async () => {},
-  acceptRequest: async () => ({ chatId: null, name: null, kind: null, created: false, member_count: null }),
+  acceptRequest: async () => ({ chatId: null, name: null, kind: null, created: false }),
   rejectRequest: async () => {},
   refreshContacts: async () => {},
   refreshGroups: async () => {},

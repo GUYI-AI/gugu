@@ -30,7 +30,6 @@ export interface ChatItem {
   id: string
   native_personal_activity_at?: string | null
   native_personal_activity_revision?: string
-  personal_state_observed_revision?: string
   /** Hidden on this device (chatModels.applyConversationHides); never from the server. */
   hidden?: boolean
   public_id?: number | null
@@ -41,7 +40,6 @@ export interface ChatItem {
   /** Private group display name owned by the signed-in account. */
   alias?: string | null
   avatar?: string | null
-  member_user_ids?: string[]
   name: string
   // @@@2264 会话排序的 canonical activity 投影底座:无消息的会话以创建时刻参与排序(chatActivityAt),
   // 必填 —— 每个构造点都得给出,排序键永不缺失。
@@ -65,11 +63,10 @@ export interface ChatItem {
   latest_call?: ChatCallPreview | null
   pinned_message_id: string | null
   last_read_seq: number
-  /** Monotonic version selecting the whole {cursor, unread projection} tuple. */
-  read_state_version?: number
-  member_updated_at?: string | null
   next_message_seq: number
   is_pinned?: boolean
+  /** My seat's settings version: pin and mute are as of it; a local pin or mute is held until a row reaches it. */
+  settings_version?: number
   is_muted?: boolean
   notification_level?: NotificationLevel
   /** 我在这条线里的角色(chat_members.role);只有投影装配的群 / 话题行带它。 */

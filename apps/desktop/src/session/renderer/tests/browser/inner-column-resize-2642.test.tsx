@@ -49,7 +49,7 @@ beforeEach(async () => {
   writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, undefined);
   sidebarFolds.clear();
   publishChatSummaries([
-    { id: 'group', kind: 'group', name: '产品讨论群', first_unread: null, calls: 0, member_user_ids: [] },
+    { id: 'group', kind: 'group', name: '产品讨论群', first_unread: null, calls: 0 },
     { id: 'dm', kind: 'dm', first_unread: null, calls: 0 },
   ]);
   document.documentElement.dataset.platform = 'mac';

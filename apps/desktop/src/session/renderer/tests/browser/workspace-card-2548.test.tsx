@@ -50,7 +50,7 @@ beforeEach(async () => {
   sidebarFolds.clear();
   modules.open = null;
   publishChatSummaries([
-    { id: 'group', kind: 'group', name: 'Planning', first_unread: null, calls: 0, member_user_ids: [] },
+    { id: 'group', kind: 'group', name: 'Planning', first_unread: null, calls: 0 },
     { id: 'dm', kind: 'dm', first_unread: null, calls: 0 },
   ]);
 });

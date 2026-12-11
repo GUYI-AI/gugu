@@ -1,7 +1,7 @@
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactWithProfile } from '@gugu/core/shared/types/contacts'
 
 export interface AgentSettingsPaneProps {
-  agent: ContactUser
+  agent: ContactWithProfile
   onClose?: () => void
 }
 

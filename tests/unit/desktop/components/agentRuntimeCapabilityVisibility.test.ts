@@ -6,7 +6,7 @@ import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automation
 import * as platformMock from '../../../support/capacitorPlatformTestDouble'
 import {
   chat,
-  contact,
+  contactWithProfile,
   createNode,
   createReactHarness,
   renderWithAppProviders
@@ -24,7 +24,6 @@ vi.mock(
 )
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
-    getCommonGroupChats: vi.fn(async () => []),
     getGroupCollab: vi.fn(async () => null),
   }
 }))
@@ -138,7 +137,7 @@ async function renderOwnedAgentContact() {
       auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
       contacts: {
         contacts: [
-          contact({
+          contactWithProfile({
             id: 'agent-1',
             display_name: 'Deploy Bot',
             type: 'agent',

@@ -33,10 +33,10 @@ export function markLatestThreadRead(chatId: string, rootId: string, messages: r
 // @@@mark-all-read — 范围内每个有未读的会话,把主线读到点击那一刻 store 里知道的最新一条
 // (next_message_seq-1)。不先问服务端:store 若落后于服务端,就少标几条、剩下的照旧是未读,❌ 不会标到比本地知道的更靠后。
 // 点击之后到的消息都比它大,留作未读。部分失败不回滚,返回失败的会话数。
-export async function markChatsReadAndRefresh(deps: {
+export async function markChatsRead(deps: {
   chats: readonly ChatItem[]
   nativeReads?: readonly NativeUnreadTarget[]
-  refresh: (options?: { acceptEmpty?: boolean }) => Promise<void>
+  markRead: (chatId: string, seq: number) => Promise<void>
 }): Promise<{ failedChats: number; error?: unknown }> {
   const targets = deps.chats.filter(chatHasUnread)
     .map((chat) => ({ chatId: chat.id, seq: chat.next_message_seq - 1 }))
@@ -46,8 +46,7 @@ export async function markChatsReadAndRefresh(deps: {
   let failure: unknown
   await Promise.all([...targets.map(async ({ chatId, seq }) => {
     try {
-      // The list is read again from the server below: wait for its answer (the write itself retries if it failed).
-      await writeRead(cloudReadTarget(chatId, null, seq), { answered: true })
+      await deps.markRead(chatId, seq)
     } catch (err) {
       failedChatIds.add(chatId)
       failure ??= err
@@ -66,7 +65,6 @@ export async function markChatsReadAndRefresh(deps: {
       unreadLocatorLog.error({ error: String(err), deviceId: target.deviceId, conversationId: target.conversationId }, 'mark native conversation read failed')
     }
   })])
-  await deps.refresh({ acceptEmpty: true })
   return { failedChats: failedChatIds.size, ...(failedChatIds.size ? { error: failure } : {}) }
 }
 
@@ -139,13 +137,11 @@ export async function openStreamAtLocator(
     activateChat: (chatId: string) => Promise<void>
     ensureMessageLoaded: (target: OpenableUnreadTarget) => Promise<UnreadLocatorCommit>
     revealMessage: (target: OpenableUnreadTarget, commit: UnreadLocatorCommit) => Promise<void>
-    markRead: (target: OpenableUnreadTarget, commit: UnreadLocatorCommit) => Promise<void>
-    refreshChats: () => Promise<void>
+    markRead: (target: OpenableUnreadTarget, commit: UnreadLocatorCommit) => void
   },
 ): Promise<void> {
   await deps.activateChat(target.chatId)
   const commit = await deps.ensureMessageLoaded(target)
   await deps.revealMessage(target, commit)
-  await deps.markRead(target, commit)
-  await deps.refreshChats()
+  deps.markRead(target, commit)
 }

@@ -1,7 +1,9 @@
 import type { ImMessageWrite } from '../session/shared/core/im-messages'
 import { chatChannel, userChannel } from './chatChannelNames'
 import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'
-import type { TopicPort } from './listChannels'
+import type { Channels } from './connection/channels'
+import type { Clock } from './connection/clock'
+import type { Link } from './connection/link'
 import { rendererLogger } from './log'
 
 /**
@@ -28,7 +30,6 @@ type ConversationEvent = NumberedEvent
   | { kind: 'read'; user_id: string; last_read_seq: number }
   | { kind: 'room'; room: RoomKind; v: number }
 
-const CHAT_EVENTS = ['message', 'hidden', 'read', 'room'] as const
 /** How long the first rows of a send wait for the rest of it (one transaction's rows come milliseconds apart). */
 export const SEND_HOLD_MS = 300
 const log = rendererLogger('chat/conversation-channel')
@@ -78,47 +79,63 @@ type ConversationPorts = {
   /** The numbered events after `ev` (events_since); `truncated` when there are more than it gives. */
   eventsSince: (ev: number) => Promise<{ events: NumberedEvent[]; truncated: boolean }>
   read: (userId: string, lastReadSeq: number) => void
-  /** Room information of this kind moved past what the open read: read it again. */
-  room: (kind: RoomKind) => void
+  /** Room information of this kind moved past what the open read (to `v`): read it again. */
+  room: (kind: RoomKind, v: number) => void
   /** Something outside the contract or a failed read: said loudly; the conversation is opened again on its next use. */
   failed: (error: unknown) => void
-  /** The app woke (network back, visible, foreground); returns the stop. */
-  wake: (listener: () => void) => () => void
+  /** It is current again (@@@current): what asks for that may go now. */
+  current: () => void
 }
 
-/**
- * Subscribe `chat:<id>` and keep the conversation current. The conversation is read once the channel stands, or
- * earlier when the app wakes, and its events are numbered from what that read answered. What the channel missed is read
- * with events_since from the number held: when the app wakes, without waiting for the channel to stand again (after a
- * long time offline that waits behind every other channel's join), and once more when it stands. With no number held
- * (not opened yet, or a failed read dropped it), the wake opens the conversation instead of waiting for the channel.
- */
-/** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
-const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<boolean> | undefined }>()
-/** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
-export const heldConversationEv = (viewerId: string, chatId: string): number | null => attached.get(`${viewerId}:${chatId}`)?.held() ?? null
-/** Settles when an attached conversation's first open has answered (or failed, or it was stopped); at once if not attached. */
-export const conversationOpened = (viewerId: string, chatId: string): Promise<void> => attached.get(`${viewerId}:${chatId}`)?.opened ?? Promise.resolve()
-/** After the first open settles, restore a failed subscribed cursor; other refreshes keep their page read. */
-export const reopenConversation = (viewerId: string, chatId: string): Promise<boolean> | undefined => attached.get(`${viewerId}:${chatId}`)?.reopen()
+/** The connection this document has, as far as a conversation uses it. */
+export type ConversationConnection = Pick<Channels, 'listen' | 'stands' | 'onSettled'> & { link: Pick<Link, 'state' | 'onLook'>; clock: Clock }
 
-export function attachConversationChannel<Handle>(chatId: string, viewerId: string, topics: TopicPort<Handle>,
+type Attached = {
+  held: () => number | null; isCurrent: () => boolean; opened: Promise<void>
+  reopen: () => Promise<boolean> | undefined; refused: (error: unknown) => void
+}
+/** Each attached conversation, by viewer and chat. */
+const attached = new Map<string, Attached>()
+const entryOf = (viewerId: string, chatId: string) => attached.get(`${viewerId}:${chatId}`)
+/** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
+export const heldConversationEv = (viewerId: string, chatId: string): number | null => entryOf(viewerId, chatId)?.held() ?? null
+/** @@@current - it was read since its channel last stood, and the channel stands: what is stored of it is all there is. */
+export const isConversationCurrent = (viewerId: string, chatId: string): boolean => entryOf(viewerId, chatId)?.isCurrent() ?? false
+/** Settles when an attached conversation's first open has answered (or failed, or it was stopped); at once if not attached. */
+export const conversationOpened = (viewerId: string, chatId: string): Promise<void> => entryOf(viewerId, chatId)?.opened ?? Promise.resolve()
+/** After the first open settles, restore a failed subscribed cursor; other refreshes keep their page read. */
+export const reopenConversation = (viewerId: string, chatId: string): Promise<boolean> | undefined => entryOf(viewerId, chatId)?.reopen()
+/** @@@refused-event — something about this conversation was outside the contract: an open one is no longer current. */
+export const refuseConversation = (viewerId: string, chatId: string, error: unknown): void => entryOf(viewerId, chatId)?.refused(error)
+
+/**
+ * Subscribe `chat:<id>` and keep the conversation as the server has it (SPEC §2.2). It is read when it is opened and when
+ * the link is back, without waiting for its channel, and once more when the joins are answered, if it was not read since
+ * its channel stood: what was said in between was told to nobody. With a number held a read is events_since; with none
+ * (not opened yet, or a failed read dropped it) it is open_chat. What fails goes on the one retry clock.
+ */
+export function attachConversationChannel(chatId: string, viewerId: string, at: ConversationConnection,
   ports: ConversationPorts): { stop: () => void; reopen: () => void } {
   let stopped = false
   let held: number | null = null
   let rooms: RoomVersions | null = null
+  /** @@@current. The read that will make it so while that is out. */
+  let current: boolean | Promise<void> = false
   const pending = new Map<number, NumberedEvent>()
   const earlyRooms: Array<{ room: RoomKind; v: number }> = []
   let work: Promise<void> = Promise.resolve()
   let settleOpened = () => {}
   const opened = new Promise<void>(resolve => { settleOpened = resolve })
+  const topic = chatChannel(chatId), retryKey = `conversation:${chatId}`
   const serial = (step: () => Promise<void>) => {
     work = work.then(() => (stopped ? undefined : step())).catch((error: unknown) => {
       settleOpened()
       if (stopped) return
       held = null
+      if (current === true) current = false
       pending.clear()
       ports.failed(error)
+      at.clock.failed(retryKey, () => void read())
     })
     return work
   }
@@ -199,7 +216,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
     if (!rooms) { earlyRooms.push({ room, v }); return }
     if (v <= rooms[room]) return
     rooms[room] = v
-    ports.room(room)
+    ports.room(room, v)
   }
 
   const onEvent = (name: string, payload: unknown) => {
@@ -207,54 +224,67 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
     let event: ConversationEvent
     try { event = readConversationEvent(chatId, name, payload, viewerId) } catch (error) {
       log.error({ chatId, event: name, error: String(error) }, 'conversation channel event rejected')
+      refused(error)
       return
     }
     if (event.kind === 'read') { if (event.user_id !== viewerId) ports.read(event.user_id, event.last_read_seq); return }
     if (event.kind === 'room') { noteRoom(event.room, event.v); return }
     if (held !== null && event.ev <= held) return
     pending.set(event.ev, event)
-    if (held !== null) serial(drain)
+    if (held !== null) void serial(drain)
   }
 
-  let subscribedOnce = false
-  const key = `${viewerId}:${chatId}`
-  const reopen = () => subscribedOnce ? serial(async () => { pending.clear(); held = null; await open() }) : Promise.resolve()
-  const entry = { held: () => held, opened, reopen: () => subscribedOnce
-    ? opened.then(() => held === null ? reopen().then(() => true) : false) : undefined }
-  attached.set(key, entry)
-  /**
-   * Bring the conversation current: read it from the number held (what the channel carried while it was down), or open
-   * it when nothing is held — not opened yet, or a failed read dropped the number. Both the app waking and the channel
-   * standing call this, whichever comes first; the second finds the number held and reads only what came between.
-   */
-  const refresh = () => serial(async () => {
+  /** Bring it current from the number held. */
+  const catchUp = async () => {
     if (held === null) { await open(); return }
     const since = await ports.eventsSince(held)
     if (stopped || held === null) return
     if (since.truncated) { pending.clear(); held = null; await open(); return }
     for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
     await drain()
-  })
-  const stopWake = ports.wake(() => { if (!stopped) void refresh() })
-  const topic = chatChannel(chatId)
-  const handles = CHAT_EVENTS.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
-    // One bus per topic: the first listener hears the subscription for all of them.
-    onSubscribed: index !== 0 ? () => undefined : () => {
-      if (stopped) return
-      subscribedOnce = true
-      void refresh()
-    },
-  }))
+  }
+  /** Asked for and not yet out: whoever asks for a read now means that one. `anew`: it is to be open_chat. */
+  let next: Promise<void> | null = null
+  let anew = false
+  function read(): Promise<void> {
+    const run: Promise<void> = next ?? serial(async () => {
+      next = null
+      if (anew) { anew = false; pending.clear(); held = null }
+      await catchUp()
+      at.clock.done(retryKey)
+      if (current !== run) return
+      current = true
+      ports.current()
+    })
+    next = run
+    current = at.stands(topic) && run
+    return run
+  }
+  const reopen = () => { anew = true; return read() }
+  // @@@refused-event — what it carried is not in the store: the number held no longer says it is current. As a failed
+  // read: the number is dropped and the conversation is opened again on the clock.
+  const refused = (error: unknown) => { void serial(() => Promise.reject(error)) }
+  const key = `${viewerId}:${chatId}`
+  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused, reopen: () => at.stands(topic)
+    ? opened.then(() => held === null ? read().then(() => true) : false) : undefined }
+  attached.set(key, entry)
+  const stops = [
+    at.listen(topic, '*', (payload, event) => onEvent(event, payload), (state) => { if (state === 'fell') current = false }),
+    at.link.onLook(() => void read()),
+    at.onSettled((topics) => { if (topics.includes(topic) && at.stands(topic) && !current) void read() }),
+  ]
+  // A person asked for it: it goes whatever is known of the link, unless there is none.
+  if (at.link.state() !== 'down') void read()
   return {
     stop: () => {
       stopped = true
+      at.clock.done(retryKey)
       if (sendTimer !== null) clearTimeout(sendTimer)
-      stopWake()
+      for (const stop of stops) stop()
       settleOpened()
       if (attached.get(key) === entry) attached.delete(key)
-      for (const handle of handles) topics.unsubscribe(handle)
     },
-    /** What I see of the conversation changed beyond its events (@@@view-v): open it again from what it holds. */
+    /** What its events do not carry changed (what I may see of it, who sits in it): open it again from what it holds. */
     reopen,
   }
 }
@@ -289,16 +319,19 @@ export function readMyCopy(event: string, payload: unknown, viewerId: string): I
   return []
 }
 
-export function attachMyCopies<Handle>(viewerId: string, topics: TopicPort<Handle>,
+export function attachMyCopies(viewerId: string, listen: Channels['listen'],
   ingest: (writes: ImMessageWrite[]) => Promise<unknown>): () => void {
-  const topic = userChannel(viewerId)
-  const handles = (['call', 'sent'] as const).map(name => topics.subscribe(topic, name, (payload) => {
+  const stops = (['call', 'sent'] as const).map(name => listen(userChannel(viewerId), name, (payload) => {
     let writes: ImMessageWrite[]
     try { writes = readMyCopy(name, payload, viewerId) } catch (error) {
       log.error({ event: name, error: String(error) }, 'user channel copy rejected')
+      // @@@refused-event — the copy is not in the store: an open conversation it names is opened again; one not open
+      // reads its newest page when it is.
+      const chatId = payload && typeof payload === 'object' ? (payload as { chat_id?: unknown }).chat_id : undefined
+      if (typeof chatId === 'string') refuseConversation(viewerId, chatId, error)
       return
     }
     if (writes.length) void ingest(writes).catch((error: unknown) => log.error({ event: name, error: String(error) }, 'user channel copy not stored'))
-  }, { onSubscribed: () => undefined }))
-  return () => { for (const handle of handles) topics.unsubscribe(handle) }
+  }))
+  return () => { for (const stop of stops) stop() }
 }

@@ -16,18 +16,14 @@ import { INITIAL_PAGE } from './chatMessageWindow'
 /** Retry the conversation's read owner, including its live cursor; a closed chat still uses a bounded page read. */
 export async function refreshConversationWindow(options: {
   chatId: string; userId: string; revalidating: Set<string>
-  track: (chatId: string, read: Promise<[MessageItem[], Record<string, number>]>) => Promise<[MessageItem[], Record<string, number>]>
-  commit: (rows: MessageItem[], reads: Record<string, number>) => void
+  track: (chatId: string, read: Promise<MessageItem[]>) => Promise<MessageItem[]>
+  commit: (rows: MessageItem[]) => void
 }): Promise<void> {
   const { chatId, userId, revalidating, track, commit } = options
   if (await reopenConversation(userId, chatId)) return
   revalidating.add(chatId)
   try {
-    const [rows, reads] = await track(chatId, Promise.all([
-      chatService.getMessages(chatId, userId, 'initialLoad', INITIAL_PAGE),
-      chatService.getOtherMembersReadSeqs(chatId, userId),
-    ]))
-    commit(rows, reads)
+    commit(await track(chatId, chatService.getMessages(chatId, userId, 'initialLoad', INITIAL_PAGE)))
   } finally { revalidating.delete(chatId) }
 }
 

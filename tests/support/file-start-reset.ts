@@ -1,4 +1,4 @@
-import { vi } from 'vitest'
+import { afterAll, vi } from 'vitest'
 import { populateGlobal } from 'vitest/environments'
 
 // @@@file-start-reset — test files share a worker (@@@shared-worker in vitest.config.ts) and start here from the state a
@@ -115,6 +115,13 @@ if (jsdom) {
       add.apply(target, args)
     }, { [tracked]: true as const })
   }
+}
+
+// react-query hears the window's online and offline, and lives as long as the worker: left offline by one file, it held
+// every read of the files after it. Put back by the file that did it, so that what waited is sent to its own mocks.
+if (jsdom) {
+  const { onlineManager } = await import('@tanstack/react-query')
+  afterAll(() => { onlineManager.setOnline(true) })
 }
 
 // The file's own module instances and mocks.

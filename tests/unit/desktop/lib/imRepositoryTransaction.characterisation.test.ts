@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { imSelectors, openImRepository, type AccountImRepository, type OutboxRecord } from '@/lib/imRepository'
+import { askPeople } from '@/lib/displayIdentity'
 import { createMemoryLocalSyncDb } from '@/lib/localSyncDb'
 import { displayIdentity } from '../../../support/testHarness'
 
@@ -17,26 +18,6 @@ afterEach(() => {
   adapter.close()
 })
 
-it('reads the latest staged view write and stops at matching deletes and clears', async () => {
-  await repository.transaction(tx => tx.putView('layout', 'persisted'))
-  await repository.transaction(tx => {
-    expect(tx.readView('layout')).toBe('persisted')
-    tx.putView('layout', 'staged one')
-    tx.putView('other', 'staged other')
-    tx.delete('view', [accountId, 'other'])
-    expect(tx.readView('layout')).toBe('staged one')
-    tx.delete('view', [accountId, 'layout'])
-    expect(tx.readView('layout')).toBeUndefined()
-    tx.putView('layout', 'staged two')
-    expect(tx.readView('layout')).toBe('staged two')
-    tx.clear()
-    expect(tx.readView('layout')).toBeUndefined()
-    tx.putView('layout', 'after clear')
-    expect(tx.readView('layout')).toBe('after clear')
-  })
-  expect(imSelectors.view('layout')(repository.snapshot())).toBe('after clear')
-})
-
 it('keeps a same-transaction identity removal terminal against an older observation', async () => {
   const peer = displayIdentity('peer', { display_name: 'Original' })
   const removed = { ...peer, removed_at: '2026-01-01T00:00:00.000Z' }
@@ -50,7 +31,22 @@ it('keeps a same-transaction identity removal terminal against an older observat
   })
 })
 
-it('preserves a legacy queued send when the cached view is cleared', async () => {
+it('of two answers about a person the one asked for later stays, whichever comes first; what I save here is later than both', async () => {
+  const peer = displayIdentity('peer'), named = (display_name: string) => ({ ...peer, display_name })
+  const held = () => imSelectors.identitiesById(repository.snapshot()).peer?.display_name
+  const [first, second, third] = [askPeople(), askPeople(), askPeople()]
+  await repository.putIdentities([named('new')], second)
+  await repository.putIdentities([named('old')], first)
+  expect(held()).toBe('new')
+  await repository.putIdentities([named('newer')], third)
+  expect(held()).toBe('newer')
+  const asked = askPeople()
+  await repository.putIdentities([named('mine')])
+  await repository.putIdentities([named('newer')], asked)
+  expect(held()).toBe('mine')
+})
+
+it('preserves a legacy queued send when the cache is cleared', async () => {
   const stamp = '2026-01-01T00:00:00.000Z'
   const record: OutboxRecord = {
     clientMessageId: 'pending', chatId: 'room', senderUserId: accountId,
@@ -63,8 +59,6 @@ it('preserves a legacy queued send when the cached view is cleared', async () =>
   repository.close()
   await adapter.commit([{ type: 'put', store: 'outbox', value: { accountId, id: record.clientMessageId, value: record } }])
   repository = await openImRepository(accountId, { adapter })
-  await repository.transaction(tx => tx.putView('layout', 'cached'))
   await repository.transaction(tx => tx.clear())
   expect(repository.snapshot().outbox.map(row => row.value)).toEqual([record])
-  expect(imSelectors.view('layout')(repository.snapshot())).toBeUndefined()
 })

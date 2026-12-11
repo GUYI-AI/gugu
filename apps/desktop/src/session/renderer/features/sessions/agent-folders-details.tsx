@@ -1,3 +1,4 @@
+import { useRosters } from '@/lib/rosterChanges';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { GroupFoldersPage } from '@/components/chat/GroupFoldersPage';
@@ -50,7 +51,7 @@ export function AgentFoldersPage({ chatId, onBack }: { chatId: string; onBack: (
   const { t } = useTranslation('messaging');
   const room = useFolderRoom(chatId);
   const folders = useGroupFolderDetails({ chatId: room, page: 'folders', push: onBack, t });
-  const memberIds = useChatSummariesSelect((summaries) => summaries.get(room)?.memberUserIds ?? NO_MEMBERS);
+  const memberIds = useRosters([room])[room] ?? NO_MEMBERS;
   const members = useMemo(() => memberIds.map((id) => ({ id })), [memberIds]);
   return (
     <SettingsPageFrame page="folders">

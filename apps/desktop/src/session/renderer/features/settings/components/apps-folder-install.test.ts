@@ -96,7 +96,7 @@ followRendererSession('SIGNED_IN', 'test-account');
 // What is installed, the market and an App's pages are replicas (kept for the run): each cell reads them anew, as a new
 // renderer process would.
 const MODELS = ['installedExtensions', 'marketUpdates', 'marketShelf', 'marketSearch', 'marketEntry', 'marketListing',
-  'marketVersionHistory', 'extensionRevokedPermissions', 'extensionAgentStatus', 'extensionSettings', 'appPlaces', 'extensionAgentTools',
+  'marketVersionHistory', 'extensionRevokedPermissions', 'extensionAgentStatus', 'extensionSettings', 'appGiven', 'extensionAgentTools',
   'extensionAgentSkills', 'extensionDataBytes', 'managementAgents', 'agentInstallationStatus'];
 const { appState } = await import('@renderer/lib/stores/app-state');
 const { openAppsLocation } = await import('@renderer/features/apps/apps-location');

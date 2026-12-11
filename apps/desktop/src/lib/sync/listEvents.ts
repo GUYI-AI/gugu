@@ -81,9 +81,9 @@ function seatChange(raw: Record<string, unknown>, what: string): Partial<SeatFac
 }
 
 /** A message announced on my own channel by its facts, without its row. */
-function announced(raw: Record<string, unknown>, id: string, mine: boolean, what: string): Change {
+function announced(kind: 'message' | 'quiet', raw: Record<string, unknown>, id: string, mine: boolean, what: string): Change {
   const preview = readPreview(raw.preview, `${what} preview`)
-  return { kind: 'message', id, message: {
+  return { kind, id, message: {
     id: text(raw, 'message_id', what), seq: count(raw, 'seq', what), head_seq: null, call: null, whisper: false, mine,
     send_group_id: optionalText(preview, 'send_group_id'), preview,
   } }
@@ -104,8 +104,8 @@ export function readUserEvent(event: string, payload: unknown, viewerId: string)
       } })
     }
     // A whisper I sent changes nothing in the list; any other `sent` is my agent's message for me.
-    case 'sent': return raw.row !== undefined ? only() : only(announced(raw, id, true, what))
-    case 'head': return only(announced(raw, id, raw.sender_user_id === viewerId, what))
+    case 'sent': return raw.row !== undefined ? only() : only(announced('quiet', raw, id, true, what))
+    case 'head': return only(announced('message', raw, id, raw.sender_user_id === viewerId, what))
     case 'self': return only({ kind: 'seat', id, list_v: decimal(raw, 'list_v', what), seat: seatChange(raw, what) })
     case 'list': {
       const reason = text(raw, 'kind', what), list_v = decimal(raw, 'list_v', what)

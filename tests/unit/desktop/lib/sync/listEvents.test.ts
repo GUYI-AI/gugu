@@ -12,17 +12,21 @@ const answer = server.myList(null)
 describe('an answer counts only when it is whole', () => {
   it.each<[string, unknown]>([
     ['no body', null], ['an empty object', {}], ['rows without saying it is whole', { ...answer, complete: undefined }],
-    ['a direct row without its person', { ...answer, people: [] }],
     ['a group row without its head number', { ...answer, rows: answer.rows.map(row => ({ ...row, head_seq: undefined })) }],
     ['a list_v that lost its digits', { ...answer, rows: answer.rows.map(row => ({ ...row, list_v: 1 })) }],
   ])('my_list: %s is a failed read', (_name, data) => { expect(() => readMyList(data)).toThrow() })
   it('my_list: reads its rows', () => { expect(readMyList(answer).rows.map(row => row.id)).toEqual(['dm', 'g']) })
+  it('somebody it names without their person, or with a malformed one: the answer counts, and says who', () => {
+    expect(readMyList({ ...answer, people: [] })).toMatchObject({ rows: [{ id: 'dm' }, { id: 'g' }], people: [], unnamed: ['peer-of-dm'] })
+    expect(readMyList({ ...answer, people: [{ id: 'peer-of-dm', type: 'human', display_name: ' ' }] }).unnamed).toEqual(['peer-of-dm'])
+    expect(readMyList(answer).unnamed).toEqual([])
+  })
   it('list_rosters: a room cut short fails the read', () => {
     const room = { chat_id: 'g', complete: true, roster_v: 2, seats: [['u', 'owner', 'human', null]] }
     const people = [{ id: 'u', type: 'human', display_name: 'U' }]
     expect(readRosters({ complete: true, rooms: [room], people }).rooms[0]).toMatchObject({ chat_id: 'g', v: 2, seats: [{ user_id: 'u', role: 'owner' }] })
     expect(() => readRosters({ complete: true, rooms: [{ ...room, complete: false }], people })).toThrow()
-    expect(() => readRosters({ complete: true, rooms: [room], people: [] })).toThrow()
+    expect(readRosters({ complete: true, rooms: [room], people: [] })).toMatchObject({ rooms: [{ chat_id: 'g' }], unnamed: ['u'] })
   })
 })
 

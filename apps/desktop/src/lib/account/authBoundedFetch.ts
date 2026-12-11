@@ -181,8 +181,8 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   return send({ ...init, headers }, retryBoundary)
 }
 
-// 秒级的网络抖动(Failed to fetch、503/520)仍由 postgrest-js 重试;超时这一种失败只留上层一层重试。
-// ⚠ 依赖 postgrest-js(2.103)executeWithRetry 对 code==='ABORT_ERR' 直接抛出、不重试 —— 升级 postgrest-js 时先看这条,
+// 渲染层的 postgrest-js 自带重试已关(withoutLibraryRetry),重试只在上层那一个钟。code 仍是 ABORT_ERR:没套 withoutLibraryRetry 的
+// PostgrestClient(2.103)对它也直接抛出、不重试 —— 升级 postgrest-js 时先看这条,
 // restRequestDeadline.test.ts 用真的 PostgrestClient 钉着它。name 是 TimeoutError:不是生命周期取消,照样响亮失败。
 function restDeadlineError(): Error {
   return Object.assign(new Error(`REST request timed out after ${REST_NETWORK_TIMEOUT_MS} ms`), { name: 'TimeoutError', code: 'ABORT_ERR' })

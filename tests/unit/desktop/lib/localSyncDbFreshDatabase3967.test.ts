@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IDBFactory, IDBKeyRange, IDBObjectStore as FakeObjectStore } from 'fake-indexeddb'
+import { isStoredConversation } from '../../../../apps/desktop/src/lib/sync/conversation'
+import { olderRow } from './sync/olderBuild'
+import { displayIdentity } from '../../../support/testHarness'
 import { openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 
 // #3967: the cache moves from `gugu.localSync.v1` (indexes full of dead entries, #3956) into the index-free
@@ -17,6 +20,7 @@ const OUTBOX = {
   payload: { content: 'do not lose me', contentType: 'text', toUserIds: null, replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
 }
 
+const room = (accountId: string, id: string) => ({ accountId, id, value: { chat_id: id, v: 1, seats: [] } })
 const request = <T>(req: IDBRequest<T>) => new Promise<T>((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error) })
 const done = (transaction: IDBTransaction) => new Promise<void>((resolve, reject) => { transaction.oncomplete = () => resolve(); transaction.onabort = () => reject(transaction.error) })
 const names = async (factory: IDBFactory) => (await factory.databases()).map((entry) => entry.name).sort()
@@ -37,6 +41,8 @@ async function seedLegacy(factory: IDBFactory): Promise<void> {
   for (const accountId of ['account-a', 'account-b']) {
     write.objectStore('sync_state').put({ accountId, key: 'account-revision-cursor', value: { revision: '42' } })
     write.objectStore('membership').put({ accountId, chatId: 'chat-1', identityId: 'user-1', value: { role: 'member' } })
+    write.objectStore('identity').put({ accountId, id: 'user-1', value: displayIdentity('user-1') })
+    write.objectStore('chat').put({ accountId, id: 'chat-1', value: olderRow('chat-1') })
   }
   write.objectStore('outbox').put({ accountId: 'account-a', id: 'unsent-1', value: OUTBOX })
   write.objectStore('retired_accounts').put({ accountId: 'account-closed', protocolVersion: 2 })
@@ -57,17 +63,18 @@ async function expectCopied(factory: IDBFactory) {
   const adapter = await openLocalSyncDb(factory)
   const a = await adapter.loadAccount('account-a'), b = await adapter.loadAccount('account-b')
   expect(a.outbox.map((row) => row.value)).toEqual([OUTBOX])
-  expect(a.sync_state).toEqual([{ accountId: 'account-a', key: 'account-revision-cursor', value: { revision: '42' } }])
-  expect(b.membership).toHaveLength(1)
-  expect(a.view).toEqual([])
-  await expect(adapter.commit([{ type: 'put', store: 'sync_state', value: { accountId: 'account-closed', key: 'late', value: {} } }])).rejects.toThrow('retired')
+  expect(b.identity.map((row) => row.id)).toEqual(['user-1'])
+  // The list as the older build drew it, as this build stores it; its log, seats and views are read again.
+  expect([a, b].flatMap((rows) => rows.chat).map((row) => isStoredConversation(row.value))).toEqual([true, true])
+  expect(Object.keys(a).sort()).toEqual(['chat', 'identity', 'outbox', 'profile', 'roster'])
+  await expect(adapter.commit([{ type: 'put', store: 'roster', value: room('account-closed', 'late') }])).rejects.toThrow('retired')
   adapter.close()
 }
 
 describe('local IM cache moves into an index-free database (#3967)', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-  it('copies every row, verifies it, then deletes the legacy database', async () => {
+  it('copies what it keeps, verifies it, then deletes the legacy database', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     const factory = new IDBFactory()
     await seedLegacy(factory)
@@ -151,8 +158,8 @@ describe('local IM cache moves into an index-free database (#3967)', () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     const factory = new IDBFactory()
     const adapter = await openLocalSyncDb(factory)
-    await adapter.commit([{ type: 'put', store: 'sync_state', value: { accountId: 'account-a', key: 'k', value: {} } }])
-    expect((await adapter.loadAccount('account-a')).sync_state).toHaveLength(1)
+    await adapter.commit([{ type: 'put', store: 'roster', value: room('account-a', 'k') }])
+    expect((await adapter.loadAccount('account-a')).roster).toHaveLength(1)
     adapter.close()
     expect(await names(factory)).toEqual([CURRENT])
   })

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
-import { clearChatRemovalFacts, publishChatRemovalFacts, publishChatRemoved } from '@/lib/chatRemovalBridge';
+import { clearChatRemovalFacts, publishChatRemovalFacts } from '@/lib/chatRemovalBridge';
 import { installPhoneScreen, phoneChatUnder, showChatOnPhone } from './screen-layout-actions';
 import { screenLayout } from './screen-layout';
 import { createShellTabStore } from '@/lib/shellTab';
@@ -85,7 +85,7 @@ describe('手机会话页 = 只摆一块的那一屏:话题算在它的群下(�
     expect(tapRow('g1'), 'parked under its group').toBe('g1');
 
     open('t2');
-    publishChatRemoved('me', 't2');
+    publishChatRemovalFacts('me', (chatId) => chatId === 't2');
     expect(tapRow('g1'), 'the one on the page').toBe('g1');
   });
 });

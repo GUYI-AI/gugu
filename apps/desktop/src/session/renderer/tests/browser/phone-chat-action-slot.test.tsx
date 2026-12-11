@@ -87,7 +87,7 @@ async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: bo
   writeExpressionPreferences('user-1', { recent: [] })
   harness = createReactHarness()
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg)'
-  const active = chat({ id: 'wechat-fixture-group', kind: 'group', name, member_user_ids: ['user-1','white','jun','eng','lin'] })
+  const active = chat({ id: 'wechat-fixture-group', kind: 'group', name })
   const people = [
     ['white', '白石', '麦克风那版稿子已经交给管理审了。', '22'],
     ['jun', '俊杰', '好，审过就进开发。', '26'],

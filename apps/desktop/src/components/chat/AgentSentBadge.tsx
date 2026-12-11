@@ -20,7 +20,7 @@ export function AgentSentBadge({ source }: { source: MessageItem['agent_sender']
 function SendingAgentLink({ source }: { source: NonNullable<MessageItem['agent_sender']> }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
-  const { upsertChat, setActiveChatId, refreshChats } = useChatStore('upsertChat', 'setActiveChatId', 'refreshChats')
+  const { upsertChat, setActiveChatId } = useChatStore('upsertChat', 'setActiveChatId')
   const { toast } = useToast()
   const [opening, setOpening] = useState(false)
   const label = t('message.agentSentForYou', { agent: source.name })
@@ -33,7 +33,6 @@ function SendingAgentLink({ source }: { source: NonNullable<MessageItem['agent_s
       const chatId = await chatService.getOrCreateDM(user.id, source.id)
       upsertChat(createOptimisticDmChat(chatId, source.id))
       setActiveChatId(chatId)
-      await refreshChats()
     } catch (error) { rendererLogger('actions/AgentSentBadge').error({ error: error }, 'action failed');
       toast(t('message.openSendingAgentFailed'), 'error', messageForUser(error))
     } finally {

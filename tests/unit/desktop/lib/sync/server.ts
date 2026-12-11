@@ -45,8 +45,9 @@ export function createServer() {
     const group = groupOf(c)!
     return { channel: `chat:${group}:head`, event, payload: { chat_id: group, ...(c.kind === 'topic' ? { topic_id: c.id } : {}), head_seq: take(group), ...payload } }
   }
+  const peerOf = (c: Chat) => ({ id: `peer-of-${c.id}`, type: 'human', display_name: c.id })
   const left = (c: Chat, kind: string) => { c.list_v += 1; return user('list', c, { kind, list_v: String(c.list_v) }) }
-  const joined = (c: Chat, read = false) => { c.list_v += 1; return user('list', c, { kind: 'joined', list_v: String(c.list_v), ...(read ? { read: true } : { row: row(c) }) }) }
+  const joined = (c: Chat, read = false) => { c.list_v += 1; return user('list', c, { kind: 'joined', list_v: String(c.list_v), ...(read ? { read: true } : { row: row(c), ...(c.kind === 'dm' ? { people: [peerOf(c)] } : {}) }) }) }
   const self = (c: Chat, payload: object) => { c.list_v += 1; return user('self', c, { ...payload, list_v: String(c.list_v) }) }
   const topicsOf = (group: string) => [...chats.values()].filter(c => c.source === group)
   const freshSeat = (c: Chat) => ({ pinned: false, level: 'all', settings: 0, read: c.messages.length, version: 0 })
@@ -123,7 +124,7 @@ export function createServer() {
       const listed = [...chats.values()].filter(c => inList(c) && (!asked || asked.includes(c.id)))
       return {
         complete: true, personal_state_observed_revision: '1', rows: listed.map(row),
-        people: listed.filter(c => c.kind === 'dm').map(c => ({ id: `peer-of-${c.id}`, type: 'human', display_name: c.id })),
+        people: listed.filter(c => c.kind === 'dm').map(peerOf),
       }
     },
     isMember: (id: string) => !!chats.get(id)?.seat,

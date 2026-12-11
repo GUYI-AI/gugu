@@ -3,8 +3,8 @@ import { loadMessageAgentWakes } from '../chatMessageRevalidation'
 import { rendererLogger } from '../log'
 
 // @@@agent-wakes - the server writes a message's wakes with the message and never changes them, so the signed-in
-// account keeps one answer per message for every view that shows it (the only cache of them). The account's owner
-// (accountStartBeat) forgets it on sign-out / account switch. A read that fails is logged; those messages stay
+// account keeps one answer per message for every view that shows it (the only cache of them). The chat store
+// forgets it on sign-out / account switch. A read that fails is logged; those messages stay
 // without a receipt ring or a wait until they are read again, all in one read, on the retry clock (@@@retry-clock).
 const known = new Map<string, ReadonlySet<string>>()
 const pending = new Set<string>()

@@ -35,7 +35,7 @@ export function decimal(raw: Raw, field: string, what: string): string {
 }
 // The server leaves null fields out.
 export const optionalText = (raw: Raw, field: string): string | null => typeof raw[field] === 'string' ? raw[field] as string : null
-const optionalCount = (raw: Raw, field: string, what: string): number | null => raw[field] == null ? null : count(raw, field, what)
+export const optionalCount = (raw: Raw, field: string, what: string): number | null => raw[field] == null ? null : count(raw, field, what)
 function oneOf<T extends string>(raw: Raw, field: string, values: readonly T[], what: string): T {
   const value = raw[field]
   if (!values.includes(value as T)) throw new Error(`${what} has an unknown ${field}: ${String(value)}`)

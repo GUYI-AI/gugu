@@ -33,7 +33,7 @@ import {
   type OutboxRecord,
   type OutboxOperation,
 } from '../lib/imRepository'
-import { advanceReadWatermark, applyThreadSnapshot, type PatchChat } from './chatRealtimeMutations'
+import { withPendingRows } from './threadScope'
 import { createChatOutbox, UploadAgainError, type ChatOutbox } from './chatOutbox'
 import { link } from '../lib/connection/link'
 import { outbox as accountOutbox } from '../lib/outbox'
@@ -43,7 +43,6 @@ import { rendererLogger } from '@/lib/log'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { settleSendingFileItem } from '../lib/messages/sendingFileItem'
 import { messageFailureNotice } from '../lib/messageFailureNotice'
-import { messagePreviewLines } from '../lib/messagePreviews'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
 import { recordSentFile } from '../lib/fileAccess'
 
@@ -57,7 +56,8 @@ export interface OutboxWiringIo {
   activeThreadRootId(chatId?: string): string | null
   setMessagesAndCache(updater: (prev: MessageItem[]) => MessageItem[], chatId: string): void
   setThreadMessages: (updater: SetStateAction<MessageItem[]>, chatId: string) => void
-  patchChat: PatchChat
+  /** The server took this main-stream message: the list shows it, and I have read as far. */
+  sent(message: MessageItem): void
   toast(message: string, type?: ToastType): void
   /** @@@4439 — store 的权威单行摄入 chokepoint(store/chat.tsx appendMessage):按 id 归并主线窗口,
    *  并在权威 seq 越过窗口旧尾时异步重验证被跳过的区间(交错入站行不得沉到增量游标下方)。 */
@@ -97,7 +97,7 @@ export interface OutboxWiring {
   }): Promise<void>
   /** 启动恢复:重建乐观行注入主线缓存 + 开始投递;并在链路回来时续传附件。返回清理函数。 */
   restoreAndWatch(): () => void
-  /** 开话题时把该话题的未决行注入 threadMessages(applyThreadSnapshot 只保留已在场的乐观行)。 */
+  /** 开话题时把该话题的未决行注入 threadMessages(withPendingRows 只保留已在场的乐观行)。 */
   injectThreadOutboxRows(chatId: string, rootId: string): void
   retrySend(clientMessageId: string): void
   discardSend(clientMessageId: string): void
@@ -363,32 +363,17 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     const { chatId } = record
     const threadRootId = record.payload.threadRootId
     if (threadRootId) {
-      const [msgs] = await Promise.all([
-        chatService.getThreadMessages(chatId, threadRootId, user.id),
-      ])
-      if (!active) return
-      applyThreadSnapshot({ chatId, rootId: threadRootId, msgs, chats: io.chats(),
-        setThreadMessages: (update) => io.setThreadMessages(update, chatId), patchChat: io.patchChat,
-        activeChatId: () => chatId, activeThreadRootId: () => io.activeThreadRootId(chatId) })
+      const rows = await chatService.getThreadMessages(chatId, threadRootId, user.id)
+      if (active && io.activeThreadRootId(chatId) === threadRootId) io.setThreadMessages((prev) => withPendingRows(rows, prev), chatId)
     } else {
       // @@@4439 ack-seq-jump — 权威 row 经 store 的单行摄入 chokepoint 落窗:appendMessage 在合并时
       // 检测权威 seq 是否越过窗口旧尾,越过即异步重验证被跳过的区间(交错落库的入站行不得沉到增量
       // 游标下方——那会让 realtime/下一次发送/reload 三路取数永久漏掉它)。重验证不阻塞本函数:
       // #1884 的水位推进与侧栏预览都不依赖它。
       io.appendMessage(persisted)
-      // #1884 自己刚发的消息自己已读——立即推水位,不等 realtime 回显的 markRead 竞态。
-      advanceReadWatermark(io.chats(), chatId, persisted.seq, io.patchChat)
+      // #1884 自己刚发的消息自己已读——立即推水位,不等频道回声。
+      io.sent(persisted)
     }
-    const [preview] = await messagePreviewLines([{
-      preview: record.payload.content.slice(0, 100),
-      source: record.payload.contentType === 'text' ? record.payload.content : null,
-    }])
-    if (!active || io.user()?.id !== user.id) return
-    io.patchChat(chatId, {
-      last_message_preview: preview ?? '',
-      last_message_notice: null,
-      last_message_at: new Date().toISOString(),
-    })
   }
 
   // gugu#4903 The files of one send are written together (chat.attachment_send), so a reader receives the send at once

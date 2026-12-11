@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChatStore } from '../store/chatContext'
 import { useToast } from '../components/toastContext'
-import { markChatsReadAndRefresh } from '../lib/chatUnreadLocator'
+import { markChatsRead } from '../lib/chatUnreadLocator'
 import { chatsInReadScope } from '@renderer/lib/conversation-row-menu'
 import { messageForUser } from '../lib/userFacingError'
 import { rendererLogger } from '../lib/log'
@@ -15,7 +15,7 @@ const log = rendererLogger('chat/mark-read')
 
 /** Both scoped and global row actions use the existing stream-watermark writer. */
 export function useMarkChatsRead() {
-  const { chats, refreshChats } = useChatStore('chats', 'refreshChats')
+  const { chats, markRead } = useChatStore('chats', 'markRead')
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   return useCallback((rootId?: string | readonly string[]) => {
@@ -30,12 +30,12 @@ export function useMarkChatsRead() {
       const devices = directoryDevices()
       const localDevice = platform.kind === 'electron' ? devices.find(device => device.is_current_device)?.device_id : undefined
       const nativeReads = nativeUnreadTargets(directoryRows(devices, liveDeviceSessions()), scope, rootId === undefined, localDevice)
-      const { failedChats, error } = await markChatsReadAndRefresh({ chats: scope, nativeReads, refresh: refreshChats })
+      const { failedChats, error } = await markChatsRead({ chats: scope, nativeReads, markRead })
       if (failedChats > 0) toast(t('chatList.markAllReadPartial', { count: failedChats }), 'error', messageForUser(error))
     }
     void apply().catch((error: unknown) => {
       log.error({ error: String(error), chatId: rootId }, 'mark read failed')
       toast(t('chatList.markAllReadFailed'), 'error', messageForUser(error))
     })
-  }, [chats, refreshChats, t, toast])
+  }, [chats, markRead, t, toast])
 }

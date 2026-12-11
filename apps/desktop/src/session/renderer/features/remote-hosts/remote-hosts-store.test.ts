@@ -310,10 +310,11 @@ describe('没选项目 = 那台机器的主目录项目', () => {
 // 从身份缓存按 id 取);在线却还没读到会话列表的那台单独报出来,由弹层说「没读到」,❌ 拿空列表冒充「没有」。
 describe('会话目录 → @ 与侧栏身份(directoryPeers)', () => {
   it('读到的那几台出行;在线却没读到的那台报「没读到」;读到了、真没有的那台 ❌ 报;离线的 ❌ 报', async () => {
-    const { installIdentityDirectoryBridge, publishIdentityDirectory } = await import('@/lib/identityDirectoryBridge');
+    const { installIdentityDirectoryBridge, publishIdentityDirectory, publishProfileDirectory } = await import('@/lib/identityDirectoryBridge');
     installIdentityDirectoryBridge();
     const ensure = vi.fn();
     publishIdentityDirectory({ 'agent-b': { id: 'agent-b', display_name: 'Codex 8', gugu_number: 1208 } as never }, ensure);
+    publishProfileDirectory({ 'agent-b': { id: 'agent-b' } as never });
     const store = new RemoteHostsStore();
     const { runInAction } = await import('mobx');
     const host = (id: string, isOnline: boolean, link: 'open' | 'connecting' | 'closed') =>
@@ -344,15 +345,14 @@ describe('会话目录 → @ 与侧栏身份(directoryPeers)', () => {
     expect(notRead.map((d) => d.id)).toEqual(['dev-c']);
 
     const archivedAt = '2026-10-29T00:00:00Z';
-    publishIdentityDirectory({ 'agent-b': { id: 'agent-b', display_name: 'Codex 8', gugu_number: 1208,
-      session_archived_at: archivedAt } as never }, ensure);
+    publishProfileDirectory({ 'agent-b': { id: 'agent-b', session_archived_at: archivedAt } as never });
     const archivedPeers = store.directoryPeers().peers;
     expect(archivedPeers).toHaveLength(3);
     expect(archivedPeers.every((peer) => peer.identity.users.session_archived_at === archivedAt)).toBe(true);
-    publishIdentityDirectory({ 'agent-b': { id: 'agent-b', display_name: 'Codex 8', gugu_number: 1208,
-      session_archived_at: null } as never }, ensure);
+    publishProfileDirectory({ 'agent-b': { id: 'agent-b', session_archived_at: null } as never });
     expect(store.directoryPeers().peers).toEqual(peers);
     publishIdentityDirectory(null, null);
+    publishProfileDirectory(null);
   });
 });
 

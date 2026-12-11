@@ -1,8 +1,8 @@
-import { useChatListState } from './chatListState'
-import { publishChatRemoved } from '../lib/chatRemovalBridge'
+import { createAccountList, type AccountList, type ListLoad } from '../lib/sync/accountList'
+import { createAccountListeners } from '../lib/account/accountLog'
+import { requests } from '../lib/connection/clock'
+import { forgetMessageAgentWakes } from '../lib/messageAgentWakes'
 import { useLocalConversationHiding } from './useLocalConversationHiding'
-import { useChatCatchupPriority, useChatCatchupResume } from './chatCatchupPriority'
-import { useChatListRefresh } from './chatListRefresh'
 import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
 import { topicService } from '../lib/topics'
 import type { ConversationViewport } from './chatWindowCache'
@@ -12,70 +12,57 @@ import { chatService } from '../lib/chat'
 import { isLifecycleCancellation } from '../lib/authBoundedFetch'
 import { useAuth } from './auth'
 import { useToast, type ToastType } from '../components/toastContext'
-import { chatAttention, upsertChatRow } from '@gugu/core/shared/ui/chatModels'
+import { chatAttention } from '@gugu/core/shared/ui/chatModels'
 import { writeRead } from '../lib/readWriter'
 import { useGroupCreation } from './useGroupCreation'
 import { optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { useDevicePreferences } from '../lib/devicePreferences'
 import { requestAlertPermissionOnce } from '../lib/systemPermissions'
-import {
-  openImRepository,
-  imSelectors,
-  replaceChatRows,
-  type AccountImRepository,
-} from '../lib/imRepository'
-import { closeImRepository, completeWindowIdentities } from '../lib/chatMessageWindowPublication'
-import { paintLocalChats, publishLocalFirstFrame } from '../lib/chatSnapshotPublication'
-import { createChatListProjectionLedger, createNotificationHistory, useChatProjectionBinding, notifyForArrival } from './chatListProjection'
-import { subscribeMessageArrivals } from '../lib/messageArrivals'
-import { adoptOptimisticChatRow } from '../lib/optimisticChatIdentity'
-import { bindRepositoryMessageCache } from './chatDiskWindow'
+import { imSelectors, openImRepository, provideImRepositoryOpener, type AccountImRepository } from '../lib/imRepository'
+import { closeImRepository, completeWindowIdentities, subscribeIdentities } from '../lib/chatMessageWindowPublication'
+import { bindMessageWindows, seedCacheFromDisk } from './chatDiskWindow'
 import { platform } from '../platform'
 import { bindOutboxActions, createOutboxWiring, type OutboxWiring } from './chatOutboxWiring'
 import { markLatestThreadRead } from '../lib/chatUnreadLocator'
 import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation'
-import { ChatStoreProvider, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore, useDraftQuotesStore, useDraftWhispersStore } from './chatContext'
-import { advanceReadWatermark, advanceSeenReadWatermark, chatReadsWhole, wholeReadSeq, applyThreadSnapshot, patchChatRows, reconcileMemberReadSeqs, type PatchChat } from './chatRealtimeMutations'
+import { ChatStoreProvider, type ChatContextValue, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore, useDraftQuotesStore, useDraftWhispersStore } from './chatContext'
+import { withPendingRows } from './threadScope'
 import { attachChatLine } from '../lib/chatLineChannel'
-import { isChatOnScreen, isChatShown, isAppActive, useWatchAppActive } from '../lib/onScreenChat'
+import { isChatShown, isAppActive, onChatsSeen } from '../lib/onScreenChat'
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
 import { useChatLine, type ChatConversationAccess } from './useChatConversation'
 import { useActiveChatTransitionState } from './activeChatTransition'
 import { fetchChatHistoryPage, restoreChatHistoryAnchor, fetchThreadMessages, openConversationWindow, refreshConversationWindow, useChatWindowCache, type WindowObserver } from './chatWindowPublication'
 import { maxMainlineSeq } from './chatMessageWindow'
-import { seedCacheFromDisk } from './chatDiskWindow'
 import type { ChatItem, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import {
-  createAccountRevisionCoordinator,
-  type AccountRevisionCoordinator,
-  type AccountRevisionEvent,
-  type AccountRevisionListener,
-  type AccountRevisionResync,
-} from '../lib/accountRevisionCoordinator'
-import { createSupabaseAccountRevisionSource } from '../lib/supabaseAccountRevisionSource'
-import { commitAccountSnapshot, initializeAccountSync } from '../lib/accountSyncSnapshot'
-import { useAccountStartBeat, type RevisionRegistration } from './accountStartBeat'
-import { subscribeAgentPresenceChanges, subscribeAgentPresenceRevisions } from '../lib/agentPresenceStore'
+import { subscribeAgentPresenceChanges, subscribeAgentPresenceRosters } from '../lib/agentPresenceStore'
 import { sendAttachmentBatch } from '../components/chat/sendAttachmentBatch'
 import { i18n } from '../i18n'
 import { rendererLogger } from '../lib/log'
 import { enqueueReaction, registerReactions, wishReaction } from '../lib/outbox/kinds/reaction'
-const revisionLog = rendererLogger('chat/account-revision')
+const storeLog = rendererLogger('chat/store')
+const NOT_READ: ListLoad = { read: false, state: 'idle' }
 export function ChatProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
   const { user: authenticatedUser } = useAuth(), user = active ? authenticatedUser : null
   const { toast } = useToast()
   const userId = user?.id ?? null
-  const catchupPriority = useChatCatchupPriority(userId)
-  const devicePreferences = useDevicePreferences(); useWatchAppActive() // reads are taken only while the app is active
-  const [chats, setChats, chatsRef] = useChatListState()
+  const devicePreferences = useDevicePreferences()
+  const alertsRef = useRef(devicePreferences)
+  alertsRef.current = devicePreferences
+  /** My list as it is drawn (@@@list-view); the ref is ahead of the render by at most one. */
+  const [chats, setChats] = useState<ChatItem[]>([])
+  const chatsRef = useRef<ChatItem[]>(chats)
+  const publishChats = useCallback((rows: ChatItem[]) => { chatsRef.current = rows; setChats(rows) }, [])
   const [identitiesById, setIdentitiesById] = useState<ReturnType<typeof imSelectors.identitiesById>>({})
+  const [profilesById, setProfilesById] = useState<ReturnType<typeof imSelectors.profilesById>>({})
   const [activeChatId, setActiveChatIdState] = useActiveChatTransitionState()
-  const [chatsLoad, setChatsLoad] = useState<'unread' | 'idle' | 'loading' | 'failed'>('unread') // unread = 这个号的列表还没读成过;failed = 最近一次读失败了(#2118:空着不是「没有」)
+  const [chatsLoad, setChatsLoad] = useState<ListLoad>(NOT_READ) // failed = 最近一次读失败了(#2118:空着不是「没有」)
   const { track: trackMessageRead, noteFreshRead: noteFreshMessageRead, failureOf: messageReadFailureOf } = useMessageReadFailures() // #7199 读失败按会话、按最新一次读记
   const { dropTextDraft, ...textDraftContext } = useTextDraftStore(userId)
   const draftMentionContext = useDraftMentionsStore(userId), draftQuoteContext = useDraftQuotesStore(), draftWhisperContext = useDraftWhispersStore()
   // @@@draft-attachment (#1872) - per-chat queued-attachment store (state/set/get/drop live in the hook).
   const { dropDraftAttachments, ...draftAttachmentContext } = useDraftAttachmentsStore()
+  const onRemovedRef = useRef<(chatId: string) => void>(() => undefined)
   const cancelChatOpenRef = useRef<(chatId: string, error: Error) => void>(() => undefined)
   const unreadNavigationRef = useRef<ReturnType<typeof useChatUnreadStreamNavigation> | null>(null)
   const activeThreadRootIdRef = useRef<string | null>(null)
@@ -89,19 +76,16 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const revalidateInFlightRef = useRef<Set<string>>(new Set())
   const imRepositoryRef = useRef<AccountImRepository | null>(null)
   const imRepositoryPromiseRef = useRef<{ accountId: string; promise: Promise<AccountImRepository> } | null>(null)
-  const revisionCoordinatorRef = useRef<AccountRevisionCoordinator | null>(null)
-  const revisionCoordinatorPromiseRef = useRef<Promise<AccountRevisionCoordinator> | null>(null)
-  const revisionRegistrationsRef = useRef(new Set<RevisionRegistration>()) // @@@revision-registrations, see accountStartBeat
-  const imRepositoryScope = useMemo(() => ({ accountId: userId, disposed: false, claimNotification: createNotificationHistory() }), [userId])
+  const accountRef = useRef<AccountList | null>(null)
+  // Who reads the account log's events: they outlive the account they are told about.
+  const accountListeners = useMemo(() => createAccountListeners(requests), [])
+  const imRepositoryScope = useMemo(() => ({ accountId: userId, disposed: false }), [userId])
   const outboxRef = useRef<OutboxWiring | null>(null)
   // Live mirrors for the debug bridge; async window reads are fenced by their observer and snapshot epoch.
   const activeChatIdRef = useRef<string | null>(null)
   const messagesRef = useRef<MessageItem[]>([])
   const hasMoreOlderRef = useRef(false)
   const loadingMessagesRef = useRef<boolean>(false)
-  // #4314 列表投影账本：谁被哪一发看见过、哪些乐观行还没被投影出来。规则在 chatListProjection.ts。
-  const projectionRef = useRef(createChatListProjectionLedger())
-  const listRequestSeqRef = useRef(0)
 
   // Sync refs synchronously with state so debug bridge reads consistent values.
   useLayoutEffect(() => { activeChatIdRef.current = activeChatId }, [activeChatId])
@@ -136,14 +120,12 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     const previous = cache.view(chatId).threadMessages
     cache.patchView(chatId, { threadMessages: typeof updater === 'function' ? updater(previous) : updater })
   }, [cache])
-  const paintLocal = useCallback((repository: AccountImRepository) => paintLocalChats(repository, { chatsRef, projection: projectionRef.current, setChats, setChatsLoad }), [chatsRef, setChats])
   const getImRepository = useCallback(async (): Promise<AccountImRepository> => {
     if (!userId) throw new Error('Cannot open IM repository without an account')
-    if (imRepositoryScope.disposed || imRepositoryScope.accountId !== userId) throw new Error(`IM repository scope ${userId} disposed`)
+    if (imRepositoryScope.disposed) throw new Error(`IM repository scope ${userId} disposed`)
     if (imRepositoryRef.current?.accountId === userId) return imRepositoryRef.current
     if (imRepositoryPromiseRef.current?.accountId === userId) return imRepositoryPromiseRef.current.promise
-    const loaded = (local: AccountImRepository) => publishLocalFirstFrame(local, () => !imRepositoryScope.disposed && imRepositoryPromiseRef.current?.promise === promise, setIdentitiesById, paintLocal)
-    const promise: Promise<AccountImRepository> = openImRepository(userId, { initialize: initializeAccountSync, loaded }).catch((error: unknown) => {
+    const promise: Promise<AccountImRepository> = openImRepository(userId).catch((error: unknown) => {
       if (imRepositoryPromiseRef.current?.promise === promise) imRepositoryPromiseRef.current = null
       throw error
     })
@@ -154,68 +136,52 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       throw new Error(`IM repository scope ${userId} was disposed or superseded during open`)
     }
     imRepositoryRef.current = repository
-    bindRepositoryMessageCache(repository, cache)
-    return repository
-  }, [cache, imRepositoryScope, paintLocal, userId])
-
-  const getRevisionCoordinator = useCallback(async (): Promise<AccountRevisionCoordinator> => {
-    if (revisionCoordinatorRef.current) return revisionCoordinatorRef.current
-    if (revisionCoordinatorPromiseRef.current) return revisionCoordinatorPromiseRef.current
-    const promise = getImRepository().then((repository) => {
-      if (!userId || imRepositoryScope.disposed) throw new Error('Account revision scope disposed before start')
-      const coordinator = createAccountRevisionCoordinator(
-        userId,
-        repository,
-        { ...createSupabaseAccountRevisionSource(), resnapshot: signal => commitAccountSnapshot(repository, signal) },
-        catchupPriority?.scheduling,
-      )
-      revisionCoordinatorRef.current = coordinator
-      for (const registration of revisionRegistrationsRef.current) {
-        registration.unsubscribe ??= coordinator.subscribe(registration.events, registration.listener, registration.resync)
-      }
-      coordinator.start()
-      return coordinator
+    bindMessageWindows(userId, cache)
+    subscribeIdentities(repository, setIdentitiesById, setProfilesById) // the names before the rows that draw them
+    accountRef.current = createAccountList({
+      repository, listeners: accountListeners, publish: publishChats, load: setChatsLoad, alerts: () => alertsRef.current,
+      removed: chatId => onRemovedRef.current(chatId),
+      unreadable: (chatId) => { bumpEpochRef.current(chatId); cache.delete(chatId) },
+      atEnd: chatId => cache.isObserved(chatId) && cache.isFollowingTail(chatId) && !unreadNavigationRef.current?.ownsChat(chatId),
+      newest: chatId => maxMainlineSeq(cache.rows(chatId)),
     })
-    revisionCoordinatorPromiseRef.current = promise
-    try {
-      return await promise
-    } finally {
-      if (revisionCoordinatorPromiseRef.current === promise) revisionCoordinatorPromiseRef.current = null
-    }
-  }, [catchupPriority, getImRepository, imRepositoryScope, userId])
+    return repository
+  }, [accountListeners, cache, imRepositoryScope, publishChats, userId])
+  /** The account's list, once its local store is open. */
+  const openAccount = useCallback(async (): Promise<AccountList> => { await getImRepository(); return accountRef.current! }, [getImRepository])
 
-  const subscribeAccountRevision = useCallback((
-    events: AccountRevisionEvent | readonly AccountRevisionEvent[],
-    listener: AccountRevisionListener,
-    resync: AccountRevisionResync,
-  ): (() => void) => {
-    const registration = { events, listener, resync, unsubscribe: revisionCoordinatorRef.current?.subscribe(events, listener, resync) ?? null }
-    revisionRegistrationsRef.current.add(registration)
-    // A failed start is advanced again by the account's reconcile beat (the startup effect); this only kicks it.
-    if (!registration.unsubscribe) void getRevisionCoordinator().catch((error: unknown) => revisionLog.error({ error }, 'coordinator failed'))
-    return () => {
-      revisionRegistrationsRef.current.delete(registration)
-      registration.unsubscribe?.()
-    }
-  }, [getRevisionCoordinator])
   useEffect(() => {
     imRepositoryScope.disposed = false // StrictMode replays setup; a real unmount has no re-arm.
+    publishChats([])
+    setChatsLoad(NOT_READ) // 换号 / 登出:上一个号的读失败 ❌ 带到下一个号的「群」那一格
+    const open = (): void => void getImRepository().then(() => requests.done('account open'), (error: unknown) => {
+      if (imRepositoryScope.disposed) return
+      storeLog.error({ error }, 'open IM repository failed')
+      setChatsLoad({ read: false, state: 'failed' }) // an empty list here is a failure, not "no conversations"
+      requests.failed('account open', open)
+    })
+    if (userId) open()
+    // Read models outside the chat provider open this account's repository through the same opener (@@@one-opener).
+    const stopOffering = userId ? provideImRepositoryOpener(userId, { open: getImRepository, now: () => imRepositoryRef.current }) : undefined
     return () => {
       imRepositoryScope.disposed = true
-      revisionCoordinatorRef.current?.stop()
-      revisionCoordinatorRef.current = null
-      revisionCoordinatorPromiseRef.current = null
+      stopOffering?.()
+      requests.done('account open')
+      accountRef.current?.stop()
+      accountRef.current = null
+      forgetMessageAgentWakes()
       outboxRef.current?.dispose()
       const pending = imRepositoryPromiseRef.current
       imRepositoryPromiseRef.current = null
       void pending?.promise.then(closeImRepository, () => {})
       imRepositoryRef.current = null
     }
-  }, [imRepositoryScope, userId])
+  }, [getImRepository, imRepositoryScope, publishChats, userId])
+  const { subscribe: subscribeAccountRevision } = accountListeners
 
   // Rows live in the message store (messageIngest); a window that reaches the screen only completes its senders' identities.
   const completeIdentities = useCallback((chatId: string): void => {
-    void getImRepository().then((repository) => completeWindowIdentities(repository, chatId, cache.get(chatId) ?? []))
+    void getImRepository().then((repository) => completeWindowIdentities(repository, chatId, cache.shownRows(chatId), cache.peopleRead(chatId)))
       .catch((err: unknown) => console.error('[ChatStore] complete window identities failed', err))
   }, [cache, getImRepository])
 
@@ -226,7 +192,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const outboxDepsRef = useRef<{
     setMessagesAndCache: (updater: (prev: MessageItem[]) => MessageItem[], chatId: string) => void
     setThreadMessages: (updater: SetStateAction<MessageItem[]>, chatId: string) => void
-    patchChat: PatchChat
     toast: (message: string, type?: ToastType) => void
     appendMessage: (message: MessageItem) => void
   } | null>(null)
@@ -242,7 +207,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       activeThreadRootId: (chatId) => chatId ? cache.view(chatId).activeThreadRootId : activeThreadRootIdRef.current,
       setMessagesAndCache: (updater, chatId) => outboxDepsRef.current?.setMessagesAndCache(updater, chatId),
       setThreadMessages: (updater, chatId) => outboxDepsRef.current?.setThreadMessages(updater, chatId),
-      patchChat: (chatId, partial, expectedVersion) => outboxDepsRef.current?.patchChat(chatId, partial, expectedVersion),
+      sent: (message) => accountRef.current?.sent(message),
       toast: (message, type) => outboxDepsRef.current?.toast(message, type),
       appendMessage: (message) => outboxDepsRef.current?.appendMessage(message),
     })
@@ -257,59 +222,26 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   const { epochOf: getMessageSnapshotEpoch, bump: bumpMessageSnapshotEpoch } = useMessageSnapshotEpochs((id) => unreadNavigationRef.current?.dropUnreadEntry(id))
 
+  const bumpEpochRef = useRef(bumpMessageSnapshotEpoch)
+  bumpEpochRef.current = bumpMessageSnapshotEpoch
+
   const invalidateMessageSnapshots = useCallback((chatId: string): number => {
     const next = bumpMessageSnapshotEpoch(chatId)
     cache.getHistory(chatId)?.invalidate()
     return next
   }, [bumpMessageSnapshotEpoch, cache])
 
-  /** 当前选中被权威地撤销了。⚠️ 落地那个 await 里用户可能又选了别条 —— 那是**更新的意图**(#4314)。 */
-  const onActiveRevoked = useCallback((chatId: string) => {
-    invalidateMessageSnapshots(chatId)
-    cache.delete(chatId)
-    if (activeChatIdRef.current !== chatId) return
-    setActiveChatIdState(null)
-  }, [cache, invalidateMessageSnapshots, setActiveChatIdState])
-  const canAcknowledgeOpenChat = useCallback((id: string) => chatReadsWhole(chatsRef.current, id) || (cache.isFollowingTail(id) && !unreadNavigationRef.current?.ownsChat(id)), [cache, chatsRef]), visibleSeqOfChat = useCallback((id: string) => chatReadsWhole(chatsRef.current, id) ? Number.POSITIVE_INFINITY : maxMainlineSeq(cache.rows(id)), [cache, chatsRef])
-  // @@@chat-projection — 会话列表的每一发云端取数都经投影(spec I7 唯一属主):按键取数、按戳 join,
-  // 一条通知的代价与账号里有多少会话无关。绑定的三件事在 chatProjectionBinding.ts。
-  const chatProjection = useChatProjectionBinding({
-    ledger: projectionRef.current, repositoryRef: imRepositoryRef, getRepository: getImRepository, conversations: cache,
-    chatsRef, activeChatIdRef, requestSeqRef: listRequestSeqRef, setChats, onActiveRevoked, canAcknowledge: canAcknowledgeOpenChat, visibleSeqOf: visibleSeqOfChat,
-    notifications: { chatMessages: devicePreferences.chatMessages, sound: devicePreferences.chatSound },
-  })
+  // What may make a conversation read (@@@in-view): its window follows its end again, it is put on screen, the app is back.
+  const inView = useCallback((chatId: string) => accountRef.current?.inView(chatId), [])
+  useEffect(() => onChatsSeen(ids => ids.forEach(inView)), [inView])
+  const setFollowingTail = useCallback<ChatConversationAccess['setFollowingTail']>((chatId, viewport, following) => {
+    cache.setFollowingTail(chatId, viewport, following)
+    if (following) inView(chatId)
+  }, [cache, inView])
 
-  const loadChats = useChatListRefresh(userId, chatProjection, chatsRef, listRequestSeqRef, setChatsLoad, catchupPriority)
-
-  // @@@message-arrivals — the announcement comes once its list row is published: the row says muted, read and the title.
-  const { chatMessages: notificationsEnabled, chatSound: soundEnabled } = devicePreferences
-  useEffect(() => {
-    if (!userId) return undefined
-    return subscribeMessageArrivals((accountId, arrivals) => {
-      if (accountId !== userId || imRepositoryScope.disposed) return
-      for (const arrival of arrivals) {
-        const chat = chatsRef.current.find(row => row.id === arrival.chat_id)
-        if (!chat) { revisionLog.error({ chatId: arrival.chat_id }, 'an announced message has no published list row'); continue }
-        const peerName = chat.peer_user_id && imRepositoryRef.current ? imSelectors.identitiesById(imRepositoryRef.current.snapshot())[chat.peer_user_id]?.display_name : null
-        void notifyForArrival(userId, chat, arrival, { claimNotification: imRepositoryScope.claimNotification, onScreen: isChatOnScreen, isCurrent: () => !imRepositoryScope.disposed, notificationsEnabled, soundEnabled, peerName })
-          .catch((error: unknown) => revisionLog.error({ error, chatId: arrival.chat_id }, 'message notification failed'))
-      }
-    })
-  }, [chatsRef, imRepositoryScope, notificationsEnabled, soundEnabled, userId])
-
-  const patchChat: PatchChat = useCallback((chatId, partial, expectedReadStateVersion) => {
-    setChats((prev) => patchChatRows(prev, chatId, partial, expectedReadStateVersion))
-  }, [setChats])
-
-  const upsertChat = useCallback((chat: ChatItem) => {
-    // #4314 Resolve an optimistic peer's identity before tracking it in the projection ledger.
-    if (adoptOptimisticChatRow({
-      chat, repository: imRepositoryRef.current, ledger: projectionRef.current,
-      refresh: () => { void loadChats() },
-      applyRow: (row) => setChats((prev) => (prev.some((i) => i.id === row.id) ? prev : upsertChatRow(prev, row))),
-    })) return
-    setChats((prev) => upsertChatRow(prev, chat))
-  }, [loadChats, setChats])
+  const refreshChats = useCallback(async () => (await openAccount()).refresh(), [openAccount])
+  const readChatRows = useCallback(async (chatIds: readonly string[]) => (await openAccount()).rows(chatIds), [openAccount])
+  const upsertChat = useCallback((chat: ChatItem) => { accountRef.current?.opened(chat) }, [])
 
   const applyFreshMessageSnapshot = useCallback((chatId: string, msgs: MessageItem[], epoch: number): MessageItem[] | null => {
     if (epoch !== getMessageSnapshotEpoch(chatId)) return null
@@ -318,29 +250,12 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     return cache.get(chatId) ?? []
   }, [cache, completeIdentities, getMessageSnapshotEpoch])
 
-  const noteCommittedMessages = useCallback((chatId: string, messages: readonly MessageItem[]) => {
-    const seq = wholeReadSeq(chatsRef.current, chatId, maxMainlineSeq(messages))
-    if (userId && cache.isObserved(chatId) && isChatOnScreen(chatId) && canAcknowledgeOpenChat(chatId) && seq > 0) advanceReadWatermark(chatsRef.current, chatId, seq, patchChat)
-  }, [cache, canAcknowledgeOpenChat, chatsRef, patchChat, userId])
-
-  /** 返回 false = 未落窗(未登录或快照 epoch 已变被拒收)。 */
-  const applyMessagesSnapshot = useCallback((chatId: string, msgs: MessageItem[], readSeqs: Record<string, number> | null, epoch: number): boolean => {
-    if (!userId) return false
-    const nextMessages = applyFreshMessageSnapshot(chatId, msgs, epoch)
-    if (!nextMessages) return false
-    const stillActive = cache.isObserved(chatId)
-    // #1529 单调 reconcile(唯一实现在卫星,与 heal 无增量分支共用)。
-    if (stillActive && readSeqs) reconcileMemberReadSeqs(chatId, readSeqs, memberReadPorts(chatId)) // null = 载荷无水位,别动表(#5649)
-    noteCommittedMessages(chatId, nextMessages)
-    return true
-  }, [applyFreshMessageSnapshot, cache, memberReadPorts, noteCommittedMessages, userId])
-
   const refreshMessages = useCallback(async (chatId = activeChatIdRef.current ?? undefined) => {
     if (!chatId || !userId) return
     const epoch = getMessageSnapshotEpoch(chatId)
     return refreshConversationWindow({ chatId, userId, revalidating: revalidateInFlightRef.current, track: trackMessageRead,
-      commit: (msgs, readSeqs) => { applyMessagesSnapshot(chatId, msgs, readSeqs, epoch) } })
-  }, [applyMessagesSnapshot, getMessageSnapshotEpoch, trackMessageRead, userId])
+      commit: (rows) => { applyFreshMessageSnapshot(chatId, rows, epoch) } })
+  }, [applyFreshMessageSnapshot, getMessageSnapshotEpoch, trackMessageRead, userId])
 
   const commitHistoryWindow = useCallback((chatId: string, messages: MessageItem[], atTail: boolean) => {
     if (atTail) cache.establishTail(chatId, messages)
@@ -375,58 +290,33 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (!userId || !isAppActive() || !cache.isObserved(chatId)) return
     const receipts = cache.readReceipts(chatId)
     if (message.seq > 0 && !message.is_mine && !message.thread_root_id && !unreadNavigationRef.current?.ownsChat(chatId)
-      && cache.rows(chatId).some((row) => row.id === message.id)) advanceSeenReadWatermark(chatsRef.current, chatId, message.seq, patchChat, canAcknowledgeOpenChat(chatId))
+      && cache.rows(chatId).some((row) => row.id === message.id)) accountRef.current?.saw(chatId, message.seq)
     if (!message.to_user_ids?.includes(userId) || message.sender_user_id === userId
       || message.delivery_status === 'read' || receipts.has(message.id)) return
     receipts.add(message.id)
     void writeRead({ kind: 'receipt', chatId, messageId: message.id, readerUserId: userId }).catch((error: unknown) => {
       receipts.delete(message.id)
-      revisionLog.warn({ error, chatId }, 'message read receipt failed')
+      storeLog.warn({ error, chatId }, 'message read receipt failed')
     })
-  }, [cache, canAcknowledgeOpenChat, chatsRef, patchChat, userId]) // Coming back to the window re-reports the seen rows (MessageList); never replay cached history.
+  }, [cache, userId]) // Coming back to the window re-reports the seen rows (MessageList); never replay cached history.
 
-  useAccountStartBeat(userId, {
-    getImRepository, getRevisionCoordinator, coordinatorRef: revisionCoordinatorRef, registrationsRef: revisionRegistrationsRef,
-    paintLocal, loadChats, setChats, setChatsLoad,
-    repositoryRef: imRepositoryRef,
-  })
-
-  useEffect(() => {
-    if (!userId || !imRepositoryRef.current) return
-    void replaceChatRows(imRepositoryRef.current, chats)
-      .catch((err: unknown) => console.error('[ChatStore] persist repository chats failed', err))
-  }, [chats, userId])
-
+  // 在线状态的属主是 agentPresenceStore,不是会话列表:**不同状态的两个属主**,不是一份状态两条路。
   useEffect(() => {
     if (!userId) return
-    const unsubscribes = [
-      // @@@chat-projection — 投影认领它那组 event 并自己合批:一次 wake = 一次推进。从前这里每类
-      // event 各自 `loadChats()`(整账号 8 波重拉),一条新消息就能打出 40 环串行(#5394)。
-      chatProjection.attach(userId, subscribeAccountRevision),
-      // 在线状态的属主是 agentPresenceStore,不是会话列表:**不同状态的两个属主**,不是一份状态两条路。
-      subscribeAgentPresenceRevisions(subscribeAccountRevision),
-      subscribeAgentPresenceChanges(userId),
-      // Closed surfaces fetch on open; this owner prevents inbox blocking and shares dispatch with open listeners.
-      subscribeAccountRevision('gugu_decision_event', () => loadChats({ acceptEmpty: true, throwOnError: true }), () => loadChats({ acceptEmpty: true, throwOnError: true })),
-    ]
-    return () => {
-      for (const unsubscribe of unsubscribes) unsubscribe()
-    }
-  }, [userId, chatProjection, subscribeAccountRevision, loadChats])
+    const stops = [subscribeAgentPresenceRosters(userId), subscribeAgentPresenceChanges(userId)]
+    return () => { for (const stop of stops) stop() }
+  }, [userId])
 
   const readChatWindow = useCallback((chatId: string) => {
     if (imRepositoryRef.current?.accountId === userId) seedCacheFromDisk(cache, imRepositoryRef.current, chatId)
     return cache.get(chatId)
   }, [cache, userId])
   const openMessageWindow = useCallback(async (chatId: string, observer: WindowObserver) => {
-    const foregroundDone = catchupPriority?.begin()
     const epoch = getMessageSnapshotEpoch(chatId)
     const current = () => !imRepositoryScope.disposed && epoch === getMessageSnapshotEpoch(chatId) && observer.current()
-    try {
-      return await openConversationWindow({ chatId, userId: userId!, cache, getRepository: getImRepository, observer: { ...observer, current },
-        commit: (rows, hasOlder) => { cache.establishTail(chatId, rows); cache.history(chatId).setHasOlder(hasOlder); applyMessagesSnapshot(chatId, rows, null, epoch) } })
-    } finally { foregroundDone?.() }
-  }, [applyMessagesSnapshot, cache, catchupPriority, getImRepository, getMessageSnapshotEpoch, imRepositoryScope.disposed, userId])
+    return openConversationWindow({ chatId, userId: userId!, cache, getRepository: getImRepository, observer: { ...observer, current },
+      commit: (rows, hasOlder) => { cache.establishTail(chatId, rows); cache.history(chatId).setHasOlder(hasOlder); applyFreshMessageSnapshot(chatId, rows, epoch) } })
+  }, [applyFreshMessageSnapshot, cache, getImRepository, getMessageSnapshotEpoch, imRepositoryScope, userId])
   // One read and revision owner per observed chat, shared by every surface.
   startConversationRef.current = (chatId) => {
     if (!userId) return () => undefined
@@ -439,7 +329,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       unreadNavigationRef.current?.finishChatOpen(chatId, error)
     }
     const stop = attachChatLine({
-      userId, chatId, noteCommittedMessages, threadRootId: () => cache.view(chatId).activeThreadRootId,
+      userId, chatId, noteCommittedMessages: inView, current: () => inView(chatId), threadRootId: () => cache.view(chatId).activeThreadRootId,
       setThreadMessages: (update) => setThreadMessagesFor(chatId, update), ...memberReadPorts(chatId),
       open: () => trackMessageRead(chatId, openMessageWindow(chatId, { current: () => !cancelled,
         painted: () => cache.patchView(chatId, { loading: false }), ready: () => ready() })),
@@ -466,8 +356,14 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     requestAlertPermissionOnce()
   }, [readChatWindow, setActiveChatIdState])
 
+  onRemovedRef.current = (chatId) => {
+    dropTextDraft(chatId)
+    dropDraftAttachments(chatId) // @@@draft-attachment (#1872) - drop queued attachments alongside the draft
+    if (activeChatIdRef.current === chatId) setActiveChatId(null)
+  }
+
   const unreadNavigation = useChatUnreadStreamNavigation({ user, chatsRef, activeChatIdRef, getMessageSnapshotEpoch, setActiveChatId,
-    isChatOpen: (id) => cache.isObserved(id), loadChats, cancelChatOpenRef })
+    isChatOpen: (id) => cache.isObserved(id), saw: (id, seq) => accountRef.current?.saw(id, seq), cancelChatOpenRef })
   unreadNavigationRef.current = unreadNavigation
   const { openUnreadChat, entryFor, jumpToUnreadEntry } = unreadNavigation
   // @@@threads — 打开/关闭话题视图。传 rootId 打开并拉取该话题的 root+回复；传 null 回主时间线。
@@ -491,9 +387,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     void (async () => {
       try {
         const msgs = await fetchThreadMessages(chatId, rootId, userId, rows => { if (cache.isObserved(chatId) && cache.view(chatId).activeThreadRootId === rootId) setThreadMessagesFor(chatId, rows) })
-        // 落地+竞态守卫+@@@1886 开话题即推水位——与 heal 的话题落地共用卫星实现(乐观行保留)。
-        applyThreadSnapshot({ chatId, rootId, msgs, chats: chatsRef.current, setThreadMessages: (update) => setThreadMessagesFor(chatId, update), patchChat,
-          activeChatId: () => cache.isObserved(chatId) ? chatId : null, activeThreadRootId: () => cache.view(chatId).activeThreadRootId })
+        if (cache.isObserved(chatId) && cache.view(chatId).activeThreadRootId === rootId) setThreadMessagesFor(chatId, shown => withPendingRows(msgs, shown))
         markLatestThreadRead(chatId, rootId, msgs)
         outboxRef.current?.injectThreadOutboxRows(chatId, rootId) // #1762 洞③ 恢复的未决话题行注入
       } catch (err) {
@@ -502,7 +396,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         if (cache.view(chatId).activeThreadRootId === rootId) cache.patchView(chatId, { loadingThread: false })
       }
     })()
-  }, [cache, userId, setMessagesAndCache, setThreadMessagesFor, chatsRef, patchChat])
+  }, [cache, userId, setMessagesAndCache, setThreadMessagesFor])
   const sendMessageToChat = useCallback(
     async (
       targetChatId: string,
@@ -554,7 +448,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         // 离尾的历史段先拉最新页(页里保留这条乐观行及其确认行)。已在拉就不重开。
         const targetWindow = cache.history(targetChatId, viewport)
         if (!targetWindow.followForSend() && targetWindow.getSnapshot().loading !== 'latest') {
-          void loadHistoryPage('latest', targetChatId, viewport).catch((error: unknown) => revisionLog.error({ error }, 'pin to latest on send failed'))
+          void loadHistoryPage('latest', targetChatId, viewport).catch((error: unknown) => storeLog.error({ error }, 'pin to latest on send failed'))
         }
         setMessagesAndCache((prev) => [...prev, tempMsg], targetChatId)
       }
@@ -597,8 +491,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   // The confirmed counts come back on the conversation's channel (a reaction is an event of its message).
   useEffect(() => registerReactions(), [])
 
-  const createGroupChat = useGroupCreation({ userId, loadChats, setChats, toast })
-
+  const createGroupChat = useGroupCreation({ userId, opened: upsertChat, toast })
 
   const removeMessage = useCallback((messageId: string, chatId = activeChatIdRef.current) => {
     if (chatId) setMessagesAndCache((rows) => rows.filter((row) => row.id !== messageId), chatId)
@@ -642,58 +535,25 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     return sendAttachmentBatch({ ...opts, files, chatId, senderId: userId, toUserIds, appendMessage, outbox: outboxRef.current! })
   }, [userId, chatsRef, appendMessage, cache, loadHistoryPage])
 
-  const pinChat = useCallback(async (chatId: string, pinned: boolean) => {
-    if (!userId) throw new Error('Not authenticated')
-    const previousPinned = chatsRef.current.find((chat) => chat.id === chatId)?.is_pinned ?? false
-    setChats((prev) => prev.map((c) => c.id === chatId ? { ...c, is_pinned: pinned } : c))
-    try {
-      await chatService.setChatPinned(chatId, userId, pinned)
-    } catch (err) {
-      setChats((prev) => prev.map((c) => c.id === chatId ? { ...c, is_pinned: previousPinned } : c))
-      throw err
-    }
-  }, [chatsRef, setChats, userId])
+  const pinChat = useCallback(async (chatId: string, pinned: boolean) => (await openAccount()).set(chatId, { is_pinned: pinned }), [openAccount])
+  const setChatNotificationLevel = useCallback(async (chatId: string, level: NotificationLevel) =>
+    (await openAccount()).set(chatId, { notification_level: level }), [openAccount])
+  const setAlias = useCallback<ChatContextValue['setAlias']>((of, alias) => { accountRef.current?.named(of, alias) }, [])
+  const markRead = useCallback(async (chatId: string, seq: number) => (await openAccount()).markRead(chatId, seq), [openAccount])
 
   const { chats: listedChats, hideConversation } = useLocalConversationHiding(userId, chats)
-  const removeLocalChat = useCallback((chatId: string) => {
-    projectionRef.current.forgetChat(chatId)
-    if (userId) publishChatRemoved(userId, chatId)
-    setChats((prev) => prev.filter((c) => c.id !== chatId))
-    dropTextDraft(chatId)
-    dropDraftAttachments(chatId) // @@@draft-attachment (#1872) - drop queued attachments alongside the draft
-    cache.delete(chatId)
-    if (activeChatIdRef.current === chatId) setActiveChatId(null)
-  }, [setChats, dropTextDraft, dropDraftAttachments, cache, setActiveChatId, userId])
-  const deleteChat = useCallback(async (chatId: string, persist = false) => {
-    if (persist) {
-      await (chatsRef.current.find((chat) => chat.id === chatId)?.kind === 'topic' ? topicService.archiveTopic(chatId) : chatService.archiveChat(chatId))
-      if (imRepositoryScope.disposed) return
-    }
-    removeLocalChat(chatId)
-  }, [chatsRef, imRepositoryScope.disposed, removeLocalChat])
-  // #901 退出群聊：共同 RPC 确认移除本人席位后，再本地清理。
+  /** Dissolves a group or deletes a topic, for everybody. */
+  const deleteChat = useCallback(async (chatId: string) => {
+    const account = await openAccount()
+    const isTopic = chatsRef.current.find((chat) => chat.id === chatId)?.kind === 'topic'
+    account.left(chatId, 'archived', await (isTopic ? topicService.archiveTopic(chatId) : chatService.archiveChat(chatId)))
+  }, [openAccount])
+  // #901 退出群聊:共同 RPC 确认移除本人席位后,这一行才离开列表。
   const leaveGroup = useCallback(async (chatId: string) => {
     if (!userId) throw new Error('Not authenticated')
-    await chatService.removeGroupMember(chatId, userId)
-    removeLocalChat(chatId)
-  }, [userId, removeLocalChat])
-  const setChatNotificationLevel = useCallback(async (chatId: string, level: NotificationLevel) => {
-    if (!userId) throw new Error('Not authenticated')
-    const previousChat = chatsRef.current.find((chat) => chat.id === chatId)
-    const previousLevel = previousChat?.notification_level ?? 'all'
-    const previousMuted = previousChat?.is_muted ?? (previousLevel === 'none')
-    setChats((prev) => prev.map((c) => c.id === chatId
-      ? { ...c, notification_level: level, is_muted: level === 'none' }
-      : c))
-    try {
-      await chatService.setChatNotificationLevel(chatId, userId, level)
-    } catch (err) {
-      setChats((prev) => prev.map((c) => c.id === chatId
-        ? { ...c, notification_level: previousLevel, is_muted: previousMuted }
-        : c))
-      throw err
-    }
-  }, [chatsRef, setChats, userId])
+    const account = await openAccount()
+    account.left(chatId, 'left', await chatService.removeGroupMember(chatId, userId))
+  }, [openAccount, userId])
   // ── Dock / 托盘角标:与通知同一把尺 —— 群与话题只算叫到你的；列表内仍安静显示全部未读 ──────
   useEffect(() => {
     if (!platform.capabilities.badge) return
@@ -702,12 +562,12 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   const conversationActions = useCallback<ChatConversationAccess['actions']>((chatId, viewport = {}) => ({
     sendAttachments: (files, options) => {
-      if (chatId) cache.setFollowingTail(chatId, viewport, true)
+      if (chatId) setFollowingTail(chatId, viewport, true)
       return sendAttachmentsToChat(chatId, files, options, viewport)
     },
     sendMessage: (content, options) => {
       if (!chatId) return Promise.resolve(undefined)
-      cache.setFollowingTail(chatId, viewport, true)
+      setFollowingTail(chatId, viewport, true)
       return sendMessageToChat(chatId, content, options, viewport)
     },
     toggleReaction: (id, emoji) => toggleReaction(id, emoji, chatId),
@@ -719,7 +579,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     deleteMessage: (id) => deleteMessage(id, chatId), appendMessage, openThread: (rootId) => openThread(rootId, chatId),
     openUnreadChat, unreadEntry: entryFor(chatId),
     jumpToUnreadEntry: (viewport) => jumpToUnreadEntry(chatId, viewport),
-  }), [cache, sendAttachmentsToChat, sendMessageToChat, toggleReaction, refreshMessages, loadHistoryPage, loadMessageAnchor,
+  }), [setFollowingTail, sendAttachmentsToChat, sendMessageToChat, toggleReaction, refreshMessages, loadHistoryPage, loadMessageAnchor,
     markMessageVisible, removeMessage, deleteMessage, appendMessage, openThread, openUnreadChat, entryFor, jumpToUnreadEntry])
   const conversations = useMemo<ChatConversationAccess>(() => ({
     read: (id, viewport) => {
@@ -727,35 +587,30 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       return cache.view(id, viewport)
     },
     subscribe: subscribeChatWindow,
-    actions: conversationActions, setFollowingTail: cache.setFollowingTail, errorOf: messageReadFailureOf,
-  }), [cache, readChatWindow, subscribeChatWindow, conversationActions, messageReadFailureOf])
-  const readChatRows = useCallback(async (chatIds: readonly string[]) => {
-    if (userId) await chatProjection.readRows(userId, chatIds)
-    return chatsRef.current.filter(chat => chatIds.includes(chat.id))
-  }, [chatProjection, chatsRef, userId])
-  useChatCatchupResume(catchupPriority, loadChats, getImRepository)
-  const line = useChatLine(activeChatId, conversations, chats, subscribeAccountRevision)
+    actions: conversationActions, setFollowingTail, errorOf: messageReadFailureOf,
+  }), [cache, readChatWindow, subscribeChatWindow, conversationActions, setFollowingTail, messageReadFailureOf])
+  const line = useChatLine(activeChatId, conversations, chats)
   messagesRef.current = line.messages
   loadingMessagesRef.current = line.loadingMessages
   hasMoreOlderRef.current = line.hasMoreOlder
   activeThreadRootIdRef.current = line.activeThreadRootId
-  outboxDepsRef.current = { setMessagesAndCache, setThreadMessages: (update, id) => setThreadMessagesFor(id, update), patchChat, toast, appendMessage }
+  outboxDepsRef.current = { setMessagesAndCache, setThreadMessages: (update, id) => setThreadMessagesFor(id, update), toast, appendMessage }
 
   return (
     <ChatStoreProvider
       value={{
         getImRepository,
         subscribeAccountRevision, conversations,
-        identitiesById,
+        identitiesById, profilesById,
         chats: listedChats,
         activeChatId,
         ...line,
-        loadingChats: chatsLoad === 'loading', chatsLoadFailed: chatsLoad === 'failed', chatsRead: chatsLoad === 'idle',
+        loadingChats: !chatsLoad.read && chatsLoad.state === 'loading', chatsLoadFailed: chatsLoad.state === 'failed', chatsRead: chatsLoad.read,
         setActiveChatId,
         sendMessageToChat,
         sendAttachmentsToChat,
         ...outboxActions,
-        refreshChats: loadChats, readChatRows,
+        refreshChats, readChatRows,
         createGroupChat,
         upsertChat,
         pinChat,
@@ -763,7 +618,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         hideConversation,
         leaveGroup,
         setChatNotificationLevel,
-        patchChat,
+        setAlias, markRead,
         ...textDraftContext,
         ...draftMentionContext, ...draftQuoteContext, ...draftWhisperContext,
         ...draftAttachmentContext,

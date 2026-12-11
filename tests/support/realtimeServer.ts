@@ -52,6 +52,10 @@ export class FakeSocket {
   say(joinRef: string | null, ref: string | null, topic: string, event: string, payload: unknown) {
     if (this.readyState === 1 && !server.cut) this.onmessage?.({ data: JSON.stringify([joinRef, ref, topic, event, payload]) })
   }
+  /** Asked to join it, after it last left. */
+  joined(topic: string): boolean {
+    return this.frames.findLast(frame => frame.topic === topic && (frame.event === 'phx_join' || frame.event === 'phx_leave'))?.event === 'phx_join'
+  }
   push(topic: string, event: string, payload: unknown) {
     this.say(null, null, `realtime:${topic}`, 'broadcast', { type: 'broadcast', event, payload })
   }

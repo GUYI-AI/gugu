@@ -1,3 +1,4 @@
+import { useRosters } from '@/lib/rosterChanges'
 import { notificationAudience } from './chat/notificationAudience'
 import { PhoneConversationHeading } from '../mobile/chat/PhoneConversationHeading'
 import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewSession'
@@ -277,8 +278,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // 主输入框能点名谁 = 这条线自己的名册;话题还能点来源线的人(被 @ 就是被拉进来,服务端触发器只认来源线成员)。
   const roster = useMemo(() => groupCollabSnapshot ? buildGroupRosterCandidates(groupCollabSnapshot, identitiesById) : [], [groupCollabSnapshot, identitiesById])
   const sourceChat = useChatsWhile(activeChat?.kind === 'topic').find((chat) => chat.id === activeChat?.source_chat_id)
+  const rosterIds = useRosters(activeChat?.kind === 'topic' ? [activeChat.source_chat_id ?? '', activeChat.id].filter(Boolean) : [])
   const composerGroupMembers = useMemo(() => activeChat?.kind !== 'topic' ? roster
-    : topicMentionCandidates(roster, sourceChat?.member_user_ids, activeChat.member_user_ids, identitiesById), [roster, activeChat?.kind, activeChat?.member_user_ids, sourceChat?.member_user_ids, identitiesById])
+    : topicMentionCandidates(roster, rosterIds[activeChat.source_chat_id ?? ''], rosterIds[activeChat.id], identitiesById), [roster, activeChat?.kind, activeChat?.id, activeChat?.source_chat_id, rosterIds, identitiesById])
   // One presence subscription per agent drives headers, roster and profile cards.
   const groupAgentStatuses = useAgentDisplayStatuses(groupAgentIds)
   const shownAgent = useShownAgentStatus() // #7199 画头像 / 状态字用的那一份;在跑、提醒照旧读原读数
@@ -420,7 +422,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       groupAgentStatuses={groupAgentStatuses}
       onReloadGroupCollab={loadGroupCollab}
       onLeaveGroup={() => leaveGroup(activeChat.id)}
-      onDissolveGroup={() => deleteChat(activeChat.id, true)}
+      onDissolveGroup={() => deleteChat(activeChat.id)}
       mobile={mobile}
     /></GroupRenameContext.Provider>
   ) : null

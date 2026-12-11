@@ -1,0 +1,68 @@
+// @vitest-environment node
+import { expect, it, vi } from 'vitest'
+import { createCellTable } from '../../../../../apps/desktop/src/lib/sync/cells'
+import { lineOf, settingsOf } from '../../../../../apps/desktop/src/lib/sync/conversation'
+import { createInView } from '../../../../../apps/desktop/src/lib/sync/inView'
+import { readMyList } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
+import { readUserEvent } from '../../../../../apps/desktop/src/lib/sync/listEvents'
+import { createLocalWrites } from '../../../../../apps/desktop/src/lib/sync/localWrites'
+import { createServer, ME, type Sent } from './server'
+
+function setup() {
+  const server = createServer(), table = createCellTable(ME)
+  server.add('g', 'group'); server.add('d', 'dm')
+  for (const id of ['g', 'd']) for (let i = 0; i < 3; i += 1) server.message(id, 'ann', true)
+  table.write([{ kind: 'read', asked: null, rows: readMyList(server.myList(null)).rows, sent: table.send() }])
+  const commit = vi.fn<(id: string, set: object) => Promise<number>>(), sendRead = vi.fn<(id: string, seq: number, answered?: boolean) => Promise<unknown>>(async () => undefined)
+  const writes = createLocalWrites({ table, commit, sendRead })
+  const hear = (sent: readonly Sent[]) => table.write(sent.flatMap(({ event, payload }) => readUserEvent(event, payload, ME).changes))
+  return { server, table, commit, sendRead, writes, hear, unread: (id: string) => lineOf(table.get(id)!).first_unread?.seq ?? null, pinned: () => settingsOf(table.get('g')!).is_pinned }
+}
+
+it('a pin shows at once; a late older word of the server does not undo it; a refused one goes back', async () => {
+  const at = setup(), answered = Promise.withResolvers<number>()
+  at.commit.mockReturnValueOnce(answered.promise)
+  const stale = at.server.settings('g', { level: 'none' })
+  const done = at.writes.set('g', { is_pinned: true })
+  expect(at.pinned()).toBe(true)
+  at.hear(stale)
+  expect(at.pinned()).toBe(true)
+  const committed = at.server.settings('g', { pinned: true })
+  answered.resolve(2); await done
+  expect(at.pinned()).toBe(true)
+  at.hear(committed)
+  expect(at.pinned()).toBe(true)
+  expect(at.table.get('g')!.mine).toEqual({})
+
+  at.commit.mockRejectedValueOnce(new Error('refused'))
+  const refused = at.writes.set('g', { is_pinned: false })
+  expect(at.pinned()).toBe(false)
+  await expect(refused).rejects.toThrow('refused')
+  expect(at.pinned()).toBe(true)
+})
+
+it('what I saw is read as far as I saw it, a direct conversation to its end; nothing is sent twice', () => {
+  const at = setup()
+  at.writes.saw('g', 2)
+  expect(at.unread('g')).not.toBeNull()
+  at.writes.saw('g', 2); at.writes.saw('g', 1)
+  at.writes.saw('d', 1)
+  expect(at.unread('d')).toBeNull()
+  at.writes.saw('g', 2, true)
+  expect(at.unread('g')).toBeNull()
+  expect(at.sendRead.mock.calls.map(([id, seq]) => [id, seq])).toEqual([['g', 2], ['d', 3], ['g', 3]])
+})
+
+it('marked as read by hand: read here even when the server could not be told, and the person hears of it', async () => {
+  const at = setup()
+  at.sendRead.mockRejectedValueOnce(new Error('offline'))
+  await expect(at.writes.markRead('g', 3)).rejects.toThrow('offline')
+  expect(at.unread('g')).toBeNull()
+  expect(at.sendRead).toHaveBeenCalledExactlyOnceWith('g', 3, true)
+})
+
+it.each([[true, true, true], [false, true, true], [true, false, true], [true, true, false]])('looked at %s, at its end %s, current %s: read only when all three', (onScreen, atEnd, current) => {
+  const saw = vi.fn()
+  createInView({ onScreen: () => onScreen, atEnd: () => atEnd, isCurrent: () => current, newest: () => 7, saw })('g')
+  expect(saw.mock.calls).toEqual(onScreen && atEnd && current ? [['g', 7, true]] : [])
+})

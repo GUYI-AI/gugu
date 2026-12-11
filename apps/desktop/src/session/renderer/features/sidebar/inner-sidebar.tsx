@@ -1,3 +1,4 @@
+import { useRosters } from '@/lib/rosterChanges';
 import { columnAgents } from './inner-sidebar-column';
 import { ChevronLeft, Search } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
@@ -84,6 +85,7 @@ export const HomeColumnBody = observer(function HomeColumnBody({ home, active, p
   const families = sidebarFamilies.get();
   // 「全部」只对那一个对话:这一列走了,它的「全部」也收回。
   const chatId = home === 'sample' ? null : home.chatId;
+  const rosters = useRosters(chatId ? [chatId] : []);
   useEffect(() => () => { if (chatId && readInnerSidebarTopicsAll() === chatId) setInnerSidebarTopicsAll(null); }, [chatId]);
   if (home === 'sample') {
     return (
@@ -101,7 +103,7 @@ export const HomeColumnBody = observer(function HomeColumnBody({ home, active, p
       headActive={active}
       place={place}
       agents={columnAgents(home, families, summaries, null, chatScope)}
-      joined={myAgentsJoinedChat(families.entries, chatScope(home, summaries), new Set(summaries.get(home.chatId)?.memberUserIds ?? []))}
+      joined={myAgentsJoinedChat(families.entries, chatScope(home, summaries), new Set(rosters[home.chatId]))}
     />
   );
 });

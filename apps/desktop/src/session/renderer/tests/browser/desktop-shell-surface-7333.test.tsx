@@ -66,7 +66,7 @@ it('an empty contacts page keeps a titled header (no rule in the modal) and the 
   await renderWithAppProviders(harness,
     <div data-desktop-shell="" style={{ display: 'flex', flex: 1, minHeight: 0 }}>
       <div data-contacts-modal="" style={{ flex: 1, minHeight: 0 }}><ContactsPanel mobile={false} onOpenAgentCreateDraft={() => {}} /></div>
-    </div>, { shellTab: 'contacts', contacts: { contacts: [], groupChats: [], sharedGroupAgents: [] }, chat: { chats: [] } });
+    </div>, { shellTab: 'contacts', contacts: { contacts: [], groupChats: [] }, chat: { chats: [] } });
   const detail = harness.container.querySelector<HTMLElement>('[data-contacts-modal] > div > :nth-child(2)')!;
   // 右边恒是一个分组页(ContactsPageFrame):页头有标题,❌ 空白页头。弹窗里照设置的版式,页头不画分隔线(@@@page-modal)。
   const header = detail.querySelector<HTMLElement>('.gg-pane-header')!;

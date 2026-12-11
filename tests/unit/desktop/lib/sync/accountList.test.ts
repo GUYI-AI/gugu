@@ -1,0 +1,437 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { server as sockets } from '../../../../support/realtimeServer'
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
+import { olderDatabase, olderRow } from './olderBuild'
+import { asked, backend, counts, goOffline, goOnline, logs, push, resetBackend, startAccount, wait } from './account'
+
+vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('./account')).supabaseMock())
+vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
+  ...await original<typeof import('../../../../../apps/desktop/src/lib/readWriter')>(), writeRead: (await import('./account')).writeRead,
+}))
+
+const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
+const { createMemoryLocalSyncDb, openLocalSyncDb } = await import('../../../../../apps/desktop/src/lib/localSyncDb')
+const { lookAtRosters, heldRoster } = await import('../../../../../apps/desktop/src/lib/rosterChanges')
+const { imSelectors } = await import('../../../../../apps/desktop/src/lib/imRepository')
+const { subscribeChatRemovals } = await import('../../../../../apps/desktop/src/lib/chatRemovalBridge')
+
+type Account = Awaited<ReturnType<typeof startAccount>>
+let disk: Awaited<ReturnType<typeof openLocalSyncDb>>
+let at: Account | null = null
+const start = async (): Promise<Account> => { at = await startAccount(disk); return at }
+
+beforeEach(() => {
+  resetBackend()
+  disk = createMemoryLocalSyncDb()
+  publishRendererSession('SIGNED_IN', { access_token: 't1', user: { id: 'me' }, expires_at: Math.floor(Date.now() / 1_000) + 360_000 } as never)
+  const { server } = backend
+  server.add('dm1', 'dm'); server.add('g1', 'group'); server.add('g1/a', 'topic', 'g1'); server.add('g2', 'group')
+})
+afterEach(async () => { await at?.stop(); at = null; await wait(2_000); vi.useRealTimers() })
+
+const joins = () => sockets.sockets.at(-1)!.frames.filter(frame => frame.event === 'phx_join').map(frame => frame.topic).sort()
+
+describe('what a start, a break and a push read', () => {
+  it('a first start: drawn after the first answer; the list twice, the log no page, each channel joined once', async () => {
+    const account = await start()
+    expect(account.rows()).toEqual([])
+    await wait(1_000)
+    expect(account.names()).toEqual(['dm1', 'g1', 'g1/a', 'g2'])
+    expect(counts()).toEqual({ my_list: 2 })
+    expect(joins()).toEqual(['chat:g1:head', 'chat:g2:head', 'gugu:user:me:events', 'user:me'])
+    expect(account.loads.at(-1)).toEqual({ read: true, state: 'idle' })
+  })
+
+  it('started again: what was stored is drawn before anything is answered', async () => {
+    await start()
+    await wait(1_000)
+    await at!.stop()
+    backend.held = []
+    const account = await start()
+    expect(account.names()).toEqual(['dm1', 'g1', 'g1/a', 'g2'])
+    expect(account.loads.at(-1)).toEqual({ read: true, state: 'idle' })
+  })
+
+  it('started again without a network: my own names for people and groups are still the ones drawn', async () => {
+    await start()
+    await wait(1_000)
+    backend.log = 0
+    logs('friendship_changed', { change: 'alias', contact_user_id: 'peer-of-dm1', alias: 'Bee' })
+    logs('chat_meta_changed', { chat_id: 'g2', change: 'alias', alias: 'Two' })
+    await wait(1_000)
+    goOffline()
+    await at!.stop()
+    const account = await start()
+    expect([account.row('dm1')?.peer_alias, account.row('g2')?.alias]).toEqual(['Bee', 'Two'])
+  })
+
+  it('upgraded from an older build without a network: its list is there; the first whole answer brings what is so now', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const factory = new IDBFactory()
+    const older = [olderRow('dm1', { kind: 'dm', name: '', peer_user_id: 'peer-of-dm1', peer_alias: 'Bee' }), olderRow('g1', { next_message_seq: 9, last_read_seq: 8 }), olderRow('left-since')]
+    await olderDatabase(factory, 2, { chat: older.map(value => ({ accountId: 'me', id: value.id, value })) })
+    disk = await openLocalSyncDb(factory)
+    backend.server.message('g1', 'ann', true)
+    backend.offline = true; sockets.reachable = 'refuses'
+    const account = await start()
+    expect(account.names()).toEqual(['dm1', 'g1', 'left-since'])
+    expect(account.row('dm1')).toMatchObject({ peer_alias: 'Bee', last_message_preview: 'stored words' })
+    expect(account.loads.at(-1)).toEqual({ read: true, state: 'idle' })
+    goOnline()
+    await wait(60_000)
+    expect(account.names()).toEqual(['dm1', 'g1', 'g1/a', 'g2'])
+    expect(account.row('g1')).toMatchObject({ calls: 1, last_message_preview: 'm0', next_message_seq: 2 })
+    vi.unstubAllGlobals()
+  })
+
+  it('a message, a pin, a name: no read, and the list shows it', async () => {
+    const account = await start()
+    await wait(1_000)
+    counts()
+    push(backend.server.message('g1', 'ann', true))
+    push(backend.server.settings('g2', { pinned: true }))
+    push(backend.server.rename('g2', 'two'))
+    await wait()
+    expect(account.row('g1')).toMatchObject({ calls: 1, last_message_preview: 'm0' })
+    expect(account.row('g2')).toMatchObject({ is_pinned: true, name: 'two' })
+    expect(counts()).toEqual({})
+  })
+
+  it.each([60_000, 3_600_000])('a break of %i ms with messages lost: the list twice, no page of the log, one join per channel, nothing missing', async (length) => {
+    const account = await start()
+    await wait(1_000)
+    counts()
+    goOffline()
+    backend.server.message('g1', 'ann', true)
+    backend.server.message('dm1', 'peer-of-dm1', false)
+    backend.log = 900
+    await wait(length)
+    counts() // what a wait without a network asked for is not the return's
+    goOnline()
+    await wait(12_000)
+    expect(account.row('g1')).toMatchObject({ calls: 1 })
+    expect(account.row('dm1')).toMatchObject({ calls: 1 })
+    expect(counts()).toEqual({ my_list: 2 })
+    expect(joins()).toEqual(['chat:g1:head', 'chat:g2:head', 'gugu:user:me:events', 'user:me'])
+  })
+
+  it('one group\'s channel falls and stands again: that group and its topics, in one read', async () => {
+    const account = await start()
+    await wait(1_000)
+    counts()
+    sockets.sockets.at(-1)!.fail('chat:g1:head')
+    backend.server.message('g1', 'ann', true) // lost
+    asked.length = 0
+    await wait(5_000)
+    expect(account.row('g1')).toMatchObject({ calls: 1 })
+    expect(asked.map(({ name, ids }) => [name, [...ids ?? []].sort()])).toEqual([['my_list', ['g1', 'g1/a']]])
+  })
+})
+
+describe('the account log', () => {
+  it('a name of mine for somebody: one page, no read of the list, and the list draws it', async () => {
+    const account = await start()
+    await wait(1_000)
+    counts()
+    logs('friendship_changed', { change: 'alias', contact_user_id: 'peer-of-dm1', alias: 'Bee' })
+    await wait()
+    expect(account.row('dm1')).toMatchObject({ peer_alias: 'Bee' })
+    expect(counts()).toEqual({ sync_since: 1 })
+  })
+
+  it('its own topic falls alone and stands again: one page, and what was said meanwhile is heard', async () => {
+    const account = await start()
+    await wait(1_000)
+    counts()
+    sockets.sockets.at(-1)!.fail('gugu:user:me:events')
+    backend.logged.push({ event: 'chat_meta_changed', payload: { chat_id: 'g2', change: 'alias', alias: 'Two' } })
+    backend.log = 1
+    await wait(5_000)
+    expect(account.row('g2')).toMatchObject({ alias: 'Two' })
+    expect(counts()).toEqual({ sync_since: 1 })
+  })
+})
+
+describe('a phone told by a push', () => {
+  it('asks for what the log has said since: one page, and nothing of the list', async () => {
+    const account = await start()
+    await wait(1_000)
+    counts()
+    backend.logged.push({ event: 'chat_meta_changed', payload: { chat_id: 'g2', change: 'alias', alias: 'Two' } })
+    backend.log = 1
+    window.dispatchEvent(new Event('gugu:ios-push-reconcile'))
+    await wait()
+    expect(account.row('g2')).toMatchObject({ alias: 'Two' })
+    expect(counts()).toEqual({ sync_since: 1 })
+  })
+})
+
+describe('a last message that quotes another', () => {
+  it('is drawn in the words of the quote, not as the link it was written with', async () => {
+    const account = await start()
+    await wait(1_000)
+    const [chat, message] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']
+    const said = backend.server.message('g1', 'ann', false)
+    const preview = said[0]!.payload.preview as Record<string, unknown>
+    Object.assign(preview, { preview: 'as the server wrote it', preview_source: `gugu-chat://${chat}/${message}\n\nlook at this` })
+    push(said)
+    await vi.waitFor(async () => { await wait(); expect(account.row('g1')?.last_message_preview).toContain('look at this') })
+    expect(account.row('g1')?.last_message_preview).not.toContain('gugu-chat://')
+  })
+})
+
+describe('who sits in a room', () => {
+  const seats = (v: number, ...ids: string[]) => backend.rosters.set('g1', { v, seats: ids.map(id => [id, 'member', 'human', null]) })
+  it('is read while it is looked at: once, once for a new version, once after a break; not looked at, never', async () => {
+    seats(0, 'me', 'ann')
+    await start()
+    await wait(1_000)
+    expect(counts()).toEqual({ my_list: 2 })
+    const stop = lookAtRosters(['g1'])
+    await wait()
+    expect(heldRoster('me', 'g1')?.seats).toHaveLength(2)
+    expect(counts()).toEqual({ list_rosters: 1 })
+
+    goOffline()
+    seats(0, 'me', 'ann', 'bob')
+    await wait(60_000)
+    counts()
+    goOnline()
+    await wait(12_000)
+    expect(heldRoster('me', 'g1')?.seats).toHaveLength(3)
+    expect(counts()).toEqual({ my_list: 2, list_rosters: 1 })
+    stop()
+
+    goOffline()
+    await wait(60_000)
+    counts()
+    goOnline()
+    await wait(12_000)
+    expect(counts()).toEqual({ my_list: 2 })
+  })
+})
+
+describe('what left my list', () => {
+  it('left on another device: out of the list, off the screen, its messages gone; nothing is asked', async () => {
+    const account = await start()
+    await wait(1_000)
+    counts()
+    const closed: string[] = [], stop = subscribeChatRemovals(() => ['g1', 'g2'], id => closed.push(id))
+    push(backend.server.leave('g1', 'left'))
+    await wait()
+    expect(account.names()).toEqual(['dm1', 'g2'])
+    expect(account.removed).toEqual(expect.arrayContaining(['g1', 'g1/a']))
+    expect(account.unreadable).toEqual(expect.arrayContaining(['g1', 'g1/a']))
+    expect(new Set(closed)).toEqual(new Set(['g1']))
+    expect(counts()).toEqual({})
+    stop()
+  })
+
+  it('my own leaving: out at once, and the server\'s word for it afterwards changes nothing', async () => {
+    const account = await start()
+    await wait(1_000)
+    const said = backend.server.leave('g1', 'left')
+    account.account.left('g1', 'left', said[0]!.payload.list_v as string)
+    expect(account.names()).not.toContain('g1')
+    push(said)
+    await wait()
+    expect(account.names()).toEqual(['dm1', 'g2'])
+  })
+})
+
+describe('one I just opened', () => {
+  const opened = { id: 'new', kind: 'dm' as const, name: '', peer_user_id: 'peer-of-new', created_at: new Date().toISOString() }
+  it('is drawn at once; the server\'s word for it brings its row, and nothing is read', async () => {
+    const account = await start()
+    await wait(1_000)
+    counts()
+    account.account.opened(opened)
+    expect(account.row('new')).toMatchObject({ peer_user_id: 'peer-of-new' })
+    push(backend.server.add('new', 'dm'))
+    push(backend.server.settings('new', { pinned: true }))
+    await wait()
+    expect(account.names()).toEqual(['dm1', 'g1', 'g1/a', 'g2', 'new'])
+    expect(account.row('new')).toMatchObject({ is_pinned: true })
+    expect(counts()).toEqual({})
+  })
+
+  it('opened while my channel is down: the read after it stands replaces what was drawn, as one row', async () => {
+    const account = await start()
+    await wait(1_000)
+    goOffline()
+    account.account.opened(opened)
+    backend.server.add('new', 'dm')
+    backend.server.message('new', 'peer-of-new', false)
+    await wait(60_000)
+    expect(account.row('new')).toMatchObject({ calls: 0 })
+    goOnline()
+    await wait(12_000)
+    expect(account.rows().filter(row => row.id === 'new')).toEqual([expect.objectContaining({ calls: 1, last_message_preview: expect.stringMatching(/^m/) })])
+  })
+
+  it('opened, and the server has none such: gone with the next whole read', async () => {
+    const account = await start()
+    await wait(1_000)
+    account.account.opened({ ...opened, id: 'ghost' })
+    goOffline()
+    await wait(60_000)
+    goOnline()
+    await wait(12_000)
+    expect(account.names()).toEqual(['dm1', 'g1', 'g1/a', 'g2'])
+  })
+})
+
+describe('whether its messages stay', () => {
+  it('not to be read, then mine again, then an older word that it is not: the messages stay', async () => {
+    const { readMessagePage } = await import('../../../../../apps/desktop/src/lib/messageIngest')
+    const { openConversation } = await import('../../../../../apps/desktop/src/lib/conversationReads')
+    const account = await start()
+    await wait(1_000)
+    const older = backend.server.leave('g2', 'left')
+    push(older)
+    await wait()
+    expect(account.unreadable).toEqual(['g2'])
+    push(backend.server.join('g2'))
+    await wait()
+    push(backend.server.message('g2', 'ann', false))
+    let opened = false
+    void openConversation('me', 'g2').then(() => { opened = true })
+    await vi.waitFor(async () => { await wait(); expect(opened).toBe(true) })
+    push(older)
+    await wait()
+    let held: string[] | null = null
+    void readMessagePage('me', { chatId: 'g2', limit: 10 }).then((page) => { held = page.rows.map(row => row.id) })
+    await vi.waitFor(async () => { await wait(); expect(held).toEqual(['m0']) })
+    expect(account.unreadable).toEqual(['g2'])
+    expect(account.names()).toContain('g2')
+  })
+})
+
+describe('people', () => {
+  const name = (id: string) => imSelectors.identitiesById(at!.repository.snapshot())[id]?.display_name
+
+  it('somebody changed their name: they are read once and stored; a read that failed is tried on the clock', async () => {
+    await start()
+    await wait(1_000)
+    backend.log = 0
+    counts()
+    backend.people.set('peer-of-dm1', 'New name'); backend.refuses = true
+    logs('agent_changed', { agent_user_id: 'peer-of-dm1' })
+    await wait(500)
+    expect(counts()).toEqual({ sync_since: 1, users: 1 })
+    expect(name('peer-of-dm1')).toBe('dm1')
+    backend.refuses = false
+    await wait(1_000)
+    expect(counts()).toEqual({ users: 1 })
+    expect(name('peer-of-dm1')).toBe('New name')
+    logs('agent_changed', { agent_user_id: 'nobody I hold' })
+    await wait(1_000)
+    expect(counts()).toEqual({ sync_since: 1 })
+  })
+
+  it('somebody is gone: said by the event, with no read', async () => {
+    await start()
+    await wait(1_000)
+    backend.log = 0
+    counts()
+    logs('agent_changed', { agent_user_id: 'peer-of-dm1', removed_at: '2026-12-01T00:00:00Z' })
+    await wait(1_000)
+    expect(counts()).toEqual({ sync_since: 1 })
+    expect(imSelectors.identitiesById(at!.repository.snapshot())['peer-of-dm1']?.removed_at).toBe('2026-12-01T00:00:00Z')
+  })
+
+  it('a new direct conversation is drawn with its other side known, and nothing is read', async () => {
+    const account = await start()
+    await wait(1_000)
+    counts()
+    const known: unknown[] = []
+    const stop = account.repository.subscribe(imSelectors.identitiesById, held => known.push(held['peer-of-dm9']?.display_name))
+    push(backend.server.add('dm9', 'dm'))
+    await wait()
+    expect(account.row('dm9')).toMatchObject({ peer_user_id: 'peer-of-dm9' })
+    expect(known).toContain('dm9')
+    expect(counts()).toEqual({})
+    stop()
+  })
+
+  it('an answer without the other side of a direct conversation: its row is drawn and stored without a name, and they are read by id, on the clock', async () => {
+    backend.without.add('peer-of-dm1'); backend.refuses = true
+    const account = await start()
+    await wait(500)
+    expect(account.names()).toEqual(['dm1', 'g1', 'g1/a', 'g2'])
+    expect(account.row('dm1')).toMatchObject({ peer_user_id: 'peer-of-dm1' })
+    expect(name('peer-of-dm1')).toBeUndefined()
+    expect(account.repository.snapshot().chat.map(row => row.id)).toContain('dm1')
+    expect(counts()).toMatchObject({ users: 1 })
+    backend.refuses = false
+    await wait(1_000)
+    expect(name('peer-of-dm1')).toBe('peer-of-dm1')
+    expect(counts()).toMatchObject({ users: 1 })
+  })
+})
+
+describe('another account signs in', () => {
+  it('an answer still out for the last one is drawn and stored for nobody', async () => {
+    backend.held = []
+    const account = await start()
+    await wait(1_000)
+    expect(backend.held.length).toBeGreaterThan(0)
+    const drawn = account.published.length
+    account.account.stop()
+    for (const answer of backend.held.splice(0)) answer()
+    await wait(1_000)
+    expect(account.published).toHaveLength(drawn)
+    expect(account.loads).not.toContainEqual({ read: true, state: 'idle' })
+    expect(account.repository.snapshot().chat).toEqual([])
+  })
+})
+
+describe('what a push rings for', () => {
+  it('once: not again after a start on the same disk', async () => {
+    const { subscribeMessageArrivals } = await import('../../../../../apps/desktop/src/lib/messageArrivals')
+    const rang: string[] = [], stop = subscribeMessageArrivals((_viewer, arrivals) => rang.push(...arrivals.map(arrival => arrival.id)))
+    await start()
+    await wait(1_000)
+    const said = backend.server.message('g1', 'ann', true)
+    push(said)
+    await wait()
+    expect(rang).toEqual(['m0'])
+    await at!.stop()
+    await start()
+    await wait(1_000)
+    push(said)
+    await wait()
+    expect(rang).toEqual(['m0'])
+    stop()
+  })
+})
+
+describe('a saved screen', () => {
+  it('names conversations not in my list: one question after the first whole answer, and what is archived goes', async () => {
+    backend.server.add('old', 'group'); backend.server.archive('old')
+    backend.server.add('seatless', 'topic', 'g1', false)
+    const closed: string[] = []
+    const stop = subscribeChatRemovals(() => ['g1', 'old', 'seatless'], id => closed.push(id))
+    await start()
+    await wait(1_000)
+    expect(new Set(closed)).toEqual(new Set(['old']))
+    expect(counts()).toEqual({ my_list: 2, chats: 1 })
+    stop()
+  })
+
+  it('that question is not answered: nothing is taken from the screen, and it is asked again with the next whole answer', async () => {
+    backend.server.add('old', 'group'); backend.server.archive('old')
+    backend.refuses = true
+    const closed: string[] = []
+    const stop = subscribeChatRemovals(() => ['old'], id => closed.push(id))
+    await start()
+    await wait(1_000)
+    expect(closed).toEqual([])
+    backend.refuses = false
+    await at!.account.refresh()
+    await wait()
+    expect(closed).toEqual(['old'])
+    stop()
+  })
+})

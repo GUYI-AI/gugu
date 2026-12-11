@@ -41,7 +41,7 @@ describe('new requests on desktop: sections, single column, drawer', () => {
   })
 
   it('opens the detail in the drawer with the same actions in the same order, highlights the row, and closes after deciding', async () => {
-    const acceptRequest = vi.fn(async () => ({ chatId: null, name: null, kind: null, created: false, member_count: null }))
+    const acceptRequest = vi.fn(async () => ({ chatId: null, name: null, kind: null, created: false }))
     await renderWithAppProviders(harness, createNode(NewFriendsPanel, {}), { contacts: { friendRequests: friendRequestEntries(received, sent), acceptRequest } })
     await clickElement(row('Zoe 周'))
     const detail = $('[data-testid="contacts-detail-drawer"] [data-testid="request-detail"]')!
@@ -53,6 +53,16 @@ describe('new requests on desktop: sections, single column, drawer', () => {
     await clickElement([...detail.querySelectorAll('button')].find((button) => button.textContent === '同意')!)
     expect(acceptRequest).toHaveBeenCalledWith('zoe')
     expect($('[data-testid="request-detail"]')).toBeNull()
+  })
+
+  it('accepting an agent\'s request opens its group with the count of the group\'s roster cell, read by no one here', async () => {
+    const acceptRequest = vi.fn(async () => ({ chatId: 'g-new', name: '三人群', kind: 'group' as const, created: true }))
+    const onOpenGroupChat = vi.fn()
+    await renderWithAppProviders(harness, createNode(NewFriendsPanel, { onOpenGroupChat }), {
+      contacts: { friendRequests: friendRequestEntries(received, sent), acceptRequest },
+    })
+    await clickElement([...row('汤姆').querySelectorAll('button')].find((button) => button.textContent === '同意')!)
+    expect(onOpenGroupChat).toHaveBeenCalledWith(expect.objectContaining({ id: 'g-new', name: '三人群' }))
   })
 
   it('keeps one row highlighted: opening another request hands the drawer over and un-highlights the previous row', async () => {

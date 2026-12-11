@@ -167,7 +167,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/src/store/chat.tsx",
-    "count": 6
+    "count": 5
   },
   {
     "rule": "console-member",
@@ -178,11 +178,6 @@
     "rule": "console-member",
     "file": "apps/desktop/src/store/chatOutboxWiring.ts",
     "count": 4
-  },
-  {
-    "rule": "console-member",
-    "file": "apps/desktop/src/store/chatRealtimeMutations.ts",
-    "count": 1
   },
   {
     "rule": "console-member",

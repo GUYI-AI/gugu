@@ -34,7 +34,7 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
   let proofs = 0
   /** Back, and not yet said: the sign-in has expired and is being renewed. */
   let owed = false
-  const up = signal(), back = signal(), look = signal(), returned = signal(), served = signal()
+  const changed = signal(), up = signal(), back = signal(), look = signal(), returned = signal(), served = signal()
 
   function settle(): void {
     if (!owed || state !== 'up' || at.expired()) return
@@ -48,8 +48,14 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
     if (state === 'up') return
     state = 'up'
     owed = true
+    changed.say()
     up.say()
     settle()
+  }
+  function broke(to: 'down' | 'unknown'): void {
+    if (state === to) return
+    state = to
+    changed.say()
   }
   at.onCredential(settle)
 
@@ -59,13 +65,13 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
     os(now: boolean): void {
       if (now) { proved(); return }
       online = false
-      state = 'down'
+      broke('down')
     },
     /** A request goes out; tell the answer (any HTTP status, success apart) or that none came. One its caller gave up says nothing. */
     request(): (outcome: Outcome) => void {
       const sent = proofs
       return (outcome) => {
-        if (outcome === 'failed') { if (sent === proofs && !socketOpen) state = 'down'; return }
+        if (outcome === 'failed') { if (sent === proofs && !socketOpen) broke('down'); return }
         proved()
         if (outcome === 'served') served.say()
       }
@@ -79,13 +85,15 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
      */
     socketEnded(stood: boolean, since: number): void {
       socketOpen = false
-      if (stood && since === proofs && state === 'up') state = 'unknown'
+      if (stood && since === proofs && state === 'up') broke('unknown')
     },
     /** The person came back to the app. With pushes arriving nothing was missed; without them the screen is read once. */
     appReturned(): void {
       returned.say()
       if (!socketOpen && online) look.say()
     },
+    /** The state is another one: for what draws it. */
+    onChange: changed.on,
     /** The link is up again; the sign-in may have expired. For what renews it; everything else waits for `onBack`. */
     onUp: up.on,
     onBack: back.on,

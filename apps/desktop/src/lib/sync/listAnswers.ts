@@ -3,24 +3,30 @@
  * gone for me, so only an answer that says it is whole counts: anything else (a 200 with no body, a room cut short)
  * throws, and is a failed read.
  */
-import { identityFromRow, type Identity } from '../account/displayIdentity'
+import { peopleFromRows, type Identity } from '../account/displayIdentity'
 import type { GroupMemberRole } from '@gugu/core/shared/types/chat'
 import type { ListRow } from './conversation'
 import { count, decimal, list, optionalText, readListRow, record, text } from './wire'
 
 /** `peer`: my name for the direct conversation's other side; `group`: for the group. */
 type Alias = { chat_id: string; peer_user_id: string | null; alias: string | null }
-export type MyList = { rows: ListRow[]; people: Identity[]; aliases: Alias[]; revision: string }
+/** The fact a name of mine is kept under. A direct conversation's is its other side's, wherever that person is drawn. */
+export const aliasKey = (alias: Pick<Alias, 'chat_id' | 'peer_user_id'>): string => alias.peer_user_id ? `alias:person:${alias.peer_user_id}` : `alias:group:${alias.chat_id}`
+
+export type MyList = { rows: ListRow[]; people: Identity[]; unnamed: string[]; aliases: Alias[]; revision: string }
 
 export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null }
 export type Roster = { chat_id: string; v: number; seats: RosterSeat[] }
+/** Whether what is on disk is a roster this build wrote. */
+export const isStoredRoster = (value: unknown): value is Roster => {
+  const room = value as Partial<Roster> | null
+  return typeof room === 'object' && typeof room?.chat_id === 'string' && typeof room.v === 'number' && Array.isArray(room.seats)
+}
 
-/** An answer's people. Everyone it names must be among them. */
-export function readPeople(raw: unknown[], named: Iterable<string>, what: string): Identity[] {
-  const people = raw.map(person => identityFromRow(person))
-  const ids = new Set(people.map(person => person.id))
-  for (const id of named) if (!ids.has(id)) throw new Error(`${what} answered without the person ${id}`)
-  return people
+/** @@@unnamed - an answer's people, and whom it names without them: what names them is drawn, without their name, and they are read by id. */
+export function readPeople(raw: readonly unknown[], named: readonly (string | null)[]): { people: Identity[]; unnamed: string[] } {
+  const people = peopleFromRows(raw), ids = new Set<string | null>(people.map(person => person.id))
+  return { people, unnamed: [...new Set(named)].filter((id): id is string => id !== null && !ids.has(id)) }
 }
 
 function wholeAnswer(data: unknown, what: string): Record<string, unknown> {
@@ -35,14 +41,14 @@ export function readMyList(data: unknown): MyList {
   const rows = raw.map(row => readListRow(row, 'my_list'))
   return {
     rows,
-    people: readPeople(list(answer, 'people', 'my_list'), rows.flatMap(row => row.peer_user_id ?? []), 'my_list'),
+    ...readPeople(list(answer, 'people', 'my_list'), rows.map(row => row.peer_user_id)),
     aliases: rows.flatMap((row, i): Alias[] => row.chat.kind === 'topic' ? [] : [{ chat_id: row.id, peer_user_id: row.peer_user_id,
       alias: optionalText(raw[i] as Record<string, unknown>, row.chat.kind === 'dm' ? 'peer_alias' : 'alias') }]),
     revision: decimal(answer, 'personal_state_observed_revision', 'my_list'),
   }
 }
 
-export function readRosters(data: unknown): { rooms: Roster[]; people: Identity[] } {
+export function readRosters(data: unknown): { rooms: Roster[]; people: Identity[]; unnamed: string[] } {
   const answer = wholeAnswer(data, 'list_rosters')
   const rooms = list(answer, 'rooms', 'list_rosters').map((value): Roster => {
     const room = wholeAnswer(value, 'list_rosters room')
@@ -56,5 +62,5 @@ export function readRosters(data: unknown): { rooms: Roster[]; people: Identity[
       }),
     }
   })
-  return { rooms, people: readPeople(list(answer, 'people', 'list_rosters'), rooms.flatMap(room => room.seats.map(seat => seat.user_id)), 'list_rosters') }
+  return { rooms, ...readPeople(list(answer, 'people', 'list_rosters'), rooms.flatMap(room => room.seats.map(seat => seat.user_id))) }
 }

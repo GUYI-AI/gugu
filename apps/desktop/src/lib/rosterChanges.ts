@@ -1,0 +1,73 @@
+import { useMemo } from 'react'
+import { useSelect, type Readable } from './selectStore'
+import type { Roster } from './sync/listAnswers'
+import type { RosterChange, Rosters } from './sync/rosters'
+
+/** The signed-in account's rosters (@@@roster-cell). On window: the session page's bundle holds a copy of this module. */
+const HOST = '__GUGU_ROSTERS__'
+const BOUND = 'gugu:rosters-bound', READ = 'gugu:rosters-read', CHANGED = 'gugu:rosters-changed'
+type Bound = { viewerId: string; rosters: Rosters }
+const bound = (): Bound | undefined => (window as unknown as Record<string, Bound | undefined>)[HOST]
+
+const say = (name: string, detail: unknown): void => { window.dispatchEvent(new CustomEvent(name, { detail })) }
+function hear<T>(name: string, listener: (said: T) => void): () => void {
+  const onEvent = (event: Event): void => listener((event as CustomEvent<T>).detail)
+  window.addEventListener(name, onEvent)
+  return () => window.removeEventListener(name, onEvent)
+}
+
+/**
+ * @@@roster-changes - who sits in a room changed. A room somebody looks at is read again and says which seats differ; of
+ * any other only its version is known to have moved (`memberId` null). A room's first read says nothing.
+ */
+export const subscribeRosterChanges = (listener: (viewerId: string, changes: readonly RosterChange[]) => void): () => void =>
+  hear<[string, readonly RosterChange[]]>(CHANGED, said => listener(...said))
+export const announceRosterChanges = (viewerId: string, changes: readonly RosterChange[]): void => say(CHANGED, [viewerId, changes])
+
+/** Rooms looked at whose seats were read, changed or not. */
+export const onRosterCells = (listener: (viewerId: string, chatIds: readonly string[]) => void): () => void =>
+  hear<[string, readonly string[]]>(READ, said => listener(...said))
+export const announceRosterCells = (viewerId: string, chatIds: readonly string[]): void => say(READ, [viewerId, chatIds])
+
+export function bindRosters(viewerId: string, rosters: Rosters): () => void {
+  const mine: Bound = { viewerId, rosters }
+  const bind = (to: Bound | undefined): void => { (window as unknown as Record<string, Bound | undefined>)[HOST] = to; say(BOUND, null) }
+  bind(mine)
+  return () => { if (bound() === mine) bind(undefined) }
+}
+
+/** A room's seats, current; `null`: I have no seat in it. */
+export function rosterCell(viewerId: string, chatId: string): Promise<Roster | null> {
+  const now = bound()
+  return now?.viewerId === viewerId ? now.rosters.read(chatId) : Promise.reject(new Error(`No rosters are held for ${viewerId}`))
+}
+
+/** A room's seats as held, for a first frame; undefined: none held. */
+export function heldRoster(viewerId: string, chatId: string): Roster | null | undefined {
+  const now = bound()
+  return now?.viewerId === viewerId ? now.rosters.get(chatId) : undefined
+}
+
+/** Looks at these rooms for as long as the caller draws them, through a change of account. */
+export function lookAtRosters(chatIds: readonly string[]): () => void {
+  let stop = bound()?.rosters.look(chatIds)
+  const stopFollowing = hear(BOUND, () => { stop = bound()?.rosters.look(chatIds) })
+  return () => { stopFollowing(); stop?.() }
+}
+
+/** Who sits in these rooms, by user id, read while it is drawn; a room not read yet is absent. */
+export function useRosters(chatIds: readonly string[]): Readonly<Record<string, readonly string[]>> {
+  const key = [...new Set(chatIds)].sort().join(',')
+  const drawn = useMemo<Readable<readonly string[]>>(() => {
+    const ids = key ? key.split(',') : []
+    return {
+      get: () => ids,
+      subscribe: (listener) => {
+        const stops = [hear(BOUND, listener), onRosterCells((_viewer, read) => { if (read.some(id => ids.includes(id))) listener() }), lookAtRosters(ids)]
+        return () => { for (const stop of stops) stop() }
+      },
+    }
+  }, [key])
+  const rooms = useSelect(drawn, ids => Object.fromEntries(ids.flatMap((id) => { const room = bound()?.rosters.get(id); return room ? [[id, room]] : [] })))
+  return useMemo(() => Object.fromEntries(Object.entries(rooms).map(([id, room]) => [id, room.seats.map(seat => seat.user_id)])), [rooms])
+}

@@ -4,6 +4,7 @@ import { ingestMessages } from '@/lib/messageIngest'
 import { announceMessageGone } from '@/lib/messageGone'
 import { QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query'
 import type { Session as RendererSession } from '@supabase/supabase-js'
+import { link } from '@/lib/connection/link'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { queryClient as replicaClient } from '@/lib/replica'
 import React, { act } from 'react'
@@ -78,6 +79,7 @@ function setNetwork(online: boolean) {
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online })
   window.dispatchEvent(new Event(online ? 'online' : 'offline'))
   onlineManager.setOnline(online)
+  link.os(online)
 }
 // Synthetic identity only: no token, network, real account or profile.
 const signIn = (id: string) => publishRendererSession('SIGNED_IN', { user: { id } } as RendererSession)
@@ -92,7 +94,7 @@ beforeEach(() => {
   remote.indexStatus.mockReset().mockResolvedValue({ state: 'ready' })
   starBus.mockClear()
   focusManager.setFocused(true)
-  onlineManager.setOnline(true)
+  setNetwork(true)
   remote.messages.mockReset().mockResolvedValue({ data: rows, error: null })
   remote.firstOfDay.mockReset(); remote.viewFilters = []
   publishSelfIdentity({ userId: 'me-1', displayName: null, guguNumber: null })
@@ -159,7 +161,7 @@ it('removes a hidden hit from cached and fresh search results on this device', a
   await render('first search', false)
   expect(host.textContent).toContain(hidden.content)
   await act(async () => {
-    await ingestMessages('me-1', { writes: [{ type: 'delete', chatId: GROUP, id: hidden.id }], revisions: [] })
+    await ingestMessages('me-1', { writes: [{ type: 'delete', chatId: GROUP, id: hidden.id }] })
     announceMessageGone(GROUP, undefined, { accountId: 'me-1', messageId: hidden.id })
   })
   await settle()

@@ -226,7 +226,7 @@ describe('the inner sidebar topics slot', () => {
       confirm.mockResolvedValueOnce(true)
       await clickElement(close()!)
       expect(confirm).toHaveBeenLastCalledWith('delete-chat', 'topic', 't1')
-      expect(deleteChat).toHaveBeenCalledExactlyOnceWith('t1', true)
+      expect(deleteChat).toHaveBeenCalledExactlyOnceWith('t1')
       expect(openChat).not.toHaveBeenCalled()
       expect(chatService.getGroupChatSettings).toHaveBeenCalledExactlyOnceWith('group')
     } finally {

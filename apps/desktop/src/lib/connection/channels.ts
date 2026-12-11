@@ -272,6 +272,8 @@ export function createChannels(at: {
       return topic.channel.send({ type: 'broadcast', event, payload })
     },
     stands: (name: string): boolean => topics.get(name)?.standing === true,
+    /** Connected, and no join is waited for. */
+    settled: (): boolean => socket === 'open' && awaited.size === 0,
     /** No join is waited for any more; the topics that were answered since the last time. */
     onSettled(listener: (topics: readonly string[]) => void): () => void {
       settledListeners.add(listener)

@@ -10,7 +10,7 @@ const outlets: Record<string, string> = {
   'apps/desktop/electron/session/main/core/apps/app-notifications.ts': 'Explicit App/device banners obey grants, preferences and the shared limiter.',
   'apps/desktop/electron/main.ts': 'Desktop platform badge and taskbar overlay.',
   'apps/desktop/electron/app-notification-host.ts': 'Desktop banners use the notification gate, including tray, auth expiry and password vault notices.',
-  'apps/desktop/src/store/chatListProjection.ts': 'Chat banners decided by shouldNotify.',
+  'apps/desktop/src/lib/sync/alerts.ts': 'Chat banners decided by shouldNotify.',
   'apps/desktop/src/store/chat.tsx': 'Badge counts chatAttention().askingYou.',
   'apps/desktop/src/lib/agent-wait/agent-wait-banner.ts': 'Agent waits seen through session lists (the phone watcher; the desktop for other machines), decided by agent-watch-alerts.',
   'apps/desktop/src/lib/diagnostics/notificationDiagnostics.ts': 'Exception: person pressed the test-notification button.',
@@ -45,7 +45,7 @@ describe('notification outlets', () => {
   it('keeps every automatic decision site on the shared notification model', () => {
     for (const path of [
       'apps/desktop/electron/session/main/core/agent-hooks/notification.ts',
-      'apps/desktop/src/store/chatListProjection.ts',
+      'apps/desktop/src/lib/sync/alerts.ts',
       'apps/desktop/src/lib/agent-wait/agent-watch-alerts.ts',
       'apps/desktop/src/store/chat.tsx',
     ]) {

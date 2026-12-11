@@ -1,7 +1,8 @@
 import { followLink, openLinkTarget } from '../../lib/guguLinks'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { readMemberRosterRevision, readRenamedMembers, readWorkspaceChanges } from '../../lib/accountRevisionCoordinator'
+import { readRenamedMembers, readWorkspaceChanges } from '../../lib/account/accountEvents'
+import { subscribeRosterChanges } from '../../lib/rosterChanges'
 import { appSurfaceStore } from '../../session/renderer/features/apps/app-surface-store'
 import { PHONE_HOST, useInstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import {
@@ -173,15 +174,15 @@ export function PhoneAppFrame({
       }, () => hostRef.current?.revisionsSkipped()),
     [subscribeAccountRevision],
   )
-  // A row of its chat's members changed: the App's context says who is in the chat (摩擦单 F36) — told when that moved
-  // who is there (`rosterMoved`, in the host). A frame in no chat has no members to hear about.
+  // Its chat's roster moved (@@@roster-changes): the App's context says who is in the chat (摩擦单 F36) — told when that
+  // moved who is there (`rosterMoved`, in the host). A frame in no chat has no members to hear about.
   useEffect(() => {
     if (!chatId) return undefined
-    return subscribeAccountRevision('chat_members_changed', (operations) => {
-      const changes = operations.map((operation) => readMemberRosterRevision(operation.payload)).filter((change) => change.chatId === chatId)
+    return subscribeRosterChanges((_viewer, all) => {
+      const changes = all.filter((change) => change.chatId === chatId)
       if (changes.length > 0) hostRef.current?.membersChanged(changes)
-    }, () => undefined) // the workspace_changed resync above reads the members again
-  }, [chatId, subscribeAccountRevision])
+    })
+  }, [chatId])
   // A name or face is the person's, not a member row's: no chat_members_changed comes for it (`MemberChange.renamed`).
   useEffect(() => {
     if (!chatId) return undefined

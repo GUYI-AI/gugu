@@ -1,6 +1,6 @@
 import type { GroupAnnouncement } from '@gugu/core/shared/types/chat'
+import { readPeopleInto } from '../account/readPeopleInto'
 import { chatService } from '../chat'
-import { readDisplayIdentities } from '../identityReadAdapter'
 import { openedImRepository } from '../imRepository'
 import { rendererLogger } from '../log'
 import { replica } from '../replica'
@@ -19,7 +19,7 @@ export const groupAnnouncements = replica({
     const rows = await chatService.getAnnouncements(chatId)
     // The rows show at once; the authors' identities follow them (a name missing meanwhile is loud where it is drawn).
     void openedImRepository(owner)
-      .then(async (repository) => repository.putIdentities(await readDisplayIdentities(rows.map((row) => row.authorId))))
+      .then((repository) => readPeopleInto(repository, rows.map((row) => row.authorId)))
       .catch((err: unknown) => announcementLog.error({ chatId, err }, 'commit announcement author identities failed'))
     return rows
   },

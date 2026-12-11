@@ -11,7 +11,7 @@ import type { SessionpageSessionSummary } from '@gugu/session-core/session-recor
 import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, unread } from '../../support/testHarness'
 
 const state = vi.hoisted(() => ({ canDissolve: true, sessions: [] as SessionpageSessionSummary[], statuses: {} as Record<string, AgentDisplayStatus>, read: vi.fn(async (_input: { chats: { id: string }[] }) => ({ failedChats: 0 })), select: vi.fn(), open: vi.fn(async () => {}) }))
-vi.mock('../../../apps/desktop/src/lib/chatUnreadLocator', async original => ({ ...await original<typeof import('../../../apps/desktop/src/lib/chatUnreadLocator')>(), markChatsReadAndRefresh: state.read }))
+vi.mock('../../../apps/desktop/src/lib/chatUnreadLocator', async original => ({ ...await original<typeof import('../../../apps/desktop/src/lib/chatUnreadLocator')>(), markChatsRead: state.read }))
 vi.mock('../../../apps/desktop/src/platform', () => import('../../support/capacitorPlatformTestDouble'))
 vi.mock('../../../apps/desktop/src/hooks/useAgentDisplayStatus', async () => ({
   ...await import('../../support/agentDisplayStatusTestDouble'),
@@ -44,7 +44,7 @@ beforeEach(() => {
   } satisfies GroupChatSettings))
 })
 afterEach(() => { vi.useRealTimers(); h.cleanup() })
-const source = chat({ id: 'group', kind: 'group', name: 'Planning', ...unread(2), member_user_ids: ['task-agent'] })
+const source = chat({ id: 'group', kind: 'group', name: 'Planning', ...unread(2) })
 const topic = chat({ id: 'task-topic', kind: 'topic', name: 'Fix login', source_chat_id: source.id, ...unread(8) })
 const orphan = chat({ id: 'orphan-topic', kind: 'topic', name: 'Older task', source_chat_id: 'archived', ...unread(4) })
 const render = (mobile: boolean, chats = [source, topic, orphan]) => renderWithAppProviders(h, createNode(ChatListPanel, { mobile, activeTab: 'chats', placement: mobile ? 'page' : 'sidebar' }), { chat: { chats, setActiveChatId: state.select, openUnreadChat: state.open }, contacts: {} })

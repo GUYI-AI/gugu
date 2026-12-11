@@ -412,7 +412,7 @@ function useShellNotificationsAndGroupCreation({
 }
 
 function useSwitchToChat({
-  readChats, openOwnedAgent, openChatBlock, writeDraft, refreshChats,
+  readChats, openOwnedAgent, openChatBlock, writeDraft,
   setActiveChatId, enterChat, focusComposerForUserEntry, user, t,
   toast, upsertChat,
 }: {
@@ -420,7 +420,6 @@ function useSwitchToChat({
   openOwnedAgent: OpenOwnedAgent
   openChatBlock: OpenChatBlock
   writeDraft: ShellChatStore['writeDraft']
-  refreshChats: ShellChatStore['refreshChats']
   setActiveChatId: ShellChatStore['setActiveChatId']
   enterChat: EnterChat
   focusComposerForUserEntry: FocusComposer
@@ -440,15 +439,10 @@ function useSwitchToChat({
     if (!existing && sourceChatId && openOwnedAgent(undefined, target.id, draft, sourceChatId)) return
     if (existing) {
       if (draft) writeDraft(existing.id, draft)
-      if (openChatBlock(existing.id, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
-        void refreshChats()
-        return
-      }
-
+      if (openChatBlock(existing.id, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) return
       setActiveChatId(existing.id)
       enterChat(existing.id)
       focusComposerForUserEntry('profile-chat')
-      void refreshChats()
       return
     }
 
@@ -467,14 +461,10 @@ function useSwitchToChat({
       const chatId = await chatService.getOrCreateDM(user.id, target.id)
       upsertChat(createOptimisticDmChat(chatId, target.id))
       if (draft) writeDraft(chatId, draft)
-      if (openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
-        void refreshChats()
-        return
-      }
+      if (openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) return
       setActiveChatId(chatId)
       enterChat(chatId)
       focusComposerForUserEntry('profile-chat')
-      void refreshChats()
     } catch (err) {
       // 点了「发消息」却开不了会话(断网、库拒绝…):❌ 留一个没人接的 rejection 让按钮看着像坏了(#6832)。
       openChatLog.error({ targetId: target.id, error: String(err) }, 'getOrCreateDM failed')
@@ -487,7 +477,7 @@ function useSwitchToChat({
 
 function useShellContactChatHandlers({
   readContacts, handleSwitchToChat, openChatBlock, setActiveChatId, enterChat,
-  focusComposerForUserEntry, upsertChat, refreshChats, t,
+  focusComposerForUserEntry, upsertChat, t,
 }: {
   readContacts: ReadContacts
   handleSwitchToChat: SwitchToChat
@@ -496,7 +486,6 @@ function useShellContactChatHandlers({
   enterChat: EnterChat
   focusComposerForUserEntry: FocusComposer
   upsertChat: ShellChatStore['upsertChat']
-  refreshChats: ShellChatStore['refreshChats']
   t: TranslateShell
 }) {
   const handleOpenProfileChat = (target: MemberProfileChatTarget) => {
@@ -508,7 +497,6 @@ function useShellContactChatHandlers({
       display_name: target.displayName,
       avatar: target.avatar,
       email: target.email,
-      bio: target.bio,
       type: target.type,
       alias: contact?.alias ?? null,
     }, undefined, undefined, true)
@@ -525,14 +513,10 @@ function useShellContactChatHandlers({
   const contactsSwitchToChat = useStableHandler(handleSwitchToChat)
   const handleOpenGroupChat = (group: ContactGroupChat) => {
     upsertChat(createOptimisticGroupChat(group.id, group.name))
-    if (openChatBlock(group.id, 'group-chat')) {
-      void refreshChats()
-      return
-    }
+    if (openChatBlock(group.id, 'group-chat')) return
     setActiveChatId(group.id)
     enterChat(group.id)
     focusComposerForUserEntry('group-chat')
-    void refreshChats()
   }
   const contactsOpenGroupChat = useStableHandler(handleOpenGroupChat)
 
@@ -1385,12 +1369,11 @@ function InnerLayout({
   const {
     activeChatId,
     setActiveChatId,
-    refreshChats,
     upsertChat,
     writeDraft,
     setDraftAttachments,
     setDraftQuote, setDraftWhisper,
-  } = useChatStore('activeChatId', 'setActiveChatId', 'refreshChats', 'upsertChat', 'writeDraft', 'setDraftAttachments', 'setDraftQuote', 'setDraftWhisper')
+  } = useChatStore('activeChatId', 'setActiveChatId', 'upsertChat', 'writeDraft', 'setDraftAttachments', 'setDraftQuote', 'setDraftWhisper')
   const mobile = useMobileShell()
   // @@@page-modal 桌面上联系人是盖在原页上的弹窗(同设置):下面那一页照旧在屏上(screenTab),关掉回到它。
   const pageUnderContacts = useRef<SidebarTab>(sessionHostAvailable ? 'tasks' : 'chats')
@@ -1494,10 +1477,10 @@ function InnerLayout({
 
   useShellFollowedChat(activeChatId, mobile, shellTab)
   const handleSwitchToChat = useSwitchToChat({
-    readChats, openOwnedAgent, openChatBlock, writeDraft, refreshChats, setActiveChatId, enterChat,
+    readChats, openOwnedAgent, openChatBlock, writeDraft, setActiveChatId, enterChat,
     focusComposerForUserEntry, user, t, toast, upsertChat,
   })
-  const { handleOpenProfileChat, handleReturnToGroup, contactsSwitchToChat, handleOpenGroupChat, contactsOpenGroupChat, slotOpenProfileChat, handleOpenSessionpageAgentFile } = useShellContactChatHandlers({ readContacts, handleSwitchToChat, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, upsertChat, refreshChats, t })
+  const { handleOpenProfileChat, handleReturnToGroup, contactsSwitchToChat, handleOpenGroupChat, contactsOpenGroupChat, slotOpenProfileChat, handleOpenSessionpageAgentFile } = useShellContactChatHandlers({ readContacts, handleSwitchToChat, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, upsertChat, t })
 
   useEffect(() => {
     if (!sessionHostAvailable) return

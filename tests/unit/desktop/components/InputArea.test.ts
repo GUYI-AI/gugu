@@ -803,7 +803,7 @@ describe('ChatMessageComposer', () => {
   })
   it('3a finds members by pinyin and by the alias the owner gave them', async () => {
     await harness.render(createElement(ContactsContext.Provider, {
-      value: contactsStore({ contacts: [{ id: 'u-1', display_name: 'Ada Lovelace', avatar: null, bio: null, alias: '数学家' }] }),
+      value: contactsStore({ contacts: [{ id: 'u-1', display_name: 'Ada Lovelace', avatar: null, alias: '数学家' }] }),
     }, createElement(ChatMessageComposer, {
       onSend: vi.fn(async () => {}), chatId: 'group-1', isGroupChat: true,
       groupMembers: [rosterMember('u-1', 'Ada Lovelace'), rosterMember('u-2', '张三丰')],

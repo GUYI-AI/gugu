@@ -34,9 +34,9 @@ function joinRequest(overrides: Partial<ManagedGroupJoinRequest> = {}): ManagedG
   }
 }
 
-async function renderPanel(contacts: Record<string, unknown>, refreshChats?: () => Promise<void>) {
+async function renderPanel(contacts: Record<string, unknown>) {
   await renderWithAppProviders(harness, createNode(NewFriendsPanel, { onBack: phone }), {
-    chat: { identitiesById: { 'applicant-1': displayIdentity('applicant-1', { display_name: '申请人甲' }) }, ...(refreshChats ? { refreshChats } : {}) },
+    chat: { identitiesById: { 'applicant-1': displayIdentity('applicant-1', { display_name: '申请人甲' }) } },
     contacts,
   })
 }
@@ -45,9 +45,9 @@ const joinRow = () => harness.container.querySelector('[data-testid="group-join-
 
 describe('#6418 通讯录「新的请求」里的入群申请', () => {
   it('出现在群聊页签:谁、申请加入哪个群、附言;打开面板时补读一次', async () => {
-    const refreshGroupJoinRequests = vi.fn(async () => {})
-    await renderPanel({ groupJoinRequests: [joinRequest()], refreshGroupJoinRequests })
-    expect(refreshGroupJoinRequests).toHaveBeenCalledTimes(1)
+    const refreshRequests = vi.fn(async () => {})
+    await renderPanel({ groupJoinRequests: [joinRequest()], refreshRequests })
+    expect(refreshRequests).toHaveBeenCalledTimes(1)
     expect(groupTab()).toBeTruthy()
     await clickElement(groupTab()!)
     const row = joinRow()
@@ -73,18 +73,16 @@ describe('#6418 通讯录「新的请求」里的入群申请', () => {
     expect(pane?.textContent).not.toContain('暂无')
   })
 
-  it('同意:调 decide_group_join,然后重读申请与群列表', async () => {
+  it('同意:调 decide_group_join,然后重读申请;群列表不读,新成员由那个群的事件带来', async () => {
     const decide = vi.spyOn(chatService, 'decideGroupJoin').mockResolvedValue('accepted')
     const refreshGroupJoinRequests = vi.fn(async () => {})
-    const refreshChats = vi.fn(async () => {})
-    await renderPanel({ groupJoinRequests: [joinRequest()], refreshGroupJoinRequests }, refreshChats)
+    await renderPanel({ groupJoinRequests: [joinRequest()], refreshGroupJoinRequests })
     await clickElement(groupTab()!)
     refreshGroupJoinRequests.mockClear()
     await clickElement(harness.container.querySelector('[data-testid="group-join-request-accept"]') as HTMLElement)
     await act(async () => { await Promise.resolve() })
     expect(decide).toHaveBeenCalledWith('join-1', true)
     expect(refreshGroupJoinRequests).toHaveBeenCalledTimes(1)
-    expect(refreshChats).toHaveBeenCalledTimes(1)
   })
 
   it('库里拒绝(人数已满):把产品文案显示在这条申请下,不重读', async () => {

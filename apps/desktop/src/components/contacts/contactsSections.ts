@@ -1,3 +1,4 @@
+import { useRosters } from '@/lib/rosterChanges'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
@@ -29,8 +30,9 @@ export function useContactsSections(agents: ContactUser[], people: ContactUser[]
   const { t } = useTranslation('contacts')
   // #7199 个人助理住的那台那一段,段名是它的名字(用户看不到它住在哪)。
   const devices = useDisplayDevices(useDevicesStore().devices)
+  const rosterIds = useRosters(useMemo(() => groups.map((group) => group.id), [groups]))
   return useMemo(() => {
-    const partition = partitionContactsByDevice(agents, groups, devices, currentUserId)
+    const partition = partitionContactsByDevice(agents, groups, rosterIds, devices, currentUserId)
     const titleOf = (scope: ContactsDeviceScope, label: string | null, key: string) =>
       scope === 'local' ? t('panel.localDeviceSectionTitle') : scope === 'device' ? label ?? key : t('panel.agentSectionTitle')
     return [
@@ -41,5 +43,5 @@ export function useContactsSections(agents: ContactUser[], people: ContactUser[]
       { key: 'people', kind: 'people', title: t('panel.contactSectionTitle'), agents: [], groups: [], people, primary: false },
       { key: 'groups', kind: 'groups', title: t('panel.groupSectionTitle'), agents: [], groups: partition.cloudGroups, people: [], primary: false },
     ]
-  }, [agents, people, groups, devices, currentUserId, t])
+  }, [agents, people, groups, rosterIds, devices, currentUserId, t])
 }

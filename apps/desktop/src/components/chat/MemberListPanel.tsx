@@ -10,9 +10,8 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 //
 // 数据与 fail-loud(❌ 不写死、❌ 不编占位值):
 //   · 名单由宿主的 groupRoster 读模型提供(hooks/useRoomCollab):已有快照先画,权威刷新不清空字段。
-//   · 引擎:权威快照的 group_agent_states.client 目前全产品没有写者(永远 null),所以引擎退回**联系人档**
-//     的 agent_type —— 与单聊头栏取引擎的来源是同一个(ChatAreaPanel「单聊 Agent 的联系人档」)。
-//     这条来源**只覆盖主人自己的 agent**:别人的 agent 不在主人通讯录里,那一格就空着。
+//   · 引擎:权威快照的 group_agent_states.client 目前全产品没有写者(永远 null),所以引擎读 agent presence 的
+//     agent_type(@@@agent-engine,各界面同一个来源;这一行订着 presence,别人的 agent 也读得到)。presence 还没到 ⇒ 那一格空着。
 //   · 模型:agent presence 的 model_name(#3938,宿主按模型清单的叫法上报,别人的 agent 也读得到);
 //     group_agent_states.model_source 没有写者,❌ 再读它。模型/设备取不到 ⇒ **那一格不渲染**,让「空」看得出是空。
 //     ❌ 不拿「未知引擎」「默认模型」这类占位值糊上去 —— 空得看得出是空,才知道是数据缺了。
@@ -52,18 +51,18 @@ import type {
   ListenMode,
 } from '@gugu/core/shared/types/chat'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
-import { getAgentTypeLabel, nullableAgentType } from '@gugu/core/shared/enums/agentTypeModels'
+import { getAgentTypeLabel } from '@gugu/core/shared/enums/agentTypeModels'
 import { Avatar } from '../Avatar'
 import { AgentOwnerLabel } from '../AgentOwnerLabel'
 import { chatService } from '../../lib/chat'
 import { groupAgentDisplayStatus } from '../../lib/groupAgentStatus'
-import type { DisplayIdentity } from '../../lib/displayIdentity'
+import type { Identity } from '../../lib/displayIdentity'
 import { useAgentDisplayStatuses } from '../../hooks/useAgentDisplayStatus'
-import { useAgentModelNames } from '../../hooks/useAgentModelName'
+import { useReadShownProfiles } from '../../hooks/useReadShownProfiles'
+import { useAgentEngineTypes, useAgentModelNames } from '../../hooks/useAgentModelName'
 import { useShownAgentStatus } from './useAgentsOnCloudComputer'
 import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
-import { useContactsStore } from '../../store/contactsContext'
 import { useDevicesStore } from '../../store/devicesContext'
 import { agentOwnerDisplayName, toAgentProfile } from '../memberProfileModels'
 import type { UnifiedMember } from './groupMemberModels'
@@ -162,7 +161,7 @@ function MemberRow({
   actions,
 }: {
   memberId: string
-  identity: DisplayIdentity | undefined
+  identity: Identity | undefined
   isAgent: boolean
   roleLabel: string | null
   statusBadge?: AgentDisplayStatus
@@ -232,16 +231,19 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const { t } = useTranslation('messaging')
   const { t: tContacts } = useTranslation('contacts')
   const { user } = useAuth()
-  const { identitiesById: identities } = useChatStore('identitiesById')
+  const { identitiesById: identities, profilesById } = useChatStore('identitiesById', 'profilesById')
   const { devices } = useDevicesStore()
-  const { contacts } = useContactsStore()
   // The conversation owns the roster. Opening this drawer only requests a quiet refresh.
   useEffect(() => { void load() }, [load])
 
   const agents = useMemo<GroupAgentItem[]>(() => snapshot?.agents ?? [], [snapshot])
   const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents])
+  // Where somebody else's agent lives is in its profile: read as the panel opens (@@@profile-read-on-show).
+  const othersAgents = useMemo(() => agentIds.filter((id) => identities[id] && identities[id].owner_user_id !== user?.id), [agentIds, identities, user?.id])
+  useReadShownProfiles(othersAgents)
   const agentStatuses = useAgentDisplayStatuses(agentIds)
   const agentModels = useAgentModelNames(agentIds)
+  const agentEngines = useAgentEngineTypes(agentIds)
   const shownAgent = useShownAgentStatus() // #7199 角标 / 资料画的那一格:宿主闲时收回着 ≠ 不在线
   const unified = useUnifiedMembers(snapshot)
   const people = useMemo(() => unified.filter((member) => member.type === 'human'), [unified])
@@ -290,17 +292,17 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
     const updated = await chatService.updateGroupChatSettings(chatId, { name: next })
     setRenamed(updated.name ?? next)
   }, [chatId])
-  // 引擎:先认权威快照,取不到再退回主人的联系人档(见文件头「引擎」那条)。
+  // 引擎:先认权威快照,取不到再看 presence 的 agent_type(这一行本来就订着它);都没有就不画,❌ 默认成某个引擎。
   const engineLabel = useCallback((agent: GroupAgentItem): string | null => {
     if (agent.client) return agent.client
-    const agentType = nullableAgentType(contacts.find((contact) => contact.id === agent.id)?.agent_type)
+    const agentType = agentEngines[agent.id]
     return agentType ? getAgentTypeLabel(agentType) : null
-  }, [contacts])
+  }, [agentEngines])
 
-  const deviceLabel = useCallback((identity: DisplayIdentity | undefined): string | null => {
+  const deviceLabel = useCallback((agentId: string): string | null => {
     // 与聊天标题栏、会话列表同一个判据与叫法(本机 / 咕咕云 / 设备名)。
-    return agentLocationText(resolveAgentLocation(identity?.device_id, devices), t)
-  }, [devices, t])
+    return agentLocationText(resolveAgentLocation(profilesById[agentId]?.device_id, devices), t)
+  }, [devices, profilesById, t])
 
   // 普通成员不写「成员」(人人都是);只有群主、管理员这类特殊角色才标。
   const roleLabel = useCallback((role: GroupMemberRole): string | null => (
@@ -352,12 +354,12 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
 }
 
 type MemberListTranslate = TFunction<'messaging'>
-type MemberIdentities = Readonly<Record<string, DisplayIdentity>>
+type MemberIdentities = Readonly<Record<string, Identity>>
 type MemberRowLabels = {
   identities: MemberIdentities
   currentUserId: string | undefined
   engineLabel: (agent: GroupAgentItem) => string | null
-  deviceLabel: (identity: DisplayIdentity | undefined) => string | null
+  deviceLabel: (agentId: string) => string | null
   agentModels: ReturnType<typeof useAgentModelNames>
 }
 type MemberRowControls = Pick<ReturnType<typeof useGroupMemberPanelControls>, 'profileTrigger' | 'rowActions'>
@@ -380,7 +382,7 @@ function visibleMemberRoster(
       identity ? agentOwnerDisplayName(identity, identities) : null,
       engineLabel(agent),
       agentModels[agent.id],
-      deviceLabel(identity),
+      deviceLabel(agent.id),
     ])
   })
   const nothingMatches = Boolean(needle) && shownPeople.length === 0 && shownAgents.length === 0
@@ -401,7 +403,7 @@ function memberListAgentRow(member: UnifiedMember, {
 }) {
   const agent = member.raw as GroupAgentItem
   const identity = identities[agent.id]
-  const device = deviceLabel(identity)
+  const device = deviceLabel(agent.id)
   const engine = engineLabel(agent)
   const controls = identity
     ? resolveEditControls(toAgentProfile(

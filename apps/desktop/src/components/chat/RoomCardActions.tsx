@@ -1,3 +1,4 @@
+import { useRosters } from '@/lib/rosterChanges'
 import { cloneElement, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
@@ -14,15 +15,17 @@ type CardSheetProps = { chat: ChatItem; onClose: () => void }
 /** An addressed message brings source members into a topic. Group invitations have a separate acceptance flow. */
 export function TopicInviteSheet({ chat, onClose }: CardSheetProps) {
   const { t } = useTranslation('messaging')
-  const { chats, identitiesById, sendMessageToChat } = useChatStore('chats', 'identitiesById', 'sendMessageToChat')
+  const { identitiesById, sendMessageToChat } = useChatStore('identitiesById', 'sendMessageToChat')
+  const rosterIds = useRosters(chat.source_chat_id ? [chat.source_chat_id, chat.id] : [chat.id])
   const { user } = useAuth()
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<string[]>([])
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const source = chats.find((item) => item.id === chat.source_chat_id)
-  const topicMembers = new Set(chat.member_user_ids)
-  const eligible = withSourceLineCandidates([], source?.member_user_ids, identitiesById)
+  const sourceIds = chat.source_chat_id ? rosterIds[chat.source_chat_id] : undefined
+  const topicIds = rosterIds[chat.id]
+  const topicMembers = new Set(topicIds)
+  const eligible = withSourceLineCandidates([], sourceIds, identitiesById)
     .filter((person) => person.id !== user?.id && !topicMembers.has(person.id))
   const selected = new Set(picked.filter((id) => eligible.some((person) => person.id === id)))
   const search = query.trim().toLocaleLowerCase()
@@ -41,7 +44,7 @@ export function TopicInviteSheet({ chat, onClose }: CardSheetProps) {
       setSending(false)
     }
   }
-  const loaded = !!source?.member_user_ids && !!chat.member_user_ids
+  const loaded = !!sourceIds && !!topicIds
   return <ChatPickSheet title={t('topic.inviteTitle')} testId="topic-invite-picker" onClose={() => { if (!sending) onClose() }}
     rows={rows} selected={selected} onToggle={(id) => setPicked((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])}
     query={query} onQuery={setQuery} placeholder={t('group.memberList.search')}

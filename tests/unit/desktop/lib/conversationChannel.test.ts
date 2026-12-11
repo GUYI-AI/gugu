@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
 const { SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationOpened, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+const { createClock } = await import('../../../../apps/desktop/src/lib/connection/clock')
+type Connection = Parameters<typeof attachConversationChannel>[2]
 type Ports = Parameters<typeof attachConversationChannel>[3]
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001'
@@ -19,49 +21,59 @@ const row = (seq: number, ev: number, extra: Record<string, unknown> = {}) => ({
 const message = (seq: number, ev: number, extra: Record<string, unknown> = {}) => ({ ev, id: `rt-${ev}`, row: row(seq, ev, extra) })
 const ROOM = { roster: 3, settings: 1, tasks: 1, announcements: 0 }
 
-/** One realtime topic per name; `subscribed()` is the server's join answer (first time and after a reconnect). */
+/** The channels as a conversation meets them: what it listens to, whether a channel stands, and a wave of joins answered. */
 function topicBus() {
-  const listeners = new Map<string, (payload: unknown) => void>()
-  const joins: Array<() => void> = []
+  type Listening = { topic: string; event: string; onEvent: (payload: unknown, event: string) => void; onState?: (state: 'stood' | 'fell') => void }
+  const listening = new Set<Listening>(), standing = new Set<string>(), waves = new Set<(topics: readonly string[]) => void>()
+  const listen = (topic: string, event: string, onEvent: Listening['onEvent'], onState?: Listening['onState']) => {
+    const one = { topic, event, onEvent, onState }
+    listening.add(one)
+    return () => { listening.delete(one) }
+  }
+  const on = (topic: string) => [...listening].filter(one => one.topic === topic)
   return {
-    port: {
-      subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void, options: { onSubscribed: () => void }) => {
-        listeners.set(`${topic}|${event}`, onEvent)
-        joins.push(options.onSubscribed)
-        return `${topic}|${event}`
-      },
-      unsubscribe: (handle: string) => { listeners.delete(handle) },
+    listen: listen as Connection['listen'],
+    stands: (topic: string) => standing.has(topic),
+    onSettled: (listener: (topics: readonly string[]) => void) => { waves.add(listener); return () => { waves.delete(listener) } },
+    emit: (topic: string, event: string, payload: unknown) => { for (const one of on(topic)) if (one.event === '*' || one.event === event) one.onEvent(payload, event) },
+    /** The channel's join is answered, alone: after a fall, when it stood. */
+    stood: (topic: string) => {
+      if (standing.delete(topic)) for (const { onState } of on(topic)) onState?.('fell')
+      standing.add(topic)
+      for (const { onState } of on(topic)) onState?.('stood')
     },
-    emit: (topic: string, event: string, payload: unknown) => listeners.get(`${topic}|${event}`)?.(payload),
-    subscribed: () => { for (const join of joins) join() },
-    topics: () => [...listeners.keys()],
+    /** The last join of a wave is answered. */
+    settled: (topic: string) => { for (const wave of waves) wave([topic]) },
+    topics: () => [...listening].map(one => `${one.topic}|${one.event}`), waves,
   }
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
-function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async () => ({ events: [], truncated: false })) {
-  const bus = topicBus()
+/** `down`: opened while the link is down, so its first read waits for a return or the wave holding its channel. */
+function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async () => ({ events: [], truncated: false }), { down = false } = {}) {
+  const bus = topicBus(), topic = `chat:${CHAT}`
   const landed: Array<{ from: number; to: number; evs: number[] }> = []
   const wakes = new Set<() => void>()
   const ports = {
     open: vi.fn(async () => opened),
     land: vi.fn(async (span: Parameters<Ports['land']>[0]) => { landed.push({ from: span.from, to: span.to, evs: span.events.map(event => event.ev) }) }),
     eventsSince: vi.fn(since),
-    read: vi.fn(), room: vi.fn(), failed: vi.fn(),
-    wake: (listener: () => void) => { wakes.add(listener); return () => { wakes.delete(listener) } },
+    read: vi.fn(), room: vi.fn(), failed: vi.fn(), current: vi.fn(),
   }
-  const { stop, reopen } = attachConversationChannel(CHAT, B, bus.port, ports)
-  return { bus, ports, landed, stop, reopen, wake: () => { for (const listener of wakes) listener() }, wakes,
-    emit: (event: string, payload: unknown) => bus.emit(`chat:${CHAT}`, event, payload) }
+  const link = { state: () => down ? 'down' as const : 'up' as const, onLook: (listener: () => void) => { wakes.add(listener); return () => { wakes.delete(listener) } } }
+  const { stop, reopen } = attachConversationChannel(CHAT, B, { ...bus, link, clock: createClock(() => !down) }, ports)
+  return { bus, ports, landed, stop, reopen, wakes, wake: () => { for (const listener of wakes) listener() },
+    join: () => bus.stood(topic), answer: bus.settled, subscribed: () => { bus.stood(topic); bus.settled(topic) },
+    emit: (event: string, payload: unknown) => bus.emit(topic, event, payload) }
 }
 
 describe('a conversation\'s channel', () => {
-  it('reads the conversation once its channel stands, then lands each next event with no read', async () => {
-    const r = rig()
-    expect(r.bus.topics()).toEqual(['message', 'hidden', 'read', 'room'].map(event => `chat:${CHAT}|${event}`))
+  it('opened while the link is down: reads once the wave holding its channel is answered, then lands each next event with no read', async () => {
+    const r = rig(undefined, undefined, { down: true })
+    expect(r.bus.topics()).toEqual([`chat:${CHAT}|*`])
     r.emit('message', message(6, 5))
     expect(r.ports.open).not.toHaveBeenCalled()
-    r.bus.subscribed()
+    r.subscribed()
     await settle()
     expect(r.ports.open).toHaveBeenCalledTimes(1)
     // The event that arrived before the read is in it (ev 5 <= 5).
@@ -79,7 +91,7 @@ describe('a conversation\'s channel', () => {
   // alone and redrew the album as the rest came. Its members wait for the rest of the send, briefly.
   it('lands a send of several files as one span, its first members waiting for the rest', async () => {
     const r = rig()
-    r.bus.subscribed(); await settle()
+    r.subscribed(); await settle()
     const ofSend = { content_type: 'attachment', send_group_id: 'send-1', send_group_size: 3 }
     r.emit('message', message(6, 6))
     r.emit('message', message(7, 7, ofSend))
@@ -100,7 +112,7 @@ describe('a conversation\'s channel', () => {
     vi.useFakeTimers()
     try {
       const r = rig()
-      r.bus.subscribed(); await vi.advanceTimersByTimeAsync(0)
+      r.subscribed(); await vi.advanceTimersByTimeAsync(0)
       r.emit('message', message(6, 6, { content_type: 'attachment', send_group_id: 'send-1', send_group_size: 3 }))
       await vi.advanceTimersByTimeAsync(SEND_HOLD_MS - 1)
       expect(r.landed).toEqual([])
@@ -116,8 +128,8 @@ describe('a conversation\'s channel', () => {
 
   it('fills a gap in the numbers with events_since, then lands them in order', async () => {
     const numbered = [readConversationEvent(CHAT, 'hidden', { ev: 6, seq: 1 }, B), readConversationEvent(CHAT, 'message', message(2, 7), B)]
-    const r = rig(undefined, async ev => ({ truncated: false, events: numbered.filter(event => 'ev' in event && event.ev > ev) as never }))
-    r.bus.subscribed(); await settle()
+    const r = rig(undefined, async ev => ({ truncated: false, events: numbered.filter(event => 'ev' in event && event.ev > ev) as never }), { down: true })
+    r.subscribed(); await settle()
     r.emit('message', message(3, 8))
     await settle()
     expect(r.ports.eventsSince).toHaveBeenCalledWith(5)
@@ -128,7 +140,7 @@ describe('a conversation\'s channel', () => {
     const opens = [{ ev: 5, room: ROOM }, { ev: 40, room: ROOM }]
     const r = rig(undefined, async () => ({ events: [], truncated: true }))
     r.ports.open.mockImplementation(async () => opens.shift()!)
-    r.bus.subscribed(); await settle()
+    r.subscribed(); await settle()
     r.emit('message', message(30, 30))
     await settle()
     expect(r.ports.open).toHaveBeenCalledTimes(2)
@@ -141,38 +153,64 @@ describe('a conversation\'s channel', () => {
   it('after a reconnect, reads what it missed from the number it holds', async () => {
     const r = rig(undefined, async ev => ({ truncated: false, events: ev === 6
       ? [readConversationEvent(CHAT, 'message', message(7, 7), B) as never] : [] }))
-    r.bus.subscribed(); await settle()
+    r.subscribed(); await settle()
     r.emit('message', message(6, 6)); await settle()
-    r.bus.subscribed(); await settle()
+    r.subscribed(); await settle()
     expect(r.ports.open).toHaveBeenCalledTimes(1)
     expect(r.ports.eventsSince).toHaveBeenCalledWith(6)
     expect(r.landed.map(span => span.evs)).toEqual([[6], [7]])
   })
 
+  // SPEC §2.2: opening it is a read a person asked for: at once, not behind any join; the wave holding its channel then
+  // reads what came between.
+  it('opened with the link not down: reads at once, before any join is answered, then again at its wave', async () => {
+    const r = rig()
+    await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    expect(heldConversationEv(B, CHAT)).toBe(5)
+    r.subscribed(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    expect(r.ports.eventsSince).toHaveBeenCalledWith(5)
+    r.stop()
+  })
+
+  // The list's two moments, not triggers of its own: a join answer alone reads nothing; the wave holding it does.
+  it('reads at the wave holding its channel and at coming back, not at its own join answer', async () => {
+    const r = rig(undefined, undefined, { down: true })
+    r.join(); await settle()
+    expect(r.ports.open).not.toHaveBeenCalled()
+    r.answer('chat:other'); await settle()
+    expect(r.ports.open).not.toHaveBeenCalled()
+    r.answer(`chat:${CHAT}`); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    r.stop()
+  })
+
   it('when the app wakes, reads what it missed without waiting for its channel to stand again', async () => {
     const r = rig(undefined, async ev => ({ truncated: false, events: ev === 5
       ? [readConversationEvent(CHAT, 'message', message(6, 6), B) as never] : [] }))
-    r.bus.subscribed(); await settle()
+    r.subscribed(); await settle()
     r.wake(); await settle()
     expect(r.ports.eventsSince).toHaveBeenCalledWith(5)
     expect(r.landed.map(span => span.evs)).toEqual([[6]])
     // The channel standing again reads once more from the number now held, and finds nothing new.
-    r.bus.subscribed(); await settle()
+    r.subscribed(); await settle()
     expect(r.ports.eventsSince).toHaveBeenLastCalledWith(6)
     expect(r.landed.map(span => span.evs)).toEqual([[6]])
     r.stop()
     expect(r.wakes.size).toBe(0)
+    expect(r.bus.waves.size).toBe(0)
     expect(r.ports.failed).not.toHaveBeenCalled()
   })
 
   it('when the app wakes holding no number, opens the conversation without waiting for its channel', async () => {
     const opens = [{ ev: 5, room: ROOM }, { ev: 9, room: ROOM }]
-    const r = rig(undefined, async ev => { if (ev === 5) throw new Error('offline'); return { truncated: false, events: [] } })
+    const r = rig(undefined, async ev => { if (ev === 5) throw new Error('offline'); return { truncated: false, events: [] } }, { down: true })
     r.ports.open.mockImplementation(async () => opens.shift()!)
     // Not opened yet: the wake opens it, and the channel standing later reads only what came between.
     r.wake(); await settle()
     expect(r.ports.open).toHaveBeenCalledTimes(1)
-    r.bus.subscribed(); await settle()
+    r.subscribed(); await settle()
     expect(r.ports.open).toHaveBeenCalledTimes(1)
     expect(r.ports.eventsSince).toHaveBeenLastCalledWith(5)
     // That read failed while offline and dropped the number: the next wake opens again, with the channel still down.
@@ -187,31 +225,38 @@ describe('a conversation\'s channel', () => {
     const r = rig()
     r.emit('room', { kind: 'roster', v: 3 })
     r.emit('room', { kind: 'roster', v: 4 })
-    r.bus.subscribed(); await settle()
-    expect(r.ports.room.mock.calls).toEqual([['roster']])
+    r.subscribed(); await settle()
+    expect(r.ports.room.mock.calls).toEqual([['roster', 4]])
     r.emit('room', { kind: 'settings', v: 2 })
     r.emit('room', { kind: 'settings', v: 2 })
-    expect(r.ports.room.mock.calls).toEqual([['roster'], ['settings']])
+    expect(r.ports.room.mock.calls).toEqual([['roster', 4], ['settings', 2]])
     r.emit('read', { user_id: A, last_read_seq: 4, version: 2 })
     r.emit('read', { user_id: B, last_read_seq: 4, version: 3 })
     expect(r.ports.read.mock.calls).toEqual([[A, 4]])
   })
 
-  it('a payload outside the contract is rejected loudly and changes nothing', async () => {
+  // @@@refused-event
+  it('a payload outside the contract is rejected loudly, lands nothing, and the conversation is opened again on its clock', async () => {
     const r = rig()
-    r.bus.subscribed(); await settle()
+    r.subscribed(); await settle()
     r.emit('message', { ev: 6, row: { ...row(6, 6), chat_id: 'elsewhere' } })
     r.emit('room', { kind: 'weather', v: 1 })
     await settle()
     expect(r.landed).toEqual([])
     expect(r.ports.room).not.toHaveBeenCalled()
+    expect(r.ports.failed).toHaveBeenCalled()
+    expect(heldConversationEv(B, CHAT)).toBeNull()
+    await new Promise(resolve => setTimeout(resolve, 1_100)) // the clock's first step
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    expect(heldConversationEv(B, CHAT)).toBe(5)
+    r.stop()
   })
 
   it('opens again when what I see of it changed beyond its events (view_v), then lands from the new number', async () => {
     const opens = [{ ev: 5, room: ROOM }, { ev: 9, room: ROOM }]
     const r = rig()
     r.ports.open.mockImplementation(async () => opens.shift()!)
-    r.bus.subscribed(); await settle()
+    r.subscribed(); await settle()
     r.reopen(); await settle()
     expect(r.ports.open).toHaveBeenCalledTimes(2)
     r.emit('message', message(10, 10)); await settle()
@@ -219,12 +264,12 @@ describe('a conversation\'s channel', () => {
   })
 
   it('a page read of a conversation still opening waits for its open (the stored ranges it confirms)', async () => {
-    const r = rig()
+    const r = rig(undefined, undefined, { down: true })
     let waited = false
     const page = conversationOpened(B, CHAT).then(() => { waited = true; return heldConversationEv(B, CHAT) })
     await settle()
     expect(waited).toBe(false)
-    r.bus.subscribed()
+    r.subscribed()
     expect(await page).toBe(5)
     r.stop()
     await expect(conversationOpened(B, CHAT)).resolves.toBeUndefined()
@@ -253,10 +298,27 @@ describe('what reaches only me on user:', () => {
       .toEqual([{ type: 'agentSender', chatId: 'd-1', id: 'm-18', agent_sender: { id: null, name: 'Sample Agent' } }])
   })
 
+  // @@@refused-event
+  it('a copy outside the contract leaves the open conversation it names not current: opened again on its clock', async () => {
+    const r = rig()
+    r.subscribed(); await settle()
+    const bus = topicBus()
+    const ingest = vi.fn(async () => [])
+    const stop = attachMyCopies(B, bus.listen, ingest)
+    bus.emit(`user:${B}`, 'call', { chat_id: CHAT, ev: 4, row: 'not a row', reason: 'named', preview: {} })
+    await settle()
+    expect(ingest).not.toHaveBeenCalled()
+    expect(heldConversationEv(B, CHAT)).toBeNull()
+    await new Promise(resolve => setTimeout(resolve, 1_100)) // the clock's first step
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    stop()
+    r.stop()
+  })
+
   it('listens on user: for call and sent only', async () => {
     const bus = topicBus()
     const ingest = vi.fn(async () => [])
-    const stop = attachMyCopies(B, bus.port, ingest)
+    const stop = attachMyCopies(B, bus.listen, ingest)
     expect(bus.topics()).toEqual([`user:${B}|call`, `user:${B}|sent`])
     bus.emit(`user:${B}`, 'call', { chat_id: CHAT, ev: 4, row: row(3, 4, { is_whisper: true, to_user_ids: [B] }), reason: 'named', preview: {} })
     expect(ingest).toHaveBeenCalledTimes(1)
