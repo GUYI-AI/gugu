@@ -33,8 +33,8 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
   useMachineLabel: () => ({ label: () => 'This phone', isHome: () => false }),
 }))
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
-const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[] }))
-vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [] }) }))
+const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[], error: null as string | null, refresh: vi.fn(async () => undefined) }))
+vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [], error: store.error, refresh: store.refresh }) }))
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
 }))
@@ -78,6 +78,8 @@ const pageOn = (on: Device, props: Omit<Parameters<typeof CreateSessionPage>[0],
 let removeOwnedAgentEntry: () => void
 const scrollTo = Element.prototype.scrollTo
 beforeEach(async () => {
+  store.error = null
+  store.refresh.mockClear()
   await freshReplicaAccount('create-gate-owner')
   removeOwnedAgentEntry = installOwnedAgentEntry({ owns: peer => peer === 'my-agent', open: () => false })
   const chats = [
@@ -439,4 +441,16 @@ describe('phone first-send host readiness', () => {
     expect(send().disabled).toBe(true)
     expect(harness.container.querySelector('[data-testid="agent-watch-connection-status"]')?.getAttribute('data-state')).toBe('device_offline')
   })
+})
+
+it.each(['page', 'group'] as const)('allows a retry from the agent creation %s after the first device read fails', async surface => {
+  store.devices = []
+  store.error = 'SYNTHETIC_DEVICE_DIAGNOSTIC'
+  await harness.render(surface === 'page' ? createNode(CreateSessionPage, { onBack: vi.fn() }) :
+    createNode(CreateSessionSheet, { group: { chatId: 'group-1', name: 'Fixture group' }, onClose: vi.fn() }))
+  const retry = document.querySelector<HTMLElement>('[data-testid="agent-watch-devices-retry"]')
+  expect(retry).not.toBeNull()
+  expect(document.body.textContent).not.toContain(store.error)
+  await clickElement(retry!)
+  expect(store.refresh).toHaveBeenCalledOnce()
 })
