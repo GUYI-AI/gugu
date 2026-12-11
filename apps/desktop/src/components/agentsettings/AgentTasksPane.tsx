@@ -1,5 +1,6 @@
 // #987 定时任务 pane — data-pane="tasks"。设计稿只给空态；列表/建表单按 gg-as 设计系统补。
 // 给 agent 配周期 prompt（间隔 + 内容），到点经设备运行时 tick → ACP deliver 触发 agent 回合（owner↔agent 私聊里）。
+import { messageForUser } from '@/lib/userFacingError'
 import { useState } from 'react'
 import { refreshFailure, replica, useEntry, useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
@@ -78,7 +79,7 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
       setShowForm(false)
       await reload()
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('settings.tasks.createFailed'))
+      setError(messageForUser(e, { fallback: t('settings.tasks.createFailed'), scope: 'agents/tasks-createFailed' }))
     } finally {
       setBusy(false)
     }
@@ -92,7 +93,7 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
       await reload()
     } catch (error) {
       updateEnabled(task.enabled)
-      setError(error instanceof Error ? error.message : t('settings.tasks.operationFailed'))
+      setError(messageForUser(error, { fallback: t('settings.tasks.operationFailed'), scope: 'agents/tasks-operationFailed' }))
     }
   }
 
@@ -101,7 +102,7 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
       await agentScheduledTaskService.remove(task.id)
       setTasks((prev) => prev.filter((t) => t.id !== task.id))
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('settings.tasks.deleteFailed'))
+      setError(messageForUser(e, { fallback: t('settings.tasks.deleteFailed'), scope: 'agents/tasks-deleteFailed' }))
     }
   }
 
