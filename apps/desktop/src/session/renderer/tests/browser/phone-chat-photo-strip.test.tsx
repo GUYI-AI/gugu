@@ -76,6 +76,9 @@ it.each([
   const remove = chips[6].querySelector<HTMLButtonElement>('[data-slot="composer-attachment-remove"]')!
   expect(remove.getBoundingClientRect().width).toBe(20)
   expect(remove.getBoundingClientRect().height).toBe(20)
+  expect(remove.getBoundingClientRect().top - chips[6].getBoundingClientRect().top).toBe(4)
+  expect(chips[6].getBoundingClientRect().right - remove.getBoundingClientRect().right).toBe(4)
+  expect(getComputedStyle(remove.parentElement!).backgroundColor).toBe('rgba(0, 0, 0, 0)')
   await page.elementLocator(remove).click()
   expect(change).toHaveBeenCalledWith(photos().slice(0, 6))
   expect(editor.textContent).toBe('保留这句草稿')

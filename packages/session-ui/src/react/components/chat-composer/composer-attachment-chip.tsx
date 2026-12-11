@@ -126,7 +126,7 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
           </span>
         )}
       </span>
-      <span className={styles.attachmentTrailing}>
+      <span className={styles.attachmentTrailing} data-slot="composer-attachment-trailing">
         {state === 'uploading' && !canRemove ? (
           <LoadingIndicator size="inline" />
         ) : canRemove ? (

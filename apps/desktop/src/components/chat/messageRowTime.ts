@@ -10,7 +10,7 @@ export function fmtMsgTime(iso: string): string {
 export function shouldShowTimeDivider(messages: MessageItem[], index: number, phoneToday?: Date): boolean {
   if (index === 0) {
     const first = messages[0]
-    return !phoneToday || !first || first.content_type !== 'text' || first.is_whisper || first.unreadable
+    return !phoneToday || !first || first.content_type !== 'text' || first.is_whisper || !!first.unreadable
       || differenceInCalendarDays(phoneToday, Date.parse(first.created_at)) !== 0
   }
   const previous = new Date(messages[index - 1].created_at).getTime()
