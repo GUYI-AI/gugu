@@ -90,7 +90,7 @@ export function Spotlight({ anchor, rect, reach, ringOnly }: { anchor: HTMLEleme
         </>
         : lit.pieces.map((style, at) => catcher(style, true, at))}
       <svg className="product-tour-ring" aria-hidden>
-        <rect x={lit.x - 1} y={lit.y - 1} width={lit.w + 2} height={lit.h + 2} />
+        <rect x={lit.x + 1} y={lit.y + 1} width={lit.w - 2} height={lit.h - 2} />
       </svg>
     </div>
   )
@@ -264,7 +264,7 @@ function TourStepCard({ step, target, rect, route, firstAgent, afterSend, replay
 }) {
   const { t } = useTranslation('productTour')
   const interfaceStep = interfaceTourStep(step)
-  const reach = 'reach' in target ? target.reach as HTMLElement | null : undefined
+  const reach = target.reach
   const reachRect = reach?.getBoundingClientRect()
   const spotlightRect = step === 'name' ? reachRect ?? rect : rect
   const copy = creationCopy(t, creation) ?? (interfaceStep ? { title: t(`interface.${step}.title`), body: t(`interface.${step}.body`, {
@@ -274,7 +274,7 @@ function TourStepCard({ step, target, rect, route, firstAgent, afterSend, replay
   const index = chapterRoute.findIndex(at => at === step)
   return <div key={step} className="contents">
     <Spotlight anchor={target.element} rect={spotlightRect} reach={reachRect} ringOnly={afterSend} />
-    <TourBubble anchor={target.element} anchorRect={target.getRect ? rect : undefined} {...placed(tourPlacement(step))}
+    <TourBubble anchor={target.element} anchorRect={target.getRect ? rect : undefined} {...placed(tourPlacement(step, creation?.sending))}
       collisionPadding={12} positionerClassName="product-tour-positioner"
       initialFocus={false} finalFocus={false} testId={`product-tour-step-${step}`} buttonTestIdPrefix="product-tour"
       current={index + 1} total={chapterRoute.length} chapter={interfaceStep ? t('interface.chapter') : undefined} continueAfterLast={firstAgent && step === 'result'} title={copy.title} body={copy.body} error={error}
@@ -287,10 +287,11 @@ function TourStepCard({ step, target, rect, route, firstAgent, afterSend, replay
 
 function creationCopy(t: ReturnType<typeof useTranslation<'productTour'>>['t'], creation?: TourCreation) {
   if (creation?.sending) return {
-    title: <><LoadingIndicator size="inline" /> {t('create.sendingTitle')}</>, body: t('create.sendingBody'),
+    title: <><LoadingIndicator size="inline" /> {t('create.sendingTitle')}</>,
+    body: creation.installing && creation.device ? t('create.installingOnDevice', { name: creation.installing, device: creation.device }) : t('create.sendingBody'),
   }
   if (creation?.failed) return {
-    title: t('create.failedTitle'), body: t(creation.retry ? 'create.failedBody' : 'create.failedNoRetry'),
+    title: creation.noticeTitle ? <span className="product-tour-failure-title">{t('create.failedReason', { noticeTitle: creation.noticeTitle })}</span> : t('create.failedTitle'), body: null,
   }
 }
 
@@ -321,8 +322,9 @@ function readTourTarget(step: TourStepId, build: boolean, afterSend: boolean, ch
   if (build) return findGroupBuildTarget()
   if (afterSend && chatId && launch) return findGroupResultTarget(chatId, launch, result)
   if (step === 'task' && sending && chatId) {
-    // The real composer is display:none while the already-submitted agent card arrives.
-    const anchor = document.querySelector(`[data-agent-creation-layer="${CSS.escape(chatId)}"]`)?.parentElement
+    const key = CSS.escape(chatId)
+    const agents = document.querySelector(`[data-inner-sidebar-chat="${key}"] [data-inner-sidebar-section="agents"]`)
+    const anchor = visible(agents) ? agents : document.querySelector(`[data-agent-creation-layer="${key}"]`)?.parentElement
     if (anchor && visible(anchor)) return { element: anchor }
   }
   if (step === 'agent' || step === 'task') return findGroupInsideTarget(step, chatId)
@@ -346,9 +348,9 @@ function tourCopy(t: ReturnType<typeof useTranslation<'productTour'>>['t'], step
   return { title: t(`${key}.title`), body: t(`${key}.${result?.fileName ? 'fileBody' : 'body'}`, { name: result?.agentName ?? '', file: result?.fileName ?? '' }) }
 }
 
-function tourPlacement(step: TourStepId): TourPlacement {
+function tourPlacement(step: TourStepId, sending?: true): TourPlacement {
   if (step === 'members') return { side: 'top', align: 'end' }
-  if (step === 'task') return { side: 'top', align: 'start' }
+  if (step === 'task' && !sending) return { side: 'top', align: 'start' }
   if (step === 'result') return { side: 'bottom', align: 'start' }
   if (step === 'interfaceAvatar') return { side: 'right', align: 'end' }
   if (step === 'details') return { side: 'bottom', align: 'center' }

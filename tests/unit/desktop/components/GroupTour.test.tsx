@@ -133,18 +133,18 @@ describe('Tour V2: one real group and task, then recognition', () => {
       expect([...card()!.querySelectorAll('button')].map(b => b.textContent)).toEqual(['结束引导'])
       const item = el('button', box(200, 90, 160, 32), { 'data-testid': 'sidebar-create-create-group' })
       await act(async () => { document.body.append(item) }); await frames()
-      expect(document.querySelector('.product-tour-ring rect')?.getAttribute('x')).toBe('195')
+      expect(document.querySelector('.product-tour-ring rect')?.getAttribute('x')).toBe('199')
       item.remove()
       await act(async () => openSheet('name')); await frames()
       expect(card()?.dataset.testid).toBe('product-tour-step-name')
       expect(card()?.textContent).toContain('起好后点「下一步」。')
       const ring = document.querySelector('.product-tour-ring rect')!
-      expect(['x', 'y', 'width', 'height'].map(a => ring.getAttribute(a))).toEqual(['395', '195', '486', '310'])
+      expect(['x', 'y', 'width', 'height'].map(a => ring.getAttribute(a))).toEqual(['399', '199', '478', '302'])
       expect(findGroupBuildTarget()?.getRect?.()).toMatchObject({ x: 440, y: 260, width: 420, height: 222 })
       expect(document.querySelectorAll('.product-tour-catcher')).toHaveLength(4)
       await act(async () => openSheet('members')); await frames()
       expect(card()?.textContent).toContain('不选人也能直接创建')
-      expect(document.querySelector('.product-tour-ring rect')?.getAttribute('width')).toBe('102')
+      expect(document.querySelector('.product-tour-ring rect')?.getAttribute('width')).toBe('94')
       await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
       expect(card()?.dataset.testid).toBe('product-tour-step-members')
       await act(async () => document.querySelector('[data-testid="create-group-modal"]')!.remove()); await frames()
@@ -173,7 +173,9 @@ describe('Tour V2: one real group and task, then recognition', () => {
 
   it.each([undefined, '积分已用完', '设备离线'])('uses one real group and card, then completes without dimming (failure=%s)', async (failure) => {
     const ui = groupUI(false)
-    sidebar.append(el('div', box(60, 80, 260, 550), { 'data-region': 'sidebar-scroll' }),
+    const scroller = el('div', box(60, 80, 260, 550), { 'data-region': 'sidebar-scroll' })
+    scroller.append(el('div', box(66, 84, 245, 52), { 'data-chat-row': GROUP, 'data-chat-kind': 'group' }))
+    sidebar.append(scroller,
       el('button', box(60, 667, 100, 28), { 'data-testid': 'me-menu-trigger' }))
     const shell = el('div', box(0, 0, 1280, 720), { 'data-workspace-shell': '' })
     let edgeX = 310
@@ -254,11 +256,11 @@ describe('Tour V2: one real group and task, then recognition', () => {
         await act(async () => { draggedRow.dispatchEvent(drag('dragstart')); split(launch.sessionId) }); await frames()
       }
       expect(card()?.textContent).toContain('认识界面 4 / 4')
-      expect(button('skip')?.textContent).toBe('结束引导')
+      expect(button('skip')).toBeNull()
       expect(button('next')?.textContent).toBe('完成')
       expect(h.done).not.toHaveBeenCalled()
       if (failure === '设备离线') {
-        await clickElement(button('skip')!)
+        await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
         expect(h.done).toHaveBeenCalledExactlyOnceWith('skipped')
       } else {
         await clickElement(button('next')!)
@@ -287,7 +289,7 @@ describe('Tour V2: one real group and task, then recognition', () => {
     } finally { h.cleanup() }
   })
 
-  it('reflects the actual installer and first send states without leaking the reason into the bubble', async () => {
+  it('keeps initial installation copy and shows the device during a retried installation and the notice title on refusal', async () => {
     const ui = groupUI(false)
     const open = () => ui.open()
     window.addEventListener(UI_EVENTS.createAgentInGroup, open)
@@ -301,18 +303,19 @@ describe('Tour V2: one real group and task, then recognition', () => {
         const layer = document.querySelector<HTMLElement>('[data-agent-creation-layer]')!
         layer.parentElement!.getBoundingClientRect = box(400, 10, 600, 700)
         place(layer.querySelector<HTMLElement>('[data-testid="group-agent-creation-composer"]')!, box(0, 0, 0, 0))
-        setProductTourCreation?.(task, { sending: true })
+        setProductTourCreation?.(task, { sending: true, installing: 'Codex', device: 'Lab Mac' })
       })
       await frames()
       expect(card()?.textContent).toContain('正在建智能体')
-      expect(card()?.textContent).not.toContain('还在安装')
+      expect(card()?.textContent).toContain('正在 Lab Mac 上装 Codex，装好就接着建')
       const retry = vi.fn()
       await act(async () => {
         place(document.querySelector<HTMLElement>('[data-testid="group-agent-creation-composer"]')!, box(400, 590, 600, 100))
-        setProductTourCreation?.(task, { failed: true, retry })
+        setProductTourCreation?.(task, { failed: true, retry, noticeTitle: '用户可见的错误标题' })
       })
       await frames()
-      expect(card()?.textContent).toContain('原因在右上角，处理好后点重试')
+      expect(card()?.querySelector('h2')?.textContent).toBe('没建成：用户可见的错误标题')
+      expect(button('skip')).not.toBeNull()
       expect(button('next')?.textContent).toBe('重试')
       await clickElement(button('next')!)
       expect(retry).toHaveBeenCalledOnce()

@@ -89,6 +89,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
       <ListRow
         data-chat-id={chat.id}
         data-chat-row={chat.id}
+        data-chat-kind={chat.kind}
         data-join={joinPos}
         data-join-on={joinOnScreen || undefined}
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}

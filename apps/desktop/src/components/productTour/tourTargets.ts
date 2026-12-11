@@ -6,10 +6,10 @@ import { isElementVisible } from '@/lib/elementVisibility'
  * 每一步指着的真实入口;「下一步」始终可用。
  * 「创建智能体」「按项目建群」「对话」三步在任务页的侧栏里(#2548 一张表),其余几步在侧栏底部我的头像菜单里(界面减法 #51)。
  */
-export type Target = { element: HTMLElement; getRect?: () => DOMRect }
+export type Target = { element: HTMLElement; getRect?: () => DOMRect; reach?: HTMLElement | null }
 
 /** The spotlight's ring stands this far outside its target. */
-export const PAD = 4
+export const PAD = 2
 export type TourPlacement = { side: 'right' | 'left' | 'top' | 'bottom'; align: 'start' | 'center' | 'end' }
 /** The card clears the spotlight's ring (PAD) and lines up with its edge. */
 export function placed({ side, align }: TourPlacement = { side: 'right', align: 'start' }) {
@@ -31,8 +31,14 @@ export function findInterfaceTourTarget(step: 'interfaceChats' | 'interfaceResiz
   if (!visible(sidebar)) return null
   const element = step === 'interfaceResize'
     ? sidebar.closest('[data-workspace-shell]')?.querySelector(RESIZE_EDGE)
-    : sidebar.querySelector(step === 'interfaceChats' ? '[data-region="sidebar-scroll"]' : '[data-testid="me-menu-trigger"]')
-  return element && visible(element) ? { element } : null
+    : step === 'interfaceChats'
+      ? [...sidebar.querySelectorAll('[data-region="sidebar-scroll"] [data-chat-row][data-chat-kind="group"]')].find(visible) ?? sidebar.querySelector('[data-region="sidebar-scroll"]')
+      : sidebar.querySelector('[data-testid="me-menu-trigger"]')
+  if (!element || !visible(element)) return null
+  return step === 'interfaceResize' ? { element, reach: element, getRect: () => {
+    const { x, y, width, height } = element.getBoundingClientRect()
+    return new DOMRect(x + width / 2 - 7, y, 14, height)
+  } } : { element }
 }
 
 export function openTourSidebar() {

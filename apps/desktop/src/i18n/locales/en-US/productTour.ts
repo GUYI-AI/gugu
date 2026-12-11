@@ -39,8 +39,8 @@ export default {
     "sendingTitle": "Creating your agent",
     "sendingBody": "It will appear on the left and start working.",
     "failedTitle": "Could not create the agent",
-    "failedBody": "See the top right, then fix the issue and retry.",
-    "failedNoRetry": "See the reason in the top right."
+    "failedReason": "Could not create the agent: {{noticeTitle}}",
+    "installingOnDevice": "Installing {{name}} on {{device}}. Creation will continue when it’s ready."
   },
   "firstAgent": {
     "offline": {"title": "Waiting for the computer", "body": "The computer is offline. It will pick up automatically when the computer is on and Gugu is open."},

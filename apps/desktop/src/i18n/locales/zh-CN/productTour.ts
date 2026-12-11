@@ -39,8 +39,8 @@ export default {
     "sendingTitle": "正在建智能体",
     "sendingBody": "建好后它会出现在左边并开始干活",
     "failedTitle": "没建成",
-    "failedBody": "原因在右上角，处理好后点重试",
-    "failedNoRetry": "原因在右上角"
+    "failedReason": "没建成：{{noticeTitle}}",
+    "installingOnDevice": "正在 {{device}} 上装 {{name}}，装好就接着建"
   },
   "firstAgent": {
     "offline": {"title": "等电脑上线", "body": "运行它的电脑离线了。电脑开机、打开咕咕后，它会自动接着做。"},

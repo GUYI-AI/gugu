@@ -19,6 +19,7 @@
 /* Keep the feature film aligned with the original feature-layer / feature-card design; colors are the theme's tokens (both themes). */
 .product-tour-kicker { font-size: var(--font-caption); color: var(--text-secondary); margin-bottom: var(--spacing-sm); }
 .product-tour-bubble h2 { font-size: var(--font-title); font-weight: var(--font-weight-medium); margin: 0 0 var(--spacing-sm); }
+.product-tour-failure-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .product-tour-bubble p { font-size: var(--font-body); line-height: var(--lh-body); color: var(--text-secondary); margin: 0 0 var(--spacing-md); text-wrap: pretty; }
 .product-tour-actions, .product-tour-actions > div { display: flex; align-items: center; gap: var(--spacing-sm); }
 .product-tour-actions { justify-content: space-between; margin-top: var(--spacing-md); }

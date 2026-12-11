@@ -16,7 +16,7 @@ export type ProductTourTask = {
   creation?: TourCreation
   run?: { launch: TourLaunch; result?: TourResult }
 }
-export type TourCreation = { installing?: string; sending?: true; failed?: true; retry?: () => void }
+export type TourCreation = { installing?: string; device?: string; sending?: true; failed?: true; noticeTitle?: string; retry?: () => void }
 
 export function setProductTourCreation(task: ProductTourTask, creation: TourCreation | undefined): void {
   if (readProductTourTask(task.chatId) !== task) return

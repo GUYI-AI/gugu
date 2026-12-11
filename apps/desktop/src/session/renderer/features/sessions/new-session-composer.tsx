@@ -25,6 +25,7 @@ import { SessionStateProvider } from '@renderer/features/sessions/session-config
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cloud-once';
 import { sessionComposerFrameClassName } from './session-composer-styles';
+import { creationFailureCopy } from './session-input-failure-copy';
 import { CreateDeliveryError } from './create-session-modal/create-delivery-error';
 import { composerDrafts, type ComposerDraft } from './composer-drafts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -274,19 +275,21 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       ) : null}
       {blocked || blockReason ? null : remoteInstall.note}
       {tourTask && <TourCreationStatus task={tourTask} hasNoUsableProvider={tourHasNoUsableProvider === true}
-        sending={draft?.creating === true} failed={!!deliveryError} retry={retryCreation} />}
+        sending={draft?.creating === true} failed={!!deliveryError} noticeTitle={deliveryError && !blocked ? creationFailureCopy(deliveryError, translate) : undefined}
+        provider={initialSession.provider} device={machine?.label} retry={retryCreation} />}
       <CreateDeliveryError failure={deliveryError} noticeKey={`session-create:${draftKey ?? projectId ?? 'new'}`} />
     </div>
   );
 });
 
-function TourCreationStatus({ task, hasNoUsableProvider, sending, failed, retry }: {
-  task: ProductTourTask; hasNoUsableProvider: boolean; sending: boolean; failed: boolean; retry: RefObject<(() => void) | undefined>;
+function TourCreationStatus({ task, hasNoUsableProvider, sending, failed, noticeTitle, provider, device, retry }: {
+  task: ProductTourTask; hasNoUsableProvider: boolean; sending: boolean; failed: boolean; noticeTitle?: string; provider?: string | null; device?: string; retry: RefObject<(() => void) | undefined>;
 }) {
   const installs = useInstallingAgents();
   const agents = useAgents();
-  const pending = PREFERRED_SESSION_PROVIDERS.find((id) => installs.has(id)) ?? installs.values().next().value;
-  const installing = hasNoUsableProvider && pending ? composerOwnTierAgentName(valueOf(agents) ?? null, pending) : undefined;
+  const pending = sending && device ? provider && installs.has(provider) ? provider : undefined
+    : hasNoUsableProvider ? PREFERRED_SESSION_PROVIDERS.find((id) => installs.has(id)) ?? installs.values().next().value : undefined;
+  const installing = pending ? composerOwnTierAgentName(valueOf(agents) ?? null, pending) : undefined;
   useLayoutEffect(() => {
     if (!failed) retry.current = undefined;
     const again = failed && retry.current ? () => {
@@ -295,8 +298,8 @@ function TourCreationStatus({ task, hasNoUsableProvider, sending, failed, retry 
       retry.current = undefined;
       action?.();
     } : undefined;
-    setProductTourCreation(task, sending ? { sending: true } : failed ? { failed: true, retry: again } : installing ? { installing } : undefined);
-  }, [task, installing, sending, failed, retry]);
+    setProductTourCreation(task, sending ? { sending: true, installing, device } : failed ? { failed: true, noticeTitle, retry: again } : installing ? { installing } : undefined);
+  }, [task, installing, sending, failed, noticeTitle, device, retry]);
   return null;
 }
 

@@ -72,11 +72,11 @@ export function TourBubble({
               {chapter && `${chapter} `}{t('stepProgress', { current, total })}
             </div>}
             <h2 id={`${id}title`}>{title}</h2>
-            <p>{body}</p>
+            {body && <p>{body}</p>}
             {note && <p role="status" className="product-tour-note">{note}</p>}
             {error && <p role="alert" className="product-tour-error">{error}</p>}
             <footer className="product-tour-actions">
-              {last && onNext && !chapter ? <span /> : <Button variant="ghost" size="sm" onClick={onSkip} data-testid={`${buttonTestIdPrefix}-skip`}>{t('group.endGuide')}</Button>}
+              {last && onNext ? <span /> : <Button variant="ghost" size="sm" onClick={onSkip} data-testid={`${buttonTestIdPrefix}-skip`}>{t('group.endGuide')}</Button>}
               <div>
                 {onPrevious && <Button variant="ghost" size="sm" onClick={onPrevious} data-testid={`${buttonTestIdPrefix}-previous`}>{t('previous')}</Button>}
                 {extra}
