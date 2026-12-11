@@ -57,7 +57,7 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/session/renderer/localization/messages-session-workflows.ts",
-    "count": 34
+    "count": 32
   },
   {
     "rule": "copy-leaks-internal-detail",

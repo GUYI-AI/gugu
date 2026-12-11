@@ -13,7 +13,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const GROUP_PAGE = 7;
 const SESSION_TAB = 8;
 const DOCK_PAGE = 10;
-const CHECK_PAGE = 11;
 /** An App surface: the strip an App lays over another App's window, outside gugu's (Computer Use's 「正在操作」). */
 const SURFACE_PAGE = 12;
 const AGENT = '0a000000-0000-4000-8000-0000000000b7';
@@ -121,7 +120,6 @@ beforeEach(async () => {
   await bindAppSurface({ webContentsId: GROUP_PAGE, extensionId: 'calendar', tabId: 'slot-1', tabKind: 'calendar.main', conversation: '0b000000-0000-4000-8000-0000000000a1' });
   await bindAppSurface({ webContentsId: SESSION_TAB, extensionId: 'calendar', workspace: sessionWorkspace('s-here'), tabId: 'tab-1', tabKind: 'calendar.main' });
   await bindAppSurface({ webContentsId: DOCK_PAGE, extensionId: 'calendar', tabId: 'dock', tabKind: 'calendar.main' });
-  await bindAppSurface({ webContentsId: CHECK_PAGE, extensionId: 'calendar', tabId: 'extension-check:11', tabKind: 'calendar.main', operator: { kind: 'agent', id: 'user:agent-f' } });
   await bindAppSurface({ webContentsId: SURFACE_PAGE, extensionId: 'calendar', workspace: sessionWorkspace('s-here'), tabId: 'bar', tabKind: 'calendar.surface', surface: { id: 'bar' } });
 });
 
@@ -190,10 +188,8 @@ describe('gugu.showSession: the session comes up as a click on its row in the ta
     expect(broughtUp()).toEqual([{ projectId: 'p-here', sessionId: 's-here' }]);
   });
 
-  it("a page's own: the background page has no click to bring it from; a page an agent works hands it back and brings nothing up (owner 10-14)", async () => {
+  it("a page's own: the background page has no click to bring it from", async () => {
     expect(await show(BACKGROUND, 's-here')).toMatchObject({ ok: false });
-    expect(await show(CHECK_PAGE, 's-here')).toEqual({ ok: true, value: undefined });
-    expect(await show(CHECK_PAGE, 's-far')).toEqual({ ok: true, value: undefined });
     expect(broughtUp()).toEqual([]);
     expect(asked()).toEqual([]);
   });

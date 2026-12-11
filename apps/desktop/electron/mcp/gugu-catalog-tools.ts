@@ -15,6 +15,7 @@ import { z } from 'zod'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { advertisedTool } from './gugu-im-server.mjs'
+import { JS_APPS } from '../../src/session/shared/extensions/js-apps'
 import { bestKeywordMatches } from '../../src/session/shared/extensions/query-score'
 import { firstSentence } from './first-sentence'
 import { listWindowShape, windowList } from './list-window.mjs'
@@ -39,7 +40,7 @@ export const GUGU_LISTED_TOOLS: ReadonlySet<string> = new Set([
   'schedule_create',
   // app_create / app_install 曾因 L5 S1(做 App 的路上 2 次调用花在 catalog_list + 当时的 catalog_describe)列在这里;#7335 退回目录:
   // 两个合计约 900 token 每个会话都付,做 App 的会话很少(d22 三周 0 次调用),那 2 次调用只在做 App 时才花。
-  'guide_read',
+  'guide_read', 'js', 'js_reset',
   'catalog_list', 'catalog_call',
 ])
 
@@ -64,12 +65,16 @@ const RETIRED_TOOLS: Readonly<Record<string, string>> = {
   group_device_remove: 'group_folder_remove with device',
   project_restore_device: 'group_folder_add with device',
   group_device_restore: 'group_folder_add with device',
+  session_list_tabs: 'js: cua.getState() lists the tabs',
+  session_close_tab: 'js: (await cua.getTab(link)).close()',
+  app_check: 'open the App with session_open_in_tab, then js: await cua.getState(). A card: html_preview with card',
+  widget_get: 'message_history: a card is a message with its App, view and data, and a message that cites cards has them in cards',
   workspace__create: 'file_put with file_path (a file you wrote on this computer; its name is its format)',
 }
 
 /** The refusal for a retired name, or null. */
 function retiredToolRefusal(name: string): string | null {
-  const now = RETIRED_TOOLS[name]
+  const now = RETIRED_TOOLS[name] ?? (name.includes('__') ? JS_APPS[name.split('__')[0]!] : undefined)
   return now ? `${name} was retired: use ${now}` : null
 }
 
@@ -190,7 +195,7 @@ const shortEnum = (property: unknown): string | null => {
 }
 
 /**
- * A row's parameters, required ones first: `app_check(tab_kind, item_id?, chat_id?)`, a short enum written out
+ * A row's parameters, required ones first: `widget_send(chat_id, app, view, text, height?)`, a short enum written out
  * (`mode?: crawl|map`). L5 S1 rerun: two of 29 calls were the then catalog_describe, made only to learn the argument names before catalog_call.
  */
 const callOf = (name: string, schema: Tool['inputSchema']): string => {

@@ -1,11 +1,11 @@
 import { useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { Copy, Plus } from '@/lib/icons'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { formatCalendarDay } from '@/i18n/format'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
-import { Dialog } from '../ui/Dialog'
+import { Dialog as SessionDialog, DialogContent, DialogContentArea, DialogDescription, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog'
 import { Field } from '../ui/Field'
 import { useBackLayer } from '../ui/sheetStack'
 import { useToast } from '../toastContext'
@@ -32,7 +32,13 @@ const rowNameStyle: CSSProperties = { fontWeight: 500, display: 'flex', alignIte
 const rowLineStyle: CSSProperties = { color: 'var(--muted-fg)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
 const emptyStyle: CSSProperties = { textAlign: 'center', padding: '40px 8px 24px', color: 'var(--muted-fg)', display: 'flex', flexDirection: 'column', alignItems: 'center' }
 const hintStyle: CSSProperties = { fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--muted-fg)', marginTop: 6 }
-const urlStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', background: 'var(--card)', padding: '6px 6px 6px 10px' }
+const urlStyle: CSSProperties = { border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', background: 'var(--card)', padding: '6px 6px 6px 10px' }
+function useWebhookAddressLayout() {
+  return useMobileShell()
+    ? { address: 'flex flex-col items-stretch gap-2', copy: 'self-end' }
+    : { address: 'flex items-center gap-2', copy: undefined }
+}
+
 const monoStyle: CSSProperties = { fontFamily: 'var(--font-family-mono)', fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', overflowWrap: 'anywhere', wordBreak: 'break-all' }
 const urlCodeStyle: CSSProperties = { ...monoStyle, flex: 1, minWidth: 0, color: 'var(--fg)' }
 const exampleStyle: CSSProperties = { ...settingsReadOnlyBoxStyle, ...monoStyle, whiteSpace: 'pre-wrap' }
@@ -107,6 +113,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
 }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
+  const layout = useWebhookAddressLayout()
   const hook = webhooks.hooks?.find((entry) => entry.id === webhookId) ?? null
   const [nameDraft, setNameDraft] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<'reset' | 'delete' | null>(null)
@@ -155,9 +162,9 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
         <div style={hintStyle}>{t('group.webhooks.nameHint')}</div>
 
         <div style={settingsSectionLabelStyle}>{t('group.webhooks.address')}</div>
-        <div style={urlStyle}>
+        <div className={layout.address} style={urlStyle}>
           <code style={urlCodeStyle} data-testid="group-webhook-url">{url}</code>
-          <Button variant="secondary" size="sm" data-testid="group-webhook-copy"
+          <Button variant="secondary" size="sm" className={layout.copy} data-testid="group-webhook-copy"
             onClick={() => { void copyTextWithFeedback(url).then(() => toast(t('group.webhooks.copied'), 'success'), () => {}) }}>
             <Copy size={14} />{t('group.webhooks.copy')}
           </Button>
@@ -258,26 +265,18 @@ function WebhookDialog({ testId, title, description, body, actions, onClose }: {
   actions: ReactNode
   onClose: () => void
 }) {
-  const { t } = useTranslation('messaging')
-  const layerStyle = { zIndex: useUiPopupZIndex('var(--z-modal)') }
   useBackLayer(onClose, true)
+  // The shared dialog keeps its header and actions in view and scrolls the middle when the keyboard shrinks the screen.
   return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose() }}>
-      <Dialog.Portal>
-        <Dialog.Backdrop forceRender style={layerStyle} className="fixed inset-0 bg-[var(--bg-overlay-soft)]" />
-        <Dialog.Viewport style={layerStyle} className="pointer-events-none fixed inset-0 flex items-center justify-center p-6">
-          <Dialog.Surface data-testid={testId} className="max-w-[440px]">
-            <div className="flex flex-col gap-3 p-6">
-              <Dialog.Header closeLabel={t('common.close')} className="items-start p-0">
-                <Dialog.Title className="text-[length:var(--font-title)] font-medium">{title}</Dialog.Title>
-              </Dialog.Header>
-              <Dialog.Description className="leading-relaxed text-[var(--text-secondary)]">{description}</Dialog.Description>
-              {body}
-            </div>
-            <div className="flex justify-end gap-2 px-6 pb-6">{actions}</div>
-          </Dialog.Surface>
-        </Dialog.Viewport>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <SessionDialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent data-testid={testId} className="sm:max-w-[440px]">
+        <DialogHeader className="items-start"><DialogTitle>{title}</DialogTitle></DialogHeader>
+        <DialogContentArea className="gap-3">
+          <DialogDescription>{description}</DialogDescription>
+          {body}
+        </DialogContentArea>
+        <div data-slot="dialog-footer" className="flex shrink-0 justify-end gap-2 px-6 pb-6">{actions}</div>
+      </DialogContent>
+    </SessionDialog>
   )
 }

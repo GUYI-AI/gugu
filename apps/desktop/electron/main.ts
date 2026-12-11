@@ -47,7 +47,6 @@ import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
-import './device-actions/screen-capture' // load order only: used by ./device-actions-runtime-host
 import './native-appearance' // load order only: used by ./desktop-host-presentation
 import '@gugu/core/cloud/deviceActionCaller' // load order only: used by ./cross-machine-host
 import type { DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
@@ -629,7 +628,6 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   stableMcpPersistence,
   integrationMcpServersFor: integrationMcp.serversFor,
   integrationMcpLogger,
-  loadEmdashBridge,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   setDeviceRuntimeHost: (host) => { state.deviceRuntimeHost = host },
   ensureServerTunnelEndpoint,

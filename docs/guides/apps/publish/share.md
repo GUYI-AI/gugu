@@ -14,7 +14,7 @@ A vote, with its first data, into a chat. `app_install`:
 }
 ```
 
-It installs the App, puts the file into the chat, checks the App on it, and posts its card. The answer has the file's link, for `app_check`.
+It installs the App, puts the file into the chat, and posts its card. The answer has the file's link: open it and use the App (`apps/publish/check`).
 
 ## Arguments
 

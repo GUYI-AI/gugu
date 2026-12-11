@@ -327,7 +327,7 @@ export interface GuguPageLease {
 }
 
 export interface GuguPages {
-  /** The calling task's browser page, opened at `url` when given. `tab` (API 79): that tab of it, a `tab_id` of `session_list_tabs`. @since 36 */
+  /** The calling task's browser page, opened at `url` when given. `tab` (API 79): that tab of it, by its id in this task. @since 36 */
   acquire(options?: { url?: string; tab?: string }): Promise<GuguPageLease>;
   /** Draws a leased page inside your element; clicks go to the real page. @since 36 */
   mount(element: HTMLElement, id: string, options?: { error?(error: unknown): void }): Promise<{ close(): Promise<void> }>;
@@ -400,7 +400,7 @@ export interface GuguApi {
   getContext(): Promise<Context>;
   /** Theme, language, size, visibility or place changed. */
   onContextChanged(handler: (context: Context) => void): Off;
-  /** Shown on your tab and in `app_check`'s errors. `level: 'hint'`: a note for the author only. */
+  /** Shown on your tab, and to an agent that works it. `level: 'hint'`: a note for the author only. */
   reportError(message: string, options?: { level?: 'error' | 'hint' }): Promise<void>;
 
   /** The tab's title, up to 48 characters; a file's tab shows it on hover. */

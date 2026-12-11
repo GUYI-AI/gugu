@@ -1,6 +1,6 @@
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { autoReviewReason } from '@renderer/features/sessions/acp/auto-review-permission-hint'
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, Fragment, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
@@ -59,7 +59,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
       ? tm('agentWatch.create.modelLoading') : tm('agentWatch.create.modelDefault')))
   const activeModelId = existingSession ? existingModel?.selected : configuration?.selection.model
   const activeModel = existingModel?.options?.[activeModelId ?? '']
-  const modelLabel = existingSession ? activeModel?.shortName ?? activeModel?.name : modelName
+  const modelLabel = existingSession ? activeModel?.name : modelName
   const phone = !!machine && isPhoneDevice(machine.device)
   const menu = phoneMenuBar(existingSession ? 'agent' : 'create', {
     work: !existingSession || !!machine || !!existingModel?.options || existingPermissions.length > 0,
@@ -76,13 +76,17 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
     : t(view === 'harness' ? 'agent' : view)
   const select = (next: CreateSelection, modelPicked?: boolean) => { configuration?.onChange(next, modelPicked); setView('device') }
   const workOpen = view !== null
+  const createModel = configuration?.selection.model && modelLabel
+  const placePath = place?.label?.includes('/') ? place.label.split(/(?<=[^\s/]\/)/u) : null
   return <>
     <div className="gg-phone-create-controls" data-testid="agent-watch-create-target">
       {place ? <div className="gg-phone-composer-controls gg-phone-create-settings" data-phone-composer-controls="">
         <div className="gg-phone-composer-controls-items">
           <PhoneComposerControl caption={t('workLocation')} label={place.label ?? translateSessionMessage('groupAgent.chooseFolder')} icon={<Folder />} disabled={busy || place.disabled}
+            labelContent={placePath?.map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>)}
             menuExpanded={place.open} testId="agent-watch-create-folder" onClick={place.onFolder} />
-          <PhoneComposerControl caption={t('agent')} label={configuration?.selection.model && modelLabel ? `${workLabel} · ${modelLabel}` : workLabel}
+          <PhoneComposerControl caption={t('agent')} label={createModel ? `${workLabel} · ${createModel}` : workLabel}
+            labelContent={createModel ? <>{workLabel} · <span className="gg-phone-create-model-name">{createModel}</span></> : undefined}
             active={workOpen} disabled={busy || !machine} menuExpanded={workOpen} testId="agent-watch-create-model-device"
             buttonRef={modelButton} onClick={() => setView('device')} />
         </div>

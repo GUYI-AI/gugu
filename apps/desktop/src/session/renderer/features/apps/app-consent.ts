@@ -1,6 +1,7 @@
 import type { SessionTranslate } from '@renderer/localization/use-session-messages';
 import { compareExtensionVersions, isConfinedToolProgram, programLine, type ExtensionCapability, type ExtensionManifest } from '@shared/extensions/manifest';
 import { localizedManifestText } from '@shared/extensions/catalog';
+import { JS_APPS } from '@shared/extensions/js-apps';
 import { addedPermissions, type ApprovedApp } from '@shared/extensions/upgrade';
 import type { AppConsentDetails } from '@shared/extensions/host-actions';
 import { siteHosts } from '@shared/extensions/app-credentials';
@@ -186,7 +187,7 @@ export function consentPrompt(
   if (!installed) {
     // Only a first install takes the App's own `toolsListed` (an upgrade leaves the person's switch alone): said here, so
     // the person knows it will sit in every agent's tool list — and that the Apps page switches it back.
-    const listed = candidate.contributes.toolsListed ? `\n${translate('apps.consentToolsListed')}` : '';
+    const listed = candidate.contributes.toolsListed && !JS_APPS[candidate.id] ? `\n${translate('apps.consentToolsListed')}` : '';
     return {
       title: translate('apps.installConfirmTitle', { name }),
       description: `${describePermissions(candidate, translate, machine)}${listed}`,
