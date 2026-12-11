@@ -45,6 +45,7 @@ it.each([320, 390, 600])('%ipx: signed chat text fills four lines above all four
   expect(input.getBoundingClientRect().height).toBe(four)
   const bounds = input.getBoundingClientRect()
   const send = host!.querySelector<HTMLElement>('[data-phone-send]')!
+  await until('Send has slid into its place', () => send.getAnimations().length === 0)
   const attachment = host!.querySelector<HTMLElement>('[data-phone-attachment]')!
   const mic = host!.querySelector<HTMLElement>('[data-voice-microphone]')!
   const emoji = host!.querySelector<HTMLElement>('[data-phone-expressions]')!

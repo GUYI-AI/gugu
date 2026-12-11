@@ -126,7 +126,7 @@ it.each([347, 390])('uses the same measured 280px slot for the keyboard, emoji a
   }
   expect(send()).toBeNull()
   draft('<p>一条消息</p>')
-  await until('one-line send is mounted', () => !!send())
+  await until('one-line send has slid into its place', () => send()?.getAnimations().length === 0)
   visibleSend()
   draft('<p>第一行<br>第二行<br>第三行<br>第四行<br>第五行</p>')
   await until('the long draft is capped', () => node('[data-slot="composer-input"]')!.getBoundingClientRect().height === 156)
