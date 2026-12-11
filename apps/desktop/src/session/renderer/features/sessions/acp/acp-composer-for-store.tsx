@@ -113,7 +113,7 @@ import {
   type McpSessionPanelAdapterServer,
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
-import { CONTEXT_COMMAND, clientSlashCommand } from '@gugu/session-core/acp/commands';
+import { CONTEXT_COMMAND, invokesCommand, clientSlashCommand } from '@gugu/session-core/acp/commands';
 import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
@@ -244,8 +244,10 @@ export const ComposerForStore = observer(function ComposerForStore({
   const submitProviderPrompt = useCallback(
     // The draft and quote stay in the composer until the outbox accepts the send.
     (value: string, insert = false) => {
-      // A quote ahead of `/compact` or `/clear` would make it an ordinary message: it stays in the composer.
-      const id = store.draftSubmissionId, quote = CONTEXT_COMMAND.test(value) ? null : getSessionQuote(store);
+      // A leading quote turns a known command into ordinary text. Leave it for the next message instead.
+      const advertised = store.commands;
+      const keepQuote = CONTEXT_COMMAND.test(value) || (advertised.length > 0 && invokesCommand(value, advertised));
+      const id = store.draftSubmissionId, quote = keepQuote ? null : getSessionQuote(store);
       return sendWhenReady(value, (text, annotations, onAccepted) =>
         store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations, insert, () => {
           onAccepted();
@@ -915,13 +917,14 @@ export const ComposerForStore = observer(function ComposerForStore({
     if (pendingReload && await applyReload(pendingReload)) setPendingReload(null);
   }, [pendingReload, applyReload]);
 
+  const [effortMenuRequest, setEffortMenuRequest] = useState(0);
+
   /**
    * `/mcp` —— **咕咕自己的**命令:拦下来开面板,**一个字都不发给 agent**。
    *
    * 面板要的三样(有哪几台 / 关着哪几台 / 这家能不能关)由主进程**一次给全**,
    * ❌ 渲染层不自己拼:那三样都是主进程的知识,漏一样的症状都是「面板看起来对、行为不对」。
    */
-  const [effortMenuRequest, setEffortMenuRequest] = useState(0);
   const openMcpPanel = useCallback(async () => {
     const result = await rpc.mcp.sessionPanel(store.sessionId);
     if (!result.success || !result.data) {
@@ -1007,7 +1010,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     );
     return liveSettingOptions(options, providerCapabilities?.acp.liveSettings?.effort);
   }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, beforeStartEfforts, declaredEffortOptions, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
-  // #7342 停下了、记录里也没记档位(= harness 自己那一档默认):用探针目录报的那一档当默认档画(触发器压一档不透明度),
+
   const submitCommandOrPrompt = (value: string, insert: boolean, fromMenu = false) => {
     const command = clientSlashCommand(value);
     if (!command) return fromMenu ? undefined : submitProviderPrompt(value, insert);
@@ -1031,6 +1034,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     }
   };
 
+  // #7342 停下了、记录里也没记档位(= harness 自己那一档默认):用探针目录报的那一档当默认档画(触发器压一档不透明度),
   // 与新建页同一个来源(`harnessCatalogToModelsCapability` 的 defaultEffortId)。活会话报的就是已生效那一档,用不着它。
   const probedDefaultEffort = detached && !runningPlatformModel && harnessCatalog.state.kind === 'ready'
     ? (harnessCatalog.state.selectedEffort ?? undefined)
