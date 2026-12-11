@@ -88,7 +88,8 @@ it('opens the existing profile card for another person’s Agent without enterin
  // The same menu as Topics, above the Agents control; the row has no trailing chevron.
  const panel=sheet()!
  const button=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-agents"]')!
- await Promise.all(panel.getAnimations().map(animation=>animation.finished))
+ await until('the Agents menu has finished opening',()=>!panel.hasAttribute('data-starting-style')
+  &&panel.getAnimations({subtree:true}).every(animation=>animation.playState==='finished'))
  expect(panel.getBoundingClientRect().width).toBe(300)
  expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
  expect(panel.querySelector('[data-testid="phone-room-agent"]')!.lastElementChild!.tagName.toLowerCase()).not.toBe('svg')

@@ -57,6 +57,7 @@ import {
 } from './subscription-queries'
 import { NEARLY_USED_PERCENT, payerLine, planText, windowLabel } from './subscription-view'
 import { nativeConfigured, useConnectionDetails, useListedConnections } from './listed-connections'
+import { useActiveQuotaWindows } from '@/components/settings/subscription-quota-windows'
 import { SwitchNoticeLine } from './SwitchNoticeLine'
 import './subscriptions.css'
 
@@ -685,9 +686,9 @@ function ConnectionOption({
   // 没登录的号没有额度可读;API key 的余量只在厂商后台。
   const usage = useSubscriptionUsage(machine, agent.id, connection.id, details?.status.kind === 'authenticated',
     details?.status.kind === 'authenticated' ? details.status.account : undefined)
-  const windows = usage.state === 'value' && usage.value.kind === 'windows' ? usage.value.windows : null
-  const quota = windows ? remainingLine(windows, translate) : null
-  const nearlyUsed = !!windows && windows.some((window) => window.usedPercent >= NEARLY_USED_PERCENT)
+  const windows = useActiveQuotaWindows(usage.state === 'value' && usage.value.kind === 'windows' ? usage.value.windows : [])
+  const quota = remainingLine(windows, translate)
+  const nearlyUsed = windows.some((window) => window.usedPercent >= NEARLY_USED_PERCENT)
   const status = details?.status
   const canSignIn = !!onSignIn && canSignInAccount(status)
   const signInLabel = translate(accountSignInLabel(status))

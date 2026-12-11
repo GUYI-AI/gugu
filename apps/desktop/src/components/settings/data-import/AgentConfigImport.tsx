@@ -103,7 +103,7 @@ export function TerminalConfigurationDetail({ cli, providerId, machine }: { cli:
   const [, picked] = useState(0)
   if (reading.state !== 'value' || !reading.value?.sourceReadable) return null
   const home = reading.value
-  if (!home.needsImport) return <AgentHomeSkippedFiles issues={home.issues} />
+  if (!home.needsImport) return <><AgentHomeSkippedFiles issues={home.issues} />{home.upgradeIssues && <AgentHomeSkippedFiles issues={home.upgradeIssues} />}</>
   const groups = home.groups.filter(({ count }) => count > 0)
   const ticked = pickedGroups(machine, cli, groups.map(({ id }) => id))
   return <fieldset className="mt-1 flex flex-wrap gap-x-4 gap-y-1" aria-label={t('agentHome.local')}>

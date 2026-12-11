@@ -280,7 +280,9 @@ describe('pluginRegistry', () => {
         const entry = modes[rung];
         // 只在聊天面板腿兑现的档(`legs` 不含 tui,如 antigravity 的只读)终端腿不摆,也不该有 argv。
         if (!entry || (entry.legs && !entry.legs.includes('tui'))) continue;
-        argvByRung.set(rung, buildCommand({ ...base, permissionMode: rung }).args.join(' '));
+        // OpenCode 的完全访问走 env,不走旗标。
+        const { args, env } = buildCommand({ ...base, permissionMode: rung });
+        argvByRung.set(rung, JSON.stringify([args, env]));
         checked.push(provider.metadata.id + ':' + rung);
       }
 
@@ -296,6 +298,7 @@ describe('pluginRegistry', () => {
     expect(checked).toContain('claude:plan');
     expect(checked).toContain('codex:read-only');
     expect(checked).toContain('opencode:plan');
+    expect(checked).toContain('opencode:full-access');
   });
 
   it('keeps the exact 31-entry registry order', () => {
@@ -1083,6 +1086,14 @@ describe('pluginRegistry', () => {
       ack: 'ack-read-back',
       reloadRequired: false,
     });
+  });
+
+  it.each(['acp', 'tui'] as const)('disables Kimi self-update in managed %s chat only', (surface) => {
+    const materialized = pluginRegistry.get('kimi')!.behavior.sessionBundle!.materialize(
+      { surface, lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
+      channelProbeBundle('kimi', 'env', false),
+    );
+    expect(materialized.env.KIMI_CODE_NO_AUTO_UPDATE).toBe('1');
   });
 
   // #6211: the model-catalog probe points the Pi ACP leg at the root the descriptor declares. The live

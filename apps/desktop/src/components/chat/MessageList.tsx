@@ -1,3 +1,5 @@
+import { useDevicePreferences } from '@/lib/devicePreferences'
+import { PHONE_STANDARD_CHAT_PX, scaledChatTextPx } from '@/mobile/textScale'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createSelectStore, sameShallow, useSelect, type SelectStore } from '@/lib/selectStore'
@@ -411,7 +413,7 @@ const MessageListSlot = memo(function MessageListSlot({ id, flash, seenRows, par
   )
 })
 const ROW_CONTENTS_STYLE: CSSProperties = { display: 'contents' }
-const ROW_STYLE: CSSProperties = { paddingBottom: 'var(--spacing-xs)' }
+const ROW_STYLE: CSSProperties = { paddingBottom: 'max(0px, calc(var(--spacing-xs) + var(--message-density-padding, 0px)))' }
 // Keep this row out of the stream, but not display:none: Chromium would also suppress its open top-layer popover.
 const PARKED_STYLE: CSSProperties = { position: 'absolute', width: 0, height: 0, overflow: 'hidden', visibility: 'hidden' }
 // 分页的起点下标(prepend 时往下减);列表本身已按文档流排,这个数只剩窗口记账用。
@@ -559,7 +561,22 @@ export function MessageList({
     } else if (rows.length > 0 && rows[0].message.seq > unreadAbove.messageSeq) unreadAt = -1
   }
   const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
-  const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex])
+  const { chatFontSize, messageDensity } = useDevicePreferences()
+  const density = { compact: -1, standard: 0, loose: 1 }[messageDensity]
+  const phone = rowProps.mobile
+  const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE,
+    ...(chatFontSize === 'standard' ? {} : {
+      '--font-prose': `${scaledChatTextPx(16, chatFontSize, phone)}px`,
+      '--lh-prose': `${scaledChatTextPx(16, chatFontSize, phone) * 1.5}px`,
+      '--font-prose-phone': `${scaledChatTextPx(PHONE_STANDARD_CHAT_PX, chatFontSize, true)}px`,
+      '--lh-prose-phone': `${scaledChatTextPx(PHONE_STANDARD_CHAT_PX, chatFontSize, true) * 20 / PHONE_STANDARD_CHAT_PX}px`,
+      '--font-body': `${scaledChatTextPx(14, chatFontSize, phone)}px`,
+      '--lh-body': `${scaledChatTextPx(14, chatFontSize, phone) * 20 / 14}px`,
+      '--font-caption': `${scaledChatTextPx(12, chatFontSize, phone)}px`,
+      '--lh-caption': `${scaledChatTextPx(12, chatFontSize, phone) * 1.5}px`,
+    }),
+    ...(density === 0 ? {} : { '--message-density-padding': `${4 * density}px` }),
+    visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex, chatFontSize, density, phone])
   return (
     <RowStoreContext.Provider value={rowStore}>
     <MessageAlbumContext.Provider value={albums}>

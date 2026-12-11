@@ -26,7 +26,7 @@ export function buildBubbleStyle(
     maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))',
     minWidth: '44px',
     // 手机、桌面都是 8×12。
-    padding: `8px ${layout.bubblePadX}px`,
+    padding: `calc(8px + var(--message-density-padding, 0px)) calc(${layout.bubblePadX}px + var(--message-density-padding, 0px))`,
     // #7333 桌面气泡正文是「消息与长段正文」那一档(16/24);手机 15/20,一屏多放几行(≥ #1787 的移动 14 下限)。
     fontSize: compactMobile ? 'var(--font-prose-phone)' : 'var(--font-prose)',
     lineHeight: compactMobile ? 'var(--lh-prose-phone)' : 'var(--lh-prose)',

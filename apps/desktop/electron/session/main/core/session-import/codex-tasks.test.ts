@@ -15,7 +15,7 @@ vi.mock('@main/core/agents/managed-codex-history', () => ({ prepareManagedCodexH
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
 vi.mock('@main/db/kv', () => ({ KV: class { setOrThrow = mocks.write; } }));
-vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: mocks.existing }) }) }) } }));
+vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: mocks.existing, then: (...done: Parameters<Promise<unknown>['then']>) => mocks.existing().then(...done) }) }) }) } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: mocks.warn } }));
 import { importCodexTasks, cancelCodexTaskImport, scanCodexTaskImport } from './codex-tasks';
 
@@ -37,6 +37,15 @@ it('uses a stable code when the provider or home is unavailable', () => {
   mocks.plugin.mockReturnValue({ capabilities: { sessionBundle: { configRoot: {} } } });
   mocks.home.mockReturnValue(undefined);
   expect(() => scanCodexTaskImport()).toThrow('codex-import-unavailable:');
+});
+
+it('offers only sessions Gugu does not have yet, and does not report an imported one as blocked', async () => {
+  const blocked = [{ id: 'gone', title: 'Gone', reason: 'missing-original' }, { id: 'bound', title: 'Bound', reason: 'missing-original' }];
+  mocks.scan.mockResolvedValue({ status: 'ready', rows: [row, { ...row, id: 'two' }], blocked });
+  mocks.existing.mockResolvedValue([{ id: 'one' }, { id: 'bound' }]);
+  const scan = await scanCodexTaskImport();
+  expect(scan.rows.map(({ id }) => id)).toEqual(['two']);
+  expect(scan.blocked.map(({ id }) => id)).toEqual(['gone']);
 });
 
 it('rejects invalid selections and an unavailable index with codes', async () => {

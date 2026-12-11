@@ -98,6 +98,19 @@ rl.on('line', (line) => {
     })).resolves.toEqual({ kind: 'cancelled' });
   });
 
+  it.each([
+    ['spawn-failed', './missing-fixture-program', '', 1_000],
+    ['exited-before-completion', process.execPath, 'process.exit(9)', 1_000],
+    ['browser-timeout', process.execPath, 'setInterval(() => {}, 1000)', 30],
+  ])('classifies %s without a vendor login', async (reason, command, script, timeoutMs) => {
+    await expect(runAcpAuthenticate({
+      spawn: { command, args: ['-e', script], env: {}, cwd: process.cwd() },
+      methodId: 'fixture',
+      signal: new AbortController().signal,
+      timeoutMs,
+    })).resolves.toMatchObject({ kind: 'failed', reason });
+  });
+
   it('succeeds without logging when the tree stops', async () => {
     const error = vi.spyOn(log, 'error').mockImplementation(() => {});
     await expect(authenticate()).resolves.toEqual({ kind: 'succeeded' });

@@ -1,4 +1,5 @@
 import { connectDeliveredMessagePresentation, deliveredVideo, heldDeliveredAttachment, openTranscriptImage, resolveDeliveredAttachment } from './delivered-message-presentation';
+import { useDevicePreferences } from '@/lib/devicePreferences';
 import { openDiagramViewer } from '@/lib/imageViewer';
 import { rendererLogger } from '@/lib/log';
 import { nativeChatAppearance } from './native-chat-appearance.css';
@@ -181,6 +182,8 @@ function watchReadableRows(host: HTMLDivElement, slot: HTMLElement | null, requi
 }
 
 export function AgentConversationView({ layout, composerContent, shown = true, onVisibleItems, style, className, onReady, onReturnToLatest, ...props }: AgentConversationViewProps) {
+  const { messageDensity } = useDevicePreferences();
+  const density = { compact: -1, standard: 0, loose: 1 }[messageDensity];
   useLocale(); // Keep the recovery control in the current UI language.
   const root = useRef<HTMLDivElement>(null);
   const view = useRef<ChatView | null>(null);
@@ -210,7 +213,7 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
       onReady={ready => { view.current = ready; setSlot(ready.composerSlot); onReady?.(ready); }}
       onAtBottomChange={bottom => { setAtBottom(bottom); props.onAtBottomChange?.(bottom); }}
       onDisposed={() => { view.current = null; setSlot(null); setAtBottom(true); props.onDisposed?.(); }}
-      layout={{ preset: 'double', userGutter: 0, ...layout, agentConversation: true }} style={{ position: 'absolute', inset: 0 }} />
+      layout={{ preset: 'double', userGutter: 0, ...layout, agentConversation: true, messageDensity: density }} style={{ position: 'absolute', inset: 0 }} />
     {slot ? createPortal(<>{composerContent}<ThreadScrollToBottom atBottom={atBottom && !onReturnToLatest}
       label={translateSessionMessage('chat.scrollToBottom')}
       onScrollToBottom={onReturnToLatest ?? (() => view.current?.scrollToBottom({ behavior: 'smooth' }))} /></>, slot) : null}
