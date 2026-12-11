@@ -5,12 +5,11 @@ const catalog = {
   kind: 'ready' as const, selected: 'native-a', models: [], efforts: [], selectedEffort: null,
   fastMode: { configId: 'fast', selected: 'off', available: [{ id: 'off', name: 'Off' }, { id: 'on', name: 'On' }] },
 }
-it('pins the native Fast tier only for a verified own-account target, clearing a global default otherwise', () => {
-  const input = { enabled: true, model: 'native-a', credits: false, catalog }
+it("pins the native Fast tier only for a verified target, leaving the tier to the person's own config otherwise", () => {
+  const input = { enabled: true, model: 'native-a', catalog }
   expect(codexStartupFastTier(input)).toBe('priority')
-  expect(codexStartupFastTier({ ...input, enabled: false })).toBe('default')
-  expect(codexStartupFastTier({ ...input, credits: true })).toBe('default')
-  expect(codexStartupFastTier({ ...input, model: 'unsupported-target' })).toBe('default')
-  expect(codexStartupFastTier({ ...input, catalog: null })).toBe('default')
-  expect(codexStartupFastTier({ ...input, catalog: { ...catalog, fastMode: undefined } })).toBe('default')
+  expect(codexStartupFastTier({ ...input, enabled: false })).toBeUndefined()
+  expect(codexStartupFastTier({ ...input, model: 'unsupported-target' })).toBeUndefined()
+  expect(codexStartupFastTier({ ...input, catalog: null })).toBeUndefined()
+  expect(codexStartupFastTier({ ...input, catalog: { ...catalog, fastMode: undefined } })).toBeUndefined()
 })

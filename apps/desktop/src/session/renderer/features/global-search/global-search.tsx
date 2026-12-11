@@ -19,11 +19,11 @@ import { Unknown } from '@/components/ui/Unknown'
 import { EVERYWHERE, forgetSearches, recentSearches, rememberSearch, updateSearchSession, useSearchSession, type SearchChip, type SearchFacet, type SearchKind } from './search-session'
 import { firstMessageOn, inFacet, instant, SEARCH_LIMIT, useGlobalSearch, type SearchHit } from './use-global-search'
 import { scopeTokenAt, useScopeCandidates, type ScopeCandidate } from './search-token-candidates'
-import { CANDIDATE_FACE_PX, ChatFace, FIELD_INPUT_CLASS, Highlighted, nameRows, type NameRow, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, useRevealSelected } from './search-panel-parts'
+import { ChatFace, FIELD_INPUT_CLASS, Highlighted, nameRows, type NameRow, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, useRevealSelected } from './search-panel-parts'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { useNameMatches } from '../command-palette/palette-chats'
 import { isImeComposing } from '@/lib/ime'
-import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList'
+import { AVATAR_PX } from '@/components/Avatar'
 
 /** A hit wears its sender's face at the size every finder row wears (ResultRow): a file its mark, the system a placeholder. */
 const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: SearchHit; name: string }) {
@@ -31,17 +31,17 @@ const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: Search
   const file = hit.kind === 'message' && hit.file
   const senderId = hit.kind === 'message' ? (system || file ? '' : hit.senderId ?? '')
     : hit.role === 'assistant' ? sessionAgentBindings.bindingFor(hit.taskId)?.agentUserId ?? '' : ''
-  if (system) return <IdentityPlaceholder size={ONE_LIST_AVATAR_PX} />
+  if (system) return <IdentityPlaceholder size={AVATAR_PX.sm} />
   if (senderId) return <PersonFace userId={senderId} name={name} />
   return (
-    <span className="grid shrink-0 place-items-center rounded-full bg-foreground/[0.07] font-medium text-foreground/55" style={{ width: ONE_LIST_AVATAR_PX, height: ONE_LIST_AVATAR_PX }}>
+    <span className="grid shrink-0 place-items-center rounded-full bg-foreground/[0.07] font-medium text-foreground/55" style={{ width: AVATAR_PX.sm, height: AVATAR_PX.sm }}>
       {file ? <FileMark name={hit.fileName ?? ''} size={18} /> : Array.from(name)[0]}
     </span>
   )
 })
 
 const NAMED_LIMIT = 5
-/** A hit is a two-line ResultRow (title + subtitle beside a 40px face, 8px padding): measured once mounted. */
+/** A hit is a two-line ResultRow (title + subtitle), measured once mounted. */
 const HIT_ROW_ESTIMATE = 58
 /** A chat's heading is a SectionLabel (.gg-section-label, 28px). */
 const SECTION_LABEL_PX = 28
@@ -176,7 +176,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
             const chat = candidate.chatId ? summaries.get(candidate.chatId) : undefined
             const id = candidate.chatId ?? candidate.userId
             return <ResultRow key={candidate.id} id={id} testId="global-search-name"
-              face={candidate.chatId && chat?.kind !== 'dm' ? <ChatFace chatId={candidate.chatId} name={candidate.name} topic={chat?.kind === 'topic'} size={CANDIDATE_FACE_PX} /> : <PersonFace userId={candidate.userId} name={candidate.name} size={CANDIDATE_FACE_PX} />}
+              face={candidate.chatId && chat?.kind !== 'dm' ? <ChatFace chatId={candidate.chatId} name={candidate.name} topic={chat?.kind === 'topic'} /> : <PersonFace userId={candidate.userId} name={candidate.name} />}
               title={<Highlighted text={candidate.name} query={token.partial} />} selected={index === Math.min(candidateAt, candidates.length - 1)}
               onSelect={() => setCandidateAt(index)} onOpen={() => pickScope(candidate)} />
           }) : <div className="px-3 py-6 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: `${token.key}:${token.partial}` })}</div>}

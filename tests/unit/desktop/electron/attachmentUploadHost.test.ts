@@ -1,0 +1,78 @@
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, vi } from 'vitest'
+import { createFileSink } from '@gugu/core/local/files/fileSnapshots'
+import { attachmentDownloadName } from '@gugu/core/shared/attachmentDownloadName.mjs'
+import { createAttachmentUploadHost } from '../../../../apps/desktop/electron/attachmentUploadHost'
+
+it('declares and finishes a picked byte-backed attachment with a long Chinese filename', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'picked-upload-'))
+  const name = `${'新版本发布验收记录附录甲'.repeat(6)}-12345678901234567890123.txt`
+  const content = new TextEncoder().encode('合成的附件正文')
+  const sha256 = createHash('sha256').update(content).digest('hex')
+  const staging_key = 'direct/fixture/permit'
+  const nameOnDisk = attachmentDownloadName(name)
+  const folder = join(home, 'file-store', sha256)
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    const route = new URL(String(input)).pathname.split('/').at(-1)
+    if (route === 'upload') return Response.json({ staging_key, status: 'stored' })
+    if (route === 'finish') {
+      expect(JSON.parse(String(init?.body))).toMatchObject({ staging_key, file_name: name, message_id: 'message-1' })
+      return Response.json({})
+    }
+    throw new Error(`Unexpected attachment route: ${route}`)
+  })
+  const host = createAttachmentUploadHost({
+    account: async () => ({ id: 'owner', home, endpoint: async () => ({ supabaseUrl: 'https://fixture.invalid', anonKey: 'dummy', token: 'dummy', fetch }) }),
+    progress: vi.fn(), warn: vi.fn(),
+  })
+  try {
+    const picked = join(home, name)
+    await writeFile(picked, content, { flag: 'wx' })
+    const data = Uint8Array.from(await readFile(picked)).buffer
+    expect([...name]).toHaveLength(100)
+    expect(Buffer.byteLength(name)).toBe(244)
+    expect(Buffer.byteLength(nameOnDisk)).toBe(199)
+    const { declared, uploaded } = await host.declare({
+      file: { path: '', name, size: content.length, contentType: 'text/plain', data },
+      chatId: 'chat-1', as: 'owner', messageId: 'message-1',
+    })
+    expect(declared).toEqual({ staging_key, sha256, size_bytes: content.length })
+    await uploaded
+    expect(await readFile(join(folder, nameOnDisk))).toEqual(Buffer.from(content))
+    expect(await readdir(folder)).toEqual([nameOnDisk])
+    if (process.platform !== 'win32') expect((await stat(join(folder, nameOnDisk))).mode & 0o777).toBe(0o444)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  } finally {
+    host.dispose()
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+it('keeps simultaneous destination sinks private until commit, and abort removes only its own staging file', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'attachment-sink-'))
+  const first = join(directory, 'first.part'), second = join(directory, 'second.part')
+  const content = new TextEncoder().encode('验证临时文件')
+  try {
+    const [committing, aborting] = await Promise.all([
+      createFileSink(directory, content.length, first), createFileSink(directory, content.length, second),
+    ])
+    try {
+      await Promise.all([committing.write(content), aborting.write(content.subarray(1))])
+      expect(await readdir(directory)).toHaveLength(2)
+      await expect(readFile(first)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(readFile(second)).rejects.toMatchObject({ code: 'ENOENT' })
+      await aborting.abort()
+      expect(await readdir(directory)).toHaveLength(1)
+      await committing.commit()
+      expect(await readdir(directory)).toEqual(['first.part'])
+      expect(await readFile(first)).toEqual(Buffer.from(content))
+    } finally {
+      await Promise.all([committing.abort(), aborting.abort()])
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})

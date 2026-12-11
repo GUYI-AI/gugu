@@ -1,5 +1,10 @@
 import { SessionCreationFailedError } from '../stores/session-failure';
 import { JSDOM } from 'jsdom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
+import { agentInstallProgressChannel } from '@shared/events/appEvents';
+import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
+import { useAgentInstallationStatuses, useInstallingAgents } from '@renderer/lib/stores/use-agent-installation-statuses';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   onCreated: vi.fn(),
   installAgent: vi.fn(),
   stopInstallProgress: vi.fn(),
+  listenInstallProgress: vi.fn(),
   viewKind: vi.fn(),
   selectionKey: vi.fn(),
   selectionSet: vi.fn(),
@@ -40,8 +46,14 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   sessionViewKind: mocks.viewKind,
 }));
 vi.mock('@renderer/lib/ipc', () => ({
-  rpcOn: () => ({ sessionTimeline: { sessionStart: mocks.start }, agents: { install: mocks.installAgent } }),
-  onMachineEvent: () => mocks.stopInstallProgress,
+  rpc: { extensions: {} },
+  events: { on: () => () => {} },
+  rpcOn: () => ({ extensions: {}, sessionTimeline: { sessionStart: mocks.start }, agents: { install: mocks.installAgent } }),
+  onMachineEvent: (_device: string, _channel: unknown, listener: unknown) => {
+    if (_channel !== agentInstallProgressChannel) return () => {};
+    mocks.listenInstallProgress(listener);
+    return mocks.stopInstallProgress;
+  },
 }));
 vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.localSendMessage, holdTurnFile: mocks.holdTurnFile }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({
@@ -105,7 +117,7 @@ const initialSession = {
   setPrompt: vi.fn(),
 } as unknown as InitialSessionState;
 
-function Probe({
+function ProbeBody({
   birthChatId,
   agentCardChatId,
   remoteInstall = false,
@@ -116,7 +128,7 @@ function Probe({
   agentCardChatId?: string
   remoteInstall?: boolean
 }) {
-  const { beforeCreate } = useRemoteInstallBeforeCreate(remoteInstall ? { deviceId: 'remote-1', label: 'Remote' } : null, initialSession.provider);
+  const { beforeCreate, note } = useRemoteInstallBeforeCreate(remoteInstall ? { deviceId: 'remote-1', label: 'Remote' } : null, initialSession.provider);
   latest = useCreateSessionCallback({
     selectedProjectId: 'project-1',
     state: sessionState,
@@ -129,7 +141,7 @@ function Probe({
     agentCardChatId,
     beforeCreate,
   });
-  return null;
+  return note;
 }
 
 const folderFile = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'brief.txt' };
@@ -157,6 +169,38 @@ async function placedIn(): Promise<unknown> {
 describe('useCreateSessionCallback ordinary messaging', () => {
   let dom: JSDOM;
   let root: Root;
+  let testQuery: QueryClient;
+  let shared: ReturnType<typeof useAgentInstallationStatuses>;
+  let remotePending: ReadonlySet<string>;
+
+  function OtherInstallSurface() {
+    shared = useAgentInstallationStatuses();
+    remotePending = useInstallingAgents();
+    return null;
+  }
+
+  function Probe(props: Parameters<typeof ProbeBody>[0]) {
+    const host = machineLibraryHost(props.remoteInstall ? {
+      deviceId: 'remote-1', deviceLabel: 'Remote', online: true, lastSeenAt: null,
+    } : null);
+    return React.createElement(QueryClientProvider, { client: testQuery },
+      React.createElement(LibraryHostProvider, { value: host },
+        React.createElement(ProbeBody, props), props.remoteInstall && React.createElement(OtherInstallSurface)));
+  }
+
+  async function renderRemote() {
+    await act(async () => root.render(React.createElement(Probe, { remoteInstall: true })));
+  }
+
+  async function settleInstallEvents() {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  }
+
+  function waitingInstall() {
+    let finish!: (value: unknown) => void;
+    mocks.installAgent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    return (value: unknown) => finish(value);
+  }
 
   beforeEach(async () => {
     for (const mock of Object.values(mocks)) mock.mockReset();
@@ -194,14 +238,59 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     vi.stubGlobal('document', dom.window.document);
     vi.stubGlobal('HTMLElement', dom.window.HTMLElement);
     root = createRoot(dom.window.document.getElementById('root') as HTMLDivElement);
+    testQuery = new QueryClient();
     await act(async () => root.render(React.createElement(Probe)));
   });
 
   afterEach(() => {
     act(() => root.unmount());
+    testQuery.clear();
     machineRegistry.forgetMachine('remote-host');
     vi.unstubAllGlobals();
     dom.window.close();
+  });
+
+  it('publishes a remote composer install to the other surface on that machine', async () => {
+    const finish = waitingInstall();
+    await renderRemote();
+    await act(async () => latest!.handleCreateSession());
+    await settleInstallEvents();
+    const visible = remotePending.has('codex');
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    await act(async () => finish({ success: true }));
+    expect(visible).toBe(true);
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+  });
+
+  it('shows the shared progress and waits for that install without a second request', async () => {
+    const finish = waitingInstall();
+    await renderRemote();
+    let other!: ReturnType<typeof shared.installAsync>;
+    await act(async () => { other = shared.installAsync({ id: 'codex' }); });
+    await settleInstallEvents();
+    const event: AgentInstallProgress = { providerId: 'codex', phase: 'downloading', bytesDone: 10, bytesTotal: 40, elapsedMs: 800 };
+    await act(async () => { for (const [listen] of mocks.listenInstallProgress.mock.calls) listen(event); });
+    const progress = dom.window.document.querySelector('progress')?.value;
+    await act(async () => latest!.handleCreateSession());
+    const startedEarly = mocks.createSession.mock.calls.length;
+    await act(async () => { finish({ success: true }); await other; });
+    expect(progress).toBeCloseTo(0.25);
+    expect(startedEarly).toBe(0);
+    expect(mocks.installAgent).toHaveBeenCalledOnce();
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+  });
+
+  it('a failure from the pending shared install leaves its reason and never creates', async () => {
+    const finish = waitingInstall();
+    await renderRemote();
+    let other!: ReturnType<typeof shared.installAsync>;
+    await act(async () => { other = shared.installAsync({ id: 'codex' }); });
+    await act(async () => latest!.handleCreateSession());
+    await act(async () => { finish({ success: false, error: { type: 'unsupported-host', message: 'Fixture installer unavailable' } }); await other; });
+    expect(mocks.installAgent).toHaveBeenCalledOnce();
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    expect(latest?.deliveryError).toMatchObject({ kind: 'raw', detail: expect.stringContaining('agentsPage.errUnsupportedHost') });
+    expect(initialSession.prompt).toBe('make one task');
   });
 
   it.each([
@@ -215,7 +304,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => root.render(React.createElement(Probe, { remoteInstall: true })));
     act(() => latest?.handleCreateSession());
     await act(async () => {});
-    expect(mocks.installAgent).toHaveBeenCalledExactlyOnceWith('codex');
+    expect(mocks.installAgent).toHaveBeenCalledExactlyOnceWith('codex', undefined, undefined);
     expect(mocks.createSession).not.toHaveBeenCalled();
     expect(latest?.deliveryError).toMatchObject({ kind: 'raw', detail: expect.stringContaining(reason) });
     if (typeof error === 'object' && 'output' in error) {
@@ -227,7 +316,6 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     }
     expect(initialSession.prompt).toBe('make one task');
     expect(initialSession.attachments).toBe(chips);
-    expect(mocks.stopInstallProgress).toHaveBeenCalledTimes(1);
     expect(mocks.onClose).not.toHaveBeenCalled();
   });
 
@@ -239,7 +327,6 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.createSession).not.toHaveBeenCalled();
     expect(latest?.deliveryError).toMatchObject({ kind: 'raw', detail: expect.stringContaining('Invalid agents.install result') });
     expect(initialSession.prompt).toBe('make one task');
-    expect(mocks.stopInstallProgress).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the original machine when routing changes before a delayed creation error returns', async () => {
@@ -313,7 +400,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => root.render(React.createElement(Probe, { remoteInstall: true })));
     act(() => latest?.handleCreateSession());
     await act(async () => {});
-    expect(mocks.installAgent).toHaveBeenCalledExactlyOnceWith('codex');
+    expect(mocks.installAgent).toHaveBeenCalledExactlyOnceWith('codex', undefined, undefined);
     expect(mocks.createSession).toHaveBeenCalledTimes(1);
     expect(latest?.deliveryError).toBeNull();
     expect(mocks.onClose).toHaveBeenCalledTimes(1);

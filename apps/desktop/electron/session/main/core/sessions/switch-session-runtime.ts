@@ -109,12 +109,11 @@ export async function switchSessionRuntime(
  * 换腿之后这份 config 该长什么样。
  *
  * 共有的字段(模型、权限档、推理档、名字、谱系、首轮记录…)原样带走 —— 它们说的是**这条会话**,
- * 与它跑在哪条腿上无关。只丢**属于那条已经死掉的腿**的三类:
+ * 与它跑在哪条腿上无关。只丢**属于那条已经死掉的腿**的两类:
  *
  * - `initialPrompt` / `initialQueue`:首轮的投递载荷。会话早就跑起来了,带过去只会让新那条腿
  *   把第一句话**再投一次**(两边的首启判据都是 `session_id === null`,这里恒不为 null,
  *   所以今天投不出去 —— 但留着它就是给下一个人埋一颗「为什么它又说了一遍开场白」)。
- * - `providerSessionEndpoint`:宿主给**那个 TUI 进程**记的控制端点。进程都没了,端点是条死链。
  * - `mcpSessionServers`:那条 ACP 适配器**起进程那一刻**带上的几台(事实)。新进程还没起,
  *   这一格现在无人认领;缺席正是它定义好的「老会话」态 —— 面板退回只用意图算,下次重开自愈。
 
@@ -127,9 +126,8 @@ export async function switchSessionRuntime(
 function configForRuntime(config: SessionConfig, runtime: SessionRuntime): SessionConfig {
   const {
     initialPrompt: _initialPrompt,
-    providerSessionEndpoint: _endpoint,
     ...rest
-  } = config as SessionConfig & { initialPrompt?: string; providerSessionEndpoint?: string };
+  } = config as SessionConfig & { initialPrompt?: string };
   if (runtime === 'pty') {
     const {
       initialQueue: _initialQueue,

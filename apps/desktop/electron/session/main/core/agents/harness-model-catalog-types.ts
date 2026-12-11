@@ -206,8 +206,8 @@ export type HarnessCatalogFailure = 'probe-failed' | 'stalled' | 'exited' | 'spa
  * 注入之后这个模块只做「起进程 + 说协议」，在任何 node 环境里都能测。
  */
 export type AcpSpawnSpec = {
-  /** The provider's depth option id when it is not filed under `thought_level` (`liveSettings.effort.configId`). */
-  effortConfigId?: string;
+  /** What the provider declares of its settings: which options are its depth and its permission (`withDeclaredCategories`). */
+  liveSettings?: import('@gugu/session-core/agents/plugins').LiveSettingsCapability;
   reviewPermission?: { id: string; cliVersion?: string; filter?: (options: readonly import('@agentclientprotocol/sdk').SessionConfigOption[], context: { cliVersion?: string }) => import('@agentclientprotocol/sdk').SessionConfigOption[] };
   command: string;
   args: string[];
@@ -217,6 +217,8 @@ export type AcpSpawnSpec = {
   /** See `catalogModelsInConfigUpdate` on the plugin's ACP behavior. */
   modelsInConfigUpdate?: boolean;
   modelSource?: 'config-options';
+  /** See `withheldCommands` on the plugin's ACP behavior. */
+  withheldCommands?: readonly string[];
   /** 插件的 `acp.authenticateWhenAdvertised`:agent 报了这个方法就先认证、再开探针那条会话(与真会话同一条)。 */
   authenticateWhenAdvertised?: { methodId: string; clientAuthMeta: Record<string, unknown> };
   /** `acp.catalogNeedsSignIn`: the account row's sign-in reading; `null` = cannot read. */

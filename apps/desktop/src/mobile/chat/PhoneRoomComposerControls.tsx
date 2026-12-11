@@ -6,6 +6,7 @@ import type { TopicSummary } from '@gugu/core/shared/types/chat'
 import type { MemberProfileCardModel, MemberProfileChatTarget } from '@/components/MemberProfileCard'
 import type { MemberProfileOpener } from '@/components/memberProfileModels'
 import { Button } from '@/components/ui/Button'
+import { useAgentCardMention } from '@/components/chat/agentCardMention'
 import { GroupTopicsRows, TopicAttention } from '@/components/chat/GroupTopicsRows'
 import { MenuItem, MenuRow, MenuSeparator } from '@/components/ui/Menu'
 import { Popover } from '@/components/ui/Popover'
@@ -73,7 +74,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
       {menu.includes('agents') && <PhoneRoomMenu open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
         control={<PhoneComposerControl label={t('agents')} menuExpanded={view === 'agents'} icon={<Users />} testId="phone-room-agents" />}>
         <PhoneMenuRows items={roster.ready && !roster.failed ? agents : []} nameOf={agent => agent.displayName}>
-          {agent => <RoomAgentRow key={agent.id} profile={agent} userId={userId} openProfile={openProfile}
+          {agent => <RoomAgentRow key={agent.id} profile={agent} userId={userId} openProfile={openProfile} draftChatId={current?.chatId ?? chatId} close={() => setView(null)}
             onOpen={onOpenAgent ? target => { if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />}
         </PhoneMenuRows>
         {roster.failed ? <MenuRow><span role="alert" className="min-w-0 flex-1">{t('failed')}</span><Button variant="ghost" size="sm" onClick={roster.retry}>{t('retry')}</Button></MenuRow>
@@ -86,16 +87,19 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
   </div>
 }
 
-/** An agent of the room: your own with a session you can open goes to that session, any other shows its profile card. */
-function RoomAgentRow({ profile, userId, openProfile, onOpen }: {
+/** An agent of the room. A press: your own with a session you can open goes to that session, any other shows its profile
+ * card. A long press: the @ goes into the draft of the chat on screen, as a tap on its running pill does, and the menu closes. */
+function RoomAgentRow({ profile, userId, openProfile, onOpen, draftChatId, close }: {
   profile: MemberProfileCardModel; userId: string | null
+  draftChatId: string; close: () => void
   openProfile: (profile: MemberProfileCardModel) => void
   onOpen?: (target: MemberProfileChatTarget) => void
 }) {
   const session = useAgentSessionRow(profile.ownerUserId === userId ? profile.id : null)
   const entry = roomAgentEntry(profile, userId, !!session && !!onOpen)
+  const mention = useAgentCardMention(draftChatId, profile.id, close)
   return <PhoneAgentMenuItem name={profile.displayName} seed={profile.id} avatar={profile.avatar} status={profile.agentStatus}
-    row={{ 'data-testid': 'phone-room-agent', 'data-agent-id': profile.id, 'data-entry': entry }}
+    row={{ 'data-testid': 'phone-room-agent', 'data-agent-id': profile.id, 'data-entry': entry }} onLongPress={mention}
     onClick={() => {
       if (entry === 'session' && session) onOpen?.({ id: profile.id, displayName: profile.displayName, avatar: profile.avatar, email: profile.email, bio: profile.bio ?? null, type: 'agent',
         session: { projectId: session.session.projectId, sessionId: session.session.conversationId } })

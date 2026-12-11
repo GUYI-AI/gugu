@@ -14,7 +14,7 @@ import type {
   SelectedSource,
 } from '@gugu/session-core/deps/runtime/types';
 import type { ProviderCustomConfig } from '@shared/core/app-settings';
-import type { SessionRuntime, SessionView, SessionpageLeg } from '@shared/core/sessions/sessions';
+import type { SessionRuntime, SessionView } from '@shared/core/sessions/sessions';
 
 // ---------------------------------------------------------------------------
 // Install-source model — re-exported from @gugu/session-core, never re-declared here.
@@ -362,12 +362,6 @@ export type AgentInstallationStatus = {
    * null when its version is unknown or unreadable.
    */
   versionSupported?: boolean | null;
-  /**
-   * The legs that do not support the copy in use yet (`harnessVersionRefusedSurfaces`), each with the version their
-   * support stops at: OpenCode 2.x on `tui`. Session start refuses them; the composer locks to the other view and
-   * says why. Absent or empty = every leg takes this version (or it is unknown).
-   */
-  versionRefusedLegs?: Partial<Record<SessionpageLeg, string>>;
 };
 
 /** Combined payload — used for gradual renderer migration. */

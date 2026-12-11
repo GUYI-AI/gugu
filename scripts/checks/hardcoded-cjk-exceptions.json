@@ -67,8 +67,6 @@
     { "file": "apps/desktop/src/session/shared/core/sessions/session-title-namer.ts", "class": "D", "reason": "Prompt for the title-naming model; lists Chinese request verbs to leave out." },
 
     { "file": "apps/desktop/src/session/shared/preview/preview-link-script.ts", "class": "E", "reason": "Injected script source; the Chinese is script comments." },
-    { "file": "apps/desktop/src/session/renderer/features/sample-project/content/zh-CN.ts", "class": "E", "reason": "Chinese sample project content, chosen for the zh-CN locale." },
-    { "file": "apps/desktop/src/session/renderer/features/sample-project/content/en-US.ts", "class": "E", "reason": "Sample project content: the agent's recorded Chinese search queries." },
     { "file": "apps/desktop/src/lib/messages/systemNoticeText.ts", "class": "E", "reason": "Matches the Chinese sentences the server writes, to translate them." },
     {"file": "apps/desktop/src/lib/platform/localizedStoredValue.ts", "text": "已加入群聊", "class": "E", "reason": "Matches a stored group join value before resolving a localized label."},
     {"file": "apps/desktop/src/lib/platform/localizedStoredValue.ts", "text": "已加入话题", "class": "E", "reason": "Matches a stored topic join value before resolving a localized label."},

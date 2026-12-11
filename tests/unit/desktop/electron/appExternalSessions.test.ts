@@ -1,8 +1,8 @@
-import { mkdtemp, mkdir, rm, writeFile, unlink, symlink } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile, unlink, symlink, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { createHostLocalSessionSource, type HostLocalSessionSource } from '../../../../apps/desktop/electron/sessionpage/local-session-source'
+import { createHostLocalSessionSource, transcriptScanOptions, type HostLocalSessionSource } from '../../../../apps/desktop/electron/sessionpage/local-session-source'
 
 const roots: string[] = []
 const sources: HostLocalSessionSource[] = []
@@ -38,4 +38,105 @@ it('reads only an indexed source/path, pages turns, and retains the realpath bou
   await unlink(filePath)
   await symlink(outside, filePath)
   await expect(source.read(read)).rejects.toThrow(/transcript-outside-roots/)
+})
+
+it('lists what Gugu runs on a computer where only Gugu has run agents, and nothing else of its managed homes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'app-sessions-managed-'))
+  roots.push(root)
+  const home = join(root, 'home')
+  const managed = join(root, 'gugu', 'agent-homes')
+  const source = createHostLocalSessionSource(root, transcriptScanOptions({ GUGU_HOME: join(root, 'gugu') }, home))
+  sources.push(source)
+  const claude = (configDir: string, id: string) => join(configDir, 'projects', 'work', `${id}.jsonl`)
+  const record = async (path: string, id: string, writtenAt: number) => {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, JSON.stringify({ type: 'user', sessionId: id, cwd: '/work', message: { role: 'user', content: `ask ${id}` } }))
+    await utimes(path, writtenAt, writtenAt)
+  }
+  const mine = claude(join(managed, 'claude', '.claude'), 'mine')
+  await record(mine, 'mine', 1_000)
+  // Also in the managed home, and not this Gugu's to show: another account's task.
+  const other = claude(join(managed, 'claude', '.claude'), 'other')
+  await record(other, 'other', 2_000)
+  const codex = join(managed, 'codex', '.codex', 'sessions', '2026', '12', '11', 'rollout-2026-12-11T00-00-00-mine-codex.jsonl')
+  await mkdir(dirname(codex), { recursive: true })
+  await writeFile(codex, [
+    { type: 'session_meta', payload: { id: 'mine-codex', cwd: '/work' } },
+    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'ask codex' }] } },
+  ].map((entry) => JSON.stringify(entry)).join('\n'))
+
+  // The person's own list (agent history, import) stays the person's own.
+  const own = await source.list({})
+  expect(own).toMatchObject({ rows: [], matched: 0, discovered: 0, pending: 0 })
+  expect((await source.list({ mode: 'cached' })).rows).toEqual([])
+
+  const gugu = new Map([['mine', null], ['mine-codex', null]])
+  const index = await source.list({ managed: gugu })
+  expect(index.rows.map((row) => row.filePath).sort()).toEqual([mine, codex].sort())
+  expect(index).toMatchObject({ matched: 2, pending: 0 })
+  expect((await source.list({})).rows).toEqual([])
+
+  expect(await source.read({ filePath: mine, source: 'claude-code', managed: gugu })).toMatchObject({ turns: [{ content: 'ask mine' }] })
+  await expect(source.read({ filePath: other, source: 'claude-code', managed: gugu })).rejects.toMatchObject({ code: 'not-found' })
+  await expect(source.read({ filePath: mine, source: 'claude-code' })).rejects.toMatchObject({ code: 'not-found' })
+})
+
+it('lists a session carried into the managed home once, as it was written last', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'app-sessions-carried-'))
+  roots.push(root)
+  const home = join(root, 'home')
+  const source = createHostLocalSessionSource(root, transcriptScanOptions({ GUGU_HOME: join(root, 'gugu') }, home))
+  sources.push(source)
+  const original = join(home, '.claude', 'projects', 'work', 'carried.jsonl')
+  const carried = join(root, 'gugu', 'agent-homes', 'claude', '.claude', 'projects', 'work', 'carried.jsonl')
+  for (const [path, writtenAt] of [[original, 1_000], [carried, 2_000]] as const) {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, JSON.stringify({ type: 'user', sessionId: 'carried', cwd: '/work', message: { role: 'user', content: 'hello' } }))
+    await utimes(path, writtenAt, writtenAt)
+  }
+  expect((await source.list({ managed: new Map([['carried', null]]) })).rows.map((row) => row.filePath)).toEqual([carried])
+  expect((await source.list({ managed: new Map() })).rows.map((row) => row.filePath)).toEqual([original])
+  expect((await source.list({})).rows.map((row) => row.filePath)).toEqual([original])
+})
+
+it('lists the record file a wrapped engine reported, and nothing else of the folder the wrapper keeps', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'app-sessions-wrapped-'))
+  roots.push(root)
+  const home = join(root, 'home')
+  const options = transcriptScanOptions({ GUGU_HOME: join(root, 'gugu') }, home)
+  const open = () => {
+    const source = createHostLocalSessionSource(root, options)
+    sources.push(source)
+    return source
+  }
+  const folder = join(home, '.wrapper', 'accounts', 'one', 'projects', 'work')
+  const record = async (id: string) => {
+    const path = join(folder, `${id}.jsonl`)
+    await mkdir(folder, { recursive: true })
+    await writeFile(path, JSON.stringify({ type: 'user', sessionId: id, cwd: '/work', message: { role: 'user', content: `ask ${id}` } }))
+    return path
+  }
+  const mine = await record('mine')
+  const neighbour = await record('neighbour')
+  const managed = new Map([
+    ['mine', { source: 'claude-code' as const, path: mine }],
+    ['gone', { source: 'claude-code' as const, path: join(folder, 'gone.jsonl') }],
+    ['unreported', null],
+  ])
+  const paths = async (source: HostLocalSessionSource, params: Parameters<HostLocalSessionSource['list']>[0]) =>
+    (await source.list(params)).rows.map((row) => row.filePath)
+
+  const source = open()
+  expect(await source.list({ managed })).toMatchObject({ rows: [{ filePath: mine }], matched: 1, pending: 0 })
+  expect(await source.read({ filePath: mine, source: 'claude-code', managed })).toMatchObject({ turns: [{ content: 'ask mine' }] })
+  await expect(source.read({ filePath: neighbour, source: 'claude-code', managed })).rejects.toMatchObject({ code: 'not-found' })
+  // The person's own list never learns of it, in this run or from the saved index of the next.
+  expect(await paths(source, {})).toEqual([])
+  await source.dispose()
+  const next = open()
+  expect(await paths(next, { mode: 'cached' })).toEqual([])
+  expect(await paths(next, { mode: 'cached', managed })).toEqual([mine])
+
+  await unlink(mine)
+  expect(await next.list({ managed })).toMatchObject({ rows: [], matched: 0, pending: 0 })
 })

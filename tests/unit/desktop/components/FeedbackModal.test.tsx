@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react'
+import { i18n } from '@/i18n/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FeedbackModal } from '@/components/FeedbackModal'
 import { clickElement, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
@@ -120,4 +121,17 @@ describe('feedback draft and submission', () => {
     expect(document.querySelector('[data-testid="feedback-thanks"]')).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()
   })
+})
+
+it.each([
+  ['en-US', 'Could not connect. Check your network and try again.'],
+  ['zh-CN', '网络连接失败，请检查网络后重试'],
+])('translates a failed report submission and keeps the draft: %s', async (locale, expected) => {
+  await i18n.changeLanguage(locale)
+  fixture.submit.mockRejectedValueOnce(new Error('TypeError: Failed to fetch'))
+  await openFeedback()
+  await clickElement(button('feedback.submit'))
+  expect(toast).toHaveBeenCalledWith(expected, 'error')
+  expect(fixture.clear).not.toHaveBeenCalled()
+  expect(document.querySelector('textarea')?.value).toBe('Saved description')
 })

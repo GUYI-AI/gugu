@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NO_CLAUDE_MODEL_POLICY } from '@gugu/session-core/models/claude-model-policy';
+import { NO_CLAUDE_MODEL_POLICY, claudeModelAllowed } from '@gugu/session-core/models/claude-model-policy';
 
 const log = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
 vi.mock('@main/lib/logger', () => ({ log }));
@@ -55,9 +55,17 @@ describe('reading it once', () => {
     expect(await both).toEqual([{ available: null, denied: ['haiku'], exact: false }, { available: null, denied: ['haiku'], exact: false }]);
     expect(read).toHaveBeenCalledTimes(1);
   });
-  it('takes a read that fails as no managed policy, never as "blocked", and logs it', async () => {
-    const read = vi.fn(async () => { throw new Error('no answer within 5000 ms'); });
-    await expect(managedClaudeModelPolicy({ HOME: '/h' }, read)).resolves.toEqual(NO_CLAUDE_MODEL_POLICY);
+  it('denies unknown managed policy after a timeout and reads the actual restrictions on the next decision', async () => {
+    const read = vi.fn(async (): Promise<unknown> => ({ availableModels: ['haiku'] }))
+      .mockRejectedValueOnce(new Error('no answer within 5000 ms'));
+    const env = { HOME: '/h' };
+    expect(claudeModelAllowed('claude-opus-4-6', await managedClaudeModelPolicy(env, read))).toBe(false);
+    const policy = await managedClaudeModelPolicy(env, read);
+    expect(claudeModelAllowed('claude-haiku-4-5', policy)).toBe(true);
+    expect(claudeModelAllowed('claude-opus-4-6', policy)).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+    await managedClaudeModelPolicy(env, read);
+    expect(read).toHaveBeenCalledTimes(2);
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('could not be read'), expect.objectContaining({ error: 'no answer within 5000 ms' }));
   });
 });

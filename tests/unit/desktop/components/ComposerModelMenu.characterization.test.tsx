@@ -94,6 +94,35 @@ describe('composer model menu', () => {
     expect(onModelChange).not.toHaveBeenCalled();
   });
 
+  it('keeps the selected /effort card under a parked pointer until the pointer moves', async () => {
+    await renderMenu({
+      openRequest: 1, openEffortRequest: 1, selectedEffort: 'high', onEffortChange: vi.fn(),
+      effortItems: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+    });
+    const detail = () => document.querySelector('[data-hover-card][data-open] [data-slot="composer-model-detail"]');
+    expect(detail()?.textContent).toContain('Old model');
+    expect(document.querySelector('button[aria-pressed="true"]')?.textContent).toBe('High');
+
+    const otherModel = document.querySelector<HTMLElement>('[data-model-option-id="new"]')!;
+    await act(async () => {
+      otherModel.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: 80, clientY: 100 }));
+    });
+    expect(detail()?.textContent).toContain('Old model');
+
+    await act(async () => {
+      otherModel.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 80, clientY: 100 }));
+    });
+    expect(detail()?.textContent).toContain('Old model');
+
+    await act(async () => {
+      const move = new MouseEvent('mousemove', { bubbles: true, clientX: 84, clientY: 100 });
+      // jsdom does not yet populate the browser's native movement fields.
+      Object.defineProperties(move, { movementX: { value: 4 }, movementY: { value: 0 } });
+      otherModel.dispatchEvent(move);
+    });
+    await waitForCondition(() => detail()?.textContent?.includes('New model') === true, 'moving the pointer changes the detail card');
+  });
+
   it('closes the detail card while the list scrolls and opens it for the hovered row once the scroll ends', async () => {
     await renderMenu({});
     await clickElement(trigger()!);

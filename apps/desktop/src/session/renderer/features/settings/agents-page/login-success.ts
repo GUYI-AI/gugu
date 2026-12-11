@@ -1,4 +1,6 @@
-import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
+import type { AuthLoginFailureReason, AuthStatusModelState, LoginRefusalReason } from '@gugu/session-core/workspace-server/agent-config';
+import { LoginRefusedError } from '@renderer/lib/acp/login-refused-error';
+import type { SessionTranslate } from '@renderer/localization/use-session-messages';
 
 /**
  * 「**这次**登录成功了吗」—— 登录弹窗关窗的判据(#5705)。
@@ -71,13 +73,38 @@ export function cancelsLoginOnClose(target: { remote: boolean }): boolean {
 export type AcpLoginView =
   | { phase: 'starting'; fallbackUrl: null }
   | { phase: 'waiting'; fallbackUrl: string | null }
-  | { phase: 'failed'; message: string; fallbackUrl: null };
+  | { phase: 'failed'; failure: LoginFailure; fallbackUrl: null };
+
+type LoginFailureReason = AuthLoginFailureReason | LoginRefusalReason;
+export type LoginFailure = { message: string; reason?: LoginFailureReason | undefined };
+
+const failureCopy = {
+  'spawn-failed': 'agentsPage.loginFailureSpawn',
+  'exited-before-completion': 'agentsPage.loginFailureExit',
+  'browser-timeout': 'agentsPage.loginFailureTimeout',
+  'native-login-refused': 'agentsPage.loginFailureNative',
+  'already-signed-in': 'agentsPage.loginFailureAlreadySignedIn',
+} as const satisfies Record<LoginFailureReason, Parameters<SessionTranslate>[0]>;
+
+/** Start/confirm refusals are deliberate UX messages; transport diagnostics stay in the log. */
+export function loginStartFailure(error: unknown): LoginFailure {
+  return error instanceof LoginRefusedError ? error : { message: '' };
+}
+
+export function loginFailureText(failure: LoginFailure, translate: SessionTranslate): string {
+  return failure.reason ? translate(failureCopy[failure.reason]) : failure.message;
+}
+
+export function signInFailureDetail(translate: SessionTranslate, startFailure: LoginFailure | null, outcome: NonNullable<AuthStatusModelState['login']>['outcome'], exitTail?: string): string | null {
+  if (startFailure?.message || startFailure?.reason) return loginFailureText(startFailure, translate);
+  return outcome?.kind === 'failed' ? loginFailureText(outcome, translate) : exitTail || null;
+}
 
 export function acpLoginView(state: AuthStatusModelState): AcpLoginView {
   const login = state.login;
   if (!login || login.transport !== 'acp-authenticate') return { phase: 'starting', fallbackUrl: null };
   if (login.outcome?.kind === 'failed') {
-    return { phase: 'failed', message: login.outcome.message, fallbackUrl: null };
+    return { phase: 'failed', failure: login.outcome, fallbackUrl: null };
   }
   return { phase: 'waiting', fallbackUrl: login.pendingUrl?.url ?? null };
 }

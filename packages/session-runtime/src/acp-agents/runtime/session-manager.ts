@@ -113,8 +113,6 @@ type StartupProgram = {
 
 type StartupFork = {
   behavior: IAcpBehavior;
-  resolveForkSource: IAcpBehavior['resolveForkSource'];
-  sourceConnection: Parameters<NonNullable<IAcpBehavior['resolveForkSource']>>[0]['sourceConnection'];
   isPersistentFork: boolean;
   forkMeta: ReturnType<NonNullable<IAcpBehavior['forkViaNewSessionMeta']>>;
 };
@@ -430,8 +428,7 @@ export class SessionManager implements InboundRouter {
       input.forkFromProviderSessionId && !isPersistentFork
         ? behavior.forkViaNewSessionMeta?.(input.forkFromProviderSessionId)
         : undefined;
-    const sourceReady = this.findReadyForkSource(input);
-    return { behavior, isPersistentFork, forkMeta, sourceReady };
+    return { behavior, isPersistentFork, forkMeta };
   }
 
   private async openStartupConnection(
@@ -441,7 +438,7 @@ export class SessionManager implements InboundRouter {
     program: StartupProgram & { canStartFreshWhenMissing: boolean },
     fork: ReturnType<SessionManager['readStartupFork']>,
   ): Promise<Result<{ providerSessionId: string }, AcpStartSessionError>> {
-    const { behavior, sourceReady, isPersistentFork, forkMeta } = fork;
+    const { behavior } = fork;
     const { input } = record;
     this.markStartStage(input, 'opening-session', null);
 
@@ -455,25 +452,13 @@ export class SessionManager implements InboundRouter {
     this.deps.onForkHandshake?.(input.providerId, connection.supportsForkSession);
 
     try {
-      // Provider-specific runtime forks may need a control plane outside ACP. The provider owns
-      // that transport and returns only the session id the fresh adapter should load.
-      const sourceConnection = sourceReady
-        ? {
-            supportsForkSession: sourceReady.connectionLease.value.supportsForkSession,
-            agent: sourceReady.connectionLease.value.agent,
-          }
-        : undefined;
-      const resolveForkSource = behavior.resolveForkSource;
       // Bound before any native new/load/fork request leaves (see `IAcpBehavior.observeSessionMetadata`).
       const observeMetadata = await this.beginSessionMetadata(record, behavior);
       const opening: StartupOpening = {
         input, record, acquired, observeMetadata, startupNotices: [],
         initialQueueAdmitted, neverRanMissing: undefined,
       };
-      return await this.openProviderSession(
-        opening, program,
-        { behavior, resolveForkSource, sourceConnection, isPersistentFork, forkMeta },
-      );
+      return await this.openProviderSession(opening, program, fork);
     } catch (e) {
       if (record) this.removeRecord(record.input.sessionId, false, false, true);
       await acquired.release();
@@ -482,16 +467,6 @@ export class SessionManager implements InboundRouter {
       }
       return acpErr.initializeFailed(toSerializedError(e));
     }
-  }
-
-  private findReadyForkSource(input: AcpStartInput) {
-    const source = input.sourceSessionId ? this.cells.get(input.sourceSessionId) : undefined;
-    if (source?.phase === 'ready'
-      && source.input.providerId === input.providerId
-      && source.cell.acpSessionId === input.forkFromProviderSessionId) {
-      return source;
-    }
-    return undefined;
   }
 
   private restoreStartupQueue(input: AcpStartInput): Result<AcpStartInput, AcpStartSessionError> {
@@ -632,36 +607,19 @@ export class SessionManager implements InboundRouter {
   private async resolveStartupFork(
     input: AcpStartInput, fork: StartupFork,
   ): Promise<{ loadProviderSessionId: string } | undefined> {
-    const { behavior, resolveForkSource, sourceConnection } = fork;
-    let resolvedFork: { loadProviderSessionId: string } | undefined;
-    if (input.forkFromProviderSessionId && input.sourceSessionId && resolveForkSource) {
-      if (!input.forkSourceSession) {
-        throw new Error(
-          `Provider '${input.providerId}' runtime fork source facts are unavailable for session `
-            + `${input.sourceSessionId}`,
-        );
-      }
-      resolvedFork = await resolveForkSource({
-        sourceProviderSessionId: input.forkFromProviderSessionId,
-        sourceSession: input.forkSourceSession,
-        host: { cwd: input.cwd, workspaceId: input.workspaceId },
-        ...(sourceConnection ? { sourceConnection } : {}),
-      });
-    }
-
     // 这一家的 `session/fork` 不可用、分叉由宿主在它自己的存档上做(见 `forkSessionInStorage`)。
     // 持久分叉与运行时分叉同走这一条:拿到新 id,下面照常 `session/load`。
-    const storageFork = behavior.forkSessionInStorage;
-    if (input.forkFromProviderSessionId && !resolvedFork && storageFork) {
+    const storageFork = fork.behavior.forkSessionInStorage;
+    if (input.forkFromProviderSessionId && storageFork) {
       const forked = await storageFork({
         sourceProviderSessionId: input.forkFromProviderSessionId,
         cwd: input.cwd,
         env: providerEnv(input),
         homeDir: os.homedir(),
       });
-      resolvedFork = { loadProviderSessionId: forked.providerSessionId };
+      return { loadProviderSessionId: forked.providerSessionId };
     }
-    return resolvedFork;
+    return undefined;
   }
 
   private logStartupForkStrategy(
@@ -1860,6 +1818,7 @@ export class SessionManager implements InboundRouter {
         ? { sessionModes: provider.capabilities.acp.sessionModes }
         : {}),
       historyRecovery: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.historyRecovery,
+      withheldCommands: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.withheldCommands,
       revert: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.revert,
       ...this.cellTurnFailure(input.providerId),
       // 完全访问档的 request_permission 由 cell 当场作答 —— 判据与 TUI 推 flag 同一条表达式。
