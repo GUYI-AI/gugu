@@ -79,7 +79,7 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) 
   })
 }
 
-it.each(['running', 'thinking'] as const)('uses the signed phone dot without changing the %s token action or desktop glyph', async stateKey => {
+it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone dock as on desktop, and keeps the token action', async stateKey => {
   await page.viewport(390, 844)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
@@ -89,14 +89,11 @@ it.each(['running', 'thinking'] as const)('uses the signed phone dot without cha
   const bar = <RunningTokenBar tokens={[token]} previewChatId={null} onTokenClick={clicked} />
   await renderWithAppProviders(harness, <><div data-old-running>{bar}</div><ChatBottomDock reserve={false} running above={bar}><div>Input</div></ChatBottomDock></>)
   const tokenButton = harness.container.querySelector<HTMLButtonElement>('.gg-phone-chat-dock .rtb-tok')!
-  const dot = tokenButton.querySelector<HTMLElement>('.rtb-state')!
-  expect(dot.getBoundingClientRect().width).toBe(3)
-  expect(dot.getBoundingClientRect().height).toBe(3)
-  expect(getComputedStyle(dot).borderRadius).toBe('50%')
-  expect(dot.getBoundingClientRect().top - tokenButton.querySelector('.rtb-pill')!.getBoundingClientRect().top).toBe(6)
+  const glyph = (root: Element) => root.querySelector<HTMLElement>('.gg-running-glyph')!.getBoundingClientRect()
+  expect(glyph(tokenButton).width).toBeCloseTo(glyph(harness.container.querySelector('[data-old-running]')!).width, 1)
+  expect(glyph(tokenButton).left).toBeGreaterThan(tokenButton.querySelector('.rtb-nm')!.getBoundingClientRect().right)
   expect(tokenButton.getAttribute('aria-label')).toContain('Agent')
   expect(tokenButton.getAttribute('aria-label')).toContain(i18n.t(`runtime.stateWord.${stateKey}`, { ns: 'agents' }))
-  expect(harness.container.querySelector('[data-old-running] .gg-running-glyph')!.getBoundingClientRect().width).toBeGreaterThan(0)
   await act(async () => { await userEvent.click(tokenButton) })
   expect(clicked).toHaveBeenCalledWith('agent')
 })

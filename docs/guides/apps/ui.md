@@ -136,4 +136,4 @@ themselves. The look is all in `@layer gugu`, the lowest: your CSS wins without 
 - An emoji, an initial or a coloured box as an icon or a face: use `<gugu-icon>` and `<gugu-avatar>` (`apps/ui/components`).
 - A text colour used as a fill, or a fill as text: `--em-foreground-*` is for text only, `--em-danger` / `--em-warn` for fills with nothing on them.
 - A button with only an icon and no `aria-label`: it is not drawn as an icon button, and no one can name it.
-- Done without looking: `app_check` sends pictures back (`apps/publish/check`).
+- Done without looking: open it and take a picture (`apps/publish/check`).

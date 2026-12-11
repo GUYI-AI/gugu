@@ -103,7 +103,7 @@ export function AppTabPane({
   useEffect(() => { void aim().catch((error: unknown) => log.warn('Extension surface binding failed:', error)); }, [aim, sessionId, tabId, chatId, taskConversation, resourceChat, taskFolderChat, filePath, itemId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
 
   return (
-    <div ref={containerRef} className="h-full w-full">
+    <div ref={containerRef} className="h-full w-full" data-app-tab-pane={tabId}>
       {failed ? (
         <AppActivationFailure />
       ) : !surface ? (

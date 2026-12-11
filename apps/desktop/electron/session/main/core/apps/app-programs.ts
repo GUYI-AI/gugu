@@ -286,7 +286,7 @@ export function toolVisibleTo(tool: Tool, caller: 'model' | 'app'): boolean {
 
 /**
  * 摩擦单 F119 What programs give agents, as agents call it: `<App id>__<tool>`, whichever program gives it — one rule for
- * the catalog and app_check. A name two programs of one App give is theirs to rename: in `clashes`, never in `tools`.
+ * the catalog and app_install's diagnostics. A name two programs of one App give is theirs to rename: in `clashes`, never in `tools`.
  */
 export function agentToolsOf<P extends { extensionId: string; server: string }>(listed: readonly { program: P; tools: readonly Tool[] }[]) {
   const givers = new Map<string, { program: P; tool: Tool }[]>();
