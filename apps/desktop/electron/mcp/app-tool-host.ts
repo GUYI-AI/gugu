@@ -1,6 +1,6 @@
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 // app_* 在宿主这一侧的前后处理(App 体检 10-17 #15 第二步):主进程看到动作之前,宿主以这个 agent 的身份读卡片、
-// 判 chat / item;装完、打包之后,把卡片发进群、造数据文件并检测;`device` 指另一台机器时整趟交给那一台。
+// 判 chat / item;装完、打包之后,把卡片发进群、造数据文件;`device` 指另一台机器时整趟交给那一台。
 // 从 acp-engine-utils.ts 搬来 —— 它们用的是宿主的社交上下文(gugu-im-server),所以留在宿主这个包里,❌ 进会话页的 core/apps。
 import { groupFileLink, parseGroupFileLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink'
 import { randomUUID } from 'node:crypto'
@@ -12,7 +12,7 @@ import type { GuguMcpContext } from '../acp-engine-utils'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { appAttachmentOf, appCheckScopeOf, widgetCheckScopeOf, groupDataFileOf, sendAppCardOf } from './gugu-im-server.mjs'
 import { appCheckTargetError } from '../../src/session/shared/extensions/app-tool-args'
-import { APP_TOOL_DEFS, isAppCheckAvailable } from './gugu-app-tool'
+import { APP_TOOL_DEFS } from './gugu-app-tool'
 import { FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
 import { appDataFolder, claimTakes } from '../../src/session/shared/extensions/file-openers'
@@ -252,23 +252,13 @@ async function shareInstalledApp(
   const installed = await run(action) as InstallAnswer
   if (installed.installed !== true) return installed
   // 主人 10-05「私聊也是得有面板的」: private chats use the same data-file and card sequence.
-  // F40 Prepare the file, check it, then share the card in one call (S2 needed 8 model round trips).
-  // A failed check keeps the chat from receiving an App that cannot open its data.
+  // F40 Prepare the file, then share the card in the same call. A file the App does not claim still prevents a share.
   const { data } = action as { data?: InstallData }
-  const prepared = data ? await groupDataFile(installed, data, chatId, context, run) : null
+  const prepared = data ? await groupDataFile(installed, data, chatId, context) : null
   // F52 Keep main’s warning first when the window has yet to take up the install.
   const lead = installed.window === 'not-confirmed' ? `${INSTALLED_NOT_SHOWN_NOTE} ` : ''
   if (prepared?.refused) {
     return { ...installed, ...prepared.answer, next: `${lead}Installed on your owner's computer, but ${prepared.refused} So the card was not sent.` }
-  }
-  if (prepared?.check && prepared.check.ok !== true) {
-    return {
-      ...installed,
-      ...prepared.answer,
-      next: `${lead}Installed on your owner's computer and the data file is ${prepared.answer.data_file?.file}, but the check ` +
-        'found problems (check) — so the card was not sent, and the chat does not get an App that fails. Fix them, ' +
-        'then app_install again with the same chat_id and data: the data file is kept.',
-    }
   }
   // App 市场方案 10-07: marketplace and named installed Apps have no agent-owned folder, so pack the installed copy.
   const installedCopy = market !== undefined || app !== undefined
@@ -317,7 +307,7 @@ function installedCardAnswer(
   const notSent = message_id === undefined
   const cardNext = note === null ? current.next : notSent ? `${lead}${note}` : `${note} ${current.next ?? ''}`.trim()
   const next = prepared?.answer.data_file && !notSent
-    ? `${prepared.check ? 'Checked on it: ok. ' : ''}${cardNext ?? ''} Tell the chat, with the data file's link: ${prepared.answer.data_file.file}`.trim()
+    ? `${cardNext ?? ''} Tell the chat, with the data file's link: ${prepared.answer.data_file.file}`.trim()
     : [prepared?.note, cardNext].filter(Boolean).join(' ')
   return { ...current, ...(prepared?.answer ?? {}), ...(message_id ? { message_id } : {}), file_path: packed.file_path, ...(next ? { next } : {}) }
 }
@@ -352,8 +342,8 @@ function fileLinkId(tool: string, file: unknown): string {
 }
 
 /**
- * F40 The chat's data file for a just-installed App — named after the file type it claims — and the App checked on
- * it. The install already happened, so nothing here throws: what could not be done is said (`note`), and what makes
+ * F40 The chat's data file for a just-installed App — named after the file type it claims.
+ * The install already happened, so nothing here throws: what could not be done is said (`note`), and what makes
  * the card wrong to send (`refused`: data the App cannot open) keeps it back.
  */
 async function groupDataFile(
@@ -361,16 +351,13 @@ async function groupDataFile(
   data: InstallData,
   chatId: unknown,
   context: GuguMcpContext,
-  run: RunAppTool,
 ): Promise<{
-  answer: { data_file?: { file: string; reused: boolean }; check?: unknown; pictures?: unknown }
-  check?: { ok?: boolean }
+  answer: { data_file?: { file: string; reused: boolean } }
   note?: string
   refused?: string
 }> {
   const tabs = (installed.tabs ?? []).filter((candidate) => candidate.chat_files?.length)
   if (tabs.length === 0) return { answer: {}, note: 'data was not used: this App opens no chat files, so there is no data file to make.' }
-  let tab = tabs[0]!
   let file: { item: { id: string; chat_id: string; filename?: string; content_type?: string | null }; link: string; reused: boolean }
   if ('file' in data) {
     // F102 Reuse the chat file, as opening it from the chat would, to avoid copying it (S20: 975 KB copied twice).
@@ -392,7 +379,6 @@ async function groupDataFile(
           'the same data; the file keeps its name.',
       }
     }
-    tab = claiming
   } else {
     // Its name is its format, the App's claim included: the file on this computer is named for it (poll.vote.json).
     const named = chatFileOf(tabs, installed.id)
@@ -402,20 +388,11 @@ async function groupDataFile(
       const claims = tabs.flatMap((candidate) => candidate.chat_files!).join(', ')
       return { answer: {}, note: `The data file was not made: this App opens ${claims} in a chat, and ${name} is none of them — name the file for it (file_name, or the file itself).` }
     }
-    tab = claiming
     try {
       file = await groupDataFileOf(context, { chatId, filePath: data.file_path, fileName: named?.name ?? data.file_name, folder: named?.folder })
     } catch (error) {
       return { answer: {}, note: `The data file was not made (${error instanceof Error ? error.message : String(error)}).` }
     }
   }
-  const dataFile = { file: groupFileLink(file.item.id), reused: file.reused }
-  if (!isAppCheckAvailable()) return { answer: { data_file: dataFile } }
-  try {
-    const { next: _next, pictures, ...check } = await run({ action: 'check', tab_kind: tab.tab_kind, chat_id: file.item.chat_id, item_id: file.item.id }) as { ok?: boolean; next?: string; pictures?: unknown }
-    // Return pictures at top level so the tool registrar renders images instead of putting base64 in the agent’s context.
-    return { answer: { data_file: dataFile, check, ...(pictures ? { pictures } : {}) }, check }
-  } catch (error) {
-    return { answer: { data_file: dataFile }, note: `The App was not checked (${error instanceof Error ? error.message : String(error)}).` }
-  }
+  return { answer: { data_file: { file: groupFileLink(file.item.id), reused: file.reused } } }
 }

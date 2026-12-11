@@ -1776,3 +1776,67 @@ describe('app_install { market }', () => {
     expect(result.next).not.toMatch(/source_dir|market-staged/);
   });
 });
+
+
+describe('app_install installed bundle diagnostics', () => {
+  it.each(['program', 'static', 'healthy'] as const)('reports the installed %s fixture without working a page', async (fixture) => {
+    const { appProgramRegistry } = await import('./app-programs');
+    const rootDir = path.join(workDir, 'installed', 'diagnostics');
+    mkdirSync(rootDir, { recursive: true });
+    const unsafeLookingLine = 'window.alert("fixture private source text");';
+    writeFileSync(path.join(rootDir, 'app.js'), fixture === 'static' ? unsafeLookingLine : 'export const sample = 1;');
+    const manifest = parseExtensionManifest({
+      id: 'diagnostics', name: 'Diagnostics', version: '1.0.0', apiVersion: EXTENSION_API_VERSION,
+      defaultLocale: 'en', platforms: ['desktop'], entry: 'main.html',
+      permissions: { capabilities: ['agents:tools'] },
+      contributes: { tabs: [{ name: 'main', title: 'Main' }], mcpServers: [{ tools: 'tools.js' }], instructions: 'A synthetic diagnostics fixture.' },
+    });
+    const installed = { manifest, rootDir };
+    inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'fixture-manifest-digest' });
+    installFromDirectory.mockImplementation(() => {
+      list.mockReturnValue({ extensions: [installed], invalid: [] });
+      return installed;
+    });
+    const program = { extensionId: manifest.id, server: 'fixtures', digest: 'fixture', command: 'not executed',
+      args: [], env: {}, cwd: rootDir, dataDir: rootDir };
+    const registry = vi.spyOn(appProgramRegistry, 'installed').mockReturnValue([program]);
+    const approved = vi.spyOn(appProgramRegistry, 'agentToolsRefusal').mockReturnValue(null);
+    const tools = vi.spyOn(appProgramRegistry, 'tools');
+    if (fixture === 'program') tools.mockRejectedValue(new Error('raw child output must not be exported'));
+    else tools.mockResolvedValue([]);
+    const checkSurface = vi.fn();
+    const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'confirmed' });
+    const dependencies = {
+      callerSessionId: 'owned-test-session', callerAgent: async () => 'owned-test-agent', callerHasApp: async () => true,
+      requestInstallConsent, afterInstall: vi.fn(), notifyInstalledChanged: async () => {}, checkSurface,
+    };
+    const cmd = { action: 'install', source_dir: workDir };
+    try {
+      const answer = await runAppAgentAction(cmd, dependencies);
+      expect(answer).toMatchObject({ installed: true, outcome: 'confirmed', id: manifest.id });
+      expect(requestInstallConsent).toHaveBeenCalledOnce();
+      expect(checkSurface).not.toHaveBeenCalled();
+      if (fixture === 'program') {
+        expect(answer).toMatchObject({ diagnostics: [{ kind: 'program', level: 'error', message: expect.stringContaining('fixtures') }] });
+        expect(JSON.stringify(answer)).not.toContain('raw child output');
+      } else if (fixture === 'static') {
+        expect(answer).toMatchObject({ diagnostics: [{ kind: 'static', level: 'hint', source: 'app.js:1' }] });
+        expect(JSON.stringify(answer)).not.toContain('fixture private source text');
+      } else {
+        expect(tools).toHaveBeenCalledExactlyOnceWith(program);
+        expect(answer).not.toHaveProperty('diagnostics');
+        tools.mockClear();
+        const denied = await runAppAgentAction(cmd, { ...dependencies, callerHasApp: async () => false });
+        expect(denied).toMatchObject({ installed: true });
+        expect(tools).not.toHaveBeenCalled();
+        const remote = await runAppAgentAction(cmd, { ...dependencies, callerSessionId: undefined, callerAgent: undefined, callerHasApp: undefined });
+        expect(remote).toMatchObject({ installed: true });
+        expect(tools).not.toHaveBeenCalled();
+      }
+    } finally {
+      tools.mockRestore();
+      approved.mockRestore();
+      registry.mockRestore();
+    }
+  });
+});

@@ -25,6 +25,7 @@ import type { CloudMarketEntry } from '@shared/extensions/market';
 import { APP_RUNTIME_GLUE_MODULE } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
 import { installPlan } from './install-plan';
+import { appendAppDiagnostics } from './app-diagnostics';
 import { windowNoteOf, requestAppInstallConsent } from './app-bridge-relay';
 import type { AppInstallConsentRequest, AppInstallConsentResult } from '@shared/extensions/host-actions';
 import { installAppFromAttachment } from './app-attachment-install';
@@ -210,11 +211,11 @@ const chatSuffixOf = (claims: z.infer<typeof opensFilesSchema> | undefined): str
 
 function groupJsonNote(suffix: string, sourceDir: string, ownAppJs: boolean): string {
   const dir = JSON.stringify(sourceDir);
-  // F40 The whole rest is one call: install here, the chat's data file, a check on it, the card — then one message.
+  // F40 The whole rest is one call: install here, the chat's data file, and the card — then one message.
   const install =
     `app_install {"source_dir":${dir},"chat_id":"<the chat>","data":{"file_path":"<a file you wrote, named with its file type>"}}` +
     ` (or "data":{"file":"<its gugu-file:// link>"}: one in the chat) — installs it on ` +
-    `your owner's computer, checks the App on that data file, and sends the card when the check is ok; then tell the chat, with the ` +
+    `your owner's computer, prepares that data file, and sends the card; then tell the chat, with the ` +
     'link it gives back. On a fix: install again with the same chat_id and data — the data file is kept.';
   if (ownAppJs) return `The ${suffix} files of a chat open in it; your app.js is in place. Next: ${install} `;
   return (
@@ -733,10 +734,31 @@ export async function runAppAgentAction(
 ): Promise<unknown> {
   const action = agentActionSchema.parse(rawAction);
   const answer = await actOn(action, dependencies);
-  if (!dependencies.headless || (action.action !== 'install' && action.action !== 'install_attachment')) return answer;
-  const installed = answer as { installed?: boolean; next?: string };
-  if (installed.installed !== true) return answer;
-  return { ...installed, next: installed.next ? `${HEADLESS_INSTALLED_NOTE} ${installed.next}` : HEADLESS_INSTALLED_NOTE };
+  if (!isObject(answer) || answer.installed !== true) return answer;
+  const installedNow = action.action === 'install_attachment' || action.action === 'install_folder_package'
+    || (action.action === 'install' && action.app === undefined && action.variant === undefined);
+  const diagnosed = installedNow && typeof answer.id === 'string'
+    ? { ...answer, ...await installDiagnostics(answer.id, dependencies) }
+    : answer;
+  if (!dependencies.headless || (action.action !== 'install' && action.action !== 'install_attachment')) return diagnosed;
+  const next = typeof answer.next === 'string' && answer.next ? `${HEADLESS_INSTALLED_NOTE} ${answer.next}` : HEADLESS_INSTALLED_NOTE;
+  return { ...diagnosed, next };
+}
+
+async function installDiagnostics(appId: string, dependencies: AppAgentActionDependencies) {
+  try {
+    const installed = appsService().get(appId);
+    if (!installed) return { diagnostics_unavailable: true };
+    // A transferred package has no local agent grant. It is still installed, but only its bundle text is read here.
+    const mayProbe = !dependencies.headless && dependencies.callerSessionId
+      && await dependencies.callerAgent?.() && await dependencies.callerHasApp?.(appId);
+    const report: Pick<AppCheckReport, 'errors'> = { errors: [] };
+    await appendAppDiagnostics(report, installed, mayProbe ? 'install' : 'static-only');
+    return report.errors.length ? { diagnostics: report.errors } : {};
+  } catch {
+    // A reading can fail after the install landed. Do not report it as a failed install or echo internal details.
+    return { diagnostics_unavailable: true };
+  }
 }
 
 /**

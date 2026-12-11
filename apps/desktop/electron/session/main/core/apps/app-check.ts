@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow } from 'electron';
-import { log, readAppSkills } from '../session-extension-services';
+import { log } from '../session-extension-services';
 import { CHECK_PAGE_ARG, type CheckReadings } from '@shared/extensions/bridge-protocol';
 import {
   APP_CHECK_PAGE_IDLE_MS,
@@ -20,7 +20,8 @@ import { appPartition, appResourceUrl } from '@shared/extensions/partition';
 import { isAllowedAppNavigation, resolveAppBridgePreload } from '../app-pages/webview';
 import { appPresentation } from '../app-pages/bridge-host';
 import { recentAppErrors, reportBlockedNavigation, watchAppSurfaceErrors } from '../app-pages/bindings';
-import { sourceLine, staticHints } from './app-check-source';
+import { sourceLine } from './app-check-source';
+import { appendAppDiagnostics } from './app-diagnostics';
 import {
   bindAppSurface,
   checkReadingsOf,
@@ -29,7 +30,6 @@ import {
 } from './app-bridge';
 import { ariaSnapshot, byDeadline, readTree, runSteps, type StepHost } from './app-check-steps';
 import { endPictures, GROUP_PANEL, keepPainting, PHONE, PICTURE_MAX_HEIGHT, pictureOf, picturesOf, showAtSize, sessionPane, type PictureSize } from './app-look-picture';
-import { agentToolsOf, appProgramRegistry, programFailureReason } from './app-programs';
 import { configureAppSession } from './app-session';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from './apps-root';
@@ -413,33 +413,6 @@ function finishCheckPage({ page, report }: PageCheck, contents: Electron.WebCont
     page.busy = false;
     closePage(page);
   }
-}
-
-async function appendAppDiagnostics(report: AppCheckReport, installed: InstalledApp): Promise<void> {
-  // 摩擦单 F77 Its tools for agents, as its programs list them now: one that does not start (a tools module that is not all
-  // tools names the export) is the App failing, said here rather than found by an agent calling it.
-  const programs = appProgramRegistry.installed().filter((program) => program.extensionId === installed.manifest.id);
-  const listed: { program: (typeof programs)[number]; tools: Awaited<ReturnType<typeof appProgramRegistry.tools>> }[] = [];
-  for (const program of programs) {
-    try {
-      listed.push({ program, tools: await appProgramRegistry.tools(program) });
-    } catch (error) {
-      report.errors.push({ kind: 'program', level: 'error', message: `program ${program.server}: ${programFailureReason(program, error)}` });
-    }
-  }
-  // F119 The names agents call (`<App id>__<tool>`), as the catalog gives them; a name two programs give fails the check.
-  const { tools, clashes } = agentToolsOf(listed);
-  if (programs.length > 0) report.tools = tools.map((tool) => tool.name);
-  report.errors.push(...clashes.map(({ why }) => ({ kind: 'program' as const, level: 'error' as const, message: why })));
-  // A skill whose SKILL.md cannot be read reaches no session: the App failing, said here (skill 注入核查 10-14 — the install
-  // and the check said nothing, the catalog left it out silently, and the agent took the nearest other skill instead).
-  const skills = installed.manifest.contributes.skills;
-  if (skills) {
-    readAppSkills(installed.manifest.id, path.join(installed.rootDir, skills), (message) =>
-      report.errors.push({ kind: 'skill', level: 'error', message }));
-  }
-  // F96 What the bundle's scripts say that cannot work, read rather than run: hints, with the line.
-  report.errors.push(...staticHints(installed.rootDir).map((hint) => ({ kind: 'static' as const, level: 'hint' as const, ...hint })));
 }
 
 /**

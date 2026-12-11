@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { runAppAction } from '../../../../apps/desktop/electron/mcp/app-tool-host'
+import { setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 
 const chat = vi.hoisted(() => ({ sendCard: vi.fn(), widgetScope: vi.fn(), attachment: vi.fn(), dataFile: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs', () => ({
@@ -129,7 +130,15 @@ describe('host-side App actions', () => {
     chat.dataFile.mockResolvedValue({ item: { id: 'fixture-save', chat_id: 'storage-chat' }, link: 'gugu-file://fixture-save', reused: true })
     chat.sendCard.mockResolvedValue({ alreadyThere: false, differs: false, messageId: 'card' })
 
-    await runAppAction(action, context, run, undefined)
-    expect(chat.dataFile).toHaveBeenCalledExactlyOnceWith(context, { chatId: 'storage-chat', filePath: '/fixture/save.jianghu.json', fileName: '西游.jianghu.json', folder: '.appdata/jianghu' })
+    setAppCheckAvailable(true)
+    try {
+      const answer = await runAppAction(action, context, run, undefined)
+      expect(chat.dataFile).toHaveBeenCalledExactlyOnceWith(context, { chatId: 'storage-chat', filePath: '/fixture/save.jianghu.json', fileName: '西游.jianghu.json', folder: '.appdata/jianghu' })
+      expect(answer).toMatchObject({ data_file: { reused: true }, message_id: 'card', file_path: packed.file_path })
+      expect(run.mock.calls.map(([input]) => (input as { action: string }).action)).toEqual(['install', 'pack_installed'])
+      expect(chat.sendCard).toHaveBeenCalledOnce()
+    } finally {
+      setAppCheckAvailable(false)
+    }
   })
 })

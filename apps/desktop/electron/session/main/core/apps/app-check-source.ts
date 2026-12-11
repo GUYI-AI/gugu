@@ -31,9 +31,9 @@ interface StaticHint {
 }
 
 /** The static hints for one installed bundle: each with its file, line and that line. */
-export function staticHints(rootDir: string): StaticHint[] {
+export function staticHints(rootDir: string, regularFilesOnly = false): StaticHint[] {
   const hints: StaticHint[] = [];
-  for (const rel of scripts(rootDir)) {
+  for (const rel of scripts(rootDir, regularFilesOnly)) {
     let text: string;
     try {
       text = fs.readFileSync(path.join(rootDir, rel), 'utf8');
@@ -53,7 +53,7 @@ export function staticHints(rootDir: string): StaticHint[] {
 }
 
 /** The bundle's scripts (.js / .mjs), bundle-relative with `/`, dependencies' folders left out. */
-function scripts(rootDir: string): string[] {
+function scripts(rootDir: string, regularFilesOnly: boolean): string[] {
   const found: string[] = [];
   const walk = (dir: string) => {
     let entries: fs.Dirent[];
@@ -67,7 +67,7 @@ function scripts(rootDir: string): string[] {
       if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (/\.m?js$/.test(entry.name) && fs.statSync(full).size <= SCAN_MAX_BYTES) {
+      else if ((!regularFilesOnly || entry.isFile()) && /\.m?js$/.test(entry.name) && fs.statSync(full).size <= SCAN_MAX_BYTES) {
         found.push(path.relative(rootDir, full).split(path.sep).join('/'));
       }
     }
