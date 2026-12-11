@@ -3,7 +3,7 @@
  * while somebody looks at them (SPEC 1, 2.2). A group's are as new as the version its head channel announces, a topic's
  * as the one its own channel does; a room nobody looks at is only known to have moved.
  *
- * - Somebody begins to look, and the seats are not current: read at once; a group's after the channels were answered, if
+ * - Somebody begins to look, or asks, and the seats are not current: read at once; a group's after the channels were answered, if
  *   they are being asked: read before its channel stands it would be read again after.
  * - Looked at, and a version came, or the group's channel stood again: read once, all rooms of that moment in one request.
  */
@@ -63,6 +63,8 @@ export function createRosters(at: {
   const reading = new Map<string, { run: Promise<void>; sent: number }>()
   let stopped = false
   let soon = false
+  /** Reads of a group's seats, until the channels were answered. */
+  const waiting: Array<() => void> = []
 
   const get = (id: string): Roster | null | undefined => table.fact(rosterKey(id)) as Roster | null | undefined
   const isGroup = (id: string): boolean => { const c = table.get(id); return !!c && isListed(c) && c.chat?.value.kind === 'group' }
@@ -141,7 +143,7 @@ export function createRosters(at: {
       if (unseen.length) at.moved(unseen)
       if (looked.size) later()
     }),
-    at.connection.onAnswered(later),
+    at.connection.onAnswered(() => { for (const go of waiting.splice(0)) go(); later() }),
     // A group's waits for its channel to stand again, and is read once. A topic's has no channel that always listens.
     at.link.onLook(() => doubt(id => !isGroup(id))),
     at.link.onReturn(() => { if (!at.connection.settled()) doubt(isGroup) }),
@@ -171,6 +173,7 @@ export function createRosters(at: {
     },
     /** Its seats, current: held, or read now; a failure is the caller's to hear. */
     async read(id: string): Promise<Roster | null> {
+      if (!isCurrent(id) && isGroup(id) && at.connection.answering()) await new Promise<void>(resolve => { waiting.push(resolve) })
       if (!isCurrent(id)) await (reading.get(id)?.run ?? readNow([id]))
       return get(id) ?? null
     },
@@ -178,6 +181,7 @@ export function createRosters(at: {
       stopped = true
       for (const stop of stops) stop()
       for (const id of looked.keys()) clock.done(rosterKey(id))
+      for (const go of waiting.splice(0)) go()
     },
   }
 }

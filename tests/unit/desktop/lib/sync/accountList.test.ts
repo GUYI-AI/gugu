@@ -12,7 +12,7 @@ vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
 
 const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
 const { createMemoryLocalSyncDb, openLocalSyncDb } = await import('../../../../../apps/desktop/src/lib/localSyncDb')
-const { lookAtRosters, heldRoster } = await import('../../../../../apps/desktop/src/lib/rosterChanges')
+const { lookAtRosters, heldRoster, rosterCell } = await import('../../../../../apps/desktop/src/lib/rosterChanges')
 const { link } = await import('../../../../../apps/desktop/src/lib/connection/link')
 const { imSelectors } = await import('../../../../../apps/desktop/src/lib/imRepository')
 const { subscribeChatRemovals } = await import('../../../../../apps/desktop/src/lib/chatRemovalBridge')
@@ -235,6 +235,21 @@ describe('who sits in a room', () => {
     await wait(60_000)
     expect(heldRoster('me', 'g1')?.seats).toHaveLength(2)
     expect(counts()).toEqual({ my_list: whole, list_rosters: 1 })
+    stop()
+  })
+
+  it('a group open from the start, whose drawing asks for its seats before the channels stand: read once', async () => {
+    seats(0, 'me', 'ann')
+    const first = await start()
+    await wait(2_000)
+    await first.stop()
+    counts()
+    await start()
+    const stop = lookAtRosters(['g1'])
+    const drawn = rosterCell('me', 'g1')
+    await wait(60_000)
+    expect((await drawn)?.seats).toHaveLength(2)
+    expect(counts().list_rosters).toBe(1)
     stop()
   })
 
