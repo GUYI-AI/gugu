@@ -6,6 +6,7 @@ import { useReplica, valueOf } from '@/lib/replica';
 import { agentInstallationStatus } from '@renderer/lib/stores/agent-replicas';
 import { isAgentSelectable } from '@renderer/lib/components/agent-availability-groups';
 import type { AgentInstallationStatus } from '@shared/core/agents/agent-payload';
+import { PREFERRED_SESSION_PROVIDERS } from '@shared/core/sessions/new-session-defaults';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { observe } from 'mobx';
 import { observer } from 'mobx-react-lite';
@@ -56,7 +57,8 @@ export const NewSessionComposer = observer(function NewSessionComposer(props: Om
   // The composer seeds its state once: its place is held until these are read (❌ factory defaults a late value cannot change).
   if (settings.state === 'error') return <div className={sessionComposerFrameClassName}><ReadFailedLine message={messageForUser(settings.error)} onRetry={reload} /></div>;
   if (settings.state === 'unknown' || (openedForTour.current && localAgents.state === 'unknown')) return <div className={sessionComposerFrameClassName}><Unknown className="h-[7.5rem] w-full" /></div>;
-  return <NewSessionComposerReady {...props} preferredProvider={props.preferredProvider ?? (props.tourTask && localAgents.state === 'value' ? tourPreferredProvider(localAgents.value) : undefined)} sessionSettings={settings.value} />;
+  return <NewSessionComposerReady {...props} preferredProvider={props.preferredProvider ?? (props.tourTask && localAgents.state === 'value' ? tourPreferredProvider(localAgents.value) : undefined)}
+    tourHasNoUsableProvider={localAgents.state === 'value' && !localAgents.value.some(({ reading }) => isAgentSelectable(reading))} sessionSettings={settings.value} />;
 });
 
 type NewSessionComposerProps = Parameters<typeof NewSessionComposerReady>[0];
@@ -78,6 +80,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   workspaceId,
   preferredProvider,
   tourTask,
+  tourHasNoUsableProvider,
   sendWithoutProject,
   expert,
   askFolder,
@@ -125,6 +128,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   preferredProvider?: AgentProviderId;
   /** One real group-tour composer, never a saved preference. */
   tourTask?: ProductTourTask;
+  tourHasNoUsableProvider?: boolean;
   /**
    * #2569 这一框发的时候还没有项目(专家团队交接):按发送交给它 —— 它先把项目建出来,再把这一句交给那个项目的新任务框,
    * 任务在那边按同一条路建。能按 = 有内容、选中了智能体;`blocked` / `blockReason` 照旧挡。
@@ -269,19 +273,20 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
         </p>
       ) : null}
       {blocked || blockReason ? null : remoteInstall.note}
-      {tourTask && <TourCreationStatus task={tourTask} provider={initialSession.provider}
+      {tourTask && <TourCreationStatus task={tourTask} hasNoUsableProvider={tourHasNoUsableProvider === true}
         sending={draft?.creating === true} failed={!!deliveryError} retry={retryCreation} />}
       <CreateDeliveryError failure={deliveryError} noticeKey={`session-create:${draftKey ?? projectId ?? 'new'}`} />
     </div>
   );
 });
 
-function TourCreationStatus({ task, provider, sending, failed, retry }: {
-  task: ProductTourTask; provider: AgentProviderId | null; sending: boolean; failed: boolean; retry: RefObject<(() => void) | undefined>;
+function TourCreationStatus({ task, hasNoUsableProvider, sending, failed, retry }: {
+  task: ProductTourTask; hasNoUsableProvider: boolean; sending: boolean; failed: boolean; retry: RefObject<(() => void) | undefined>;
 }) {
   const installs = useInstallingAgents();
   const agents = useAgents();
-  const installing = provider && installs.has(provider) ? composerOwnTierAgentName(valueOf(agents) ?? null, provider) : undefined;
+  const pending = PREFERRED_SESSION_PROVIDERS.find((id) => installs.has(id)) ?? installs.values().next().value;
+  const installing = hasNoUsableProvider && pending ? composerOwnTierAgentName(valueOf(agents) ?? null, pending) : undefined;
   useLayoutEffect(() => {
     if (!failed) retry.current = undefined;
     const again = failed && retry.current ? () => {
@@ -297,5 +302,5 @@ function TourCreationStatus({ task, provider, sending, failed, retry }: {
 
 /** Only this computer's usable engines can seed the guide, Codex before Claude. */
 export function tourPreferredProvider(statuses: readonly Pick<AgentInstallationStatus, 'id' | 'reading'>[]): AgentProviderId | undefined {
-  return (['codex', 'claude'] as const).find((id) => statuses.some((agent) => agent.id === id && isAgentSelectable(agent.reading)));
+  return PREFERRED_SESSION_PROVIDERS.find((id) => statuses.some((agent) => agent.id === id && isAgentSelectable(agent.reading)));
 }
