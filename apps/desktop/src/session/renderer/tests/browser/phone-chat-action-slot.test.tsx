@@ -184,6 +184,9 @@ async function putPhoto(root: HTMLElement) {
 
 const capture = (key: string) => captureStage && page.screenshot({ path: '__screenshots__/phone-chat-actions/' + captureStage + '/' + key + '.png' })
 const variants = (['im', 'agent'] as const).flatMap(surface => (['light', 'dark'] as const).map(theme => ({ surface, theme })))
+/** A key with two meanings draws both glyphs; this is the one on show. */
+const shownGlyph = (key: Element) => key.querySelector(`[data-phone-glyphs='alt'] > :last-child svg, [data-phone-glyphs='main'] > :first-child svg`)!
+
 it.each(variants.filter(row => row.surface === 'agent'))('$surface/$theme: keeps three phone actions in place at 347px', async ({ surface, theme }) => {
   const { root } = await mount(surface, theme, true)
   const u = view(root)
@@ -326,7 +329,7 @@ it.each([
   await page.elementLocator(expand).click()
   await until('same toggle expands the editor', () => expand.getAttribute('aria-expanded') === 'true')
   expect(u.get('[data-phone-editor-toggle]')).toBe(expand)
-  expect(expand.querySelector('svg path')!.getAttribute('d')).toBe('m14 10 7-7')
+  expect(shownGlyph(expand).querySelector('path')!.getAttribute('d')).toBe('m14 10 7-7')
   expect(u.editor).toBe(u.get('[data-slot="composer-input"] [contenteditable]'))
   await shot('expanded')
   await page.elementLocator(expand).click()
@@ -570,7 +573,7 @@ it.each([
   expect(emoji.getBoundingClientRect().height).toBe(32)
   expect(emoji.querySelector('svg circle')?.getAttribute('r')).toBe('10')
   expect(footer.querySelectorAll('[role="tab"]')[1].querySelector('svg path')?.getAttribute('d')).toContain('M19 14c1.5-1.5')
-  const keyboardIcon = u.expression().querySelector('svg')!
+  const keyboardIcon = shownGlyph(u.expression())
   expect(keyboardIcon.querySelector('rect')?.getAttribute('width')).toBe('20')
   expect(keyboardIcon.querySelector('rect')?.getAttribute('height')).toBe('16')
   expect(getComputedStyle(keyboardIcon).strokeWidth).toBe('1.75px')

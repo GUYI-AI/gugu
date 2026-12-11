@@ -157,6 +157,12 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] {
   width: 56px;
   height: 56px;
+  background: var(--bg);
+}
+/* The tile alone rounds the photo: a second rounded cell inside it would draw the corner twice. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] > span:has(> img) {
+  border-radius: 0;
+  background: transparent;
 }
 
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment-trailing'] {
