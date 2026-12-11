@@ -20,7 +20,7 @@ A target:
 
 console.log(value) and nodeRepl.write(value) add text to the result; the last expression is added by itself. Only you see results. To show a person a picture: require("fs").writeFileSync(path, await tab.getScreenshot()), then message_send with that file_path.
 
-An action can open, move or replace things, so read again before the next number you use. You act in that page's login, for your owner. Gugu's own screens (chats, settings, its dialogs) cannot be worked here: what waits for a person there, ask them.
+An action can open, move or replace things, so read again before the next number you use. Where nothing moves (the fields of a form, the keys of a keypad), do them all in one call and read once. You act in that page's login, for your owner. Gugu's own screens (chats, settings, its dialogs) cannot be worked here: what waits for a person there, ask them.
 
 Example:
 const tab = await cua.createBrowserTab("iab", "https://example.com/form")
