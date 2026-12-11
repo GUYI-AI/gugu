@@ -1,4 +1,3 @@
-import { columnAgents } from './inner-sidebar-column';
 import { ChevronLeft, Search } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, type ReactNode } from 'react';
@@ -23,6 +22,7 @@ import {
   chatAgentCounts,
   chatAgentNeedsYou,
   chatAgentSection,
+  myAgentsInChat,
   myAgentsJoinedChat,
   openSessionAncestors,
   type ChatAgentEntry,
@@ -92,7 +92,7 @@ export const HomeColumnBody = observer(function HomeColumnBody({ home, active, p
       summary={summaries.get(home.chatId) ?? null}
       headActive={active}
       place={place}
-      agents={columnAgents(home, families, summaries, null, chatScope)}
+      agents={myAgentsInChat(families.entries, chatScope(home, summaries))}
       joined={myAgentsJoinedChat(families.entries, chatScope(home, summaries), new Set(summaries.get(home.chatId)?.memberUserIds ?? []))}
     />
   );

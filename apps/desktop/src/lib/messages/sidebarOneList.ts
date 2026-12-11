@@ -169,8 +169,8 @@ export function sidebarPinnedRows<C extends Pick<ChatItem, 'kind' | 'peer_user_i
 /**
  * #2574 My agents the one list draws as a row of their own, with what that row shows (its name before the 起名中 layer,
  * its face). `rows` = the rows the list draws (after oneListShows); a pinned agent's row (固定到左侧栏, `pinnedRows`) is
- * not one: it opens the group the agent lives in. The task page opens a standalone agent's inner column only
- * on these, so "has a row of its own" is decided here alone.
+ * not one: it opens the group the agent lives in. The phone session picker opens a standalone agent's column only on
+ * these, so "has a row of its own" is decided here alone.
  */
 export function oneListAgentRows(
   rows: readonly Pick<ChatItem, 'id' | 'kind' | 'peer_user_id' | 'name' | 'peer_alias' | 'alias'>[],

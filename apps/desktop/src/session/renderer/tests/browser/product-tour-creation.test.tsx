@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
@@ -170,6 +170,7 @@ describe('creation steps give the active surface precedence', () => {
     await userEvent.click(page.getByText('second-folder', { exact: true }));
     await expect.element(trigger).toHaveAttribute('title', fixture.paths[1]!);
     expect(fixture.openFolder).toHaveBeenCalledWith(null, fixture.paths[1]);
+    await expect.element(page.getByTestId('prompt-editor')).toHaveFocus();
     await expect.element(page.getByTestId('product-tour-step-task')).toBeVisible();
 
     await userEvent.click(trigger);
@@ -183,6 +184,27 @@ describe('creation steps give the active surface precedence', () => {
     await userEvent.click(page.getByTestId('composer-expert-none'));
     await expect.element(expert).toHaveAttribute('aria-expanded', 'false');
     await expect.element(page.getByTestId('product-tour-step-task')).toBeVisible();
+  });
+
+  it('keeps the expert menu open when the folder menu finishes closing just after it opens', async () => {
+    // The folder menu keeps fading until the expert menu opens, then leaves before focus has entered the new menu.
+    document.documentElement.style.setProperty('--dur-fast', '20s');
+    onTestFinished(() => { document.documentElement.style.removeProperty('--dur-fast'); });
+    await openGuidedGroupComposer();
+    const expert = page.getByTestId('composer-expert-trigger');
+    const otherFolder = page.getByTestId('group-agent-other-folder');
+    await userEvent.click(page.getByTestId('group-agent-folder-trigger'));
+    const folderMenu = otherFolder.element().closest('[role="menu"]')!;
+    await userEvent.click(page.getByText('second-folder', { exact: true }));
+    const opened = new MutationObserver(() => {
+      if (expert.element().getAttribute('aria-expanded') === 'true') folderMenu.getAnimations({ subtree: true }).forEach(animation => animation.finish());
+    });
+    opened.observe(expert.element(), { attributes: true, attributeFilter: ['aria-expanded'] });
+    onTestFinished(() => opened.disconnect());
+    await userEvent.click(expert);
+    await expect.element(otherFolder).not.toBeInTheDocument();
+    await expect.poll(() => page.getByTestId('composer-expert-menu').element().contains(document.activeElement)).toBe(true);
+    await expect.element(expert).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('operates the shared agent and model pickers through the guide overlay', async () => {
