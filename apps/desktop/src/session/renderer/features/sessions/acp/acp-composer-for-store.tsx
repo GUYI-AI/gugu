@@ -444,7 +444,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    */
   // #6264 会话在别的机器上:这条登录读数也问那台机器(一套工作台)。
   const { auth: authStatus } = useAgentAuthStatus(route === 'own' ? providerId : null, {
-    machine: machineRegistry.machineOf(store.projectId),
+    machine: machineRegistry.machineOf(store.projectId), probe: false,
   });
   const costSource =
     route === 'platform'
