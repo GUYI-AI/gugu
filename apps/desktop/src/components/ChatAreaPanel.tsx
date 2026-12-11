@@ -29,6 +29,7 @@ import { resolveGroupRunningIndicator } from '../lib/agentRunningStatusModels'
 import { groupRunningTokens, latestSpokeAt } from '../lib/groupRunningTokenModels'
 import { useReadReceiptPanel } from '@/hooks/useReadReceiptPanel'
 import { useMessageDelivery } from '@/hooks/useMessageDelivery'
+import { ProductTourGroup } from './productTour/ProductTourGroup'
 import { AgentConversationNoticeSlot } from './AgentTurnFailureBar'
 import { RunningBarSlot, RunningTokenBar } from './RunningTokenBar'
 import { useAgentDisplayStatuses, useAgentRecentActivity } from '../hooks/useAgentDisplayStatus'
@@ -146,7 +147,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const openFilePreview = filePreview.open
   filePreviewCloseRef.current = filePreview.close
   const handleOpenSettingsDrawer = useCallback(() => { if (activeChatId) openInfoTab(activeChatId) }, [activeChatId])
-  const openConversationOrAgentSettings = handleOpenSettingsDrawer
   // #1319 — anchor for the header ⋯ menu. The menu is portalled to document.body and positioned with
   // position:fixed off this button's rect, so an ancestor's overflow:hidden (the header) can't clip it.
   const moreButtonRef = useRef<HTMLButtonElement>(null)
@@ -473,7 +473,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           topic={mobile && isTopic}
           centered={mobile}
           label={t('chatArea.conversationProfile')}
-          onOpen={openConversationOrAgentSettings}
+          onOpen={handleOpenSettingsDrawer}
         />}
         subtitle={sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
         actions={headerActions}
@@ -543,6 +543,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         )
       )}
 
+      <ProductTourGroup chatId={!mobile && blockHost && surfaceVisible && isGroupChat && !threadScope.rootId ? activeChatId : null}
+        name={shownActiveChatName} userId={user?.id} members={activeChat?.member_user_ids} roster={groupCollabError ? null : groupCollabSnapshot} messages={messages}>
       {chatListRows.length > 0 && (
         <ChatMessageList
           resetKey={chatResetKey}
@@ -555,6 +557,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           onAtBottomChange={onAtBottomChange}
         />
       )}
+      </ProductTourGroup>
 
       <ChatTailNotice window={messageWindow} onClick={pinToBottom} />
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
@@ -25,6 +25,10 @@ import { useAuth } from '../../store/auth'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import { openAgentCardSession } from './openAgentCardSession'
 import { AgentStatusGlyph } from '../../session/renderer/lib/components/agent-status-indicator'
+import { ProductTourCardResult } from '@/lib/productTourTask'
+import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion'
+import '../productTour/product-tour.css'
+import { InlineAction } from '../settings/addServer/InlineAction'
 import { agentCardBirth } from '../../lib/messages/pendingAgentCardBridge'
 
 /**
@@ -81,6 +85,9 @@ export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, sen
   const status = useAgentDisplayStatuses(session ? [session.agentUserId] : [])[session?.agentUserId ?? '']
   // A task's files are folder files linked after its words (`fileLinkLines`): drawn under the words, not as them.
   const words = readFileLinkLines(card.text)
+  const guide = useContext(ProductTourCardResult)
+  const issue = guide?.cardId === messageId ? guide : undefined
+  const failure = issue?.offline ? t('message.sendStatus.failure.hostOffline') : issue?.failure
   return (
     <ComposerCardFrame
       cardType={card.type}
@@ -91,13 +98,22 @@ export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, sen
       star={star}
       text={words.text}
       onOpen={agentCardOpenAction(session, owned, place.local, onOpenTopic)}
-      links={!!onOpenFile && !!session && words.lines.some(line => line.itemId !== null)}
+      links={!!failure || (!!onOpenFile && !!session && words.lines.some(line => line.itemId !== null))}
       arrivalId={messageId}
     >
       {agentCardFiles(session ? words.lines : [], t, onOpenFile)}
-      {agentCardRecipient(session, owned, place.label, identity, agentName, join, status, t)}
+      {agentCardRecipient(session, owned, place.label, identity, agentName, join, issue?.offline ? undefined : status, t)}
+      {failure && <TourCardFailure text={failure} recharge={issue?.recharge} offline={issue?.offline} />}
     </ComposerCardFrame>
   )
+}
+
+export function TourCardFailure({ text, recharge, offline }: { text: string; recharge?: true; offline?: true }) {
+  const action = recharge ? creditExhaustionPrompt().action : undefined
+  const [before, after] = action ? text.split(action.label, 2) : [text]
+  return <span data-tour-card-failure="" className="product-tour-card-failure" data-offline={offline || undefined} onClick={event => event.stopPropagation()}>
+    {before}{action && after !== undefined && <InlineAction onClick={action.onClick}>{action.label}</InlineAction>}{after}
+  </span>
 }
 
 function agentCardAssignment(
