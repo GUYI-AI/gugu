@@ -1,3 +1,11 @@
+import { revealSessionpage } from '@/hooks/useSessionpageReveal'
+import { useConfirm } from '@renderer/lib/modal/modal-surface'
+import { showOnScreen } from '@renderer/app/screen-layout-actions'
+import { openSessionInSessionWhenReady } from '../open-session-in-session'
+import { sessionAgentBindings } from '../stores/session-agent-bindings'
+import { sessionRegistry } from '../stores/session-registry'
+import { retainAcpChatStore } from '../acp/acp-chat-resource-manager'
+import { windowCall, type WindowCall } from './window-call'
 import { replica, useReplica, valueOf } from '@/lib/replica'
 import { machineRpc } from '@/lib/sessionpageRpc'
 import { messageForUser } from '@/lib/userFacingError'
@@ -12,7 +20,7 @@ import { realtimeVoiceChannel, type VoiceCallPreferences } from '../../../../../
 import { VoiceCallToolbar } from './voice-call-toolbar'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { reaction } from 'mobx'
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { Button } from '@/components/ui/Button'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { AcpChatStore } from '../acp/acp-chat-store'
@@ -86,6 +94,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
   turns?: readonly TranscriptTurn[]
 }) {
   const { translate } = useSessionMessages()
+  const confirm = useConfirm()
   const callerName = useShellIdentity()?.ownerName
   const call = useRef<AgentVoiceCall | null>(null)
   const sendRef = useRef(send)
@@ -95,6 +104,8 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
     if (platform.kind === 'electron' && !deviceId) return desktopVoiceCallTransport
     return null
   }, [deviceId])
+  const windowOwned = platform.kind === 'electron' && Boolean(store)
+  const activeWindowCall = useSyncExternalStore(windowCall.subscribe, windowCall.get)
   const [appActive, setAppActive] = useState(true)
   const canProbe = eligible && transport !== null && appActive &&
     typeof globalThis.navigator?.mediaDevices?.getUserMedia === 'function' && typeof globalThis.AudioWorkletNode === 'function'
@@ -129,7 +140,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
   }, [])
 
   useEffect(() => {
-    if (!canProbe || !available) return
+    if (windowOwned || !canProbe || !available) return
     const stop = store && reaction(() => store.transcriptRevision, () => {
       const state = store.chatState.transcript.state
       call.current?.observeTranscript(state.committedTurns, state.activeTurnSnapshot ?? undefined)
@@ -138,7 +149,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
       stop?.()
       call.current?.close()
     }
-  }, [canProbe, available, sessionId, store, transport])
+  }, [windowOwned, canProbe, available, sessionId, store, transport])
 
   useEffect(() => {
     if (!turns) return
@@ -153,9 +164,30 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
     return () => { composer.removeAttribute('data-phone-voice-call') }
   }, [deviceId])
 
+  const portalTarget = panel ?? panelRef?.current
+  useEffect(() => {
+    if (!windowOwned || !eligible || !portalTarget) return
+    return windowCall.showEntry(sessionId)
+  }, [windowOwned, eligible, sessionId, portalTarget])
+
   if (!canProbe || !transport || !available) return null
 
   const start = () => {
+    const existing = windowOwned ? windowCall.get() : null
+    if (existing) {
+      if (existing.sessionId === sessionId) return
+      confirm({
+        title: translate('voice.call.switchConfirm', { name: existing.agentName }),
+        confirmLabel: translate('voice.call.switchAction'),
+        variant: 'destructive',
+        onSuccess: () => {
+          if (windowCall.get()?.close !== existing.close) return
+          existing.close()
+          start()
+        },
+      })
+      return
+    }
     if (call.current) return
     setError(null)
     setMuted(false)
@@ -163,7 +195,11 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
     setPhase('connecting')
     const dual = canUseRealtime && preferredMode === 'dual'
     setActiveDual(dual)
+    let lease: (() => void) | undefined
+    let observe: (() => void) | undefined
+    let owner: WindowCall | undefined
     try {
+      if (windowOwned && store) lease = retainAcpChatStore(store)
       const instance = new AgentVoiceCall({
         sessionId,
         transport,
@@ -200,33 +236,84 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
         } : undefined,
         interruptAgent: signal => store ? interruptSessionAgent(store, signal) : Promise.resolve(),
         error: (kind, detail) => setError({ kind, detail: detail ? messageForUser(new Error(detail)) : undefined }),
-        activity: setLevel,
-        closed: () => { call.current = null; setPhase('idle') },
+        activity: level => { if (owner) windowCall.update(owner, { level }); else setLevel(level) },
+        closed: () => {
+          observe?.()
+          lease?.()
+          if (owner) windowCall.finish(owner)
+          call.current = null
+          setPhase('idle')
+        },
       })
       instance.setPreferences(preferences)
       call.current = instance
       if (store) {
-        const state = store.chatState.transcript.state
-        instance.observeTranscript(state.committedTurns, state.activeTurnSnapshot ?? undefined)
+        const syncTranscript = () => {
+          const state = store.chatState.transcript.state
+          instance.observeTranscript(state.committedTurns, state.activeTurnSnapshot ?? undefined)
+        }
+        if (windowOwned) {
+          const session = sessionRegistry.get(store.sessionId)?.sessions.get(store.sessionId)?.data
+          const agentId = sessionAgentBindings.bindingFor(store.sessionId)?.agentUserId ?? null
+          const close = () => instance.close()
+          const entry: WindowCall = {
+            sessionId, agentId, agentName: session?.title || translate('voice.call.start'), close, startedAt: null,
+            returnToSession: () => {
+              const target = { sessionId: store.sessionId, projectId: store.projectId }
+              revealSessionpage()
+              showOnScreen({ kind: 'session', ...target })
+              openSessionInSessionWhenReady(target)
+            },
+            controls: {
+              connecting: true, muted: false, level: 0, activeDual: dual, preferences,
+              mode: canUseRealtime ? preferredMode : undefined,
+              onMode: mode => { setPreferredMode(mode); windowCall.update(entry, { mode }) },
+              onEnd: close,
+              onMute: () => {
+                const muted = !windowCall.get()?.controls.muted
+                instance.mute(muted)
+                windowCall.update(entry, { muted, level: 0 })
+              },
+              onPreferences: value => {
+                setPreferences(value)
+                instance.setPreferences(value)
+                windowCall.update(entry, { preferences: value })
+              },
+              onPreview: value => instance.preview(translate('voice.call.previewText'), value),
+            },
+          }
+          owner = entry
+          if (!windowCall.start(entry)) { close(); return }
+          observe = reaction(() => store.transcriptRevision, syncTranscript)
+        }
+        syncTranscript()
       }
-      void instance.start().then(() => { if (call.current === instance) setPhase('active') })
+      void instance.start().then(() => {
+        if (call.current !== instance) return
+        if (owner) windowCall.update(owner, { connecting: false }, Date.now())
+        else setPhase('active')
+      })
     } catch {
+      if (call.current) call.current.close()
+      else lease?.()
       setError({ kind: 'mic' })
       setPhase('idle')
     }
   }
 
   const label = translate('voice.call.start')
-  const portalTarget = panel ?? panelRef?.current
+  const desktopCall = windowOwned && eligible && activeWindowCall?.sessionId === sessionId ? activeWindowCall : null
+  const mobileCall = !windowOwned && phase !== 'idle'
   return <>
     <Hint label={label} side="top"><Button type="button" size="icon" variant="ghost"
-      ref={placeMobileEntry} aria-label={label} aria-pressed={phase !== 'idle'} onClick={start}
+      ref={placeMobileEntry} aria-label={label} aria-pressed={Boolean(desktopCall || mobileCall)} onClick={start}
       className={platform.kind === 'capacitor' ? '!size-11 !min-h-0 rounded-full' : '!size-[30px] !min-h-0 rounded-full'} data-voice-call-entry>
       <SoundWave size={19} />
     </Button></Hint>
-    {portalTarget && (phase !== 'idle' || error) && createPortal(
+    {portalTarget && (desktopCall || mobileCall || error) && createPortal(
       <div className={`pointer-events-none absolute inset-x-2 ${deviceId ? 'top-2' : 'top-14'} z-[var(--z-float)] flex flex-col items-center gap-2`}>
-        {phase !== 'idle' && <div className="pointer-events-auto max-w-full"><VoiceCallToolbar
+        {desktopCall && <div className="pointer-events-auto max-w-full"><VoiceCallToolbar {...desktopCall.controls} /></div>}
+        {mobileCall && <div className="pointer-events-auto max-w-full"><VoiceCallToolbar
           connecting={phase === 'connecting'} muted={muted} level={level} preferences={preferences} activeDual={activeDual}
           mode={canUseRealtime ? preferredMode : undefined} onMode={setPreferredMode}
           onMute={() => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) }}

@@ -7,6 +7,7 @@ import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { voiceCallAudioChannel, voiceCallChannel, voiceCallSpeakers, voiceCallDeviceRpc, voiceCallDeviceFrame,
   realtimeVoiceChannel, realtimeVoiceEvents, voiceCallChunkSize, voiceCallMaxWavChars, voiceCallPcmFrameBytes, voiceCallMaxPcmBytes } from '../../shared/agent-voice-call'
 import { openRealtimeVoice } from './realtime'
+import { streamRealtimeReport } from './realtime-report'
 import { recognize, recordingPcm, synthesizePcm } from './doubao-protocol'
 
 const id = z.uuid()
@@ -142,10 +143,13 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     z.object({ type: z.literal('audio'), id, pcm: z.instanceof(Uint8Array).refine(pcm => pcm.length > 0 && pcm.length <= 3840 && pcm.length % 640 === 0) }),
     z.object({ type: z.literal('mute'), id, muted: z.boolean() }),
     z.object({ type: z.literal('cancel-response'), id }),
-    z.object({ type: z.literal('result'), id, callId: z.string().min(1).max(200), output: z.string().max(24_000) }),
+    z.object({ type: z.literal('result'), id, callId: z.string().min(1).max(200), output: z.string().max(48_000) }),
+    z.object({ type: z.literal('speak-report'), id, attemptId: id, task: z.string().max(4_000), output: z.string().max(21_000) }),
+    z.object({ type: z.literal('cancel-report'), id, attemptId: id }),
+    z.object({ type: z.literal('context'), id, task: z.string().max(4_000), output: z.string().max(21_000) }),
     z.object({ type: z.literal('close'), id }),
   ])
-  let realtime: { id: string; sender: WebContents; connection: ReturnType<typeof openRealtimeVoice> } | undefined
+  let realtime: { id: string; sender: WebContents; connection: ReturnType<typeof openRealtimeVoice>; voice: string; rate: number; key: string; report?: { attemptId: string; controller: AbortController } } | undefined
   ipcMain.handle(realtimeVoiceChannel, async (event, payload: unknown) => {
     const sender = event.sender
     if (sender !== getWindow() || event.senderFrame?.parent !== null) throw new Error('Voice call unavailable')
@@ -155,11 +159,16 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       const key = settings?.SPEECH_API_KEY?.trim()
       if (!key) throw new Error('DSH speech API key is required for realtime calls')
       realtime?.connection.close()
-      const connection = openRealtimeVoice({ 'X-Api-Key': key }, command.preferences.speaker === 'default'
-        ? settings?.SPEECH_REALTIME_SPEAKER || voiceCallSpeakers.xiaohe : voiceCallSpeakers[command.preferences.speaker], command.preferences.rate,
+      const voice = command.preferences.speaker === 'default'
+        ? settings?.SPEECH_REALTIME_SPEAKER || voiceCallSpeakers.xiaohe : voiceCallSpeakers[command.preferences.speaker]
+      const rate = command.preferences.rate
+      const connection = openRealtimeVoice({ 'X-Api-Key': key }, voice, rate,
       event => {
         if (event.type === 'closed') {
-          if (realtime?.id === command.id) realtime = undefined
+          if (realtime?.connection === connection) {
+            realtime.report?.controller.abort()
+            realtime = undefined
+          }
           sender.removeListener('destroyed', close)
           sender.removeListener('render-process-gone', close)
           sender.removeListener('did-start-navigation', onNavigate)
@@ -170,14 +179,14 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       const onNavigate = (_event: unknown, _url: string, sameDocument: boolean, mainFrame: boolean) => {
         if (mainFrame && !sameDocument) close()
       }
-      realtime = { id: command.id, sender, connection }
+      realtime = { id: command.id, sender, connection, voice, rate, key }
       sender.once('destroyed', close)
       sender.once('render-process-gone', close)
       sender.on('did-start-navigation', onNavigate)
       return connection.ready
     }
     if (realtime?.id !== command.id || realtime.sender !== sender) {
-      if (command.type === 'close') return
+      if (command.type === 'close' || command.type === 'cancel-report') return
       throw new Error('Realtime voice session is closed')
     }
     const connection = realtime.connection
@@ -186,6 +195,28 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       case 'mute': connection.mute(command.muted); break
       case 'cancel-response': connection.cancelResponse(); break
       case 'result': connection.result(command.callId, command.output); break
+      case 'context': connection.context(command.task, command.output); break
+      case 'speak-report': {
+        const state = realtime
+        state.report?.controller.abort()
+        const { attemptId } = command
+        const controller = new AbortController()
+        state.report = { attemptId, controller }
+        const emit = (event: import('../../shared/agent-voice-call').RealtimeVoiceEvent) => {
+          if (realtime === state && state.report?.controller === controller && !controller.signal.aborted && !sender.isDestroyed()) {
+            sender.send(realtimeVoiceEvents, { id: state.id, event })
+          }
+        }
+        void streamRealtimeReport(state.key, state.voice, state.rate, command.task, command.output,
+          controller.signal, pcm => emit({ type: 'report-audio', attemptId, pcm })).then(
+          () => emit({ type: 'report-end', attemptId }),
+          () => emit({ type: 'report-failed', attemptId }),
+        ).finally(() => { if (state.report?.controller === controller) state.report = undefined })
+        break
+      }
+      case 'cancel-report':
+        if (realtime.report?.attemptId === command.attemptId) realtime.report.controller.abort()
+        break
       case 'close': connection.close(); break
     }
   })

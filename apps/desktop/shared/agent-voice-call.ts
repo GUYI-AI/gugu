@@ -45,8 +45,13 @@ export type RealtimeVoiceCommand =
   | { type: 'mute'; id: string; muted: boolean }
   | { type: 'cancel-response'; id: string }
   | { type: 'result'; id: string; callId: string; output: string }
+  | { type: 'context'; id: string; task: string; output: string }
+  | { type: 'speak-report'; id: string; attemptId: string; task: string; output: string }
+  | { type: 'cancel-report'; id: string; attemptId: string }
   | { type: 'close'; id: string }
 export type RealtimeVoiceEvent =
+  | { type: 'report-audio'; attemptId: string; pcm: Uint8Array }
+  | { type: 'report-end' | 'report-failed'; attemptId: string }
   | { type: 'audio'; pcm: Uint8Array }
   | { type: 'speech-start' | 'speech-end' | 'audio-end' | 'interrupt' | 'closed' }
   | { type: 'tool'; callId: string; name: string; args: unknown }

@@ -21,6 +21,7 @@ import { FullScreenLoader } from './components/FullScreenLoader'
 import { FirstRunGate } from './components/firstRun/FirstRunGate'
 import { ShellErrorBoundary } from './components/ShellErrorBoundary'
 import { ReleaseNotesOpener } from './components/ReleaseNotesOpener'
+import { WindowCallCapsule } from '@renderer/features/sessions/voice-call/window-call-capsule'
 import { AppModalHost } from './components/appModal/AppModalHost'
 import { ContentContextMenuHost } from './components/ContentContextMenuHost'
 import { ThemeProvider } from './store/theme'
@@ -95,6 +96,7 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
         <AndroidChatBackgroundWatch active={effectsActive} />
         <ReleaseNotesOpener />
         <AppModalHost />
+        {platform.kind === 'electron' && <WindowCallCapsule key={user.id} />}
       </ImagePreviewProvider>
     </ChatProvider>
   )
