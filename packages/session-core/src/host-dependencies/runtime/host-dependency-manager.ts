@@ -1,3 +1,4 @@
+import semver from 'semver';
 import { Emitter, err, ok, type Result } from '@gugu/session-shared';
 import type { IExecutionContext } from '../../exec/execution-context';
 import { consoleLogger, type Logger } from '../../lib/logger';
@@ -170,6 +171,16 @@ function inheritTwinProvenance(
     override.provenance = twin.provenance;
     override.manageable = computeManageable(twin.provenance, descriptor);
   }
+}
+
+function markCodexAutoSource(id: DependencyId, installations: Installation[]): void {
+  if (id !== 'codex') return;
+  const usable = installations.filter(i => i.status === 'available' && i.id !== 'path' && i.id !== 'cli');
+  const local = usable.find(i => !i.provenance.ours);
+  const managed = usable.find(i => i.provenance.ours && i.provenance.kind === 'mise');
+  const localVersion = semver.valid(local?.version ?? ''), managedVersion = semver.valid(managed?.version ?? '');
+  const auto = managedVersion && (!localVersion || semver.gt(managedVersion, localVersion)) ? managed : local ?? managed;
+  if (auto) installations.forEach(i => { i.isActive = i === auto; });
 }
 
 type PendingInstall = {
@@ -638,10 +649,6 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
       });
     }
 
-    if (id === 'codex') {
-      const local = installations.find(i => !i.provenance.ours && i.id !== 'path' && i.id !== 'cli');
-      if (local) installations.forEach(i => { i.isActive = i === local; });
-    }
     return installations;
   }
 
@@ -708,6 +715,8 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     await this.applyInstallRecord(id, installations, descriptor);
     // 记录回放之后再抄 —— 这样手动指定那一行连「咕咕装的」也一并抄得到。
     inheritTwinProvenance(installations, descriptor);
+
+    markCodexAutoSource(id, installations);
 
     const hostDependency: HostDependency = {
       hostId,

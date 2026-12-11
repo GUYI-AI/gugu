@@ -8,7 +8,6 @@ import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 
 type ResolveLocalAgentRunOptions = {
   startRuntime?: { signal?: AbortSignal; preflightOnly?: boolean };
-  catalogLeg?: 'tui' | 'acp';
   /** 给哪条腿用 —— **必填**:只有聊天腿配 ACP 桥接(见 `AgentRunRole`)。 */
   role: AgentRunRole;
   shellProfile?: ResolvedShellProfile;
@@ -63,8 +62,8 @@ export async function resolveLocalAgentRunContext(
   });
   const pinned = pinnedEnv(providerId);
   let cli = chosenCli;
-  if (providerId === 'codex' && (options.startRuntime || options.catalogLeg)) {
-    cli = await prepareCodexExecutable(cli, options.catalogLeg ?? options.role, { ...env, ...configRootEnv, ...pinned }, options.startRuntime);
+  if (providerId === 'codex' && options.startRuntime) {
+    cli = await prepareCodexExecutable(cli, options.role, { ...env, ...configRootEnv, ...pinned }, options.startRuntime);
   }
   if (options.startRuntime?.preflightOnly) return { cli, env, configRootEnv, pinnedEnv: pinned, extraArgs: [] };
   // 桥接按这份 CLI 的版本配(#6394)。探版本时带上关自更新的那格:别让 `--version` 顺手把它升了。
@@ -101,13 +100,12 @@ export async function resolveLocalAgentRunContext(
   };
 }
 
-async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRunRole, env: Record<string, string>, start?: { signal?: AbortSignal }): Promise<AgentRunContext['cli']> {
-  const signal = start?.signal;
+async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRunRole, env: Record<string, string>, start: { signal?: AbortSignal }): Promise<AgentRunContext['cli']> {
+  const { signal } = start;
   const { hostDependencyStore } = await import('../dependencies/host-dependency-store');
   signal?.throwIfAborted();
   const selection = await hostDependencyStore.getSelection('local', 'codex');
   if (selection && selection.kind !== 'auto') return cli;
-  const { localDependencyManager } = await import('../dependencies/dependency-managers');
   const { getPlugin } = await import('./plugin-registry');
   const { localLaunchProbeContext } = await import('../acp/transport/local-acp-process-host');
   const { resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } = await import('./session-runtime-compatibility');
@@ -117,31 +115,23 @@ async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRu
     try {
       await resolveSessionRuntimeCompatible({ providerId: 'codex', surface: role === 'tui' ? 'app-server' : 'acp',
         descriptor, executable: path, versionLine, executionContext: localLaunchProbeContext, env, fileStamp: diskFileStamp, signal });
-      return null;
+      return true;
     } catch (error) {
       if (!(error instanceof SessionRuntimeCompatibilityError) || !(error.code === 'runtime-version-unsupported'
         || (error.code === 'runtime-version-probe-failed' && ['ENOENT', 'ENOEXEC'].includes(error.probe?.errno ?? '')))) throw error;
-      return error;
+      return false;
     }
   };
-  const unavailable = cli.kind === 'resolved' ? await check(cli.path) : null;
-  if (cli.kind === 'resolved' ? !unavailable : cli.code !== 'harness-not-installed') return cli;
-  const managed = () => localDependencyManager.getHostDependency('codex')?.installations.find(i => i.provenance.ours && i.provenance.kind === 'mise');
-  const installed = managed()?.realpath;
-  if (installed && (cli.kind !== 'resolved' || installed !== cli.path) && !await check(installed)) return { kind: 'resolved', path: installed };
-  if (!start) {
-    if (unavailable) throw unavailable;
-    return cli;
-  }
+  if (cli.kind === 'resolved' ? await check(cli.path) : cli.code !== 'harness-not-installed') return cli;
   const { agentsController } = await import('./controller');
   const { AgentInstallFailedError } = await import('./ensure-agent-installed');
   signal?.throwIfAborted();
   const result = await agentsController.install('codex', 'mise', selection?.registry, { signal, keepSelection: true });
   signal?.throwIfAborted();
   if (!result.success) throw new AgentInstallFailedError('codex', result.error);
-  const path = managed()?.realpath;
-  if (!path || await check(path)) throw new AgentInstallFailedError('codex', new Error('Managed Codex was not runnable after installation'));
-  return { kind: 'resolved', path };
+  const installed = await resolveCli('codex');
+  if (installed.kind !== 'resolved' || !await check(installed.path)) throw new AgentInstallFailedError('codex', new Error('Managed Codex was not runnable after installation'));
+  return installed;
 }
 
 async function resolveRunConnection(

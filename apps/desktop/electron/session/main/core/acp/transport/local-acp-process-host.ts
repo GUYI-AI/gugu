@@ -25,12 +25,11 @@ export const localLaunchProbeContext = new LocalExecutionContext();
  */
 export async function resolveLocalAcpSpawnContext(
   providerId: string,
-  connectionId?: string,
-  catalogLeg?: 'acp' | 'tui'
+  connectionId?: string
 ): Promise<{ cli: string; agentEnv: Record<string, string>; runContext: AgentRunContext; harnessVersion: string | null }> {
   const plugin = getPlugin(providerId);
   // 聊天(ACP)腿与模型清单探针都是 acp 那条腿的程序。
-  const runContext = await resolveLocalAgentRunContext(providerId, { role: 'acp', connectionId, catalogLeg });
+  const runContext = await resolveLocalAgentRunContext(providerId, { role: 'acp', connectionId });
   if (runContext.cli.kind === 'unresolved') {
     // An absent CLI carries the errno a failed spawn of a missing binary would, so readers judge "not installed" by `code`.
     throw Object.assign(new Error(runContext.cli.message), runContext.cli.code === 'harness-not-installed' ? { code: 'ENOENT' } : {});

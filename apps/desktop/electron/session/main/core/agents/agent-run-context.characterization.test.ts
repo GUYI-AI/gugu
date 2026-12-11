@@ -11,7 +11,6 @@ const io = vi.hoisted(() => ({
   resolveConnection: vi.fn(),
   resolveCustomModel: vi.fn(),
   selection: vi.fn(),
-  inventory: vi.fn(),
   install: vi.fn(),
   compatibility: vi.fn(),
 }));
@@ -42,7 +41,6 @@ vi.mock('@main/core/pty/pty-env', () => ({ buildAgentEnv: () => ({ SHELL_LAYER: 
 vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: io.resolveCli }));
 vi.mock('@main/core/agents/acp-bridge', () => ({ resolveHostAcpAdapterEntry: io.resolveAdapter, resolveHostAcpCliVersion: io.probeVersion }));
 vi.mock('../dependencies/host-dependency-store', () => ({ hostDependencyStore: { getSelection: io.selection } }));
-vi.mock('../dependencies/dependency-managers', () => ({ localDependencyManager: { getHostDependency: io.inventory } }));
 vi.mock('../acp/transport/local-acp-process-host', async original => ({
   ...await original<typeof import('../acp/transport/local-acp-process-host')>(), localLaunchProbeContext: {},
 }));
@@ -140,12 +138,10 @@ it('keeps an unavailable selected command distinct from an uninstalled harness i
 });
 
 const managedCodex = '/fixture/managed/codex';
-const managedInstallations = { installations: [{ realpath: managedCodex, provenance: { kind: 'mise', ours: true } }] };
 
-it('adopts the managed binary for the TUI floor while ACP can still use 0.145 and both preserve login and config', async () => {
+it('can start ACP offline on lone 0.145, then both use the managed winner after TUI installation and preserve account/config', async () => {
   const { SessionRuntimeCompatibilityError } = await import('./session-runtime-compatibility');
   io.selection.mockResolvedValue({ kind: 'auto', registry: 'fixture-registry' });
-  io.inventory.mockReturnValueOnce(undefined).mockReturnValue(managedInstallations);
   io.resolveConnection.mockResolvedValue({
     connectionId: 'synthetic', credentialEnv: { FAKE_LOGIN: 'not-a-credential' }, configRootEnv: { CODEX_HOME: '/fixture/config' },
   });
@@ -155,16 +151,22 @@ it('adopts the managed binary for the TUI floor while ACP can still use 0.145 an
     });
   });
   io.install.mockResolvedValue({ success: true });
+  io.install.mockRejectedValueOnce(new Error('network unavailable'));
   const chat = await resolveLocalAgentRunContext('codex', { role: 'acp', startRuntime: {} });
   expect(chat.cli).toEqual({ kind: 'resolved', path: '/fixture/codex' });
   expect(io.install).not.toHaveBeenCalled();
+  io.install.mockReset().mockImplementation(async () => {
+    io.resolveCli.mockResolvedValue(managedCodex);
+    return { success: true };
+  });
   const terminal = await resolveLocalAgentRunContext('codex', { role: 'tui', startRuntime: {} });
   expect(terminal).toMatchObject({
     cli: { kind: 'resolved', path: managedCodex },
     connectionId: chat.connectionId, credentialEnv: chat.credentialEnv, configRootEnv: chat.configRootEnv,
   });
   expect(io.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', 'fixture-registry', { keepSelection: true, signal: undefined });
-  expect((await resolveLocalAgentRunContext('codex', { role: 'acp', startRuntime: {} })).cli).toEqual(chat.cli);
+  expect((await resolveLocalAgentRunContext('codex', { role: 'acp', startRuntime: {} })).cli).toEqual(terminal.cli);
+  expect(io.install).toHaveBeenCalledTimes(1);
 });
 
 it.each(['acp', 'tui'] as const)('keeps explicit managed and explicit custom choices during %s start', async (role) => {
@@ -205,19 +207,15 @@ it('reports installation failure rather than starting the old binary; permission
   expect(io.install).toHaveBeenCalledTimes(1);
 });
 
-it('reads the same existing managed TUI binary without installing for the model directory', async () => {
-  const { SessionRuntimeCompatibilityError } = await import('./session-runtime-compatibility');
-  io.compatibility.mockImplementation(async ({ executable, surface }) => {
-    if (surface === 'app-server' && executable !== managedCodex) throw new SessionRuntimeCompatibilityError({
-      code: 'runtime-version-unsupported', providerId: 'codex', surface, installedVersion: '0.145.0', supportedFloor: '0.156.0',
-    });
-  });
-  await expect(resolveLocalAgentRunContext('codex', { role: 'acp', catalogLeg: 'tui' })).rejects.toMatchObject({
-    code: 'runtime-version-unsupported',
-  });
-  io.inventory.mockReturnValue(managedInstallations);
-  expect((await resolveLocalAgentRunContext('codex', { role: 'acp', catalogLeg: 'tui' })).cli).toEqual({ kind: 'resolved', path: managedCodex });
-  expect((await resolveLocalAgentRunContext('codex', { role: 'acp', catalogLeg: 'acp' })).cli).toEqual({ kind: 'resolved', path: '/fixture/codex' });
+it.each(['0.145.0', '0.156.0'])('uses the same known managed winner over local %s in both real starts and read paths', async () => {
+  io.resolveCli.mockResolvedValue(managedCodex); // the inventory-derived choice, not inferred by the surface
+  for (const role of ['acp', 'tui'] as const) {
+    expect((await resolveLocalAgentRunContext('codex', { role, startRuntime: {} })).cli).toEqual({ kind: 'resolved', path: managedCodex });
+    expect((await resolveLocalAgentRunContext('codex', { role })).cli).toEqual({ kind: 'resolved', path: managedCodex });
+  }
+  expect(io.compatibility.mock.calls.map(([input]) => [input.surface, input.executable])).toEqual([
+    ['acp', managedCodex], ['app-server', managedCodex],
+  ]);
   expect(io.install).not.toHaveBeenCalled();
 });
 

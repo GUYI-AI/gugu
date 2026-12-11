@@ -108,7 +108,7 @@ async function resolveHarnessSpawnIdentity(
 ): Promise<string | null> {
   try {
     const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
-    const { cli, agentEnv, runContext } = await resolveLocalAcpSpawnContext(pluginId, connectionId, leg);
+    const { cli, agentEnv, runContext } = await resolveLocalAcpSpawnContext(pluginId, connectionId);
     const legRoot = legConfigRootEnv(pluginId, leg);
     const inputs = new Set([...agentShellEnvPassThrough(), ...Object.keys(runContext.configRootEnv), ...Object.keys(legRoot), CODEX_NATIVE_AUTH_ROOT]);
     const env = Object.entries({ ...agentEnv, ...legRoot }).filter(([name]) => inputs.has(name))
@@ -157,7 +157,7 @@ export async function resolveHarnessModelCatalogSpawn(
   if (plugin.capabilities.acp.kind !== 'supported' || !acp) return null;
 
   const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
-  const { cli, agentEnv, runContext, harnessVersion } = await resolveLocalAcpSpawnContext(pluginId, connectionId, leg);
+  const { cli, agentEnv, runContext, harnessVersion } = await resolveLocalAcpSpawnContext(pluginId, connectionId);
   if (pluginId === 'codex') {
     log.info({ connectionId: runContext.connectionId }, 'Codex model catalog account');
     if (!connectionId) await scrubCodexProbeTrustOnce(agentEnv);
@@ -242,5 +242,5 @@ function harnessCatalogKey(pluginId: string, leg: SessionpageLeg): string {
   } catch {
     return pluginId;
   }
-  return declaresLegRoot || pluginId === 'codex' ? `${pluginId}@${leg}` : pluginId;
+  return declaresLegRoot ? `${pluginId}@${leg}` : pluginId;
 }
