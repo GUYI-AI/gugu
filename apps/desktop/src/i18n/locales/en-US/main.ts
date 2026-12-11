@@ -562,7 +562,6 @@ export default {
   },
   "auth": {
     "phoneHostSignOutUnconfirmed": "The phone host did not confirm sign-out.",
-    "loadingMethods": "Loading sign-in methods",
     "google": {
       "signIn": "Sign in with Google",
       "cancel": "Cancel Google sign-in",

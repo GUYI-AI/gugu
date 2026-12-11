@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -66,7 +67,7 @@ export function SettlementCard({
       ...(machine ? { machine } : {}),
       respond: async ({ optionId: picked, digest }) =>
         onRespond({ itemId: settlement.itemId, optionId: picked, kind, ...(digest ? { digest } : {}) }),
-    }).catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
+    }).catch((error: unknown) => toast(messageForUser(error, { fallback: translateSessionMessage('apps.installFailed'), scope: 'agent-watch/app-install' }), 'error'))
   }
 
   function renderStatus() {

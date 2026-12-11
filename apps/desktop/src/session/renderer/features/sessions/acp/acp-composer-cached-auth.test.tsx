@@ -10,11 +10,26 @@ import { registerSessionLocaleResources, translateSessionMessage } from '@render
 import { followRendererSession, queryClient as replicaClient } from '@/lib/replica';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
 
+type AddAttachment = ReturnType<typeof import('./use-composer-attachments').useComposerAttachments>['fileUploads']['add'];
+
 const active = vi.hoisted(() => ({
   store: null as unknown, source: null as unknown, agents: [] as AgentPayload[],
-  read: vi.fn(), knownConnection: true, renderComposer: false,
+  read: vi.fn(), knownConnection: true, renderComposer: false, observeComposer: vi.fn(),
+  panel: vi.fn(async (_id: string) => ({ success: true, data: { servers: [], skills: [], toggleSupported: false, dialect: null, granularity: 'per-server' } })),
+  addAttachment: null as AddAttachment | null,
   refreshAuth: vi.fn(async () => ({ success: true, data: { kind: 'authenticated' } })),
 }));
+vi.mock('./use-composer-attachments', async importOriginal => {
+  const actual = await importOriginal<typeof import('./use-composer-attachments')>();
+  return {
+    ...actual,
+    useComposerAttachments: (...args: Parameters<typeof actual.useComposerAttachments>) => {
+      const result = actual.useComposerAttachments(...args);
+      active.addAttachment = result.fileUploads.add;
+      return result;
+    },
+  };
+});
 vi.mock('@renderer/features/tabs/pane-context', () => ({
   PaneContext: React.createContext(null),
   PaneProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -52,22 +67,25 @@ vi.mock('@renderer/lib/agent-config/runtime-client', async (original) => ({
 
 vi.mock('@renderer/lib/chat/agent-conversation-view', async () => {
   const { ChatComposer } = await import('@gugu/session-ui/react/components');
-  return { AgentConversationComposer: (props: React.ComponentProps<typeof ChatComposer>) =>
-    active.renderComposer ? <ChatComposer {...props} /> : <div data-testid="fixture-composer" /> };
+  return { AgentConversationComposer: (props: React.ComponentProps<typeof ChatComposer>) => {
+    active.observeComposer(props);
+    return active.renderComposer ? <ChatComposer {...props} /> : <div data-testid="fixture-composer" />;
+  } };
 });
 Object.defineProperty(window, 'electronAPI', {
   configurable: true,
   value: {
     // The harness's own model catalog answers "not probed yet" (a catalog answer, ❌ an empty list in its place).
     invoke: async (channel: string, ...args: unknown[]) => channel === 'sessionTimeline.sessionCreateModels' ? active.read(...args)
-      : channel === 'agents.modelCatalog' ? { state: { kind: 'unknown' }, refreshing: false } : [],
+      : channel === 'agents.modelCatalog' ? { state: { kind: 'unknown' }, refreshing: false }
+      : channel === 'mcp.sessionPanel' ? active.panel(String(args[0])) : [],
     eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
     subscribeAppActive: (listener: (active: boolean) => void) => { listener(true); return () => {}; },
   },
 });
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
-await import('@renderer/lib/stores/app-state');
+const { appState } = await import('@renderer/lib/stores/app-state');
 const { ComposerForStore } = await import('./acp-composer-for-store');
 const modeMap = {
   plan: { id: 'plan' }, 'read-only': { id: 'default' }, edit: { id: 'acceptEdits' },
@@ -83,7 +101,7 @@ followRendererSession('SIGNED_IN', 'permission-menu-test');
 afterEach(() => {
   act(() => root?.unmount()); container?.remove(); store?.dispose(); client?.clear(); replicaClient.clear();
   root = null; container = null; store = null; client = null;
-  active.store = null; active.source = null; active.agents = []; active.read.mockReset(); active.knownConnection = true; active.renderComposer = false;
+  active.store = null; active.source = null; active.agents = []; active.read.mockReset(); active.knownConnection = true; active.renderComposer = false; active.addAttachment = null;
 });
 
 it('opens an own-credential ACP chat without probing sign-in for the cost hint', async () => {
@@ -185,6 +203,180 @@ it('shows the recorded OpenCode permission while cold metadata catches up, witho
     act(() => root?.unmount()); root = null; composerSlot.remove();
     if (previousFonts) Object.defineProperty(document, 'fonts', previousFonts);
     else Reflect.deleteProperty(document, 'fonts');
+    vi.unstubAllGlobals();
+  }
+});
+
+it('runs four exact client commands locally without sending, and keeps provider text unchanged', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  const previousFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } });
+  const composerSlot = document.body.appendChild(document.createElement('div'));
+  const requestModel = vi.fn();
+  const navigate = vi.spyOn(appState.navigation, 'navigate').mockImplementation(() => undefined);
+  const id = 'typed-local-commands';
+  active.observeComposer.mockClear();
+  active.panel.mockClear();
+  try {
+    registerSessionLocaleResources();
+    setLocalePreference('en-US');
+    active.agents = [{
+      id: 'claude', name: 'Claude', status: 'available', reading: 'installed', command: 'claude',
+      capabilities: {
+        acp: { kind: 'supported', liveSettings: { effort: { channel: 'acp-config-option' } } },
+        autoApprove: { kind: 'supported', modes: modeMap }, models: { kind: 'none' },
+        effort: { kind: 'selectable', effortOptions: { low: { name: 'Low' }, high: { name: 'High' } } },
+        sessions: {}, sessionpage: { acp: { identity: 'addressable', messageTransport: 'router' } },
+        auth: { kind: 'none' },
+      },
+    } as unknown as AgentPayload];
+    active.source = { sessions: new Map([[id, {
+      status: 'closed', markSeen: async () => {},
+      data: { id, providerId: 'claude', model: 'opus', permissionMode: 'edit', platformModel: null },
+    }]]) };
+    store = new AcpChatStore(id, 'project');
+    active.store = store;
+    const current = store;
+    const deliver = vi.spyOn(current, 'submitPrompt').mockResolvedValue(undefined);
+    runInAction(() => {
+      (current as unknown as { _bootstrapped: boolean })._bootstrapped = true;
+      current.historyLoading = false;
+    });
+    container = document.body.appendChild(document.createElement('div'));
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    const editorApiRef = React.createRef<import('@gugu/session-ui/react/components').PromptEditorRef>();
+    await act(async () => root!.render(
+      <LocalizationProvider><QueryClientProvider client={client!}><MessageProvider locale="en-US" translate={translateSessionMessage}>
+        <ComposerForStore store={current} editorApiRef={editorApiRef} composerSlot={composerSlot} modelMenuRequest={0}
+          onModelMenuRequest={requestModel} permissionMenuRequest={0} onMembershipLockChange={() => {}} onViewAttachment={() => {}} />
+      </MessageProvider></QueryClientProvider></LocalizationProvider>,
+    ));
+    type Props = React.ComponentProps<typeof import('@gugu/session-ui/react/components').ChatComposer>;
+    const props = () => active.observeComposer.mock.calls.at(-1)![0] as Props;
+    await act(async () => {
+      current.setDraftText(' /model ');
+      await props().onSubmit(' /model ');
+    });
+    expect(requestModel).toHaveBeenCalledOnce();
+    expect(current.draftText).toBe('');
+    expect(deliver).not.toHaveBeenCalled();
+
+    await act(async () => { await props().onSubmitWhileWorking?.('/effort', 'enter'); });
+    expect(requestModel).toHaveBeenCalledTimes(2);
+    expect(props().effortMenuOpenRequest).toBe(1);
+    expect(deliver).not.toHaveBeenCalled();
+
+    await act(async () => { await props().onSubmit('/mcp'); });
+    expect(active.panel).toHaveBeenCalledExactlyOnceWith(id);
+    await act(async () => {
+      current.setDraftText('/mcp');
+      await props().onSubmit('/mcp', 'client-command-menu');
+    });
+    expect(active.panel).toHaveBeenCalledTimes(2);
+    expect(current.draftText).toBe('/mcp');
+    await act(async () => { await props().onSubmit('/resume'); });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('session-history');
+    expect(deliver).not.toHaveBeenCalled();
+
+    const result = await props().queryCommands?.('mcp');
+    if (!result || Array.isArray(result)) throw new Error('Expected a settled session slash-menu result');
+    const { items } = result;
+    expect(items.filter(item => item.token === '/mcp')).toMatchObject([{ behavior: 'execute', kind: 'client-command', token: '/mcp' }]);
+    props().onCommand?.(items[0]!);
+    expect(active.panel).toHaveBeenCalledTimes(2);
+    for (const text of ['/model with-args', '/modeling', 'word /mcp']) {
+      await act(async () => { await props().onSubmit(text); });
+    }
+    expect(deliver.mock.calls.map(call => call[0])).toEqual(['/model with-args', '/modeling', 'word /mcp']);
+  } finally {
+    act(() => root?.unmount());
+    root = null;
+    navigate.mockRestore();
+    composerSlot.remove();
+    if (previousFonts) Object.defineProperty(document, 'fonts', previousFonts);
+    else Reflect.deleteProperty(document, 'fonts');
+    vi.unstubAllGlobals();
+  }
+});
+
+it('clears the upload warning when the last failed annotation attachment is removed', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  const ranges = { getClientRects: () => [], getBoundingClientRect: () => new DOMRect() };
+  const methods = Object.entries(ranges).map(([key, value]) => {
+    const descriptor = Object.getOwnPropertyDescriptor(Range.prototype, key);
+    Object.defineProperty(Range.prototype, key, { configurable: true, value });
+    return [key, descriptor] as const;
+  });
+  const previousFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } });
+  const composerSlot = document.body.appendChild(document.createElement('div'));
+  const { sessionAnnotations } = await import('../annotations/session-annotations');
+  const { annotationImageId } = await import('../annotations/annotation-images');
+  const id = 'failed-annotation-attachment';
+  const draft = sessionAnnotations.forSession(id);
+  try {
+    registerSessionLocaleResources();
+    setLocalePreference('en-US');
+    active.renderComposer = true;
+    active.source = { sessions: new Map([[id, {
+      status: 'closed', markSeen: async () => {},
+      data: { id, providerId: 'opencode', model: 'synthetic-model', permissionMode: 'edit', platformModel: null },
+    }]]) };
+    active.read.mockResolvedValue({ ok: true, value: { permissionOptions: null } });
+    store = new AcpChatStore(id, 'project');
+    active.store = store;
+    const current = store;
+    runInAction(() => {
+      (current as unknown as { _bootstrapped: boolean })._bootstrapped = true;
+      current.historyLoading = false;
+    });
+    const submit = vi.spyOn(current, 'submitPrompt').mockResolvedValue(undefined);
+    const annotation = draft.add({
+      kind: 'browser', browserId: 'fixture-page', url: 'https://example.invalid', selector: '#target', targetPath: '#target',
+      rect: { x: 0, y: 0, width: 1, height: 1 }, viewport: { width: 100, height: 100, scrollX: 0, scrollY: 0 },
+      text: 'Evidence', annotation: 'Read this', screenshot: new File(['fixture'], 'fixture.png', { type: 'image/png' }),
+    });
+    container = document.body.appendChild(document.createElement('div'));
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    const editorApiRef = React.createRef<import('@gugu/session-ui/react/components').PromptEditorRef>();
+    await act(async () => root!.render(
+      <LocalizationProvider><QueryClientProvider client={client!}><MessageProvider locale="en-US" translate={translateSessionMessage}>
+        <ComposerForStore store={current} editorApiRef={editorApiRef} composerSlot={composerSlot} modelMenuRequest={0}
+          onModelMenuRequest={() => {}} permissionMenuRequest={0} onMembershipLockChange={() => {}} onViewAttachment={() => {}} />
+      </MessageProvider></QueryClientProvider></LocalizationProvider>,
+    ));
+    expect(draft.canSend).toBe(true);
+    // The real upload is rejected before transport: the renderer has no signed-in session.
+    await act(async () => {
+      expect(await active.addAttachment!({ id: annotationImageId(annotation.id), kind: 'image', name: 'fixture.png' },
+        annotation.screenshot)).toBe(false);
+    });
+    await vi.waitFor(() => expect(composerSlot.querySelector('[data-slot="composer-attachment"][data-state="error"]')?.getAttribute('title'), composerSlot.textContent ?? '').toContain('fixture.png'));
+    submit.mockClear();
+    await act(async () => draft.send());
+    expect(submit).not.toHaveBeenCalled();
+    const warning = 'An attachment did not upload. Remove or retry it, then send.';
+    const liveNotice = () => composerSlot.querySelector('[data-composer-top-band="notice"]');
+    expect(liveNotice()?.textContent).toContain(warning);
+    const clear = composerSlot.querySelector<HTMLButtonElement>('[data-composer-annotations] button[title]')!;
+    expect(clear).not.toBeNull();
+    await act(async () => clear.click());
+    expect(composerSlot.querySelector('[data-slot="composer-attachment"][data-state="error"]')).toBeNull();
+    expect(liveNotice()).toBeNull();
+  } finally {
+    act(() => root?.unmount()); root = null; composerSlot.remove(); draft.clear();
+    if (previousFonts) Object.defineProperty(document, 'fonts', previousFonts);
+    else Reflect.deleteProperty(document, 'fonts');
+    for (const [key, descriptor] of methods) {
+      if (descriptor) Object.defineProperty(Range.prototype, key, descriptor);
+      else Reflect.deleteProperty(Range.prototype, key);
+    }
     vi.unstubAllGlobals();
   }
 });

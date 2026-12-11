@@ -263,7 +263,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   })
 
   it('after a failure part-way, stays on the send with only the chats still missing it', async () => {
-    const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void): Promise<void> => { sent('a'); throw new Error('outbox refused') })
+    using warnings = vi.spyOn(console, 'warn')
+    const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void): Promise<void> => { sent('a'); throw Object.assign(new Error('outbox refused'), { code: 'ECONNRESET' }) })
     const onClose = vi.fn()
     await open({ onForward, onClose })
     await click($('[data-testid="forward-several"]'))
@@ -273,7 +274,9 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     await click($('[data-testid="forward-send"]'))
     await flush()
     expect(onClose).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('outbox refused')
+    expect(document.body.textContent).toContain('转发失败')
+    expect(document.body.textContent).not.toContain('outbox refused')
+    expect(warnings).toHaveBeenCalledWith('[chat/forward] operation failed', { name: 'Error', code: 'ECONNRESET' })
     expect(sentTo()).toEqual(['b'])
     onForward.mockImplementation(async () => {})
     await click($('[data-testid="forward-send"]'))

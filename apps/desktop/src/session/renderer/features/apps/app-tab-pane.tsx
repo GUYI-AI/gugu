@@ -1,7 +1,8 @@
+import { AppActivationFailure, useAppActivation } from './app-activation';
 import { AppGuestBinding, type AppGuestTarget } from './app-guest-binding';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import { useSessionConversation, useAgentFolderChat } from '@/lib/sessionConversation';
-import { useCallback, useMemo, useContext, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useMemo, useContext, useEffect, useRef, type RefObject } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { rpc } from '@renderer/lib/ipc';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -21,18 +22,6 @@ import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
  * frame that reads as a broken extension rather than an unmet precondition.
  * Refs #2374.
  */
-
-interface AppSurface {
-  partition: string;
-  entryUrl: string;
-}
-
-/**
- * Why a surface is not showing. Activation failures without a message of their
- * own are worded at render time, so the effect that reports them does not have
- * to depend on the translator.
- */
-type SurfaceFailure = { kind: 'activation' } | { kind: 'reported'; message: string };
 
 export function AppTabPane({
   extensionId: appId,
@@ -113,17 +102,10 @@ export function AppTabPane({
   );
   useEffect(() => { void aim().catch((error: unknown) => log.warn('Extension surface binding failed:', error)); }, [aim, sessionId, tabId, chatId, taskConversation, resourceChat, taskFolderChat, filePath, itemId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
 
-  const failureText =
-    failure?.kind === 'reported' ? failure.message
-    : failure ? translate('apps.activationFailed')
-    : null;
-
   return (
     <div ref={containerRef} className="h-full w-full">
-      {failureText ? (
-        <div className="flex h-full items-center justify-center px-6 text-center text-sm text-foreground-muted">
-          {failureText}
-        </div>
+      {failure ? (
+        <AppActivationFailure failure={failure} />
       ) : !surface ? (
         <div className="flex h-full items-center justify-center text-sm text-foreground-muted">
           {translate('apps.preparing')}
@@ -146,43 +128,6 @@ export function AppTabPane({
 
 function appTabWorkspace(sessionId: string | null, fileWorkspace: string | undefined, filePath: string | undefined) {
   return sessionId ? sessionWorkspace(sessionId) : fileWorkspace && filePath ? fileWorkspace : null;
-}
-
-function useAppActivation(appId: string, tabKind: string) {
-  const [surface, setSurface] = useState<AppSurface | null>(null);
-  const [failure, setFailure] = useState<SurfaceFailure | null>(null);
-
-  // Activation depends on the extension, not on the current language: keeping
-  // `translate` out of the dependencies is what stops a fresh translator
-  // identity each render from tearing the surface down and asking again.
-  useEffect(() => {
-    let disposed = false;
-    setSurface(null);
-    setFailure(null);
-    void rpc.extensions
-      // The tab kind, not just the extension: a contribution may bring its own
-      // page, and without saying which tab this is every one of them would draw
-      // the manifest's entry.
-      .activate({ extensionId: appId, tabKind })
-      .then((result) => {
-        if (disposed) return;
-        if (result.success && result.data) setSurface(result.data);
-        else
-          setFailure(
-            result.error ? { kind: 'reported', message: result.error } : { kind: 'activation' }
-          );
-      })
-      .catch((error: unknown) => {
-        if (disposed) return;
-        log.warn('Extension activation failed:', error);
-        setFailure({ kind: 'reported', message: error instanceof Error ? error.message : String(error) });
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [appId, tabKind]);
-
-  return { surface, failure };
 }
 
 function useAppLayoutReports(

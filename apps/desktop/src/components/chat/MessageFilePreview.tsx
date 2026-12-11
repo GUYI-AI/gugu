@@ -206,7 +206,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         const { UI_EVENTS } = await import('@/lib/uiEvents')
         window.dispatchEvent(new CustomEvent(UI_EVENTS.quoteMessage, { detail: { messageId: message!.id, source: message, senderName: file.fileName, content: selection ? selectedTextQuote(selection) : file.fileName } }))
       },
-    }), (error) => toast(error instanceof Error ? error.message : String(error), 'error'))
+    }), (error) => toast(messageForUser(error, { fallback: t('linkPill.fileUnavailable'), scope: 'file-preview/menu' }), 'error'))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- source identity retains the menu snapshot across unrelated renders
   }, [key, file.fileName, message?.id, kind, mobile, toast, readOnly])
   /** How far the bytes being read have come (0–1); unknown until the provider carrying them says. */

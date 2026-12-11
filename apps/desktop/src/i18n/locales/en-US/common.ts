@@ -106,7 +106,8 @@ export default {
     "makePublic": "Make public",
     "makingPublic": "Making public…",
     "makePublicHint": "Make it public to get a Gugu ID and invite link.",
-    "makePublicFailed": "Could not make the agent public"
+    "makePublicFailed": "Could not make the agent public",
+    "makePrivateFailed": "Could not turn off public sharing"
   },
   "dialog": {
     "close": "Close dialog",

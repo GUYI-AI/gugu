@@ -36,14 +36,6 @@
 .gg-phone-composer-search { display: flex; align-items: center; min-height: 44px; gap: 10px; padding-inline: 4px; }
 .gg-phone-composer-search > svg { width: 20px; height: 20px; color: var(--text-secondary); }
 .gg-phone-composer-search > input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: var(--font-size-md); }
-.gg-phone-skill-icon { display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; color: var(--live-light); }
-.gg-phone-skill-icon > img { width: 24px; height: 24px; object-fit: contain; }
-.gg-phone-skill-icon > svg { width: 22px; height: 22px; }
-.gg-phone-selected-skills { display: flex; flex-wrap: wrap; width: 100%; gap: 4px; max-height: 64px; overflow-y: auto; margin-bottom: 8px; }
-.gg-phone-selected-skill { display: inline-flex; align-items: center; max-width: 100%; gap: 4px; padding: 3px 6px; border-radius: 8px; background: var(--hover); font-size: var(--font-caption); }
-.gg-phone-selected-skill > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gg-phone-selected-skill > button { flex: 0 0 24px; width: 24px; height: 24px; min-height: 24px; padding: 0; }
-.gg-phone-selected-skill > button > svg { width: 12px; height: 12px; }
 @keyframes gg-phone-composer-sheet-in { from { opacity: 0; translate: 0 16px; } to { opacity: 1; translate: 0 0; } }
 .gg-phone-composer-sheet[data-ending-style] { animation: gg-phone-composer-sheet-out 120ms ease-in; }
 @keyframes gg-phone-composer-sheet-out { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 16px; } }
