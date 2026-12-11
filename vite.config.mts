@@ -691,6 +691,8 @@ export default defineConfig(({ command }) => ({
     __GUGU_BUILD_TAG__: JSON.stringify(buildTag),
     __GUGU_TEST_NOTES__: JSON.stringify(buildTestNotes),
     __GUGU_TARGET__: JSON.stringify(guguTarget),
+    // 渲染层也要知道这次构建连的是不是正式库(lib/session/appLinks.ts dashboardSharesLogin);与主进程那一份同一个算法。
+    __GUGU_SERVER_CHANNEL__: JSON.stringify(serverChannelForDb(process.env.VITE_SUPABASE_URL || bakedSupabaseUrl || null)),
     // #7199 云电脑管家的地址:开发实例用它指到本机假服务 / 隧道;不设 = 这套库的 /functions/v1/cloud-computer。
     __GUGU_CLOUD_COMPUTER_URL__: JSON.stringify(process.env.GUGU_CLOUD_COMPUTER_URL ?? ''),
     // @@@task-web-host — dev serve 下把无头宿主的地址与 token 直接交给渲染层;生产 web 构建为 null,
