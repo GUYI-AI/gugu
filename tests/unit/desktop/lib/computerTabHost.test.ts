@@ -76,6 +76,7 @@ describe('computer tabs on this computer', () => {
     expect(await logs()).toBe('Nothing new.')
     reports.push('hint: no such icon')
     expect(await logs()).toBe('App reported hint: no such icon')
+    await lease.release()
   })
 
   it('keeps the one page a session has on a Gugu server, and closes its picture on the desktop with it', async () => {
@@ -109,6 +110,7 @@ describe('computer tabs on this computer', () => {
     f.binding.set(101, { ...bound, pageId: 101, resourceChat: 'group', metrics: { visible: false } })
     const hidden = await api.borrow('gugu-chat://group/tab/ui', request())
     await expect(hidden.act({ kind: 'ax', full: false }, request())).rejects.toThrow('bring its tab up first')
+    await hidden.release()
   })
 
   it('does not let a side conversation borrow its source agent’s group or request the directory', async () => {
