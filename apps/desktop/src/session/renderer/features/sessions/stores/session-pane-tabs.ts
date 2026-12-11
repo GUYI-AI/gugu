@@ -9,8 +9,9 @@ import { fileBaseName } from './workspace-path';
 import { CHAT_TAB_KINDS } from '../view/session-pane-policy';
 
 type Pane = Pick<PaneStore, 'entries' | '_resources' | 'requestCloseTabs'>;
-type Layout = { groups: readonly { pane: Pane }[]; windowPanes: ReadonlyMap<string, { pane: Pane }> };
-const panesOf = (layout: Layout) => [...layout.groups, ...layout.windowPanes.values()].map(({ pane }) => pane);
+type Layout = { groups: readonly { paneId?: string; pane: Pane }[]; windowPanes: ReadonlyMap<string, { pane: Pane }>; closingPaneId?: string };
+/** A pane whose last tab closed still holds it while it moves off the screen: that tab is closed. */
+const panesOf = (layout: Layout) => [...layout.groups.filter(({ paneId }) => !paneId || paneId !== layout.closingPaneId), ...layout.windowPanes.values()].map(({ pane }) => pane);
 const isConversation = (kind: string) => CHAT_TAB_KINDS.has(kind) || kind === 'side-chat';
 
 export function readSessionPaneTabs(projectId: string, sessionId: string): SessionPaneTab[] {
@@ -52,7 +53,7 @@ export async function closeSessionPaneTab(layout: Layout, tabId: string) {
   const entry = pane.entries.get(tabId)!;
   if (isConversation(entry.kind)) throw new Error('The conversation tab cannot be closed.');
   await pane.requestCloseTabs([tabId]);
-  return { closed: !pane.entries.has(tabId), tabs: sessionPaneTabs(layout) };
+  return { closed: !panesOf(layout).some((candidate) => candidate.entries.has(tabId)), tabs: sessionPaneTabs(layout) };
 }
 
 /** Bring back the page of a browser tab whose surface is not drawn now, where it was and in its own login. */

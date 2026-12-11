@@ -383,9 +383,11 @@ export function computerChatTabs(chatIds: readonly string[]): (ComputerPaneTab &
   return chatIds.flatMap(chatId => {
     const layout = layouts.get(chatId);
     if (!layout) return [];
+    // A pane whose last tab closed still holds it while it moves off the screen.
+    const leaving = layout.groups.find(({ paneId }) => paneId === layout.closingPaneId)?.pane;
     return tabsOf(layout).flatMap(({ tab, pane }): ReturnType<typeof computerChatTabs> => {
       const entry = pane.entries.get(tab.tabId);
-      if (!entry) return [];
+      if (!entry || pane === leaving) return [];
       const base = { pane, scope: 'chat' as const, scopeId: chatId, tabId: tab.tabId };
       if (tab.kind === 'browser') {
         const state = entry.state as { browserId?: string; session?: { title?: string; currentUrl?: string } };

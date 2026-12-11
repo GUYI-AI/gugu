@@ -73,11 +73,17 @@ const serverBrowser = async () => (await import('../apps/session-app-page-host')
 async function serverTabs(sessionId: string, signal: AbortSignal): Promise<LocalTab[]> {
   const [browser, { desktopSessionTabs }] = await Promise.all([serverBrowser(), sessionActions()])
   const own = await browser.existingPage(sessionId) as unknown as WebContents | null
+  const beside = await desktopSessionTabs(sessionId, signal), picture = beside.find(tab => tab.kind === 'task-page')
   const address = (tabId: string) => ({ kind: 'session' as const, id: sessionId, tabId })
   return [
     ...(own ? [{ address: address(SERVER_PAGE), kind: 'browser' as const, title: own.getTitle(), pageKey: `${SERVER_PAGE}:${sessionId}`,
-      page: () => own.isDestroyed() ? undefined : own, shut: async () => { await browser.closeSession(sessionId); return false } }] : []),
-    ...(await desktopSessionTabs(sessionId, signal)).filter(tab => tab.closable).map((tab): LocalTab => ({
+      page: () => own.isDestroyed() ? undefined : own,
+      shut: async request => {
+        await browser.closeSession(sessionId)
+        if (picture) await desktopSessionTabs(sessionId, request, picture.tab_id)
+        return false
+      } }] : []),
+    ...beside.filter(tab => tab.closable && tab !== picture).map((tab): LocalTab => ({
       address: address(tab.tab_id), title: tab.title, closeOnly: true, page: () => undefined,
       kind: tab.kind === 'browser' ? 'browser' : parseExtensionTabKind(tab.kind) ? 'app' : 'file',
       shut: async request => (await desktopSessionTabs(sessionId, request, tab.tab_id)).some(one => one.tab_id === tab.tab_id),
@@ -180,12 +186,12 @@ async function openBrowserTab(caller: Caller, url: string, signal: AbortSignal):
   const projectId = await projectOf(caller)
   const { openSessionBrowserPane, showSessionAppPageOnDesktop } = await sessionActions()
   if (onServer()) {
-    const browser = await serverBrowser(), own = await browser.existingPage(caller.sessionId)
-    if (own) await own.control({ action: 'navigate', url })
-    else await browser.pageFor(caller.sessionId, url, signal)
+    const browser = await serverBrowser(), link = computerTabLink({ kind: 'session', id: caller.sessionId, tabId: SERVER_PAGE })
+    if (await browser.existingPage(caller.sessionId)) throw new Error(`A session on a Gugu server has one web page at a time, and yours is open. Go on in it: (await cua.getTab("${link}")).goto(url)`)
+    await browser.pageFor(caller.sessionId, url, signal)
     // The person sees it where they look at this session, and can take it over there.
     void showSessionAppPageOnDesktop(caller.sessionId).catch((error: unknown) => log.warn('Session page could not be shown on the desktop', { error: String(error) }))
-    return computerTabLink({ kind: 'session', id: caller.sessionId, tabId: SERVER_PAGE })
+    return link
   }
   const browserId = await openSessionBrowserPane({ projectId, sessionId: caller.sessionId }, url, signal, undefined, true)
   const rows = await readLocalComputerPanes({ projectId, sessionId: caller.sessionId, chatIds: [] }, signal)
