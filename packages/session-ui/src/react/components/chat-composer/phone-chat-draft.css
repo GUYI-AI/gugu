@@ -116,3 +116,19 @@
   right: 16px;
   bottom: calc(12px + env(safe-area-inset-bottom));
 }
+
+/* Paint a true circle independently of the unchanged 36×40 rectangular action target. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] {
+  --phone-send-face: var(--live-light);
+  background-color: transparent;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send][data-composer-action='stop'] { --phone-send-face: var(--danger-solid); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--phone-send-face);
+  pointer-events: none;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] > svg { position: relative; }

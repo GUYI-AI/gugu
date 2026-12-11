@@ -504,3 +504,23 @@ it('keeps the native status safe area outside expanded App editing', async () =>
     await native.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } })
   }
 })
+
+it.each(['light', 'dark'] as const)('paints a true 32px send circle without changing its signed hitbox in %s', async theme => {
+  const { root, onImSend } = await mount('im', theme, true)
+  const u = view(root)
+  await setText(u.editor, one)
+  const send = u.send()
+  expect(send.getBoundingClientRect().width).toBe(36)
+  expect(send.getBoundingClientRect().height).toBe(40)
+  const face = getComputedStyle(send, '::before')
+  expect(face.content).toBe('""')
+  expect(face.width).toBe('32px')
+  expect(face.height).toBe('32px')
+  expect(face.borderRadius).toBe('50%')
+  expect(face.pointerEvents).toBe('none')
+  // The real rectangular target still accepts its original left edge, outside the painted circle.
+  await page.elementLocator(send).click({ position: { x: 1, y: 20 } })
+  await vi.waitFor(() => expect(onImSend).toHaveBeenCalledOnce())
+  expect(onImSend.mock.calls[0]?.[0]).toBe(one)
+  expect(u.attach()).not.toBeNull()
+})
