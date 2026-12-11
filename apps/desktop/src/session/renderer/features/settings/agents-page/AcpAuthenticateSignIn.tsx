@@ -2,7 +2,6 @@ import { ExternalLink } from '@/lib/icons';
 import { useEffect, useRef, useState } from 'react';
 import { AcpAuthLoginBinding } from '@renderer/lib/acp/auth-login-binding';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { Button } from '@renderer/lib/ui/button';
 import {
   DialogContentArea,
@@ -12,7 +11,7 @@ import {
 } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { acpLoginAttemptSucceeded, acpLoginView, type AcpLoginView } from './login-success';
-import { SignInLinkBody } from './SignInLinkBody';
+import { SignInLinkBody, useSignInBrowserLink } from './SignInLinkBody';
 
 type Props = BaseModalProps<void> & {
   providerId: string;
@@ -88,6 +87,7 @@ export function AcpAuthenticateSignIn({
 
   const failure = startError ?? (view.phase === 'failed' ? view.message : null);
   const link = view.phase === 'waiting' ? view.fallbackUrl : null;
+  const browser = useSignInBrowserLink(link, attempt);
 
   // 与终端登录同一个样子(#2507):一句等待说明 + 复制链接,底部「打开授权页」。厂商已经自己开过浏览器,
   // 这颗按钮就是从前那句「如果浏览器没打开,点这里」—— ❌ 自动再开一次。
@@ -103,6 +103,7 @@ export function AcpAuthenticateSignIn({
           userCode={null}
           codeEntry={null}
           failure={failure}
+          browserOpenFailed={browser.failed}
         />
       </DialogContentArea>
       <DialogFooter>
@@ -131,7 +132,7 @@ export function AcpAuthenticateSignIn({
               variant="default"
               disabled={!link}
               data-testid="acp-sign-in-fallback"
-              onClick={() => link && openExternalLinkInBrowser(link)}
+              onClick={browser?.open}
             >
               <ExternalLink className="h-4 w-4" />
               {translate('agentsPage.signInOpenPage')}
