@@ -18,6 +18,10 @@ function colourCount(result: HighlightResult | null): number {
 describe('resolveAlias', () => {
   it('maps common fence tags to a grammar id', () => {
     expect(resolveAlias('ts')).toBe('typescript')
+    expect(resolveAlias('mts')).toBe('typescript')
+    expect(resolveAlias('cts')).toBe('typescript')
+    expect(resolveAlias('mjs')).toBe('javascript')
+    expect(resolveAlias('cjs')).toBe('javascript')
     expect(resolveAlias('tsx')).toBe('tsx')
     expect(resolveAlias('rs')).toBe('rust')
     expect(resolveAlias('golang')).toBe('go')
