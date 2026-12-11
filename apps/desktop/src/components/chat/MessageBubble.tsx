@@ -4,7 +4,7 @@ import { reportUnreadableMessage } from '@/lib/messages/unreadableMessage'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { MESSAGE_BUBBLE_LAYOUT as layout } from '@gugu/core/shared/ui/messageBubbleLayout'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type ReactElement } from 'react'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { Popover } from '../ui/Popover'
 import { useTranslation } from 'react-i18next'
@@ -262,7 +262,7 @@ export const MessageBubble = memo(function MessageBubble({
     && sendState !== 'failed' && !msg.delivery_blocks?.length && !undeliveredTo
   const status = <>
     {msg.is_mine && !msg.retracted_at && sendState && (
-      <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} slot={messageStatusSlot(compactMobile)} />
+      <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} slot={messageStatusSlot(compactMobile, statusFollowsTime)} />
     )}
 
     {/* @@@1345 逐成员读回执做成进度圆环(替文字)：本人已发消息显示 ○ 环(填充比例=已读%)，
@@ -272,20 +272,17 @@ export const MessageBubble = memo(function MessageBubble({
         showReadReceipt：每条本人消息各自挂环（#2098 owner 要逐条，撤 #1779 只挂末条的降噪）。
         read=0 的空环 = 「已发出、还没人读」(#5649 owner 拍板四态:发送中/已发出/已读/失败;发送中已改成虚线流动环,与空环可区分)。
         Agent 卡 不挂环:它是交给一个 agent 的事件(gugu-dev#181),接没接、做到哪看卡行尾的状态,❌ 再问谁读了。 */}
-    {showReadReceipt && msg.is_mine && !card && !msg.retracted_at && sendState !== 'sending' && sendState !== 'failed' && readReceiptTotal != null && readReceiptTotal > 0 && readReceiptRead != null && (() => {
-      const ring = (
-        <button
-          type="button"
-          data-testid="message-read-receipt"
-          aria-label={readReceiptLabel(readReceiptRead, readReceiptTotal, t)}
-          title={readReceiptLabel(readReceiptRead, readReceiptTotal, t)}
-          style={{ ...messageStatusSlot(compactMobile), border: 0, background: 'transparent', padding: 0, cursor: readReceiptHandle ? 'pointer' : 'default' }}
-        >
-          <ReadReceiptRing read={readReceiptRead} total={readReceiptTotal} phoneChat={compactMobile} />
-        </button>
-      )
-      return readReceiptHandle ? <Popover.Trigger handle={readReceiptHandle} payload={msg.id} render={ring} /> : ring
-    })()}
+    {showReadReceipt && msg.is_mine && !card && !msg.retracted_at && sendState !== 'sending' && sendState !== 'failed' && readReceiptTotal != null && readReceiptTotal > 0 && readReceiptRead != null && ((ring: ReactElement) => readReceiptHandle ? <Popover.Trigger handle={readReceiptHandle} payload={msg.id} render={ring} /> : ring)(
+      <button
+        type="button"
+        data-testid="message-read-receipt"
+        aria-label={readReceiptLabel(readReceiptRead, readReceiptTotal, t)}
+        title={readReceiptLabel(readReceiptRead, readReceiptTotal, t)}
+        style={{ ...messageStatusSlot(compactMobile, statusFollowsTime), border: 0, background: 'transparent', padding: 0, cursor: readReceiptHandle ? 'pointer' : 'default' }}
+      >
+        <ReadReceiptRing read={readReceiptRead} total={readReceiptTotal} phoneChat={compactMobile} />
+      </button>
+    )}
   </>
   return (
     <ReplyFailureRecovery message={msg} name={avatarName}><div

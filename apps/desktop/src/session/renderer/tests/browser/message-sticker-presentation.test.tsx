@@ -189,7 +189,8 @@ it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right with
   for (const row of ['received-emoji', 'received-sticker']) {
     const received = geometry(row)
     expect(Math.abs(received.text.left - received.bubble.left)).toBeLessThan(1)
-    expect(received.bubble.right - received.text.right).toBeGreaterThan(4)
+    // A single emoji on a phone is no wider than the time, so only the sticker leaves room beside it.
+    if (row === 'received-sticker') expect(received.bubble.right - received.text.right).toBeGreaterThan(4)
   }
 
   const send = harness.container.querySelector('#sent-emoji [data-send-state="sending"]')!.getBoundingClientRect()
@@ -197,6 +198,9 @@ it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right with
   expect(send.right).toBeLessThan(emoji.text.left)
   expect(read.right).toBeLessThan(sticker.text.left)
   expect(Math.abs((emoji.text.left - send.right) - (sticker.text.left - read.right))).toBeLessThanOrEqual(1)
+  const middle = (box: DOMRect) => (box.top + box.bottom) / 2
+  expect(Math.abs(middle(send) - middle(emoji.text))).toBeLessThanOrEqual(1.5)
+  expect(Math.abs(middle(read) - middle(sticker.text))).toBeLessThanOrEqual(1.5)
 })
 
 it('keeps the star visible without shifting the gap from the read receipt to the time', async () => {

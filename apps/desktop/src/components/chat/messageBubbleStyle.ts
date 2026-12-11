@@ -62,12 +62,12 @@ export function buildBubbleStyle(
  * Where a message of mine shows its one status mark (@@@1460: sending ring, then read-receipt ring, never both): just
  * left of the bubble, out of the bubble row's flow. A mark in flow takes width from a bubble that fills its column (a
  * picture album on a phone), and that width comes back when the mark changes, so the bubble would grow under the reader.
- * On a phone the slot keeps a 44px touch area.
+ * On a phone the slot keeps a 44px touch area. Beside a sticker's time it is centred on that 16px line instead.
  */
-export function messageStatusSlot(compactMobile: boolean): CSSProperties {
+export function messageStatusSlot(compactMobile: boolean, besideTime = false): CSSProperties {
   return {
     width: compactMobile ? 'var(--msg-avatar-gutter-touch)' : 15, height: compactMobile ? 'var(--msg-avatar-gutter-touch)' : 15,
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-    position: 'absolute', right: '100%', bottom: compactMobile ? -6 : 0, marginRight: compactMobile ? -10 : 4, zIndex: 1,
+    position: 'absolute', right: '100%', bottom: compactMobile ? (besideTime ? -14 : -6) : 0, marginRight: compactMobile ? -10 : 4, zIndex: 1,
   }
 }
