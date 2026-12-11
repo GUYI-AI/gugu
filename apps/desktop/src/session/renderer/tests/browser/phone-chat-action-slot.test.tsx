@@ -522,24 +522,32 @@ it('turns the card round where it is when a row leaves while the card is still g
   await until('the draft has its keys', () => !!u.send())
   const bar = u.get('[data-slot="composer-bar"]')
   const height = () => bar.getBoundingClientRect().height
-  const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve)))
   await Promise.all(bar.getAnimations({ subtree: true }).map(motion => motion.finished))
   await settle()
   expect(height()).toBe(48)
+  // Both motions are held near standstill, so how fast this machine draws says nothing here.
+  const motions: Animation[] = []
+  const animate = vi.spyOn(bar, 'animate').mockImplementation((...how) => {
+    const motion = Element.prototype.animate.apply(bar, how)
+    motion.playbackRate = 0.001
+    motions.push(motion)
+    return motion
+  })
   // A host row of the toolbar, whose own wrappers have no box on a phone.
   const row = Object.assign(document.createElement('div'), { style: 'height: 28px' })
   u.get('[data-slot="composer-actions-end"]').prepend(row)
-  await frame()
-  expect(height()).toBeLessThan(76)
-  while (height() <= 56) await frame()
+  await until('the card grows', () => motions.length === 1)
+  motions[0].currentTime = 40
   const left = height()
-  const growing = bar.getAnimations().map(growth => growth.finished)
-  expect(growing).toHaveLength(1)
+  expect(left).toBeGreaterThan(50)
+  expect(left).toBeLessThan(74)
   row.remove()
-  await frame()
-  expect(Math.abs(height() - left)).toBeLessThan(12)
-  await Promise.all(growing)
-  await Promise.all(bar.getAnimations().map(turn => turn.finished))
+  await until('the card turns round', () => motions.length === 2)
+  animate.mockRestore()
+  expect(parseFloat(String((motions[1].effect as KeyframeEffect).getKeyframes()[0].height))).toBeCloseTo(left, 0)
+  expect(height()).toBeCloseTo(left, 0)
+  await motions[0].finished
+  motions[1].finish()
   expect(height()).toBe(48)
 })
 
