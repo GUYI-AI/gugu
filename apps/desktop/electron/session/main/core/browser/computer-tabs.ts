@@ -13,10 +13,10 @@ import { isSupportedBrowserNavigationUrl } from './browser-navigation'
 import { acquireBrowserPage } from './browser-page-runtime'
 import { browserWebContentsRegistry } from './browser-webcontents-registry'
 import { computerPageView, NO_LOGS, type ComputerPageAction } from './computer-page-view'
-import { createComputerTabDirectory, type ComputerTab, type ComputerTabCaller, type Groups } from './computer-tab-directory'
+import { createComputerTabDirectory, type ComputerTab, type ComputerTabCaller, type Chats } from './computer-tab-directory'
 import { readLocalComputerPanes } from './computer-pane-read'
 
-type Caller = ComputerTabCaller & { loadGroups(signal: AbortSignal): Promise<Groups> }
+type Caller = ComputerTabCaller & { loadChats(signal: AbortSignal): Promise<Chats> }
 
 function nativeApp(row: ComputerPaneTab): WebContents | undefined {
   const results = [...bindings.values()].filter(binding => {
@@ -24,7 +24,7 @@ function nativeApp(row: ComputerPaneTab): WebContents | undefined {
       || binding.modal || binding.widget || binding.surface) return false
     return row.scope === 'session'
       ? workspaceSession(binding) === row.scopeId && binding.tabId === row.tabId
-      : binding.resourceChat === row.scopeId && binding.tabId === row.slot
+      : binding.tabId === row.slot
   })
   if (row.scope === 'chat' && !row.slot) return undefined
   if (results.length !== 1) return undefined
@@ -98,13 +98,13 @@ async function projectOf(caller: ComputerTabCaller): Promise<string> {
   return session.projectId
 }
 
-async function readTabs(caller: ComputerTabCaller, groups: Groups, signal: AbortSignal): Promise<LocalTab[]> {
+async function readTabs(caller: ComputerTabCaller, chats: Chats, signal: AbortSignal): Promise<LocalTab[]> {
   const projectId = await projectOf(caller)
   if (onServer()) return serverTabs(caller.sessionId, signal)
-  const rows = await readLocalComputerPanes({ projectId, sessionId: caller.sessionId, chatIds: [...groups.keys()] }, signal)
+  const rows = await readLocalComputerPanes({ projectId, sessionId: caller.sessionId, chatIds: [...chats.keys()] }, signal)
   return rows.flatMap((pane): LocalTab[] => {
     if (!['browser', 'app', 'file'].includes(pane.kind) || !/^[\w-]{1,128}$/.test(pane.tabId) || typeof pane.title !== 'string') return []
-    if (!(pane.scope === 'session' ? pane.scopeId === caller.sessionId : pane.scope === 'chat' && groups.has(pane.scopeId))) return []
+    if (!(pane.scope === 'session' ? pane.scopeId === caller.sessionId : pane.scope === 'chat' && chats.has(pane.scopeId))) return []
     const page = resolvePage(pane)
     return [{
       address: { kind: pane.scope, id: pane.scopeId, tabId: pane.tabId },
@@ -179,7 +179,7 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
 
 const directory = createComputerTabDirectory<ComputerPageAction, unknown>({
   readTabs,
-  ownGroups: (caller, signal) => (caller as Caller).loadGroups(signal),
+  ownChats: (caller, signal) => (caller as Caller).loadChats(signal),
   open,
   async wake(tab, signal) {
     const { pane, projectId, page } = tab as LocalTab

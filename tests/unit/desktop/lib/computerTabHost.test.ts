@@ -34,7 +34,7 @@ describe('computer tabs on this computer', () => {
     vi.clearAllMocks()
     f.view.mockReturnValue({ act: f.act, release: f.giveBack })
     f.read.mockResolvedValue([{ scope: 'chat', scopeId: 'group', kind: 'app', title: 'App', tabId: 'ui', slot: 'group-app-slot:group#ui' }])
-    f.member.mockResolvedValue([{ kind: 'group', chat_id: 'group', title: 'Market' }])
+    f.member.mockResolvedValue([{ kind: 'group', chat_id: 'group', name: 'Market' }])
   })
 
   it('works the App page bound to that group tab, and gives it back unread once the agent is out of the group', async () => {
@@ -42,7 +42,7 @@ describe('computer tabs on this computer', () => {
     f.pages.set(101, app)
     f.pages.set(102, page(102))
     f.binding.set(101, { ...bound, pageId: 101, resourceChat: 'group' })
-    f.binding.set(102, { ...bound, pageId: 102, resourceChat: 'other' })
+    f.binding.set(102, { ...bound, pageId: 102, tabId: 'group-app-slot:other#ui', resourceChat: 'other' })
     const api = bindComputerTabs(context, request())
     const [row] = await api.list(request())
     expect(row).toMatchObject({ link: 'gugu-chat://group/tab/ui', kind: 'app', where: 'group Market', canBorrow: true })
@@ -111,6 +111,18 @@ describe('computer tabs on this computer', () => {
     const hidden = await api.borrow('gugu-chat://group/tab/ui', request())
     await expect(hidden.act({ kind: 'ax', full: false }, request())).rejects.toThrow('bring its tab up first')
     await hidden.release()
+  })
+
+  it('lends a tab of a topic and of its private chat, and names where each is', async () => {
+    const tab = (scopeId: string, pageId: number) => {
+      f.pages.set(pageId, page(pageId))
+      f.binding.set(pageId, { ...bound, pageId, tabId: `group-app-slot:${scopeId}#ui`, resourceChat: 'parent' })
+      return { scope: 'chat', scopeId, kind: 'app', title: scopeId, tabId: 'ui', slot: `group-app-slot:${scopeId}#ui` }
+    }
+    f.read.mockResolvedValue([tab('topic', 201), tab('dm', 202), tab('ai', 203)])
+    f.member.mockResolvedValue([{ kind: 'topic', chat_id: 'topic', name: 'Friday' }, { kind: 'dm', chat_id: 'dm', name: 'Codex' }, { kind: 'ai', chat_id: 'ai', name: 'Old' }])
+    const rows = await bindComputerTabs(context, request()).list(request())
+    expect(rows.map(({ where, canBorrow }) => [where, canBorrow])).toEqual([['topic Friday', true], ['your private chat', true]])
   })
 
   it('does not let a side conversation borrow its source agent’s group or request the directory', async () => {
