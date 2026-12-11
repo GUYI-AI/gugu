@@ -39,6 +39,8 @@
 .gg-phone-chat-dock [data-phone-composer-controls] { padding-block: 0; margin-bottom: 8px; }
 .gg-phone-chat-dock .gg-phone-composer-control { gap: 8px; padding-inline: 13px; font-weight: 700; line-height: normal; -webkit-font-smoothing: auto; }
 .gg-phone-chat-dock .gg-phone-composer-control::before { border-color: var(--border-strong); }
+/* A clipped label shaves its outer strokes; give the ink the one pixel the clip takes on each side. */
+.gg-phone-chat-dock .gg-phone-composer-control-label { padding-inline: 1px; margin-inline: -1px; }
 .gg-phone-chat-dock .gg-phone-composer-control-dot { width: 6px; height: 6px; }
 .gg-phone-chat-dock [data-phone-menu-direction='down'] { transform: rotate(180deg); }
 .gg-phone-chat-dock .rtb-bar { line-height: 16px; -webkit-font-smoothing: auto; }
