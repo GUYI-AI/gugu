@@ -372,7 +372,7 @@ function readyDeliver(state: Extract<Life, { kind: 'ready' }>, event: Extract<Ro
 /** The receipt of the awaited row: restart on a lost channel, else pump on. */
 function readyReceipt(state: Extract<Life, { kind: 'ready' }>, event: Extract<RowlessEvent, { k: 'receipt' }>, q: PendingView, ctx: StepContext): Transition {
   if (state.admission.kind !== 'awaiting' || state.admission.seq !== event.seq) return protocol(state, event)
-  const disarmInsert = event.result === 'agent-busy' && q.ownIds?.[event.seq] !== undefined
+  const disarmInsert = event.result === 'agent-busy' && !!q.dispatchingInserts?.includes(event.seq)
   const effects = receiptEffects(event, disarmInsert)
   // #552: the row is back in the queue and this run's channel is gone: like an exit, but the row is its head.
   if (event.result === 'channel-lost') {
@@ -384,7 +384,7 @@ function readyReceipt(state: Extract<Life, { kind: 'ready' }>, event: Extract<Ro
   const agent = event.result === 'agent-busy' ? (state.admission.idleSeen ? 'idle' : 'busy')
     : event.result === 'accepted' ? (state.admission.idleSeen || state.have.channel.noIdleSignal ? 'idle' : 'busy') : state.agent
   // The row is queued by the receipt just before these effects commit.
-  const [next, dispatch] = pump({ ...state, agent }, disarmInsert ? { ...q, queued: [...q.queued, event.seq].sort((a, b) => a - b) } : q)
+  const [next, dispatch] = pump({ ...state, agent }, event.result === 'agent-busy' && !q.queued.includes(event.seq) ? { ...q, queued: [...q.queued, event.seq].sort((a, b) => a - b) } : q)
   return [next, [...effects, ...dispatch]]
 }
 
