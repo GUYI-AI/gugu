@@ -2,7 +2,7 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
 import { useMutation, useMutationState } from '@tanstack/react-query';
 import { messageForUser } from '@/lib/userFacingError';
-import { refreshFailure, refreshTag } from '@/lib/replica';
+import { refreshFailure, refreshTag, replicaAccount } from '@/lib/replica';
 import { createElement, type ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -57,6 +57,9 @@ type AgentUninstallResult =
   | { success: false; error: AgentUninstallError };
 
 type OpVars = { id: AgentProviderId; method?: InstallMethod; registry?: string };
+
+// The running commands a composer can join, not a second installation reading or progress store.
+const runningInstalls = new Map<string, Set<Promise<AgentInstallResult>>>();
 
 /**
  * @@@task-fusion (#2802) — 当前正在安装的 agent 集合。
@@ -207,7 +210,7 @@ export function useAgentInstallProgress(
  * Also subscribes to `agentInstallationStatusUpdatedChannel` to keep the cache
  * live-patched when the main process emits status changes.
  */
-export function useAgentInstallationStatuses() {
+export function useAgentInstallationStatuses({ inline = false } = {}) {
   const host = useLibraryHost();
   const agentsRpc = host.agents;
   const { machine } = useHostMachine();
@@ -224,7 +227,7 @@ export function useAgentInstallationStatuses() {
   const nameOf = (id: string) => agentNameMap.get(id) ?? id;
 
   // #6264 资源库 / 会话 / 新建框在别的机器上:问那台机器;它离线时不问,手上有上次的就照旧画。
-  const reading = useHostReplica(agentInstallationStatus, []);
+  const reading = useHostReplica(agentInstallationStatus, inline ? null : []);
 
   /**
    * 装完 / 卸完 / 重新检测之后,从安装状态派生的那一族读数一起重读。
@@ -266,6 +269,7 @@ export function useAgentInstallationStatuses() {
       agentsRpc.install(id, method, registry) as Promise<AgentInstallResult>,
     onSuccess: (result, vars) => {
       invalidate(vars.id);
+      if (inline) return;
       const name = nameOf(vars.id);
       if (result.success) {
         toast({ title: translate('agentsPage.installSucceeded', { name }) });
@@ -280,6 +284,7 @@ export function useAgentInstallationStatuses() {
       }
     },
     onError: (error, vars) => {
+      if (inline) return;
       failureToast(
         vars.id,
         translate('agentsPage.installFailedTitle', { name: nameOf(vars.id) }),
@@ -378,10 +383,30 @@ export function useAgentInstallationStatuses() {
     }
   }, [uninstallMutation.mutateAsync]);
 
+  const mutateInstall = installMutation.mutateAsync;
+  const installAsync: typeof mutateInstall = useCallback((vars, options) => {
+    const key = JSON.stringify([replicaAccount().id, host.key, vars.id]);
+    const running = runningInstalls.get(key) ?? new Set<Promise<AgentInstallResult>>();
+    // A composer joins the first install on its selected device rather than starting a second one.
+    const pending = inline ? running.values().next().value : undefined;
+    if (pending) return pending;
+    const operation = mutateInstall(vars, options).finally(() => {
+      running.delete(operation);
+      if (running.size === 0) runningInstalls.delete(key);
+    });
+    running.add(operation);
+    runningInstalls.set(key, running);
+    return operation;
+  }, [host.key, inline, mutateInstall]);
+  // Like mutate(), report failures through the mutation handlers; callers that need the result use installAsync.
+  const install = useCallback((...args: Parameters<typeof installAsync>) => {
+    void installAsync(...args).catch(() => {});
+  }, [installAsync]);
+
   return {
     reading,
-    install: installMutation.mutate,
-    installAsync: installMutation.mutateAsync,
+    install,
+    installAsync,
     update: updateMutation.mutate,
     updateAsync: updateMutation.mutateAsync,
     uninstall: uninstallMutation.mutate,
