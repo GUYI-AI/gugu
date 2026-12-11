@@ -10,6 +10,7 @@ import type { SessionAppPageNative, SessionAppPageRect } from './app-session-app
 import { sessionAppPageViewport } from '@shared/extensions/session-app-page-viewport';
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
 import { setAgentBrowserState } from '../browser/agent-browser-state';
+import { heldTaskPage } from '../browser/held-task-page';
 
 /** The host chooses one task page. Apps never supply contents IDs or partitions. */
 export const appSessionAppPages = new SessionAppPages(appId => {
@@ -82,6 +83,9 @@ sessionEvents.on('session:archived', sessionId => {
 projectEvents.on('project:deleted', projectId => appSessionAppPages.closeScope({ projectId }));
 
 let serverBrowser: ServerSessionBrowser | null = null;
+
+/** The page this session's agent holds, through `js` or through an App. */
+export const sessionTaskPage = (sessionId: string) => heldTaskPage(sessionId) ?? appSessionAppPages.describeSession(sessionId).at(0);
 
 /** A task's page on this Gugu server, for another computer to watch and take over; null when it has none. */
 export async function sessionAppPageForScreen(sessionId: string): Promise<SessionAppPageScreenTarget | null> {

@@ -12,6 +12,7 @@ import { setAgentBrowserState } from './agent-browser-state'
 import { isSupportedBrowserNavigationUrl } from './browser-navigation'
 import { acquireBrowserPage } from './browser-page-runtime'
 import { browserWebContentsRegistry } from './browser-webcontents-registry'
+import { holdTaskPage } from './held-task-page'
 import { computerPageView, NO_LOGS, type ComputerPageAction } from './computer-page-view'
 import { createComputerTabDirectory, type ComputerTab, type ComputerTabCaller, type Chats } from './computer-tab-directory'
 import { readLocalComputerPanes } from './computer-pane-read'
@@ -146,6 +147,7 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
   } catch (error) { runtime?.dispose(); throw error }
   const show = (state: 'idle' | 'lent' | 'driving') => { if (runtime && pane?.browserId) setAgentBrowserState(pane.browserId, state) }
   show('lent')
+  const worked = tab.address.kind === 'session' && tab.kind === 'browser' ? holdTaskPage(tab.address.id, signal, pane?.browserId) : undefined
   return {
     onClose(close: () => void) {
       page.once('destroyed', close)
@@ -167,6 +169,7 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
       if (tab.kind === 'app' && action.kind === 'evaluate') throw new Error('An App tab is read and worked, not run code in')
       runtime?.setActive(true)
       show('driving')
+      worked?.()
       try {
         const answer = await view.act(action, request), binding = tab.kind === 'app' && action.kind === 'logs' ? bindings.get(page.id) : undefined
         if (!binding?.reports.length) return answer

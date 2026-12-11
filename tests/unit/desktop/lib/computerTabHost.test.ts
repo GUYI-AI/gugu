@@ -15,6 +15,10 @@ vi.mock('@main/core/browser/browser-page-runtime', () => ({ acquireBrowserPage: 
 vi.mock('@main/core/browser/browser-webcontents-registry', () => ({ browserWebContentsRegistry: { browserForConversation: f.browser } }))
 vi.mock('@main/core/browser/computer-page-view', () => ({ computerPageView: f.view, NO_LOGS: 'Nothing new.' }))
 
+import { heldTaskPage } from '@main/core/browser/held-task-page'
+import { acquireBrowserPage } from '@main/core/browser/browser-page-runtime'
+import { liveWindowActivity } from '@main/core/apps/live-window-activity'
+import { observeLiveWindowSources } from '@main/core/app-pages/live-window-source-changes'
 import { bindComputerTabs } from '../../../../apps/desktop/electron/sessionpage/computer-tab-host'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 
@@ -123,6 +127,40 @@ describe('computer tabs on this computer', () => {
     f.member.mockResolvedValue([{ kind: 'topic', chat_id: 'topic', name: 'Friday' }, { kind: 'dm', chat_id: 'dm', name: 'Codex' }, { kind: 'ai', chat_id: 'ai', name: 'Old' }])
     const rows = await bindComputerTabs(context, request()).list(request())
     expect(rows.map(({ where, canBorrow }) => [where, canBorrow])).toEqual([['topic Friday', true], ['your private chat', true]])
+  })
+
+  it('offers people the own web page worked last to watch, never a group’s, until it is given back', async () => {
+    const web = (scope: string, scopeId: string, tabId: string) => ({ scope, scopeId, kind: 'browser', title: tabId, tabId, browserId: tabId })
+    f.read.mockResolvedValue([web('session', 'mine', 'one'), web('session', 'mine', 'two'), web('chat', 'group', 'three')])
+    const pages = Object.fromEntries(['one', 'two', 'three'].map((id, at) => [id, { ...page(300 + at), getURL: () => 'https://shop.example/' }]))
+    f.browser.mockImplementation((id: string) => pages[id])
+    vi.mocked(acquireBrowserPage).mockReturnValue({ ready: Promise.resolve(), setActive: vi.fn(), dispose: vi.fn(), capture: vi.fn() } as never)
+    const changed = vi.fn(), off = observeLiveWindowSources('mine', changed)
+    const api = bindComputerTabs(context, request()), watched = () => heldTaskPage('mine')?.browserId
+    const look = { kind: 'ax', full: false } as const
+
+    const group = await api.borrow('gugu-chat://group/tab/three', request())
+    await group.act(look, request())
+    expect(watched()).toBeUndefined()
+    expect(changed).not.toHaveBeenCalled()
+
+    const rows = await api.list(request()), link = (title: string) => rows.find(row => row.title === title)!.link
+    const one = await api.borrow(link('one'), request()), two = await api.borrow(link('two'), request())
+    await two.act(look, request())
+    expect(watched()).toBe('two')
+    const before = liveWindowActivity('mine', 'browser-use')!
+    await one.act(look, request())
+    expect(watched()).toBe('one')
+    expect(liveWindowActivity('mine', 'browser-use')).toBeGreaterThan(before)
+
+    await one.release()
+    expect(watched()).toBe('two')
+    changed.mockClear()
+    await two.release()
+    expect(watched()).toBeUndefined()
+    expect(changed).toHaveBeenCalled()
+    await group.release()
+    off()
   })
 
   it('does not let a side conversation borrow its source agent’s group or request the directory', async () => {
