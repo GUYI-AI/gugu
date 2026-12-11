@@ -522,7 +522,6 @@ export const enUSSessionWorkflowMessages = {
   'sessionSettings.sessionViewGeneralRequiredHere': 'Started from here, {name} runs in General mode',
   'sessionSettings.sessionViewRemoteNeedsSsh': 'General only here. For Terminal, add this machine with Remote SSH in Settings → Devices.',
   'sessionSettings.sessionViewCodeOnly': "{name}'s General mode is not available yet, so it runs in Terminal mode",
-  'taskConfig.sessionViewTerminalUnsupportedVersion': "{name} {version} doesn't support Terminal mode yet, so it runs in General mode",
   // 选择闸只剩这一类失败还要出声,人话直说(product spec:19:实现术语不见用户)。
   // 「没装 / 没配默认 / id 退役」三条已于 2026-09-17 退成空态,不再有文案 —— 理由见
   // `provider-selection.ts` 的 `resolveSessionProviderSelection` 抬头。
@@ -631,8 +630,6 @@ export const enUSSessionWorkflowMessages = {
   'sessionError.sessionStartRetrying': 'Retrying…',
   'sessionError.runtimeUpgradeRequired':
     'This agent needs {harnessName} {supportedFloor} or newer. The copy in use is {installedVersion}.',
-  'taskError.runtimeUnsupported': '{harnessName} {unsupportedFrom} and newer are not supported yet. The copy in use is {installedVersion}.',
-  'sessionError.opencodeTerminalUnsupported': "OpenCode 2.x doesn't support Terminal mode yet. Start the conversation in General mode.",
   'sessionError.runtimeUpgradeExecutable': 'Copy in use: {executable}',
   'sessionError.runtimeUpgradeOpenInstaller': 'Install or update {harnessName}',
   'sessionError.runtimeUpgradeSelfHint': 'The task retries when you close the panel. You can also upgrade your own copy, then retry. Gugu does not change copies it did not install.',
@@ -1128,7 +1125,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionSettings.sessionViewGeneralRequiredHere': '从这里发起时，{name} 只能用通用模式',
   'sessionSettings.sessionViewRemoteNeedsSsh': '此处仅支持「通用」。如需使用「终端」，请在「设置 → 设备」中通过远程 SSH 添加此设备。',
   'sessionSettings.sessionViewCodeOnly': '{name} 的通用模式尚未接入，当前使用终端模式',
-  'taskConfig.sessionViewTerminalUnsupportedVersion': '{name} {version} 暂不支持终端模式，当前使用通用模式',
   // 选择闸只剩这一类失败还要出声,人话直说(product spec:19:实现术语不见用户)。
   'providerSelection.noTaskpageSession': '{name} 暂不支持在此创建智能体，请选择其他智能体。',
 
@@ -1226,8 +1222,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionError.sessionStartRetry': '重试',
   'sessionError.sessionStartRetrying': '正在重试…',
   'sessionError.runtimeUpgradeRequired': '请将 {harnessName} 升级到 {supportedFloor} 或更新的版本，当前使用的是 {installedVersion}。',
-  'taskError.runtimeUnsupported': '暂不支持 {harnessName} {unsupportedFrom} 及以上版本，当前使用的是 {installedVersion}。',
-  'sessionError.opencodeTerminalUnsupported': 'OpenCode 2 暂不支持终端模式，请用通用模式开始对话。',
   'sessionError.runtimeUpgradeExecutable': '当前使用：{executable}',
   'sessionError.runtimeUpgradeOpenInstaller': '安装或更新 {harnessName}',
   'sessionError.runtimeUpgradeSelfHint': '关闭该面板后将自动重试。也可以自行升级你的副本后点击重试。咕咕不会改动非其安装的副本。',
