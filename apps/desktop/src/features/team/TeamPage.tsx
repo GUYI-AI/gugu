@@ -7,7 +7,7 @@ import { Unknown } from '@/components/ui/Unknown'
 import { SearchField } from '@/components/ui/SearchField'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { formatCredits } from '@/lib/billing/spendingPowerCopy'
-import { refreshTag, useReplica } from '@/lib/replica'
+import { refreshTag, useReplica, valueOf } from '@/lib/replica'
 import { useReplicaPages } from '@/lib/replicaPages'
 import { useTeamSession } from './context'
 import { TEAM, teamPanelDirectoryPage, teamTopupOrdersPage } from './replicas'
@@ -36,9 +36,11 @@ function TeamCreditsPage({ onDrawerChange }: { onDrawerChange?: DrawerChange }) 
   const [cursorPage, setCursorPage] = useState({ search: '', index: 0 }), index = cursorPage.search === search ? cursorPage.index : 0
   const [drawer, setDrawer] = useState<string | null>(null)
   const [topup, setTopup] = useState(false), [history, setHistory] = useState(false)
-  const directory = useReplicaPages(teamPanelDirectoryPage, [context.team_id, context.membership_revision, context.role, context.member_id, search], value => value.next_cursor)
+  const directoryScope = [context.team_id, context.membership_revision, context.role, context.member_id] as const
+  const poolReading = useReplica(teamPanelDirectoryPage, [...directoryScope, '', null])
+  const directory = useReplicaPages(teamPanelDirectoryPage, [...directoryScope, search], value => value.next_cursor)
   const orders = useReplica(teamTopupOrdersPage, [context.team_id, 3, null])
-  const summary = directory.pages[0], data = directory.pages[index], rows = data?.members ?? []
+  const summary = valueOf(poolReading), data = directory.pages[index], rows = data?.members ?? []
   const member = rows.find(value => value.id === drawer)
   const focusedRow = useRef<HTMLTableRowElement | null>(null)
   const closeDrawer = useCallback(() => { setDrawer(null); focusedRow.current?.focus() }, [])
@@ -60,7 +62,7 @@ function TeamCreditsPage({ onDrawerChange }: { onDrawerChange?: DrawerChange }) 
     <section className="gg-team-credit-summary">
       <div className="gg-team-balance"><div><span>{t('teamCredits')}</span>
         {summary ? <Button variant="ghost" aria-label={t('recharge')} onClick={() => setTopup(true)}><strong>{formatCredits(summary.team_balance_credits)}</strong></Button>
-          : <TeamReadingState reading={first} />}
+          : <TeamReadingState reading={poolReading} />}
       </div></div>
       <section className="gg-team-recent-topups"><header><h3>{t('recentTopups')}</h3><Button variant="ghost" size="sm" onClick={() => setHistory(true)}>{t('topupHistory')}</Button></header>
         {orders.state !== 'value' ? <TeamReadingState reading={orders} /> : <><RefreshFailed reading={orders} />

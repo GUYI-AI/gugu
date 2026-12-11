@@ -470,3 +470,20 @@ it.each(['member', 'admin'] as const)('lists departments once per person, withou
   expect(drawer.getByRole('button', { name: /移动小队|设计组/ }).elements()).toHaveLength(0)
   expect(assignMembers).not.toHaveBeenCalled()
 })
+
+it('holds the confirmed balance while a directory search waits for its first response', async () => {
+  const base = mockTeamApi('superadmin'), deferredSearch = deferred<Awaited<ReturnType<TeamApi['directorySummary']>>>()
+  const directorySummary = vi.fn<TeamApi['directorySummary']>(async (input, ...rest) =>
+    input?.query ? deferredSearch.promise : base.directorySummary(input, ...rest))
+  await mount({ ...base, directorySummary }, <TeamPanel initialSection="credits" onClose={() => {}} />)
+  const input = page.getByRole('searchbox')
+  const initialBalance = document.querySelector('.gg-team-balance strong')?.textContent
+  expect(initialBalance).toContain('1,236')
+  try {
+    await userEvent.fill(input, '等待响应')
+    await until('filtered read is now pending', () => directorySummary.mock.calls.some(([item]) => item?.query === '等待响应'))
+    expect(input.element()).toBe(document.activeElement)
+    if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-stable-credits-pending.png' })
+    expect(document.querySelector('.gg-team-balance strong')?.textContent).toBe(initialBalance)
+  } finally { deferredSearch.resolve(await base.directorySummary()) }
+})
