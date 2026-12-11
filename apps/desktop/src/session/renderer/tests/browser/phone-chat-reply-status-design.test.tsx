@@ -26,6 +26,13 @@ const initialTheme = readThemePreference()
 let harness: ReturnType<typeof createReactHarness>
 afterEach(() => { harness?.cleanup(); setLocalePreference(initialLocale); writeThemePreference(initialTheme) })
 const sender = { id: 'peer', displayName: 'Peer', avatar: null, type: 'human' } as MemberProfileCardModel
+/** What the body's last line keeps free for the time: its lead-in and the time as this font draws it, never under the signed width. */
+function timeRoom(root: HTMLElement, lead: number, signed: number) {
+  const text = [...root.querySelector('[data-message-time]')!.childNodes].find(node => node.nodeType === Node.TEXT_NODE)!
+  const drawn = document.createRange()
+  drawn.selectNodeContents(text)
+  return Math.max(signed, lead + drawn.getBoundingClientRect().width)
+}
 const popup = () => document.querySelector<HTMLElement>('[data-chat-reply-preview-popup]')
 
 for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) {
@@ -54,7 +61,7 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) 
     expect(mark.getBoundingClientRect().width).toBe(14)
     expect(mark.querySelector('svg')!.getBoundingClientRect().width).toBe(14)
     expect(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').paddingLeft).toBe('24px')
-    expect(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').width).toBe('56px')
+    expect(parseFloat(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').width)).toBeCloseTo(timeRoom(root, 24, 56), 1)
     expect(mark.querySelector('path')!.getAttribute('d')).toBe('M9 17 4 12l5-5')
     const touch = getComputedStyle(mark, '::after')
     expect(mark.getBoundingClientRect().width - 2 * parseFloat(touch.left)).toBe(44)
@@ -127,9 +134,11 @@ it('reserves the signed plain timestamp minimum but grows for a larger caption',
     compactMobile isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />)
   const end = harness.container.querySelector('.gg-md p:last-child')!
   expect(getComputedStyle(end, '::after').paddingLeft).toBe('6px')
-  expect(getComputedStyle(end, '::after').width).toBe('38px')
+  const kept = () => parseFloat(getComputedStyle(end, '::after').width)
+  expect(kept()).toBeCloseTo(timeRoom(harness.container, 6, 38), 1)
   harness.container.style.setProperty('--font-caption', '24px')
-  expect(parseFloat(getComputedStyle(end, '::after').width)).toBeGreaterThan(38)
+  expect(kept()).toBeGreaterThan(38)
+  expect(kept()).toBeCloseTo(timeRoom(harness.container, 6, 38), 1)
 })
 
 for (const theme of ['light', 'dark'] as const) {

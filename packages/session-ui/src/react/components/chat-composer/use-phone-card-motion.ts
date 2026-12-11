@@ -5,7 +5,8 @@ import { useLayoutEffect, type RefObject } from 'react';
  * the bottom edge, so the keys never move. The parts are watched rather than the card: they keep their natural size while
  * the card is on its way. A part without a box of its own (display: contents) is watched through its children, or a row
  * that comes and goes inside it would change the height unseen; a part laid over the card cannot change it. The full-screen
- * editor has its own motion and is left alone.
+ * editor has its own motion and is left alone. A motion cut short is finished, not cancelled: cancelling rejects whoever
+ * waits for it.
  */
 export function usePhoneCardMotion(active: boolean, root: RefObject<HTMLDivElement | null>) {
   useLayoutEffect(() => {
@@ -17,7 +18,7 @@ export function usePhoneCardMotion(active: boolean, root: RefObject<HTMLDivEleme
     const parts = new ResizeObserver(() => {
       const passed = motion?.playState === 'running' ? motion.currentTime : null;
       const from = passed === null ? at : shape();
-      motion?.cancel();
+      motion?.finish();
       if (node.hasAttribute('data-phone-expanded')) { at = null; return; }
       const to = shape();
       if (passed !== null && at?.height === to.height) { motion!.play(); motion!.currentTime = passed; return; }
@@ -35,6 +36,6 @@ export function usePhoneCardMotion(active: boolean, root: RefObject<HTMLDivEleme
     };
     children.observe(card, { childList: true });
     watch(card.children);
-    return () => { children.disconnect(); parts.disconnect(); motion?.cancel(); };
+    return () => { children.disconnect(); parts.disconnect(); motion?.finish(); };
   }, [active, root]);
 }

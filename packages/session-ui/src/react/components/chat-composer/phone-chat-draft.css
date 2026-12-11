@@ -212,10 +212,11 @@
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-key-leaving] > svg { width: 20px; height: 20px; stroke-width: 1.75; }
 @keyframes gg-phone-editor-key-out { from { opacity: 1; } }
+/* Send comes in from the right edge of the row with its own right side still cut off there, and goes out the same way. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send] { animation: gg-phone-send-room 180ms cubic-bezier(.2, 0, 0, 1); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send]::before,
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send] > svg { animation: gg-phone-send-face 180ms cubic-bezier(.2, 0, 0, 1), gg-phone-send-ink 120ms ease; }
-@keyframes gg-phone-send-room { from { margin-inline-start: -36px; } }
+@keyframes gg-phone-send-room { from { margin-inline-end: -36px; clip-path: inset(0 36px 0 0); } to { clip-path: inset(0); } }
 @keyframes gg-phone-send-face { from { transform: scale(.5); } }
 @keyframes gg-phone-send-ink { from { opacity: 0; } }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] {
@@ -225,7 +226,8 @@
   place-items: center;
   width: 36px;
   height: 40px;
-  margin-inline-start: -36px;
+  margin-inline-end: -36px;
+  clip-path: inset(0 36px 0 0);
   color: var(--color-white);
   opacity: 0;
   pointer-events: none;
@@ -235,7 +237,7 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] > svg { position: relative; width: 18px; height: 18px; stroke-width: 2.5; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving]::before,
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] > svg { transform: scale(.5); animation: gg-phone-send-face-out 180ms cubic-bezier(.2, 0, 0, 1); }
-@keyframes gg-phone-send-room-out { from { margin-inline-start: 0; } }
+@keyframes gg-phone-send-room-out { from { margin-inline-end: 0; clip-path: inset(0); } }
 @keyframes gg-phone-send-face-out { from { transform: none; } }
 @keyframes gg-phone-send-ink-out { from { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {

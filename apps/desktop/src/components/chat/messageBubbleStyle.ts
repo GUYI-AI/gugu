@@ -26,7 +26,7 @@ export function buildBubbleStyle(
     maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))',
     minWidth: '44px',
     // The signed phone bubble is 6×10 at Standard; apply the user's density on both layouts.
-    padding: `calc(${compactMobile ? 6 : 8}px + var(--message-density-padding, 0px)) calc(${compactMobile ? 10 : layout.bubblePadX}px + var(--message-density-padding, 0px))`,
+    padding: `calc(${compactMobile ? 6 : 8}px + var(--message-density-padding, 0px)) calc(${compactMobile ? layout.bubblePadX.phone : layout.bubblePadX.desktop}px + var(--message-density-padding, 0px))`,
     // #7333 桌面气泡正文是「消息与长段正文」那一档(16/24);手机 15/20,一屏多放几行(≥ #1787 的移动 14 下限)。
     fontSize: compactMobile ? 'var(--font-prose-phone)' : 'var(--font-prose)',
     lineHeight: compactMobile ? 'var(--lh-prose-phone)' : 'var(--lh-prose)',

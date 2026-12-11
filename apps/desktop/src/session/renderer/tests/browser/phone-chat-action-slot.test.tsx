@@ -487,6 +487,33 @@ it('ends the one-line field where its keys begin', async () => {
   expect(u.input.getBoundingClientRect().right).toBe(u.get('[data-slot="composer-bar"]').getBoundingClientRect().right)
 })
 
+it('slides Send in from the right edge of the keys, cut off there until it has its room', async () => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(347, 704)
+  const u = view(root)
+  const still = document.head.appendChild(document.createElement('style'))
+  still.textContent = ':is([data-phone-send], [data-phone-send-leaving]) { animation-play-state: paused !important }'
+  const halfway = (key: HTMLElement) => {
+    for (const motion of key.getAnimations()) motion.currentTime = 40
+    const keys = u.get('[data-slot="composer-phone-chat-tools"]').getBoundingClientRect(), box = key.getBoundingClientRect()
+    const cut = parseFloat(getComputedStyle(key).clipPath.split(' ')[1])
+    expect(box.left, 'it starts where the key before it ends').toBeCloseTo(key.previousElementSibling!.getBoundingClientRect().right, 1)
+    expect(cut, 'part of it is still cut off').toBeGreaterThan(1)
+    expect(cut).toBeLessThan(35)
+    expect(box.right - cut, 'it is cut at the edge of the keys').toBeCloseTo(keys.right, 1)
+  }
+  try {
+    await setText(u.editor, '好的')
+    await until('Send is on its way in', () => !!u.send())
+    halfway(u.send()!)
+    for (const motion of u.send()!.getAnimations()) motion.finish()
+    await until('Send has settled', () => !root.querySelector('[data-phone-send-motion]'))
+    await setText(u.editor, '')
+    await until('Send is on its way out', () => !!root.querySelector('[data-phone-send-leaving]'))
+    halfway(u.get('[data-phone-send-leaving]'))
+  } finally { still.remove() }
+})
+
 it('turns the card round where it is when a row leaves while the card is still growing for it', async () => {
   const { root } = await mount('im', 'light', true)
   await page.viewport(347, 704)
@@ -506,9 +533,12 @@ it('turns the card round where it is when a row leaves while the card is still g
   expect(height()).toBeLessThan(76)
   while (height() <= 56) await frame()
   const left = height()
+  const growing = bar.getAnimations().map(growth => growth.finished)
+  expect(growing).toHaveLength(1)
   row.remove()
   await frame()
   expect(Math.abs(height() - left)).toBeLessThan(12)
+  await Promise.all(growing)
   await Promise.all(bar.getAnimations().map(turn => turn.finished))
   expect(height()).toBe(48)
 })
