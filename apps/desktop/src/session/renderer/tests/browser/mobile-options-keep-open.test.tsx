@@ -152,3 +152,31 @@ it('keeps the phone model list flat, right-aligns rates, and opens at the checke
   expect(after.textContent).toBe('0.50x');
   expect(Math.abs(before.getBoundingClientRect().right - after.getBoundingClientRect().right)).toBeLessThan(1);
 });
+
+it('uses the shared model order, one footer divider, and a single text inset', async () => {
+  await page.viewport(375, 690)
+  const models = { ...MODELS!, models: [
+    ...MODELS!.models,
+    { id: 'platform:sol', name: 'GPT-5.6 Sol', source: 'gugu' as const, credit_multiplier: 0.5 },
+  ] }
+  mount(<ModelChoices models={models} state="ready" harnessName="Codex"
+    selection={{ harness: 'codex', model: 'platform:sol', permissionMode: null, effort: null }}
+    onPick={() => {}} onLeave={() => {}} />)
+  await expect.element(page.getByRole('radio', { name: /GPT-5.6 Sol/ })).toHaveAttribute('aria-checked', 'true')
+  const list = q('[role="radiogroup"][data-dimension="model"]')!
+  expect([...list.querySelectorAll<HTMLElement>('[role="radio"]')].map(row => row.dataset.optionId))
+    .toEqual(['platform:sol', ...MODELS!.models.map(row => row.id)])
+  const footer = list.querySelector('[data-testid="agent-watch-model-footer"]')!
+  expect([...list.children].filter(row => {
+    const { borderTopWidth, borderTopColor } = getComputedStyle(row)
+    return parseFloat(borderTopWidth) > 0 && borderTopColor !== 'rgba(0, 0, 0, 0)'
+  })).toEqual([footer])
+  const textLeft = (element: Element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    return range.getBoundingClientRect().left
+  }
+  const manage = footer.querySelector('[data-testid="agent-watch-model-manage"]')!
+  const firstModel = list.querySelector('.gg-phone-composer-choice-name')!
+  expect(Math.abs(textLeft(manage) - textLeft(firstModel))).toBeLessThan(1)
+})

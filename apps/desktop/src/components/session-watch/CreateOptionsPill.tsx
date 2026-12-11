@@ -402,10 +402,10 @@ export function ModelChoices({
     const kind = guguCatalogReasonKind(raw)
     return kind ? guguReasonText(kind, translateSessionMessage) : null
   }
-  const groups: Array<{ source?: 'harness' | 'gugu'; reason: string | null }> = sessionOptions ? [{ reason: null }] : [
-    { source: 'harness', reason: models ? harnessEmptyText(models) : null },
-    { source: 'gugu', reason: guguEmptyText(models?.guguReason) },
-  ]
+  const groups: Array<{ source?: 'harness' | 'gugu'; reason: string | null }> = sessionOptions ? [{ reason: null }] : models ? [
+    { source: 'harness', reason: harnessEmptyText(models) },
+    { source: 'gugu', reason: guguEmptyText(models.guguReason) },
+  ] : []
   const choice = (id: string | null, name: string, description?: string, source?: 'harness' | 'gugu', disabled = false, rate?: string) => (
     <PhoneComposerChoice key={id ?? '__default__'} id={id ?? ''} dimension="model" name={name}
       description={description} rate={rate} selected={(selection.model !== null && options[selection.model]?.aliasOf || selection.model) === id} disabled={disabled}
@@ -423,27 +423,18 @@ export function ModelChoices({
           {t('agentWatch.create.modelFailed')}
         </div>
       ) : null}
-      {(models || sessionOptions)
-        ? groups.filter(({ source }) => (!source || !platformOnly || source === 'gugu')
-          && (source !== 'harness' || offeredRows.length === 0 || filteredRows.some((model) => model.source === source))
-          && (!query || filteredRows.some((model) => !source || model.source === source))).map(({ source, reason }) => {
-            // 只列点得中、跑得起来的:要会员的、他在设置里关掉的都不列(#7056,与桌面下拉同一个判据)。
-            const rows = filteredRows.filter((m) => !source || m.source === source)
-            return (
-              <div key={source ?? 'session'} className="gg-aw-choice-section" data-source={source}>
-                {rows.length > 0
-                  ? rows.map((m) => choice(m.id, m.name, m.disabledReason ?? (m.creditRate ? undefined : m.description), source, m.disabled, m.creditRate))
-                  : (
-                    <div className="gg-aw-choice-desc gg-aw-choice-note" data-testid="agent-watch-create-models-empty" data-source={source}>
-                      {source === 'gugu' && models && allGuguHidden(models)
-                        ? t('agentWatch.create.modelGuguAllHidden')
-                        : (reason ?? t('agentWatch.create.modelNone'))}
-                    </div>
-                  )}
-              </div>
-            )
-          })
-        : null}
+      {filteredRows.map((m) => choice(m.id, m.name, m.disabledReason ?? (m.creditRate ? undefined : m.description), m.source, m.disabled, m.creditRate))}
+      {!query && groups.filter(({ source }) =>
+        (!source || !platformOnly || source === 'gugu')
+        && (source !== 'harness' || offeredRows.length === 0)
+        && !offeredRows.some((model) => !source || model.source === source)
+      ).map(({ source, reason }) => (
+        <div key={source ?? 'session'} className="gg-aw-choice-desc gg-aw-choice-note" data-testid="agent-watch-create-models-empty" data-source={source}>
+          {source === 'gugu' && models && allGuguHidden(models)
+            ? t('agentWatch.create.modelGuguAllHidden')
+            : (reason ?? t('agentWatch.create.modelNone'))}
+        </div>
+      ))}
       {query && (sessionOptions || state === 'ready') && !filteredRows.length && <p role="status" className="gg-aw-choice-note">{translateSessionMessage('composer.noMatchingModels')}</p>}
       {!sessionOptions && models && !query ? (
         <ModelMenuFooter
