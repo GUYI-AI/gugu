@@ -97,39 +97,47 @@ const takenLate = (base: Base | null, m: TailMessage): boolean =>
 const keep = (base: Base | null, tail: readonly TailMessage[]): readonly TailMessage[] =>
   tail.filter(m => uncounted(base, m) || takenLate(base, m))
 
+const NONE: Unread = { first_unread: null, calls: 0, first_call: null, latest_call: null }
+
 /**
- * What the row shows. Read past the base's first unread but not to its end, the row is still unread and keeps that
- * position (a jump to it skips nothing). `exact` false: what is left only the server knows, so the row is to be read:
- * how many of the calls, or, when its last message is mine, whether anything of the others' is.
+ * What is left of the base's unread once read to `read`. Not read to its end, the row keeps its first unread (a jump to
+ * it skips nothing). `exact` false: what is left only the server knows, so the row is to be read: how many of the calls,
+ * or, when its last message is mine, whether anything of the others' is.
  */
+function left(base: Base | null, read: number): { unread: Unread; exact: boolean } {
+  if (!base?.first_unread) return { unread: NONE, exact: true }
+  const { first_unread, calls, first_call, latest_call } = base
+  // latest_seq also counts whispers between others, so the end of what I can see is the last thing the row names.
+  const end = Math.max(base.preview?.seq ?? 0, latest_call?.seq ?? 0, first_unread.seq)
+  if (read >= end) return { unread: NONE, exact: true }
+  return { unread: { first_unread, calls, first_call, latest_call }, exact: read < first_unread.seq || (calls === 0 && !base.preview_mine) }
+}
+
+/** One more message of the others' that I have not read. */
+function counted(unread: Unread, m: TailMessage): Unread {
+  const here = { message_id: m.id, seq: m.seq }
+  const earlier = (held: ChatMessagePosition | null) => !held || m.seq < held.seq ? here : held
+  const first_unread = earlier(unread.first_unread)
+  if (!m.call) return { ...unread, first_unread }
+  return {
+    first_unread, calls: unread.calls + 1,
+    first_call: m.call === 'explicit' ? earlier(unread.first_call) : unread.first_call,
+    latest_call: m.preview && m.seq > (unread.latest_call?.seq ?? 0) ? m.preview : unread.latest_call,
+  }
+}
+
+/** What the row shows: the base as far as it is unread, and the messages announced after it. `exact`: see `left`. */
 export function lineOf(c: Pick<Conversation, 'base' | 'tail' | 'seat'>): Unread & { preview: Preview | null; latest_seq: number; exact: boolean } {
   const { base, tail } = c
   const read = c.seat.read?.value.seq ?? base?.read ?? 0
-  let preview = base?.preview ?? null
-  let latest = base?.latest_seq ?? 0
-  let unread: Unread = { first_unread: null, calls: 0, first_call: null, latest_call: null }
-  let exact = true
-  if (base?.first_unread) {
-    // latest_seq also counts whispers between others, so the end of what I can see is the last thing the row names.
-    const end = Math.max(base.preview?.seq ?? 0, base.latest_call?.seq ?? 0, base.first_unread.seq)
-    if (read < end) {
-      const { first_unread, calls, first_call, latest_call } = base
-      unread = { first_unread, calls, first_call, latest_call }
-      exact = read < base.first_unread.seq || (calls === 0 && !base.preview_mine)
-    }
-  }
+  const rest = left(base, read)
+  let unread = rest.unread, preview = base?.preview ?? null, latest = base?.latest_seq ?? 0
   for (const m of tail) {
     latest = Math.max(latest, m.seq)
     if (!m.whisper && m.preview && m.seq > (preview?.seq ?? 0)) preview = m.preview
-    if (m.mine || m.seq <= read || !uncounted(base, m)) continue
-    const here = { message_id: m.id, seq: m.seq }
-    if (!unread.first_unread || m.seq < unread.first_unread.seq) unread.first_unread = here
-    if (!m.call) continue
-    unread.calls += 1
-    if (m.call === 'explicit' && (!unread.first_call || m.seq < unread.first_call.seq)) unread.first_call = here
-    if (m.preview && m.seq > (unread.latest_call?.seq ?? 0)) unread.latest_call = m.preview
+    if (!m.mine && m.seq > read && uncounted(base, m)) unread = counted(unread, m)
   }
-  return { ...unread, preview, latest_seq: latest, exact }
+  return { ...unread, preview, latest_seq: latest, exact: rest.exact }
 }
 
 /** A tail this long is taken into the base: an older row cannot replace it any more. */

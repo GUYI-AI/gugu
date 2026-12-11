@@ -80,6 +80,15 @@ function seatChange(raw: Record<string, unknown>, what: string): Partial<SeatFac
   }
 }
 
+/** A message announced on my own channel by its facts, without its row. */
+function announced(raw: Record<string, unknown>, id: string, mine: boolean, what: string): Change {
+  const preview = readPreview(raw.preview, `${what} preview`)
+  return { kind: 'message', id, message: {
+    id: text(raw, 'message_id', what), seq: count(raw, 'seq', what), head_seq: null, call: null, whisper: false, mine,
+    send_group_id: optionalText(preview, 'send_group_id'), preview,
+  } }
+}
+
 export function readUserEvent(event: string, payload: unknown, viewerId: string): ListEvent {
   const what = `user channel ${event}`
   const raw = record(payload, what)
@@ -94,17 +103,9 @@ export function readUserEvent(event: string, payload: unknown, viewerId: string)
         whisper: row.is_whisper === true, send_group_id: optionalText(row, 'send_group_id'), preview: readPreview(raw.preview, `${what} preview`),
       } })
     }
-    case 'sent':
-      // A whisper I sent changes nothing in the list. Otherwise my agent's message for me.
-      if (raw.row !== undefined) return only()
-      // falls through
-    case 'head': {
-      const preview = readPreview(raw.preview, `${what} preview`)
-      return only({ kind: 'message', id, message: {
-        id: text(raw, 'message_id', what), seq: count(raw, 'seq', what), head_seq: null, call: null, whisper: false,
-        mine: event === 'sent' || raw.sender_user_id === viewerId, send_group_id: optionalText(preview, 'send_group_id'), preview,
-      } })
-    }
+    // A whisper I sent changes nothing in the list; any other `sent` is my agent's message for me.
+    case 'sent': return raw.row !== undefined ? only() : only(announced(raw, id, true, what))
+    case 'head': return only(announced(raw, id, raw.sender_user_id === viewerId, what))
     case 'self': return only({ kind: 'seat', id, list_v: decimal(raw, 'list_v', what), seat: seatChange(raw, what) })
     case 'list': {
       const reason = text(raw, 'kind', what), list_v = decimal(raw, 'list_v', what)

@@ -17,7 +17,8 @@ import {
 type Fact = { value: unknown; v: string | null; at: number; /** A version announced without its value. */ owedV: string | null }
 
 export type Change =
-  | { kind: 'stood' | 'dropped'; channel: string }
+  | { kind: 'stood'; channel: string }
+  | { kind: 'dropped'; channel: string }
   /** An answer of my_list. `asked` null: my whole list, so a conversation it lacks is not in it. */
   | { kind: 'read'; asked: readonly string[] | null; rows: readonly ListRow[]; sent: number }
   | { kind: 'row'; row: ListRow }
@@ -34,6 +35,9 @@ export type Change =
   | { kind: 'fact'; key: string; value: unknown; v?: string; sent?: number }
   | { kind: 'fact-owed'; key: string; v: string }
 
+/** How each kind of change is written. */
+type Writers = { [K in Change['kind']]: (change: Extract<Change, { kind: K }>) => void }
+
 export type CellTable = ReturnType<typeof createCellTable>
 
 export function createCellTable(viewerId: string) {
@@ -47,6 +51,8 @@ export function createCellTable(viewerId: string) {
   const runs = new Map<string, { from: number; to: number }>()
   const listeners = new Set<(keys: ReadonlySet<string>) => void>()
   const mine = userChannel(viewerId)
+  /** What the write under way has changed. */
+  let touched = new Set<string>()
 
   const groupOf = (c: Conversation): string | null => {
     const chat = c.chat?.value
@@ -60,91 +66,85 @@ export function createCellTable(viewerId: string) {
   const isCurrent = (c: Conversation): boolean => standing(c) && c.readAt >= c.doubtAt && lineOf(c).exact
     && channelsOf(c).every(channel => Math.max(c.readAt, c.pushedAt) >= stood.get(channel)!)
 
-  function apply(change: Change, touched: Set<string>): void {
-    const update = (id: string, next: (c: Conversation) => Conversation) => {
-      conversations.set(id, next(conversations.get(id) ?? emptyConversation(id)))
-      touched.add(id)
-    }
-    const doubt = (ids: Iterable<string>) => { for (const id of ids) update(id, c => ({ ...c, doubtAt: clock })) }
-    const ofGroup = (group: string) => [...conversations.values()].filter(c => isListed(c) && groupOf(c) === group).map(c => c.id)
-    switch (change.kind) {
-      case 'stood':
-        stood.set(change.channel, clock)
-        runs.delete(change.channel)
-        return
-      case 'dropped':
-        stood.delete(change.channel)
-        return
-      case 'read': {
-        const { asked, rows, sent } = change
-        const answered = new Set(rows.map(row => row.id))
-        for (const row of rows) update(row.id, c => withRow(c, row, sent, clock, viewerId))
-        for (const id of asked ?? [...conversations.keys()]) if (!answered.has(id)) update(id, c => withoutRow(c, sent))
-        if (asked) return
-        wholeAt = Math.max(wholeAt, sent)
-        for (const row of rows) if (row.chat.kind === 'group') {
-          const channel = headChannel(row.id), run = runs.get(channel), at = row.head_seq ?? 0
-          if (run && at < run.from - 1) doubt(ofGroup(row.id))
-          else runs.set(channel, { from: run?.from ?? at, to: Math.max(run?.to ?? at, at) })
-        }
-        return
-      }
-      case 'row': return update(change.row.id, c => withRow(c, change.row, null, clock, viewerId))
-      case 'chat': return conversations.has(change.id) ? update(change.id, c => withChat(c, change.chat, change.head_seq)) : undefined
-      // A topic I have no seat in is kept to its last messages too: the event that lists it may come after them.
-      case 'message': return update(change.id, c => withMessage(c, change.message, clock))
-      case 'seat': return update(change.id, c => withSeat(c, change.list_v, change.seat))
-      case 'out': return update(change.id, c => withOut(c, change.list_v, change.reason, clock))
-      // Kept for one I do not list too: its row may be on its way, older than this.
-      case 'doubt': return (conversations.get(change.id)?.base?.head_seq ?? -1) >= change.head_seq ? undefined : doubt([change.id])
-      case 'sought': {
-        const { ids, list_v } = change
-        for (const id of ids) {
-          const held = conversations.get(id)?.listed
-          if (!held || !list_v || compareVersion(held.v, list_v) < 0) update(id, c => ({ ...c, doubtAt: clock, soughtAt: clock }))
-        }
-        return
-      }
-      case 'head': {
-        const channel = headChannel(change.group), run = runs.get(channel), n = change.head_seq
-        if (run && n > run.to + 1) doubt(ofGroup(change.group))
-        if (!run || n > run.to) runs.set(channel, { from: run?.from ?? n, to: n })
-        return
-      }
-      case 'readable': return update(change.id, c => ({ ...c, readable: { at: change.sent, value: change.value } }))
-      case 'fact': {
-        const held = facts.get(change.key), v = change.v ?? null, at = change.sent ?? clock
-        const older = held && (held.v !== null && v !== null ? compareVersion(v, held.v) < 0 : at < held.at)
-        if (older) return
-        facts.set(change.key, { value: change.value, v, at, owedV: held?.owedV ?? null })
-        touched.add(change.key)
-        return
-      }
-      case 'fact-owed': {
-        // Kept also for a key nobody has read yet: its first read may be out already, with an older version.
-        const held = facts.get(change.key) ?? { value: undefined, v: null, at: 0, owedV: null }
-        if (held.owedV === null || compareVersion(held.owedV, change.v) < 0) facts.set(change.key, { ...held, owedV: change.v })
-        touched.add(change.key)
-      }
+  const update = (id: string, next: (c: Conversation) => Conversation): void => {
+    conversations.set(id, next(conversations.get(id) ?? emptyConversation(id)))
+    touched.add(id)
+  }
+  const doubt = (ids: Iterable<string>): void => { for (const id of ids) update(id, c => ({ ...c, doubtAt: clock })) }
+  const ofGroup = (group: string): string[] => [...conversations.values()].filter(c => isListed(c) && groupOf(c) === group).map(c => c.id)
+
+  /** My whole list came: where each group's head numbers go on from. One that begins after the row skipped something. */
+  function startRuns(rows: readonly ListRow[]): void {
+    for (const row of rows) if (row.chat.kind === 'group') {
+      const channel = headChannel(row.id), run = runs.get(channel), at = row.head_seq ?? 0
+      if (run && at < run.from - 1) doubt(ofGroup(row.id))
+      else runs.set(channel, { from: run?.from ?? at, to: Math.max(run?.to ?? at, at) })
     }
   }
+
+  const writers: Writers = {
+    stood({ channel }) { stood.set(channel, clock); runs.delete(channel) },
+    dropped({ channel }) { stood.delete(channel) },
+    read({ asked, rows, sent }) {
+      const answered = new Set(rows.map(row => row.id))
+      for (const row of rows) update(row.id, c => withRow(c, row, sent, clock, viewerId))
+      for (const id of asked ?? [...conversations.keys()]) if (!answered.has(id)) update(id, c => withoutRow(c, sent))
+      if (asked) return
+      wholeAt = Math.max(wholeAt, sent)
+      startRuns(rows)
+    },
+    row({ row }) { update(row.id, c => withRow(c, row, null, clock, viewerId)) },
+    chat({ id, chat, head_seq }) { if (conversations.has(id)) update(id, c => withChat(c, chat, head_seq)) },
+    // A topic I have no seat in is kept to its last messages too: the event that lists it may come after them.
+    message({ id, message }) { update(id, c => withMessage(c, message, clock)) },
+    seat({ id, list_v, seat }) { update(id, c => withSeat(c, list_v, seat)) },
+    out({ id, list_v, reason }) { update(id, c => withOut(c, list_v, reason, clock)) },
+    // Kept for one I do not list too: its row may be on its way, older than this.
+    doubt({ id, head_seq }) { if ((conversations.get(id)?.base?.head_seq ?? -1) < head_seq) doubt([id]) },
+    sought({ ids, list_v }) {
+      for (const id of ids) {
+        const held = conversations.get(id)?.listed
+        if (!held || !list_v || compareVersion(held.v, list_v) < 0) update(id, c => ({ ...c, doubtAt: clock, soughtAt: clock }))
+      }
+    },
+    head({ group, head_seq: n }) {
+      const channel = headChannel(group), run = runs.get(channel)
+      if (run && n > run.to + 1) doubt(ofGroup(group))
+      if (!run || n > run.to) runs.set(channel, { from: run?.from ?? n, to: n })
+    },
+    readable({ id, value, sent }) { update(id, c => ({ ...c, readable: { at: sent, value } })) },
+    fact({ key, value, v = null, sent: at = clock }) {
+      const held = facts.get(key)
+      if (held && (held.v !== null && v !== null ? compareVersion(v, held.v) < 0 : at < held.at)) return
+      facts.set(key, { value, v, at, owedV: held?.owedV ?? null })
+      touched.add(key)
+    },
+    'fact-owed'({ key, v }) {
+      // Kept also for a key nobody has read yet: its first read may be out already, with an older version.
+      const held = facts.get(key) ?? { value: undefined, v: null, at: 0, owedV: null }
+      if (held.owedV === null || compareVersion(held.owedV, v) < 0) facts.set(key, { ...held, owedV: v })
+      touched.add(key)
+    },
+  }
+  const apply = <K extends Change['kind']>(change: Extract<Change, { kind: K }>): void => writers[change.kind as K](change)
 
   return {
     /** The clock a read takes with it as `sent`, its own: of two reads the one that went out later wins. */
     send: (): number => clock += 1,
     /** The one write. Answers which of the messages in it are to be announced (@@@rung). */
     write(changes: readonly Change[]): Array<{ id: string; message: NewMessage; sameSend: boolean }> {
-      const touched = new Set<string>(), rings: Array<{ id: string; message: NewMessage; sameSend: boolean }> = []
+      const rings: Array<{ id: string; message: NewMessage; sameSend: boolean }> = []
+      touched = new Set()
       for (const change of changes) {
         clock += 1
         if (change.kind === 'message') {
           const { id, message } = change, rung = conversations.get(id)?.rung
-          apply(change, touched)
+          apply(change)
           if (rung && message.seq <= rung.seq) continue
           const sameSend = message.send_group_id !== null && message.send_group_id === rung?.send_group_id
           conversations.set(id, { ...conversations.get(id)!, rung: { seq: message.seq, send_group_id: message.send_group_id } })
           rings.push({ id, message, sameSend })
-        } else apply(change, touched)
+        } else apply(change)
       }
       for (const listener of listeners) listener(touched)
       return rings
