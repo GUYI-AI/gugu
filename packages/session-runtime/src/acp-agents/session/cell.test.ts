@@ -3691,3 +3691,109 @@ it('keeps the own-account reviewer selectable through the native authority', asy
   expect(isOk(await cell.setMode('auto-review'))).toBe(true);
   expect(agent.setSessionMode).toHaveBeenCalledWith({ sessionId: 'session-1', modeId: 'auto-review' });
 });
+
+describe('Q540 person Stop does not replay native steering', () => {
+  function rig(providerId: string) {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent, { providerId, supportsSteering: true });
+    const foreground = Promise.withResolvers<{ stopReason: 'cancelled' }>();
+    agent.prompt = vi.fn().mockImplementationOnce(() => foreground.promise).mockResolvedValue({ stopReason: 'end_turn' });
+    agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'injected' });
+    let first: ReturnType<typeof cell.prompt>;
+    return { agent, cell, async start() {
+      first = cell.prompt({ text: 'already running' });
+      await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledTimes(1));
+    }, async stopped() {
+      foreground.resolve({ stopReason: 'cancelled' });
+      await first;
+      await flushDrains();
+    } };
+  }
+
+  it.each(['codex','claude'])('%s: person Stop retires both admitted but unconfirmed steers', async providerId => {
+    const r = rig(providerId);
+    try {
+      await r.start();
+      await r.cell.prompt({ text: 'other agent', origin: 'communication' }, { steerIfBusy: true });
+      await r.cell.prompt({ text: 'human follow-up', origin: 'manual' }, { steerIfBusy: true });
+      expect(r.agent.extMethod).toHaveBeenCalledTimes(2);
+      expect(r.agent.prompt).toHaveBeenCalledTimes(1);
+      await r.cell.cancel(undefined, true);
+      await r.stopped();
+      expect(r.agent.prompt).toHaveBeenCalledTimes(1);
+      expect(r.cell.sessionState.queuedPrompts).toEqual([]);
+      const turn = r.cell.history().committed.at(-1)!;
+      expect(turn.outcome?.kind).toBe('cancelled');
+      expect(turn.items.flatMap(item => item.kind === 'message' && item.role === 'user' ? [item.text] : []))
+        .toEqual(['already running', 'other agent', 'human follow-up']);
+      await r.cell.prompt({ text: 'new intentional message' });
+      expect(r.agent.prompt).toHaveBeenCalledTimes(2);
+    } finally { r.cell.dispose(); }
+  });
+
+  it.each([
+    ['codex', 'injected'], ['codex', 'promptRequired'], ['claude', 'injected'], ['claude', 'promptRequired'],
+  ])('%s: person Stop still owns a late %s reply', async (providerId, outcome) => {
+    const r = rig(providerId);
+    const late = Promise.withResolvers<{ outcome: string }>();
+    try {
+      await r.start();
+      r.agent.extMethod = vi.fn().mockReturnValueOnce(late.promise);
+      const steered = r.cell.prompt({ text: 'late steer', origin: 'communication' }, { steerIfBusy: true });
+      await vi.waitFor(() => expect(r.agent.extMethod).toHaveBeenCalledTimes(1));
+      await r.cell.cancel(undefined, true);
+      await r.stopped();
+      late.resolve({ outcome });
+      await steered;
+      await flushDrains();
+      expect(r.agent.prompt).toHaveBeenCalledTimes(1);
+      expect(r.cell.sessionState.queuedPrompts).toEqual([]);
+      expect(r.cell.history().active).toBeNull();
+    } finally { r.cell.dispose(); }
+  });
+
+  it('keeps a lost late acknowledgement unknown without opening a new turn', async () => {
+    const log = vi.fn();
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent, { providerId: 'codex', supportsSteering: true, logger: { ...noopLogger, info: log } });
+    const foreground = Promise.withResolvers<{ stopReason: 'cancelled' }>();
+    agent.prompt = vi.fn().mockReturnValueOnce(foreground.promise);
+    const reply = Promise.withResolvers<{ outcome: 'injected' }>();
+    agent.extMethod = vi.fn().mockReturnValueOnce(reply.promise);
+    try {
+      const first = cell.prompt({ text: 'already running' });
+      await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledTimes(1));
+      const steer = cell.prompt({ text: 'unknown if admitted', origin: 'communication' }, { steerIfBusy: true });
+      await vi.waitFor(() => expect(agent.extMethod).toHaveBeenCalledTimes(1));
+      await cell.cancel(undefined, true);
+      foreground.resolve({ stopReason: 'cancelled' });
+      await first;
+      reply.reject(new Error('synthetic lost acknowledgement'));
+      await steer;
+      await flushDrains();
+      expect(log).toHaveBeenCalledWith('SessionCell: prompt receipt', expect.objectContaining({ receipt: { state: 'unknown' } }));
+      expect(cell.history().active).toBeNull();
+      expect(cell.sessionState.queuedPrompts).toEqual([]);
+      expect(agent.prompt).toHaveBeenCalledTimes(1);
+    } finally { cell.dispose(); }
+  });
+
+  it.each(['internal cancel', 'close'])('%s keeps existing admission preservation', async kind => {
+    const r = rig('codex');
+    try {
+      await r.start();
+      await r.cell.prompt({ text: 'previously admitted', origin: 'communication' }, { steerIfBusy: true });
+      if (kind === 'close') await r.cell.closeSession();
+      else await r.cell.cancel();
+      await r.stopped();
+      const texts = r.cell.sessionState.queuedPrompts.map(p => p.text);
+      if (kind === 'close') {
+        expect(texts).toEqual(['previously admitted']);
+        expect(r.agent.prompt).toHaveBeenCalledTimes(1);
+      } else {
+        expect(r.agent.prompt).toHaveBeenCalledTimes(2);
+        expect(vi.mocked(r.agent.prompt).mock.calls[1]?.[0].prompt).toEqual([{ type: 'text', text: 'previously admitted' }]);
+      }
+    } finally { r.cell.dispose(); }
+  });
+});

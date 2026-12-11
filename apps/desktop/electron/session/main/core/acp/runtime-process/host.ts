@@ -903,7 +903,7 @@ function personStops(client: AcpRuntimeClient): AcpRuntimeClient {
     cancelTurn: async (input, meta) => {
       const { sessionLife } = await import('@main/core/sessions/session-life');
       sessionLife().stopTurn(input.sessionId);
-      return client.cancelTurn(input, meta);
+      return client.cancelTurn({ ...input, personStop: true }, meta);
     },
   };
 }

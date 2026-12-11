@@ -1133,11 +1133,11 @@ export class SessionManager implements InboundRouter {
     return record.queuePersistenceFailure() ?? result;
   }
 
-  async cancel(sessionId: string, turnId?: string): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+  async cancel(sessionId: string, turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
     const record = this.cells.get(sessionId);
     // No session, no turn: a cancel bound to one stopped nothing.
     if (!record) return ok(turnId === undefined ? null : { alreadyEnded: true as const });
-    return record.cell.cancel(turnId);
+    return record.cell.cancel(turnId, personStop);
   }
 
   finishHistoryRevert(sessionId: string): void { this.cells.get(sessionId)?.cell.finishHistoryRevert(); }
