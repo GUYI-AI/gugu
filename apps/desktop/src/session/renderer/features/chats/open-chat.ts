@@ -23,6 +23,7 @@ export function openChatOnScreen(chatId: string, beside: boolean, purpose?: 'res
  * group, so a topic just opens as usual.
  */
 export function returnToChatOnScreen(chatId: string): void {
-  if (contentKey({ kind: 'chat', chatId }) === screenLayout.currentEntry) return navigateToGroupRoot(chatId);
-  openChatOnScreen(chatId, false);
+  if (contentKey({ kind: 'chat', chatId }) !== screenLayout.currentEntry) return openChatOnScreen(chatId, false);
+  navigateToGroupRoot(chatId);
+  requestComposerEntryFocus('chat:' + chatId);
 }

@@ -96,7 +96,7 @@ function holds(frame: HTMLElement, element: Element): boolean {
 
 /** Where the ring goes: a topic's button sits inside its row, a message's bubble inside its line. */
 const ringOf = (row: HTMLElement) =>
-  (row.matches('[data-topic-row]') ? row.closest<HTMLElement>('[role="listitem"]') : row.querySelector<HTMLElement>('[data-message-bubble]')) ?? row;
+  (row.matches('[data-topic-row]') ? row.closest<HTMLElement>('[role="listitem"]') : row.querySelector<HTMLElement>('[data-message-bubble], [data-user-card]')) ?? row;
 
 function light(next: { frame: HTMLElement; row: HTMLElement | null } | null): void {
   const before = lit.get();
@@ -228,7 +228,9 @@ function openRow(row: HTMLElement): boolean {
     const target = ringOf(row);
     const { left, top, height } = elementBox(target);
     const view = target.ownerDocument.defaultView!;
-    target.dispatchEvent(new (view as Window & typeof globalThis).MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, button: 2, clientX: left + 16, clientY: Math.max(16, Math.min(top + height / 2, view.innerHeight - 16)) }));
+    const unused = target.dispatchEvent(new (view as Window & typeof globalThis).MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, button: 2, clientX: left + 16, clientY: Math.max(16, Math.min(top + height / 2, view.innerHeight - 16)) }));
+    // An agent's steps have no menu: opening them is unfolding them.
+    if (unused) row.querySelector<HTMLElement>('[aria-expanded]')?.click();
     return true;
   }
   if (!row.matches(SIDEBAR_ROW)) return false;

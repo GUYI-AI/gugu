@@ -153,6 +153,22 @@ describe('rows', () => {
     await press('{Shift>}{F6}{/Shift}', '{Shift>}{F6}{/Shift}', 'j', '{Enter}');
     expect(opened).toHaveBeenCalledOnce();
   });
+
+  it('in an agent conversation Enter opens the menu its bubble has, and unfolds a row that has none', async () => {
+    const menu = vi.fn((event: Event) => event.preventDefault()), unfold = vi.fn();
+    composer().insertAdjacentHTML('beforebegin', `<div data-agent-conversation>
+      <div data-row-kind="agent-activity" data-item-id="work"><button aria-expanded="false">8s</button></div>
+      <div data-row-kind="message" data-item-id="said"><button>Copy</button><div data-user-card="said">Done</div></div></div>`);
+    $('[data-user-card]').addEventListener('contextmenu', menu);
+    $('[data-item-id="work"] button').addEventListener('click', unfold);
+    await press('{F6}', '{F6}', '{F6}', '{Enter}');
+    expect(menu).toHaveBeenCalledOnce();
+    expect($('[data-keyboard-row]').textContent).toBe('Done');
+    await press('k', '{Enter}');
+    expect(unfold).toHaveBeenCalledOnce();
+    expect(menu).toHaveBeenCalledOnce();
+    expect((document.activeElement as HTMLElement).dataset.itemId).toBe('work');
+  });
 });
 
 describe('typing stays typing', () => {

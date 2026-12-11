@@ -118,7 +118,7 @@ export const KeyboardShortcutsCheatSheet: React.FC<BaseModalProps> = ({ onClose 
         <div className="flex flex-col gap-5">{column(LEFT)}</div>
         <div className="flex flex-col gap-5">{column(RIGHT)}{section(translate('keyboard.help.own'), own)}</div>
       </div>
-      <p className="border-t border-foreground/10 px-4 py-2 text-tiny text-foreground-muted">{translate('keyboard.customizeHint')}</p>
+      <div className="border-t border-foreground/10 px-4 py-2 text-tiny text-foreground-muted">{translate('keyboard.customizeHint')}</div>
     </div>
   );
 };
