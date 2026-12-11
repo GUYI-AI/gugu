@@ -321,7 +321,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           disabled={loading || atHome}
           data-testid="remote-folder-home"
         >
-          <Home size={14} />
+          <Home size={compact ? 16 : 14} />
         </IconButton>
         {pathDraft !== null ? (
           <input
@@ -365,7 +365,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         ) : (
           <>
             <div ref={crumbsRef} className="flex min-w-0 flex-1 items-center" onClick={(event) => { if (event.target === event.currentTarget) startEditingPath() }}>
-              {omit > 0 && <span className="px-1">…</span>}
+              {omit > 0 && <Button variant="ghost" size="sm" className="min-h-6 px-1" aria-label={t('create.remoteFolders.pathInput')} onClick={() => startEditingPath()} data-testid="remote-folder-path-omitted">…</Button>}
               {segments.slice(omit).map((segment, index, shown) => {
                 const last = index === shown.length - 1
                 return (

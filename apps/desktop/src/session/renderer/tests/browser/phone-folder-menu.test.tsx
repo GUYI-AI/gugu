@@ -1,6 +1,6 @@
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { MessageProvider } from '@gugu/session-ui/react/components'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
@@ -202,6 +202,10 @@ it.each([
   const current = crumbs.find(one => one.textContent === path.split('/').at(-1))!
   expect(current.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5)
   expect(current.getBoundingClientRect().width).toBeGreaterThan(24)
-  await page.elementLocator(crumbs.find(one => one.textContent === parent)!).click()
+  // The levels left out are one tap away: the whole path, to read or to edit.
+  await page.getByTestId('remote-folder-path-omitted').click()
+  expect((part('remote-folder-path-input') as HTMLInputElement).value).toBe(path)
+  await userEvent.keyboard('{Escape}')
+  await page.getByRole('button', { name: parent, exact: true }).click()
   await until('the folder above', () => fixture.listed.at(-1) === `MacBook Air ${path.slice(0, path.lastIndexOf('/'))}`)
 })
