@@ -6,7 +6,7 @@ import { expressionBackendError } from '../../../packages/core/src/shared/ui/age
 import { groupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 import { agentStickerRows, assertActiveStickerOwner, readAgentSticker, stickerNameForSend } from '../../../packages/core/src/shared/ui/agentStickerLibrary.ts'
-import { assertStickerReuseGroup, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
+import { assertStickerReuseGroup, confirmedStickerReceipt, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 
 const toolResult = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
 const text = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`); return value.trim() }
@@ -80,7 +80,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     job.sent = [...new Set([...(job.sent ?? []), messageId])]
     await store.save()
     if (firstConfirmed) emit({ type: 'file_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, messageId, chatId: id })
-    return toolResult({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file: groupFileLink(data.file_item_id) })
+    return toolResult({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file: groupFileLink(data.file_item_id), ...confirmedStickerReceipt(data) })
   }
   const sendText = async (callId, args) => {
     await authorize(job.usedGroups ?? [])
