@@ -394,6 +394,8 @@ export interface ExtensionHostContext {
   themeMode: 'light' | 'dark';
   /** The person's color theme, when one is on: `--em-*` palette values the runtime applies over ui.css. Not for pages to read: they use the `--em-*` names. @internal */
   themeColors?: Readonly<Record<string, string>>;
+  /** The phone's system typography factors; App CSS reads the host's tokens. @internal */
+  typographyScale?: { body: number; title: number };
   /** What this extension may actually do right now, after any revocations, on this host. @app What you may do now, with what was taken back gone. */
   capabilities: readonly ExtensionCapability[];
   /** How the host is showing this surface at the moment. Absent on a page nobody draws. @app How the page shows now. */
