@@ -58,6 +58,9 @@ final class GuguViewController: CAPBridgeViewController {
     }
 
     override func viewDidLoad() {
+        // An opaque web view is white until the page paints. Set before Capacitor starts the first load: it puts back
+        // whatever it finds here when that load ends.
+        webView?.isOpaque = false
         super.viewDidLoad()
         guard let content = webView else { return }
         Self.configureInspection(content, bundleIdentifier: Bundle.main.bundleIdentifier)
@@ -65,6 +68,8 @@ final class GuguViewController: CAPBridgeViewController {
         // that root's own frame on every layout pass. The phone shell then fills a safe viewport.
         let container = UIView(frame: content.frame)
         container.backgroundColor = GuguShellTheme.background
+        content.backgroundColor = .clear
+        content.scrollView.backgroundColor = .clear
         view = container
         container.addSubview(content)
         content.translatesAutoresizingMaskIntoConstraints = false
