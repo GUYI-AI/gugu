@@ -51,8 +51,11 @@
 }
 .gg-phone-create-settings .gg-phone-composer-controls-items { display: grid; gap: 0; overflow: clip; }
 .gg-phone-create-settings [data-settings-row] {
-  justify-content: flex-start;
-  align-items: baseline;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  grid-auto-columns: max-content;
+  align-content: center;
+  align-items: start;
   width: 100%;
   min-width: 0;
   min-height: var(--control-h-touch);
@@ -62,9 +65,12 @@
 }
 .gg-phone-create-settings [data-settings-row] + [data-settings-row] { border-top: 1px solid var(--border-color); }
 .gg-phone-create-settings [data-settings-row]::before { display: none; }
-.gg-phone-create-settings [data-settings-row] > svg { flex: none; align-self: center; color: var(--text-secondary); }
-.gg-phone-create-settings .gg-phone-composer-control-caption { flex: none; color: var(--text-secondary); }
-.gg-phone-create-settings .gg-phone-composer-control-label { max-width: none; min-width: 0; margin-inline-start: auto; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.gg-phone-create-settings [data-settings-row] > svg { align-self: center; color: var(--text-secondary); }
+/* Only the folder control has a leading icon; it adds a column before the three shared ones. */
+.gg-phone-create-settings [data-settings-row] > svg:first-child { grid-column: -5; }
+.gg-phone-create-settings [data-settings-row] > svg:last-child { grid-column: 3; }
+.gg-phone-create-settings .gg-phone-composer-control-caption { grid-column: 1; color: var(--text-secondary); }
+.gg-phone-create-settings .gg-phone-composer-control-label { grid-column: 2; max-width: none; min-width: 0; justify-self: end; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 
 /* Folder menu: a name and its computer in the height one line used to take; every edge on the rows' 16px. */
 .gg-phone-place-sheet .gg-phone-composer-choice { padding-block: 4px; }

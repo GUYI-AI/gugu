@@ -100,7 +100,19 @@ it('at 390px values keep their right edge and line up from the first line, with 
       } while (lines.length < count && size < 160)
       expect(lines).toHaveLength(count)
       const box = value.getBoundingClientRect()
-      expect(Math.abs(caption.getBoundingClientRect().top - box.top)).toBeLessThanOrEqual(1)
+      const captionBox = caption.getBoundingClientRect()
+      const center = (rect: DOMRect) => rect.top + rect.height / 2
+      const icons = [...row.querySelectorAll(':scope > svg')]
+      expect(icons).toHaveLength(row.dataset.testid === 'agent-watch-create-folder' ? 2 : 1)
+      for (const icon of icons) {
+        const iconCenter = center(icon.getBoundingClientRect())
+        expect(Math.abs(iconCenter - center(row.getBoundingClientRect()))).toBeLessThanOrEqual(1)
+        if (count === 1) {
+          expect(Math.abs(center(box) - iconCenter)).toBeLessThanOrEqual(1)
+          expect(Math.abs(center(captionBox) - iconCenter)).toBeLessThanOrEqual(1)
+        }
+      }
+      if (count > 1) expect(Math.abs(captionBox.top - box.top)).toBeLessThanOrEqual(1)
       expect(Math.abs(box.right - right)).toBeLessThanOrEqual(1)
       expect(lines.every(line => Math.abs(line.left - box.left) <= 1)).toBe(true)
     }
