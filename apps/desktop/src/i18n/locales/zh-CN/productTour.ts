@@ -18,31 +18,39 @@ export default {
     "body": "如果你喜欢咕咕，在 GitHub 上点个 Star，可以帮更多人发现它。",
     "star": "在 GitHub 上点 Star"
   },
-  "steps": {
-    "assistant": {
-      "title": "咕咕：你的个人助理",
-      "body": "点左下角头像里的「咕咕」，向它交代日程和待办事项。"
+  "interface": {
+    "chapter": "认识界面",
+    "interfaceChats": {
+      "title": "群和对话都在左边",
+      "body": "点一条就能打开。红色数字表示有事等你处理。"
     },
-    "chats": {
-      "title": "对话",
-      "body": "在左侧列表点一条对话打开它；红色数字表示有事项需要你处理。"
+    "interfaceResize": {
+      "title": "拖这条边，调宽窄",
+      "body": "按住这条边左右拖，左边这一列就变宽或变窄。"
     },
-    "resizeSidebar": {
-      "title": "调整会话列表宽度",
-      "body": "拖这条边可以调宽窄。"
-    },
-    "contacts": {
-      "title": "联系人：找到协作者",
-      "body": "点左下角头像，再点「联系人」，搜索并添加协作者。"
-    },
-    "apps": {
-      "title": "市场：扩展智能体的能力",
-      "body": "点左下角头像，再点「市场」，找能扩展智能体能力的应用。"
-    },
-    "settings": {
-      "title": "设置：额度与偏好",
-      "body": "点左下角头像，再点「设置」，查看额度或调整偏好。"
+    "interfaceSplit": { "title": "拖着智能体，并排看", "body": "按住 {{name}}，拖到右边边缘再松开，它的对话就和群并排打开。" },
+    "interfaceAvatar": {
+      "title": "更多入口在头像里",
+      "body": "点左下角头像，联系人、市场、咕咕助理和设置都在里面。"
     }
+  },
+  "create": {
+    "installing": "{{name}} 还在安装，装好后发送键会自动亮起",
+    "sendingTitle": "正在建智能体",
+    "sendingBody": "建好后它会出现在左边并开始干活",
+    "failedTitle": "没建成",
+    "waitingForHost": "等 {{device}} 连上",
+    "retryWhenConnected": "连上后点重试",
+    "waitForConfirmation": "连上后会接着建，不用重发",
+    "failedReason": "没建成：{{noticeTitle}}",
+    "installingOnDevice": "正在 {{device}} 上装 {{name}}，装好就接着建"
+  },
+  "firstAgent": {
+    "offline": {"title": "等电脑上线", "body": "运行它的电脑离线了。电脑开机、打开咕咕后，它会自动接着做。"},
+    "task": {"title": "发出去，就建好一个智能体", "body": "任务已经替你写好。在上面选一个文件夹，再点发送。发出去就建好一个智能体，它会照这句话去做。"},
+    "working": {"title": "智能体建好了，正在干活", "body": "这是你刚建的智能体，正在照你那句话做。做完会在群里回你。"},
+    "result": {"title": "结果到了", "body": "结果就在这条回复里。还有事，在群里 @ {{name}}。", "fileBody": "{{file}} 就在这条回复里，点开就能看。还有事，在群里 @ {{name}}。"},
+    "failure": {"title": "还没做成", "body": "原因写在卡片下面。处理好后，在群里 @ {{name}} 就能接着做。"}
   },
   "group": {
     "endGuide": "结束引导",
@@ -64,14 +72,6 @@ export default {
       "agent": {
         "title": "在群里建智能体",
         "body": "点「创建智能体」。建好后它就是群成员，谁都能 @ 它派活。"
-      },
-      "mention": {
-        "title": "@ 智能体，把事交给它",
-        "body": "在输入框输入 @，选智能体，说清要做的事，再点「发送」。"
-      },
-      "topic": {
-        "title": "一件事一个话题",
-        "body": "点消息下方的话题，查看它的进度和讨论。"
       },
       "details": {
         "title": "点群名，进群详情",

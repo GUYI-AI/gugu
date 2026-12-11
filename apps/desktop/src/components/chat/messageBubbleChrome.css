@@ -191,7 +191,7 @@
 .phone-bubble-tail path { fill: currentColor; }
 [data-bubble-tail='mine'] > .phone-bubble-tail { left: auto; right: -6px; color: var(--bubble-own); transform: scaleX(-1); }
 /* The name's ellipsis box ends on its text advance and cut the last glyph's edge; give the ink 1px. */
-[data-phone-chat-bubble] .msg-sender-name { padding-inline-end: 1px; margin-inline-end: -1px; }
+[data-phone-chat-bubble] .msg-sender > .msg-sender-name { padding-inline-end: 1px; margin-inline-end: -1px; }
 
 /* Match the signed short timestamp slot without capping localized or scaled text. */
 [data-phone-chat-bubble] .gg-md-tail-room .gg-md > p:last-child::after,

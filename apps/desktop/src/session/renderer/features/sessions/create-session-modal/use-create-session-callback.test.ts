@@ -1,3 +1,4 @@
+import { SessionHostReplyLost } from '@/session/shared/lib/ipc/session-host-client';
 import { SessionCreationFailedError } from '../stores/session-failure';
 import { JSDOM } from 'jsdom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -122,7 +123,12 @@ function ProbeBody({
   agentCardChatId,
   remoteInstall = false,
   birthFolder,
+  prompt,
+  onConfirmedCreationFailure, onHostLost,
 }: {
+  prompt?: string
+  onConfirmedCreationFailure?: (retry: () => void) => void
+  onHostLost?: Parameters<typeof useCreateSessionCallback>[0]['onHostLost']
   birthFolder?: { deviceId: string; path: string }
   birthChatId?: string
   agentCardChatId?: string
@@ -132,7 +138,8 @@ function ProbeBody({
   latest = useCreateSessionCallback({
     selectedProjectId: 'project-1',
     state: sessionState,
-    initialSession,
+    initialSession: prompt === undefined ? initialSession : { ...initialSession, prompt },
+    onConfirmedCreationFailure, onHostLost,
     navigate: mocks.navigate as unknown as NavigateFnTyped,
     onClose: mocks.onClose,
     onCreated: mocks.onCreated,
@@ -362,6 +369,71 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.createSession).toHaveBeenCalledTimes(3);
   });
 
+  it('replays only the confirmed guided creation once using its original words and folder', async () => {
+    const confirmed = vi.fn<(retry: () => void) => void>();
+    const oldFolder = { deviceId: 'mac', path: '/original' };
+    const guarded = { birthChatId: 'group', agentCardChatId: 'group', onConfirmedCreationFailure: confirmed };
+    mocks.createSession.mockRejectedValueOnce(new SessionCreationFailedError('harness-unavailable', {
+      kind: 'raw', detail: 'local engine unavailable',
+    })).mockResolvedValueOnce(undefined);
+    await act(async () => root.render(React.createElement(Probe, { ...guarded, birthFolder: oldFolder, prompt: 'original request' })));
+    await act(async () => { latest!.handleCreateSession(); });
+    expect(confirmed).toHaveBeenCalledOnce();
+    await act(async () => { latest!.handleCreateSession(); });
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    await act(async () => root.render(React.createElement(Probe, { ...guarded, birthFolder: { ...oldFolder, path: '/other' }, prompt: 'edited draft' })));
+    const replay = confirmed.mock.calls[0]![0];
+    await act(async () => { replay(); replay(); });
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    const [first, second] = mocks.createSession.mock.calls.map(([input]) => input);
+    expect(first.birthGroup.folder).toEqual(oldFolder);
+    expect(second.birthGroup).toEqual(first.birthGroup);
+    expect(JSON.stringify(second.sessionConfig)).toContain('original request');
+    expect(JSON.stringify(second.sessionConfig)).not.toContain('edited draft');
+  });
+
+  it('does not offer the guided replay when delivery is uncertain', async () => {
+    const confirmed = vi.fn();
+    mocks.createSession.mockRejectedValueOnce(new Error('connection closed before an answer'));
+    await act(async () => root.render(React.createElement(Probe, { onConfirmedCreationFailure: confirmed })));
+    await act(async () => { latest!.handleCreateSession(); });
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(confirmed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['lost reply', new SessionHostReplyLost('localized words do not identify the reason')],
+    ['unreachable', Object.assign(new Error('暂时无法连接'), { code: 'unreachable' })],
+  ] as const)('waits for the exact submitted attempt without resending (%s)', async (_kind, error) => {
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    const onHostLost = vi.fn(), onConfirmedCreationFailure = vi.fn();
+    mocks.createSession.mockRejectedValueOnce(error);
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'group', agentCardChatId: 'group', onHostLost, onConfirmedCreationFailure })));
+    await act(async () => latest!.handleCreateSession());
+    const input = mocks.createSession.mock.calls[0]![0].sessionConfig.initialSession;
+    expect(input.initialMessageId).toBeTruthy();
+    expect(onHostLost).toHaveBeenCalledExactlyOnceWith({ projectId: 'project-1', sessionId: input.id, cardId: input.initialMessageId });
+    expect(onConfirmedCreationFailure).not.toHaveBeenCalled();
+    expect(mocks.onCreated).not.toHaveBeenCalled();
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+  });
+
+  it('only offers the existing retry when losing the connection before creating on an uninstalled host', async () => {
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    const onHostLost = vi.fn(), onConfirmedCreationFailure = vi.fn<(retry: () => void) => void>();
+    const birthFolder = { deviceId: 'remote-1', path: '/original' };
+    mocks.installAgent.mockRejectedValueOnce(Object.assign(new Error('opaque transport text'), { code: 'unreachable' })).mockResolvedValueOnce({ success: true });
+    await act(async () => root.render(React.createElement(Probe, { remoteInstall: true, birthChatId: 'group', agentCardChatId: 'group', birthFolder, onHostLost, onConfirmedCreationFailure })));
+    await act(async () => latest!.handleCreateSession());
+    expect(onHostLost).toHaveBeenCalledExactlyOnceWith(false);
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    expect(onConfirmedCreationFailure).toHaveBeenCalledOnce();
+    const retry = onConfirmedCreationFailure.mock.calls[0]![0];
+    await act(async () => { retry(); retry(); });
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.createSession.mock.calls[0]![0].birthGroup.folder).toEqual(birthFolder);
+  });
+
   it('keeps the same failed attachment locked across remounts and permits a replacement', async () => {
     const draft = new ComposerDraft();
     const chip = { id: 'brief', name: 'brief.txt', kind: 'file' as const };
@@ -533,6 +605,19 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     act(() => latest?.handleCreateSession());
     await act(async () => {});
     expect(mocks.createSession.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ birthGroup: { chatId: 'chat-group-1', asTask: true } }));
+  });
+
+  it('hands the guide the same group card the host was asked to create', async () => {
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1', agentCardChatId: 'chat-group-1' })));
+    await act(async () => latest?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    const request = mocks.createSession.mock.calls[0]?.[0];
+    const input = request.sessionConfig.initialSession;
+    expect(input).toMatchObject({ taskChatId: 'chat-group-1', initialMessageId: expect.any(String) });
+    expect(mocks.onCreated).toHaveBeenCalledExactlyOnceWith({
+      projectId: 'project-1', sessionId: expect.any(String), cardId: input.initialMessageId,
+    });
   });
 
   // gugu-dev#2565: the group this device last read full is marked, so the chat is asked before anything is created.
@@ -783,10 +868,12 @@ describe('useCreateSessionCallback ordinary messaging', () => {
 
   it('a dispatched task whose workspace could not be prepared opens, instead of vanishing from the chat', async () => {
     mocks.viewKind.mockReturnValue('provision-error');
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
     await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
     await act(async () => latest?.handleCreateSession());
     expect(mocks.navigate).toHaveBeenCalledWith('session', { projectId: 'project-1', sessionId: expect.any(String) });
     // Its life would only fail the same way; the session page's retry prepares it again.
+    expect(mocks.onCreated).toHaveBeenCalledExactlyOnceWith({ projectId: 'project-1', sessionId: expect.any(String) });
     expect(mocks.start).not.toHaveBeenCalled();
   });
 

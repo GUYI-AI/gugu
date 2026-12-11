@@ -34,6 +34,7 @@ vi.mock('@gugu/core/cloud/config', async original => ({
 const originalLocale = getLocaleSnapshot().preference
 const originalTheme = readThemePreference()
 const capture = import.meta.env.VITE_MOBILE_READ_TICK_CAPTURE
+type SenderCase = { locale: 'en-US' | 'zh-CN'; names: readonly string[] }
 const words = '试样已经放到工作台上，明天上午一起检查颜色和尺寸。标签纸装在蓝色信封里，核对完请留言。'
 let harness: ReturnType<typeof createReactHarness> | undefined
 
@@ -44,10 +45,10 @@ afterEach(() => {
   writeThemePreference(originalTheme)
 })
 
-async function mount(theme: 'light' | 'dark', width: number, longText = words.repeat(2)) {
+async function mount(theme: 'light' | 'dark', width: number, longText = words.repeat(2), senders?: SenderCase) {
   await page.viewport(width, 704)
   writeThemePreference(theme)
-  setLocalePreference('zh-CN')
+  setLocalePreference(senders?.locale ?? 'zh-CN')
   harness = createReactHarness()
   const active = chat({ id: 'receipt-layout', kind: 'group', name: '样品协调', member_user_ids: ['user-1', 'qa-reader'] })
   const state = chatWindowStub()
@@ -63,7 +64,17 @@ async function mount(theme: 'light' | 'dark', width: number, longText = words.re
       return seeded
     },
   }
+  const extra = (senders?.names ?? []).map((name, i) => {
+    const id = `extra-${i}`
+    return { id, identity: displayIdentity(id, { display_name: name }), message: message({
+      id, chat_id: active.id, seq: 2 + i, sender_user_id: id,
+      content: senders?.locale === 'en-US' ? 'Sample received.' : '收到样品，谢谢。',
+      created_at: `2026-11-21T07:5${i}:00Z`,
+    }) }
+  })
+  active.member_user_ids!.push(...extra.map(row => row.id))
   state.write(active.id, () => [
+    ...extra.map(row => row.message),
     message({ id: 'incoming', chat_id: active.id, seq: 10, sender_user_id: 'qa-reader', content: '资料收到了，谢谢。', created_at: '2026-11-21T08:00:00Z' }),
     ...['收到。', longText].map((content, index) => message({
       id: ['short-outgoing', 'long-outgoing'][index], chat_id: active.id, seq: 11 + index,
@@ -85,7 +96,7 @@ async function mount(theme: 'light' | 'dark', width: number, longText = words.re
   </LocalizationProvider></ThemeProvider>, {
     auth: { id: 'user-1', avatarUrl: '' }, contacts: {},
     chat: { ...state, conversations, activeChat: active, activeChatId: active.id, chats: [active],
-      identitiesById: { 'user-1': displayIdentity('user-1', { display_name: '测试本人' }), 'qa-reader': displayIdentity('qa-reader', { display_name: '周晓' }) } },
+      identitiesById: { 'user-1': displayIdentity('user-1', { display_name: '测试本人' }), 'qa-reader': displayIdentity('qa-reader', { display_name: '周晓' }), ...Object.fromEntries(extra.map(row => [row.id, row.identity])) } },
   })
   const host = harness.container
   await until('the full read check on a laid-out group row', () => !!host.querySelector('[data-msg-id="long-outgoing"][data-laid-out] [data-testid="message-read-receipt"] [fill="var(--live)"]'))
@@ -367,3 +378,42 @@ it.each([347, 390])('%i px: tapping the bottom of the aligned phone portrait sti
   await until('Escape closes the profile without changing the transcript', () => !button.hasAttribute('data-popup-open'))
   expectPhoneAvatarTarget(host, 'incoming')
 })
+
+
+it.each([
+  { locale: 'en-US', scale: 1.25, key: 'en', names: ['Codex 1', 'Alexander Morgan'] },
+  { locale: 'zh-CN', scale: 1, key: 'zh', names: ['陈默', '欧阳小满'] },
+] as const)('$locale: phone sender names keep their full text and the last-glyph room', async ({ locale, scale, key, names }) => {
+  const root = document.documentElement.style
+  const scaleBefore = root.getPropertyValue('--text-scale')
+  const fontBefore = window.__guguFontScale
+  try {
+    root.setProperty('--text-scale', String(scale))
+    window.__guguFontScale = scale
+    const host = await mount('light', 375, locale === 'en-US' ? 'See you tomorrow.' : '明天见。', { locale, names })
+    const labels = names.map((name, i) => {
+      const inner = host.querySelector<HTMLElement>(`[data-msg-id="extra-${i}"] .msg-sender-link > .msg-sender-name`)!
+      expect(inner?.textContent).toBe(name)
+      return inner
+    })
+    const phase = import.meta.env.VITE_Q698_CAPTURE
+    if (phase) {
+      await page.screenshot({ path: `__screenshots__/q698/names-${key}-${phase}.png`, animations: 'disabled', caret: 'hide' })
+    }
+    for (const inner of labels) expectFullSenderName(inner)
+  } finally {
+    root.setProperty('--text-scale', scaleBefore)
+    window.__guguFontScale = fontBefore
+  }
+})
+
+function expectFullSenderName(inner: HTMLElement) {
+  expect(inner.clientWidth).toBeGreaterThan(0)
+  expect(inner.scrollWidth, inner.textContent ?? '').toBeLessThanOrEqual(inner.clientWidth)
+  const outer = inner.parentElement!
+  expect(getComputedStyle(outer).paddingInlineEnd).toBe('1px')
+  expect(getComputedStyle(inner).paddingInlineEnd).toBe('0px')
+  const text = document.createRange()
+  text.selectNodeContents(inner)
+  expect(outer.getBoundingClientRect().right - text.getBoundingClientRect().right).toBeGreaterThanOrEqual(0.5)
+}

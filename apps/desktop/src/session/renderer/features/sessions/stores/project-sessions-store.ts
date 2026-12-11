@@ -264,8 +264,10 @@ export class ProjectSessionsStore {
       runInAction(() => registerCreated(held));
       return;
     }
-    if (held) return;
+    // Losing the create reply can leave a failed optimistic row even though the host committed it.
+    if (held && held.phase !== 'create-error') return;
     runInAction(() => {
+      held?.dispose();
       this.sessions.set(session.id, createUnprovisionedSession(session));
       // Acquire conversation/terminal managers inside the same action so the
       // WorkspaceViewModel's reaction on `sessions.size` registers the
@@ -330,11 +332,13 @@ export class ProjectSessionsStore {
     const { sessions, gitByWorkspace } = await this._readProject();
     runInAction(() => {
       for (const session of sessions) {
-        if (!this.sessions.has(session.id)) {
+        const held = this.sessions.get(session.id);
+        if (!held) {
           this._adopt(session, session.workspaceId ? gitByWorkspace.get(session.workspaceId) : undefined);
           continue;
         }
-        sessionRegistry.get(session.id)?.reconcile([session]);
+        if (held.phase === 'create-error') this.acceptCreatedSession(session);
+        else sessionRegistry.get(session.id)?.reconcile([session]);
       }
     });
   }

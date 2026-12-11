@@ -38,3 +38,6 @@ export const citationAnnotations = style({
 export const citationPair = style({ display: 'grid', minWidth: 0, gap: 4 });
 export const citationComment = style({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
 export const citationExcerpt = style([sourcePreviewBody, sourcePreviewTwoLines, { opacity: 0.65, whiteSpace: 'pre-line' }]);
+const bodyCitation = `${citationFrame}[data-citation-tier="body"]`;
+globalStyle(`${bodyCitation} > ${citationHeading}, ${bodyCitation} > ${citationExcerpt}`, { fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)' });
+globalStyle(`${bodyCitation} > ${citationExcerpt}`, { maxHeight: 'calc(2 * var(--lh-body))' });
