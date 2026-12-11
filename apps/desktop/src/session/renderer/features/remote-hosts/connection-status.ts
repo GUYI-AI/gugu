@@ -4,6 +4,7 @@
 import type { SshLinkState } from '../../../../../shared/ssh-link';
 import type { RemoteHostDevice } from '../../../shared/remote-hosts';
 import { formatBytes, type ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
+import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion';
 import { cloudComputerFailureKindOf } from '@gugu/core/cloud/cloudComputer';
 import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
 import type { DirectTerminalReason } from '@shared/direct-terminal-link';
@@ -223,7 +224,7 @@ export function cloudWakeFailureText(
 ): string {
   switch (cloudComputerFailureKindOf(failure)) {
     case 'credits_exhausted':
-      return translate('remoteHost.wake.creditsExhausted', { device });
+      return creditExhaustionPrompt(translate).text;
     case 'membership_expired':
       return translate('remoteHost.wake.membershipExpired', { device });
     case 'timeout':

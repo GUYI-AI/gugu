@@ -1,4 +1,4 @@
-import { parseTeamInvitationLink } from '../../../shared/team-invitation-link'
+import { parseTeamInvitationLink } from '../../../../shared/team-invitation-link'
 import { TeamApiError } from './errors'
 import * as read from './readers'
 import type { TeamInvitation, TeamInvitationReceipt } from './types'

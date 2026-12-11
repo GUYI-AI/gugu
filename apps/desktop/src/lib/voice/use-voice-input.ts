@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState, type RefObject } 
 import { flushSync } from 'react-dom'
 import type { ComposerVoice, PromptEditorRef } from '@gugu/session-ui/react/components'
 import { notify, dismissNotice } from '@/lib/notices'
+import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion'
 import { platform } from '@/platform'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
@@ -14,7 +15,8 @@ import type { VoiceAccess } from './voice-access'
 import { createGatewayVoiceAccess } from './voice-models'
 import { transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
 import { readDevicePreferences } from '@/lib/devicePreferences'
-import { getLocaleSnapshot } from '@/i18n'
+import { getLocaleSnapshot, i18n } from '@/i18n'
+import { openCreditSettings } from '@/lib/billing/settingsDestination'
 
 type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
 interface Run { abort: AbortController; draft: Draft; access: VoiceAccess; userId?: string; client?: RealtimeTranscription; microphone?: MicrophoneCapture; finishing?: Promise<boolean>; failed: boolean }
@@ -46,8 +48,18 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     else { run.failed = true; cancel(false) }
     // The service has no voice route here: retrying cannot help, so say only that.
     if (reason === 'model_unavailable') { notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.unavailable') }); return }
+    if (kind === 'device-free-credits-full') {
+      notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.failed'),
+        description: () => i18n.t('usage.na.deviceFull', { ns: 'settings' }),
+        action: { label: () => translate('subscriptions.gugu.manage'), onClick: openCreditSettings } })
+      return
+    }
+    if (reason === 'credits_exhausted' || reason === 'no_credits') {
+      const { text, action } = creditExhaustionPrompt(translate)
+      notify({ key: 'voice-input', ongoing: true, tier: 'error', title: text, action })
+      return
+    }
     const descriptionKey = kind === 'offline-timeout' ? 'voice.offlineTimeout'
-      : reason === 'credits_exhausted' || reason === 'no_credits' ? 'transcript.creditsExhaustedReadonly'
       : reason === 'signed_out' ? 'guguCatalog.reason.signed-out'
       : reason === 'membership_required' ? 'guguCatalog.reason.membership-required'
       : reason === 'forbidden' ? 'voice.personalIdentity' : 'voice.failedDescription'

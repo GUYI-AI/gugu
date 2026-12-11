@@ -1,5 +1,5 @@
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { replyItems } from '@gugu/session-core/session-record/reply-process';
+import { turnInputs } from '@gugu/session-core/session-record/reply-process';
 import { sendAddressesOf, type SendAddresses } from '@gugu/session-core/session-record/send-addresses';
 import { normalizeMessage } from './message-presentation';
 import { keepUnchangedUnits, type RenderUnit, type SegmentCtx } from '../core/units';
@@ -18,9 +18,9 @@ function groupQueries(group: DisplayTurnGroup) {
       if (id) chats.add(id);
     }
   };
-  for (const turn of group.run) for (const item of replyItems(turn)) {
+  for (const inputs of group.run.map(turnInputs)) for (const item of inputs.items) {
     if ('toolCallId' in item) tools.add(item.toolCallId);
-    if (item.kind === 'mcp-tool-call') destinations(sendAddressesOf(item, turn));
+    if (item.kind === 'mcp-tool-call') destinations(sendAddressesOf(item, inputs));
     if (item.kind !== 'message') continue;
     const message = item as ChatMessage;
     destinations(message.sentAddresses);

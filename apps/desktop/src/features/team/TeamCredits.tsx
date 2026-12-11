@@ -7,8 +7,8 @@ import { useTeamApi } from './context'
 import { teamErrorCopy } from './copy'
 import { TeamCheckbox, TeamDialog } from './TeamPrimitives'
 import { parseTeamCap, useTeamCommandKey } from './operations'
-import { TeamApiError } from './errors'
-import type { TeamMemberUsage } from './types'
+import { TeamApiError } from '../../session/shared/team/errors'
+import type { TeamMemberUsage } from '../../session/shared/team/types'
 
 export type CapTarget = TeamMemberUsage & { name: string }
 

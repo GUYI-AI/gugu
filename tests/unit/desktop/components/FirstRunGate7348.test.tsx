@@ -13,10 +13,8 @@ const io = vi.hoisted(() => ({
   readFirstRunProgress: vi.fn(),
   writeOccupation: vi.fn(async () => undefined),
   finishFirstRun: vi.fn(async () => '2026-10-16T00:00:00Z'),
-  enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject, useSampleProjectWaiting: () => false }))
 const auth = vi.hoisted(() => ({ updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: auth }))
 const installer = vi.hoisted(() => ({ mounted: vi.fn() }))
@@ -118,6 +116,7 @@ describe('first run gate (#7348)', () => {
     const done = await renderGate()
     try {
       await waitForCondition(() => !!byTestId(done.container, 'main-product'), 'product rendered')
+      expect(io.finishFirstRun).not.toHaveBeenCalled()
       expect(io.rememberFirstRunDone).toHaveBeenCalledWith('u1')
     } finally {
       done.cleanup()
@@ -253,9 +252,8 @@ describe('first run gate (#7348)', () => {
       await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'product after the profile')
       expect(auth.updateNickname).toHaveBeenCalledWith('u1', 'Neo')
       expect(io.writeOccupation).toHaveBeenCalledWith('u1', { key: 'other', text: '律师' })
-      // #709 the sample project is enrolled before the first run is recorded as finished.
-      expect(io.enrollSampleProject).toHaveBeenCalledWith('u1')
-      expect(io.enrollSampleProject.mock.invocationCallOrder[0]).toBeLessThan(io.finishFirstRun.mock.invocationCallOrder[0]!)
+      // Mobile completion still saves the first-run state without enrolling sample content.
+      expect(io.finishFirstRun).toHaveBeenCalledOnce()
       expect(io.rememberFirstRunDone).toHaveBeenCalledWith('u1')
       expect(byTestId(harness.container, 'first-run-intro')).toBeNull()
     } finally {
@@ -272,22 +270,6 @@ describe('first run gate (#7348)', () => {
       expect(byTestId(harness.container, 'assistant-intro-primary')).toBeNull()
       await clickElement(byTestId(harness.container, 'first-run-profile-continue')!)
       await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'product after continue')
-      expect(io.finishFirstRun).toHaveBeenCalledOnce()
-    } finally { harness.cleanup() }
-  })
-
-  it('does not finish the first run if enrolling the sample project fails; 「continue」 again does', async () => {
-    io.readFirstRunProgress.mockResolvedValue({ stage: 'intro', occupation: { key: 'design' } })
-    io.enrollSampleProject.mockRejectedValueOnce(new Error('sample project unavailable'))
-    const harness = await renderGate()
-    try {
-      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile-continue'), 'profile')
-      await clickElement(byTestId(harness.container, 'first-run-profile-continue')!)
-      await waitForCondition(() => !!harness.container.querySelector('[role="alert"]'), 'enrollment failure')
-      expect(io.finishFirstRun).not.toHaveBeenCalled()
-      expect(byTestId(harness.container, 'main-product')).toBeNull()
-      await clickElement(byTestId(harness.container, 'first-run-profile-continue')!)
-      await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'enrollment retry')
       expect(io.finishFirstRun).toHaveBeenCalledOnce()
     } finally { harness.cleanup() }
   })
