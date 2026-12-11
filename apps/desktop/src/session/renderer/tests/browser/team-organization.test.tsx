@@ -7,6 +7,8 @@ import { TeamMobilePage } from '@/features/team/TeamMobilePage'
 import type { TeamApi } from '@/session/shared/team/types'
 import { mockTeamApi, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
+import { SettingsPanel } from '@/components/SettingsPanel'
+import { pressBack } from '@/components/ui/sheetStack'
 import { queryClient } from '@/lib/replica'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -262,10 +264,32 @@ it('lists the same organization on the phone with the same commands', async () =
   await userEvent.click(page.getByRole('dialog', { name: '「设计组」的负责人' }).getByRole('button', { name: /^许澄/ }))
   await expect.element(page.getByText('负责人 许澄')).toBeVisible()
   await userEvent.click(page.getByRole('button', { name: '管理设计组', exact: true }))
-  await userEvent.click(page.getByRole('button', { name: '重命名', exact: true }))
+  await userEvent.click(page.getByRole('button', { name: '改名', exact: true }))
   await userEvent.fill(page.getByRole('textbox', { name: '部门名' }), '设计中心')
   await userEvent.click(page.getByRole('button', { name: '保存', exact: true }))
   await expect.element(page.getByRole('button', { name: '设计中心', exact: true })).toBeVisible()
   expect(api.changeDepartment.mock.calls.map(([command]) => command.action)).toEqual(['department.set_leader', 'department.rename'])
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390)
+})
+
+it('opens the other pages from the team at the foot of the phone, and goes back to the organization', async () => {
+  await page.viewport(390, 844)
+  harness = createReactHarness(); teamApiDouble.current = mockTeamApi('admin')
+  await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate><div style={{ display: 'flex', height: 844 }}><SettingsPanel mobile inline initialSection="team" pane="detail" /></div></TeamAccessGate></TeamProvider>, { auth: teamUser })
+  await until('the organization is drawn', () => document.querySelector('[data-section=organization]') !== null)
+  const title = () => document.querySelector('.gg-pane-title')?.textContent, foot = () => document.querySelector<HTMLElement>('.gg-team-mobile > .gg-team-phone-head')
+  expect(title()).toBe('明川研究院')
+  expect(foot()?.textContent).toBe('明明川研究院3 位成员')
+  const at = foot()!.getBoundingClientRect()
+  expect(at.bottom).toBe(844)
+  for (const [type, y] of [['pointerdown', at.top + 40], ['pointermove', at.top], ['pointerup', at.top]] as const) {
+    foot()!.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: 1, clientX: 200, clientY: y }))
+  }
+  await until('pulling it up opens the pages', () => document.querySelector('.gg-team-phone-pages') !== null)
+  expect([...document.querySelectorAll('.gg-team-phone-pages section > button')].map(button => button.textContent)).toEqual(['成员', '积分与用量', '我的用量', '团队信息'])
+  await userEvent.click(page.getByRole('button', { name: '成员', exact: true }))
+  await until('the roster has its own title', () => title() === '成员')
+  expect(foot()).toBeNull()
+  pressBack()
+  await until('back is the organization', () => title() === '明川研究院' && foot() !== null)
 })

@@ -1,0 +1,147 @@
+/* The team on the phone, as drawn at 390 wide. team.css holds what it shares with the desktop. */
+.gg-team-mobile, .gg-team-phone-pages, .gg-team-phone-sheet { --phone-text: var(--font-prose-phone); --phone-secondary: calc(13px * var(--text-scale, 1)); }
+.gg-team-mobile { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; position: relative; overflow: hidden; background: var(--bg); }
+/* The organization ends in the team bar and the roster may end in the black one: each of those reaches the screen's edge itself. */
+.gg-team-mobile:is([data-section=credits], [data-section=usage], [data-section=information]) { padding-bottom: env(safe-area-inset-bottom); }
+.gg-team-mobile .gg-team-drawer { top: 0; }
+.gg-team-mobile .gg-team-roster-drawer { padding: 14px 12px max(14px, env(safe-area-inset-bottom)); }
+.gg-team-mobile .gg-team-credit-summary { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.gg-team-mobile .gg-team-usage-scroll { padding-inline: 12px; }
+.gg-team-mobile .gg-team-usage-scroll .na-stat { padding-inline: 4px; }
+.gg-team-mobile .gg-team-information { padding-inline: 16px; }
+
+.gg-team-mobile .gg-segtabs { flex: none; width: auto; height: 38px; padding: 3px; border-radius: 14px; background: var(--muted); }
+.gg-team-mobile .gg-segtab { flex: 1; justify-content: center; height: 32px; border-radius: 11px; font-size: var(--font-body); }
+.gg-team-mobile .gg-segtab[data-selected] { background: var(--card); box-shadow: var(--shadow-lift); }
+.gg-team-mobile [data-slot=search-field] { height: 36px; max-width: none; gap: 8px; padding-inline: 12px; border-radius: 14px; border-color: transparent; background: var(--muted); }
+.gg-team-mobile [data-slot=search-field-input] { font-size: var(--phone-text); }
+.gg-team-mobile .gg-team-organization-view { padding: 8px 16px; }
+
+/* Organization */
+.gg-team-organization[data-phone] { padding-inline: 0; }
+.gg-team-organization[data-phone] .gg-team-organization-search { margin: 0 16px 12px; }
+.gg-team-organization[data-phone] .gg-team-organization-results { width: 100%; }
+.gg-team-organization[data-phone] .gg-team-canvas-legend { inset-inline-start: 16px; bottom: 46px; }
+.gg-team-organization-list { flex: 1; min-height: 0; padding: 6px 0 40px; border-top: 1px solid var(--border-color); overflow-y: auto; overscroll-behavior: contain; }
+.gg-team-organization-row { --row-depth: 0; display: flex; align-items: center; min-height: 52px; padding-inline: calc(8px + var(--row-depth) * 18px) 16px; }
+.gg-team-organization-row[data-depth="1"] { --row-depth: 1; }
+.gg-team-organization-row[data-depth="2"] { --row-depth: 2; }
+.gg-team-organization-row[data-depth="3"] { --row-depth: 3; }
+.gg-team-organization-row[data-depth="4"] { --row-depth: 4; }
+.gg-team-organization-row[data-depth="5"] { --row-depth: 5; }
+.gg-team-organization-row[data-depth="6"] { --row-depth: 6; }
+.gg-team-organization-row[data-depth="7"] { --row-depth: 7; }
+.gg-team-organization-row[data-depth="8"] { --row-depth: 8; }
+.gg-team-organization-row[data-depth="9"] { --row-depth: 9; }
+.gg-team-organization-row > button:first-child { display: flex; flex: 1; min-width: 0; height: auto; min-height: 52px; justify-content: flex-start; gap: 8px; padding: 0; border-radius: 0; text-align: start; }
+.gg-team-organization-row > button:first-child:hover { background: transparent; }
+.gg-team-organization-row > button[aria-expanded] > svg { flex: none; width: 16px; height: 16px; margin: 4px; color: var(--team-secondary); transition: transform var(--dur-fast); }
+.gg-team-organization-row > button[aria-expanded=true] > svg { transform: rotate(90deg); }
+.gg-team-organization-row > button[aria-expanded] > span { display: grid; flex: 1; min-width: 0; }
+.gg-team-organization-row .gg-team-branch-name strong { font-size: var(--font-title); line-height: 22px; }
+.gg-team-organization-row .gg-team-branch-name { gap: 8px; }
+.gg-team-organization-row .gg-team-branch-size { overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
+.gg-team-organization-row .gg-team-agent-meter { width: 72px; flex: none; }
+.gg-team-organization-row .gg-team-agent-segments { height: 6px; }
+.gg-team-organization-row > button + [data-slot=icon-button] { flex: none; margin-inline: 4px -8px; color: var(--team-secondary); }
+.gg-team-organization-row[data-kind=person] > button { padding-inline-start: 24px; }
+.gg-team-organization-row[data-kind=person] .gg-team-branch-name strong { font-size: var(--phone-text); font-weight: var(--font-weight-regular); }
+.gg-team-organization-row .gg-team-person-agents { flex: none; gap: 5px; margin-inline-start: auto; font-size: var(--phone-text); line-height: 22px; }
+.gg-team-organization-row .gg-team-person-agents > span { margin-inline-start: 6px; }
+.gg-team-organization-row .gg-team-person-agents i { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.gg-team-organization-row .gg-team-person-agents span > i { margin-inline-end: 4px; vertical-align: 1px; }
+.gg-team-organization-row .gg-team-person-agents [data-state=working] { background: var(--team-working); }
+.gg-team-organization-row .gg-team-person-agents [data-state=waiting] { background: var(--team-waiting); }
+.gg-team-organization-row .gg-team-person-agents [data-state=idle] { background: var(--team-idle); }
+.gg-team-organization-row[data-kind=more] .gg-team-mail-icon { width: 28px; height: 28px; }
+.gg-team-organization-row[data-kind=more] strong { font-size: var(--phone-text); font-weight: var(--font-weight-regular); color: var(--team-blue); }
+.gg-team-organization-row[data-kind=more] small { color: var(--team-secondary); font-size: var(--font-caption); }
+.gg-team-organization-row[data-kind=more] > button > svg { margin-inline-start: auto; color: var(--team-secondary); }
+
+/* The team at the foot of its organization, and the pages it opens */
+.gg-team-phone-head { position: relative; display: flex; flex: none; width: 100%; height: auto; min-height: 87px; justify-content: flex-start; gap: 10px; padding: 18px 16px max(26px, env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; text-align: start; touch-action: none; }
+.gg-team-mobile > .gg-team-phone-head { z-index: 1; margin-top: -18px; background: var(--card); box-shadow: 0 -6px 24px color-mix(in srgb, var(--color-black) 10%, transparent); }
+.gg-team-phone-head > i { position: absolute; top: 14px; inset-inline-start: calc(50% - 18px); width: 36px; height: 5px; border-radius: 3px; background: var(--border-strong); }
+.gg-team-phone-head .gg-team-head-mark { flex-basis: 32px; height: 32px; border-radius: 9px; font-size: var(--phone-text); }
+.gg-team-phone-head > span:not(.gg-team-head-mark) { display: grid; flex: 1; min-width: 0; }
+.gg-team-phone-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--phone-text); line-height: 20px; font-weight: var(--font-weight-semibold); }
+.gg-team-phone-head small { color: var(--team-secondary); font-size: var(--font-caption); line-height: 22px; }
+.gg-team-phone-head > svg { flex: none; color: var(--team-secondary); }
+.gg-sheet-content[data-sheet-mobile=true]:has(> .gg-team-phone-pages) { border-radius: 18px 18px 0 0 !important; border-top: 0; }
+.gg-team-phone-pages { display: flex; flex-direction: column; min-height: 0; }
+.gg-team-phone-pages > nav { min-height: 0; padding-bottom: 28px; border-top: 1px solid var(--border-color); overflow-y: auto; overscroll-behavior: contain; }
+.gg-team-phone-pages h3 { padding: 18px 16px 6px; color: var(--team-secondary); font-size: var(--phone-secondary); font-weight: var(--font-weight-regular); line-height: 18px; }
+.gg-team-phone-pages section > button { display: flex; width: 100%; height: auto; min-height: 48px; justify-content: flex-start; gap: 12px; padding: 0 16px; border-radius: 0; font-size: var(--phone-text); font-weight: var(--font-weight-regular); }
+.gg-team-phone-pages section > button > svg:last-child { margin-inline-start: auto; color: var(--team-secondary); }
+
+/* Roster */
+.gg-team-roster[data-phone] { padding-inline: 0; }
+.gg-team-roster[data-phone] .gg-team-roster-toolbar { flex-direction: column; align-items: stretch; gap: 8px; min-height: 0; padding: 8px 0 0; border-bottom: 1px solid var(--border-color); }
+.gg-team-roster[data-phone] .gg-team-roster-toolbar > .gg-segtabs { margin-inline: 16px; }
+.gg-team-roster[data-phone] .gg-team-roster-toolbar:not(:has(.gg-team-roster-filters)) { padding-bottom: 8px; }
+.gg-team-roster[data-phone] .gg-team-roster-filters { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-start; gap: 0; }
+.gg-team-roster[data-phone] .gg-team-roster-filters > [data-slot=search-field] { flex: 1 0 calc(100% - 32px); width: auto; margin: 0 16px; }
+.gg-team-roster[data-phone] .gg-team-filter-trigger { flex: 0 1 auto; max-width: calc(50% - 40px); height: 32px; margin: 16px 8px 14px 32px; padding: 0 10px 0 12px; gap: 4px; border: 1px solid var(--border-color); border-radius: 14px; background: var(--muted); font-size: calc(13.5px * var(--text-scale, 1)); font-weight: var(--font-weight-regular); }
+.gg-team-roster[data-phone] .gg-team-filter-trigger > svg { flex: none; color: var(--team-secondary); }
+.gg-team-roster[data-phone] .gg-team-table-scroll { flex: 0 1 auto; }
+.gg-team-roster[data-phone] .gg-team-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.gg-team-roster[data-phone] .gg-team-table tr { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 16px; border: 0; }
+.gg-team-roster[data-phone] .gg-team-table td { min-width: 0; width: auto; height: auto; padding: 0; border: 0; }
+.gg-team-roster[data-phone] .gg-team-invite-row :is(td, form) { width: 100%; }
+.gg-team-roster[data-phone] .gg-team-invite-row form > button { font-size: var(--font-caption); padding-inline: 4px; }
+.gg-team-roster[data-phone] .gg-team-phone-person { user-select: none; -webkit-touch-callout: none; }
+.gg-team-roster[data-phone] .gg-team-table tr[data-picked] { background: var(--muted); }
+.gg-team-roster[data-phone] .gg-team-phone-person .gg-team-checkbox { width: 19px; min-width: 19px; height: 40px; padding: 0; }
+.gg-team-roster[data-phone] .gg-team-phone-person .gg-team-checkbox > span { width: 18.75px; height: 18.75px; border-radius: 5.25px; }
+.gg-team-roster[data-phone] .gg-team-table .gg-team-phone-who { display: flex; flex: 1; align-items: center; gap: 12px; }
+.gg-team-phone-who > .gg-team-mail-icon { flex: none; width: 40px; height: 40px; }
+.gg-team-phone-who > div:last-child { display: grid; flex: 1; min-width: 0; }
+.gg-team-phone-who > div:last-child > div { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.gg-team-phone-who strong, .gg-team-phone-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-team-phone-who strong { font-size: var(--phone-text); font-weight: var(--font-weight-medium); line-height: 22px; }
+.gg-team-phone-who small { color: var(--team-secondary); font-size: var(--font-caption); line-height: 18px; }
+.gg-team-mobile .gg-team-role { flex: none; padding: 0 6px; border-radius: 5px; font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--font-weight-medium); line-height: 20px; }
+.gg-team-mobile .gg-team-role:not([data-role=superadmin]) { color: var(--fg); }
+.gg-team-roster[data-phone] .gg-team-member-usage { flex-direction: column-reverse; align-items: flex-end; width: auto; gap: 5px; font-size: var(--phone-secondary); line-height: 22px; white-space: nowrap; }
+.gg-team-roster[data-phone] .gg-team-member-usage > progress { flex: none; width: 64px; height: 4px; }
+.gg-team-mobile .gg-team-pagination[data-compact] { flex-wrap: nowrap; min-height: 48px; gap: 8px; padding: 10px 16px; border-top: 0; white-space: nowrap; }
+.gg-team-mobile .gg-team-drawer .gg-team-pagination[data-compact] { padding-inline: 0; }
+.gg-team-mobile .gg-team-pagination[data-compact] > span { overflow: hidden; text-overflow: ellipsis; padding-inline-start: 4px; }
+.gg-team-mobile .gg-team-page-buttons { flex: none; gap: 4px; color: var(--fg); font-size: var(--phone-secondary); }
+.gg-team-mobile .gg-team-page-buttons > button { min-width: 28px; height: 28px; padding: 0 4px; border-radius: 8px; font-size: var(--phone-secondary); font-weight: var(--font-weight-regular); }
+.gg-team-roster[data-phone]:not(:has(> .gg-team-phone-selection)) { padding-bottom: env(safe-area-inset-bottom); }
+.gg-team-phone-selection { display: flex; flex: none; align-items: center; gap: 4px; margin-top: auto; padding: 10px 16px max(34px, env(safe-area-inset-bottom)); background: var(--primary); color: var(--primary-fg); }
+.gg-team-phone-selection > strong { font-size: var(--phone-text); font-weight: var(--font-weight-regular); line-height: 22px; }
+.gg-team-phone-selection > button, .gg-team-phone-selection > button:hover { height: 34px; padding: 0 12px; background: transparent; color: inherit; font-weight: var(--font-weight-regular); }
+
+/* Sheets */
+.gg-sheet-content[data-sheet-mobile=true]:has(> .gg-team-phone-sheet) { border-radius: 20px 20px 0 0 !important; border-top: 0; }
+.gg-sheet-content[data-sheet-mobile=true]:has(> .gg-team-phone-sheet:not([data-kind=leader])) { background: var(--muted) !important; }
+.gg-sheet-content[data-sheet-mobile=true]:has(> .gg-team-phone-sheet[data-kind=leader]) { background: color-mix(in srgb, var(--card) 86%, transparent) !important; backdrop-filter: blur(24px); }
+.gg-team-phone-sheet { display: flex; min-height: 0; flex-direction: column; padding: 0 12px 34px; }
+/* The whole top of the sheet is the handle; only its bar is drawn. */
+.gg-team-phone-sheet > [data-slot=icon-button].gg-phone-sheet-drag-handle { display: flex; align-items: flex-start; width: 100%; height: 55px; min-height: 55px; margin-bottom: -55px; padding-top: 8px; background: transparent; }
+.gg-team-phone-sheet > .gg-phone-sheet-drag-handle > span { width: 36px; height: 5px; background: var(--border-strong); }
+.gg-team-phone-sheet > h3 { padding: 33px 16px 4px; text-align: center; font-size: var(--phone-text); font-weight: var(--font-weight-semibold); line-height: 22px; pointer-events: none; }
+.gg-team-phone-sheet:not([data-kind=actions]) > h3 { font-weight: var(--font-weight-regular); }
+.gg-team-phone-sheet:is([data-kind=actions], [data-kind=move]) > div:not([data-slot]) { flex: none; margin-top: 8px; border-radius: 14px; background: var(--card); overflow: hidden; }
+.gg-team-phone-sheet > div:not([data-slot]) > button { display: flex; width: 100%; height: auto; min-height: 52px; justify-content: center; border-radius: 0; font-size: var(--font-title); font-weight: var(--font-weight-regular); }
+.gg-team-phone-sheet > div:not([data-slot]) > button + button { border-top: 1px solid var(--border-color); }
+.gg-team-phone-sheet > div > button[data-danger] { color: var(--danger-fg); }
+.gg-team-phone-sheet [data-slot=search-field] { flex: none; height: 36px; border-color: transparent; border-radius: 14px; background: var(--selected); }
+.gg-team-phone-sheet[data-kind=move] > div:not([data-slot]) { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.gg-team-phone-sheet[data-kind=move] > div > button { flex: none; padding: 0 16px 0 calc(16px + var(--row-depth, 0) * 16px); }
+.gg-team-phone-sheet[data-kind=move] > div > button > span { overflow: hidden; text-overflow: ellipsis; }
+.gg-team-phone-sheet[data-kind=move] [data-depth="1"] { --row-depth: 1; }
+.gg-team-phone-sheet[data-kind=move] [data-depth="2"] { --row-depth: 2; }
+.gg-team-phone-sheet[data-kind=move] [data-depth="3"] { --row-depth: 3; }
+.gg-team-phone-sheet[data-kind=move] [data-depth="4"] { --row-depth: 4; }
+.gg-team-phone-sheet[data-kind=move] [data-depth="5"] { --row-depth: 5; }
+.gg-team-phone-sheet[data-kind=move] [data-depth="6"] { --row-depth: 6; }
+.gg-team-phone-sheet[data-kind=move] [data-depth="7"] { --row-depth: 7; }
+.gg-team-phone-sheet .gg-team-leader-picker { width: auto; padding: 0; --team-leader-rows: 9; }
+.gg-team-phone-sheet .gg-team-leader-picker > [data-slot=search-field] { margin: 2px 20px 0; width: auto; }
+.gg-team-phone-sheet .gg-team-leader-picker .gg-team-filter-options { height: calc(var(--team-leader-rows) * 52px); max-height: calc(88dvh - 160px); padding-inline: 8px; }
+.gg-team-phone-sheet .gg-team-leader-picker .gg-team-filter-choice { height: 52px; padding: 0 12px; border-radius: 8px; font-size: var(--phone-text); font-weight: var(--font-weight-regular); }
+.gg-team-phone-sheet .gg-team-leader-picker .gg-team-filter-choice > small { color: var(--team-secondary); font-size: var(--font-body); }
+.gg-team-phone-sheet .gg-team-leader-picker .gg-team-filter-choice > svg { width: 18px; height: 18px; }

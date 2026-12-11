@@ -13,7 +13,8 @@ import { InfoTooltip } from '@/components/ui/Popover'
 import { Mail, UserPlus, Users } from '@/lib/icons'
 import { refreshTag, UNKNOWN, useReplica, useReplicaFetching, valueOf } from '@/lib/replica'
 import { useTeamSession } from './context'
-import { MemberAgentCount, MemberUsage, RosterMemberDrawer, RosterPager } from './TeamRosterParts'
+import { CAP_LIMIT, MemberAgentCount, MemberUsage, RosterMemberDrawer, RosterPager, useSeatProgress } from './TeamRosterParts'
+import { TeamPhoneRosterRow, TeamPhoneSeatCells, TeamPhoneSelectionBar } from './TeamPhoneRoster'
 import { RosterFilterControl } from './TeamRosterFilters'
 import { TeamCheckbox, TeamDialog, TeamReadFailed, TeamReadingState } from './TeamPrimitives'
 import { CapDialog } from './TeamCredits'
@@ -28,7 +29,6 @@ import { BulkDepartmentPicker, MemberDepartmentSummary, type DepartmentEditing }
 
 export type DrawerChange = (close: (() => void) | null) => void
 const TABS = ['active', 'pending', 'disabled'] as const
-const capLimit = 100
 type SelectedSeat = { id: string; name: string; unit_ids: string[] }
 type AllFiltered = { filter: RosterFilter; expected_count: number }
 
@@ -62,12 +62,13 @@ function RosterContent({ context, phone = false, onDrawerChange, initialMember, 
   return <div className="gg-team-page gg-team-roster" data-testid="team-page" data-section="members" data-phone={phone || undefined}>
     <RosterToolbar view={view} query={query} filter={filter} changeTab={next => { setTab(next); resetList() }}
       changeSearch={next => { setQuery(next); resetList() }} changeFilter={next => { setFilter(next); resetList() }} />
-    <RosterBulkBar view={view} selection={selection} dialogs={dialogs} />
+    {!phone && <RosterBulkBar view={view} selection={selection} dialogs={dialogs} />}
     <RosterFeedback view={view} selection={selection} dialogs={dialogs} />
     <RosterTable view={view} selection={selection} dialogs={dialogs} drawer={drawer} filter={filter} search={search}
       scroll={scroll} refreshRoster={refreshRoster} />
     <RosterPager page={page} size={size} total={data?.total_count} onPage={choosePage} compact={phone} unit="people" />
-    <RosterDrawer view={view} drawer={drawer} />
+    {phone && <TeamPhoneSelectionBar view={view} selection={selection} dialogs={dialogs} />}
+    <RosterDrawer view={view} dialogs={dialogs} drawer={drawer} refreshRoster={refreshRoster} />
     <RosterDialogs view={view} dialogs={dialogs} refreshRoster={refreshRoster} />
   </div>
 }
@@ -184,7 +185,7 @@ function RosterToolbar({ view, query, filter, changeTab, changeSearch, changeFil
   </div>
 }
 
-type RosterSurfaceProps = { view: RosterReads; selection: RosterSelection; dialogs: RosterDialogState }
+export type RosterSurfaceProps = { view: RosterReads; selection: RosterSelection; dialogs: RosterDialogState }
 
 function filteredSelectionOffer({ canSelect, data, liveFilter }: RosterReads, { all, selected }: RosterSelection): AllFiltered | undefined {
   if (!canSelect || all || !data || data.total_count <= selected.size) return
@@ -193,15 +194,13 @@ function filteredSelectionOffer({ canSelect, data, liveFilter }: RosterReads, { 
 
 function RosterBulkBar({ view, selection, dialogs }: RosterSurfaceProps) {
   const { t, i18n } = useTranslation('team')
-  const { admin, tab, canSelect, phone, activeRows, editing, nodes } = view
-  const { selected, all, setAll, allCurrent, pageSelected, selectCount, clear, select } = selection
+  const { admin, tab, canSelect, editing, nodes } = view
+  const { selected, all, setAll, allCurrent, selectCount, clear } = selection
   if (!admin || tab !== 'active' || selectCount === 0) return null
-  const withinLimit = all ? allCurrent : selectCount <= capLimit
+  const withinLimit = all ? allCurrent : selectCount <= CAP_LIMIT
   const offer = filteredSelectionOffer(view, selection)
   const fmt = new Intl.NumberFormat(i18n.resolvedLanguage)
   return <div className="gg-team-bulk" role="group" aria-label={t('memberActions')}>
-    {phone && <TeamCheckbox checked={pageSelected} indeterminate={!pageSelected} onChange={checked => select(activeRows, checked)}
-      disabled={!canSelect || activeRows.length === 0} label={t('selectPage')} />}
     <strong>{t('selectedCount', { count: selectCount })}</strong>
     {offer && <Button size="sm" variant="ghost" onClick={() => {
       setAll(offer); dialogs.setError('')
@@ -209,7 +208,7 @@ function RosterBulkBar({ view, selection, dialogs }: RosterSurfaceProps) {
     {canSelect && withinLimit && <Button size="sm" variant="ghost" onClick={() => {
       if (all) dialogs.setEditingFiltered(all); else dialogs.setEditing([...selected.values()])
     }} aria-label={t('setCap')}>{t('setCapShort')}</Button>}
-    {!all && selectCount > capLimit && <span>{t('bulkTooMany')}</span>}
+    {!all && selectCount > CAP_LIMIT && <span>{t('bulkTooMany')}</span>}
     {withinLimit && editing && canSelect && <BulkDepartmentPicker nodes={nodes} count={selectCount} several={[...selected.values()].filter(seat => seat.unit_ids.length > 1).length} editing={editing} onMoved={clear}
       target={all ?? { member_ids: [...selected.keys()].sort() }} />}
     <Button size="sm" variant="ghost" className="gg-team-clear-selection" onClick={clear}>{t('clearSelection')}</Button>
@@ -228,12 +227,12 @@ function RosterFeedback({ view, selection, dialogs }: RosterSurfaceProps) {
   </>
 }
 
-type RosterRowActions = RosterSurfaceProps & { drawer: RosterDrawerState; refreshRoster: () => Promise<void> }
+export type RosterRowActions = RosterSurfaceProps & { drawer: RosterDrawerState; refreshRoster: () => Promise<void> }
 
 function RosterTable({ view, selection, dialogs, drawer, filter, search, scroll, refreshRoster }: RosterRowActions & {
   filter: RosterFilter; search: string; scroll: RefObject<HTMLDivElement | null>
 }) {
-  const { tab, admin, data, directory, rows } = view
+  const { tab, admin, data, directory, rows, phone } = view
   const colCount = tab === 'active' ? admin ? 6 : 4 : 3
   return <div className="gg-team-table-scroll" ref={scroll}>
     <table className="gg-team-table" data-tab={tab}>
@@ -243,7 +242,9 @@ function RosterTable({ view, selection, dialogs, drawer, filter, search, scroll,
         {!data && directory.state === 'unknown' && Array.from({ length: 6 }, (_, index) => <tr key={index} aria-hidden="true">
           {Array.from({ length: colCount }, (_, column) => <td key={column}><Unknown className="h-4 w-12 max-w-full" /></td>)}
         </tr>)}
-        {rows.map(row => <RosterBodyRow key={row.id} row={row} view={view} selection={selection} dialogs={dialogs} drawer={drawer} refreshRoster={refreshRoster} />)}
+        {rows.map(row => phone && row.state === 'active'
+          ? <TeamPhoneRosterRow key={row.id} row={row} view={view} selection={selection} dialogs={dialogs} drawer={drawer} refreshRoster={refreshRoster} />
+          : <RosterBodyRow key={row.id} row={row} view={view} selection={selection} dialogs={dialogs} drawer={drawer} refreshRoster={refreshRoster} />)}
       </tbody>
     </table>
     <RosterTableStatus view={view} filter={filter} search={search} startsInvitation={dialogs.startsInvitation} />
@@ -304,7 +305,7 @@ function RosterName({ row, view }: { row: RosterSeat; view: RosterReads }) {
 }
 
 function RosterBodyRow({ row, view, selection, dialogs, drawer, refreshRoster }: RosterRowActions & { row: RosterSeat }) {
-  const { t } = useTranslation('team'), { admin, usageReading, canSelect, memberUsage } = view
+  const { t } = useTranslation('team'), { admin, usageReading, canSelect, memberUsage, phone } = view
   const { all, selected, select } = selection
   const active = row.state === 'active' ? row : null, showUsage = active !== null && admin
   const amount = showUsage ? memberUsage(active) : undefined
@@ -319,9 +320,9 @@ function RosterBodyRow({ row, view, selection, dialogs, drawer, refreshRoster }:
     } }}>
     {active && admin && <td className="gg-team-select"><TeamCheckbox checked={all !== null || selected.has(row.id)}
       disabled={!canSelect} label={t('selectMember', { name: row.name })} onChange={checked => select([active], checked)} /></td>}
-    <td><RosterName row={row} view={view} /></td>
+    {row.state !== 'active' && phone ? <TeamPhoneSeatCells row={row} /> : <td><RosterName row={row} view={view} /></td>}
     {row.state === 'active' ? <RosterActiveCells active={row} view={view} amount={amount} showUsage={showUsage} />
-      : <RosterInactiveCells row={row} />}
+      : !phone && <RosterInactiveCells row={row} />}
   </tr>
   return action ? <TeamMemberMenu member={action} row={line}
     onCap={active && amount && usageReading.state === 'value' && !usageReading.error ? () => dialogs.setEditing([{ id: row.id, name: row.name, unit_ids: active.unit_ids }]) : undefined}
@@ -342,23 +343,22 @@ function RosterActiveCells({ active, view, amount, showUsage }: {
 }
 
 function RosterInactiveCells({ row }: { row: Exclude<RosterSeat, ActiveSeat> }) {
-  const { t, i18n } = useTranslation('team')
-  const time = new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+  const { state, detail } = useSeatProgress()(row)
   return <>
-    <td className="gg-team-state-column"><span className="gg-team-role">{t(row.state === 'provisioning' ? 'seatProvisioning' : row.state)}</span></td>
-    <td>{row.state === 'disabled' ? (row.handoff.availability === 'unavailable' ? t('handoffUnavailable') :
-      row.handoff.recipient_name ? t(row.handoff.state === 'complete' ? 'handoffCompleteTo' : 'handoffPendingTo', { name: row.handoff.recipient_name }) :
-        t(row.handoff.state === 'complete' ? 'handoffComplete' : 'handoffPending')) :
-      'invited_at' in row && row.invited_at ? t('invitedAt', { date: time.format(new Date(row.invited_at)) }) : '—'}</td>
+    <td className="gg-team-state-column"><span className="gg-team-role">{state}</span></td>
+    <td>{detail ?? '—'}</td>
   </>
 }
 
-function RosterDrawer({ view, drawer }: { view: RosterReads; drawer: RosterDrawerState }) {
-  const { seat, close } = drawer, { admin, usageReading, memberUsage, context, nodes, editing } = view
+function RosterDrawer({ view, dialogs, drawer, refreshRoster }: Omit<RosterRowActions, 'selection'>) {
+  const { seat, close } = drawer, { admin, usageReading, memberUsage, context, nodes, editing, phone } = view
   if (!seat) return null
+  // Holding a row picks people on the phone, so what the row's menu does is here instead.
+  const member = phone ? commandMember(seat, admin) : null
   const usage = admin && usageReading.state === 'value' && !usageReading.error ? memberUsage(seat) : undefined
   return <RosterMemberDrawer key={seat.id} member={seat} nodes={nodes} ownContext={context}
-    usage={usage} cap={usage && { ...usage, name: seat.name }} close={close} refreshCaps={refreshTeam} editing={editing} />
+    usage={usage} cap={usage && { ...usage, name: seat.name }} close={close} refreshCaps={refreshTeam} editing={editing}
+    actions={member && <TeamMemberMenu member={member} onCommand={action => dialogs.setCommand({ member, action })} onChanged={refreshRoster} onError={dialogs.setError} />} />
 }
 
 function RosterDialogs({ view, dialogs, refreshRoster }: { view: RosterReads; dialogs: RosterDialogState; refreshRoster: () => Promise<void> }) {

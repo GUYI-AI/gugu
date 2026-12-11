@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+/* eslint-disable react-refresh/only-export-components -- the roster's words and limits are shared by its desktop and phone rows. */
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
@@ -15,8 +16,24 @@ import { teamRoleLabel } from './copy'
 import { MemberDepartments, type DepartmentEditing } from './TeamDepartmentMembership'
 import { TeamApiError } from '../../session/shared/team/errors'
 import { readDepartmentDisplay } from '../../session/shared/team/departmentMemberships'
-import type { ActiveSeat, AgentCounts, AgentPreview, BirthGroup, Department, DisclosedAgents } from '../../session/shared/team/organization'
+import type { ActiveSeat, AgentCounts, AgentPreview, BirthGroup, Department, DisclosedAgents, RosterSeat } from '../../session/shared/team/organization'
 import type { CurrentTeamContext, TeamMemberUsage } from '../../session/shared/team/types'
+
+/** How many people one cap change may name. */
+export const CAP_LIMIT = 100
+
+/** Where an invitation or a disabled seat stands, and what there is to say about it. */
+export function useSeatProgress() {
+  const { t, i18n } = useTranslation('team')
+  const time = new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+  return (row: Exclude<RosterSeat, ActiveSeat>) => ({
+    state: t(row.state === 'provisioning' ? 'seatProvisioning' : row.state),
+    detail: row.state === 'disabled' ? (row.handoff.availability === 'unavailable' ? t('handoffUnavailable') :
+      row.handoff.recipient_name ? t(row.handoff.state === 'complete' ? 'handoffCompleteTo' : 'handoffPendingTo', { name: row.handoff.recipient_name }) :
+        t(row.handoff.state === 'complete' ? 'handoffComplete' : 'handoffPending')) :
+      row.invited_at ? t('invitedAt', { date: time.format(new Date(row.invited_at)) }) : undefined,
+  })
+}
 
 export function RosterPager({ page, size, total, onPage, compact = false, unit = 'groups' }: {
   page: number; size: number; total?: number; onPage: (page: number) => void; compact?: boolean; unit?: 'groups' | 'agents' | 'people'
@@ -25,8 +42,10 @@ export function RosterPager({ page, size, total, onPage, compact = false, unit =
   const [jump, setJump] = useState('')
   const pages = total === undefined ? 0 : Math.max(1, Math.ceil(total / size))
   const display = new Intl.NumberFormat(i18n.resolvedLanguage)
-  const pageKeys = pages <= 7 ? Array.from({ length: pages }, (_, index) => index + 1)
-    : [...new Set([1, ...[page - 1, page, page + 1, 2, pages - 1].filter(n => n > 1 && n < pages && (Math.abs(n - page) <= 1 || n === 2 && page <= 2 || n === pages - 1 && page >= pages - 1)).sort((a, b) => a - b), pages])]
+  // A phone shows one page between the first and the last, so the pages and the count stay on one line.
+  const near = compact ? 0 : 1
+  const pageKeys = pages <= (compact ? 4 : 7) ? Array.from({ length: pages }, (_, index) => index + 1)
+    : [...new Set([1, ...[page - 1, page, page + 1, 2, pages - 1].filter(n => n > 1 && n < pages && (Math.abs(n - page) <= near || n === 2 && page <= 2 || n === pages - 1 && page >= pages - 1)).sort((a, b) => a - b), pages])]
   return <footer className="gg-team-pagination" data-compact={compact || undefined}>
     <span>{total === undefined || total === 0 || page > pages ? ' ' : t(!compact || unit === 'people' ? 'pageTotal' : unit === 'groups' ? 'groupPageTotal' : 'agentPageTotal', {
       start: display.format((page - 1) * size + 1), end: display.format(Math.min(page * size, total)), count: total,
@@ -78,9 +97,9 @@ export function MemberUsage({ member, panel = false }: { member: TeamMemberUsage
   </span>
 }
 
-export function RosterMemberDrawer({ member, nodes, ownContext, usage, cap, editing, close, refreshCaps }: {
+export function RosterMemberDrawer({ member, nodes, ownContext, usage, cap, editing, actions, close, refreshCaps }: {
   member: ActiveSeat; nodes: Department[]; ownContext: CurrentTeamContext; usage?: TeamMemberUsage; cap?: CapTarget
-  editing?: DepartmentEditing; close: () => void; refreshCaps: () => Promise<void>
+  editing?: DepartmentEditing; actions?: ReactNode; close: () => void; refreshCaps: () => Promise<void>
 }) {
   const { t } = useTranslation('team')
   const drawerRef = useRef<HTMLElement>(null)
@@ -90,7 +109,7 @@ export function RosterMemberDrawer({ member, nodes, ownContext, usage, cap, edit
     : departments.map(item => [...item.ancestors, item.name].join(' › ')).join('')
   return <aside ref={drawerRef} className="gg-team-drawer gg-team-roster-drawer" aria-label={member.name}>
     <header><Avatar name={member.name} avatarUrl={member.avatar} seed={member.identity_id} isAgent={false} size="lg" /><div>
-      <h3>{member.name}</h3>{path && <span title={path}>{path}</span>}</div><ModalClose label={t('close')} onClose={close} /></header>
+      <h3>{member.name}</h3>{path && <span title={path}>{path}</span>}</div>{actions}<ModalClose label={t('close')} onClose={close} /></header>
     {ownContext.role !== 'member' && usage && <div className="gg-team-drawer-credit">
       <span>{t('monthCredits')}</span><div className="gg-team-drawer-cap-line"><strong>{formatCredits(usage.used_credits)}</strong>
         {cap && <><span aria-hidden="true">/</span><InlineCap key={member.id} target={cap} onSaved={refreshCaps} panel /></>}

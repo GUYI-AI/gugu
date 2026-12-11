@@ -6,8 +6,6 @@ import { MenuItem, MenuSeparator, MenuSubmenu, useMenuSearch } from '@/component
 import { Popover, PopoverContent } from '@/components/ui/Popover'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { SearchField } from '@/components/ui/SearchField'
-import { Sheet } from '@/components/ui/Sheet'
-import { ModalClose } from '@/components/ui/ModalClose'
 import { Check, Folder, Pencil, Plus, Trash, User } from '@/lib/icons'
 import { useReplicas, valueOf } from '@/lib/replica'
 import { departmentSubtree, type BranchCard } from '../../session/shared/team/organizationTree'
@@ -15,6 +13,7 @@ import type { Department } from '../../session/shared/team/organization'
 import { departmentDestinations, useDepartmentChange, type DepartmentTarget } from './organizationCommand'
 import { teamRosterPage } from './replicas'
 import { TeamDialog, TeamReadingState } from './TeamPrimitives'
+import { TeamPhoneSheet } from './TeamPhoneSheet'
 
 export type DepartmentAction = 'create' | 'rename' | 'leader' | 'move' | 'delete'
 
@@ -44,12 +43,12 @@ export function DepartmentMenuItems({ target, onAction, onMove }: {
 export function DepartmentActionSheet({ card, onAction, onClose }: { card: BranchCard; onAction: (action: DepartmentAction) => void; onClose: () => void }) {
   const { t } = useTranslation('team')
   const row = (action: DepartmentAction, label: string) => <Button variant="ghost" data-danger={action === 'delete' || undefined} onClick={() => onAction(action)}>{label}</Button>
-  return <Sheet ariaLabel={card.name} onClose={onClose} mobileFitContent dimNested>
-    <div className="gg-team-phone-filter gg-team-phone-actions"><header><h3>{card.name}</h3><ModalClose label={t('close')} onClose={onClose} /></header>
-      {row('create', t('departmentCreate'))}
-      {card.department && <>{row('rename', t('departmentRename'))}{row('leader', t('departmentSetLeader'))}{row('move', t('departmentMove'))}{row('delete', t('departmentDelete'))}</>}
-    </div>
-  </Sheet>
+  return <TeamPhoneSheet kind="actions" title={card.name} onClose={onClose}>
+    <div>{row('create', t('departmentCreate'))}
+      {card.department && <>{row('rename', t('departmentRenameAction'))}{row('leader', t('departmentSetLeader'))}{row('move', t('departmentMoveAction'))}</>}</div>
+    {card.department && <div>{row('delete', t('departmentDelete'))}</div>}
+    <div><Button variant="ghost" onClick={onClose}>{t('cancel')}</Button></div>
+  </TeamPhoneSheet>
 }
 
 export function DepartmentDeleteDialog({ target, unit, onClose }: { target: DepartmentTarget; unit: Department; onClose: () => void }) {
@@ -94,15 +93,13 @@ export function DepartmentMoveSheet({ target, unit, onClose }: { target: Departm
   const needle = query.trim().normalize().toLowerCase()
   const rows = departmentDestinations(target, unit, t('departmentTopLevel')).filter(row => row.name.normalize().toLowerCase().includes(needle))
   const label = t('departmentMoveTitle', { name: unit.name })
-  return <Sheet ariaLabel={label} onClose={() => { if (!busy) onClose() }} mobileFitContent dimNested>
-    <div className="gg-team-phone-filter"><header><h3>{label}</h3><ModalClose label={t('close')} onClose={onClose} /></header>
-      <SearchField value={query} maxLength={254} placeholder={t('searchDepartment')} onChange={event => setQuery(event.target.value)} />
-      <div className="gg-team-filter-options">{rows.map(row => <div className="gg-team-dept-option" key={row.id ?? ''} data-depth={needle ? 0 : row.depth}>
-        <Button variant="ghost" size="sm" className="gg-team-filter-choice" disabled={busy} onClick={async () => { if (await move(unit, row.id)) onClose() }}><span>{row.name}</span></Button>
-      </div>)}{!rows.length && <p className="gg-team-filter-empty">{t('noDepartments')}</p>}</div>
-      {error && <small role="alert">{error}</small>}
-    </div>
-  </Sheet>
+  return <TeamPhoneSheet kind="move" title={label} busy={busy} onClose={onClose}>
+    <SearchField value={query} maxLength={254} placeholder={t('searchDepartment')} onChange={event => setQuery(event.target.value)} />
+    {error && <small role="alert">{error}</small>}
+    <div>{rows.map(row => <Button key={row.id ?? ''} variant="ghost" data-depth={needle ? 0 : row.depth} disabled={busy}
+      onClick={async () => { if (await move(unit, row.id)) onClose() }}><span>{row.name}</span></Button>)}
+    {!rows.length && <p className="gg-team-filter-empty">{t('noDepartments')}</p>}</div>
+  </TeamPhoneSheet>
 }
 
 const LEADERS_READ = 50
@@ -140,9 +137,7 @@ export function DepartmentLeaderList({ target, unit, change, onDone }: {
 export function DepartmentLeaderPicker({ target, unit, anchor, onClose }: { target: DepartmentTarget; unit: Department; anchor?: Element; onClose: () => void }) {
   const { t } = useTranslation('team'), change = useDepartmentChange(target), label = t('departmentLeaderOf', { name: unit.name })
   const content = <DepartmentLeaderList target={target} unit={unit} change={change} onDone={onClose} />, close = () => { if (!change.busy) onClose() }
-  if (!anchor) return <Sheet ariaLabel={label} onClose={close} mobileFitContent dimNested>
-    <div className="gg-team-phone-filter"><header><h3>{label}</h3><ModalClose label={t('close')} onClose={close} /></header>{content}</div>
-  </Sheet>
+  if (!anchor) return <TeamPhoneSheet kind="leader" title={label} busy={change.busy} onClose={onClose}>{content}</TeamPhoneSheet>
   return <Popover.Root open onOpenChange={open => { if (!open) close() }}>
     <PopoverContent menu align="start" anchor={anchor} aria-label={label}>{content}</PopoverContent>
   </Popover.Root>
