@@ -10,6 +10,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
 import { GoogleMark } from './login/GoogleMark'
+import { AuthDivider } from './login/AuthDivider'
 import { AuthAccountLink } from './login/AuthAccountLink'
 import { loginOtpRequestPending, subscribeLoginOtpRequests, type LoginOtpIntent } from '../lib/loginOtpTransport'
 import { useLoginOtpSend } from './login/useLoginOtpSend'
@@ -127,7 +128,7 @@ export function LoginPage() {
       {googleRunning && <p role="status" className="gugu-auth-status">{t(google.phase === 'authorizing' ? 'auth.google.waiting' : 'auth.google.exchanging')}</p>}
       {google.failure && google.failure !== 'cancelled' && <LoginError message={t(`auth.google.${google.failure}`)} />}
       {google.notice && <LoginError message={t('auth.google.staleCallback')} />}
-      {offersGoogle && <div className="gugu-auth-divider">{t('auth.or')}</div>}
+      {offersGoogle && <AuthDivider />}
       <label htmlFor="gugu-auth-email" className="gugu-auth-label">{t('auth.emailLabel')}</label>
       <input id="gugu-auth-email" className="gugu-auth-input" type="email" inputMode="email" autoComplete="email"
         value={email} placeholder={t('auth.emailPlaceholder')}
