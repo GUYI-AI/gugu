@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactUser } from '@gugu/core/shared/types/contacts'
 import { AgentSettingsModal } from '../../../../apps/desktop/src/components/agentsettings/AgentSettingsModal'
 import { link } from '../../../../apps/desktop/src/lib/connection/link'
 import { freshLink } from '../../../support/freshLink'
@@ -22,7 +22,7 @@ function Settings({ held }: { held: ContactUser }) {
   return <AgentSettingsModal agent={agent} />
 }
 let harness: ReturnType<typeof createReactHarness>
-const show = (held: ContactUser) => renderWithAppProviders(harness, <Settings held={held} />, { auth: { id: 'owner-1' }, contacts: {} })
+const show = (held: ContactUser) => renderWithAppProviders(harness, <Settings held={held} />, { auth: { id: 'owner-1' }, contacts: { contacts: hasProfile(held) ? [held] : [] } })
 const body = () => document.body.querySelector('[data-active-tab]')!
 const form = () => [...body().querySelectorAll('textarea')].some(field => field.value === 'Reads the tests')
 beforeEach(() => { freshLink(); harness = createReactHarness(); people.read.mockReset().mockResolvedValue([read]) })

@@ -51,7 +51,7 @@ vi.mock('@renderer/features/apps/installed-apps', async original => ({ ...await 
 
 function Room({ id }: { id: string }) {
   const opener = useChatOpener(id)
-  useLinkNavigation({ ownerId: 'synthetic', chats: () => [{ id, kind: 'group' } as ChatItem], contacts: () => [], readChat: async () => undefined,
+  useLinkNavigation({ ownerId: 'synthetic', chats: () => [{ id, kind: 'group' } as ChatItem], readChat: async () => undefined,
     openChat: () => {}, openApp: () => {}, openOwnApp: () => {},
     openFile: (chatId, target, source, resolved) => askChatFile(chatId, { itemId: target.itemId, opener: resolved, message: source.message }) })
   return <main style={{position: 'relative', width: '100vw', height: '100vh'}}>

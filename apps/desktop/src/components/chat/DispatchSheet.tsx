@@ -43,11 +43,12 @@ const uuidOf = (id: string) => id.replace(/^user:/, '')
 export const DispatchSheet = observer(function DispatchSheet() {
   const { t } = useTranslation('messaging')
   const { chats, identitiesById, profilesById, activeChatId, messages } = useChatStore('chats', 'identitiesById', 'profilesById', 'activeChatId', 'messages')
-  const owned = useOwnedAgents()
   const { user } = useAuth()
   const retiredAssistantId = useRetiredAssistantId()
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [asked, setAsked] = useState<DispatchAsked | null>(null)
+  // Always mounted: it reads the person's agents when an App asks.
+  const owned = useOwnedAgents(asked !== null)
   const rosterIds = useRosters(asked?.chat ? [asked.chat.id] : [])
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [query, setQuery] = useState('')

@@ -9,7 +9,6 @@
 import { messageForUser } from '@/lib/userFacingError'
 import { useEffect, useRef } from 'react'
 import { createOptimisticDmChat } from '@gugu/core/shared/ui/chatModels'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { ASSISTANT_APP_ID, pickAssistant } from '@gugu/core/shared/retiredAssistant'
 import { identityDb } from './supabase'
 import { rendererLogger } from './log'
@@ -18,7 +17,7 @@ import { chatService } from './chat'
 import type { ShellIdentity } from './shellIdentity'
 import { useAuth } from '../store/auth'
 import { useChatStore, useChatStoreSelect } from '../store/chatContext'
-import type { ContactsLoadStatus } from '../store/contactsContext'
+import { useMyAgent } from '../hooks/useContact'
 
 export { ASSISTANT_APP_ID }
 
@@ -41,16 +40,15 @@ async function readRetiredAssistant(_owner: string): Promise<RetiredAssistant> {
 }
 
 /**
- * @@@client-state-model: the binding writes no account revision of its own; it is read again on `agent_changed` and on a
- * skipped stretch of the log (store/contacts), so it is `fresh: Infinity` (@@@journal-fed). Kept for the first frame
- * (persist name unchanged: an existing copy stays readable).
+ * Read once a run, and neither `agent_changed` nor a return reads it again: nothing binds a retired assistant any more
+ * (the main process refuses), so the answer cannot change while the app runs. Whatever makes a new binding possible again
+ * must also tell of it here. Kept for the first frame (persist name unchanged: an existing copy stays readable).
  */
 export const retiredAssistant = replica({
   name: 'myAssistantAppBinding',
   scope: 'account',
   read: (owner: string): Promise<RetiredAssistant> => readRetiredAssistant(owner),
   fresh: Infinity,
-  toldBy: 'log',
   // A network blip is not an answer: asked twice more before the reading is an error.
   retry: 2,
   // `{agentId, provisionDeviceId}`: two uuids, ~120 B.
@@ -69,24 +67,23 @@ export function useRetiredAssistantId(): string | null {
   return reading.state === 'value' ? reading.value.agentId : null
 }
 
-/** The contact it is (avatar, name), recognised by the binding. */
-export function useRetiredAssistantContact(contacts: readonly ContactUser[]) {
+/** The agent it is (avatar, name), recognised by the binding; `contactReading`: how reading that agent went. */
+export function useRetiredAssistantContact() {
   const reading = useRetiredAssistant()
-  const agentId = reading.state === 'value' ? reading.value.agentId : null
-  const contact = agentId ? contacts.find((c) => c.id === agentId) ?? null : null
-  return { reading, contact }
+  const { agent, reading: contactReading } = useMyAgent(reading.state === 'value' ? reading.value.agentId : null)
+  return { reading, contact: agent ?? null, contactReading }
 }
 
-/** #7408 Recognised but contacts not read: unreadable, ❌ loading forever. */
+/** #7408 Recognised but its agent could not be read: unreadable, ❌ loading forever. */
 export function retiredAssistantState(
   inContacts: boolean,
   mine: Reading<RetiredAssistant>,
-  contactsStatus: ContactsLoadStatus,
+  contact: Reading<unknown>,
 ): ShellIdentity['retiredAssistantState'] {
   if (inContacts) return 'found'
   if (mine.state === 'unknown') return 'loading'
   if (mine.state === 'error') return 'unreadable'
-  if (mine.value.agentId) return contactsStatus === 'error' ? 'unreadable' : 'loading'
+  if (mine.value.agentId) return contact.state === 'error' ? 'unreadable' : 'loading'
   // "None" kept from an earlier read whose read again failed: not known now.
   return mine.error ? 'unreadable' : 'none'
 }

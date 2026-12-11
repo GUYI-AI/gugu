@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMessageComposer } from '../../../../apps/desktop/src/components/chat/ChatMessageComposer'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { ChatStoreProvider, type DraftAttachment, type DraftMention } from '../../../../apps/desktop/src/store/chatContext'
-import { chatStore, contactsStore, createReactHarness, message } from '../../../support/testHarness'
-import { ContactsContext } from '../../../../apps/desktop/src/store/contactsContext'
+import { chatStore, createReactHarness, holdContacts, message } from '../../../support/testHarness'
+import { followRendererSession } from '../../../../apps/desktop/src/lib/replica'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { appendToComposer, readComposer, writeComposer, selectComposer } from '../../../support/composerEditor'
 import type { GroupRosterCandidate } from '../../../../apps/desktop/src/lib/mention'
@@ -802,12 +802,12 @@ describe('ChatMessageComposer', () => {
     expect(readComposer(textarea)).toBe('@Agent 1 ')
   })
   it('3a finds members by pinyin and by the alias the owner gave them', async () => {
-    await harness.render(createElement(ContactsContext.Provider, {
-      value: contactsStore({ contacts: [{ id: 'u-1', display_name: 'Ada Lovelace', avatar: null, alias: '数学家' }] }),
-    }, createElement(ChatMessageComposer, {
-      onSend: vi.fn(async () => {}), chatId: 'group-1', isGroupChat: true,
+    followRendererSession('SIGNED_IN', 'user-1')
+    holdContacts('user-1', [{ id: 'u-1', display_name: 'Ada Lovelace', avatar: null, alias: '数学家' }])
+    await harness.render(createElement(ChatMessageComposer, {
+      onSend: vi.fn(async () => {}), chatId: 'group-1', isGroupChat: true, currentUserId: 'user-1',
       groupMembers: [rosterMember('u-1', 'Ada Lovelace'), rosterMember('u-2', '张三丰')],
-    })))
+    }))
     await flush()
     const options = () => Array.from(document.body.querySelectorAll('[role="option"]')).map((el) => el.textContent ?? '')
     await typeInComposer('@zsf')

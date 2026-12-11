@@ -49,6 +49,7 @@ vi.mock('@renderer/lib/ipc', async (original) => ({
   ...await original<typeof import('@renderer/lib/ipc')>(),
   rpc: { search: { taskTurns: remote.turns, taskTurnIndexStatus: remote.indexStatus } },
 }))
+vi.mock('@/lib/archiveOwnedAgent', () => ({}));
 vi.mock('@/lib/supabase', () => ({ chatDb: { rpc: (...args: unknown[]) => ({ abortSignal: (signal: AbortSignal) => { remote.signals.push(signal); return remote.messages(...args) } }), from: (table: string) => {
   // The one REST read: messages_view, filtered and ordered, first row (firstMessageOn). Records the filters it was given.
   const chain: Record<string, (...args: unknown[]) => unknown> = {}

@@ -200,6 +200,7 @@ export function publishContactSummaries(contacts: readonly ContactSummary[]): vo
   (window as unknown as Record<string, unknown>)[CONTACT_KEY] = contacts
   window.dispatchEvent(new Event(EVENT))
 }
+/** My contacts by name, those read (@@@contacts-read-on-show): a search panel reads them while one looks for a name. */
 export function useContactSummaries(): readonly ContactSummary[] {
   return useSyncExternalStore(subscribeChatSummaries,
     () => (window as unknown as Record<string, unknown>)[CONTACT_KEY] as readonly ContactSummary[] ?? NO_CONTACTS,

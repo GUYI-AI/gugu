@@ -1,3 +1,4 @@
+import { useReadContacts } from '@/hooks/useReadContacts';
 import { useChatSummaries, useContactSummaries } from '@/lib/chatSummariesBridge';
 import { besideLink, followLink } from '@/lib/guguLinks';
 import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
@@ -16,6 +17,7 @@ const noSubscribe = () => () => {};
  */
 export function useNameMatches(query: string, limit: number, enabled = true) {
   const summaries = useChatSummaries();
+  useReadContacts(enabled && !!query.trim());
   const contacts = useContactSummaries();
   const directory = readIdentityDirectoryBridge();
   const identities = useSyncExternalStore(directory?.subscribe ?? noSubscribe, () => directory?.getSnapshot() ?? null, () => null);

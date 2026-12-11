@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatItem } from '@gugu/core/shared/types/chat';
+import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/identityDirectoryBridge';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -122,9 +123,11 @@ describe('opening links in the chat shell', () => {
     state.fileLookupPending = null;
     state.metadata.clear();
     for (const mock of [state.fileLookup, opened, openedSource, openedAs, readChat, openChat, openSender, openApp, openOwnApp]) mock.mockReset();
+    installIdentityDirectoryBridge();
+    publishIdentityDirectory({ [sender.id]: sender as never }, null);
     function Shell() {
       useLinkNavigation({
-        ownerId: 'owner', chats: () => chats, contacts: () => [sender], readChat,
+        ownerId: 'owner', chats: () => chats, readChat,
         openChat, openSender, openFile: (chatId, _target, request, detail) => { opened(chatId); openedSource(request); openedAs(detail); }, openApp, openOwnApp,
       });
       return null;
@@ -132,7 +135,7 @@ describe('opening links in the chat shell', () => {
     root = createRoot(document.createElement('div'));
     await act(async () => { root.render(<Shell />); });
   });
-  afterEach(() => act(() => root.unmount()));
+  afterEach(() => { publishIdentityDirectory(null, null); return act(() => root.unmount()); });
 
 
   it('opens a readable topic missing from the inbox without waiting for its list row', async () => {

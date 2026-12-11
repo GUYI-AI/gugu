@@ -13,6 +13,7 @@ import { createAccountLog, headOf, PAGE, type AccountListeners } from '../accoun
 import type { Identity } from '../account/displayIdentity'
 import { readPeopleInto } from '../account/readPeopleInto'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
+import { ownedAgents, placeOwnedAgents } from '../ownedAgents'
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBridge'
 import * as channels from '../connection'
 import { requests } from '../connection/clock'
@@ -111,6 +112,7 @@ export function createAccountList(at: {
     owed.clear()
     readingOwed = true
     readPeopleInto(repository, ids).then((rows) => {
+      placeOwnedAgents(viewerId, ids, rows)
       if (rows.length < ids.length) log.error({ asked: ids.length, answered: rows.length }, 'people the list names have no row')
       requests.done(PEOPLE)
     }, (error: unknown) => {
@@ -262,10 +264,14 @@ export function createAccountList(at: {
 
   // ── What the account log says of people, names and files ─────────────────
 
-  /** A name of mine for somebody or for a group comes with its value; a person's own row is read if I hold one. */
+  /**
+   * A name of mine for somebody or for a group comes with its value; a person's own row is read if I hold one. While my
+   * agents are listed, one I do not hold may be a new one of mine.
+   */
   async function names(operations: readonly AccountRevisionOperation[]): Promise<void> {
     const held = imSelectors.identitiesById(repository.snapshot())
-    const gonePeople: Identity[] = []
+    const gonePeople: Identity[] = [], gone: string[] = []
+    const listed = ownedAgents.isFetching() || ownedAgents.peekValue() !== undefined
     for (const { event, payload } of operations) {
       const raw = payload as Record<string, unknown>, alias = readAliasChange(payload)
       if (alias) {
@@ -273,12 +279,13 @@ export function createAccountList(at: {
         table.write([{ kind: 'fact', key: aliasKey(key), value: alias.alias }])
         continue
       }
-      const person = event === 'agent_changed' ? held[raw.agent_user_id as string] : undefined
-      if (!person) continue
-      const removed_at = readIdentityRemoval(payload)
-      if (removed_at) gonePeople.push({ ...person, removed_at })
-      else owed.add(person.id)
+      if (event !== 'agent_changed') continue
+      const id = text(raw, 'agent_user_id', event), person = held[id], removed_at = readIdentityRemoval(payload)
+      if (removed_at) gone.push(id)
+      if (person && removed_at) gonePeople.push({ ...person, removed_at })
+      else if (!removed_at && (person || listed)) owed.add(id)
     }
+    if (gone.length) placeOwnedAgents(viewerId, gone, [])
     readOwed()
     if (gonePeople.length) await repository.putIdentities(gonePeople)
   }

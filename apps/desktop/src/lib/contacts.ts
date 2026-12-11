@@ -3,20 +3,18 @@ import { archiveOwnedAgent, type AgentArchiveOptions } from './archiveOwnedAgent
 import { updateDisplayAlias } from './displayOverrides'
 import { messageForUser } from './userFacingError'
 import { dbPayload } from '@gugu/core/cloud/supabase'
-import { compareIsoDescNullsLast } from '@gugu/core/shared/inChunks'
 import { dataClient, identityDb, chatDb, getCurrentAuthUserId } from './supabase'
 import { fallbackChatName } from '@gugu/core/shared/ui/chatModels'
 import { validateAgentAvatarFile } from './agentAvatar'
 import { replacedAgentAvatarPath, setOwnedAgentAvatar } from '@gugu/core/cloud/agentAvatar'
 import { i18n } from '@/i18n'
 
-import { DISPLAY_IDENTITY_SELECT, readDisplayIdentities, readOwnedDisplayIdentities, readRequiredDisplayIdentities } from './identityReadAdapter'
+import { DISPLAY_IDENTITY_SELECT, readRequiredDisplayIdentities } from './identityReadAdapter'
 import type {
   AcceptFriendRequestResult,
   ContactGroup,
   ContactUser,
   FriendRequest,
-  FriendRequestStatus,
   PublicGroupInviteGroup,
   PublicGroupInviteLookupResult,
   PublicGroupJoinResult,
@@ -56,8 +54,6 @@ type ContactGroupMemberRow = {
   group_id: string
   contact_user_id: string
 }
-
-type ContactUserRow = ContactUser & { local_path?: string | null }
 
 type ContactGroupPatch = {
   name: string
@@ -329,53 +325,25 @@ export const contactsService = {
     return (data as { high_water: number } | null)?.high_water ?? 0
   },
 
-  /** Fetch human friends plus agents owned by the current user. */
-  async getContacts(userId: string): Promise<ContactUser[]> {
-    const { data: friendships, error: friendshipError } = await identity()
+  async getFriendIds(userId: string): Promise<string[]> {
+    const { data, error } = await identity()
       .from('active_friendships')
       .select('user_a_id, user_b_id')
       .or(`user_a_id.eq.${userId},user_b_id.eq.${userId}`)
+    if (error) throw new Error(messageForUser(error), { cause: error })
+    return [...new Set(((data ?? []) as { user_a_id: string; user_b_id: string }[]).map((row) => row.user_a_id === userId ? row.user_b_id : row.user_a_id))]
+  },
 
-    if (friendshipError) throw new Error(messageForUser(friendshipError), { cause: friendshipError })
-
-    const friendIds = new Set(((friendships ?? []) as { user_a_id: string; user_b_id: string }[])
-      .map(f => f.user_a_id === userId ? f.user_b_id : f.user_a_id))
-
-    const [friendUsers, agentUsers] = await Promise.all([
-      readDisplayIdentities([...friendIds]),
-      readOwnedDisplayIdentities(userId),
-    ])
-
-    const usersById = new Map<string, ContactUser>()
-    // Legacy Agent-human friendship rows are intentionally not migrated or treated as contacts.
-    for (const row of friendUsers as ContactUser[]) if (row.type === 'human') usersById.set(row.id, row)
-    for (const row of agentUsers as ContactUser[]) usersById.set(row.id, row)
-
-    if (!usersById.size) return []
-
-    // @@@owner-scoped fetch - moves large contact lists out of PostgREST URLs; RLS still bounds this to the current user's aliases.
-    const { data: overrides, error: overridesError } = await identity()
+  /** What I call people, by their id. @@@owner-scoped fetch - ❌ an id list in the URL; RLS bounds it to my own names. */
+  async getContactAliases(userId: string): Promise<Record<string, string | null>> {
+    const { data, error } = await identity()
       .from('contact_overrides')
       .select('target_id, alias')
       .eq('owner_user_id', userId).eq('target_kind', 'contact')
-
-    if (overridesError) throw new Error(messageForUser(overridesError), { cause: overridesError })
-
-    const aliasById = new Map(
-      ((overrides ?? []) as ContactOverrideRow[])
-        .filter((row) => usersById.has(row.target_id))
-        .map((row) => [row.target_id, row.alias]),
-    )
-
-    // My agents' project is their local path; the engine (agent_type) is presence's (@@@agent-engine), not a contact field.
-    return [...usersById.values()].map((user) => ({
-      ...user,
-      alias: aliasById.get(user.id) ?? null,
-      ...(user.type === 'agent' && user.owner_user_id === userId ? { project_path: (user as ContactUserRow).local_path ?? null } : {}),
-    }))
+    if (error) throw new Error(messageForUser(error), { cause: error })
+    return Object.fromEntries(((data ?? []) as ContactOverrideRow[]).map((row) => [row.target_id, row.alias]))
   },
 
-  /** Agents owned by somebody else are contacts only while both sides share an active group. */
   /** Search users or agents by display name (substring), 咕咕号 (gugu_number), or FULL email (exact).
    *  #2038 — enumeration is now blocked at the API: `email` is REVOKE'd from the authenticated
    *  column-grant (can't be select'd OR filtered via PostgREST `?email=ilike.*`), and all three
@@ -616,40 +584,26 @@ export const contactsService = {
     if (error) throw new Error(messageForUser(error), { cause: error })
   },
 
-  /** Fetch incoming requests to me and my agents, every status (「新的请求」lists the history). */
-  async getReceivedRequests(userId: string): Promise<FriendRequest[]> {
-    // @@@received-by-rls - RLS policy `freq_select` returns exactly three kinds of row: sent by me,
-    // received by me, and received by an agent I own. "Not sent by me" is therefore every request to me
-    // or to one of my agents, in one read with no receiver id list (no agent read, no chunks), and the
-    // history limit applies to the whole list. A request I sent to my own agent is listed as sent only.
-    const select = (count?: 'exact') => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT, { count }).neq('sender_id', userId)
-    const [pending, decided] = await Promise.all([select('exact').eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
-    // Fail-soft as before: a failed read lists nothing rather than a partial history.
-    if (pending.error || decided.error) return []
-    const rows = [...wholePending(pending, 'received pending friend requests'), ...(decided.data ?? [])] as FriendRequest[]
-    rows.sort((a, b) => compareIsoDescNullsLast(a.created_at, b.created_at))
-    return rows
+  /**
+   * Friend requests waiting for an answer, sent and received, in one read.
+   * @@@requests-by-rls - RLS policy `freq_select` returns exactly three kinds of row: sent by me, received by me, and
+   * received by an agent I own. No filter by person is needed: "not sent by me" is every request to me or to one of my
+   * agents. A request I sent to my own agent is listed as sent only.
+   */
+  async getPendingRequests(): Promise<FriendRequest[]> {
+    const pending = await identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT, { count: 'exact' }).eq('status', 'pending')
+    if (pending.error) throw new Error(messageForUser(pending.error), { cause: pending.error })
+    return wholePending(pending as { data: FriendRequest[] | null; count: number | null }, 'pending friend requests')
   },
 
-  /** Fetch requests I sent, every status (等待验证 / 已添加 / 未通过). */
-  async getSentRequests(userId: string): Promise<FriendRequest[]> {
-    const select = (count?: 'exact') => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT, { count }).eq('sender_id', userId)
-    const [pending, decided] = await Promise.all([select('exact').eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
-    const error = pending.error ?? decided.error
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    const data = [...wholePending(pending, 'sent pending friend requests'), ...(decided.data ?? [])]
-    if (!data.length) return []
-
-    const rows = data as {
-      id: string
-      sender_id: string
-      receiver_id: string
-      message: string | null
-      status: FriendRequestStatus
-      created_at: string
-    }[]
-
-    return rows
+  /** The latest requests already answered: as many received (@@@requests-by-rls) as sent, so neither crowds out the other. */
+  async getDecidedRequests(userId: string): Promise<FriendRequest[]> {
+    const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).neq('status', 'pending')
+    const answers = await Promise.all([select().neq('sender_id', userId), select().eq('sender_id', userId)]
+      .map((query) => query.order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)))
+    return answers.flatMap(({ data, error }) => {
+      if (error) throw new Error(messageForUser(error), { cause: error })
+      return (data ?? []) as FriendRequest[]
+    })
   },
-
 }

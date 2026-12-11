@@ -611,7 +611,7 @@ export type Replica<A extends unknown[], V> = {
   entries(...args: Partial<A>): Entry<A, V>[]
   /** Whether a read of this entry is on its way now (a one-moment decision, e.g. whether a change predates it). */
   isFetching(...args: A): boolean
-  /** Whether a surface shows this entry now (a read that fails for nobody needs no more work to say why). */
+  /** Whether a surface that reads this entry shows it now (a read that fails for nobody needs no more work to say why). */
   isShown(...args: A): boolean
   /** Drop what is shown for these arguments (unknown again) and read again where it is shown; never throws. */
   reset(...args: A): Promise<void>
@@ -764,7 +764,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
     },
     isShown: (...args) => {
       const k = key(...args)
-      return !!k && (queryClient.getQueryCache().find({ queryKey: k, exact: true })?.getObserversCount() ?? 0) > 0
+      return !!k && (queryClient.getQueryCache().find({ queryKey: k, exact: true })?.isActive() ?? false)
     },
     // Hold with an observer so both feed updates and refresh reads reach the held entry.
     hold: (...args) => {

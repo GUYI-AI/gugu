@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { contactsService } from '@/lib/contacts'
+import { displayIdentityFromRow } from '@/lib/displayIdentity'
 import { chatDb } from '@/lib/supabase'
+import { contactOf } from '@/store/sharedGroupAgents'
 
 const fetchLists = vi.hoisted(() => vi.fn<(input: RequestInfo | URL) => Promise<Response>>())
 
@@ -65,24 +67,21 @@ describe('discoverable group searches', () => {
   })
 })
 
-it('still returns owned agents when the friendships query returns a null JSON body', async () => {
-  respondWithNull('active_friendships', { active_users: [agent], contact_overrides: [] })
-  await expect(contactsService.getContacts(ownerId)).resolves.toEqual([{ ...agent, alias: null, project_path: null }])
-  expect(fetchLists).toHaveBeenCalledTimes(3)
+it('has no friends when the friendships query returns a null JSON body', async () => {
+  respondWithNull('active_friendships')
+  await expect(contactsService.getFriendIds(ownerId)).resolves.toEqual([])
+  expect(fetchLists).toHaveBeenCalledTimes(1)
 })
 
-it('an owned agent\'s project is its working directory, with no read of agent profiles', async () => {
-  const placedAgent = { ...agent, device_id: 'machine', local_path: '/work/owned-agent' }
-  respondWithNull('active_friendships', { active_users: [placedAgent], contact_overrides: [] })
-  await expect(contactsService.getContacts(ownerId)).resolves.toEqual([
-    { ...placedAgent, alias: null, project_path: '/work/owned-agent' },
-  ])
+it('an owned agent\'s project is its working directory, with no read of agent profiles', () => {
+  const placed = displayIdentityFromRow({ ...agent, device_id: 'machine', local_path: '/work/owned-agent' })
+  expect(contactOf(placed, placed, null, ownerId)).toMatchObject({ id: agent.id, alias: null, project_path: '/work/owned-agent' })
 })
 
-it('still returns contacts without aliases when the overrides query returns a null JSON body', async () => {
-  respondWithNull('contact_overrides', { active_friendships: [], active_users: [agent] })
-  await expect(contactsService.getContacts(ownerId)).resolves.toEqual([{ ...agent, alias: null, project_path: null }])
-  expect(fetchLists).toHaveBeenCalledTimes(3)
+it('has no names of mine when the overrides query returns a null JSON body', async () => {
+  respondWithNull('contact_overrides')
+  await expect(contactsService.getContactAliases(ownerId)).resolves.toEqual({})
+  expect(fetchLists).toHaveBeenCalledTimes(1)
 })
 
 it('uses empty user search results when the RPC returns a null JSON body', async () => {

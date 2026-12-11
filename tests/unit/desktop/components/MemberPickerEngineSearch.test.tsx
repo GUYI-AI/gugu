@@ -17,6 +17,7 @@ vi.mock('@/store/contactsContext', async (original) => ({
   ...await original<typeof import('@/store/contactsContext')>(),
   useContactsStore: () => ({ contacts: readings.contacts, contactsStatus: 'ready', loadingContacts: false, refreshContacts: async () => undefined }),
 }))
+vi.mock('@/lib/archiveOwnedAgent', () => ({}))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))
 vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
 // jsdom draws every row; the rows' own presence readers are left out, so the 10 'on screen' below are the only rows looking.

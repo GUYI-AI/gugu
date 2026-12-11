@@ -1,6 +1,6 @@
 import { isImeComposing } from '@/lib/ime'
 import { metadataSeparator } from '@/i18n/format'
-import { useCallback, useDeferredValue, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useDeferredValue, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { GrowingList, type GrowingListWindow } from '@gugu/session-ui/react/growing-list'
 import { useTranslation } from 'react-i18next'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -15,9 +15,9 @@ import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { formatCalendarDay } from '@/i18n/format'
 import { recentChatActivity, searchContacts, type ContactSearchHit } from '../../lib/contactSearch'
 import { displayName, getPinyinInitial } from '../../lib/contactsListSort'
-import { rendererLogger } from '../../lib/log'
 import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
+import { useReadContacts } from '../../hooks/useReadContacts'
 import { useContactsStore } from '../../store/contactsContext'
 import { useDevicesStore } from '../../store/devicesContext'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
@@ -35,7 +35,6 @@ import { pickerModel, projectsOf, type PickerEntry, type PickerSource } from './
 import { MemberPickerSources } from './MemberPickerSources'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
-const log = rendererLogger('chat/member-picker')
 
 /** 新建群聊与添加成员共用这一个外壳尺寸:桌面左栏来源 + 右栏列表,手机整屏。 */
 export const MEMBER_PICKER_SHEET = { desktopWidth: 'min(740px, 100%)', desktopHeight: 'min(640px, calc(100dvh - 32px))', fullScreenMobile: true } as const
@@ -80,6 +79,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
+  useReadContacts()
   const { contacts, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
   const currentUserId = useAuth().user?.id ?? null
   const retiredAssistantId = useRetiredAssistantId()
@@ -88,9 +88,6 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   const live = useLiveDeviceSessions()
   const [openedAt] = useState(() => Date.now())
 
-  const reload = useCallback(() => refreshContacts().catch((error: unknown) => log.error({ error: String(error) }, 'refresh contacts failed')), [refreshContacts])
-  // 打开时再取一次权威快照(通讯录那份 replica 经它的 store 读),在第一次渲染里就发出(❌ 等挂载后的 effect)。
-  useState(() => { void reload() })
 
   const model = useMemo(() => pickerModel({ contacts, currentUserId, retiredAssistantId, devices, live,
     recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied }),
@@ -261,7 +258,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
 
   const renderRows = () => {
     if (contacts.length === 0 && (loadingContacts || contactsStatus === 'loading')) return <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loading')}</p>
-    if (contacts.length === 0 && contactsStatus === 'error') return <div className="!p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loadFailed')} <Button variant="ghost" size="sm" onClick={() => void reload()}>{t('common.retry')}</Button></div>
+    if (contacts.length === 0 && contactsStatus === 'error') return <div className="!p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loadFailed')} <Button variant="ghost" size="sm" onClick={() => void refreshContacts()}>{t('common.retry')}</Button></div>
     if (showPeopleDenied) return <p data-testid={AUTOMATION_TEST_IDS.groupMembersPickerHumanDenied} className="!m-0 !p-6 text-center text-[length:var(--font-body)] leading-relaxed text-[var(--muted-fg)]">{peopleDenied}</p>
     return visibleRows.length === 0 ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t(contacts.length === 0 ? 'createGroup.emptyContacts' : 'createGroup.noResults')}</p> : list
   }

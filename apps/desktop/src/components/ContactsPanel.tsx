@@ -1,6 +1,9 @@
 import { useSharedGroupAgents } from '@/store/sharedGroupAgents'
 import { useRosters } from '@/lib/rosterChanges'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
+import { useReadContacts } from '@/hooks/useReadContacts'
+import { contactGroups } from '@/lib/contactsReplicas'
+import { useReplica } from '@/lib/replica'
 import { myAgents, peopleContacts } from './contacts/contactSelectors'
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AgentSettingsModal } from './agentsettings/AgentSettingsModal'
@@ -506,6 +509,8 @@ export const ContactsPanel = memo(function ContactsPanel({
   onOpenAgentCreateDraft
 }: ContactsPanelProps) {
   useTranslation('contacts')
+  useReadContacts()
+  useReplica(contactGroups, [])
   const {
     contacts,
     groups,

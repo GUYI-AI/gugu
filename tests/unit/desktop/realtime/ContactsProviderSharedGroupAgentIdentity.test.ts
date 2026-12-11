@@ -17,10 +17,11 @@ const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImR
     putIdentitiesMock,
     getImRepositoryMock: vi.fn(async () => ({ putIdentities: putIdentitiesMock })),
     contactsServiceMock: {
-      getContacts: vi.fn(),
+      getFriendIds: vi.fn(),
+      getContactAliases: vi.fn(),
       getContactGroups: vi.fn(),
-      getReceivedRequests: vi.fn(),
-      getSentRequests: vi.fn(),
+      getPendingRequests: vi.fn(),
+      getDecidedRequests: vi.fn(),
       createContactGroup: vi.fn(),
       renameContactGroup: vi.fn(),
       deleteContactGroup: vi.fn(),
@@ -58,14 +59,12 @@ const { renameOnHost, notify } = vi.hoisted(() => ({ renameOnHost: vi.fn(), noti
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {} }))
 vi.mock('../../../../apps/desktop/src/lib/archiveOwnedAgent', () => ({ renameOwnedAgent: renameOnHost }))
 vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify }))
-// Whether the renamed agent is the personal assistant is read from the backend; none of these cases is about the
-// assistant, and the real read waits out its network retries (24 s per rename).
-vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (original) => ({ ...(await original<object>()),
-  retiredAssistant: { fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => {} } }))
-const { readRequiredDisplayIdentitiesMock } = vi.hoisted(() => ({ readRequiredDisplayIdentitiesMock: vi.fn() }))
-vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readRequiredDisplayIdentities: readRequiredDisplayIdentitiesMock }))
+const { readPeopleMock, readOwnedMock } = vi.hoisted(() => ({ readPeopleMock: vi.fn(), readOwnedMock: vi.fn() }))
+vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: readPeopleMock, readRequiredDisplayIdentities: readPeopleMock, readOwnedDisplayIdentities: readOwnedMock }))
 
-import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
+import { contactGroups } from '../../../../apps/desktop/src/lib/contactsReplicas'
+import { useReadContacts } from '../../../../apps/desktop/src/hooks/useReadContacts'
+import { followRendererSession, queryClient, useReplica } from '../../../../apps/desktop/src/lib/replica'
 import { ContactsProvider } from '../../../../apps/desktop/src/store/contacts'
 import { readPerfCounters } from '../../../../apps/desktop/src/lib/perfCounters'
 import { useContactsStore, type ContactsContextValue } from '../../../../apps/desktop/src/store/contactsContext'
@@ -76,6 +75,9 @@ import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 let store: ContactsContextValue | null = null
 function Capture() {
   store = useContactsStore()
+  // A surface that lists the contacts, as the contacts page: it reads them and their groups.
+  useReadContacts()
+  useReplica(contactGroups, [])
   return null
 }
 
@@ -115,13 +117,15 @@ beforeEach(() => {
   getImRepositoryMock.mockClear()
   for (const fn of Object.values(contactsServiceMock)) (fn as ReturnType<typeof vi.fn>).mockReset()
   chatState.chats.length = 0
-  contactsServiceMock.getContacts.mockResolvedValue([])
+  contactsServiceMock.getFriendIds.mockResolvedValue([])
+  contactsServiceMock.getContactAliases.mockResolvedValue({})
+  readOwnedMock.mockReset().mockResolvedValue([])
   contactsServiceMock.getContactGroups.mockResolvedValue([])
-  contactsServiceMock.getReceivedRequests.mockResolvedValue([])
-  contactsServiceMock.getSentRequests.mockResolvedValue([])
+  contactsServiceMock.getPendingRequests.mockResolvedValue([])
+  contactsServiceMock.getDecidedRequests.mockResolvedValue([])
   contactsServiceMock.updateContactAlias.mockResolvedValue(undefined)
   contactsServiceMock.removeOwnedAgent.mockResolvedValue(undefined)
-  readRequiredDisplayIdentitiesMock.mockReset().mockImplementation(async (ids: string[]) =>
+  readPeopleMock.mockReset().mockImplementation(async (ids: string[]) =>
     ids.map((id) => ({ id, display_name: id, avatar: null, type: 'agent', removed_at: '2026-10-31T00:00:00Z' })))
 })
 
@@ -153,12 +157,12 @@ describe('shared-group Agents', () => {
 describe('ContactsProvider keeps an unchanged contact the same object across a full re-read', () => {
   it('a refetch that renames one agent replaces that contact only; the rest stay the objects rows already hold', async () => {
     const agent = (id: string, name: string): ContactUser => ({ id, display_name: name, avatar: null, type: 'agent', owner_user_id: 'user-1' })
-    contactsServiceMock.getContacts.mockResolvedValueOnce([agent('a', 'A'), agent('b', 'B'), agent('c', 'C')])
+    readOwnedMock.mockResolvedValueOnce([agent('a', 'A'), agent('b', 'B'), agent('c', 'C')])
     const harness = await renderProvider()
     try {
       const before = store!.contacts
       expect(before.map((c) => c.display_name)).toEqual(['A', 'B', 'C'])
-      contactsServiceMock.getContacts.mockResolvedValueOnce([agent('a', 'A'), agent('b', 'B2'), agent('c', 'C')])
+      readOwnedMock.mockResolvedValueOnce([agent('a', 'A'), agent('b', 'B2'), agent('c', 'C')])
       await act(async () => { await store!.refreshContacts() })
       const after = store!.contacts
       expect(after.map((c) => c.display_name)).toEqual(['A', 'B2', 'C'])
@@ -207,17 +211,17 @@ vi.mock('../../../../apps/desktop/src/lib/groupInvitations', () => ({ listGroupI
 describe('confirmed Agent deletion has one identity receipt', () => {
   it('returns the archive receipt without emitting per-agent toasts during a compound user action', async () => {
     let finishIdentityRead!: () => void
-    readRequiredDisplayIdentitiesMock.mockImplementationOnce((ids: string[]) => new Promise(resolve => {
+    const harness = await renderProvider()
+    readPeopleMock.mockImplementationOnce((ids: string[]) => new Promise(resolve => {
       finishIdentityRead = () => resolve(ids.map((id) => ({ id, display_name: id, avatar: null, type: 'agent' })))
     }))
-    const harness = await renderProvider()
     try {
       let removal!: Promise<void>
       await act(async () => { removal = store!.removeOwnedAgent('agent-1', { removeSocialIdentity: true }); await Promise.resolve() })
       expect(contactsServiceMock.removeOwnedAgent).toHaveBeenCalledExactlyOnceWith('agent-1', { removeSocialIdentity: true })
       expect(notify).not.toHaveBeenCalled()
       await act(async () => { finishIdentityRead(); await removal })
-      expect(putIdentitiesMock).toHaveBeenCalledWith([expect.objectContaining({ id: 'agent-1' })])
+      expect(putIdentitiesMock).toHaveBeenCalledWith([expect.objectContaining({ id: 'agent-1' })], expect.any(Number))
       await act(async () => { await store!.removeOwnedAgent('agent-2') })
       expect(contactsServiceMock.removeOwnedAgent).toHaveBeenLastCalledWith('agent-2', undefined)
       expect(notify).not.toHaveBeenCalled()
@@ -230,12 +234,12 @@ describe('confirmed Agent deletion has one identity receipt', () => {
     const onInvalidated = (event: Event) => invalidated.push((event as CustomEvent).detail)
     window.addEventListener(UI_EVENTS.identityInvalidated, onInvalidated)
     try {
-      const contactReads = contactsServiceMock.getContacts.mock.calls.length
+      const contactReads = readOwnedMock.mock.calls.length
       await expect(store!.removeOwnedAgent('agent-1')).rejects.toThrow('identity denied')
       expect(notify).not.toHaveBeenCalled()
-      expect(readRequiredDisplayIdentitiesMock).not.toHaveBeenCalledWith(['agent-1'])
+      expect(readPeopleMock).not.toHaveBeenCalledWith(['agent-1'])
       expect(invalidated).toEqual([])
-      expect(contactsServiceMock.getContacts.mock.calls.length).toBe(contactReads)
+      expect(readOwnedMock.mock.calls.length).toBe(contactReads)
     } finally {
       window.removeEventListener(UI_EVENTS.identityInvalidated, onInvalidated)
       harness.cleanup()
@@ -250,15 +254,15 @@ describe('ContactsProvider read and action boundaries', () => {
       expect(store?.contactsStatus).toBe('idle')
       expect(store?.requestsStatus).toBe('idle')
       expect(store?.groupChatsStatus).toBe('idle')
-      expect(contactsServiceMock.getContacts).not.toHaveBeenCalled()
-      expect(contactsServiceMock.getContactGroups).not.toHaveBeenCalled()
-      expect(contactsServiceMock.getReceivedRequests).not.toHaveBeenCalled()
+      expect(store?.contacts).toEqual([])
+      expect(contactsServiceMock.getPendingRequests).not.toHaveBeenCalled()
     } finally { harness.cleanup() }
   })
 
   it('writes alias input to the service and projects the normalized alias locally', async () => {
     const friend: ContactUser = { ...sharedGroupAgent, id: 'friend', type: 'human', owner_user_id: null }
-    contactsServiceMock.getContacts.mockResolvedValue([friend])
+    contactsServiceMock.getFriendIds.mockResolvedValue([friend.id])
+    readPeopleMock.mockResolvedValue([friend])
     const harness = await renderProvider()
     try {
       await act(async () => { await store!.updateContactAlias(friend.id, '  Colleague  ') })

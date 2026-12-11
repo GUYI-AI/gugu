@@ -2,13 +2,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { groupAvatarColorIndex } from '@gugu/core/shared/ui/groupAvatar'
 import { CreateGroupChatSheet } from '../../../../apps/desktop/src/components/CreateGroupChatModal'
-import { contactsService } from '../../../../apps/desktop/src/lib/contacts'
 import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
 
-// The picker reads the contacts again when it opens: answered as the context holds them, no IM library opened.
-vi.mock('../../../../apps/desktop/src/lib/imRepository', async (original) => ({
-  ...await original<object>(), openedImRepository: async () => ({ putIdentities: async () => undefined }),
-}))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
 
@@ -18,7 +13,6 @@ let h: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   h = createReactHarness()
   vi.spyOn(crypto, 'randomUUID').mockReturnValue(id)
-  vi.spyOn(contactsService, 'getContacts').mockResolvedValue(providers.contacts.contacts)
 })
 afterEach(() => { h.cleanup(); vi.restoreAllMocks() })
 const q = <T extends HTMLElement = HTMLButtonElement>(testId: string) => document.querySelector<T>(`[data-testid="${testId}"]`)!

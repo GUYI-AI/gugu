@@ -24,7 +24,7 @@ import { AgentAiModelPane } from './AgentAiModelPane'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import { useAgentHeaderStatus } from '../../hooks/useAgentHeaderStatusText'
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels'
-import { useContactsStore } from '../../store/contactsContext'
+import { useContact } from '../../hooks/useContact'
 import { personProfile } from '../../lib/contactsReplicas'
 import { retryOf, useReplica } from '../../lib/replica'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
@@ -42,9 +42,8 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
   const { t: messaging } = useTranslation('messaging')
   const { t: common } = useTranslation('common')
   // 打开时拿到的是一份快照(通讯录把选中的人存在自己的 state 里);资料一保存,头部头像与各页要看到新的那份 ——
-  // 通讯录里有这个人就读通讯录里最新的。
-  const { contacts } = useContactsStore()
-  const agent = contacts.find((contact) => contact.id === openedAgent.id) ?? openedAgent
+  // 它的身份那一格有就读最新的。
+  const agent = useContact(openedAgent.id) ?? openedAgent
   const { user } = useAuth()
   const ownsAgent = !!user && agent.owner_user_id === user.id
   const { presence } = useAgentDisplayStatus(agent.id)

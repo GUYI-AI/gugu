@@ -27,7 +27,7 @@ vi.mock('@/lib/retiredAssistant', () => ({
 }))
 vi.mock('@/store/chatContext', () => ({
   appendToDraft: (a: string, b: string) => a + b,
-  useChatStoreReader: () => () => ({ drafts: {}, draftAttachments: {}, identitiesById: {}, writeDraft: vi.fn(), setDraftAttachments: vi.fn(), setActiveChatId: vi.fn() }),
+  useChatStoreReader: () => () => ({ drafts: {}, draftAttachments: {}, identitiesById: Object.fromEntries(contacts.map((each) => [each.id, each])), writeDraft: vi.fn(), setDraftAttachments: vi.fn(), setActiveChatId: vi.fn() }),
 }))
 vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
@@ -55,7 +55,7 @@ const homes = { withTopLevelSession: new Set(['mine', 'person']), onlyForks: new
 let host: HTMLDivElement, root: Root
 let open: ReturnType<typeof useOwnedAgentConversationEntry>
 function Entry() {
-  open = useOwnedAgentConversationEntry({ ownerId: owner, mobile: false, chats: () => chats as never, contacts: () => contacts as never, onOpen: () => undefined })
+  open = useOwnedAgentConversationEntry({ ownerId: owner, mobile: false, chats: () => chats as never, onOpen: () => undefined })
   return null
 }
 

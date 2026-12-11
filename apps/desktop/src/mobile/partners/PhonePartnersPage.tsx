@@ -8,6 +8,7 @@ import { NewFriendsPanel } from '@/components/NewFriendsPanel'
 import { ContactDetail } from '@/components/contacts/ContactDetail'
 import { AgentContactRow } from '@/components/contacts/AgentContactRow'
 import { useAgentRowActions } from '@/hooks/useAgentRowActions'
+import { useReadContacts } from '@/hooks/useReadContacts'
 import { useReadShownProfiles } from '@/hooks/useReadShownProfiles'
 import { peopleContacts } from '@/components/contacts/contactSelectors'
 import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite'
@@ -75,6 +76,7 @@ export function PhonePartnersPage({
   const { t } = useTranslation('main')
   const { t: ct } = useTranslation('contacts')
   const { contacts, groupChats, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus } = useContactsStore()
+  useReadContacts(active)
   const sharedGroupAgents = useSharedGroupAgents(active)
   const [stack, setStack] = useState<PartnersPage[]>([])
   const [requestingAgentId, setRequestingAgentId] = useState<string | null>(null)

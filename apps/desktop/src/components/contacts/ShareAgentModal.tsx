@@ -8,7 +8,9 @@ import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { describeAgentShare, shareAgentWithFriends } from '../../lib/agentShare'
 import { displayName } from '../../lib/contactsListSort'
+import { useReadContacts } from '../../hooks/useReadContacts'
 import { useAuth } from '../../store/auth'
+import { useContactsStore } from '../../store/contactsContext'
 import { ChatPickSheet } from '../chat/ChatPickSheet'
 import { personPickRow } from '../chat/forwardMessageUtils'
 import { useToast } from '../toastContext'
@@ -26,6 +28,8 @@ export function ShareAgentModal({
 }) {
   const { t, i18n } = useTranslation('contacts')
   const { user } = useAuth()
+  useReadContacts()
+  const { contactsStatus } = useContactsStore()
   const { toast } = useToast()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [query, setQuery] = useState('')
@@ -92,7 +96,7 @@ export function ShareAgentModal({
       query={query}
       onQuery={setQuery}
       placeholder={t('inviteAgent.searchPlaceholder')}
-      empty={t(contacts.length === 0 ? 'inviteAgent.empty' : 'inviteAgent.noResults')}
+      empty={t(contactsStatus === 'loading' ? 'common.loading' : contactsStatus === 'error' ? 'common.loadFailed' : contacts.length === 0 ? 'inviteAgent.empty' : 'inviteAgent.noResults')}
       picked={t('inviteAgent.selectedCount', { count: selected.size })}
       actionLabel={busy ? t('inviteAgent.processing') : t('inviteAgent.invite')}
       actionDisabled={busy || selected.size === 0}

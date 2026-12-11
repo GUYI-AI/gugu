@@ -9,6 +9,8 @@ import { DetailFooter, RequestRow } from './requests/RequestRow'
 import { SectionLabel } from './ui/SectionLabel'
 import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { decidedRequests } from '../lib/contactsReplicas'
+import { useReplica } from '../lib/replica'
 import { useContactsStore } from '../store/contactsContext'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
@@ -231,6 +233,9 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
     acceptRequest,
     rejectRequest,
   } = useContactsStore()
+  // Requests already answered are read here and nowhere else, each time this opens.
+  useReplica(decidedRequests, [])
+  const readAgain = () => { void refreshRequests(); void decidedRequests.refresh() }
 
   // Tab state: 'f' = 好友 (Friends), 'a' = Agent — mirrors prototype #reqtabs data-reqtab values
   const [activeTab, setActiveTab] = useState<'f' | 'a' | 'g'>('f')
@@ -304,7 +309,7 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
         {requestsStatus === 'error' ? (
           <div role="alert" className="!mt-4 text-sm text-[var(--danger-fg)]">
             {messageForUser(new Error(requestsError ?? ''))}
-            <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshRequests()}>{t('common.retry')}</Button>
+            <Button variant="ghost" size="sm" className="ml-2 underline" onClick={readAgain}>{t('common.retry')}</Button>
           </div>
         ) : null}
         {groupJoinRequestsError ? (
@@ -380,7 +385,7 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
       {requestsStatus === 'error' && (
         <div role="alert" className="mx-4 mb-3 text-sm text-[var(--danger-fg)]">
           {messageForUser(new Error(requestsError ?? ''))}
-          <Button variant="ghost" size="sm" className="ml-2 underline" onClick={() => void refreshRequests()}>{t('common.retry')}</Button>
+          <Button variant="ghost" size="sm" className="ml-2 underline" onClick={readAgain}>{t('common.retry')}</Button>
         </div>
       )}
       {/* Content — tab panes (prototype .reqbody[data-reqpane], lines 791–797).

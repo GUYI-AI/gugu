@@ -166,13 +166,13 @@ afterEach(() => {
 })
 const click = (el: Element | null) => act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve() })
 const $ = (selector: string) => document.body.querySelector(selector)
-async function open(props: { messages?: MessageItem[]; preview?: string; chats?: ChatItem[]; contacts?: ContactUser[]; onForward: (...args: never[]) => Promise<void>; onClose?: () => void }) {
+async function open(props: { messages?: MessageItem[]; preview?: string; chats?: ChatItem[]; contacts?: ContactUser[]; contactsStatus?: 'loading' | 'error' | 'ready'; onForward: (...args: never[]) => Promise<void>; onClose?: () => void }) {
   await act(async () => {
     root.render(createElement(ForwardMessageDialog, {
       messages: props.messages ?? [message({ chat_id: 'src' })],
       preview: props.preview,
       chats: props.chats ?? [chat({ id: 'src', name: 'Source' }), chat({ id: 'a', name: 'Alpha', last_message_at: '2026-06-02T00:00:00Z' }), chat({ id: 'b', name: 'Beta', last_message_at: '2026-06-01T00:00:00Z' })],
-      contacts: props.contacts, ownerId: 'me', sourceChatId: 'src', onForward: props.onForward as never, onClose: props.onClose ?? vi.fn(),
+      contacts: props.contacts, contactsStatus: props.contactsStatus, ownerId: 'me', sourceChatId: 'src', onForward: props.onForward as never, onClose: props.onClose ?? vi.fn(),
     }))
   })
   await flush()
@@ -200,6 +200,17 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     await flush()
     expect(onForward).toHaveBeenCalledWith(['a'], { text: '', toUserIds: [] }, expect.any(Function))
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('with no one to offer and the contacts not read yet, says so; nobody is said only once they are', async () => {
+    const said = () => ['暂无可转发的对话', '加载中', '加载失败'].filter(text => document.body.textContent!.includes(text))
+    const none = { onForward: vi.fn(async () => {}), chats: [chat({ id: 'src', name: 'Source' })], contacts: [] }
+    await open({ ...none, contactsStatus: 'loading' })
+    expect(said()).toEqual(['加载中'])
+    await open({ ...none, contactsStatus: 'error' })
+    expect(said()).toEqual(['加载失败'])
+    await open({ ...none, contactsStatus: 'ready' })
+    expect(said()).toEqual(['暂无可转发的对话'])
   })
 
   it('offers a friend with no conversation under 联系人; sending reaches the private chat it opens, and unticks the friend', async () => {

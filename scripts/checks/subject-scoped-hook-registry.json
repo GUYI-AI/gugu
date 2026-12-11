@@ -14,6 +14,14 @@
     "  derived        —— 没有自有 state,值全部由下游 hook 当场派生",
     "  no-own-state   —— 只有 ref / useMemo,不承载『关于某个主体的读数』"
   ],
+  "apps/desktop/src/hooks/useContact.ts::useMyAgent": {
+    "how": "keyed-map",
+    "why": "The person's cells and the by-id read are looked up by the current id during render; useMemo depends on them."
+  },
+  "apps/desktop/src/hooks/useContact.ts::useContact": {
+    "how": "keyed-map",
+    "why": "The person's cells, whether they are my friend, and my name for them are looked up by the current id during render."
+  },
   "apps/desktop/src/hooks/useRejectedSessionInputCommands.ts::useRejectedSessionInputCommands": {
     "how": "subject-scoped",
     "why": "Actions resolve input IDs from the current session's outbox snapshot on every render. Editor state carries its input ID and is exposed only while that ID is rejected in the current session; switching sessions cannot display or edit the prior session's input."

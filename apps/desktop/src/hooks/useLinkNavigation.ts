@@ -17,16 +17,16 @@ import { readableTopic } from '../lib/readableTopic'
 import { chatService } from '../lib/chat'
 import { askReveal } from './useSourceMessageReveal'
 import { resolveChatId } from '../lib/chatSummariesBridge'
+import { personProfile } from '../lib/contactsReplicas'
 import { readIdentityDirectoryBridge } from '../lib/identityDirectoryBridge'
 import { openOwnedAgentFile } from '../lib/ownedAgentConversation'
 
 interface LinkNavigationState {
   ownerId: string
-  /** Read when a link opens: the shell does not subscribe to the chat list or contacts for this. */
+  /** Read when a link opens: the shell does not subscribe to the chat list for this. */
   chats: () => readonly ChatItem[]
   /** A conversation the list does not hold yet (just made, just joined): its row, read now. */
   readChat: (chatId: string) => Promise<ChatItem | undefined>
-  contacts: () => readonly ContactUser[]
   /** `beside`: a Ctrl/Cmd-click, beside what the screen view shows. */
   openChat: (chatId: string, beside?: boolean) => string | void
   openSender?: (sender: ContactUser, sourceChatId?: string, beside?: boolean) => Promise<void> | void
@@ -99,8 +99,10 @@ function routeLinkRequest(
 async function openSenderTarget(
   target: Extract<LinkTarget, { kind: 'sender' }>, state: LinkNavigationState, readTranslate: () => LinkTranslate,
 ): Promise<'own'> {
-  const sender = state.contacts().find(contact => contact.id === target.userId)
-    ?? readIdentityDirectoryBridge()?.getSnapshot()?.[target.userId]
+  const held = () => readIdentityDirectoryBridge()?.getSnapshot()?.[target.userId]
+  // Somebody never met in a conversation may not be held yet. A read that fails has logged why; they stay unavailable.
+  if (!held() && !target.file) await personProfile.prefetch(target.userId)
+  const sender = held()
   if (!target.file && (!sender || !state.openSender)) throw new Error(readTranslate()('unavailable'))
   let sourceChatId: string | undefined
   if (target.sourceChatId && !readMobileShell()) {

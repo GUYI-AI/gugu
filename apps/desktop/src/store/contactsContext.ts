@@ -88,12 +88,8 @@ export function useContactsStore(): ContactsContextValue {
   return useContext(ContactsContext)
 }
 
-/** 通讯录的读取句柄(@@@select-store):回调里读整份(不订阅),或只订阅一格;外壳不随通讯录的每次更新整棵重渲。 */
+/** 通讯录的读取句柄(@@@select-store):只订阅一格;外壳不随通讯录的每次更新整棵重渲。 */
 export const ContactsHandleContext = createContext<SelectStore<ContactsContextValue>>(createSelectStore(EMPTY_CONTACTS))
-
-export function useContactsReader(): () => ContactsContextValue {
-  return useContext(ContactsHandleContext).get
-}
 
 const NO_CONTACTS: ContactsContextValue['contacts'] = []
 

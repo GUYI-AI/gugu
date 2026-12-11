@@ -160,7 +160,7 @@ vi.mock('../../../../apps/desktop/src/pages/LoginPage', () => ({ LoginPage: () =
 
 vi.mock('../../../../apps/desktop/src/lib/contacts', () => ({
   contactsService: {
-    getContacts: vi.fn(async () => {
+    getFriendIds: vi.fn(async () => {
       probe.calls.push({ accountId: probe.session.user?.id ?? null, owner: 'app-contacts' })
       return []
     }),

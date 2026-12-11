@@ -6,6 +6,7 @@ import { Folder, Monitor, MoreHorizontal, Plus } from '@/lib/icons'
 import { countGroupFolderAgents, folderName, folderPath, groupFolderMachines, groupFolders } from '@/lib/groups/groupFolderView'
 import { mountFolder, unmountFolder, type GroupMount } from '@/lib/groups/groupMounts'
 import { useReplica, valueOf, type Reading } from '@/lib/replica'
+import { useReadContacts } from '@/hooks/useReadContacts'
 import { useContactList } from '@/store/contactsContext'
 import { useDevicesStore } from '@/store/devicesContext'
 import { useThisDeviceId } from '@/store/thisDevice'
@@ -29,6 +30,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
   const { t, i18n } = useTranslation('messaging')
   const localId = useThisDeviceId()
   const { devices } = useDevicesStore()
+  useReadContacts()
   const contacts = useContactList()
   const home = valueOf(useReplica(homeDirectory, readOnly ? null : []))
   const [busy, setBusy] = useState(false)

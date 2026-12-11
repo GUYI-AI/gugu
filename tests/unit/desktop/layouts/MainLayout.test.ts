@@ -9,6 +9,7 @@ vi.mock('../../../../apps/desktop/src/lib/appConversationSurfaceBridge', async (
   appConversationSurfaceShows: (chatId: string) => besideApp.has(chatId),
 }))
 // @vitest-environment jsdom
+import { installIdentityDirectoryBridge, publishIdentityDirectory } from '../../../../apps/desktop/src/lib/identityDirectoryBridge'
 import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
 import { act, useEffect, type ReactNode } from 'react'
@@ -277,7 +278,6 @@ vi.mock('../../../../apps/desktop/src/store/contactsContext', async () => {
     ...actual,
     ContactsProvider: ({ children }: { children: unknown }) => children,
     useContactsStore: () => ({ contacts: sessionRoute.contacts, pendingRequests: [] }),
-    useContactsReader: () => () => ({ contacts: sessionRoute.contacts, pendingRequests: [] }),
   }
 })
 // gugu-dev#181 桌面上打开一条对话 = 请会话页摆出它那块(会话页装的那座桥,这里装一份假的、只记下请求)。
@@ -301,7 +301,8 @@ const { platformMock, chatStoreMock, chatServiceMock, draftValues } = vi.hoisted
   },
   chatStoreMock: {
     chats: [] as Array<{ id: string }>,
-    identitiesById: {},
+    get identitiesById() { return Object.fromEntries((sessionRoute.contacts as Array<{ id: string }>).map(person => [person.id, person])) },
+    get profilesById() { return this.identitiesById },
     draftAttachments: initialDraftAttachments,
     setDraftAttachments: vi.fn(),
     setDraftQuote: vi.fn(),
@@ -1612,6 +1613,8 @@ describe('MainLayout: agent sender-name entry', () => {
   it.each(['owned', 'existing-external', 'new-external'] as const)('uses the contact chat action and its access rules for %s', async scenario => {
     const peer = { id: 'sender-agent', type: 'agent', display_name: 'Sender agent', owner_user_id: scenario === 'owned' ? 'user-1' : 'other-owner' }
     sessionRoute.contacts = [peer]
+    installIdentityDirectoryBridge()
+    publishIdentityDirectory({ [peer.id]: peer as never }, null)
     openNativeConversation.mockClear()
     if (scenario === 'owned') vi.stubGlobal('electronAPI', {
       invoke: vi.fn(async () => ({ projectId: 'native-project', sessionId: 'native-session', view: 'general', platformRecovery: null, projectionError: null })),

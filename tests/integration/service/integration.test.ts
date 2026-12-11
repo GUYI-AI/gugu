@@ -214,9 +214,9 @@ describe('Chat Service', () => {
 // ── Contacts Service ───────────────────────────────────────────────────────
 
 describe('Contacts Service', () => {
-  it('getContacts returns an array (may be empty for new user)', async () => {
-    const contacts = await contactsService.getContacts(aliceId)
-    expect(Array.isArray(contacts), 'getContacts should return an array').toBe(true)
+  it('getFriendIds returns an array (may be empty for new user)', async () => {
+    const friends = await contactsService.getFriendIds(aliceId)
+    expect(Array.isArray(friends), 'getFriendIds should return an array').toBe(true)
   })
 
   it('searchUsers with a query returns an array', async () => {

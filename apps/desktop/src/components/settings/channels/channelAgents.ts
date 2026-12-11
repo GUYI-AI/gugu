@@ -8,10 +8,12 @@ import { useAuth } from '../../../store/auth'
 import { useContactsStore } from '../../../store/contactsContext'
 import { compareByRecentActivity } from '@gugu/core/shared/ui/chatModels'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
+import { useReadContacts } from '@/hooks/useReadContacts'
 
 /** 自己名下的 agent,按智能体的那一种次序(compareByRecentActivity);聊天渠道只能对接自己的(管家那边也验)。 */
-export function useOwnedAgents(): ContactUser[] {
+export function useOwnedAgents(shown = true): ContactUser[] {
   const { user } = useAuth()
+  useReadContacts(shown)
   const { contacts } = useContactsStore()
   const owned = useMemo(
     () => contacts.filter((contact) => contact.type === 'agent' && user?.id && contact.owner_user_id === user.id),

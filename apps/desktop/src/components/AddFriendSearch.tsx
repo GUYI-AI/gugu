@@ -7,6 +7,7 @@ import { createContactQrPayload, createGuguQrUrl, parseGuguQrPayload } from '@gu
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useDebounce } from '@renderer/lib/hooks/useDebounce'
 import { useNetworkOnline } from '../hooks/useNetworkOnline'
+import { friendIds } from '../lib/contactsReplicas'
 import { useReadShownProfiles } from '../hooks/useReadShownProfiles'
 import { Avatar } from './Avatar'
 import { Button } from './ui/Button'
@@ -197,7 +198,8 @@ export function AddFriendSearch({
 }) {
   const { t } = useTranslation('contacts')
   useBackLayer(showHeader ? onBack : undefined) // 面板态(手机整页):安卓返回键 = 左上返回
-  const { contacts, sentRequests, sendRequest } = useContactsStore()
+  const { sentRequests, sendRequest } = useContactsStore()
+  const friends = useReplica(friendIds, [])
   const { user: me } = useAuth()
   const input = useRef<HTMLInputElement>(null)
 
@@ -212,7 +214,8 @@ export function AddFriendSearch({
   const online = useNetworkOnline()
   // 这一次搜的答案;没到之前,上一次的答案(标着它自己的查询串)留在原地变淡。❌ replica 的 keepPrevious:
   // 它把上一串的值当成这一串的占位,断网时请求暂停、占位一直挂着,上一次「没找到」就成了这一次的「没找到」。
-  const answer = submitted && found.state === 'value' ? found.value : null
+  // ❌ 「添加」 on a friend: an answer is drawn once it is known who already is one (or that this could not be read).
+  const answer = submitted && found.state === 'value' && friends.state !== 'unknown' ? found.value : null
   const [last, setLast] = useState<{ query: string; users: ContactUser[] } | null>(null)
   if (answer && submitted && last?.users !== answer) setLast({ query: submitted.query, users: answer })
   const previous = !answer && submitted && last && last.query !== submitted.query && last.users.length > 0 ? last.users : null
@@ -239,8 +242,8 @@ export function AddFriendSearch({
   }, [seed?.token])
 
   const sentIds = new Set(sentRequests.map((r) => r.receiver_id))
-  const friendIds = new Set(contacts.map((c) => c.id))
-  const statusOf = (u: ContactUser): Status => friendIds.has(u.id) ? 'friend' : sentIds.has(u.id) ? 'sent' : null
+  const mine = friends.state === 'value' ? new Set(friends.value) : null
+  const statusOf = (u: ContactUser): Status => mine?.has(u.id) || u.owner_user_id === me?.id ? 'friend' : sentIds.has(u.id) ? 'sent' : null
   const results = answer ?? previous ?? []
   const people = results.filter((u) => u.type !== 'agent')
   const agents = results.filter((u) => u.type === 'agent')

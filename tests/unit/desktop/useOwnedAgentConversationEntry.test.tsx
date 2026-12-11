@@ -65,7 +65,7 @@ function fixtureStore() {
   const drafts: Record<string, string> = {}
   const draftAttachments: Record<string, DraftFile[]> = {}
   return {
-    drafts, draftAttachments, identitiesById: {},
+    drafts, draftAttachments, identitiesById: { [agent.id]: agent },
     writeDraft: vi.fn((id: string, text: string) => { drafts[id] = text }),
     setDraftAttachments: vi.fn((id: string, files: DraftFile[]) => { draftAttachments[id] = files }),
     setActiveChatId: vi.fn(),
@@ -73,7 +73,7 @@ function fixtureStore() {
 }
 
 function Host({ ownerId, mobile }: { ownerId: string; mobile: boolean }) {
-  open = useOwnedAgentConversationEntry({ ownerId, mobile, chats: () => [], contacts: () => [agent], onOpen })
+  open = useOwnedAgentConversationEntry({ ownerId, mobile, chats: () => [], onOpen })
   return null
 }
 

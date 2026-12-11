@@ -4,7 +4,8 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { replyFailureReason, replyFailureCopy, replyFailureResetAt } from '@gugu/core/shared/replyFailure'
 import { formatDate } from '../../i18n/format'
 import { useAuth } from '../../store/auth'
-import { useContactsStore } from '../../store/contactsContext'
+import { useChatStoreSelect } from '../../store/chatContext'
+import { isMyAgentInUse } from '../../hooks/useContact'
 import { followLink } from '../../lib/guguLinks'
 import type { TurnFailureGroup } from '../../lib/projectTurnFailureMessages'
 import { useAgentSessionEntry } from '../session-watch/useAgentSessionRow'
@@ -16,11 +17,11 @@ import { agentReplyFailureParts } from '../../lib/agentTurnFailure'
 export function AgentReplyFailureBody({ message }: { message: MessageItem & { turnFailure?: TurnFailureGroup } }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
-  const { contacts } = useContactsStore()
   const reason = replyFailureReason(message)!
   const { quota, session: needsSession } = replyFailureCopy(reason)
   const reset = quota ? replyFailureResetAt(message.content) : undefined
-  const mine = !!user && contacts.some(agent => agent.id === message.sender_user_id && agent.owner_user_id === user.id)
+  const sender = message.sender_user_id ?? ''
+  const mine = useChatStoreSelect(store => isMyAgentInUse(store.identitiesById[sender], store.profilesById[sender], user?.id))
   const session = useAgentSessionEntry(mine && needsSession ? message.sender_user_id : null)
   const plural = !message.reply_to_message_id
   const text = agentReplyFailureParts(reason, { owner: mine, plural })

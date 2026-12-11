@@ -3,37 +3,54 @@ import type { GroupInvitation } from '../lib/groupInvitations'
 import { rendererLogger } from '../lib/log'
 import { contactsService } from '../lib/contacts'
 import { contactGroupChatsOf } from '../lib/contactGroupChats'
-import { projectContact } from './sharedGroupAgents'
-import { contactGroups, contactRelations, contactRequests, groupJoinRequests, placeContactGroup, refreshStrictly, type ContactRelation } from '../lib/contactsReplicas'
-import { useReplica, useReplicaFetching } from '../lib/replica'
+import { contactOf, projectContact } from './sharedGroupAgents'
+import { contactAliases, contactGroups, contactRequests, decidedRequests, friendIds, friends, groupJoinRequests, placeContactGroup, refreshStrictly } from '../lib/contactsReplicas'
+import { ownedAgents, placeOwnedAgents, tell } from '../lib/ownedAgents'
+import { useReplica, useReplicaFetching, type Reading } from '../lib/replica'
 import { useAuth } from './auth'
 import { useChatStore, useStoreValueBy } from './chatContext'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { ContactsContext, ContactsHandleContext, type ContactsContextValue, type ContactsLoadStatus } from './contactsContext'
 import { createSelectStore } from '../lib/selectStore'
 import type { ContactGroup, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
-import { readRequiredDisplayIdentities } from '../lib/identityReadAdapter'
+import { readPeopleInto } from '../lib/account/readPeopleInto'
 import { managedGroupChats, type ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
 import { friendRequestEntries } from '../lib/requestHistory'
 import { recordContactsRender } from '../lib/perfCounters'
-import { retiredAssistant } from '../lib/retiredAssistant'
 import { readAliasChange, readContactGroupChange, readIdentityRemoval, type AccountRevisionOperation } from '../lib/account/accountEvents'
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
 
-const NO_RELATIONS: ContactRelation[] = []
+const NO_CONTACTS: ContactUser[] = []
 const NO_GROUPS: ContactGroup[] = []
 const NO_REQUESTS: FriendRequest[] = []
 const NO_INVITATIONS: GroupInvitation[] = []
 const NO_JOIN_REQUESTS: ManagedGroupJoinRequest[] = []
+const HELD = { read: false }
+
+/** Several readings a surface draws as one: an error while one failed, loading until each has answered. */
+function statusOf(readings: readonly Reading<unknown>[]): ContactsLoadStatus {
+  if (readings.some((reading) => reading.state === 'error' || (reading.state === 'value' && reading.error))) return 'error'
+  return readings.some((reading) => reading.state === 'unknown') ? 'loading' : 'ready'
+}
+/** The failure of a reading, in words. */
+function failureOf(reading: Reading<unknown>): string | null {
+  const error = reading.state === 'unknown' ? null : reading.error
+  return error ? error.message || String(error) : null
+}
 
 export function ContactsProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
   const { user: authenticatedUser } = useAuth()
   const userId = active ? authenticatedUser?.id ?? null : null
   const { identitiesById, profilesById, getImRepository, subscribeAccountRevision, setAlias, loadingChats, chatsLoadFailed } = useChatStore('identitiesById', 'profilesById', 'getImRepository', 'subscribeAccountRevision', 'setAlias', 'loadingChats', 'chatsLoadFailed')
-  // The lists are replicas (lib/contactsReplicas.ts): a reading each, read while signed in; the account boundary is theirs.
-  const relationsReading = useReplica(contactRelations, userId ? [] : null)
-  const groupsReading = useReplica(contactGroups, userId ? [] : null)
+  // The lists are replicas (lib/contactsReplicas.ts): a reading each; the account boundary is theirs.
+  // @@@contacts-read-on-show - read here: what waits for an answer, which the badge counts. The rest is what is held: a
+  // surface that lists the contacts reads them (`useReadContacts`), and they stay for the run.
+  const friendsReading = useReplica(friends, userId ? [] : null, HELD)
+  const ownedReading = useReplica(ownedAgents, userId ? [] : null, HELD)
+  const aliasesReading = useReplica(contactAliases, userId ? [] : null, HELD)
+  const groupsReading = useReplica(contactGroups, userId ? [] : null, HELD)
+  const decidedReading = useReplica(decidedRequests, userId ? [] : null, HELD)
   const requestsReading = useReplica(contactRequests, userId ? [] : null)
   // 「我在哪些群」只有一份:会话投影(chat store 的 chats)。从前这里另拉一张整表(探针 + 全部成员 + 分块 chats + 共享 agent),
   // 每来一条消息、每次已读都重拉一遍。
@@ -43,37 +60,45 @@ export function ContactsProvider({ children, active = true }: { children: React.
   // @@@6418 我管理的群收到的入群申请 —— 与好友申请同归「新的请求」。管理的群集合变了(新建群、被设为管理员、群解散)才重读;
   // 同一组群的其它字段变化不触发。错误单独记,❌ 连累好友申请那一路。
   const managedGroupKey = managedGroupChats(groupChats).map((group) => group.id).sort().join(',')
-  const joinRequestsReading = useReplica(groupJoinRequests, userId ? [managedGroupKey] : null)
+  // An account that manages no group has nobody to ask about.
+  const joinRequestsReading = useReplica(groupJoinRequests, userId && managedGroupKey ? [managedGroupKey] : null)
   // The revision listeners below read the managed groups of the moment they run, ❌ resubscribe when they change.
   const managedGroupKeyRef = useRef(managedGroupKey)
   managedGroupKeyRef.current = managedGroupKey
-  const loadingContacts = useReplicaFetching(contactRelations, [])
+  const loadingFriends = useReplicaFetching(friends, [])
+  const loadingOwned = useReplicaFetching(ownedAgents, [])
+  const loadingAliases = useReplicaFetching(contactAliases, [])
+  const loadingContacts = loadingFriends || loadingOwned || loadingAliases
   const loadingGroups = useReplicaFetching(contactGroups, [])
   // #2118 — contacts / groupChats 各自的加载三态(见 ContactsLoadStatus)。空态 CTA 只在 ready 且为空时出现;一次刷新失败 = error,
   // 旧列表照常画(空列表 + error 显失败与重试,❌ 冒充「没有联系人」)。
-  const contactsStatus: ContactsLoadStatus = !userId ? 'idle' : relationsReading.state === 'unknown' ? 'loading'
-    : relationsReading.state === 'error' || relationsReading.error ? 'error' : 'ready'
+  const contactsStatus: ContactsLoadStatus = !userId ? 'idle' : statusOf([friendsReading, ownedReading, aliasesReading])
   // #2118 投影读失败 = error(旧行照常画,空着不冒充「没有群」);冷启还没有一行 = loading。
   const groupChatsStatus: ContactsLoadStatus = !userId ? 'idle' : chatsLoadFailed ? 'error' : loadingChats && groupChats.length === 0 ? 'loading' : 'ready'
-  const requestsStatus: ContactsLoadStatus = !userId ? 'idle' : requestsReading.state === 'unknown' ? 'loading'
-    : requestsReading.state === 'error' || requestsReading.error ? 'error' : 'ready'
-  const failureText = (error: Error | null | undefined) => (error ? error.message || String(error) : null)
-  const requestsError = requestsReading.state === 'error' ? failureText(requestsReading.error) : requestsReading.state === 'value' ? failureText(requestsReading.error) : null
-  const groupJoinRequestsError = joinRequestsReading.state === 'error' ? failureText(joinRequestsReading.error) : joinRequestsReading.state === 'value' ? failureText(joinRequestsReading.error) : null
-  const contacts = relationsReading.state === 'value' ? relationsReading.value : NO_RELATIONS,
+  const requestsStatus: ContactsLoadStatus = !userId ? 'idle' : statusOf([requestsReading, decidedReading])
+  const requestsError = failureOf(requestsReading) ?? failureOf(decidedReading)
+  const groupJoinRequestsError = failureOf(joinRequestsReading)
+  const friendRows = friendsReading.state === 'value' ? friendsReading.value : null,
+    ownedRows = ownedReading.state === 'value' ? ownedReading.value : null,
+    aliases = aliasesReading.state === 'value' ? aliasesReading.value : null,
     groups = groupsReading.state === 'value' ? groupsReading.value : NO_GROUPS,
-    receivedRequests = requestsReading.state === 'value' ? requestsReading.value.received : NO_REQUESTS,
-    sentRequests = requestsReading.state === 'value' ? requestsReading.value.sent : NO_REQUESTS,
+    pendingRequests = requestsReading.state === 'value' ? requestsReading.value.pending : NO_REQUESTS,
+    answeredRequests = decidedReading.state === 'value' ? decidedReading.value : NO_REQUESTS,
     groupInvitations = requestsReading.state === 'value' ? requestsReading.value.invitations : NO_INVITATIONS,
     managedJoinRequests = joinRequestsReading.state === 'value' ? joinRequestsReading.value : NO_JOIN_REQUESTS
 
-  const loadContacts = useCallback(() => contactRelations.refresh(), [])
+  const loadFriends = useCallback(async () => { await Promise.all([friendIds.refresh(), friends.refresh()]) }, [])
+  const loadContacts = useCallback(async () => { await Promise.all([loadFriends(), ownedAgents.refresh(), contactAliases.refresh()]) }, [loadFriends])
   const loadGroups = useCallback(() => contactGroups.refresh(), [])
-  const loadRequests = useCallback(() => contactRequests.refresh(), [])
+  const loadPending = useCallback(() => contactRequests.refresh(), [])
+  const loadRequests = useCallback(async () => { await Promise.all([loadPending(), decidedRequests.refresh()]) }, [loadPending])
   const loadGroupJoinRequests = useCallback(() => groupJoinRequests.refresh(), [])
   const refreshAllRequests = useCallback(async () => {
-    await Promise.all([loadRequests(), loadGroupJoinRequests()])
-  }, [loadGroupJoinRequests, loadRequests])
+    await Promise.all([loadPending(), loadGroupJoinRequests()])
+  }, [loadGroupJoinRequests, loadPending])
+
+  /** One person's row, read now. */
+  const readPerson = useCallback(async (id: string) => readPeopleInto(await getImRepository(), [id]), [getImRepository])
 
   // ── Durable account revision consumers ─────────────────────────────────────
   useEffect(() => {
@@ -82,44 +107,40 @@ export function ContactsProvider({ children, active = true }: { children: React.
     // A consumed revision rejects when its read fails (refreshStrictly): the coordinator keeps the event and retries it.
     // @@@chat-projection I7 — 会话列表只有一个属主(chat store 的投影):本域只刷**自己拥有**的那几个面。
     // @@@contacts-one-consumer — the contacts domain is one consumer of its four events: a batch
-    // reads each list it needs once, however many events name it. Events that carry their value (an alias, a contact
-    // group) write the cell and read nothing.
+    // reads each list it needs once, however many events name it, where a surface shows it. Events that carry their value
+    // (an alias, a contact group) write the cell and read nothing; `agent_changed` names one agent, which is read by its id
+    // with the people of the chat list (lib/sync/accountList, `names`).
     // 入群申请也走这一条(gugu-supabase 给群主、管理员和发起人发 friend_requests_changed):同一个「新的请求」收件箱。
-    type Read = 'relations' | 'requests' | 'joinRequests' | 'retiredAssistant'
-    const readOnce = (reads: ReadonlySet<Read>) => Promise.all([...reads].map((read) => {
-      if (read === 'relations') return refreshStrictly(contactRelations)
-      if (read === 'requests') return refreshStrictly(contactRequests)
-      if (read === 'joinRequests') return refreshStrictly(groupJoinRequests, managedGroupKeyRef.current)
-      return refreshStrictly(retiredAssistant)
-    })).then(() => undefined)
+    type Read = 'friends' | 'requests'
+    const readOnce = (reads: ReadonlySet<Read>) => Promise.all([...reads].flatMap((read) => read === 'friends'
+      ? [refreshStrictly(friendIds), refreshStrictly(friends)]
+      : [refreshStrictly(contactRequests), refreshStrictly(decidedRequests), refreshStrictly(groupJoinRequests, managedGroupKeyRef.current)])).then(() => undefined)
     const handleChanges = (operations: readonly AccountRevisionOperation[]) => {
       const reads = new Set<Read>()
       const aliases = new Map<string, string | null>()
       const groups: Array<{ groupId: string; group: ContactGroup | null }> = []
       for (const { event, payload } of operations) {
-        if (event === 'friend_requests_changed') { reads.add('relations'); reads.add('requests'); reads.add('joinRequests'); continue }
-        if (event === 'group_invitations_changed') { reads.add('requests'); continue }
+        if (event === 'friend_requests_changed' || event === 'group_invitations_changed') { reads.add('requests'); continue }
         if (event === 'agent_changed') {
           // A removal: the rosters on screen that seat this identity read again (the identity cell is written from the event).
           if (readIdentityRemoval(payload)) window.dispatchEvent(new CustomEvent(UI_EVENTS.identityInvalidated, { detail: { id: (payload as { agent_user_id: string }).agent_user_id } }))
-          // agent_provisions writes no revision; a new assistant adds a users row, so `agent_changed` is a hint to read it again.
-          reads.add('retiredAssistant'); reads.add('relations'); continue
+          continue
         }
         const group = readContactGroupChange(payload)
         if (group) { groups.push(group); continue }
         const alias = readAliasChange(payload)
         const contactId = (payload as { contact_user_id?: unknown } | null)?.contact_user_id
         if (alias && typeof contactId === 'string') { aliases.set(contactId, alias.alias); continue }
-        // Any other friendship change (a friend added or gone): the contacts and the requests that led to it.
-        reads.add('relations'); reads.add('requests')
+        // Any other friendship change: a friend added or gone (the request that led to it has its own event).
+        reads.add('friends')
       }
-      if (groups.length) contactGroups.at().set((current) => current && groups.reduce((list, { groupId, group }) => placeContactGroup(list, groupId, group), current))
-      if (aliases.size) contactRelations.at().set((current) => current?.map((contact) => aliases.has(contact.id) ? { ...contact, alias: aliases.get(contact.id)! } : contact))
+      if (groups.length) tell(contactGroups, (held) => groups.reduce((list, { groupId, group }) => placeContactGroup(list, groupId, group), held))
+      if (aliases.size) tell(contactAliases, (held) => ({ ...held, ...Object.fromEntries(aliases) }))
       return readOnce(reads)
     }
-    // #6091 会话页「重命名 Agent」改名落在主进程 / 宿主(不经过这里的 updateAgentProfile),通讯录缓存着
-    // display_name —— 收到广播就按 agent_changed 同一条路重拉,❌ 挂着旧名等 realtime 兜底。
-    const handleOwnedAgentRenamed = () => { void contactRelations.refresh() }
+    // #6091 会话页「重命名 Agent」改名落在主进程 / 宿主(不经过这里的 updateAgentProfile),本地还存着旧的 display_name ——
+    // 收到广播就按 id 重读这一个,❌ 挂着旧名等 realtime 兜底。
+    const handleOwnedAgentRenamed = (event: Event) => { void readPerson((event as CustomEvent<{ agentUserId: string }>).detail.agentUserId) }
     window.addEventListener(UI_EVENTS.ownedAgentRenamed, handleOwnedAgentRenamed)
     const unsubscribes = [
       subscribeAccountRevision(['friend_requests_changed', 'group_invitations_changed', 'friendship_changed', 'agent_changed'], handleChanges),
@@ -129,28 +150,28 @@ export function ContactsProvider({ children, active = true }: { children: React.
       window.removeEventListener(UI_EVENTS.ownedAgentRenamed, handleOwnedAgentRenamed)
       for (const unsubscribe of unsubscribes) unsubscribe()
     }
-  }, [userId, subscribeAccountRevision])
+  }, [userId, subscribeAccountRevision, readPerson])
 
   // ── Actions ────────────────────────────────────────────────────────────────
   const sendRequest = useCallback(
     async (targetUserId: string, message?: string | null) => {
       if (!userId) return
       await contactsService.sendRequest(userId, targetUserId, message)
-      await loadRequests()
+      await loadPending()
     },
-    [userId, loadRequests],
+    [userId, loadPending],
   )
 
   const acceptRequest = useCallback(
     async (requestId: string) => {
       const result = await contactsService.acceptRequest(requestId)
       await Promise.all([
-        loadContacts(),
+        loadFriends(),
         loadRequests(),
       ])
       return result
     },
-    [loadContacts, loadRequests],
+    [loadFriends, loadRequests],
   )
 
   const rejectRequest = useCallback(
@@ -188,11 +209,9 @@ export function ContactsProvider({ children, active = true }: { children: React.
     async (contactId: string, alias: string) => {
       if (!userId) return
       const nextAlias = alias.trim() || null
-      const entry = contactRelations.at()
+      const entry = contactAliases.at()
       await contactsService.updateContactAlias(userId, contactId, alias)
-      entry.set((current) => current?.map((contact) => (
-        contact.id === contactId ? { ...contact, alias: nextAlias } : contact
-      )))
+      entry.set((current) => current && { ...current, [contactId]: nextAlias })
       setAlias({ personId: contactId }, nextAlias)
     },
     [userId, setAlias],
@@ -226,8 +245,8 @@ export function ContactsProvider({ children, active = true }: { children: React.
     }
     const updated = Object.keys(identityFields).length > 0 ? await contactsService.updateOwnedAgentProfile(agentId, identityFields) : null
     if (updated) await applyAgentProfileUpdate(updated)
-    else await contactRelations.refresh()
-  }, [applyAgentProfileUpdate])
+    else await readPerson(agentId)
+  }, [applyAgentProfileUpdate, readPerson])
 
   const uploadAgentAvatar = useCallback(async (agentId: string, file: File, profile?: { name?: string; bio?: string }) => {
     // The name (if any) goes the one rename way (updateAgentProfile → renameOwnedAgent); the upload carries the rest.
@@ -238,24 +257,24 @@ export function ContactsProvider({ children, active = true }: { children: React.
     await applyAgentProfileUpdate(updated)
   }, [applyAgentProfileUpdate, updateAgentProfile])
 
-  /** 删掉一个联系人 / 自家 agent:云端确认后,本地先拿掉它(落在发起删除的那个账号,❌ 换号后的下一个),再按权威数据重读。 */
+  /** 删掉一个好友:云端确认后,本地先拿掉它(落在发起删除的那个账号,❌ 换号后的下一个),再按权威数据重读。 */
   const removeContact = useCallback(
     async (contactId: string) => {
-      const relations = contactRelations.at()
+      const held = [friendIds.at(), friends.at()]
       const groups = contactGroups.at()
       await contactsService.removeContact(contactId)
-      relations.set((current) => current?.filter((contact) => contact.id !== contactId))
+      for (const entry of held) entry.set((current) => current?.filter((id) => id !== contactId))
       groups.set((current) => current?.map((group) => ({
         ...group,
         contactIds: group.contactIds.filter((id) => id !== contactId),
       })))
       await Promise.all([
-        loadContacts(),
+        loadFriends(),
         loadGroups(),
         loadRequests(),
       ])
     },
-    [loadContacts, loadGroups, loadRequests],
+    [loadFriends, loadGroups, loadRequests],
   )
 
   const removeOwnedAgent = useCallback(
@@ -264,37 +283,38 @@ export function ContactsProvider({ children, active = true }: { children: React.
       // cannot turn a confirmed archive into a failure.
       await contactsService.removeOwnedAgent(agentId, options)
       try {
-        await (await getImRepository()).putIdentities(await readRequiredDisplayIdentities([agentId]))
+        const rows = await readPerson(agentId)
+        if (userId) placeOwnedAgents(userId, [agentId], rows)
         window.dispatchEvent(new CustomEvent(UI_EVENTS.identityInvalidated, { detail: { id: agentId } }))
-        await Promise.all([
-          refreshStrictly(contactRelations),
-          refreshStrictly(contactGroups),
-        ])
+        await refreshStrictly(contactGroups)
       } catch (error) {
         rendererLogger('contacts/archive').error({ error, agentId }, 'Archived agent; refreshing contacts failed')
       }
     },
-    [getImRepository],
+    [readPerson, userId],
   )
 
   // 值只在它自己的输入变了时才换:从前每次渲染新建一份(连同按身份投影的几百个联系人),每个读通讯录的组件跟着重渲染。
   const value = useMemo(() => {
     recordContactsRender()
     const requireIdentity = (id: string) => { const identity = identitiesById[id]; if (!identity) throw new Error(`Missing committed identity ${id}`); return identity }
-    const project = (rows: ContactRelation[]) => rows.map((relation) => projectContact(requireIdentity(relation.id), profilesById[relation.id], relation))
     const withPeers = (rows: FriendRequest[]) => rows.map((request) => ({ ...request, sender: identitiesById[request.sender_id], receiver: identitiesById[request.receiver_id] }))
+    // My own agent may be among the friends of a legacy row: once.
+    const contacts = friendRows && ownedRows && aliases ? [...new Set([...friendRows, ...ownedRows])].map((id) => projectContact(contactOf(requireIdentity(id), profilesById[id], aliases[id] ?? null, userId))) : NO_CONTACTS
+    const [sentRequests, receivedRequests] = [pendingRequests.filter((request) => request.sender_id === userId), pendingRequests.filter((request) => request.sender_id !== userId)]
+    const answered = (mine: boolean) => answeredRequests.filter((request) => (request.sender_id === userId) === mine)
     return {
-      contacts: project(contacts),
+      contacts,
       groups,
       groupChats,
-      friendRequests: friendRequestEntries(withPeers(receivedRequests), withPeers(sentRequests)),
+      friendRequests: friendRequestEntries(withPeers([...receivedRequests, ...answered(false)]), withPeers([...sentRequests, ...answered(true)])),
       groupInvitations,
       groupJoinRequests: managedJoinRequests,
       groupJoinRequestsError,
       pendingRequestCount: [...receivedRequests, ...groupInvitations, ...managedJoinRequests].filter((request) => request.status === 'pending').length,
       requestsStatus,
       requestsError,
-      sentRequests: withPeers(sentRequests.filter((request) => request.status === 'pending')),
+      sentRequests: withPeers(sentRequests),
       loadingContacts,
       loadingGroups,
       contactsStatus,
@@ -318,7 +338,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       removeContact,
     }
   }, [
-    contacts, identitiesById, profilesById, groups, groupChats, receivedRequests, sentRequests,
+    userId, friendRows, ownedRows, aliases, identitiesById, profilesById, groups, groupChats, pendingRequests, answeredRequests,
     groupInvitations, managedJoinRequests, groupJoinRequestsError, requestsStatus, requestsError, loadingContacts,
     loadingGroups, contactsStatus, groupChatsStatus, sendRequest, acceptRequest,
     rejectRequest, loadContacts, loadGroups, refreshAllRequests, loadGroupJoinRequests, createGroup, renameGroup,
