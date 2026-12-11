@@ -119,7 +119,13 @@ export const createMcpController = (appLabel: (id: string) => { id: string; name
       const session = (await getSessions()).find((item) => item.id === sessionId);
       if (!session?.providerId) return { kind: 'unavailable' };
       return await readLiveSessionMcp(sessionId, session.providerId);
-    } catch {
+    } catch (error) {
+      const rawName = error instanceof Error ? error.name : '';
+      const rawCode = error instanceof Error && 'code' in error ? error.code : undefined;
+      const name = /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(rawName) ? rawName : 'Error';
+      const code = typeof rawCode === 'number' && Number.isSafeInteger(rawCode) ? rawCode
+        : typeof rawCode === 'string' && /^[A-Z0-9_]{1,32}$/.test(rawCode) ? rawCode : undefined;
+      log.warn('Failed to read live MCP session status', { name, code });
       return { kind: 'unavailable' };
     }
   },

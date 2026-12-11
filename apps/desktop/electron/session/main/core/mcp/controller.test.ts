@@ -5,9 +5,10 @@ const fake = vi.hoisted(() => ({
   peek: vi.fn(),
   read: vi.fn(),
   listForAgent: vi.fn(),
+  warn: vi.fn(),
 }));
 vi.mock('@gugu/session-plugins/agents', () => ({ pluginRegistry: { get: () => undefined } }));
-vi.mock('@main/lib/logger', () => ({ log: { error: vi.fn() } }));
+vi.mock('@main/lib/logger', () => ({ log: { error: vi.fn(), warn: fake.warn } }));
 vi.mock('@shared/lib/ipc/rpc', () => ({ createRPCController: (controller: unknown) => controller }));
 vi.mock('@main/core/sessions/getSessions', () => ({ getSessions: fake.getSessions }));
 vi.mock('@main/core/acp/runtime-process/host', () => ({ peekAcpWorkerClient: fake.peek }));
@@ -59,4 +60,12 @@ it.each(['timeout', 'unavailable'])('keeps the live %s state outside the legacy 
   expect(await controller.sessionMcpStatus('fixture')).toEqual({ kind });
   expect(await controller.sessionPanel('fixture')).toMatchObject({ success: true });
   expect(fake.read).toHaveBeenCalledOnce();
+});
+
+it('keeps the status unavailable and logs only stable error metadata', async () => {
+  const error = Object.assign(new TypeError('synthetic internal /sensitive/path'), { code: 'EIO' });
+  fake.getSessions.mockRejectedValueOnce(error);
+  expect(await controller.sessionMcpStatus('fixture')).toEqual({ kind: 'unavailable' });
+  expect(fake.warn).toHaveBeenCalledExactlyOnceWith('Failed to read live MCP session status', { name: 'TypeError', code: 'EIO' });
+  expect(fake.peek).not.toHaveBeenCalled();
 });
