@@ -114,6 +114,7 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
       if (tab.kind === 'app' && (action.kind === 'navigate' || action.kind === 'history' && action.go !== 'reload')) {
         throw new Error('An App tab stays on its App: no goto, back or forward')
       }
+      if (tab.kind === 'app' && action.kind === 'evaluate') throw new Error('An App tab is read and worked, not run code in')
       runtime?.setActive(true)
       show('driving')
       try { return await view.act(action, request) } finally { runtime?.setActive(false); show('lent') }

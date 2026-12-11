@@ -181,9 +181,9 @@ export interface StepHost {
   deadline: number;
 }
 
-export async function readTree(host: Pick<StepHost, 'cdp'>): Promise<AXTree> {
+export async function readTree(host: Pick<StepHost, 'cdp'>, frameId?: string): Promise<AXTree> {
   await host.cdp('Accessibility.enable');
-  return new AXTree(((await host.cdp('Accessibility.getFullAXTree')) as { nodes: AXNode[] }).nodes);
+  return new AXTree(((await host.cdp('Accessibility.getFullAXTree', frameId ? { frameId } : {})) as { nodes: AXNode[] }).nodes);
 }
 
 class StepFailure extends Error {

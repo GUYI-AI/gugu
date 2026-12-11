@@ -14,9 +14,9 @@ A target:
 - getScreenshot() → PNG bytes. nodeRepl.emitImage(bytes) lets you see it. Its pixels are the coordinates click takes. getAXStateAndScreenshot() gives both.
 - click(number | [x, y], { mouseButton?, clickCount?, key? }); drag(from, to); scroll(number | [x, y] | null, "up" | "down" | "left" | "right", pages?)
 - setValue(number, text): replaces a field, or picks an option of a list. typeText(number | null, text) and paste(number | null, text): at the cursor. pressKey(number | null, "Enter" | "ctrl+a" | …)
-- Web pages and Apps' pages only: selectText(number, text, { prefix?, suffix?, selectionType? })
+- Web pages and Apps' pages only: selectText(number, text, { prefix?, suffix?, selectionType? }); waitForText(text, { gone?, timeoutMs? }); answerDialog(true | false): an alert or a confirm the page waits on; getLogs(): what its console said since you last asked.
 - close(): closes the tab. release(): gives it back, still open.
-- Web pages only: goto(url), back(), forward(), reload().
+- Web pages only: goto(url), back(), forward(), reload(); evaluate(code | function, value?): reads a value out of the page at once, and can change nothing in it.
 
 console.log(value) and nodeRepl.write(value) add text to the result; the last expression is added by itself. Only you see results. To show a person a picture: require("fs").writeFileSync(path, await tab.getScreenshot()), then message_send with that file_path.
 

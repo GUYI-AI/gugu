@@ -53,6 +53,11 @@ function worker(load: (id: string) => unknown) {
       back: () => act({ kind: 'history', go: 'back' }),
       forward: () => act({ kind: 'history', go: 'forward' }),
       reload: () => act({ kind: 'history', go: 'reload' }),
+      waitForText: (text: string, options: { gone?: boolean; timeoutMs?: number } = {}) => act({ kind: 'wait', text, gone: options.gone, timeoutMs: options.timeoutMs }),
+      answerDialog: (accept: boolean) => act({ kind: 'dialog', accept }),
+      getLogs: () => act({ kind: 'logs' }),
+      evaluate: (code: string | ((value: unknown) => unknown), value?: unknown) =>
+        act({ kind: 'evaluate', expression: typeof code === 'string' ? code : `(${code.toString()})(${JSON.stringify(value) ?? ''})` }),
       close: () => ask({ kind: 'close', handle }),
       release: () => ask({ kind: 'release', handle }),
     })

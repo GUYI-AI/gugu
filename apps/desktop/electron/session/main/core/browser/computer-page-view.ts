@@ -1,6 +1,6 @@
 import { nativeImage, type WebContents } from 'electron'
 import { z } from 'zod'
-import { ariaLines, AXTree, centreOf, readTree, type AXNode } from '../apps/app-check-steps'
+import { ariaLines, centreOf, readTree, type AXNode } from '../apps/app-check-steps'
 import { leasePageProtocol } from './leased-page-protocol'
 
 const index = z.number().int().positive()
@@ -22,10 +22,18 @@ export const computerPageAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('key'), index: index.nullable(), key: z.string().min(1).max(60) }).strict(),
   z.object({ kind: z.literal('navigate'), url: z.string().min(1).max(16_384) }).strict(),
   z.object({ kind: z.literal('history'), go: z.enum(['back', 'forward', 'reload']) }).strict(),
+  z.object({ kind: z.literal('wait'), text: z.string().min(1).max(1_000), gone: z.boolean().default(false), timeoutMs: z.number().int().min(0).max(60_000).default(10_000) }).strict(),
+  z.object({ kind: z.literal('dialog'), accept: z.boolean() }).strict(),
+  z.object({ kind: z.literal('logs') }).strict(),
+  z.object({ kind: z.literal('evaluate'), expression: text }).strict(),
 ])
 export type ComputerPageAction = z.output<typeof computerPageAction>
 
 type Place = z.output<typeof place>
+/** A document of the page. One from another site runs in a process of its own: its own session, in the box of its `owner`. */
+interface Frame { session?: string; owner?: { frame: Frame; node: AXNode } }
+interface Line { frame: Frame; node: AXNode; depth: number; line: string }
+const MAX_LOGS = 200
 const MAX_LINES = 1_500
 const SETTLE_MS = 3_000
 const MODIFIERS: Record<string, number> = { alt: 1, option: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, super: 4, shift: 8 }
@@ -54,6 +62,13 @@ function chord(said: string) {
   return { modifiers, key: last, windowsVirtualKeyCode: last.toUpperCase().charCodeAt(0), text: modifiers & ~8 ? undefined : last }
 }
 
+/** What code run in the page answered, or its own reason for refusing. */
+function valueOf(reply: unknown): unknown {
+  const { result, exceptionDetails } = reply as { result: { value?: unknown; description?: string }; exceptionDetails?: unknown }
+  if (exceptionDetails) throw new Error(result.description?.split('\n')[0]!.replace(/^Error: /, '') ?? 'The page refused that')
+  return result.value
+}
+
 /**
  * One borrowed page, worked by fixed commands. The page protocol stays in here: a script gets numbers, text and
  * pictures, never the debugger, and cannot name a command of its own. `allows` is what the page may show while it is held.
@@ -65,22 +80,93 @@ export function computerPageView(page: WebContents, options: {
 }) {
   const { protocol, cleanup } = leasePageProtocol(page, options)
   let counter = 0
-  let shown = new Map<number, { id: number; line: string; node: AXNode }>()
+  let shown = new Map<string, Line & { id: number }>()
   const turned = () => { shown = new Map() }
   page.on('did-navigate', turned)
+  let logs: string[] = []
+  const logged = (event: { level: string; message: string; lineNumber: number; sourceId: string }) => {
+    logs = [...logs, `${event.level}: ${event.message}${event.sourceId ? ` (${event.sourceId}:${event.lineNumber})` : ''}`].slice(-MAX_LOGS)
+  }
+  page.on('console-message', logged)
 
-  let touching: Promise<unknown> | undefined
+  /** The sessions of the documents from other sites, by frame. */
+  const apart = new Map<string, string>()
+  /** A dialog the page waits on: nothing else of the page answers until it is answered. */
+  let dialog: string | undefined
+  let interrupt: ((error: Error) => void) | undefined
+  const asks = () => new Error(`The page now waits on a dialog, ${dialog}. Answer it with answerDialog(true) or answerDialog(false).`)
+  let prepared: Promise<unknown> | undefined
+  const prepare = async (signal: AbortSignal) => {
+    const reach = (session?: string) => protocol.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, session, signal)
+    protocol.onMessage((method, params) => {
+      if (method === 'Target.attachedToTarget') {
+        const session = params.sessionId as string
+        apart.set((params.targetInfo as { targetId: string }).targetId, session)
+        void reach(session).catch(() => { /* It went away again. */ })
+      } else if (method === 'Target.detachedFromTarget') {
+        for (const [frame, session] of apart) if (session === params.sessionId) apart.delete(frame)
+      } else if (method === 'Page.javascriptDialogClosed') dialog = undefined
+      // A prompt is cancelled by the browser itself.
+      else if (method === 'Page.javascriptDialogOpening' && params.type !== 'prompt') {
+        dialog = `${String(params.type)} ${JSON.stringify(params.message)}`
+        interrupt?.(asks())
+      }
+    })
+    await protocol.send('Page.enable', {}, undefined, signal)
+    await reach()
+    if (options.touch) await protocol.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, undefined, signal)
+  }
 
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
-    const cdp = (method: string, params: Record<string, unknown> = {}) => protocol.send(method, params, undefined, signal)
-    const nodeOf = (id: number) => {
+    await (prepared ??= prepare(signal))
+    if (action.kind === 'logs') { const said = logs; logs = []; return said.join('\n') || 'Nothing new.' }
+    if (action.kind === 'dialog') {
+      if (!dialog) throw new Error('The page shows no dialog')
+      await protocol.send('Page.handleJavaScriptDialog', { accept: action.accept }, undefined, signal)
+      dialog = undefined
+      await settle(signal)
+    }
+    if (dialog) throw asks()
+    if (action.kind === 'dialog') return undefined
+    const work = perform(action, signal)
+    work.catch(() => { /* Told through the race, or cut short by a dialog. */ })
+    try { return await Promise.race([work, new Promise<never>((_, reject) => { interrupt = reject })]) } finally { interrupt = undefined }
+  }
+
+  async function perform(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
+    const within = (frame: Frame) => (method: string, params: Record<string, unknown> = {}) => protocol.send(method, params, frame.session, signal)
+    const cdp = within({})
+    const lineOf = (id: number) => {
       const found = [...shown.values()].find(row => row.id === id)
       if (!found) throw new Error(`No element ${id} on the page as you last read it. Read getAXState() again.`)
-      return found.node
+      return found
     }
-    const pointOf = async (at: Place) => typeof at === 'number' ? centreOf(cdp, nodeOf(at)) : { x: at[0], y: at[1] }
+    const pointOf = async (at: Place) => {
+      if (typeof at !== 'number') return { x: at[0], y: at[1] }
+      const { frame, node } = lineOf(at)
+      let { x, y } = await centreOf(within(frame), node)
+      for (let owner = frame.owner; owner; owner = owner.frame.owner) {
+        const { model } = await within(owner.frame)('DOM.getBoxModel', { backendNodeId: owner.node.backendDOMNodeId }) as { model: { content: number[] } }
+        x += model.content[0]!
+        y += model.content[1]!
+      }
+      return { x, y }
+    }
+    /** The page's outline, with each frame's own under the frame. */
+    const outline = async (frame: Frame = {}, frameId?: string, deeper = 0): Promise<Line[]> => {
+      const lines: Line[] = []
+      for (const { node, depth, line } of ariaLines((await readTree({ cdp: within(frame) }, frameId)).nodes)) {
+        lines.push({ frame, node, line, depth: depth + deeper })
+        if (node.role?.value !== 'Iframe') continue
+        const { node: element } = await within(frame)('DOM.describeNode', { backendNodeId: node.backendDOMNodeId }) as { node: { frameId?: string } }
+        const session = element.frameId && apart.get(element.frameId)
+        // A frame can go, or still be coming, while the page is read.
+        if (element.frameId) lines.push(...await outline(session ? { session, owner: { frame, node } } : frame, session ? undefined : element.frameId, depth + deeper + 1).catch(() => []))
+      }
+      signal.throwIfAborted()
+      return lines
+    }
     const mouse = (type: string, params: Record<string, unknown>) => cdp('Input.dispatchMouseEvent', { type, ...params })
-    if (options.touch) await (touching ??= cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }))
     const press = async (at: Place, button = 'left', count = 1, modifiers = 0) => {
       if (options.touch && button === 'left') {
         const { x, y } = await pointOf(at)
@@ -96,12 +182,11 @@ export function computerPageView(page: WebContents, options: {
         for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, { ...point, button, clickCount })
       }
     }
-    const focus = (id: number) => cdp('DOM.focus', { backendNodeId: nodeOf(id).backendDOMNodeId })
+    const focus = (id: number) => { const { frame, node } = lineOf(id); return within(frame)('DOM.focus', { backendNodeId: node.backendDOMNodeId }) }
     const onNode = async (id: number, functionDeclaration: string, args: unknown[] = []) => {
-      const { object } = await cdp('DOM.resolveNode', { backendNodeId: nodeOf(id).backendDOMNodeId }) as { object: { objectId: string } }
-      const reply = await cdp('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration, arguments: args.map(value => ({ value })), returnByValue: true }) as { result: { value?: unknown; description?: string }; exceptionDetails?: unknown }
-      if (reply.exceptionDetails) throw new Error(reply.result.description?.split('\n')[0]!.replace(/^Error: /, '') ?? 'The page refused that')
-      return reply.result.value
+      const { frame, node } = lineOf(id)
+      const { object } = await within(frame)('DOM.resolveNode', { backendNodeId: node.backendDOMNodeId }) as { object: { objectId: string } }
+      return valueOf(await within(frame)('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration, arguments: args.map(value => ({ value })), returnByValue: true }))
     }
     const key = async (said: string) => {
       const { text: typed, ...event } = chord(said)
@@ -109,8 +194,18 @@ export function computerPageView(page: WebContents, options: {
       await cdp('Input.dispatchKeyEvent', { ...event, type: 'keyUp' })
     }
     switch (action.kind) {
-      case 'ax': return read(await readTree({ cdp }), action.full)
+      case 'ax': return read(await outline(), action.full)
       case 'picture': return picture(cdp)
+      case 'evaluate': return valueOf(await cdp('Runtime.evaluate', { expression: action.expression, throwOnSideEffect: true, returnByValue: true, timeout: 5_000 }))
+      case 'wait': {
+        const wanted = action.text.toLowerCase()
+        for (const until = Date.now() + action.timeoutMs; (await outline()).some(({ line }) => line.toLowerCase().includes(wanted)) === action.gone;) {
+          if (Date.now() >= until) throw new Error(`${JSON.stringify(action.text)} is ${action.gone ? 'still' : 'not'} on the page after ${action.timeoutMs} ms`)
+          await new Promise(resolve => setTimeout(resolve, 250))
+          signal.throwIfAborted()
+        }
+        return undefined
+      }
       case 'click': {
         const modifiers = action.keys ? action.keys.split('+').reduce((bits, name) => bits | (MODIFIERS[name.trim().toLowerCase()] ?? 0), 0) : 0
         await press(action.at, action.button, action.count, modifiers)
@@ -209,17 +304,17 @@ export function computerPageView(page: WebContents, options: {
     } while (!page.isDestroyed() && page.isLoadingMainFrame() && Date.now() < until)
   }
 
-  function read(tree: AXTree, full: boolean): string {
+  function read(outline: Line[], full: boolean): string {
     const before = shown
     const lines: string[] = []
     const now: typeof shown = new Map()
     let left = 0
-    for (const { node, depth, line } of ariaLines(tree.nodes)) {
-      const key = node.backendDOMNodeId
-      if (key === undefined || now.has(key)) continue
+    for (const { frame, node, depth, line } of outline) {
+      const key = `${frame.session ?? ''}:${node.backendDOMNodeId}`
+      if (node.backendDOMNodeId === undefined || now.has(key)) continue
       if (now.size >= MAX_LINES) { left++; continue }
       const old = before.get(key)
-      const row = { id: old?.id ?? ++counter, line, node }
+      const row = { id: old?.id ?? ++counter, line, node, depth, frame }
       now.set(key, row)
       const changed = !old ? '+ ' : old.line !== line ? '~ ' : null
       if (full || before.size === 0) lines.push(`${'  '.repeat(depth)}${row.id} ${line}`)
@@ -245,6 +340,7 @@ export function computerPageView(page: WebContents, options: {
     act,
     async release() {
       page.removeListener('did-navigate', turned)
+      page.removeListener('console-message', logged)
       try { await cleanup() } finally { protocol.close('The page was given back') }
     },
   }
