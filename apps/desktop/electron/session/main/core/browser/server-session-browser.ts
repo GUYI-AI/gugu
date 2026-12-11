@@ -249,12 +249,12 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
     this.changed();
   }
 
-  /** The page's title once it loaded: target info changes are not reported for every title. */
+  /** The page's title once it loaded, from the page: the browser's own copy can still be the address then. */
   private async readTitle() {
-    if (this.destroyed) return;
-    const read = await this.connection.send('Target.getTargetInfo', { targetId: this.targetId }).catch(() => null) as
-      { targetInfo?: { title?: string } } | null;
-    const title = read?.targetInfo?.title;
+    if (!this.watchSession || this.destroyed) return;
+    const read = await this.connection.send('Runtime.evaluate', { expression: 'document.title || location.host', returnByValue: true }, this.watchSession).catch(() => null) as
+      { result?: { value?: unknown } } | null;
+    const title = read?.result?.value;
     if (typeof title === 'string' && title !== this.title) { this.title = title; this.changed(); }
   }
 
