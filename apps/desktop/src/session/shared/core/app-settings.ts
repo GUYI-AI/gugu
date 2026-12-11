@@ -273,6 +273,14 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
     })
     .default({ lastPicked: null, lastStarted: null, sessionView: DEFAULT_SESSION_VIEW });
 
+  /**
+   * The agents this computer still has to install: kept when the person asks for one (first run, the composer), dropped
+   * once a usable copy is here or they cancel. What is left after a restart is installed then.
+   */
+  const agentInstallsSchema = z
+    .object({ wanted: z.array(z.custom<AgentProviderId>(isValidProviderId)).default([]) })
+    .default({ wanted: [] });
+
   const APP_SETTINGS_SCHEMA_MAP = {
     autoReviewModel: autoReviewModelSchema,
     contextThresholds: contextThresholdsSchema,
@@ -281,6 +289,7 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
     sessions: sessionSettingsSchema,
     defaultAgent: defaultAgentSchema,
     newSessionMemory: newSessionMemorySchema,
+    agentInstalls: agentInstallsSchema,
     dataImport: dataImportSettingsSchema,
     keyboard: keyboardSettingsSchema,
     notifications: notificationSettingsSchema,
