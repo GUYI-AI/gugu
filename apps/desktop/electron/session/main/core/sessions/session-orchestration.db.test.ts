@@ -3411,7 +3411,7 @@ describe('session_archive', () => {
     const open = vi.fn();
     beforeEach(() => {
       open.mockReset();
-      setRemotePaneOpener({ open });
+      setRemotePaneOpener({ open, watching: () => true });
     });
     afterEach(() => setRemotePaneOpener(null));
 

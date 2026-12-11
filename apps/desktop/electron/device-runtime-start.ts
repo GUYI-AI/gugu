@@ -29,6 +29,7 @@ import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import { createDesktopGuguMcpHost, type AcpMcpServer, type DesktopGuguMcpHost } from './acp-engine-utils'
 import type { ServerAuthProvider } from './server/server-auth'
 
+type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type HostLoopOptions = Parameters<typeof createDeviceRuntimeHostLoop>[0]
 type DeviceRpcSubscriptionOptions = Parameters<typeof createDesktopDeviceRpcSubscription>[0]
 

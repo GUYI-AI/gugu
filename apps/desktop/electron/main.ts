@@ -626,7 +626,6 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   stableMcpPersistence,
   integrationMcpServersFor: integrationMcp.serversFor,
   integrationMcpLogger,
-  loadEmdashBridge,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   setDeviceRuntimeHost: (host) => { state.deviceRuntimeHost = host },
   ensureServerTunnelEndpoint,

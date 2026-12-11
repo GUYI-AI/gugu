@@ -16,14 +16,10 @@ import '@shared/extensions/machine-call';
 import '@shared/core/sessions/provider-selection';
 import '@shared/core/sessions/session-life';
 import '@main/lib/stage-ledger';
-import { events } from '@main/lib/events';
+import '@main/lib/events';
 import '@shared/preview/remote-page-url';
 import '@shared/extensions/manifest';
 import '@shared/extensions/file-openers';
-import {
-  sessionManageTabsChannel,
-  sessionManageTabsResultChannel,
-} from '@shared/events/appEvents';
 import './session-deferred-messages';
 import './child-harness-default';
 import { platformOptionId } from '@shared/platform-model-id';
@@ -39,7 +35,6 @@ import { sessionPlatformModel } from './platform-model-selection';
 import './session-model-fact';
 import '../session-timeline/remote-pane';
 import './unattended-session-autonomy';
-import { requestPaneOpen } from './session-pane-open';
 import {
   allSessionRows,
   callerRow,
@@ -53,8 +48,6 @@ import {
   openBrowserInTab,
   openAppInTab,
   openFileInTab,
-  remotePaneOpener,
-  requireCallerWorkspace,
 } from './orchestration/tab-actions';
 import { assertMessageableTarget, sendSessionMessage } from './orchestration/message-delivery';
 import { spawnForRemoteCaller, spawnSession } from './orchestration/spawn-actions';
@@ -79,6 +72,7 @@ export {
   setRemotePaneOpener,
   setRemoteSessionViewers,
   setTabAppManifestReader,
+  desktopSessionTabs,
   showSessionAppPageOnDesktop,
 } from './orchestration/tab-actions';
 export { messageSessionDeliveryFrom, messageSessionFrom } from './orchestration/message-delivery';

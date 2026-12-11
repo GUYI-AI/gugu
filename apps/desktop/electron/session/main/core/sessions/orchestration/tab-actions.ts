@@ -31,6 +31,7 @@ import {
   type RemotePaneRoute,
 } from '../../session-timeline/remote-pane';
 import { requestPaneOpen } from '../session-pane-open';
+import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
 import type { SessionAction, SessionCallerContext } from './types';
 import { callerRow } from './rows';
 
