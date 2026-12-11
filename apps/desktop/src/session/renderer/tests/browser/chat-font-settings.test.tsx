@@ -48,8 +48,8 @@ async function capture(id: string, pane: HTMLElement, body: HTMLElement) {
 it.each([
   { width: 1280, appearanceLines: 1 },
   { width: 390, appearanceLines: 1 },
-  { width: 320, appearanceLines: 2 },
-])('retains the existing Appearance layout at $width px while adding font and density settings', async ({ width, appearanceLines }) => {
+  { width: 320, appearanceLines: 1 },
+])('lays Appearance out like font size and density at $width px', async ({ width, appearanceLines }) => {
   const mobile = width < 720
   await page.viewport(width, width === 320 ? 720 : mobile ? 844 : 900)
   document.documentElement.toggleAttribute('data-phone-root', mobile)
