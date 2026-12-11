@@ -1,8 +1,8 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
-import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState } from '@tanstack/react-query';
 import { messageForUser } from '@/lib/userFacingError';
-import { refreshFailure, refreshTag } from '@/lib/replica';
+import { refreshFailure, refreshTag, replicaAccount } from '@/lib/replica';
 import { createElement, type ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -57,6 +57,9 @@ type AgentUninstallResult =
   | { success: false; error: AgentUninstallError };
 
 type OpVars = { id: AgentProviderId; method?: InstallMethod; registry?: string };
+
+// The running commands a composer can join, not a second installation reading or progress store.
+const runningInstalls = new Map<string, Set<Promise<AgentInstallResult>>>();
 
 /**
  * @@@task-fusion (#2802) — 当前正在安装的 agent 集合。
@@ -208,7 +211,6 @@ export function useAgentInstallProgress(
  * live-patched when the main process emits status changes.
  */
 export function useAgentInstallationStatuses({ inline = false } = {}) {
-  const cache = useQueryClient().getMutationCache();
   const host = useLibraryHost();
   const agentsRpc = host.agents;
   const { machine } = useHostMachine();
@@ -381,24 +383,30 @@ export function useAgentInstallationStatuses({ inline = false } = {}) {
     }
   }, [uninstallMutation.mutateAsync]);
 
+  const mutateInstall = installMutation.mutateAsync;
+  const installAsync: typeof mutateInstall = useCallback((vars, options) => {
+    const key = JSON.stringify([replicaAccount().id, host.key, vars.id]);
+    const running = runningInstalls.get(key) ?? new Set<Promise<AgentInstallResult>>();
+    // A composer joins the first install on its selected device rather than starting a second one.
+    const pending = inline ? running.values().next().value : undefined;
+    if (pending) return pending;
+    const operation = mutateInstall(vars, options).finally(() => {
+      running.delete(operation);
+      if (running.size === 0) runningInstalls.delete(key);
+    });
+    running.add(operation);
+    runningInstalls.set(key, running);
+    return operation;
+  }, [host.key, inline, mutateInstall]);
+  // Like mutate(), report failures through the mutation handlers; callers that need the result use installAsync.
+  const install = useCallback((...args: Parameters<typeof installAsync>) => {
+    void installAsync(...args).catch(() => {});
+  }, [installAsync]);
+
   return {
     reading,
-    install: installMutation.mutate,
-    installAsync: inline ? (vars: OpVars) => {
-      // A send waits for this host's existing install, without creating a second mutation.
-      const pending = cache.find<AgentInstallResult, Error, OpVars>({
-        mutationKey: opKey('install', host.key), status: 'pending', predicate: (m) => selectOpVars(m)?.id === vars.id,
-      });
-      if (!pending) return installMutation.mutateAsync(vars);
-      return new Promise<AgentInstallResult>((resolve, reject) => {
-        const stop = cache.subscribe(({ mutation }) => {
-          if (mutation !== pending || pending.state.status === 'pending') return;
-          stop();
-          if (pending.state.status === 'success' && pending.state.data !== undefined) resolve(pending.state.data);
-          else reject(pending.state.error ?? new Error('Invalid agents.install result from remote machine'));
-        });
-      });
-    } : installMutation.mutateAsync,
+    install,
+    installAsync,
     update: updateMutation.mutate,
     updateAsync: updateMutation.mutateAsync,
     uninstall: uninstallMutation.mutate,
