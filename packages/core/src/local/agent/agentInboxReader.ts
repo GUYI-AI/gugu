@@ -89,6 +89,8 @@ export interface AgentInboxUnreadRow {
   sendGroupSize?: number | null
   /** Comments sent beside the words: the agent reads each one's promptText after the message. */
   annotations?: import('../../shared/turnAnnotations').TurnAnnotation[] | null
+  /** Why this row cannot be read: it is rejected on its own (undeliverableRowReason), the rest of its page is delivered. */
+  unreadable?: string
   /** The row's client_message_id: a server-written system row says what kind it is there (@@@system-notice). */
   clientMessageId?: string | null
   /** Everyone the envelope names besides the sender (recipients, the quoted sender), read with the message. */
@@ -292,6 +294,12 @@ function webhookOf(raw: Record<string, unknown>): AgentInboxUnreadRow['viaWebhoo
   return { id: raw.via_webhook, name: raw.via_webhook_name }
 }
 
+/** Comments that do not parse make their own message undeliverable, ❌ the read of every conversation's unread rows. */
+function annotationsOf(raw: Record<string, unknown>): Pick<AgentInboxUnreadRow, 'annotations' | 'unreadable'> {
+  try { return { annotations: annotationsFromRow(raw.annotations) } }
+  catch (error) { return { annotations: null, unreadable: `message ${raw.seq} of conversation ${raw.chat_id} cannot be read: ${(error as Error).message}` } }
+}
+
 export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnreadRow {
   const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
   const num = (value: unknown): number | null => (typeof value === 'number' ? value : null)
@@ -322,7 +330,7 @@ export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnread
     ...fileRefOf(raw),
     sendGroupId: text(raw.send_group_id),
     sendGroupSize: num(raw.send_group_size),
-    annotations: annotationsFromRow(raw.annotations),
+    ...annotationsOf(raw),
     replyToMessageId: text(raw.reply_to_message_id),
     replyToSenderUserId: text(raw.reply_to_sender_user_id),
     replyToContent: text(raw.reply_to_content),
@@ -699,13 +707,14 @@ type PreparedUnit = {
 }
 
 /**
- * A chat row whose own identity cannot be written into an envelope: no host can ever deliver it, so retrying
+ * A chat row that cannot be read, or whose own identity cannot be written into an envelope: no host can ever deliver it, so retrying
  * it re-fails every pull. Left in the batch it blocked every later message to this agent — a 1040.1 host failed
  * every delivery to one agent for hours on one notice whose id it refused to encode. A bad row is
  * recorded as failed independently; it cannot prevent later rows from reaching admission.
  */
 function undeliverableRowReason(row: AgentInboxUnreadRow): string | null {
   if (row.app) return null
+  if (row.unreadable) return row.unreadable
   try {
     encodeTypedId('msg', row.id)
     encodeTypedId('chat', row.chatId)
