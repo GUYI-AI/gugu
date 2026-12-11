@@ -63,6 +63,7 @@ import { useHostAskBand } from '@renderer/features/apps/use-session-host-ask';
 import { SessionHostQuestion } from '@renderer/features/apps/session-host-question';
 import { SessionPasswordRequest } from '@renderer/features/apps/session-password-request';
 import { useComposerAttachActions, useComposerAttachments } from './use-composer-attachments';
+import { runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items';
 import { useComposerMentions, useComposerSlashItems } from './use-composer-mentions';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { log } from '@renderer/utils/logger';
@@ -111,7 +112,7 @@ import {
   type McpSessionPanelAdapterServer,
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
-import { CONTEXT_COMMAND, GUGU_CLIENT_COMMAND_MCP, isGuguClientCommand } from '@gugu/session-core/acp/commands';
+import { CONTEXT_COMMAND, GUGU_CLIENT_COMMAND_MCP } from '@gugu/session-core/acp/commands';
 import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
@@ -1191,8 +1192,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         // 客户端自己的命令在这里被拦下 —— agent 报上来的命令**不进这条分支**,
         // 照旧由编辑器插进输入框、原样发出去。
         onCommand={(item) => {
-          if (!isGuguClientCommand(item.id)) return;
           if (item.id === GUGU_CLIENT_COMMAND_MCP) void openMcpPanel();
+          else runPromptCommand(item);
         }}
         attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void handleSubmit(store.draftText); }} enabled={membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
         attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')}

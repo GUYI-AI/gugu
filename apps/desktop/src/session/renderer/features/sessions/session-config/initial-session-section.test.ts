@@ -2977,6 +2977,7 @@ describe('InitialSessionField', () => {
 
       expect(await chatComposerProps().queryCommands!(' REV ')).toEqual([
         { id: 'review', name: 'review', token: '/review', description: 'Review the diff', behavior: 'insert', inputHint: '<path>', section: 'chat.commands' },
+        { id: 'prompts:manage', name: 'Manage my prompts', label: 'Manage my prompts', behavior: 'execute', section: 'chat.prompts', sectionAction: true },
         {
           id: 'prompt:p1', name: 'Review checklist', label: 'Review checklist', description: 'Check the tests', behavior: 'insert',
           kind: 'prompt', token: 'Check the tests\nthen the docs', section: 'chat.prompts',
