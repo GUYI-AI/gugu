@@ -612,6 +612,12 @@ export default {
     "diagnostics": "开发诊断（错误堆栈，仅开发构建可见）",
     "reload": "重新加载",
     "shell": {
+      "feedbackSend": "发送错误摘要",
+      "feedbackSending": "正在发送…",
+      "feedbackSent": "已发送",
+      "feedbackNote": "通过当前账号发送反馈，包含报错、组件名、版本、平台和时间，不附聊天、日志或截图。",
+      "feedbackOffline": "网络没连上，摘要没发出去。联网后再发一次。",
+      "feedbackFailed": "摘要没发出去，请稍后再发一次。",
       "description": "主界面渲染时遇到错误，应用的其它部分仍在运行。可以先重试；若持续出现，请重新加载应用。",
       "reload": "重新加载",
       "retry": "重试",
@@ -681,6 +687,10 @@ export default {
         "system": "跟随系统",
         "zh-CN": "简体中文"
       },
+      "chatFontSize": "字体大小",
+      "messageDensity": "消息密度",
+      "chatFontSizeOptions": {"small": "小", "standard": "标准", "large": "大", "larger": "更大", "largest": "特大"},
+      "messageDensityOptions": {"compact": "紧凑", "standard": "标准", "loose": "宽松"},
       "voiceInputLanguage": "语音输入语言",
       "voiceInputLanguageDescription": "指定语音转文字的识别语种。默认自动识别语种，中文字形跟随界面语言。",
       "voiceInputLanguageOptions": {

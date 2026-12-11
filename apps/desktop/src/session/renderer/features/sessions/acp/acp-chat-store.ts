@@ -65,6 +65,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { failureReason, failureText } from '../gugu-reason';
+import { messageForUser, serverDenial } from '@/lib/account/userFacingError';
 import type { ModelSettingRejection } from '../session-config/model-setting-rejection';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
@@ -2571,6 +2572,7 @@ export class AcpChatStore {
     const inputAction = title !== 'acpFailure.sendMessage' && title !== 'acpFailure.exportTranscript' && title !== 'acpFailure.refreshHistory' && title !== 'acpFailure.revert';
     const description = errorType === 'conversation_not_found'
       ? translateSessionMessage('acpFailure.sessionUnavailable')
+      : serverDenial(error) ? messageForUser(error)
       : !inputAction || failureReason(displayReason ?? cause ?? '')
         ? failureText(displayReason ?? cause ?? '', translateSessionMessage)
         : translateSessionMessage('sessionError.settingFailedRetry');

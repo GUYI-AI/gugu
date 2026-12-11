@@ -158,8 +158,9 @@ export type SessionMessage = {
  * added to. Only the ACP adapter reads it — a terminal session is refused before anything is sent.
  */
 /** waits: sent while the agent worked, so it shows in the queue above the composer until it goes. queueEdit: the person is
- * editing it there (nothing goes until they finish). steerIfBusy: inserted (send now). */
-export type SessionMessageDelivery = { queue: true; steerIfBusy?: true; waits?: true; queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit;
+ * editing it there (nothing goes until they finish). steerIfBusy: sent to go in while the agent works, as the sender asked
+ * (a message that `waits` was not let in). sentNow: the person sent the waiting one now. */
+export type SessionMessageDelivery = { queue: true; steerIfBusy?: true; waits?: true; sentNow?: true; queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit;
   coalesceKey?: string; origin?: 'manual'; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[];
   annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]; pictureSizes?: import('@gugu/session-core/acp/client').PromptInput['pictureSizes'] };
 

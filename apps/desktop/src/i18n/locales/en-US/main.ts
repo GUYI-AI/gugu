@@ -629,6 +629,12 @@ export default {
     "diagnostics": "Developer diagnostics (error stack, development builds only)",
     "reload": "Reload",
     "shell": {
+      "feedbackSend": "Send error summary",
+      "feedbackSending": "Sending…",
+      "feedbackSent": "Sent",
+      "feedbackNote": "Sends the error, component names, app version, platform and time with your signed-in feedback. No chats, logs or screenshots.",
+      "feedbackOffline": "You're offline, so the summary wasn't sent. Send it again once you're back online.",
+      "feedbackFailed": "The summary wasn't sent. Please send it again later.",
       "description": "The main screen failed to render. The rest of the app is still running. Try again first; if it keeps happening, reload the app.",
       "reload": "Reload",
       "retry": "Try again",
@@ -698,6 +704,10 @@ export default {
         "system": "System default",
         "zh-CN": "简体中文"
       },
+      "chatFontSize": "Font size",
+      "messageDensity": "Message density",
+      "chatFontSizeOptions": {"small": "Small", "standard": "Standard", "large": "Large", "larger": "Larger", "largest": "Largest"},
+      "messageDensityOptions": {"compact": "Compact", "standard": "Standard", "loose": "Loose"},
       "voiceInputLanguage": "Voice input language",
       "voiceInputLanguageDescription": "The language speech is transcribed in. By default the spoken language is detected automatically, and Chinese is written in the script of the interface language.",
       "voiceInputLanguageOptions": {

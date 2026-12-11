@@ -58,6 +58,7 @@ import type {
 } from './types';
 import * as styles from './prompt-editor.css';
 import { FileMark } from '../../../file-mark';
+import { Plus } from '../../../icons';
 
 function mentionPopupDescription(item: MentionItem, name: string, isStackedAgent: boolean, filePath?: string): string | undefined {
   if (filePath !== undefined) return filePath;
@@ -93,12 +94,12 @@ function firstInitial(value: string): string {
   return initial ? initial.toLocaleUpperCase() : '?';
 }
 
-function commandToPopupItem(item: CommandItem): ComboboxPopupItem {
+function commandToPopupItem(item: CommandItem, query: string | undefined): ComboboxPopupItem {
   // Command entries show the token the agent will actually receive; prompts
   // (raw text, or a folded block whose token is the text) keep their title.
   const token = item.token ?? fallbackToken(item.name);
   const label =
-    item.behavior === 'insert-text' || item.kind === 'prompt'
+    item.behavior === 'insert-text' || item.kind === 'prompt' || item.sectionAction
       ? (item.label ?? item.name)
       : item.inputHint
         ? `${token} ${item.inputHint}`
@@ -108,6 +109,8 @@ function commandToPopupItem(item: CommandItem): ComboboxPopupItem {
     label,
     description: item.description,
     section: item.section,
+    ...(item.sectionAction ? { sectionAction: true, icon: <Plus size={14} /> } : {}),
+    typed: item.behavior === 'insert' && token === `/${query}`,
   };
 }
 
@@ -117,6 +120,7 @@ interface SuggestionState<T> {
   items: T[];
   rect: DOMRect | null;
   onSelect: (item: T) => void;
+  query?: string;
   /** 这批结果是同一个查询重查回来的(不是用户又打了字):弹层按 id 留住原来的高亮。 */
   refreshed?: boolean;
 }
@@ -173,6 +177,7 @@ function makeSuggestionRender<T>(
         items: props.items as T[],
         rect: props.clientRect?.() ?? null,
         onSelect: (item) => props.command(item),
+        query: props.query,
         refreshed,
       };
       if (next.items.length > 0) {
@@ -657,7 +662,11 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
 
   // Convert suggestion items to ComboboxPopupItem shape.
   const mentionPopupItems = mentionSuggestion.items.map((item) => mentionToPopupItem(item, renderMentionIcon));
-  const commandPopupItems = commandSuggestion.items.map(commandToPopupItem);
+  const commandPopupItems = commandSuggestion.items.map((item) => commandToPopupItem(item, commandSuggestion.query));
+  // What was typed may be a command the menu does not offer now; one that only mentions it must not take its place.
+  const typedCommand = commandSuggestion.query?.trim().toLowerCase() ?? '';
+  const firstCommand = commandSuggestion.items.find((item) => !item.sectionAction);
+  const firstCommandNamed = [firstCommand?.name, firstCommand?.label].some((name) => name?.toLowerCase().includes(typedCommand));
 
   const mentionActive = mentionSuggestion.items.length > 0 || Boolean(mentionProvider?.emptyLabel && mentionSuggestion.rect);
   const commandActive = commandSuggestion.items.length > 0;
@@ -760,7 +769,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
             id={commandListboxId}
             onActiveOptionChange={setCommandActiveOptionId}
             items={commandPopupItems}
-            autoSelectFirst={false}
+            // Where Enter is a new line (a phone), it must not pick what the person never chose.
+            autoSelectFirst={enterBehavior === 'submit' && firstCommandNamed}
+            keepActiveOnChange={commandSuggestion.refreshed}
             anchorRect={commandSuggestion.rect}
             stacked
             onSelect={(popupItem) => {

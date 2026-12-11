@@ -120,6 +120,8 @@ export interface CommandItem {
    * 不摆出来用户就只能猜。缺席 = 这条命令不吃参数。
    */
   inputHint?: string;
+  /** The action of its `section`, drawn as a + at the end of the group's title (`ComboboxPopupItem.sectionAction`). */
+  sectionAction?: boolean;
   /** Optional visual grouping label in the slash command popup. */
   section?: string;
   /**
