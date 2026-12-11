@@ -12,7 +12,7 @@ import { assembleComposerModelOptions } from '@renderer/features/sessions/sessio
 import { localizeEffortOptions } from '@renderer/features/sessions/session-config/effort-options';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
-import { deriveConfigGroups, withDeclaredEffortCategory } from '../../../../../../../packages/session-core/src/acp/reducer/config-derive';
+import { deriveConfigGroups, withDeclaredCategories } from '../../../../../../../packages/session-core/src/acp/reducer/config-derive';
 import '@gugu/session-ui/styles/global';
 import '@gugu/session-ui/theme/theme.css';
 import '@gugu/session-ui/theme/semantic.css';
@@ -39,7 +39,7 @@ const detail = () => document.querySelector<HTMLElement>('[data-slot="composer-m
 it.each(['light', 'dark'] as const)('offers agy 1.5\'s depth option in the Antigravity model\'s thinking submenu in %s', async theme => {
   const previousLanguage = i18n.language;
   await i18n.changeLanguage('zh-CN');
-  const groups = deriveConfigGroups(withDeclaredEffortCategory(AGY_CONFIG, DECLARED_DEPTH_ID));
+  const groups = deriveConfigGroups(withDeclaredCategories(AGY_CONFIG, { effort: { configId: DECLARED_DEPTH_ID } }));
   expect(groups.efforts?.configId).toBe(DECLARED_DEPTH_ID);
   const harness = harnessCatalogToOptions({
     kind: 'ready', models: groups.modelOptions!.available.map(({ id, name }) => ({ id, name })), selected: groups.modelOptions!.selected,

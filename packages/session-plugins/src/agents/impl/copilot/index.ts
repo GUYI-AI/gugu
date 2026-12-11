@@ -1,5 +1,6 @@
 import { standardEffortLabels } from '../../helpers/reasoning-effort-labels';
 import { platformModel } from './platform-model';
+import { COPILOT_PERMISSION_MODES } from './permission-modes';
 import {
   definePlugin,
   registerPluginBehavior,
@@ -87,8 +88,9 @@ const plugin = definePlugin(
     acp: {
       kind: 'supported',
       /**
-       * 只声明**量过的那一维**(三维各自声明,见 `LiveSettingsCapability`);permission / effort 没量,缺席 ——
-       * 权限维一旦声明,启动时就会走 copilot 报的 mode 阶梯(agent/plan/autopilot),那是另一个命题。
+       * 只声明**量过的那几维**(三维各自声明,见 `LiveSettingsCapability`);effort 没量,缺席。
+       *
+       * permission = `allow_all`,不是 `mode`,出处见 ./permission-modes.ts。
        *
        * model = 热的,2026-09-22 mac1 实测(#6182),@github/copilot 1.0.82,裸 ACP 客户端 + 本地记录端点,
        * 读真正送出去的 `/v1/responses` body 的 `model`:
@@ -106,10 +108,13 @@ const plugin = definePlugin(
       liveSettings: {
         // `configId` stays: the model a session is created with is still asserted through it at startup.
         model: { channel: 'unsupported', configId: 'model', ack: 'none', reloadRequired: false, recovery: 'unsupported' },
+        permission: { channel: 'acp-config-option', configId: 'allow_all', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
       },
     },
     autoApprove: {
       kind: 'supported',
+      modes: COPILOT_PERMISSION_MODES,
+      modesExhaustive: true,
     },
     // 与 `hooks.ts` 真装的边一致(#5922):errorOccurred → error、postToolUse(Failure) → wait_resolved。
     hooks: {
