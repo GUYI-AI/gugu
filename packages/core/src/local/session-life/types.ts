@@ -104,9 +104,8 @@ export type LifeShape =
 export type Life = Brand<LifeShape, 'Life'>
 
 export type Receipt =
-  /** channelLost: the row went back to the queue once because its channel was gone before admission (#552).
-   * resentAt: the person sent it again, and its time runs from there. */
-  | Readonly<{ state: 'queued'; channelLost?: SerializedError; resentAt?: number }>
+  /** channelLost: the row went back to the queue once because its channel was gone before admission (#552). */
+  | Readonly<{ state: 'queued'; channelLost?: SerializedError }>
   | Readonly<{ state: 'dispatching'; attempt: Attempt }>
   | Readonly<{ state: 'accepted'; nativeReceiptId: string | null }>
   | Readonly<{ state: 'failed'; cause: SerializedError }>
@@ -152,7 +151,8 @@ export type Effect =
   | RunStageEffect
   /** steer: it goes in even while the agent works (an insert, or a delivery on a harness that takes one mid-reply). */
   | Readonly<{ e: 'dispatch'; gen: Gen; seq: Seq; steer: boolean }>
-  | Readonly<{ e: 'write-receipt'; seq: Seq; receipt: Receipt }>
+  /** resentAt (ISO): the person sent the row again, and its time runs from there. */
+  | Readonly<{ e: 'write-receipt'; seq: Seq; receipt: Receipt; resentAt?: string }>
   | Readonly<{ e: 'abort'; gen: Gen }>
   | Readonly<{ e: 'teardown'; gen: Gen | null; have: Partial<StageOut> }>
   | Readonly<{ e: 'write-hold'; hold: Hold | null }>

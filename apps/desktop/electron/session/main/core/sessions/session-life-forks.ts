@@ -115,7 +115,7 @@ export const forkStore: LifeStore = {
         found.row = { ...found.row, state: receipt.state, failure: receipt.state === 'dispatching' ? found.row.failure
           : receipt.state === 'failed' ? receipt.cause : receipt.state === 'unknown' ? receipt.cause ?? null
           : receipt.state === 'queued' ? receipt.channelLost ?? null : null,
-          ...(receipt.state === 'queued' && receipt.resentAt ? { sentAt: receipt.resentAt } : {}) };
+          ...(effect.resentAt ? { sentAt: Date.parse(effect.resentAt) } : {}) };
       }
     }
   },
