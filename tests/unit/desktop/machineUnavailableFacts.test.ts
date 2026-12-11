@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { connectionStateOf } from '@/components/connection/connectionState'
 import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status'
+import { machineNotice } from '@renderer/features/remote-hosts/machine-notice'
+import { i18n } from '@/i18n/runtime'
+import { registerSessionLocaleResources, type SessionMessageValues } from '@renderer/localization/locale-store'
 
 describe('machine availability facts', () => {
   const translate = (key: string) => key
@@ -22,5 +25,35 @@ describe('machine availability facts', () => {
     expect(connectionStateOf({ deviceOnline: false })).toBe('device_offline')
     expect(machineUnavailableReason('offline', 'd22', translate)).toBe('session.remoteDeviceOffline')
     expect(machineUnavailableReason('wake-failed', 'd22', translate, 'Could not wake the cloud computer')).toBe('Could not wake the cloud computer')
+  })
+})
+
+describe('live machine notice', () => {
+  it.each([
+    {
+      locale: 'en-US',
+      retry: 'Reconnecting to Test machine…',
+      firstAttempt: 'Attempt 1',
+      failed: 'Could not reach Test machine right now.',
+    },
+    {
+      locale: 'zh-CN',
+      retry: '正在重连 Test machine…',
+      firstAttempt: '第 1 次尝试',
+      failed: '暂时连不上 Test machine。',
+    },
+  ])('distinguishes an active first retry from a failed connection in $locale', ({ locale, retry, firstAttempt, failed }) => {
+    registerSessionLocaleResources()
+    const translate = (key: string, values?: SessionMessageValues) => i18n.t(key, {
+      ...values, lng: locale, ns: 'session', interpolation: { prefix: '{', suffix: '}' },
+    })
+    const input = { label: 'Test machine', dials: 1, translate }
+    expect(machineNotice({ ...input, connection: 'reconnecting' })).toMatchObject({
+      title: retry, description: firstAttempt, waiting: true, delayed: true,
+    })
+    expect(machineNotice({ ...input, connection: null })).toMatchObject({
+      title: failed, description: undefined, waiting: false, delayed: false,
+    })
+    expect(machineUnavailableReason('reconnecting', input.label, translate)).toBe(failed)
   })
 })

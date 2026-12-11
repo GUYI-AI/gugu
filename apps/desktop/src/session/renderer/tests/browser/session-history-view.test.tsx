@@ -165,6 +165,8 @@ import { setLocalePreference } from '@/i18n';
 import { setPortalContainer } from '@renderer/lib/portal-container';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { SessionHistoryMainPanel } from '@renderer/features/session-history/session-history-view';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { runInAction } from 'mobx';
 import { SESSION_HISTORY_IMPORT_PART } from '@renderer/features/session-history/session-history-import-part';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { thisDeviceId } from '@/store/thisDevice';
@@ -418,6 +420,26 @@ describe('会话历史(按目录分节)核心合同', () => {
     expect(offline.element().parentElement?.lastElementChild).toBe(offline.element());
     await offline.click();
     await expect.element(screen.getByTestId('machine-connection-empty')).toBeVisible();
+  });
+
+  it('does not claim an empty agent history when any machine in view is offline', async () => {
+    const offline = remoteHostsStore.hosts.get('dev-off');
+    if (!offline) throw new Error('Expected the offline machine fixture');
+    runInAction(() => remoteHostsStore.hosts.delete('dev-off'));
+    try {
+      setLocalePreference('en-US');
+      mocks.listDirectories.mockResolvedValue(directoryPageOf([], { directories: [] }));
+      render();
+      const empty = screen.getByTestId('session-history-empty');
+      await expect.element(empty).toHaveTextContent('No agents yet');
+      await expect.element(screen.getByTestId('machine-connection-notice')).not.toBeInTheDocument();
+
+      runInAction(() => remoteHostsStore.hosts.set('dev-off', offline));
+      await expect.element(screen.getByTestId('machine-connection-notice')).toHaveTextContent('off is offline.');
+      await expect.element(empty).not.toBeInTheDocument();
+    } finally {
+      runInAction(() => remoteHostsStore.hosts.set('dev-off', offline));
+    }
   });
 
   it('k4/k5 routes find by focus while the real history SearchInput stays mounted', async () => {

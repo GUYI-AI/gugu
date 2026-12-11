@@ -990,7 +990,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 <LoadingIndicator size="inline" />
                 {translate('sessionImport.loading')}
               </div>
-            ) : shownSections.length === 0 && failed.length === 0 ? (
+            ) : shownSections.length === 0 && failed.length === 0 && !machineIssues.some(issue => issue.offline) ? (
               <div className={filtered ? 'p-8 text-center' : 'px-8 pb-8 pt-16 text-center'} data-testid="session-history-empty">
                 {status === 'archived' && !query.trim() ? (
                   // 第 2 稿「已归档清空」:说清这里放的是什么、能做什么。

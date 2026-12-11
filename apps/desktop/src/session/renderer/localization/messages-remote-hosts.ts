@@ -169,7 +169,7 @@ export const zhCNRemoteHostMessages: Record<RemoteHostMessageKey, string> = {
   'remoteHost.status.connecting': '正在连接 {device}…',
   'remoteHost.status.unreachable': '暂时连不上 {device}。',
   'remoteHost.status.connected': '已连接 {device}',
-  'remoteHost.status.reconnecting': '正在重新连接 {device}…',
+  'remoteHost.status.reconnecting': '正在重连 {device}…',
   'remoteHost.status.attempt': '第 {count} 次尝试',
   'remoteHost.status.updating': '{device} 上的咕咕正在更新，稍后会自动重新连接。',
   'remoteHost.status.updateFailed': '{device} 上的咕咕更新未完成，请在 设置 → 设备 中重试。',
