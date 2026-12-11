@@ -2,7 +2,9 @@ import { action, makeAutoObservable, observable } from 'mobx';
 import type { SupportedLocale } from '@gugu/session-shared/format';
 import { enUSAnnotationMessages, zhCNAnnotationMessages } from '../../../localization/messages-annotations';
 import { annotationConversationKey, type AnnotationConversation } from '@shared/browser-annotation';
-import type { TurnAnnotation } from '@gugu/session-core/acp/client';
+import { ANNOTATION_EXCERPT_CHARS, type AnnotationSource, type TurnAnnotation } from '@gugu/core/shared/turnAnnotations';
+import { resolveReplyDelivery, type ReplySource } from '@gugu/core/shared/replyDelivery';
+import type { MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { placeTarget, type FileReference, type SelectionPlace } from '@shared/extensions/file-selection';
 import { placeLabel } from '@/components/preview/quote-preview-file';
@@ -40,6 +42,9 @@ export type MessageAnnotationSelection = {
   messageId: string;
   authorId: string | null;
   authorName: string;
+  /** Capture-time identity. Visibility of an IM capture is checked again at the send boundary. */
+  source?: MessageQuoteSource;
+  audience?: ReplySource;
   text: string;
   annotation: string;
 };
@@ -143,6 +148,7 @@ export function annotationPlace(item: AnnotationSelection): string {
 }
 
 type PromptKey = Extract<keyof typeof enUSAnnotationMessages, `annotations.prompt.${string}`>;
+const PROMPT_KIND = { diff: 'annotations.prompt.diff', file: 'annotations.prompt.file', message: 'annotations.prompt.message' } as const;
 function promptCopy(locale: SupportedLocale) {
   const messages = locale === 'zh-CN' ? zhCNAnnotationMessages : enUSAnnotationMessages;
   // Only trusted coordinates and reference numbers enter templates. Page evidence stays JSON-escaped below.
@@ -155,57 +161,86 @@ function promptCopy(locale: SupportedLocale) {
  * Localized section names; page evidence never becomes an instruction. A comment that opens a section carries its
  * heading, so the agent's texts joined by a blank line read as one sectioned list.
  */
-function promptAnnotations(items: readonly SessionAnnotation[], locale: SupportedLocale = 'en-US'): TurnAnnotation[] {
+type AnnotationAudience = { chatId: string | null; senderUserId?: string | null; whisperId?: string };
+const excerptPrefix = new RegExp(`^.{1,${ANNOTATION_EXCERPT_CHARS}}`, 'su');
+
+function sourceHidden(item: SessionAnnotation, audience?: AnnotationAudience): boolean {
+  if (item.kind !== 'message' || !item.audience?.is_whisper) return false;
+  if (!audience || item.source?.kind !== 'chat' || item.source.chatId !== audience.chatId || !audience.whisperId) return true;
+  return resolveReplyDelivery({ senderUserId: audience.senderUserId, source: item.audience })?.toUserIds[0] !== audience.whisperId;
+}
+
+function visibleSource(item: SessionAnnotation, text: string | undefined): AnnotationSource | undefined {
+  const normalized = text?.replace(/\r\n?/g, '\n');
+  const prefix = normalized?.match(excerptPrefix)?.[0];
+  const excerpt = prefix && normalized !== prefix ? prefix + '…' : prefix;
+  if (item.kind === 'message') return item.source && excerpt ? { ...item.source, excerpt } : undefined;
+  return { kind: item.kind === 'browser' ? 'web' : item.kind, ...(excerpt ? { excerpt } : {}) };
+}
+
+function browserAnnotationPrompt(
+  item: BrowserAnnotationSelection & AnnotationIdentity, excerpt: string | undefined, copy: ReturnType<typeof promptCopy>,
+): string {
+  return [
+  copy(item.filePath ? 'annotations.prompt.userComment' : 'annotations.prompt.browserComment', { number: item.number }),
+  copy(item.filePath ? 'annotations.prompt.html' : 'annotations.prompt.browser'),
+  copy('annotations.prompt.position', { x: item.rect.x, y: item.rect.y, width: item.viewport.width, height: item.viewport.height }),
+  copy('annotations.prompt.untrusted'),
+  `${copy(item.filePath ? 'annotations.prompt.filePath' : 'annotations.prompt.pageUrl')} ${JSON.stringify(item.filePath ?? item.url)}`, copy('annotations.prompt.frame'), `${copy('annotations.prompt.target')} ${JSON.stringify(excerpt ?? '')}`,
+  `${copy('annotations.prompt.selector')} ${JSON.stringify(item.selector ?? copy('annotations.prompt.regionTarget'))}`, `${copy('annotations.prompt.targetPath')} ${JSON.stringify(item.targetPath ?? copy('annotations.prompt.regionTarget'))}`,
+  ...(!item.selector ? [copy('annotations.prompt.region', { ...item.rect, number: item.number })] : []),
+  `${copy('annotations.prompt.screenshot')} ${item.screenshot.name}${copy('annotations.prompt.screenshotAttachment', { number: item.number })}`,
+  copy('annotations.prompt.comment'), item.annotation,
+].join('\n');
+}
+
+// PostgreSQL JSONB text has one separator space after every colon and comma.
+function capVisibleSources(rows: TurnAnnotation[]): TurnAnnotation[] {
+  let spaces = 0;
+  const json = JSON.stringify(rows, (_, value: unknown) => {
+    if (value && typeof value === 'object') {
+      const fields = Object.keys(value).length;
+      spaces += Math.max(0, fields - 1) + (Array.isArray(value) ? 0 : fields);
+    }
+    return value;
+  });
+  return new TextEncoder().encode(json).length + spaces <= 64 * 1024 ? rows : rows.map(({ source: _, ...row }) => row);
+}
+
+function promptAnnotations(items: readonly SessionAnnotation[], locale: SupportedLocale, audience?: AnnotationAudience): TurnAnnotation[] {
   const copy = promptCopy(locale);
   let previousHeading: PromptKey | undefined;
-  return items.map(item => {
+  return capVisibleSources(items.map(item => {
+    const hidden = sourceHidden(item, audience);
+    const text = hidden ? undefined : item.text;
+    const source = hidden ? undefined : visibleSource(item, text);
+    const evidence = text !== undefined && (text || item.kind !== 'file') ? [copy('annotations.prompt.sourceEvidence'), ...text.split(/\r?\n/).map(line => `> ${line}`), ''] : [];
     const heading: PromptKey = item.kind !== 'browser' || item.filePath ? 'annotations.prompt.allComments' : 'annotations.prompt.browserComments';
-    const entry = item.kind === 'message' ? [
-      copy('annotations.prompt.userComment', { number: item.number }),
-      copy('annotations.prompt.message'),
+    const target = item.kind === 'message' ? [
       `${copy('annotations.prompt.author')} ${JSON.stringify(item.authorName)}`,
-      `${copy('annotations.prompt.messageId')} ${JSON.stringify(item.messageId)}`,
-      copy('annotations.prompt.sourceEvidence'),
-      ...item.text.split(/\r?\n/).map(line => `> ${line}`),
-      '',
-      copy('annotations.prompt.comment'), item.annotation,
-    ].join('\n') : item.kind === 'file' ? [
-      copy('annotations.prompt.userComment', { number: item.number }),
-      copy('annotations.prompt.file'),
+      ...(hidden ? [] : [`${copy('annotations.prompt.messageId')} ${JSON.stringify(item.messageId)}`]),
+    ] : item.kind === 'file' ? [
       `${copy('annotations.prompt.filePath')} ${JSON.stringify(item.file.target)}`,
       ...item.places.map(place => `${copy('annotations.prompt.place')} ${JSON.stringify(placeLabel(place) || place.at)} ${JSON.stringify(placeTarget(item.file, place))}`),
-      ...(item.text ? [copy('annotations.prompt.sourceEvidence'), ...item.text.split(/\r?\n/).map(line => `> ${line}`), ''] : []),
-      copy('annotations.prompt.comment'), item.annotation,
-    ].join('\n') : item.kind === 'diff' ? [
-      copy('annotations.prompt.userComment', { number: item.number }),
-      copy('annotations.prompt.diff'),
+    ] : item.kind === 'diff' ? [
       `${copy('annotations.prompt.filePath')} ${JSON.stringify(item.path)}`,
       copy('annotations.prompt.patch', { patch: item.patchIndex + 1 }),
       ...(item.oldLine === undefined ? [] : [copy('annotations.prompt.oldLine', { line: item.oldLine })]),
       ...(item.newLine === undefined ? [] : [copy('annotations.prompt.newLine', { line: item.newLine })]),
-      copy('annotations.prompt.sourceEvidence'),
-      ...item.text.split(/\r?\n/).map(line => `> ${line}`),
-      '',
-      copy('annotations.prompt.comment'), item.annotation,
-    ].join('\n') : [
-      copy(item.filePath ? 'annotations.prompt.userComment' : 'annotations.prompt.browserComment', { number: item.number }),
-      copy(item.filePath ? 'annotations.prompt.html' : 'annotations.prompt.browser'),
-      copy('annotations.prompt.position', { x: item.rect.x, y: item.rect.y, width: item.viewport.width, height: item.viewport.height }),
-      copy('annotations.prompt.untrusted'),
-      `${copy(item.filePath ? 'annotations.prompt.filePath' : 'annotations.prompt.pageUrl')} ${JSON.stringify(item.filePath ?? item.url)}`, copy('annotations.prompt.frame'), `${copy('annotations.prompt.target')} ${JSON.stringify(item.text)}`,
-      `${copy('annotations.prompt.selector')} ${JSON.stringify(item.selector ?? copy('annotations.prompt.regionTarget'))}`, `${copy('annotations.prompt.targetPath')} ${JSON.stringify(item.targetPath ?? copy('annotations.prompt.regionTarget'))}`,
-      ...(!item.selector ? [copy('annotations.prompt.region', { ...item.rect, number: item.number })] : []),
-      `${copy('annotations.prompt.screenshot')} ${item.screenshot.name}${copy('annotations.prompt.screenshotAttachment', { number: item.number })}`,
-      copy('annotations.prompt.comment'), item.annotation,
+    ] : [];
+
+    const entry = item.kind === 'browser' ? browserAnnotationPrompt(item, item.text, copy) : [
+      copy('annotations.prompt.userComment', { number: item.number }), copy(PROMPT_KIND[item.kind]),
+      ...target, ...evidence, copy('annotations.prompt.comment'), item.annotation,
     ].join('\n');
     const promptText = previousHeading === heading ? entry : `${copy(heading)}\n\n${entry}`;
     previousHeading = heading;
-    return { number: item.number, target: annotationPlace(item), comment: item.annotation, promptText };
-  });
+    return { number: item.number, target: annotationPlace(item), comment: item.annotation, promptText, ...(source ? { source } : {}) };
+  }));
 }
 
 /** One send's words and comments: the words are what the person typed, the comments travel beside them. */
 export type AnnotatedSend = { text: string; annotations?: TurnAnnotation[] };
-export function annotatedSend(prompt: string, items: readonly SessionAnnotation[], locale: SupportedLocale = 'en-US'): AnnotatedSend {
-  return { text: prompt.trim(), ...(items.length ? { annotations: promptAnnotations(items, locale) } : {}) };
+export function annotatedSend(prompt: string, items: readonly SessionAnnotation[], locale: SupportedLocale = 'en-US', audience?: AnnotationAudience): AnnotatedSend {
+  return { text: prompt.trim(), ...(items.length ? { annotations: promptAnnotations(items, locale, audience) } : {}) };
 }

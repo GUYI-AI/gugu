@@ -118,7 +118,7 @@ it.each([
   expect.soft(shell.width).toBe(width)
   expect.soft(getComputedStyle(longBubbleNode).padding).toBe('6px 10px')
   expect.soft(longBubbleNode.querySelector('.phone-bubble-tail path')?.getAttribute('d')).toBe('M6 0C6 5 4.2 8.5 0 10h6Z')
-  expect.soft(getComputedStyle(longBubbleNode.querySelector('.gg-md p')!).textAlign).toBe('justify')
+  expect.soft(getComputedStyle(longBubbleNode.querySelector('.gg-md p')!).textAlign).toBe('start')
   const time = longBubbleNode.querySelector('.msg-time')!
   expect.soft(getComputedStyle(time).lineHeight).toBe('16px')
   const referenceColor = document.createElement('span')

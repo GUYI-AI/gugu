@@ -140,6 +140,7 @@ type PresenceValue = { id: string; online: boolean }
 export type PreviewValue = { chat_id: string; created_at: string | null; preview: string | null; notice: SystemNotice | null
   /** Files sent at once: drawn as their count in the viewer's language (chatPreviewText), not stored as words. */
   send_group_size?: number | null
+  is_sticker?: boolean
   /** The message it shows (null: a row read before previews named it). */
   seq?: number | null }
 type OverrideValue = { alias: string | null }
@@ -576,6 +577,7 @@ function readChatListActivity(preview: PreviewValue | null, own: MembershipValue
     last_message_preview: nativeNewer || !messageAt ? null : preview!.preview,
     last_message_notice: messageAt && !nativeNewer ? preview?.notice ?? null : null,
     last_message_send_group_size: messageAt && !nativeNewer ? preview?.send_group_size ?? null : null,
+    ...(messageAt && !nativeNewer && preview?.is_sticker ? { last_message_is_sticker: true } : {}),
     native_personal_activity_at: nativeAt ?? null,
   }
 }

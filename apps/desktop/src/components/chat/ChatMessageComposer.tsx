@@ -34,6 +34,7 @@ import { sendsOriginal, usePhoneGroupOriginalPhotos } from './usePhoneGroupOrigi
 import ExpressionPicker from './ComposerExpressionPicker'
 import { PhoneComposerExpressionButton, PhoneComposerKeyboardIcon } from './PhoneComposerExpressions'
 import { PhoneRecentPhotos } from './PhoneRecentPhotos'
+import { openRecentPhotos, useRecentPhotos } from './useRecentPhotos'
 import { warmStickerLibrary } from '@/lib/stickers/stickerLibraryReplica'
 import { compressImage, sendsCompressed, type ImageSource } from '@/lib/files/compressImage'
 import { Popover } from '../ui/Popover'
@@ -107,6 +108,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const { sending, handleSend, plan, recipients, fileLookupFailed } = useChatMessageSend({ ...deliveryProps, disabled, disabledReason }, draft, members, activeTargets, annotationDraft, inputRef, mobile)
   const [picker, setPicker] = useState<{ kind: 'attachments' | 'expressions'; scope: string } | null>(null)
   const phonePanelId = useId()
+  const recentPhotos = useRecentPhotos(mobile ? phonePanelId : null)
   // Never deliver an in-flight sticker to another account, conversation, thread, or whisper audience.
   const shelfOwner = props.personalStickerShelf && chatId ? currentUserId : null
   const scope = JSON.stringify([currentUserId, chatId, props.threadRootId, privatePeer, quoteContent?.messageId,
@@ -140,6 +142,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     cancelReturn()
     inputRef.current?.blur()
     openPicker(kind)
+    if (kind === 'attachments') void openRecentPhotos(phonePanelId)
   }
   const liveScope = useRef<string | undefined>(undefined)
   useLayoutEffect(() => { liveScope.current = expressionsOpen ? scope : undefined; return () => { liveScope.current = undefined } }, [scope, expressionsOpen])
@@ -321,7 +324,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           className={inChatSlot ? sessionComposerDockedWidthClassName : undefined} />
         {draftPreview.panel}
         {tray && <PhoneComposerPanel id={phonePanelId} onClose={closePicker} motion={tray.motion} onFallen={onFallen}
-          height={signedPhoneGroup ? pickerHeight : undefined} occupied={occupiedHeight}>
+          height={!signedPhoneGroup ? undefined : tray.kind === 'attachments' && !recentPhotos.length ? 'attach-bar' : pickerHeight} occupied={occupiedHeight}>
           {tray.kind === 'attachments' ? <PhoneAttachPanel key={tray.turn} onClose={closePicker} entries={[
             { id: 'photos', label: t('composer.photos'), icon: signedPhoneGroup ? <PhoneChatImage /> : <Image />, onSelect: () => photoInputRef.current?.click() },
             { id: 'camera', label: t('composer.camera'), icon: signedPhoneGroup ? <PhoneChatCamera /> : <Camera />, onSelect: () => cameraInputRef.current?.click() },
@@ -330,7 +333,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
             <span className="gg-phone-attach-original-mark" aria-hidden>{originalPick && <PhoneChatCheck />}</span>
             {t('composer.originalPhotos')}
           </Button>}>
-            {!hidden && !disabled && <PhoneRecentPhotos key={chatId} selected={new Set(attachments.flatMap(item => item.recentPhotoId ? [item.recentPhotoId] : []))}
+            {!hidden && !disabled && <PhoneRecentPhotos key={chatId} photos={recentPhotos} selected={new Set(attachments.flatMap(item => item.recentPhotoId ? [item.recentPhotoId] : []))}
               onSelect={(photo, file) => enqueueImages([file], 'photo', photo.id)}
               onRemove={(photo) => {
                 const removed = currentAttachments.current.filter(item => item.recentPhotoId === photo.id)

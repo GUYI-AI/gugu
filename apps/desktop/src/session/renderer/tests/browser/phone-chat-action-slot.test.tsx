@@ -30,6 +30,11 @@ import '@/i18n/registerMessagingCatalog'
 vi.mock('@/lib/chat', async original => ({
   ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
 }))
+// With photos to show, the attachment tray takes the whole keyboard slot.
+vi.mock('@/mobile/phone-device/recentPhotos', () => ({
+  recentPhotosAvailable: () => true, askForRecentPhotosOnce: async () => {}, readRecentPhotoThumbnail: async () => null,
+  readRecentPhotos: async () => [{ id: '1', version: '1', name: 'photo-1.png', mime_type: 'image/png' }], readRecentPhotoFile: vi.fn(),
+}))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
   ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',

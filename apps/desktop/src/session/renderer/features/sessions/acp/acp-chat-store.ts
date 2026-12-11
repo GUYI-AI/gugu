@@ -385,6 +385,7 @@ export class AcpChatStore {
       canRevertHistory: computed,
       model: computed,
       modelOptions: computed,
+      fastModelIds: computed,
       permissionMode: computed,
       permissionModeOptions: computed,
       detachedPermissionTier: computed,
@@ -462,6 +463,11 @@ export class AcpChatStore {
         { name: option.name, description: option.description },
       ])
     );
+  }
+
+  get fastModelIds(): ReadonlySet<string> {
+    return new Set(this.session?.config.current().modelOptions?.available
+      .filter(option => option.features?.fastSupported).map(option => option.id));
   }
 
   get permissionMode(): string | null {

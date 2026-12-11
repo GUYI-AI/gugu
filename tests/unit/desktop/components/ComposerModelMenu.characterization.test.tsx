@@ -94,6 +94,33 @@ describe('composer model menu', () => {
     expect(onModelChange).not.toHaveBeenCalled();
   });
 
+  it('offers Fast only on the focused model that supports it, then switches and requests Fast together', async () => {
+    const onModelChange = vi.fn();
+    const onFastModeChange = vi.fn();
+    const options = [
+      { id: 'old', name: 'Current model', modelFeatures: { defaultEffortId: 'low' } },
+      { id: 'new', name: 'Fast target', modelFeatures: { defaultEffortId: 'low', fastSupported: true } },
+      { id: 'no-fast', name: 'No Fast', modelFeatures: { defaultEffortId: 'low', fastSupported: false } },
+    ];
+    await renderMenu({ modelItems: options, onModelChange, onFastModeChange,
+      effortOptionsForModel: () => ({ low: { name: 'Low' }, high: { name: 'High' } }) });
+    await clickElement(trigger()!);
+    const openDetails = async (id: string) => {
+      const row = document.querySelector<HTMLElement>(`[data-model-option-id="${id}"]`)!;
+      await act(async () => { row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    };
+    await openDetails('no-fast');
+    expect(document.querySelector('[data-slot="composer-model-detail"]')?.textContent).toContain('No Fast');
+    expect(document.querySelector('[data-fast-mode-toggle]')).toBeNull();
+    await openDetails('new');
+    expect(document.querySelector('[data-slot="composer-model-detail"]')?.textContent).toContain('Fast target');
+    const fast = document.querySelector<HTMLButtonElement>('[data-fast-mode-toggle]');
+    expect(fast?.getAttribute('aria-checked')).toBe('false');
+    await clickElement(fast!);
+    expect(onModelChange).toHaveBeenCalledExactlyOnceWith('new', 'low', false, true);
+    expect(onFastModeChange).not.toHaveBeenCalled();
+  });
+
   it('keeps the selected /effort card under a parked pointer until the pointer moves', async () => {
     await renderMenu({
       openRequest: 1, openEffortRequest: 1, selectedEffort: 'high', onEffortChange: vi.fn(),

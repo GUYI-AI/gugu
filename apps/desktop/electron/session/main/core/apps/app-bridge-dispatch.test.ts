@@ -1,5 +1,6 @@
+import { log } from '@main/lib/logger';
 import { setAppBridgeHost } from '../app-pages/bridge-host';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +25,7 @@ import type { dispatchForApp } from './app-send';
 
 const APP = 'notebook';
 const PAGE = 7;
-const CHECK_PAGE = 8;
+const AGENT_PAGE = 8;
 const OTHER_PAGE = 9;
 const BACKGROUND = 10;
 const MODAL_PAGE = 11;
@@ -57,6 +58,7 @@ function makeContents(id: number, appId: string, embedderId?: number) {
 }
 
 const hooks = vi.hoisted(() => ({
+  preview: { partition: vi.fn(), window: vi.fn(), fixture: false },
   capabilities: new Set<ExtensionCapability>(),
   apiVersion: 26,
   background: true,
@@ -101,7 +103,7 @@ const hooks = vi.hoisted(() => ({
     acquire: vi.fn(), send: vi.fn(), maintain: vi.fn(), presentation: vi.fn(),
     filePayloads: vi.fn(), release: vi.fn(), mount: vi.fn(), unmount: vi.fn(),
   },
-  localMachine: { sessionsIndex: vi.fn() },
+  localMachine: { sessionsIndex: vi.fn(), writeData: vi.fn() },
   remoteMachine: vi.fn(),
   files: {
     closeAppFile: vi.fn(), listAppFiles: vi.fn(), readAppFile: vi.fn(), appFileExists: vi.fn(),
@@ -117,6 +119,8 @@ const hooks = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({
+  session: { fromPartition: hooks.preview.partition },
+  BrowserWindow: class { constructor() { return hooks.preview.window(); } },
   ipcMain: {
     handle: (channel: string, handler: (event: unknown, raw: unknown) => Promise<ExtensionBridgeResponse>) => handlers.set(channel, handler),
     on: (channel: string, handler: (request: ThemeRequest) => void) => themeHandlers.set(channel, handler),
@@ -124,6 +128,14 @@ vi.mock('electron', () => ({
   webContents: { fromId: (id: number) => contents.get(id) ?? null },
   shell: { openExternal: hooks.shell },
   clipboard: { writeText: hooks.clipboard },
+}));
+vi.mock('../app-pages/webview', async load => ({
+  ...await load<typeof import('../app-pages/webview')>(),
+  resolveAppBridgePreload: () => '/synthetic-preload.js',
+}));
+vi.mock('./app-look-picture', () => ({
+  endPictures: vi.fn(),
+  pictureOf: async () => ({ mimeType: 'image/png', data: 'fake-picture' }),
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 vi.mock('../app-pages/partitions', () => ({
@@ -139,7 +151,7 @@ vi.mock('./app-workspace-location', async (load) => ({
 }));
 vi.mock('./apps-root', () => ({
   appsService: () => ({
-    get: () => ({ manifest: { name: 'Notebook', apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
+    get: () => ({ manifest: { name: 'Notebook', ...(hooks.preview.fixture ? { contributes: { tabs: [{ name: 'card', entry: 'card.html', widget: { height: 120 } }] } } : {}), apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
     grantedCapabilities: () => [...hooks.capabilities],
     hasCapability: (_id: string, capability: ExtensionCapability) => hooks.capabilities.has(capability),
     origins: () => ({ [APP]: 'market' }),
@@ -222,8 +234,8 @@ vi.mock('./app-programs', async (load) => ({
 }));
 
 const {
-  answerCall, bindAppSurface, checkReadingsOf, appSurfaceBindingForTests, registerAppBridge, retargetAppSurface,
-  showAgentPageInTheme, unbindAppSurface, updateAppSurfaceLayout,
+  answerCall, bindAppCardPreview, bindAppSurface, appSurfaceBindingForTests, registerAppBridge, renderAppCardPreview, retargetAppSurface,
+  unbindAppSurface, updateAppSurfaceLayout,
 } = await import('./app-bridge');
 
 registerAppBridge();
@@ -251,6 +263,7 @@ beforeEach(() => {
   hooks.background = true;
   hooks.appRoot = '';
   hooks.enabled = true;
+  hooks.preview.fixture = false;
   hooks.reach = 'own';
   deliver.mockResolvedValue(undefined);
   hooks.send.mockResolvedValue({ cancelled: true });
@@ -261,7 +274,7 @@ beforeEach(() => {
   hooks.birthGroup.mockResolvedValue(null);
   hooks.link.mockResolvedValue({ kind: 'opened', target: { kind: 'session', sessionId: SESSION } });
   contents.set(PAGE, makeContents(PAGE, APP, WINDOW));
-  contents.set(CHECK_PAGE, makeContents(CHECK_PAGE, APP));
+  contents.set(AGENT_PAGE, makeContents(AGENT_PAGE, APP));
   contents.set(OTHER_PAGE, makeContents(OTHER_PAGE, 'other-app', WINDOW));
   contents.set(BACKGROUND, makeContents(BACKGROUND, APP));
   setAppBridgeHost({
@@ -271,7 +284,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const id of [PAGE, CHECK_PAGE, OTHER_PAGE, MODAL_PAGE]) unbindAppSurface(id);
+  for (const id of [PAGE, AGENT_PAGE, OTHER_PAGE, MODAL_PAGE]) unbindAppSurface(id);
   setAppBridgeHost(null);
   contents.clear();
 });
@@ -287,7 +300,7 @@ describe('binding an App surface', () => {
       extensionId: APP, tabName: 'main', tabId: 'notes', workspace,
       conversation: null, resourceChat: null, itemId: 'the-file',
       pageId: PAGE, embedderId: WINDOW, operator: { kind: 'person' },
-      viewState, navigation, filePath: 'docs/index.md', metrics: { visible: true, width: 0, height: 0 }, themeMode: null,
+      viewState, navigation, filePath: 'docs/index.md', metrics: { visible: true, width: 0, height: 0 },
     });
   });
 
@@ -395,10 +408,6 @@ describe('extension bridge registration', () => {
       return event.returnValue;
     };
     expect(readTheme(PAGE)).toEqual({ theme: 'light', themeColors: colors });
-
-    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
-    showAgentPageInTheme(CHECK_PAGE, 'dark');
-    expect(readTheme(CHECK_PAGE)).toEqual({ theme: 'dark' });
   });
 
   it('routes modal binding, focus, and dismissal through the window drawing it', async () => {
@@ -644,8 +653,8 @@ describe('dispatch at the App host boundary', () => {
   it('reads members for a newer App as the agent working its page when the effect is used', async () => {
     hooks.apiVersion = 27;
     hooks.capabilities.add('agents:control');
-    await bind(CHECK_PAGE, { conversation: TOPIC, operator: { kind: 'agent', id: `user:${AGENT}` } });
-    expect(await call(CHECK_PAGE, 'getContext')).toMatchObject({ ok: true });
+    await bind(AGENT_PAGE, { conversation: TOPIC, operator: { kind: 'agent', id: `user:${AGENT}` } });
+    expect(await call(AGENT_PAGE, 'getContext')).toMatchObject({ ok: true });
     expect(hooks.members).not.toHaveBeenCalled();
     const args = { text: 'Notes', to: { agent: `user:${AGENT}` } };
     hooks.send.mockImplementationOnce(async (_app, _args, page) => {
@@ -653,7 +662,7 @@ describe('dispatch at the App host boundary', () => {
       return { to: args.to, id: 'receipt' };
     });
 
-    expect(await call(CHECK_PAGE, 'dispatch', args)).toEqual(ok({ to: args.to, id: 'receipt' }));
+    expect(await call(AGENT_PAGE, 'dispatch', args)).toEqual(ok({ to: args.to, id: 'receipt' }));
     expect(hooks.send).toHaveBeenCalledExactlyOnceWith(APP, args, {
       chat: { id: CHAT, name: 'Notes', members: [] },
       session: null, conversation: { chat: TOPIC, files: CHAT }, folders: [],
@@ -662,16 +671,14 @@ describe('dispatch at the App host boundary', () => {
     expect(hooks.members).toHaveBeenCalledExactlyOnceWith(CHAT, { asAgent: AGENT });
   });
 
-  it('keeps capability refusal ahead of agent hand-back and skips delivery in both cases', async () => {
-    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+  it('refuses a page an agent works by capability first, then for a draft into a binding of the person', async () => {
+    await bind(AGENT_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
     const draft = { text: 'Notes', draft: true, to: { binding: 'notes' } };
-    expect(await call(CHECK_PAGE, 'dispatch', draft, true)).toMatchObject({ ok: false, code: 'denied' });
-    expect(checkReadingsOf(CHECK_PAGE)).toBeNull();
+    expect(await call(AGENT_PAGE, 'dispatch', draft, true)).toMatchObject({ ok: false, code: 'denied' });
 
     hooks.capabilities.add('chat:draft');
-    expect(await call(CHECK_PAGE, 'dispatch', draft, true)).toEqual(ok({ cancelled: true }));
-    expect(checkReadingsOf(CHECK_PAGE)?.shown).toEqual([{ verb: 'dispatch', detail: JSON.stringify(draft) }]);
-    expect(await call(CHECK_PAGE, 'dispatch', { text: 'Notes', to: { binding: 'notes' } })).toMatchObject({
+    expect(await call(AGENT_PAGE, 'dispatch', draft, true)).toMatchObject({ ok: false, code: 'denied', message: expect.stringContaining('binding is the person') });
+    expect(await call(AGENT_PAGE, 'dispatch', { text: 'Notes', to: { binding: 'notes' } })).toMatchObject({
       ok: false, code: 'denied', message: expect.stringContaining('binding is the person'),
     });
     expect(hooks.send).not.toHaveBeenCalled();
@@ -750,7 +757,7 @@ describe('extension host method routing', () => {
 
   it('updates the bound window’s tab state and only displays errors there', async () => {
     await bind();
-    await bind(CHECK_PAGE);
+    await bind(AGENT_PAGE);
     deliver.mockClear();
     expect(await call(PAGE, 'setTabTitle', { title: '  Meeting notes  ' })).toEqual(ok());
     expect(await call(PAGE, 'setTabBadge', { badge: '123456789' })).toEqual(ok());
@@ -758,7 +765,7 @@ describe('extension host method routing', () => {
     expect(await call(PAGE, 'setTabDirty', { tabId: 'notes', dirty: 'yes' })).toMatchObject({ ok: false });
     expect(await call(PAGE, 'reportError', { level: 'hint', message: 'Optional field' })).toEqual(ok());
     expect(await call(PAGE, 'reportError', { message: 'Cannot load notes' })).toEqual(ok());
-    expect(await call(CHECK_PAGE, 'setTabTitle', { title: 'No window' })).toEqual(ok());
+    expect(await call(AGENT_PAGE, 'setTabTitle', { title: 'No window' })).toEqual(ok());
     expect(await call(PAGE, 'ready')).toEqual(ok());
     expect(deliver.mock.calls.map(([, action]) => action)).toEqual([
       { kind: 'setTabTitle', title: 'Meeting notes' },
@@ -820,7 +827,7 @@ describe('extension host method routing', () => {
 
   it('passes credential requests to the vault with the page’s App identity', async () => {
     await bind();
-    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    await bind(AGENT_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
     const args = { name: 'workspace' };
     hooks.credentials.request.mockResolvedValueOnce(null).mockResolvedValueOnce(true);
     hooks.credentials.choose.mockResolvedValueOnce('notes-vault');
@@ -829,8 +836,8 @@ describe('extension host method routing', () => {
     expect(hooks.credentials.request.mock.calls).toEqual([[APP, args, false], [APP, args, true]]);
     expect(await call(PAGE, 'credentialsChoose', args, true)).toEqual(ok('notes-vault'));
     expect(hooks.credentials.choose).toHaveBeenCalledExactlyOnceWith(APP, 'Notebook', args, expect.objectContaining({ embedderId: WINDOW }));
-    expect(await call(CHECK_PAGE, 'credentialsRead', args)).toMatchObject({ ok: false, code: 'unavailable' });
-    expect(await call(CHECK_PAGE, 'credentialsChoose', args, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await call(AGENT_PAGE, 'credentialsRead', args)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await call(AGENT_PAGE, 'credentialsChoose', args, true)).toMatchObject({ ok: false, code: 'unavailable' });
     expect(hooks.credentials.request).toHaveBeenCalledTimes(2);
     expect(hooks.credentials.choose).toHaveBeenCalledTimes(1);
   });
@@ -838,11 +845,11 @@ describe('extension host method routing', () => {
   it('opens the host’s list of computers at the element, and tells the App only the picked one', async () => {
     const { setPickedDevices } = await import('./app-bridge');
     await bind();
-    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    await bind(AGENT_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
     const box = { x: 10, y: 20, width: 90, height: 28, viewport: 400 };
     expect(await call(PAGE, 'chooseDevice', box)).toMatchObject({ ok: false });
     expect(await call(PAGE, 'chooseDevice', { ...box, viewport: 0 }, true)).toMatchObject({ ok: false, code: 'invalid' });
-    expect(await call(CHECK_PAGE, 'chooseDevice', box, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await call(AGENT_PAGE, 'chooseDevice', box, true)).toMatchObject({ ok: false, code: 'unavailable' });
     expect(hooks.inWindow).not.toHaveBeenCalled();
     // The App is the page's, whatever the page says; the window's answer (its list) never reaches the page.
     hooks.inWindow.mockResolvedValueOnce(['every', 'computer']);
@@ -853,7 +860,7 @@ describe('extension host method routing', () => {
     const device = { id: 'device:studio', name: 'Studio', online: true };
     setPickedDevices({ [APP]: device, 'another-app': { ...device, name: 'Not this App’s' } });
     expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { device } });
-    expect(await call(CHECK_PAGE, 'getContext')).not.toHaveProperty('value.device');
+    expect(await call(AGENT_PAGE, 'getContext')).not.toHaveProperty('value.device');
     const { send } = contents.get(PAGE)!;
     const told = () => send.mock.calls.filter(([, event]) => (event as { type?: string }).type === 'context').length;
     const before = told();
@@ -878,9 +885,9 @@ describe('extension host method routing', () => {
 
   it('reads chat members as the page’s App agent', async () => {
     hooks.capabilities.add('chat:read');
-    await bind(CHECK_PAGE, { conversation: TOPIC, resourceChat: CHAT, operator: { kind: 'agent', id: `user:${AGENT}` } });
+    await bind(AGENT_PAGE, { conversation: TOPIC, resourceChat: CHAT, operator: { kind: 'agent', id: `user:${AGENT}` } });
     hooks.members.mockClear();
-    expect(await call(CHECK_PAGE, 'chatsMembers', { chat: CHAT })).toEqual(ok({ members: [member] }));
+    expect(await call(AGENT_PAGE, 'chatsMembers', { chat: CHAT })).toEqual(ok({ members: [member] }));
     expect(hooks.members).toHaveBeenCalledExactlyOnceWith(CHAT, { asAgent: AGENT });
   });
 
@@ -1022,13 +1029,13 @@ describe('extension host method routing', () => {
 
   it('counts only live views of the broadcasting App and reports an absent background', async () => {
     await bind();
-    await bind(CHECK_PAGE);
+    await bind(AGENT_PAGE);
     await bind(OTHER_PAGE);
-    contents.get(CHECK_PAGE)!.isDestroyed.mockReturnValue(true);
+    contents.get(AGENT_PAGE)!.isDestroyed.mockReturnValue(true);
     const message = { version: 3 };
     expect(await call(BACKGROUND, 'broadcastToViews', { message })).toEqual(ok({ delivered: 1 }));
     expect(contents.get(PAGE)!.send).toHaveBeenCalledWith(expect.any(String), { type: 'from-background', message });
-    expect(contents.get(CHECK_PAGE)!.send).not.toHaveBeenCalled();
+    expect(contents.get(AGENT_PAGE)!.send).not.toHaveBeenCalled();
     expect(contents.get(OTHER_PAGE)!.send).not.toHaveBeenCalled();
     expect(await call(PAGE, 'sendToBackground', { message })).toEqual(ok());
     expect(contents.get(BACKGROUND)!.send).toHaveBeenCalledWith(expect.any(String), {
@@ -1261,5 +1268,124 @@ describe('extension file verb routing', () => {
     expect(await call(PAGE, 'filesWatch', args)).toMatchObject({ ok: false, code: 'invalid' });
     expect(await call(PAGE, 'filesWatch', { ...args, on: false })).toEqual(ok());
     expect(await call(PAGE, 'filesWatch', args)).toEqual(ok());
+  });
+});
+
+describe('read-only App card preview IPC', () => {
+  it('serializes the fixed partition, refuses a dirty start and preserves a failing draw over cleanup failure', async () => {
+    hooks.preview.fixture = true;
+    const timeline: string[] = [];
+    const original = new Error('synthetic render failure');
+    const cleanup = new Error('synthetic cleanup failure in /Users/PreviewFixture/cache');
+    const dirty = new Error('synthetic pre-clean failure');
+    const clearStorageData = vi.fn(async () => { timeline.push('clear'); });
+    clearStorageData.mockRejectedValueOnce(dirty).mockImplementationOnce(async () => { timeline.push('clear'); }).mockRejectedValueOnce(cleanup);
+    const isolated = {
+      clearStorageData, clearCache: vi.fn(async () => {}),
+      setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(),
+      protocol: { isProtocolHandled: () => false, handle: vi.fn(), unhandle: vi.fn() },
+      webRequest: { onBeforeRequest: vi.fn() }, on: vi.fn(), removeListener: vi.fn(),
+    };
+    const makeWindow = (label: string, loadURL: () => Promise<void>) => {
+      let destroyed = false;
+      return {
+        webContents: { setWindowOpenHandler: vi.fn(), on: vi.fn() },
+        isDestroyed: () => destroyed,
+        destroy: () => { destroyed = true; timeline.push(`destroy ${label}`); },
+        loadURL,
+      };
+    };
+    const opening = Promise.withResolvers<void>();
+    const loading = Promise.withResolvers<void>();
+    hooks.preview.partition.mockReturnValue(isolated);
+    hooks.preview.window.mockReset()
+      .mockImplementationOnce(() => makeWindow('first', () => { timeline.push('first'); opening.resolve(); return loading.promise; }))
+      .mockImplementationOnce(() => makeWindow('second', async () => { timeline.push('second'); }));
+    const draw = () => renderAppCardPreview(
+      { card: { app: APP, view: 'card' }, width: 320, appearance: 'dark' },
+      AGENT, '#141414', new AbortController().signal, vi.fn(),
+    );
+    await expect(draw()).rejects.toBe(dirty);
+    expect(hooks.preview.window).not.toHaveBeenCalled();
+    const first = draw();
+    const checkedFirst = expect(first).rejects.toBe(original);
+    const second = draw();
+    await opening.promise;
+    expect(timeline).toEqual(['clear', 'first']);
+    loading.reject(original);
+    await checkedFirst;
+    expect(log.warn).toHaveBeenCalledWith('App card preview partition cleanup failed', {
+      error: 'Error: synthetic cleanup failure in /Users/[REDACTED_USER]/cache',
+    });
+    await expect(second).resolves.toMatchObject({ width: 320, height: 120 });
+    expect(timeline).toEqual(['clear', 'first', 'destroy first', 'clear', 'second', 'destroy second', 'clear']);
+    expect(hooks.preview.partition.mock.calls.map(([key]) => key)).toEqual(Array(3).fill('app-card-preview'));
+  });
+
+  it('uses the preview theme at first paint and scopes every explicit group file read as its agent', async () => {
+    const sender = Object.assign(contents.get(PAGE)!, { mainFrame: {}, isDestroyed: () => false });
+    const itemId = '00000000-0000-4000-8000-000000000013';
+    const checkScope = vi.fn(async () => ({ chatId: CHAT, itemId }));
+    bindAppCardPreview(sender as unknown as Electron.WebContents, {
+      agentId: AGENT, id: 'preview', data: {}, themeMode: 'dark',
+      read: { app: 'notes', signal: new AbortController().signal, checkScope },
+    });
+    const event: ThemeRequest = { sender };
+    themeHandlers.get(EXTENSION_THEME_CHANNEL)!(event);
+    const invoke = (method: string, args?: Record<string, unknown>) =>
+      handlers.get(EXTENSION_BRIDGE_CHANNEL)!({ sender, senderFrame: sender.mainFrame }, { method, args });
+    const ref = { chat: CHAT, id: itemId, updatedAt: '2026-12-01T00:00:00Z' };
+    expect(await invoke('filesRead', { ref: { workspace: 'self', id: itemId } })).toMatchObject({ ok: false, code: 'denied' });
+    expect(await invoke('filesRead', { ref: { id: itemId } })).toMatchObject({ ok: false, code: 'denied' });
+    expect(checkScope).not.toHaveBeenCalled();
+    const data = new Uint8Array([1, 2]);
+    hooks.files.readAppFile.mockResolvedValueOnce({ size: 2, offset: 0, data });
+    expect(await invoke('filesRead', { ref, offset: 0, length: 2 })).toEqual(ok({ size: 2, offset: 0, data }));
+    expect(hooks.files.readAppFile).toHaveBeenCalledWith(expect.objectContaining({ asAgent: AGENT, extensionId: 'notes', handed: null }), { ref, offset: 0, length: 2 });
+    checkScope.mockRejectedValueOnce(new Error('synthetic membership revoked'));
+    expect(await invoke('filesRead', { ref, offset: 0, length: 2 })).toMatchObject({ ok: false, code: 'denied' });
+    expect(checkScope.mock.calls).toEqual([[CHAT, itemId], [CHAT, itemId]]);
+    expect(hooks.files.readAppFile).toHaveBeenCalledTimes(1);
+    expect(await invoke('readData')).toMatchObject({ ok: false, message: expect.stringContaining('pass what the card needs in data') });
+    expect(event.returnValue).toEqual({ theme: 'dark' });
+  });
+
+  it('returns only immutable card data and denies both known mutations and unknown calls before dispatch', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'card-preview-fixture-'));
+    const notes = join(folder, 'existing.txt');
+    const messages: string[] = [];
+    try {
+      await writeFile(notes, 'unchanged');
+      hooks.files.createAppFile.mockImplementation(async () => writeFile(join(folder, 'new.txt'), 'created'));
+      hooks.files.writeAppFileText.mockImplementation(async () => writeFile(notes, 'changed'));
+      hooks.localMachine.writeData.mockImplementation(async () => writeFile(join(folder, 'viewer.json'), 'synthetic-name'));
+      deliver.mockImplementation(async () => { messages.push('fixture-message'); return undefined; });
+      hooks.capabilities.add('files:read');
+      hooks.capabilities.add('files:write');
+      const sender = Object.assign(contents.get(PAGE)!, { mainFrame: {} });
+      const data = { label: 'Synthetic title' };
+      bindAppCardPreview(sender as unknown as Electron.WebContents, { agentId: AGENT, id: 'preview', data, themeMode: 'dark' });
+      data.label = 'not bound';
+      const invoke = (method: string, args?: Record<string, unknown>, senderFrame: object = sender.mainFrame) =>
+        handlers.get(EXTENSION_BRIDGE_CHANNEL)!({ sender, senderFrame }, { method, args, gesture: true });
+      expect(await invoke('getContext')).toMatchObject({ ok: true, value: {
+        capabilities: [], themeMode: 'dark', widget: { messageId: 'preview', data: { label: 'Synthetic title' } },
+      } });
+      expect(await invoke('getContext', {}, {})).toMatchObject({ ok: false, code: 'denied' });
+      expect(await invoke('ready')).toEqual(ok());
+      for (const [method, args] of [
+        ['filesCreate', {}], ['filesWriteText', {}], ['taskMessage', { intent: 'pause' }],
+        ['writeData', { name: 'viewer.json', data: 'synthetic-name' }], ['callProgram', {}], ['not-a-bridge-verb', {}],
+      ] as const) expect(await invoke(method, args)).toMatchObject({ ok: false, code: 'denied', message: 'App card preview is read-only' });
+      expect(hooks.files.createAppFile).not.toHaveBeenCalled();
+      expect(hooks.files.writeAppFileText).not.toHaveBeenCalled();
+      expect(hooks.localMachine.writeData).not.toHaveBeenCalled();
+      expect(deliver).not.toHaveBeenCalled();
+      expect(await readdir(folder)).toEqual(['existing.txt']);
+      expect(await readFile(notes, 'utf8')).toBe('unchanged');
+      expect(messages).toEqual([]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 });

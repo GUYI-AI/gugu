@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { afterAll, describe, expect, test, vi } from 'vitest'
+import { getOwnerTimeZoneContext, setOwnerTimeZoneContext } from '../../../../apps/desktop/src/session/shared/core/automations/timezone'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { registerGuguAppTools } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
@@ -2647,7 +2648,15 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       throw new Error(`unexpected restGet path: ${path}`)
     })
 
-    const rows = JSON.parse(await callTool('owner_friends_list', {}, { restGet })).items
+    const previousZone = getOwnerTimeZoneContext()
+    let rows: Array<Record<string, unknown>>
+    try {
+      setOwnerTimeZoneContext({ time_zone: 'Asia/Kathmandu', source_device_id: 'fixture', source_last_seen_at: null,
+        read_at: '2026-11-08T00:09:10Z', status: 'device' })
+      rows = JSON.parse(await callTool('owner_friends_list', {}, { restGet })).items
+    } finally {
+      setOwnerTimeZoneContext(previousZone)
+    }
 
     expect(restGet).toHaveBeenNthCalledWith(
       1,
@@ -2673,7 +2682,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         avatar: null,
         bio: 'A',
         pinned: false,
-        friends_since: '2026-11-01T12:34:56.123456+00:00',
+        friends_since: '2026-11-01T18:19:56.123456+05:45',
       },
       {
         user_id: `user:${zoeId}`,
@@ -2683,7 +2692,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         avatar: 'zoe.png',
         bio: null,
         pinned: true,
-        friends_since: '2026-11-08T08:09:10+08:00',
+        friends_since: '2026-11-08T05:54:10+05:45',
       },
     ])
     expect(restGet.mock.calls.filter(([path]) => path.startsWith('active_friendships?'))).toHaveLength(1)

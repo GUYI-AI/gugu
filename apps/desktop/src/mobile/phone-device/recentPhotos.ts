@@ -2,11 +2,20 @@ import { Capacitor } from '@capacitor/core'
 import { nativePhoneData, readPhoneDataStatus } from './phoneDataActions'
 
 const RECENT_PHOTO_LIMIT = 12
+const ASKED_KEY = 'gugu.recentPhotos.asked'
 
 export type RecentPhoto = { id: string; name: string; mime_type: string; version: string }
 
 export function recentPhotosAvailable(): boolean {
   return Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguPhoneData')
+}
+
+/** The first time the attachment tray is opened, ask for the photos it shows. Once: after that the answer stands. */
+export async function askForRecentPhotosOnce(): Promise<void> {
+  if (localStorage.getItem(ASKED_KEY)) return
+  const status = await readPhoneDataStatus()
+  localStorage.setItem(ASKED_KEY, '1')
+  if (status.supported && !status.images && !status.selected) await nativePhoneData.request({ group: 'photos' })
 }
 
 export async function readRecentPhotos(): Promise<RecentPhoto[]> {

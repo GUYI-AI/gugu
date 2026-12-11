@@ -18,18 +18,19 @@
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-chat-actions] [data-slot='composer-input'],
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-voice-recording] [data-slot='composer-input'] {
-  min-height: 48px;
-  max-height: 48px;
+  /* One line of the system's text size; the 48px capsule gives up its inset before it grows. */
+  min-height: max(48px, calc(var(--lh-prose) + 8px));
+  max-height: max(48px, calc(var(--lh-prose) + 8px));
   margin-inline-end: calc(var(--gg-phone-draft-inline-end) - 4px); /* the field ends before its keys, as drawn */
   padding: 0 4px 0 16px;
-  border-block-width: 12px;
+  border-block-width: max(4px, calc((48px - var(--lh-prose)) / 2));
   border-color: transparent;
   border-radius: 24px;
   background: transparent;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline][data-phone-chat-actions] [data-slot='composer-input'] {
-  min-height: 84px;
-  max-height: 156px;
+  min-height: calc(60px + var(--lh-prose));
+  max-height: calc(60px + 4 * var(--lh-prose));
   margin-inline-end: 0;
   padding-inline: 16px;
   border-bottom-width: 48px;
