@@ -1,6 +1,6 @@
 import { act, createRef, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { cdp, page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
@@ -314,11 +314,14 @@ it.each([
   expect(stacked.width).toBeGreaterThan(compact.width)
   await shot('three')
   const expand = u.get('[data-phone-editor-toggle]')
+  expect(expand.querySelector('svg path')!.getAttribute('d')).toBe('M15 3h6v6')
+  expect(expand.querySelector('svg')!.getBoundingClientRect().width).toBe(20)
   expect(expand.getBoundingClientRect().left - u.input.getBoundingClientRect().left).toBeCloseTo(4, 0)
   expect(expand.getBoundingClientRect().bottom).toBeCloseTo(u.mic.getBoundingClientRect().bottom, 0)
   await page.elementLocator(expand).click()
   await until('same toggle expands the editor', () => expand.getAttribute('aria-expanded') === 'true')
   expect(u.get('[data-phone-editor-toggle]')).toBe(expand)
+  expect(expand.querySelector('svg path')!.getAttribute('d')).toBe('m14 10 7-7')
   expect(u.editor).toBe(u.get('[data-slot="composer-input"] [contenteditable]'))
   await shot('expanded')
   await page.elementLocator(expand).click()
@@ -409,4 +412,26 @@ it('the independent send action sends accepted files or text once without removi
   await vi.waitFor(() => expect(onImSend).toHaveBeenCalledOnce())
   expect(onImSend.mock.calls[0]?.[0]).toBe(one)
   expect(onImFiles).toHaveBeenCalledOnce()
+})
+
+
+it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyboard at %i px', async width => {
+  const { root } = await mount('im', 'light', true)
+  const u = view(root)
+  const safeArea = (bottom: number) => cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom, left: 0, right: 0 } })
+  const bottomGap = () => root.querySelector('[data-phone-shell]')!.getBoundingClientRect().bottom - u.input.getBoundingClientRect().bottom
+  try {
+    await page.viewport(width, 844)
+    await safeArea(24)
+    await settle()
+    expect(bottomGap()).toBe(32)
+    await act(async () => { u.editor.focus(); window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true })) })
+    await safeArea(0)
+    await page.viewport(width, 524)
+    await settle()
+    expect(bottomGap()).toBe(8)
+  } finally {
+    await safeArea(0)
+    await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })); u.editor.blur() })
+  }
 })

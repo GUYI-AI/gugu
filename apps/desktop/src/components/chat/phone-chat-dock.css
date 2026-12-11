@@ -1,3 +1,5 @@
+/* The slot already supplies 8px below the composer; the phone wrapper supplies only the native safe area. */
+.gg-phone-chat-dock { --phone-composer-bottom-pad: env(safe-area-inset-bottom); }
 /* The closed phone dock floats as on desktop, with tighter rows. */
 /* An empty running row collapses: the spacing is the content's margin, and :empty hides the content (no :has(): WebView < 105 drops it). */
 .gg-phone-chat-dock [data-running-bar-content]:empty { display: none; }

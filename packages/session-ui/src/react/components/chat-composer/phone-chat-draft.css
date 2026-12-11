@@ -93,3 +93,5 @@
 @media (prefers-reduced-motion: reduce) {
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-mic-pulse] { transform: none; }
 }
+
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle] > svg { width: 20px; height: 20px; stroke-width: 1.75; }

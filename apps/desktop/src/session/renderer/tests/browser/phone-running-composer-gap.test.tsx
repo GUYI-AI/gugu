@@ -85,7 +85,7 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
     }
     expect(dock.hasAttribute('data-running-status')).toBe(count > 0)
     expect(rect(button).height).toBe(44)
-    expect(parseFloat(getComputedStyle(composer).paddingBottom)).toBeGreaterThanOrEqual(8)
+    expect(rect(dock).bottom - rect(input).bottom).toBe(8)
     if (token) {
       expect(rect(token).height).toBe(20)
       expect(getComputedStyle(token).borderTopWidth).toBe('1px')

@@ -7,7 +7,7 @@
 import { Button } from '@session-ui/react/primitives/button';
 import { ComposerToolbarButton } from './composer-toolbar-button';
 import { cx } from '@session-ui/styles/utilities/cx';
-import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, PhoneChatArrowUp, PhoneChatMic, Plus, ShieldCheck, type IconComponent } from '../../../icons'
+import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, PhoneChatArrowUp, PhoneChatCollapse, PhoneChatExpand, PhoneChatMic, Plus, ShieldCheck, type IconComponent } from '../../../icons'
 import { ToolbarDisclosureProvider, useToolbarDisclosure } from './use-toolbar-disclosure'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ComboboxPopover } from '../combobox-popover';
@@ -888,7 +888,7 @@ function renderComposerPhoneToggle(phoneCapsule: boolean, phoneEditor: ComposerP
     data-phone-editor-toggle="" aria-expanded={phoneEditor.expanded}
     aria-label={translate(phoneEditor.expanded ? 'composer.collapseEditor' : 'composer.expandEditor')}
     onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
-    onClick={phoneEditor.toggle}>{phoneEditor.expanded ? <Minimize /> : <Expand />}</Button>;
+    onClick={phoneEditor.toggle}>{phoneEditor.expanded ? (chatDraft ? <PhoneChatCollapse /> : <Minimize />) : (chatDraft ? <PhoneChatExpand /> : <Expand />)}</Button>;
 }
 
 function renderComposerToolbar(
