@@ -67,7 +67,7 @@ async function expectPhoneTailPaint(bubble: HTMLElement, isMine: boolean) {
   const box = bubble.getBoundingClientRect()
   // The 6×10 curve extends past the old 4px clip margin on its last row.
   const x = isMine ? box.right + 4 : box.left - 5 // the same pixel column, mirrored
-  const y = box.bottom - 1
+  const y = Math.ceil(box.bottom) - 1 // a bubble can end on a half pixel; the curve's foot is its last painted row
   const ink = await renderedPixel(x, y)
   const withoutTail = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.phone-bubble-tail { visibility: hidden !important; }' }))
   try {
