@@ -221,7 +221,7 @@ const dataImportSettingsSchema = z.object({
       z.array(z.object({
         id: z.string(), title: z.string(), category: z.enum(ENVIRONMENT_IMPORT_CATEGORIES),
         status: z.enum(['imported', 'existing', 'conflict', 'skipped', 'failed']).optional(), reason: z.string().optional(),
-      })).max(10000)) })).max(50).optional(),
+      })).max(10000)), sessions: z.number().optional() })).max(50).optional(),
   })),
 });
 

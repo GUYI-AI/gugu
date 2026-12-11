@@ -4,11 +4,14 @@ import type { TFunction } from 'i18next'
 import { importSourceCounts, importedSourceHistory } from './import-replicas'
 import { updateImportSettings } from './import-sync-preferences'
 import { notify } from '@/lib/notices'
+import { rendererLogger } from '@/lib/log'
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
 import { shellPort } from '@renderer/lib/shell-port'
 import type { ImportPreparation, ImportOutcome, ImportedEntity, ImportedSession, ImportProvider } from './import-providers'
-import { importFailureDescription } from './import-failure-copy'
-import { currentCategoryResults } from './environment-import-view'
+import { importFailureDescription, knownImportFailure } from './import-failure-copy'
+import { categoryLabelKey, currentCategoryResults } from './environment-import-view'
+
+const log = rendererLogger('settings/data-import')
 
 type ImportDevice = { deviceId: string | null; deviceName: string; count: number }
 export type ImportedEntry = ImportedSession & { deviceId: string | null; deviceName?: string }
@@ -134,6 +137,9 @@ async function runNext(): Promise<void> {
           .map(item => importFailureDescription(item.reason)).find(Boolean)
       } catch (error) {
         failureDescription ??= importFailureDescription(error)
+        log.warn({ error, provider: job.provider.id }, 'Import failed')
+        const category = job.provider.category ?? 'tasks'
+        result.details.push({ id: job.provider.id, title: t(categoryLabelKey(category)), category, status: 'failed', reason: knownImportFailure(error) })
         result.failed += deviceTotal - deviceDone
         deviceDone = deviceTotal
       }
@@ -150,7 +156,7 @@ async function runNext(): Promise<void> {
         ...before,
         sources: [...new Set([...before.sources, job.provider.id])],
         categoryAttempts: { ...before.categoryAttempts, [job.provider.id]: { ...before.categoryAttempts?.[job.provider.id], ...result.attempts } },
-        categoryResults: currentCategoryResults([{ providerId: job.provider.id, finishedAt, items: result.details }, ...(before.categoryResults ?? [])]),
+        categoryResults: currentCategoryResults([{ providerId: job.provider.id, finishedAt, items: result.details, sessions: result.imported.length }, ...(before.categoryResults ?? [])]),
       })).catch(() => notify({ tier: 'error', title: t('settings.dataImport.syncSaveFailed') }))
     }
     if (ownsImport() && (!job.automatic || count > 0 || failed > 0)) {

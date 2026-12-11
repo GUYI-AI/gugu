@@ -147,7 +147,6 @@ export default {
   },
   "agentHome": {
   "nativeHistorySummary": "旧咕咕会话：已移走 {{removed}} 条，待重试 {{pending}} 条，保留 {{retained}} 条；另有 {{unowned}} 条不属于当前档案",
-  "historySummary_other": "已导入 {{count}} 条最近会话，{{skipped}} 条仍在原处",
   "preparation": { "preparing": "正在准备迁移", "copying": "正在导入配置和会话", "history": "正在整理历史", "elapsedLabel_other": "{{label}}，已用 {{count}} 秒" },
 
   "migrationDeferredTitle": "配置迁移暂缓",
@@ -156,8 +155,7 @@ export default {
   "migrationNoticeCopied": "本次更新已将 {{names}} 的配置迁移至咕咕管理，登录信息、Skills 和会话记录已一并迁移。",
   "migrationNotice": "本次更新已将 {{names}} 的配置迁移至咕咕管理。",
   "migrationSkipped_other": "{{count}} 项未迁移，查看",
-  "migrationResults": "配置迁移结果",
-  "migrationRelogin": "需要重新登录 {{name}}，才能在咕咕里使用该账号。",
+  "migrationView": "查看",
   "codexUpgradeReloginTitle": "{{name}} 需要重新登录",
   "codexUpgradeRelogin": "咕咕与其他客户端无法共用 ChatGPT 登录。请在咕咕中重新登录，以免登录被其他客户端取代。",
   "signInSettings": "登录设置",
@@ -794,7 +792,6 @@ export default {
       "readOnlyHistory": "{{count}} 条只读历史记录",
 
       "alreadyImported": "{{count}} 项已存在，无需重复导入",
-      "categoryResultSummary": "新增 {{count}} 项，已存在 {{existing}} 项，未导入 {{failed}} 项",
       "outcomeImported": "已导入",
       "outcomeExists": "已存在",
       "outcomeConflict": "目标已有不同内容，已保留",
@@ -813,10 +810,14 @@ export default {
       "copyExportMessage": "复制消息",
       "exportMessageCopied": "消息已复制",
       "connectorGuideSaved": "重连指南已存进「下载」文件夹：「{{source}} connectors to reconnect.md」。密钥和密码没有带过来。",
+      "separator": "，",
+      "importedSessions_other": "已导入 {{count}} 个会话",
+      "notImported": "{{count}} 项没导入",
+      "signInNeeded": "需要重新登录",
+      "nothingToImport": "没有可导入的内容",
       "categoryUnavailable": "暂不支持",
       "selectedScopes": "已选择 {{count}} 个类别",
       "scopeCategories": "全部 {{count}} 个类别",
-      "categoryResults": "导入结果",
       "configurationOnly": "连接器仅导入配置，登录状态需单独确认",
       "appTab": "导入其他应用数据",
       "deviceTab": "导入其他电脑数据",
@@ -855,7 +856,6 @@ export default {
       "readFailed": "无法读取，请刷新后重试。",
       "queued": "排队中",
       "cancelling": "取消中",
-      "cancelled": "已取消",
       "started": "正在后台导入 {{source}} 内容，完成后会通知你。",
       "imported": "已导入",
       "result_other": "已导入 {{count}} 项内容",
@@ -863,7 +863,6 @@ export default {
       "cancelledSummary": "已取消，已导入的内容已保留。",
       "failed": "导入失败，请重试。",
       "openFailed": "无法打开已导入的会话。",
-      "history": "导入历史"
     },
     "permissions": {
       "notifications": "通知",
