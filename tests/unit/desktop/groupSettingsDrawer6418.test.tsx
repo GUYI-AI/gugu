@@ -24,13 +24,11 @@ vi.mock('../../../apps/desktop/src/lib/chat', () => ({
     getGroupChatSettings: vi.fn(),
     updateGroupChatSettings: vi.fn(),
     decideGroupJoin: vi.fn(async () => {}),
-    getGroupCollab: vi.fn(async () => ({ snapshot: { humans: [], agents: [] }, identities: [] })),
     uploadGroupAvatar: vi.fn(),
     getAnnouncements: vi.fn(async () => []),
     leaveGroup: vi.fn(async () => {}),
     listMyAgentJoinRequests: vi.fn(async () => new Map()),
   },
-  GroupCollabEmptyError: class GroupCollabEmptyError extends Error {},
 }))
 const folders = vi.hoisted(() => ({
   path: null as string | null,
@@ -91,9 +89,8 @@ function humanItem(id: string, role: GroupMemberItem['role'] = 'member'): GroupM
   return { id, role, type: 'human', account_status: null }
 }
 const SNAPSHOT: GroupCollabSnapshot = {
-  scheduler: { chat_id: 'chat-1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-09-24T00:00:00.000Z' },
   humans: [humanItem('owner-1', 'owner'), humanItem('member-1')],
-  agents: [], sessions: [],
+  agents: [],
 }
 
 let harness: ReturnType<typeof createReactHarness>

@@ -12,7 +12,6 @@ import { SharePosterDialog } from './SharePosterDialog'
 import { PersonalSharePreview } from './referralPreview/ReferralPreview'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
-import { resolveMessagingValue } from '@/lib/localizedStoredValue'
 import { useAgentContactStatusLabel } from './contactAgentTone'
 import { useAgentDisplayStatus } from '../hooks/useAgentDisplayStatus'
 import { AgentHarnessModelChips } from './AgentHarnessModelChips'
@@ -102,10 +101,6 @@ export interface MemberProfileCardModel {
   agentStatus?: AgentDisplayStatus
   /** listen_mode from GroupAgentItem (agent-only, group scope). */
   listenMode?: ListenMode
-  agentMeta?: {
-    currentSessionTitle?: string | null
-    lastAction?: string | null
-  }
 }
 
 export type MemberProfileChatTarget = {
@@ -460,16 +455,6 @@ function profileDataFields(
             <DataRow field="role" label={t('profile.groupRole')} value={roleLabel} />
           ) : null}
           <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : member.guguNumber} />
-          {isAgent ? (
-            <>
-              {member.agentMeta?.currentSessionTitle ? (
-                <DataRow field="current-task" label={t('profile.currentTask')} value={member.agentMeta.currentSessionTitle} />
-              ) : null}
-              {member.agentMeta?.lastAction ? (
-                <DataRow field="last-action" label={t('profile.lastAction')} value={resolveMessagingValue(member.agentMeta.lastAction)} />
-              ) : null}
-            </>
-          ) : null}
         </>
       ) : null}
     </FieldList>

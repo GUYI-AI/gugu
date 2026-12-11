@@ -24,7 +24,6 @@ vi.mock(
 )
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
-    getGroupCollab: vi.fn(async () => null),
   }
 }))
 vi.mock(

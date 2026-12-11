@@ -31,7 +31,7 @@ export function useRoomAuthorityRevision({ chatId, sourceChatId, isRoom, userId,
       refreshTimers.add(pendingReload)
     }
     // What I may do here is my role (the roster, below) and the group's settings (who may invite, manage: can_manage,
-    // allow_member_invite): the room's `settings` version. The work board has its own (`tasks`, @@@board-version).
+    // allow_member_invite): the room's `settings` version.
     const unsubscribeSettings = subscribeRoomChanges((_viewer, id, kind) => {
       if (kind === 'settings' && (id === chatId || (!!sourceChatId && id === sourceChatId))) handleCollabChange(true)
     })

@@ -9,7 +9,7 @@
 //   ⑤ Agent owners and source-group managers may edit listen mode; role/removal protection stays separate.
 import { act, Fragment, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setAgentModelNameOverride, clearAgentModelNameOverrides } from '../../support/agentModelNameTestDouble'
+import { setAgentEngineOverride, setAgentModelNameOverride, clearAgentModelNameOverrides } from '../../support/agentModelNameTestDouble'
 // Destructive actions ask first (lib/confirmDanger); here the person confirms.
 const confirmDangerMock = vi.hoisted(() => vi.fn(async (_args: unknown) => true))
 vi.mock('../../../apps/desktop/src/lib/confirmDanger', async (original) => ({ ...(await original<object>()), confirmDanger: confirmDangerMock, confirmConversationAction: vi.fn(async () => true) }))
@@ -29,14 +29,14 @@ import { removeDeviceSessions, updateDeviceSessions } from '../../../apps/deskto
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { readViewState } from '../../../apps/desktop/src/lib/viewStateTable'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
-import { bindTestRosters, rosterOf } from '../../support/rosterCells'
+import type { Roster } from '../../../apps/desktop/src/lib/sync/listAnswers'
+import { bindTestRosters, readRoom, rosterOf } from '../../support/rosterCells'
 
 const shell = vi.hoisted(() => ({ mobile: false }))
 vi.mock('../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: () => shell.mobile, readMobileShell: () => shell.mobile }))
 
 vi.mock('../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
-    getGroupCollab: vi.fn(),
     getGroupChatSettings: vi.fn(),
     listManagedGroupJoinRequests: vi.fn(),
     decideGroupJoin: vi.fn(async () => {}),
@@ -44,7 +44,6 @@ vi.mock('../../../apps/desktop/src/lib/chat', () => ({
     setGroupMemberRole: vi.fn(async () => {}),
     removeGroupMember: vi.fn(async () => {}),
   },
-  GroupCollabEmptyError: class GroupCollabEmptyError extends Error {},
 }))
 const transferGroupOwnerMock = vi.hoisted(() => vi.fn(async (_chatId: string, _userId: string) => {}))
 vi.mock('../../../apps/desktop/src/lib/groupAdmin', () => ({ transferGroupOwner: transferGroupOwnerMock }))
@@ -56,10 +55,8 @@ vi.mock('../../../apps/desktop/src/lib/identityReadAdapter', () => ({
 
 const { chatService } = await import('../../../apps/desktop/src/lib/chat')
 const { MemberListPanelFixture: MemberListPanel } = await import('../../support/MemberListPanelFixture')
-const { fixtureLoad } = await import('../../support/rosterCells')
 const { MemberListPanel: ControlledMemberListPanel } = await import('../../../apps/desktop/src/components/chat/MemberListPanel')
 
-const getGroupCollab = vi.mocked(chatService.getGroupCollab)
 const listJoinRequests = vi.mocked(chatService.listManagedGroupJoinRequests)
 const removeMember = vi.mocked(chatService.removeGroupMember)
 const setListenMode = vi.mocked(chatService.setAgentListenMode)
@@ -70,9 +67,7 @@ function authority(canManage = true): GroupChatSettings {
 
 function agentItem(id: string, overrides: Partial<GroupAgentItem> = {}): GroupAgentItem {
   return {
-    id, role: 'member', type: 'agent', account_status: 'active', client: null, model_source: null, tools: [],
-    permission_scope: null, current_task_id: null, current_task_title: null, last_action: null, last_active_at: null,
-    listen_mode: 'passive', ...overrides,
+    id, role: 'member', type: 'agent', account_status: 'active', listen_mode: 'passive', ...overrides,
   }
 }
 function humanItem(id: string, role: GroupMemberItem['role'] = 'member'): GroupMemberItem {
@@ -80,12 +75,11 @@ function humanItem(id: string, role: GroupMemberItem['role'] = 'member'): GroupM
 }
 function collab(agents: GroupAgentItem[], humans: GroupMemberItem[]): GroupCollabSnapshot {
   return {
-    scheduler: { chat_id: 'chat-1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-09-24T00:00:00.000Z' },
-    humans, agents, sessions: [],
+    humans, agents,
   }
 }
 const SNAPSHOT = collab(
-  [agentItem('codex', { client: 'Codex' }), agentItem('claude', { client: 'Claude' })],
+  [agentItem('codex'), agentItem('claude')],
   [humanItem('owner-1', 'owner'), humanItem('member-1'), humanItem('member-2')],
 )
 const IDENTITIES: DisplayIdentity[] = [
@@ -100,12 +94,14 @@ let harness: ReturnType<typeof createReactHarness>
 let viewAccount = 0
 beforeEach(() => {
   setAgentModelNameOverride('codex', 'gpt-5.4')
+  setAgentEngineOverride('codex', 'codex')
+  setAgentEngineOverride('claude', 'claude-code')
   viewStateCache.forget('view:')
   harness = createReactHarness()
   // The view-state table is keyed by the signed-in account: a fresh one per case keeps one case's search words out of the next.
   publishRendererSession('SIGNED_IN', { user: { id: `view-${viewAccount++}` } } as never)
   getSettings.mockResolvedValue(authority())
-  getGroupCollab.mockResolvedValue(fixtureLoad(SNAPSHOT, IDENTITIES))
+  readRoom.mockResolvedValue({ snapshot: SNAPSHOT, identities: IDENTITIES })
   listJoinRequests.mockResolvedValue([])
 })
 afterEach(() => {
@@ -144,7 +140,7 @@ describe('member drawer uses the conversation snapshot', () => {
     await render()
     expect(harness.container.querySelector('[data-member-row="codex"]')?.textContent).toContain('gpt-5.4')
     expect(refresh).toHaveBeenCalledTimes(2)
-    expect(getGroupCollab).not.toHaveBeenCalled()
+    expect(readRoom).not.toHaveBeenCalled()
   })
 })
 let revisionListeners: Array<{ event: unknown; listener: (operations: { revision: string; event: string; payload: unknown }[]) => void }> = []
@@ -329,13 +325,13 @@ describe('#6418 群成员面板 —— 资料卡与管理', () => {
     await click(q('[data-member-row="member-1"]'))
     await waitForCondition(() => q('[data-profile-transfer-owner="member-1"]') !== null, 'transfer action shown')
     expect([...document.querySelectorAll('[data-profile-role-select="member-1"] option')].map((option) => (option as HTMLOptionElement).value)).toEqual(['admin', 'member'])
-    const readsBefore = getGroupCollab.mock.calls.length
+    const readsBefore = readRoom.mock.calls.length
     await click(q('[data-profile-transfer-owner="member-1"]'))
     await waitForCondition(() => transferGroupOwnerMock.mock.calls.length === 1, 'transfer called')
     expect(confirmDangerMock).toHaveBeenCalledWith(expect.objectContaining({ title: '转让群主', description: expect.stringContaining('你将成为管理员') }))
     expect(String((confirmDangerMock.mock.calls[0]![0] as { description: string }).description)).toContain('成员乙')
     expect(transferGroupOwnerMock).toHaveBeenCalledWith('chat-1', 'member-1')
-    await waitForCondition(() => getGroupCollab.mock.calls.length > readsBefore, 'roster reloaded')
+    await waitForCondition(() => readRoom.mock.calls.length > readsBefore, 'roster reloaded')
     // The card (a popover above dialogs) closed before asking, so the confirmation is not drawn under it.
     await waitForCondition(() => q('[data-testid="group-member-profile-menu"]') === null, 'profile card closed')
   })
@@ -370,11 +366,11 @@ describe('#6418 群成员面板 —— 资料卡与管理', () => {
     await click(q('[data-member-row="codex"] button[aria-label^="管理"]'))
     await waitForCondition(() => [...document.querySelectorAll('[role="menuitem"]')].some((item) => item.textContent === '移出群聊'), 'menu open')
     const removeItem = [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === '移出群聊') as HTMLElement
-    const readsBefore = getGroupCollab.mock.calls.length
+    const readsBefore = readRoom.mock.calls.length
     await click(removeItem)
     await waitForCondition(() => removeMember.mock.calls.length === 1, 'remove called')
     expect(removeMember).toHaveBeenCalledWith('chat-1', 'codex')
-    await waitForCondition(() => getGroupCollab.mock.calls.length > readsBefore, 'roster reloaded')
+    await waitForCondition(() => readRoom.mock.calls.length > readsBefore, 'roster reloaded')
   })
 
   it('普通成员看不到任何 ⋯ 管理钮', async () => {
@@ -617,7 +613,6 @@ const { ChatSettingsPanel } = await import('../../../apps/desktop/src/components
 // #62 a topic is a main conversation: a card opened in it shows the topic's listen mode and writes to the topic; its Details
 // read the topic's own roster (not the source group's) and, on the desktop, open them from a members block.
 describe('a topic open as the main conversation', () => {
-  const topicCollab = (agents: GroupAgentItem[], humans: GroupMemberItem[]): GroupCollabSnapshot => ({ ...collab(agents, humans), scheduler: { ...collab(agents, humans).scheduler, chat_id: 'topic-1' } })
   // In the group's roster a1 is active: the number a card in the topic used to show.
   const groupMember: MemberProfileCardModel = {
     id: 'a1', guguNumber: null, displayName: 'Claude 28', avatar: null, bio: null, email: null, type: 'agent',
@@ -632,6 +627,7 @@ describe('a topic open as the main conversation', () => {
   }
   const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
   let repository: Awaited<ReturnType<typeof openImRepository>>
+  const rostersRead = vi.fn<(chatId: string) => Roster>()
   let unbindRosters = () => {}
   let withdrawOpener = () => {}
   beforeEach(async () => {
@@ -641,16 +637,16 @@ describe('a topic open as the main conversation', () => {
     // The chat provider offers its opener to readers outside it (@@@one-opener).
     withdrawOpener = provideImRepositoryOpener('owner-1', { open: async () => repository, now: () => repository })
     getSettings.mockResolvedValue({ id: 'topic-1', my_role: 'member', can_manage: false } as GroupChatSettings)
-    const topic = topicCollab([agentItem('a1', { listen_mode: 'passive' })], [humanItem('owner-1', 'owner')])
-    getGroupCollab.mockResolvedValue({ snapshot: topic, board: { scheduler: null, tasks: [], agentStates: [] } })
-    unbindRosters = bindTestRosters('owner-1', (chatId) => rosterOf(chatId, topic))
+    const topic = collab([agentItem('a1', { listen_mode: 'passive' })], [humanItem('owner-1', 'owner')])
+    rostersRead.mockImplementation((chatId) => rosterOf(chatId, topic))
+    unbindRosters = bindTestRosters('owner-1', rostersRead)
   })
   afterEach(() => { unbindRosters(); queryClient.clear(); withdrawOpener(); repository.close() })
 
   it('a card opened in a topic shows the topic\'s listen mode and writes it to the topic id', async () => {
     await harness.render(createNode(Probe, { mainTopicChatId: 'topic-1' }))
     await settle()
-    expect(getGroupCollab).toHaveBeenCalledWith('topic-1', rosterOf('topic-1', topicCollab([agentItem('a1', { listen_mode: 'passive' })], [humanItem('owner-1', 'owner')])), undefined)
+    expect(rostersRead).toHaveBeenCalledWith('topic-1')
     expect(result?.profile.member.listenMode).toBe('passive')
     expect(result?.editControls).not.toBe(groupEdit)
     await act(async () => { await result?.editControls?.onChangeListenMode?.('active') })
@@ -662,7 +658,7 @@ describe('a topic open as the main conversation', () => {
     await settle()
     expect(result?.profile.member.listenMode).toBe('active')
     expect(result?.editControls).toBe(groupEdit)
-    expect(getGroupCollab).not.toHaveBeenCalled()
+    expect(rostersRead).not.toHaveBeenCalled()
   })
 
   it.each([false, true])('its Details read the topic roster, not the source group (mobile=%s)', async (mobile) => {
@@ -680,8 +676,8 @@ describe('a topic open as the main conversation', () => {
       await act(async () => { members!.click() })
     }
     await settle()
-    expect(getGroupCollab.mock.calls.map((call) => call[0])).toContain('topic-1')
-    expect(getGroupCollab.mock.calls.map((call) => call[0])).not.toContain('source')
+    expect(rostersRead.mock.calls.map((call) => call[0])).toContain('topic-1')
+    expect(rostersRead.mock.calls.map((call) => call[0])).not.toContain('source')
     expect(harness.container.querySelector('[data-testid="member-list-panel"]')?.getAttribute('data-chat-kind')).toBe('topic')
   })
 

@@ -323,12 +323,10 @@ export default {
     "bio": "Bio",
     "createdAt": "Created",
     "currentStatus": "Current status",
-    "currentTask": "Current agent",
     "desiredStatus": "Availability",
     "email": "Email",
     "groupRole": "Group role",
     "inviteToAgent": "Invite to use Agent",
-    "lastAction": "Latest action",
     "listenModeDescription": "Listen mode",
     "listenModes": {
       "passive": "Passive",

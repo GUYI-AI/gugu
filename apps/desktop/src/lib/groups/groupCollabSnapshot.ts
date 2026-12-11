@@ -24,14 +24,12 @@ function reconcileCollabMembers<T extends GroupMemberItem>(prev: T[], next: T[])
 }
 
 // @@@2247 - snapshot-level allow-shrink reconcile for the authoritative full load: shrinks the member sets
-// to the authoritative truth, and replaces the single-fetch scheduler / tasks state fresh.
+// to the authoritative truth.
 export function reconcileGroupCollabSnapshot(
   prev: GroupCollabSnapshot,
   next: GroupCollabSnapshot,
 ): GroupCollabSnapshot {
   return {
-    scheduler: next.scheduler,
-    sessions: next.sessions,
     humans: reconcileCollabMembers(prev.humans, next.humans),
     agents: reconcileCollabMembers(prev.agents, next.agents),
   }

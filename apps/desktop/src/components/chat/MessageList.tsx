@@ -85,7 +85,7 @@ function computeReadReceipt(
  */
 function withoutLiveStatus(profiles: Record<string, MemberProfileCardModel>): Record<string, MemberProfileCardModel> {
   const out: Record<string, MemberProfileCardModel> = {}
-  for (const [id, { agentStatus: _status, agentMeta: _meta, ...rest }] of Object.entries(profiles)) out[id] = rest
+  for (const [id, { agentStatus: _status, ...rest }] of Object.entries(profiles)) out[id] = rest
   return out
 }
 

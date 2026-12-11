@@ -27,8 +27,7 @@ import '@/mobile/phone-look.css'
 
 const members = Array.from({ length: 7 }, (_, i) => ({ id: `notification-agent-${i}`, name: `Agent ${i}`, type: 'agent' as const }))
 const agents: GroupAgentItem[] = members.map(member => ({ id: member.id, type: 'agent', role: 'member', account_status: 'active',
-  listen_mode: 'active', client: null, model_source: null, tools: [], permission_scope: null,
-  current_task_id: null, current_task_title: null, last_action: null, last_active_at: null }))
+  listen_mode: 'active', }))
 let harness: ReturnType<typeof createReactHarness>
 let preferences: ReturnType<typeof readDevicePreferences>
 const send = vi.fn<ChatMessageComposerProps['onSend']>(async () => {})

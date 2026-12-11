@@ -16,7 +16,7 @@ import { announceMessageGone } from './messageGone'
 import { attachConversationChannel, channelMessageWrite, type ConversationConnection, type NumberedEvent, type RoomKind } from './conversationChannel'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import { userChannel } from './chatChannelNames'
-import { announceRoomChange, roomOpening } from './roomChanges'
+import { announceRoomChange } from './roomChanges'
 
 /** 一条线的「对端读到哪了」水位表(per-OTHER-member last_read_seq)。容器见 hooks/the conversation owner。 */
 type MemberReadSeqsStore = {
@@ -57,15 +57,11 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
   const { chatId, userId } = line
   const channel = attachConversationChannel(chatId, userId, at, {
     open: async () => {
-      const settle = roomOpening(userId, chatId)
-      try {
-        const opened = await line.open()
-        takeReads(line, opened.reads)
-        // The versions it is as of: who shows the roster or the work board reads it unless it holds that version.
-        announceRoomChange(userId, chatId, 'roster', opened.room.roster)
-        announceRoomChange(userId, chatId, 'tasks', opened.room.tasks)
-        return opened
-      } finally { settle() }
+      const opened = await line.open()
+      takeReads(line, opened.reads)
+      // The version it is as of: who shows the roster reads it unless it holds that version.
+      announceRoomChange(userId, chatId, 'roster', opened.room.roster)
+      return opened
     },
     land: span => land(line, span),
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),

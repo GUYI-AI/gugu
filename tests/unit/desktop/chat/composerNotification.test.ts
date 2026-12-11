@@ -3,8 +3,7 @@ import { composerNotification } from '../../../../apps/desktop/src/components/ch
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 
 const agents: GroupAgentItem[] = ['active', 'passive', 'removed'].map((id, i) => ({ id, type: 'agent', role: 'member',
-  account_status: i === 2 ? 'removed' : 'active', listen_mode: i === 1 ? 'passive' : 'active', client: null, model_source: null,
-  tools: [], permission_scope: null, current_task_id: null, current_task_title: null, last_action: null, last_active_at: null }))
+  account_status: i === 2 ? 'removed' : 'active', listen_mode: i === 1 ? 'passive' : 'active', }))
 const members = [...agents.map(agent => ({ id: agent.id, name: agent.id, type: 'agent' as const })),
   { id: 'human', name: 'Human', type: 'human' as const }, { id: 'self', name: 'Self', type: 'human' as const }]
 const audience = {

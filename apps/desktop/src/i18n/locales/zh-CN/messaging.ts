@@ -362,25 +362,8 @@ export default {
       "removeMemberFailed": "移除成员失败：没有权限移除该成员，或该成员已不在群内",
       "setListenModeFailed": "无法更改收听模式，设置未变更"
     },
-    "groupAction": {
-      "channelOwner": "频道群主",
-      "supervisorRoleMigrated": "迁移旧督导成员角色",
-      "topicJoined": "已加入话题",
-      "joined": "已加入群聊",
-      "roleUpdated": "群角色已更新"
-    },
     "runtimeOpen": {
       "opened": "已打开智能体运行窗口"
-    },
-    "scheduler": {
-      "paused": "自动分配已暂停，等待手动恢复",
-      "resumed": "自动分配已开启，等待队列重新分配"
-    },
-    "taskAction": {
-      "cancelled": "任务已取消",
-      "paused": "任务已暂停，等待重新进入队列",
-      "retried": "任务已重新进入执行队列",
-      "transferred": "已请求重新分配负责智能体"
     }
   },
   "common": {
@@ -612,9 +595,6 @@ export default {
       "undoFailed": "撤回失败，收听模式未更改。请再次点击「全部撤回」。",
       "undoing": "撤回中…",
       "undone": "已撤回"
-    },
-    "collab": {
-      "loadTimeout": "调度数据加载超时，请稍后重试"
     },
     "editName": "编辑群名",
     "memberFallback": {

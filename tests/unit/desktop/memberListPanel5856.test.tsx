@@ -32,15 +32,12 @@ import { announceTopicLineChange } from '../../../apps/desktop/src/lib/topicLine
 vi.mock('../../../apps/desktop/src/hooks/useAgentModelName', () => import('../../support/agentModelNameTestDouble'))
 vi.mock('../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
-    getGroupCollab: vi.fn(),
     setAgentListenMode: vi.fn(async () => {}),
     // @@@5856 话题的 agent 数量线那一行自己取自己存,走的就是这两条。
     getGroupChatSettings: vi.fn(),
     updateGroupChatSettings: vi.fn(),
     // @@@6418 群面板现在也读入群申请(群主/管理员);本文件不关心它,给一个空表。
   },
-  // @@@5856 「名册是空的」不是故障,是「你还不是这条话题的参与者」—— 面板按这个类型分流。
-  GroupCollabEmptyError: class GroupCollabEmptyError extends Error {},
 }))
 // presence 不是本文件的判据;用仓里现成的替身,免得把 presence 传输层拖进来。
 vi.mock('../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../support/agentDisplayStatusTestDouble'))
@@ -52,13 +49,13 @@ vi.mock('../../../apps/desktop/src/lib/topics', () => ({
   },
 }))
 
-const { chatService, GroupCollabEmptyError } = await import('../../../apps/desktop/src/lib/chat')
+const { chatService } = await import('../../../apps/desktop/src/lib/chat')
+const { GroupCollabEmptyError } = await import('../../../apps/desktop/src/lib/rosterSnapshot')
 const { topicService } = await import('../../../apps/desktop/src/lib/topics')
 const { MemberListPanelFixture: MemberListPanel } = await import('../../support/MemberListPanelFixture')
-const { fixtureLoad } = await import('../../support/rosterCells')
+const { readRoom } = await import('../../support/rosterCells')
 const { AgentFloodSystemNotice } = await import('../../../apps/desktop/src/components/chat/AgentFloodSystemNotice')
 
-const getGroupCollab = vi.mocked(chatService.getGroupCollab)
 const getSettings = vi.mocked(chatService.getGroupChatSettings)
 const updateSettings = vi.mocked(chatService.updateGroupChatSettings)
 const getAdjustment = vi.mocked(topicService.getAgentFloodAdjustment)
@@ -69,14 +66,6 @@ function agentItem(id: string, overrides: Partial<GroupAgentItem> = {}): GroupAg
     role: 'member',
     type: 'agent',
     account_status: 'active',
-    client: null,
-    model_source: null,
-    tools: [],
-    permission_scope: null,
-    current_task_id: null,
-    current_task_title: null,
-    last_action: null,
-    last_active_at: null,
     listen_mode: 'passive',
     ...overrides,
   }
@@ -88,13 +77,8 @@ function humanItem(id: string, overrides: Partial<GroupMemberItem> = {}): GroupM
 
 function collab(agents: GroupAgentItem[], humans: GroupMemberItem[] = []): GroupCollabSnapshot {
   return {
-    scheduler: {
-      chat_id: 'chat-1', paused: false, queue_count: 0, blocked_count: 0,
-      summary: null, updated_at: '2026-09-18T00:00:00.000Z',
-    },
     humans,
     agents,
-    sessions: [],
   }
 }
 
@@ -125,7 +109,7 @@ async function renderPanel(
   snapshot: GroupCollabSnapshot,
   contacts: ContactUser[] = [],
 ) {
-  getGroupCollab.mockResolvedValue(fixtureLoad(snapshot, identitiesFor(snapshot)))
+  readRoom.mockResolvedValue({ snapshot, identities: identitiesFor(snapshot) })
   await renderWithAppProviders(
     harness,
     createNode(MemberListPanel, { chatId: 'chat-1', chatKind: 'group', head }),
@@ -137,7 +121,7 @@ async function renderPanel(
 
 describe('@@@5856 名册读不到', () => {
   it('话题名册 0 行如实说「暂时看不到成员」,❌ 不是「关掉再打开一次」,也不教人「说一句」', async () => {
-    getGroupCollab.mockRejectedValueOnce(new GroupCollabEmptyError())
+    readRoom.mockRejectedValueOnce(new GroupCollabEmptyError())
     await renderWithAppProviders(
       harness,
       createNode(MemberListPanel, { chatId: 'chat-1', chatKind: 'topic', head }),
@@ -157,9 +141,9 @@ describe('MemberListPanel archived members', () => {
   it('filters a naming placeholder by the real identity name', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-11-02T08:00:00.000Z')
-    getGroupCollab.mockResolvedValue(fixtureLoad(collab([agentItem('fresh')]), [displayIdentity('fresh', {
+    readRoom.mockResolvedValue({ snapshot: collab([agentItem('fresh')]), identities: [displayIdentity('fresh', {
       type: 'agent', display_name: 'Codex 5', created_at: '2026-11-02T08:00:00.000Z',
-    })]))
+    })] })
     await renderWithAppProviders(harness, createNode(MemberListPanel, { chatId: 'chat-1', chatKind: 'group', head }), { contacts: {} })
     const search = harness.container.querySelector<HTMLInputElement>('[data-testid="member-list-search"]')!
     await typeInto(search, 'Codex 5')
@@ -201,20 +185,14 @@ describe('MemberListPanel —— agent 行的引擎/模型', () => {
   it('正例:给得出值时这两格必须真的出现(否则上一条判据是死的)', async () => {
     // #3938 模型来自 agent presence 的 model_name(宿主按模型清单的叫法上报)。
     setAgentModelNameOverride('a1', 'Opus 5')
-    await renderPanel(collab([agentItem('a1', { client: 'claude-code' })]))
+    setAgentEngineOverride('a1', 'claude-code')
+    await renderPanel(collab([agentItem('a1')]))
     const row = harness.container.querySelector('[data-member-row="a1"]') as HTMLElement
-    expect(row.querySelector('[data-agent-meta="engine"]')?.textContent).toBe('claude-code')
+    expect(row.querySelector('[data-agent-meta="engine"]')?.textContent).toBe('Claude')
     expect(row.querySelector('[data-agent-meta="model"]')?.textContent).toBe('Opus 5')
   })
 
-  it('#3938 模型只读 presence:group_agent_states.model_source 没有写者,❌ 再拿它填那一格', async () => {
-    await renderPanel(collab([agentItem('a1', { model_source: 'stale-id' })]))
-    const row = harness.container.querySelector('[data-member-row="a1"]') as HTMLElement
-    expect(row.querySelector('[data-agent-meta="model"]')).toBeNull()
-    expect(row.textContent).not.toContain('stale-id')
-  })
-
-  it('client 恒为 null 的真实形状下,引擎读 presence 的 agent_type(@@@agent-engine)', async () => {
+  it('引擎读 presence 的 agent_type(@@@agent-engine)', async () => {
     setAgentEngineOverride('a1', 'claude-code')
     await renderPanel(collab([agentItem('a1')]))
     const row = harness.container.querySelector('[data-member-row="a1"]') as HTMLElement
@@ -308,7 +286,7 @@ function settingsRow(threshold: number | null, effective: number | null) {
 
 async function renderThresholdSetting(threshold: number | null, effective: number | null) {
   const snapshot = collab([agentItem('a1')], [humanItem('owner-1', { role: 'owner' })])
-  getGroupCollab.mockResolvedValue(fixtureLoad(snapshot, identitiesFor(snapshot)))
+  readRoom.mockResolvedValue({ snapshot, identities: identitiesFor(snapshot) })
   getSettings.mockResolvedValue(settingsRow(threshold, effective))
   await renderWithAppProviders(
     harness,
@@ -351,7 +329,7 @@ describe('@@@5856 收一格数量线草稿', () => {
 describe('@@@5856 话题里的 agent 数量线', () => {
   it.each(['topic', 'group'] as const)('成员面板不再含阈值设置：%s', async (chatKind) => {
     const snapshot = collab([agentItem('a1')], [humanItem('owner-1', { role: 'owner' })])
-    getGroupCollab.mockResolvedValue(fixtureLoad(snapshot, identitiesFor(snapshot)))
+    readRoom.mockResolvedValue({ snapshot, identities: identitiesFor(snapshot) })
     await renderWithAppProviders(harness,
       createNode(MemberListPanel, { chatId: 'chat-1', chatKind, head }),
       { auth: { id: 'owner-1' } },
@@ -406,9 +384,9 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
       { chat_id: 'topic-2', name: '发布讨论', source_message_id: 'msg-2', creator_user_id: 'someone-else', last_message_at: null, message_count: 1, participant_count: 1, is_participant: false },
     ])
     const snapshot = collab([], role ? [humanItem('owner-1', { role })] : [])
-    getGroupCollab.mockImplementation(async (id) => {
+    readRoom.mockImplementation(async (id) => {
       if (id === 'topic-2' || !role) throw new GroupCollabEmptyError()
-      return { snapshot, identities: identitiesFor(snapshot), board: { scheduler: null, tasks: [], agentStates: [] } }
+      return { snapshot, identities: identitiesFor(snapshot) }
     })
     const values = new Map<string, number | null>([['source-1', 9], ['topic-1', null], ['topic-2', 4]])
     const read = (id: string) => ({ ...settingsRow(values.get(id) ?? null, values.get(id) ?? values.get('source-1') ?? 5), id, can_manage: id !== 'topic-2' && (role === 'owner' || role === 'admin') })

@@ -15,6 +15,7 @@ import { chatDb, supabase } from '../../../apps/desktop/src/lib/supabase'
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { chatService } from '../../../apps/desktop/src/lib/chat'
 import { readMyList, readRosters, type Roster } from '../../../apps/desktop/src/lib/sync/listAnswers'
+import { rosterSnapshot } from '../../../apps/desktop/src/lib/rosterSnapshot'
 import { contactsService } from '../../../apps/desktop/src/lib/contacts'
 import type { ChatKind } from '@gugu/core/shared/types/chat'
 import { activateDbEnv } from '../../../scripts/build/build-env-preflight.mts'
@@ -169,13 +170,13 @@ describe('Chat Service', () => {
     ])
     expect(chatId, 'created group chat id is missing').toBeTruthy()
 
-    let snapshot = (await chatService.getGroupCollab(chatId, await rosterOf(chatId))).snapshot
+    let snapshot = rosterSnapshot((await rosterOf(chatId)).seats)
     let joined = snapshot.agents.find((item) => item.id === agent.id)
     expect(joined, 'agent was not visible in group collab snapshot after group creation').toBeTruthy()
     expect(joined!.role, 'agent should join as member').toBe('member')
 
     await chatService.setGroupMemberRole(chatId, agent.id, 'admin')
-    snapshot = (await chatService.getGroupCollab(chatId, await rosterOf(chatId))).snapshot
+    snapshot = rosterSnapshot((await rosterOf(chatId)).seats)
     joined = snapshot.agents.find((item) => item.id === agent.id)
     expect(joined?.role, 'agent role should update to admin').toBe('admin')
 
@@ -186,7 +187,7 @@ describe('Chat Service', () => {
     expect(directed?.to_user_ids, 'directed message should target the agent user id').toEqual([agent.id])
 
     await chatService.removeGroupMember(chatId, agent.id)
-    snapshot = (await chatService.getGroupCollab(chatId, await rosterOf(chatId))).snapshot
+    snapshot = rosterSnapshot((await rosterOf(chatId)).seats)
     expect(snapshot.agents.some((item) => item.id === agent.id), 'agent should be removed from group').toBe(false)
 
     await chatService.archiveChat(chatId)
@@ -204,7 +205,7 @@ describe('Chat Service', () => {
     const agent = await chatService.createOwnedAgent(agentName, { deviceId: devices[0].device_id })
     const { chat_id: chatId } = await chatService.createGroupChat(groupName, aliceId, [agent.id])
 
-    const { snapshot } = await chatService.getGroupCollab(chatId, await rosterOf(chatId))
+    const snapshot = rosterSnapshot((await rosterOf(chatId)).seats)
     expect(snapshot.agents.some((item) => item.id === agent.id), 'agent should join one-invited-member group').toBe(true)
 
     await chatService.archiveChat(chatId)

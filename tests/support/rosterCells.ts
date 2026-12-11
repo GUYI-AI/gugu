@@ -1,5 +1,5 @@
+import { vi } from 'vitest'
 import type { GroupCollabSnapshot } from '../../packages/core/src/shared/types/chat'
-import type { GroupCollabLoad } from '../../apps/desktop/src/lib/chat'
 import type { DisplayIdentity } from '../../apps/desktop/src/lib/displayIdentity'
 import type { Roster, RosterSeat } from '../../apps/desktop/src/lib/sync/listAnswers'
 import { announceRosterCells, bindRosters } from '../../apps/desktop/src/lib/rosterChanges'
@@ -33,18 +33,20 @@ export function bindTestRosters(viewerId: string, cell: (chatId: string) => Rost
 
 /** Rooms by who sits in them, already read. */
 export const bindMembers = (viewerId: string, rooms: Readonly<Record<string, readonly string[]>>): () => void =>
-  bindTestRosters(viewerId, id => rooms[id] ? { chat_id: id, v: 1, seats: rooms[id].map(user_id => ({ user_id, role: null, type: 'human', listen_mode: null })) } : null, true)
+  bindMembersOf(viewerId, id => rooms[id])
+const bindMembersOf = (viewerId: string, members: (chatId: string) => readonly string[] | undefined): () => void =>
+  bindTestRosters(viewerId, (id) => {
+    const seated = members(id)
+    return seated ? { chat_id: id, v: 1, seats: seated.map(user_id => ({ user_id, role: null, type: 'human', listen_mode: null })) } : null
+  }, true)
 
 export function rosterOf(chatId: string, snapshot: GroupCollabSnapshot, v = 1): Roster {
   return { chat_id: chatId, v, seats: seatsOf(snapshot) }
 }
 
-/**
- * Every room answered with a roster cell, for the viewer a surface test signs in as: for tests whose getGroupCollab
- * double draws the whole room (the seats handed to it are not what they check). Returns the unbind.
- */
-export const bindRoomsFor = (viewerId: string): () => void => bindTestRosters(viewerId, (chatId) => ({ chat_id: chatId, v: 1, seats: [] }), true)
+/** Every room seats the viewer a surface test signs in as, and `others`. Returns the unbind. */
+export const bindRoomsFor = (viewerId: string, others: readonly string[] = []): () => void => bindMembersOf(viewerId, () => [viewerId, ...others])
 
-/** What a test's getGroupCollab answers to MemberListPanelFixture: the room as drawn, and the people its roster read brought. */
-export type FixtureLoad = GroupCollabLoad & { identities: DisplayIdentity[] }
-export const fixtureLoad = (snapshot: GroupCollabSnapshot, identities: DisplayIdentity[]): GroupCollabLoad => ({ snapshot, identities }) as unknown as FixtureLoad
+/** The room MemberListPanelFixture draws, read as the conversation would: as drawn, and the people its roster read brought. */
+export type DrawnRoom = { snapshot: GroupCollabSnapshot; identities: DisplayIdentity[] }
+export const readRoom = vi.fn<(chatId: string) => Promise<DrawnRoom>>()

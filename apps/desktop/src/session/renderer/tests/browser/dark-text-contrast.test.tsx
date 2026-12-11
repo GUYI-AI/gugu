@@ -110,10 +110,8 @@ describe('dark informational text contrast (#916)', () => {
 
   it('keeps member roles, section counts, model metadata and listening modes readable', async () => {
     const snapshot: GroupCollabSnapshot = {
-      scheduler: { chat_id: 'group', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-10-29T10:00:00Z' },
       humans: [{ id: 'owner', role: 'owner', type: 'human', account_status: null }],
-      agents: [{ id: 'helper', role: 'member', type: 'agent', account_status: 'active', client: 'Codex', model_source: null, tools: [], permission_scope: null, current_task_id: null, current_task_title: null, last_action: null, last_active_at: null, listen_mode: 'active' }],
-      sessions: [],
+      agents: [{ id: 'helper', role: 'member', type: 'agent', account_status: 'active', listen_mode: 'active' }],
     };
     setAgentModelNameOverride('helper', 'Test model');
     await renderWithAppProviders(harness, createNode(MemberListPanel, {
@@ -134,9 +132,8 @@ describe('dark informational text contrast (#916)', () => {
       isGroupChat: false, isRoomChat: true,
       infoShown: false, showHeaderMenu: false, moreButtonRef: createRef<HTMLButtonElement>(),
       room: { snapshot: {
-        scheduler: { chat_id: 'group', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-10-29T10:00:00Z' },
         humans: ['one', 'two', 'three', 'four'].map(id => ({ id, role: 'member' as const, type: 'human' as const, account_status: null })),
-        agents: [], sessions: [],
+        agents: [],
       }, settings: null, onReload: vi.fn(async () => {}) },
       onSearch: vi.fn(), onOpenFolder: vi.fn(),
       onOpenInfo: vi.fn(), onCloseInfo: vi.fn(), onToggleHeaderMenu: vi.fn(), onCloseHeaderMenu: vi.fn(),

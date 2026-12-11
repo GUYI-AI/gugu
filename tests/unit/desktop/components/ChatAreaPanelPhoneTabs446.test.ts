@@ -38,13 +38,6 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getChatFiles: vi.fn(async () => []),
     getMessages: vi.fn(async () => []),
-    getGroupCollab: vi.fn(async () => ({
-      snapshot: {
-        scheduler: { chat_id: 'g1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-09-29T00:00:00.000Z' },
-        humans: [], agents: [], sessions: [],
-      },
-      identities: [],
-    })),
     getOtherMembersReadSeqs: vi.fn(async () => ({})),
     getThreadMessages: vi.fn(async () => []),
     // The chat surface reads the viewer's authority from the server projection (group_info_as).

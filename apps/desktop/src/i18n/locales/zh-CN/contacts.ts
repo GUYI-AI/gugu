@@ -323,12 +323,10 @@ export default {
     "bio": "简介",
     "createdAt": "创建时间",
     "currentStatus": "当前状态",
-    "currentTask": "当前智能体",
     "desiredStatus": "上线意图",
     "email": "邮箱",
     "groupRole": "群角色",
     "inviteToAgent": "邀请使用智能体",
-    "lastAction": "最近动作",
     "listenModeDescription": "收听模式",
     "listenModes": {
       "passive": "被动",

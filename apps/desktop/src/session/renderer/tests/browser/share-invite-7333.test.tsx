@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { page, userEvent } from 'vitest/browser';
 import { contact, createNode, createReactHarness, deferred, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { openTestImRepository } from '../../../../../../../tests/support/openTestImRepository';
-import { bindTestRosters } from '../../../../../../../tests/support/rosterCells';
+import { bindRoomsFor } from '../../../../../../../tests/support/rosterCells';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { i18n } from '@/i18n';
 import '@/i18n/registerContactsCatalog';
@@ -117,11 +117,10 @@ describe('share and invite surfaces use the approved roles without changing acti
   it('the contacts invite row waits for the group, renders the invite sheet\'s actions, and copies the same link', async () => {
     const settings = deferred<Awaited<ReturnType<typeof chatService.getGroupChatSettings>>>();
     const getSettings = vi.spyOn(chatService, 'getGroupChatSettings').mockReturnValue(settings.promise);
-    vi.spyOn(chatService, 'getGroupCollab').mockResolvedValue({ snapshot: { humans: [], agents: [] }, board: {} } as never);
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
     // The invite row takes the group's roster (for the poster) from the chat projection's roster cell.
     await openTestImRepository('user-1');
-    onTestFinished(bindTestRosters('user-1', (chatId) => ({ chat_id: chatId, v: 1, seats: [] })));
+    onTestFinished(bindRoomsFor('user-1'));
     await render(createNode(GroupInviteRow, { group: { id: group.id, kind: 'group', name: group.name, public_id: 7333, member_count: 3, avatar_url: null, is_muted: false } }));
     expect(harness.container.querySelector('[data-testid="group-invite-copy-link"]')).toBeNull();
     await act(async () => settings.resolve({

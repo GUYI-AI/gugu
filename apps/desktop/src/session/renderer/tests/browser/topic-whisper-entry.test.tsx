@@ -12,12 +12,10 @@ vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitor
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 
-const { chatService } = await import('@/lib/chat')
-
 // A whisper is decided per message by the backend, whatever the conversation (a group or one of its topics): a card opened
 // on a message in a topic offers Whisper to that topic's participants, and choosing it puts the composer in whisper mode.
 let harness: ReturnType<typeof createReactHarness> | undefined
-afterEach(() => { harness?.cleanup(); harness = undefined; vi.mocked(chatService.getGroupCollab).mockReset() })
+afterEach(() => { harness?.cleanup(); harness = undefined })
 
 const frames = (n: number) => new Promise<void>((resolve) => { const step = (k: number) => k <= 0 ? setTimeout(resolve) : requestAnimationFrame(() => step(k - 1)); step(n) })
 async function until<T>(read: () => T | null | undefined, what: string): Promise<T> {
@@ -29,16 +27,10 @@ it.each(['topic', 'group'] as const)('a card opened on a message in a %s offers 
   await page.viewport(1100, 800)
   harness = createReactHarness()
   const repository = await openTestImRepository('owner')
-  onTestFinished(bindRoomsFor('owner'))
+  onTestFinished(bindRoomsFor('owner', ['mate']))
   const room = chat(kind === 'topic'
     ? { id: 'topic-1', kind: 'topic', name: 'Plans', source_chat_id: 'group-1' }
     : { id: 'group-1', kind: 'group', name: 'Team' })
-  vi.mocked(chatService.getGroupCollab).mockImplementation((async () => ({
-    snapshot: { scheduler: { chat_id: room.id, paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-11-25T00:00:00.000Z' },
-      humans: [{ id: 'owner', role: 'owner', type: 'human', account_status: null }, { id: 'mate', role: 'member', type: 'human', account_status: null }],
-      agents: [], sessions: [] },
-    identities: [displayIdentity('owner', { display_name: 'Owner' }), displayIdentity('mate', { display_name: 'Mate' })],
-  })) as never)
   const messages = [message({ id: 'm1', seq: 1, chat_id: room.id, sender_user_id: 'mate', content: 'hello from mate', created_at: '2026-11-25T08:00:00Z' })]
   await renderWithAppProviders(harness, <div style={{ height: 760, display: 'flex', flexDirection: 'column' }}><ChatAreaPanel /></div>, {
     auth: { id: 'owner' },

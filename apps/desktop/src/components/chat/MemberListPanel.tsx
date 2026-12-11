@@ -10,10 +10,8 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 //
 // 数据与 fail-loud(❌ 不写死、❌ 不编占位值):
 //   · 名单由宿主的 groupRoster 读模型提供(hooks/useRoomCollab):已有快照先画,权威刷新不清空字段。
-//   · 引擎:权威快照的 group_agent_states.client 目前全产品没有写者(永远 null),所以引擎读 agent presence 的
-//     agent_type(@@@agent-engine,各界面同一个来源;这一行订着 presence,别人的 agent 也读得到)。presence 还没到 ⇒ 那一格空着。
-//   · 模型:agent presence 的 model_name(#3938,宿主按模型清单的叫法上报,别人的 agent 也读得到);
-//     group_agent_states.model_source 没有写者,❌ 再读它。模型/设备取不到 ⇒ **那一格不渲染**,让「空」看得出是空。
+//   · 引擎:agent presence 的 agent_type(@@@agent-engine,各界面同一个来源;这一行订着 presence,别人的 agent 也读得到)。presence 还没到 ⇒ 那一格空着。
+//   · 模型:agent presence 的 model_name(#3938,宿主按模型清单的叫法上报,别人的 agent 也读得到)。模型/设备取不到 ⇒ **那一格不渲染**,让「空」看得出是空。
 //     ❌ 不拿「未知引擎」「默认模型」这类占位值糊上去 —— 空得看得出是空,才知道是数据缺了。
 //   · 在线态复用 agent presence 这份现成真值(useAgentDisplayStatuses → Avatar 角标),#2178 ②。
 //     **人这一段没有在线态**:产品里压根没有「某个人在不在线」的真值(聊天列表、通讯录的绿点都只画 agent),
@@ -292,9 +290,8 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
     const updated = await chatService.updateGroupChatSettings(chatId, { name: next })
     setRenamed(updated.name ?? next)
   }, [chatId])
-  // 引擎:先认权威快照,取不到再看 presence 的 agent_type(这一行本来就订着它);都没有就不画,❌ 默认成某个引擎。
+  // 引擎:presence 的 agent_type(这一行本来就订着它);没有就不画,❌ 默认成某个引擎。
   const engineLabel = useCallback((agent: GroupAgentItem): string | null => {
-    if (agent.client) return agent.client
     const agentType = agentEngines[agent.id]
     return agentType ? getAgentTypeLabel(agentType) : null
   }, [agentEngines])

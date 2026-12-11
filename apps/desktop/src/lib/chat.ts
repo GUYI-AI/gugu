@@ -16,7 +16,7 @@ import {
   type DeviceRpcClient,
 } from '@gugu/core/cloud/devices'
 import { markLocalDevice } from './device-labels'
-import { dataClient, chatDb, identityDb, getCurrentAuthUserId } from './supabase'
+import { chatDb, identityDb, getCurrentAuthUserId } from './supabase'
 import { decimal } from './sync/wire'
 import {
   parseAttachmentContent, type AttachmentKind, type AttachmentSource
@@ -41,13 +41,10 @@ import type {
   ListenMode,
   GroupChatSettings,
   GroupJoinMode,
-  GroupCollabSnapshot,
   GroupMemberRoleInput,
   GroupMemberRole,
   ChatStatus,
   UpdateGroupChatSettingsInput,
-  GroupSchedulerState,
-  GroupTaskItem,
   MessageItem
 } from '@gugu/core/shared/types/chat'
 import {
@@ -56,8 +53,6 @@ import {
 } from './chatMessageRevalidation'
 import { uploadCanonicalGroupAvatar } from './chatCanonicalStorage'
 import { writeIdempotentChatMessage } from './chatMessageWriter'
-import { rosterSnapshot, type GroupAgentStateRow, type GroupWorkBoard } from './rosterSnapshot'
-import type { Roster } from './sync/listAnswers'
 import { requireThreadCapableChat } from './chatThreadGate'
 import { addGroupAgent, type GroupAgentJoinOutcome, groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
 import { currentGroupAdmin } from './groupAdmin'
@@ -164,16 +159,6 @@ function deviceRpcClient(): DeviceRpcClient {
 
 // #1749 设备上绑定的 owned agent（删除设备的级联 UX 用：列出「连同删除」的 agent）。
 export type DeviceBoundAgent = { id: string; display_name: string; avatar: string | null }
-
-/** A room as drawn: its roster cell's seats with its work board (@@@roster-snapshot). */
-/** The room as drawn, and the work board it was drawn with (held by the caller until the room's `tasks` version moves). */
-export type GroupCollabLoad = { snapshot: GroupCollabSnapshot; board: GroupWorkBoard }
-
-/**
- * 名册读到 0 行。@@@5856 这**不是**加载故障:来源会话成员读得到话题参与者,0 行只在话题里已经没有在册的
- * 参与者,或读的人不在来源会话时出现。调用方如实说「暂时看不到成员」,❌ 不是「关掉再打开一次」。
- */
-export class GroupCollabEmptyError extends Error { constructor() { super('Group collab roster is empty for this viewer') } }
 
 export const chatService = {
   /** Per-source counter for getMessages — instrumentation hook for SWR smoke tests.
@@ -367,54 +352,6 @@ export const chatService = {
       .limit(1)
     if (error) throw new Error(error.message)
     return (data as { user_id: string }[] | null)?.[0]?.user_id ?? null
-  },
-
-  /**
-   * A room's work board (scheduler, tasks, agents' work states) laid over the seats of its roster cell (@@@roster-cell):
-   * who sits in the room is the cell's, read and written by the chat projection only — this reads no member and writes
-   * nothing. A roster with no seats: this viewer no longer takes part (a topic), `GroupCollabEmptyError`.
-   */
-  /** The room drawn from its roster's seats and its work board: `held` when the caller holds a current one, read otherwise. */
-  async getGroupCollab(chatId: string, roster: Roster, held?: GroupWorkBoard): Promise<GroupCollabLoad> {
-    // @@@5856: in a topic no seat is a steady state, not a fault (see GroupCollabEmptyError).
-    if (roster.seats.length === 0) throw new GroupCollabEmptyError()
-    const board = held ?? await chatService.readWorkBoard(chatId)
-    return { snapshot: rosterSnapshot(chatId, roster.seats, board), board }
-  },
-
-  /** A room's work board: its scheduler, tasks and agents' work states, three reads in one wave. */
-  async readWorkBoard(chatId: string): Promise<GroupWorkBoard> {
-    const collabChatDb = dataClient.schema('chat')
-    const [schedulerResult, tasksResult, agentStatesResult] = await Promise.all([
-      collabChatDb
-        .from('group_scheduler_states')
-        .select('chat_id, paused, queue_count, blocked_count, summary, updated_at')
-        .eq('chat_id', chatId)
-        .maybeSingle(),
-      collabChatDb
-        .from('group_tasks')
-        .select(
-          'id, chat_id, title, status, owner_agent_user_id, reviewer_agent_user_id, priority, progress, last_scheduler_summary, sort_order, created_at, updated_at'
-        )
-        .eq('chat_id', chatId)
-        .order('sort_order', { ascending: true })
-        .order('updated_at', { ascending: false }),
-      collabChatDb
-        .from('group_agent_states')
-        .select(
-          'chat_id, agent_user_id, client, runtime, model_source, tools, permission_scope, current_task_id, last_action, last_active_at, updated_at'
-        )
-        .eq('chat_id', chatId)
-    ])
-    // Each table's failure is thrown as it is: a work board that failed to read is not drawn as empty.
-    const read = <T>(label: string, result: { data: T; error: { message: string } | null }) => {
-      if (result.error) throw new Error(`${label}: ${result.error.message}`)
-      return result.data
-    }
-    const tasks = (read('group_tasks', tasksResult) ?? []) as GroupTaskItem[]
-    const agentStates = (read('group_agent_states', agentStatesResult) ?? []) as GroupAgentStateRow[]
-    const scheduler = read('group_scheduler_states', schedulerResult) as GroupSchedulerState | null
-    return { scheduler, tasks, agentStates }
   },
 
   async getGroupChatSettings(chatId: string): Promise<GroupChatSettings> {

@@ -1,9 +1,7 @@
 import { vi } from 'vitest'
 
-export class GroupCollabEmptyError extends Error {}
 
 export const chatService = {
-  getGroupCollab: vi.fn(async () => null),
   // Group surfaces read the viewer's authority from the server projection (group_info_as).
   getGroupChatSettings: vi.fn(async (chatId: string) => ({
     id: chatId, public_id: 1, creator_user_id: 'owner', name: 'Group', status: 'active',

@@ -21,10 +21,8 @@ vi.mock('@/lib/chat', () => import('../../../../../../../tests/support/contactsC
 const { ChatHeaderActions } = await import('@/components/chat/ChatHeaderActions');
 const groupId = 'toolbar-group';
 const collaboration: GroupCollabSnapshot = {
-  scheduler: { chat_id: groupId, paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-11-18T00:00:00Z' },
   humans: ['one', 'two', 'three'].map((id) => ({ id, role: 'member', type: 'human', account_status: null })),
   agents: [],
-  sessions: [],
 };
 
 let harness: ReturnType<typeof createReactHarness> | undefined;

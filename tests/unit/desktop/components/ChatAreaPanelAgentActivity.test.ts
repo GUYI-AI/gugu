@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindRosters } from '../../../../apps/desktop/src/lib/rosterChanges'
+import type { Roster } from '../../../../apps/desktop/src/lib/sync/listAnswers'
 import { bindRoomsFor, bindTestRosters } from '../../../support/rosterCells'
 import { readComposer } from '../../../support/composerEditor'
 import { act, createElement } from 'react'
@@ -65,32 +67,10 @@ vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: topicS
 vi.mock('../../../../apps/desktop/src/platform', () => import('../../../support/capacitorPlatformTestDouble'))
 
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
-  GroupCollabEmptyError: class GroupCollabEmptyError extends Error {},
   chatService: {
     // @@@5856 话题分栏是**另一条 chat**,它自己拉自己的消息 —— 所以这份 mock 必须给 getMessages,
     // 否则分栏一挂载就抛(而抛出的位置在 effect 里,表现成「面板没出来」,很容易误读成入口没接上)。
     getMessages: vi.fn(async () => []),
-    getGroupCollab: vi.fn(async () => ({
-      snapshot: {
-        scheduler: {
-          chat_id: 'chat-1',
-          paused: false,
-          queue_count: 0,
-          blocked_count: 0,
-          summary: null,
-          updated_at: '2026-05-09T00:00:00.000Z',
-        },
-        humans: [],
-        agents: groupMock.agents,
-        sessions: [],
-      },
-      // 名册与身份同源同出(#5610):写入侧断言要求名册成员都带身份,这里按 groupMock 给全。
-      identities: (groupMock.agents as Array<{ id: string; display_name: string; avatar?: string | null; owner_user_id?: string | null }>).map((agent) => ({
-        id: agent.id, type: 'agent', display_name: agent.display_name, avatar: agent.avatar ?? null, gugu_number: null, bio: null,
-        owner_user_id: agent.owner_user_id === undefined ? 'user-1' : agent.owner_user_id, agent_public: null, desired_status: null, device_id: null, category: null, is_official: null,
-        local_path: null, created_at: null, updated_at: null,
-      })),
-    })),
     getThreadMessages: vi.fn(async () => []),
     // The chat surface reads the viewer's authority from the server projection (group_info_as).
     getGroupChatSettings: vi.fn(async () => ({ id: 'chat-1', my_role: 'member', can_manage: false, can_dissolve: false, can_archive_topic: false, allow_member_invite: false })),
@@ -115,9 +95,13 @@ let harness: ReturnType<typeof createReactHarness>
 let repository: AccountImRepository
 let withdrawOpener = () => {}
 
+// Who sits in a room: the agents of the case, or me alone.
+const rostersRead = vi.fn((chatId: string): Roster => ({ chat_id: chatId, v: 1, seats: groupMock.agents.length
+  ? groupMock.agents.map(agent => ({ user_id: (agent as { id: string }).id, role: 'member', type: 'agent', listen_mode: null }))
+  : [{ user_id: 'user-1', role: 'member', type: 'human', listen_mode: null }] }))
 let unbindRooms = () => {}
 beforeEach(async () => {
-  unbindRooms = bindRoomsFor('user-1')
+  unbindRooms = bindTestRosters('user-1', rostersRead, true)
   harness = createReactHarness()
   presenceMock.status = 'idle'
   presenceMock.recentActions = []
@@ -219,8 +203,7 @@ describe('ChatAreaPanel agent activity placement', () => {
 
   // open-flicker CH1: before the roster is read the header drew「0」and then jumped to the real count.
   it('draws the member count as a placeholder until the roster is read, never 0', async () => {
-    unbindRooms(); unbindRooms = bindTestRosters('user-1', () => null)
-    vi.mocked(chatService.getGroupCollab).mockImplementationOnce(() => new Promise(() => {}))
+    unbindRooms(); unbindRooms = bindRosters('user-1', { get: () => undefined, look: () => () => undefined, read: () => new Promise(() => {}), stop: () => undefined })
     await renderWithAppProviders(harness, createNode(ChatAreaPanel, {}), {
       chat: { getImRepository: getImRepositoryMock, activeChatId: 'chat-unread', activeChat: chat({ id: 'chat-unread', kind: 'group', name: 'Ops' }), messages: [] },
     })
@@ -231,12 +214,12 @@ describe('ChatAreaPanel agent activity placement', () => {
 
   it('reloads group collab when the same chat is reopened on mobile (openNonce bump) (#461)', async () => {
     const groupChat = chat({ id: 'chat-1', kind: 'group', name: 'Ops' })
-    vi.mocked(chatService.getGroupCollab).mockClear()
+    rostersRead.mockClear()
 
     await renderWithAppProviders(harness, createNode(ChatAreaPanel, { openNonce: 0 }), {
       chat: { createTopic: topicServiceMock.createTopic, getImRepository: getImRepositoryMock, activeChatId: 'chat-1', activeChat: groupChat, messages: [] },
     })
-    const before = vi.mocked(chatService.getGroupCollab).mock.calls.length
+    const before = rostersRead.mock.calls.length
     expect(before).toBeGreaterThanOrEqual(1)
 
     // Reopening the SAME chat on mobile bumps openNonce without changing activeChatId — the reset clears the
@@ -244,29 +227,29 @@ describe('ChatAreaPanel agent activity placement', () => {
     await renderWithAppProviders(harness, createNode(ChatAreaPanel, { openNonce: 1 }), {
       chat: { createTopic: topicServiceMock.createTopic, getImRepository: getImRepositoryMock, activeChatId: 'chat-1', activeChat: groupChat, messages: [] },
     })
-    expect(vi.mocked(chatService.getGroupCollab).mock.calls.length).toBeGreaterThan(before)
+    expect(rostersRead.mock.calls.length).toBeGreaterThan(before)
   })
 
   it('coalesces a burst of collab triggers into a single refetch (#597)', async () => {
-    // A group-open used to fire one full getGroupCollab PER trigger, storming the backend. They now funnel through one
+    // A group-open used to fire one full read PER trigger, storming the backend. They now funnel through one
     // coalesced settle-delayed refetch: a whole burst of the room's settings moving collapses to ONE extra drawing.
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      vi.mocked(chatService.getGroupCollab).mockClear()
+      rostersRead.mockClear()
 
       await renderWithAppProviders(harness, createNode(ChatAreaPanel, { openNonce: 0 }), {
         chat: { createTopic: topicServiceMock.createTopic, getImRepository: getImRepositoryMock, activeChatId: 'chat-1', activeChat: chat({ id: 'chat-1', kind: 'group', name: 'Ops' }), messages: [] },
       })
-      const afterOpen = vi.mocked(chatService.getGroupCollab).mock.calls.length
+      const afterOpen = rostersRead.mock.calls.length
       expect(afterOpen).toBeGreaterThanOrEqual(1)
 
       for (const v of [1, 2, 3, 4]) announceRoomChange('owner-1', 'chat-1', 'settings', v)
       // Nothing fires synchronously — the coalesce holds a single pending refetch.
-      expect(vi.mocked(chatService.getGroupCollab).mock.calls.length).toBe(afterOpen)
+      expect(rostersRead.mock.calls.length).toBe(afterOpen)
 
       await vi.advanceTimersByTimeAsync(350)
       // The entire burst collapsed into exactly one refetch.
-      expect(vi.mocked(chatService.getGroupCollab).mock.calls.length).toBe(afterOpen + 1)
+      expect(rostersRead.mock.calls.length).toBe(afterOpen + 1)
     } finally {
       vi.useRealTimers()
     }

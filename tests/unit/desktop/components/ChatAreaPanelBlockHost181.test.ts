@@ -39,17 +39,6 @@ vi.mock('../../../../apps/desktop/src/lib/topics', () => ({
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getMessages: vi.fn(async () => []),
-    getGroupCollab: vi.fn(async () => ({
-      snapshot: {
-        scheduler: { chat_id: 'group-1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-10-22T00:00:00.000Z' },
-        humans: [
-          { id: 'user-1', role: 'owner', type: 'human', account_status: null },
-          { id: 'user-2', role: 'member', type: 'human', account_status: null },
-        ],
-        agents: [], sessions: [],
-      },
-      identities: [],
-    })),
     getOtherMembersReadSeqs: vi.fn(async () => ({})),
     getThreadMessages: vi.fn(async () => []),
     getGroupChatSettings: vi.fn(async () => ({ chat_id: 'group-1', my_role: 'owner', can_manage: true, can_dissolve: true, can_archive_topic: true, max_members: 500, allow_member_invite: true, invite_link_enabled: false, agent_join_approval: false, join_mode: 'open', group_prompt: null, description: null, public_id: null, join_token: null })),
@@ -64,7 +53,7 @@ let title: HTMLElement
 
 let unbindRooms = () => {}
 beforeEach(async () => {
-  unbindRooms = bindRoomsFor('user-1')
+  unbindRooms = bindRoomsFor('user-1', ['user-2'])
   // The assertions use Chinese labels; persist the same locale that settings writes read.
   setLocalePreference('zh-CN')
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
