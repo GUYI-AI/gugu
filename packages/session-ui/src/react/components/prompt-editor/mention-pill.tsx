@@ -39,13 +39,13 @@ function mentionDisplayOf(attrs: Partial<MentionAttrs>) {
   const title = isAgent || isFile
     ? (attrs.title?.trim() || name)
     : null;
-  return { label, name, kind, role, engine, isParticipant, isFile, title };
+  return { name, kind, role, engine, isParticipant, isFile, title };
 }
 
 export function MentionPill(props: NodeViewProps) {
   const { node, deleteNode } = props;
   const attrs = node.attrs as Partial<MentionAttrs>;
-  const { label, name, kind, role, engine, isParticipant, isFile, title } = mentionDisplayOf(attrs);
+  const { name, kind, role, engine, isParticipant, isFile, title } = mentionDisplayOf(attrs);
   const pending = attrs.pending === true;
   // A file's place stays whole and the name gives way, as in the sent message (`fileLabelParts`).
   const { name: pillName, place } = isFile ? fileLabelParts(name) : { name, place: '' };
