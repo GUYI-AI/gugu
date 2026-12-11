@@ -96,6 +96,21 @@ describe('computer tabs on this computer', () => {
     } finally { vi.unstubAllEnvs() }
   })
 
+  it('waits for the page of an App tab that is still coming up, and says how to show one that is out of view', async () => {
+    f.pages.clear(); f.binding.clear()
+    const api = bindComputerTabs(context, request())
+    expect(await api.list(request())).toMatchObject([{ kind: 'app', canBorrow: true }])
+    setTimeout(() => { f.pages.set(101, page(101)); f.binding.set(101, { ...bound, pageId: 101, resourceChat: 'group', reports: [] }) }, 50)
+    const lease = await api.borrow('gugu-chat://group/tab/ui', request())
+    f.act.mockResolvedValue('tree')
+    expect(await lease.act({ kind: 'ax', full: false }, request())).toBe('tree')
+    await lease.release()
+
+    f.binding.set(101, { ...bound, pageId: 101, resourceChat: 'group', metrics: { visible: false } })
+    const hidden = await api.borrow('gugu-chat://group/tab/ui', request())
+    await expect(hidden.act({ kind: 'ax', full: false }, request())).rejects.toThrow('bring its tab up first')
+  })
+
   it('does not let a side conversation borrow its source agent’s group or request the directory', async () => {
     const api = bindComputerTabs({ ...context, kind: 'social', forkOf: 'source' } as GuguMcpContext, request())
     await expect(api.borrow('gugu-chat://group/tab/ui', request())).rejects.toThrow('not available')

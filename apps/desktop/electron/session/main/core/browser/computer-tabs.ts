@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { type WebContents, webContents } from 'electron'
 import { log } from '@main/lib/logger'
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol'
@@ -121,7 +122,9 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
   }
   if (!tab.pageKey) {
     return { closeTab, release() {}, onClose: () => () => {},
-      act: () => Promise.reject(new Error('That tab shows no page to work from here; all it can do is close()')) }
+      act: () => Promise.reject(new Error(tab.kind === 'app' && !tab.closeOnly
+        ? 'That App is not in view, and its page is worked where it is shown: bring its tab up first (session_open_in_tab), then get it again'
+        : 'That tab shows no page to work from here; all it can do is close()')) }
   }
   const page = pageNow()
   if (!page || pane && String(page.id) !== tab.pageKey) throw new Error('That tab is not available')
@@ -179,7 +182,11 @@ const directory = createComputerTabDirectory<ComputerPageAction, unknown>({
   ownGroups: (caller, signal) => (caller as Caller).loadGroups(signal),
   open,
   async wake(tab, signal) {
-    const { pane, projectId } = tab as LocalTab
+    const { pane, projectId, page } = tab as LocalTab
+    if (tab.kind === 'app') {
+      for (let tries = 0; tries < 30 && !page(); tries++) await sleep(100, undefined, { signal })
+      return
+    }
     if (pane && projectId) await readLocalComputerPanes({ ...only(projectId, pane), wake: pane.tabId }, signal)
   },
 })
