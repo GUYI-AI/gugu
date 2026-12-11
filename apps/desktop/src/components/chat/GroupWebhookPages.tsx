@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { Copy, Plus } from '@/lib/icons'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { formatCalendarDay } from '@/i18n/format'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
@@ -32,7 +33,13 @@ const rowNameStyle: CSSProperties = { fontWeight: 500, display: 'flex', alignIte
 const rowLineStyle: CSSProperties = { color: 'var(--muted-fg)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
 const emptyStyle: CSSProperties = { textAlign: 'center', padding: '40px 8px 24px', color: 'var(--muted-fg)', display: 'flex', flexDirection: 'column', alignItems: 'center' }
 const hintStyle: CSSProperties = { fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', color: 'var(--muted-fg)', marginTop: 6 }
-const urlStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', background: 'var(--card)', padding: '6px 6px 6px 10px' }
+const urlStyle: CSSProperties = { border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-control)', background: 'var(--card)', padding: '6px 6px 6px 10px' }
+function useWebhookAddressLayout() {
+  return useMobileShell()
+    ? { address: 'flex flex-col items-stretch gap-2', copy: 'self-end' }
+    : { address: 'flex items-center gap-2', copy: undefined }
+}
+
 const monoStyle: CSSProperties = { fontFamily: 'var(--font-family-mono)', fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', overflowWrap: 'anywhere', wordBreak: 'break-all' }
 const urlCodeStyle: CSSProperties = { ...monoStyle, flex: 1, minWidth: 0, color: 'var(--fg)' }
 const exampleStyle: CSSProperties = { ...settingsReadOnlyBoxStyle, ...monoStyle, whiteSpace: 'pre-wrap' }
@@ -107,6 +114,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
 }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
+  const layout = useWebhookAddressLayout()
   const hook = webhooks.hooks?.find((entry) => entry.id === webhookId) ?? null
   const [nameDraft, setNameDraft] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<'reset' | 'delete' | null>(null)
@@ -155,9 +163,9 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
         <div style={hintStyle}>{t('group.webhooks.nameHint')}</div>
 
         <div style={settingsSectionLabelStyle}>{t('group.webhooks.address')}</div>
-        <div style={urlStyle}>
+        <div className={layout.address} style={urlStyle}>
           <code style={urlCodeStyle} data-testid="group-webhook-url">{url}</code>
-          <Button variant="secondary" size="sm" data-testid="group-webhook-copy"
+          <Button variant="secondary" size="sm" className={layout.copy} data-testid="group-webhook-copy"
             onClick={() => { void copyTextWithFeedback(url).then(() => toast(t('group.webhooks.copied'), 'success'), () => {}) }}>
             <Copy size={14} />{t('group.webhooks.copy')}
           </Button>

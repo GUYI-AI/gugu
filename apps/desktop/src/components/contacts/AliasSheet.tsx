@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '../Avatar'
 import { Sheet } from '../ui/Sheet'
@@ -13,7 +13,33 @@ export function AliasSheet({ name, alias, avatarUrl, seed, group = false, onSave
   onSave: (alias: string) => Promise<void>; onClose: () => void
 }) {
   const { t } = useTranslation('contacts')
-  const saved = alias?.trim() ?? ''
+  return <NameEditSheet title={t('contextMenu.setAlias')} label={t('profile.alias')} placeholder={t('profile.notSet')}
+    value={alias?.trim() ?? ''} onSave={onSave} onClose={onClose} allowEmpty maxLength={80} ids={aliasIds}
+    heading={(
+      <div className="flex items-center gap-3">
+        <Avatar name={name} avatarUrl={avatarUrl} seed={seed} variant={group ? 'group' : undefined} size="md" />
+        <div className="min-w-0">
+          <div className="truncate text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{name}</div>
+          <div className="text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">{t('contextMenu.setAlias')}</div>
+        </div>
+      </div>
+    )} />
+}
+
+const aliasIds = {
+  sheet: AUTOMATION_TEST_IDS.contactAliasSheet,
+  input: AUTOMATION_TEST_IDS.contactAliasSheetInput,
+  save: AUTOMATION_TEST_IDS.contactAliasSheetSave,
+}
+
+type NameEditIds = { sheet: string; input: string; save: string }
+
+export function NameEditSheet({ title, label, placeholder, value, heading, maxLength, ids, allowEmpty = false, onSave, onClose }: {
+  title: string; label: string; placeholder?: string; value: string; heading?: ReactNode; maxLength?: number; ids?: NameEditIds; allowEmpty?: boolean
+  onSave: (name: string) => Promise<void>; onClose: () => void
+}) {
+  const { t } = useTranslation('contacts')
+  const saved = value
   const [draft, setDraft] = useState(saved)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -21,7 +47,7 @@ export function AliasSheet({ name, alias, avatarUrl, seed, group = false, onSave
   const save = async () => {
     if (saving) return
     const next = draft.trim()
-    if (next === saved) { onClose(); return }
+    if (next === saved || (!next && !allowEmpty)) { onClose(); return }
     setSaving(true)
     setError(null)
     try {
@@ -37,27 +63,21 @@ export function AliasSheet({ name, alias, avatarUrl, seed, group = false, onSave
   return (
     <Sheet
       onClose={onClose}
-      ariaLabel={t('contextMenu.setAlias')}
-      testId={AUTOMATION_TEST_IDS.contactAliasSheet}
+      ariaLabel={title}
+      testId={ids?.sheet}
       desktopWidth="min(400px, 100%)"
     >
       <div className="flex flex-col gap-4 px-5 pb-4 pt-5">
-        <div className="flex items-center gap-3">
-          <Avatar name={name} avatarUrl={avatarUrl} seed={seed} variant={group ? 'group' : undefined} size="md" />
-          <div className="min-w-0">
-            <div className="truncate text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{name}</div>
-            <div className="text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">{t('contextMenu.setAlias')}</div>
-          </div>
-        </div>
+        {heading ?? <h2 className="m-0 text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{title}</h2>}
         <input
-          data-testid={AUTOMATION_TEST_IDS.contactAliasSheetInput}
+          data-testid={ids?.input}
           className="box-border h-[var(--control-h-xl)] w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-transparent px-3 py-0 text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--fg)] outline-none [font-family:inherit] placeholder:text-[var(--muted-fg)] focus:border-[var(--border-strong)] max-[719px]:h-[var(--control-h-touch)]"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !isImeComposing(e)) void save() }}
-          placeholder={t('profile.notSet')}
-          aria-label={t('profile.alias')}
-          maxLength={80}
+          placeholder={placeholder}
+          aria-label={label}
+          maxLength={maxLength}
           autoFocus
           disabled={saving}
         />
@@ -68,7 +88,7 @@ export function AliasSheet({ name, alias, avatarUrl, seed, group = false, onSave
           </Button>
           <Button
             variant="primary"
-            data-testid={AUTOMATION_TEST_IDS.contactAliasSheetSave}
+            data-testid={ids?.save}
             onClick={() => void save()}
             disabled={saving}
           >

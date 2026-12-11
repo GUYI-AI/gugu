@@ -320,7 +320,6 @@
   opacity: 0; transition: opacity 150ms;
 }
 .gg-md .gg-md-html-render:is(:hover, :focus-within) .gg-md-html-render__expand { opacity: 1; }
-@media (pointer: coarse) { .gg-md .gg-md-html-render__expand { opacity: 1; } }
 /* One live frame; only its unchanged parent enters the browser's top layer. */
 .gg-md-page-dialog:popover-open {
   position: fixed; inset: 0; margin: auto; padding: 0; box-sizing: border-box;
@@ -337,6 +336,17 @@
   color: inherit; opacity: 0.6;
 }
 .gg-md-page-close:hover { opacity: 1; }
+@media (pointer: coarse) {
+  .gg-md .gg-md-html-render__expand {
+    position: static; width: max-content; margin-block-start: 4px; margin-inline-start: auto; opacity: 1;
+  }
+  .gg-md-page-dialog:not([popover]) { min-height: inherit; }
+  .gg-md-page-dialog:popover-open > .gg-md-page-close {
+    position: static; width: 44px; height: 44px; margin-inline-start: auto;
+    align-items: center; justify-content: center; opacity: 1;
+  }
+  .gg-md-page-close > svg { width: 20px; height: 20px; }
+}
 .gg-md .gg-md-figure[role="button"]:not([data-failed]) { cursor: zoom-in; }
 /* A web link led by its site's icon (link-icons.ts); the icon never wraps away from the first letters. One that cannot
    load, or a host with no public name, is the globe, drawn in the link's colour; so is GitHub's mark (Octicons, MIT). */

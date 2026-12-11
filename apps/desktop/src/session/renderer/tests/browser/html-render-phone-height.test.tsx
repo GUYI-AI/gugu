@@ -76,3 +76,28 @@ it.each([347, 390])('keeps the long-page height cap and expanded frame scrolling
   await userEvent.keyboard('{Escape}');
   expect(host.querySelector('[role="dialog"]')).toBeNull();
 });
+
+it('puts the touch chart controls in separate rows, without changing mouse placement', async () => {
+  const { host, frame } = await tableBubble(390, 'light', tablePage(false));
+  const expand = host.querySelector<HTMLButtonElement>('.gg-md-html-render__expand')!;
+  const rect = (node: Element) => node.getBoundingClientRect();
+  expect(getComputedStyle(expand).position).toBe('absolute');
+  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  try {
+    await until('touch pointer active', () => matchMedia('(pointer: coarse)').matches);
+    expect(rect(expand).top - rect(frame).bottom).toBeCloseTo(4, 0);
+    expect(rect(expand).right).toBeCloseTo(rect(frame).right, 0);
+    await page.elementLocator(expand).click();
+    const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
+    const close = dialog.querySelector<HTMLButtonElement>('.gg-md-page-close')!;
+    expect([rect(close).width, rect(close).height]).toEqual([44, 44]);
+    expect(rect(close.querySelector('svg')!).width).toBe(20);
+    expect(getComputedStyle(close).opacity).toBe('1');
+    expect(rect(frame).top - rect(close).top).toBe(44);
+    expect(rect(close).right).toBeCloseTo(rect(frame).right, 0);
+    await page.elementLocator(close).click();
+    expect(dialog.matches(':popover-open')).toBe(false);
+  } finally {
+    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  }
+});
