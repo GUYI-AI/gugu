@@ -114,7 +114,7 @@ function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: 
 }
 
 /** One account-owned notification list, shared by the desktop workspace and phone Messages header. */
-export const NeedsYouHost = observer(function NeedsYouHost() {
+export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactRequests }: { onOpenContactRequests?: () => void }) {
   const { t } = useTranslation()
   const mobile = useMobileShell()
   const { user } = useAuth()
@@ -150,8 +150,9 @@ export const NeedsYouHost = observer(function NeedsYouHost() {
   }
   // A line opens what it is about and reads it there.
   const openEntry = (entry: NotificationEntry) => {
-    if (!mobile) setSidebarNotificationsOpen(false)
+    if (!mobile || entry.kind === 'group-join-request') setSidebarNotificationsOpen(false)
     markEntryRead(entry.key)
+    if (entry.kind === 'group-join-request') return onOpenContactRequests?.()
     if (entry.kind === 'agent' && entry.agent) {
       const { deviceId, sessionId, userId } = entry.agent
       const session = sessions.find(row => row.deviceId === deviceId && row.session.conversationId === sessionId)

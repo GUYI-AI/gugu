@@ -87,6 +87,26 @@ it('lists a topic you can see but have not joined, and opens it', async () => {
   expect(onPick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ chat_id: 'seen-only' }))
 })
 
+it('opening a long menu leaves its search field alone until it is tapped, and the arrow keys walk the rows', async () => {
+  await mount()
+  const editor = harness!.container.querySelector<HTMLElement>('[contenteditable]')!
+  editor.focus()
+  const focused: Element[] = []
+  document.addEventListener('focusin', event => focused.push(event.target as Element))
+  await page.getByTestId('phone-room-agents').click()
+  const sheet = () => document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
+  await until('the menu has the focus', () => !!sheet()?.contains(document.activeElement))
+  await new Promise(resolve => setTimeout(resolve, 300))
+  const field = sheet().querySelector('input')!
+  expect(focused).not.toContain(field)
+  await userEvent.keyboard('{ArrowDown}')
+  expect(document.activeElement).toBe(sheet().querySelector('[data-testid="phone-room-agent"]'))
+  await userEvent.click(field)
+  expect(document.activeElement).toBe(field)
+  await userEvent.keyboard('智能体 13')
+  await until('one agent is left', () => sheet().querySelectorAll('[data-testid="phone-room-agent"]').length === 1)
+})
+
 it('keeps the agents menu on screen above the composer while the keyboard is up for its search', async () => {
   await mount()
   await page.getByTestId('phone-room-agents').click()

@@ -23,6 +23,13 @@ describe('permission description interpolation', () => {
     }
   });
 
+  it('marks Full Access by its tier, whatever the agent calls the mode', () => {
+    const modeMap = { edit: { id: 'default' }, 'full-access': { id: 'auto' } };
+    const shown = localizePermissionModeOptions({ default: { name: 'default' }, auto: { name: 'auto' } }, translateSessionMessage, 'Kimi', modeMap);
+    expect(shown?.auto.destructive).toBe(true);
+    expect(shown?.default.destructive).toBe(false);
+  });
+
   // The host names a reason or a label by message key (a disabled tier, Grok's single full-access row): never shown raw.
   it.each(['zh-CN', 'en-US'] as const)('translates every host-sent key in %s', async locale => {
     await i18n.changeLanguage(locale);

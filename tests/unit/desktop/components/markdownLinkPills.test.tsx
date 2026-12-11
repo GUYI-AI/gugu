@@ -7,6 +7,7 @@ import { followRendererSession, queryClient } from '../../../../apps/desktop/src
 import { conversationLink, groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { pillCite } from '@gugu/session-shared/markdown'
 import { Markdown } from '../../../../apps/desktop/src/components/markdown/Markdown'
+import { SurfaceShown } from '../../../../apps/desktop/src/lib/retainedSurface'
 import { AuthContext } from '../../../../apps/desktop/src/store/auth'
 import { ChatStoreProvider } from '../../../../apps/desktop/src/store/chatContext'
 import { setPhoneHostLoader } from '../../../../apps/desktop/src/lib/phoneHost'
@@ -73,14 +74,14 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 
-async function render(content: string, trust: 'chat' | 'document' = 'chat', surface: 'chat' | 'bare' = 'chat', mentionMarker?: string, messageChat?: string) {
+async function render(content: string, trust: 'chat' | 'document' = 'chat', surface: 'chat' | 'bare' = 'chat', mentionMarker?: string, messageChat?: string, shown = true) {
   const store = { chatsRead: true,
     chats: [{ id: CHAT, name: 'Design review', kind: 'group' }, { id: TOPIC, name: 'Launch', kind: 'topic' }, { id: AGENT_CHAT, name: '', kind: 'dm', peer_user_id: AGENT }],
     identitiesById: { [ALICE]: { id: ALICE, display_name: 'Alice', type: 'human' }, [AGENT]: { id: AGENT, display_name: 'Helper', type: 'agent' } } }
   const markdown = createElement(Markdown, { trust, content, mentionMarker, messageChat })
   await act(async () => {
     root.render(surface === 'bare' ? markdown : createElement(AuthContext.Provider, { value: { user: { id: ME } } as never },
-      createElement(ChatStoreProvider, { value: store as never }, markdown)))
+      createElement(ChatStoreProvider, { value: store as never }, createElement(SurfaceShown, { shown, children: markdown }))))
   })
 }
 // Pills load lazily and then read: wait for both.
@@ -227,6 +228,20 @@ describe('chat link pills, drawn in place', () => {
     await act(async () => { await queryClient.refetchQueries({ type: 'active' }).catch(() => undefined) })
     await settle(() => expect(pills().map(pill => pill.dataset.unavailable)).toEqual(['true', 'true']))
     expect(pills().map(pill => pill.textContent)).toEqual(['plan.pdf', 'Alice：Ship it'])
+  })
+
+  it('keeps its pills when the chat is left and opened again, and lets go of them when the message changes', async () => {
+    mocks.fileMetadata.mockResolvedValue({ status: 'ready', revision: { source: 'managed-object', file_name: 'plan.pdf', content_type: 'application/pdf', size_bytes: 2048 } })
+    const links = `[the spec](${groupFileLink(DOC)}) [the decision](${conversationLink(CHAT)})`
+    const draw = (content: string, shown: boolean) => render(content, 'chat', 'chat', undefined, undefined, shown)
+    await draw(links, true)
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['plan.pdf', 'Design review']))
+    const drawn = pills()
+    await draw(links, false)
+    await draw(links, true)
+    expect(pills()).toEqual(drawn)
+    await draw('edited', true)
+    expect(container.textContent).toBe('edited')
   })
 
   it('keeps the plain link where nobody is signed in and no chat list is read', async () => {

@@ -1,0 +1,366 @@
+import { act, createRef } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { ChatAreaPanel } from '@/components/ChatAreaPanel'
+import { ReadReceiptRing } from '@/components/chat/MessageBubbleChrome'
+import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
+import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
+import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
+import { ThemeProvider } from '@/store/theme'
+import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
+import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
+import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
+import type { ConversationSnapshot } from '@/store/chatWindowCache'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@gugu/session-ui/styles/global'
+import '@gugu/session-ui/theme/theme.css'
+import '@gugu/session-ui/theme/semantic.css'
+import '@gugu/session-ui/styles/base.css'
+import '@renderer/index.css'
+import '@/styles/tokens.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
+import '@/i18n/registerMessagingCatalog'
+
+vi.mock('@/lib/chat', async original => ({
+  ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
+}))
+vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
+vi.mock('@gugu/core/cloud/config', async original => ({
+  ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
+}))
+
+const originalLocale = getLocaleSnapshot().preference
+const originalTheme = readThemePreference()
+const capture = import.meta.env.VITE_MOBILE_READ_TICK_CAPTURE
+const words = '试样已经放到工作台上，明天上午一起检查颜色和尺寸。标签纸装在蓝色信封里，核对完请留言。'
+let harness: ReturnType<typeof createReactHarness> | undefined
+
+afterEach(() => {
+  harness?.cleanup()
+  setLocalePreference(originalLocale)
+  writeThemePreference(originalTheme)
+})
+
+async function mount(theme: 'light' | 'dark', width: number, longText = words.repeat(2)) {
+  await page.viewport(width, 704)
+  writeThemePreference(theme)
+  setLocalePreference('zh-CN')
+  harness = createReactHarness()
+  const active = chat({ id: 'receipt-layout', kind: 'group', name: '样品协调', member_user_ids: ['user-1', 'qa-reader'] })
+  const state = chatWindowStub()
+  const snapshots = new WeakMap<ConversationSnapshot, ConversationSnapshot>()
+  const conversations: typeof state.conversations = {
+    ...state.conversations,
+    read: (...args) => {
+      const snapshot = state.conversations.read(...args)
+      const existing = snapshots.get(snapshot)
+      if (existing) return existing
+      const seeded = { ...snapshot, memberReadSeqs: { 'qa-reader': 12 } }
+      snapshots.set(snapshot, seeded)
+      return seeded
+    },
+  }
+  state.write(active.id, () => [
+    message({ id: 'incoming', chat_id: active.id, seq: 10, sender_user_id: 'qa-reader', content: '资料收到了，谢谢。', created_at: '2026-11-21T08:00:00Z' }),
+    ...['收到。', longText].map((content, index) => message({
+      id: ['short-outgoing', 'long-outgoing'][index], chat_id: active.id, seq: 11 + index,
+      sender_user_id: 'user-1', is_mine: true, to_user_ids: ['qa-reader'], readers: ['qa-reader'], content,
+      created_at: '2026-11-21T08:01:00Z',
+    })),
+  ])
+  await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
+    <PhoneViewportShell mobile data-phone-shell="" data-ta-scope="" data-gugu-shell-phase="active"
+      style={{ display: 'flex', width: '100vw', flexDirection: 'column', position: 'fixed', left: 0, overflow: 'hidden', background: 'var(--bg)' }}>
+      <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false} place={active.id} onBack={() => {}}>
+        <div className="flex min-h-0 min-w-0 flex-[1_1_auto]">
+          <ChatAreaPanel imPage chatId={active.id} mobile navigationTarget onBack={() => {}} />
+        </div>
+      </PhoneChatPage>
+    </PhoneViewportShell>
+  </LocalizationProvider></ThemeProvider>, {
+    auth: { id: 'user-1', avatarUrl: '' }, contacts: {},
+    chat: { ...state, conversations, activeChat: active, activeChatId: active.id, chats: [active],
+      identitiesById: { 'user-1': displayIdentity('user-1', { display_name: '测试本人' }), 'qa-reader': displayIdentity('qa-reader', { display_name: '周晓' }) } },
+  })
+  const host = harness.container
+  await until('the full read check on a laid-out group row', () => !!host.querySelector('[data-msg-id="long-outgoing"][data-laid-out] [data-testid="message-read-receipt"] [fill="var(--live)"]'))
+  await document.fonts.ready
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  return host
+}
+
+it.each([
+  { theme: 'light', width: 390 }, { theme: 'dark', width: 390 },
+  { theme: 'light', width: 347 }, { theme: 'dark', width: 347 },
+] as const)('$theme at $width px: a full bubble keeps the blue check visible and the short receipt stays beside it', async ({ theme, width }) => {
+  const host = await mount(theme, width)
+  const shell = host.querySelector('[data-phone-shell]')!.getBoundingClientRect()
+  const short = host.querySelector('[data-msg-id="short-outgoing"]')!
+  const long = host.querySelector('[data-msg-id="long-outgoing"]')!
+  const shortMark = short.querySelector<HTMLElement>('[data-testid="message-read-receipt"]')!
+  const longMark = long.querySelector<HTMLElement>('[data-testid="message-read-receipt"]')!
+  const shortBubble = short.querySelector('[data-message-bubble]')!.getBoundingClientRect()
+  const longBubbleNode = long.querySelector<HTMLElement>('[data-message-bubble]')!
+  const longBubble = longBubbleNode.getBoundingClientRect()
+  const longInk = longMark.querySelector('svg')!.getBoundingClientRect()
+  const shortInk = shortMark.querySelector('svg')!.getBoundingClientRect()
+  expect(longMark.querySelectorAll('svg circle')).toHaveLength(1)
+  expect(longMark.querySelector('svg circle[fill="var(--live)"]')?.getAttribute('r')).toBe('8')
+  expect(longMark.querySelector('svg path')?.getAttribute('d')).toBe('m4.6 8.2 2.2 2.2 4.6-4.6')
+  if (capture) {
+    const path = '__screenshots__/mobile-outgoing-read-tick/' + capture + '/' + theme + '-' + width
+    await page.screenshot({ path: path + '.png', animations: 'disabled', caret: 'hide' })
+    await page.screenshot({ path: path + '-short.png', element: short as HTMLElement, animations: 'disabled', caret: 'hide' })
+  }
+  expect.soft(getComputedStyle(longBubbleNode).backgroundColor, 'uses the real phone bubble skin').not.toBe('rgba(0, 0, 0, 0)')
+  expect.soft(shell.width).toBe(width)
+  expect.soft(getComputedStyle(longBubbleNode).padding).toBe('6px 10px')
+  expect.soft(longBubbleNode.querySelector('.phone-bubble-tail path')?.getAttribute('d')).toBe('M6 0C6 5 4.2 8.5 0 10h6Z')
+  expect.soft(getComputedStyle(longBubbleNode.querySelector('.gg-md p')!).textAlign).toBe('justify')
+  const time = longBubbleNode.querySelector('.msg-time')!
+  expect.soft(getComputedStyle(time).lineHeight).toBe('16px')
+  const referenceColor = document.createElement('span')
+  referenceColor.style.color = 'var(--muted-fg)'
+  longBubbleNode.append(referenceColor)
+  expect.soft(getComputedStyle(time).color).toBe(getComputedStyle(referenceColor).color)
+  referenceColor.remove()
+  expect.soft(parseFloat(longBubbleNode.style.getPropertyValue('--gg-phone-fitted-width'))).toBeLessThanOrEqual(width - 102)
+  expect.soft(shortBubble.right).toBe(longBubble.right)
+  expect.soft(shortInk.right).toBeLessThan(shortBubble.left)
+  expect.soft(longBubble.width).toBeGreaterThan(shortBubble.width)
+  expect.soft(longInk.width).toBe(16)
+  expect.soft(longMark.querySelector('[fill="var(--live)"]')!.getAttribute('r')).toBe('8')
+  expect.soft(getComputedStyle(longBubbleNode).getPropertyValue('-webkit-font-smoothing')).toBe('auto')
+  expect.soft(longInk.left, 'entire read glyph stays within the viewport').toBeGreaterThanOrEqual(shell.left)
+  expect.soft(longBubble.left - longInk.right, 'the 16px full-read glyph has the signed 4px gap').toBe(4)
+  expect.soft(longBubble.bottom - longInk.bottom, 'the full-read glyph rises the signed 8px from the bubble baseline').toBe(8)
+  expect.soft(longMark.getBoundingClientRect().left, 'keep the entire existing tap target usable').toBeGreaterThanOrEqual(shell.left)
+  expect(longMark.contains(document.elementFromPoint(longInk.left + 1, longInk.y + longInk.height / 2))).toBe(true)
+})
+
+it('keeps the signed Standard padding and honors Compact and Loose density in the real mobile group', async () => {
+  const original = readDevicePreferences().messageDensity
+  writeDevicePreferences({ messageDensity: 'standard' })
+  try {
+    const host = await mount('light', 390)
+    const row = host.querySelector('[data-msg-id="long-outgoing"]')!
+    const bubble = row.querySelector('[data-message-bubble]')!
+    for (const [messageDensity, padding, gap] of [
+      ['standard', '6px 10px', '0px'], ['loose', '10px 14px', '4px'],
+      ['compact', '2px 6px', '0px'], ['standard', '6px 10px', '0px'],
+    ] as const) {
+      await act(async () => writeDevicePreferences({ messageDensity }))
+      await until(`${messageDensity} bubble and row density`, () => getComputedStyle(bubble).padding === padding && getComputedStyle(row).paddingBottom === gap)
+      expect(getComputedStyle(bubble).fontSize).toBe('15px')
+    }
+  } finally {
+    await act(async () => writeDevicePreferences({ messageDensity: original }))
+  }
+})
+
+function renderedTextLines(body: Element) {
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+  const range = document.createRange()
+  const lines = new Map<number, string>()
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent ?? ''
+    for (let index = 0; index < text.length; index++) {
+      range.setStart(node, index)
+      range.setEnd(node, index + 1)
+      const top = Math.round(range.getBoundingClientRect().top * 64) / 64
+      lines.set(top, (lines.get(top) ?? '') + text[index])
+    }
+  }
+  return [...lines.values()]
+}
+
+it.each([347, 390])('%s px: fitting keeps the original longest line instead of rewrapping to the narrowest same-line-count bubble', async width => {
+  const host = await mount('light', width, '请帮我确认一下设备当前登录的是哪个账号')
+  const bubble = host.querySelector<HTMLElement>('[data-msg-id="long-outgoing"] [data-message-bubble]')!
+  const body = bubble.querySelector('.gg-md')!
+  const fitted = bubble.style.getPropertyValue('--gg-phone-fitted-width')
+  const fittedLines = renderedTextLines(body)
+  bubble.style.removeProperty('--gg-phone-fitted-width')
+  const originalLines = renderedTextLines(body)
+  bubble.style.setProperty('--gg-phone-fitted-width', fitted)
+  expect(fittedLines).toEqual(originalLines)
+})
+
+async function settledReceiptAt(host: HTMLElement, width: number) {
+  await page.viewport(width, 704)
+  const bubble = host.querySelector<HTMLElement>('[data-msg-id="long-outgoing"] [data-message-bubble]')!
+  const body = bubble.querySelector('.gg-md')!
+  await until('the phone frame responds to the actual viewport resize', () => host.querySelector('[data-phone-shell]')!.getBoundingClientRect().width === width)
+  for (let frame = 0; frame < 5; frame++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  const fitted = bubble.style.getPropertyValue('--gg-phone-fitted-width')
+  const lines = renderedTextLines(body)
+  bubble.style.removeProperty('--gg-phone-fitted-width')
+  const originalLines = renderedTextLines(body)
+  bubble.style.setProperty('--gg-phone-fitted-width', fitted)
+  const padding = getComputedStyle(bubble)
+  const shell = host.querySelector('[data-phone-shell]')!.getBoundingClientRect()
+  const mark = host.querySelector('[data-msg-id="long-outgoing"] [data-testid="message-read-receipt"]')!.getBoundingClientRect()
+  expect(lines).toEqual(originalLines)
+  expect(padding.paddingLeft).toBe('10px')
+  expect(padding.paddingRight).toBe(padding.paddingLeft)
+  expect(mark.left).toBeGreaterThanOrEqual(shell.left)
+  expect(mark.right).toBeLessThanOrEqual(shell.right)
+  const ink = host.querySelector('[data-msg-id="long-outgoing"] [data-testid="message-read-receipt"] svg')!.getBoundingClientRect()
+  expect(ink.right).toBeLessThan(bubble.getBoundingClientRect().left)
+  return { lines, fitted, bubbleWidth: bubble.getBoundingClientRect().width, markLeft: mark.left, markRight: mark.right }
+}
+
+it.each(['light', 'dark'] as const)('%s: a 347→390→347 resize preserves the original line ends without feeding the fitted width back into itself', async theme => {
+  const host = await mount(theme, 347, '请帮我确认一下设备当前登录的是哪个账号')
+  const first = await settledReceiptAt(host, 347)
+  const wide = await settledReceiptAt(host, 390)
+  const restored = await settledReceiptAt(host, 347)
+  expect(wide.lines).not.toEqual(first.lines)
+  expect(restored).toEqual(first)
+})
+
+it('keeps the original desktop receipt size and disk without the phone-chat presentation', async () => {
+  harness = createReactHarness()
+  await harness.render(<ReadReceiptRing read={1} total={1} />)
+  const svg = harness.container.querySelector('svg')!
+  expect(svg.getAttribute('width')).toBe('15')
+  expect(svg.getAttribute('viewBox')).toBe('0 0 15 15')
+  expect(svg.querySelector('[fill="var(--live)"]')!.getAttribute('r')).toBe('5.9')
+  expect(svg.querySelector('circle[stroke="var(--faint-fg)"]')).not.toBeNull()
+})
+
+it.each([{ read: 0, progressArcs: 0 }, { read: 1, progressArcs: 1 }])('keeps the actual unread track and $progressArcs progress arcs at $read/2', async ({ read, progressArcs }) => {
+  harness = createReactHarness()
+  await harness.render(<ReadReceiptRing read={read} total={2} phoneChat />)
+  const svg = harness.container.querySelector('svg')!
+  expect(svg.querySelector('circle[stroke="var(--faint-fg)"]')).not.toBeNull()
+  expect(svg.querySelectorAll('circle[stroke="var(--live)"]')).toHaveLength(progressArcs)
+  expect(svg.querySelector('path')).toBeNull()
+})
+
+it.each([347, 390])('%s px: phone paragraphs and tight lists use the signed 8px rhythm and 20px indent', async width => {
+  const host = await mount('light', width, '先核对外观。\n\n再检查这两项：\n\n- 颜色一致\n- 尺寸一致')
+  const body = host.querySelector('[data-msg-id="long-outgoing"] .gg-md')!
+  const paragraphs = body.querySelectorAll(':scope > p')
+  const list = body.querySelector('ul')!
+  const items = list.querySelectorAll('li')
+  expect(paragraphs).toHaveLength(2)
+  expect(paragraphs[1].getBoundingClientRect().top - paragraphs[0].getBoundingClientRect().bottom).toBe(8)
+  expect(list.getBoundingClientRect().top - paragraphs[1].getBoundingClientRect().bottom).toBe(8)
+  expect(getComputedStyle(list).paddingLeft).toBe('20px')
+  expect(items[1].getBoundingClientRect().top - items[0].getBoundingClientRect().bottom).toBe(0)
+})
+
+it.each([347, 390])('%i px: a transcript shorter than the phone viewport also rests above the signed dock', async width => {
+  const host = await mount('light', width, '短消息。')
+  const bubble = host.querySelector('[data-msg-id="long-outgoing"] [data-message-bubble]')!
+  const dock = host.querySelector('[data-chat-bottom-dock]')!
+  const list = host.querySelector<HTMLElement>('[data-phone-chat-list]')!
+  expect(list.scrollTop).toBe(0)
+  expect(list.scrollHeight - list.clientHeight).toBe(0)
+  expect(dock.getBoundingClientRect().top - bubble.getBoundingClientRect().bottom).toBe(8)
+})
+
+it.each([347, 390])('keeps the last long message 8px above the phone dock at %i px', async width => {
+  const host = await mount('light', width, words.repeat(20))
+  const bubble = host.querySelector('[data-msg-id="long-outgoing"] [data-message-bubble]')!
+  const dock = host.querySelector('[data-chat-bottom-dock]')!
+  const list = host.querySelector<HTMLElement>('[data-phone-chat-list]')!
+  await until('the overflowing transcript settles at its scroll end', () => list.scrollHeight > list.clientHeight && Math.abs(list.scrollHeight - list.scrollTop - list.clientHeight) < 1)
+  expect(dock.getBoundingClientRect().top - bubble.getBoundingClientRect().bottom).toBe(8)
+})
+
+
+it('uses the signed phone chat font fallback order without changing the surrounding phone shell', async () => {
+  const host = await mount('light', 390)
+  const shell = host.querySelector('[data-phone-shell]')!
+  const surface = host.querySelector('[data-chat-surface]')!
+  const time = surface.querySelector('.msg-time')!
+  const signed = '-apple-system, "PingFang SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif'
+  expect(getComputedStyle(surface).fontFamily).toBe(signed)
+  expect(getComputedStyle(time).fontFamily).toBe(signed)
+  expect(getComputedStyle(shell).fontFamily).not.toBe(signed)
+  const canvas = document.createElement('canvas').getContext('2d')!
+  canvas.font = '12px ' + signed
+  const referenceWidth = canvas.measureText('02:59').width
+  canvas.font = '12px ' + getComputedStyle(time).fontFamily
+  expect(canvas.measureText('02:59').width).toBe(referenceWidth)
+})
+
+function phoneAvatar(host: HTMLElement, id: string) {
+  const row = host.querySelector(`[data-msg-id="${id}"]`)!
+  const button = row.querySelector<HTMLElement>('[data-testid="message-avatar-profile-button"]')!
+  return { button, target: button.getBoundingClientRect(), portrait: button.firstElementChild!.getBoundingClientRect(),
+    bubble: row.querySelector('[data-message-bubble-row]')!.getBoundingClientRect() }
+}
+
+function expectPhoneAvatarTarget(host: HTMLElement, id: string) {
+  const { button, target, portrait } = phoneAvatar(host, id)
+  const list = host.querySelector('[data-phone-chat-list]')!.getBoundingClientRect()
+  const dock = host.querySelector('[data-chat-bottom-dock]')!.getBoundingClientRect()
+  expect([target.width, target.height]).toEqual([44, 44])
+  expect([portrait.width, portrait.height]).toEqual([32, 32])
+  expect(portrait.left).toBeGreaterThanOrEqual(target.left)
+  expect(portrait.top).toBeGreaterThanOrEqual(target.top)
+  expect(portrait.right).toBeLessThanOrEqual(target.right)
+  expect(portrait.bottom).toBeLessThanOrEqual(target.bottom)
+  expect(target.left).toBeGreaterThanOrEqual(list.left)
+  expect(target.top).toBeGreaterThanOrEqual(list.top)
+  expect(target.right).toBeLessThanOrEqual(list.right)
+  expect(target.bottom).toBeLessThanOrEqual(list.bottom)
+  expect(target.bottom).toBeLessThanOrEqual(dock.top)
+  for (const [x, y] of [[target.left + 1, target.top + 22], [target.right - 1, target.top + 22],
+    [target.left + 22, target.top + 1], [target.left + 22, target.bottom - 1], [portrait.x + 16, portrait.bottom - 1]]) {
+    expect(button.contains(document.elementFromPoint(x, y)), 'the entire portrait and four rounded-target edge midpoints still reach the existing avatar button').toBe(true)
+  }
+}
+
+it.each(['light', 'dark'].flatMap(theme => [347, 390].map(width => ({ theme, width }))))(
+  '$theme $width: both phone portraits align with their bubble bottom inside the existing 44px profile target', async ({ theme, width }) => {
+    const host = await mount(theme as 'light' | 'dark', width)
+    for (const id of ['incoming', 'long-outgoing']) {
+      await until('the row avatar portal is attached', () => !!host.querySelector(`[data-msg-id="${id}"] [data-testid="message-avatar-profile-button"]`))
+      const { portrait, bubble } = phoneAvatar(host, id)
+      const gap = id === 'incoming' ? bubble.left - portrait.right : portrait.left - bubble.right
+      expect(gap, 'the painted avatar and bubble have the signed 6px horizontal gap').toBe(6)
+      expect(portrait.bottom).toBe(bubble.bottom)
+      expectPhoneAvatarTarget(host, id)
+    }
+  },
+)
+
+it.each([347, 390])('%i px: a long group avatar stays inside the scroll viewport and above the dock as the group tail enters', async width => {
+  const host = await mount('light', width, words.repeat(20))
+  const list = host.querySelector<HTMLElement>('[data-phone-chat-list]')!
+  const row = host.querySelector('[data-msg-id="long-outgoing"]')!
+  const track = row.querySelector<HTMLElement>('[data-avatar-track]')!
+  await until('the overflowing group reaches its tail', () => Math.abs(list.scrollHeight - list.scrollTop - list.clientHeight) < 1)
+  await until('the long group avatar portal is attached', () => !!row.querySelector('[data-testid="message-avatar-profile-button"]'))
+  const initialTrack = track.style.height
+  expectPhoneAvatarTarget(host, 'long-outgoing')
+  expect(phoneAvatar(host, 'long-outgoing').portrait.bottom).toBe(phoneAvatar(host, 'long-outgoing').bubble.bottom)
+  list.scrollTop -= 150
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  expectPhoneAvatarTarget(host, 'long-outgoing')
+  expect(phoneAvatar(host, 'long-outgoing').bubble.bottom).toBeGreaterThan(list.getBoundingClientRect().bottom)
+  expect(phoneAvatar(host, 'long-outgoing').target.bottom).toBe(host.querySelector('[data-chat-bottom-dock]')!.getBoundingClientRect().top - 8)
+  expect(track.style.height).toBe(initialTrack)
+  list.scrollTop = list.scrollHeight
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  expectPhoneAvatarTarget(host, 'long-outgoing')
+  expect(phoneAvatar(host, 'long-outgoing').portrait.bottom).toBe(phoneAvatar(host, 'long-outgoing').bubble.bottom)
+})
+
+it.each([347, 390])('%i px: tapping the bottom of the aligned phone portrait still opens the existing profile and Escape closes it', async width => {
+  const host = await mount('light', width)
+  const { button, portrait } = phoneAvatar(host, 'incoming')
+  const hit = document.elementFromPoint(portrait.x + 16, portrait.bottom - 1)!
+  expect(button.contains(hit)).toBe(true)
+  await userEvent.click(hit)
+  await until('the real profile trigger opens its existing card', () => button.hasAttribute('data-popup-open'))
+  await userEvent.keyboard('{Escape}')
+  await until('Escape closes the profile without changing the transcript', () => !button.hasAttribute('data-popup-open'))
+  expectPhoneAvatarTarget(host, 'incoming')
+})

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 import { agentTaskHomes, oneListShows, sidebarFreshLines, withoutAgentDm, sidebarPinnedRows } from '@/lib/sidebarOneList'
+import { compareChatsByActivityDesc, createOptimisticDmChat, isChatListed } from '@gugu/core/shared/ui/chatModels'
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
 
 let uninstall = () => {}
@@ -45,6 +46,32 @@ describe('agent rows', () => {
     expect(oneListShows(dm('person'), true, homes)).toBe(true)
     expect(oneListShows(dm('person'), false, homes), 'an empty DM with a person is not a row yet').toBe(false)
     expect(oneListShows({ kind: 'topic', peer_user_id: null }, true, homes)).toBe(false)
+  })
+})
+
+describe('empty direct conversations in the desktop and phone one list', () => {
+  const human = { type: 'human' as const }
+  const agent = { type: 'agent' as const }
+  const dm = { ...createOptimisticDmChat('new-human-dm', 'peer'), created_at: '2026-12-11T09:00:00Z' }
+  const homes = { withTopLevelSession: new Set<string>(), onlyForks: new Set<string>(), inGroups: new Set<string>(), pinned: new Set<string>() }
+  const shown = (peer?: typeof human | typeof agent) => oneListShows(dm, isChatListed(dm, { identitiesById: { peer } }), homes)
+
+  it('shows a known human, but never guesses while an empty DM peer is unknown', () => {
+    expect(shown()).toBe(false)
+    expect(shown(agent)).toBe(false)
+    expect(shown(human)).toBe(true)
+    expect(isChatListed({ ...dm, status: 'archived' }, { identitiesById: { peer: human } })).toBe(false)
+    expect(isChatListed(dm, { identitiesById: { peer: { ...human, removed_at: '2026-12-11T08:00:00Z' } } })).toBe(false)
+  })
+
+  it('places an empty human DM by creation time and keeps its row when the first message lands', () => {
+    const order = (last_message_at: string | null) => [
+      { ...dm, id: 'later', created_at: '2026-12-11T10:00:00Z' },
+      { ...dm, last_message_at },
+      { ...dm, id: 'earlier', created_at: '2026-12-11T08:00:00Z' },
+    ].filter(chat => isChatListed(chat, { identitiesById: { peer: human } })).sort(compareChatsByActivityDesc).map(chat => chat.id)
+    expect(order(null)).toEqual(['later', dm.id, 'earlier'])
+    expect(order('2026-12-11T09:01:00Z')).toEqual(order(null))
   })
 })
 

@@ -35,6 +35,7 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
     hosts: new Map([mocks.online, mocks.offline, mocks.current, mocks.backup].map((device) => [device.id, { device }])),
     start: () => () => {},
     cloudScope: () => null,
+    connectionState: (id: string) => id === mocks.offline.id ? 'offline' : 'connected',
   },
 }));
 vi.mock('@renderer/features/library/library-host', () => ({
@@ -115,6 +116,7 @@ describe('actions for other devices in Marketplace details', () => {
     await show();
     expect(row('studio')?.textContent).toContain(translateSessionMessage('marketDetail.deviceUpdate'));
     expect(row('laptop')?.dataset.state).toBe('blocked');
+    expect(row('laptop')?.textContent).toContain(translateSessionMessage('marketDetail.offline'));
     expect(row('laptop')?.querySelector('[role="checkbox"]')?.hasAttribute('data-disabled')).toBe(true);
     expect(row('local')).toBeNull();
     expect(mocks.offlineRead).not.toHaveBeenCalled();
@@ -166,5 +168,10 @@ describe('actions for other devices in Marketplace details', () => {
     await until('failed device can be reselected', () => row('studio')?.querySelector('[role="checkbox"]')?.getAttribute('aria-checked') === 'false');
     expect(document.querySelector<HTMLButtonElement>('[data-testid="market-detail-install-selected"]')?.disabled).toBe(true);
     expect(row('studio')?.textContent).not.toContain(title);
+    expect(row('studio')?.dataset.state).toBe('available');
+    const checkbox = row('studio')!.querySelector<HTMLButtonElement>('[role="checkbox"]')!;
+    expect(checkbox.disabled).toBe(false);
+    await click(checkbox);
+    expect(document.querySelector<HTMLButtonElement>('[data-testid="market-detail-install-selected"]')?.disabled).toBe(false);
   });
 });

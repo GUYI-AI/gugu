@@ -94,3 +94,72 @@ it('panel search keeps working while the keyboard hides the composer menu', asyn
   expect(document.activeElement?.getAttribute('aria-label')).toBe('技能搜索')
   expect(harness.container.querySelector('[contenteditable]')?.textContent?.trim()).toBe('')
 })
+
+it.each([347, 390])('uses the same measured 280px slot for the keyboard, emoji and attachment at %spx', async width => {
+  await page.viewport(width, 844)
+  document.documentElement.setAttribute('data-phone-shell', '')
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <LocalizationProvider><PhoneViewportShell mobile style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column' }}>
+    <div style={{ flex: 1, minHeight: 0 }} />
+    <ChatBottomDock reserve={false}><div data-chat-composer="">
+      <ChatMessageComposer chatId="keyboard-picker-height" signedPhoneGroup isGroupChat
+        onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+    </div></ChatBottomDock>
+  </PhoneViewportShell></LocalizationProvider>)
+  await until('real editor', () => !!harness!.container.querySelector('[contenteditable]'))
+  const node = (selector: string) => harness!.container.querySelector<HTMLElement>(selector)
+  const panel = () => node('[data-testid="chat-composer-phone-panel"]')
+  const top = () => node('[data-slot="composer-input"]')!.getBoundingClientRect().top
+  node('[contenteditable]')!.focus()
+  keyboard(true)
+  await page.viewport(width, 564)
+  await until('the shell reflects the native keyboard height', () => node('.gg-phone-viewport-shell')!.getBoundingClientRect().height === 564)
+  const send = () => node('[data-phone-send]')
+  const editor = node('[contenteditable]') as HTMLElement & { editor: { commands: { setContent: (markup: string) => void } } }
+  const draft = (markup: string) => editor.editor.commands.setContent(markup)
+  const visibleSend = () => {
+    const button = send()!
+    const buttonBox = button.getBoundingClientRect()
+    expect(buttonBox.top).toBeGreaterThanOrEqual(0)
+    expect(buttonBox.bottom).toBeLessThanOrEqual(window.innerHeight)
+    expect(button.contains(document.elementFromPoint(buttonBox.x + buttonBox.width / 2, buttonBox.y + buttonBox.height / 2))).toBe(true)
+  }
+  expect(send()).toBeNull()
+  draft('<p>一条消息</p>')
+  await until('one-line send has slid into its place', () => send()?.getAnimations().length === 0)
+  visibleSend()
+  draft('<p>第一行<br>第二行<br>第三行<br>第四行<br>第五行</p>')
+  await until('the long draft is capped', () => node('[data-slot="composer-input"]')!.getBoundingClientRect().height === 156)
+  visibleSend()
+  draft('<p>一条消息</p>')
+  await until('the composer is compact again', () => node('[data-slot="composer-input"]')!.getBoundingClientRect().height === 48)
+  const keyboardTop = top()
+  const emoji = page.getByTestId('chat-composer-expressions')
+  const attach = page.getByTestId('chat-composer-attach-menu')
+  await emoji.click()
+  await until('the emoji picker is ready behind the keyboard', () => !!panel())
+  expect(panel()!.getBoundingClientRect().height).toBe(0)
+  expect(top()).toBeCloseTo(keyboardTop, 0)
+  keyboard(false)
+  await page.viewport(width, 844)
+  await until('the emoji picker takes the released slot', () => panel()?.getBoundingClientRect().height === 280)
+  expect(top()).toBeCloseTo(keyboardTop, 0)
+  await attach.click()
+  await until('the attachment picker takes the same slot', () => !!node('[data-testid="chat-composer-attach-panel"]'))
+  expect(panel()!.getBoundingClientRect().height).toBe(280)
+  expect(top()).toBeCloseTo(keyboardTop, 0)
+  await attach.click()
+  await until('the trusted click restores focus', () => document.activeElement === node('[contenteditable]'))
+  expect(panel()).not.toBeNull()
+  keyboard(true)
+  await page.viewport(width, 564)
+  await until('the picker hands the slot back', () => !panel())
+  expect(top()).toBeCloseTo(keyboardTop, 0)
+  visibleSend()
+  keyboard(false)
+  await page.viewport(width, 844)
+  await until('the native keyboard is closed', () => node('.gg-phone-viewport-shell')!.getBoundingClientRect().height === 844)
+  visibleSend()
+  draft('<p></p>')
+  await until('empty draft hides Send', () => !send())
+})

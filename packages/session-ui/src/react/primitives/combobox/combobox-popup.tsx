@@ -49,6 +49,11 @@ export interface ComboboxPopupItem {
   descriptionMono?: boolean;
   /** Optional visual grouping label rendered as a non-selectable header. */
   section?: string;
+  /** The group's own action: only its icon is drawn, at the end of the group's title. It comes first in its group; the
+   * arrow keys reach it, and the list never opens on it. */
+  sectionAction?: boolean;
+  /** The person already typed all of it: Enter is the editor's own, there is nothing left to fill in. */
+  typed?: boolean;
   /** 一行说明(例如「还没读到那台机器」):照样画出来,点不了、方向键跳过、回车不选。 */
   disabled?: boolean;
 }
@@ -70,7 +75,7 @@ interface ComboboxPopupProps {
   items: ComboboxPopupItem[];
   /** Caret-position anchor. Popup renders nothing when null or empty. */
   anchorRect: DOMRect | null;
-  onSelect(item: ComboboxPopupItem): void;
+  onSelect(item: ComboboxPopupItem, key?: 'Enter' | 'Tab'): void;
   /** Text shown when items is empty but anchorRect is set. Omit to hide popup when empty. */
   emptyLabel?: string;
   /** Optional header node rendered above the item list. */
@@ -139,7 +144,6 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
     },
     ref
   ) {
-    const [selectedIndex, setSelectedIndex] = React.useState(autoSelectFirst ? 0 : -1);
     // 稳定 id —— composer 那一侧要用它接 `aria-controls` / `aria-activedescendant`
     // (上游 trigger-popover 的可访问性契约:WAI-ARIA editable combobox)。
     // 调用方给了就用它的,好让输入框那一侧能先于弹层写出 `aria-controls`。
@@ -163,7 +167,8 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
      */
     const itemsSignature = JSON.stringify(items.map((item) => item.id));
     // 归位到第一条能选的(说明行不当高亮)。
-    const firstEnabled = autoSelectFirst ? Math.max(0, items.findIndex((item) => !item.disabled)) : -1;
+    const firstEnabled = autoSelectFirst ? items.findIndex((item) => !item.disabled && !item.sectionAction) : -1;
+    const [selectedIndex, setSelectedIndex] = React.useState(firstEnabled);
     // 高亮的那一条是谁(按 id):重查回来的列表里它还在,就留在它上面。
     const activeIdRef = React.useRef<string | null>(null);
     const keepActiveRef = React.useRef(keepActiveOnChange);
@@ -210,6 +215,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
     const lineOfItem: number[] = [];
     items.forEach((item, index) => {
       if (item.section && item.section !== items[index - 1]?.section) lines.push({ item: index, section: item.section });
+      if (item.sectionAction) return void lineOfItem.push(lines.length - 1);
       lineOfItem.push(lines.length);
       lines.push({ item: index });
     });
@@ -220,6 +226,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
 
     React.useImperativeHandle(ref, () => ({
       onKeyDown(event: KeyboardEvent): boolean {
+        if (items.length === 0) return false;
         // 上游 trigger-popover 的键盘契约:上下**环绕**。原来是夹到两端,
         // 于是最后一条再按 ↓ 没有任何反应 —— 看起来像卡住了。
         if (event.key === 'ArrowDown') {
@@ -233,8 +240,8 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
         if (event.key === 'Enter' || event.key === 'Tab') {
           const item = items[selectedIndex];
           // 没有能选的(全是说明行)⇒ 把键还给编辑器:回车照常发送,❌ 吞掉。
-          if (!item || item.disabled) return false;
-          onSelect(item);
+          if (!item || item.disabled || (item.typed && event.key === 'Enter')) return false;
+          onSelect(item, event.key);
           return true;
         }
         if (event.key === 'Escape') {
@@ -295,14 +302,32 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
             windowRef={(lineWindow) => { lineWindowRef.current = lineWindow; }}
             renderLine={(line) => {
               const { item: index, section } = lines[line]!;
+              const item = items[index]!;
               if (section !== undefined) {
                 return (
-                  <div className={menu.menuGroupLabel} role="presentation">
+                  <div className={cx(menu.menuGroupLabel, styles.popupSection)} role="presentation">
                     {section}
+                    {item.sectionAction && (
+                      <span
+                        role="option"
+                        id={`${listboxId}-opt-${index}`}
+                        aria-label={item.label}
+                        title={item.label}
+                        aria-selected={index === selectedIndex}
+                        data-highlighted={index === selectedIndex || undefined}
+                        className={styles.popupSectionAction}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          onSelect(item);
+                        }}
+                        onPointerMove={() => setSelectedIndex(index)}
+                      >
+                        {item.icon}
+                      </span>
+                    )}
                   </div>
                 );
               }
-              const item = items[index]!;
               const itemStacked = stacked || item.stacked;
               const descriptionClass = item.descriptionMono || item.avatarLabel
                 ? styles.popupItemDescriptionMono

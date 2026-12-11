@@ -194,6 +194,23 @@ describe('模型面板:单行清单 · 悬浮详情卡 · 底部去路', () => {
     await expect.element(page.getByTestId('composer-model-trigger')).toHaveFocus()
   })
 
+  it('closes one layer per Escape, from the thinking options back to the composer', async () => {
+    const opus = page.elementLocator(rowByName('Opus 5.5'))
+    const low = page.getByRole('button', { name: '低', exact: true })
+    await userEvent.keyboard('{Home}')
+    await expect.element(opus).toHaveFocus()
+    await userEvent.keyboard('{ArrowRight}')
+    await expect.element(low).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await until('the thinking options close', () => low.query() === null)
+    await expect.element(opus).toHaveFocus()
+    expect(panel()).not.toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await until('model picker closes', () => panel() === null)
+    await expect.element(page.getByTestId('composer-model-trigger')).toHaveFocus()
+    expect(onModelChange).not.toHaveBeenCalled()
+  })
+
   it('shows a rate and thinking in the card and hides a single context window', async () => {
     await page.elementLocator(rowByName('GLM 5.3 Flash')).hover()
     await until('detail card opens on hover', () => detail()?.textContent?.includes('GLM 5.3 Flash') === true)

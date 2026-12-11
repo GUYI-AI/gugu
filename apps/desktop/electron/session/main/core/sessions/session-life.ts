@@ -12,7 +12,7 @@ import type {
 } from '@gugu/core/local/session-life/types';
 import type { Logger } from '@gugu/session-shared/logger';
 import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryResult } from '@shared/core/sessions/session-life';
-import { discardable, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
+import { discardable, isCompact, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
 import { SessionLifeOwnerDrain } from './session-life-drain';
@@ -448,16 +448,20 @@ export class SessionLife {
   }
 
   /** The person's message sent while the agent works, or behind messages it has not taken yet (a first message while the
-   * agent starts, others waiting), waits in the queue above the composer (not inserted: that one goes now). `/compact` waits there however it was sent;
-   * `/clear` is refused, so it never clears what is still being done. Read here, at the moment the host takes it. */
+   * agent starts, others waiting), waits in the queue above the composer (not inserted: that one goes now). `/compact` waits there however it was sent, and so
+   * does what is sent after it; `/clear` is refused, so it never clears what is still being done. Read here, at the moment the host takes it. */
   private waiting(input: EnqueuePending): EnqueuePending {
     // The person's own message, whatever row kind its path writes (a side fork's `ordinary`, a session's `session-direct`).
     if (input.delivery?.origin !== 'manual') return input;
     const command = CONTEXT_COMMAND.exec(input.text)?.[1];
-    if (input.delivery.steerIfBusy && !command) return input;
     const life = this.entries.get(input.sessionId)?.life;
+    const store = this.ports.store(input.sessionId);
+    const open = store.unaccepted(input.sessionId);
+    const held = life ? heldRows(life, store.pending(input.sessionId)) : [];
+    const afterCompact = open.some(row => row.state === 'queued' && isCompact(row) && !held.includes(row.seq));
+    if (input.delivery.steerIfBusy && !command && !afterCompact) return input;
     const working = life?.kind === 'ready' && (life.agent === 'busy' || life.admission.kind === 'awaiting');
-    const behind = this.ports.store(input.sessionId).unaccepted(input.sessionId).some(row => row.state === 'queued' || row.state === 'dispatching');
+    const behind = open.some(row => row.state === 'queued' || row.state === 'dispatching');
     if (!working && !behind) return input;
     if (command === 'clear') throw new SessionInputAdmissionError('The agent is still working. Send /clear when it has finished.', 'rejected', 'session_busy');
     return { ...input, delivery: { ...input.delivery, waits: true } };
@@ -709,7 +713,7 @@ export class SessionLife {
     }
     entry.resendConfirmations.delete(messageId);
     const receipt: Receipt = evidence.state === 'received' ? { state: 'accepted', nativeReceiptId: evidence.nativeReceiptId } : { state: 'queued' };
-    store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt }]);
+    store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt, ...(receipt.state === 'queued' ? { resentAt: new Date().toISOString() } : {}) }]);
     this.logReceipt(sessionId, row.seq, receipt);
     this.publish(sessionId, entry);
     if (evidence.state === 'received') { this.reconcileRead(sessionId, row.seq); return; }
@@ -764,7 +768,7 @@ export class SessionLife {
   insertWaitsBehindTurn(sessionId: string, messageId: string): boolean {
     const life = this.entries.get(sessionId)?.life;
     return life?.kind === 'ready' && life.agent === 'busy' && life.have.channel.timing !== 'next-tool-call'
-      && this.ports.store(sessionId).unaccepted(sessionId).some(row => row.message.id === messageId && row.state === 'queued' && isInserted(row));
+      && this.ports.store(sessionId).unaccepted(sessionId).some(row => row.message.id === messageId && row.state === 'queued' && isInserted(row) && !isCompact(row));
   }
 
   /** The person stopped the running turn, from any surface: the messages waiting for the agent now wait for them

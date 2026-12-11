@@ -1,3 +1,4 @@
+import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice';
 import { metadataSeparator } from '@/i18n/format'
 import { messageForUser } from '@/lib/userFacingError';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -51,7 +52,10 @@ const RemotePortsBody = observer(function RemotePortsBody({ ctx }: { ctx: PortsS
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden" data-testid="remote-ports-tab">
       {unreachable ? (
-        <EmptyState label={unreachable} />
+        <MachineConnectionEmpty reason={unreachable} onRetry={async () => {
+          remoteHostsStore.reconnect(ctx.deviceId);
+          await Promise.all([remotePortForwards.reread(ctx.deviceId), machineListeningPorts.reread(ctx.deviceId)]);
+        }} />
       ) : (
         <RemotePortsView
           ctx={ctx}

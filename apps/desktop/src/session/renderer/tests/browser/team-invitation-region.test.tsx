@@ -5,7 +5,7 @@ import { i18n } from '@/i18n'
 import { TeamApiProvider } from '@/features/team/context'
 import { TeamAuthPane } from '@/features/team/TeamAuthPane'
 import { createTeamInvitationInbox } from '@/features/team/invitation-state'
-import { createTeamApi, type TeamRequest } from '@/features/team/api'
+import { createTeamApi, type TeamRequest } from '@/session/shared/team/api'
 import { mockTeamApi, teamSignIn } from '../../../../../../../tests/fixtures/teamEdition'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -110,11 +110,12 @@ it('revalidates the same capability after its link region changes and cannot reu
   }
   harness = createReactHarness()
   await renderWithAppProviders(harness, <TeamApiProvider api={{ ...fixture, invitationInfo, challenge, acceptInvitation }}><Flow /></TeamApiProvider>, { auth: null })
+  await userEvent.fill(page.getByRole('textbox', { name: '邮箱', exact: true }), 'member@example.test')
   await expect.element(page.getByRole('button', { name: '继续', exact: true })).toBeEnabled()
   await act(async () => { receive(`gugu-beta://team/invite?region=hk#invitation_token=${token}`) })
   await until('the changed region is freshly refused', () => harness.container.textContent?.includes('请在所属区域登录团队账号。') === true)
-  await expect.element(page.getByRole('button', { name: '继续', exact: true })).toBeDisabled()
   await userEvent.fill(page.getByRole('textbox', { name: '邮箱', exact: true }), 'member@example.test')
+  await expect.element(page.getByRole('button', { name: '继续', exact: true })).toBeDisabled()
   harness.container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   expect(invitationInfo).toHaveBeenCalledTimes(2)
   expect(invitationInfo.mock.calls.map(([capability]) => capability)).toEqual([token, token])

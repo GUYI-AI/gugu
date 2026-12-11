@@ -1,0 +1,159 @@
+import { act } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { createReactHarness, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import { ThemeProvider } from '@/store/theme'
+import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
+import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
+import { RunningTokenBar } from '@/components/agentStatus/RunningTokenBar'
+import { memberNameHue } from '@/lib/people/memberNameHue'
+import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
+import { getLocaleSnapshot, i18n, setLocalePreference } from '@/i18n'
+import '@/i18n/registerMessagingCatalog'
+import '@/i18n/registerAgentsCatalog'
+import '@/styles/tokens.css'
+import '@/mobile/phone-shell.css'
+import '@renderer/index.css'
+import '@gugu/session-shared/running-glyph.css'
+
+vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
+vi.mock('@gugu/core/cloud/config', async original => ({ ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
+vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () => 'codex' }))
+const { MessageBubble } = await import('@/components/chat/MessageBubble')
+const initialLocale = getLocaleSnapshot().preference
+const initialTheme = readThemePreference()
+let harness: ReturnType<typeof createReactHarness>
+afterEach(() => { harness?.cleanup(); setLocalePreference(initialLocale); writeThemePreference(initialTheme) })
+const sender = { id: 'peer', displayName: 'Peer', avatar: null, type: 'human' } as MemberProfileCardModel
+/** What the body's last line keeps free for the time: its lead-in and the time as this font draws it, never under the signed width. */
+function timeRoom(root: HTMLElement, lead: number, signed: number) {
+  const text = [...root.querySelector('[data-message-time]')!.childNodes].find(node => node.nodeType === Node.TEXT_NODE)!
+  const drawn = document.createRange()
+  drawn.selectNodeContents(text)
+  return Math.max(signed, lead + drawn.getBoundingClientRect().width)
+}
+const popup = () => document.querySelector<HTMLElement>('[data-chat-reply-preview-popup]')
+
+for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) {
+  it(`${width}/${theme}: keeps the same phone quote action next to time, not the sender`, async () => {
+    await page.viewport(width, 844)
+    setLocalePreference('zh-CN')
+    writeThemePreference(theme)
+    harness = createReactHarness()
+    harness.container.className = `gugu-skin em${theme}`
+    harness.container.setAttribute('data-phone-shell', '')
+    harness.container.setAttribute('data-phone-chat-surface', '')
+    harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px`
+    const jump = vi.fn()
+    await renderWithAppProviders(harness, <ThemeProvider><MessageBubble
+      msg={message({ id: 'answer', is_mine: false, sender_user_id: 'peer', content: 'This reply keeps the same source.', reply_to_message_id: 'source', reply_to_sender_user_id: 'peer', reply_to_content: 'Original question' })}
+      memberProfile={sender} memberProfiles={{ peer: sender }} compactMobile isGroup
+      onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={jump} /></ThemeProvider>)
+    const root = harness.container
+    const mark = root.querySelector<HTMLElement>('.gg-chat-reply-jump')!
+    const time = root.querySelector<HTMLElement>('[data-message-time]')!
+    expect(time.contains(mark)).toBe(true)
+    expect(getComputedStyle(mark).color).toBe(getComputedStyle(time).color)
+    expect(getComputedStyle(time).color).toBe(theme === 'light' ? 'rgb(104, 105, 107)' : 'rgb(161, 161, 161)')
+    expect(root.querySelector('[data-message-sender-name] .gg-chat-reply-jump')).toBeNull()
+    expect(mark.getAttribute('aria-label')).toBeTruthy()
+    expect(mark.getBoundingClientRect().width).toBe(14)
+    expect(mark.querySelector('svg')!.getBoundingClientRect().width).toBe(14)
+    expect(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').paddingLeft).toBe('24px')
+    expect(parseFloat(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').width)).toBeCloseTo(timeRoom(root, 24, 56), 1)
+    expect(mark.querySelector('path')!.getAttribute('d')).toBe('M9 17 4 12l5-5')
+    const touch = getComputedStyle(mark, '::after')
+    expect(mark.getBoundingClientRect().width - 2 * parseFloat(touch.left)).toBe(44)
+    await act(async () => { await userEvent.click(mark) })
+    await until('same quote popover opens', () => !!popup())
+    await until('open control retains the existing foreground state', () => getComputedStyle(mark).color === getComputedStyle(root.querySelector('.gg-md')!).color)
+    expect(popup()!.textContent).toContain('Original question')
+    expect(jump).not.toHaveBeenCalled()
+    await act(async () => { await userEvent.keyboard('{Escape}') })
+    await until('Escape closes quote', () => !popup())
+    await act(async () => { mark.focus(); await userEvent.keyboard('{Enter}') })
+    await until('keyboard opens same quote', () => !!popup())
+    await act(async () => { popup()!.querySelector<HTMLElement>('[title]')!.click() })
+    expect(jump).toHaveBeenCalledWith('source')
+  })
+}
+
+it.each(['running', 'thinking'] as const)('uses the signed phone dot without changing the %s token action or desktop glyph', async stateKey => {
+  await page.viewport(390, 844)
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
+  const clicked = vi.fn()
+  const token = { id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent', stateKey, mine: true, toolCount: 0, lastActiveAt: null }
+  const bar = <RunningTokenBar tokens={[token]} previewChatId={null} onTokenClick={clicked} />
+  await renderWithAppProviders(harness, <><div data-old-running>{bar}</div><ChatBottomDock reserve={false} running above={bar}><div>Input</div></ChatBottomDock></>)
+  const tokenButton = harness.container.querySelector<HTMLButtonElement>('.gg-phone-chat-dock .rtb-tok')!
+  const dot = tokenButton.querySelector<HTMLElement>('.rtb-state')!
+  expect(dot.getBoundingClientRect().width).toBe(3)
+  expect(dot.getBoundingClientRect().height).toBe(3)
+  expect(getComputedStyle(dot).borderRadius).toBe('50%')
+  expect(dot.getBoundingClientRect().top - tokenButton.querySelector('.rtb-pill')!.getBoundingClientRect().top).toBe(6)
+  expect(tokenButton.getAttribute('aria-label')).toContain('Agent')
+  expect(tokenButton.getAttribute('aria-label')).toContain(i18n.t(`runtime.stateWord.${stateKey}`, { ns: 'agents' }))
+  expect(harness.container.querySelector('[data-old-running] .gg-running-glyph')!.getBoundingClientRect().width).toBeGreaterThan(0)
+  await act(async () => { await userEvent.click(tokenButton) })
+  expect(clicked).toHaveBeenCalledWith('agent')
+})
+
+it('keeps the existing phone running-token long press separate from its mention click', async () => {
+  await page.viewport(390, 844)
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
+  const clicked = vi.fn()
+  await renderWithAppProviders(harness, <ChatBottomDock reserve={false} running above={<RunningTokenBar
+    tokens={[{ id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent', stateKey: 'running', toolCount: 0, lastActiveAt: null }]}
+    previewChatId="test-chat" onTokenClick={clicked} />}><div>Input</div></ChatBottomDock>)
+  const button = harness.container.querySelector<HTMLElement>('.rtb-tok')!
+  await act(async () => { button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: 10, clientY: 10 })) })
+  await until('existing running detail opens from long press', () => !!document.querySelector('[data-row-hover-card="running-agent"]'))
+  expect(document.querySelector('[data-row-hover-card="running-agent"]')!.getAttribute('aria-label')).toBe('Agent')
+  await act(async () => {
+    button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }))
+    const release = new Event('touchend', { bubbles: true, cancelable: true })
+    button.dispatchEvent(release)
+    expect(release.defaultPrevented).toBe(true)
+  })
+  expect(clicked).not.toHaveBeenCalled()
+})
+
+it('reserves the signed plain timestamp minimum but grows for a larger caption', async () => {
+  await page.viewport(390, 844)
+  setLocalePreference('zh-CN')
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  harness.container.setAttribute('data-phone-shell', '')
+  harness.container.setAttribute('data-phone-chat-surface', '')
+  await renderWithAppProviders(harness, <MessageBubble msg={message({ id: 'plain', content: 'Short.', created_at: '2026-12-10T19:02:00.000Z', is_mine: true })}
+    compactMobile isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />)
+  const end = harness.container.querySelector('.gg-md p:last-child')!
+  expect(getComputedStyle(end, '::after').paddingLeft).toBe('6px')
+  const kept = () => parseFloat(getComputedStyle(end, '::after').width)
+  expect(kept()).toBeCloseTo(timeRoom(harness.container, 6, 38), 1)
+  harness.container.style.setProperty('--font-caption', '24px')
+  expect(kept()).toBeGreaterThan(38)
+  expect(kept()).toBeCloseTo(timeRoom(harness.container, 6, 38), 1)
+})
+
+for (const theme of ['light', 'dark'] as const) {
+  it(`${theme}: uses signed agent name ink only in the phone chat bubble`, async () => {
+    await page.viewport(390, 844)
+    writeThemePreference(theme)
+    harness = createReactHarness()
+    const id = 'signed-test-agent'
+    const member = { ...sender, id, type: 'agent' } as MemberProfileCardModel
+    const msg = message({ id: 'hue-test', sender_user_id: id, content: 'Compare the signed color.' })
+    await renderWithAppProviders(harness, <ThemeProvider>{[true, false].map(compactMobile => <MessageBubble key={String(compactMobile)} msg={msg}
+      memberProfile={member} compactMobile={compactMobile} isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />)}</ThemeProvider>)
+    const names = harness.container.querySelectorAll<HTMLElement>('[data-message-sender-name]')
+    expect(names).toHaveLength(2)
+    expect(getComputedStyle(names[0]).getPropertyValue('--member-hue').trim()).toBe('200')
+    expect(getComputedStyle(names[1]).getPropertyValue('--member-hue').trim()).toBe(String(memberNameHue(id)))
+  })
+}

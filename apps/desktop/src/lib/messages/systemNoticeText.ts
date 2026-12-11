@@ -1,4 +1,4 @@
-import type { ChatItem } from '@gugu/core/shared/types/chat'
+import type { ChatCallPreview, ChatItem } from '@gugu/core/shared/types/chat'
 import type { SystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { i18n } from '@/i18n'
 import { agentFailureText } from '../agentTurnFailure'
@@ -72,7 +72,12 @@ export function systemNoticeText(notice: SystemNotice | null, content: string): 
  * The chat list's last-message line, drawn in the viewer's language: files sent at once as their count, a system row as
  * its notice, anything else its stored preview. Words are made here, not stored, so a language switch redraws them.
  */
-export function chatPreviewText(chat: Pick<ChatItem, 'last_message_preview' | 'last_message_notice' | 'last_message_send_group_size'>): string {
+export function chatPreviewText(
+  chat: Pick<ChatItem, 'last_message_preview' | 'last_message_notice' | 'last_message_send_group_size' | 'last_message_is_sticker'>,
+  call?: ChatCallPreview | null,
+): string {
+  if (call ? call.is_sticker : chat.last_message_is_sticker) return say('attachmentView.types.image')
+  if (call) return call.preview
   return sendGroupPreview(chat.last_message_send_group_size) ?? (chat.last_message_notice ? systemNoticeText(chat.last_message_notice, chat.last_message_preview ?? '')
     : markdownPlainText(displayAgentReferences(chat.last_message_preview ?? '', (_id, label) => `@${label}`)))
 }

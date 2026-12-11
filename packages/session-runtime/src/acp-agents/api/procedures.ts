@@ -151,8 +151,8 @@ export function createAcpProcedures(runtime: AcpRuntime) {
     }): Promise<Result<void, AcpSteerQueuedPromptError>> {
       return runtime.steerQueuedPrompt(input.sessionId, input.id);
     },
-    cancelTurn(input: { sessionId: string; turnId?: string }): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
-      return runtime.cancelTurn(input.sessionId, input.turnId);
+    cancelTurn(input: { sessionId: string; turnId?: string; personStop?: true }): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+      return runtime.cancelTurn(input.sessionId, input.turnId, input.personStop);
     },
     finishHistoryRevert(input: { sessionId: string }): void { runtime.finishHistoryRevert(input.sessionId); },
     revertSession(input: { sessionId: string; anchor: string; restoreFiles?: boolean }) {

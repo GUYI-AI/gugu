@@ -73,35 +73,34 @@ export function NoticeHost({ closeLabel, embedded = false }: { closeLabel?: stri
   // 主题真值读全局订阅,❌ 读 React 上下文:会话页是另一棵根,拿不到主 app 的 ThemeContext。
   const theme = useSyncExternalStore(subscribeToHostTheme, readEffectiveHostTheme, () => 'light' as const)
   const owner = useDocumentClaim('noticeHost', embedded)
-  const anchor = useNoticeComposerAnchor(owner)
   // Each pop-out window has its own strip: a toast asked from there shows there (lib/notices `toasterId`, aux-layers).
   const popOuts = useSyncExternalStore(subscribeAuxLayers, readAuxLayers, readAuxLayers)
   if (!owner) return null
-  const toastOptions = closeLabel ? { closeButtonAriaLabel: closeLabel } : undefined
-  // One position rule, desktop and phone: centred on the composer (or phone bar), 8px above it; none showing → bottom centre.
-  const offset = anchor && { bottom: anchor.bottom }
   return (
     <>
-      <StripHover toasterId={undefined}>
-        <Toaster
-          className={anchor ? 'gugu-notices gugu-notices-above-composer' : 'gugu-notices'}
-          style={anchor && ({ '--gugu-notice-center': `${anchor.center}px` } as React.CSSProperties)}
-          position="bottom-center"
-          visibleToasts={1}
-          closeButton
-          offset={offset}
-          mobileOffset={offset}
-          theme={theme}
-          toastOptions={toastOptions}
-        />
-      </StripHover>
-      {popOuts.map(({ layer, toasterId }) => createPortal(
-        <StripHover toasterId={toasterId}>
-          <Toaster id={toasterId} className="gugu-notices" position="bottom-center" visibleToasts={1} closeButton theme={theme} toastOptions={toastOptions} />
-        </StripHover>, layer, toasterId))}
+      <NoticeStrip doc={document} theme={theme} closeLabel={closeLabel} />
+      {popOuts.map(({ doc, layer, toasterId }) => createPortal(
+        <NoticeStrip doc={doc} toasterId={toasterId} theme={theme} closeLabel={closeLabel} />, layer, toasterId))}
       <NoticeDeck />
     </>
   )
+}
+
+/** Each document anchors its strip to its own compose surface. */
+function NoticeStrip({ doc, toasterId, theme, closeLabel }: {
+  doc: Document; toasterId?: string; theme: ReturnType<typeof readEffectiveHostTheme>; closeLabel?: string
+}) {
+  const anchor = useNoticeComposerAnchor(doc)
+  const offset = anchor && { bottom: anchor.bottom }
+  return <StripHover toasterId={toasterId}>
+    <Toaster
+      id={toasterId}
+      className={anchor ? 'gugu-notices gugu-notices-above-composer' : 'gugu-notices'}
+      style={anchor && ({ '--gugu-notice-center': `${anchor.center}px` } as React.CSSProperties)}
+      position="bottom-center" visibleToasts={1} closeButton offset={offset} mobileOffset={offset}
+      theme={theme} toastOptions={closeLabel ? { closeButtonAriaLabel: closeLabel } : undefined}
+    />
+  </StripHover>
 }
 
 const ALERT_TIERS: readonly PersistentNotice['tier'][] = ['error', 'warning']

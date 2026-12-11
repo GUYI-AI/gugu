@@ -33,7 +33,6 @@ import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '../../../../packa
 import { parseAttachmentContent } from '../../../../packages/core/src/shared/ui/attachmentModels'
 import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widgetModels'
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
-import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
 import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendAttachments, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
@@ -739,7 +738,7 @@ export async function resolveOwnerGroupOf(context, chatId, injected = {}) {
   const deps = createDeps(context, injected)
   const groups = await ownerGroupsAs(deps, deps.context.agentId, 'session_spawn')
   if (!groups.some((group) => group.chat_id === resolved)) {
-    throw new Error(`chat_id ${chatId} is not a group your owner is in, so the agent could not join it; pick one from group_list, or pass "${NOT_IN_ANY_CHAT}"`)
+    throw new Error(`chat_id ${chatId} is not a group your owner is in, so the agent could not join it; pick one from group_list, or omit chat_id for the group its parent's tree lives in`)
   }
   return resolved
 }
@@ -2700,7 +2699,9 @@ async function handleProfile(args, deps) {
       myChats(deps),
     ])
     const owner = owners[0]
+    const execution = await deps.context.readExecution?.().catch(() => undefined)
     return JSON.stringify({
+      ...(execution ? { execution } : {}),
       user_id: deps.context.agentId,
       ...profile,
       owner: owner ? { user_id: owner.id, display_name: owner.display_name, gugu_number: owner.gugu_number ?? null } : null,
@@ -3891,7 +3892,7 @@ export const TOOL_DEFS = [
   // ── profile_ ── 自己的资料 + 咕咕号解析
   {
     name: 'profile_whoami',
-    description: 'Your profile, owner, and groups with your role and listen_mode.',
+    description: 'Your profile, owner, groups with your role and listen_mode, and cached execution facts when available.',
     schema: z.object({}),
     handler: (args, deps) => handleProfile({ ...args, action: 'whoami' }, deps),
   },

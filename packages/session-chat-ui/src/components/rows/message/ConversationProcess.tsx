@@ -48,11 +48,11 @@ export function ConversationProcess(props: {
   // 在跑:共用的运行字形代替大脑(占大脑那一格),字写「执行中 · 1m15s」;跑完换回大脑 + 用时。
   const collapsible = () => props.collapsible !== false && !props.process.empty;
   const layout = () => processButtonLayout(props.process, props.measureCtx());
-  return <button type="button" class={conversationProcessButton} style={{ width: `${layout().width}px`, height: `${layout().height}px` }} data-conversation-process={props.process.id}
+  return <button type="button" class={conversationProcessButton} style={{ width: `${layout().width}px`, height: `${layout().height}px`, 'font-size': `${12 * (props.measureCtx().theme.config.metadataScale ?? 1)}px` }} data-conversation-process={props.process.id}
     data-live={props.process.live ? 'true' : 'false'}
     disabled={!collapsible()} data-collapse-id={collapsible() ? props.process.toggleId ?? props.process.id : undefined} data-collapse-anchor={props.anchorId}
     aria-expanded={collapsible() ? props.expanded : undefined} aria-label={label()} title={label()}>
-    <Show when={!props.process.live} fallback={<><RunningGlyph class={processGlyphSlot} /><span class={runningText} style={{ display: 'inline-flex', 'flex-wrap': 'wrap', 'min-width': 0, 'line-height': '22px' }}>
+    <Show when={!props.process.live} fallback={<><RunningGlyph class={processGlyphSlot} /><span class={runningText} style={{ display: 'inline-flex', 'flex-wrap': 'wrap', 'min-width': 0, 'line-height': `${22 * (props.measureCtx().theme.config.metadataScale ?? 1)}px` }}>
       <span style={{ 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'max-width': '100%' }}>{waiting() ?? translate('transcript.thinkingLive')}{summary() ? ' ' : ''}</span>
       <Show when={summary()}>{value => <span style={{ 'white-space': 'nowrap' }}>{value()}</span>}</Show>
     </span></>}>
@@ -61,7 +61,7 @@ export function ConversationProcess(props: {
         <path d="M11.5 4.5C10 2 6 2 5 5c-3-.2-4 3-2.5 5-2 2 .1 5 2.5 4.5-.2 3 4.5 4.5 6.5 2M11.5 4.5C13 2 17 2 18 5c3-.2 4 3 2.5 5 2 2-.1 5-2.5 4.5.2 3-4.5 4.5-6.5 2V4.5Z" />
         <path d="m6 7 2 2-1 3m9-5-2 2 1 3M8 9h7" /><circle cx="7" cy="13" r=".6" /><circle cx="16" cy="13" r=".6" />
       </svg>
-      <Show when={summary()}>{value => <span style={{ 'white-space': 'nowrap', 'line-height': '22px' }}>{value()}</span>}</Show>
+      <Show when={summary()}>{value => <span style={{ 'white-space': 'nowrap', 'line-height': `${22 * (props.measureCtx().theme.config.metadataScale ?? 1)}px` }}>{value()}</span>}</Show>
     </Show>
     <Show when={notice()}>{value => <span data-agent-conversation-message={value().id}>{value().text}</span>}</Show>
     <Show when={collapsible()}><span class={conversationProcessChevron} aria-hidden="true">›</span></Show>

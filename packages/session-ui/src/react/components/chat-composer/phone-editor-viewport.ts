@@ -25,3 +25,30 @@ export function releasePhoneEditorContainingBlocks(root: HTMLElement): () => voi
   }
   return () => { for (const restore of restored.reverse()) restore(); };
 }
+
+/** Where the compact card would sit now: the draft may have changed height while it was expanded. */
+export function compactPhoneEditor(root: HTMLElement): DOMRect {
+  root.removeAttribute('data-phone-expanded');
+  root.style.removeProperty('min-height');
+  const card = root.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect();
+  root.style.minHeight = `${root.getBoundingClientRect().height}px`;
+  root.setAttribute('data-phone-expanded', 'true');
+  return card;
+}
+
+/** Every edge runs on one curve between the compact card and the full editor, so the bottom row of keys never moves down. */
+export function growPhoneEditor(root: HTMLElement, compact: DOMRect, direction: 'normal' | 'reverse'): Animation[] {
+  const timing: KeyframeAnimationOptions = { duration: 250, easing: direction === 'normal' ? 'cubic-bezier(.4, 0, .2, 1)' : 'cubic-bezier(.8, 0, .6, 1)', direction, fill: direction === 'normal' ? 'backwards' : 'both' };
+  const bar = root.querySelector<HTMLElement>('[data-slot="composer-bar"]')!;
+  const tools = root.querySelector<HTMLElement>('[data-slot="composer-phone-chat-tools"]');
+  const full = getComputedStyle(bar);
+  const row = tools && getComputedStyle(tools);
+  // The messages fade into the page on the same curve, above the dock that the card covers as it grows.
+  const messages = root.closest('[data-phone-chat-surface]')?.querySelector('[data-phone-chat-list]');
+  const fade = messages ? [messages.animate([{ opacity: 1 }, { opacity: 0 }], timing)] : [];
+  const keys = row ? [tools.animate([{ right: '4px', bottom: '4px' }, { right: row.right, bottom: row.bottom }], timing)] : [];
+  return [bar.animate([
+    { left: `${compact.left}px`, top: `${compact.top}px`, width: `${compact.width}px`, height: `${compact.height}px`, padding: '0px', borderRadius: '20px' },
+    { left: full.left, top: full.top, width: full.width, height: full.height, padding: full.padding, borderRadius: full.borderRadius },
+  ], timing), ...keys, ...fade];
+}

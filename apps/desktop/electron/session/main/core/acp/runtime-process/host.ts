@@ -131,12 +131,6 @@ type SessionInjectionFacts = {
    * 只在有 id 可续时才读(首次启动本来就是新开);与上面那一格同源,❌ 不看渲染进程那份。
    */
   residentNeverRun: boolean;
-  sourceSession?: {
-    id: string;
-    title: string;
-    providerId: string;
-    providerSessionEndpoint?: string;
-  };
 };
 
 export async function readSessionInjectionFacts(input: {
@@ -174,16 +168,6 @@ export async function readSessionInjectionFacts(input: {
     providerSessionId: session?.providerSessionId ?? null,
     // ⚠️ 原样带上,`[]` 也带 —— `[]` = 用户决定过、一台没关;缺席 = 从没碰过。
     mcpDisabledServers: session?.mcpDisabledServers,
-    sourceSession: session
-      ? {
-          id: session.id,
-          title: session.title,
-          providerId: session.providerId,
-          ...(session.providerSessionEndpoint
-            ? { providerSessionEndpoint: session.providerSessionEndpoint }
-            : {}),
-        }
-      : undefined,
   };
 }
 
@@ -551,7 +535,7 @@ export function provisionStartIdentity(
 }
 
 function trustedSessionStartFacts(
-  input: { sourceSessionId?: string; forkFromProviderSessionId?: string; forkKeepsAgent?: boolean },
+  input: { forkFromProviderSessionId?: string; forkKeepsAgent?: boolean },
   facts: SessionInjectionFacts,
 ) {
   return {
@@ -572,9 +556,6 @@ function trustedSessionStartFacts(
     // 它续的就是这条会话,一句没聊过的原生会话在引擎里没有存档可分叉,与续接时同样缺的只是一次首启。
     freshIfProviderSessionMissing: (!input.forkFromProviderSessionId || input.forkKeepsAgent)
       && facts.residentNeverRun ? true : undefined,
-    ...(input.sourceSessionId && input.forkFromProviderSessionId && facts.sourceSession
-      ? { forkSourceSession: facts.sourceSession }
-      : {}),
   };
 }
 
@@ -922,7 +903,7 @@ function personStops(client: AcpRuntimeClient): AcpRuntimeClient {
     cancelTurn: async (input, meta) => {
       const { sessionLife } = await import('@main/core/sessions/session-life');
       sessionLife().stopTurn(input.sessionId);
-      return client.cancelTurn(input, meta);
+      return client.cancelTurn({ ...input, personStop: true }, meta);
     },
   };
 }

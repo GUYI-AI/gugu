@@ -1,6 +1,6 @@
 import { dataClient } from '@/lib/supabase'
-import { createTeamApi, type TeamTransport } from './api'
-import { TeamApiError } from './errors'
+import { createTeamApi, type TeamTransport } from '../../session/shared/team/api'
+import { TeamApiError } from '../../session/shared/team/errors'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { anySignal } from '@gugu/core/shared/anySignal'
 

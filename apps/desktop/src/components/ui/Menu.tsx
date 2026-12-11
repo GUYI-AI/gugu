@@ -283,10 +283,13 @@ export function MenuSearch({ value, onChange, placeholder, noResults, empty, cla
   /** Adjusts the field's place (the recipe puts it across the full width of a menu's padded surface, at its top). */
   className?: string
 }) {
+  const mobile = useMobileShell()
   return (<>
     <div className={cn('gg-menu-search', menu.menuSearch, className)}>
       <Search size={14} aria-hidden />
       <input
+        // A menu focuses its first tabbable element as it opens; on a phone that would raise the keyboard over the rows.
+        tabIndex={mobile ? -1 : undefined}
         value={value}
         onChange={event => onChange(event.target.value)}
         onKeyDown={event => { if (!MENU_KEYS.has(event.key)) event.stopPropagation() }}

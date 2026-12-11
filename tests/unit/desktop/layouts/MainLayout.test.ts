@@ -1526,16 +1526,18 @@ describe('MainLayout: an App requested from a topic uses the shared source slot'
   })
 
   it('toasts an App route lookup error without opening a chat', async () => {
+    using warnings = vi.spyOn(console, 'warn')
     const chatId = 'failed-app-route'
     chatStoreMock.activeChatId = chatId
     chatStoreMock.chats = [{ id: chatId }]
-    resourceChat.mockRejectedValueOnce(new Error('App route failed'))
+    resourceChat.mockRejectedValueOnce(Object.assign(new Error('App route failed'), { code: '42501' }))
     const { toast } = await renderMainLayoutWithToast()
     await act(async () => {
       window.dispatchEvent(new CustomEvent(APP_OPEN_IN_CHAT_EVENT, { detail: { extensionId: 'board' } }))
     })
     expect(resourceChat).toHaveBeenLastCalledWith('layout-token', chatId, 'user-1')
-    expect(toast).toHaveBeenCalledExactlyOnceWith('App route failed', 'error')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('无法打开会话，请检查网络后重试', 'error')
+    expect(warnings).toHaveBeenCalledWith('[chat/open-app] operation failed', { name: 'Error', code: '42501' })
     expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
     expect(takeChatAsk(chatId)).toBeNull()
   })

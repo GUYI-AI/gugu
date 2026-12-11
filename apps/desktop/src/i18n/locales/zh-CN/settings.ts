@@ -385,7 +385,7 @@ export default {
       "manualReconnect": "处理后重新连接",
       "pause": "在本机断开"
     },
-    "bootTaskFailed": "智能体 {{task}} 恢复失败（{{operation}}）：{{message}}。其他智能体仍可使用。",
+    "bootTaskFailed": "有智能体恢复失败，其他智能体仍可使用。",
     "longOffline": "长期离线",
     "configurations": "版本",
     "configurationUnknown": "版本未知",
@@ -518,7 +518,6 @@ export default {
       "serverNone": "咕咕 server 不提供设备动作：它不是个人电脑，没有可授权的屏幕、剪贴板或通知。",
       "thisReadFailed": "无法读取这台电脑能做的事：{{message}}",
       "otherReadFailed": "无法读取该设备的工具清单：{{message}}",
-      "otherOffline": "这台设备当前离线。",
       "availableNow": "可用",
       "unavailable": {
         "not_granted": "未授权",
@@ -1049,14 +1048,14 @@ export default {
     "descriptionPlaceholder": "请详细描述问题的具体表现、复现步骤等（可直接 Ctrl/Cmd+V 粘贴截图）",
     "removeScreenshot": "移除截图",
     "removeScreenshotLabel": "移除截图 {{name}}",
-    "screenshotReadFailed": "读取截图失败：{{error}}",
+    "screenshotReadFailed": "读取截图失败。",
     "screenshots": "截图",
     "screenshotsAdded": "（已添加 {{count}} 张）",
     "screenshotsAdded_one": "（已添加 {{count}} 张）",
     "screenshotsAdded_other": "（已添加 {{count}} 张）",
     "screenshotsOptional": "（可选，支持粘贴）",
     "submit": "提交",
-    "submitFailed": "提交失败：{{error}}",
+    "submitFailed": "提交失败，请重试。",
     "submitted": "反馈已提交，感谢你的问题报告",
     "submitting": "提交中…",
     "thanks": {

@@ -3,8 +3,8 @@ const PHONE_COMPOSER_MENU_BAR = {
   direct: [],
   attachmentOnly: ['attachments'],
   room: ['topics', 'agents'],
-  agent: ['work', 'skills', 'agents'],
-  roomAgent: ['work', 'skills', 'topics', 'agents'],
+  agent: ['work', 'agents'],
+  roomAgent: ['work', 'topics', 'agents'],
   // A new Agent, in a group or not: its folder (which says the computer) then its agent and model, the desktop's row.
   create: ['folder', 'work'],
 } as const

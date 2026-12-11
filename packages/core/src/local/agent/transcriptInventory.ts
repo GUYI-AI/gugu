@@ -293,7 +293,7 @@ export async function readLocalTranscript(
 }
 
 /**
- * 路径围栏：只准读落在这一家 `scanRootsOf` 之内的文件。
+ * 路径围栏：只准读落在这一家 `scanRootsOf` 之内的文件，外加宿主点名的那一个 `recordedFile`。
  *
  * ⚠️ **两侧都要 realpath，不是只 resolve。** `resolve()` 只做字符串层面的规范化，**不解符号链接** ——
  * 扫描根里放一条指向根外的链接（`~/.claude/projects/x.jsonl -> /etc/shadow`），
@@ -316,6 +316,7 @@ export async function assertPathInScanRoots(
   } catch {
     throw new TranscriptAccessError('transcript-unreadable', filePath)
   }
+  if (filePath === options.recordedFile) return
   for (const root of scanRootsOf(spec, options)) {
     let realRoot: string
     try {

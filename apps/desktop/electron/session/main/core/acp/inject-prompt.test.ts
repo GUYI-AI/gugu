@@ -47,6 +47,35 @@ describe('shared ACP prompt admission', () => {
     });
   });
 
+  it.each(['promptRequired', 'injected', 'unknown'] as const)('settles the host admission of a stopped steer: %s', async outcome => {
+    const { agent, deps } = makeAcpHarness({ providerId: 'codex', nativeState: true });
+    agent.initialize.mockResolvedValue({ protocolVersion: 2, agentCapabilities: { loadSession: true }, _meta: { steering: { supported: true } } });
+    const runtime = new AcpRuntime(deps);
+    runtimes.push(runtime);
+    expect((await runtime.startSession(makeStartInput({ providerId: 'codex' }))).success).toBe(true);
+    state.client = createAcpProcedures(runtime);
+    const ending = Promise.withResolvers<{ stopReason: 'cancelled' }>();
+    const steer = Promise.withResolvers<{ outcome: 'promptRequired' | 'injected' }>();
+    agent.prompt.mockReturnValueOnce(ending.promise);
+    agent.extMethod.mockReturnValueOnce(steer.promise);
+    const first = runtime.sendPrompt('conv-1', { text: 'first', origin: 'manual' });
+    await agent.called('prompt');
+    const admission = injectEmdashPromptDetached('conv-1', 'not received', {
+      clientMessageId: 'held-message', origin: 'manual', steerIfBusy: true, noQueue: true,
+    });
+    void admission.catch(() => {});
+    await agent.called('extMethod');
+    await runtime.cancelTurn('conv-1', undefined, true);
+    ending.resolve({ stopReason: 'cancelled' });
+    await first;
+    if (outcome === 'unknown') steer.reject(new Error('Lost native receipt'));
+    else steer.resolve({ outcome });
+    if (outcome === 'unknown') await expect(admission).rejects.toMatchObject({ code: 'CANCELLED' });
+    else await expect(admission).resolves.toMatchObject({ outcome: outcome === 'promptRequired' ? 'busy' : 'started' });
+    expect(agent.prompt).toHaveBeenCalledOnce();
+    expect(runtime.getSessionState('conv-1').queuedPrompts).toEqual([]);
+  });
+
   it('keeps image references on the same native prompt instead of making a second input', async () => {
     const promptDetached = vi.fn(async () => ({ requestId: 'native-1', queued: true }));
     state.client = { promptDetached, waitPromptDetached: async () => ({}) };

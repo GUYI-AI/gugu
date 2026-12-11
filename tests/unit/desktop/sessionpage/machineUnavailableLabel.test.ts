@@ -34,13 +34,13 @@ describe('machineUnavailableLabel', () => {
   it('says the machine is being connected to while its first line is still coming up, not that it is offline', () => {
     expect(machineUnavailableLabel('remote')).toBe('remoteHost.status.connecting {"device":"Linux 2"}')
   })
-  it('says reconnecting, offline, as the machine state is', () => {
+  it('distinguishes a failed connection or missing state from confirmed offline', () => {
     state.link = 'closed'; state.connection = 'reconnecting'
-    expect(machineUnavailableLabel('remote')).toBe('remoteHost.status.reconnecting {"device":"Linux 2"}')
+    expect(machineUnavailableLabel('remote')).toBe('remoteHost.status.unreachable {"device":"Linux 2"}')
     state.connection = 'offline'
     expect(machineUnavailableLabel('remote')).toBe('remoteHost.status.offlineNever {"device":"Linux 2"}')
     state.connection = null
-    expect(machineUnavailableLabel('remote')).toBe('remoteHost.status.offlineNever {"device":"Linux 2"}')
+    expect(machineUnavailableLabel('remote')).toBe('remoteHost.status.unreachable {"device":"Linux 2"}')
   })
   it('says nothing once the line is open, or for a task on this machine', () => {
     state.link = 'open'; state.connection = 'connected'
@@ -65,7 +65,8 @@ describe('machineUnavailableLabel', () => {
         [null, 'updating', 'remoteHost.status.updating'],
         // A machine reached through Gugu: offline in the header's words, ❌ a separate reading that tells an account story.
         [null, 'offline', 'remoteHost.status.offlineNever'],
-        [null, 'reconnecting', 'remoteWorkspace.noAnswer'],
+        [null, 'reconnecting', 'remoteHost.status.unreachable'],
+        [null, null, 'remoteHost.status.unreachable'],
       ] as const) {
         state.sshLink = sshLink
         state.connection = connection

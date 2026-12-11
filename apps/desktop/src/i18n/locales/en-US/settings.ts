@@ -385,7 +385,7 @@ export default {
       "manualReconnect": "Reconnect after updating the record",
       "pause": "Disconnect here"
     },
-    "bootTaskFailed": "Agent {{task}} could not resume ({{operation}}): {{message}}. Other agents remain available.",
+    "bootTaskFailed": "An agent could not resume. Other agents remain available.",
     "longOffline": "Offline for a long time",
     "configurations": "Versions",
     "configurationUnknown": "Version unavailable",
@@ -518,7 +518,6 @@ export default {
       "serverNone": "A Gugu server does not offer device actions: it is not a personal computer, so there is no screen, clipboard or notifications to authorize.",
       "thisReadFailed": "Could not read what this computer can do: {{message}}",
       "otherReadFailed": "Could not read this device’s tool list: {{message}}",
-      "otherOffline": "This device is offline.",
       "availableNow": "Available",
       "unavailable": {
         "not_granted": "Not authorized",
@@ -1049,14 +1048,14 @@ export default {
     "descriptionPlaceholder": "Describe what happened and how to reproduce it. You can paste screenshots with Ctrl/Cmd+V.",
     "removeScreenshot": "Remove screenshot",
     "removeScreenshotLabel": "Remove screenshot {{name}}",
-    "screenshotReadFailed": "Could not read the screenshot: {{error}}",
+    "screenshotReadFailed": "Could not read the screenshot.",
     "screenshots": "Screenshots",
     "screenshotsAdded": "({{count}} added)",
     "screenshotsAdded_one": "({{count}} added)",
     "screenshotsAdded_other": "({{count}} added)",
     "screenshotsOptional": "(optional, paste supported)",
     "submit": "Submit",
-    "submitFailed": "Could not submit the report: {{error}}",
+    "submitFailed": "Could not submit the report. Try again.",
     "submitted": "Report submitted. Thank you for your report.",
     "submitting": "Submitting...",
     "thanks": {
