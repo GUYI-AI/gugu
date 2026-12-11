@@ -12,7 +12,7 @@
  */
 
 import { createSignal } from 'solid-js';
-import { buildChatTheme, type ChatConfig, type ResolvedTheme } from '../config';
+import type { ResolvedTheme } from '../config';
 
 export type ChatLayoutPreset = 'single' | 'double';
 
@@ -51,12 +51,12 @@ export function createThemeSignal(initial: ResolvedTheme): {
   theme: () => ResolvedTheme;
   /** Returns whether anything changed — the caller owns the measureEpoch bump. */
   setLayout: (layout: ChatLayout) => boolean;
-  setConfig: (config: ChatConfig) => void;
+  setTheme: (theme: ResolvedTheme) => void;
 } {
   const [theme, setTheme] = createSignal(initial);
   return {
     theme,
-    setConfig(config) { setTheme(buildChatTheme(config, theme().layout)); },
+    setTheme,
     setLayout(layout) {
       const current = theme();
       if (sameLayout(current.layout, layout)) return false;

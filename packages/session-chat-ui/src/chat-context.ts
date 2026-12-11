@@ -268,7 +268,7 @@ export function createChatContext(opts: ChatContextOptions): ChatContext {
     measureEpoch,
     bumpEpoch,
     setConfig(config) {
-      themeSignal.setConfig(config);
+      themeSignal.setTheme(buildChatTheme(config, themeSignal.theme().layout));
       sharedCaches.clearTextMeasure();
       bumpEpoch();
     },
