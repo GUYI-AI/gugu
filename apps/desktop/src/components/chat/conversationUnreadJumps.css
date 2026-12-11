@@ -16,7 +16,7 @@
   justify-content: center;
   flex: 0 0 auto;
   color: var(--fg);
-  background: var(--card);
+  background-color: var(--card);
   border: 0;
   border-radius: var(--radius-capsule);
   box-shadow: var(--shadow-lift);
@@ -24,7 +24,10 @@
   pointer-events: auto;
 }
 .gg-chat-unread-jump svg { flex: none; pointer-events: none; }
-.gg-chat-unread-jump:not([aria-disabled='true']):hover { background: var(--hover); }
+/* In dark, --card is darker than the message bubbles the buttons float over. */
+[data-theme='dark'] .gg-chat-unread-jump { background-color: var(--muted); }
+/* --hover is a translucent tint: laid over the fill, so the text behind never shows through. */
+.gg-chat-unread-jump:not([aria-disabled='true']):hover { background-image: linear-gradient(var(--hover), var(--hover)); }
 .gg-chat-unread-jump:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--primary); outline-offset: 2px; }
 .gg-chat-news-jump {
   height: var(--control-h-sm);
