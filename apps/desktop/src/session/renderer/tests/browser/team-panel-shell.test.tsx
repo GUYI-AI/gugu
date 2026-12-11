@@ -444,3 +444,29 @@ it.each(['light', 'dark'])('captures the three approved pages with fixture data 
     if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: `__screenshots__/team-panel-${key}-${theme}.png` })
   }
 })
+
+it.each(['member', 'admin'] as const)('lists departments once per person, without granting membership changes: %s', async role => {
+  const base = mockTeamApi(role), assignMembers = vi.fn(base.assignMembers)
+  const roster: TeamApi['roster'] = async input => {
+    const data = await base.roster(input)
+    return { ...data, rows: data.rows.map(row => row.id === 'member-lin' && row.state === 'active'
+      ? { ...row, unit_ids: ['unit-design', 'unit-mobile'] } : row) }
+  }
+  await mount({ ...base, roster, assignMembers })
+  expect(rows()).toHaveLength(3)
+  expect(document.querySelector('.gg-team-pagination')?.textContent).toContain('共 3 人')
+  const person = page.getByRole('row').filter({ hasText: '林晓' })
+  const summary = person.getByText('+1', { exact: true })
+  await expect.element(summary).toBeVisible()
+  await userEvent.hover(summary)
+  await expect.element(page.getByRole('tooltip').getByText('研发部 › 移动小队')).toBeVisible()
+  await expect.element(page.getByRole('tooltip').getByText('设计组')).toBeVisible()
+  await userEvent.click(person.getByText('林晓', { exact: false }).first())
+  const drawer = page.getByRole('complementary', { name: '林晓' })
+  await expect.element(drawer.getByRole('list').getByText('研发部 ›')).toBeVisible()
+  await expect.element(drawer.getByRole('list').getByText('移动小队')).toBeVisible()
+  await expect.element(drawer.getByRole('list').getByText('设计组')).toBeVisible()
+  expect(drawer.getByRole('listitem').elements()).toHaveLength(2)
+  expect(drawer.getByRole('button', { name: /移动小队|设计组/ }).elements()).toHaveLength(0)
+  expect(assignMembers).not.toHaveBeenCalled()
+})

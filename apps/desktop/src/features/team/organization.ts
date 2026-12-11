@@ -1,6 +1,7 @@
 import type { TeamRole } from './types'
 import { TeamApiError, TeamResponseError } from './errors'
 import * as read from './readers'
+import { readDepartmentUnitIds } from './departmentMemberships'
 
 export type RosterTab = 'active' | 'pending' | 'disabled'
 export type RosterFilter = { unit_ids?: string[]; include_unassigned?: boolean; roles?: TeamRole[]; query?: string }
@@ -8,7 +9,7 @@ export type RosterQuery = { tab: RosterTab; filter: RosterFilter; page: number; 
 export type Assignment = { unit_id: string | null } & ({ member_ids: string[] } | { filter: RosterFilter; expected_count: number })
 export type AgentCounts = { agent_count: number; working: number; waiting: number; idle: number }
 type Seat = { id: string; name: string; role: TeamRole; revision: number }
-export type ActiveSeat = Seat & { state: 'active'; identity_id: string; avatar: string | null; unit_id: string | null
+export type ActiveSeat = Seat & { state: 'active'; identity_id: string; avatar: string | null; unit_id: string | null; unit_ids?: string[]
   gugu_number: number | null; agent_counts: AgentCounts; email?: string }
 export type PendingSeat = Seat & { state: 'invited' | 'provisioning'; email: string; invited_at: string | null
   invitation_state: string | null; invitation_expires_at: string | null }
@@ -65,10 +66,14 @@ function agentCounts(value: unknown): AgentCounts {
 function rosterSeat(value: unknown, tab: RosterTab, viewer: TeamRole): RosterSeat {
   const row = read.object(value, 'seat'), id = read.text(row.id, 'seat.id'), name = read.text(row.name, 'seat.name')
   const base = { id, name, role: read.role(row.role), revision: count(row.revision, 'seat.revision') }
-  if (tab === 'active') return { ...base, state: 'active', identity_id: read.text(row.identity_id, 'identity_id'),
-    avatar: read.nullableText(row.avatar, 'avatar'), unit_id: read.nullableText(row.unit_id, 'unit_id'),
-    gugu_number: guguNumber(row.gugu_number), agent_counts: agentCounts(row.agent_counts),
-    ...(viewer === 'member' ? {} : { email: read.text(row.email, 'email') }) }
+  if (tab === 'active') {
+    const unit_ids = row.unit_ids === undefined ? undefined : readDepartmentUnitIds(row.unit_ids)
+    return { ...base, state: 'active', identity_id: read.text(row.identity_id, 'identity_id'),
+      avatar: read.nullableText(row.avatar, 'avatar'), unit_id: unit_ids ? (unit_ids[0] ?? null) : read.nullableText(row.unit_id, 'unit_id'),
+      gugu_number: guguNumber(row.gugu_number), agent_counts: agentCounts(row.agent_counts),
+      ...(unit_ids === undefined ? {} : { unit_ids }),
+      ...(viewer === 'member' ? {} : { email: read.text(row.email, 'email') }) }
+  }
   const email = read.text(row.email, 'email')
   if (tab === 'pending' && (row.state === 'invited' || row.state === 'provisioning')) {
     return { ...base, state: row.state, email, invited_at: jsonDate(row.invited_at, 'invited_at'),

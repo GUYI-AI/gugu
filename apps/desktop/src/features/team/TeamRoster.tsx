@@ -24,7 +24,8 @@ import { TEAM, teamCapSelectionUsage, teamDepartments, teamRosterPage, teamSeatU
 import { useTeamCommandKey } from './operations'
 import { teamErrorCopy, teamRoleLabel } from './copy'
 import type { CurrentTeamContext, TeamMember, TeamMemberUsage } from './types'
-import { departmentPath, type ActiveSeat, type Assignment, type Department, type RosterFilter, type RosterPage, type RosterSeat, type RosterTab } from './organization'
+import type { ActiveSeat, Assignment, Department, RosterFilter, RosterPage, RosterSeat, RosterTab } from './organization'
+import { MemberDepartmentSummary } from './TeamDepartmentDisplay'
 
 export type DrawerChange = (close: (() => void) | null) => void
 const TABS = ['active', 'pending', 'disabled'] as const
@@ -208,7 +209,7 @@ function RosterBulkBar({ view, selection, dialogs }: RosterSurfaceProps) {
       if (all) dialogs.setEditingFiltered(all); else dialogs.setEditing([...selected.values()])
     }} aria-label={t('setCap')}>{t('setCapShort')}</Button>}
     {!all && selectCount > capLimit && <span>{t('bulkTooMany')}</span>}
-    {withinLimit && data && tree && canSelect && <Button size="sm" variant="ghost" onClick={() => dialogs.setMoving({
+    {withinLimit && data && tree && canSelect && view.activeRows.every(seat => seat.unit_ids === undefined) && <Button size="sm" variant="ghost" onClick={() => dialogs.setMoving({
       ...(all ?? { member_ids: [...selected.keys()].sort() }), revision: data.organization_revision,
     })}>{t('assignDepartment')}</Button>}
     <Button size="sm" variant="ghost" className="gg-team-clear-selection" onClick={clear}>{t('clearSelection')}</Button>
@@ -338,10 +339,9 @@ function RosterActiveCells({ active, view, amount, showUsage }: {
   active: ActiveSeat; view: RosterReads; amount: TeamMemberUsage | undefined; showUsage: boolean
 }) {
   const { t, i18n } = useTranslation('team'), { nodes, usageReading } = view
-  const path = departmentPath(nodes, active.unit_id), fmt = new Intl.NumberFormat(i18n.resolvedLanguage)
+  const fmt = new Intl.NumberFormat(i18n.resolvedLanguage)
   return <>
-    <td className="gg-team-dept-column"><span className="gg-team-cell-ell" title={path.join(' › ') || undefined}>
-      {path.at(-1) ?? (active.unit_id === null ? t('unassignedDepartment') : '—')}</span></td>
+    <td className="gg-team-dept-column"><MemberDepartmentSummary member={active} nodes={nodes} /></td>
     <td className="gg-team-role-column"><span className="gg-team-role" data-role={active.role} title={teamRoleLabel(active.role, t)}>{teamRoleLabel(active.role, t)}</span></td>
     <td className="gg-team-agent-column"><div className="gg-team-agent-cell"><b>{fmt.format(active.agent_counts.agent_count)}</b>{active.agent_counts.agent_count ? <AgentStatusBar counts={active.agent_counts} /> : <small>{t('noAgentsYet')}</small>}</div></td>
     {showUsage && <td className="gg-team-usage-column">{amount ? <MemberUsage panel member={{ ...amount, name: active.name }} />
@@ -365,7 +365,7 @@ function RosterDrawer({ view, drawer, dialogs }: { view: RosterReads; drawer: Ro
   const { seat, close } = drawer, { admin, usageReading, memberUsage, data, tree, canSelect, context, nodes } = view
   if (!seat) return null
   const usage = admin && usageReading.state === 'value' && !usageReading.error ? memberUsage(seat) : undefined
-  const assign = admin && tree && canSelect ? () => {
+  const assign = admin && tree && canSelect && seat.unit_ids === undefined ? () => {
     if (!data || !tree) return
     dialogs.setMoving({ member_ids: [seat.id], currentUnit: seat.unit_id, name: seat.name, revision: data.organization_revision })
   } : undefined

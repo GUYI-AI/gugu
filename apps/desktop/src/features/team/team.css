@@ -382,3 +382,13 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
   .gg-team-dialog.gg-team-roster-cap-dialog { width: 100%; max-height: calc(100dvh - 24px); border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; }
   .gg-team-dialog-viewport:has(.gg-team-roster-cap-dialog) { align-items: flex-end; padding: 0; }
 }
+
+.gg-team-department-summary { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; }
+.gg-team-department-summary small, .gg-team-member-departments small {
+  color: var(--team-secondary, var(--text-secondary)); font-size: var(--font-caption);
+}
+.gg-team-department-summary small { flex: none; }
+.gg-team-member-department-block { align-items: flex-start; }
+.gg-team-member-departments { margin: 0; min-width: 0; text-align: end; }
+.gg-team-member-departments [role=listitem] { display: block; min-height: 26px; line-height: var(--lh-body); }
+.gg-team-member-departments small { font-weight: var(--font-weight-regular); }

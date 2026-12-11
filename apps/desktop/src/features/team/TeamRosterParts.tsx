@@ -12,7 +12,9 @@ import { InlineCap, type CapTarget } from './TeamCredits'
 import { TeamReadingState } from './TeamPrimitives'
 import { teamBirthGroupAgents, teamBirthGroups } from './replicas'
 import { teamRoleLabel } from './copy'
+import { MultipleMemberDepartments } from './TeamDepartmentDisplay'
 import { departmentPath, type ActiveSeat, type AgentCounts, type BirthGroup, type Department } from './organization'
+import { rosterDepartmentIds } from './departmentMemberships'
 import type { CurrentTeamContext, TeamMemberUsage } from './types'
 
 export function RosterPager({ page, size, total, onPage, compact = false }: {
@@ -82,7 +84,8 @@ export function RosterMemberDrawer({ member, nodes, ownContext, usage, cap, assi
   const { t } = useTranslation('team')
   const drawerRef = useRef<HTMLElement>(null)
   useLayoutEffect(() => { drawerRef.current?.querySelector<HTMLButtonElement>('[data-testid=page-modal-close]')?.focus() }, [])
-  const path = departmentPath(nodes, member.unit_id).join(' › ')
+  const multiple = rosterDepartmentIds(member).length > 1
+  const path = multiple ? '' : departmentPath(nodes, member.unit_id).join(' › ')
   const department = nodes.find(node => node.id === member.unit_id)?.name ?? (member.unit_id === null ? t('unassignedDepartment') : '—')
   return <aside ref={drawerRef} className="gg-team-drawer gg-team-roster-drawer" aria-label={member.name}>
     <header><Avatar name={member.name} avatarUrl={member.avatar} seed={member.identity_id} isAgent={false} size="lg" /><div>
@@ -94,7 +97,8 @@ export function RosterMemberDrawer({ member, nodes, ownContext, usage, cap, assi
         max={1} aria-label={t('memberUsage', { name: member.name })} />}
       {usage.cap_credits !== null && creditUnits(usage.used_credits) >= creditUnits(usage.cap_credits) && <span className="gg-team-drawer-cap-stop">{t('memberCapUsed')}</span>}
     </div>}
-    <div className="gg-team-value-row"><span>{t('department')}</span>{assign ? <Button variant="ghost" size="sm" onClick={assign}>{department}</Button> : <span>{department}</span>}</div>
+    {multiple ? <MultipleMemberDepartments member={member} nodes={nodes} />
+      : <div className="gg-team-value-row"><span>{t('department')}</span>{assign ? <Button variant="ghost" size="sm" onClick={assign}>{department}</Button> : <span>{department}</span>}</div>}
     <div className="gg-team-value-row"><span>{t('memberRole')}</span><span>{teamRoleLabel(member.role, t)}</span></div>
     <div className="gg-team-value-row"><span>{t('guguNumberLabel')}</span><span>{member.gugu_number ?? t('guguNumberUnassigned')}</span></div>
     {ownContext.role !== 'member' && member.email && <div className="gg-team-value-row"><span>{t('memberEmail')}</span><span>{member.email}</span></div>}
