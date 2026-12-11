@@ -170,6 +170,7 @@ describe('creation steps give the active surface precedence', () => {
     await userEvent.click(page.getByText('second-folder', { exact: true }));
     await expect.element(trigger).toHaveAttribute('title', fixture.paths[1]!);
     expect(fixture.openFolder).toHaveBeenCalledWith(null, fixture.paths[1]);
+    await expect.element(page.getByTestId('prompt-editor')).toHaveFocus();
     await expect.element(page.getByTestId('product-tour-step-task')).toBeVisible();
 
     await userEvent.click(trigger);
