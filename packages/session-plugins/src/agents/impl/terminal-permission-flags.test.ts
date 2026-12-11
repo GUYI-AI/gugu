@@ -27,7 +27,7 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
     plan: ['--permission-mode', 'plan'],
     'read-only': ['--permission-mode', 'default'],
     edit: ['--permission-mode', 'acceptEdits'],
-    'full-access': ['--permission-mode', 'bypassPermissions'],
+    'full-access': ['--permission-mode', 'fullAccess'],
   },
   antigravity: { edit: ['--mode', 'accept-edits'], 'full-access': ['--dangerously-skip-permissions'] },
   gemini: {
@@ -41,7 +41,7 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
     'read-only': ['--approval-mode=default'],
     'full-access': ['--approval-mode=yolo'],
   },
-  kimi: { plan: ['--plan'], 'full-access': ['--yolo'] },
+  kimi: { plan: ['--plan'], 'full-access': ['--auto'] },
   hermes: { 'full-access': ['--yolo'] },
   opencode: { plan: ['--agent', 'plan'] },
   kilocode: { plan: ['--agent', 'plan'], 'read-only': ['--agent', 'ask'], 'full-access': ['--agent', 'full-access'] },
