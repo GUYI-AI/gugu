@@ -23,24 +23,40 @@ beforeEach(() => {
   fake.peek.mockResolvedValue({ readSessionMcpStatus: fake.read });
 });
 
-it('keeps launch configuration separate from the one ready Codex answer', async () => {
-  fake.read.mockResolvedValue({ kind: 'ready', truncated: false, servers: [
-    { name: 'fixture-docs', runtimeStatus: 'failed', authStatus: 'oAuth' },
-  ] });
-  expect(await controller.sessionPanel('fixture')).toMatchObject({ success: true, data: {
-    servers: expect.arrayContaining([{ name: 'fixture-docs', enabled: true }]),
-    liveMcp: { kind: 'ready', servers: [{ name: 'fixture-docs', runtimeStatus: 'failed', authStatus: 'oAuth' }] },
+it('returns the exact legacy panel before the live query answers', async () => {
+  const begun = Promise.withResolvers<void>();
+  const live = Promise.withResolvers<unknown>();
+  fake.read.mockImplementation(() => { begun.resolve(); return live.promise; });
+  const status = controller.sessionMcpStatus('fixture');
+  await begun.promise;
+  expect(await controller.sessionPanel('fixture')).toEqual({ success: true, data: {
+    servers: [{ name: 'gugu', enabled: true, readOnly: true }, { name: 'fixture-docs', enabled: true }],
+    skills: [], dialect: null, granularity: 'per-server', toggleSupported: false, providerId: 'codex',
   } });
   expect(fake.peek).toHaveBeenCalledOnce();
   expect(fake.read).toHaveBeenCalledExactlyOnceWith({ sessionId: 'fixture' });
+  const answer = { kind: 'ready', truncated: false, servers: [
+    { name: 'fixture-docs', runtimeStatus: 'failed', authStatus: 'oAuth' },
+  ] };
+  live.resolve(answer);
+  expect(await status).toEqual(answer);
 });
 
-it('does not ask or imply a connection for an invisible session, unsupported provider, or absent worker', async () => {
+it('never consults the runtime for the legacy panel or a live read of an invisible / unsupported session', async () => {
+  expect(await controller.sessionPanel('fixture')).toMatchObject({ success: true });
   expect(await controller.sessionPanel('other')).toMatchObject({ success: false });
+  expect(await controller.sessionMcpStatus('other')).toEqual({ kind: 'unavailable' });
   fake.getSessions.mockResolvedValueOnce([{ id: 'fixture', providerId: 'claude' }]);
-  expect(await controller.sessionPanel('fixture')).toMatchObject({ success: true, data: { liveMcp: { kind: 'unsupported' } } });
+  expect(await controller.sessionMcpStatus('fixture')).toEqual({ kind: 'unsupported' });
   expect(fake.peek).not.toHaveBeenCalled();
   fake.peek.mockResolvedValueOnce(null);
-  expect(await controller.sessionPanel('fixture')).toMatchObject({ success: true, data: { liveMcp: { kind: 'not-running' } } });
+  expect(await controller.sessionMcpStatus('fixture')).toEqual({ kind: 'not-running' });
   expect(fake.read).not.toHaveBeenCalled();
+});
+
+it.each(['timeout', 'unavailable'])('keeps the live %s state outside the legacy panel', async (kind) => {
+  fake.read.mockResolvedValueOnce({ kind });
+  expect(await controller.sessionMcpStatus('fixture')).toEqual({ kind });
+  expect(await controller.sessionPanel('fixture')).toMatchObject({ success: true });
+  expect(fake.read).toHaveBeenCalledOnce();
 });

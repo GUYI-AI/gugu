@@ -7,7 +7,7 @@ import type { AcpMcpStatus } from '@gugu/session-core/acp';
 import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from './services/McpService';
 
-async function readSessionMcpStatus(sessionId: string, providerId: string): Promise<AcpMcpStatus> {
+async function readLiveSessionMcp(sessionId: string, providerId: string): Promise<AcpMcpStatus> {
   if (providerId !== 'codex') return { kind: 'unsupported' };
   try {
     const worker = await peekAcpWorkerClient();
@@ -105,11 +105,22 @@ export const createMcpController = (appLabel: (id: string) => { id: string; name
       // ❌ 不在渲染层按 providerId 再判一次(那就是第二处方言知识)。
       return {
         success: true,
-        data: { servers, skills, dialect, granularity, toggleSupported: dialect !== null, providerId, liveMcp: await readSessionMcpStatus(sessionId, providerId) },
+        data: { servers, skills, dialect, granularity, toggleSupported: dialect !== null, providerId },
       };
     } catch (error) {
       log.error('Failed to build the MCP session panel:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+
+  /** Fetch live provider status separately, once the existing panel opens. */
+  sessionMcpStatus: async (sessionId: string): Promise<AcpMcpStatus> => {
+    try {
+      const session = (await getSessions()).find((item) => item.id === sessionId);
+      if (!session?.providerId) return { kind: 'unavailable' };
+      return await readLiveSessionMcp(sessionId, session.providerId);
+    } catch {
+      return { kind: 'unavailable' };
     }
   },
 
