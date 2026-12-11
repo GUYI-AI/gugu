@@ -1,6 +1,6 @@
 import { createRef } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { ReadReceiptRing } from '@/components/chat/MessageBubbleChrome'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
@@ -81,7 +81,7 @@ async function mount(theme: 'light' | 'dark', width: number, longText = words.re
   </LocalizationProvider></ThemeProvider>, {
     auth: { id: 'user-1', avatarUrl: '' }, contacts: {},
     chat: { ...state, conversations, activeChat: active, activeChatId: active.id, chats: [active],
-      identitiesById: { 'qa-reader': displayIdentity('qa-reader', { display_name: '周晓' }) } },
+      identitiesById: { 'user-1': displayIdentity('user-1', { display_name: '测试本人' }), 'qa-reader': displayIdentity('qa-reader', { display_name: '周晓' }) } },
   })
   const host = harness.container
   await until('the full read check on a laid-out group row', () => !!host.querySelector('[data-msg-id="long-outgoing"][data-laid-out] [data-testid="message-read-receipt"] [fill="var(--live)"]'))
@@ -241,4 +241,78 @@ it('uses the signed phone chat font fallback order without changing the surround
   const referenceWidth = canvas.measureText('02:59').width
   canvas.font = '12px ' + getComputedStyle(time).fontFamily
   expect(canvas.measureText('02:59').width).toBe(referenceWidth)
+})
+
+function phoneAvatar(host: HTMLElement, id: string) {
+  const row = host.querySelector(`[data-msg-id="${id}"]`)!
+  const button = row.querySelector<HTMLElement>('[data-testid="message-avatar-profile-button"]')!
+  return { button, target: button.getBoundingClientRect(), portrait: button.firstElementChild!.getBoundingClientRect(),
+    bubble: row.querySelector('[data-message-bubble-row]')!.getBoundingClientRect() }
+}
+
+function expectPhoneAvatarTarget(host: HTMLElement, id: string) {
+  const { button, target, portrait } = phoneAvatar(host, id)
+  const list = host.querySelector('[data-phone-chat-list]')!.getBoundingClientRect()
+  const dock = host.querySelector('[data-chat-bottom-dock]')!.getBoundingClientRect()
+  expect([target.width, target.height]).toEqual([44, 44])
+  expect([portrait.width, portrait.height]).toEqual([32, 32])
+  expect(portrait.left).toBeGreaterThanOrEqual(target.left)
+  expect(portrait.top).toBeGreaterThanOrEqual(target.top)
+  expect(portrait.right).toBeLessThanOrEqual(target.right)
+  expect(portrait.bottom).toBeLessThanOrEqual(target.bottom)
+  expect(target.left).toBeGreaterThanOrEqual(list.left)
+  expect(target.top).toBeGreaterThanOrEqual(list.top)
+  expect(target.right).toBeLessThanOrEqual(list.right)
+  expect(target.bottom).toBeLessThanOrEqual(list.bottom)
+  expect(target.bottom).toBeLessThanOrEqual(dock.top)
+  for (const [x, y] of [[target.left + 1, target.top + 22], [target.right - 1, target.top + 22],
+    [target.left + 22, target.top + 1], [target.left + 22, target.bottom - 1], [portrait.x + 16, portrait.bottom - 1]]) {
+    expect(button.contains(document.elementFromPoint(x, y)), 'the entire portrait and four rounded-target edge midpoints still reach the existing avatar button').toBe(true)
+  }
+}
+
+it.each(['light', 'dark'].flatMap(theme => [347, 390].map(width => ({ theme, width }))))(
+  '$theme $width: both phone portraits align with their bubble bottom inside the existing 44px profile target', async ({ theme, width }) => {
+    const host = await mount(theme as 'light' | 'dark', width)
+    for (const id of ['incoming', 'long-outgoing']) {
+      await until('the row avatar portal is attached', () => !!host.querySelector(`[data-msg-id="${id}"] [data-testid="message-avatar-profile-button"]`))
+      const { portrait, bubble } = phoneAvatar(host, id)
+      expect(portrait.bottom).toBe(bubble.bottom)
+      expectPhoneAvatarTarget(host, id)
+    }
+  },
+)
+
+it.each([347, 390])('%i px: a long group avatar stays inside the scroll viewport and above the dock as the group tail enters', async width => {
+  const host = await mount('light', width, words.repeat(20))
+  const list = host.querySelector<HTMLElement>('[data-phone-chat-list]')!
+  const row = host.querySelector('[data-msg-id="long-outgoing"]')!
+  const track = row.querySelector<HTMLElement>('[data-avatar-track]')!
+  await until('the overflowing group reaches its tail', () => Math.abs(list.scrollHeight - list.scrollTop - list.clientHeight) < 1)
+  await until('the long group avatar portal is attached', () => !!row.querySelector('[data-testid="message-avatar-profile-button"]'))
+  const initialTrack = track.style.height
+  expectPhoneAvatarTarget(host, 'long-outgoing')
+  expect(phoneAvatar(host, 'long-outgoing').portrait.bottom).toBe(phoneAvatar(host, 'long-outgoing').bubble.bottom)
+  list.scrollTop -= 150
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  expectPhoneAvatarTarget(host, 'long-outgoing')
+  expect(phoneAvatar(host, 'long-outgoing').bubble.bottom).toBeGreaterThan(list.getBoundingClientRect().bottom)
+  expect(phoneAvatar(host, 'long-outgoing').target.bottom).toBe(host.querySelector('[data-chat-bottom-dock]')!.getBoundingClientRect().top - 8)
+  expect(track.style.height).toBe(initialTrack)
+  list.scrollTop = list.scrollHeight
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  expectPhoneAvatarTarget(host, 'long-outgoing')
+  expect(phoneAvatar(host, 'long-outgoing').portrait.bottom).toBe(phoneAvatar(host, 'long-outgoing').bubble.bottom)
+})
+
+it.each([347, 390])('%i px: tapping the bottom of the aligned phone portrait still opens the existing profile and Escape closes it', async width => {
+  const host = await mount('light', width)
+  const { button, portrait } = phoneAvatar(host, 'incoming')
+  const hit = document.elementFromPoint(portrait.x + 16, portrait.bottom - 1)!
+  expect(button.contains(hit)).toBe(true)
+  await userEvent.click(hit)
+  await until('the real profile trigger opens its existing card', () => button.hasAttribute('data-popup-open'))
+  await userEvent.keyboard('{Escape}')
+  await until('Escape closes the profile without changing the transcript', () => !button.hasAttribute('data-popup-open'))
+  expectPhoneAvatarTarget(host, 'incoming')
 })
