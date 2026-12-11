@@ -17,11 +17,12 @@ function fixture(server = false) {
   const lend = vi.fn(async (tab: ComputerTab) => ({
     act: (verb: 'observe') => action(tab, verb),
     release,
+    closeTab: async () => {},
     onClose: (close: () => void) => { listeners.add(close); return () => { listeners.delete(close) } },
   }))
-  const ownGroups = vi.fn(async (_caller: { actorId: string | null }) => new Set(['ga']))
+  const ownGroups = vi.fn(async (_caller: { actorId: string | null }) => new Map([['ga', 'Group A']]))
   const readTabs = vi.fn(async () => rows)
-  const host = createComputerTabDirectory({ server, ownGroups, readTabs, open: lend })
+  const host = createComputerTabDirectory({ server, wake: async () => {}, ownGroups, readTabs, open: lend })
   const run = new AbortController()
   const caller = { actorId: 'actual-agent', sessionId: 'sa', signal: run.signal }
   const req = () => new AbortController().signal
@@ -36,7 +37,7 @@ describe('host computer tabs', () => {
       .toEqual([['mine', true], ['mine app', true], ['group web', true], ['group app', true], ['mine file', false]])
     for (const [i, title] of [[0, 'mine'], [1, 'mine app'], [2, 'group web'], [3, 'group app']] as const) {
       const lease = await f.get(i)
-      expect(await lease.act('observe')).toBe(title)
+      expect(await lease.act('observe', new AbortController().signal)).toBe(title)
       await lease.release()
     }
     await expect(f.get(4)).rejects.toThrow('That tab is not available')
@@ -48,22 +49,22 @@ describe('host computer tabs', () => {
   it.each(['removed', 'unreadable'])('refuses and returns an old group lease at the next action if %s', async (mode) => {
     const f = fixture()
     const lease = await f.get(3)
-    await expect(lease.act('observe')).resolves.toBe('group app')
+    await expect(lease.act('observe', new AbortController().signal)).resolves.toBe('group app')
     if (mode === 'unreadable') f.ownGroups.mockRejectedValue(new Error('unreachable'))
-    else f.ownGroups.mockResolvedValue(new Set())
-    await expect(lease.act('observe')).rejects.toThrow('That tab is not available')
+    else f.ownGroups.mockResolvedValue(new Map())
+    await expect(lease.act('observe', new AbortController().signal)).rejects.toThrow('That tab is not available')
     expect(lease.signal.aborted).toBe(true)
     expect(f.release).toHaveBeenCalledTimes(1)
     expect(f.action).toHaveBeenCalledTimes(1)
     await expect(f.get(3)).rejects.toThrow('That tab is not available')
-    f.ownGroups.mockResolvedValue(new Set(['ga']))
+    f.ownGroups.mockResolvedValue(new Map([['ga', 'Group A']]))
     const next = await f.get(3)
     await next.release()
     expect(f.release).toHaveBeenCalledTimes(2)
   })
   it('does not grant if membership changed while resolving the exact pane', async () => {
     const f = fixture()
-    f.readTabs.mockImplementationOnce(async () => { f.ownGroups.mockResolvedValue(new Set()); return rows })
+    f.readTabs.mockImplementationOnce(async () => { f.ownGroups.mockResolvedValue(new Map()); return rows })
     await expect(f.get(3)).rejects.toThrow('That tab is not available')
     expect(f.lend).not.toHaveBeenCalled()
   })
@@ -83,7 +84,7 @@ describe('host computer tabs', () => {
     const f = fixture()
     f.ownGroups.mockRejectedValue(new Error('unreachable'))
     const own = await f.get(0)
-    expect(await own.act('observe')).toBe('mine')
+    expect(await own.act('observe', new AbortController().signal)).toBe('mine')
     await own.release()
     expect(f.ownGroups).not.toHaveBeenCalled()
     await expect(f.get(3)).rejects.toThrow('That tab is not available')

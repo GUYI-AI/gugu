@@ -1,0 +1,103 @@
+import { existsSync, openSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('electron', () => ({ webContents: {}, nativeImage: {}, BrowserWindow: {} }))
+vi.mock('../../../../apps/desktop/electron/sessionpage/computer-tab-host', () => ({ bindComputerTabs: vi.fn() }))
+vi.mock('@main/core/browser/leased-page-protocol', () => ({ leasePageProtocol: vi.fn() }))
+import { createComputerSession } from '../../../../apps/desktop/electron/sessionpage/computer-commands'
+
+const link = 'gugu-session://mine/tab/a'
+const grants: AbortController[] = []
+afterEach(() => { for (const grant of grants.splice(0)) grant.abort() })
+
+/** The real script process; only the pages behind the host are stand-ins. */
+function session(act = vi.fn(async (action: { kind: string }, _signal: AbortSignal): Promise<unknown> => `did ${action.kind}`)) {
+  const grant = new AbortController()
+  grants.push(grant)
+  const leases: AbortController[] = []
+  const borrow = vi.fn(async () => {
+    const lease = new AbortController()
+    leases.push(lease)
+    return { signal: lease.signal, kind: 'browser', title: 'A page', act, closeTab: vi.fn(async () => {}), release: vi.fn(async () => lease.abort()) }
+  })
+  const tabs = { borrow, open: vi.fn(async () => link), list: vi.fn(async () => [{ link, title: 'A page', kind: 'web', where: 'yours', canBorrow: true }]) }
+  const computer = createComputerSession(tabs as never, grant.signal)
+  const js = (code: string, timeout = 10_000, signal = new AbortController().signal) => computer.run(code, timeout, signal)
+  return { js, computer, act, borrow, leases, grant }
+}
+const said = (run: { output: object[] }) => run.output.map(part => 'text' in part ? part.text : 'image').join('\n')
+
+describe('the js tool’s session', () => {
+  it('explains itself once, keeps variables between calls, and says where a script went wrong', async () => {
+    const { js } = session()
+    expect(said(await js('(await cua.getState()).tabs.length'))).toMatch(/^# How to use cua[\s\S]*\n1$/)
+    expect(said(await js('const tab = await cua.getTab((await cua.getState()).tabs[0].link); await tab.getAXState()'))).toBe('did ax')
+    expect(said(await js('await tab.click(3)\nconst again = 1'))).toBe('')
+    expect(said(await js('const again = 2; again'))).toBe('2')
+    expect((await js('again\nnope()')).error).toMatch(/nope is not defined[\s\S]*:2:/)
+    expect(said(await js('nodeRepl.write({ again }); nodeRepl.emitImage(Buffer.from("x"))'))).toBe('{ again: 2 }\nimage')
+  })
+
+  it('refuses whatever is not one of its commands, however the script sends it', async () => {
+    const { js, act } = session()
+    const attempt = (command: string) => js(`await new Promise(done => {
+      const listen = m => { if (m.type === 'reply' && m.id === 999) { process.off('message', listen); done(m.error) } }
+      process.on('message', listen)
+      const send = process.send.bind(process)
+      process.send = message => send({ ...message, id: 999, command: ${command} })
+      cua.getState().catch(() => {})
+    })`)
+    for (const command of ["{ kind: 'message_send', text: 'hi' }", "{ kind: 'state', agent: 'user:other' }", "{ kind: 'act', handle: crypto.randomUUID(), action: { kind: 'debugger', method: 'Runtime.evaluate' } }"]) {
+      const { output } = await attempt(command)
+      expect(output).not.toEqual([])
+    }
+    expect(act).not.toHaveBeenCalled()
+  })
+
+  it.runIf(process.platform === 'linux')('starts with none of the host’s environment or open files', async () => {
+    const marker = join(tmpdir(), `gugu-computer-${process.pid}`)
+    writeFileSync(marker, '')
+    const fd = openSync(marker, 'r')
+    process.env.GUGU_HOST_ONLY = 'yes'
+    try {
+      const { js } = session()
+      const { output } = await js('JSON.stringify({ pid: process.pid, env: Object.keys(process.env) })')
+      const { pid, env } = JSON.parse((output[0] as { text: string }).text) as { pid: number; env: string[] }
+      expect(pid).not.toBe(process.pid)
+      expect(env).toEqual(['ELECTRON_RUN_AS_NODE'])
+      const open = readdirSync(`/proc/${pid}/fd`).flatMap(name => { try { return [readlinkSync(`/proc/${pid}/fd/${name}`)] } catch { return [] } })
+      expect(open).not.toContain(marker)
+    } finally { delete process.env.GUGU_HOST_ONLY; rmSync(marker); void fd }
+  })
+
+  it('cancels the action under way at the time limit, and keeps the variables when the script takes it', async () => {
+    let cancelled = false
+    const { js, leases } = session(vi.fn((_action, signal: AbortSignal) => new Promise((_, reject) =>
+      signal.addEventListener('abort', () => { cancelled = true; reject(new Error('stopped')) }))))
+    await js('var tab = await cua.getTab("x"); var kept = 5')
+    expect((await js('await tab.click(1)', 1_000)).error).toMatch(/ran past 1000 ms.*stopped/)
+    expect(cancelled).toBe(true)
+    expect(leases[0]!.signal.aborted).toBe(true)
+    expect(said(await js('kept'))).toBe('5')
+  })
+
+  it('ends a script that will not stop, says its variables are gone, and starts afresh', async () => {
+    const { js } = session()
+    await js('var kept = 5')
+    await expect(js('for (;;) {}', 1_000)).rejects.toThrow(/ran past 1000 ms.*variables are gone/)
+    expect(said(await js('typeof kept'))).toBe('undefined')
+  })
+
+  it('borrows a page again after it was given back, and ends with the session', async () => {
+    const { js, borrow, leases, grant } = session()
+    const pid = Number(said(await js('var tab = await cua.getTab("x"); process.pid')))
+    leases[0]!.abort()
+    expect(said(await js('await tab.getAXState()'))).toBe('did ax')
+    expect(borrow).toHaveBeenCalledTimes(2)
+    grant.abort()
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow())
+    expect(existsSync(`/proc/${pid}/fd`)).toBe(false)
+  })
+})

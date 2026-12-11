@@ -24,7 +24,7 @@ it('only asks the local shell and ignores matching messages from remote senders 
   const shell = window(process.env.VITE_DEV_SERVER_URL || 'gugu-app://app/index.html')
   const guest = window('gugu-ext://synthetic/index.html')
   f.windows.splice(0, f.windows.length, shell, guest)
-  const res = readLocalComputerPanes('project', 'session', ['fixture-group'], new AbortController().signal)
+  const res = readLocalComputerPanes({ projectId: 'project', sessionId: 'session', chatIds: ['fixture-group'] }, new AbortController().signal)
   const [[name, input]] = shell.webContents.send.mock.calls
   expect(name).toBe(computerPaneReadChannel.name)
   expect(input).toMatchObject({ sessionId: 'session', chatIds: ['fixture-group'] })
@@ -42,6 +42,6 @@ it('only asks the local shell and ignores matching messages from remote senders 
 
 it('does not start a native tab lookup without a local host window', async () => {
   f.windows.length = 0
-  await expect(readLocalComputerPanes('project', 'session', [], new AbortController().signal)).resolves.toEqual([])
+  await expect(readLocalComputerPanes({ projectId: 'project', sessionId: 'session', chatIds: [] }, new AbortController().signal)).resolves.toEqual([])
   expect(f.handlers.size).toBe(0)
 })

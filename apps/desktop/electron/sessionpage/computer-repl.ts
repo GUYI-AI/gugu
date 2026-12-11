@@ -122,7 +122,7 @@ function launch(): ChildProcess {
 
 export function createComputerRepl(dispatch: Dispatch, lifetime: AbortSignal) {
   let child: ChildProcess | undefined
-  let current: { id: string; signal: AbortSignal; end(result: ComputerRun | Error): void } | undefined
+  let current: { id: string; signal: AbortSignal; late(): string; end(result: ComputerRun | Error): void } | undefined
   function reset(reason = `The script was reset. ${LOST}`) {
     const ended = child
     child = undefined
@@ -140,7 +140,8 @@ export function createComputerRepl(dispatch: Dispatch, lifetime: AbortSignal) {
       const run = current
       if (child !== opened || !run || message?.run !== run.id) return
       if (message.type === 'done') {
-        run.end({ output: message.output as ComputerOutput, ...(typeof message.error === 'string' ? { error: message.error } : {}) })
+        const error = [run.signal.aborted ? run.late() : '', message.error].filter(Boolean).join(' ')
+        run.end({ output: message.output as ComputerOutput, ...(error ? { error } : {}) })
       } else if (message.type === 'command') {
         const reply = (answer: object) => { if (opened.connected) opened.send({ type: 'reply', id: message.id, ...answer }, () => {}) }
         last = last.then(async () => {
@@ -167,7 +168,7 @@ export function createComputerRepl(dispatch: Dispatch, lifetime: AbortSignal) {
       try {
         return await new Promise<ComputerRun>((resolve, reject) => {
           const id = randomUUID()
-          current = { id, signal, end: result => result instanceof Error ? reject(result) : resolve(result) }
+          current = { id, signal, late, end: result => result instanceof Error ? reject(result) : resolve(result) }
           process.send({ type: 'run', id, code }, error => { if (error) reject(error) })
         })
       } finally {
