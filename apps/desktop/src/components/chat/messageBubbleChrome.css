@@ -161,6 +161,9 @@
 
 /* Phone bubbles own their signed 4/12px top gaps; do not add desktop row padding again. */
 [data-phone-chat-list] { --gg-message-row-gap: 0px; padding-bottom: 8px; }
+/* Short phone transcripts rest above the dock; tall transcripts retain their natural scroll and normal row order. */
+[data-phone-chat-surface] [data-phone-chat-list] { display: flex; flex-direction: column; }
+[data-phone-chat-surface] [data-phone-chat-list] > [data-message-list-flow] { flex: none; margin-block-start: auto; }
 /* Keep the existing 44px profile target; only its 32px portrait sits on the signed bubble baseline.
  * The sticky track still stops at its group and the actual message viewport, above the input dock. */
 [data-phone-chat-list] [data-avatar-track] > [data-chat-dock-reads] { bottom: var(--chat-dock-avatar-h, 0px); }

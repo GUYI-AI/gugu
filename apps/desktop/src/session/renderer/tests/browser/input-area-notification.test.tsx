@@ -108,6 +108,34 @@ it.each([894, 480, 358])('uses five or three visible avatars without overflow at
   expect(notification.right).toBeLessThanOrEqual(sendBox.left)
   expect(sendBox.right).toBeLessThanOrEqual(harness.container.getBoundingClientRect().right)
 })
+it.each(['active', 'passive'] as const)('signed phone chat omits a normal %s recipient strip without changing delivery', async mode => {
+  await page.viewport(390, 760)
+  await mount(agents.map(agent => ({ ...agent, listen_mode: mode })), undefined, { chatId: `signed-recipient-${mode}` })
+  await type('你好')
+  await until('recipient prediction has resolved', () => notificationAudience.peek(`signed-recipient-${mode}`, null, null).state === 'value')
+  expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await until('the real submit flow completed', () => send.mock.calls.length === 1)
+  expect(send.mock.calls[0][1]).toMatchObject({ toUserIds: [] })
+})
+
+it('keeps an actual phone recipient error not drawn in the signed chat', async () => {
+  await page.viewport(347, 760)
+  await mount(agents, undefined, { chatId: 'signed-recipient-error' })
+  audienceRpc.mockResolvedValue({ data: null, error: { code: '57014', message: 'Fixture preview unavailable' } })
+  await type('需要检查')
+  await until('real preview error exposed', () => notificationAudience.peek('signed-recipient-error', null, null).state !== 'unknown')
+  await expect.element(page.getByTestId('composer-notification-status')).toBeVisible()
+})
+
+it('keeps an explicit phone reply recipient preview not drawn in the signed chat', async () => {
+  await page.viewport(347, 760)
+  await mount(agents, replyQuote, { chatId: 'signed-recipient-directed' })
+  await type('review please')
+  await until('directed preview still shown', () => page.getByTestId('composer-notification').elements().length === 1)
+  expect(label().textContent).toBe('只通知 Agent 2')
+})
+
 it('opens a bounded list, inserts its row as a real mention, and preserves structural send recipients', async () => {
   await mount(); const input = await type()
   await expect.element(page.getByTestId('composer-notification')).toBeVisible()

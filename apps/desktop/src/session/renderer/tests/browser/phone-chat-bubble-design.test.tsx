@@ -217,6 +217,16 @@ it.each([347, 390])('%s px: phone paragraphs and tight lists use the signed 8px 
   expect(items[1].getBoundingClientRect().top - items[0].getBoundingClientRect().bottom).toBe(0)
 })
 
+it.each([347, 390])('%i px: a transcript shorter than the phone viewport also rests above the signed dock', async width => {
+  const host = await mount('light', width, '短消息。')
+  const bubble = host.querySelector('[data-msg-id="long-outgoing"] [data-message-bubble]')!
+  const dock = host.querySelector('[data-chat-bottom-dock]')!
+  const list = host.querySelector<HTMLElement>('[data-phone-chat-list]')!
+  expect(list.scrollTop).toBe(0)
+  expect(list.scrollHeight - list.clientHeight).toBe(0)
+  expect(dock.getBoundingClientRect().top - bubble.getBoundingClientRect().bottom).toBe(8)
+})
+
 it.each([347, 390])('keeps the last long message 8px above the phone dock at %i px', async width => {
   const host = await mount('light', width, words.repeat(20))
   const bubble = host.querySelector('[data-msg-id="long-outgoing"] [data-message-bubble]')!

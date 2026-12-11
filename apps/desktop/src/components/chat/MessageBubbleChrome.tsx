@@ -18,6 +18,7 @@ import { WebhookSenderName } from './WebhookSenderCard'
 // 名字在气泡第一行、小一号、按这个人的颜色;时间在气泡右下角,和最后一行正文同一行。
 // #3934 Webhook 不是人:名字取一个固定色相(设计稿),旁边一直带「Webhook」标签。
 const WEBHOOK_NAME_HUE = 250
+const PHONE_CHAT_AGENT_NAME_HUE = 200
 
 // @@@owner-fit-batch: one pre-paint observer measures all rows before any write. Measuring each row immediately after
 // the previous row wrote forced per-message layout, ~0.5 s of a 2 s conversation switch in the owner's profile.
@@ -44,14 +45,14 @@ function ownerLabelOverflows(row: HTMLElement): boolean {
 
 /** 群聊组首显示身份名和悬停归属；移除状态直接进名字。桌面名字同头像打开名片，手机按原路径跳转。 */
 // #4028 Removed identities must say “（已移除）” in the name. The hover label cannot carry that state on its own.
-export function BubbleSender({ member, displayName, senderId, replyMark, profile, webhook }: { member: MemberProfileCardModel | null; displayName?: string; senderId: string | null; replyMark?: ReactNode; profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null; webhook?: { chatId: string; id: string } | null }) {
+export function BubbleSender({ member, displayName, senderId, replyMark, profile, webhook, phoneChat }: { member: MemberProfileCardModel | null; displayName?: string; senderId: string | null; replyMark?: ReactNode; profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null; webhook?: { chatId: string; id: string } | null; phoneChat?: boolean }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const target = useMessageSenderTarget()
   const rowRef = useRef<HTMLDivElement>(null)
   const hasReply = Boolean(replyMark)
   const name = shownMemberName(displayName ?? member?.displayName ?? '', member?.removedAt)
-  const hue = webhook ? WEBHOOK_NAME_HUE : memberNameHue(senderId)
+  const hue = webhook ? WEBHOOK_NAME_HUE : phoneChat && member?.type === 'agent' && !member.removedAt ? PHONE_CHAT_AGENT_NAME_HUE : memberNameHue(senderId)
   const tag = (() => {
     return webhook || member?.removedAt || member?.type !== 'agent' ? null
       : member.ownerUserId && member.ownerUserId === user?.id ? t('message.myAgentTag')

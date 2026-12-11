@@ -7,6 +7,7 @@ import { ThemeProvider } from '@/store/theme'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
 import { RunningTokenBar } from '@/components/agentStatus/RunningTokenBar'
+import { memberNameHue } from '@/lib/people/memberNameHue'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 import { getLocaleSnapshot, i18n, setLocalePreference } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
@@ -130,3 +131,20 @@ it('reserves the signed plain timestamp minimum but grows for a larger caption',
   harness.container.style.setProperty('--font-caption', '24px')
   expect(parseFloat(getComputedStyle(end, '::after').width)).toBeGreaterThan(38)
 })
+
+for (const theme of ['light', 'dark'] as const) {
+  it(`${theme}: uses signed agent name ink only in the phone chat bubble`, async () => {
+    await page.viewport(390, 844)
+    writeThemePreference(theme)
+    harness = createReactHarness()
+    const id = 'signed-test-agent'
+    const member = { ...sender, id, type: 'agent' } as MemberProfileCardModel
+    const msg = message({ id: 'hue-test', sender_user_id: id, content: 'Compare the signed color.' })
+    await renderWithAppProviders(harness, <ThemeProvider>{[true, false].map(compactMobile => <MessageBubble key={String(compactMobile)} msg={msg}
+      memberProfile={member} compactMobile={compactMobile} isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />)}</ThemeProvider>)
+    const names = harness.container.querySelectorAll<HTMLElement>('[data-message-sender-name]')
+    expect(names).toHaveLength(2)
+    expect(getComputedStyle(names[0]).getPropertyValue('--member-hue').trim()).toBe('200')
+    expect(getComputedStyle(names[1]).getPropertyValue('--member-hue').trim()).toBe(String(memberNameHue(id)))
+  })
+}
