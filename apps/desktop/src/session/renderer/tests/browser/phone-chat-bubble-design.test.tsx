@@ -133,7 +133,8 @@ it.each([
   expect.soft(longMark.querySelector('[fill="var(--live)"]')!.getAttribute('r')).toBe('8')
   expect.soft(getComputedStyle(longBubbleNode).getPropertyValue('-webkit-font-smoothing')).toBe('auto')
   expect.soft(longInk.left, 'entire read glyph stays within the viewport').toBeGreaterThanOrEqual(shell.left)
-  expect.soft(longInk.right).toBeLessThan(longBubble.left)
+  expect.soft(longBubble.left - longInk.right, 'the 16px full-read glyph has the signed 4px gap').toBe(4)
+  expect.soft(longBubble.bottom - longInk.bottom, 'the full-read glyph rises the signed 8px from the bubble baseline').toBe(8)
   expect.soft(longMark.getBoundingClientRect().left, 'keep the entire existing tap target usable').toBeGreaterThanOrEqual(shell.left)
   expect(longMark.contains(document.elementFromPoint(longInk.left + 1, longInk.y + longInk.height / 2))).toBe(true)
 })
@@ -301,6 +302,8 @@ it.each(['light', 'dark'].flatMap(theme => [347, 390].map(width => ({ theme, wid
     for (const id of ['incoming', 'long-outgoing']) {
       await until('the row avatar portal is attached', () => !!host.querySelector(`[data-msg-id="${id}"] [data-testid="message-avatar-profile-button"]`))
       const { portrait, bubble } = phoneAvatar(host, id)
+      const gap = id === 'incoming' ? bubble.left - portrait.right : portrait.left - bubble.right
+      expect(gap, 'the painted avatar and bubble have the signed 6px horizontal gap').toBe(6)
       expect(portrait.bottom).toBe(bubble.bottom)
       expectPhoneAvatarTarget(host, id)
     }
