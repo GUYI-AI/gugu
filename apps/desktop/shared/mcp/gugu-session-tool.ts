@@ -1,6 +1,6 @@
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink'
 import { OUTPUT_MODALITIES, parseOutputModalities, type OutputModality } from './output-modalities'
-import { NOT_IN_ANY_CHAT, SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/contract'
+import { SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/contract'
 // session_* 域 —— 会话页会话管理的十个原子工具(发现 harness/model、列任务、起子会话、读、停、归档、开 tab)。
 // 与社交域、extension 域注册在同一个会话 MCP server 上;是否注册只取决于这条 grant 是否属于
 // 会话页会话。单 server 下「域」是架构一等公民(#4191):本文件只有这个域的定义,注册机制在
@@ -13,6 +13,8 @@ import { NOT_IN_ANY_CHAT, SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/
 import type { GuguMcpRequestTracker } from './request-tracker'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { withMcpSessionTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
+import { getLocalTimeZone } from '../../src/session/shared/core/automations/timezone'
 import { SESSION_MESSAGE_REPLY_TO, SESSION_MESSAGE_THEN } from '@gugu/core/local/agent/deliveryEnvelope'
 import { uuidPrefixRange } from '@gugu/core/shared/idPrefix'
 import {
@@ -97,10 +99,10 @@ function withoutActivityVersions(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'activityVersion').map(([key, entry]) => [key, withoutActivityVersions(entry)]))
 }
 
-function presentSession(row: unknown): unknown {
+function presentSession(row: unknown, timeZone = getLocalTimeZone()): unknown {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return row
   const { runtime, pinned, preview, ...rest } = row as Record<string, unknown>
-  const shown: Record<string, unknown> = { ...rest }
+  const shown = withMcpSessionTimestamps(rest, timeZone)
   if (pinned === true) shown.pinned = true
   if (runtime && typeof runtime === 'object') {
     const kept = Object.fromEntries(RUNTIME_SHOWN.map((key) => [key, (runtime as Record<string, unknown>)[key]])
@@ -111,9 +113,13 @@ function presentSession(row: unknown): unknown {
   return shown
 }
 
+const presentSessionTimestamps = (result: unknown): unknown =>
+  result && typeof result === 'object' && !Array.isArray(result) ? withMcpSessionTimestamps(result, getLocalTimeZone()) : result
+
 const presentSessionList = (result: unknown): unknown => {
   if (!result || typeof result !== 'object' || !Array.isArray((result as { items?: unknown }).items)) return result
-  return { ...(result as Record<string, unknown>), items: (result as { items: unknown[] }).items.map(presentSession) }
+  const timeZone = getLocalTimeZone()
+  return { ...(result as Record<string, unknown>), items: (result as { items: unknown[] }).items.map(row => presentSession(row, timeZone)) }
 }
 
 /** session_message carries no files (gugu-dev#2033): what a call that still passes them is told instead. */
@@ -188,21 +194,22 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_spawn',
-    description: 'Start a persistent Gugu agent; returns session_id and model. Omit transport to inherit your chat or terminal UI.',
+    description: 'Start a persistent Gugu agent in a group: under a session that lives in one, or top-level in one. Returns session_id and model. Omit transport to inherit your chat or terminal UI.',
     schema: z.object({
       prompt: z.string().min(1),
       source_link: sourceLinkSchema.optional(),
       title: z.string().min(1).describe('Short name; default automatic.').optional(),
       device: deviceSchema.describe(DEVICE_DESCRIPTION).optional(),
-      cwd: z.string().min(1).describe('The folder on that device the child works in: with a group, one of its folders there (group_folder_list) or a folder inside one; omit: yours when it is in one, else its only one.').optional(),
-      parent_session_id: sessionIdSchema.nullable().describe('session:<id>. Omit: you; null: root.').optional(),
+      cwd: z.string().min(1).describe('The folder on that device the child works in: one of its group\'s folders there (group_folder_list) or a folder inside one; omit: yours when it is in one, else its only one.').optional(),
+      parent_session_id: sessionIdSchema.nullable().describe('session:<id> whose tree lives in a group. Omit: you; null: top-level, with chat_id.').optional(),
       transport: z.enum(['acp', 'pty']).optional(),
       harness: z.string().describe('From session_list_harnesses; default: your sub-agent default.').optional(),
       model: z.string().describe('From session_list_models (verbatim) or model.spawn_model_id; platform: ids bill Gugu credits.').optional(),
       thinking: z.string().trim().min(1).describe('Harness reasoning level.').optional(),
-      chat_id: z.string().min(1).describe(`A group your owner is in, for the child to join; its message_route talks there. Pass "${NOT_IN_ANY_CHAT}" to create it outside any group: its cwd becomes its private chat's folder when that chat opens.`),
+      chat_id: z.string().min(1).describe('The group the child joins; its message_route talks there. Omit: the group its parent\'s tree lives in. Required with parent_session_id null: a group your owner is in.').optional(),
     }).strict(),
     action: 'spawn',
+    present: presentSessionTimestamps,
   },
   {
     name: 'session_ask_user',
@@ -220,7 +227,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_children',
-    description: 'Children/current state, not history; what happened when: activity_list. Newest first (default yours); archived: status:"archived"; preview.ended = last turn end.',
+    description: 'Children/current state and created_at (owner’s local time), not history; what happened when: activity_list. Newest first (default yours); archived: status:"archived"; preview.ended = last turn end.',
     schema: z.object({
       session_id: sessionIdSchema.optional(),
       ...listWindowShape,
@@ -317,7 +324,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_get',
-    description: 'Read this session (omit session_id) or another of yours: chat_id (the chat it was created in; chat_membership says whether its agent holds a seat there, and chat_join_failure why not), transport, status, model, preview. Pass model.spawn_model_id, not model.id, to session_spawn.',
+    description: 'Read this session (omit session_id) or another of yours: chat_id (the chat it was created in; chat_membership says whether its agent holds a seat there, and chat_join_failure why not), transport, status, model, preview. Your own result may include execution with cached billing and quota facts. Pass model.spawn_model_id, not model.id, to session_spawn.',
     schema: z.object({ session_id: sessionIdSchema.describe(SESSION_ID_DESCRIPTION).optional() }).strict(),
     action: 'get',
     present: presentSession,
@@ -327,6 +334,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
     description: 'Stop another session of yours, whoever spawned it: it stops what it is doing and its process exits. It keeps its identity and history, and the next message resumes it; session_archive puts it away.',
     schema: z.object({ session_id: sessionIdSchema }).strict(),
     action: 'stop',
+    present: presentSessionTimestamps,
   },
   {
     name: 'session_archive',

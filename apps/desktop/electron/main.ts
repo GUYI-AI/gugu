@@ -710,6 +710,7 @@ const {
   links: () => state.sshLinks,
   linkReaches,
   hasEmdashBridge: () => !!state.emdashBridge,
+  readOwnSessionExecution: sessionId => state.emdashBridge?.readOwnSessionExecution?.(sessionId),
   appActionsFor,
 })
 

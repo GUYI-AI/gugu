@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
@@ -170,6 +170,7 @@ describe('creation steps give the active surface precedence', () => {
     await userEvent.click(page.getByText('second-folder', { exact: true }));
     await expect.element(trigger).toHaveAttribute('title', fixture.paths[1]!);
     expect(fixture.openFolder).toHaveBeenCalledWith(null, fixture.paths[1]);
+    await expect.element(page.getByTestId('prompt-editor')).toHaveFocus();
     await expect.element(page.getByTestId('product-tour-step-task')).toBeVisible();
 
     await userEvent.click(trigger);
@@ -183,6 +184,27 @@ describe('creation steps give the active surface precedence', () => {
     await userEvent.click(page.getByTestId('composer-expert-none'));
     await expect.element(expert).toHaveAttribute('aria-expanded', 'false');
     await expect.element(page.getByTestId('product-tour-step-task')).toBeVisible();
+  });
+
+  it('keeps the expert menu open when the folder menu finishes closing just after it opens', async () => {
+    // The folder menu keeps fading until the expert menu opens, then leaves before focus has entered the new menu.
+    document.documentElement.style.setProperty('--dur-fast', '20s');
+    onTestFinished(() => { document.documentElement.style.removeProperty('--dur-fast'); });
+    await openGuidedGroupComposer();
+    const expert = page.getByTestId('composer-expert-trigger');
+    const otherFolder = page.getByTestId('group-agent-other-folder');
+    await userEvent.click(page.getByTestId('group-agent-folder-trigger'));
+    const folderMenu = otherFolder.element().closest('[role="menu"]')!;
+    await userEvent.click(page.getByText('second-folder', { exact: true }));
+    const opened = new MutationObserver(() => {
+      if (expert.element().getAttribute('aria-expanded') === 'true') folderMenu.getAnimations({ subtree: true }).forEach(animation => animation.finish());
+    });
+    opened.observe(expert.element(), { attributes: true, attributeFilter: ['aria-expanded'] });
+    onTestFinished(() => opened.disconnect());
+    await userEvent.click(expert);
+    await expect.element(otherFolder).not.toBeInTheDocument();
+    await expect.poll(() => page.getByTestId('composer-expert-menu').element().contains(document.activeElement)).toBe(true);
+    await expect.element(expert).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('operates the shared agent and model pickers through the guide overlay', async () => {
@@ -229,7 +251,7 @@ function sidebarText() {
 }
 
 describe('step 5 keeps only user-owned drafts', () => {
-  it.each(['task-dispatch-cancel', 'product-tour-next'])('%s removes untouched text before it can reach ordinary chat', async (exit) => {
+  it('cancel removes untouched text before it can reach ordinary chat', async () => {
     writeChatDraft(user.id, OTHER_GROUP, { text: 'unrelated chat draft' });
     await openGuidedGroupComposer(vi.fn(), true, true);
     const draft = composerDrafts.forKey(taskKey);
@@ -237,7 +259,7 @@ describe('step 5 keeps only user-owned drafts', () => {
     // The text is synthetic, but the selected attachment is the person's.
     const file = new File(['notes'], 'notes.txt', { type: 'text/plain' });
     await act(async () => draft.setPending([{ file, chip: { id: 'file', name: file.name, kind: 'file' } }]));
-    await userEvent.click(page.getByTestId(exit));
+    await userEvent.click(page.getByTestId('task-dispatch-cancel'));
     await expect.element(page.getByTestId('group-agent-creation-composer')).not.toBeInTheDocument();
     expect(draft.prompt).toBe('');
     expect(draft.pending.map(item => item.file)).toEqual([file]);
@@ -264,21 +286,63 @@ describe('step 5 keeps only user-owned drafts', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('Next retains an edited task draft without overwriting the ordinary composer draft', async () => {
+  it('ending replay leaves the edited task open and does not overwrite the ordinary composer draft', async () => {
     writeChatDraft(user.id, TOUR_GROUP, { text: 'my ordinary chat draft' });
-    await openGuidedGroupComposer(vi.fn(), true, true);
+    const onDone = vi.fn();
+    await openGuidedGroupComposer(onDone, true, true);
     const original = composerDrafts.get(taskKey);
     const editor = harness.container.querySelector<HTMLElement>('[data-testid="group-agent-creation-composer"] [contenteditable]')!;
     await userEvent.click(editor);
     await userEvent.keyboard('{End}x');
     await until('the tutorial prompt was edited', () => composerDrafts.get(taskKey) !== original);
     const edited = composerDrafts.get(taskKey);
-    await userEvent.click(page.getByTestId('product-tour-next'));
-    await expect.element(page.getByTestId('product-tour-step-mention')).toBeVisible();
+    await expect.element(page.getByTestId('product-tour-next')).not.toBeInTheDocument();
+    await userEvent.click(page.getByTestId('product-tour-skip'));
+    expect(onDone).toHaveBeenCalledExactlyOnceWith('skipped');
+    await expect.element(page.getByTestId('group-agent-creation-composer')).toBeVisible();
+    await expect.element(page.getByTestId('product-tour-step-task')).not.toBeInTheDocument();
     expect(composerDrafts.get(taskKey)).toBe(edited);
     expect(readChatDrafts(user.id).texts[TOUR_GROUP]).toBe('my ordinary chat draft');
     expect(ordinaryText()).toBe('my ordinary chat draft');
     expect(sidebarText()).toContain('[草稿] my ordinary chat draft');
     expect(onSend).not.toHaveBeenCalled();
   });
+});
+
+it('the actual group mention list stays clickable and closes before the guide', async () => {
+  const onDone = vi.fn();
+  const agents = [
+    { id: 'tour-agent-a', name: 'First Tour Agent', type: 'agent' as const },
+    { id: 'tour-agent-b', name: 'Second Tour Agent', type: 'agent' as const },
+  ];
+  harness.container.className = 'gugu-skin';
+  await renderWithAppProviders(harness, <SessionLocalizationProvider>
+    <div data-chat-slot={TOUR_GROUP} style={{ position: 'fixed', bottom: 80, left: 280, width: 640 }}>
+      <ChatMessageComposer chatId={TOUR_GROUP} currentUserId={user.id} onSend={onSend} isGroupChat groupMembers={agents} />
+    </div>
+    <ProductTour userId={user.id} steps={TOUR_STEPS} start="mention" chatId={TOUR_GROUP} onDone={onDone} />
+  </SessionLocalizationProvider>, { auth: user, contacts: {} });
+
+  const step = page.getByTestId('product-tour-step-mention');
+  const input = page.getByTestId('chat-composer');
+  const options = agents.map(({ name }) => page.getByRole('option', { name: new RegExp(name) }));
+  await expect.element(step).toBeVisible();
+  await input.click();
+  await userEvent.keyboard('@');
+  for (const option of options) await expect.element(option).toBeVisible();
+  await expect.element(step).not.toBeVisible();
+  for (const option of options) {
+    const { x, y, width, height } = option.element().getBoundingClientRect();
+    expect(option.element().contains(document.elementFromPoint(x + width / 2, y + height / 2))).toBe(true);
+  }
+  await userEvent.keyboard('{Escape}');
+  for (const option of options) await expect.element(option).not.toBeInTheDocument();
+  await expect.element(step).toBeVisible();
+  expect(onDone).not.toHaveBeenCalled();
+  await userEvent.keyboard('{Backspace}@');
+  await options[1]!.click();
+  expect(input.element().querySelector('[data-mention-id="tour-agent-b"]')).not.toBeNull();
+  await expect.element(step).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  expect(onDone).toHaveBeenCalledExactlyOnceWith('skipped');
 });

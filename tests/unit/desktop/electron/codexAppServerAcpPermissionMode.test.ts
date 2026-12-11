@@ -168,7 +168,10 @@ it('publishes the visible models and their options across native catalog pages',
     .toEqual([{ limit: 100 }, { cursor: 'next', limit: 100 }])
   expect(created.result).toMatchObject({ configOptions: expect.arrayContaining([
     { configId: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'model-a',
-      options: [{ value: 'model-a', name: 'Model A', description: 'First model' }, { value: 'model-b', name: 'model-b' }] },
+      options: [
+        { value: 'model-a', name: 'Model A', description: 'First model', _meta: { 'gugu:fast-supported': true } },
+        { value: 'model-b', name: 'model-b', _meta: { 'gugu:fast-supported': false } },
+      ] },
     { configId: 'effort', name: 'Reasoning effort', category: 'thought_level', type: 'select', currentValue: 'high',
       options: [{ value: 'high', name: 'high' }, { value: 'low', name: 'low' }] },
     expect.objectContaining({ configId: 'fast', currentValue: 'off' }),
@@ -187,4 +190,27 @@ it('stops a repeating model cursor and leaves an otherwise usable session', asyn
   expect(options.map(({ configId }) => configId)).not.toContain('model')
   expect(requests().filter(({ method }) => method === 'model/list')).toHaveLength(21)
   await awaitFact('model catalog failure', () => stderr().includes('local Codex model/list pagination did not terminate') || undefined)
+})
+
+it('confirms the selected target before enabling Fast in the existing ACP config path', async () => {
+  const { call } = await startBridge(undefined, {
+    first: {
+      data: [
+        { id: 'model-a', displayName: 'Model A' },
+        { id: 'model-b', displayName: 'Model B', serviceTiers: [{ id: 'priority' }] },
+      ],
+    },
+  })
+  const config = (configId: string, value: string) =>
+    call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId, value })
+  expect((await call('session/new', { cwd: dir, mcpServers: [] })).error).toBeUndefined()
+  expect((await config('fast', 'on')).error).toMatchObject({ code: -32602 })
+  expect((await config('model', 'model-b')).result).toMatchObject({ configOptions: expect.arrayContaining([
+    expect.objectContaining({ configId: 'model', currentValue: 'model-b' }),
+    expect.objectContaining({ configId: 'fast', currentValue: 'off' }),
+  ]) })
+  expect((await config('fast', 'on')).result).toMatchObject({ configOptions: expect.arrayContaining([
+    expect.objectContaining({ configId: 'model', currentValue: 'model-b' }),
+    expect.objectContaining({ configId: 'fast', currentValue: 'on' }),
+  ]) })
 })

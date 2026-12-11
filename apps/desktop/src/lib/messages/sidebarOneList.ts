@@ -124,7 +124,7 @@ function agentHasOwnRow(agentId: string, homes: AgentHomes): boolean {
 /**
  * Does the one list show this conversation. It holds three kinds, in the list's own order (pinned first, then recent
  * activity): my standalone agents, groups, direct messages with people. Topics are never rows here.
- * `listed` = the list's existing rule for this conversation (isChatListed: an empty DM is not a conversation yet).
+ * `listed` = the list's shared isChatListed rule for this conversation.
  * A standalone agent with a top-level task is shown before its DM has a message: that task is the conversation. So is
  * a pinned agent's pinned session (a top-level task too).
  */
@@ -169,8 +169,8 @@ export function sidebarPinnedRows<C extends Pick<ChatItem, 'kind' | 'peer_user_i
 /**
  * #2574 My agents the one list draws as a row of their own, with what that row shows (its name before the 起名中 layer,
  * its face). `rows` = the rows the list draws (after oneListShows); a pinned agent's row (固定到左侧栏, `pinnedRows`) is
- * not one: it opens the group the agent lives in. The task page opens a standalone agent's inner column only
- * on these, so "has a row of its own" is decided here alone.
+ * not one: it opens the group the agent lives in. The phone session picker opens a standalone agent's column only on
+ * these, so "has a row of its own" is decided here alone.
  */
 export function oneListAgentRows(
   rows: readonly Pick<ChatItem, 'id' | 'kind' | 'peer_user_id' | 'name' | 'peer_alias' | 'alias'>[],

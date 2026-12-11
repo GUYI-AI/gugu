@@ -156,6 +156,8 @@ import {
   useComposerModelOptions,
 } from './use-composer-model-options';
 
+import { useRemoteInstallBeforeCreate } from '../remote-install-before-create';
+
 type RenderMentionIcon = NonNullable<Parameters<typeof ChatComposer>[0]['renderMentionIcon']>;
 
 /**
@@ -222,6 +224,7 @@ export type InitialSessionState = {
   retryPlatformCatalog?: () => void;
   /** harness 模型目录拿不到时的那句话（没装 / 没登录 / 坏了）。 */
   harnessNotice: string | null;
+  remoteInstall: ReturnType<typeof useRemoteInstallBeforeCreate>;
   /**
    * 本机这份 harness 低于这条腿的版本下限:建了也起不来,所以不让建,由 harnessNotice 给出去升级的路。
    * 目录探针核对的是 ACP 那一面的下限,所以只挡「通用」;终端那一面的下限可以不同(Codex)。
@@ -318,6 +321,7 @@ export type InitialSessionState = {
 };
 
 interface InitialSessionStateOptions {
+  remoteInstall?: { machine: Parameters<typeof useRemoteInstallBeforeCreate>[0]; showNote: boolean };
   /** Guided one-off tasks must not replace the user's usual configuration. */
   rememberConfiguration?: boolean;
   preferredProvider?: AgentProviderId;
@@ -1614,6 +1618,18 @@ function initialSessionContextActions({
   };
 }
 
+function useInitialRemoteInstall(
+  option: InitialSessionStateOptions['remoteInstall'],
+  providerId: AgentProviderId | null,
+  machine: InitialSessionState['machine'],
+  notice: ReturnType<typeof harnessCatalogNotice>,
+) {
+  const remoteInstall = useRemoteInstallBeforeCreate(option?.machine ?? null, providerId);
+  const replacesNotice = remoteInstall.beforeCreate && remoteInstall.note && option?.showNote
+    && option.machine?.deviceId === machine && notice?.key === 'harnessCatalog.notInstalled';
+  return { remoteInstall, visibleHarnessNotice: replacesNotice ? null : notice };
+}
+
 export function useInitialSessionState(
   projectId?: string,
   initialProvider?: AgentProviderId,
@@ -1704,8 +1720,9 @@ export function useInitialSessionState(
     providerId, needsVendorLogin, agentDisplayName, agents, setProviderOverride,
     showHarnessLoginRequired, cliLoginMethod, openAgentAccount, vendorLoginMethods,
   });
-  const harnessNotice = harnessNoticeMessage
-    ? translate(harnessNoticeMessage.key, harnessNoticeMessage.values)
+  const { remoteInstall, visibleHarnessNotice } = useInitialRemoteInstall(options.remoteInstall, providerId, machine, harnessNoticeMessage);
+  const harnessNotice = visibleHarnessNotice
+    ? translate(visibleHarnessNotice.key, visibleHarnessNotice.values)
     : null;
   /**
    * 「去登录」这条路。判据是**这一家现在没登录、而且它自己声明了命令行登录方式**,
@@ -1725,7 +1742,7 @@ export function useInitialSessionState(
   const { platformCatalogNotice, platformNotice } =
     initialSessionPlatformNotice(platformCatalog, harnessCatalogState, machineUnreachable, translate);
   const harnessNoticeDetail = useInitialSessionHarnessNotice({
-    harnessCatalogState, harnessNoticeMessage, harnessNotice, guguRouteUnknown,
+    harnessCatalogState, harnessNoticeMessage: visibleHarnessNotice, harnessNotice, guguRouteUnknown,
     navigate, providerId, machine, harnessSignIn, agentDisplayName, sessionpageSurface, translate,
   });
   useInitialSessionReadNotices({
@@ -1807,6 +1824,7 @@ export function useInitialSessionState(
     sessionpage: capabilities?.sessionpage ?? null,
     promptCapability: capabilities?.prompt ?? null,
     harnessNotice,
+    remoteInstall,
     harnessNoticeDetail,
     engineOutdated: engineOutdated && sessionpageSurface === 'acp',
     connectionPanel: connections.panel,

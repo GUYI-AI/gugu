@@ -639,6 +639,8 @@ export const APP_FILE_MAX_BYTES = 25 * 1024 * 1024;
 export const APP_FRAME_MARKER = 'gugu.app-frame.v1';
 /** The meta key a tool call's own id rides on to the App's program, minted by main for that call (program-call.ts). */
 export const PROGRAM_CALL_META_KEY = 'gugu/call';
+/** Private host stamp for the shipped Files tool's timestamp display, not a tool argument. */
+export const WORKSPACE_OWNER_TIME_ZONE_META_KEY = 'gugu/internal/workspaceOwnerTimeZone';
 
 export type FrameToHost =
   /**

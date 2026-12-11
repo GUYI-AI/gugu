@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   createDesktopGuguMcpHost,
   type DesktopGuguMcpHost,
@@ -11,6 +11,7 @@ import {
 } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { ACTIVITY_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-activity-tool'
 import { GROUP_FOLDER_TOOLS } from '../../../../apps/desktop/electron/mcp/gugu-group-folder-tool'
+import { setOwnerTimeZoneContext } from '../../../../apps/desktop/src/session/shared/core/automations/timezone'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
@@ -53,7 +54,13 @@ async function reachableTools(client: Client): Promise<Array<{ name: string; inp
   return [...listed, ...described]
 }
 
+// A personal assistant's dispatch renders the App's rules (#1931): a fixed set here.
+beforeEach(() => {
+  setOwnerTimeZoneContext({ time_zone: 'Asia/Shanghai', status: 'device', source_device_id: 'test-device',
+    source_last_seen_at: null, read_at: '2026-01-01T00:00:00Z' })
+})
 afterEach(async () => {
+  setOwnerTimeZoneContext(null)
   await Promise.all(clients.splice(0).map((client) => client.close().catch(() => undefined)))
   await Promise.all(hosts.splice(0).map((host) => host.dispose().catch(() => undefined)))
 })
@@ -90,7 +97,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     const seen: unknown[] = []
     const client = await connectTo(socialContext(async action => { seen.push(action); return {} }))
     for (const args of [{ nest: true }, { nest: false }, { parent_session_id: 'bare-parent' }, { parent_session_id: 'project:other' }]) {
-      expect((await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, ...args } })).isError).toBe(true)
+      expect((await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', ...args } })).isError).toBe(true)
     }
     expect(seen).toEqual([])
   })
@@ -256,22 +263,22 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       { tool: 'session_list_harnesses', args: { device: 'device:dev-b' }, dispatched: { action: 'list_harnesses', device: 'dev-b' } },
       {
         tool: 'session_spawn',
-        args: { prompt: 'train', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b' },
+        args: { prompt: 'train', device: 'device:dev-b' },
         dispatched: { action: 'spawn', prompt: 'train', device: 'dev-b' },
       },
-      // cwd: a folder on that machine, passed as it is (~ is expanded there). The explicit no-chat value never reaches the host.
+      // cwd: a folder on that machine, passed as it is (~ is expanded there). No chat named: the host places the child (spawnTreeHome).
       {
         tool: 'session_spawn',
-        args: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, cwd: '~/Documents/gugu', device: 'device:dev-b' },
+        args: { prompt: 'p', cwd: '~/Documents/gugu', device: 'device:dev-b' },
         dispatched: { action: 'spawn', prompt: 'p', cwd: '~/Documents/gugu', device: 'dev-b' },
       },
-      { tool: 'session_spawn', args: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, parent_session_id: null }, dispatched: { action: 'spawn', prompt: 'p', parent_session_id: null } },
-      { tool: 'session_spawn', args: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b', parent_session_id: 'session:parent' }, dispatched: { action: 'spawn', prompt: 'p', device: 'dev-b', parent_session_id: 'parent' } },
+      { tool: 'session_spawn', args: { prompt: 'p', parent_session_id: null }, dispatched: { action: 'spawn', prompt: 'p', parent_session_id: null } },
+      { tool: 'session_spawn', args: { prompt: 'p', device: 'device:dev-b', parent_session_id: 'session:parent' }, dispatched: { action: 'spawn', prompt: 'p', device: 'dev-b', parent_session_id: 'parent' } },
       { tool: 'session_list_models', args: {}, dispatched: { action: 'list_models' } },
       { tool: 'session_list_models', args: { output_modalities: 'video' }, dispatched: { action: 'list_models', output_modalities: 'video' } },
-      { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT }, dispatched: { action: 'spawn', prompt: 'inspect' } },
-      { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT, thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', thinking: 'native-level' } },
-      { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b', thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', device: 'dev-b', thinking: 'native-level' } },
+      { tool: 'session_spawn', args: { prompt: 'inspect' }, dispatched: { action: 'spawn', prompt: 'inspect' } },
+      { tool: 'session_spawn', args: { prompt: 'inspect', thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', thinking: 'native-level' } },
+      { tool: 'session_spawn', args: { prompt: 'inspect', device: 'device:dev-b', thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', device: 'dev-b', thinking: 'native-level' } },
       { tool: 'session_ask_user', args: { questions: [{ question: 'Which?', options: [{ label: 'One' }, { label: 'Two' }] }] }, dispatched: { action: 'ask_user', questions: [{ question: 'Which?', options: [{ label: 'One' }, { label: 'Two' }] }] } },
       { tool: 'session_children', args: {}, dispatched: { action: 'children', metadata_only: true } },
       { tool: 'session_search', args: { query: 'deploy', limit: 5 }, dispatched: { action: 'session_search', query: 'deploy', limit: 5 } },
@@ -362,7 +369,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     // 严格 schema:多带一个字段被 SDK 校验拒绝并点名那个字段,且不进分派器。
     const strayField = await client.callTool({
       name: 'session_spawn',
-      arguments: { name: 'x', title: 'x', prompt: 'p', chat_id: NOT_IN_ANY_CHAT },
+      arguments: { name: 'x', title: 'x', prompt: 'p' },
     })
     expect(strayField.isError).toBe(true)
     expect(responseText(strayField).toLowerCase()).toContain('unrecognized key')
@@ -376,15 +383,15 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     expect(wrongKind.isError).toBe(true)
     expect(responseText(wrongKind)).toContain('got a msg: id')
 
-    const bareDevice = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, device: 'dev-b' } })
+    const bareDevice = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', device: 'dev-b' } })
     expect(bareDevice.isError).toBe(true)
     expect(responseText(bareDevice)).toContain('device: expected a device: id')
-    // No chat named is refused at the tool: the spawn says where the child lives, or that it lives nowhere.
-    const noChat = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p' } })
+    // A child lives in its tree's group (spawnTreeHome): "not_in_any_chat" is refused by name, saying what to pass instead.
+    const noChat = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT } })
     expect(noChat.isError).toBe(true)
-    expect(responseText(noChat)).toContain('chat_id')
+    expect(responseText(noChat)).toContain('session_spawn has no "not_in_any_chat": a child lives in the group its parent\'s tree lives in')
     // `project` is gone: a folder is `cwd`.
-    const project = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, project: '/work' } })
+    const project = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', project: '/work' } })
     expect(project.isError).toBe(true)
     expect(responseText(project)).toContain('project')
 
@@ -437,9 +444,9 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
   it('#2007 enriches only the selected child page with one batch, preserves per-row errors and skips archived previews', async () => {
     const seen: Array<{ action: string; session_ids?: string[]; session_id?: string }> = []
     const children = [
-      { session_id: 'c1', title: 'one', status: 'idle', detail: 'done', pinned: false },
+      { session_id: 'c1', title: 'one', status: 'idle', detail: 'done', pinned: false, created_at: '2026-12-06 16:00:00' },
       { session_id: 'c2', title: 'two', status: 'idle', detail: 'done', pinned: false },
-      { session_id: 'c3', title: 'three', status: 'archived', detail: null, pinned: false },
+      { session_id: 'c3', title: 'three', status: 'archived', detail: null, pinned: false, created_at: '2026-12-06T15:59:59.999999Z' },
       { session_id: 'c4', title: 'four', status: 'working', detail: 'running', pinned: false },
       { session_id: 'c5', title: 'five', status: 'idle', detail: 'done', pinned: false },
     ]
@@ -464,11 +471,13 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     expect(first.total).toBe(4)
     expect(first.items[0]!.preview?.ended).toEqual({ kind: 'done', reason: 'refusal' })
     expect(first.items[0]).toHaveProperty('model', model)
+    expect(first.items[0]).toHaveProperty('created_at', '2026-12-07T00:00:00+08:00')
     expect(seen).toEqual([{ action: 'children', metadata_only: true }, { action: 'get_many', session_ids: ['c1'] }])
     seen.length = 0
     const rest = await call({ rows: '2-5' })
     expect(seen).toEqual([{ action: 'children', metadata_only: true }, { action: 'get_many', session_ids: ['c2', 'c4', 'c5'] }])
     expect(rest.items.map(row => row.session_id)).toEqual(['session:c2', 'session:c4', 'session:c5'])
+    expect(rest.items[0]).not.toHaveProperty('created_at')
     expect(rest.items.find(row => row.session_id === 'session:c5')?.preview?.error?.message).toContain('did not answer')
     seen.length = 0
     const archived = await call({ status: 'archived' })
@@ -478,7 +487,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     expect(seen).toEqual([{ action: 'children', metadata_only: true }, { action: 'get_many', session_ids: ['c3'] }])
     const direct = await client.callTool({ name: 'session_get', arguments: { session_id: 'session:c3' } })
     expect(direct.isError ?? false, responseText(direct)).toBe(false)
-    expect(JSON.parse(responseText(direct))).toMatchObject({ session_id: 'session:c3', status: 'archived' })
+    expect(JSON.parse(responseText(direct))).toMatchObject({ session_id: 'session:c3', status: 'archived', created_at: '2026-12-06T23:59:59.999999+08:00' })
   })
 
   it('#2007 batches by machine with a finite size for rows all, preserving global row order', async () => {

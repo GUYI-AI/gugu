@@ -195,6 +195,7 @@ function openCallerTab(
 async function runLocalTargetAction(
   caller: SessionRow,
   action: Extract<SessionAction, { action: 'get_many' | 'children' | 'message' | 'get' | 'stop' | 'archive' | 'set_parent' }>,
+  executionSelf: boolean,
   signal?: AbortSignal,
 ): Promise<unknown> {
   if (action.action === 'get_many') return readSessionDetails(action.session_ids, signal);
@@ -208,7 +209,7 @@ async function runLocalTargetAction(
     const sender = await localEnvelopeSender(caller);
     return sendSessionMessage(caller.id, (id, said) => sessionDirectEnvelope(sender, id, said, action), action, `session:${caller.id}`, rows, signal);
   }
-  return runTargetAction(caller, action, rows, signal);
+  return runTargetAction(caller, action, rows, signal, executionSelf);
 }
 
 export async function runSessionAction(
@@ -238,7 +239,7 @@ export async function runSessionAction(
   if (isSessionScheduleAction(action)) return runLocalScheduleAction(caller, action, signal);
   if (action.action === 'open_in_tab') return openCallerTab(context, action, signal);
 
-  return runLocalTargetAction(caller, action, signal);
+  return runLocalTargetAction(caller, action, context.executionSelf !== false, signal);
 }
 
 /**

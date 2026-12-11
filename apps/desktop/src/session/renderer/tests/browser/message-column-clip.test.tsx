@@ -2,7 +2,7 @@
  * A laid-out message row's body is content-visibility:auto (tokens.css), which clips paint and hit testing to the body box
  * even while the row is on screen. What the bubble draws beside its column must still paint and take clicks: the read
  * receipt ring left of an own bubble that fills the column (desktop, and the phone's 44px tap area), and the bubble tail.
- * Real MessageBubble in a real MessageRow; judged by hit testing (clipped paint is not hit).
+ * Real MessageBubble in a real MessageRow; test hit areas and painted tail pixels independently.
  */
 import { createNode, createReactHarness, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -48,6 +48,35 @@ async function renderRow(isMine: boolean, compactMobile: boolean) {
 
 const hit = (x: number, y: number) => document.elementFromPoint(x, y)
 
+async function renderedPixel(x: number, y: number) {
+  const shot = await page.screenshot({ save: false, base64: true })
+  const image = new Image()
+  image.src = `data:image/png;base64,${shot}`
+  await image.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = image.width
+  canvas.height = image.height
+  const context = canvas.getContext('2d')!
+  context.drawImage(image, 0, 0)
+  const scale = image.width / innerWidth
+  return [...context.getImageData(Math.floor(x * scale), Math.floor(y * scale), 1, 1).data]
+}
+
+async function expectPhoneTailPaint(bubble: HTMLElement, isMine: boolean) {
+  expect(getComputedStyle(bubble.querySelector('.phone-bubble-tail')!).width).toBe('6px')
+  const box = bubble.getBoundingClientRect()
+  // The 6×10 curve extends past the old 4px clip margin on its last row.
+  const x = isMine ? box.right + 4 : box.left - 5 // the same pixel column, mirrored
+  const y = Math.ceil(box.bottom) - 1 // a bubble can end on a half pixel; the curve's foot is its last painted row
+  const ink = await renderedPixel(x, y)
+  const withoutTail = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.phone-bubble-tail { visibility: hidden !important; }' }))
+  try {
+    expect(await renderedPixel(x, y)).not.toEqual(ink)
+  } finally {
+    withoutTail.remove()
+  }
+}
+
 describe('a laid-out message row does not clip what the bubble draws beside its column', () => {
   for (const compactMobile of [false, true]) {
     it(`${compactMobile ? 'phone' : 'desktop'}: the read receipt left of an own bubble that fills the column paints and takes clicks`, async () => {
@@ -63,7 +92,12 @@ describe('a laid-out message row does not clip what the bubble draws beside its 
     for (const isMine of [true, false]) {
       it(`${compactMobile ? 'phone' : 'desktop'}: the tail of ${isMine ? 'an own' : 'a received'} bubble paints`, async () => {
         const { bubble } = await renderRow(isMine, compactMobile);
-        // The tail is pointer-events:none; let it take the hit test so a clipped tail shows as a miss.
+        // The phone tail ignores the pointer, so it has no hit region to probe.
+        if (compactMobile) {
+          await expectPhoneTailPaint(bubble, isMine)
+          return
+        }
+        // Retain the desktop hit probe: temporarily permit hits on the decoration itself.
         const probe = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '[data-bubble-tail]::before { pointer-events: auto !important; }' }))
         try {
           const box = bubble.getBoundingClientRect()

@@ -71,7 +71,7 @@ export function AppTabPane({
   const resourceChatRef = useRef(resourceChat);
   resourceChatRef.current = resourceChat ?? taskFolderChat ?? undefined;
   const workspace = appTabWorkspace(sessionId, fileWorkspace, filePath);
-  const { surface, failure } = useAppActivation(appId, tabKind);
+  const { surface, failed } = useAppActivation(appId, tabKind);
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Not looked at while its retained session page is hidden (@@@retained-session-pages).
   const shown = useContext(SurfaceShownContext);
@@ -104,8 +104,8 @@ export function AppTabPane({
 
   return (
     <div ref={containerRef} className="h-full w-full" data-app-tab-pane={tabId}>
-      {failure ? (
-        <AppActivationFailure failure={failure} />
+      {failed ? (
+        <AppActivationFailure />
       ) : !surface ? (
         <div className="flex h-full items-center justify-center text-sm text-foreground-muted">
           {translate('apps.preparing')}
