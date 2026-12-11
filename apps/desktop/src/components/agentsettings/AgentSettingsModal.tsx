@@ -79,7 +79,8 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
   const paneProps = hasProfile(agent) ? { agent, onClose: requestClose } : null
   const unread = useReplica(personProfile, paneProps ? null : [agent.id])
 
-  if (accountStatus !== 'active') return null
+  // Not read yet is no reason to show nothing: whoever opened it pressed something.
+  if (accountStatus === 'removed') return null
 
   return (
     <Sheet

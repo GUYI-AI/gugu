@@ -50,7 +50,7 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
   let owed = false
   /** What was written goes out first: the writes its return waits for, until its reads are told. */
   let writes: Promise<unknown>[] | null = null
-  /** Who may be waiting for the link: the person in the app, what they wrote. */
+  /** Who may be waiting for the link: the person looking, what they wrote. */
   const waiting = new Set<() => boolean>()
   const changed = signal(), up = signal(), back = signal(), readAgain = signal(), look = signal(), returned = signal(), served = signal(), acted = signal(), read = signal()
 

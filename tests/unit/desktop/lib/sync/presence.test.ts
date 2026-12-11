@@ -101,3 +101,19 @@ it('their channel falls alone, and the whole link: one batch when it stands agai
   expect(drawn()).toEqual(['later', 'later'])
   expect(counts()).toEqual({ get_agent_presence_batch: 1 })
 })
+
+it('a group of 2,500 agents entered, left and entered again: each is read once, 200 a request', async () => {
+  counts()
+  const members = Array.from({ length: 2_500 }, (_, n) => `member-${n}`)
+  const enter = () => { const leave = members.map(id => subscribeAgentPresence(id, () => undefined)); return () => { for (const stop of leave) stop() } }
+  let leave = enter()
+  await wait(1_000)
+  expect(counts()).toEqual({ get_agent_presence_batch: 13 })
+  leave()
+  await wait(1_000)
+  leave = enter()
+  await wait(1_000)
+  expect(counts()).toEqual({})
+  expect(getAgentPresenceSnapshot('member-0')?.payload?.modelName).toBe('before')
+  leave()
+})

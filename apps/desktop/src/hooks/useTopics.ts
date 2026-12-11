@@ -13,6 +13,7 @@ import { rendererLogger } from '../lib/log'
 import { useAuth } from '../store/auth'
 import { ingestMessages } from '../lib/messageIngest'
 import { subscribeTopicLineChanges } from '../lib/topicLineChanges'
+import { readChatSummary } from '../lib/chatSummariesBridge'
 
 const topicsLog = rendererLogger('chat/topics')
 
@@ -86,6 +87,8 @@ const wholeReads = new Map<string, number>()
 export const topicsOfChat = replica({
   name: 'topicsOfChat',
   scope: 'account',
+  // Only a group has a head channel; nothing tells of the topics of another line.
+  toldBy: (sourceChatId: string) => (readChatSummary(sourceChatId)?.kind === 'group' ? 'head' : undefined),
   read: async (owner: string, sourceChatId: string): Promise<TopicSummary[]> => {
     const key = `${owner}:${sourceChatId}`, read = (wholeReads.get(key) ?? 0) + 1
     wholeReads.set(key, read)

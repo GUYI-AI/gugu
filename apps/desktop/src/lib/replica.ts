@@ -65,8 +65,11 @@ export function retryOf(reading: Reading<unknown>): (() => void) | undefined {
 
 type Scope = 'account' | 'device'
 
-/** `log`: the account log (lib/account/accountLog). `events`: an event of the account's own channel that the log does not keep. */
-type Teller = 'log' | 'events'
+/**
+ * `log`: the account log (lib/account/accountLog). `events`: an event of the account's own channel that the log does not keep.
+ * `head`: a group's head channel; who draws the entry hears it stand again (topicLineChanges `all`) and reads it.
+ */
+type Teller = 'log' | 'events' | 'head'
 
 type Later<A extends unknown[]> = A extends unknown[] ? A : never
 
@@ -94,8 +97,8 @@ type Definition<A extends unknown[], V> = {
    * out must read as "not read yet" to every reader; the restored entry is read again at once, as any restored one.
    */
   persist?: { maxBytes: number; maxEntries: number; kept?: (value: V) => V }
-  /** What tells that its entries changed, when the account's events do (@@@told-again). Left out: nothing tells. */
-  toldBy?: Teller
+  /** What tells that its entries changed (@@@told-again), where it differs, per entry. Left out: nothing tells. */
+  toldBy?: Teller | ((...args: Later<A>) => Teller | undefined)
   /** `refresh` shares a read already on its way instead of cancelling it (for reads that are retried and polled). */
   refreshJoinsRead?: boolean
   /** Read again this often while a surface shows it (ms); a function (value, failure, arguments) decides per entry (false = not now). */
@@ -193,9 +196,10 @@ export const queryClient: QueryClient = new QueryClient({ defaultOptions: { quer
 export async function readToldAgain(teller: Teller | undefined, which: (query: Query) => boolean = () => true): Promise<void> {
   const owner = account.id
   if (!owner) return
+  const tellerOf = ({ toldBy }: Definition<unknown[], unknown>, query: Query) => typeof toldBy === 'function' ? toldBy(...query.queryKey.slice(2)) : toldBy
   const due = (definition: Definition<unknown[], unknown>) => (query: Query): boolean => which(query) && (query.state.status === 'error'
-    || ((query.options as { networkMode?: string }).networkMode !== 'always' && (teller !== undefined || definition.fresh !== Infinity)))
-  const told = [...definitions.values()].filter((definition) => definition.scope === 'account' && definition.toldBy === teller)
+    || (tellerOf(definition, query) === teller && (query.options as { networkMode?: string }).networkMode !== 'always' && (teller !== undefined || definition.fresh !== Infinity)))
+  const told = [...definitions.values()].filter(({ scope, toldBy }) => scope === 'account' && (toldBy === teller || (teller === undefined && typeof toldBy === 'function')))
   await Promise.all(told.map((definition) => refreshWhere(definition, { queryKey: [definition.name, owner], predicate: due(definition) })))
   const failed = told.flatMap(({ name }) => queryClient.getQueryCache().findAll({ queryKey: [name, owner], type: 'active', predicate: (query) => query.state.status === 'error' }))[0]
   if (failed) throw failed.state.error

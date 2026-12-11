@@ -48,7 +48,8 @@ export function followConnection(): void {
   // phone's app state; elsewhere the page hidden) and came back.
   const host = platform.subscribeAppPresence ?? platform.subscribeAppActive
   let away = !host && document.visibilityState === 'hidden'
-  link.waitsWhile(() => !away)
+  // On a desktop a person may look at a window without being in it, and nothing here says that it cannot be seen.
+  link.waitsWhile(() => !!platform.subscribeAppPresence || !away)
   const follow = (present: boolean): void => {
     const back = present && away
     away = !present

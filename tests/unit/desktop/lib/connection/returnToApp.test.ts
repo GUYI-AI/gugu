@@ -59,6 +59,12 @@ describe('a return to the app', () => {
   })
 })
 
+it('a desktop window may be looked at while the person is in another app: somebody waits for the link all the same', () => {
+  host.presence?.(false)
+  expect(link.waitedFor()).toBe(true)
+  host.presence?.(true)
+})
+
 describe('what the host says about the link', () => {
   it('offline and online come from the OS; an answer to the main process is proof of the link too', () => {
     const back = vi.fn()

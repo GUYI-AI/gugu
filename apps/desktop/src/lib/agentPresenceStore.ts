@@ -82,7 +82,8 @@ export type AgentPresenceListener = (state: AgentPresenceState) => void
 //
 // 缓存是有界的:没人看的 entry 只留最近看过的这么多个,被淘汰之后它**确实**回到「从未观测过」,
 // 那时再显示 `确认中` 是诚实的。
-const UNWATCHED_ENTRY_MAX = 256
+// 装得下一个上千人的群:离开再进去,还新的一条也不重读。
+const UNWATCHED_ENTRY_MAX = 5_000
 
 type Entry = {
   agentUserId: string
@@ -263,7 +264,8 @@ export function subscribeAgentPresence(
     if (!entry.listeners.delete(listener)) return
     if (entry.listeners.size > 0) return
     entry.seenAt = Date.now()
-    forgetUnwatched()
+    if (!forgetting) queueMicrotask(forgetUnwatched) // a room left is thousands at once
+    forgetting = true
   }
 }
 
@@ -330,7 +332,9 @@ function dropEntry(entry: Entry): void {
 
 // @@@3839 最后一个订阅者离开:停下为它花网络,但**留着已知的事实**。缓存必须有界,否则一个长会话里的 agent 知识只增不减:
 // 没人看的,看得最久以前的先走。有本机那一条的不走 —— 桥只在它变的时候说一次。
+let forgetting = false
 function forgetUnwatched(): void {
+  forgetting = false
   const unwatched = [...entries.values()].filter(entry => entry.listeners.size === 0 && !entry.local)
   if (unwatched.length <= UNWATCHED_ENTRY_MAX) return
   unwatched.sort((a, b) => a.seenAt - b.seenAt)

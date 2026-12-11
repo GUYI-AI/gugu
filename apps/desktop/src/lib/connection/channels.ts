@@ -25,7 +25,7 @@ const OPEN_MS = 10_000
 const CONFIG = { config: { private: true, broadcast: { self: false, ack: true } } }
 const SOCKET = 'socket'
 /**
- * @@@waited-for - while somebody waits for the link (the person is in the app, or what they wrote has not gone) the socket
+ * @@@waited-for - while somebody waits for the link (the person may be looking, or what they wrote has not gone) the socket
  * is tried again in 2 s at the latest, each a little different so that not everybody comes back at once. After 2 minutes of
  * that it is a long outage, and the clock's own steps hold; a person's return or write starts the 2 minutes again.
  */
