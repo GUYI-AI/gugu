@@ -6,7 +6,8 @@ import { fakeAccount, memoryStorage } from '../store/chatOutboxHarness'
 
 /**
  * The owner's rule for every write (2026-11-19): sent again after about 1, 4 and 15 s, then shown as not sent; from then
- * on it goes again by itself only when the link is back, its target is ready, or at the next start.
+ * on it goes again by itself only when the link is back, its target is ready, at the next start, or once when a backend
+ * that did not take it serves something.
  */
 let storage = memoryStorage()
 let box: Outbox
@@ -14,11 +15,12 @@ let box: Outbox
 let tries: number[] = []
 let begun = 0
 let answers = false
+let refusal: Error
 const open = () => {
   box = createOutbox({ storage, account: fakeAccount('me') })
   box.register({ name: 'note', lane: () => 'notes', async send() {
     tries.push((Date.now() - begun) / 1_000)
-    if (!answers) throw new TypeError('Failed to fetch')
+    if (!answers) throw refusal
   } })
 }
 const write = () => box.enqueue('note', { text: 'hi' }, { id: 'n1' })
@@ -28,7 +30,7 @@ const state = () => box.items()[0]?.state
 beforeEach(() => {
   vi.useFakeTimers()
   freshLink()
-  storage = memoryStorage(); tries = []; begun = Date.now(); answers = false
+  storage = memoryStorage(); tries = []; begun = Date.now(); answers = false; refusal = new TypeError('Failed to fetch')
   open()
 })
 afterEach(() => { box.dispose(); vi.useRealTimers() })
@@ -77,4 +79,56 @@ it('closed while a try is waited for: it goes at the next start', async () => {
   await wait(0)
   expect(tries).toEqual([0, 1, 2])
   expect(box.items()).toEqual([])
+})
+
+it('not taken by the backend: goes once when it next serves anything, and not again if that fails too', async () => {
+  refusal = Object.assign(new Error('upstream'), { status: 503 })
+  await write()
+  await wait(20.1)
+  expect(state()).toBe('failed')
+  link.request()('answered') // another 5xx, or a refusal: the backend is not known to work
+  await wait(1)
+  expect(tries).toHaveLength(4)
+  for (let n = 0; n < 5; n += 1) { link.request()('served'); await wait(1) }
+  expect(tries).toHaveLength(5)
+  expect(state()).toBe('failed')
+  // A return gives it its try, and one more on the next success.
+  link.os(false); link.os(true)
+  await wait(1)
+  expect(tries).toHaveLength(6)
+  answers = true
+  link.request()('served'); link.request()('served')
+  await wait(0)
+  expect(tries).toHaveLength(7)
+  expect(box.items()).toEqual([])
+})
+
+it('refused by the server: shown at once, and no success of another request sends it again', async () => {
+  refusal = Object.assign(new Error('no'), { status: 403 })
+  await write()
+  await wait(0)
+  expect(state()).toBe('failed')
+  link.request()('served')
+  await wait(600)
+  expect(tries).toEqual([0])
+})
+
+it('while its tries are still going, a success hurries none', async () => {
+  await write()
+  await wait(2)
+  link.request()('served')
+  await wait(1)
+  expect(tries).toEqual([0, 1])
+})
+
+it('its target is a computer that did not answer: no success of the backend sends it again', async () => {
+  box.register({ name: 'input', lane: () => 'inputs', send: () => { tries.push(0); return Promise.reject(new Error('computer off')) },
+    failure: () => ({ reason: 'unreachable', message: 'computer off' }) })
+  await box.enqueue('input', { text: 'hi' }, { id: 'n1' })
+  await wait(20.1)
+  expect(tries).toHaveLength(4)
+  expect(state()).toBe('failed')
+  link.request()('served')
+  await wait(1)
+  expect(tries).toHaveLength(4)
 })

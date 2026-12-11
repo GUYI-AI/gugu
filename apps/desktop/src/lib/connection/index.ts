@@ -49,7 +49,7 @@ export function followConnection(): void {
   window.addEventListener('offline', () => link.os(false))
   // Woken from sleep, or focused: the socket is looked at. It is no return, the person may never have left.
   platform.subscribeAppForeground(channels.appReturned, error => rendererLogger('connection').error({ error }, 'app foreground subscription failed'))
-  platform.subscribeHostCloudAnswers?.(() => link.request()('answered'))
+  platform.subscribeHostCloudAnswers?.(served => link.request()(served ? 'served' : 'answered'))
   // A return: the person left (the desktop's @@@app-presence, where switching between Gugu's windows is no leaving; a
   // phone's app state; elsewhere the page hidden) and came back.
   let away = false

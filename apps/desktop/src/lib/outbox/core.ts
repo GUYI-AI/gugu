@@ -11,7 +11,8 @@
 //   · a write is bound to the account it was enqueued under: only that account's drain sends it, with that account's
 //     credentials; another person signing in stops the drain and aborts what is in flight, the rows stay on disk;
 //   · a failed write that could not reach its target is sent again on its own when the link is back (@@@link), at the
-//     next start, or when its kind says its target became ready; a refused one waits for the person.
+//     next start, or when its kind says its target became ready; one the backend did not take, though the link was up,
+//     also once when the backend next serves any request. A refused one waits for the person.
 // Drain triggers: enqueue, ack, the retry clock, those signals. Nothing polls.
 
 import { flushSync } from 'react-dom'
@@ -25,7 +26,8 @@ export type OutboxState = 'queued' | 'sending' | 'waiting' | 'failed'
  * needs-file: the bytes are gone and must be chosen again; dependency: a write it depends on was discarded.
  */
 export type OutboxFailureReason = 'unreachable' | 'rejected' | 'needs-file' | 'dependency'
-export type OutboxFailure = { reason: OutboxFailureReason; message: string; code?: string }
+/** `unserved`: unreachable, and the target is the backend: no answer from it, or none that says it took the write. */
+export type OutboxFailure = { reason: OutboxFailureReason; message: string; code?: string; unserved?: true }
 
 export interface OutboxItem<P = unknown> {
   accountId: string
@@ -74,7 +76,8 @@ function isServerRefusal(error: unknown): boolean {
 /** What a failed attempt says: refused (OutboxRejected, or the server's own refusal) or unreachable. */
 export function failureOf(error: unknown): OutboxFailure {
   if (error instanceof OutboxRejected) return { reason: error.reason, message: error.message, ...(error.code ? { code: error.code } : {}) }
-  return { reason: isServerRefusal(error) ? 'rejected' : 'unreachable', message: error instanceof Error ? error.message : String(error) }
+  const message = error instanceof Error ? error.message : String(error)
+  return isServerRefusal(error) ? { reason: 'rejected', message } : { reason: 'unreachable', message, unserved: true }
 }
 
 export interface OutboxKind<P = unknown, R = unknown> {
@@ -179,6 +182,8 @@ export function createOutbox(deps: {
   // An enqueue reads its id's row before its disk write and stores the merge after it: enqueues of one id take turns, or
   // the later of two concurrent ones overwrites the earlier with the same rev and an ack of the older payload removes both.
   const enqueuing = new Map<string, Promise<unknown>>()
+  /** Failed writes that had their one try on the backend serving something, since the link was last back. */
+  const served = new Set<string>()
   const listeners = new Set<() => void>()
   let account: string | null = null
   let generation = 0
@@ -246,6 +251,7 @@ export function createOutbox(deps: {
     inflight.clear()
     busy.clear()
     backoff.clear()
+    served.clear()
     for (const id of [...waiters.keys()]) settle(id, { ok: false, error: new Error('account changed') })
     items.clear()
     lastOrder = 0
@@ -372,7 +378,7 @@ export function createOutbox(deps: {
       pump() // what waited for it fails with it
       return
     }
-    if (attempts === 1) backoff.done(item.id) // a first try (of a newer payload, too) starts the steps over
+    if (attempts === 1) { backoff.done(item.id); served.delete(item.id) } // a first try (of a newer payload, too) starts over
     await put({ ...live, state: 'waiting', attempts, failure, retryAt: undefined })
     if (!current(gen)) return
     backoff.failed(item.id, () => {
@@ -391,12 +397,28 @@ export function createOutbox(deps: {
       if (kind && item.kind !== kind) continue
       if (item.state === 'waiting' || item.state === 'failed' && item.failure?.reason === 'unreachable' && item.retryAt !== 0) {
         backoff.done(item.id)
+        served.delete(item.id)
         due.push({ ...item, retryAt: 0 })
       }
     }
     for (const item of due) items.set(item.id, item)
     if (due.length) publish()
     pump()
+  }
+
+  /**
+   * The backend served a request: what it did not take before may go now. Once for each write: where only its own endpoint
+   * fails, everything else keeps being served, and a try for each answer would never end.
+   */
+  function backendServed(): void {
+    let due = false
+    for (const item of items.values()) {
+      if (item.state !== 'failed' || !item.failure?.unserved || item.retryAt === 0 || inflight.has(item.id) || served.has(item.id)) continue
+      served.add(item.id)
+      items.set(item.id, { ...item, retryAt: 0 })
+      due = true
+    }
+    if (due) pump()
   }
 
   // ── public ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -445,7 +467,7 @@ export function createOutbox(deps: {
   }
 
   const stopAccount = deps.account.onChange((next) => switchAccount(next))
-  const stopBack = link.onBack(() => recover())
+  const stopBack = link.onBack(() => recover()), stopServed = link.onServed(backendServed)
   switchAccount(deps.account.current())
 
   return {
@@ -536,7 +558,7 @@ export function createOutbox(deps: {
       if (disposed) return
       switchAccount(null)
       disposed = true
-      stopAccount(); stopBack()
+      stopAccount(); stopBack(); stopServed()
     },
   }
 }

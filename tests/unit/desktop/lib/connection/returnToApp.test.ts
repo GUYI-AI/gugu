@@ -10,14 +10,14 @@ import { createReactHarness } from '../../../../support/testHarness'
  * @@@app-presence: switching between Gugu's windows is no leaving) reads a `refreshOnFocus` model once; being focused,
  * or told again that the person is here, does not; the OS, and the main process's answers, reach the link.
  */
-type Heard = { presence: ((present: boolean) => void) | null; foreground: (() => void) | null; answered: (() => void) | null }
+type Heard = { presence: ((present: boolean) => void) | null; foreground: (() => void) | null; answered: ((served: boolean) => void) | null }
 const host = vi.hoisted(() => ({ presence: null, foreground: null, answered: null }) as Heard)
 vi.mock('../../../../../apps/desktop/src/platform', () => ({
   platform: {
     subscribeAppPresence: (listener: (present: boolean) => void) => { host.presence = listener; listener(true); return () => {} },
     subscribeAppActive: () => { throw new Error('the presence answer comes first') },
     subscribeAppForeground: (listener: () => void) => { host.foreground = listener; return () => {} },
-    subscribeHostCloudAnswers: (listener: () => void) => { host.answered = listener; return () => {} },
+    subscribeHostCloudAnswers: (listener: (served: boolean) => void) => { host.answered = listener; return () => {} },
   },
 }))
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => {
@@ -68,9 +68,13 @@ describe('what the host says about the link', () => {
     window.dispatchEvent(new Event('online'))
     expect(back).toHaveBeenCalledTimes(1)
     window.dispatchEvent(new Event('offline'))
-    host.answered?.()
+    const served = vi.fn(), stopServed = link.onServed(served)
+    host.answered?.(false)
     expect(link.state()).toBe('up')
     expect(back).toHaveBeenCalledTimes(2)
-    stop()
+    expect(served).not.toHaveBeenCalled()
+    host.answered?.(true)
+    expect(served).toHaveBeenCalledTimes(1)
+    stop(); stopServed()
   })
 })

@@ -154,8 +154,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => window.removeEventListener('gugu:app-foreground', listener)
   },
   // The backend answered the main process: proof for the renderer's connection owner (lib/connection).
-  subscribeHostCloudAnswers: (callback: () => void): (() => void) => {
-    const listener = (): void => callback()
+  subscribeHostCloudAnswers: (callback: (served: boolean) => void): (() => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, served: boolean): void => callback(served)
     ipcRenderer.on('app:cloud-answered', listener)
     return () => { ipcRenderer.removeListener('app:cloud-answered', listener) }
   },

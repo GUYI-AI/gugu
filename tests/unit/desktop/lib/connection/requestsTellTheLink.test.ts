@@ -53,3 +53,13 @@ it('a request to anyone else says nothing about our backend', async () => {
   await expect(authBoundedFetch('https://elsewhere.example.test/file.png')).rejects.toThrow()
   expect(link.state()).toBe('up')
 })
+
+it('only an answer with success says the backend serves', async () => {
+  const served = vi.fn(), stop = link.onServed(served)
+  for (const status of [403, 500, 503]) { answers(async () => new Response('{}', { status })); await send() }
+  expect(served).not.toHaveBeenCalled()
+  answers(async () => new Response('[]', { status: 200 }))
+  await send()
+  expect(served).toHaveBeenCalledTimes(1)
+  stop()
+})

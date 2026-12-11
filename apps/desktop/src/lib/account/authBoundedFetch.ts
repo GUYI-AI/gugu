@@ -34,10 +34,10 @@ function requestPath(input: RequestInfo | URL): string {
 
 /** Tells the link what becomes of a request to our backend: an answer (any status), or none. One given up says nothing. */
 function reportToLink(input: RequestInfo | URL, signals: ReadonlyArray<AbortSignal | null | undefined>) {
-  if (new URL(requestUrl(input)).origin !== new URL(getSupabaseUrl()).origin) return { answered: () => {}, failed: () => {} }
+  if (new URL(requestUrl(input)).origin !== new URL(getSupabaseUrl()).origin) return { answered: (_response: Response) => {}, failed: () => {} }
   const said = link.request()
   return {
-    answered: () => said('answered'),
+    answered: (response: Response) => said(response.ok ? 'served' : 'answered'),
     failed: () => { if (!signals.some(signal => signal?.aborted && signal.reason?.name !== 'TimeoutError')) said('failed') },
   }
 }
@@ -54,7 +54,7 @@ async function fetchWithSignals(
   // PostgREST reads the finite body after fetch resolves; keep that read inside the same deadline and signal cleanup.
   const toLink = reportToLink(input, signals)
   return next(input, { ...init, signal: anySignal(signals) }).then((response) => {
-    toLink.answered()
+    toLink.answered(response)
     return requestPath(input).startsWith('/rest/v1/') && response.body ? response.clone().arrayBuffer().then(() => response) : response
   }, (error: unknown) => {
     toLink.failed()

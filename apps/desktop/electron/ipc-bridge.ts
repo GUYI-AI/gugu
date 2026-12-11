@@ -244,10 +244,10 @@ export function notifyRendererForeground(): void {
   _window.webContents.send('app:foreground')
 }
 
-/** The backend answered this process: the renderer's connection owner counts it as proof that the link is up. */
-export function notifyRendererCloudAnswered(): void {
+/** The backend answered this process: the renderer's connection owner counts it as proof that the link is up, and is told whether it was a success. */
+export function notifyRendererCloudAnswered(status: number): void {
   if (!_window || _window.isDestroyed()) return
-  _window.webContents.send('app:cloud-answered')
+  _window.webContents.send('app:cloud-answered', status >= 200 && status < 300)
 }
 
 /** Notifies when the host window gains or loses the foreground. */

@@ -12,7 +12,8 @@ import { getRendererSession, observeRendererSession } from '../sessionPublicatio
  * used: an expired one is renewed first.
  */
 type LinkState = 'up' | 'down' | 'unknown'
-type Outcome = 'answered' | 'failed'
+/** `served`: answered with success (2xx). `answered`: answered at all, a refusal and a 500 too. */
+type Outcome = 'served' | 'answered' | 'failed'
 
 const signal = () => {
   const listeners = new Set<() => void>()
@@ -32,7 +33,7 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
   let proofs = 0
   /** Back, and not yet said: the sign-in has expired and is being renewed. */
   let owed = false
-  const up = signal(), back = signal(), look = signal(), returned = signal()
+  const up = signal(), back = signal(), look = signal(), returned = signal(), served = signal()
 
   function settle(): void {
     if (!owed || state !== 'up' || at.expired()) return
@@ -59,12 +60,13 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
       online = false
       state = 'down'
     },
-    /** A request goes out; tell the answer (any HTTP status) or that none came. One its caller gave up says nothing. */
+    /** A request goes out; tell the answer (any HTTP status, success apart) or that none came. One its caller gave up says nothing. */
     request(): (outcome: Outcome) => void {
       const sent = proofs
       return (outcome) => {
-        if (outcome === 'answered') proved()
-        else if (sent === proofs && !socketOpen) state = 'down'
+        if (outcome === 'failed') { if (sent === proofs && !socketOpen) state = 'down'; return }
+        proved()
+        if (outcome === 'served') served.say()
       }
     },
     socketOpened(): void { socketOpen = true; proved() },
@@ -86,6 +88,8 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
     /** The link is up again; the sign-in may have expired. For what renews it; everything else waits for `onBack`. */
     onUp: up.on,
     onBack: back.on,
+    /** Each request answered with success. It says nothing new of the link; for what only a working backend can take. */
+    onServed: served.on,
     /** What is on screen is to be read again: the link is back, or the person is, while pushes are down. */
     onLook: look.on,
     /** The person came back to the app, whatever the link. */
