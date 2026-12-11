@@ -1,5 +1,5 @@
 import { useDevicePreferences } from '@/lib/devicePreferences'
-import { scaledChatTextPx } from '@/mobile/textScale'
+import { PHONE_STANDARD_CHAT_PX, scaledChatTextPx } from '@/mobile/textScale'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createSelectStore, sameShallow, useSelect, type SelectStore } from '@/lib/selectStore'
@@ -563,19 +563,20 @@ export function MessageList({
   const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
   const { chatFontSize, messageDensity } = useDevicePreferences()
   const density = { compact: -1, standard: 0, loose: 1 }[messageDensity]
+  const phone = rowProps.mobile
   const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE,
     ...(chatFontSize === 'standard' ? {} : {
-      '--font-prose': `${scaledChatTextPx(16, chatFontSize)}px`,
-      '--lh-prose': `${scaledChatTextPx(16, chatFontSize) * 1.5}px`,
-      '--font-prose-phone': `${scaledChatTextPx(16, chatFontSize)}px`,
-      '--lh-prose-phone': `${scaledChatTextPx(16, chatFontSize) * 20 / 15}px`,
-      '--font-body': `${scaledChatTextPx(14, chatFontSize)}px`,
-      '--lh-body': `${scaledChatTextPx(14, chatFontSize) * 20 / 14}px`,
-      '--font-caption': `${scaledChatTextPx(12, chatFontSize)}px`,
-      '--lh-caption': `${scaledChatTextPx(12, chatFontSize) * 1.5}px`,
+      '--font-prose': `${scaledChatTextPx(16, chatFontSize, phone)}px`,
+      '--lh-prose': `${scaledChatTextPx(16, chatFontSize, phone) * 1.5}px`,
+      '--font-prose-phone': `${scaledChatTextPx(PHONE_STANDARD_CHAT_PX, chatFontSize, true)}px`,
+      '--lh-prose-phone': `${scaledChatTextPx(PHONE_STANDARD_CHAT_PX, chatFontSize, true) * 20 / PHONE_STANDARD_CHAT_PX}px`,
+      '--font-body': `${scaledChatTextPx(14, chatFontSize, phone)}px`,
+      '--lh-body': `${scaledChatTextPx(14, chatFontSize, phone) * 20 / 14}px`,
+      '--font-caption': `${scaledChatTextPx(12, chatFontSize, phone)}px`,
+      '--lh-caption': `${scaledChatTextPx(12, chatFontSize, phone) * 1.5}px`,
     }),
     ...(density === 0 ? {} : { '--message-density-padding': `${4 * density}px` }),
-    visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex, chatFontSize, density])
+    visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex, chatFontSize, density, phone])
   return (
     <RowStoreContext.Provider value={rowStore}>
     <MessageAlbumContext.Provider value={albums}>

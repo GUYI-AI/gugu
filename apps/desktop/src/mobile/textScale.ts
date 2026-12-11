@@ -13,6 +13,9 @@ const EVENT = 'gugu:font-scale'
 const BODY_MIN = 0.85
 const BODY_MAX = 2
 const TITLE_MAX = 1.25
+const DESKTOP_CHAT_BODY_PX = { small: 14, standard: 16, large: 18, larger: 20, largest: 24 } satisfies Record<ChatFontSize, number>
+const PHONE_CHAT_BODY_PX = { small: 13, standard: 15, large: 17, larger: 19, largest: 23 } satisfies Record<ChatFontSize, number>
+export const PHONE_STANDARD_CHAT_PX = PHONE_CHAT_BODY_PX.standard
 
 declare global {
   interface Window { __guguFontScale?: number }
@@ -42,13 +45,11 @@ export function scaledTextPx(px: number): number {
 }
 
 /** Scale the original role, not the selected font size: a 24px body is still a body. */
-export function scaledChatTextPx(px: number, fontSize: ChatFontSize): number {
-  const sizes: Record<ChatFontSize, number> = { small: 14, standard: 16, large: 18, larger: 20, largest: 24 }
-  const app = sizes[fontSize] / 16
-  const system = systemScale()
-  // The native font-scale bridge exists on phones only. Desktop has no system text scaling.
-  if (window.__guguFontScale === undefined) return px * app
-  const scale = textScaleFor(system * app)
+export function scaledChatTextPx(px: number, fontSize: ChatFontSize, phone: boolean): number {
+  const sizes = phone ? PHONE_CHAT_BODY_PX : DESKTOP_CHAT_BODY_PX
+  const app = sizes[fontSize] / sizes.standard
+  if (!phone) return px * app
+  const scale = textScaleFor(systemScale() * app)
   return px * (px >= 20 ? scale.title : scale.body)
 }
 

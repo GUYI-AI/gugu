@@ -1,21 +1,27 @@
 import { act, useRef } from 'react'
+import { page } from 'vitest/browser'
+import type { ChatListRowItem, MessageListRowProps } from '@/components/chat/MessageList'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@/i18n/registerMessagingCatalog'
+import '@/styles/tokens.css'
 import { afterEach, expect, it, vi } from 'vitest'
 import { scaledChatTextPx, scaledTextPx } from '@/mobile/textScale'
 import { readStoredPreferences, writeStoredPreferences, DEVICE_PREFERENCES_FACTORY, CHAT_FONT_SIZES } from '../../../../../shared/device-preferences'
 
 afterEach(() => { delete window.__guguFontScale })
-it('preserves original body roles for all desktop choices and phone products/caps', () => {
-  const choices = [14, 16, 18, 20, 24]
+const desktopSizes = [14, 16, 18, 20, 24]
+const phoneSizes = [13, 15, 17, 19, 23]
+
+it('preserves the desktop tiers and applies the phone tiers before the system scale and role caps', () => {
   for (const [index, size] of CHAT_FONT_SIZES.entries()) {
-    delete window.__guguFontScale
-    expect(scaledChatTextPx(16, size)).toBe(choices[index])
-    expect(scaledChatTextPx(24, size)).toBe(24 * choices[index] / 16)
+    expect(scaledChatTextPx(16, size, false)).toBe(desktopSizes[index])
+    expect(scaledChatTextPx(24, size, false)).toBe(24 * desktopSizes[index] / 16)
     for (const system of [0.85, 1, 1.5, 2, 3]) {
       window.__guguFontScale = system
-      const body = Math.min(2, Math.max(0.85, system * choices[index] / 16))
-      expect(scaledChatTextPx(16, size)).toBe(16 * body)
-      expect(scaledChatTextPx(24, size)).toBe(24 * Math.min(1.25, 1 + (body - 1) / 2))
-      if (size === 'standard') for (const px of [12, 14, 16, 20, 24]) expect(scaledChatTextPx(px, size)).toBe(scaledTextPx(px))
+      const body = Math.min(2, Math.max(0.85, system * (phoneSizes[index] / 15)))
+      expect(scaledChatTextPx(15, size, true)).toBe(15 * body)
+      expect(scaledChatTextPx(24, size, true)).toBe(24 * Math.min(1.25, 1 + (body - 1) / 2))
+      if (size === 'standard') for (const px of [12, 14, 15, 16, 20, 24]) expect(scaledChatTextPx(px, size, true)).toBe(scaledTextPx(px))
     }
   }
 })
@@ -64,5 +70,43 @@ it('keeps standard IM typography inherited and removes explicit overrides when r
   } finally {
     harness.cleanup()
     writeDevicePreferences({ chatFontSize: 'standard', messageDensity: 'standard' })
+  }
+})
+
+it.each([false, true])('renders all five IM bubble font sizes, phone=%s', async mobile => {
+  await page.viewport(mobile ? 390 : 1280, 844)
+  document.documentElement.style.setProperty('--text-scale', '1')
+  const { createReactHarness, message, renderWithAppProviders } = await import('../../../../../../../tests/support/testHarness')
+  await import('@renderer/lib/stores/app-state')
+  const { MessageList } = await import('@/components/chat/MessageList')
+  const { writeDevicePreferences } = await import('@/lib/devicePreferences')
+  const harness = createReactHarness()
+  const entry = message({ id: 'type-roles', seq: 1, sender_user_id: 'peer', content: 'The real message bubble.' })
+  const rows: ChatListRowItem[] = [{ type: 'message', message: entry }]
+  const noop = () => {}
+  const rowProps: MessageListRowProps = {
+    rows, messages: [entry], mobile, memberReadSeqs: {}, deliveryWaits: new Map(),
+    recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {}, isGroupChat: true,
+    onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop, selectMode: false,
+    selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId: null,
+    readReceiptHandle: undefined, memberProfileOpener: undefined, onOpenTopic: undefined, topicAnchors: undefined,
+    onOpenTopicAnchor: undefined, agentFloodNoticeMessageId: undefined, onAgentFloodUndone: undefined, onOpenFile: undefined, onMentionMember: undefined,
+  }
+  try {
+    writeDevicePreferences({ chatFontSize: 'standard' })
+    await renderWithAppProviders(harness, <div style={{ height: 500, display: 'flex', flexDirection: 'column' }}>
+      <MessageList rows={rows} rowProps={rowProps} resetKey="font-sizes" />
+    </div>)
+    const bubble = () => harness.container.querySelector('[data-msg-id="type-roles"] .gg-md')
+    await until('real message markdown is rendered', () => !!bubble())
+    const expectedSizes = mobile ? phoneSizes : desktopSizes
+    for (const [index, chatFontSize] of CHAT_FONT_SIZES.entries()) {
+      await act(async () => writeDevicePreferences({ chatFontSize }))
+      expect(getComputedStyle(bubble()!).fontSize).toBe(`${expectedSizes[index]}px`)
+    }
+  } finally {
+    harness.cleanup()
+    document.documentElement.style.removeProperty('--text-scale')
+    writeDevicePreferences({ chatFontSize: 'standard' })
   }
 })

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { textFilePatch } from '@gugu/session-core/lib'
 import { createChatState, type ChatView } from '@gugu/session-chat-ui'
+import type { ChatFontSize } from '../../../../../shared/device-preferences'
 import { createSessionChatContext } from '@renderer/lib/chat/shared-chat-context'
 import { AgentConversationView } from '@renderer/lib/chat/agent-conversation-view'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
@@ -38,10 +39,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function conversation(phone: boolean, size: 'small' | 'standard' | 'largest', density: 'compact' | 'standard' | 'loose', system = 1) {
+async function conversation(phone: boolean, size: ChatFontSize, density: 'compact' | 'standard' | 'loose', system: number | null = 1) {
   vi.spyOn(Date, 'now').mockReturnValue(fixed + 180000)
   await page.viewport(phone ? 390 : 800, 1800)
-  if (phone) window.__guguFontScale = system
+  if (phone && system !== null) window.__guguFontScale = system
   else delete window.__guguFontScale
   document.documentElement.style.setProperty('--text-scale', String(scaledTextPx(16) / 16))
   document.documentElement.style.setProperty('--title-scale', String(scaledTextPx(24) / 24))
@@ -49,7 +50,7 @@ async function conversation(phone: boolean, size: 'small' | 'standard' | 'larges
   const harness = createReactHarness()
   harness.container.style.cssText = `position:fixed;inset:0;width:${phone ? 390 : 800}px;height:1800px;background:var(--bg);color:var(--fg);display:flex`
   if (phone) { harness.container.setAttribute('data-phone-shell', ''); harness.container.setAttribute('data-ta-scope', '') }
-  const context = createSessionChatContext()
+  const context = createSessionChatContext(phone)
   const state = createChatState(context)
   const files = ['login.css', 'Button.tsx'].map((path, i) => ({ kind: 'patch-tool-call' as const, id: `diff-${i}`, seq: i + 1, toolCallId: `diff-${i}`, title: 'Edit', status: 'done' as const,
     contentBlocks: [textFilePatch(path, 'before', 'after')] }))
@@ -102,14 +103,23 @@ it.each([false, true])('captures true product renderer variants phone=%s', async
   for (const size of sizes) for (const density of densities) {
     const { harness, context } = await conversation(phone, size, density)
     const body = harness.container.querySelector<HTMLElement>('[data-user-card] .gg-md')!
-    if (phase !== 'baseline') expect(parseFloat(getComputedStyle(body).fontSize)).toBe({ small: 14, standard: 16, largest: 24 }[size])
-    expect(context.config.roles.body.size).toBe(phase === 'baseline' ? 16 : { small: 14, standard: 16, largest: 24 }[size])
+    const expected = phone ? { small: 13, standard: 15, largest: 23 }[size] : { small: 14, standard: 16, largest: 24 }[size]
+    if (phase !== 'baseline') expect(parseFloat(getComputedStyle(body).fontSize)).toBe(expected)
+    expect(context.config.roles.body.size).toBe(phase === 'baseline' ? 16 : expected)
     const label = `${phone ? 'phone' : 'desktop'}-${size}-${density}`
     if (phase) await page.screenshot({ element: harness.container, path: `__screenshots__/font-density/${phase}/${label}.png` })
     const bubbles = [...harness.container.querySelectorAll<HTMLElement>('[data-user-card]')]
     expect(bubbles.every(el => el.scrollHeight <= el.clientHeight + 1), label).toBe(true)
     cleanups.splice(0).reverse().forEach(cleanup => cleanup())
   }
+})
+
+it.each([
+  ['small', 13], ['standard', 15], ['large', 17], ['larger', 19], ['largest', 23],
+] as const)('renders and measures the phone agent transcript at the %s setting', async (size, px) => {
+  const { harness, context } = await conversation(true, size, 'standard', null)
+  expect(context.config.roles.body.size).toBe(px)
+  expect(getComputedStyle(harness.container.querySelector('[data-user-card] .gg-md')!).fontSize).toBe(`${px}px`)
 })
 
 it('updates mounted typography, measurement and message spacing without remounting', async () => {
@@ -129,7 +139,8 @@ it('updates mounted typography, measurement and message spacing without remounti
 
 it('preserves Standard on a phone with 150% system text', async () => {
   const { harness, context } = await conversation(true, 'standard', 'standard', 1.5)
-  expect(context.config.roles.body.size).toBe(24)
+  expect(context.config.roles.body.size).toBe(22.5)
+  expect(context.config.roles.body.lineHeight).toBe(36)
   expect(context.config.roles.h1.size).toBe(30)
   if (phase) await page.screenshot({ element: harness.container, path: `__screenshots__/font-density/${phase}/phone-standard-standard-system150.png` })
 })
@@ -140,17 +151,16 @@ it('caps actual phone body and heading roles and keeps them fully measured', asy
     { kind: 'message', id: 'heading', seq: 0, role: 'assistant', text: '# 一级标题\n\n## 二级标题\n\n正文仍然是正文，不因为选择特大就变成标题。' },
   ] }]))
   await until('the genuine markdown headings mount', () => !!harness.container.querySelector('.gg-md h2'))
-  expect(context.config.roles.body.size).toBe(32)
+  expect(context.config.roles.body.size).toBe(30)
   const body = harness.container.querySelector<HTMLElement>('[data-user-card] .gg-md')!
-  expect(getComputedStyle(body).fontSize).toBe('32px')
+  expect(getComputedStyle(body).fontSize).toBe('30px')
   expect(getComputedStyle(body.querySelector('h1')!).fontSize).toBe('30px')
   expect(getComputedStyle(body.querySelector('h2')!).fontSize).toBe('25px')
   const card = body.closest<HTMLElement>('[data-user-card]')!
   expect(body.getBoundingClientRect().bottom).toBeLessThanOrEqual(card.getBoundingClientRect().bottom)
   expect(card.scrollHeight).toBeLessThanOrEqual(card.clientHeight + 1)
   await act(async () => writeDevicePreferences({ chatFontSize: 'standard' }))
-  await until('Standard restores the existing compact Markdown title rule', () => getComputedStyle(body).fontSize === '24px' && getComputedStyle(body.querySelector('h1')!).fontSize === '36px')
-  // Existing compact prose uses 1.5em even though the native title role is capped at 30px.
-  // Standard must preserve dev; only explicitly adjusted choices apply the corrected heading cap.
-  expect(getComputedStyle(body.querySelector('h2')!).fontSize).toBe('30px')
+  await until('Standard restores the compact Markdown title rule', () => getComputedStyle(body).fontSize === '22.5px' && getComputedStyle(body.querySelector('h1')!).fontSize === '33.75px')
+  // Standard compact titles still use the existing em ratios relative to the phone body.
+  expect(getComputedStyle(body.querySelector('h2')!).fontSize).toBe('28.125px')
 })

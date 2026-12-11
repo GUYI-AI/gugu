@@ -98,6 +98,9 @@ it.each([
     expect(fontOptions.map(button => button.textContent)).toEqual(['小', '标准', '大', '更大', '特大'])
     const selected = mobile ? 'aria-selected' : 'aria-checked'
     expect(fontOptions[1].getAttribute(selected)).toBe('true')
+    await userEvent.click(fontOptions[3])
+    expect(readDevicePreferences().chatFontSize).toBe('larger')
+    expect(fontOptions[3].getAttribute(selected)).toBe('true')
     await userEvent.click(fontOptions[4])
     expect(readDevicePreferences().chatFontSize).toBe('largest')
     expect(getComputedStyle(fonts!.closest('.gg-settings-row')!.querySelector('.gg-settings-row-title')!).fontSize).toBe(mobile ? '16px' : '14px')
