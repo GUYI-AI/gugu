@@ -24,7 +24,7 @@ import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
 import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
 import { OPEN_LINK_TARGET, type LinkNavigation } from '@/lib/guguLinks'
 import { setPhoneHostLoader } from '@/lib/phoneHost'
-import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import type { SessionpageAdvertisedCommand, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chat, device, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -38,18 +38,33 @@ beforeAll(async () => {
   await loadChatUi()
 })
 
-const actions = vi.hoisted(() => ({ pickModel: vi.fn(), send: vi.fn(), reloadTopics: vi.fn(), pinChat: vi.fn<(chatId: string, pinned: boolean) => Promise<void>>().mockResolvedValue(undefined), topics: null as TopicSummary[] | null, topicError: null as string | null }))
+const actions = vi.hoisted(() => ({ commandRead: vi.fn(), scanSkills: vi.fn(),
+  advertised: undefined as SessionpageAdvertisedCommand[] | undefined, offline: false, sourceDraft: undefined as { text: string } | undefined,
+  prompts: [] as { id: string; title: string; prompt: string }[], promptOverrides: {},
+  pickModel: vi.fn(), send: vi.fn(), reloadTopics: vi.fn(), pinChat: vi.fn<(chatId: string, pinned: boolean) => Promise<void>>().mockResolvedValue(undefined), topics: null as TopicSummary[] | null, topicError: null as string | null }))
 // The renderer entry registers how the phone's App host is loaded; this page is mounted without that entry.
 setPhoneHostLoader(() => import('@/components/appSlot/phoneAppHost'))
 vi.mock('@/hooks/useTopics', async original => ({ ...(await original<object>()), useTopicsOfChat: () => ({ topics: actions.topics, loading: actions.topics === null && actions.topicError === null, error: actions.topicError, reload: actions.reloadTopics }) }))
 vi.mock('@/components/chat/useConversationOptions', () => ({ useConversationOptions: () => ({ props: {
   modelOptions: { glm: { name: '咕咕 GLM-5.3' }, luna: { name: '咕咕 GPT-6 Luna' } }, selectedModel: 'glm', onModelChange: actions.pickModel,
 }, confirmation: null, steers: false }) }))
+vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({
+  usePromptLibrary: () => ({ value: actions.prompts, overrides: actions.promptOverrides }),
+}))
+vi.mock('@/components/session-watch/sessionTimelineClient', async original => ({
+  ...(await original<object>()),
+  conversationOptionClient: () => ({
+    read: async (options: unknown) => {
+      actions.commandRead(options)
+      return { advertisedCommands: actions.advertised }
+    },
+  }),
+}))
 vi.mock('@/components/session-watch/sessionpage-rpc', async original => {
   const real = await original<typeof import('@/components/session-watch/sessionpage-rpc')>()
   return { ...real, machineRpc: (...args: Parameters<typeof real.machineRpc>) => {
     const rpc = real.machineRpc(...args)
-    return { ...rpc, sessionTimeline: { ...rpc.sessionTimeline, sessionCreateSkills: async () => ({ ok: true, value: { skills: [{ id: 'native/review/SKILL.md', name: '代码检查', description: '检查当前改动' }] } }) } }
+    return { ...rpc, sessionTimeline: { ...rpc.sessionTimeline, sessionCreateSkills: async (input: unknown) => { actions.scanSkills(input); return { ok: true, value: { skills: [{ id: '/native/review/SKILL.md', name: '代码检查', description: '检查当前改动' }] } } } } }
   } }
 })
 let harness: ReturnType<typeof createReactHarness>|undefined
@@ -64,22 +79,23 @@ const Controls = observer((props: { sessionId: string; entry: string | null }) =
 const Conversation = observer((props: {sessionId: string; entry: string | null}) => {
  const sidebar = usePhoneSessionSidebar(props)
  return <AgentWatchScreen title="验收任务" testId="existing-review" bodyFill><SessionConversation
-  timeline={emptyAgentWatchTimeline()} deviceId="qa-device" sessionId={props.sessionId} agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp"
+  timeline={emptyAgentWatchTimeline()} deviceId="qa-device" sessionId={props.sessionId} agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp" hostReachable={!actions.offline} draft={actions.sourceDraft}
   respondingItemId={null} onRespond={vi.fn()} onSend={actions.send} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
-  composerControls={(modelControl, model, skillDraft) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} skillDraft={skillDraft} />}
+  composerControls={(modelControl, model, openSlashMenu) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} openSlashMenu={openSlashMenu} />}
  /></AgentWatchScreen>
 })
-async function mount(sessionId:string,entry:string|null,full=false,width=390,theme:'light'|'dark'='dark', topicMemberships: ChatItem[] = []){
- followRendererSession('SIGNED_IN', 'owner')
+async function mount(sessionId:string,entry:string|null,full=false,width=390,theme:'light'|'dark'='dark', topicMemberships: ChatItem[] = [], isolatedSlashRun = false){
+ const account = isolatedSlashRun ? `q477:${crypto.randomUUID()}` : 'owner'
+ followRendererSession('SIGNED_IN', account)
  await page.viewport(width,844);document.documentElement.dataset.theme=theme;document.documentElement.setAttribute('data-phone-shell','');setLocalePreference('zh-CN')
  const chats=[chat({id:'room',kind:'group',name:'手机验收群'}),chat({id:'solo-chat',kind:'dm',peer_user_id:'solo-agent',name:'独立智能体'}), ...topicMemberships]
  publishChatSummaries(chats);dispose=installOwnedAgentEntry({open:()=>false,owns:()=>true})
  publishDirectoryDevices([device('qa-device',[],{is_online:true})]);updateDeviceSessions('qa-device',{projects:[{id:'workspace',name:'Tasks',path:'',kind:'workspace'}],sessions,cached:false,loading:false,error:null})
  // The production full screen already supplies its body inset; only isolated controls need a fixture inset.
  harness=createReactHarness();Object.assign(harness.container.style,{position:'fixed',inset:'0',display:'flex',flexDirection:'column',justifyContent:'flex-end',padding:full?'0':'16px'})
- await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><>{full ? <Conversation sessionId={sessionId} entry={entry}/> : <><Controls sessionId={sessionId} entry={entry}/><PhoneComposerControlRow><span>输入消息</span></PhoneComposerControlRow></>}</></SessionUiTheme></LocalizationProvider>,{auth:{id:'owner'},chat:{chats,pinChat:actions.pinChat},contacts:{contacts:[]}})
+ await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><>{full ? <Conversation sessionId={sessionId} entry={entry}/> : <><Controls sessionId={sessionId} entry={entry}/><PhoneComposerControlRow><span>输入消息</span></PhoneComposerControlRow></>}</></SessionUiTheme></LocalizationProvider>,{auth:{id:account},chat:{chats,pinChat:actions.pinChat},contacts:{contacts:[]}})
 }
-afterEach(()=>{actions.pickModel.mockClear();actions.send.mockClear();actions.reloadTopics.mockClear();actions.pinChat.mockClear();actions.topics=null;actions.topicError=null;harness?.cleanup();dispose?.();removeDeviceSessions('qa-device');publishDirectoryDevices([]);document.documentElement.removeAttribute('data-phone-shell')})
+afterEach(()=>{actions.commandRead.mockClear();actions.scanSkills.mockClear();actions.advertised=undefined;actions.offline=false;actions.sourceDraft=undefined;actions.prompts=[];actions.pickModel.mockClear();actions.send.mockClear();actions.reloadTopics.mockClear();actions.pinChat.mockClear();actions.topics=null;actions.topicError=null;harness?.cleanup();dispose?.();removeDeviceSessions('qa-device');publishDirectoryDevices([]);document.documentElement.removeAttribute('data-phone-shell')})
 // Topics and agents open the same card above the control that opened it (the room's shape): no drag handle, 320 wide,
 // its bottom 6 px above that control.
 async function expectAnchoredCard(trigger: 'phone-room-topics' | 'phone-room-agents') {
@@ -230,22 +246,77 @@ it.each(['room-task', 'solo'])('%s: the shared row fades and returns with no com
  expect(input.getBoundingClientRect().top).toBe(top)
 })
 
-it('the selected native skill is visible inside the input and accompanies the actual message', async()=>{
- await mount('room-task','chat:room',true)
- await page.getByTestId('agent-watch-create-skills').click()
- await page.getByRole('checkbox',{name:/代码检查/}).click()
- const editor=harness!.container.querySelector<HTMLElement>('[contenteditable]')!
- await until('skill is an inline reference',()=>editor.querySelector('[data-skill-reference]')?.textContent?.includes('代码检查')===true)
- expect(harness!.container.querySelector('[data-testid="agent-watch-create-skill-tags"]')).toBeNull()
- await page.elementLocator(editor).click()
- await userEvent.type(editor, '{End} 检查这一段')
- await page.getByRole('button',{name:'发送消息',exact:true}).click()
- await until('actual message sent',()=>actions.send.mock.calls.length===1)
- expect(actions.send.mock.calls[0]![0]).toContain('@[代码检查](')
- expect(actions.send.mock.calls[0]![0]).toContain('检查这一段')
- expect(actions.send.mock.calls[0]![0].split('@[代码检查](')).toHaveLength(2)
+const editable = () => harness!.container.querySelector<HTMLElement>('[contenteditable]')!
+const sendMessage = () => page.getByRole('button', { name: '发送消息', exact: true }).click()
+const menu = () => document.querySelector<HTMLElement>('[role="listbox"][data-slot="composer-menu"]')
+
+it('reads on first open; native skill, provider command and saved prompt share the menu; tap fills only', async () => {
+ actions.advertised = [
+   { name: '$ts-check', token: '$ts-check', description: 'Static checks' },
+   { name: 'review', token: '/review', description: 'Review changes', inputHint: 'optional context' },
+ ]
+ actions.prompts = [{ id: 'daily', title: '每日说明', prompt: '整理今日变更' }]
+ await mount('room-task', 'chat:room', true, 360, 'dark', [], true)
+ expect(actions.commandRead).not.toHaveBeenCalled()
+ await page.elementLocator(editable()).click()
+ await userEvent.keyboard('/')
+ await expect.element(page.getByRole('option', { name: /review optional context/ })).toBeVisible()
+ for (const name of ['命令', '技能', '提示词']) expect(menu()?.textContent).toContain(name)
+ expect(editable().getAttribute('aria-activedescendant')).toBeNull()
+ expect(actions.commandRead).toHaveBeenCalledExactlyOnceWith({ includeAdvertisedCommands: true })
+ expect(actions.scanSkills).not.toHaveBeenCalled()
+ await page.getByRole('option', { name: /\$ts-check/ }).click()
+ expect(editable().textContent?.trim()).toBe('$ts-check')
+ expect(actions.send).not.toHaveBeenCalled()
+ await sendMessage()
+ await until('the explicit send succeeds', () => actions.send.mock.calls.length === 1)
+ expect(actions.send.mock.calls[0]![0].trim()).toBe('$ts-check')
 })
 
+it('the old remote Skills button opens the same menu and inserts one ordinary file reference', async () => {
+ await mount('room-task', 'chat:room', true, 390, 'dark', [], true)
+ await page.getByTestId('agent-watch-create-skills').click()
+ await page.getByRole('option', { name: /代码检查/ }).click()
+ await until('skill is an ordinary file reference', () => editable().querySelector('[data-mention-kind="file"]')?.textContent?.includes('代码检查') === true)
+ expect(actions.scanSkills).toHaveBeenCalledOnce()
+ expect(editable().querySelector('[data-skill-reference]')).toBeNull()
+ expect(document.querySelector('[data-testid="agent-watch-create-controls-sheet"]')).toBeNull()
+ expect(actions.send).not.toHaveBeenCalled()
+ await sendMessage()
+ await until('actual message sent', () => actions.send.mock.calls.length === 1)
+ expect(actions.send.mock.calls[0]![0].trim()).toBe('@[代码检查](/native/review/SKILL.md)')
+})
+
+it('an old draft keeps its original file reference and sends it unchanged', async () => {
+ const text = '@[代码检查](/native/review/SKILL.md) 检查这一段'
+ actions.sourceDraft = { text }
+ await mount('room-task', 'chat:room', true, 390, 'dark', [], true)
+ await until('old draft restores as a file reference', () => editable().querySelector('[data-mention-kind="file"]') !== null)
+ expect(editable().querySelector('[data-skill-reference]')).toBeNull()
+ await sendMessage()
+ await until('actual message sent', () => actions.send.mock.calls.length === 1)
+ expect(actions.send.mock.calls[0]![0]).toBe(text)
+})
+
+it.each(['empty', 'legacy', 'offline'] as const)('%s host only shows no-match with a real, explicit advertisement', async (state) => {
+ actions.advertised = state === 'empty' ? [] : undefined
+ actions.offline = state === 'offline'
+ await mount('room-task', 'chat:room', true, 390, 'dark', [], true)
+ await page.elementLocator(editable()).click()
+ await userEvent.keyboard('/not-a-command')
+ if (state === 'empty') {
+   await expect.element(page.getByText('没有匹配的命令', { exact: true })).toBeVisible()
+   expect(actions.scanSkills).not.toHaveBeenCalled()
+ } else if (state === 'legacy') {
+   await until('legacy host reads its fallback', () => actions.scanSkills.mock.calls.length === 1)
+   await until('the menu is closed', () => menu() === null)
+ } else {
+   expect(actions.commandRead).not.toHaveBeenCalled()
+   expect(actions.scanSkills).not.toHaveBeenCalled()
+   expect(menu()).toBeNull()
+ }
+ expect(actions.send).not.toHaveBeenCalled()
+})
 
 it.each([null, '话题读取失败'])('an unread topic list stays explicit and retryable: %s', async error=>{
  actions.topicError=error

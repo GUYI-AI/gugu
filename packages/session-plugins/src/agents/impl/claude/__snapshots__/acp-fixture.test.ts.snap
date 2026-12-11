@@ -184,6 +184,7 @@ SKIP only when another provider is being worked on (overrides all triggers): Ope
     },
   ],
   "canRevert": false,
+  "commandsAdvertised": true,
   "efforts": {
     "available": [
       {

@@ -113,6 +113,8 @@ const mocks = vi.hoisted(() => ({
   lastViewerProps: null as unknown,
   /** The person's own prompts, as the prompt library hook reads them. */
   promptLibrary: [] as Array<{ id: string; title: string; prompt: string }>,
+  appPrompts: [] as Array<{ key: string; appName: string; title: string; prompt: string; otherTitles: string[] }>,
+  promptOverrides: {},
   navigate: vi.fn(),
   toast: vi.fn(),
   notify: vi.fn(),
@@ -204,7 +206,11 @@ vi.mock('@renderer/features/integrations/use-connected-issue-providers', () => (
 }));
 
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({
-  usePromptLibrary: () => ({ value: mocks.promptLibrary }),
+  usePromptLibrary: () => ({ value: mocks.promptLibrary, overrides: mocks.promptOverrides }),
+}));
+vi.mock('@renderer/features/apps/installed-apps', async (original) => ({
+  ...(await original<object>()),
+  peekInstalledApps: () => mocks.appPrompts.length ? { appPrompts: mocks.appPrompts } : null,
 }));
 
 vi.mock('@renderer/features/integrations/provider-logo', () => ({
@@ -2701,6 +2707,7 @@ describe('InitialSessionField', () => {
       agentsBefore = undefined;
       agentFixtureRef.installing.clear();
       mocks.promptLibrary = [];
+      mocks.appPrompts = [];
       mocks.droppedPath = '';
       mocks.lastViewerProps = null;
     });
@@ -2976,10 +2983,11 @@ describe('InitialSessionField', () => {
       expect(chatComposerProps().mentionProvider).toBeUndefined();
     });
 
-    it("the / menu offers the harness's own commands first, then the person's prompts, both narrowed by the query", async () => {
+    it('the / menu groups commands, native skills, and saved prompts without changing the values sent to the editor', async () => {
       harnessCatalog({
         ...READY_CATALOG,
         commands: [
+          { name: '$review-project', description: 'Review using a skill' },
           { name: 'review', description: 'Review the diff', input: { hint: '<path>' } },
           { name: 'init', description: 'Write AGENTS.md' },
         ],
@@ -2988,16 +2996,50 @@ describe('InitialSessionField', () => {
         { id: 'p1', title: 'Review checklist', prompt: 'Check the tests\nthen the docs' },
         { id: 'p2', title: 'Release notes', prompt: 'Draft the notes' },
       ];
+      mocks.appPrompts = [
+        { key: 'fixture/review', appName: 'Fixture app', title: 'Review app instructions', prompt: 'Check the App report', otherTitles: [] },
+      ];
       await renderField();
 
-      expect(await chatComposerProps().queryCommands!(' REV ')).toEqual([
-        { id: 'review', name: 'review', token: '/review', description: 'Review the diff', behavior: 'insert', inputHint: '<path>', section: 'chat.commands' },
-        { id: 'prompts:manage', name: 'Manage my prompts', label: 'Manage my prompts', behavior: 'execute', section: 'chat.prompts', sectionAction: true },
-        {
-          id: 'prompt:p1', name: 'Review checklist', label: 'Review checklist', description: 'Check the tests', behavior: 'insert',
-          kind: 'prompt', token: 'Check the tests\nthen the docs', section: 'chat.prompts',
-        },
-      ]);
+      expect(await chatComposerProps().queryCommands!(' REV ')).toEqual({
+        items: [
+          { id: 'review', name: 'review', token: '/review', description: 'Review the diff', behavior: 'insert', inputHint: '<path>', section: 'chat.commands' },
+          { id: '$review-project', name: '$review-project', token: '$review-project', description: 'Review using a skill', behavior: 'insert', section: 'chat.skills' },
+          { id: 'prompts:manage', name: 'Manage my prompts', label: 'Manage my prompts', behavior: 'execute', section: 'chat.promptCommandsGroup', sectionAction: true },
+          {
+            id: 'prompt:p1', name: 'Review checklist', label: 'Review checklist', description: 'Check the tests', behavior: 'insert',
+            kind: 'prompt', token: 'Check the tests\nthen the docs', section: 'chat.promptCommandsGroup',
+          },
+          {
+            id: 'app-prompt:fixture/review', name: 'Review app instructions', label: 'Review app instructions', description: 'Check the App report',
+            behavior: 'insert', kind: 'prompt', token: 'Check the App report', section: 'chat.promptCommandsGroup',
+          },
+        ],
+      });
+      expect(mocks.createSession).not.toHaveBeenCalled();
+    });
+
+    it('the / menu keeps the prompt plus for an App-only match', async () => {
+      harnessCatalog({ ...READY_CATALOG, commands: [] });
+      mocks.appPrompts = [{ key: 'fixture/one', appName: 'Fixture app', title: 'Only App', prompt: 'Use this exact text', otherTitles: [] }];
+      await renderField();
+      expect(await chatComposerProps().queryCommands!('only app')).toMatchObject({
+        items: [
+          { id: 'prompts:manage', behavior: 'execute', sectionAction: true, section: 'chat.promptCommandsGroup' },
+          { id: 'app-prompt:fixture/one', kind: 'prompt', token: 'Use this exact text', section: 'chat.promptCommandsGroup' },
+        ],
+      });
+    });
+
+    it.each([
+      { name: 'reported empty', catalog: { ...READY_CATALOG, commands: [] }, emptyLabel: 'chat.noMatchingCommands' },
+      { name: 'not reported', catalog: READY_CATALOG, emptyLabel: undefined },
+      { name: 'pending', catalog: { kind: 'unknown' } as const, emptyLabel: undefined },
+    ])('the / menu says no matches only for an authoritative catalog: $name', async ({ catalog, emptyLabel }) => {
+      harnessCatalog(catalog);
+      await renderField();
+      expect(await chatComposerProps().queryCommands!('no-match-here')).toEqual({ items: [], emptyLabel });
+      expect(mocks.createSession).not.toHaveBeenCalled();
     });
 
     it('the thinking control writes the level picked, and an empty pick resets it', async () => {

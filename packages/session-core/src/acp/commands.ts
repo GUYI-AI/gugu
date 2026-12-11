@@ -69,19 +69,13 @@ export function isWithheldCommand(text: string, withheld: readonly string[] | un
  */
 export const CONTEXT_COMMAND = /^\s*\/(compact|clear)(?!\S)/;
 
-/**
- * @@@gugu-client-commands —— 咕咕**自己的**斜杠命令,不是 agent 报上来的。
- *
- * 面板里今天每一条都来自 ACP 的 `available_commands_update`;这一族不同:
- * **咕咕注入进面板、并在选中时拦下来,一个字都不发给 agent。**
- * (`sessionCommandSchema` 上那个 `source: 'provider-command'` 字段本来就是为加这一类留的。)
- *
- * ⚠️ id 与 name 在**这里**定义一次,注入侧与拦截侧都从这里取 ——
- * 两处各写一份字面量的那天,症状是「面板里有这条命令,点了没反应」,而且不会有任何报错。
- * 仓里已经有同族实账:同一个名字在四处各写一遍,对不上时 codex 得到 `-32603`,
- * 表现是一条永远「运行中」的 turn(见 `mcp/gugu-mcp-name.mjs`)。
- */
-export const GUGU_CLIENT_COMMAND_MCP = 'gugu-client:mcp';
+/** Bare desktop composer commands that open Gugu controls, not model instructions. */
+export const CLIENT_SLASH_COMMANDS = ['model', 'mcp', 'effort', 'resume'] as const;
+
+export function clientSlashCommand(text: string) {
+  const word = text.trim();
+  return CLIENT_SLASH_COMMANDS.find(name => word === `/${name}`);
+}
 
 /**
  * `/goal` 的参数 —— 两条腿共用一份解析,❌ 各写一份正则。

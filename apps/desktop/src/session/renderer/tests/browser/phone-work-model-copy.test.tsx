@@ -15,7 +15,7 @@ import { writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { publishDirectoryDevices, updateDeviceSessions, removeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
-import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import type { SessionpageSessionOptionsRequest, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { chat, device, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { normalCodexModelRows, normalCodexSelectedId, normalCodexAlternativeId } from './fixtures/phone-normal-model-catalog'
@@ -48,10 +48,10 @@ vi.mock('@/components/session-watch/sessionTimelineClient', async original => ({
         ...(host.canSwitch ? { liveSetting: { channel: 'provider-thread-settings', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' } } : {}),
       },
     })
-    return { read: async (includeOwnModels?: true) => {
-      host.read(includeOwnModels)
-      if (includeOwnModels) await host.catalogReady
-      return read(includeOwnModels)
+    return { read: async (options?: Omit<SessionpageSessionOptionsRequest, 'conversationId'>) => {
+      host.read(options)
+      if (options?.includeOwnModelCatalog) await host.catalogReady
+      return read(options?.includeOwnModelCatalog)
     }, set: async (dimension: string, value: string) => {
       host.set(dimension, value)
       if (dimension === 'model') host.selected = value
@@ -71,7 +71,7 @@ const Conversation = observer(() => {
     timeline={emptyAgentWatchTimeline()} deviceId="qa-model-device" sessionId="room-task" agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
-    composerControls={sidebar.anchor ? (modelControl, model, skillDraft) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} skillDraft={skillDraft} /> : undefined}
+    composerControls={sidebar.anchor ? (modelControl, model, openSlashMenu) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} openSlashMenu={openSlashMenu} /> : undefined}
   /></AgentWatchScreen>
 })
 async function mount(theme: 'light' | 'dark') {
@@ -125,7 +125,7 @@ it('opening an existing phone model menu keeps the current selection and adds th
   releaseCatalog()
   await until('the refreshed model matches the existing search', () => !!document.querySelector('[data-option-id="new-model"]'))
   expect(search.value).toBe('New Codex')
-  expect(host.read.mock.calls).toEqual([[undefined], [true]])
+  expect(host.read.mock.calls).toEqual([[undefined], [{ includeOwnModelCatalog: true }]])
   expect(host.set).not.toHaveBeenCalled()
   expect(host.selected).toBe('native-model')
 })

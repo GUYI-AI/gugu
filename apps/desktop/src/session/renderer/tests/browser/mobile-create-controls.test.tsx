@@ -11,8 +11,6 @@ import { followRendererSession } from '@/lib/replica'
 import { PhoneComposerControl, PhoneComposerControlRow } from '@/mobile/composer/PhoneComposerControls'
 import { Monitor, Sparkles, Hash, Users } from '@/lib/icons'
 import { CreateTarget } from '@/components/session-watch/CreateTarget'
-import { SelectedCreationSkills } from '@/components/session-watch/CreateSkills'
-import type { CreationSkill } from '@/components/session-watch/create-skills'
 import type { CreateMachine } from '@/components/session-watch/create-target'
 import type { CreateSelection } from '@/components/session-watch/create-session-form'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
@@ -21,9 +19,6 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
-vi.mock('@/components/session-watch/sessionpage-rpc', () => ({ machineRpc: () => ({ sessionTimeline: {
-  sessionCreateSkills: async (input: { harness: string }) => ({ ok: true, value: { skills: input.harness === 'pi' ? [] : [{ id: '/native/meeting/SKILL.md', name: '会议记录', description: '整理会议记录与待办事项' }, { id: '/native/code/SKILL.md', name: '代码检查', description: '检查代码中的问题' }] } }),
-} }) }))
 const machines: CreateMachine[] = ['Mac', 'Cloud'].map((name) => ({ device: { device_id: name, label: name, hostname: name, platform: 'darwin', status: 'online', is_online: true, last_seen_at: '2026-11-15T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } }, localProjectId: null, path: null, available: true }))
 machines.push({ ...machines[0]!, device: { ...machines[0]!.device, device_id: 'Phone', label: 'Phone', platform: 'ios', capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone', host_runtime_capability: 1 } } })
 const options: SessionpageSessionCreateOptions = { projects: [], lastUsed: null, harnesses: ['codex', 'claude', 'pi'].map((id) => ({ id, name: id === 'codex' ? 'Codex' : id === 'claude' ? 'Claude Code' : 'Pi', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] })) }
@@ -38,12 +33,11 @@ function Harness({ mode }: { mode: Mode }) {
   const models: SessionpageSessionCreateModels | null = modelName ? { harness: 'claude', transport: 'acp',
     models: [{ id: 'long-model', name: modelName, source: 'harness' }], selected: 'long-model', efforts: [],
     selectedEffort: null, harnessState: 'ready', harnessReason: null, guguReason: null } : null
-  const [skills, setSkills] = useState<CreationSkill[]>([])
   return <><CreateTarget machine={machines[0]} machineLabel={(d) => d.label} busy={false}
     place={mode.kind === 'create' ? { label: mode.place ?? 'Mac · build', open: false, onFolder: () => undefined } : undefined}
     existingSession={mode.kind === 'session' ? { agentName: 'Codex' } : undefined}
-    configuration={{ options, selection, onChange: setSelection, models, modelsState: 'ready', skills, onSkills: setSkills }} />
-    <div style={{ flex: '0 0 auto' }}><ChatComposer mobile editorOptions={{ inputTestId: 'chat-composer' }} onSubmit={vi.fn()} inputHeader={<SelectedCreationSkills skills={skills} onChange={setSkills} />} /></div>
+    configuration={{ options, selection, onChange: setSelection, models, modelsState: 'ready' }} />
+    <div style={{ flex: '0 0 auto' }}><ChatComposer mobile editorOptions={{ inputTestId: 'chat-composer' }} onSubmit={vi.fn()} /></div>
   </>
 }
 afterEach(() => { root?.unmount(); host?.remove(); root = null; host = null; document.documentElement.removeAttribute('data-theme') })
@@ -60,44 +54,6 @@ async function mount(theme: 'light' | 'dark' = 'dark', locale: 'zh-CN' | 'en-US'
   await until('configuration controls visible', () => !host?.querySelector('[data-phone-composer-controls][data-editing]'))
   return host.querySelector<HTMLElement>('[contenteditable]')!
 }
-// Owner 2026-11-16 13:27: configuration is available before typing;
-// A draft continues to hide the menu after typing stops.
-it.each(['light', 'dark'] as const)('%s: configure first, then a text draft hides controls without replacing the editor', async theme => {
-  const editor = await mount(theme, 'zh-CN', { kind: 'session' })
-  const blur = vi.fn(), end = vi.fn(); editor.addEventListener('blur', blur); editor.addEventListener('compositionend', end)
-  await page.getByTestId('agent-watch-create-skills').click()
-  const panel = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-controls-sheet"]')!
-  const skillsControl = host!.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-skills"]')!
-  const work = host!.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!
-  await Promise.all(panel.getAnimations().map(animation => animation.finished))
-  expect(panel.getBoundingClientRect().width).toBe(320)
-  expect(skillsControl.getBoundingClientRect().top - panel.getBoundingClientRect().bottom).toBeCloseTo(8)
-  expect(panel.querySelector('.gg-phone-composer-sheet-handle')).toBeNull()
-  expect(skillsControl.getAttribute('aria-expanded')).toBe('true')
-  expect(work.getAttribute('aria-expanded')).toBe('false')
-  await page.getByRole('checkbox', { name: /会议记录/ }).click()
-  await until('skill tag alone does not hide the menu', () => !!host?.querySelector('[data-testid="agent-watch-create-skill-tags"]') && !host?.querySelector('[data-phone-composer-controls][data-editing]'))
-  expect(host!.querySelector('[contenteditable]')).toBe(editor)
-  await page.getByTestId('chat-composer').fill('正在输入中文\n第二行')
-  await until('text draft hides the menu', () => !!host?.querySelector('[data-phone-composer-controls][data-editing]'))
-  expect(editor.textContent).toBe('正在输入中文第二行')
-  expect(editor.closest('[data-slot="composer-input"]')!.querySelector('[data-testid="agent-watch-create-skill-tags"]')).not.toBeNull()
-  expect(host!.querySelector('[contenteditable]')).toBe(editor)
-  expect(blur).not.toHaveBeenCalled(); expect(end).not.toHaveBeenCalled()
-  await page.getByRole('button', { name: '移除技能 会议记录' }).click()
-  expect(editor.textContent).toBe('正在输入中文第二行')
-})
-it('search is intentional, filters the real catalog and keeps a narrow sheet in the visible viewport', async () => {
-  await mount('dark', 'zh-CN', { kind: 'session' }); await page.viewport(320, 640)
-  await page.getByTestId('agent-watch-create-skills').click()
-  await page.getByRole('searchbox', { name: '搜索技能' }).fill('代码')
-  await expect.element(page.getByRole('checkbox', { name: /代码检查/ })).toBeVisible()
-  expect(document.body.textContent).not.toContain('整理会议记录与待办事项')
-  const panel = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-controls-sheet"]')!
-  await Promise.all(panel.getAnimations().map((a) => a.finished))
-  const box = panel.getBoundingClientRect(); expect(box.left).toBeGreaterThanOrEqual(12); expect(box.right).toBeLessThanOrEqual(308); expect(box.bottom).toBeLessThanOrEqual(640)
-  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320)
-})
 it('does not reserve an attachment gutter when creation has no attachment adapter', async () => {
   const editor = await mount()
   const input = editor.closest<HTMLElement>('[data-slot="composer-input"]')!
@@ -196,18 +152,6 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
   expect(document.activeElement).not.toBe(editor); expect(blur).not.toHaveBeenCalled(); expect(end).not.toHaveBeenCalled()
   expect(host!.querySelector('[contenteditable]')).toBe(editor)
 })
-
-it('omits search only for an actually empty skill catalog', async () => {
-  await mount('dark', 'zh-CN', { kind: 'session' })
-  await page.getByTestId('agent-watch-create-skills').click()
-  await expect.element(page.getByRole('searchbox', { name: '搜索技能' })).toBeVisible()
-  root!.unmount(); host!.remove()
-  await mount('dark', 'zh-CN', { kind: 'session', harness: 'pi' })
-  await page.getByTestId('agent-watch-create-skills').click()
-  await expect.element(page.getByText('没有可用的技能', { exact: true })).toBeVisible()
-  expect(document.querySelector('[data-testid=agent-watch-create-controls-sheet] input[type=search]')).toBeNull()
-})
-
 
 it.each([360, 390])('%ipx: four shared controls retain equal padding and fit without scrolling', async width => {
   await mount()

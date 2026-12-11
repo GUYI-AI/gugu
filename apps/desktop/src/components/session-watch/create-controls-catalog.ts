@@ -20,11 +20,7 @@ registerLocaleNamespace('mobileCreateControls', {
       gpt56terra: '适合日常编程',
       gpt56luna: '适合简单任务',
     },
-    searchSkills: '搜索技能', emptySkills: '没有可用的技能', noMatches: '没有匹配的技能', loadingSkills: '正在读取技能',
     failedSkills: '暂时无法读取这台设备的技能', retry: '重试',
-    skillsHostUpdateRequired: '{{device}}上的咕咕版本暂不支持读取技能，请更新后重试',
-    skillsHostMethodUnavailable: '{{device}}未提供技能读取接口，请检查该设备的咕咕版本后重试',
-    removeSkill: '移除技能 {{name}}', partialSkills: '部分技能未能读取',
     useSkills: '请使用以下技能：{{names}}。',
     phoneSkills: {
       configure: '配置 Skill', configureOffline: '连接这台手机后配置 Skill',
@@ -79,11 +75,7 @@ registerLocaleNamespace('mobileCreateControls', {
       gpt56terra: 'For everyday coding',
       gpt56luna: 'For simple tasks',
     },
-    searchSkills: 'Search skills', emptySkills: 'No skills available', noMatches: 'No matching skills', loadingSkills: 'Reading skills',
     failedSkills: 'Could not read skills from this device', retry: 'Retry',
-    skillsHostUpdateRequired: 'Gugu on {{device}} does not support reading skills yet. Update it, then retry.',
-    skillsHostMethodUnavailable: '{{device}} did not provide the skill-reading method. Check the Gugu version on the device, then retry.',
-    removeSkill: 'Remove skill {{name}}', partialSkills: 'Some skills could not be read',
     useSkills: 'Use the following skills: {{names}}.',
     phoneSkills: {
       configure: 'Configure skills', configureOffline: 'Connect this phone to configure skills',

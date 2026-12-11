@@ -14,7 +14,8 @@ type AddAttachment = ReturnType<typeof import('./use-composer-attachments').useC
 
 const active = vi.hoisted(() => ({
   store: null as unknown, source: null as unknown, agents: [] as AgentPayload[],
-  read: vi.fn(), knownConnection: true, renderComposer: false,
+  read: vi.fn(), knownConnection: true, renderComposer: false, observeComposer: vi.fn(),
+  panel: vi.fn(async (_id: string) => ({ success: true, data: { servers: [], skills: [], toggleSupported: false, dialect: null, granularity: 'per-server' } })),
   addAttachment: null as AddAttachment | null,
   refreshAuth: vi.fn(async () => ({ success: true, data: { kind: 'authenticated' } })),
 }));
@@ -66,22 +67,25 @@ vi.mock('@renderer/lib/agent-config/runtime-client', async (original) => ({
 
 vi.mock('@renderer/lib/chat/agent-conversation-view', async () => {
   const { ChatComposer } = await import('@gugu/session-ui/react/components');
-  return { AgentConversationComposer: (props: React.ComponentProps<typeof ChatComposer>) =>
-    active.renderComposer ? <ChatComposer {...props} /> : <div data-testid="fixture-composer" /> };
+  return { AgentConversationComposer: (props: React.ComponentProps<typeof ChatComposer>) => {
+    active.observeComposer(props);
+    return active.renderComposer ? <ChatComposer {...props} /> : <div data-testid="fixture-composer" />;
+  } };
 });
 Object.defineProperty(window, 'electronAPI', {
   configurable: true,
   value: {
     // The harness's own model catalog answers "not probed yet" (a catalog answer, ❌ an empty list in its place).
     invoke: async (channel: string, ...args: unknown[]) => channel === 'sessionTimeline.sessionCreateModels' ? active.read(...args)
-      : channel === 'agents.modelCatalog' ? { state: { kind: 'unknown' }, refreshing: false } : [],
+      : channel === 'agents.modelCatalog' ? { state: { kind: 'unknown' }, refreshing: false }
+      : channel === 'mcp.sessionPanel' ? active.panel(String(args[0])) : [],
     eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
     subscribeAppActive: (listener: (active: boolean) => void) => { listener(true); return () => {}; },
   },
 });
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
-await import('@renderer/lib/stores/app-state');
+const { appState } = await import('@renderer/lib/stores/app-state');
 const { ComposerForStore } = await import('./acp-composer-for-store');
 const modeMap = {
   plan: { id: 'plan' }, 'read-only': { id: 'default' }, edit: { id: 'acceptEdits' },
@@ -197,6 +201,101 @@ it('shows the recorded OpenCode permission while cold metadata catches up, witho
     expect(active.refreshAuth).not.toHaveBeenCalled();
   } finally {
     act(() => root?.unmount()); root = null; composerSlot.remove();
+    if (previousFonts) Object.defineProperty(document, 'fonts', previousFonts);
+    else Reflect.deleteProperty(document, 'fonts');
+    vi.unstubAllGlobals();
+  }
+});
+
+it('runs four exact client commands locally without sending, and keeps provider text unchanged', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  const previousFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } });
+  const composerSlot = document.body.appendChild(document.createElement('div'));
+  const requestModel = vi.fn();
+  const navigate = vi.spyOn(appState.navigation, 'navigate').mockImplementation(() => undefined);
+  const id = 'typed-local-commands';
+  active.observeComposer.mockClear();
+  active.panel.mockClear();
+  try {
+    registerSessionLocaleResources();
+    setLocalePreference('en-US');
+    active.agents = [{
+      id: 'claude', name: 'Claude', status: 'available', reading: 'installed', command: 'claude',
+      capabilities: {
+        acp: { kind: 'supported', liveSettings: { effort: { channel: 'acp-config-option' } } },
+        autoApprove: { kind: 'supported', modes: modeMap }, models: { kind: 'none' },
+        effort: { kind: 'selectable', effortOptions: { low: { name: 'Low' }, high: { name: 'High' } } },
+        sessions: {}, sessionpage: { acp: { identity: 'addressable', messageTransport: 'router' } },
+        auth: { kind: 'none' },
+      },
+    } as unknown as AgentPayload];
+    active.source = { sessions: new Map([[id, {
+      status: 'closed', markSeen: async () => {},
+      data: { id, providerId: 'claude', model: 'opus', permissionMode: 'edit', platformModel: null },
+    }]]) };
+    store = new AcpChatStore(id, 'project');
+    active.store = store;
+    const current = store;
+    const deliver = vi.spyOn(current, 'submitPrompt').mockResolvedValue(undefined);
+    runInAction(() => {
+      (current as unknown as { _bootstrapped: boolean })._bootstrapped = true;
+      current.historyLoading = false;
+    });
+    container = document.body.appendChild(document.createElement('div'));
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    const editorApiRef = React.createRef<import('@gugu/session-ui/react/components').PromptEditorRef>();
+    await act(async () => root!.render(
+      <LocalizationProvider><QueryClientProvider client={client!}><MessageProvider locale="en-US" translate={translateSessionMessage}>
+        <ComposerForStore store={current} editorApiRef={editorApiRef} composerSlot={composerSlot} modelMenuRequest={0}
+          onModelMenuRequest={requestModel} permissionMenuRequest={0} onMembershipLockChange={() => {}} onViewAttachment={() => {}} />
+      </MessageProvider></QueryClientProvider></LocalizationProvider>,
+    ));
+    type Props = React.ComponentProps<typeof import('@gugu/session-ui/react/components').ChatComposer>;
+    const props = () => active.observeComposer.mock.calls.at(-1)![0] as Props;
+    await act(async () => {
+      current.setDraftText(' /model ');
+      await props().onSubmit(' /model ');
+    });
+    expect(requestModel).toHaveBeenCalledOnce();
+    expect(current.draftText).toBe('');
+    expect(deliver).not.toHaveBeenCalled();
+
+    await act(async () => { await props().onSubmitWhileWorking?.('/effort', 'enter'); });
+    expect(requestModel).toHaveBeenCalledTimes(2);
+    expect(props().effortMenuOpenRequest).toBe(1);
+    expect(deliver).not.toHaveBeenCalled();
+
+    await act(async () => { await props().onSubmit('/mcp'); });
+    expect(active.panel).toHaveBeenCalledExactlyOnceWith(id);
+    await act(async () => {
+      current.setDraftText('/mcp');
+      await props().onSubmit('/mcp', 'client-command-menu');
+    });
+    expect(active.panel).toHaveBeenCalledTimes(2);
+    expect(current.draftText).toBe('/mcp');
+    await act(async () => { await props().onSubmit('/resume'); });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('session-history');
+    expect(deliver).not.toHaveBeenCalled();
+
+    const result = await props().queryCommands?.('mcp');
+    if (!result || Array.isArray(result)) throw new Error('Expected a settled session slash-menu result');
+    const { items } = result;
+    expect(items.filter(item => item.token === '/mcp')).toMatchObject([{ behavior: 'execute', kind: 'client-command', token: '/mcp' }]);
+    props().onCommand?.(items[0]!);
+    expect(active.panel).toHaveBeenCalledTimes(2);
+    for (const text of ['/model with-args', '/modeling', 'word /mcp']) {
+      await act(async () => { await props().onSubmit(text); });
+    }
+    expect(deliver.mock.calls.map(call => call[0])).toEqual(['/model with-args', '/modeling', 'word /mcp']);
+  } finally {
+    act(() => root?.unmount());
+    root = null;
+    navigate.mockRestore();
+    composerSlot.remove();
     if (previousFonts) Object.defineProperty(document, 'fonts', previousFonts);
     else Reflect.deleteProperty(document, 'fonts');
     vi.unstubAllGlobals();
