@@ -7,6 +7,7 @@ import { displayPath } from '@session-chat/lib/path';
 import { assignInlineVars } from '@vanilla-extract/dynamic';
 import { For, Show, createEffect, createMemo } from 'solid-js';
 import type { JSX } from 'solid-js';
+import { Dynamic } from 'solid-js/web';
 import type { ChatFileOpToolCall, FileOpKind } from '@session-chat/model';
 import {
   fileOpErrorIcon,
@@ -48,12 +49,13 @@ function FileRowItem(props: {
   // width, so the row stays a single line measured by the same `rowH`.
   const parts = createMemo(() => displayPath(props.path));
   return (
-    <div
+    <Dynamic
+      component={props.onClick ? 'button' : 'div'}
+      type={props.onClick ? 'button' : undefined}
       class={fileRow({ clickable: !!props.onClick })}
       data-pane-opener=""
       style={{ height: `${props.lineH}px` }}
-      role={props.onClick ? 'button' : undefined}
-      onClick={props.onClick}
+      onClick={() => props.onClick?.()}
     >
       <span class={fileOpVerb}>{props.verb}</span>
       <span class={fileOpPath} title={props.path}>
@@ -66,7 +68,7 @@ function FileRowItem(props: {
         <span class={fileOpPathName}>{parts().name}</span>
       </span>
       {props.trailing}
-    </div>
+    </Dynamic>
   );
 }
 

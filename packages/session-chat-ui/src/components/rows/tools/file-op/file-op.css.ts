@@ -54,8 +54,14 @@ export const fileRow = recipe({
     clickable: {
       true: {
         cursor: 'pointer',
+        width: '100%',
+        textAlign: 'start',
+        padding: 0,
+        border: 0,
+        background: 'transparent',
         selectors: {
           '&:hover': { color: vars.fgMuted },
+          '&:focus-visible': { outline: '2px solid currentColor', outlineOffset: '-2px' },
         },
       },
       false: {},

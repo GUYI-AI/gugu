@@ -38,7 +38,14 @@ export const rowStatic = rowBase;
 // @@@hover is Lane B only — colour and text-decoration paint without touching
 // the box model, so a pointer entering this row can never move measured
 // geometry or the content below it.
-export const rowClickable = style([rowBase, { cursor: 'pointer' }]);
+export const rowClickable = style([rowBase, {
+  cursor: 'pointer',
+  textAlign: 'start',
+  border: 0,
+  padding: 0,
+  background: 'transparent',
+  selectors: { '&:focus-visible': { outline: '2px solid currentColor', outlineOffset: '-2px' } },
+}]);
 
 // ── Cells ─────────────────────────────────────────────────────────────────────
 

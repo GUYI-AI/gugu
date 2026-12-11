@@ -12,7 +12,17 @@
   height: 150px;
 }
 .gg-md-picture[data-picture='failed'] { background: none; }
-.gg-md-picture > img {
+.gg-md-picture-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+.gg-md-picture-open:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.gg-md-picture-open > img {
   display: block;
   width: 100%;
   height: 100%;

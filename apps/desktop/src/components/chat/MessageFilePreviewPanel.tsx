@@ -153,7 +153,12 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     if (kind === 'unsupported') return <div style={statusStyle}>{t('chatArea.filePreview.unsupported')}{unreadable}</div>
     if (typeof content !== 'string') return null
     // A picture an agent opened in a tab (open_in_tab): drawn whole, the viewer one click away for zoom.
-    if (kind === 'image') return <div className="flex h-full w-full items-center justify-center p-4"><img data-testid="message-file-preview-image" src={content} alt={file.fileName} onError={() => setUndrawable(content)} onClick={onOpenImage} className={`max-h-full max-w-full object-contain${onOpenImage ? ' cursor-zoom-in' : ''}`} /></div>
+    if (kind === 'image') {
+      const picture = <img data-testid="message-file-preview-image" src={content} alt={file.fileName} onError={() => setUndrawable(content)} className="max-h-full max-w-full object-contain" />
+      return <div className="flex h-full w-full items-center justify-center p-4">
+        {onOpenImage ? <button type="button" className="flex h-full w-full cursor-zoom-in items-center justify-center border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)]" onClick={onOpenImage}>{picture}</button> : picture}
+      </div>
+    }
     if (!isTextKind(kind)) return null
     return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
   }
