@@ -6,8 +6,8 @@ import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
-  AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
-  scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue,
+  AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, hasReferableSignIn, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
+  scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue, type AgentSignInSource,
 } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
 import { db } from '@main/db/client';
@@ -17,7 +17,7 @@ import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/cor
 import { log } from '@main/lib/logger';
 import { loginShellEnv } from '@main/utils/userEnv';
 import type { DependencyId } from '@gugu/session-core/deps/runtime';
-import { migrateOwnedHarnessAccounts } from './harness-connections';
+import { migrateOwnedHarnessAccounts, terminalSignedIn } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
 import { appScope } from '@main/app/app-scope';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
@@ -275,6 +275,7 @@ async function scanImportedAgentHome(home: AgentHome, providerId: string, name: 
     ...(nativeHistory ? { nativeHistory } : {}),
     ...(nativePreparation ? { migrationPreparation: nativePreparation } : {}),
     ...sharedImportFields(scan.marker),
+    ...(scan.marker?.signInSource ? { signInSource: scan.marker.signInSource } : {}),
     groups: scan.groups, issues: scan.issues, mcpSecrets: scan.mcpSecrets, projectMcpCount: scan.projectMcpCount,
     ...(migration ? { unmarkedMcp: scan.mcpNames } : {}),
   };
@@ -295,23 +296,34 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
     const home = homeFor(providerId);
     if (!home || (firstInstallOnly && !await hasFirstInstallSource(home))) continue;
     const row = await scanResolvedAgentHome(home, providerId, plugin.metadata.name, upgradedOnly);
-    if (row) rows.push(row);
+    if (row) rows.push(firstInstallOnly ? { ...row, signedIn: await hasTerminalSignIn(home, providerId) } : row);
   }
   return rows;
+}
+
+/** One agent's unreadable sign-in cannot hide the others' rows; it is simply not offered. */
+function hasTerminalSignIn(home: AgentHome, providerId: string): Promise<boolean> {
+  const found = providerId === 'claude' || providerId === 'codex'
+    ? terminalSignedIn(providerId, { ...process.env, ...loginShellEnv() }) : hasReferableSignIn(home);
+  return found.catch(() => {
+    log.warn('Could not read the terminal sign-in at first run', { providerId });
+    return false;
+  });
 }
 
 const imports = new Map<string, ReturnType<typeof importHarnessHomeOnce>>();
 
 /**
  * `automatic`: the upgrade's own import, run before the harness first starts in Gugu's root, so it may stage the whole
- * root and swap it in. A person's import from Settings is never staged: the harness may already be running there.
+ * root and swap it in. A person's import is never staged: the harness may already be running there.
+ * `signInSource`: first run's answer, which no other import gives.
  */
-export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false, automatic = false) {
+export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false, automatic = false, signInSource?: AgentSignInSource) {
   const home = homeFor(providerId);
   if (!home) throw new Error('This harness has no managed configuration root');
   const existing = imports.get(home.configRoot);
   if (existing) return existing;
-  const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip, automatic);
+  const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip, automatic, signInSource);
   imports.set(home.configRoot, pending);
   try { return await pending; }
   finally { imports.delete(home.configRoot); }
@@ -319,17 +331,23 @@ export async function importHarnessHome(providerId: string, groups: readonly Age
 
 type SignInNotice = Awaited<ReturnType<typeof migrateOwnedHarnessAccounts>>;
 
+/** A sign-in that could not be linked or copied is one to sign in to again; the configuration is imported either way. */
+function bringDeclaredSignIn(home: AgentHome) {
+  return referenceSignIn(home).catch((error: unknown) => {
+    log.warn('Could not reference the terminal sign-in', { providerId: home.providerId });
+    reportAgentHomeMigrationFailure(error, 'sign-in');
+    return 'relogin' as const;
+  });
+}
+
 /**
  * The upgrade brings the person's sign-in by reference as the harness declares it (`configRoot.signIn`). Codex and
  * Claude keep their account connections, which reference or carry the sign-in themselves.
  */
 async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportNotice: (notice: SignInNotice) => void) {
   if (home.signIn) {
-    return referenceSignIn(home).then((upgradeSignIn) => upgradeSignIn ? { upgradeSignIn } : undefined, (error: unknown) => {
-      log.warn('Could not reference the previous sign-in during upgrade', { providerId });
-      reportAgentHomeMigrationFailure(error, 'sign-in');
-      return { upgradeSignIn: 'relogin' as const };
-    });
+    const upgradeSignIn = await bringDeclaredSignIn(home);
+    return upgradeSignIn ? { upgradeSignIn } : undefined;
   }
   if (providerId !== 'claude' && providerId !== 'codex') return;
   const notice = await migrateOwnedHarnessAccounts(providerId, { ...process.env, ...loginShellEnv() }, true);
@@ -352,12 +370,16 @@ function combineImportIssues(issues: readonly AgentHomeImportIssue[], cleanupIss
     !issues.some((item) => item.path === issue.path && item.reason === issue.reason))];
 }
 
-async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean, automatic: boolean) {
+async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean, automatic: boolean, signInSource?: AgentSignInSource) {
   const migration = automatic && !skip && !!(await upgradeProviders())?.has(providerId);
   let notice: SignInNotice | undefined;
   const cleanupIssues = migration && !(await readAgentHomeMarker(home)) ? await cleanLegacyAgentHome(home, groups) : [];
   const result = await importAgentHome(home, {
-    skip, groups: new Set(groups),
+    skip, groups: new Set(groups), signInSource,
+    // These hold their sign-in in files: it is linked in, and what could not be linked is signed in to in Gugu.
+    ...(signInSource === 'terminal' && home.signIn ? {
+      afterCommit: async () => ({ signInSource: await bringDeclaredSignIn(home) === 'reference' ? 'terminal' as const : 'gugu' as const }),
+    } : {}),
     ...(migration ? {
       migratedFrom: 'shared' as const,
       upgradeSummary: (issues: readonly AgentHomeImportIssue[]) => ({ upgradeIssues: [...issues, ...cleanupIssues] }),

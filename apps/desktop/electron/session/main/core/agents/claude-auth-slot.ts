@@ -44,6 +44,8 @@ export type ClaudeAuthSlotPaths = {
   /** 记下上一次换进活动根的是哪个连接、哪个账号(不含凭据)。 */
   liveStateFile: string;
   store: ClaudeCredentialStore;
+  /** The native connection's credential is the terminal's own (first run): the active root holds none for it, so switching back to it only takes the other account out. */
+  nativeUsesTerminal?: boolean;
   /** 锁被 CLI 拿着时重试几次(缺省约等十几秒);测试传 0。 */
   lockRetries?: number;
 };
@@ -335,7 +337,7 @@ async function swapUnderLock(
   const incomingText = await paths.store.read(vault(paths, targetId));
   const incomingOauth = oauthOf(incomingText);
   const incomingAccount = await readAccount(vaultConfig(paths, targetId));
-  const emptyNative = Boolean(migration && !incomingAccount && (!incomingText || (parseCredential(incomingText) && !incomingOauth)));
+  const emptyNative = targetId === NATIVE && paths.nativeUsesTerminal || Boolean(migration && !incomingAccount && (!incomingText || (parseCredential(incomingText) && !incomingOauth)));
   if ((!incomingOauth || !incomingAccount) && !emptyNative) {
     throw new Error('The selected Claude account has no saved sign-in; sign in to it again');
   }
@@ -380,6 +382,21 @@ async function swapUnderLock(
     throw error;
   }
   return owner;
+}
+
+/**
+ * The terminal's account, named in Gugu's `.claude.json` too: Claude reads the account from the config root, not from the
+ * credential store. The credential itself is not copied.
+ */
+export async function followClaudeTerminalAccount(paths: ClaudeAuthSlotPaths, terminalConfig: string): Promise<void> {
+  const terminal = await readAccount(terminalConfig);
+  if (!terminal || terminal.identity === (await readAccount(paths.nativeGlobalConfig))?.identity) return;
+  await mergeAccount(paths.nativeGlobalConfig, terminal.fields, paths.lockRetries ?? DEFAULT_LOCK_RETRIES);
+}
+
+/** Whether the terminal itself is signed in with an account. Reads only. */
+export async function claudeTerminalSignedIn(store: ClaudeCredentialStore, terminal: ClaudeCredentialLocation, terminalConfig: string): Promise<boolean> {
+  return Boolean(await readAccount(terminalConfig)) && Boolean(oauthOf(await store.read(terminal)));
 }
 
 /** 这个连接的保管目录里有没有一份能换进来的登录(切换前先问,免得白白停掉在跑的会话)。 */

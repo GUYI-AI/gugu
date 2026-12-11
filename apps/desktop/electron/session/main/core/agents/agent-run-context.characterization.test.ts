@@ -84,6 +84,13 @@ it('combines connection and model env removals and keeps launch args when versio
   expect(context).not.toHaveProperty('programs');
 });
 
+it('does not name Gugu’s root for an account kept on the CLI’s own default root', async () => {
+  io.resolveConnection.mockResolvedValue({ unsetEnv: ['HOME_LAYER'] });
+  const context = await resolveLocalAgentRunContext('claude', { role: 'primary', account: true });
+  expect(io.resolveConnection).toHaveBeenCalledWith('claude', expect.objectContaining({ account: true }));
+  expect(context.configRootEnv).not.toHaveProperty('HOME_LAYER');
+});
+
 it('marks a CLI the resolver proved absent as missing, and any other resolution failure as not', async () => {
   const { HarnessNotInstalledError } = await import('@main/core/sessions/impl/resolve-agent-executable');
   io.resolveCli.mockRejectedValue(new HarnessNotInstalledError('antigravity', 'agy', 'Could not resolve harness "agy" before spawn.'));

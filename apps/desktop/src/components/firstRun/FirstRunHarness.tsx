@@ -13,9 +13,13 @@ import { Chip } from '../ui/Chip'
 import { Check } from '@/lib/icons'
 import { writeFirstRunHarness } from '../../lib/firstRun'
 import { useFirstRunInstaller } from './first-run-install-context'
-import { useReplica } from '../../lib/replica'
+import { useReplica, valueOf } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { agentInstallationStatus } from '@renderer/lib/stores/agent-replicas'
+import { useAgents } from '@renderer/lib/stores/use-agents'
+import { firstInstallImportHomes } from '@renderer/features/settings/subscriptions/first-install-import-notice'
+import { FirstRunBring } from './FirstRunBring'
+import { BRING_BY_DEFAULT, bringAgent, useBringRows } from './first-run-bring'
 import { localCopyOf, type LocalCopy } from './local-copy'
 import { FirstRunFrame } from './FirstRunFrame'
 import './first-run-harness.css'
@@ -32,25 +36,37 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
   const memory = useAppSettingsKey('newSessionMemory')
   const installInBackground = useFirstRunInstaller()
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(initial?.length ? initial : ['codex']))
+  const bring = useBringRows()
+  const [changed, setChanged] = useState<ReadonlySet<string>>(new Set())
+  const bringing = (id: string) => changed.has(id) !== BRING_BY_DEFAULT
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const selected = PREFERRED_SESSION_PROVIDERS.filter((id) => picked.has(id))
   const canContinue = selected.length > 0 && memory.settings.state === 'value' && !saving
 
-  const toggle = (id: string) => setPicked((current) => {
+  const flip = (id: string) => (current: ReadonlySet<string>) => {
     const next = new Set(current)
     if (next.has(id)) next.delete(id)
     else next.add(id)
     return next
-  })
+  }
+  const bringAll = async () => {
+    for (const row of bring.rows) {
+      await bringAgent(row, bringing(row.id)).catch((error: unknown) => {
+        throw new Error(t('firstRun.bringFailed', { name: row.name }), { cause: error })
+      })
+    }
+    if (bring.rows.length) await firstInstallImportHomes.refresh(null)
+  }
   const proceed = async () => {
     if (!canContinue) return
     setSaving(true)
     setError(null)
     try {
       await memory.updateAsync({ lastPicked: selected[0] })
+      await bringAll()
       await writeFirstRunHarness(userId, selected)
-      installInBackground(selected)
+      await installInBackground(selected)
       onDone(selected)
     } catch (error) {
       rendererLogger('actions/FirstRunHarness').error({ error: error }, 'action failed')
@@ -72,9 +88,11 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
       <div className="first-run-harness-choices" role="group" aria-label={t('firstRun.harnessTitle')}>
         {PREFERRED_SESSION_PROVIDERS.map((id) => (
           <HarnessChoice key={id} id={id}
-            selected={picked.has(id)} disabled={saving} onToggle={() => toggle(id)} />
+            selected={picked.has(id)} disabled={saving} onToggle={() => setPicked(flip(id))} />
         ))}
+        <MoreAgents />
       </div>
+      <FirstRunBring {...bring} ticked={bringing} disabled={saving} onToggle={(id) => setChanged(flip(id))} />
       {memory.settings.state === 'error' ? (
         <div role="alert">
           <p className="ta-onb-error">{t('firstRun.harnessReadFailed')}</p>
@@ -83,6 +101,23 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
       ) : null}
       {error ? <p className="ta-onb-error" role="alert">{error}</p> : null}
     </FirstRunFrame>
+  )
+}
+
+const MORE_ICONS = 7
+
+/** The other agents can be added once inside: a note, not a control. */
+function MoreAgents() {
+  const { t } = useTranslation('main')
+  const others = (valueOf(useAgents()) ?? []).filter((agent) => !PREFERRED_SESSION_PROVIDERS.some((id) => id === agent.id))
+  return (
+    <div className="first-run-harness-more" data-testid="first-run-harness-more">
+      <span className="first-run-harness-more-icons" aria-hidden>
+        {others.slice(0, MORE_ICONS).map((agent) => <AppIcon key={agent.id} id={agent.id} size={24} />)}
+        {others.length > MORE_ICONS ? <i>+{others.length - MORE_ICONS}</i> : null}
+      </span>
+      <p><b>{t('firstRun.harnessMore')}</b> <span>{t('firstRun.harnessMoreHint')}</span></p>
+    </div>
   )
 }
 

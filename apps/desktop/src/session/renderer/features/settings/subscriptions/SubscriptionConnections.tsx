@@ -273,10 +273,9 @@ export function SubscriptionConnections({
   const signOut = method?.kind === 'cli-login' && !!method.logoutArgs
   const removable = (connection: HarnessConnection) => connection.kind !== 'native' || signOut
   const confirm = useSurfaceModal('confirmActionModal')
-  const remove = ({ id, kind }: HarnessConnection) => {
+  const remove = ({ id, kind, terminal = agent.id === 'codex' }: HarnessConnection) => {
     if (kind !== 'native') return action.mutate({ kind: 'remove', id })
-    // Codex reads the terminal's own CODEX_HOME; Claude Code's sign-in here is Gugu's own config root, apart from ~/.claude.
-    const terminal = agent.id === 'codex'
+    // The host says whose sign-in this is; one from an earlier release does not, and there only Codex used the terminal's.
     confirm({
       title: translate(terminal ? 'subscriptions.connections.removeTerminalTitle' : 'subscriptions.connections.removeOwnCopyTitle', { agent: agent.name }),
       description: translate(terminal ? 'subscriptions.connections.removeTerminalBody' : 'subscriptions.connections.removeOwnCopyBody', { agent: agent.name }),

@@ -231,11 +231,12 @@ export function withHostResolvedCli(
       role: 'primary',
       connectionId: input.connectionId,
       forLogin: input.forLogin,
+      account: true,
     });
   return {
     ...client,
     scanAgentHomes: ({ providerIds, upgradedOnly, firstInstallOnly }) => connectionOperation(() => scanAgentHomes(providerIds, upgradedOnly, firstInstallOnly)),
-    importAgentHome: ({ providerId, groups, skip }) => connectionOperation(() => importHarnessHome(providerId, groups, skip)),
+    importAgentHome: ({ providerId, groups, skip, signInSource }) => connectionOperation(() => importHarnessHome(providerId, groups, skip, false, signInSource)),
     diffAgentHome: ({ providerId }) => connectionOperation(() => diffHarnessHome(providerId)),
     reimportAgentHome: ({ providerId, decisions }) => connectionOperation(() => reimportHarnessHome(providerId, decisions)),
     refreshAgents: async (input) => {

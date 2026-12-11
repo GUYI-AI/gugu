@@ -104,6 +104,9 @@ import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentsMetadata, harnessModelCatalog } from '@renderer/lib/stores/agent-replicas';
 import { useTranslation } from 'react-i18next';
 import { openAgentAppDetail } from '@renderer/features/apps/agent-app-detail-navigation';
+import { managedInstallOption } from '@renderer/features/settings/agents-page/agent-source-actions';
+import { useFirstRunInstaller } from '@/components/firstRun/first-run-install-context';
+import { messageForUser } from '@/lib/userFacingError';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { Field } from '@renderer/lib/ui/field';
 import {
@@ -2356,6 +2359,17 @@ export function InitialSessionField({
     composerSelectedOptionId(state)
   );
   const agentOptions = useInitialSessionAgentOptions(agents, state, remoteCreateForActions, translate);
+  const installAgents = useFirstRunInstaller();
+  const installingAgents = useInstallingAgents();
+  // Install starts here, under first run's card; the pick is kept, so the agent is the one in use once it is ready. One
+  // Gugu cannot install on this system opens its page, which says how.
+  const installAgent = (id: AgentProviderId) => {
+    if (installingAgents.has(id)) return;
+    const agent = agents?.find((item) => item.id === id);
+    if (!agent || !managedInstallOption(agent.installOptions, undefined)) return openAgentAppDetail(navigate, id);
+    state.setProvider(id);
+    installAgents([id]).catch((error: unknown) => toast({ title: messageForUser(error), variant: 'destructive' }));
+  };
   const defaultIssueContext = useMemo(
     () => (linkedIssue ? buildIssueContextText(linkedIssue) : null),
     [linkedIssue]
@@ -2447,7 +2461,7 @@ export function InitialSessionField({
           agentOptions={agentOptions}
           agentOptionsLoading={agentOptionsLoading}
           onAgentChange={(id) => state.setProvider(id as AgentProviderId)}
-          onAgentAction={remoteCreateForActions ? undefined : (id) => openAgentAppDetail(navigate, id)}
+          onAgentAction={remoteCreateForActions ? undefined : (id) => installAgent(id as AgentProviderId)}
           {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds, modelFooter)}
           permissionModeOptions={withAutoReviewHint(permissionModeOptions, state.provider, state.autoReviewCostSource ?? 'unknown')}
           selectedPermissionMode={permissionModeOptions ? state.permissionMode : undefined}

@@ -8,13 +8,25 @@ import { useFirstRunInstaller } from '@/components/firstRun/first-run-install-co
 import { queryClient } from '@/lib/replica';
 import { InitialResizeObserver } from '../../../../../../../tests/support/initialResizeObserver';
 
-const f = vi.hoisted(() => ({ install: vi.fn(), status: vi.fn(), probe: vi.fn(), list: vi.fn() }));
+const f = vi.hoisted(() => ({ install: vi.fn(), status: vi.fn(), probe: vi.fn(), list: vi.fn(), cancel: vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => ({ ...(await importOriginal<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@renderer/lib/stores/use-agent-installation-statuses', () => ({
   useAgentInstallationStatuses: () => ({ installAsync: f.install }), useAgentInstallProgress: () => null,
 }));
+vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ state: 'value', value: [{ id: 'codex', name: 'Codex' }, { id: 'claude', name: 'Claude Code' }], stale: false, error: null }) }));
+// This computer's saved record: it outlives the mounted provider, as the settings store outlives a quit.
+const record = vi.hoisted(() => ({ wanted: [] as string[], listeners: new Set<() => void>() }));
+vi.mock('@renderer/features/settings/app-settings-client', () => ({ getAppSettingValueSnapshot: () => ({ wanted: record.wanted }) }));
+vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
+  const { useSyncExternalStore } = await import('react');
+  return { useAppSettingsKey: () => {
+    const wanted = useSyncExternalStore((on) => { record.listeners.add(on); return () => record.listeners.delete(on); }, () => record.wanted);
+    return { settings: { state: 'value', value: { value: { wanted } } },
+      updateAsync: async (next: { wanted: string[] }) => { record.wanted = next.wanted; record.listeners.forEach((on) => on()); } };
+  } };
+});
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
-vi.mock('@renderer/lib/ipc', () => ({ rpc: { agents: { probe: f.probe, getAgentInstallationStatus: f.status, cancelInstall: vi.fn() } } }));
+vi.mock('@renderer/lib/ipc', () => ({ rpc: { agents: { probe: f.probe, getAgentInstallationStatus: f.status, cancelInstall: f.cancel } } }));
 // The shared installation status the agent store and Settings read; here a device entry over `f.list`.
 vi.mock('@renderer/lib/stores/agent-replicas', async () => {
   const { replica } = await import('@/lib/replica');
@@ -31,6 +43,7 @@ beforeEach(() => {
   // The notice host follows the composer's box (notice-host-position.ts); jsdom has no ResizeObserver.
   vi.stubGlobal('ResizeObserver', InitialResizeObserver);
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  record.wanted = []; f.cancel.mockReset().mockResolvedValue(true);
   f.install.mockReset(); f.probe.mockReset().mockResolvedValue(undefined); f.list.mockReset().mockResolvedValue([]); f.status.mockReset().mockResolvedValue({ used: { kind: 'method', method: 'mise' }, installations: [{ provenance: { ours: true, kind: 'mise' }, status: 'available' }] });
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
@@ -48,7 +61,8 @@ describe('managed installations survive leaving the selection step (#7582)', () 
     expect(host.querySelectorAll('[data-testid="install-progress-track"]')).toHaveLength(1);
     await act(async () => codex.resolve({ success: true }));
     expect(host.querySelectorAll('[data-testid="install-progress-track"]')).toHaveLength(0);
-    expect(host.textContent?.split('firstRun.harnessInstalled')).toHaveLength(3);
+    expect(host.querySelector('[data-testid="first-run-install-notification"]')).toBeNull();
+    expect(record.wanted).toEqual([]);
     expect(f.status).toHaveBeenCalledWith('codex'); expect(f.status).toHaveBeenCalledWith('claude');
   });
   it('does not report an external installed copy as a successful managed install', async () => {
@@ -57,7 +71,7 @@ describe('managed installations survive leaving the selection step (#7582)', () 
     await act(async () => root.render(<><NoticeHost /><FirstRunInstallProvider><Flow /></FirstRunInstallProvider></>));
     await act(async () => host.querySelector('button')!.click());
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(2);
-    expect(host.textContent).not.toContain('firstRun.harnessInstalled');
+    expect(record.wanted).toEqual(['codex', 'claude']);
   });
   it('does not queue an agent again when someone goes back and continues while it is installing', async () => {
     const codex = deferred();
@@ -74,6 +88,33 @@ describe('managed installations survive leaving the selection step (#7582)', () 
   });
 });
 
+describe('the record of wanted agents decides what is installed', () => {
+  const mount = (children: React.ReactNode = null) => act(async () => root.render(<><NoticeHost /><FirstRunInstallProvider>{children}</FirstRunInstallProvider></>));
+  it('installs what is still wanted when the app opens again, with nothing pressed', async () => {
+    f.install.mockReturnValue(new Promise(() => {}));
+    await mount(<Flow />);
+    await act(async () => host.querySelector('button')!.click());
+    await act(async () => root.unmount());
+    f.install.mockClear();
+    root = createRoot(host);
+    await mount();
+    expect(f.install.mock.calls.map(([x]) => x.id)).toEqual(['codex', 'claude']);
+  });
+  it('keeps an agent whose install a quit stopped, and drops one the person cancelled', async () => {
+    record.wanted = ['codex', 'claude'];
+    const codex = deferred(), claude = deferred();
+    f.install.mockImplementation(({ id }) => id === 'codex' ? codex.promise : claude.promise);
+    await mount();
+    const cancelled = { success: false, error: { type: 'cancelled' } } as never;
+    f.cancel.mockImplementation(async () => { claude.resolve(cancelled); return true; });
+    const row = [...host.querySelectorAll('.first-run-install-task')].find((item) => item.textContent?.includes('Claude Code'))!;
+    await act(async () => row.querySelector('button')!.click());
+    await act(async () => codex.resolve(cancelled));
+    expect(f.cancel).toHaveBeenCalledWith('claude');
+    expect(record.wanted).toEqual(['codex']);
+  });
+});
+
 describe('first run uses a copy already on this computer when it is new enough', () => {
   const copy = (reading: string, version: string | null, supported: boolean | null) => ({ id: 'codex', reading, version, versionSupported: supported,
     used: { kind: 'auto' }, installations: [] });
@@ -84,7 +125,8 @@ describe('first run uses a copy already on this computer when it is new enough',
     await act(async () => host.querySelector('button')!.click());
     expect(f.probe).toHaveBeenCalledWith('codex');
     expect(f.install).not.toHaveBeenCalled();
-    expect(host.textContent).toContain('firstRun.harnessInstalled');
+    expect(host.querySelector('[data-testid="first-run-install-notification"]')).toBeNull();
+    expect(record.wanted).toEqual([]);
   });
   it.each([
     ['too old', [copy('installed', '0.145.0', false)], 'firstRun.installLocalOutdated'],
