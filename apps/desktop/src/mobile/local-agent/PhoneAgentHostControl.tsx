@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { enablePhoneAgentHost, restartPhoneAgentHost, stopPhoneAgentHost, usePhoneDevice } from '../phone-device/phoneDeviceRuntime'
@@ -39,7 +40,7 @@ function AndroidPhoneAgentHostControl({ ownerId, setup, summary }: { ownerId: st
       if (kind === 'stop') await stopPhoneAgentHost(ownerId)
       else await restartPhoneAgentHost(ownerId)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(messageForUser(cause, { fallback: t('devices.phoneActions.host.operationFailed'), scope: 'phone/local-agent' }))
     } finally {
       setChanging(null)
     }
