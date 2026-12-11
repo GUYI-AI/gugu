@@ -89,6 +89,17 @@ describe('a hook-reported provider session id', () => {
     expect(await providerSessionIdOf(SESSION)).toBe(CLEARED);
   });
 
+  it('keeps the record file reported with an id the task takes, and not a branch\'s', async () => {
+    const recordOf = async () => (await fixture.db.select().from(sessions).where(eq(sessions.id, SESSION)))[0]?.config?.nativeRecord;
+    const file = (id: string) => `/wrapper/accounts/one/projects/repo/${id}.jsonl`;
+    await handleSessionEvent(ctx, SESSION, file(SESSION));
+    expect(await recordOf()).toEqual({ providerSessionId: SESSION, path: file(SESSION) });
+
+    mocks.captured = [{ id: BRANCH, forkedFrom: SESSION }];
+    await handleSessionEvent(ctx, BRANCH, file(BRANCH));
+    expect(await recordOf()).toEqual({ providerSessionId: SESSION, path: file(SESSION) });
+  });
+
   it('does not sweep for forks when the id is the one the task already has', async () => {
     await expect(handleSessionEvent(ctx, SESSION)).resolves.toBe(SESSION);
 
