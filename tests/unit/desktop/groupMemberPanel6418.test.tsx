@@ -128,6 +128,17 @@ describe('member drawer uses the conversation snapshot', () => {
     expect(getSettings).not.toHaveBeenCalled()
     expect(harness.container.querySelector('[data-member-row="codex"]')).not.toBeNull()
   })
+  it('not read yet and nothing held: the rows\' places, no section and no 0; read, the rows', async () => {
+    const render = (snapshot: typeof SNAPSHOT | null) => renderWithAppProviders(harness, createNode(ControlledMemberListPanel, {
+      chatId: 'chat-1', chatKind: 'group', head, snapshot, onReload: vi.fn(() => new Promise<void>(() => {})),
+    }), { auth: { id: 'owner-1' }, chat: { identitiesById }, contacts: { contacts: [] } })
+    await render(null)
+    expect(harness.container.querySelector('[data-testid="member-list-pending"] [data-unknown]')).not.toBeNull()
+    expect(harness.container.querySelector('[data-member-section]')).toBeNull()
+    await render(SNAPSHOT)
+    expect(harness.container.querySelector('[data-testid="member-list-pending"]')).toBeNull()
+    expect(harness.container.querySelector('[data-member-row="codex"]')).not.toBeNull()
+  })
   it('renders known names, roles and agent metadata while the refresh is pending, including on reopen', async () => {
     const refresh = vi.fn(() => new Promise<void>(() => {}))
     const render = () => renderWithAppProviders(harness, createNode(ControlledMemberListPanel, {

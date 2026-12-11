@@ -16,7 +16,7 @@ import { announceMessageGone } from './messageGone'
 import { attachConversationChannel, channelMessageWrite, type ConversationConnection, type NumberedEvent, type RoomKind } from './conversationChannel'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import { userChannel } from './chatChannelNames'
-import { announceRoomChange } from './roomChanges'
+import { announceRoomChange, lineShown } from './roomChanges'
 
 /** 一条线的「对端读到哪了」水位表(per-OTHER-member last_read_seq)。容器见 hooks/the conversation owner。 */
 type MemberReadSeqsStore = {
@@ -55,6 +55,7 @@ function takeReads(line: ChatLine, reads: Record<string, number>): void {
 
 export function attachChatLine(line: ChatLine, at: ConversationConnection = connection): () => void {
   const { chatId, userId } = line
+  const unshown = lineShown(userId, chatId)
   const channel = attachConversationChannel(chatId, userId, at, {
     open: async () => {
       const opened = await line.open()
@@ -86,7 +87,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
     if (id === null || id in line.readMemberReadSeqs()) channel.reopen()
   }
   window.addEventListener(UI_EVENTS.identityInvalidated, memberChanged)
-  return () => { window.removeEventListener(UI_EVENTS.identityInvalidated, memberChanged); stopMine(); channel.stop() }
+  return () => { window.removeEventListener(UI_EVENTS.identityInvalidated, memberChanged); stopMine(); channel.stop(); unshown() }
 }
 
 /**

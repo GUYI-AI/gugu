@@ -27,7 +27,7 @@ import { ingestMessages, prefetchMessages } from '../messageIngest'
 import { messagePreviewLines } from '../messagePreviews'
 import { isChatOnScreen } from '../onScreenChat'
 import { cloudReadTarget, writeRead } from '../readWriter'
-import { subscribeRoomChanges } from '../roomChanges'
+import { hasLine, subscribeRoomChanges } from '../roomChanges'
 import { announceRosterCells, announceRosterChanges, bindRosters } from '../rosterChanges'
 import { commitSeatSettings } from '../seatSettings'
 import { chatDb, dataClient } from '../supabase'
@@ -250,6 +250,7 @@ export function createAccountList(at: {
 
   const rosters = createRosters({
     table, connection: channels, link, clock: requests, people, unnamed,
+    lined: id => hasLine(viewerId, id),
     read: ids => ask(chatDb.rpc('list_rosters', { p_chat_ids: [...ids] })),
     changed: ids => announceRosterCells(viewerId, ids),
     moved: changes => announceRosterChanges(viewerId, changes),

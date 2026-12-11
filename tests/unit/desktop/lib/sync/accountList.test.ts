@@ -16,6 +16,8 @@ const { lookAtRosters, heldRoster, rosterCell } = await import('../../../../../a
 const { link } = await import('../../../../../apps/desktop/src/lib/connection/link')
 const { imSelectors } = await import('../../../../../apps/desktop/src/lib/imRepository')
 const { subscribeChatRemovals } = await import('../../../../../apps/desktop/src/lib/chatRemovalBridge')
+const { announceRoomChange, lineShown } = await import('../../../../../apps/desktop/src/lib/roomChanges')
+const { listen } = await import('../../../../../apps/desktop/src/lib/connection')
 
 type Account = Awaited<ReturnType<typeof startAccount>>
 let disk: Awaited<ReturnType<typeof openLocalSyncDb>>
@@ -223,11 +225,18 @@ describe('a last message that quotes another', () => {
 
 describe('who sits in a room', () => {
   const seats = (v: number, ...ids: string[]) => backend.rosters.set('g1', { v, seats: ids.map(id => [id, 'member', 'human', null]) })
-  it.each([['yes', 2], ['silent', 1], ['refuses', 1]] as const)('looked at from the start, the connection %s: read once', async (reachable, whole) => {
-    seats(0, 'me', 'ann')
+  /** A first run that read and stored the seats of g1. */
+  async function held(): Promise<void> {
     const first = await start()
+    const looked = lookAtRosters(['g1'])
     await wait(2_000)
+    looked()
     await first.stop()
+  }
+
+  it.each([['yes', 2], ['silent', 1], ['refuses', 1]] as const)('held, looked at from the start, the connection %s: read once', async (reachable, whole) => {
+    seats(0, 'me', 'ann')
+    await held()
     counts()
     sockets.reachable = reachable
     const stop = lookAtRosters(['g1'])
@@ -238,11 +247,9 @@ describe('who sits in a room', () => {
     stop()
   })
 
-  it('a group open from the start, whose drawing asks for its seats before the channels stand: read once', async () => {
+  it('held, a group drawn from the start that asks for its seats before the channels stand: read once', async () => {
     seats(0, 'me', 'ann')
-    const first = await start()
-    await wait(2_000)
-    await first.stop()
+    await held()
     counts()
     await start()
     const stop = lookAtRosters(['g1'])
@@ -279,6 +286,56 @@ describe('who sits in a room', () => {
     goOnline()
     await wait(12_000)
     expect(counts()).toEqual({ my_list: 2 })
+  })
+})
+
+describe('who sits in a room: not waited for (统筹 12-12)', () => {
+  const seats = (v: number, ...ids: string[]) => backend.rosters.set('g1', { v, seats: ids.map(id => [id, 'member', 'human', null]) })
+
+  it('running, a group whose seats were never read is opened: read at once, while its conversation\'s channel is still joined', async () => {
+    seats(0, 'me', 'ann')
+    await start()
+    await wait(1_000)
+    counts()
+    sockets.mute = true // the conversation's join is answered by nobody
+    const stopChannel = listen('chat:g1', '*', () => undefined)
+    const stop = lookAtRosters(['g1'])
+    await wait()
+    expect(counts()).toEqual({ list_rosters: 1 })
+    expect(heldRoster('me', 'g1')?.seats).toHaveLength(2)
+    stop(); stopChannel()
+  })
+
+  it.each([[0, 1], [1, 2]] as const)('from the start, shown in a line: read at once; its open says version %i, so %i read in all', async (said, reads) => {
+    seats(0, 'me', 'ann')
+    sockets.mute = true // no channel stands yet
+    const unshown = lineShown('me', 'g1')
+    const stop = lookAtRosters(['g1'])
+    await start()
+    await wait(1_000)
+    expect(counts().list_rosters).toBe(1)
+    sockets.mute = false
+    await wait(30_000)
+    if (said) seats(said, 'me', 'ann', 'bob')
+    announceRoomChange('me', 'g1', 'roster', said) // what the line's open says once its channel stands
+    await wait(2_000)
+    expect(counts().list_rosters ?? 0).toBe(reads - 1)
+    expect(heldRoster('me', 'g1')?.seats).toHaveLength(said ? 3 : 2)
+    stop(); unshown()
+  })
+
+  it('from the start, in no line and never held: read at once, and once more after its head stands', async () => {
+    seats(0, 'me', 'ann')
+    sockets.mute = true
+    const stop = lookAtRosters(['g1'])
+    await start()
+    await wait(1_000)
+    expect(counts().list_rosters).toBe(1)
+    expect(heldRoster('me', 'g1')?.seats).toHaveLength(2)
+    sockets.mute = false
+    await wait(30_000)
+    expect(counts().list_rosters).toBe(1)
+    stop()
   })
 })
 

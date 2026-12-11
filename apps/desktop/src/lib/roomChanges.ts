@@ -14,6 +14,17 @@ export function subscribeRoomChanges(listener: Listener): () => void {
   return () => { listeners.delete(listener) }
 }
 
+const lines = new Map<string, number>()
+const lineKey = (viewerId: string, chatId: string): string => `${viewerId}:${chatId}`
+/** A line shows this conversation: each open of it says the version of its room (`announceRoomChange`), the one after a
+ * break too. Until the answer is called. */
+export function lineShown(viewerId: string, chatId: string): () => void {
+  const key = lineKey(viewerId, chatId)
+  lines.set(key, (lines.get(key) ?? 0) + 1)
+  return () => { const left = lines.get(key)! - 1; if (left > 0) lines.set(key, left); else lines.delete(key) }
+}
+export const hasLine = (viewerId: string, chatId: string): boolean => lines.has(lineKey(viewerId, chatId))
+
 export function announceRoomChange(viewerId: string, chatId: string, kind: RoomKind, v: number): void {
   for (const listener of listeners) listener(viewerId, chatId, kind, v)
 }

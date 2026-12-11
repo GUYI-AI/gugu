@@ -3,8 +3,13 @@
  * while somebody looks at them (SPEC 1, 2.2). A group's are as new as the version its head channel announces, a topic's
  * as the one its own channel does; a room nobody looks at is only known to have moved.
  *
- * - Somebody begins to look, or asks, and the seats are not current: read at once; a group's after the channels were answered, if
- *   they are being asked: read before its channel stands it would be read again after.
+ * - Somebody begins to look, or asks, and the seats are not current: read at once. Another channel being joined (the
+ *   conversation just opened) holds up nobody's seats.
+ * - A group shown in an open conversation: each open of its line says the version of its seats (`lined`), after a break
+ *   too; what is held is current while it is that version, the head channel standing again or not.
+ * - Any other group, while its own head channel is still being joined: seats held (on disk) are drawn and read once the
+ *   channels were answered; none held are read at once, and once more after the head stands (it may have moved between).
+ *   That second read goes once `roster_v` is in my_list.
  * - Looked at, and a version came, or the group's channel stood again: read once, all rooms of that moment in one request.
  */
 import { askPeople, type Identity } from '../account/displayIdentity'
@@ -43,6 +48,8 @@ export type Rosters = ReturnType<typeof createRosters>
 export function createRosters(at: {
   table: CellTable
   connection: Pick<Channels, 'settled' | 'answering' | 'onAnswered'>
+  /** A line shows it: its opens say the version of its seats. */
+  lined: (id: string) => boolean
   link: Pick<Link, 'onLook' | 'onReturn'>
   clock: Clock
   /** chat.list_rosters of these rooms. */
@@ -68,8 +75,12 @@ export function createRosters(at: {
 
   const get = (id: string): Roster | null | undefined => table.fact(rosterKey(id)) as Roster | null | undefined
   const isGroup = (id: string): boolean => { const c = table.get(id); return !!c && isListed(c) && c.chat?.value.kind === 'group' }
-  const isCurrent = (id: string): boolean =>
-    table.factIsCurrent(rosterKey(id), (isGroup(id) ? table.stoodAt(headChannel(id)) : undefined) ?? looked.get(id)?.since ?? Infinity)
+  /** Since when what is held must have been read: a group's since its head stood, unless a line says its version. */
+  const isCurrent = (id: string): boolean => table.factIsCurrent(rosterKey(id),
+    (isGroup(id) && !at.lined(id) ? table.stoodAt(headChannel(id)) : undefined) ?? looked.get(id)?.since ?? Infinity)
+  /** Held, of a group no line shows, whose head is still being joined: it waits for the answers, read before it would be read again after. */
+  const headComing = (id: string): boolean =>
+    isGroup(id) && !at.lined(id) && get(id) !== undefined && table.stoodAt(headChannel(id)) === undefined && at.connection.answering()
 
   async function readBatch(ids: readonly string[], sent: number): Promise<void> {
     const sentPeople = askPeople()
@@ -118,7 +129,7 @@ export function createRosters(at: {
     if (stopped) return
     const ids = [...looked.keys()].filter(id => !isCurrent(id) && !reading.has(id) && !clock.waiting(rosterKey(id))
       // Channels stand one by one: once all were answered, or the connection ended, it is one request.
-      && (!isGroup(id) || !at.connection.answering()))
+      && !headComing(id))
     for (let i = 0; i < ids.length; i += BATCH) void readNow(ids.slice(i, i + BATCH)).catch(() => undefined)
   }
   function later(): void {
@@ -173,7 +184,7 @@ export function createRosters(at: {
     },
     /** Its seats, current: held, or read now; a failure is the caller's to hear. */
     async read(id: string): Promise<Roster | null> {
-      if (!isCurrent(id) && isGroup(id) && at.connection.answering()) await new Promise<void>(resolve => { waiting.push(resolve) })
+      if (!isCurrent(id) && headComing(id)) await new Promise<void>(resolve => { waiting.push(resolve) })
       if (!isCurrent(id)) await (reading.get(id)?.run ?? readNow([id]))
       return get(id) ?? null
     },
