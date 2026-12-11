@@ -2691,7 +2691,9 @@ async function handleProfile(args, deps) {
       myChats(deps),
     ])
     const owner = owners[0]
+    const execution = await deps.context.readExecution?.().catch(() => undefined)
     return JSON.stringify({
+      ...(execution ? { execution } : {}),
       user_id: deps.context.agentId,
       ...profile,
       owner: owner ? { user_id: owner.id, display_name: owner.display_name, gugu_number: owner.gugu_number ?? null } : null,
@@ -3881,7 +3883,7 @@ export const TOOL_DEFS = [
   // ── profile_ ── 自己的资料 + 咕咕号解析
   {
     name: 'profile_whoami',
-    description: 'Your profile, owner, and groups with your role and listen_mode.',
+    description: 'Your profile, owner, groups with your role and listen_mode, and cached execution facts when available.',
     schema: z.object({}),
     handler: (args, deps) => handleProfile({ ...args, action: 'whoami' }, deps),
   },

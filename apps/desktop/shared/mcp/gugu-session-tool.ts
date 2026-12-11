@@ -327,7 +327,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_get',
-    description: 'Read this session (omit session_id) or another of yours: chat_id (the chat it was created in; chat_membership says whether its agent holds a seat there, and chat_join_failure why not), transport, status, model, preview. Pass model.spawn_model_id, not model.id, to session_spawn.',
+    description: 'Read this session (omit session_id) or another of yours: chat_id (the chat it was created in; chat_membership says whether its agent holds a seat there, and chat_join_failure why not), transport, status, model, preview. Your own result may include execution with cached billing and quota facts. Pass model.spawn_model_id, not model.id, to session_spawn.',
     schema: z.object({ session_id: sessionIdSchema.describe(SESSION_ID_DESCRIPTION).optional() }).strict(),
     action: 'get',
     present: presentSession,

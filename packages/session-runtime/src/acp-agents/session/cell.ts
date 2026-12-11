@@ -178,6 +178,7 @@ export class SessionCell {
   private _canReattach = false;
   private lastRunningAgentCount = 0;
   /** #7342 最后一次上下文读数到达那一刻会话自报的模型 —— 读数归它,换了模型就不归了(上限随模型变)。 */
+  rateLimitReadAt: number | undefined;
   private usageModelIdAtReport: string | null = null;
   /** harness 报的这条会话记录的路径(`transcript_path` 事件);还没报 = null。 */
   private reportedTranscriptPath: string | null = null;
@@ -780,7 +781,10 @@ export class SessionCell {
       event.kind === 'session_notice' && (this.transcript.activeTurn === null || nothingRunning);
     const previousRunningAgentCount = this.lastRunningAgentCount;
     // 读数归属取**到达这一刻**的模型:热切之后、下一份读数到之前,手里那份仍是旧模型量的。
-    if (event.kind === 'usage') this.usageModelIdAtReport = this.transcript.config.modelOptions?.selected ?? null;
+    if (event.kind === 'usage') {
+      this.usageModelIdAtReport = this.transcript.config.modelOptions?.selected ?? null;
+      if (event.usage.rateLimit) this.rateLimitReadAt = this.replayingHistory ? undefined : Date.now();
+    }
     this.transcript.pushEvent(event);
     // A notice outside a model turn is already a complete historical event.
     // Commit it now; closing the session must not depend on another user prompt.
