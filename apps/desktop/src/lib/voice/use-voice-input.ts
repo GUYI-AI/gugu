@@ -14,7 +14,8 @@ import type { VoiceAccess } from './voice-access'
 import { createGatewayVoiceAccess } from './voice-models'
 import { transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
 import { readDevicePreferences } from '@/lib/devicePreferences'
-import { getLocaleSnapshot } from '@/i18n'
+import { getLocaleSnapshot, i18n } from '@/i18n'
+import { openCreditSettings } from '@/lib/billing/settingsDestination'
 
 type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
 interface Run { abort: AbortController; draft: Draft; access: VoiceAccess; userId?: string; client?: RealtimeTranscription; microphone?: MicrophoneCapture; finishing?: Promise<boolean>; failed: boolean }
@@ -46,6 +47,12 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     else { run.failed = true; cancel(false) }
     // The service has no voice route here: retrying cannot help, so say only that.
     if (reason === 'model_unavailable') { notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.unavailable') }); return }
+    if (kind === 'device-free-credits-full') {
+      notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.failed'),
+        description: () => i18n.t('usage.na.deviceFull', { ns: 'settings' }),
+        action: { label: () => translate('subscriptions.gugu.manage'), onClick: openCreditSettings } })
+      return
+    }
     const descriptionKey = kind === 'offline-timeout' ? 'voice.offlineTimeout'
       : reason === 'credits_exhausted' || reason === 'no_credits' ? 'transcript.creditsExhaustedReadonly'
       : reason === 'signed_out' ? 'guguCatalog.reason.signed-out'

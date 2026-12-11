@@ -24,7 +24,7 @@ function loadCreditsWiring() {
     makeIdentityClient: vi.fn(() => ({ schema })),
     readDeviceClaimStatus: vi.fn(async () => 'previous'),
     createLogger: () => ({ warn: vi.fn(), info: vi.fn() }),
-    ipcMain: { handle: vi.fn<(_channel: string, _handle: () => Promise<string | null>) => void>() },
+    ipcMain: { handle: vi.fn<(_channel: string, _handle: (event?: unknown, expectedUserId?: unknown) => Promise<string | null>) => void>() },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/device-free-credits-host.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {
@@ -71,5 +71,14 @@ describe('device free credits host wiring', () => {
     await expect(f.status()).resolves.toBeNull()
     await expect(f.status()).resolves.toBeNull()
     expect(f.readDeviceClaimStatus).toHaveBeenCalledOnce()
+  })
+
+  it('does not read the previous account’s receipt when the expected voice account no longer owns the host', async () => {
+    const f = loadCreditsWiring()
+    f.getAuth.mockResolvedValue({ ...auth, userId: 'next-account' })
+    await expect(f.status(undefined, 'owner')).resolves.toBeNull()
+    expect(f.readDeviceClaimStatus).not.toHaveBeenCalled()
+    await expect(f.status(undefined, 'next-account')).resolves.toBe('previous')
+    expect(f.readDeviceClaimStatus).toHaveBeenCalledExactlyOnceWith(storePath, 'next-account')
   })
 })
