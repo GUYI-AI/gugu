@@ -21,6 +21,7 @@ import { TeamInviteDialog } from './TeamInviteDialog'
 import { TeamMemberCommandDialog, TeamMemberMenu, type TeamMemberCommand } from './TeamMembers'
 import { TEAM, teamCapSelectionUsage, teamDepartments, teamRosterPage, teamSeatUsage } from './replicas'
 import { teamRoleLabel } from './copy'
+import { commandMember, seatTarget, useSeat } from './seatLookup'
 import type { CurrentTeamContext, TeamMember, TeamMemberUsage } from '../../session/shared/team/types'
 import type { ActiveSeat, RosterFilter, RosterPage, RosterSeat, RosterTab } from '../../session/shared/team/organization'
 import { BulkDepartmentPicker, MemberDepartmentSummary, type DepartmentEditing } from './TeamDepartmentMembership'
@@ -28,18 +29,18 @@ import { BulkDepartmentPicker, MemberDepartmentSummary, type DepartmentEditing }
 export type DrawerChange = (close: (() => void) | null) => void
 const TABS = ['active', 'pending', 'disabled'] as const
 const capLimit = 100
-type SelectedSeat = { id: string; name: string }
+type SelectedSeat = { id: string; name: string; unit_ids: string[] }
 type AllFiltered = { filter: RosterFilter; expected_count: number }
 
-export function TeamRoster(props: { phone?: boolean; onDrawerChange?: DrawerChange; initialMember?: ActiveSeat }) {
+export function TeamRoster(props: { phone?: boolean; onDrawerChange?: DrawerChange; initialMember?: ActiveSeat; initialFilter?: RosterFilter }) {
   const { user } = useAuth(), session = useTeamSession()
   if (session.status !== 'ready' || !session.context) return null
   return <RosterContent key={`${user?.id}:${session.context.team_id}:${session.context.role}`} context={session.context} {...props} />
 }
 
-function RosterContent({ context, phone = false, onDrawerChange, initialMember }: { context: CurrentTeamContext; phone?: boolean; onDrawerChange?: DrawerChange; initialMember?: ActiveSeat }) {
+function RosterContent({ context, phone = false, onDrawerChange, initialMember, initialFilter = {} }: { context: CurrentTeamContext; phone?: boolean; onDrawerChange?: DrawerChange; initialMember?: ActiveSeat; initialFilter?: RosterFilter }) {
   const [query, setQuery] = useState(''), search = useDeferredValue(query.trim().normalize())
-  const [filter, setFilter] = useState<RosterFilter>({}), [tab, setTab] = useState<RosterTab>('active')
+  const [filter, setFilter] = useState<RosterFilter>(initialFilter), [tab, setTab] = useState<RosterTab>('active')
   const [pageState, setPageState] = useState({ page: 1, search: '' }), page = pageState.search === search ? pageState.page : 1
   const view = useRosterReads(context, phone, tab, filter, query, search, page)
   const selection = useRosterSelection(view)
@@ -125,7 +126,7 @@ function useRosterSelection({ activeRows, data, canSelect }: RosterReads) {
     if (all) { clear(); return }
     setSelected(previous => {
       const next = new Map(previous)
-      for (const member of members) { if (checked) next.set(member.id, { id: member.id, name: member.name }); else next.delete(member.id) }
+      for (const member of members) { if (checked) next.set(member.id, { id: member.id, name: member.name, unit_ids: member.unit_ids }); else next.delete(member.id) }
       return next
     })
   }
@@ -153,9 +154,8 @@ function useRosterDrawer(context: CurrentTeamContext, activeRows: ActiveSeat[], 
   const focusRow = useRef<HTMLTableRowElement | null>(null)
   // Someone opened from another page may not be on this one: read that person, so their drawer still follows every change.
   const listed = activeRows.find(row => row.id === member)
-  const lookup = valueOf(useReplica(teamRosterPage, initial && member === initial.id && !listed ? [context.team_id, context.membership_revision,
-    { tab: 'active', filter: { query: String(initial.gugu_number ?? initial.name) }, page: 1, pageSize: 100, viewer: context.role }] : null))
-  const seat = listed ?? lookup?.rows.find((row): row is ActiveSeat => row.state === 'active' && row.id === member), open = Boolean(seat)
+  const lookup = useSeat(context, initial && member === initial.id && !listed ? seatTarget(initial) : null)
+  const seat = listed ?? lookup.seat, open = Boolean(seat)
   const close = useCallback(() => { setMember(null); focusRow.current?.focus() }, [])
   useLayoutEffect(() => {
     if (!open) return
@@ -210,7 +210,7 @@ function RosterBulkBar({ view, selection, dialogs }: RosterSurfaceProps) {
       if (all) dialogs.setEditingFiltered(all); else dialogs.setEditing([...selected.values()])
     }} aria-label={t('setCap')}>{t('setCapShort')}</Button>}
     {!all && selectCount > capLimit && <span>{t('bulkTooMany')}</span>}
-    {withinLimit && editing && canSelect && <BulkDepartmentPicker nodes={nodes} count={selectCount} editing={editing} onMoved={clear}
+    {withinLimit && editing && canSelect && <BulkDepartmentPicker nodes={nodes} count={selectCount} several={[...selected.values()].filter(seat => seat.unit_ids.length > 1).length} editing={editing} onMoved={clear}
       target={all ?? { member_ids: [...selected.keys()].sort() }} />}
     <Button size="sm" variant="ghost" className="gg-team-clear-selection" onClick={clear}>{t('clearSelection')}</Button>
   </div>
@@ -294,13 +294,6 @@ function RosterTableStatus({ view, filter, search, startsInvitation }: {
     action={inviteHint && <Button variant="ghost" onClick={() => startsInvitation(search)}>{t('inviteAddress', { email: search })}</Button>} /></div>
 }
 
-function commandFor(row: RosterSeat, admin: boolean): TeamMember | null {
-  return admin && row.email && row.state !== 'provisioning' ? {
-    id: row.id, name: row.name, role: row.role, email: row.email, revision: row.revision, state: row.state,
-    identity_id: 'identity_id' in row ? row.identity_id : null,
-  } : null
-}
-
 function RosterName({ row, view }: { row: RosterSeat; view: RosterReads }) {
   const { t } = useTranslation('team'), { context, admin } = view
   if (!('identity_id' in row)) return <div className="gg-team-person"><span className="gg-team-mail-icon"><Mail size={16} /></span><strong title={row.email}>{row.email}</strong></div>
@@ -315,7 +308,7 @@ function RosterBodyRow({ row, view, selection, dialogs, drawer, refreshRoster }:
   const { all, selected, select } = selection
   const active = row.state === 'active' ? row : null, showUsage = active !== null && admin
   const amount = showUsage ? memberUsage(active) : undefined
-  const action = commandFor(row, admin)
+  const action = commandMember(row, admin)
   const line = <tr className="gg-team-member" data-person="" data-usage={showUsage} tabIndex={active ? 0 : undefined}
     onClick={event => {
       if (!active || (event.target as HTMLElement).closest('button,input,[role=menuitem]')) return
@@ -331,7 +324,7 @@ function RosterBodyRow({ row, view, selection, dialogs, drawer, refreshRoster }:
       : <RosterInactiveCells row={row} />}
   </tr>
   return action ? <TeamMemberMenu member={action} row={line}
-    onCap={active && amount && usageReading.state === 'value' && !usageReading.error ? () => dialogs.setEditing([{ id: row.id, name: row.name }]) : undefined}
+    onCap={active && amount && usageReading.state === 'value' && !usageReading.error ? () => dialogs.setEditing([{ id: row.id, name: row.name, unit_ids: active.unit_ids }]) : undefined}
     onCommand={value => dialogs.setCommand({ member: action, action: value })} onChanged={refreshRoster} onError={dialogs.setError} /> : line
 }
 

@@ -7,16 +7,13 @@ import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { SearchField } from '@/components/ui/SearchField'
 import { Switch } from '@/components/ui/Switch'
 import { ChevronDown } from '@/lib/icons'
-import { notify } from '@/lib/notices'
-import { refreshTag, useReplica, valueOf } from '@/lib/replica'
-import { TeamApiError } from '../../session/shared/team/errors'
+import { useReplica, valueOf } from '@/lib/replica'
 import { readDepartmentDisplay } from '../../session/shared/team/departmentMemberships'
 import type { ActiveSeat, DepartmentSettings, DepartmentTree } from '../../session/shared/team/organization'
 import type { CurrentTeamContext } from '../../session/shared/team/types'
 import { useTeamApi, useTeamSession } from './context'
-import { teamErrorCopy } from './copy'
-import { useTeamCommandKey } from './operations'
-import { TEAM, teamDepartments, teamRosterPage } from './replicas'
+import { useOrganizationCommand } from './organizationCommand'
+import { teamDepartments, teamRosterPage } from './replicas'
 import { TeamDialog, TeamReadingState } from './TeamPrimitives'
 import { RosterPager } from './TeamRosterParts'
 
@@ -35,7 +32,7 @@ export function TeamInformation({ openMember }: { openMember: (member: ActiveSea
     <RefreshFailed reading={reading} />
     <section><h3>{t('teamProfile')}</h3>
       <div className="gg-team-info-profile"><span className="gg-team-head-mark" aria-hidden="true">{Array.from(context.team_name.trim())[0]?.toUpperCase()}</span>
-        <div><strong>{context.team_name}</strong><small>{t('teamHeadCount', { number: new Intl.NumberFormat(i18n.resolvedLanguage).format(tree.memberCount) })}</small></div>
+        <div><strong>{context.team_name}</strong><small>{t('teamHeadCount', { number: new Intl.NumberFormat(i18n.resolvedLanguage).format(tree.total.member_count) })}</small></div>
       </div>
     </section>
     <TeamRules context={context} tree={tree} openMember={openMember} />
@@ -43,22 +40,12 @@ export function TeamInformation({ openMember }: { openMember: (member: ActiveSea
 }
 
 function TeamRules({ context, tree, openMember }: { context: CurrentTeamContext; tree: DepartmentTree; openMember: (member: ActiveSeat) => void }) {
-  const { t } = useTranslation('team'), api = useTeamApi(), key = useTeamCommandKey()
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [list, setList] = useState<'turn-off' | 'view' | null>(null)
+  const { t } = useTranslation('team'), api = useTeamApi()
+  const { busy, error, setError, run } = useOrganizationCommand({ context, revision: tree.organization_revision })
+  const [list, setList] = useState<'turn-off' | 'view' | null>(null)
   const { settings } = tree, editable = context.role === 'superadmin'
   async function change(next: Partial<DepartmentSettings>, done: string) {
-    if (busy) return
-    setBusy(true); setError('')
-    try {
-      const result = await api.setDepartmentSettings(next, tree.organization_revision, key([tree.organization_revision, next]))
-      if (result.team_id !== context.team_id) throw new TeamApiError('team_identity_required')
-      setList(null)
-      notify({ title: done, tier: 'success' })
-      await refreshTag(TEAM)
-    } catch (cause) {
-      setError(teamErrorCopy(cause, t))
-      if (cause instanceof TeamApiError && cause.code === 'version_conflict') await refreshTag(TEAM)
-    } finally { setBusy(false) }
+    if (await run(next, api.setDepartmentSettings, done)) setList(null)
   }
   const root = settings.admins_create_root_units ? 'admins' : 'superadmin'
   return <section><h3>{t('teamRules')}</h3>

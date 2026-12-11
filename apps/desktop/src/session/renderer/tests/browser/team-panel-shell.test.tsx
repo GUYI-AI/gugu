@@ -28,7 +28,7 @@ beforeEach(async () => {
   for (const key of Object.keys(localStorage)) if (key.startsWith('gugu:team-invite:') || key.startsWith('gugu:team-disable:')) localStorage.removeItem(key)
 })
 afterEach(() => { harness?.cleanup(); queryClient.clear() })
-async function mount(api = mockTeamApi('superadmin'), node = <TeamPanel onClose={() => {}} />) {
+async function mount(api = mockTeamApi('superadmin'), node = <TeamPanel initialSection="members" onClose={() => {}} />) {
   harness = createReactHarness(); teamApiDouble.current = api
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate>{node}</TeamAccessGate></TeamProvider>, { auth: teamUser })
   await until('the verified panel is ready', () => rows().length > 0)
@@ -41,6 +41,7 @@ async function pagedApi(count: number) {
   const counts = { agent_count: 3, working: 1, waiting: 0, idle: 2 }
   const roster = vi.fn(async (input: RosterQuery): Promise<RosterPage> => {
     if (input.tab !== 'active') return base.roster(input)
+    if (input.multipleDepartments) return { ...await base.roster(input), rows: [], total_count: 4, has_next: false }
     const matches = people.filter(person => !input.filter.query || person.name.includes(input.filter.query) || person.email.includes(input.filter.query))
     const start = (input.page - 1) * input.pageSize
     const rows: ActiveSeat[] = matches.slice(start, start + input.pageSize).map(person => ({
@@ -68,7 +69,7 @@ it.each(['superadmin', 'admin', 'member'] as TeamRole[])('shows only permitted d
   const base = mockTeamApi(role), members = vi.fn(base.members), topupOrders = vi.fn(base.topupOrders), usage = vi.fn(base.memberUsageBatch)
   await mount({ ...base, members, topupOrders, memberUsageBatch: usage }, <TeamPanel initialSection={role === 'member' ? 'credits' : 'members'} onClose={() => {}} />)
   const admin = role !== 'member'
-  expect([...document.querySelectorAll('.gg-team-nav-group button')].map(button => button.textContent)).toEqual(admin ? ['成员', '积分与用量', '我的用量'] : ['成员', '我的用量'])
+  expect([...document.querySelectorAll('.gg-team-nav-group button')].map(button => button.textContent)).toEqual(admin ? ['组织图', '成员', '积分与用量', '我的用量'] : ['组织图', '成员', '我的用量'])
   expect(document.querySelector('.gg-team-nav [aria-current=page]')?.textContent).toBe('成员')
   if (!admin) {
     expect(document.querySelector('.gg-team-page')?.textContent).not.toContain('@example.test')
@@ -225,6 +226,9 @@ it('sends the same department and role filters with the exact all-matching count
   await click('选中筛出来的全部 22 人')
   await click('调部门')
   await userEvent.click(page.getByRole('button', { name: /^设计组/ }))
+  await expect.element(page.getByRole('dialog', { name: '把 22 人移到设计组？' }).getByText('其中 4 人还在别的部门，会一起退出。')).toBeVisible()
+  expect(assignMembers).not.toHaveBeenCalled()
+  await click('移过去')
   await until('the exact selection is changed atomically', () => assignMembers.mock.calls.length === 1)
   expect(assignMembers.mock.calls[0][0]).toEqual({
     action: 'move', unit_id: 'unit-design', filter: { unit_ids: ['unit-dev'], roles: ['superadmin'] }, expected_count: 22,
@@ -332,7 +336,7 @@ it('shows cap read errors and cancels an unresolved retry when dismissed', async
 
 it('uses the Sheet Escape/native-back path for the drawer, restores focus, then closes the panel', async () => {
   const base = mockTeamApi('admin'), setCaps = vi.fn(base.setCaps), onClose = vi.fn()
-  await mount({ ...base, setCaps }, <TeamPanel onClose={onClose} />)
+  await mount({ ...base, setCaps }, <TeamPanel initialSection="members" onClose={onClose} />)
   const row = rows()[0] as HTMLElement; row.focus(); await userEvent.keyboard('{Enter}')
   await until('the drawer opens', () => document.querySelector('.gg-team-drawer') !== null)
   expect(document.querySelector('.gg-team-panel-heading button')).toBeNull()
@@ -402,6 +406,7 @@ it('keeps shared row context actions and inline invitations working in the phone
   const base = mockTeamApi('admin'), setCaps = vi.fn(base.setCaps), invite = vi.fn(base.invite)
   harness = createReactHarness(); teamApiDouble.current = { ...base, setCaps, invite }
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate><SettingsPanel mobile inline initialSection="team" pane="detail" /></TeamAccessGate></TeamProvider>, { auth: teamUser })
+  await click('其他页'); await click('成员')
   await until('the existing phone rows load', () => document.querySelectorAll('.gg-team-member').length === 3)
   expect(document.querySelector('.gg-team-nav')).toBeNull()
   expect(page.getByRole('button', { name: '管理许澄', exact: true }).query()).toBeNull()

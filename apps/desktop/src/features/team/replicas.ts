@@ -83,6 +83,12 @@ export const teamCapSelectionUsage = replica({
     }
   },
 })
+export const teamAgentSearch = replica({
+  name: 'teamAgentSearch', scope: 'account', tags: [TEAM],
+  read: async (_owner, teamId: string, _revision: number, query: string, limit: number) =>
+    sameTeam(await teamApi.searchAgents(query, limit, readSignal()), teamId),
+  keep: 60_000,
+})
 export const teamBirthGroups = replica({
   name: 'teamBirthGroups', scope: 'account', tags: [TEAM],
   read: async (_owner, teamId: string, _revision: number, memberId: string, page: number, archived: boolean) =>

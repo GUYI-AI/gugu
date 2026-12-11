@@ -132,6 +132,7 @@
     "MousePointer": "cursor-linear",
     "Palette": "palette-linear",
     "PaletteFilled": "palette-bold",
+    "Network": "structure-linear",
     "Paperclip": "paperclip-linear",
     "Pause": "pause-linear",
     "PenLine": "pen-2-linear",

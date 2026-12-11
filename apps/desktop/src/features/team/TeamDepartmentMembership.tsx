@@ -1,16 +1,14 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/Button'
 import { Tooltip, TooltipContent } from '@/components/ui/Tooltip'
-import { notify } from '@/lib/notices'
-import { refreshTag } from '@/lib/replica'
-import { TeamApiError } from '../../session/shared/team/errors'
+import { useReplica, valueOf } from '@/lib/replica'
 import { departmentMembershipPick, readDepartmentDisplay } from '../../session/shared/team/departmentMemberships'
-import type { ActiveSeat, Assignment, Department, DepartmentSettings, RosterFilter } from '../../session/shared/team/organization'
+import type { ActiveSeat, Department, DepartmentSettings, RosterFilter } from '../../session/shared/team/organization'
 import type { CurrentTeamContext } from '../../session/shared/team/types'
-import { useTeamApi } from './context'
-import { teamErrorCopy } from './copy'
-import { useTeamCommandKey } from './operations'
-import { TEAM } from './replicas'
+import { useDepartmentAssignment } from './organizationCommand'
+import { teamRosterPage } from './replicas'
+import { TeamDialog, TeamReadingState } from './TeamPrimitives'
 import { DepartmentChoices, RosterPicker } from './TeamRosterFilters'
 
 type MembershipDisplay = { member: ActiveSeat; nodes: Department[] }
@@ -31,29 +29,6 @@ export function MemberDepartmentSummary({ member, nodes }: MembershipDisplay) {
       {departments.map(item => <div key={item.id}>{[...item.ancestors, item.name].join(' › ')}</div>)}
     </TooltipContent>
   </Tooltip.Root>
-}
-
-/** One assignment at a time against the organization revision on screen; a newer organization is read again before anything else. */
-function useDepartmentAssignment({ context, revision }: Pick<DepartmentEditing, 'context' | 'revision'>) {
-  const { t } = useTranslation('team'), api = useTeamApi(), key = useTeamCommandKey()
-  const [busy, setBusy] = useState(false), [error, setError] = useState('')
-  async function assign(payload: Assignment, done: string) {
-    if (busy) return false
-    setBusy(true); setError('')
-    try {
-      const result = await api.assignMembers(payload, revision, key([revision, payload]))
-      if (result.team_id !== context.team_id) throw new TeamApiError('team_identity_required')
-      notify({ title: done, tier: 'success' })
-      await refreshTag(TEAM)
-      return true
-    } catch (cause) {
-      setError(teamErrorCopy(cause, t))
-      if (cause instanceof TeamApiError && (cause.code === 'version_conflict' || cause.code === 'workspace_selection_changed'
-        || cause.code === 'workspace_multiple_units_disabled')) await refreshTag(TEAM)
-      return false
-    } finally { setBusy(false) }
-  }
-  return { busy, error, setError, assign }
 }
 
 /** Which departments a person is in. Someone in one department of a one-department team is moved; otherwise each tick joins or leaves. */
@@ -95,22 +70,40 @@ function MemberDepartmentPicker({ member, nodes, editing, value }: MembershipDis
   </RosterPicker>
 }
 
-/** Moves the chosen people, or everyone the filters match, to one department. */
-export function BulkDepartmentPicker({ nodes, target, count, editing, onMoved }: {
-  nodes: Department[]; target: { member_ids: string[] } | { filter: RosterFilter; expected_count: number }; count: number
-  editing: DepartmentEditing; onMoved: () => void
+type BulkTarget = { member_ids: string[] } | { filter: RosterFilter; expected_count: number }
+/** Moves the chosen people, or everyone the filters match, to one department; `several`: how many of the chosen are in more than one. */
+export function BulkDepartmentPicker({ nodes, target, count, several, editing, onMoved }: {
+  nodes: Department[]; target: BulkTarget; count: number; several: number; editing: DepartmentEditing; onMoved: () => void
 }) {
-  const { t } = useTranslation('team'), { busy, error, setError, assign } = useDepartmentAssignment(editing)
-  const [open, setOpen] = useState(false)
-  async function pick(key: string) {
-    const department = nodes.find(node => node.id === key)?.name ?? t('unassignedDepartment')
-    if (await assign({ action: 'move', unit_id: key || null, ...target }, t('departmentBulkMoved', { count, department }))) { setOpen(false); onMoved() }
+  const { t } = useTranslation('team'), [open, setOpen] = useState(false), [unit, setUnit] = useState<{ id: string | null; name: string } | null>(null)
+  return <>
+    <RosterPicker phone={editing.phone} open={open} setOpen={setOpen} label={t('departmentMoveTo')} trigger={t('assignDepartment')} variant="ghost">
+      <div className="gg-team-filter-inner">
+        <DepartmentChoices nodes={nodes} selection={[]} mode="single" onPick={key => {
+          setOpen(false); setUnit({ id: key || null, name: nodes.find(node => node.id === key)?.name ?? t('unassignedDepartment') })
+        }} />
+      </div>
+    </RosterPicker>
+    {unit && <BulkMoveDialog unit={unit} target={target} count={count} several={several} editing={editing} onClose={() => setUnit(null)} onMoved={onMoved} />}
+  </>
+}
+
+/** A move leaves every department someone is in, so it says how many would leave more than the one on screen. */
+function BulkMoveDialog({ unit, target, count, several, editing, onClose, onMoved }: {
+  unit: { id: string | null; name: string }; target: BulkTarget; count: number; several: number; editing: DepartmentEditing; onClose: () => void; onMoved: () => void
+}) {
+  const { t } = useTranslation('team'), { context } = editing, { busy, error, assign } = useDepartmentAssignment(editing)
+  const reading = useReplica(teamRosterPage, 'filter' in target ? [context.team_id, context.membership_revision,
+    { tab: 'active', filter: target.filter, page: 1, pageSize: 1, viewer: context.role, multipleDepartments: true }] : null)
+  const leaving = 'filter' in target ? valueOf(reading)?.total_count : several
+  async function move() {
+    if (await assign({ action: 'move', unit_id: unit.id, ...target }, t('departmentBulkMoved', { count, department: unit.name }))) { onClose(); onMoved() }
   }
-  return <RosterPicker phone={editing.phone} open={open} setOpen={next => { if (!busy) { setOpen(next); setError('') } }}
-    label={t('departmentMoveTo')} trigger={t('assignDepartment')} variant="ghost">
-    <div className="gg-team-filter-inner">
-      <DepartmentChoices nodes={nodes} selection={[]} mode="single" disabled={busy} onPick={key => { void pick(key) }} />
-      {error && <small role="alert">{error}</small>}
-    </div>
-  </RosterPicker>
+  return <TeamDialog title={t('departmentBulkMoveTitle', { count, department: unit.name })} onClose={() => { if (!busy) onClose() }} actions={<>
+    <Button disabled={busy} onClick={onClose}>{t('cancel')}</Button>
+    <Button variant="primary" disabled={busy || leaving === undefined} onClick={() => { void move() }}>{t('departmentBulkMoveButton')}</Button>
+  </>}>
+    {leaving === undefined ? <TeamReadingState reading={reading} /> : leaving > 0 ? <p>{t('departmentBulkLeaving', { count: leaving })}</p> : null}
+    {error && <p role="alert" className="gg-team-error">{error}</p>}
+  </TeamDialog>
 }

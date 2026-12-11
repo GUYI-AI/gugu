@@ -178,13 +178,13 @@ describe('team organization RPC adapters', () => {
 
   it('reads department leaders and the two team rules, and writes each through the organization revision', async () => {
     const envelope = { version: 1, team_id: 'team-ming', organization_revision: 4 }
-    const node = { id: 'unit-a', parent_id: null, name: '设计组', has_children: false, leader_member_id: 'seat', leader_name: '林晓', counts: { member_count: 3 } }
-    const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => name === 'team_org_tree' ? { ...envelope, nodes: [node], totals: { member_count: 9 },
-      department_settings: { admins_create_root_units: false, allow_multiple_units: true } } : { ...envelope, organization_revision: 5, request_id: 'once', changed_count: 1, result: {} })
+    const node = { id: 'unit-a', parent_id: null, name: '设计组', has_children: false, leader_member_id: 'seat', leader_name: '林晓', counts: { member_count: 3, agent_count: 2, working: 1, waiting: 0, idle: 1 } }
+    const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => name === 'team_org_tree' ? { ...envelope, nodes: [node], totals: { ...node.counts, member_count: 9 }, unassigned: { ...node.counts, member_count: 1 },
+      department_settings: { admins_create_root_units: false, allow_multiple_units: true } } : { ...envelope, organization_revision: 5, request_id: 'once', changed_count: 1, result: { unit_id: 'unit-a' } })
     const api = createTeamApi(async () => undefined, rpc)
-    expect(await api.departments()).toMatchObject({ memberCount: 9, settings: { admins_create_root_units: false, allow_multiple_units: true },
-      nodes: [{ member_count: 3, leader: { member_id: 'seat', name: '林晓' } }] })
-    expect(await api.setDepartmentLeader('unit-a', null, 4, 'once')).toMatchObject({ organization_revision: 5 })
+    expect(await api.departments()).toMatchObject({ total: { member_count: 9 }, unassigned: { member_count: 1 }, settings: { admins_create_root_units: false, allow_multiple_units: true },
+      nodes: [{ member_count: 3, agents: { agent_count: 2, working: 1 }, leader: { member_id: 'seat', name: '林晓' } }] })
+    expect(await api.changeDepartment({ action: 'department.set_leader', payload: { unit_id: 'unit-a', leader_member_id: null } }, 4, 'once')).toMatchObject({ organization_revision: 5, unit_id: 'unit-a' })
     expect(await api.setDepartmentSettings({ allow_multiple_units: false }, 4, 'once')).toMatchObject({ organization_revision: 5 })
     expect(rpc.mock.calls.slice(1).map(([, args]) => args)).toEqual([
       { p_action: 'department.set_leader', p_request_id: 'once', p_expected_revision: 4, p_payload: { unit_id: 'unit-a', leader_member_id: null } },

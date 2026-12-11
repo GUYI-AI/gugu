@@ -6,8 +6,11 @@ export type RosterTab = 'active' | 'pending' | 'disabled'
 export type RosterFilter = { unit_ids?: string[]; include_unassigned?: boolean; roles?: TeamRole[]; query?: string }
 export type RosterQuery = { tab: RosterTab; filter: RosterFilter; page: number; pageSize: number; viewer: TeamRole
   /** Only people in more than one department. */
-  multipleDepartments?: boolean }
-export type Assignment = { action: 'join' | 'remove' | 'move'; unit_id: string | null } & ({ member_ids: string[] } | { filter: RosterFilter; expected_count: number })
+  multipleDepartments?: boolean
+  /** Only people placed in the one chosen department (or in none), whoever is working there first. */
+  directOnly?: boolean }
+/** `from_unit_id`: move someone out of that department alone, keeping the others they are in. */
+export type Assignment = { action: 'join' | 'remove' | 'move'; unit_id: string | null; from_unit_id?: string } & ({ member_ids: string[] } | { filter: RosterFilter; expected_count: number })
 export type AgentCounts = { agent_count: number; working: number; waiting: number; idle: number }
 const AGENT_BUCKETS = ['up_to_10', 'dozens', 'about100', 'hundreds', 'thousands'] as const
 export type AgentBucket = typeof AGENT_BUCKETS[number]
@@ -15,23 +18,36 @@ export type AgentBucket = typeof AGENT_BUCKETS[number]
 export type DisclosedAgents = AgentCounts | AgentBucket
 type Seat = { id: string; name: string; role: TeamRole; revision: number }
 export type ActiveSeat = Seat & { state: 'active'; identity_id: string; avatar: string | null; unit_ids: string[]
-  gugu_number: number | null; agents: DisclosedAgents; email?: string }
+  gugu_number: number | null; agents: DisclosedAgents; email?: string
+  /** In a `directOnly` read: how many of their agents count in that department. */
+  department_agents?: AgentCounts }
 export type PendingSeat = Seat & { state: 'invited' | 'provisioning'; email: string; invited_at: string | null
   invitation_state: string | null; invitation_expires_at: string | null }
 export type DisabledSeat = Seat & { state: 'disabled'; identity_id: string | null; avatar: string | null; gugu_number: number | null; email: string
   handoff: { availability: 'unavailable' } | { availability: 'recorded'; recipient_member_id: string | null; recipient_name: string | null; state: 'pending' | 'complete' } }
 export type RosterSeat = ActiveSeat | PendingSeat | DisabledSeat
-export type Department = { id: string; parent_id: string | null; name: string; has_children: boolean; member_count: number
+export type Department = { id: string; parent_id: string | null; name: string; has_children: boolean; member_count: number; agents: AgentCounts
   leader: { member_id: string; name: string } | null }
 export type DepartmentSettings = { admins_create_root_units: boolean; allow_multiple_units: boolean }
+export type DepartmentCounts = Pick<Department, 'member_count' | 'agents'>
+export type DepartmentCommand =
+  | { action: 'department.create'; payload: { name: string; parent_id: string | null } }
+  | { action: 'department.rename'; payload: { unit_id: string; name: string } }
+  | { action: 'department.move'; payload: { unit_id: string; parent_id: string | null } }
+  | { action: 'department.set_leader'; payload: { unit_id: string; leader_member_id: string | null } }
+  /** `reassign`: where its people, agents and departments go. */
+  | { action: 'department.delete'; payload: { unit_id: string
+    reassign: { member_unit_id: string | null; agent_unit_id: string | null; child_parent_id: string | null } } }
 type Envelope = { team_id: string; organization_revision: number }
 type Pagination = { page: number; page_size: number; total_count: number; has_next: boolean }
 export type RosterPage = Envelope & Pagination & { tab: RosterTab; tab_counts: { active: number; pending?: number; disabled?: number }; rows: RosterSeat[] }
-export type DepartmentTree = Envelope & { nodes: Department[]; memberCount: number; settings: DepartmentSettings }
+export type DepartmentTree = Envelope & { nodes: Department[]; total: DepartmentCounts; unassigned: DepartmentCounts; settings: DepartmentSettings }
 export type BirthGroup = { kind: 'group'; id: string; name: string; counts: AgentCounts } | { kind: 'restricted'; group_count: number; counts: AgentCounts } | { kind: 'private'; counts: AgentCounts }
 /** `rows` pages over named groups; private chats and (own view only) hidden groups come whole beside every page. */
 export type BirthGroupsPage = Envelope & Pagination & { rows: BirthGroup[]; others: BirthGroup[]; agent_count: number }
 export type AgentPreview = { id: string; name: string; avatar: string | null; bucket: 'working' | 'waiting' | 'idle' }
+export type AgentMatch = AgentPreview & { owner: { member_id: string; name: string } }
+export type AgentMatches = Envelope & { rows: AgentMatch[]; total_count: number; total_is_estimate: boolean }
 export type AssignmentReceipt = Envelope & { changed_count: number; selected_count: number }
 export type TeamAgentsPage = Envelope & Pagination & { rows: AgentPreview[] }
 export type TeamOrgRpc = (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>
@@ -72,6 +88,14 @@ function agentCounts(value: unknown): AgentCounts {
   if (working + waiting + idle !== agent_count) throw new TeamResponseError('agent_counts')
   return { agent_count, working, waiting, idle }
 }
+function departmentCounts(value: unknown): DepartmentCounts {
+  return { member_count: count(read.object(value, 'department.counts').member_count, 'member_count'), agents: agentCounts(value) }
+}
+function directAgents(value: unknown): AgentCounts {
+  const row = read.object(value, 'department_agent_counts')
+  const [working, waiting, idle] = (['working', 'waiting', 'idle'] as const).map(key => count(row[key], key))
+  return { agent_count: working + waiting + idle, working, waiting, idle }
+}
 function disclosedAgents(row: Record<string, unknown>): DisclosedAgents {
   if (row.agent_count_bucket === undefined) return agentCounts(row.agent_counts)
   const bucket = AGENT_BUCKETS.find(value => value === row.agent_count_bucket)
@@ -94,13 +118,14 @@ function agentPreview(item: unknown): AgentPreview {
   return { id: read.text(value.id, 'agent.id'), name: read.text(value.name, 'agent.name'),
     avatar: read.nullableText(value.avatar, 'agent.avatar'), bucket: status.bucket }
 }
-function rosterSeat(value: unknown, tab: RosterTab, viewer: TeamRole): RosterSeat {
+function rosterSeat(value: unknown, tab: RosterTab, viewer: TeamRole, direct = false): RosterSeat {
   const row = read.object(value, 'seat'), id = read.text(row.id, 'seat.id'), name = read.text(row.name, 'seat.name')
   const base = { id, name, role: read.role(row.role), revision: count(row.revision, 'seat.revision') }
   if (tab === 'active') {
     return { ...base, state: 'active', identity_id: read.text(row.identity_id, 'identity_id'),
       avatar: read.nullableText(row.avatar, 'avatar'), unit_ids: unitIds(row.unit_ids),
       gugu_number: guguNumber(row.gugu_number), agents: disclosedAgents(row),
+      ...(direct && row.department_agent_counts !== undefined ? { department_agents: directAgents(row.department_agent_counts) } : {}),
       ...(viewer === 'member' ? {} : { email: read.text(row.email, 'email') }) }
   }
   const email = read.text(row.email, 'email')
@@ -124,17 +149,18 @@ function rosterSeat(value: unknown, tab: RosterTab, viewer: TeamRole): RosterSea
 export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamApiError('dependency_unavailable') }) {
   return {
     async roster(input: RosterQuery, signal?: AbortSignal): Promise<RosterPage> {
-      const { tab, filter, page, pageSize, viewer, multipleDepartments } = input
+      const { tab, filter, page, pageSize, viewer, multipleDepartments, directOnly } = input
       const row = read.object(await rpc('team_org_members_page', { p_tab: tab,
         p_unit_ids: filter.unit_ids ?? null, p_include_unassigned: filter.include_unassigned ?? false,
         p_roles: filter.roles ?? null, p_query: filter.query ?? '', p_page: page, p_page_size: pageSize,
         ...(multipleDepartments ? { p_multiple_units: true } : {}),
+        ...(directOnly ? { p_direct_only: true } : {}),
       }, signal), 'roster')
       if (row.tab !== tab || (viewer === 'member' && tab !== 'active')) throw new TeamResponseError('tab')
       const sums = read.object(row.tab_counts, 'tab_counts'), active = count(sums.active, 'tab_counts.active')
       const tab_counts = viewer === 'member' ? { active } :
         { active, pending: count(sums.pending, 'tab_counts.pending'), disabled: count(sums.disabled, 'tab_counts.disabled') }
-      const rows = read.list(row.rows, 'rows').map(value => rosterSeat(value, tab, viewer))
+      const rows = read.list(row.rows, 'rows').map(value => rosterSeat(value, tab, viewer, directOnly))
       const meta = pagination(row, page, pageSize, rows)
       if (new Set(rows.map(seat => seat.id)).size !== rows.length || meta.total_count > tab_counts[tab]!) throw new TeamResponseError('roster rows')
       return { ...envelope(row), ...meta, tab, tab_counts, rows }
@@ -145,7 +171,7 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
         const node = read.object(value, 'department')
         return { id: read.text(node.id, 'department.id'), parent_id: read.nullableText(node.parent_id, 'parent_id'),
           name: read.text(node.name, 'department.name'), has_children: bool(node.has_children, 'has_children'),
-          member_count: count(read.object(node.counts, 'department.counts').member_count, 'member_count'),
+          ...departmentCounts(node.counts),
           leader: node.leader_member_id === null ? null
             : { member_id: read.text(node.leader_member_id, 'leader_member_id'), name: read.text(node.leader_name, 'leader_name') } }
       })
@@ -158,7 +184,7 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
           parent = byId.get(parent)!.parent_id
         }
       }
-      return { ...envelope(row), nodes, memberCount: count(read.object(row.totals, 'totals').member_count, 'member_count'),
+      return { ...envelope(row), nodes, total: departmentCounts(row.totals), unassigned: departmentCounts(row.unassigned),
         settings: departmentSettings(row.department_settings) }
     },
     async assignMembers(payload: Assignment, organizationRevision: number, requestId: string): Promise<AssignmentReceipt> {
@@ -177,11 +203,12 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
       }
       return { ...envelope(row), selected_count, changed_count }
     },
-    async setDepartmentLeader(unitId: string, memberId: string | null, organizationRevision: number, requestId: string): Promise<Envelope> {
+    async changeDepartment({ action, payload }: DepartmentCommand, organizationRevision: number, requestId: string): Promise<Envelope & { unit_id: string }> {
       const row = read.object(await rpc('team_org_mutate', { p_request_id: requestId, p_expected_revision: organizationRevision,
-        p_action: 'department.set_leader', p_payload: { unit_id: unitId, leader_member_id: memberId } }), 'department leader')
-      if (row.request_id !== requestId) throw new TeamResponseError('department leader')
-      return envelope(row)
+        p_action: action, p_payload: payload }), 'department')
+      const unit_id = read.text(read.object(row.result, 'result').unit_id, 'unit_id')
+      if (row.request_id !== requestId || ('unit_id' in payload && unit_id !== payload.unit_id)) throw new TeamResponseError('department')
+      return { ...envelope(row), unit_id }
     },
     async setDepartmentSettings(change: Partial<DepartmentSettings>, organizationRevision: number, requestId: string): Promise<Envelope> {
       const row = read.object(await rpc('team_org_mutate', { p_request_id: requestId, p_expected_revision: organizationRevision,
@@ -204,6 +231,15 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
         others.push({ kind: 'restricted', group_count: count(hidden.group_count, 'group_count'), counts: agentCounts(hidden.counts) })
       }
       return { ...envelope(row), ...pagination(row, page, size, rows), rows, others, agent_count: agentCounts(row.owner_counts).agent_count }
+    },
+    /** Active agents whose name matches, with whoever each belongs to. */
+    async searchAgents(query: string, limit: number, signal?: AbortSignal): Promise<AgentMatches> {
+      const row = read.object(await rpc('team_agents_search_page', { p_query: query, p_limit: limit }, signal), 'agent search')
+      const rows = read.list(row.rows, 'rows').map(item => {
+        const owner = read.object(read.object(item, 'agent').owner, 'agent.owner')
+        return { ...agentPreview(item), owner: { member_id: read.text(owner.member_id, 'owner.member_id'), name: read.text(owner.name, 'owner.name') } }
+      })
+      return { ...envelope(row), rows, total_count: count(row.total_count, 'total_count'), total_is_estimate: bool(row.total_is_estimate, 'total_is_estimate') }
     },
     /** A person's agents: all of them, or those born in one group or in private chats. */
     async memberAgents(memberId: string, group: BirthGroup | null, page: number, size: number, signal?: AbortSignal): Promise<TeamAgentsPage> {

@@ -19,7 +19,7 @@ import type { ActiveSeat, AgentCounts, AgentPreview, BirthGroup, Department, Dis
 import type { CurrentTeamContext, TeamMemberUsage } from '../../session/shared/team/types'
 
 export function RosterPager({ page, size, total, onPage, compact = false, unit = 'groups' }: {
-  page: number; size: number; total?: number; onPage: (page: number) => void; compact?: boolean; unit?: 'groups' | 'agents'
+  page: number; size: number; total?: number; onPage: (page: number) => void; compact?: boolean; unit?: 'groups' | 'agents' | 'people'
 }) {
   const { t, i18n } = useTranslation('team')
   const [jump, setJump] = useState('')
@@ -28,7 +28,7 @@ export function RosterPager({ page, size, total, onPage, compact = false, unit =
   const pageKeys = pages <= 7 ? Array.from({ length: pages }, (_, index) => index + 1)
     : [...new Set([1, ...[page - 1, page, page + 1, 2, pages - 1].filter(n => n > 1 && n < pages && (Math.abs(n - page) <= 1 || n === 2 && page <= 2 || n === pages - 1 && page >= pages - 1)).sort((a, b) => a - b), pages])]
   return <footer className="gg-team-pagination" data-compact={compact || undefined}>
-    <span>{total === undefined || total === 0 || page > pages ? ' ' : t(!compact ? 'pageTotal' : unit === 'groups' ? 'groupPageTotal' : 'agentPageTotal', {
+    <span>{total === undefined || total === 0 || page > pages ? ' ' : t(!compact || unit === 'people' ? 'pageTotal' : unit === 'groups' ? 'groupPageTotal' : 'agentPageTotal', {
       start: display.format((page - 1) * size + 1), end: display.format(Math.min(page * size, total)), count: total,
     })}</span>
     {pages > 1 && <div className="gg-team-page-buttons">

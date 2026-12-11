@@ -28,6 +28,8 @@ export function teamErrorCopy(error: unknown, t: TFunction<'team'>): string {
     checkout_pending: 'checkoutPending', recovery_invalid: 'checkoutRecoveryInvalid', storage_unavailable: 'checkoutStorageUnavailable', context_changed: 'signInRequired',
     revocation_pending: 'revokeCheckFailed', workspace_selection_changed: 'selectionChanged',
     workspace_unit_unavailable: 'notFound', workspace_member_unavailable: 'notFound', workspace_no_change: 'departmentAlreadySet',
+    workspace_multiple_units_disabled: 'departmentMultipleRefused', workspace_root_unit_requires_superadmin: 'departmentTopLevelRefused',
+    workspace_duplicate_unit_name: 'departmentNameTaken', workspace_depth_limit: 'departmentTooDeep', workspace_leader_not_active_team_member: 'departmentLeaderGone',
     invitation_storage_unavailable: 'inviteStorageUnavailable', invitation_sending: 'inviteSending',
     invitation_invalid: 'invitationInvalid', invitation_used: 'invitationInvalid', google_failed: 'googleFailed', google_unavailable: 'googleFailed', google_cancelled: 'googleFailed',
   }

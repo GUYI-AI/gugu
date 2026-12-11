@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Sheet, PAGE_MODAL_FRAME } from '@/components/ui/Sheet'
 import { Button } from '@/components/ui/Button'
 import { ModalClose } from '@/components/ui/ModalClose'
-import { Users, BarChart3, ChevronRight, WalletCards } from '@/lib/icons'
+import { Users, BarChart3, Network, ChevronRight, WalletCards } from '@/lib/icons'
 import { useReplica, valueOf } from '@/lib/replica'
 import { teamDepartments } from './replicas'
 import { useAuth } from '@/store/auth'
@@ -14,10 +14,14 @@ import '@/components/usage/usage.css'
 import { TeamPage } from './TeamPage'
 import { TeamUsageCredits } from './TeamUsageCredits'
 import { TeamInformation } from './TeamInformation'
-import type { ActiveSeat } from '../../session/shared/team/organization'
+import { TeamOrganization } from './TeamOrganization'
+import type { ActiveSeat, RosterFilter } from '../../session/shared/team/organization'
 import './team.css'
 
-export function TeamPanel({ initialSection = 'members', onClose }: { initialSection?: TeamSection; onClose: () => void }) {
+/** What another page opened the roster for. */
+export type RosterArrival = { member?: ActiveSeat; filter?: RosterFilter }
+
+export function TeamPanel({ initialSection = 'organization', onClose }: { initialSection?: TeamSection; onClose: () => void }) {
   const { user } = useAuth(), session = useTeamSession()
   if (session.status !== 'ready' || !session.context) return null
   return <TeamPanelContent key={`${user?.id}:${session.context.team_id}:${session.context.role}`} initialSection={initialSection} onClose={onClose} />
@@ -26,8 +30,8 @@ export function TeamPanel({ initialSection = 'members', onClose }: { initialSect
 function TeamPanelContent({ initialSection, onClose }: { initialSection: TeamSection; onClose: () => void }) {
   const { t } = useTranslation('team'), session = useTeamSession()
   const admin = session.context?.role !== 'member'
-  const [requestedSection, setSection] = useState(initialSection), [member, setMember] = useState<ActiveSeat>()
-  const select = (next: TeamSection) => { setMember(undefined); setSection(next) }
+  const [requestedSection, setSection] = useState(initialSection), [arrival, setArrival] = useState<RosterArrival>({})
+  const select = (next: TeamSection, roster: RosterArrival = {}) => { setArrival(roster); setSection(next) }
   const section = !admin && requestedSection === 'credits' ? 'members' : requestedSection
   const [closeDrawer, setCloseDrawer] = useState<(() => void) | null>(null)
   const onDrawerChange = useCallback((close: (() => void) | null) => setCloseDrawer(() => close), [])
@@ -45,14 +49,16 @@ function TeamPanelContent({ initialSection, onClose }: { initialSection: TeamSec
           {!closeDrawer && <ModalClose label={t('close')} onClose={onClose} />}
         </header>
         {section === 'usage' ? <div className="gg-team-usage-scroll"><TeamUsageCredits panel /></div>
-          : section === 'information' ? <TeamInformation openMember={person => { setMember(person); setSection('members') }} />
-            : <TeamPage key={section} section={section} member={member} onDrawerChange={onDrawerChange} />}
+          : section === 'information' ? <TeamInformation openMember={member => select('members', { member })} />
+            : section === 'organization' ? <TeamOrganization onDrawerChange={onDrawerChange} openMembers={filter => select('members', { filter })} />
+              : <TeamPage key={section} section={section} {...arrival} onDrawerChange={onDrawerChange} />}
       </div>
     </div></TeamPanelStyle.Provider>
   </Sheet>
 }
 
 const NAV = [
+  { section: 'organization', icon: Network },
   { label: 'organization', section: 'members', icon: Users },
   { label: 'management', section: 'credits', icon: BarChart3 },
   { label: 'my', section: 'usage', icon: WalletCards },
@@ -61,7 +67,7 @@ const NAV = [
 export function TeamNavItems({ admin, section, select }: { admin: boolean; section: TeamSection; select: (page: TeamSection) => void }) {
   const { t } = useTranslation('team')
   return NAV.filter(item => admin || item.section !== 'credits').map(item => <div className="gg-team-nav-group" key={item.section}>
-    <div className="gg-team-nav-label">{t(item.label)}</div>
+    {'label' in item && <div className="gg-team-nav-label">{t(item.label)}</div>}
     <Button variant="ghost" aria-label={t(teamSectionLabel(item.section))} aria-current={section === item.section ? 'page' : undefined}
       onClick={() => select(item.section)}><item.icon size={18} /><span>{t(teamSectionLabel(item.section))}</span></Button>
   </div>)
@@ -76,7 +82,7 @@ export function TeamHeadCard({ selected, select }: { selected: boolean; select: 
   return <Button variant="ghost" className="gg-team-head-card" aria-label={t('teamInformation')} aria-current={selected ? 'page' : undefined} onClick={select}>
     <span className="gg-team-head-mark" aria-hidden="true">{initial}</span>
     <div><strong title={context.team_name}>{context.team_name}</strong>
-      {tree && <small>{t('teamHeadCount', { number: new Intl.NumberFormat(i18n.resolvedLanguage).format(tree.memberCount) })}</small>}</div>
+      {tree && <small>{t('teamHeadCount', { number: new Intl.NumberFormat(i18n.resolvedLanguage).format(tree.total.member_count) })}</small>}</div>
     <ChevronRight className="gg-team-head-chevron" size={16} />
   </Button>
 }

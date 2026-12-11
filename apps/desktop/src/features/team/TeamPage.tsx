@@ -15,7 +15,7 @@ import { teamRoleLabel } from './copy'
 import { TeamReadingState } from './TeamPrimitives'
 import { InlineCap } from './TeamCredits'
 import { ModalClose } from '@/components/ui/ModalClose'
-import type { ActiveSeat } from '../../session/shared/team/organization'
+import type { ActiveSeat, RosterFilter } from '../../session/shared/team/organization'
 import type { TeamDirectoryUsageMember, TeamMonthScope } from '../../session/shared/team/types'
 import { TeamRoster, type DrawerChange } from './TeamRoster'
 import { MemberUsage } from './TeamRosterParts'
@@ -24,10 +24,10 @@ import { TopupRows, TopupHistoryDialog } from './TeamTopupHistory'
 import './team.css'
 
 /** The credits destination is unchanged financially until the later billing-data batch. */
-export function TeamPage({ section = 'members', onDrawerChange, phone, member }: { section?: 'members' | 'credits'; onDrawerChange?: DrawerChange; phone?: boolean; member?: ActiveSeat }) {
+export function TeamPage({ section = 'members', onDrawerChange, phone, member, filter }: { section?: 'members' | 'credits'; onDrawerChange?: DrawerChange; phone?: boolean; member?: ActiveSeat; filter?: RosterFilter }) {
   const { user } = useAuth(), session = useTeamSession(), context = session.context
   if (session.status !== 'ready' || !context) return null
-  if (section !== 'credits' || context.role === 'member') return <TeamRoster phone={phone} onDrawerChange={onDrawerChange} initialMember={member} />
+  if (section !== 'credits' || context.role === 'member') return <TeamRoster phone={phone} onDrawerChange={onDrawerChange} initialMember={member} initialFilter={filter} />
   return <TeamCreditsPage key={`${user?.id}:${context.team_id}:${context.role}`} onDrawerChange={onDrawerChange} />
 }
 

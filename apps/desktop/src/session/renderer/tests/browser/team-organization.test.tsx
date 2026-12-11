@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { i18n } from '@/i18n'
+import { TeamProvider, TeamAccessGate } from '@/features/team/context'
+import { TeamPanel } from '@/features/team/TeamPanel'
+import { TeamMobilePage } from '@/features/team/TeamMobilePage'
+import type { TeamApi } from '@/session/shared/team/types'
+import { mockTeamApi, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
+vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
+import { queryClient } from '@/lib/replica'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@/styles/tokens.css'
+import '@renderer/index.css'
+import '@renderer/lib/stores/app-state'
+
+let harness: ReturnType<typeof createReactHarness>
+beforeEach(async () => { await page.viewport(1440, 900); document.documentElement.dataset.theme = 'light'; await i18n.changeLanguage('zh-CN') })
+afterEach(() => { harness?.cleanup(); queryClient.clear() })
+async function mount(api: TeamApi, node = <TeamPanel onClose={() => {}} />) {
+  harness = createReactHarness(); teamApiDouble.current = api
+  await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate>{node}</TeamAccessGate></TeamProvider>, { auth: teamUser })
+  await until('the organization is drawn', () => document.querySelector('[data-section=organization]') !== null)
+  await settled()
+}
+const settled = () => Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => undefined)))
+const card = (name: string) => page.getByRole('treeitem', { name, exact: true })
+const names = () => [...document.querySelectorAll('[role=treeitem]')].map(item => item.getAttribute('aria-label'))
+async function menu(name: string, item: string) {
+  await userEvent.hover(card(name)); await userEvent.click(page.getByRole('button', { name: `管理${name}`, exact: true }))
+  await userEvent.click(page.getByRole('menuitem', { name: item, exact: true }))
+}
+function spied(role: 'superadmin' | 'admin' | 'member' = 'superadmin') {
+  const base = mockTeamApi(role)
+  return { ...base, changeDepartment: vi.fn(base.changeDepartment), assignMembers: vi.fn(base.assignMembers), roster: vi.fn(base.roster) }
+}
+
+it('opens on the tree, shows sizes and leaders, and unfolds a department into its departments and people', async () => {
+  await mount(spied())
+  expect(names()).toEqual(['明川研究院', '设计组', '研发部', '未分组'].sort((a, b) => names().indexOf(a) - names().indexOf(b)))
+  await expect.element(card('设计组').getByText('没有负责人')).toBeVisible()
+  await expect.element(card('明川研究院').getByText('3 人，9 个智能体')).toBeVisible()
+  await userEvent.click(card('研发部'))
+  await expect.element(card('移动小队')).toBeVisible()
+  await userEvent.click(card('移动小队'))
+  await expect.element(card('林晓')).toBeVisible()
+  await settled()
+  await userEvent.click(card('研发部'))
+  await until('everything under it is folded', () => !names().includes('移动小队') && !names().includes('林晓'))
+  await userEvent.click(card('研发部'))
+  await expect.element(card('移动小队')).toBeVisible()
+  expect(names()).not.toContain('林晓')
+})
+
+it('sets and clears a leader from the people in the department', async () => {
+  const api = spied()
+  await mount(api)
+  await menu('研发部', '设负责人')
+  await userEvent.click(page.getByRole('button', { name: /林晓$/ }))
+  await expect.element(card('研发部').getByText('负责人 林晓')).toBeVisible()
+  await menu('研发部', '设负责人')
+  await expect.element(page.getByRole('button', { name: /林晓$/ })).toHaveAttribute('aria-pressed', 'true')
+  await userEvent.click(page.getByRole('button', { name: '不设负责人', exact: true }))
+  await expect.element(card('研发部').getByText('没有负责人')).toBeVisible()
+  expect(api.changeDepartment.mock.calls.map(([command]) => command)).toEqual([
+    { action: 'department.set_leader', payload: { unit_id: 'unit-dev', leader_member_id: 'member-lin' } },
+    { action: 'department.set_leader', payload: { unit_id: 'unit-dev', leader_member_id: null } }])
+})
+
+it('names a new department in its own card, keeps a refused name to correct, and drops it on Escape', async () => {
+  const api = spied()
+  await mount(api)
+  await menu('研发部', '新建子部门')
+  const field = page.getByRole('textbox', { name: '部门名' })
+  await userEvent.fill(field, '移动小队'); await userEvent.keyboard('{Enter}')
+  await expect.element(page.getByRole('alert').getByText('同一级已经有这个名字的部门。')).toBeVisible()
+  await userEvent.fill(field, '桌面小队'); await userEvent.keyboard('{Enter}')
+  await expect.element(card('桌面小队')).toBeVisible()
+  await expect.element(field).not.toBeInTheDocument()
+  await menu('桌面小队', '重命名')
+  await userEvent.fill(field, '客户端小队'); await userEvent.keyboard('{Enter}')
+  await expect.element(card('客户端小队')).toBeVisible()
+  const calls = api.changeDepartment.mock.calls.length
+  await menu('客户端小队', '新建子部门')
+  await userEvent.fill(field, '不要了'); await userEvent.keyboard('{Escape}')
+  await expect.element(field).not.toBeInTheDocument()
+  expect(api.changeDepartment).toHaveBeenCalledTimes(calls)
+  expect(document.querySelector('[data-testid=team-panel]')).not.toBeNull()
+})
+
+it('moves a department from its menu and says where its people go before deleting it', async () => {
+  const api = spied()
+  await mount(api)
+  await userEvent.hover(card('设计组')); await userEvent.click(page.getByRole('button', { name: '管理设计组', exact: true }))
+  await userEvent.click(page.getByRole('menuitem', { name: '移动到', exact: true }))
+  await userEvent.click(page.getByRole('menuitem', { name: '研发部', exact: true }))
+  await until('it is under the other department', () => document.querySelector('[data-card=unit-design]')?.getAttribute('aria-level') === '3')
+  await settled()
+  await menu('设计组', '删除部门')
+  await expect.element(page.getByText('里面的 1 人挪到「研发部」。')).toBeVisible()
+  await userEvent.click(page.getByRole('button', { name: '删除', exact: true }))
+  await until('it is gone', () => !names().includes('设计组'))
+  await expect.element(card('许澄')).toBeVisible()
+  expect(api.changeDepartment.mock.calls.map(([command]) => command)).toEqual([
+    { action: 'department.move', payload: { unit_id: 'unit-design', parent_id: 'unit-dev' } },
+    { action: 'department.delete', payload: { unit_id: 'unit-design', reassign: { member_unit_id: 'unit-dev', agent_unit_id: 'unit-dev', child_parent_id: 'unit-dev' } } }])
+})
+
+it('drags one placement of a person to another department and leaves the rest of their departments alone', async () => {
+  const api = spied()
+  await mount(api)
+  await userEvent.click(card('设计组'))
+  await expect.element(card('许澄')).toBeVisible(); await settled()
+  await userEvent.dragAndDrop(card('许澄'), card('研发部'))
+  await until('the move is sent', () => api.assignMembers.mock.calls.length === 1)
+  expect(api.assignMembers.mock.calls[0][0]).toEqual({ action: 'move', unit_id: 'unit-dev', from_unit_id: 'unit-design', member_ids: ['member-xu'] })
+  await until('the card follows', () => document.querySelector('[data-card="unit-dev/member-xu"]') !== null)
+  expect(document.querySelector('.gg-team-drawer')).toBeNull()
+})
+
+it('opens a person in the member drawer, and finds people, departments and agents by name', async () => {
+  await mount(spied())
+  const search = page.getByRole('searchbox', { name: '搜索成员、部门或智能体' })
+  await userEvent.fill(search, '许澄')
+  await expect.element(page.getByText('1 个人或部门，1 个智能体')).toBeVisible()
+  await userEvent.click(page.getByRole('button', { name: /许澄的助手/ }))
+  await expect.element(page.getByRole('complementary', { name: '许澄' }).getByText('xu@example.test')).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(page.getByRole('complementary', { name: '许澄' })).not.toBeInTheDocument()
+  await userEvent.fill(search, '移动')
+  await userEvent.click(page.getByRole('button', { name: /移动小队/ }))
+  await expect.element(card('移动小队')).toHaveAttribute('aria-selected', 'true')
+})
+
+it('shows eight cards and opens the list of the rest in the roster, filtered to that department', async () => {
+  const base = spied(), one = (await base.roster({ tab: 'active', filter: {}, page: 1, pageSize: 1, viewer: 'superadmin' })).rows[0]
+  const roster = vi.fn<TeamApi['roster']>(async input => {
+    const data = await base.roster(input)
+    if (!input.directOnly || input.filter.unit_ids?.[0] !== 'unit-design') return data
+    return { ...data, rows: Array.from({ length: 8 }, (_, index) => ({ ...one, id: `many-${index}`, name: `设计师 ${index}`, unit_ids: ['unit-design'] }) as typeof one), total_count: 1500, has_next: true }
+  })
+  await mount({ ...base, roster })
+  await userEvent.click(card('设计组'))
+  await expect.element(page.getByText('还有 1,493 人')).toBeVisible()
+  expect(names().filter(name => name?.startsWith('设计师'))).toHaveLength(7)
+  await settled()
+  await userEvent.click(page.getByText('还有 1,493 人'))
+  await expect.element(page.getByRole('button', { name: '部门筛选' })).toHaveTextContent('设计组')
+  await until('the roster asked for that department', () => roster.mock.calls.some(([input]) => !input.directOnly && input.filter.unit_ids?.[0] === 'unit-design' && input.pageSize === 10))
+})
+
+it('gives a member the same tree without any command', async () => {
+  const api = spied('member')
+  await mount(api)
+  await userEvent.click(card('设计组'))
+  await expect.element(card('许澄')).toBeVisible()
+  expect(page.getByRole('button', { name: /^管理/ }).elements()).toHaveLength(0)
+})
+
+it('keeps an administrator off the top level until the team allows it', async () => {
+  await mount(spied('admin'))
+  expect(page.getByRole('button', { name: '管理明川研究院', exact: true }).elements()).toHaveLength(0)
+  await userEvent.click(card('研发部')); await settled()
+  await userEvent.hover(card('移动小队')); await userEvent.click(page.getByRole('button', { name: '管理移动小队', exact: true }))
+  await userEvent.click(page.getByRole('menuitem', { name: '移动到', exact: true }))
+  await expect.element(page.getByRole('menuitem', { name: '设计组', exact: true })).toBeVisible()
+  expect(page.getByRole('menuitem', { name: '团队最上层', exact: true }).elements()).toHaveLength(0)
+})
+
+it('lists the same organization on the phone with the same commands', async () => {
+  await page.viewport(390, 844)
+  const api = spied()
+  await mount(api, <TeamMobilePage />)
+  await userEvent.click(page.getByRole('button', { name: '设计组', exact: true }))
+  await expect.element(page.getByRole('button', { name: /^许澄/ })).toBeVisible()
+  await userEvent.click(page.getByRole('button', { name: '管理设计组', exact: true }))
+  await userEvent.click(page.getByRole('button', { name: '设负责人', exact: true }))
+  await userEvent.click(page.getByRole('dialog', { name: '「设计组」的负责人' }).getByRole('button', { name: /许澄$/ }))
+  await expect.element(page.getByText('负责人 许澄')).toBeVisible()
+  await userEvent.click(page.getByRole('button', { name: '管理设计组', exact: true }))
+  await userEvent.click(page.getByRole('button', { name: '重命名', exact: true }))
+  await userEvent.fill(page.getByRole('textbox', { name: '部门名' }), '设计中心')
+  await userEvent.click(page.getByRole('button', { name: '保存', exact: true }))
+  await expect.element(page.getByRole('button', { name: '设计中心', exact: true })).toBeVisible()
+  expect(api.changeDepartment.mock.calls.map(([command]) => command.action)).toEqual(['department.set_leader', 'department.rename'])
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390)
+})

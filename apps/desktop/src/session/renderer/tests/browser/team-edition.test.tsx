@@ -74,7 +74,9 @@ it('shows Gugu IDs and searches names or exact IDs while omitting emails and man
 
 it('preserves the mobile Settings team page and redirects its old subscription destination', async () => {
   await mountTeam('member', mockTeamApi('member'), <SettingsPanel mobile inline initialSection="subscriptions" pane="detail" />)
-  await until('settings resolves the team destination', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
+  await until('settings resolves the team destination', () => harness.container.querySelector('[data-section=organization]') !== null)
+  await userEvent.click(page.getByRole('button', { name: '其他页', exact: true })); await userEvent.click(page.getByRole('button', { name: '成员', exact: true }))
+  await until('the members load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
   expect(harness.container.querySelector('[data-settings-section="team"]')).not.toBeNull()
   expect(harness.container.querySelector('[data-settings-section=team]')).not.toBeNull()
   expect(page.getByRole('button', { name: '订阅', exact: true }).elements()).toHaveLength(0)
