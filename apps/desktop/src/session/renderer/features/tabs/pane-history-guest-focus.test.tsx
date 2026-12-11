@@ -232,14 +232,13 @@ it.each(['forward', 'close'] as const)('returns host activeElement to the owning
   }
 });
 
-
-it('shows the reported App activation error in its visible resident tab instead of leaving a blank page', async () => {
-  native.activate.mockResolvedValueOnce({ success: false, error: 'This App has been disabled' });
+it('says a resident App tab could not start, without the host error', async () => {
+  native.activate.mockResolvedValueOnce({ success: false, error: 'ENOENT: main.html' });
   layout.open(kind, { id: 'folder' }, { from: null, intent: 'newTab' });
   await render();
   const page = mount.querySelector<HTMLElement>('[data-extension-view]');
   expect(page?.style.visibility).toBe('visible');
   expect(page?.querySelector('webview')).toBeNull();
-  expect(page?.textContent).toContain('This App has been disabled');
+  expect(page?.textContent).toBe('This App could not be started');
   expect(page?.querySelector('[data-testid="page-loading"]')).toBeNull();
 });
