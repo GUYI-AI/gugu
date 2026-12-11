@@ -1,7 +1,7 @@
 import { messageForUser } from '@/lib/userFacingError';
 import './catalog'
 import './product-tour.css'
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } from '@/lib/groupTour'
 import { followLink } from '@/lib/guguLinks'
 import { isImeComposing } from '@/lib/ime'
@@ -22,6 +22,13 @@ const log = rendererLogger('product-tour')
 const POPUP_SURFACE = ':is([role="menu"], [role="dialog"], [role="alertdialog"], [data-slot="combobox-content"])[data-open]'
 const OPEN_SURFACE = `${POPUP_SURFACE}:not(.product-tour-bubble, [hidden], [hidden] *, [inert] *)`
 const YIELD_TO_POPUP = 'data-product-tour-yielding'
+
+/** Keep the subscription's lifetime separate from the action it runs for the current step. */
+function useLatestTourAction<T>(action: T) {
+  const current = useRef(action)
+  useLayoutEffect(() => { current.current = action }, [action])
+  return current
+}
 
 function containsPopup(node: Node) {
   return node instanceof Element && (node.matches(POPUP_SURFACE) || node.querySelector(POPUP_SURFACE) !== null)
@@ -149,11 +156,11 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, topic
     persist(at, status)
     onDone(status)
   }
-  const recordActivePosition = useEffectEvent(() => persist(step, 'active'))
+  const recordActivePosition = useLatestTourAction(() => persist(step, 'active'))
   useEffect(() => {
     // Persist one position per actual route change, not whenever the writer closure changes.
-    if (!closed) recordActivePosition()
-  }, [step, chatId, omitTopic, closed])
+    if (!closed) recordActivePosition.current()
+  }, [step, chatId, omitTopic, closed, recordActivePosition])
   useEffect(() => {
     if (!build || !target || !('step' in target)) return
     if (target.step !== step) setStep(target.step as TourStepId)
@@ -208,7 +215,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, topic
     open()
     return () => watch.disconnect()
   }, [step, chatId, replay])
-  const creationEscape = useEffectEvent((event: KeyboardEvent) => {
+  const creationEscape = useLatestTourAction((event: KeyboardEvent) => {
     // A candidate picker or an open menu/sheet owns this Escape, not the guide behind it.
     if (event.key !== 'Escape' || isImeComposing(event) || isSheetOpen() || document.querySelector(OPEN_SURFACE)) return
     event.preventDefault()
@@ -217,10 +224,10 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, topic
   })
   useEffect(() => {
     if (!creating) return
-    const key = (event: KeyboardEvent) => creationEscape(event)
+    const key = (event: KeyboardEvent) => creationEscape.current(event)
     document.addEventListener('keydown', key, true)
     return () => document.removeEventListener('keydown', key, true)
-  }, [creating])
+  }, [creating, creationEscape])
 
   if (closed) return null
   if (!creating) {
