@@ -27,7 +27,7 @@ afterEach(() => { harness?.cleanup(); setLocalePreference(initialLocale); writeT
 const sender = { id: 'peer', displayName: 'Peer', avatar: null, type: 'human' } as MemberProfileCardModel
 const popup = () => document.querySelector<HTMLElement>('[data-chat-reply-preview-popup]')
 
-for (const width of [347, 390]) for (const theme of ['light', 'dark']) {
+for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) {
   it(`${width}/${theme}: keeps the same phone quote action next to time, not the sender`, async () => {
     await page.viewport(width, 844)
     setLocalePreference('zh-CN')
