@@ -43,8 +43,8 @@ function mount(composer: 'slot' | 'none' = 'none', agentConversation = false) {
   const writeClipboardText = vi.fn(async (_text: string) => {});
   const view = createChatView({ context, state, parent: host, composer, commands: { writeClipboardText } });
   dispose = () => { view.dispose(); context.dispose(); state.dispose(); host.remove(); };
-  const header = () => host.querySelector<HTMLElement>('[data-slot="turn-process"]');
-  return { state, context, host, header, view, writeClipboardText };
+  const toolRow = () => host.querySelector<HTMLElement>('[data-item-id="send"] [data-slot="tool-call"]');
+  return { state, context, host, toolRow, view, writeClipboardText };
 }
 
 it.each([
@@ -125,26 +125,19 @@ async function hoverAway(host: HTMLElement) {
   away.remove();
 }
 
-it('shows end actions only after done; preserves inspection, the divider, and measured row height', async () => {
-  const { state, context, host, header, writeClipboardText } = mount();
+it('shows end actions only after done; preserves tool inspection and measured row height', async () => {
+  const { state, context, host, toolRow, writeClipboardText } = mount();
   state.transcript.activeTurn.set(TURN);
-  await until('live tool-only header', () => header()?.dataset.live === 'true');
+  await until('the active tool row is visible', () => toolRow() != null);
   expect(host.querySelector('[data-slot="turn-completion"]')).toBeNull();
-  expect(header()!.dataset.expanded).toBe('true');
 
-  state.transcript.activeTurn.set(null);
-  state.transcript.history.seed([{ ...TURN, endedAt: 17_000, outcome: { kind: 'done', reason: 'end_turn' } }]);
+  state.transcript.activeTurn.commit();
+  expect(state.transcript.state.turnStatus, 'tool-only turn stops running on commit').toBe('done');
   await until('end action strip', () => host.querySelector('[data-slot="turn-completion"]') != null);
-  expect(header()!.dataset.live).toBe('false');
-  expect(header()!.dataset.expanded).toBe('false');
-  expect(host.querySelector('[data-chat-canvas]')!.textContent).not.toContain('MCP');
-  expect(getComputedStyle(header()!, '::after').borderBottomWidth).toBe('1px');
-
-  header()!.querySelector<HTMLElement>('[data-collapse-id]')!.click();
-  await until('completed process opened', () => header()?.dataset.expanded === 'true');
-  await untilStable('expanded geometry settles', () => host.querySelector<HTMLElement>('[data-chat-canvas]')!.offsetHeight);
-  expect(host.querySelector('[data-chat-canvas]')!.textContent).toContain('message_send');
-  expect(header()!.textContent).toContain('Took 7s');
+  const tool = toolRow()!.querySelector<HTMLElement>('[data-collapse-id="send"]')!;
+  tool.click();
+  await until('tool output is inspectable', () => toolRow()?.textContent?.includes('replied (id=msg:sent)') === true);
+  expect(host.querySelectorAll('[data-slot="turn-completion"]')).toHaveLength(1);
   const caches = createChatCaches();
   const completion = host.querySelector<HTMLElement>('[data-slot="turn-completion"]')!;
   const button = completion.querySelector('button')!;
@@ -217,11 +210,26 @@ it('in the conversation layout it is the reply bubble\'s own copy action, reveal
   caches.clearAll();
 });
 
+it('settles a tool-only turn in the conversation layout', async () => {
+  const { state, host, toolRow } = mount('none', true);
+  const running = () => host.querySelector('[data-turn-id="tool-only"][data-live="true"]');
+  const completion = () => host.querySelector('[data-slot="turn-completion"][data-turn-id="tool-only"]');
+  state.transcript.activeTurn.set(TURN);
+  await until('the running process and its tool are visible', () => running() != null && toolRow() != null);
+  expect(completion()).toBeNull();
+
+  state.transcript.activeTurn.commit();
+  expect(state.transcript.state.turnStatus, 'tool-only turn stops running on commit').toBe('done');
+  await until('the conversation keeps the completed process', () => host.querySelector('[data-turn-id="tool-only"][data-live="false"]') != null);
+  expect(running()).toBeNull();
+  await until('the completed conversation offers its result actions', () => completion() != null);
+  expect(completion()?.querySelector('button')?.getAttribute('aria-label')).toBe('Copy');
+});
+
 it('an unknown replay ending does not acquire end actions', async () => {
-  const { state, host, header } = mount();
+  const { state, host, toolRow } = mount();
   state.transcript.history.seed([{ ...TURN, endedAt: 17_000 }]);
-  await until('replayed header', () => header() != null);
-  expect(header()!.textContent).toContain('Took 7s');
+  await until('the replayed tool row is visible', () => toolRow()?.textContent?.includes('message_send') === true);
   expect(host.querySelector('[data-slot="turn-completion"]')).toBeNull();
 });
 
