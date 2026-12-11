@@ -160,11 +160,8 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const { attachments, setAttachments } = attachmentState
   useApplySessionDraft(editor, draft, onDraftApplied, draftText, setDraftText)
   const options = useConversationOptions(sessionRuntime === 'pty' ? null : { deviceId, sessionId, local, phoneHost, reachable: hostReachable }, harness ? engineLabel(harness) : agentName, mobile)
-  const slash = useMobileSlashMenu(mobile && !phoneHost && sessionRuntime === 'acp' ? { deviceId, sessionId, local, reachable: hostReachable, harness, projectId } : null)
-  const openSlashMenu = slash.query ? () => {
-    editor.current?.focus('end')
-    editor.current?.insertText(composerDraft.text ? ' /' : '/', 'selection')
-  } : undefined
+  const { slash, openSlashMenu } = useConversationSlash(mobile, phoneHost, sessionRuntime,
+    { deviceId, sessionId, local, reachable: hostReachable, harness, projectId }, editor, composerDraft)
   const workOwnsPermissions = composerWorkControlsPermissions(mobile, permissionsInWork, composerControls, options)
   const { senderInputs, life, draftKey, queue } = useSessionComposerQueue(timeline,
     { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, steers: options.steers })
@@ -201,6 +198,17 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
       onReachStart={quotes.loadOlder} composerContent={composer} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null); reading.onReady(ready) }} className="relative min-h-0 flex-1" />
     {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>{outputs.panel}{options.confirmation}{phoneExpressions.panel}{draftPreview.panel}
   </MessageProvider></SessionUiTheme>
+}
+
+function useConversationSlash(mobile: boolean, phoneHost: boolean, runtime: SessionConversationProps['sessionRuntime'],
+  target: NonNullable<Parameters<typeof useMobileSlashMenu>[0]>, editor: EditorRef, draft: ConversationDraft,
+) {
+  const slash = useMobileSlashMenu(mobile && !phoneHost && runtime === 'acp' ? target : null)
+  const openSlashMenu = slash.query ? () => {
+    editor.current?.focus('end')
+    editor.current?.insertText(draft.text ? ' /' : '/', 'selection')
+  } : undefined
+  return { slash, openSlashMenu }
 }
 
 function useSessionAttachmentState(deviceId: string, sessionId: string) {
