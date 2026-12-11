@@ -6,10 +6,11 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
 import { RunningTokenBar } from '@/components/agentStatus/RunningTokenBar'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
-import { i18n } from '@/i18n'
+import { getLocaleSnapshot, i18n, setLocalePreference } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerAgentsCatalog'
 import '@/styles/tokens.css'
+import '@/mobile/phone-shell.css'
 import '@renderer/index.css'
 import '@gugu/session-shared/running-glyph.css'
 
@@ -17,18 +18,20 @@ vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitor
 vi.mock('@gugu/core/cloud/config', async original => ({ ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
 vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () => 'codex' }))
 const { MessageBubble } = await import('@/components/chat/MessageBubble')
+const initialLocale = getLocaleSnapshot().preference
 let harness: ReturnType<typeof createReactHarness>
-afterEach(() => harness?.cleanup())
+afterEach(() => { harness?.cleanup(); setLocalePreference(initialLocale) })
 const sender = { id: 'peer', displayName: 'Peer', avatar: null, type: 'human' } as MemberProfileCardModel
 const popup = () => document.querySelector<HTMLElement>('[data-chat-reply-preview-popup]')
 
 for (const width of [347, 390]) for (const theme of ['light', 'dark']) {
   it(`${width}/${theme}: keeps the same phone quote action next to time, not the sender`, async () => {
     await page.viewport(width, 844)
-    await i18n.changeLanguage('en-US')
+    setLocalePreference('zh-CN')
     harness = createReactHarness()
     harness.container.className = `gugu-skin em${theme}`
     harness.container.setAttribute('data-phone-shell', '')
+    harness.container.setAttribute('data-phone-chat-surface', '')
     harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px`
     const jump = vi.fn()
     await renderWithAppProviders(harness, <MessageBubble
@@ -44,6 +47,7 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark']) {
     expect(mark.getBoundingClientRect().width).toBe(14)
     expect(mark.querySelector('svg')!.getBoundingClientRect().width).toBe(14)
     expect(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').paddingLeft).toBe('24px')
+    expect(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').width).toBe('56px')
     expect(mark.querySelector('path')!.getAttribute('d')).toBe('M9 17 4 12l5-5')
     const touch = getComputedStyle(mark, '::after')
     expect(mark.getBoundingClientRect().width - 2 * parseFloat(touch.left)).toBe(44)
@@ -102,4 +106,20 @@ it('keeps the existing phone running-token long press separate from its mention 
     expect(release.defaultPrevented).toBe(true)
   })
   expect(clicked).not.toHaveBeenCalled()
+})
+
+it('reserves the signed plain timestamp minimum but grows for a larger caption', async () => {
+  await page.viewport(390, 844)
+  setLocalePreference('zh-CN')
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  harness.container.setAttribute('data-phone-shell', '')
+  harness.container.setAttribute('data-phone-chat-surface', '')
+  await renderWithAppProviders(harness, <MessageBubble msg={message({ id: 'plain', content: 'Short.', created_at: '2026-12-10T19:02:00.000Z', is_mine: true })}
+    compactMobile isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />)
+  const end = harness.container.querySelector('.gg-md p:last-child')!
+  expect(getComputedStyle(end, '::after').paddingLeft).toBe('6px')
+  expect(getComputedStyle(end, '::after').width).toBe('38px')
+  harness.container.style.setProperty('--font-caption', '24px')
+  expect(parseFloat(getComputedStyle(end, '::after').width)).toBeGreaterThan(38)
 })
