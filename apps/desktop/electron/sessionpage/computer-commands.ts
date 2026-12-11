@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { parseComputerTabLink } from '@gugu/core/shared/ui/guguLink'
 import { computerPageAction } from '../session/main/core/browser/computer-page-view'
 import { bindComputerTabs } from './computer-tab-host'
 import { createComputerRepl, type ComputerRun } from './computer-repl'
@@ -23,7 +24,8 @@ const computerCommand = z.discriminatedUnion('kind', [
 type Lease = Awaited<ReturnType<ReturnType<typeof bindComputerTabs>['borrow']>>
 /** A target the script holds. Its page is given back when the session has been still for a while, and borrowed again at its next action. */
 interface Held { link: string; lease: Lease }
-const IDLE_MS = 60_000
+/** A chat's tab goes back soon: its other agents want it too. A tab of the session's own stays, and with it the picture people watch. */
+const IDLE_MS = { chat: 60_000, session: 5 * 60_000 }
 
 export type ComputerSession = ReturnType<typeof createComputerSession>
 
@@ -33,8 +35,11 @@ export function createComputerSession(tabs: ReturnType<typeof bindComputerTabs>,
   const windows = new Map<string, Awaited<ReturnType<typeof nativeWindow>>>()
   let guided = false
   let guide = false
-  let idle: NodeJS.Timeout | undefined
-  const giveBack = async () => { await Promise.allSettled([...held.values()].map(({ lease }) => lease.release())) }
+  let idle: NodeJS.Timeout[] = []
+  const giveBack = async (only?: 'chat') => {
+    const back = [...held.values()].filter(({ link }) => !only || parseComputerTabLink(link)?.kind === only)
+    await Promise.allSettled(back.map(({ lease }) => lease.release()))
+  }
 
   async function hold(link: string, signal: AbortSignal) {
     const known = [...held].find(([, target]) => target.link === link)
@@ -94,14 +99,15 @@ export function createComputerSession(tabs: ReturnType<typeof bindComputerTabs>,
 
   return {
     async run(code: string, timeoutMs: number, signal: AbortSignal): Promise<ComputerRun> {
-      clearTimeout(idle)
+      idle.forEach(clearTimeout)
       try {
         const result = await repl.run(code, timeoutMs, signal)
         return guide ? { ...result, output: [{ text: COMPUTER_GUIDE }, ...result.output] } : result
       } finally {
         guide = false
-        idle = setTimeout(() => void giveBack(), IDLE_MS)
-        idle.unref()
+        idle.forEach(clearTimeout)
+        idle = [setTimeout(() => void giveBack('chat'), IDLE_MS.chat), setTimeout(() => void giveBack(), IDLE_MS.session)]
+        idle.forEach(timer => timer.unref())
       }
     },
     async reset() {

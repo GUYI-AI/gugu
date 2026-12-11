@@ -102,6 +102,20 @@ describe('the js tool’s session', () => {
     expect(existsSync(`/proc/${pid}/fd`)).toBe(false)
   })
 
+  it('gives a chat’s tab back soon after the last action, and keeps its own for people to watch', async () => {
+    const { js, leases } = session()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      expect((await js('await cua.getTab("gugu-chat://group/tab/ui"); await cua.getTab("gugu-session://mine/tab/a")')).error).toBeUndefined()
+      const held = () => leases.map(({ signal }) => !signal.aborted)
+      expect(held()).toEqual([true, true])
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(held()).toEqual([false, true])
+      await vi.advanceTimersByTimeAsync(4 * 60_000)
+      expect(held()).toEqual([false, false])
+    } finally { vi.useRealTimers() }
+  })
+
   it('works this computer’s software with the same words, numbered by its last read', async () => {
     const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's7' }
       : { windows: [{ window_id: 3, pid: 44, app_name: 'Notes', title: 'Shopping', layer: 0, is_on_screen: true }, { window_id: 9, pid: 44, title: 'A menu', layer: 101 }] } }))
