@@ -104,6 +104,8 @@ export type SubscribeDeviceCommandWake = (input: {
 // 账号客户端拥有认证;订阅只跟设备与 owner 生灭,令牌续期不拆掉手机的窗口。
 export type SubscribeDeviceRpc = (input: {
   deviceId: string
+  /** Primary device hostname alone cannot bind privileged operations to an owner. */
+  ownerUserId?: string
 }) => Promise<() => void> | (() => void)
 
 export type SubscribeOwnedAgentChanges = (input: {
@@ -588,7 +590,8 @@ class DeviceRuntimeLoop {
     if (generation !== this.lifecycleGeneration) return
     if (this.deviceRpc?.deviceId === deviceId) return
     this.unsubscribeDeviceRpc()
-    const unsubscribe = await this.options.subscribeDeviceRpc({ deviceId })
+    const ownerUserId = this.activeOwnerUserId ?? undefined
+    const unsubscribe = await this.options.subscribeDeviceRpc({ deviceId, ...(ownerUserId ? { ownerUserId } : {}) })
     if (generation !== this.lifecycleGeneration) {
       unsubscribe()
       return

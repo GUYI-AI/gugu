@@ -26,6 +26,7 @@ import {
   subscribeStatusName,
   type DeviceRpcRequestEnvelope,
 } from '@gugu/core/cloud/deviceRpcProtocol'
+import { CODEX_DEVICE_SIGN_IN_CHANNEL, CODEX_DEVICE_SIGN_IN_REPLY } from './codex-device-relay'
 import type { DeviceRpcAskerContext, PublishDeviceRpcEvent, PublishDeviceRpcReply } from '@gugu/core/cloud/deviceRpcResponder'
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import type { ElectronManagedRealtimeChannel, ElectronRealtimeSocket } from './realtime-channel'
@@ -112,6 +113,11 @@ export function createDeviceRpcAskers<TChannel>(input: {
   /** 报到被拒(协议旧 / id 不合法)时在共用 topic 上答。 */
   replyShared: PublishDeviceRpcReply
   limits?: DeviceRpcAskerLimits
+  codexDeviceSignIn?: (asker: string, route: {
+    current: () => boolean
+    sendLive: (frame: unknown) => Promise<void>
+  }, payload: unknown) => void
+
   warn?: (message: string) => void
   now?: () => number
   /** 离开前说 detached 最多等多久(等它被频道收下),再走。 */
@@ -214,6 +220,25 @@ export function createDeviceRpcAskers<TChannel>(input: {
       }) as TChannel & RpcChannel & ElectronManagedRealtimeChannel
       asker.channel = channel
       asker.joined = false
+      if (input.codexDeviceSignIn) {
+        // Inspect the actual socket/channel, not just the remembered join callback. Both must
+        // still be live in this same tick to exclude Supabase's normal REST fallback.
+        const current = () => !asker.leaving && asker.channel === channel && asker.joined
+          && realtimeClient.realtime.isConnected() && (channel as { state?: unknown }).state === 'joined'
+        const route = {
+          current,
+          sendLive: async (frame: unknown) => {
+            if (!current()) throw new Error('codex_device_sign_in_unavailable')
+            // No await before send: no generic queue, cached reply, or retry.
+            const result = await channel.send({ type: 'broadcast', event: CODEX_DEVICE_SIGN_IN_REPLY, payload: frame })
+            if (result !== 'ok') throw new Error('codex_device_sign_in_unavailable')
+          },
+        }
+        channel.on('broadcast', { event: CODEX_DEVICE_SIGN_IN_CHANNEL }, message => {
+          if (!current()) return
+          input.codexDeviceSignIn?.(asker.id, route, (message as { payload?: unknown } | null)?.payload)
+        })
+      }
       channel.on('broadcast', { event: 'broadcast' }, (payload) => {
         if (asker.leaving) return
         // 报到只在共用 topic 上;这条上只收这个发问端的请求。

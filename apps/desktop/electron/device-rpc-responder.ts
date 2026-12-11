@@ -17,6 +17,8 @@ import {
 } from '@gugu/core/cloud/deviceRpcResponder'
 import { MIN_CLIENT_PROTOCOL } from '@gugu/core/cloud/serverMachineHealth'
 import { SESSION_HOST_READY_EVENT } from '@shared/lib/ipc/session-host-device-frames'
+import { sealPasswordCard } from '@gugu/core/shared/passwordCardCipher'
+import { codexDeviceSignInRelay, type CodexDeviceSignInRelayDeps } from './codex-device-relay'
 import { createDeviceRpcAskers, type DeviceRpcAskerLimits } from './device-rpc-askers'
 import type { ElectronManagedRealtimeChannel, ElectronRealtimeSocket } from './realtime-channel'
 import { sendBroadcast, subscribeAuthenticatedElectronRealtimeChannel } from './realtime-channel'
@@ -52,6 +54,7 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
   createHandlers,
   askerLimits,
   broadcastEvents,
+  codexSignIn,
 }: {
   supabase: RpcSupabaseClient<TChannel>
   warn?: (message: string) => void
@@ -59,6 +62,10 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
   askerLimits?: DeviceRpcAskerLimits
   /** Control hints share the existing device channel; file bytes must never use these callbacks. */
   broadcastEvents?: Record<string, (deviceId: string, payload: unknown) => void>
+  codexSignIn?: {
+    currentOwner: () => Promise<string | null>
+    run: CodexDeviceSignInRelayDeps['run']
+  }
   /**
    * 每条频道一份宿主处理器。**按频道建、按频道拆**：处理器可能握着会话页窗口（taskhost.open），
    * 而订阅只在这条频道活着的时候有意义 —— 频道断了还留着，就是「以为还有人在看」的泄漏。
@@ -69,7 +76,7 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
     dispose: () => void
   }
 }): SubscribeDeviceRpc {
-  return async ({ deviceId }) => {
+  return async ({ deviceId, ownerUserId }) => {
     let active = true
     let rpcSubscribed = false
     let liveChannel: RpcChannel | null = null
@@ -92,12 +99,36 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
       return sendBroadcast(liveChannel, 'broadcast', payload)
     }
     // #7233 每个报到过的发问端一条线:它的请求、回包、窗口回帧都走那条(device-rpc-askers.ts)。
+    const routes = new WeakMap<object, Parameters<ReturnType<typeof codexDeviceSignInRelay>['receive']>[0]>()
+    const remoteSignIn = codexSignIn && ownerUserId ? codexDeviceSignInRelay({
+      authority: async () => {
+        const owner = active && await codexSignIn.currentOwner()
+        return owner && owner === ownerUserId && active ? { owner, device: deviceId } : null
+      },
+      run: codexSignIn.run,
+      seal: sealPasswordCard,
+    }) : undefined
     const askers = createDeviceRpcAskers({
       supabase,
       deviceId,
       handle: handleRequest,
       replyShared: publishReply,
       limits: askerLimits,
+      ...(codexSignIn && remoteSignIn ? { codexDeviceSignIn: (requester, wire, body) => {
+        void (async () => {
+          // RLS already authenticated the sender to the owner of THIS target topic.
+          // Never read identity from the request body, and reject any stale host origin.
+          if (!active || !wire.current()) return
+          const owner = await codexSignIn.currentOwner()
+          if (!owner || owner !== ownerUserId || !active || !wire.current()) return
+          let route = routes.get(wire)
+          if (!route) {
+            route = { ...wire, requester, owner, device: deviceId }
+            routes.set(wire, route)
+          }
+          if (route.owner === owner) await remoteSignIn.receive(route, body)
+        })().catch(() => undefined)
+      } } : {}),
       warn,
     })
     const createRpcChannel = () => {
@@ -171,6 +202,7 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
       rpcSubscribed = false
       clearInterval(aliveTimer)
       clearInterval(sweepTimer)
+      remoteSignIn?.dispose()
       askers.dispose()
       liveChannel = null
       hostHandlers?.dispose()

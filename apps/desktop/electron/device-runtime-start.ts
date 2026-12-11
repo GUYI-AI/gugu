@@ -147,6 +147,18 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
       supabase,
       createHandlers: (io) => createPrimaryDeviceRpcHandlers(io),
       askerLimits: deviceRpcAskerLimitsFromEnv(process.env),
+      ...(!SERVER_MODE ? { codexSignIn: {
+        currentOwner: async () => {
+          const auth = await hostAuthProvider.getAuth()
+          if (!auth?.accessToken || !desktopClosureBootReady() || await desktopClosureHost().isPaused(auth.userId)) return null
+          return auth.userId
+        },
+        run: input => {
+          const bridge = loadEmdashBridge()
+          if (!bridge) throw new Error('codex_device_sign_in_unavailable')
+          return bridge.runRemoteCodexDeviceLogin(input)
+        },
+      } } : {}),
       broadcastEvents: { 'files.upload': (_deviceId, message) => uploadHeldFile((message as { payload?: unknown } | null)?.payload) },
     }),
     ...heartbeatRowSources(),

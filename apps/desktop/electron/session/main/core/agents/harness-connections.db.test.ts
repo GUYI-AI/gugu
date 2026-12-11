@@ -4,10 +4,22 @@ import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
 import { CODEX_NATIVE_AUTH_ROOT, requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+import { createLocalPluginFs } from '@gugu/session-core/agents/plugins/helpers';
 import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model';
 import { releaseNativeCodexAuthSources } from './codex-native-auth-source';
 
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', codexRoot: '', claudeRoot: '', lockedDraft: '', working: false }));
+const remote = vi.hoisted(() => ({ run: vi.fn(), resolve: vi.fn(), emit: vi.fn() }));
+vi.mock('@gugu/session-plugins/agents/codex-auth', async original => ({
+  ...await original<typeof import('@gugu/session-plugins/agents/codex-auth')>(), runPrivateCodexDeviceLogin: remote.run,
+}));
+vi.mock('./agent-run-context', async original => ({
+  ...await original<typeof import('./agent-run-context')>(), resolveLocalAgentRunContext: remote.resolve,
+}));
+vi.mock('@main/lib/events', async original => ({
+  ...await original<typeof import('@main/lib/events')>(), events: { emit: remote.emit },
+}));
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   return { ...fs, rm: (path: Parameters<typeof fs.rm>[0], options?: Parameters<typeof fs.rm>[1]) =>
@@ -87,8 +99,8 @@ afterEach(async () => {
   await rm(state.home, { recursive: true, force: true });
 });
 
-function chatgptAuth(subject: string, refresh = 'r1'): string {
-  const payload = Buffer.from(JSON.stringify({ sub: subject, 'https://api.openai.com/auth': { chatgpt_account_id: 'ws' } })).toString('base64url');
+function chatgptAuth(subject: string, refresh = 'r1', email?: string): string {
+  const payload = Buffer.from(JSON.stringify({ sub: subject, ...(email ? { email } : {}), 'https://api.openai.com/auth': { chatgpt_account_id: 'ws' } })).toString('base64url');
   return JSON.stringify({ auth_mode: 'chatgpt', OPENAI_API_KEY: null, tokens: { id_token: `h.${payload}.s`, access_token: `access-${subject}-${refresh}`, refresh_token: refresh, account_id: 'ws' } });
 }
 
@@ -105,6 +117,43 @@ async function sessionAuth(sessionId = 'old') {
   const access = await requestNativeCodexAccess(context.credentialEnv ?? {});
   return { connectionId: context.connectionId, root: context.credentialEnv?.[CODEX_NATIVE_AUTH_ROOT], token: access?.accessToken };
 }
+
+it('commits a synthetic remote sign-in and refreshes locally without writing its display code', async () => {
+  const fixture = state.fixture!;
+  const email = 'saved@example.invalid';
+  const display = 'ZXCV-QWER';
+  const challenge = vi.fn();
+  const consumed = vi.fn();
+  remote.resolve.mockImplementationOnce(async (_provider, { connectionId }: { connectionId: string }) => ({
+    connectionId, cli: { kind: 'resolved', path: 'fake-no-process' }, env: {}, configRootEnv: { CODEX_HOME: vault(connectionId) },
+  }));
+  remote.run.mockImplementationOnce(async ({ env }, input) => {
+    input.challenge('https://auth.openai.com/codex/device', display);
+    input.consumed();
+    await writeAuthAt(env.CODEX_HOME, chatgptAuth('synthetic-remote', 'fixture', email));
+    return { email };
+  });
+  const { runRemoteCodexDeviceLogin } = await import('./remote-codex-device-login');
+  expect(await runRemoteCodexDeviceLogin({
+    isAuthorized: async () => true, signal: new AbortController().signal, challenge, consumed,
+  })).toEqual({ email });
+  expect(challenge).toHaveBeenCalledOnce();
+  expect(consumed).toHaveBeenCalledOnce();
+  const saved = (await fixture.registry.listAccounts('harness:codex')).filter(account => account.meta?.harnessConnection?.kind === 'account');
+  expect(saved).toHaveLength(1);
+  const configRoot = vault(saved[0]!.accountId);
+  const status = await pluginRegistry.get('codex')!.behavior.auth!.checkStatus({
+    cli: 'fake-no-process', env: { CODEX_HOME: configRoot }, fsFollowsConfigRoot: true,
+    fs: createLocalPluginFs(dirname(configRoot)),
+    exec: async () => ({ stdout: 'Logged in using ChatGPT', stderr: '' }),
+  });
+  expect(status).toMatchObject({ kind: 'authenticated', credentialKind: 'subscription', account: email });
+  expect(fixture.sqlite.serialize().includes(display)).toBe(false);
+  expect(JSON.stringify([...fixture.secretStore.secrets])).not.toContain(display);
+  expect(log.info).toHaveBeenCalledWith('Codex subscription sign-in saved', expect.any(Object));
+  expect(JSON.stringify([vi.mocked(log.info).mock.calls, vi.mocked(log.warn).mock.calls])).not.toContain(display);
+  expect(remote.emit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'subscriptions:sign-in-saved' }), { providerId: 'codex' });
+});
 
 it('removes an unfinished Codex sign-in without registering an account', async () => {
   const attempt = await beginCodexAccountLogin({ providerId: 'codex', kind: 'account' });

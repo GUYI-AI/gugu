@@ -13,6 +13,7 @@ import { spawnOwnedChild } from '@gugu/session-core/exec';
 import { parse as parseTOML } from 'smol-toml';
 import { requestSubscriptionJson } from '../../helpers/subscription-http';
 import { readCodexCredentials } from './credentials';
+import { authorizeCodexDevice, type CodexDeviceLoginPort } from './device-login-protocol';
 import { CODEX_NATIVE_AUTH_ENDPOINT, nativeCodexSessionArgs, requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs';
 import {
   chatgptPlanName,
@@ -167,12 +168,43 @@ export type CodexAppServerOptions = CodexPrepareOptions & {
   /** Native OAuth coordinator retains its lease until the exact CLI has stopped. */
   processObserver?: { beforeSpawn(): Promise<void>; spawned(pid: number): Promise<void>; closed(): Promise<void> };
 };
+type PrivateDeviceLoginObserver = (params: unknown) => void;
+type AppServerAttemptOptions = CodexAppServerOptions & {
+  // Private device-login child must not attach diagnostics or scan/forward arbitrary stdout/stderr.
+  onDeviceLoginCompleted?: PrivateDeviceLoginObserver;
+
+};
 
 export function withCodexAppServer<T>(ctx: Pick<AgentAuthContext, 'cli' | 'env'>, run: (server: CodexAppServer) => Promise<T>, options: CodexAppServerOptions = {}): Promise<T> {
   return retryCodexPreparation(() => withCodexAppServerAttempt(ctx, run, options), options);
 }
 
-async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 'env'>, run: (server: CodexAppServer) => Promise<T>, options: CodexAppServerOptions): Promise<T> {
+export async function runPrivateCodexDeviceLogin(
+  input: Pick<AgentAuthContext, 'cli' | 'env'>,
+  events: Parameters<typeof authorizeCodexDevice>[1],
+): Promise<{ email: unknown }> {
+  const env = { ...input.env };
+  const issuer = env.CODEX_APP_SERVER_LOGIN_ISSUER?.trim();
+  if (issuer && issuer !== 'https://auth.openai.com') throw new Error('codex_device_sign_in_unavailable');
+  // The host's selected Codex, not a bridge executable override or platform token.
+  delete env.GUGU_CODEX_BIN;
+  // A remote request cannot enable proxy credentials, alternate refresh endpoints, or ask
+  // the child to delegate account access to a socket inherited from another provider flow.
+  if (env.CODEX_REFRESH_TOKEN_URL_OVERRIDE || env[CODEX_NATIVE_AUTH_ENDPOINT]) throw new Error('codex_device_sign_in_unavailable');
+  let observer: PrivateDeviceLoginObserver | undefined;
+  return withCodexAppServerAttempt({ ...input, env }, async server => {
+    const port: CodexDeviceLoginPort = {
+      request: ({ method, params }) => server.request(method, params),
+      onLoginCompleted(callback) {
+        observer = callback;
+        return () => { observer = undefined; };
+      },
+    };
+    return authorizeCodexDevice(port, events);
+  }, { signal: events.signal, onDeviceLoginCompleted: params => { observer?.(params); } });
+}
+
+async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 'env'>, run: (server: CodexAppServer) => Promise<T>, options: AppServerAttemptOptions): Promise<T> {
   const { signal } = options;
   signal?.throwIfAborted();
   await options.processObserver?.beforeSpawn();
@@ -183,6 +215,7 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
   const child = owned.child;
   let stderrTail = '';
   child.stderr?.on('data', (chunk: Buffer) => {
+    if (options.onDeviceLoginCompleted) return;
     stderrTail = (stderrTail + chunk.toString('utf8')).slice(-8192);
     if (/refresh token.*(?:revoked|reused)|refresh_token_(?:revoked|reused)/i.test(stderrTail)) options.onAuthRevoked?.();
     if (/failed to refresh token/i.test(stderrTail)) options.onAuthRefreshFailure?.();
@@ -190,12 +223,17 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   const lines = createJsonlReader({ input: child.stdout });
   lines.on('line', line => {
-    let message: { id?: number; result?: unknown; error?: { message?: unknown } };
+    let message: { id?: number; method?: string; params?: unknown; result?: unknown; error?: { message?: unknown } };
     try { message = JSON.parse(line); } catch { return; }
+    if (message.id === undefined && message.method === 'account/login/completed') {
+      options.onDeviceLoginCompleted?.(message.params);
+      return;
+    }
     const waiter = typeof message.id === 'number' ? pending.get(message.id) : undefined;
     if (!waiter) return;
     pending.delete(message.id!);
-    if (message.error) waiter.reject(new Error(String(message.error.message ?? 'Codex request failed')));
+    if (message.error) waiter.reject(new Error(options.onDeviceLoginCompleted
+      ? 'Codex device sign-in request failed' : String(message.error.message ?? 'Codex request failed')));
     else waiter.resolve(message.result);
   });
   let nextId = 1;
@@ -221,6 +259,8 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
     void response.then(clearTimer, clearTimer);
     return response;
   };
+  let result: T;
+  let stopFailed = false;
   try {
     if (options.processObserver) await options.processObserver.spawned(child.pid ?? 0);
     const initialized = await timedRequest('initialize', { clientInfo: { name: 'gugu', title: 'Gugu', version: '0' }, capabilities: null }, 'initialize');
@@ -238,8 +278,9 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
         throw new Error('Codex returned a different imported session or rollout path');
       }
     }
-    return await run(server);
+    result = await run(server);
   } catch (error) {
+    if (options.onDeviceLoginCompleted) throw new Error('Codex device sign-in unavailable');
     if (error instanceof Error) Object.assign(error, { stderrTail });
     throw error;
   } finally {
@@ -247,8 +288,14 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
     if (options.processObserver) {
       await owned.stop({ graceMs: 2_000 });
       await options.processObserver.closed();
+    } else if (options.onDeviceLoginCompleted) {
+      try { await owned.stop({ graceMs: 2_000 }); }
+      catch { stopFailed = true; }
     } else {
       await owned.stop({ graceMs: 2_000 }).catch(() => undefined);
     }
   }
+  // A successful authorization is not usable until its private child has stopped.
+  if (stopFailed) throw new Error('Codex device sign-in process did not stop');
+  return result;
 }

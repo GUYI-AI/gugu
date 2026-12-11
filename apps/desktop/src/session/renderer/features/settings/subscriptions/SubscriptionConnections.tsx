@@ -56,6 +56,7 @@ import {
   useSubscriptionUsage
 } from './subscription-queries'
 import { NEARLY_USED_PERCENT, payerLine, planText, windowLabel } from './subscription-view'
+import { useLocalCodexSignInRefresh } from './use-local-codex-sign-in-refresh'
 import { nativeConfigured, useConnectionDetails, useListedConnections } from './listed-connections'
 import { useActiveQuotaWindows } from '@/components/settings/subscription-quota-windows'
 import { SwitchNoticeLine } from './SwitchNoticeLine'
@@ -191,6 +192,7 @@ export function SubscriptionConnections({
   const showSignIn = useSurfaceModal('agentSignInModal')
   const host = useLibraryHost()
   // A failed read says so at once on every surface (a value already read stays, with the failure next to it).
+  useLocalCodexSignInRefresh(machine, agent.id)
   const { listed, connections, native, form, cliSignIn } = useListedConnections(machine, agent)
   const connectionsError = refreshFailure(connections)
   const nativeError = refreshFailure(native)

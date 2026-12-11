@@ -207,7 +207,9 @@ async function discardCodexDraft(connectionId: string): Promise<null> {
   return null;
 }
 
-async function reuseCodexAccount(root: string, identity: string, reauthenticateConnectionId: string | undefined): Promise<string | undefined> {
+async function reuseCodexAccount(root: string, identity: string, reauthenticateConnectionId: string | undefined,
+  verifyRemoteOwner?: () => Promise<void>,
+): Promise<string | undefined> {
   const scope = namespace('codex');
   const codexIdentity = codexIdentityDigest(identity);
   const accounts = (await registry.listAccounts(scope))
@@ -233,6 +235,7 @@ async function reuseCodexAccount(root: string, identity: string, reauthenticateC
       if (currentIdentity && currentIdentity !== identity) throw new Error('The Codex account changed during sign-in');
       // A turn can start while the browser is open or while the credential lease is held elsewhere.
       await assertCodexReauthenticationIdle(row.accountId);
+      await verifyRemoteOwner?.();
       await rename(join(root, 'auth.json'), authFile);
       // An active row already owns this identity. Replacing its file is the only persistent change.
       if (stored?.removed) {
@@ -245,10 +248,11 @@ async function reuseCodexAccount(root: string, identity: string, reauthenticateC
   return undefined;
 }
 
-function settleCodexDraft(connectionId: string, cancelled: boolean): Promise<string | null> {
+function settleCodexDraft(connectionId: string, cancelled: boolean, verifyRemoteOwner?: () => Promise<void>): Promise<string | null> {
   return codexAccountOperation(async () => {
     const draft = codexDrafts.get(connectionId);
     if (!draft) return null;
+    await verifyRemoteOwner?.();
     const root = vaultRoot('codex', connectionId);
     const identity = await savedCodexIdentity(root);
     if (!identity) return cancelled ? discardCodexDraft(connectionId) : null;
@@ -258,7 +262,7 @@ function settleCodexDraft(connectionId: string, cancelled: boolean): Promise<str
       if (cancelled) return discardCodexDraft(connectionId);
       throw new Error('Sign in with the ChatGPT account originally used for this connection');
     }
-    const existing = await reuseCodexAccount(root, identity, draft.reauthenticateConnectionId).catch((error: unknown) => {
+    const existing = await reuseCodexAccount(root, identity, draft.reauthenticateConnectionId, verifyRemoteOwner).catch((error: unknown) => {
       if (cancelled && error instanceof SubscriptionSessionsBusyError) return null;
       throw error;
     });
@@ -275,6 +279,7 @@ function settleCodexDraft(connectionId: string, cancelled: boolean): Promise<str
         log.warn('Could not remove the completed Codex sign-in draft', { code: error.code });
       });
     } else {
+      await verifyRemoteOwner?.();
       await registry.upsertAccount({ providerId: namespace('codex'), accountId: canonical,
         meta: { displayName: draft.name, harnessConnection: { kind: 'account', codexIdentity } } });
       codexDrafts.delete(connectionId);
@@ -293,8 +298,13 @@ async function withCodexAccountFile<T>(root: string, work: (authFile: string) =>
   return withCodexNativeAuthLease(join(homedir(), '.gugu-codex-native-auth-operations'), leaseKey, () => work(authFile));
 }
 
-export function completeCodexAccountLogin(connectionId: string): Promise<string | null> {
-  return settleCodexDraft(connectionId, false);
+/** An unfinished remote attempt never commits a sign-in on explicit cancellation. */
+export function discardPendingCodexDeviceLogin(connectionId: string): Promise<string | null> {
+  return codexAccountOperation(async () => codexDrafts.has(connectionId) ? discardCodexDraft(connectionId) : null);
+}
+
+export function completeCodexAccountLogin(connectionId: string, verifyRemoteOwner?: () => Promise<void>): Promise<string | null> {
+  return settleCodexDraft(connectionId, false, verifyRemoteOwner);
 }
 
 export function cancelCodexAccountLogin(connectionId: string): Promise<string | null> {

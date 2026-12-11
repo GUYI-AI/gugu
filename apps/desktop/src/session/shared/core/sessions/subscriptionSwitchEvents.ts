@@ -9,3 +9,6 @@ export const subscriptionSwitchProgressChannel = defineEvent<{
   closed: number;
   total: number;
 }>('subscriptions:switch-progress');
+
+/** Refresh the local account list after a completed sign-in; no account or credential data travels on this event. */
+export const subscriptionSignInSavedChannel = defineEvent<{ providerId: 'codex' }>('subscriptions:sign-in-saved');
