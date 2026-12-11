@@ -260,6 +260,30 @@ describe('AgentConfigRuntime', () => {
     await runtime.dispose();
   });
 
+  it('gives terminal sign-in the same ten-minute deadline and releases its PTY before retry', async () => {
+    vi.useFakeTimers();
+    const ptySpawner = new FakePtySpawner();
+    const { runtime } = makeRuntime({ ptySpawner });
+    try {
+      expect(await runtime.startLogin('claude', 'login', SELECTED_CLI)).toEqual(ok(undefined));
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
+      expect(ptySpawner.processes[0]?.killed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ptySpawner.processes[0]?.killed).toBe(true);
+      expect(runtime.install.getAuth('claude').login?.outcome).toMatchObject({ kind: 'failed', message: expect.stringContaining('登录超时') });
+      expect(await runtime.startLogin('claude', 'login', SELECTED_CLI)).toEqual(ok(undefined));
+      expect(ptySpawner.processes).toHaveLength(2);
+      expect(ptySpawner.processes[1]?.killed).toBe(false);
+      await runtime.cancelLogin('claude');
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(runtime.install.getAuth('claude').login).toBeNull();
+      expect(ptySpawner.processes[1]?.killed).toBe(true);
+    } finally {
+      await runtime.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it('uses the native authority only for login while status keeps the managed conversation environment', async () => {
     const ptySpawner = new FakePtySpawner();
     const authCheckStatus = vi.fn(async (_ctx: AgentAuthContext) => ({ kind: 'authenticated' as const }));
