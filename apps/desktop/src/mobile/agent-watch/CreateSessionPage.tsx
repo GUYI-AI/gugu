@@ -284,12 +284,12 @@ function CreateOnMachine({
   const optionsReading = useReplica(sessionCreateOptions, online ? [device.device_id, via] : null)
   const options = optionsReading.state === 'value' ? optionsReading.value : null
   const optionsReadError = optionsReading.state === 'error' ? optionsReading.error : null
-  useEffect(() => {
-    if (optionsReadError) rendererLogger('phone/create-options').warn(safeErrorDiagnostic(optionsReadError), 'operation failed')
-  }, [optionsReadError])
   const optionsError = optionsReadError && messageForUser(optionsReadError, { fallback: t('agentWatch.create.optionsFailed') })
   // Read before, read again failed: the options stay offered, the failure is said with the same retry (❌ shown as current).
   const optionsFailure = refreshFailure(optionsReading)
+  useEffect(() => {
+    if (optionsFailure) rendererLogger('phone/create-options').warn(safeErrorDiagnostic(optionsFailure), 'operation failed')
+  }, [optionsFailure])
   /** 没确认完的那次创建(本机发件记录,同步读):带附件的那一次,或手机上的那一次;沿用它的选择,发的也只能是它。 */
   const storedAttempt = useMemo(() => phone && ownerId ? readPhoneSessionCreate(ownerId, device.device_id) : null, [phone, ownerId, device.device_id])
   const [attempt, setAttempt] = useState<{ key: string; value: SessionpageSessionCreateRequest | null } | null>(null)

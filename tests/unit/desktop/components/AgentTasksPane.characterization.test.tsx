@@ -68,6 +68,7 @@ it('keeps whitespace-only drafts unsent and refreshes the list after creating a 
 })
 
 it('rolls back an optimistic pause that the service refused', async () => {
+  using warnings = vi.spyOn(console, 'warn')
   const id = 'pause-test-agent'
   service.list.mockResolvedValue([session(id)])
   const pending = Promise.withResolvers<void>()
@@ -81,7 +82,9 @@ it('rolls back an optimistic pause that the service refused', async () => {
   expect(service.setEnabled).toHaveBeenCalledExactlyOnceWith('scheduled-task', false)
   expect(toggle()?.textContent).toBe(enable)
 
-  await act(async () => pending.reject(new Error('Could not save task')))
+  await act(async () => pending.reject(Object.assign(new Error('Could not save task'), { code: 'EIO' })))
   expect(toggle()?.textContent).toBe(pause)
-  expect(harness.container.textContent).toContain('Could not save task')
+  expect(harness.container.textContent).toContain('操作失败')
+  expect(harness.container.textContent).not.toContain('Could not save task')
+  expect(warnings).toHaveBeenCalledWith('[agents/tasks-operationFailed] operation failed', { name: 'Error', code: 'EIO' })
 })
