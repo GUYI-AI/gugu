@@ -322,7 +322,19 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
     const allowed = (await catalog.apps(context.grantKey, false)).apps.find(hit => hit.manifest.id === app && hit.state === 'on')
     lifetime.throwIfAborted()
     if (!allowed?.widgetViews?.some(tab => tab.view === view)) throw new Error('App card is not available to this session')
-    return render.previewAppCard(request, context.agentId, lifetime)
+    return render.previewAppCard(request, context.agentId, lifetime, async (chatId, itemId) => {
+      lifetime.throwIfAborted()
+      const current = getContext()
+      if (current.kind !== 'social' || current.forkOf !== undefined || current.agentId !== context.agentId ||
+        current.grantKey !== context.grantKey) throw new Error('App card preview no longer has its session scope')
+      // @ts-expect-error -- the shared MCP resolver lives in an untyped ESM module.
+      const { appCheckScopeOf } = await import('./mcp/gugu-im-server.mjs')
+      const bound = { ...current, getAccessToken: () => current.getAccessToken(lifetime) }
+      const group = await resolveOwnerGroupOf(bound, chatId)
+      const scope = await appCheckScopeOf(bound, { chatId: group, itemId })
+      lifetime.throwIfAborted()
+      return scope
+    })
   }, trackRequest)
   registerGuguComputerTools(server, async () => (await import('./sessionpage/computer-commands')).computerSessionOf(getContext(), async (tool, args, signal) => {
     const context = getContext(), name = `computer-use__${tool}`

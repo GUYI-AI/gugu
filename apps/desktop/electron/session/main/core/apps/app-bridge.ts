@@ -2526,14 +2526,22 @@ export function registerAppBridge(): void {
   // loading, so it may not be bound yet — then the host's theme, which is what its context says too.
   ipcMain.on(EXTENSION_THEME_CHANNEL, (event) => {
     const { themeMode, themeColors } = requireHost().presentation();
-    const own = bindings.get(event.sender.id)?.themeMode;
+    const own = cardPreviews.get(event.sender)?.context.themeMode ?? bindings.get(event.sender.id)?.themeMode;
     event.returnValue = { theme: own ?? themeMode, ...(themeColors && !own ? { themeColors } : {}) };
   });
 }
 
-export async function renderAppCardPreview(
+type CardPreviewScope = (chatId: string, itemId: string) => Promise<{ chatId: string; itemId: string }>;
+let cardPreviewQueue = Promise.resolve();
+export function renderAppCardPreview(...args: Parameters<typeof drawAppCardPreview>) {
+  const next = cardPreviewQueue.then(() => drawAppCardPreview(...args));
+  cardPreviewQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+async function drawAppCardPreview(
   { card, width, appearance }: { card: { app: string; view: string; data?: Record<string, unknown> }; width: number; appearance: 'light' | 'dark' },
-  agentId: string, backgroundColor: string, signal: AbortSignal
+  agentId: string, backgroundColor: string, signal: AbortSignal, checkScope: CardPreviewScope
 ) {
   signal.throwIfAborted()
   const service = appsService()
@@ -2545,7 +2553,13 @@ export async function renderAppCardPreview(
   if (!preload) throw new Error('App card preview bridge is unavailable')
   const height = view.widget.height
   const id = randomUUID()
-  const isolated = session.fromPartition(`app-card-preview-${id}`, { cache: false })
+  const isolated = session.fromPartition('app-card-preview', { cache: false })
+  const clear = async () => { await isolated.clearStorageData(); await isolated.clearCache() }
+  await clear()
+  teardownAppProtocol(isolated)
+  signal.throwIfAborted()
+  const consoleMessages: { level: string; text: string }[] = []
+  let picture: Awaited<ReturnType<typeof pictureOf>>, cleanupFailed = false
   let win: BrowserWindow | undefined
   const abort = () => { if (win && !win.isDestroyed()) win.destroy() }
   const timeout = setTimeout(abort, 20_000)
@@ -2567,32 +2581,36 @@ export async function renderAppCardPreview(
       webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, session: isolated },
     })
     const contents = win.webContents
-    bindAppCardPreview(contents, { agentId, id, data: card.data ?? {}, themeMode: appearance })
+    bindAppCardPreview(contents, { agentId, id, data: card.data ?? {}, themeMode: appearance, read: { app: card.app, signal, checkScope } })
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
     contents.on('will-navigate', cancelNavigation)
     contents.on('will-frame-navigate', cancelNavigation)
     contents.on('will-redirect', cancelNavigation)
     contents.on('will-attach-webview', cancelNavigation)
-    const consoleMessages: { level: string; text: string }[] = []
     contents.on('console-message', event => {
       if (consoleMessages.length < 20) consoleMessages.push({ level: event.level, text: event.message.slice(0, 500) })
     })
     await win.loadURL(appResourceUrl(card.app, entry))
     const size = { width, height, touch: false, says: 'the App card slot' }
     signal.throwIfAborted()
-    const { mimeType, data } = await pictureOf(contents, size, 'App card preview')
+    picture = await pictureOf(contents, size, 'App card preview')
     signal.throwIfAborted()
-    return { width, contentHeight: height, height, consoleMessages, picture: { mimeType, data } }
   } finally {
     clearTimeout(timeout)
     signal.removeEventListener('abort', abort)
-    if (win && !win.isDestroyed()) endPictures(win.webContents)
-    abort()
-    teardownAppProtocol(isolated)
-    isolated.webRequest.onBeforeRequest(null)
-    isolated.removeListener('will-download', cancelNavigation)
-    await isolated.clearStorageData()
+    try {
+      try { if (win && !win.isDestroyed()) endPictures(win.webContents) } finally { abort() }
+      teardownAppProtocol(isolated)
+      isolated.webRequest.onBeforeRequest(null)
+      isolated.removeListener('will-download', cancelNavigation)
+      await clear()
+    } catch {
+      log.warn('App card preview partition cleanup failed')
+      cleanupFailed = true
+    }
   }
+  if (cleanupFailed) throw new Error('App card preview partition cleanup failed')
+  return { width, contentHeight: height, height, consoleMessages, picture }
 }
 
 function cancelNavigation(event: { preventDefault(): void }): void {
@@ -2600,31 +2618,61 @@ function cancelNavigation(event: { preventDefault(): void }): void {
 }
 
 // Preview pages are never registered as ordinary Apps or given a workspace/chat binding.
-const cardPreviews = new WeakMap<Electron.WebContents, Readonly<ExtensionHostContext>>();
+type CardPreviewRead = { app: string; signal: AbortSignal; checkScope: CardPreviewScope };
+const cardPreviews = new WeakMap<Electron.WebContents, {
+  context: Readonly<ExtensionHostContext>; read?: CardPreviewRead;
+}>();
 
 /** One immutable binding, supplied by main before the isolated window starts loading. */
 export function bindAppCardPreview(contents: Electron.WebContents, input: {
-  agentId: string; data: Record<string, unknown>; themeMode: 'light' | 'dark'; id: string;
+  agentId: string; data: Record<string, unknown>; themeMode: 'light' | 'dark'; id: string; read?: CardPreviewRead;
 }): void {
   if (cardPreviews.has(contents)) throw new Error('Cannot rebind an App card preview');
-  cardPreviews.set(contents, Object.freeze({
+  cardPreviews.set(contents, { read: input.read, context: Object.freeze({
     apiVersion: EXTENSION_API_VERSION,
     locale: requireHost().presentation().locale,
     themeMode: input.themeMode,
     capabilities: [],
     operator: { kind: 'agent' as const, id: input.agentId },
     widget: { messageId: input.id, data: structuredClone(input.data), sender: input.agentId },
-  }));
+  }) });
 }
 
 // Fail closed before any ordinary App routing, including shell controls and writes.
-function answerCardPreview(event: IpcMainInvokeEvent, method: string): ExtensionBridgeResponse | undefined {
+async function readCardPreviewFile(contents: Electron.WebContents, agentId: string, read: CardPreviewRead, args: Record<string, unknown>): Promise<ExtensionBridgeResponse> {
+  try {
+    read.signal.throwIfAborted();
+    if (!args.ref || typeof args.ref !== 'object' || 'workspace' in args.ref) return denied('App card preview needs an explicit group and file');
+    const ref = fileRefOf(args.ref);
+    if (!('chat' in ref) || !ref.chat || !('id' in ref) || !ref.id) return denied('App card preview needs an explicit group and file');
+    const scope = await read.checkScope(ref.chat, ref.id).catch(() => null);
+    if (!scope) return denied('App card preview could not verify that this agent can read the file in that group');
+    read.signal.throwIfAborted();
+    const { readAppFile } = await import('@main/core/apps/app-files');
+    const page = { pageId: contents.id, extensionId: read.app, asAgent: agentId, handed: null, signal: read.signal };
+    const canonical = { ...args, ref: { chat: scope.chatId, id: scope.itemId, updatedAt: (args.ref as { updatedAt?: unknown }).updatedAt } };
+    const value = await readAppFile(page, canonical);
+    read.signal.throwIfAborted();
+    return contents.isDestroyed() ? denied('App card preview has closed') : { ok: true, value };
+  } catch (error) {
+    const { code } = bridgeFailure(error);
+    return { ok: false, code, message: code === 'content-changed'
+      ? 'The group file changed since the card data was prepared'
+      : 'App card preview could not read that group file' };
+  }
+}
+
+function answerCardPreview(event: IpcMainInvokeEvent, method: string, args: unknown): ExtensionBridgeResponse | Promise<ExtensionBridgeResponse> | undefined {
   const preview = cardPreviews.get(event.sender);
   if (!preview) return;
   if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return denied('App card preview only serves its main frame');
   switch (method) {
-    case 'getContext': return { ok: true, value: structuredClone(preview) };
+    case 'getContext': return { ok: true, value: structuredClone(preview.context) };
     case 'ready': return { ok: true, value: undefined };
+    case 'filesRead': return preview.read && preview.context.operator?.kind === 'agent'
+      ? readCardPreviewFile(event.sender, preview.context.operator.id, preview.read, (args ?? {}) as Record<string, unknown>)
+      : denied('App card preview has no group file scope');
+    case 'readData': return denied('App previews do not read App data saved on this computer; pass what the card needs in data');
     default: return denied('App card preview is read-only');
   }
 }
@@ -2632,7 +2680,7 @@ function answerCardPreview(event: IpcMainInvokeEvent, method: string): Extension
 async function handleAppBridgeCall(event: IpcMainInvokeEvent, raw: unknown): Promise<ExtensionBridgeResponse> {
   const request = (raw ?? {}) as ExtensionBridgeRequest;
   const method = typeof request.method === 'string' ? request.method : '';
-  return answerCardPreview(event, method) ?? await handleOrdinaryAppBridgeCall(event, request, method);
+  return answerCardPreview(event, method, request.args) ?? await handleOrdinaryAppBridgeCall(event, request, method);
 }
 
 async function handleOrdinaryAppBridgeCall(event: IpcMainInvokeEvent, request: ExtensionBridgeRequest, method: string): Promise<ExtensionBridgeResponse> {

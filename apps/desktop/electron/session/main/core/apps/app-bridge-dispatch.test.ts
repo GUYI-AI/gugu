@@ -57,6 +57,7 @@ function makeContents(id: number, appId: string, embedderId?: number) {
 }
 
 const hooks = vi.hoisted(() => ({
+  preview: { partition: vi.fn(), window: vi.fn(), fixture: false },
   capabilities: new Set<ExtensionCapability>(),
   apiVersion: 26,
   background: true,
@@ -117,6 +118,8 @@ const hooks = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({
+  session: { fromPartition: hooks.preview.partition },
+  BrowserWindow: class { constructor() { return hooks.preview.window(); } },
   ipcMain: {
     handle: (channel: string, handler: (event: unknown, raw: unknown) => Promise<ExtensionBridgeResponse>) => handlers.set(channel, handler),
     on: (channel: string, handler: (request: ThemeRequest) => void) => themeHandlers.set(channel, handler),
@@ -124,6 +127,14 @@ vi.mock('electron', () => ({
   webContents: { fromId: (id: number) => contents.get(id) ?? null },
   shell: { openExternal: hooks.shell },
   clipboard: { writeText: hooks.clipboard },
+}));
+vi.mock('../app-pages/webview', async load => ({
+  ...await load<typeof import('../app-pages/webview')>(),
+  resolveAppBridgePreload: () => '/synthetic-preload.js',
+}));
+vi.mock('./app-look-picture', () => ({
+  endPictures: vi.fn(),
+  pictureOf: async () => ({ mimeType: 'image/png', data: 'fake-picture' }),
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 vi.mock('../app-pages/partitions', () => ({
@@ -139,7 +150,7 @@ vi.mock('./app-workspace-location', async (load) => ({
 }));
 vi.mock('./apps-root', () => ({
   appsService: () => ({
-    get: () => ({ manifest: { name: 'Notebook', apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
+    get: () => ({ manifest: { name: 'Notebook', ...(hooks.preview.fixture ? { contributes: { tabs: [{ name: 'card', entry: 'card.html', widget: { height: 120 } }] } } : {}), apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
     grantedCapabilities: () => [...hooks.capabilities],
     hasCapability: (_id: string, capability: ExtensionCapability) => hooks.capabilities.has(capability),
     origins: () => ({ [APP]: 'market' }),
@@ -222,7 +233,7 @@ vi.mock('./app-programs', async (load) => ({
 }));
 
 const {
-  answerCall, bindAppCardPreview, bindAppSurface, checkReadingsOf, appSurfaceBindingForTests, registerAppBridge, retargetAppSurface,
+  answerCall, bindAppCardPreview, bindAppSurface, checkReadingsOf, appSurfaceBindingForTests, registerAppBridge, renderAppCardPreview, retargetAppSurface,
   showAgentPageInTheme, unbindAppSurface, updateAppSurfaceLayout,
 } = await import('./app-bridge');
 
@@ -251,6 +262,7 @@ beforeEach(() => {
   hooks.background = true;
   hooks.appRoot = '';
   hooks.enabled = true;
+  hooks.preview.fixture = false;
   hooks.reach = 'own';
   deliver.mockResolvedValue(undefined);
   hooks.send.mockResolvedValue({ cancelled: true });
@@ -1265,6 +1277,81 @@ describe('extension file verb routing', () => {
 });
 
 describe('read-only App card preview IPC', () => {
+  it('serializes the fixed partition, refuses a dirty start and preserves a failing draw over cleanup failure', async () => {
+    hooks.preview.fixture = true;
+    const timeline: string[] = [];
+    const original = new Error('synthetic render failure');
+    const cleanup = new Error('synthetic cleanup failure');
+    const dirty = new Error('synthetic pre-clean failure');
+    const clearStorageData = vi.fn(async () => { timeline.push('clear'); });
+    clearStorageData.mockRejectedValueOnce(dirty).mockImplementationOnce(async () => { timeline.push('clear'); }).mockRejectedValueOnce(cleanup);
+    const isolated = {
+      clearStorageData, clearCache: vi.fn(async () => {}),
+      setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(),
+      protocol: { isProtocolHandled: () => false, handle: vi.fn(), unhandle: vi.fn() },
+      webRequest: { onBeforeRequest: vi.fn() }, on: vi.fn(), removeListener: vi.fn(),
+    };
+    const makeWindow = (label: string, loadURL: () => Promise<void>) => {
+      let destroyed = false;
+      return {
+        webContents: { setWindowOpenHandler: vi.fn(), on: vi.fn() },
+        isDestroyed: () => destroyed,
+        destroy: () => { destroyed = true; timeline.push(`destroy ${label}`); },
+        loadURL,
+      };
+    };
+    const opening = Promise.withResolvers<void>();
+    const loading = Promise.withResolvers<void>();
+    hooks.preview.partition.mockReturnValue(isolated);
+    hooks.preview.window.mockReset()
+      .mockImplementationOnce(() => makeWindow('first', () => { timeline.push('first'); opening.resolve(); return loading.promise; }))
+      .mockImplementationOnce(() => makeWindow('second', async () => { timeline.push('second'); }));
+    const draw = () => renderAppCardPreview(
+      { card: { app: APP, view: 'card' }, width: 320, appearance: 'dark' },
+      AGENT, '#141414', new AbortController().signal, vi.fn(),
+    );
+    await expect(draw()).rejects.toBe(dirty);
+    expect(hooks.preview.window).not.toHaveBeenCalled();
+    const first = draw();
+    const checkedFirst = expect(first).rejects.toBe(original);
+    const second = draw();
+    await opening.promise;
+    expect(timeline).toEqual(['clear', 'first']);
+    loading.reject(original);
+    await checkedFirst;
+    await expect(second).resolves.toMatchObject({ width: 320, height: 120 });
+    expect(timeline).toEqual(['clear', 'first', 'destroy first', 'clear', 'second', 'destroy second', 'clear']);
+    expect(hooks.preview.partition.mock.calls.map(([key]) => key)).toEqual(Array(3).fill('app-card-preview'));
+  });
+
+  it('uses the preview theme at first paint and scopes every explicit group file read as its agent', async () => {
+    const sender = Object.assign(contents.get(PAGE)!, { mainFrame: {}, isDestroyed: () => false });
+    const itemId = '00000000-0000-4000-8000-000000000013';
+    const checkScope = vi.fn(async () => ({ chatId: CHAT, itemId }));
+    bindAppCardPreview(sender as unknown as Electron.WebContents, {
+      agentId: AGENT, id: 'preview', data: {}, themeMode: 'dark',
+      read: { app: 'notes', signal: new AbortController().signal, checkScope },
+    });
+    const event: ThemeRequest = { sender };
+    themeHandlers.get(EXTENSION_THEME_CHANNEL)!(event);
+    const invoke = (method: string, args?: Record<string, unknown>) =>
+      handlers.get(EXTENSION_BRIDGE_CHANNEL)!({ sender, senderFrame: sender.mainFrame }, { method, args });
+    const ref = { chat: CHAT, id: itemId, updatedAt: '2026-12-01T00:00:00Z' };
+    expect(await invoke('filesRead', { ref: { workspace: 'self', id: itemId } })).toMatchObject({ ok: false, code: 'denied' });
+    expect(await invoke('filesRead', { ref: { id: itemId } })).toMatchObject({ ok: false, code: 'denied' });
+    expect(checkScope).not.toHaveBeenCalled();
+    const data = new Uint8Array([1, 2]);
+    hooks.files.readAppFile.mockResolvedValueOnce({ size: 2, offset: 0, data });
+    expect(await invoke('filesRead', { ref, offset: 0, length: 2 })).toEqual(ok({ size: 2, offset: 0, data }));
+    expect(hooks.files.readAppFile).toHaveBeenCalledWith(expect.objectContaining({ asAgent: AGENT, extensionId: 'notes', handed: null }), { ref, offset: 0, length: 2 });
+    checkScope.mockRejectedValueOnce(new Error('synthetic membership revoked'));
+    expect(await invoke('filesRead', { ref, offset: 0, length: 2 })).toMatchObject({ ok: false, code: 'denied' });
+    expect(checkScope.mock.calls).toEqual([[CHAT, itemId], [CHAT, itemId]]);
+    expect(hooks.files.readAppFile).toHaveBeenCalledTimes(1);
+    expect(await invoke('readData')).toMatchObject({ ok: false, message: expect.stringContaining('pass what the card needs in data') });
+    expect(event.returnValue).toEqual({ theme: 'dark' });
+  });
+
   it('returns only immutable card data and denies both known mutations and unknown calls before dispatch', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'card-preview-fixture-'));
     const notes = join(folder, 'existing.txt');
