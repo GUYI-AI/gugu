@@ -67,7 +67,7 @@ export function organizationCards({ tree, team, open, people, draftUnder }: {
   return cards
 }
 
-export const CARD = { width: 192, height: 61, column: 243, gap: 13 }
+export const CARD = { width: 208, height: 66, column: 265, gap: 14 }
 export type Placement = ReadonlyMap<string, { x: number; y: number }>
 /** Columns by depth; a parent sits halfway between its first and last card. */
 export function placeCards(cards: OrganizationCard[]): Placement {

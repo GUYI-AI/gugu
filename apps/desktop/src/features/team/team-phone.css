@@ -44,7 +44,7 @@
 .gg-team-organization-row .gg-team-branch-size { overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
 .gg-team-organization-row .gg-team-agent-meter { width: 72px; flex: none; }
 .gg-team-organization-row .gg-team-agent-segments { height: 6px; }
-.gg-team-organization-row > button + [data-slot=icon-button] { flex: none; margin-inline: 4px -8px; color: var(--team-secondary); }
+.gg-team-organization-row > [data-slot=icon-button] { flex: none; margin-inline: 4px -8px; color: var(--team-secondary); }
 .gg-team-organization-row[data-kind=person] > button { padding-inline-start: 24px; }
 .gg-team-organization-row[data-kind=person] .gg-team-branch-name strong { font-size: var(--phone-text); font-weight: var(--font-weight-regular); }
 .gg-team-organization-row .gg-team-person-agents { flex: none; gap: 5px; margin-inline-start: auto; font-size: var(--phone-text); line-height: 22px; }
@@ -85,7 +85,6 @@
 .gg-team-roster[data-phone] .gg-team-filter-trigger { flex: 0 1 auto; max-width: calc(50% - 40px); height: auto; min-height: 32px; margin: 16px 8px 14px 32px; padding: 0 10px 0 12px; gap: 4px; border: 1px solid var(--border-color); border-radius: 14px; background: var(--muted); font-size: calc(13.5px * var(--text-scale, 1)); font-weight: var(--font-weight-regular); }
 .gg-team-roster[data-phone] .gg-team-filter-trigger > svg { flex: none; color: var(--team-secondary); }
 .gg-team-roster[data-phone] .gg-team-table-scroll { flex: 0 1 auto; }
-.gg-team-roster[data-phone] .gg-team-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .gg-team-roster[data-phone] .gg-team-table tr { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 16px; border: 0; }
 .gg-team-roster[data-phone] .gg-team-table td { min-width: 0; width: auto; height: auto; padding: 0; border: 0; }
 .gg-team-roster[data-phone] .gg-team-invite-row :is(td, form) { width: 100%; }
@@ -127,7 +126,7 @@
 .gg-team-phone-sheet:not([data-kind=actions]) > h3 { font-weight: var(--font-weight-regular); }
 .gg-team-phone-sheet:is([data-kind=actions], [data-kind=move]) > div:not([data-slot]) { flex: none; margin-top: 8px; border-radius: 14px; background: var(--card); overflow: hidden; }
 .gg-team-phone-sheet > div:not([data-slot]) > button { display: flex; width: 100%; height: auto; min-height: 52px; justify-content: center; border-radius: 0; font-size: var(--font-title); font-weight: var(--font-weight-regular); }
-.gg-team-phone-sheet > div:not([data-slot]) > button + button { border-top: 1px solid var(--border-color); }
+.gg-team-phone-sheet > div:not([data-slot]) > button:not(:first-child) { border-top: 1px solid var(--border-color); }
 .gg-team-phone-sheet > div > button[data-danger] { color: var(--danger-fg); }
 .gg-team-phone-sheet [data-slot=search-field] { flex: none; height: auto; min-height: 36px; border-color: transparent; border-radius: 14px; background: var(--selected); }
 .gg-team-phone-sheet[data-kind=move] > div:not([data-slot]) { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }

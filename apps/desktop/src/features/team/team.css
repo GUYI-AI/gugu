@@ -378,7 +378,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-department-people > button > strong { flex: none; font-weight: var(--font-weight-medium); }
 .gg-team-department-people > button > span:last-child { margin-inline-start: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--font-caption); }
 
-/* Organization tree. Cards and gaps are the approved design's, at its 0.8 scale; `CARD` in organizationTree.ts places them. */
+/* Organization tree. Cards and gaps are the approved design's, at the scale the rest of the panel is drawn (0.87); `CARD` in organizationTree.ts places them. */
 .gg-team-organization { padding: 0; --team-dot: color-mix(in srgb, var(--fg) 14%, transparent); }
 .gg-team-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none;
   background: radial-gradient(circle, var(--team-dot) 1px, transparent 1.2px) 0 0 / 20px 20px var(--bg); }
@@ -389,7 +389,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-canvas-wires { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .gg-team-canvas-wires path { fill: none; stroke: var(--border-strong); stroke-width: 1.2; transition: d var(--dur-slow) var(--ease), stroke var(--dur-med); }
 .gg-team-canvas-wires path[data-hot] { stroke: var(--fg); stroke-width: 1.6; }
-.gg-team-card { position: absolute; display: flex; width: 192px; height: 61px; padding: 8px 11px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--card); color: var(--fg);
+.gg-team-card { position: absolute; display: flex; width: 208px; height: 66px; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: 13px; background: var(--card); color: var(--fg);
   cursor: pointer; transition: transform var(--dur-slow) var(--ease), border-color var(--dur-med), box-shadow var(--dur-med); }
 .gg-team-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-lift); }
 .gg-team-card[data-selected] { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
@@ -400,11 +400,12 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-card:is([data-kind=person], [data-kind=more], [data-kind=pending]) { align-items: center; gap: 8px; }
 .gg-team-card:is([data-kind=person], [data-kind=more]) > div:last-child { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
 .gg-team-card:is([data-kind=more], [data-kind=pending], [data-kind=draft]) { border-style: dashed; background: var(--bg); }
-.gg-team-card[data-kind=more] { width: max-content; min-width: 192px; }
+.gg-team-card[data-kind=more] { width: max-content; min-width: 208px; }
 .gg-team-card[data-kind=more] strong { font-weight: var(--font-weight-semibold); }
 .gg-team-card[data-kind=root] { border-color: var(--primary); background: var(--primary); color: var(--primary-fg); }
 .gg-team-card[data-kind=root] :is(.gg-team-branch-size, small) { color: inherit; opacity: .72; }
-.gg-team-card .gg-team-agent-meter { position: absolute; inset: auto 11px 8px; }
+.gg-team-card strong { font-size: var(--font-title); line-height: 21px; }
+.gg-team-card .gg-team-agent-meter { position: absolute; inset: auto 12px 8px; }
 .gg-team-card .gg-team-agent-segments { height: 5px; }
 .gg-team-branch-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .gg-team-branch-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-semibold); line-height: 19px; }
@@ -417,7 +418,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-organization i[data-state=waiting] { background: var(--team-waiting); }
 .gg-team-organization i[data-state=idle] { background: var(--team-idle); }
 .gg-team-card .gg-team-person-agents .gg-team-agent-meter { position: static; flex: 1; min-width: 0; margin-inline-end: 3px; }
-.gg-team-card-toggle { position: absolute; inset-inline-end: -12px; top: 18px; display: grid; min-width: 24px; height: 24px; padding: 0 5px; place-items: center; border: 1px solid var(--border-strong); border-radius: 6px;
+.gg-team-card-toggle { position: absolute; inset-inline-end: -12px; top: 20px; display: grid; min-width: 24px; height: 24px; padding: 0 5px; place-items: center; border: 1px solid var(--border-strong); border-radius: 6px;
   background: var(--card); color: var(--team-secondary); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
 .gg-team-card:hover > .gg-team-card-toggle { border-color: var(--fg); color: var(--fg); }
 .gg-team-card[data-kind=root] > .gg-team-card-toggle { border-color: color-mix(in srgb, var(--primary-fg) 35%, var(--primary)); background: var(--primary); color: var(--primary-fg); }

@@ -236,7 +236,7 @@ function RosterTable({ view, selection, dialogs, drawer, filter, search, scroll,
   const colCount = tab === 'active' ? admin ? 6 : 4 : 3
   return <div className="gg-team-table-scroll" ref={scroll}>
     <table className="gg-team-table" data-tab={tab}>
-      <RosterHeader view={view} selection={selection} />
+      {!phone && <RosterHeader view={view} selection={selection} />}
       <tbody aria-busy={!data && directory.state === 'unknown'}>
         {tab === 'pending' && admin && <RosterInvitationRow colCount={colCount} dialogs={dialogs} />}
         {!data && directory.state === 'unknown' && Array.from({ length: 6 }, (_, index) => <tr key={index} aria-hidden="true">
