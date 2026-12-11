@@ -832,6 +832,73 @@ describe('flattenTier × foldTurnProcess (#4874 → #4981 时间头)', () => {
   });
 });
 
+describe('ordinary task replies across human inputs (Q450)', () => {
+  const exchange = (n: number): ChatItem[] => [
+    user(`q${n}`), reply(`narration${n}`, 'I will check'), tool(`work${n}`), reply(`a${n}`, 'Checked and answered.'),
+  ];
+  const visible = (record: TranscriptTurn, extra: Partial<SegmentCtx> = {}) =>
+    ids(flattenTier([record], ctxWith({ foldTurnProcess: true, ...extra }), SEGMENTERS));
+
+  it.each([2, 3])('keeps all %s completed answers above the next input', count => {
+    const items = Array.from({ length: count }, (_, i) => exchange(i + 1)).flat();
+    const projections = visible(turn('answered', items, DONE));
+    expect(projections.filter(id => /^[qa]\d+$/.test(id))).toEqual(
+      Array.from({ length: count }, (_, i) => [`q${i + 1}`, `a${i + 1}`]).flat(),
+    );
+    for (let n = 1; n <= count; ++n) {
+      expect(projections).not.toContain(`work${n}`);
+      expect(projections).not.toContain(`narration${n}`);
+    }
+  });
+
+  it('keeps unfinished commentary in the process when steered before any answer', () => {
+    const interrupted = turn('interrupted', [
+      user('q1'), reply('narration', 'Still checking…'), thinking('unfinished'), user('q2'), thinking('following'),
+    ]);
+    // Replay has no outcome. The absence of an answer after the steer must not promote prior commentary.
+    const collapsed = visible(interrupted);
+    expect(collapsed).toContain('interrupted:process');
+    expect(collapsed.filter(id => ['q1', 'narration', 'unfinished', 'q2', 'following'].includes(id))).toEqual(['q1', 'q2']);
+    // Earlier work is sealed once the steer lands. Current work is still visible by default on the live tier.
+    const live = visible(interrupted, { active: true });
+    expect(live.filter(id => ['q1', 'narration', 'unfinished', 'q2', 'following'].includes(id))).toEqual(['q1', 'q2', 'following']);
+  });
+
+  it('does not treat a delivered or queued, not yet native, message as a new reply boundary', () => {
+    const group = user('delivered', '<gugu_delivery route="chat"><![CDATA[synthetic delivery]]></gugu_delivery>');
+    const main = turn('delivered-turn', [...exchange(1), group, tool('more'), reply('a2')], DONE);
+    const collapsed = visible(main);
+    expect(collapsed.filter(id => ['a1', 'delivered', 'a2'].includes(id))).toEqual(['delivered', 'a2']);
+    const queued = pendingPromptTurn({ id: 'queued-input', text: 'not yet landed' });
+    const rows = ids(flattenTier([turn('queued', exchange(1), DONE), queued], ctxWith({ foldTurnProcess: true }), SEGMENTERS));
+    expect(rows.filter(id => ['a1', 'queued-input'].includes(id))).toEqual(['a1', 'queued-input']);
+  });
+
+  it('retains the first answer before a notice without changing the chronology or unfolding tools', () => {
+    const n = { kind: 'session-notice', id: 'notice', code: 'effort-unavailable', detail: 'note', at: 18_000 } as ChatItem;
+    const record = turn('noticed', [...exchange(1), n, ...exchange(2)], DONE, { startedAt: 1000, endedAt: 25_000 });
+    const rows = visible(record);
+    expect(rows.filter(id => ['q1', 'a1', 'notice', 'q2', 'a2'].includes(id))).toEqual(['q1', 'a1', 'notice', 'q2', 'a2']);
+    expect(rows).not.toContain('work1');
+  });
+
+  it('does not turn still-streaming pre-input text into a completed answer', () => {
+    const streaming = { ...reply('partial'), streaming: true };
+    const record = turn('streamed', [user('q1'), streaming, user('q2'), thinking('after')]);
+    expect(visible(record).filter(id => ['q1', 'partial', 'q2'].includes(id))).toEqual(['q1', 'q2']);
+  });
+
+  it('leaves the agent conversation and single-column layouts on their existing rendering paths', () => {
+    const record = turn('layouts', [...exchange(1), ...exchange(2)], DONE);
+    const agent = visible(record, { agentConversation: true });
+    expect(agent.filter(id => /^[qa]\d+$/.test(id))).toEqual(['q1', 'a1', 'q2', 'a2']);
+    expect(agent).not.toContain('work1');
+    const single = visible(record, { foldTurnProcess: false });
+    expect(single.filter(id => ['q1', 'narration1', 'work1', 'a1', 'q2', 'narration2', 'work2', 'a2'].includes(id)))
+      .toEqual(['q1', 'narration1', 'work1', 'a1', 'q2', 'narration2', 'work2', 'a2']);
+  });
+});
+
 describe('#6006 input navigation through process folds', () => {
   it.each([false, true])('keeps every later input addressable when active=%s', (active) => {
     const t = turn('t', [

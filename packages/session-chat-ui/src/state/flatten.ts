@@ -1,6 +1,6 @@
 import { readCommittedGroup, type CachePass } from './committed-groups';
 import { decorateConversationDensity, lastConversationMessage } from './conversation-density';
-import { conversationOutput } from './conversation-process';
+import { conversationOutput, isDeliveredFromAgent } from './conversation-process';
 import { sentMessagesOf } from './sent-replies';
 import { turnOutputs } from './turn-outputs';
 import { planConversationSegments } from './conversation-segments';
@@ -14,7 +14,6 @@ import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomin
  * A day separator has its own row and id for measurement and navigation.
  */
 
-import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { agentSendOf, turnInputs, type TurnInputs } from '@gugu/session-core/session-record/reply-process';
 import { conversationGaps, resolveSeamGap } from '@session-chat/core/spacing';
 import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@session-chat/core/units';
@@ -29,24 +28,10 @@ import { isEmptyAgentTurn } from './turn-visibility';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
 
 export { lastConversationMessage } from './conversation-density';
+export { isDeliveredFromAgent } from './conversation-process';
 export { planTurnFold, turnProcessId } from '@session-chat/state/turn-fold';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-/**
- * 这条是别的 agent 投递进来的，不是这里的人打的字（#4981）。
- *
- * owner 2026-09-06:「别的 agent 给这个 agent 发的信息其实也是通知，也不应该计入消息，
- * 更不应该有 stick 效果」。⇒ 它照旧显示（投递卡），但**不占「人刚发言」那个身份**：
- * 不触发底部预留把视图拽过去、「取回指令」也不会把别人的话塞进你的输入框。
- * 判据是 core 的 `isDeliveryEnvelope`：以信封开头的都算，读方一时读不出的那条也不冒充人说的话。
- */
-export function isDeliveredFromAgent(item: ChatItem): boolean {
-  if (item.kind !== 'message' || (item as ChatMessage).role !== 'user') return false;
-  const message = item as ChatMessage;
-  // The message presenter replaces the envelope with its body; the authenticated source remains here.
-  return !!message.guguDelivery || isDeliveryEnvelope(message.text);
-}
 
 /**
  * 这一轮的原始用户指令，给 turn-outcome 行的「取回指令」用。

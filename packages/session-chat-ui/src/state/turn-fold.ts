@@ -13,6 +13,7 @@ import { localDayKey } from '@session-chat/lib/day-boundary';
 import { formatElapsed } from '@session-chat/lib/format-elapsed';
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { ChatItem, StartPhase, TranscriptItem, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
+import { conversationReply, isDeliveredFromAgent } from './conversation-process';
 export { isEmptyAgentTurn } from './turn-visibility';
 
 /** Returns true when the item is a user-role message (boundary seam sentinel). */
@@ -116,9 +117,8 @@ export function turnProcessId(turnId: string, segment = 0): string {
  * renders identically to a completed one. Live turns are unaffected — every
  * live ending goes through `settleTurn` with an explicit outcome.
  *
- * 「最后一条消息」= the last assistant message; intermediate assistant text is
- * process. When the turn has no assistant message at all, everything after the
- * prompt folds and nothing trails the header.
+ * Keep the last completed answer of each exchange outside the fold.
+ * Earlier remarks and work remain process.
  *
  * ── 钩子会把一轮劈成好几段（#5350）────────────────────────────────────────────
  *
@@ -193,6 +193,21 @@ function isWork(item: ChatItem): boolean {
   return item.kind !== 'message' && !agentSendOf(item as TranscriptItem) && !isPassingEvent(item) && !staysOutside(item);
 }
 
+function repliesAtHumanInputs(items: readonly ChatItem[], lead: number) {
+  // Reuse the conversation's answer picker for each exchange closed by a real input.
+  const repliesBeforeInput = new Set<ChatItem>();
+  let afterInput = lead;
+  for (let i = lead; i < items.length; i++) {
+    const input = items[i];
+    if (input.kind !== 'message' || input.role !== 'user' || input._meta?.guguOptimistic === true || isDeliveredFromAgent(input)) continue;
+    const exchange = items.slice(afterInput, i);
+    const reply = conversationReply(exchange);
+    if (reply && !reply.streaming && !exchange.slice(exchange.indexOf(reply) + 1).some(isWork)) repliesBeforeInput.add(reply);
+    afterInput = i + 1;
+  }
+  return { repliesBeforeInput, afterInput };
+}
+
 /**
  * 一轮切成的段(钩子、边界线,判据见 `planTurnFold`),不管有没有可折的过程。`planTurnFold` 在它之上判折不折;
  * 还没有可折的过程时,占位头(`pendingTurnHeader`)读它找自己将来那颗头的位置与 id。
@@ -201,6 +216,7 @@ function segmentTurn(turn: TranscriptTurn): TurnFoldPlan {
   const items = turn.items as readonly ChatItem[];
   const clocked = turn.startedAt !== undefined;
   const leadEnd = userLeadLength(items);
+  const { repliesBeforeInput, afterInput } = repliesAtHumanInputs(items, leadEnd);
 
   // 切点 = 紧跟在 agent 一句话后面的钩子通知（那句话 = 这一段的「结束语」）。
   // 通知本身不是回复（`isAssistantMessage` 已经把它排除），所以它落进下一段的过程里，
@@ -223,9 +239,7 @@ function segmentTurn(turn: TranscriptTurn): TurnFoldPlan {
     start = cut.reply + 1;
     openedAt = itemAt(items[cut.notice] as ChatItem, clocked);
   }
-  // 「最后一条回复」= 最后一条 agent **自己**说的话（末段之内）。
-  const lastReply = items.findLastIndex((item, i) => i >= start && isAssistantMessage(item));
-  // #55 没有助手回复时，末尾的 hook 可能是唯一停因；随过程一起折会让它消失。
+  const lastReply = items.findLastIndex((item, i) => i >= Math.max(start, afterInput) && isAssistantMessage(item));
   // 没有回复时，把结尾的钩子说明留在折叠外（`preventContinuation`，#55）。
   let tailStart = lastReply;
   if (tailStart === -1 && !cuts.length) {
@@ -251,8 +265,8 @@ function segmentTurn(turn: TranscriptTurn): TurnFoldPlan {
 
   // Keep context boundaries, later user inputs and questions to the user outside
   // collapsed process rows. A steer/delivery is also a navigation target, even after completion.
-  const visible = segments.flatMap((segment) => splitAtContextBoundaries(segment, clocked));
-  const spoke = [...cuts.map((cut) => cut.reply), lastReply].some(
+  const visible = segments.flatMap((segment) => splitAtContextBoundaries(segment, clocked, repliesBeforeInput));
+  const spoke = repliesBeforeInput.size > 0 || [...cuts.map((cut) => cut.reply), lastReply].some(
     (i) => i !== -1 && replyText(items[i] as ChatItem).trim().length > 0
   );
   return { leading: items.slice(0, leadEnd), segments: visible, spoke };
@@ -303,7 +317,7 @@ function isQuestionCall(item: ChatItem): boolean {
  * 最后一片接回原段的尾巴 —— 哪怕它的过程和尾巴都空着也要留：跨轮合并接的是末段，
  * 删了它，后面 agent 自发的 cycle 就接不到线的这一侧来了。
  */
-function splitAtContextBoundaries(segment: TurnFoldSegment, clocked: boolean): TurnFoldSegment[] {
+function splitAtContextBoundaries(segment: TurnFoldSegment, clocked: boolean, repliesBeforeInput: ReadonlySet<ChatItem>): TurnFoldSegment[] {
   const pieces: TurnFoldSegment[] = [];
   let process: ChatItem[] = [];
   let startedAt = segment.startedAt;
@@ -312,7 +326,9 @@ function splitAtContextBoundaries(segment: TurnFoldSegment, clocked: boolean): T
       process.push(item);
       continue;
     }
-    pieces.push({ process, tail: [item], ...(startedAt !== undefined ? { startedAt } : {}) });
+    const replyIndex = process.findIndex(row => repliesBeforeInput.has(row));
+    const tail = replyIndex === -1 ? [item] : [...process.splice(replyIndex), item];
+    pieces.push({ process, tail, ...(startedAt !== undefined ? { startedAt } : {}) });
     process = [];
     startedAt = itemAt(item, clocked);
   }
