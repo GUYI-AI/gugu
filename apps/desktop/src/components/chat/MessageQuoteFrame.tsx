@@ -1,37 +1,24 @@
 import type { MouseEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SourcePreview } from '@/components/markdown/SourcePreview'
-import { imSourcePreview } from './messageQuote.css'
+import { citationExcerpt, citationFrame, citationHeading } from '@gugu/session-chat-ui/source-preview-style'
+import { SourcePreview } from '../markdown/SourcePreview'
 
-/**
- * 引用块那一面:左边一道竖线、第一行是谁(或卡头)、第二行是原话。只管长相,❌ 读任何数据 ——
- * 群里的引用(MessageQuote)和示例项目(#709)里 agent 引它那张卡画的是同一面。
- */
+/** The common face under a reply marker; follows the surrounding bubble or its viewport-clamped disclosure. */
 export function MessageQuoteFrame({ mine, head, text, onClick, preview }: {
   mine: boolean
   head: ReactNode
   text: string
-  preview?: boolean
-  /** 给了 = 点一下跳到被引用的那一条。 */
   onClick?: (event: MouseEvent) => void
+  preview?: boolean
 }) {
   const { t } = useTranslation('messaging')
   return (
-    <div role={onClick ? "button" : undefined} title={t('message.showQuoted')} onClick={onClick} style={{
-      cursor: onClick ? 'pointer' : 'inherit',
-      display: 'inline-block',
-      overflow: 'hidden',
-      borderLeft: `3px solid ${mine ? 'var(--bubble-quote-bar-mine)' : 'var(--bubble-quote-bar-other)'}`,
-      paddingLeft: '7px',
-      // 气泡比 180 窄时跟着气泡收(窄格里冲出气泡边)。
-      maxWidth: 'min(180px, 100%)',
-    }}>
-      {head && <div style={{ fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', fontWeight: 600, opacity: 0.6, marginBottom: '1px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-        {head}
-      </div>}
-      {preview ? <SourcePreview text={text} className={imSourcePreview} /> : <div style={{ fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', opacity: 0.55, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-        {text}
-      </div>}
+    <div className={citationFrame} data-citation-frame="" data-mine={String(mine)} role={onClick ? 'button' : undefined}
+      aria-label={onClick ? t('message.showQuoted') : undefined} tabIndex={onClick ? 0 : undefined}
+      onKeyDown={event => { if (onClick && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.currentTarget.click() } }}
+      onClick={onClick}>
+      {head && <div className={citationHeading}>{head}</div>}
+      {preview ? <SourcePreview text={text} className={citationExcerpt} /> : <span className={citationExcerpt} data-citation-excerpt>{text}</span>}
     </div>
   )
 }
