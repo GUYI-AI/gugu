@@ -217,6 +217,8 @@ export type AcpSpawnSpec = {
   /** See `catalogModelsInConfigUpdate` on the plugin's ACP behavior. */
   modelsInConfigUpdate?: boolean;
   modelSource?: 'config-options';
+  /** See `withheldCommands` on the plugin's ACP behavior. */
+  withheldCommands?: readonly string[];
   /** 插件的 `acp.authenticateWhenAdvertised`:agent 报了这个方法就先认证、再开探针那条会话(与真会话同一条)。 */
   authenticateWhenAdvertised?: { methodId: string; clientAuthMeta: Record<string, unknown> };
   /** `acp.catalogNeedsSignIn`: the account row's sign-in reading; `null` = cannot read. */

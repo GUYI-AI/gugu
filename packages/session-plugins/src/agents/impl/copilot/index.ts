@@ -196,9 +196,14 @@ export const provider = registerPluginBehavior(plugin, {
   // `copilot --acp` 就是执行工具的那个进程(没有独立 adapter),所以物化器为 ACP 腿产出的 argv
   // (平台会话的起始推理档 `--effort`,由宿主方言物化器产出、经平台 adapter-env 信封递进来)只能挂在这里。
   // 不挂 = 物化报告写着 loaded、进程一个字节没收到(#6218:平台模型的推理档因此到不了网关)。
-  acp: createNativeAcpBehavior((ctx) => ({
-    args: ['--acp', ...(ctx.capabilityArgs ?? [])],
-  })),
+  acp: {
+    ...createNativeAcpBehavior((ctx) => ({
+      args: ['--acp', ...(ctx.capabilityArgs ?? [])],
+    })),
+    // Measured on 1.0.124 over ACP: after any of these the agent runs shell commands without one permission request.
+    // `/yolo` is an alias of `/allow-all` that the agent does not list.
+    withheldCommands: ['allow-all', 'yolo', 'permissions', 'autopilot'],
+  },
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {

@@ -338,6 +338,11 @@ export interface IAcpBehavior {
    * its last lines).
    */
   explainError?(cause: SerializedError): AcpErrorExplanation | undefined;
+  /**
+   * Commands of this agent that Gugu neither lists nor sends, because they change what the agent may do without asking
+   * and Gugu's permission menu would go on showing the old level. Lower-case names, aliases the agent does not list included.
+   */
+  withheldCommands?: readonly string[];
   /** Provider-owned record/replay contract; the runtime does not infer it from the provider id. */
   historyRecovery?: {
     /** Replayed user messages are canonical evidence of received communication deliveries. */
