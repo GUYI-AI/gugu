@@ -106,7 +106,7 @@ describe('incoming delivery custody', () => {
     const failed = { ...row('w', 1, 'failed'), text: '/yolo', failure: 'permission_command_withheld' }
     setLocalePreference('zh-CN')
     expect(projectSessionPendingDeliveries([], view([failed]), [])[0]?.delivery?.error)
-      .toBe('这条命令会绕过咕咕的权限设置，没有发送。请改用权限菜单。')
+      .toBe('这条命令会绕过咕咕的权限设置，没有发送。')
   })
 
   it('offers resend and discard on a failed host row the host marks resendable and discardable', () => {
