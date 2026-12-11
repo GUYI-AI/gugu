@@ -119,7 +119,7 @@ export type ComputerPaneTab = {
   /** An App's page at a phone's width. */
   phone?: boolean;
 };
-export type ComputerPaneRequest = { projectId: string; sessionId: string; chatIds: string[]; close?: string };
+export type ComputerPaneRequest = { projectId: string; sessionId: string; chatIds: string[]; close?: string; wake?: string };
 export const computerPaneReadChannel = defineEvent<ComputerPaneRequest & { requestId: string }>('session:computer-pane-read');
 export const computerPaneResultChannel = defineEvent<{
   requestId: string; tabs: ComputerPaneTab[];

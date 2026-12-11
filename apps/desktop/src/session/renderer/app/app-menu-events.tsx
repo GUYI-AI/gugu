@@ -7,7 +7,7 @@ import { findSessionAnywhere } from '@renderer/features/sessions/stores/session-
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { useEffect } from 'react';
 import { openRequestedGroupParticipant } from '@renderer/features/chats/open-group-participant-session';
-import { computerSessionTabs, readSessionPaneTabs } from '@renderer/features/sessions/stores/session-pane-tabs';
+import { computerSessionTabs, readSessionPaneTabs, wakeBrowserPage } from '@renderer/features/sessions/stores/session-pane-tabs';
 import { openLink } from '@/lib/guguLinks';
 import { GROUP_FILE_NOT_OPENED } from '@shared/extensions/app-runtime-protocol';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
@@ -234,10 +234,12 @@ export function AppMenuEvents() {
     };
   }, [navigate]);
 
-  useEffect(() => events.on(computerPaneReadChannel, ({ requestId, projectId, sessionId, chatIds, close }) => {
+  useEffect(() => events.on(computerPaneReadChannel, ({ requestId, projectId, sessionId, chatIds, close, wake }) => {
     const read = () => [...computerSessionTabs(projectId, sessionId), ...computerChatTabs(chatIds)];
-    const closing = close === undefined ? undefined : read().find((tab) => tab.tabId === close);
-    void Promise.resolve(closing?.pane.requestCloseTabs([closing.tabId])).finally(() =>
+    const named = (tabId?: string) => tabId === undefined ? undefined : read().find((tab) => tab.tabId === tabId);
+    const closing = named(close);
+    const waking = named(wake);
+    void Promise.resolve(closing ? closing.pane.requestCloseTabs([closing.tabId]) : waking && wakeBrowserPage(waking)).finally(() =>
       events.emit(computerPaneResultChannel, { requestId, tabs: read().map(({ pane: _pane, ...tab }) => tab) }));
   }), []);
 

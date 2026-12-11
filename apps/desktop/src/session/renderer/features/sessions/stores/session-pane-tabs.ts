@@ -1,6 +1,8 @@
 import type { ComputerPaneTab } from '@shared/events/appEvents';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
+import { browserSessionStore } from '@renderer/features/browser/browser-session-store';
+import { rpc } from '@renderer/lib/ipc';
 import { asProvisioned, getSessionPageStore } from './session-selectors';
 import type { PaneStore } from '@renderer/features/tabs/pane-store';
 import { fileBaseName } from './workspace-path';
@@ -51,6 +53,15 @@ export async function closeSessionPaneTab(layout: Layout, tabId: string) {
   if (isConversation(entry.kind)) throw new Error('The conversation tab cannot be closed with session_close_tab.');
   await pane.requestCloseTabs([tabId]);
   return { closed: !pane.entries.has(tabId), tabs: sessionPaneTabs(layout) };
+}
+
+/** Bring back the page of a browser tab whose surface is not drawn now, where it was and in its own login. */
+export async function wakeBrowserPage({ scope, scopeId, browserId }: ComputerPaneTab): Promise<void> {
+  const page = browserId ? browserSessionStore.getSession(browserId) : undefined;
+  if (!page) return;
+  const identity = { browserId: page.browserId, partition: page.partition };
+  const conversation = scope === 'session' ? { kind: scope, sessionId: scopeId } : { kind: scope, chatId: scopeId };
+  if ((await rpc.browser.registerSession({ ...identity, conversation })).success) await rpc.browser.ensureAgentPage({ ...identity, url: page.currentUrl });
 }
 
 /** Existing pane state only: no open/restore and no side effects when the requested session is not resident. */

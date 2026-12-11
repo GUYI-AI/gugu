@@ -51,6 +51,9 @@ function resolvePage(row: ComputerPaneTab): WebContents | undefined {
   return row.kind === 'app' ? nativeApp(row) : row.kind === 'browser' ? browserPage(row) : undefined
 }
 
+/** The one strip this tab is in. */
+const only = ({ projectId, pane: { scope, scopeId } }: LocalTab) => ({ projectId, sessionId: scope === 'session' ? scopeId : '', chatIds: scope === 'chat' ? [scopeId] : [] })
+
 async function projectOf(caller: ComputerTabCaller): Promise<string> {
   const session = await agentRecord(caller.sessionId)
   if (!session) throw new Error('This session has no tabs on this computer')
@@ -72,7 +75,7 @@ async function readTabs(caller: ComputerTabCaller, groups: Groups, signal: Abort
 }
 
 async function open(tab: ComputerTab, signal: AbortSignal) {
-  const { pane, projectId } = tab as LocalTab
+  const { pane } = tab as LocalTab
   const page = resolvePage(pane)
   if (!page || String(page.id) !== tab.pageKey) throw new Error('That tab is not available')
   signal.throwIfAborted()
@@ -117,8 +120,7 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
     },
     async closeTab(request: AbortSignal) {
       live()
-      const { scope, scopeId, tabId } = pane
-      await readLocalComputerPanes({ projectId, sessionId: scope === 'session' ? scopeId : '', chatIds: scope === 'chat' ? [scopeId] : [], close: tabId }, request)
+      await readLocalComputerPanes({ ...only(tab as LocalTab), close: pane.tabId }, request)
     },
   }
 }
@@ -128,8 +130,7 @@ const directory = createComputerTabDirectory<ComputerPageAction, unknown>({
   ownGroups: (caller, signal) => (caller as Caller).loadGroups(signal),
   open,
   async wake(tab, signal) {
-    const { openSessionBrowserPane } = await sessionActions()
-    await openSessionBrowserPane({ projectId: (tab as LocalTab).projectId, sessionId: tab.address.id }, undefined, signal, tab.address.tabId)
+    await readLocalComputerPanes({ ...only(tab as LocalTab), wake: tab.address.tabId }, signal)
   },
   server: false,
 })

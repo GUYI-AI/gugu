@@ -30,12 +30,12 @@ interface Host<Action, Result> {
   ownGroups(caller: ComputerTabCaller, signal: AbortSignal): Promise<Groups>
   readTabs(caller: ComputerTabCaller, groups: Groups, signal: AbortSignal): Promise<readonly ComputerTab[]>
   open(tab: ComputerTab, signal: AbortSignal): Promise<NativeLease<Action, Result>>
-  /** Bring back the page of a browser tab that has not been drawn since this computer started. */
+  /** Bring back the page of a browser tab that is not drawn now. */
   wake(tab: ComputerTab, signal: AbortSignal): Promise<void>
   server: boolean
 }
 const unavailable = () => new Error('That tab is not available')
-const asleep = (tab: ComputerTab) => tab.kind === 'browser' && tab.address.kind === 'session' && !tab.pageKey
+const asleep = (tab: ComputerTab) => tab.kind === 'browser' && !tab.pageKey
 function allowed(scope: Scope, caller: ComputerTabCaller, groups: Groups): boolean {
   return scope.kind === 'session' ? scope.id === caller.sessionId : groups.has(scope.id)
 }

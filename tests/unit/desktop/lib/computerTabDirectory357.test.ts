@@ -22,12 +22,13 @@ function fixture(server = false) {
   }))
   const ownGroups = vi.fn(async (_caller: { actorId: string | null }) => new Map([['ga', 'Group A']]))
   const readTabs = vi.fn(async () => rows)
-  const host = createComputerTabDirectory({ server, wake: async () => {}, ownGroups, readTabs, open: lend })
+  const wake = vi.fn(async (_tab: ComputerTab) => {})
+  const host = createComputerTabDirectory({ server, wake, ownGroups, readTabs, open: lend })
   const run = new AbortController()
   const caller = { actorId: 'actual-agent', sessionId: 'sa', signal: run.signal }
   const req = () => new AbortController().signal
   const get = (i: number) => host.acquire(caller, computerTabLink(rows[i]!.address), req())
-  return { host, run, caller, req, get, ownGroups, readTabs, lend, release, action, listeners }
+  return { host, wake, run, caller, req, get, ownGroups, readTabs, lend, release, action, listeners }
 }
 
 describe('host computer tabs', () => {
@@ -67,6 +68,19 @@ describe('host computer tabs', () => {
     f.readTabs.mockImplementationOnce(async () => { f.ownGroups.mockResolvedValue(new Map()); return rows })
     await expect(f.get(3)).rejects.toThrow('That tab is not available')
     expect(f.lend).not.toHaveBeenCalled()
+  })
+  it('brings back the page of a group tab nobody has on screen, and lends it only to one still in the group', async () => {
+    const f = fixture()
+    const undrawn = rows.map(row => row.title === 'group web' ? { ...row, pageKey: undefined } : row)
+    f.readTabs.mockResolvedValue(undrawn)
+    expect((await f.host.list(f.caller, f.req())).find(x => x.title === 'group web')?.canBorrow).toBe(true)
+    f.wake.mockImplementation(async () => { f.readTabs.mockResolvedValue(rows) })
+    await (await f.get(2)).release()
+    expect(f.wake.mock.calls.map(([tab]) => tab.address)).toEqual([rows[2]!.address])
+    f.readTabs.mockResolvedValue(undrawn)
+    f.wake.mockImplementation(async () => { f.readTabs.mockResolvedValue(rows); f.ownGroups.mockResolvedValue(new Map()) })
+    await expect(f.get(2)).rejects.toThrow('That tab is not available')
+    expect(f.lend).toHaveBeenCalledTimes(1)
   })
   it('rejects borrowers while held and goes away immediately on page close or session stop', async () => {
     const f = fixture()
