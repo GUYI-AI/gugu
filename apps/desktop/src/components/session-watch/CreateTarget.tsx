@@ -96,7 +96,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
             menuExpanded={place.open} testId="agent-watch-create-folder" onClick={place.onFolder} />
           <PhoneComposerControl caption={t('agent')} label={configuration?.selection.model && modelLabel ? `${workLabel} · ${modelLabel}` : workLabel}
             active={workOpen} disabled={busy || !machine} menuExpanded={workOpen} testId="agent-watch-create-model-device"
-            buttonRef={modelButton} onClick={() => setView('device')} />
+            onClick={() => setView('device')} />
         </div>
       </div> : <PhoneComposerControlRow conversationKey={conversationKey ?? scopeChatId ?? undefined}>
         {menu.includes('work') && <PhoneComposerControl label={workLabel} icon={existingSession ? <DeviceIcon device={machine?.device} /> : undefined} active={workOpen} disabled={busy}
@@ -105,9 +105,10 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
         {controlsExtra}
       </PhoneComposerControlRow>}
     </div>
+    {/* The new Agent's settings card spans the page, so its sheet is the full-width one its folder control opens; a session's chip keeps the small menu above it. */}
     <PhoneComposerSheet open={workOpen} onClose={() => setView(null)} title={title}
       onBack={workOpen && view !== 'device' ? () => setView('device') : undefined}
-      anchor={modelButton} testId="agent-watch-create-controls-sheet">
+      anchor={place ? undefined : modelButton} testId="agent-watch-create-controls-sheet">
       {view === 'device' && <>
         {existingSession && <Summary dimension="machine" title={t('device')} value={machineName} readOnly onClick={() => {}} />}
         {(!phone || existingSession) && <Summary dimension="harness" title={t('agent')} value={existingSession?.agentName ?? selectedHarness?.name ?? tf('noMachine')} readOnly={!!existingSession} disabled={!configuration?.options} onClick={() => setView('harness')} />}
