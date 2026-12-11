@@ -19,7 +19,32 @@ import { PAD, placed, useElementTarget, useTourTarget, type Target, type TourPla
 
 const log = rendererLogger('product-tour')
 // The embedded composer uses another renderer bundle, so its menus may not share this module's back stack.
-const OPEN_SURFACE = ':is([role="menu"], [role="dialog"], [role="alertdialog"], [data-slot="combobox-content"])[data-open]:not(.product-tour-bubble, [hidden], [hidden] *, [inert] *)'
+const POPUP_SURFACE = ':is([role="menu"], [role="dialog"], [role="alertdialog"], [data-slot="combobox-content"])[data-open]'
+const OPEN_SURFACE = `${POPUP_SURFACE}:not(.product-tour-bubble, [hidden], [hidden] *, [inert] *)`
+const YIELD_TO_POPUP = 'data-product-tour-yielding'
+
+function containsPopup(node: Node) {
+  return node instanceof Element && (node.matches(POPUP_SURFACE) || node.querySelector(POPUP_SURFACE) !== null)
+}
+
+function changesPopup(mutation: MutationRecord) {
+  return mutation.type === 'attributes' || [...mutation.addedNodes, ...mutation.removedNodes].some(containsPopup)
+}
+
+function watchPopupAboveTour(anchor: HTMLElement) {
+  const { ownerDocument: doc } = anchor
+  const root = doc.documentElement
+  const update = () => {
+    // A menu or sheet being taught is not a layer above the guide.
+    const targetPopup = anchor.closest(OPEN_SURFACE)
+    const blocked = [...doc.querySelectorAll(OPEN_SURFACE)].some(popup => popup !== targetPopup)
+    root.toggleAttribute(YIELD_TO_POPUP, blocked)
+  }
+  const observer = new MutationObserver(records => { if (records.some(changesPopup)) update() })
+  observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open', 'hidden', 'inert'] })
+  update()
+  return () => { observer.disconnect(); root.removeAttribute(YIELD_TO_POPUP) }
+}
 
 /** 四块围住 `box`(外扩 PAD)的遮罩。 */
 function around(rect: DOMRect, pad = PAD) {
@@ -41,12 +66,7 @@ function around(rect: DOMRect, pad = PAD) {
  * 拦点击的是 `reach` 外面那一圈透明的。
  */
 export function Spotlight({ anchor, rect, reach, tight }: { anchor: HTMLElement; rect: DOMRect; reach?: DOMRect; tight?: boolean }) {
-  // A menu or dialog being taught (the "+" menu or the group-name sheet) is not a layer above the guide.
-  useLayoutEffect(() => {
-    const surface = anchor.closest(OPEN_SURFACE)
-    surface?.setAttribute('data-product-tour-anchor-surface', '')
-    return () => surface?.removeAttribute('data-product-tour-anchor-surface')
-  }, [anchor])
+  useLayoutEffect(() => watchPopupAboveTour(anchor), [anchor])
   const lit = around(rect, tight ? 0 : PAD)
   const swallow = (event: React.SyntheticEvent) => { event.preventDefault(); event.stopPropagation() }
   const catcher = (style: React.CSSProperties, shade: boolean, key: number) => <div key={key} className={shade ? 'product-tour-shade' : 'product-tour-catcher'} style={style} onPointerDown={swallow} onClick={swallow} aria-hidden />

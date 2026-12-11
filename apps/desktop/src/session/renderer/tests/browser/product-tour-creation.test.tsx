@@ -153,6 +153,7 @@ describe('creation steps give the active surface precedence', () => {
     await userEvent.click(trigger);
     await expect.element(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect.element(page.getByTestId('group-agent-other-folder')).toBeVisible();
+    await expect.element(page.getByTestId('product-tour-step-task')).not.toBeVisible();
     await userEvent.keyboard('{Escape}');
     expect(onDone).not.toHaveBeenCalled();
     await expect.element(trigger).toHaveAttribute('aria-expanded', 'false');
