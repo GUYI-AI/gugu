@@ -70,12 +70,12 @@ type MemberPickerProps = PickerSelection & {
   empty?: ReactNode
   /** 标题前的「‹」:回到上一步,带走当前已选(建群:回去改群名,再进来已选还在)。 */
   onBack?: (selectedIds: string[]) => void
-  /** 紧挨在确认按钮左边的次要按钮(建群的「跳过」)。 */
-  besideConfirm?: ReactNode
+  /** 建群可以不选人；添加成员仍然至少选一人。 */
+  allowEmptySelection?: boolean
   underlineMobileSources?: boolean
 }
 
-export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, besideConfirm, underlineMobileSources = false }: MemberPickerProps) {
+export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false }: MemberPickerProps) {
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
@@ -129,7 +129,9 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
 
   const entryOf = useMemo(() => new Map([...model.people, ...model.agents].map((entry) => [entry.contact.id, entry])), [model])
   const selectionUnavailable = selected.some(id => !entryOf.has(id))
-  const canSubmit = () => !busy && !loadingContacts && contactsStatus === 'ready' && selected.length > 0 && !selectionUnavailable
+  const canSubmit = () => !busy && (selected.length === 0
+    ? allowEmptySelection && !onPick
+    : !loadingContacts && contactsStatus === 'ready' && !selectionUnavailable)
   const readRows = () => {
     const source = sources.find(source => source.key === chosenSource)
       ?? sources.find(source => source.entries.length && !(source.kind === 'people' && peopleDenied))
@@ -206,7 +208,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
         count: result ? scopeCounts.get(source.key) ?? 0 : source.entries.length,
         picked: selected.filter(id => model.sourcesOf(id).includes(source.key)).length })),
     ]} />
-  const confirmButton = () => <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!canSubmit()} onClick={() => void confirm()} className={mobile ? 'flex-1' : undefined}>
+  const confirmButton = () => <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!canSubmit()} onClick={() => void confirm()} className={mobile ? 'flex-1' : undefined} data-picker-confirm="">
     {busy && busyLabel ? busyLabel : confirmLabel(selected.length)}
   </Button>
 
@@ -310,8 +312,8 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
       </div>
       {pickerBody()}
       {footer}
-      {showEmpty ? null : mobile ? <div className="flex shrink-0 gap-2 border-t border-[var(--border-subtle)] !px-3 !py-2">{besideConfirm}{confirmButton()}</div>
-        : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}<div className="flex items-center gap-2" data-picker-confirm-actions="">{besideConfirm}{confirmButton()}</div></div>}
+      {showEmpty ? null : mobile ? <div className="flex shrink-0 gap-2 border-t border-[var(--border-subtle)] !px-3 !py-2">{confirmButton()}</div>
+        : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}{confirmButton()}</div>}
     </div>
   )
 }

@@ -87,8 +87,6 @@ vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({
   infoTabOf: () => (state.infoShown ? { shown: true } : null),
 }));
 // The sample project's column has its own file (sample-inner-sidebar.test.tsx); here no account shows the sample.
-vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSampleProject: () => ({ shown: false, settled: true, owner: null }) }));
-vi.mock('./sample-inner-sidebar', () => ({ SampleInnerSidebar: () => null }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { get navigation() { return state.live; } },
   sidebarStore: {

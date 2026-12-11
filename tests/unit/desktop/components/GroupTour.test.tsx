@@ -1,24 +1,20 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clickElement, createNode, createReactHarness, waitForCondition } from '../../../support/testHarness'
+import { clickElement, createNode, createReactHarness } from '../../../support/testHarness'
 
 const io = vi.hoisted(() => ({
-  state: { buildEnded: false, insideSeen: false } as { buildEnded: boolean; insideSeen: boolean } | null,
-  // As saveGroupTourState: the account copy changes before the save resolves.
-  save: vi.fn(async (_userId: string, change: object): Promise<void> => { if (io.state) io.state = { ...io.state, ...change } }),
-  notify: vi.fn(),
-  dismiss: vi.fn(),
-  follow: vi.fn(),
-  sampleWaiting: false as boolean | null,
+  save: vi.fn(async () => {}), remember: vi.fn(), notify: vi.fn(), dismiss: vi.fn(), follow: vi.fn(),
+  readNotices: vi.fn<() => Array<{ key: string; ongoing: true; deferred: boolean }>>(() => []),
+  readStar: vi.fn<() => Promise<{ shownAt: number } | null>>(async () => null), recordStar: vi.fn(async () => {}),
 }))
-vi.mock('../../../../apps/desktop/src/lib/groupTour', async (original) => ({
-  ...await original<Record<string, unknown>>(),
-  useGroupTourState: () => (io.state ? { state: 'value', value: io.state } : { state: 'unknown' }),
-  saveGroupTourState: io.save,
+vi.mock('../../../../apps/desktop/src/lib/productTour', async (original) => ({
+  ...await original<Record<string, unknown>>(), saveProductTourState: io.save, rememberProductTourState: io.remember,
 }))
-vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ useSampleProjectWaiting: () => io.sampleWaiting }))
-vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: io.notify, dismissNotice: io.dismiss }))
+vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: io.notify, dismissNotice: io.dismiss, persistentNotices: { read: io.readNotices } }))
+vi.mock('../../../../apps/desktop/src/lib/githubStar', async (original) => ({
+  ...await original<Record<string, unknown>>(), readGithubStarState: io.readStar, recordStarShown: io.recordStar,
+}))
 vi.mock('../../../../apps/desktop/src/lib/guguLinks', () => ({ followLink: io.follow }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ identityDb: {} }))
 // The primitive owns floating geometry; this suite measures the workflow, not jsdom's zero-sized layout.
@@ -27,7 +23,14 @@ vi.mock('../../../../apps/desktop/src/components/ui/Popover', () => ({
     Positioner: ({ children, side, align }: { children: unknown; side: string; align: string }) => createNode('div', { 'data-side': side, 'data-align': align }, children as never),
     Popup: ({ children, ...props }: { children: unknown; 'data-testid'?: string; role?: string; ref?: import('react').Ref<HTMLElement> }) => createNode('section', { ref: props.ref, tabIndex: -1, 'data-testid': props['data-testid'], role: props.role }, children as never) },
 }))
+const { ProductTour } = await import('../../../../apps/desktop/src/components/productTour/ProductTour')
+const { TOUR_STEPS } = await import('../../../../apps/desktop/src/lib/productTour')
+const { TOUR_GROUP_CREATED, TOUR_TASK_CREATED, readProductTourTask } = await import('../../../../apps/desktop/src/lib/productTourTask')
+const { readComposerVerb, setComposerVerb } = await import('../../../../apps/desktop/src/lib/composerVerbBridge')
+const { composerDrafts } = await import('../../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts')
 const { GroupTour } = await import('../../../../apps/desktop/src/components/productTour/GroupTour')
+const { findGroupBuildTarget } = await import('../../../../apps/desktop/src/components/productTour/groupTourTargets')
+const { notifyGroupTourDone, offerGithubStar } = await import('../../../../apps/desktop/src/components/productTour/githubStarNotice')
 const { publishSidebarChatSignals, publishSidebarChatView } = await import('../../../../apps/desktop/src/lib/sidebarChatsBridge')
 const { i18n } = await import('../../../../apps/desktop/src/i18n/runtime')
 
@@ -43,10 +46,9 @@ const el = (tag: string, rect: () => DOMRect, attrs: Record<string, string> = {}
 let sidebar: HTMLElement
 let plus: HTMLElement
 beforeEach(async () => {
+  vi.stubGlobal('CSS', { escape: (value: string) => value })
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   await i18n.changeLanguage('zh-CN')
-  io.state = { buildEnded: false, insideSeen: false }
-  io.sampleWaiting = false
   sidebar = el('div', box(60, 0, 260, 700), { 'data-region': 'left-sidebar' })
   plus = el('button', box(280, 52, 32, 32), { 'data-testid': 'sidebar-create-menu' })
   sidebar.append(plus)
@@ -55,199 +57,313 @@ beforeEach(async () => {
   publishSidebarChatView({ focusedChatId: null, groups: [] })
 })
 afterEach(() => {
+  setComposerVerb(GROUP, null)
+  composerDrafts.discard(`task:${GROUP}`)
   document.body.replaceChildren()
   vi.clearAllMocks()
   vi.unstubAllGlobals()
 })
 
 const frames = async (count = 3) => { for (let at = 0; at < count; at++) await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) }) }
-const card = () => document.querySelector<HTMLElement>('[data-testid^="group-tour-"][role="dialog"]')
-async function mount() {
+const card = () => document.querySelector<HTMLElement>('[data-testid^="product-tour-step-"][role="dialog"]')
+const GROUP = '00000000-0000-4000-8000-0000000000a1'
+const button = (kind: string) => document.querySelector<HTMLButtonElement>(`[data-testid="product-tour-${kind}"]`)
+async function mount(replay = false, start = 'menu' as typeof TOUR_STEPS[number], chatId?: string) {
   const harness = createReactHarness()
-  await harness.render(createNode(GroupTour, { userId: 'owner-1', request: null }))
+  const done = vi.fn()
+  await harness.render(createNode(ProductTour, { userId: 'owner-1', steps: TOUR_STEPS, start, chatId, replay, onDone: done }))
   await frames()
-  return harness
+  return { ...harness, done }
 }
-/** The 新建群聊 sheet as CreateGroupChatSheet draws it: the name page, then the picker page with 跳过 · 创建群聊. */
+function announce(type: string, chatId = GROUP) {
+  return act(async () => { window.dispatchEvent(new CustomEvent(type, { detail: { chatId } })) })
+}
+function groupUI(withTopic = true) {
+  const agent = el('button', box(80, 40, 120, 28), { 'data-inner-head-create': '' })
+  const message = el('div', box(400, 600, 600, 80), { 'data-chat-composer-host': '' })
+  const details = el('span', box(600, 8, 100, 24), { 'data-testid': 'conversation-capsule' })
+  const open = vi.fn(() => {
+    setComposerVerb(GROUP, 'task', undefined, { name: 'Test group', joinable: true })
+    const layer = el('div', box(400, 500, 600, 200), { 'data-agent-creation-layer': GROUP })
+    layer.append(el('div', box(400, 590, 600, 100), { 'data-testid': 'group-agent-creation-composer' }))
+    document.body.append(layer)
+  })
+  agent.addEventListener('click', open)
+  const column = document.createElement('div')
+  column.dataset.innerSidebarChat = GROUP
+  column.append(agent)
+  const slot = document.createElement('div')
+  slot.dataset.chatSlot = GROUP
+  slot.append(message)
+  if (withTopic) slot.append(el('div', box(500, 300, 200, 28), { 'data-testid': 'topic-anchor-row' }))
+  document.body.append(column, slot, details)
+  return { agent, open }
+}
+/** The 新建群聊 sheet as CreateGroupChatSheet draws it: the name page, then the picker page with just 创建群聊. */
 function openSheet(page: 'name' | 'members') {
   document.querySelector('[data-testid="create-group-modal"]')?.remove()
   const sheet = el('div', box(400, 200, 476, 300), { 'data-testid': 'create-group-modal' })
-  if (page === 'name') sheet.append(el('input', box(440, 260, 380, 40), { 'data-testid': 'create-group-name' }))
-  else {
-    const footer = el('div', box(400, 440, 476, 56))
-    const actions = el('div', box(700, 450, 160, 32), { 'data-picker-confirm-actions': '' })
-    actions.append(el('button', box(700, 450, 60, 32), { 'data-testid': 'create-group-skip' }), el('button', box(768, 450, 92, 32)))
-    footer.append(actions)
-    sheet.append(footer)
-  }
+  if (page === 'name') {
+    sheet.append(el('input', box(440, 260, 380, 40), { 'data-testid': 'create-group-name' }))
+    sheet.append(el('button', box(768, 450, 92, 32), { 'data-testid': 'create-group-next' }))
+  } else sheet.append(el('button', box(768, 450, 92, 32), { 'data-picker-confirm': '' }))
   document.body.append(sheet)
 }
 
-describe('group onboarding: build the first group (3 steps), then inside it (4 steps)', () => {
-  it('starts on the 「+」 with only 结束引导, recorded as seen the moment it shows, and follows the real UI through the three steps', async () => {
+describe('Tour V2: one real group and task, then recognition', () => {
+  it('follows the real three build steps, lights the whole name sheet, and cannot skip the actual creation', async () => {
     const h = await mount()
     try {
-      await waitForCondition(() => !!card(), 'build card shown')
-      expect(card()!.dataset.testid).toBe('group-tour-build-step-menu')
-      expect(card()!.textContent).toContain('1 / 3')
-      expect(card()!.textContent).toContain('先建一个群')
-      const buttons = [...card()!.querySelectorAll('button')].map((button) => button.textContent)
-      expect(buttons).toEqual(['结束引导'])
-      // Shown = seen: recorded at once, and the steps stay on screen (dev mgmt 12-06: it auto-shows once per account).
-      expect(io.save).toHaveBeenCalledExactlyOnceWith('owner-1', { buildEnded: true })
-
-      // The menu open: the step points at 新建群聊 in it.
-      const item = el('div', box(200, 90, 160, 32), { 'data-testid': 'sidebar-create-create-group' })
-      document.body.append(item)
-      await frames()
-      expect(card()!.dataset.testid).toBe('group-tour-build-step-menu')
+      expect(card()?.dataset.testid).toBe('product-tour-step-menu')
+      expect(card()?.textContent).toContain('1 / 13')
+      expect([...card()!.querySelectorAll('button')].map(b => b.textContent)).toEqual(['结束引导'])
+      const item = el('button', box(200, 90, 160, 32), { 'data-testid': 'sidebar-create-create-group' })
+      await act(async () => { document.body.append(item) }); await frames()
+      expect(document.querySelector('.product-tour-ring rect')?.getAttribute('x')).toBe('195')
       item.remove()
-
-      openSheet('name')
-      await frames()
-      expect(card()!.dataset.testid).toBe('group-tour-build-step-name')
-      expect(card()!.textContent).toContain('2 / 3')
-      // The whole sheet stays clickable (下一步, 取消); only the name field is lit.
-      expect(document.querySelectorAll('.product-tour-catcher').length).toBe(4)
-
-      openSheet('members')
-      await frames()
-      expect(card()!.dataset.testid).toBe('group-tour-build-step-members')
-      expect(card()!.textContent).toContain('3 / 3')
-      // Lit: only 跳过 · 创建群聊 (700…860), 4 outside them, not the footer bar (400…876).
+      await act(async () => openSheet('name')); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-name')
+      expect(card()?.textContent).toContain('起好后点「下一步」。')
       const ring = document.querySelector('.product-tour-ring rect')!
-      expect([ring.getAttribute('x'), ring.getAttribute('width')]).toEqual(['695', '170'])
-
-      // Cancelled: back to step 1.
-      document.querySelector('[data-testid="create-group-modal"]')!.remove()
-      await frames()
-      expect(card()!.dataset.testid).toBe('group-tour-build-step-menu')
-      expect(io.save).toHaveBeenCalledOnce()
+      expect(['x', 'y', 'width', 'height'].map(a => ring.getAttribute(a))).toEqual(['395', '195', '486', '310'])
+      expect(findGroupBuildTarget()?.getRect?.()).toMatchObject({ x: 440, y: 260, width: 420, height: 222 })
+      expect(document.querySelectorAll('.product-tour-catcher')).toHaveLength(4)
+      await act(async () => openSheet('members')); await frames()
+      expect(card()?.textContent).toContain('不选人也能直接创建')
+      expect(document.querySelector('.product-tour-ring rect')?.getAttribute('width')).toBe('102')
+      await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+      expect(card()?.dataset.testid).toBe('product-tour-step-members')
+      await act(async () => document.querySelector('[data-testid="create-group-modal"]')!.remove()); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-menu')
     } finally { h.cleanup() }
   })
 
-  it('结束引导 stores it and the build steps do not come back', async () => {
+  it('leaves a composing Escape to the group-name input but still handles an ordinary Escape', async () => {
     const h = await mount()
     try {
-      await waitForCondition(() => !!card(), 'build card shown')
-      await clickElement(card()!.querySelector('button')!)
-      expect(io.save).toHaveBeenCalledWith('owner-1', { buildEnded: true })
-      expect(card()).toBeNull()
+      await act(async () => openSheet('name')); await frames()
+      const input = document.querySelector('[data-testid="create-group-name"]')!
+      expect(card()?.dataset.testid).toBe('product-tour-step-name')
+      for (const options of [{ isComposing: true }, { keyCode: 229 }]) {
+        const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...options })
+        await act(async () => input.dispatchEvent(event))
+        expect(event.defaultPrevented).toBe(false)
+        expect(card()?.dataset.testid).toBe('product-tour-step-name')
+        expect(h.done).not.toHaveBeenCalled()
+      }
+      await act(async () => { document.querySelector('[data-testid="create-group-modal"]')!.remove() }); await frames()
+      await act(async () => plus.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+      expect(h.done).toHaveBeenCalledExactlyOnceWith('skipped')
     } finally { h.cleanup() }
   })
 
-  it('auto-shows once per account on no other condition: groups owned or not, once shown it never comes back', async () => {
-    // Owning a group does not hold it back…
-    publishSidebarChatSignals({ listedGroups: new Set(['mine']), latestGroup: 'mine' })
-    let h = await mount()
-    await waitForCondition(() => card()?.dataset.testid === 'group-tour-build-step-menu', 'build card shown')
-    h.cleanup()
-    // …and after it showed, having no group at all (every group deleted) does not bring it back.
-    expect(io.state).toEqual({ buildEnded: true, insideSeen: false })
-    publishSidebarChatSignals({ listedGroups: new Set(), latestGroup: null })
-    h = await mount()
-    expect(card()).toBeNull()
-    h.cleanup()
-  })
-
-  it('does not show before the progress is read, nor before the sample is read', async () => {
-    io.state = null
-    let h = await mount()
-    expect(card()).toBeNull()
-    h.cleanup()
-    io.state = { buildEnded: false, insideSeen: false }
-    io.sampleWaiting = null
-    h = await mount()
-    expect(card()).toBeNull()
-    h.cleanup()
-  })
-
-  it('waits while the sample group is in the list (its shade would cover the sample row), and shows once it is gone', async () => {
-    io.sampleWaiting = true
+  it('keeps one 13-step count for the new group, waits for the first successful send, and returns to that group', async () => {
+    const ui = groupUI(false)
+    const freshRoute = TOUR_STEPS.filter(step => step !== 'topic')
+    const shell = el('div', box(0, 0, 1100, 800), { 'data-workspace-shell': '' })
+    shell.append(sidebar, el('div', box(316, 0, 8, 700), { 'data-sidebar-resize-handle': '' }))
+    sidebar.append(el('div', box(60, 100, 260, 500), { 'data-region': 'sidebar-scroll' }), el('button', box(60, 650, 200, 32), { 'data-testid': 'me-menu-trigger' }))
+    document.body.append(shell)
     const h = await mount()
     try {
-      expect(card()).toBeNull()
-      expect(document.querySelector('.product-tour-shade')).toBeNull()
+      expect(card()?.textContent).toContain('1 / 13')
+      await announce(TOUR_GROUP_CREATED); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-agent')
+      expect(card()?.textContent).toContain('4 / 13')
+      expect(button('next')).toBeNull()
+      expect(readProductTourTask('another-group')).toBeUndefined()
+      await clickElement(ui.agent); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-task')
+      expect(card()?.textContent).toContain('5 / 13')
+      expect(button('next')).toBeNull()
+      // A failed send or success in another group cannot complete the guided task.
+      await announce(TOUR_TASK_CREATED, 'another-group'); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-task')
+      await announce(TOUR_TASK_CREATED); await frames()
+      expect(io.follow.mock.calls.at(-1)?.[0]).toContain(GROUP)
+      expect(card()?.dataset.testid).toBe('product-tour-step-mention')
+      expect(button('previous')).toBeNull()
+      for (let index = 6; index < freshRoute.length; index++) {
+        await clickElement(button('next')!); await frames()
+        expect(card()?.dataset.testid).toBe(`product-tour-step-${freshRoute[index]}`)
+        expect(card()?.textContent).toContain(`${index + 1} / 13`)
+      }
+      expect(h.done).not.toHaveBeenCalled()
+      await clickElement(button('next')!)
+      expect(h.done).toHaveBeenCalledWith('done')
+      expect(io.save).toHaveBeenLastCalledWith('owner-1', { step: 'settings', status: 'done', chatId: GROUP })
+      expect(io.notify).not.toHaveBeenCalled()
+    } finally { h.cleanup(); shell.remove() }
+  })
+
+  it('Help replay Next on step 4 opens the same real composer; step 5 can move on without sending', async () => {
+    const ui = groupUI()
+    const h = await mount(true, 'agent', GROUP)
+    try {
+      expect(button('next')).not.toBeNull()
+      await clickElement(button('next')!); await frames()
+      expect(ui.open).toHaveBeenCalledOnce()
+      expect(readComposerVerb(GROUP)).toBe('task')
+      composerDrafts.set(`task:${GROUP}`, 'my existing draft')
+      expect(card()?.dataset.testid).toBe('product-tour-step-task')
+      expect(readProductTourTask(GROUP)?.prompt).toContain('说明.md')
+      await clickElement(button('next')!); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-mention')
+      expect(readComposerVerb(GROUP)).toBeNull()
+      expect(composerDrafts.get(`task:${GROUP}`)).toBe('my existing draft')
+      expect(button('previous')).toBeNull()
+      expect(h.done).not.toHaveBeenCalled()
+    } finally { h.cleanup() }
+  })
+
+  it.each([
+    ['zh-CN', '把这个文件夹看一遍，写一份说明：里面有什么、各部分干什么用，存成 说明.md。'],
+    ['en-US', 'Read through this folder and write a guide explaining what is in it and what each part does. Save it as README.md.'],
+  ])('resumes an interrupted task in the real composer with the %s prompt', async (locale, prompt) => {
+    await i18n.changeLanguage(locale)
+    const ui = groupUI()
+    const h = await mount(true, 'task', GROUP)
+    try {
+      expect(ui.open).toHaveBeenCalledOnce()
+      expect(card()?.dataset.testid).toBe('product-tour-step-task')
+      expect(readProductTourTask(GROUP)?.prompt).toBe(prompt)
+      expect(card()?.textContent).toContain(prompt)
+      await clickElement(button('skip')!)
+      expect(io.save).toHaveBeenLastCalledWith('owner-1', { step: 'task', status: 'skipped', chatId: GROUP })
+      expect(h.done).toHaveBeenCalledWith('skipped')
+    } finally { h.cleanup() }
+  })
+
+  it('a standalone group replay with a topic starts from 1 / 5 and finishes without overwriting full progress', async () => {
+    groupUI()
+    publishSidebarChatSignals({ listedGroups: new Set([GROUP]), latestGroup: GROUP })
+    publishSidebarChatView({ focusedChatId: GROUP, groups: [] })
+    const h = createReactHarness()
+    try {
+      await h.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 1 } })); await frames()
+      const firstCount = card()?.textContent
+      for (let at = 0; at < 5; at++) { await clickElement(button('next')!); await frames() }
       expect(io.save).not.toHaveBeenCalled()
-      io.sampleWaiting = false
-      await h.render(createNode(GroupTour, { userId: 'owner-1', request: null }))
-      await waitForCondition(() => card()?.dataset.testid === 'group-tour-build-step-menu', 'build card shown')
-    } finally { h.cleanup() }
-  })
-
-  it('created: lands in the new group and goes on with the four steps; a missing target drops out of the count', async () => {
-    const agent = el('button', box(80, 40, 120, 28), { 'data-inner-head-create': '' })
-    const composer = el('div', box(400, 600, 600, 80), { 'data-chat-composer-host': '' })
-    const capsule = el('span', box(600, 8, 100, 24), { 'data-testid': 'conversation-capsule' })
-    document.body.append(agent, composer, capsule)
-    const h = await mount()
-    try {
-      await waitForCondition(() => card()?.dataset.testid === 'group-tour-build-step-menu', 'build card shown')
-      await act(async () => {
-        publishSidebarChatSignals({ listedGroups: new Set(['other', 'new']), latestGroup: 'new' })
-        publishSidebarChatView({ focusedChatId: 'new', groups: [] })
-      })
-      await frames(6)
-      await waitForCondition(() => card()?.dataset.testid === 'group-tour-inside-step-agent', 'inside card shown')
-      expect(io.save).toHaveBeenCalledWith('owner-1', { insideSeen: true })
-      // No topic row in a new group: counted out from the start, three steps.
-      expect(card()!.textContent).toContain('1 / 3')
-      expect(card()!.textContent).toContain('在群里建智能体')
-      await clickElement(document.querySelector('[data-testid="group-tour-inside-next"]')!)
-      expect(card()!.dataset.testid).toBe('group-tour-inside-step-mention')
-      await clickElement(document.querySelector('[data-testid="group-tour-inside-next"]')!)
-      await frames()
-      expect(card()!.dataset.testid).toBe('group-tour-inside-step-details')
-      expect(card()!.textContent).toContain('3 / 3')
-      await clickElement(document.querySelector('[data-testid="group-tour-inside-next"]')!)
-      expect(card()).toBeNull()
-      // 完成: the done card goes into the top-right deck, with 拉人进群.
+      expect(io.remember).not.toHaveBeenCalled()
+      expect(firstCount).toContain('1 / 5')
       expect(io.notify).toHaveBeenCalledOnce()
-      const notice = io.notify.mock.calls[0][0] as { key: string; ongoing: boolean; title: () => string; action: { label: () => string } }
-      expect(notice.ongoing).toBe(true)
-      expect(notice.title()).toBe('群导览完成')
-      expect(notice.action.label()).toBe('拉人进群')
-    } finally { h.cleanup() }
-  })
-
-  it('a group I was added to counts: its first time on screen shows the four steps; once seen, not again', async () => {
-    document.body.append(el('button', box(80, 40, 120, 28), { 'data-inner-head-create': '' }), el('div', box(400, 600, 600, 80), { 'data-chat-composer-host': '' }))
-    publishSidebarChatSignals({ listedGroups: new Set(['theirs']), latestGroup: 'theirs' })
-    publishSidebarChatView({ focusedChatId: 'theirs', groups: [] })
-    let h = await mount()
-    try {
-      await waitForCondition(() => card()?.dataset.testid === 'group-tour-inside-step-agent', 'inside card shown')
-      expect(card()!.textContent).not.toContain('结束引导')
-    } finally { h.cleanup() }
-    io.state = { buildEnded: false, insideSeen: true }
-    h = await mount()
-    expect(card()).toBeNull()
-    h.cleanup()
-  })
-
-  it('群导览 from outside a group: opens the latest group and starts there on 在群里建智能体; with no group, builds one', async () => {
-    document.body.append(el('button', box(80, 40, 120, 28), { 'data-inner-head-create': '' }), el('div', box(400, 600, 600, 80), { 'data-chat-composer-host': '' }))
-    io.state = { buildEnded: true, insideSeen: true }
-    publishSidebarChatSignals({ listedGroups: new Set(['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2']), latestGroup: '00000000-0000-4000-8000-0000000000a2' })
-    const harness = createReactHarness()
-    await harness.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 1 } }))
-    try {
-      await frames()
+      expect(io.notify.mock.calls[0][0].key).toBe('group-tour-done')
       expect(card()).toBeNull()
-      expect(io.follow).toHaveBeenCalledOnce()
-      expect(io.follow.mock.calls[0][0]).toContain('00000000-0000-4000-8000-0000000000a2')
-      await act(async () => { publishSidebarChatView({ focusedChatId: '00000000-0000-4000-8000-0000000000a2', groups: [] }) })
-      await frames(6)
-      await waitForCondition(() => card()?.dataset.testid === 'group-tour-inside-step-agent', 'inside card shown')
-    } finally { harness.cleanup() }
-    io.follow.mockClear()
+    } finally { h.cleanup() }
+  })
+
+  it('publishes the full-tour Star before a standalone completion if the Star is still arriving', async () => {
+    groupUI()
+    publishSidebarChatSignals({ listedGroups: new Set([GROUP]), latestGroup: GROUP })
+    publishSidebarChatView({ focusedChatId: GROUP, groups: [] })
+    let resolve!: (value: null) => void
+    io.readStar.mockReturnValueOnce(new Promise<null>((ready) => { resolve = ready }))
+    const star = offerGithubStar('owner-1')
+    const h = createReactHarness()
+    try {
+      await h.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 1 } })); await frames()
+      for (let at = 0; at < 5; at++) { await clickElement(button('next')!); await frames() }
+      expect(card()).toBeNull()
+      expect(io.notify).not.toHaveBeenCalled()
+      await act(async () => { resolve(null); await star })
+      expect(io.notify.mock.calls.map(([notice]) => notice.key)).toEqual(['gugu.githubStar', 'group-tour-done'])
+      expect(io.notify.mock.calls[1][0].title()).toBe('群导览完成')
+      expect(io.notify.mock.calls[1][0].action.label()).toBe('拉人进群')
+    } finally { resolve(null); await star; h.cleanup() }
+  })
+
+  it.each([
+    { deferred: false, order: ['gugu.githubStar', 'group-tour-done'], dismissed: [['group-tour-done']] },
+    { deferred: true, order: ['gugu.githubStar'], dismissed: [] },
+  ])('keeps a later Star below a visible completion without reopening a deferred one ($deferred)', async ({ deferred, order, dismissed }) => {
+    const completion = { key: 'group-tour-done', ongoing: true, deferred } as const
+    notifyGroupTourDone('owner-1', completion)
+    io.notify.mockClear()
+    io.readNotices.mockReturnValueOnce([completion])
+    await offerGithubStar('owner-1')
+    expect(io.notify.mock.calls.map(([notice]) => notice.key)).toEqual(order)
+    expect(io.dismiss.mock.calls).toEqual(dismissed)
+  })
+
+  it('still publishes group completion if the pending Star lookup fails', async () => {
+    const error = new Error('could not read the Star preference')
+    io.readStar.mockRejectedValueOnce(error)
+    const star = offerGithubStar('owner-1')
+    notifyGroupTourDone('owner-1', { key: 'group-tour-done', ongoing: true })
+    await expect(star).rejects.toBe(error)
+    expect(io.notify.mock.calls.map(([notice]) => notice.key)).toEqual(['group-tour-done'])
+  })
+
+  it('resumes the full existing-group tour at 6 / 14, then points to its topic at 7 / 14', async () => {
+    groupUI(true)
+    const h = await mount(true, 'mention', GROUP)
+    try {
+      expect(card()?.textContent).toContain('6 / 14')
+      await clickElement(button('next')!); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-topic')
+      expect(card()?.textContent).toContain('7 / 14')
+      await clickElement(button('next')!); await frames()
+      expect(card()?.textContent).toContain('8 / 14')
+    } finally { h.cleanup() }
+  })
+
+  it('omits a missing topic without stepping back into the completed creation steps', async () => {
+    groupUI(false)
+    const h = await mount(true, 'mention', GROUP)
+    try {
+      expect(button('previous')).toBeNull()
+      await clickElement(button('next')!); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-details')
+      expect(card()?.textContent).toContain('7 / 13')
+      await clickElement(button('previous')!); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-mention')
+      expect(button('previous')).toBeNull()
+    } finally { h.cleanup() }
+  })
+
+  it('ending saves the one productTour progress and group guides never auto-show afterward', async () => {
+    const h = await mount()
+    await clickElement(button('skip')!)
+    expect(io.save).toHaveBeenLastCalledWith('owner-1', { step: 'menu', status: 'skipped' })
+    h.cleanup()
+    const replay = createReactHarness()
+    await replay.render(createNode(GroupTour, { userId: 'owner-1', request: null }))
+    expect(card()).toBeNull()
+    replay.cleanup()
+  })
+
+  it('an added group is no longer an automatic second guide, but explicit Help still replays it', async () => {
+    groupUI()
+    publishSidebarChatSignals({ listedGroups: new Set([GROUP]), latestGroup: GROUP })
+    publishSidebarChatView({ focusedChatId: GROUP, groups: [] })
+    const h = createReactHarness()
+    try {
+      await h.render(createNode(GroupTour, { userId: 'owner-1', request: null })); await frames()
+      expect(card()).toBeNull()
+      await h.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 1 } })); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-agent')
+      expect(button('skip')?.textContent).toBe('结束引导')
+    } finally { h.cleanup() }
+  })
+
+  it('Help outside a group opens the latest real group at 1 / 4 without a topic; with no group it starts at the real +', async () => {
+    groupUI(false)
+    publishSidebarChatSignals({ listedGroups: new Set([GROUP]), latestGroup: GROUP })
+    const h = createReactHarness()
+    try {
+      await h.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 1 } })); await frames()
+      expect(io.follow.mock.calls[0]?.[0]).toContain(GROUP)
+      expect(card()).toBeNull()
+      await act(async () => publishSidebarChatView({ focusedChatId: GROUP, groups: [] })); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-agent')
+      expect(card()?.textContent).toContain('1 / 4')
+    } finally { h.cleanup() }
     publishSidebarChatView({ focusedChatId: null, groups: [] })
     publishSidebarChatSignals({ listedGroups: new Set(), latestGroup: null })
-    const again = createReactHarness()
-    await again.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 2 } }))
+    const empty = createReactHarness()
     try {
-      await waitForCondition(() => card()?.dataset.testid === 'group-tour-build-step-menu', 'build card shown')
-      expect(io.follow).not.toHaveBeenCalled()
-    } finally { again.cleanup() }
+      await empty.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 2 } })); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-menu')
+    } finally { empty.cleanup() }
   })
 })
