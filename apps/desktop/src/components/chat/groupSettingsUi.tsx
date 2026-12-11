@@ -40,11 +40,9 @@ const navTitleStyle: CSSProperties = { ...settingsRowTitleStyle, flexShrink: 0 }
 const navValueStyle: CSSProperties = {
   flex: 1, minWidth: 0, display: 'flex', justifyContent: 'flex-end', alignItems: 'center',
   // 行尾的值(「未设置协作规则」、成员数)是信息:可读次级字;❌ text-tertiary(= faint,3.35 / 3.12)。
-  // Not clipped here: a text value ellipsizes in its own span, and a control in the value (the members row's 「+」)
-  // keeps the touch area it draws past its box.
-  fontSize: 'var(--font-body)', color: 'var(--muted-fg)', whiteSpace: 'nowrap',
+  // Not clipped: text wraps, and a control in the value (the members row's 「+」) keeps the touch area it draws past its box.
+  fontSize: 'var(--font-body)', color: 'var(--muted-fg)', textAlign: 'end', overflowWrap: 'anywhere',
 }
-const navValueTextStyle: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 const chevronStyle: CSSProperties = { color: 'var(--faint-fg)', flexShrink: 0 }
 const switchStyle: CSSProperties = { marginTop: 2 }
 const pageStyle: CSSProperties = { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }
@@ -114,7 +112,7 @@ export function SettingsNavRow({ title, value, onClick, testId }: {
     <div className="gg-row" role="button" tabIndex={0} data-testid={testId} style={navRowStyle} onClick={onClick}
       onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick() } }}>
       <span style={navTitleStyle}>{title}</span>
-      <span style={navValueStyle}>{typeof value === 'string' ? <span style={navValueTextStyle}>{value}</span> : value}</span>
+      <span style={navValueStyle}>{value}</span>
       <ChevronRight size={16} style={chevronStyle} />
     </div>
   )
