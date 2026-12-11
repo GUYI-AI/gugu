@@ -37,18 +37,41 @@ export type SignInCodeEntry = {
   onSubmit(code: string): void;
 };
 
+export function useSignInBrowserLink(link: string | null, attempt: number) {
+  const [failure, setFailure] = useState<{ link: string; attempt: number } | null>(null);
+  const latestOpen = useRef(0);
+  return {
+    open: () => {
+      if (!link) return;
+      const request = ++latestOpen.current;
+      setFailure(null);
+      openExternalLinkInBrowser(link, () => {
+        if (latestOpen.current === request) setFailure({ link, attempt });
+      });
+    },
+    failed: failure?.link === link && failure.attempt === attempt,
+  };
+}
+
+function BrowserOpenNotice({ failed }: { failed: boolean }) {
+  const { translate } = useSessionMessages();
+  return failed && <p className="text-sm text-foreground-destructive" role="alert">{translate('agentsPage.signInBrowserUnavailable')}</p>;
+}
+
 export function SignInLinkBody({
   phase,
   link,
   userCode,
   codeEntry,
   failure,
+  browserOpenFailed,
 }: {
   phase: SignInLinkPhase;
   link: string | null;
   userCode: string | null;
   codeEntry: SignInCodeEntry | null;
   failure: string | null;
+  browserOpenFailed?: boolean;
 }) {
   const { translate } = useSessionMessages();
   // 要的是 API Key:网页那头不会自己回来,只有粘进来这一条路,不摆「正在等待授权」。
@@ -83,6 +106,7 @@ export function SignInLinkBody({
           {translate(wantsKey ? 'agentsPage.signInWaitingKey' : 'agentsPage.signInWaiting')}
         </p>
       )}
+      <BrowserOpenNotice failed={!!link && browserOpenFailed === true} />
       {userCode ? (
         <div className="flex items-center justify-between rounded-lg border border-border bg-background-secondary px-3 py-2">
           <span className="text-xs text-foreground-muted">{translate('agentsPage.signInUserCode')}</span>
@@ -143,7 +167,7 @@ function subscriptionAuthorizationCopy(phase: SignInLinkPhase, mode: Subscriptio
 
 const CODE_FORM = 'subscription-authorization-code-form';
 
-export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, onClose, onBack, onCancel, onRetry }: {
+export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, onClose, onBack, onCancel, onRetry, browser, failure }: {
   phase: SignInLinkPhase;
   link?: string | null;
   userCode?: string | null;
@@ -154,6 +178,8 @@ export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, 
   onBack?: () => void;
   onCancel: () => void;
   onRetry: () => void;
+  browser?: ReturnType<typeof useSignInBrowserLink>;
+  failure?: string | null;
 }) {
   const { translate } = useSessionMessages();
   const [copied, setCopied] = useState<string>();
@@ -172,7 +198,9 @@ export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, 
           <StatusMark failed={failed} filled={code.filled} />{translate(status)}
         </span>
       </div>
+      {failed && failure && <p className="gg-plan-auth-hint whitespace-pre-wrap [overflow-wrap:anywhere]">{failure}</p>}
       {!failed && <>
+        <BrowserOpenNotice failed={browser?.failed === true} />
         {link && <p className="gg-settings-surface gg-plan-auth-url" title={link} data-testid="subscription-authorization-url">{link}</p>}
         {device && userCode && <div className="gg-settings-surface gg-plan-device-code">
           <span><span className="text-foreground-muted">{translate('agentsPage.signInUserCode')}</span>
@@ -189,7 +217,7 @@ export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, 
             {linkCopied ? <Check aria-hidden /> : <Copy aria-hidden />}
             {translate(linkCopied ? 'customModels.authorization.linkCopied' : 'agentsPage.signInCopyLink')}
           </Button>
-          <Button type="button" variant={code.filled ? 'outline' : 'default'} disabled={!link} data-testid="agent-sign-in-open-page" onClick={() => { if (link) openExternalLinkInBrowser(link); }}>
+          <Button type="button" variant={code.filled ? 'outline' : 'default'} disabled={!link} data-testid="agent-sign-in-open-page" onClick={browser?.open}>
             <ExternalLink aria-hidden />{translate('customModels.authorization.openBrowser')}
           </Button>
         </div>
