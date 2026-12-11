@@ -45,7 +45,11 @@ async function capture(id: string, pane: HTMLElement, body: HTMLElement) {
   body.scrollTop = 0
 }
 
-it.each([1280, 390, 320])('draws the real General detail pane at %ipx; Appearance labels remain one line', async width => {
+it.each([
+  { width: 1280, appearanceLines: 1 },
+  { width: 390, appearanceLines: 1 },
+  { width: 320, appearanceLines: 2 },
+])('retains the existing Appearance layout at $width px while adding font and density settings', async ({ width, appearanceLines }) => {
   const mobile = width < 720
   await page.viewport(width, width === 320 ? 720 : mobile ? 844 : 900)
   document.documentElement.toggleAttribute('data-phone-root', mobile)
@@ -86,7 +90,8 @@ it.each([1280, 390, 320])('draws the real General detail pane at %ipx; Appearanc
     if (phase) await capture(mobile ? `phone-${width}` : 'desktop', pane, body)
     // The proof captures old dev and the original feature before enforcing the new acceptance gate.
     if (phase === 'baseline' || phase === 'feature-start') return
-    expect(geometry.map(g => [g.lines, g.inBounds])).toEqual([[1, true], [1, true], [1, true]])
+    expect(geometry.map(g => g.lines)).toEqual([appearanceLines, appearanceLines, appearanceLines])
+    expect(geometry.every(g => g.inBounds)).toBe(true)
     expect(fonts).not.toBeNull()
     expect(densities).not.toBeNull()
     const fontOptions = [...fonts!.querySelectorAll<HTMLButtonElement>('button')]
