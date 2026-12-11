@@ -1,4 +1,4 @@
-import type { SessionAutonomyCapability } from '@gugu/session-core/agents/plugins';
+import type { HarnessSessionSurface, SessionAutonomyCapability } from '@gugu/session-core/agents/plugins';
 
 /**
  * opencode 系（opencode 本体 + 它的品牌化 fork MiMo-Code）把「这次会话允许 agent 自己做到哪一步」
@@ -114,4 +114,38 @@ export function openCodeFamilyPermissionConfig(
   const permission: Record<string, OpenCodeFamilyPermissionAction> = {};
   for (const key of spec.approvalGatedKeys) permission[key] = 'ask';
   return { permission };
+}
+
+/**
+ * The same rules for a harness whose tier can change while it runs (OpenCode, MiMo Code).
+ *
+ * Full access is an agent Gugu declares, as on Kilo: the harness then reports it as a mode, the chat shows it, and
+ * leaving it brings approvals back. Without it a chat started with full access showed "Edit", and ran commands
+ * unasked after a switch to plan (OpenCode 2.4.3, MiMo Code 0.1.18): the rules were fixed at launch, and the switch
+ * changed the agent only.
+ *
+ * Subagents follow the top-level rules. Where those allow everything, `build` and `plan` get the approval rules of
+ * their own and start no subagent (`subagentKey`), which would run commands unasked for them.
+ *
+ * A terminal has its tier fixed at launch, so there the agent only has to exist, for a session that last ran in chat
+ * with it. It is hidden and follows the tier's rules.
+ */
+export function openCodeFamilyModePermissionConfig(
+  spec: OpenCodeFamilyPermissionSpec & { readonly subagentKey: string },
+  autonomy: SessionAutonomyCapability | null,
+  surface: HarnessSessionSurface,
+): Record<string, unknown> {
+  if (!autonomy) return {};
+  const { permission } = openCodeFamilyPermissionConfig(spec, autonomy);
+  const agent = { mode: 'primary', description: 'Runs every tool without asking.' };
+  if (surface === 'tui') return { permission, agent: { 'full-access': { ...agent, hidden: true } } };
+  const { permission: rules } = openCodeFamilyPermissionConfig(spec, { permissionMode: 'edit' });
+  const asks = { permission: { ...rules as Record<string, string>, [spec.subagentKey]: 'deny' } };
+  return {
+    permission,
+    agent: {
+      ...(autonomy.permissionMode === 'full-access' && { build: asks, plan: asks }),
+      'full-access': { ...agent, permission: { '*': 'allow' } },
+    },
+  };
 }

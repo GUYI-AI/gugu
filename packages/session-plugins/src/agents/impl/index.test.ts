@@ -280,7 +280,9 @@ describe('pluginRegistry', () => {
         const entry = modes[rung];
         // 只在聊天面板腿兑现的档(`legs` 不含 tui,如 antigravity 的只读)终端腿不摆,也不该有 argv。
         if (!entry || (entry.legs && !entry.legs.includes('tui'))) continue;
-        argvByRung.set(rung, buildCommand({ ...base, permissionMode: rung }).args.join(' '));
+        // OpenCode 的完全访问走 env,不走旗标。
+        const { args, env } = buildCommand({ ...base, permissionMode: rung });
+        argvByRung.set(rung, JSON.stringify([args, env]));
         checked.push(provider.metadata.id + ':' + rung);
       }
 
@@ -296,6 +298,7 @@ describe('pluginRegistry', () => {
     expect(checked).toContain('claude:plan');
     expect(checked).toContain('codex:read-only');
     expect(checked).toContain('opencode:plan');
+    expect(checked).toContain('opencode:full-access');
   });
 
   it('keeps the exact 31-entry registry order', () => {
