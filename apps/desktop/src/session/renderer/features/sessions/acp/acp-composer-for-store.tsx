@@ -429,6 +429,9 @@ export const ComposerForStore = observer(function ComposerForStore({
   const permissionGroup = usePermissionMenu({ provider: providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
     machine: machineRegistry.machineOf(store.projectId),
     model: composerSelectedOptionId({ platformModel: platformCatalog.sessionSelection?.modelId, model: store.model, customModel: runningCustomModel }) ?? null });
+  // A stopped OpenCode session already has its own persisted tier. If the native option mapping is still
+  // loading, display that tier without claiming that a particular provider row has been selected.
+  const detachedPermissionTier = providerId === 'opencode' ? store.detachedPermissionTier : null;
   const sessionPermissionOptions = sessionPermissionModeOptions(
     permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
     providerCapabilities?.acp.liveSettings?.permission,
@@ -1165,6 +1168,10 @@ export const ComposerForStore = observer(function ComposerForStore({
           agents?.find((agent) => agent.id === providerId)?.name ?? providerId ?? '',
           providerPermissionModeMap
         ), providerId, runningCustomModel ? 'api-key' : costSource, providerPermissionModeMap)}
+        detachedPermissionLabel={detachedPermissionTier ? {
+          name: translate(PERMISSION_TIER_LABEL_KEYS[detachedPermissionTier]),
+          destructive: detachedPermissionTier === 'full-access',
+        } : undefined}
         selectedPermissionMode={selectedPermissionModeId(
           store.permissionMode ?? (store.recordedPermissionTier ? providerPermissionModeMap?.[store.recordedPermissionTier]?.id : undefined),
           sessionPermissionOptions,
