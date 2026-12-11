@@ -81,7 +81,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const peerName = isRoom ? '' : resolveOrLoud(peerIdentity?.display_name, `chat-list peer ${chat.peer_user_id ?? 'missing'} for chat ${chat.id}`)
   const displayName = chatDisplayName(chat, peerName)
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
-  const preview = latestCall?.preview ?? chatPreviewText(chat)
+  const preview = latestCall?.preview ?? (chatPreviewText(chat) || (!isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : ''))
   const newsDot = chatLineNews(chat, unreadCount)
 
   return (

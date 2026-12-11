@@ -22,6 +22,7 @@ vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () 
 const { MessageBubble } = await import('@/components/chat/MessageBubble');
 
 const CAPTION = { size: 12, leading: 18 } as const;
+const PHONE_TIME = { size: 12, leading: 16 } as const;
 const COMPACT = { size: 14, leading: 20 } as const;
 const PROSE = { size: 16, leading: 24 } as const;
 const PHONE_PROSE = { size: 15, leading: 20 } as const;
@@ -108,14 +109,14 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
     expect(tier(byText(root, '去爬山吧')?.closest('[style*="--font-prose"]'))).toEqual(PROSE);
   });
 
-  it('on a phone the body is 15/20, the name 14/20 and the time 12/18; a file name moves to the next line whole; an unstarred message keeps no room for the star', async () => {
+  it('on a phone the body is 15/20, the name 14/20 and the time 12/16; a file name moves to the next line whole; an unstarred message keeps no room for the star', async () => {
     document.documentElement.toggleAttribute('data-phone-shell', true);
     try {
       const root = await renderBubble({ seq: 7, content: '把里面的 config.toml（可能只显示 config）改成 config-old.toml，再看 [a-b](https://example.com/a-b) 和 `c-d`' }, { compactMobile: true });
       root.style.width = '347px';
       expect(tier(root.querySelector('[data-message-bubble] .gg-md'))).toEqual(PHONE_PROSE);
       expect(tier(root.querySelector('[data-message-sender-name="true"]'))).toEqual(COMPACT);
-      expect(tier(root.querySelector('[data-message-time="true"]'))).toEqual(CAPTION);
+      expect(tier(root.querySelector('[data-message-time="true"]'))).toEqual(PHONE_TIME);
       const names = [...root.querySelectorAll<HTMLElement>('.gg-md-nb')];
       expect(names.map((name) => name.textContent)).toEqual(['config-old.toml']);
       for (let width = 240; width <= 347; width += 7) {
