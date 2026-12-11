@@ -4,7 +4,6 @@ import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins'
 import type { SessionOptionGroup, SessionpageSessionCreateModels } from '@gugu/session-core/session-record/contract'
 import type { SessionModelMenu } from '@main/core/session-timeline/session-model-menu'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { composerTierLabel } from '@renderer/features/sessions/session-config/use-composer-model-options'
 import { PLATFORM_RATE_KEY } from '@/session/shared/platform-model-labels'
 import { createModelName, createModelOptions, sessionModelView } from '@/components/session-watch/session-model-menu'
 
@@ -110,8 +109,8 @@ describe('#6845 新建面(手机新建会话、无宿主 web 新建智能体)与
     expect(options['platform:gpt-5.6-terra']).toMatchObject({
       name: 'GPT-5.6 Terra',
       description: rate('×0.5'),
-      groupLabel: composerTierLabel('platform', 'Codex'),
     })
+    expect(options['platform:gpt-5.6-terra']).not.toHaveProperty('groupLabel')
     expect(createModelName(models, subscribedTerra)).toBe('GPT-5.6-Terra')
     expect(createModelName(models, 'platform:gpt-5.6-terra')).toBe(gugu('GPT-5.6 Terra'))
     expect(createModelName(models, 'gone')).toBeNull()

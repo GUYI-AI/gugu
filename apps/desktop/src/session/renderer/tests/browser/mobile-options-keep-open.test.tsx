@@ -124,3 +124,31 @@ it('localizes the phone model list while preserving the native selection ID', as
     setLocalePreference('system');
   }
 });
+
+it('keeps the phone model list flat, right-aligns rates, and opens at the checked model', async () => {
+  await page.viewport(375, 700);
+  const selected = 'platform:model-17';
+  const models = {
+    ...MODELS!,
+    models: Array.from({ length: 18 }, (_, i) => ({
+      id: `platform:model-${i}`, name: `Example model ${i}`, source: 'gugu' as const, credit_multiplier: i % 2 ? 0.5 : 12.05,
+    })),
+  };
+  mount(<div style={{ maxHeight: 250, overflow: 'auto' }} data-testid="model-list-scroll">
+    <ModelChoices models={models} state="ready" harnessName="Codex"
+      selection={{ harness: 'codex', model: selected, permissionMode: null, effort: null }} onPick={() => {}} onLeave={() => {}} />
+  </div>);
+  const checked = `[role="radio"][data-option-id="${selected}"]`;
+  await expect.element(page.getByRole('radio', { name: /Example model 17/ })).toHaveAttribute('aria-checked', 'true');
+  expect(q('.gg-aw-choice-section-title')).toBeNull();
+  await until('the selected model scrolls into view', () => {
+    const row = q(checked)!.getBoundingClientRect();
+    const clip = q('[data-testid="model-list-scroll"]')!.getBoundingClientRect();
+    return row.top >= clip.top && row.bottom <= clip.bottom;
+  });
+  const before = q('[role="radio"][data-option-id="platform:model-16"] .gg-phone-composer-choice-rate')!;
+  const after = q(`${checked} .gg-phone-composer-choice-rate`)!;
+  expect(before.textContent).toBe('12.05x');
+  expect(after.textContent).toBe('0.50x');
+  expect(Math.abs(before.getBoundingClientRect().right - after.getBoundingClientRect().right)).toBeLessThan(1);
+});
