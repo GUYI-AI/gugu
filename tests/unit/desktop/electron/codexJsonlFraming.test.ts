@@ -226,8 +226,9 @@ describe('Codex bridge JSONL boundary', () => {
     const h = await bridge('turn-exit')
     await h.request('session/resume', { sessionId: 'same-thread', cwd: dir, mcpServers: [] })
     const ended = new Promise(resolve => h.processChild.once('exit', resolve))
-    expect(await h.request('session/prompt', { sessionId: 'same-thread', prompt: [{ type: 'text', text: 'hi' }] }))
-      .toMatchObject({ error: { message: expect.stringContaining('exited (code=9') } })
+    // The bridge leaves with its native process; the host reads the turn's end from that exit record.
+    await expect(h.request('session/prompt', { sessionId: 'same-thread', prompt: [{ type: 'text', text: 'hi' }] }))
+      .rejects.toThrow('exited (exit=9')
     await ended
     expect(h.stderr()).toContain('[codex-app-server-acp] local Codex app-server exited (code=9 signal=null)')
     expect(h.processChild.exitCode).toBe(9)
