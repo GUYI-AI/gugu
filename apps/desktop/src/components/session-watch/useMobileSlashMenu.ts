@@ -46,6 +46,7 @@ export function useMobileSlashMenu(target: {
     }
   }, [scope])
   const { t } = useTranslation('mobileCreateControls')
+  const reachable = target?.reachable
   const { value: prompts, overrides } = usePromptLibrary(open)
   const args: [string, string, boolean, string] | null = target?.reachable && current
     ? [target.deviceId, target.sessionId, target.local, current.id] : null
@@ -58,15 +59,17 @@ export function useMobileSlashMenu(target: {
   const query = useCallback(async (search: string) => {
     const sections = { commands: translateSessionMessage('chat.commands'), skills: translateSessionMessage('chat.skills'),
       prompts: translateSessionMessage('chat.promptCommandsGroup') }
+    const own: CommandItem[] = reachable ? (['model', 'effort'] as const).map(name => ({ id: `client:${name}`, name, token: `/${name}`,
+      label: `/${name}`, description: translateSessionMessage(`composer.${name}`), behavior: 'execute', kind: 'client-command' })) : []
     const items = groupSlashItems(
-      filterSlashCommands(mobileSlashItems(advertised, skills ?? []), search),
+      filterSlashCommands([...own, ...mobileSlashItems(advertised, skills ?? [])], search),
       promptSlashItems(prompts, overrides, sections.prompts, search).filter(item => !item.sectionAction),
       sections,
       retry ? [{ id: RETRY_SKILLS, name: t('retry'), label: t('retry'), description: t('failedSkills'),
         behavior: 'execute', keepQuery: true }] : [],
     )
     return { items, emptyLabel: open && advertised && !items.length ? translateSessionMessage('chat.noMatchingCommands') : undefined }
-  }, [open, advertised, skills, prompts, overrides, retry, t])
+  }, [open, reachable, advertised, skills, prompts, overrides, retry, t])
   return {
     advertised,
     query: target ? query : undefined,

@@ -1,6 +1,6 @@
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { autoReviewReason } from '@renderer/features/sessions/acp/auto-review-permission-hint'
-import { useRef, useState, type ReactNode } from 'react'
+import { useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
@@ -19,7 +19,9 @@ import { PhoneComposerChoice as Choice } from '../../mobile/composer/PhoneCompos
 import { PhoneThinkingOptions } from '../../mobile/composer/PhoneThinkingOptions'
 import { creationThinking } from './creation-thinking'
 
-export type ExistingSessionModel = { options?: Record<string, ComposerModelOption> | null; selected?: string; onPick?: (id: string) => void; onOpen?: () => void; fastModePending?: boolean }
+export type ExistingSessionModel = { options?: Record<string, ComposerModelOption> | null; selected?: string; onPick?: (id: string) => void; onOpen?: () => void; fastModePending?: boolean
+  /** Opens the Work sheet at one of its choices, for a typed `/model` or `/effort`. */
+  workView?: RefObject<((view: 'model' | 'effort') => void) | null> }
   & Pick<ChatComposerProps, 'effortOptions' | 'selectedEffort' | 'onEffortChange' | 'defaultEffort' | 'fastMode' | 'onFastModeChange'
     | 'permissionModeOptions' | 'selectedPermissionMode' | 'onPermissionModeChange'>
 type View = 'device' | 'harness' | 'model' | 'effort' | 'permission'
@@ -67,6 +69,16 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   })
   const thinking = existingModel ?? (configuration ? creationThinking(configuration.models, configuration.selection) : null)
   const autoReview = configuration?.models?.autoReview
+  const openModels = () => {
+    setView('model')
+    if (existingSession) existingModel?.onOpen?.()
+    else configuration?.onOpenModels?.()
+  }
+  useImperativeHandle(existingModel?.workView, () => view => {
+    if (!Object.keys((view === 'model' ? existingModel?.options : existingModel?.effortOptions) ?? {}).length) setView('device')
+    else if (view === 'model') openModels()
+    else setView('effort')
+  })
   // A new Agent's control names its agent (its computer is in the folder control); an existing session's keeps 「工作」.
   const machineName = machine ? label(machine.device) : tf('noMachine')
   const workLabel = existingSession ? t('modelDevice') : phone ? tf('phoneAgent') : !machine ? t('notSelected') : selectedHarness?.name ?? t('agent')
@@ -100,11 +112,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
         {existingSession && <Summary dimension="machine" title={t('device')} value={machineName} readOnly onClick={() => {}} />}
         {(!phone || existingSession) && <Summary dimension="harness" title={t('agent')} value={existingSession?.agentName ?? selectedHarness?.name ?? tf('noMachine')} readOnly={!!existingSession} disabled={!configuration?.options} onClick={() => setView('harness')} />}
         <Summary dimension="model" title={t('model')} value={phoneModelName(activeModelId ?? '', modelLabel || tm('agentWatch.create.modelDefault'), t)}
-          disabled={existingSession ? !Object.keys(existingModel?.options ?? {}).length : !configuration?.options} onClick={() => {
-            setView('model')
-            if (existingSession) existingModel?.onOpen?.()
-            else configuration?.onOpenModels?.()
-          }} />
+          disabled={existingSession ? !Object.keys(existingModel?.options ?? {}).length : !configuration?.options} onClick={openModels} />
         {existingModel && <PhoneThinkingOptions {...existingModel} disabled={busy} onOpenEffort={() => setView('effort')} />}
         {!existingSession && configuration && <PhoneThinkingOptions {...thinking} disabled={busy} onOpenEffort={() => setView('effort')}
           onEffortChange={effort => configuration.onChange({ ...configuration.selection, effort })}

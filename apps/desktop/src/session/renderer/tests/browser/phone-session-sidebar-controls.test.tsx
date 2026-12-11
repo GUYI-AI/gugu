@@ -40,13 +40,14 @@ beforeAll(async () => {
 
 const actions = vi.hoisted(() => ({ commandRead: vi.fn(), scanSkills: vi.fn(),
   advertised: undefined as SessionpageAdvertisedCommand[] | undefined, offline: false, sourceDraft: undefined as { text: string } | undefined,
-  prompts: [] as { id: string; title: string; prompt: string }[], promptOverrides: {},
+  efforts: undefined as Record<string, { name: string }> | undefined, prompts: [] as { id: string; title: string; prompt: string }[], promptOverrides: {},
   pickModel: vi.fn(), send: vi.fn(), reloadTopics: vi.fn(), pinChat: vi.fn<(chatId: string, pinned: boolean) => Promise<void>>().mockResolvedValue(undefined), topics: null as TopicSummary[] | null, topicError: null as string | null }))
 // The renderer entry registers how the phone's App host is loaded; this page is mounted without that entry.
 setPhoneHostLoader(() => import('@/components/appSlot/phoneAppHost'))
 vi.mock('@/hooks/useTopics', async original => ({ ...(await original<object>()), useTopicsOfChat: () => ({ topics: actions.topics, loading: actions.topics === null && actions.topicError === null, error: actions.topicError, reload: actions.reloadTopics }) }))
 vi.mock('@/components/chat/useConversationOptions', () => ({ useConversationOptions: () => ({ props: {
   modelOptions: { glm: { name: '咕咕 GLM-5.3' }, luna: { name: '咕咕 GPT-6 Luna' } }, selectedModel: 'glm', onModelChange: actions.pickModel,
+  effortOptions: actions.efforts, onEffortChange: () => {},
 }, confirmation: null, steers: false }) }))
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({
   usePromptLibrary: () => ({ value: actions.prompts, overrides: actions.promptOverrides }),
@@ -95,7 +96,7 @@ async function mount(sessionId:string,entry:string|null,full=false,width=390,the
  harness=createReactHarness();Object.assign(harness.container.style,{position:'fixed',inset:'0',display:'flex',flexDirection:'column',justifyContent:'flex-end',padding:full?'0':'16px'})
  await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><>{full ? <Conversation sessionId={sessionId} entry={entry}/> : <><Controls sessionId={sessionId} entry={entry}/><PhoneComposerControlRow><span>输入消息</span></PhoneComposerControlRow></>}</></SessionUiTheme></LocalizationProvider>,{auth:{id:account},chat:{chats,pinChat:actions.pinChat},contacts:{contacts:[]}})
 }
-afterEach(()=>{actions.commandRead.mockClear();actions.scanSkills.mockClear();actions.advertised=undefined;actions.offline=false;actions.sourceDraft=undefined;actions.prompts=[];actions.pickModel.mockClear();actions.send.mockClear();actions.reloadTopics.mockClear();actions.pinChat.mockClear();actions.topics=null;actions.topicError=null;harness?.cleanup();dispose?.();removeDeviceSessions('qa-device');publishDirectoryDevices([]);document.documentElement.removeAttribute('data-phone-shell')})
+afterEach(()=>{actions.commandRead.mockClear();actions.scanSkills.mockClear();actions.advertised=undefined;actions.efforts=undefined;actions.offline=false;actions.sourceDraft=undefined;actions.prompts=[];actions.pickModel.mockClear();actions.send.mockClear();actions.reloadTopics.mockClear();actions.pinChat.mockClear();actions.topics=null;actions.topicError=null;harness?.cleanup();dispose?.();removeDeviceSessions('qa-device');publishDirectoryDevices([]);document.documentElement.removeAttribute('data-phone-shell')})
 // Topics and agents open the same card above the control that opened it (the room's shape): no drag handle, 320 wide,
 // its bottom 6 px above that control.
 async function expectAnchoredCard(trigger: 'phone-room-topics' | 'phone-room-agents') {
@@ -271,6 +272,35 @@ it('reads on first open; native skill, provider command and saved prompt share t
  await sendMessage()
  await until('the explicit send succeeds', () => actions.send.mock.calls.length === 1)
  expect(actions.send.mock.calls[0]![0].trim()).toBe('$ts-check')
+})
+
+it.each([['model', /GLM-5.3/], ['effort', /高/]] as const)('/%s opens its Work choices, tapped or sent; with words after it, it goes to the agent', async (name, choice) => {
+ actions.efforts = { low: { name: '低' }, high: { name: '高' } }
+ actions.advertised = ['model', 'effort', 'mcp', 'review'].map(one => ({ name: one, token: `/${one}`, description: 'agent: ' + one }))
+ await mount('room-task', 'chat:room', true, 390, 'dark', [], true)
+ const sheet = page.getByTestId('agent-watch-create-controls-sheet')
+ await page.elementLocator(editable()).click()
+ await userEvent.keyboard('/')
+ await expect.element(page.getByRole('option', { name: /review/ })).toBeVisible()
+ expect([...menu()!.querySelectorAll('[role="option"]')].map(one => one.textContent)).toEqual(['/model模型', '/effort思考', expect.stringContaining('review')])
+ await page.getByRole('option', { name: `/${name}` }).click()
+ await expect.element(sheet.getByRole('radio', { name: choice })).toBeVisible()
+ await sheet.getByRole('button', { name: '关闭' }).click()
+ await until('the choices are closed', () => sheet.query() === null)
+ expect(editable().textContent).toBe('')
+ await page.elementLocator(editable()).click()
+ await userEvent.keyboard(`/${name}`)
+ await sendMessage()
+ await expect.element(sheet.getByRole('radio', { name: choice })).toBeVisible()
+ await until('the typed command is cleared', () => editable().textContent === '')
+ expect(actions.send).not.toHaveBeenCalled()
+ await sheet.getByRole('button', { name: '关闭' }).click()
+ await until('the choices are closed again', () => sheet.query() === null)
+ await page.elementLocator(editable()).click()
+ await userEvent.keyboard(`/${name} high`)
+ await sendMessage()
+ await until('the words go to the agent', () => actions.send.mock.calls.length === 1)
+ expect(actions.send.mock.calls[0]![0].trim()).toBe(`/${name} high`)
 })
 
 it('the slash menu still inserts a legacy host skill as an ordinary file reference', async () => {
