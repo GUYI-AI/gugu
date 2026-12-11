@@ -211,31 +211,49 @@ it('invites once from the pending-tab inline email using the existing durable re
 
 it.each([
   {
-    mailbox: 'accepted with a verified link', canCopy: true,
+    mailbox: 'accepted with a verified link', capture: 'accepted-link', canCopy: true,
     reply: { ok: true, data: teamInvitationFixture() },
   },
   {
-    mailbox: 'created but mail is blocked', canCopy: false,
+    mailbox: 'created but mail is blocked', capture: 'blocked-without-link', canCopy: false,
     reply: { ok: false, status: 503, error: { code: 'dependency_unavailable' }, data: {
       operation_id: 'identity-operation-fixture', invitation_created: true,
       delivery: { operation_id: 'mail-operation-fixture', state: 'failed', reason_code: 'recipient_not_allowed' },
     } },
   },
-] as const)('allows closing after the receipt, without waiting for roster refresh: $mailbox', async ({ reply, canCopy }) => {
+  {
+    mailbox: 'created and the mail server refused, with a verified link', capture: 'failed-mail-with-link', canCopy: true,
+    reply: { ok: false, status: 503, error: { code: 'dependency_unavailable' }, data: {
+      ...teamInvitationFixture(), delivery: { operation_id: 'mail-operation-fixture', state: 'failed', reason_code: 'smtp_rejected' },
+    } },
+  },
+] as const)('allows closing after the receipt, without waiting for roster refresh: $mailbox', async ({ reply, canCopy, capture }) => {
   const refresh = deferred<void>()
   const onSaved = vi.fn(() => refresh.promise)
   const transport = vi.fn<TeamTransport>().mockResolvedValue(reply)
   const close = await mount(transport, onSaved)
+  const writeClipboard = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
   try {
     await submit()
     await until('a settled invitation starts the roster refresh', () => onSaved.mock.calls.length === 1)
+    const capturePhase = import.meta.env.VITE_TEAM_INVITE_CAPTURE
+    if (capturePhase === 'before' || capturePhase === 'after') {
+      await document.fonts.ready
+      await page.screenshot({ path: `__screenshots__/5134-invite-${capture}-${capturePhase}.png` })
+    }
     const closeButton = document.querySelector<HTMLButtonElement>('.gg-team-dialog-actions button')!
     expect(closeButton).not.toBeDisabled()
     const copy = page.getByRole('button', { name: '复制邀请链接', exact: true })
-    if (canCopy) await expect.element(copy).toBeEnabled()
-    else expect(copy.elements()).toHaveLength(0)
+    if (canCopy) {
+      await expect.element(copy).toBeEnabled()
+      await userEvent.click(copy)
+      expect(writeClipboard).toHaveBeenCalledExactlyOnceWith(teamInvitationFixture().invitation_url)
+    } else {
+      expect(copy.elements()).toHaveLength(0)
+      expect(writeClipboard).not.toHaveBeenCalled()
+    }
     await userEvent.click(closeButton)
     expect(close).toHaveBeenCalledOnce()
     expect(transport).toHaveBeenCalledOnce()
-  } finally { refresh.resolve(undefined) }
+  } finally { writeClipboard.mockRestore(); refresh.resolve(undefined) }
 })
