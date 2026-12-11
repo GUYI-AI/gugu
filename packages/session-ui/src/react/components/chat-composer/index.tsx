@@ -105,10 +105,12 @@ import { ComposerAttachmentStrip } from './composer-attachment-strip';
 import { ComposerModelMenu, resolveComposerModelPanel, type ComposerModelMenuProps } from './composer-model-menu';
 import { ComposerAgentLoading, ComposerAgentSelector } from './composer-agent-selector';
 import { usePhoneComposer } from './use-phone-composer';
+import { usePhoneCardMotion } from './use-phone-card-motion';
 import './phone-composer.css';
 
 import { ComposerMicrophone, ComposerRecordingRow, type ComposerVoice } from './composer-voice';
 import './phone-chat-draft.css';
+import { PhoneEditorKey } from './phone-editor-key';
 import { PhoneGlyphSwap } from './phone-glyph-swap';
 import { PhoneDraftTools } from './phone-draft-tools';
 export type { ComposerVoice } from './composer-voice';
@@ -307,6 +309,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const phoneCapsule = mobile && phoneActions;
   const signedPhoneDraft = props.phoneChatActions?.signedLayout === true;
   const phoneEditor = usePhoneComposer(phoneCapsule, rootRef, signedPhoneDraft);
+  usePhoneCardMotion(phoneCapsule && signedPhoneDraft, rootRef);
   const inlineImages = inlineImagesWanted && !phoneCapsule;
   usePhoneAttachmentPresence(rootRef, phoneCapsule && !props.phoneChatActions);
   const editorRef = useRef<PromptEditorRef | null>(null);
@@ -888,11 +891,12 @@ function renderComposerEditorArea(props: ChatComposerProps, state: ComposerInter
 }
 
 function renderComposerPhoneToggle(phoneCapsule: boolean, phoneEditor: ComposerPhoneEditor, translate: Translate, chatDraft: boolean) {
-  return phoneCapsule && ((chatDraft ? phoneEditor.multiline : phoneEditor.attachmentRow) || phoneEditor.expanded) && <Button variant="ghost" size="base" icon
+  const key = phoneCapsule && ((chatDraft ? phoneEditor.multiline : phoneEditor.attachmentRow) || phoneEditor.expanded) && <Button variant="ghost" size="base" icon
     data-phone-editor-toggle="" aria-expanded={phoneEditor.expanded && !phoneEditor.folding}
     aria-label={translate(phoneEditor.expanded && !phoneEditor.folding ? 'composer.collapseEditor' : 'composer.expandEditor')}
     onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
     onClick={phoneEditor.toggle}>{chatDraft ? <PhoneGlyphSwap swapped={phoneEditor.expanded && !phoneEditor.folding} main={<PhoneChatExpand />} alt={<PhoneChatCollapse />} /> : phoneEditor.expanded ? <Minimize /> : <Expand />}</Button>;
+  return phoneCapsule && chatDraft ? <PhoneEditorKey leaving={<PhoneChatExpand />}>{key}</PhoneEditorKey> : key;
 }
 
 function renderComposerToolbar(

@@ -5,6 +5,7 @@
   border-radius: 24px;
   background: var(--muted);
   overflow: clip;
+  align-content: end; /* usePhoneCardMotion moves the height; the keys stay on the bottom edge */
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-bar'],
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'][data-draft-attachments] { border-radius: 20px; }
@@ -193,6 +194,21 @@
 [data-phone-glyphs='alt'] > :first-child { opacity: 0; transform: scale(.6) rotate(20deg); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle] { animation: gg-phone-editor-key-in 180ms ease 60ms backwards; }
 @keyframes gg-phone-editor-key-in { from { opacity: 0; } }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-key-leaving] {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 40px;
+  color: var(--text-secondary);
+  opacity: 0;
+  pointer-events: none;
+  animation: gg-phone-editor-key-out 140ms ease;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-key-leaving] > svg { width: 20px; height: 20px; stroke-width: 1.75; }
+@keyframes gg-phone-editor-key-out { from { opacity: 1; } }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send] { animation: gg-phone-send-room 180ms cubic-bezier(.2, 0, 0, 1); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send]::before,
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send] > svg { animation: gg-phone-send-face 180ms cubic-bezier(.2, 0, 0, 1), gg-phone-send-ink 120ms ease; }
@@ -224,6 +240,6 @@
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-editor-toggle], [data-phone-send], [data-phone-send-leaving]),
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving])::before,
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving]) > svg { animation: none; }
-  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] { display: none; }
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send-leaving], [data-phone-editor-key-leaving]) { display: none; }
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] { animation: none; }
 }
