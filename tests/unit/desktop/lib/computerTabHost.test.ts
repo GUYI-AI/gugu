@@ -138,6 +138,8 @@ describe('computer tabs on this computer', () => {
     const changed = vi.fn(), off = observeLiveWindowSources('mine', changed)
     const api = bindComputerTabs(context, request()), watched = () => heldTaskPage('mine')?.browserId
     const look = { kind: 'ax', full: false } as const
+    // As Electron answers for a tab whose first page has not arrived.
+    pages.one!.getURL = () => ''
 
     const group = await api.borrow('gugu-chat://group/tab/three', request())
     await group.act(look, request())

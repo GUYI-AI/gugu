@@ -137,13 +137,14 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
   // A browser tab runs on while nobody looks at it; an App's page is worked where it is shown.
   const runtime = pane?.kind === 'browser' ? acquireBrowserPage(page) : undefined
   if (pane?.kind === 'browser' && !runtime) throw new Error('That tab is not available')
-  const own = new URL(page.getURL()).host
+  // A web tab just opened has no address yet; an App's page always has.
+  const own = tab.kind === 'app' ? new URL(page.getURL()).host : undefined
   let view: ReturnType<typeof computerPageView>
   try {
     view = computerPageView(page, runtime
       ? { ready: runtime.ready, capture: params => runtime.capture(params) }
       : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: tab.phone,
-        ...(tab.kind === 'app' ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own } : {}) })
+        ...(own ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own } : {}) })
   } catch (error) { runtime?.dispose(); throw error }
   const show = (state: 'idle' | 'lent' | 'driving') => { if (runtime && pane?.browserId) setAgentBrowserState(pane.browserId, state) }
   show('lent')

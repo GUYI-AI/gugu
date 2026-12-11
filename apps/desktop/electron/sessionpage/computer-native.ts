@@ -16,7 +16,7 @@ const keyName = (name: string) => ({ enter: 'return', esc: 'escape' })[name] ?? 
 const textOf = (result: CallToolResult) => result.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
 async function said(call: Promise<CallToolResult>) {
   const result = await call
-  if (result.isError) throw new Error(textOf(result) || 'Computer Use refused this')
+  if (result.isError) throw new Error(textOf(result).replaceAll('get_window_state', 'getAXState()') || 'Computer Use refused this')
   return result
 }
 /** The App's program writes for its own tools: what names them, and their tokens, is not for a reader of numbers. */
