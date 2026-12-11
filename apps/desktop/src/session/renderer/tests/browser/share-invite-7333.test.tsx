@@ -5,6 +5,7 @@ import { contact, createNode, createReactHarness, deferred, renderWithAppProvide
 import { openTestImRepository } from '../../../../../../../tests/support/openTestImRepository';
 import { bindRoomsFor } from '../../../../../../../tests/support/rosterCells';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+import { answerRest } from '../../../../../../../tests/support/answerRest';
 import { i18n } from '@/i18n';
 import '@/i18n/registerContactsCatalog';
 import '@/i18n/registerMessagingCatalog';
@@ -20,7 +21,10 @@ await import('@renderer/lib/stores/app-state');
 const { ShareAgentModal } = await import('@/components/contacts/ShareAgentModal');
 const { shareAgentWithFriends } = await import('@/lib/agentShare');
 const { chatService } = await import('@/lib/chat');
-const { contactsService } = await import('@/lib/contacts');
+/** What looking a group up answers: its row, or the server's error. */
+let lookUp: () => unknown = () => { throw new Error('nothing is looked up here'); };
+answerRest({ active_friendships: () => [], active_users: () => [], contact_overrides: () => [], 'rpc/lookup_public_group': () => lookUp() });
+const lookUpFails = () => Response.json({ code: 'XX000', message: 'lookup_public_group failed' }, { status: 500 });
 type ShareOutcomes = Awaited<ReturnType<typeof shareAgentWithFriends>>;
 const group = { id: 'group-7333', name: '设计讨论', public_id: 7333, member_count: 3, is_member: false, join_mode: 'approval', join_request_status: null } as const;
 let harness: ReturnType<typeof createReactHarness>;
@@ -187,8 +191,8 @@ describe('share and invite surfaces use the approved roles without changing acti
   });
 
   it('the lookup dialog keeps loading and error visible and its shared close action usable', async () => {
-    const lookup = deferred<Awaited<ReturnType<typeof contactsService.lookupPublicGroupInvite>>>();
-    vi.spyOn(contactsService, 'lookupPublicGroupInvite').mockReturnValue(lookup.promise);
+    const lookup = deferred<Response>();
+    lookUp = () => lookup.promise;
     const onClose = vi.fn();
     harness = createReactHarness();
     await renderWithAppProviders(harness, createNode(GroupInviteJoinModal, { publicId: 7333, joinToken: 'invite-fixture-token', onClose }), { chat: {} });
@@ -197,8 +201,11 @@ describe('share and invite surfaces use the approved roles without changing acti
     expect(tier(textElement(dialog, t('groupInvite.joinTitle')))).toEqual([16, 24]);
     expect(tier(textElement(dialog, t('groupInvite.lookingUp')))).toEqual([14, 20]);
     // A failed lookup is a rejection (contactsService.lookupPublicGroupInvite throws); the dialog says so, with a retry.
-    await act(async () => lookup.reject(new Error('lookup_public_group failed')));
-    const failed = [...dialog.querySelectorAll<HTMLElement>('div')].findLast((element) => element.textContent?.startsWith(t('groupInvite.lookupFailed')));
+    const failedLine = () => [...dialog.querySelectorAll<HTMLElement>('div')].findLast((element) => element.textContent?.startsWith(t('groupInvite.lookupFailed')));
+    lookUp = lookUpFails;
+    await act(async () => lookup.resolve(lookUpFails()));
+    await until('the failed lookup is said', () => !!failedLine());
+    const failed = failedLine();
     expect(failed, t('groupInvite.lookupFailed')).toBeTruthy();
     expect(tier(failed!)).toEqual([14, 20]);
     expect(t('common.retry')).not.toBe('common.retry');
@@ -209,13 +216,13 @@ describe('share and invite surfaces use the approved roles without changing acti
     expect(onClose).toHaveBeenCalledTimes(1);
   });
   it('a group looked up before whose lookup again fails stays drawn and says the failure with a retry', async () => {
-    const lookup = vi.spyOn(contactsService, 'lookupPublicGroupInvite').mockResolvedValue({ status: 'available', group } as never);
+    lookUp = () => [{ ...group, chat_id: group.id, kind: 'group' }];
     harness = createReactHarness();
     await renderWithAppProviders(harness, createNode(GroupInviteJoinModal, { publicId: 7334, joinToken: 'invite-fixture-token', onClose: () => undefined }), { chat: {} });
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     await until('the group is drawn', () => dialog.textContent?.includes(group.name) === true);
     expect(dialog.querySelector('[data-refresh-failed]')).toBeNull();
-    lookup.mockRejectedValue(new Error('lookup_public_group failed'));
+    lookUp = lookUpFails;
     const { publicGroupInvite } = await import('@/lib/groups/publicGroupInvite');
     await act(async () => { await publicGroupInvite.refresh(7334).catch(() => undefined); });
     await until('the failed lookup again is said', () => !!dialog.querySelector('[data-refresh-failed]'));

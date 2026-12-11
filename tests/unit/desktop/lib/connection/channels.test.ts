@@ -143,6 +143,19 @@ describe('joining', () => {
     expect(joins().filter(topic => topic === 'gone')).toHaveLength(1)
   })
 
+  it('signed out and in again, the first connection fails: no break, the one that stood was let go on purpose', async () => {
+    const { listen, link } = start()
+    const leave = listen('a')
+    await wait(500)
+    leave()
+    await wait(500)
+    server.reachable = 'refuses'
+    listen('a')
+    await wait(500)
+    expect(server.sockets).toHaveLength(2)
+    expect([link.state(), link.breaks()]).toEqual(['up', 0])
+  })
+
   it('left and listened to again at once: the new channel stands and hears its events', async () => {
     const { channels, listen } = start()
     listen('a')

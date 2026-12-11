@@ -216,6 +216,10 @@ link.onReadAgain(() => {
   // Those that waited for the link go now: that is their read.
   const waited = new Set(queryClient.getQueryCache().findAll({ fetchStatus: 'paused' }))
   onlineManager.setOnline(true)
+  // One already out was asked for while it was down, and is this return's read: unless it goes with the old connection.
+  for (const query of queryClient.getQueryCache().findAll({ fetchStatus: 'fetching', predicate: readSinceBreak })) {
+    if (query.options.networkMode !== 'always') void markReadAgain(query, true)
+  }
   readToldAgain(undefined, (query) => !waited.has(query) && !readSinceBreak(query)).catch(() => undefined) // each reading says its own failure
 })
 queryClient.mount()
@@ -253,15 +257,16 @@ const lastFailure = new Map<string, Error>()
  * First reads a refresh came during: read once more when their attempt answers; `done` settles when
  * that read does (what the refreshes await). Refreshes in one moment share it.
  */
-const readAgainAfter = new Map<string, { done: Promise<void>; settle: () => void }>()
+const readAgainAfter = new Map<string, { done: Promise<void>; settle: () => void; unlessRead?: boolean }>()
 
-function markReadAgain(query: Query): Promise<void> {
+/** `unlessRead`: only if that attempt fails. */
+function markReadAgain(query: Query, unlessRead = false): Promise<void> {
   let marked = readAgainAfter.get(query.queryHash)
   if (!marked) {
     let settle!: () => void
-    marked = { done: new Promise<void>((resolve) => { settle = resolve }), settle }
+    marked = { done: new Promise<void>((resolve) => { settle = resolve }), settle, unlessRead }
     readAgainAfter.set(query.queryHash, marked)
-  }
+  } else if (!unlessRead) marked.unlessRead = false
   return marked.done
 }
 
@@ -269,6 +274,7 @@ function followReadAgain(query: Query, action: string): void {
   const marked = readAgainAfter.get(query.queryHash)
   if (!marked || (action !== 'success' && action !== 'error' && action !== 'failed')) return
   readAgainAfter.delete(query.queryHash)
+  if (action === 'success' && marked.unlessRead) { marked.settle(); return }
   // An attempt that failed and waits to be retried is not waited for: the read the refresh announced runs now.
   if (action === 'failed') void query.cancel({ silent: true })
   void Promise.resolve().then(() => queryClient.refetchQueries({ queryKey: query.queryKey, exact: true }, { cancelRefetch: false }))
@@ -670,7 +676,7 @@ async function refreshWhere(definition: Definition<unknown[], unknown>, filters:
     .filter((query) => query.state.fetchStatus !== 'idle' && query.state.data === undefined)
   // One waiting out a retry, or for the link, has no attempt on its way: read now (its awaiters get the new read's answer).
   const backingOff = definition.refreshJoinsRead ? [] : firstReads.filter((query) => query.state.fetchFailureCount > 0 || query.state.fetchStatus === 'paused')
-  const marked = firstReads.filter((query) => !backingOff.includes(query)).map(markReadAgain)
+  const marked = firstReads.filter((query) => !backingOff.includes(query)).map((query) => markReadAgain(query))
   const restarted = backingOff.map((query) => {
     void query.cancel({ silent: true })
     return query.fetch().catch(() => undefined)

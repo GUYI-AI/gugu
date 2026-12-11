@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { createNode, createReactHarness, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { answerRest } from '../../../../../../../tests/support/answerRest'
 import { phoneWidgetWidth } from '@gugu/core/shared/ui/messageBubbleLayout'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -29,6 +30,7 @@ vi.mock('@/components/chat/useConversationVisibility', () => ({ useConversationV
 // Only the App's contents are a stand-in; MessageBubble and WidgetBubble's real layout remain intact.
 vi.mock('@/components/appSlot/PhoneAppFrame', async original => ({ ...(await original<object>()), PhoneAppFrame: () => <iframe title="widget slot" style={{ width: '100%', height: '100%', border: 0 }} /> }))
 const { MessageBubble } = await import('@/components/chat/MessageBubble')
+answerRest({ 'rpc/message_search_as': () => [] })
 let harness: ReturnType<typeof createReactHarness>
 afterEach(() => harness?.cleanup())
 

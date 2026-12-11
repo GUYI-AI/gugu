@@ -9,6 +9,7 @@ import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 import { PhoneRoomComposerControls } from '@/mobile/chat/PhoneRoomComposerControls'
 import { chat, contact, contactWithProfile, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { answerRest } from '../../../../../../../tests/support/answerRest'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerContactsCatalog'
 import '@/styles/tokens.css'
@@ -18,6 +19,7 @@ import '@/mobile/phone-look.css'
 // The phone's profile card is a bottom sheet outside its popover; a sheet the card opens (Share) is another sheet on top.
 // A press in that sheet is not a press outside the card: the card, and the sheet it opened, stay.
 const agent: MemberProfileCardModel = { id: 'my-agent', displayName: '设计助手', avatar: null, email: null, type: 'agent', ownerUserId: 'owner', role: 'member', membership: 'current', profileScope: 'group', agentStatus: 'offline' }
+answerRest({ 'rpc/get_agent_presence_batch': () => ({ results: {} }) })
 let harness: ReturnType<typeof createReactHarness> | null = null
 afterEach(() => { harness?.cleanup(); harness = null; document.documentElement.removeAttribute('data-phone-shell') })
 

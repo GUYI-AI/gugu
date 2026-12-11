@@ -18,6 +18,7 @@ import type { Session } from '@supabase/supabase-js'
 import type { ChatMessageComposerProps } from '@/components/chat/chatComposerModels'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { answerRest } from '../../../../../../../tests/support/answerRest'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -43,6 +44,7 @@ vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await origina
     return { user_id: userId, scope, config: account.row, version: account.writes.length }
   } }))
 
+answerRest({ contact_overrides: () => [], 'rpc/get_agent_presence_batch': () => ({ results: {} }) })
 // Presentation fixture: the backend contract tests compare these IDs with recorded calls and wakes.
 const audienceRpc = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase', async original => ({
