@@ -1,14 +1,16 @@
+import type { CSSProperties } from 'react'
 import * as HeatGraph from 'heat-graph'
 import { useTranslation } from 'react-i18next'
 import { formatDate } from '@/i18n'
 import type { HeatPoint } from '../../lib/usage/derive'
 import { HEATMAP_DAYS, addDays, parseDay } from '../../lib/usage/derive'
-import { HEAT_SCALE, leftPct, swatch } from './format'
+import { HEAT_SCALE, swatch } from './format'
 import { useMobileShell } from '../../hooks/useMobileShell'
 
 // 月份与星期用 Intl 取:中文「9月」「周二」,英文「Sep」「Tue」—— ❌ 不用 heat-graph 自带的英文常量表。
 const monthLabel = (month: number) => formatDate(new Date(2024, month, 1), { month: 'short' })
 const weekdayLabel = (dayOfWeek: number) => formatDate(new Date(2024, 0, 7 + dayOfWeek), { weekday: 'short' })
+const monthOffset = (fraction: number): CSSProperties => ({ '--month-left': `${fraction * 100}%` } as CSSProperties)
 
 /**
  * 近一年的活跃热力图(GitHub 那种)。骨架是 heat-graph(assistant-ui 出的无样式组件:
@@ -46,7 +48,7 @@ export function UsageHeatmap({ data, today, formatValue }: {
             if (label.column === 0 && leadDays < 21) return null
             if (label.column - lastShownColumn < minGapWeeks) return null
             lastShownColumn = label.column
-            return <span style={leftPct(label.column / totalWeeks)}>{monthLabel(label.month)}</span>
+            return <span style={monthOffset(label.column / totalWeeks)}>{monthLabel(label.month)}</span>
           }}
         </HeatGraph.MonthLabels>
       </div>
