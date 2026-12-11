@@ -111,6 +111,7 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
 
   it('on a phone the body is 15/20, the name 14/20 and the time 12/16; a file name moves to the next line whole; an unstarred message keeps no room for the star', async () => {
     document.documentElement.toggleAttribute('data-phone-shell', true);
+    document.documentElement.toggleAttribute('data-phone-root', true);
     try {
       const root = await renderBubble({ seq: 7, content: '把里面的 config.toml（可能只显示 config）改成 config-old.toml，再看 [a-b](https://example.com/a-b) 和 `c-d`' }, { compactMobile: true });
       root.style.width = '347px';
@@ -126,6 +127,7 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
       expect(root.querySelector<HTMLElement>('.msg-star-slot')!.getBoundingClientRect().width).toBe(0);
     } finally {
       document.documentElement.removeAttribute('data-phone-shell');
+      document.documentElement.removeAttribute('data-phone-root');
     }
   });
 

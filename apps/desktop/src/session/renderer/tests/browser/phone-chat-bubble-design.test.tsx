@@ -39,6 +39,7 @@ let harness: ReturnType<typeof createReactHarness> | undefined
 
 afterEach(() => {
   harness?.cleanup()
+  document.documentElement.removeAttribute('data-phone-root')
   setLocalePreference(originalLocale)
   writeThemePreference(originalTheme)
 })
@@ -70,6 +71,8 @@ async function mount(theme: 'light' | 'dark', width: number, longText = words.re
       created_at: '2026-11-21T08:01:00Z',
     })),
   ])
+  // The app marks <html> for a phone with the shell (@@@phone-root); a lifted bubble copy outside the shell is styled from it.
+  document.documentElement.setAttribute('data-phone-root', '')
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
     <PhoneViewportShell mobile data-phone-shell="" data-ta-scope="" data-gugu-shell-phase="active"
       style={{ display: 'flex', width: '100vw', flexDirection: 'column', position: 'fixed', left: 0, overflow: 'hidden', background: 'var(--bg)' }}>

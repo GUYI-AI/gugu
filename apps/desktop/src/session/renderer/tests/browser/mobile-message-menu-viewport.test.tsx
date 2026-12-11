@@ -17,7 +17,7 @@ vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () 
 const { MessageBubble } = await import('@/components/chat/MessageBubble');
 
 let harness: ReturnType<typeof createReactHarness>;
-afterEach(() => harness?.cleanup());
+afterEach(() => { harness?.cleanup(); document.documentElement.removeAttribute('data-phone-root'); });
 
 const W = 390, H = 844;
 // [气泡容器 top, 正文重复倍数]
@@ -30,6 +30,9 @@ it.each(Object.keys(cases))('phone long-press lifts the bubble with reactions ab
   harness.container.className = 'gugu-skin emlight';
   harness.container.style.cssText = `position:fixed;left:0;top:${top}px;width:${W}px`;
   harness.container.dataset.testid = 'chat-message-list';
+  // As in the app: the list sits in the phone shell, and <html> says phone for the menu layer outside it (@@@phone-root).
+  harness.container.setAttribute('data-phone-shell', '');
+  document.documentElement.setAttribute('data-phone-root', '');
   await renderWithAppProviders(harness, <MessageBubble msg={message({ id: 't', is_mine: false, content: 'Long message line. '.repeat(reps * 4) })}
     isGroup compactMobile onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />);
   const target = harness.container.querySelector<HTMLElement>('[data-testid="message-bubble-action-target"]')!;
@@ -49,6 +52,11 @@ it.each(Object.keys(cases))('phone long-press lifts the bubble with reactions ab
   expect(reactions.bottom, 'reactions sit above the bubble').toBeLessThanOrEqual(preview.top);
   expect(list.top, 'actions sit below the bubble').toBeGreaterThanOrEqual(preview.bottom);
   expect(target.style.visibility, 'the bubble in the list gives way to the lifted copy').toBe('hidden');
+  // The lifted copy is laid out like the bubble it copies: outside the shell it once kept desktop room for the star and
+  // wrapped one line more, so the menu cut its last line and time in half.
+  const copy = document.querySelector<HTMLElement>('.gg-phone-menu-preview > *')!;
+  expect(getComputedStyle(copy).getPropertyValue('--msg-star-space'), 'the copy keeps the phone star room').toBe(getComputedStyle(target).getPropertyValue('--msg-star-space'));
+  expect(copy.offsetHeight, 'the copy is as tall as the bubble').toBe(target.offsetHeight);
   if (name.startsWith('short')) expect(preview.height, 'a short message is shown whole').toBeGreaterThanOrEqual(b.height);
   if (name === 'short-middle') expect(Math.abs(preview.top + preview.height * 0.0175 / 1.035 - b.top), 'room to spare: lifted in place').toBeLessThan(2);
   if (name.startsWith('tall')) expect(preview.height, 'a long message shows only the part near the finger').toBeLessThan(b.height);

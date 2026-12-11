@@ -24,7 +24,7 @@ const { MessageBubble } = await import('@/components/chat/MessageBubble')
 const initialLocale = getLocaleSnapshot().preference
 const initialTheme = readThemePreference()
 let harness: ReturnType<typeof createReactHarness>
-afterEach(() => { harness?.cleanup(); setLocalePreference(initialLocale); writeThemePreference(initialTheme) })
+afterEach(() => { harness?.cleanup(); document.documentElement.removeAttribute('data-phone-root'); setLocalePreference(initialLocale); writeThemePreference(initialTheme) })
 const sender = { id: 'peer', displayName: 'Peer', avatar: null, type: 'human' } as MemberProfileCardModel
 /** What the body's last line keeps free for the time: its lead-in and the time as this font draws it, never under the signed width. */
 function timeRoom(root: HTMLElement, lead: number, signed: number) {
@@ -43,6 +43,7 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) 
     harness = createReactHarness()
     harness.container.className = `gugu-skin em${theme}`
     harness.container.setAttribute('data-phone-shell', '')
+    document.documentElement.setAttribute('data-phone-root', '')
     harness.container.setAttribute('data-phone-chat-surface', '')
     harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px`
     const jump = vi.fn()
@@ -126,6 +127,7 @@ it('reserves the signed plain timestamp minimum but grows for a larger caption',
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   harness.container.setAttribute('data-phone-shell', '')
+  document.documentElement.setAttribute('data-phone-root', '')
   harness.container.setAttribute('data-phone-chat-surface', '')
   await renderWithAppProviders(harness, <MessageBubble msg={message({ id: 'plain', content: 'Short.', created_at: '2026-12-10T19:02:00.000Z', is_mine: true })}
     compactMobile isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />)
