@@ -1176,6 +1176,38 @@ describe('SessionCell prompts', () => {
     await first;
   });
 
+  it('returns a Codex compact promptRequired to the host without taking its queued prompt', async () => {
+    const agent = new FakeAcpAgent();
+    // Codex -32600 (activeTurnNotSteerable/compact) is translated by the bridge to this exact response.
+    agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'promptRequired' });
+    const { cell } = makeCell(agent, { providerId: 'codex', supportsSteering: true });
+    let finish!: (value: { stopReason: 'end_turn' }) => void;
+    agent.prompt = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValue({ stopReason: 'end_turn' });
+    const compact = cell.prompt({ text: '/compact' });
+    try {
+      const held = { text: 'q599-compact-probe', origin: 'manual' as const, clientMessageId: 'compact-probe-1' };
+      const refused = cell.promptDetached(held, { steerIfBusy: true, noQueue: true });
+      const result = await refused.admission;
+      expect(result).toMatchObject({ success: false, error: { type: 'session_busy' } });
+      await expect(refused.completion).resolves.toMatchObject({ success: false, error: { type: 'session_busy' } });
+      expect(cell.sessionState.queuedPrompts).toEqual([]);
+      expect(agent.cancel).not.toHaveBeenCalled();
+      expect(cell.sessionState.lifecycle).toBe('working');
+      finish({ stopReason: 'end_turn' });
+      await compact;
+      await flushDrains();
+      expect(agent.prompt).toHaveBeenCalledTimes(1);
+      const next = cell.promptDetached(held, { noQueue: true });
+      await expect(next.admission).resolves.toEqual({ success: true, data: { queued: false } });
+      await next.completion;
+      expect(agent.prompt).toHaveBeenCalledTimes(2);
+    } finally {
+      finish({ stopReason: 'end_turn' });
+      await compact;
+    }
+  });
+
   it('falls back exactly once through standard session/prompt when steering returns promptRequired', async () => {
     const agent = new FakeAcpAgent();
     agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'promptRequired' });

@@ -105,7 +105,7 @@ export type Life = Brand<LifeShape, 'Life'>
 
 export type Receipt =
   /** channelLost: the row went back to the queue once because its channel was gone before admission (#552). */
-  | Readonly<{ state: 'queued'; channelLost?: SerializedError; heldByStop?: true }>
+  | Readonly<{ state: 'queued'; channelLost?: SerializedError; disarmInsert?: true }>
   | Readonly<{ state: 'dispatching'; attempt: Attempt }>
   | Readonly<{ state: 'accepted'; nativeReceiptId: string | null }>
   | Readonly<{ state: 'failed'; cause: SerializedError }>
@@ -169,6 +169,8 @@ export interface PendingView {
   readonly dispatching: readonly Seq[]
   /** Queued rows the person inserted (send now): first when the agent is idle, and in mid-reply where the harness takes it. */
   readonly inserted?: readonly Seq[]
+  /** In-flight inserts need disarming on refusal; unlike queued inserts, Stop still holds them. */
+  readonly dispatchingInserts?: readonly Seq[]
   /** Queued rows that never go in mid-reply, inserted or not. */
   readonly betweenTurns?: readonly Seq[]
   /** Queued deliveries that go in mid-reply where the harness takes one; a person's own message waits unless inserted. */
