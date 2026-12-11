@@ -30,12 +30,15 @@ function opencodeFamilyCatalogProbe(scratchDir: string, configFile: string, args
 export const mimocodeCatalogProbeOverlay = (scratchDir: string) => opencodeFamilyCatalogProbe(scratchDir, 'mimocode.json', NO_EXTERNAL_PLUGINS);
 export const kilocodeCatalogProbeOverlay = (scratchDir: string) => opencodeFamilyCatalogProbe(scratchDir, 'kilo.json', []);
 
+export function opencodeIs2x(harnessVersion: string | null | undefined): boolean {
+  return harnessVersion ? Number.parseInt(harnessVersion, 10) >= 2 : false;
+}
+
 /**
  * OpenCode 2.x (`@opencode/cli`) has no `--pure`: `acp --pure` exits 1 with `Unrecognized flag: --pure` (2.0.0, 2.4.3,
  * gpu2 2026-12-01), and no equivalent flag or env was found. Its probe runs without it; a cold plugin install can then
  * hold the probe up again, as it did on 1.x before `--pure`.
  */
 export function opencodeCatalogProbeOverlay(scratchDir: string, harnessVersion: string | null) {
-  const major = harnessVersion ? Number.parseInt(harnessVersion, 10) : Number.NaN;
-  return opencodeFamilyCatalogProbe(scratchDir, 'opencode.json', major >= 2 ? [] : NO_EXTERNAL_PLUGINS);
+  return opencodeFamilyCatalogProbe(scratchDir, 'opencode.json', opencodeIs2x(harnessVersion) ? [] : NO_EXTERNAL_PLUGINS);
 }

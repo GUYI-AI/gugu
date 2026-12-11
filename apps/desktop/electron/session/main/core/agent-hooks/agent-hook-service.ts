@@ -2,6 +2,7 @@ import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import path from 'node:path';
 import { app } from 'electron';
 import { getPlugin } from '@main/core/agents/plugin-registry';
+import { applyHarnessTitle } from '@main/core/sessions/renameSession';
 import { sessionEvents } from '@main/core/sessions/session-events';
 import { setProviderSessionId } from '@main/core/sessions/set-session-id';
 import { captureExternalForks } from '@main/core/sessions/fork-capture';
@@ -64,7 +65,7 @@ export function providerSupportsNativeStartHook(providerId: string): boolean {
 
 /**
  * 终端腿的回合起点已经有一个真生产者:宿主适配器从引擎自己的事件流发布回合边界,经 `onTurnLifecycle`
- * relay 进来 —— opencode / mimocode 的 serve/attach(SSE `session.status{busy}` → `session.idle/error`)、
+ * relay 进来 —— mimocode / kilocode 的 serve/attach(SSE `session.status{busy}` → `session.idle/error`)、
  * codex 的 app-server(`turn/started` → `turn/completed`)。终点只在真起过回合之后才有。
  * 这种腿上再按回车合成一条 start,就是一个**没有终点的起点**:空回车、斜杠命令 / 对话框里的回车、
  * 起回合之前就失败的提交都不起回合,working 于是永远没人拉回(opencode #6391、codex #6410)。
@@ -225,6 +226,16 @@ export class AgentHookService implements IInitializable, IDisposable, Hookable<A
               error: String(error),
             });
           });
+        return;
+      }
+
+      if (parsed.kind === 'title') {
+        await applyHarnessTitle(parsed.ctx.sessionId, parsed.title).catch((error: unknown) => {
+          log.warn('AgentHookService: failed to apply the harness session title', {
+            sessionId: parsed.ctx.sessionId,
+            error: String(error),
+          });
+        });
         return;
       }
 

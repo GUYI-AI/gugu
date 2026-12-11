@@ -13,7 +13,7 @@ import type {
 import type { Degradation, HarnessSessionSurface } from './session-bundle-delivery';
 import type { SessionTuiHostAdapter } from './session-bundle-sessionpage';
 import type { ExtensionSkill } from './session-bundle-extension';
-import type { SessionAutonomyCapability, SessionMcpServer, SessionModelCapability, SessionPromptBlocks } from './session-bundle-model';
+import type { ModelConfigDialect, SessionAutonomyCapability, SessionMcpServer, SessionModelCapability, SessionPromptBlocks } from './session-bundle-model';
 
 export interface SessionCapabilityBundle {
   /** Stable product conversation/session key for adapters that need per-session owned state. */
@@ -63,6 +63,11 @@ export interface ISessionBundleBehavior {
   sessionTuiHostAdapter?: Exclude<SessionTuiHostAdapter, 'provider-session-bundle'>;
   /** 平台模型的写法(见 `IPlatformModelBehavior`)。`platform` 声明为 supported 的家必须有,注册时核。 */
   platformModel?: IPlatformModelBehavior;
+  /**
+   * Set by a harness whose command line takes neither: a terminal start's permission mode and own-account model then
+   * reach `materialize`, which writes them into the session's config in this dialect.
+   */
+  tuiConfigDialect?: ModelConfigDialect;
   materialize(
     ctx: {
       surface: HarnessSessionSurface;

@@ -530,8 +530,6 @@ function initialSessionView(
   dispatchesToChat: boolean,
   remoteGeneralOnly: boolean,
   terminalEnabled: boolean,
-  /** The installed version, when the terminal leg does not support it; else null. */
-  terminalRefusedVersion: string | null,
 ) {
   /**
    * **只有聊天腿的引擎** —— 聊天不是偏好，是这一家唯一的形态，所以锁死在聊天。
@@ -544,8 +542,7 @@ function initialSessionView(
    *    「does not declare a session-TUI host adapter」，会话根本起不来。
    *
    * ⇒ 判据用 `sessionpage['tui']` 而不是 `surfaces`：前者才是「会话页给不给这条腿」，
-   *   而 `resolveSessionTuiHostAdapter` 抛不抛正是看它。opencode 从来就是这个形态，
-   *   本条同时把它那一格补上。
+   *   而 `resolveSessionTuiHostAdapter` 抛不抛正是看它。
    */
   // 压根没声明通用视角的 harness(如 Pi:surfaces 只有 tui)没有第二种展示,控件不出现。
   const sessionViewOffered = agentSupportsAcp(capabilities);
@@ -558,8 +555,7 @@ function initialSessionView(
   const generalWired = agentOffersSessionView(capabilities, 'general');
   const resolvablePreferredSurface =
     sessionViewOffered && !generalOnlyAgent && !generalWired ? 'tui' : preferredSessionpageLeg;
-  // 装着的这一版终端腿不支持(OpenCode 2.x)⇒ 与「从这里起不来」一样落到通用腿;锁另说原因(见下)。
-  const terminalUnstartable = terminalRefusedVersion !== null || terminalLegUnstartableForCreation({
+  const terminalUnstartable = terminalLegUnstartableForCreation({
     sessionpage: capabilities?.sessionpage,
     prompt: capabilities?.prompt,
     dispatchesToChat,
@@ -579,7 +575,6 @@ function initialSessionView(
     sessionViewOffered,
     remoteGeneralOnly,
     generalOnlyAgent,
-    terminalRefusedVersion,
     generalForcedHere,
     generalWired,
   });
@@ -1675,9 +1670,8 @@ export function useInitialSessionState(
   // 「去登录」要跳资源库的智能体抽屉(#6100),所以这条状态 hook 也需要导航。
   const { navigate } = useNavigate();
   const selectedAgent = providerError ? undefined : agents?.find((agent) => agent.id === providerId);
-  const terminalRefusedVersion = selectedAgent?.versionRefusedLegs?.tui ? selectedAgent.version : null;
   const { sessionViewOffered, sessionpageSurface, sessionView, sessionViewLock } = initialSessionView(
-    capabilities, preferredSessionpageLeg, dispatchesToChat, remoteGeneralOnly, terminalEnabled, terminalRefusedVersion,
+    capabilities, preferredSessionpageLeg, dispatchesToChat, remoteGeneralOnly, terminalEnabled,
   );
   const { harnessCatalog, harnessCatalogState, modelOptions, staticModelsCapability, resolvedDefaultModel } =
     useInitialSessionHarnessCatalog(providerId, sessionpageSurface, capabilities, lastStartedConfiguration);
