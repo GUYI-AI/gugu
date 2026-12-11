@@ -1,4 +1,4 @@
-/* global gugu */ // An App program's gugu: the page's, for the page's own verbs (guide apps-programs).
+/* global gugu */ // An App program's gugu: the page's, for the page's own verbs (guide apps/agents).
 // The Files App's tools for an agent's chat files (moved into the App 2026-10-11): list, edit (rename / move), delete,
 // rules (a chat folder's own restrictions, read and replaced). A
 // file's bytes come and go through the host alone: download_file saves one here, file_put puts one there — new, or a

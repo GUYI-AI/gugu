@@ -294,7 +294,6 @@ function BrowserSettingsForm({ browserSettings, api }: { browserSettings: AppSet
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
                       align="end"
-                      className="min-w-40"
                       finalFocus={renameInputRef}
                     >
                       <DropdownMenuItem onClick={() => setEditingProfileId(profile.id)}>

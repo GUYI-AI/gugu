@@ -31,6 +31,8 @@ import {
   APP_MEMBER_FACES_METHOD,
   APP_PICK_DISPATCH_TARGET_METHOD,
   APP_CHOOSE_CREDENTIAL_METHOD,
+  APP_CHOOSE_DEVICE_METHOD,
+  type AppChooseDeviceAsk,
   INSTALL_CONSENT_HUMAN_WINDOW_MS,
   type AppHostAction,
   type AppHostActionResult,
@@ -278,6 +280,14 @@ export const appHostActionHandlers: RendererRpcHandlers = {
     const ask = params as AppFileMenuAsk & { pageId: number; x: number; y: number };
     const guest = ask.action === 'comment-selection' ? pageElement(ask.pageId) : undefined;
     await runAppFileMenu(ask, guest ? { guest, container: auxWindows.layerOf(guest.ownerDocument), x: ask.x, y: ask.y } : undefined);
+  },
+  /** API 81 `<gugu-device-picker>`: the host's list of computers at the element; answers once it closes. */
+  [APP_CHOOSE_DEVICE_METHOD]: async (params: unknown) => {
+    const ask = params as AppChooseDeviceAsk;
+    const guest = pageElement(ask.webContentsId);
+    if (!guest) return;
+    const { chooseAppDevice } = await import('./app-device-picker');
+    await chooseAppDevice(guest, auxWindows.layerOf(guest.ownerDocument), ask);
   },
   /** API 65 `gugu.credentials.choose`: the host's dialog in this window; answers once it closes (main reads the pick). */
   [APP_CHOOSE_CREDENTIAL_METHOD]: async (params: unknown) => {

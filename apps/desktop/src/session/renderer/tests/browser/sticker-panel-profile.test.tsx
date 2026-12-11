@@ -98,8 +98,9 @@ it('measures open-to-painted and first-page scroll for a synthetic 500-sticker s
     for (let run = 0; run < 5; run++) {
       const start = performance.now(); trigger.click()
       const dlg = await until(() => document.querySelector('[role="dialog"]'))
-      // Old design opens on Emoji; select the personal tab at its first available paint (zero human think time).
-      Array.from(dlg.querySelectorAll<HTMLButtonElement>('[role=tab]')).find(el => el.textContent?.trim() === 'My stickers')?.click()
+      // The picker opens on Emoji; select the sticker tab at its first available paint (zero human think time).
+      const stickers = await until(() => dlg.querySelector<HTMLButtonElement>('[role=tab][aria-label="Favorites"]'))
+      stickers.click()
       await until(firstPainted); const open = await frame() - start
       const scroll = document.querySelector<HTMLElement>('[data-sticker-window], [role=list][aria-describedby]')
       expect(scroll).toBeTruthy()

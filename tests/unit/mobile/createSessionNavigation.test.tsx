@@ -48,6 +48,11 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
   createPhoneSession: rpc.create,
   machineRpc: (...args: unknown[]) => { rpc.machine(...args); return { sessionTimeline: {
     sessionCreateSkills: async () => ({ ok: true, value: { skills: [{ id: '/native/skills/meeting-notes/SKILL.md', name: 'meeting-notes', description: 'Record decisions and next steps' }] } }),
+  }, projects: {
+    inspectProjectPath: async ({ path }: { path: string }) => ({
+      isDirectory: true, existingProject: { id: 'project' }, existingFolderPath: path,
+    }),
+    listProjectFolders: async () => ({ success: true, data: [{ kind: 'root', path: '/work/notes' }] }),
   } } },
 }))
 vi.mock('../../../apps/desktop/src/components/assistant-ui/thread.aui', async () => {
@@ -127,7 +132,7 @@ describe('creation keeps its navigation and draft ownership', () => {
     await harness.render(pageOn({ ...device, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
     expect(harness.container.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-    expect(harness.container.querySelector('[data-testid="agent-watch-create-folder"]')?.textContent).toBe('文件夹')
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-folder"] .gg-phone-composer-control-label')?.textContent).toBe('选择文件夹')
     expect(harness.container.querySelector('[data-testid="prompt-editor"]')).toBeNull()
     expect(rpc.machine).not.toHaveBeenCalled()
     expect(rpc.options).not.toHaveBeenCalled()

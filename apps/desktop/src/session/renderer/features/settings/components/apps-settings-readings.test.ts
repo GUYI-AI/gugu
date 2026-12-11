@@ -1,5 +1,5 @@
+// @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -64,13 +64,11 @@ const { appState } = await import('@renderer/lib/stores/app-state');
 const { openAppsLocation } = await import('@renderer/features/apps/apps-location');
 
 describe('the App page when a read fails or cannot be asked', () => {
-  let dom: JSDOM;
   let root: Root;
-  const doc = () => dom.window.document;
   const turn = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
-  const click = (node: Element) => act(async () => void node.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
-  const alert = () => doc().querySelector('[data-testid="apps-market-panel"] [role="alert"]');
-  const cards = () => [...doc().querySelectorAll('[data-testid="apps-market-panel"] [data-testid^="app-card-"]')]
+  const click = (node: Element) => act(async () => void node.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  const alert = () => document.querySelector('[data-testid="apps-market-panel"] [role="alert"]');
+  const cards = () => [...document.querySelectorAll('[data-testid="apps-market-panel"] [data-testid^="app-card-"]')]
     .map((node) => node.getAttribute('data-testid')!.replace('app-card-', ''));
 
   async function open(renderInstalledApps?: (items: readonly { id: string }[]) => null) {
@@ -81,12 +79,9 @@ describe('the App page when a read fails or cannot be asked', () => {
   }
 
   beforeEach(() => {
-    dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/' });
-    vi.stubGlobal('window', dom.window);
-    vi.stubGlobal('localStorage', dom.window.localStorage);
-    vi.stubGlobal('document', dom.window.document);
-    vi.stubGlobal('HTMLElement', dom.window.HTMLElement);
-    vi.stubGlobal('Event', dom.window.Event);
+    document.body.innerHTML = '<div id="root"></div>';
+    localStorage.clear();
+    sessionStorage.clear();
     h.host.key = `remote:host-${Math.random()}`;
     h.host.online = true;
     h.host.remote = true;
@@ -95,14 +90,14 @@ describe('the App page when a read fails or cannot be asked', () => {
     // Where on the Apps page is app-wide (apps-location): every case starts on its first tab, nothing open.
     appState.navigation.updateViewParams('apps', () => ({}));
     appState.history.prune(() => true);
-    root = createRoot(dom.window.document.getElementById('root') as HTMLDivElement);
+    root = createRoot(document.getElementById('root') as HTMLDivElement);
   });
 
   afterEach(() => {
     act(() => root.unmount());
     vi.unstubAllGlobals();
     vi.clearAllMocks();
-    dom.window.close();
+    document.body.replaceChildren();
   });
 
   it('another machine gone offline: its Apps read before stay listed (read-only), it is not asked again', async () => {
@@ -130,36 +125,33 @@ describe('the App page when a read fails or cannot be asked', () => {
       query === '' ? h.page(['one', 'two'], 0, false) : page === 0 ? h.page(['a', 'b'], 0, true) : { success: false, error: 'boom' });
     await open();
     // The search reaches the market from its own tab (the page opens on Agents).
-    await click(doc().querySelector('[data-testid="apps-section-market"]')!);
-    const input = doc().querySelector('input[type="search"]') as HTMLInputElement;
+    await click(document.querySelector('[data-testid="apps-section-market"]')!);
+    const input = document.querySelector('input[type="search"]') as HTMLInputElement;
     await act(async () => {
-      // React loaded without a window (node), so it reads a typed value as old browsers do: on focus, then on a key.
-      // (Its old-browser value watch is `attachEvent`, which this page does not have: nothing to watch with.)
-      Object.assign(input, { attachEvent: () => true, detachEvent: () => undefined });
-      input.dispatchEvent(new dom.window.FocusEvent('focusin', { bubbles: true }));
-      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, 'x');
-      input.dispatchEvent(new dom.window.KeyboardEvent('keyup', { bubbles: true }));
+      // Call the DOM setter so React sees the change when the browser's input event arrives.
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'x');
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'x' }));
     });
-    await until('the search asked', () => h.api.market.mock.calls.filter(([args]) => args.query === 'x').length, (n) => n >= 1);
-    await until('page 1 asked', () => h.api.market.mock.calls.filter(([args]) => args.query === 'x' && args.page === 1).length, (n) => n >= 1);
-    await until('the failure said', alert, (node) => node !== null);
+    const searchedPages = () => h.api.market.mock.calls.filter(([args]) => args.query === 'x').map(([args]) => args.page);
+    const timeout = 3_000; // Only in-process: the debounce is 250 ms and all reads are mocks.
+    await expect.poll(searchedPages, { message: 'Search x must request pages 0 and 1', timeout }).toEqual([0, 1]);
+    await expect.poll(() => !!alert(), { message: 'Page 1 failure must be shown', timeout }).toBe(true);
     await turn();
     expect(cards()).toEqual(['a', 'b']);
-    // Page 0 was read once: loading more did not read it again.
-    expect(h.api.market.mock.calls.filter(([args]) => args.query === 'x' && args.page === 0)).toHaveLength(1);
+    expect(searchedPages()).toEqual([0, 1]);
     h.api.market.mockImplementation(async ({ page, query }: { page: number; query: string }) =>
       query === '' ? h.page(['one', 'two'], 0, false) : page === 0 ? h.page(['a', 'b'], 0, true) : h.page(['c', 'd'], 1, false));
     await click(alert()!.querySelector('button')!);
-    await until('the next page drawn', cards, (ids) => ids.length === 4);
+    await expect.poll(cards, { message: 'Retry must append the next page', timeout }).toEqual(['a', 'b', 'c', 'd']);
     expect(alert()).toBeNull();
-    expect(h.api.market.mock.calls.filter(([args]) => args.query === 'x' && args.page === 0)).toHaveLength(1);
+    expect(searchedPages()).toEqual([0, 1, 1]);
   });
 
   it('a permission taken back, refused, and its list unreadable again: the switch goes back to what was read before', async () => {
     await open();
     // Its settings page, a place on the Apps page (as the Installed sheet and App links open it).
     await act(async () => openAppsLocation({ tab: 'agents', detail: { page: 'manage', extensionId: 'notes' } }));
-    const row = () => doc().querySelector('[data-testid="app-permission-files:read"]');
+    const row = () => document.querySelector('[data-testid="app-permission-files:read"]');
     await until('its permission drawn', row, (node) => node !== null);
     expect(row()!.className).not.toContain('is-revoked');
     h.api.setPermissionGranted.mockResolvedValue({ success: false, error: 'refused' });

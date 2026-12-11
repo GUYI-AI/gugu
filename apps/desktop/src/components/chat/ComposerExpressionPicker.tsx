@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useTranslation } from 'react-i18next'
 import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
@@ -13,22 +13,27 @@ import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
 import { PigeonStickerShelf } from './sticker-library/PigeonStickerShelf'
 import { pigeonPackItems } from './sticker-library/pigeonPack'
-import { StickerShelfLoading } from './sticker-library/StickerShelfLoading'
+import { CustomStickerShelf } from './CustomStickerShelf'
+import './sticker-library/stickerPicker.css'
 
-const Shelf = lazy(() => import('./CustomStickerShelf').then(m => ({ default: m.CustomStickerShelf })))
 type Tab = 'stickers' | 'emoji' | 'pigeon'
 type PackReader = (signal: AbortSignal) => Promise<File>
 type Props = {
   accountId?: string | null; shelfUserId?: string | null; canStage: boolean; mobile: boolean; onClose: () => void
+  inFlow?: boolean
   onEmoji: (emoji: string) => void; onSticker: (id: string, signal: AbortSignal) => Promise<boolean>
   onPackSticker?: (read: PackReader, signal: AbortSignal) => Promise<boolean>
 }
-export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, onPackSticker }: Props) {
+function pigeonTab(canStage: boolean, send: Props['onPackSticker']) {
+  const cover = pigeonPackItems[0]?.thumbnail
+  return canStage && send && cover ? { send, cover } : null
+}
+
+export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, onPackSticker, inFlow }: Props) {
   const { t, i18n } = useTranslation('messaging')
   const tr = (k: string) => t('composerExpressions.' + k)
   const favorites = !!shelfUserId && canStage
-  const cover = pigeonPackItems[0]?.thumbnail
-  const pack = canStage && onPackSticker && cover ? { send: onPackSticker, cover } : null
+  const pack = pigeonTab(canStage, onPackSticker)
   const hasTabs = favorites || !!pack
   const [tab, setTab] = useState<Tab>('emoji')
   const [query, setQuery] = useState('')
@@ -74,7 +79,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     </div>
   </section>
   const emoji = <div ref={emojiGrid} role="toolbar" aria-label={tr('emoji')} onKeyDown={move}
-    className="max-h-[min(21rem,44dvh)] overflow-y-auto">
+    className={inFlow ? undefined : 'max-h-[min(21rem,44dvh)] overflow-y-auto'}>
     {recent.length > 0 && section('recent', recent, 0)}
     {section('all', all, recent.length)}
   </div>
@@ -95,9 +100,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
         <SearchField maxLength={80} aria-label={tr('findStickers')} placeholder={tr('findStickers')} value={query}
           onChange={event => setQuery(event.currentTarget.value)} />
       </div>
-      <Suspense fallback={<StickerShelfLoading label={tr('loading')} />}>
-        <Shelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} />
-      </Suspense>
+      <CustomStickerShelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} />
     </Tabs.Panel>}
     {pack && <Tabs.Panel value="pigeon" className="px-3 pb-2">
       <PigeonStickerShelf label={tr('pigeonPack')} onPick={pack.send} onSent={finish} />
@@ -127,6 +130,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2">
     <PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}
   </PopoverContent>
+  if (inFlow) return <section aria-label={tr('title')} data-testid="chat-composer-expression-panel">{body}</section>
   return <Sheet titleId={id + '-title'} mobileFitContent focusFrame onClose={onClose}>
     <Dialog.Header className="px-3 py-2" closeLabel={tr('close')}><Dialog.Title id={id + '-title'}>{tr('title')}</Dialog.Title></Dialog.Header>{body}</Sheet>
 }

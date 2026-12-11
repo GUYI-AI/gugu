@@ -140,9 +140,9 @@ function tools(owner: string, self: string) {
       if (rosters && profile === 'chat') {
         return (await asOwnerQuery(owner, 'SELECT chat_id, user_id FROM chat.active_members WHERE chat_id = ANY($1)', [ids(rosters[1]!)])).rows
       }
-      const friendships = /^active_friendships\?or=\(user_a_id\.eq\.([^,]+),user_b_id\.eq\.([^)]+)\)&select=user_a_id,user_b_id$/.exec(path)
+      const friendships = /^active_friendships\?or=\(user_a_id\.eq\.([^,]+),user_b_id\.eq\.([^)]+)\)&select=user_a_id,user_b_id,created_at$/.exec(path)
       if (friendships && profile === 'identity' && decodeURIComponent(friendships[1]!) === owner && decodeURIComponent(friendships[2]!) === owner) {
-        return (await asOwnerQuery(owner, 'SELECT user_a_id, user_b_id FROM identity.active_friendships WHERE user_a_id = $1 OR user_b_id = $1', [owner])).rows
+        return (await asOwnerQuery(owner, 'SELECT user_a_id, user_b_id, created_at FROM identity.active_friendships WHERE user_a_id = $1 OR user_b_id = $1', [owner])).rows
       }
       const aliases = /^contact_overrides\?owner_user_id=eq\.([^&]+)&select=contact_user_id,alias$/.exec(path)
       if (aliases && profile === 'identity' && decodeURIComponent(aliases[1]!) === owner) {
@@ -212,7 +212,8 @@ describe('profile_whoami / message_conversations against the migrated database',
     const stranger = await human('Stranger')
     const self = await agentOf(owner, 'Self Agent')
     const [lo, hi] = [owner, friend].sort()
-    await db.query('INSERT INTO identity.friendships (user_a_id,user_b_id) VALUES ($1,$2)', [lo, hi])
+    const friendsSince = '2026-11-08T00:09:10.123Z'
+    await db.query('INSERT INTO identity.friendships (user_a_id,user_b_id,created_at) VALUES ($1,$2,$3)', [lo, hi, friendsSince])
     await db.query('INSERT INTO identity.contact_overrides (owner_user_id,contact_user_id,alias) VALUES ($1,$2,$3)', [owner, friend, 'Old Wang'])
     const friendDm = await dm(owner, friend)
     // A retained chat can outlive friendship; opening a new human DM requires it.
@@ -228,6 +229,9 @@ describe('profile_whoami / message_conversations against the migrated database',
     expect(dms.map((row) => row.id)).toEqual([friendDm])
     expect(dms[0]).toMatchObject({ owner_dm: true, friend_user_id: `user:${friend}`, friend_display_name: 'Friend', name: 'Old Wang' })
     expect(dms.map((row) => row.id)).not.toContain(strangerDm)
+    expect(dms[0]).not.toHaveProperty('friends_since')
+    const friends = ((await call('owner_friends_list', {})) as { items: Array<Record<string, unknown>> }).items
+    expect(friends).toMatchObject([{ user_id: `user:${friend}`, friends_since: friendsSince }])
 
     const history = (await call('message_history', { chat_id: friendDm })) as Array<{ content: string }>
     expect(history.map((row) => row.content)).toContain('see you at noon')

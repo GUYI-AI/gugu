@@ -64,6 +64,44 @@ describe('host-side App actions', () => {
     expect(chat.sendCard).not.toHaveBeenCalled()
   })
 
+  it('puts a market App\'s card in the chat before the install waits on the person', async () => {
+    const action = { action: 'install', chat_id: 'storage-chat', market: 'reader' }
+    const packed = { file_path: '/fixture/reader-1.2.0.guguext', file_name: 'reader-1.2.0.guguext', sha256: 'market' }
+    const order: string[] = []
+    const run = vi.fn(async (input: unknown) => {
+      order.push((input as { action: string }).action)
+      return (input as { action: string }).action === 'pack_market' ? packed : { installed: false, outcome: 'timeout', id: 'reader', message: 'Nobody answered' }
+    })
+    chat.sendCard.mockImplementation(async () => { order.push('card'); return { alreadyThere: false, differs: false, messageId: 'request-card' } })
+
+    expect(await runAppAction(action, context, run, undefined)).toMatchObject({
+      installed: false, outcome: 'timeout', message: 'Nobody answered', message_id: 'request-card', next: expect.stringContaining('still install it from the card'),
+    })
+    expect(order).toEqual(['pack_market', 'card', 'install'])
+    expect(run.mock.calls).toEqual([[{ action: 'pack_market', market: 'reader' }, undefined], [action, undefined]])
+    expect(chat.sendCard).toHaveBeenCalledExactlyOnceWith(context, { chatId: 'storage-chat', filePath: packed.file_path, fileName: packed.file_name, sha256: packed.sha256 })
+  })
+
+  it('sends a market App\'s card once when the person installs it', async () => {
+    const action = { action: 'install', chat_id: 'storage-chat', market: 'reader' }
+    const packed = { file_path: '/fixture/reader-1.2.0.guguext', file_name: 'reader-1.2.0.guguext', sha256: 'market' }
+    const run = vi.fn(async (input: unknown) =>
+      (input as { action: string }).action === 'pack_market' ? packed : { installed: true, id: 'reader', next: 'Installed.' })
+    chat.sendCard.mockResolvedValue({ alreadyThere: false, differs: false, messageId: 'request-card' })
+
+    expect(await runAppAction(action, context, run, undefined)).toMatchObject({ installed: true, message_id: 'request-card', file_path: packed.file_path, next: 'Installed.' })
+    expect(run.mock.calls.map(([input]) => (input as { action: string }).action)).toEqual(['pack_market', 'install'])
+    expect(chat.sendCard).toHaveBeenCalledOnce()
+  })
+
+  it('installs nothing and sends nothing when the market version cannot be fetched', async () => {
+    const action = { action: 'install', chat_id: 'storage-chat', market: 'gone' }
+    const run = vi.fn(async (_input: unknown) => { throw new Error('Extension gone@1.0.0 is no longer available') })
+    await expect(runAppAction(action, context, run, undefined)).rejects.toThrow('no longer available')
+    expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'pack_market', market: 'gone' }, undefined)
+    expect(chat.sendCard).not.toHaveBeenCalled()
+  })
+
   it('uses the resolved widget scope and rejects a caller-supplied conflicting tab kind', async () => {
     const id = '00000000-0000-4000-8000-000000000001'
     const widget = { item_id: 'fixture-widget' }

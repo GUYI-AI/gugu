@@ -167,13 +167,10 @@ export async function resolveAgentExecutable({
   if (selection?.kind === 'cli') {
     const resolved = await resolveSelectedCommand(selection.command, ctx);
     if (resolved) return resolved;
-    searched.push(`selected cli: ${selection.command}`);
-    // Only an absolute selection names a location we can stat; a bare command does not.
-    if (path.isAbsolute(selection.command)) rememberedPaths.push(selection.command);
     const cliDetail = `selected command "${selection.command}" was not found`;
-    throw harnessIsBeingReplaced(rememberedPaths, ctx)
+    throw path.isAbsolute(selection.command) && harnessIsBeingReplaced([selection.command], ctx)
       ? new HarnessUpdatingError(providerId, harnessName, cliDetail)
-      : new HarnessNotInstalledError(providerId, harnessName, cliDetail);
+      : new Error(cliDetail);
   }
 
   if (selection?.kind === 'method') {

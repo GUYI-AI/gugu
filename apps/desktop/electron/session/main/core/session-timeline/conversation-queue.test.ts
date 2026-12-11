@@ -105,7 +105,8 @@ describe('messages waiting in the host queue', () => {
 
 // Spec agent-dm-rendering §二 (#224): what the person's stop held waits in the pending area like any waiting message.
 describe('messages the person\'s stop held', () => {
-  const held = (id: string, discardable = true) => ({ messageId: id, text: id, state: 'queued', discardable });
+  // The host marks the rows the stop holds (`held`): the person's own; a delivery never is.
+  const held = (id: string, own = true) => ({ messageId: id, text: id, state: 'queued', discardable: own, ...(own ? { held: true } : {}) });
   beforeEach(() => mocks.life.read.mockReturnValue({ hold: 'user-stop', pending: { items: [held('mine'), held('delivery', false)] } }));
 
   it('are the host\'s waiting rows: send now inserts it (the host lets the stop go for it), edit and delete change it in place', async () => {

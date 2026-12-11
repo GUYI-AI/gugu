@@ -197,6 +197,40 @@ function bindingDeclaration(bindings: NonNullable<ExtensionManifest['permissions
   })) ?? null);
 }
 
+/** Every entry under a bundle, by its path from the root: a file's bytes, a link's target, or that it is a folder. */
+function bundleEntries(root: string, skip: (name: string) => boolean): Map<string, Buffer | string | null> {
+  const entries = new Map<string, Buffer | string | null>();
+  const walk = (dir: string, prefix: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (skip(entry.name)) continue;
+      const file = path.join(dir, entry.name);
+      const name = `${prefix}${entry.name}`;
+      if (entry.isSymbolicLink()) entries.set(name, `link:${fs.readlinkSync(file)}`);
+      else if (entry.isDirectory()) { entries.set(name, null); walk(file, `${name}/`); }
+      else entries.set(name, fs.readFileSync(file));
+    }
+  };
+  walk(root, '');
+  return entries;
+}
+
+/**
+ * Whether installing `source` would land exactly the files `target` already holds: the same paths, bytes and links
+ * (what a fork's copy leaves out is left out of `source` here too). Any difference, or no install there, is false.
+ */
+function sameBundle(source: string, target: string, origin: AppOrigin): boolean {
+  if (!fs.existsSync(target)) return false;
+  const incoming = bundleEntries(source, (name) => origin === 'fork' && BUNDLE_SKIP_NAMES.has(name));
+  const installed = bundleEntries(target, () => false);
+  if (incoming.size !== installed.size) return false;
+  for (const [name, content] of incoming) {
+    if (!installed.has(name)) return false;
+    const other = installed.get(name);
+    if (Buffer.isBuffer(content) ? !(Buffer.isBuffer(other) && content.equals(other)) : content !== other) return false;
+  }
+  return true;
+}
+
 function assertConsentedInstall(manifestDigest: string, consentedDigest: string): void {
   if (manifestDigest !== consentedDigest) {
     // The folder changed between being shown and being installed. Refuse
@@ -513,7 +547,10 @@ export class AppsService {
     const target = path.join(this.rootDir, manifest.id);
     // The first install (none of this id here) is where an App's own choices count; read up front, like the withdrawals.
     const firstInstall = fs.existsSync(target) ? null : { full: this.fullDisclosureFile.read(), dock: this.dock() };
-    this.replaceInstalledBundle(source, staging, target, manifest, consentedDigest, origin, variantState);
+    // @@@same-bundle - The files already here, byte for byte (an App installed from its card in a chat, then from the
+    // market it was packed from): nothing to copy. What the install records — its origin, where the market keeps its
+    // code, its publisher, its grants — is written below either way.
+    if (!sameBundle(source, target, origin)) this.replaceInstalledBundle(source, staging, target, manifest, consentedDigest, origin, variantState);
     this.retainInstallRevocations(manifest, approval.approved, revocations);
     origins[manifest.id] = origin;
     this.originsFile.write(origins);

@@ -5,12 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gugu App look</title>
 <!-- Every element, class and component of ui.css / ui.js on one page, each captioned with the markup that draws it:
-     the picture guide apps-ui shows (rendered from this build, extension-look-picture.ts). Plain HTML only — no CSS of its own. -->
+     the picture guide apps/ui shows (rendered from this build, extension-look-picture.ts). Plain HTML only — no CSS of its own. -->
 <link rel="stylesheet" href="ui.css">
 <script src="ui.js"></script>
 <script>
   // The picture is taken in one theme or the other: ?theme=light|dark (an App page gets it from context.themeMode).
   document.documentElement.dataset.guguTheme = new URLSearchParams(location.search).get('theme') === 'dark' ? 'dark' : 'light';
+  // No host here: gugu-device-picker is drawn only where one can open its list.
+  window.gugu = { chooseDevice: async () => {} };
 </script>
 </head>
 <body>
@@ -83,6 +85,8 @@
   <gugu-file-mark name="Notes.pdf"></gugu-file-mark><gugu-file-mark name="clip.mp4"></gugu-file-mark>
   <small>gugu-file-mark name="Budget.xlsx" tile …</small>
 </div>
+
+<div class="row"><gugu-device-picker></gugu-device-picker><small>gugu-device-picker</small></div>
 </main>
 <script>
   // gugu-time above: 3 minutes ago, whenever the picture is taken.

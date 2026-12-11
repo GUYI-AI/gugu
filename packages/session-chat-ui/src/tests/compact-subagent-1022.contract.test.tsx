@@ -116,6 +116,8 @@ describe('subagent compact progress (#1022)', () => {
     await until('long step opens', () => long.getAttribute('aria-expanded') === 'true');
     const full = steps()[1].querySelector<HTMLElement>('[data-slot="subagent-step-detail"]')!;
     expect(full.textContent).toBe(longCommand);
+    expect(long.textContent).not.toContain('long-command-argument-');
+    expect(steps()[1].textContent!.split('END1022')).toHaveLength(2);
     expect(full.getBoundingClientRect().height).toBeGreaterThan(parseFloat(getComputedStyle(full).lineHeight));
     const expandedRows = steps();
     for (let i = 1; i < expandedRows.length; i++) {
