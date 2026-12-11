@@ -6,19 +6,12 @@ import { useLongPress } from '@/hooks/useLongPress'
 import { Mail } from '@/lib/icons'
 import { formatCredits } from '@/lib/billing/spendingPowerCopy'
 import { readDepartmentDisplay } from '../../session/shared/team/departmentMemberships'
-import type { ActiveSeat, DisclosedAgents, RosterSeat } from '../../session/shared/team/organization'
+import type { ActiveSeat, RosterSeat } from '../../session/shared/team/organization'
 import type { TeamMemberUsage } from '../../session/shared/team/types'
 import { teamRoleLabel } from './copy'
 import { TeamCheckbox } from './TeamPrimitives'
-import { CAP_LIMIT, MemberUsage, useSeatProgress } from './TeamRosterParts'
+import { CAP_LIMIT, MemberUsage, usePhoneAgentWords, useSeatProgress } from './TeamRosterParts'
 import type { RosterRowActions, RosterSurfaceProps } from './TeamRoster'
-
-/** How many agents someone has in a line of words; only the rough size when they keep them private. */
-export function usePhoneAgentWords() {
-  const { t, i18n } = useTranslation('team')
-  return (agents: DisclosedAgents) => typeof agents === 'string' ? t('agentSize', { size: t(`agentBucket_${agents}`) })
-    : t('agentCount', { number: new Intl.NumberFormat(i18n.resolvedLanguage).format(agents.agent_count) })
-}
 
 /** A person in the phone's roster. Holding one starts picking several; from then on a tap picks, until the last one is let go. */
 export function TeamPhoneRosterRow(props: RosterRowActions & { row: ActiveSeat }) {

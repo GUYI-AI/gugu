@@ -22,6 +22,13 @@ import type { CurrentTeamContext, TeamMemberUsage } from '../../session/shared/t
 /** How many people one cap change may name. */
 export const CAP_LIMIT = 100
 
+/** How many agents someone has in a line of words; only the rough size when they keep them private. */
+export function usePhoneAgentWords() {
+  const { t, i18n } = useTranslation('team')
+  return (agents: DisclosedAgents) => typeof agents === 'string' ? t('agentSize', { size: t(`agentBucket_${agents}`) })
+    : t('agentCount', { number: new Intl.NumberFormat(i18n.resolvedLanguage).format(agents.agent_count) })
+}
+
 /** Where an invitation or a disabled seat stands, and what there is to say about it. */
 export function useSeatProgress() {
   const { t, i18n } = useTranslation('team')

@@ -9,10 +9,9 @@ import type { DisclosedAgents } from '../../session/shared/team/organization'
 import { isBranch, type BranchCard } from '../../session/shared/team/organizationTree'
 import type { OrganizationViewProps } from './TeamOrganizationCards'
 import { BranchName, BranchSize, PersonName, useBranchName, useBranchSize } from './TeamOrganizationCards'
-import { usePhoneAgentWords } from './TeamPhoneRoster'
 import { canManageCard } from './organizationCommand'
 import { DepartmentActionSheet, DepartmentDeleteDialog, DepartmentLeaderPicker, DepartmentMoveSheet, DepartmentNameDialog, type DepartmentAction } from './TeamDepartmentCommands'
-import { AgentStatusBar } from './TeamRosterParts'
+import { AgentStatusBar, usePhoneAgentWords } from './TeamRosterParts'
 import { seatTarget } from './seatLookup'
 
 /** The phone's organization: the desktop's cards as an indented list. */
