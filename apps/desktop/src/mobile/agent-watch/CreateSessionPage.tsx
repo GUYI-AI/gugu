@@ -56,6 +56,7 @@ import { creationThinking } from '../../components/session-watch/creation-thinki
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
+import { useSessionComposerExpressions } from '@/components/chat/useSessionComposerExpressions'
 import { ComposerEmptyHero, starterKeys } from '@renderer/features/sessions/composer-empty-hero'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
@@ -473,6 +474,8 @@ function CreateOnMachine({
   })
 
   const editorApi = useRef<PromptEditorRef | null>(null)
+  // The same one row of phone actions as a group chat (owner 12-06: one input in and outside groups).
+  const expressions = useSessionComposerExpressions(editorApi, !creating, JSON.stringify([device.device_id, draftKey]), true)
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
     ? async (id: string, file: File, caption: string) => {
         const composer = runtime.thread.composer
@@ -645,12 +648,13 @@ function CreateOnMachine({
       {inSheet && <>{subtitle && !optionsNotice && <div className="gg-phone-group-agent-status">{subtitle}{actions}</div>}{controls}</>}
       {/* The folder menu, in a group's sheet and on the full page alike (outside a group a task is born with a folder too). */}
       {overlay}
-      <ComposerExtrasProvider attachmentPlacement="input" editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
+      <ComposerExtrasProvider phoneExpressions={expressions.expressions} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
         placeholder={t('agentWatch.create.placeholder')} extras={null} above={inSheet ? undefined : controls}>
         {inSheet
           ? <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
           : <Thread components={{ Welcome }} autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />}
       </ComposerExtrasProvider>
+      {expressions.panel}
     </div>
   </AssistantRuntimeProvider>
 

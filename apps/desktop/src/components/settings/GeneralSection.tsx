@@ -125,7 +125,7 @@ export function GeneralSection() {
           const label = t(`settings.general.${key}`)
           const items = (key === 'chatFontSize' ? CHAT_FONT_SIZES : MESSAGE_DENSITIES).map(value => ({ value, label: t(`settings.general.${key}Options.${value}`) }))
           const select = (value: string) => writeDevicePreferences({ [key]: value })
-          return <SettingsRow key={key} title={label} stack={key === 'chatFontSize'} control={mobile ? (
+          return <SettingsRow key={key} title={label} stack control={mobile ? (
             <div className="[&_.gg-segtab]:min-h-[var(--control-h-touch)]">
               <SegmentedTabs ariaLabel={label} value={devicePreferences[key]} onChange={select} items={items} />
             </div>
