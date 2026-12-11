@@ -7,7 +7,7 @@ import { MemberProfileRoot, MemberProfilePopover } from '@/components/MemberProf
 import type { ActiveMemberProfile } from '@/components/memberProfileModels'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 import { PhoneRoomComposerControls } from '@/mobile/chat/PhoneRoomComposerControls'
-import { chat, contact, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chat, contact, contactWithProfile, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerContactsCatalog'
@@ -39,7 +39,7 @@ it('ticking a friend in the Share sheet opened from the phone profile card keeps
   await renderWithAppProviders(harness, <LocalizationProvider><Content /></LocalizationProvider>, {
     auth: { id: 'owner' },
     chat: { chats: [chat({ id: 'room', kind: 'group' })] },
-    contacts: { contacts: [contact({ id: 'my-agent', type: 'agent', display_name: '设计助手', owner_user_id: 'owner' }), ...friends] },
+    contacts: { contacts: [contactWithProfile({ id: 'my-agent', type: 'agent', display_name: '设计助手', owner_user_id: 'owner' }), ...friends] },
   })
   await page.getByTestId('phone-room-agents').click()
   await page.getByTestId('phone-room-agent').click()

@@ -9,7 +9,7 @@ import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE } from '@s
 const permissionMenu = replica({
   name: 'permissionMenu',
   scope: 'account',
-  networkMode: (machine: string | null) => (machine ? 'online' : 'always'),
+  networkMode: 'always',
   read: (_owner, machine: string | null, provider: string, leg: 'acp' | 'tui', model: string | null, _preference: unknown) =>
     rpcOn(machine).sessionTimeline.sessionCreateModels({ harness: provider, sessionView: leg === 'acp' ? 'general' : 'code', ...(model ? { model } : {}) }),
 });

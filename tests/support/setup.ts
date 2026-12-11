@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { layOutScrollers } from './scrollerLayout'
 import { installJsdomCanvasStub } from './jsdom-canvas-stub'
+import './linkWithSocket'
 
 // 不在桌面壳里时,消息存储跑在 IndexedDB 上(lib/localMessageStore):每个用例一个空库,用例之间不串数据。
 beforeEach(() => { globalThis.indexedDB = new IDBFactory() })
@@ -87,14 +88,6 @@ beforeEach(async () => {
   await import('../../apps/desktop/src/i18n/registerContactsCatalog')
   await import('../../apps/desktop/src/i18n/registerAgentsCatalog')
   applyLocalePreference('zh-CN', false)
-})
-
-// A signed-in window has its socket, so one request that gets no answer does not put the link down (@@@link). A suite that
-// is about the link starts without one (freshLink.ts).
-beforeEach(async () => {
-  if (typeof window === 'undefined') return
-  const connection = await import('../../apps/desktop/src/lib/connection/link')
-  if ('link' in connection) (connection.link as Partial<typeof connection.link> | undefined)?.socketOpened?.()
 })
 
 // @@@outbox — the window's one outbox (lib/outbox `outbox()`) is IndexedDB in the product; jsdom has none. Each test gets a

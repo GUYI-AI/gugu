@@ -2,7 +2,6 @@ import { useCallback, useState } from 'react';
 import type { SessionShellBirthGroupJoin } from '@shared/lib/ipc/shell-port';
 import { findSessionShellPort, onBirthGroupJoinEvent } from '@renderer/lib/shell-port';
 import { replica, useReplica } from '@/lib/replica';
-import { machineRegistry } from '@renderer/lib/machine-routing';
 import { log } from '@renderer/utils/logger';
 
 /**
@@ -12,7 +11,7 @@ import { log } from '@renderer/utils/logger';
 const birthGroupJoin = replica<[string], SessionShellBirthGroupJoin | null>({
   name: 'session-birth-group-join',
   scope: 'account',
-  networkMode: (sessionId) => (machineRegistry.machineOf(sessionId) ? 'online' : 'always'),
+  networkMode: 'always',
   // A shell without this capability has nothing pending to say.
   read: async (_owner, sessionId) => (await findSessionShellPort()?.birthGroupJoin(sessionId)) ?? null,
 });

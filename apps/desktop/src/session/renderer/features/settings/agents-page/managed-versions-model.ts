@@ -7,7 +7,7 @@ import type { ManagedAgentVersionCleanup, ManagedAgentVersions } from '@shared/c
 const api = (deviceId: string | null) => deviceId ? rpcOn(deviceId).agents : rpc.agents;
 export const managedVersions = replica({
   name: 'managed-agent-versions', scope: 'account', tags: [AGENT_READINGS], retry: 0,
-  networkMode: (deviceId: string | null) => (deviceId ? 'online' : 'always'),
+  networkMode: 'always',
   read: (_owner, deviceId: string | null, agentId: string) => api(deviceId).getManagedVersions(agentId as never) as Promise<ManagedAgentVersions>,
 });
 

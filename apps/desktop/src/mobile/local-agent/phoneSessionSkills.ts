@@ -1,7 +1,6 @@
-import { replica, replicaAccount } from '@/lib/replica'
+import { replica } from '@/lib/replica'
 import { i18n } from '@/i18n/runtime'
 import '@/components/session-watch/create-controls-catalog'
-import { thisPhoneDeviceId } from '../phone-device/phoneDeviceSettings'
 import { invokePhoneHost } from './phoneHostRpc'
 
 const skillError = (key: string, values: Record<string, string | number> = {}) =>
@@ -54,7 +53,7 @@ async function readPhoneSessionSkills(deviceId: string, sessionId: string): Prom
 export const phoneSessionSkills = replica({
   name: 'phoneTaskSkills',
   scope: 'account',
-  networkMode: (deviceId: string) => (deviceId === thisPhoneDeviceId(replicaAccount().id ?? '') ? 'always' : 'online'),
+  networkMode: 'always',
   read: (_owner: string, deviceId: string, sessionId: string) => readPhoneSessionSkills(deviceId, sessionId),
   fresh: 0,
 })

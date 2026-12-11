@@ -104,8 +104,9 @@ type Definition<A extends unknown[], V> = {
   /** Read again this often while a surface shows it (ms); a function (value, failure, arguments) decides per entry (false = not now). */
   refreshEvery?: number | ((value: NoInfer<V> | undefined, error: Error | null, ...args: Later<A>) => number | false)
   /**
-   * `always`: read even while the browser says offline — a read that goes to this device (main, the local library) fails
-   * loud instead of waiting unknown. A function decides per entry. Default: `always` for `device`, `online` for `account`.
+   * `always`: read even while the link to the backend is down, and fail loud instead of waiting unknown: what this device
+   * answers (main, the local library), and what a machine answers, whose line (ssh, this phone's own host) is another one.
+   * A function decides per entry. Default: `always` for `device`, `online` for `account`.
    */
   networkMode?: 'online' | 'always' | ((...args: Later<A>) => 'online' | 'always')
   /**
@@ -191,7 +192,7 @@ export const queryClient: QueryClient = new QueryClient({ defaultOptions: { quer
  *   - nothing tells (the default): when the link is back. A value that never changes (`fresh: Infinity`) is not read again,
  *     only a read that failed.
  *   - `toldBy`: when that stands again, not before, or what is said in between is lost (lib/account: accountLog, followAccountEvents).
- * What this computer answers (`networkMode: 'always'`) is told by this computer.
+ * What this computer or another machine answers (`networkMode: 'always'`) is no matter of the backend's link: only a failure is read again.
  */
 export async function readToldAgain(teller: Teller | undefined, which: (query: Query) => boolean = () => true): Promise<void> {
   const owner = account.id
@@ -844,7 +845,8 @@ function readingOfState(state: { data: unknown; error: Error | null } | undefine
 
 const readingOf = <V>(result: UseQueryResult<V>, key: QueryKey): Reading<V> => readingOfState(result, result.isStale, key, result.isPlaceholderData)
 
-const IDLE_KEY = ['read-model:idle'] as const
+/** No subject: asks nothing, and nothing of the model is asked about it (its functions of the arguments have none to go by). */
+const IDLE: { queryKey: QueryKey } = { queryKey: ['read-model:idle'] }
 
 /**
  * The reading for these arguments; `null` = no subject (`unknown`, nothing requested). Account models read only while the session is live.
@@ -861,7 +863,7 @@ export function useReplica<A extends unknown[], V>(model: Replica<A, V>, args: A
   // new key array or retry closure each render notifies the whole cache once per redraw of every reader (gugu-dev#2315).
   // Everything in them is a function of the key, the model, or the entry's own state read when called.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the key's hash names the entry
-  const query = useMemo(() => ({ ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: canRead, ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}) }), [model, hash, canRead, options.keepPrevious])
+  const query = useMemo(() => ({ ...(k ? model.options(k) as { queryKey: QueryKey } : IDLE), enabled: canRead, ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}) }), [model, hash, canRead, options.keepPrevious])
   const result = useQuery(query, queryClient) as UseQueryResult<V>
   // The same reading while nothing in it changed: a render that memoizes on it (a catalog built from it) is not redone
   // on every redraw of its component.
@@ -898,7 +900,7 @@ export function useReplicas<A extends unknown[], V>(model: Replica<A, V>, argsLi
   const hashes = keys.map((k) => (k ? hashKey(k) : '')).join('\n')
   // @@@stable-query-options, per row.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the keys' hashes name the entries
-  const queries = useMemo(() => keys.map((k) => ({ ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: !!k && canRead })), [model, hashes, canRead])
+  const queries = useMemo(() => keys.map((k) => ({ ...(k ? model.options(k) as { queryKey: QueryKey } : IDLE), enabled: !!k && canRead })), [model, hashes, canRead])
   const results = useQueries({ queries }, queryClient) as UseQueryResult<V>[]
   return results.map((result, index) => (keys[index] ? readingOf(result, keys[index]!) : UNKNOWN))
 }

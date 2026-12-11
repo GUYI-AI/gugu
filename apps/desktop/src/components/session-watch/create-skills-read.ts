@@ -9,6 +9,7 @@ const log = rendererLogger('mobile-create-skills')
 export const creationSkills = replica({
   name: 'phoneNativeCreationSkills.v1',
   scope: 'account',
+  networkMode: 'always',
   read: async (_owner, deviceId: string, harness: string, projectId: string | null) => {
     try { return await loadCreationSkills(machineRpc(deviceId).sessionTimeline, harness, projectId) }
     catch (error) {
