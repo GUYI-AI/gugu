@@ -44,6 +44,7 @@ export const modelOptionSchema = configOptionBaseSchema.extend({
       contextWindowSize: z.number().int().optional(),
       speed: modelScoreSchema.optional(),
       intelligence: modelScoreSchema.optional(),
+      fastSupported: z.boolean().optional(),
     })
     .optional(),
 });

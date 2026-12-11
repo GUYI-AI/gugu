@@ -7,7 +7,7 @@ import { toolCallGroupKindSchema, toolStatusSchema } from './tools';
 
 /**
  * 一张工具交回来的图:ACP `content` 里 `{ type: 'image', data, mimeType }` 那一块,原样留下(148 10-14)。
- * MCP 工具的结果块就是 ACP 的块 —— App 的 app_check、浏览器截图……两个桥都这么交(Codex 桥自 10-14 起)。
+ * MCP 工具的结果块就是 ACP 的块 —— 卡片预览、浏览器截图……两个桥都这么交(Codex 桥自 10-14 起)。
  * 文字块照旧落 `outputText`;图以前被解码丢掉,卡上只剩一句 `[Image: …]`。
  */
 export const toolImageSchema = z.object({

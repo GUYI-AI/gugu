@@ -15,7 +15,6 @@ import { createNotesFamily } from './notes'
 import { createPerfFamily } from './perf'
 import { createRemindersFamily } from './reminders'
 import { createSystemFamily } from './system'
-import { createScreenFamily } from './screen'
 
 export function createAllFamilies(): ActionFamily[] {
   return [
@@ -26,7 +25,6 @@ export function createAllFamilies(): ActionFamily[] {
     createMailFamily(),
     createMessagesFamily(),
     createFilesFamily(),
-    createScreenFamily(),
     createClipboardFamily(),
     createDeviceFamily(),
     createSystemFamily(),
