@@ -19,6 +19,7 @@ import { TabViewPersistor } from '@renderer/features/tabs/tab-view-persistor';
 import { readChatSummary } from '@/lib/chatSummariesBridge';
 import { groupParticipantPanes } from '../group-participant-panes';
 import { returnToScreen } from '@renderer/app/screen-layout-actions';
+import type { StagedAppTab } from '../../apps/app-agent-stage';
 import { groupPageSlot, isWaitingItem, type PanelItem } from './chat-panel-item';
 import { keepRestore, takeRestore } from './chat-tab-restores';
 import {
@@ -379,7 +380,7 @@ export function takeChatAsk(chatId: string | null | undefined): ChatOpenAsk | nu
 }
 
 /** Existing layouts only; browsing the internal directory never opens a conversation. */
-export function computerChatTabs(chatIds: readonly string[]): (ComputerPaneTab & { pane: Pick<PaneStore, 'requestCloseTabs'> })[] {
+export function computerChatTabs(chatIds: readonly string[]): (ComputerPaneTab & { pane: Pick<PaneStore, 'requestCloseTabs'>; app?: StagedAppTab })[] {
   return chatIds.flatMap(chatId => {
     const layout = layouts.get(chatId);
     if (!layout) return [];
@@ -395,7 +396,8 @@ export function computerChatTabs(chatIds: readonly string[]): (ComputerPaneTab &
       }
       if (tab.kind !== CHAT_PANEL_TAB_KIND) return [];
       const item = entry.state as PanelItem;
-      return [{ ...base, title: item.title || item.kind || '', kind: item.kind ? 'app' : 'file', slot: groupPageSlot(chatId, tab.tabId) }];
+      const slot = groupPageSlot(chatId, tab.tabId);
+      return [{ ...base, title: item.title || item.kind || '', kind: item.kind ? 'app' : 'file', slot, ...(item.kind ? { app: { tabKind: item.kind, slot, chatId, itemId: item.itemId } } : {}) }];
     });
   });
 }

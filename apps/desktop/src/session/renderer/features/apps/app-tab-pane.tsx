@@ -119,7 +119,7 @@ export function AppTabPane({
     : null;
 
   return (
-    <div ref={containerRef} className="h-full w-full">
+    <div ref={containerRef} className="h-full w-full" data-app-tab-pane={tabId}>
       {failureText ? (
         <div className="flex h-full items-center justify-center px-6 text-center text-sm text-foreground-muted">
           {failureText}

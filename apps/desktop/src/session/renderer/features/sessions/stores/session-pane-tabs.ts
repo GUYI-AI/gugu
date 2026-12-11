@@ -1,5 +1,6 @@
 import type { ComputerPaneTab } from '@shared/events/appEvents';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
+import type { StagedAppTab } from '@renderer/features/apps/app-agent-stage';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
 import { browserSessionStore } from '@renderer/features/browser/browser-session-store';
 import { rpc } from '@renderer/lib/ipc';
@@ -66,7 +67,7 @@ export async function wakeBrowserPage({ scope, scopeId, browserId }: ComputerPan
 }
 
 /** Existing pane state only: no open/restore and no side effects when the requested session is not resident. */
-export function computerSessionTabs(projectId: string, sessionId: string): (ComputerPaneTab & { pane: Pane })[] {
+export function computerSessionTabs(projectId: string, sessionId: string): (ComputerPaneTab & { pane: Pane; app?: StagedAppTab })[] {
   const view = asProvisioned(getSessionPageStore(projectId, sessionId))?.viewModel;
   if (!view) return [];
   const layout = view.paneLayout;
@@ -79,7 +80,10 @@ export function computerSessionTabs(projectId: string, sessionId: string): (Comp
       const state = entry.state as { browserId?: string };
       return [{ ...tab, kind: 'browser' as const, browserId: state.browserId }];
     }
-    if (parseExtensionTabKind(entry.kind)) return [{ ...tab, kind: 'app' as const, phone: (entry.state as { phone?: boolean } | undefined)?.phone === true }];
+    if (parseExtensionTabKind(entry.kind)) {
+      const { filePath, byHost, phone, perSession } = (entry.state ?? {}) as Partial<StagedAppTab>;
+      return [{ ...tab, kind: 'app' as const, phone: phone === true, app: { tabKind: entry.kind, slot: tabId, sessionId, filePath, byHost, phone, perSession } }];
+    }
     const state = entry.state as { path?: string; filePath?: string };
     return state.path || state.filePath ? [{ ...tab, kind: 'file' as const }] : [];
   }));

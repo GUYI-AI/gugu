@@ -15,7 +15,7 @@ function appShell(contents: WebContents): boolean {
   catch { return false }
 }
 
-/** The tabs of one session and of these chats in this computer's windows; with `close` or `wake`, after closing that one of them or bringing its page back. */
+/** The tabs of one session and of these chats in this computer's windows; with `close`, `wake` or `rest`, after closing that one of them, bringing its page back, or no longer drawing it for an agent. */
 export function readLocalComputerPanes(request: ComputerPaneRequest, signal: AbortSignal): Promise<ComputerPaneTab[]> {
   signal.throwIfAborted()
   const windows = BrowserWindow.getAllWindows()

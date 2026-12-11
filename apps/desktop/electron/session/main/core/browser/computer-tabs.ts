@@ -116,6 +116,11 @@ async function readTabs(caller: ComputerTabCaller, chats: Chats, signal: AbortSi
   })
 }
 
+/** An App's page drawn for the agent alone (@@@agent-stage) is drawn no longer. */
+async function rest({ kind, pane, projectId }: LocalTab): Promise<void> {
+  if (kind === 'app' && pane && projectId) await readLocalComputerPanes({ ...only(projectId, pane), rest: pane.tabId }, AbortSignal.timeout(5_000))
+}
+
 async function open(tab: ComputerTab, signal: AbortSignal) {
   const { pane, page: pageNow, shut } = tab as LocalTab
   const closeTab = async (request: AbortSignal) => {
@@ -124,7 +129,7 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
   if (!tab.pageKey) {
     return { closeTab, release() {}, onClose: () => () => {},
       act: () => Promise.reject(new Error(tab.kind === 'app' && !tab.closeOnly
-        ? 'That App is not in view, and its page is worked where it is shown: bring its tab up first (session_open_in_tab), then get it again'
+        ? 'That App did not come up here: its window may be minimized, or the App does not load'
         : 'That tab shows no page to work from here; all it can do is close()')) }
   }
   const page = pageNow()
@@ -134,7 +139,7 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
     signal.throwIfAborted()
     if (pageNow() !== page) throw new Error('The page is no longer open in that tab')
   }
-  // A browser tab runs on while nobody looks at it; an App's page is worked where it is shown.
+  // A browser tab runs on while nobody looks at it; an App's page is drawn for as long as it is lent (`wake`).
   const runtime = pane?.kind === 'browser' ? acquireBrowserPage(page) : undefined
   if (pane?.kind === 'browser' && !runtime) throw new Error('That tab is not available')
   // A web tab just opened has no address yet; an App's page always has.
@@ -159,7 +164,7 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
       return () => { unbind?.(); if (!page.isDestroyed()) page.removeListener('destroyed', close) }
     },
     async release() {
-      try { await view.release() } finally { runtime?.dispose(); show('idle') }
+      try { await view.release() } finally { runtime?.dispose(); show('idle'); await rest(tab as LocalTab) }
     },
     async act(action: ComputerPageAction, request: AbortSignal): Promise<unknown> {
       request.throwIfAborted()
@@ -187,11 +192,11 @@ const directory = createComputerTabDirectory<ComputerPageAction, unknown>({
   open,
   async wake(tab, signal) {
     const { pane, projectId, page } = tab as LocalTab
-    if (tab.kind === 'app') {
-      for (let tries = 0; tries < 30 && !page(); tries++) await sleep(100, undefined, { signal })
-      return
-    }
-    if (pane && projectId) await readLocalComputerPanes({ ...only(projectId, pane), wake: pane.tabId }, signal)
+    if (!pane || !projectId) return
+    await readLocalComputerPanes({ ...only(projectId, pane), wake: pane.tabId }, signal)
+    if (tab.kind !== 'app') return
+    for (let tries = 0; tries < 80 && !page(); tries++) await sleep(100, undefined, { signal })
+    if (!page()) await rest(tab as LocalTab)
   },
 })
 

@@ -30,6 +30,7 @@ import {
   openHostRequestedBrowserInSessionWhenReady,
   openHostRequestedFileInSessionWhenReady,
 } from '@renderer/features/sessions/stores/open-file-in-file-editor';
+import { stageAppTab, unstageAppTab } from '@renderer/features/apps/app-agent-stage';
 import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/apps/open-session-tab';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { events, rpc } from '@renderer/lib/ipc';
@@ -234,13 +235,16 @@ export function AppMenuEvents() {
     };
   }, [navigate]);
 
-  useEffect(() => events.on(computerPaneReadChannel, ({ requestId, projectId, sessionId, chatIds, close, wake }) => {
+  useEffect(() => events.on(computerPaneReadChannel, ({ requestId, projectId, sessionId, chatIds, close, wake, rest }) => {
     const read = () => [...computerSessionTabs(projectId, sessionId), ...computerChatTabs(chatIds)];
     const named = (tabId?: string) => tabId === undefined ? undefined : read().find((tab) => tab.tabId === tabId);
     const closing = named(close);
     const waking = named(wake);
+    const resting = named(rest);
+    if (waking?.app) stageAppTab(waking.app);
+    if (resting?.app) unstageAppTab(resting.app);
     void Promise.resolve(closing ? closing.pane.requestCloseTabs([closing.tabId]) : waking && wakeBrowserPage(waking)).finally(() =>
-      events.emit(computerPaneResultChannel, { requestId, tabs: read().map(({ pane: _pane, ...tab }) => tab) }));
+      events.emit(computerPaneResultChannel, { requestId, tabs: read().map(({ pane: _pane, app: _app, ...tab }) => tab) }));
   }), []);
 
   useEffect(() => {

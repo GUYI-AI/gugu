@@ -32,7 +32,7 @@ interface Host<Action, Result> {
   ownChats(caller: ComputerTabCaller, signal: AbortSignal): Promise<Chats>
   readTabs(caller: ComputerTabCaller, chats: Chats, signal: AbortSignal): Promise<readonly ComputerTab[]>
   open(tab: ComputerTab, signal: AbortSignal): Promise<NativeLease<Action, Result>>
-  /** Bring back the page of a browser tab that is not drawn now; wait for an App's that is still coming up. */
+  /** Bring back the page of a tab that is not drawn now, without changing what its person looks at. */
   wake(tab: ComputerTab, signal: AbortSignal): Promise<void>
 }
 const unavailable = () => new Error('That tab is not available')
