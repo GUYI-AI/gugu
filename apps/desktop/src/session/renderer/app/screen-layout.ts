@@ -89,7 +89,10 @@ export type ScreenGroupSnapshot = {
 };
 
 /** 存下来的:这屏那一组,加上收起来的那些组(不在屏上,点到组里任一条整组回来)。 */
-export type ScreenLayoutSnapshot = ScreenGroupSnapshot & { parked?: ScreenGroupSnapshot[] };
+export type ScreenLayoutSnapshot = Omit<ScreenGroupSnapshot, 'layout'> & {
+  layout: PaneLayoutSnapshotNode | null;
+  parked?: ScreenGroupSnapshot[];
+};
 
 let nextBlock = 1;
 const newBlockId = () => `block-${nextBlock++}`;
@@ -155,7 +158,8 @@ export class ScreenLayoutStore {
 
   get snapshot(): ScreenLayoutSnapshot | null {
     const parked = [...this.parked];
-    if (!this.layout) return parked.length > 0 ? { ...parked[0], parked: parked.slice(1) } : null;
+    // An intentionally empty screen must not promote a parked group back into the main window on restart.
+    if (!this.layout) return parked.length > 0 ? { layout: null, blocks: {}, focused: null, parked } : null;
     const current = this.currentGroup()!;
     return parked.length > 0 ? { ...current, parked } : current;
   }
@@ -174,24 +178,26 @@ export class ScreenLayoutStore {
   restore(snapshot: ScreenLayoutSnapshot): void {
     // 同一条会话、同一个 App 只在一组的一块里:读回来的记录里重了,留先出现的那块(这屏的先读)。
     const seen = new Set<string>();
-    const current = readGroup(snapshot, seen);
-    if (!current) return;
+    const current = snapshot.layout === null ? null : readGroup({ ...snapshot, layout: snapshot.layout }, seen);
+    if (!current && snapshot.layout !== null) return;
     const parked = (Array.isArray(snapshot.parked) ? snapshot.parked : []).flatMap((group) => {
       const read = readGroup(group, seen);
       // A group (two blocks or more) stays a group; one block is kept only as an entry's screen saved as such.
       const entryScreen = read?.entry && group && Object.keys(group.blocks ?? {}).length === 1;
       return read && (read.entries.length > 1 || entryScreen) ? [read] : [];
     });
-    this.blocks.replace(current.entries);
-    this.layout = current.layout;
-    for (const id of [current, ...parked].flatMap((group) => group.entries.map(([blockId]) => blockId))) {
+    this.clearScreen();
+    const restored = current ? [current, ...parked] : parked;
+    for (const id of restored.flatMap((group) => group.entries.map(([blockId]) => blockId))) {
       const n = Number(/^block-(\d+)$/.exec(id)?.[1]);
       if (Number.isFinite(n) && n >= nextBlock) nextBlock = n + 1;
     }
-    this.focusedBlockId = null;
-    this.lastSessionBlockId = null;
-    this.focus(current.focused);
-    this.entry = current.entry ?? null;
+    if (current) {
+      this.blocks.replace(current.entries);
+      this.layout = current.layout;
+      this.focus(current.focused);
+      this.entry = current.entry ?? null;
+    }
     this.parked.replace(
       parked.map((group) => ({
         layout: snapshotOf(group.layout),

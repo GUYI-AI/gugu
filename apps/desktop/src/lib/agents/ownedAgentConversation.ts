@@ -41,6 +41,13 @@ export function isOwnedAgent(contact: Pick<ContactUser, 'type' | 'owner_user_id'
   return !!ownerId && contact?.type === 'agent' && contact.owner_user_id === ownerId
 }
 
+type AgentLifecycle = Pick<ContactUser, 'type' | 'owner_user_id' | 'session_archived_at' | 'removed_at'>
+
+/** The committed identity, not a possibly stale task/IM row, decides whether my agent still has a live conversation. */
+export function isArchivedOwnedAgent(peer: AgentLifecycle | undefined, ownerId: string | null | undefined): boolean {
+  return isOwnedAgent(peer, ownerId) && !!(peer?.session_archived_at || peer?.removed_at)
+}
+
 /** All personal entry points name the existing session, never a second chat workspace. */
 export async function ownedAgentConversation(agentId: string, deps: {
   rows: readonly SessionDirectoryRow[]

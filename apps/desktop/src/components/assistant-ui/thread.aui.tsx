@@ -29,7 +29,7 @@ import {
   ToolGroupRoot,
   ToolGroupTrigger,
 } from "./tool-group.aui";
-import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerAttachmentPlacement, useComposerAttachmentReplace, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
+import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerAttachmentPlacement, useComposerAttachmentReplace, useComposerBeforeSubmit, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
 import { useAuiCopy } from "./copy";
 import { TooltipIconButton } from "./tooltip-icon-button";
 import { Button } from "@/components/ui/Button";
@@ -328,6 +328,7 @@ const ThreadSuggestionItem: FC = () => {
 };
 
 export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { autoFocus: boolean; submitOnEnter: boolean; sendDisabled: boolean }) {
+  const beforeSubmit = useComposerBeforeSubmit();
   const c = useAuiCopy();
   const { resolvedLocale } = useLocale();
   const { theme } = useTheme();
@@ -395,7 +396,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
           editorOptions={{ enterBehavior: submitOnEnter ? 'submit' : 'newline', clearOnSubmit: false }}
           disabled={isDisabled} canSubmit={!sendDisabled && canSend && (!isRunning || capabilities.queue)}
           isWorking={!!hostStop && isEmpty} stopDisabled={hostStop?.stopping}
-          onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => composer.send()}
+          onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => { if (beforeSubmit?.() !== false) composer.send(); }}
           onAttach={capabilities.attachments && (!mobile || attachmentPlacement === 'input') ? () => picker.current?.click() : undefined}
           onFilesDropped={dropFiles} onImageFilesDropped={dropFiles}
           attachments={chips} onViewAttachment={mobile ? draftPreview.open : undefined}

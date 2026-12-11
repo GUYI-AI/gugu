@@ -108,16 +108,22 @@ it.each([false, true])(
     const model = harness.container.querySelector('[data-testid="composer-model-trigger"]')!
     const attachment = harness.container.querySelector<HTMLButtonElement>('[data-phone-attachment]')!
     const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!
-    expect(attachment).not.toBeNull()
-    expect(attachment.getBoundingClientRect().width).toBe(44)
-    expect(attachment.getBoundingClientRect().right).toBeLessThanOrEqual(editor.getBoundingClientRect().left)
-    expect(harness.container.querySelector(working ? 'button[aria-label="停止生成"]' : 'button[aria-label="发送消息"]')).not.toBeNull()
-    ;(editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }).editor.commands.setContent('<p>第一行</p><p>第二行</p>')
-    await until('attachment moves to the right of the two-line editor', () => attachment.getBoundingClientRect().left >= editor.getBoundingClientRect().right)
-    expect(attachment.getBoundingClientRect().left).toBeGreaterThanOrEqual(editor.getBoundingClientRect().right)
-    const chooseFile = vi.spyOn(harness.container.querySelector<HTMLInputElement>('input[type="file"]')!, 'click').mockImplementation(() => {})
-    await userEvent.click(attachment)
-    expect(chooseFile).toHaveBeenCalledOnce()
+    if (working) {
+      expect(attachment).toBeNull()
+      expect(harness.container.querySelector('button[aria-label="停止生成"]')).not.toBeNull()
+    } else {
+      expect(attachment).not.toBeNull()
+      expect(attachment.getBoundingClientRect().width).toBe(44)
+      expect(attachment.getBoundingClientRect().left).toBeGreaterThanOrEqual(editor.getBoundingClientRect().right)
+      expect(harness.container.querySelector('button[aria-label="发送消息"]')).toBeNull()
+      const chooseFile = vi.spyOn(harness.container.querySelector<HTMLInputElement>('input[type="file"]')!, 'click').mockImplementation(() => {})
+      await userEvent.click(attachment)
+      expect(chooseFile).toHaveBeenCalledOnce()
+    }
+    const richEditor = editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }
+    richEditor.editor.commands.setContent('<p>第一行</p><p>第二行</p>')
+    await until('text switches the final action to Send', () => !!harness.container.querySelector('button[aria-label="发送消息"]'))
+    expect(harness.container.querySelector('[data-phone-attachment]')).toBeNull()
     expect(locked).not.toBeNull()
     expect(locked.getBoundingClientRect().width).toBeGreaterThan(0)
     expect(getComputedStyle(locked).opacity).toBe('1')
@@ -131,12 +137,12 @@ it.each([false, true])(
       'button[aria-label="发送消息"]'
     )!
     expect(send).not.toBeNull()
-    // #4487 puts the voice input microphone before the send action; nothing else joins the end cluster.
+    // Model and locked harness still live above the new three-button phone cluster.
     expect(
       [...harness.container.querySelectorAll(
         '[data-slot="composer-actions-end"] > button:not([data-composer-locked-agent])'
       )].map((button) => button.hasAttribute('data-voice-microphone'))
-    ).toEqual([true, false])
+    ).toEqual([true, false, false])
     expect(locked.hasAttribute('data-composer-locked-agent')).toBe(true)
     expect(
       locked.getBoundingClientRect().bottom <= send.getBoundingClientRect().top ||
@@ -180,20 +186,21 @@ it.each([false, true])(
     )
     const bar = harness.container.querySelector('[data-slot="composer-bar"]')!
     const editor = harness.container.querySelector('[data-testid="chat-composer"]')!
-    const send = harness.container.querySelector('button[aria-label="发送消息"]')!
-    const attach = harness.container.querySelector('[data-slot="composer-actions-start"] > button')!
+    const input = bar.querySelector('[data-slot="composer-input"]')!.getBoundingClientRect()
+    const attach = harness.container.querySelector('[data-phone-attachment]')!
+    const clip = attach.getBoundingClientRect()
     expect(getComputedStyle(bar).gridTemplateColumns.split(' ')).toHaveLength(3)
     expect(harness.container.querySelector('[data-composer-locked-agent]')).toBeNull()
-    // #4487 puts the voice input microphone before the send action; nothing else joins the end cluster.
+    expect(harness.container.querySelector('[data-phone-send]')).toBeNull()
     const end = [...harness.container.querySelectorAll('[data-slot="composer-actions-end"] > button')]
-    expect(end.map((button) => button.hasAttribute('data-voice-microphone'))).toEqual([true, false])
-    expect(attach.getBoundingClientRect().right).toBeLessThanOrEqual(
-      editor.getBoundingClientRect().left
-    )
-    expect(editor.getBoundingClientRect().right).toBeLessThanOrEqual(
-      end[0]!.getBoundingClientRect().left
-    )
-    expect(end[0]!.getBoundingClientRect().left).toBeLessThan(send.getBoundingClientRect().left)
+    expect(end.map(button => button.hasAttribute('data-voice-microphone'))).toEqual([true, false, false])
+    expect(clip.right).toBeLessThanOrEqual(input.right)
+    expect(clip.left).toBeGreaterThanOrEqual(editor.getBoundingClientRect().right)
+    const engine = (editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }).editor
+    engine.commands.setContent('<p>文字</p>')
+    await until('right slot turns into Send', () => !!bar.querySelector('[data-phone-send]'))
+    expect(bar.querySelector('[data-phone-attachment]')).toBeNull()
+    expect(bar.querySelector('[data-phone-send]')!.getBoundingClientRect().left).toBe(clip.left)
     await page.screenshot({
       path: `${out}/${group ? 'phone-group-control' : 'phone-dm-control'}.png`
     })

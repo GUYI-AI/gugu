@@ -16,8 +16,8 @@ gugu_session app_install source_dir=examples/extensions/<slug>   # agent 自己�
 
 ## 运行条件
 
-CSP 不许内联脚本、主题变量用 `--em-*` 这些运行条件只在产品内 guide 里写(`apps-ui` 与 `apps` 两篇,原文
-`apps/desktop/src/session/shared/extensions/authoring-guide.ts`),这里不另写一份。
+CSP 不许内联脚本、主题变量用 `--em-*` 这些运行条件只在产品内 guide 里写(`apps` 与 `apps/ui` 两页,原文
+[`docs/guides/apps/`](../../docs/guides/apps/index.md)),这里不另写一份。
 
 ## 现在有的
 

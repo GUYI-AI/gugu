@@ -15,12 +15,10 @@ const topics = vi.hoisted(() => ['new', 'old'].map((id) => ({
   id, kind: 'topic', source_chat_id: 'g', status: 'active', name: `Topic ${id}`, created_at: '2026-11-01T00:00:00Z',
   last_message_at: '2026-11-01T00:00:00Z', last_message_preview: null, first_unread: { message_id: 'unread-1', seq: 1 }, calls: 3, first_call: null, pinned_message_id: null, last_read_seq: 0, next_message_seq: 4,
 })) as unknown as ChatItem[])
-vi.mock('@/components/chat/useGroupTopics', () => ({
-  useGroupTopics: () => topics,
-}))
 
 const { DropdownMenu } = await import('@/components/ui/Menu')
 const { GroupTopicsRows } = await import('@/components/chat/GroupTopicsRows')
+const { topicMenuRows } = await import('@/components/chat/useGroupTopics')
 
 let root: Root | null = null
 afterEach(() => { root?.unmount(); root = null; markRead.mockReset() })
@@ -32,7 +30,7 @@ function mount() {
   root = createRoot(host)
   root.render(<DropdownMenu.Root modal={false}>
     <DropdownMenu.Trigger data-testid="topics">Topics</DropdownMenu.Trigger>
-    <DropdownMenu.Content style={{ width: 320 }}><GroupTopicsRows chatId="g" /></DropdownMenu.Content>
+    <DropdownMenu.Content style={{ width: 320 }}><GroupTopicsRows topics={topicMenuRows(topics)} /></DropdownMenu.Content>
   </DropdownMenu.Root>)
 }
 

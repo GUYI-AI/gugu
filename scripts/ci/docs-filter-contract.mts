@@ -71,6 +71,8 @@ export const DOCS_CLASSIFIER_RUN = [
   "  while IFS= read -r file; do",
   "    [ -n \"$file\" ] || continue",
   "    case \"$file\" in",
+  "      # The App interface reference ships in the client and is checked against its source.",
+  "      docs/guides/apps/*) ;;",
   "      *.md|docs/*) continue ;;",
   "    esac",
   "    tests=true",
@@ -290,7 +292,7 @@ const FULL_RUN_PATH = pathPattern(FULL_RUN_PATTERNS)
 const DB_RUN_PATH = pathPattern(DB_RUN_PATTERNS)
 const CONTRACT_RUN_PATH = pathPattern(CONTRACT_RUN_PATTERNS)
 const sourcePaths = (changedPaths: readonly string[]) =>
-  changedPaths.filter((file) => file !== '' && !file.endsWith('.md') && !file.startsWith('docs/'))
+  changedPaths.filter((file) => file.startsWith('docs/guides/apps/') || (file !== '' && !file.endsWith('.md') && !file.startsWith('docs/')))
 
 /** The verified classifier's `full` output for a pull request that changes `changedPaths`. */
 export function fullRunDue(changedPaths: readonly string[]): boolean {

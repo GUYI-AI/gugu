@@ -129,6 +129,7 @@ const gestureCalls: Record<string, Record<string, unknown>> = {
   cloudWrite: { name: 'radar_save', args: {} },
   credentialsWrite: { site: 'github.com', method: 'PUT', url: 'https://api.github.com/repos/a/b/pulls/1/merge' },
   credentialsChoose: { site: 'github.com' },
+  chooseDevice: { x: 0, y: 0, width: 9, height: 9, viewport: 9 },
   pickAgent: {},
   taskMessage: { intent: 'pause' },
 }

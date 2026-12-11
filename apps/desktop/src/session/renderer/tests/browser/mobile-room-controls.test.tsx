@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { ChatComposer, MessageProvider } from '@gugu/session-ui/react/components'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
@@ -40,17 +40,21 @@ async function mount(theme:'light'|'dark'='dark',state:'ready'|'loading'|'failed
  await until('real composer',()=>!!harness?.container.querySelector('[contenteditable]'))
  return harness.container.querySelector<HTMLElement>('[contenteditable]')!
 }
+const sheet=()=>document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')
+const topicRow=(id:string)=>document.querySelector<HTMLElement>(`[data-topic-id="${id}"]`)!
 afterEach(()=>{harness?.cleanup();harness=null;document.documentElement.removeAttribute('data-phone-shell');onPick=vi.fn();onOpen=vi.fn();retry=vi.fn()})
 
-it.each(['light','dark'] as const)('%s: topic and Agent sheets dismiss keyboard focus while preserving the editor and caret',async theme=>{
+it.each(['light','dark'] as const)('%s: topic and Agent menus dismiss keyboard focus while preserving the editor and caret',async theme=>{
  const editor=await mount(theme);await page.getByTestId('room-editor').fill('正在输入中文')
  const text=document.createTreeWalker(editor,NodeFilter.SHOW_TEXT).nextNode()!
  const selection=getSelection()!,range=document.createRange();range.setStart(text,2);range.collapse(true);selection.removeAllRanges();selection.addRange(range)
  const before={node:selection.anchorNode,offset:selection.anchorOffset,text:editor.textContent}
  const blur=vi.fn(),end=vi.fn();editor.addEventListener('blur',blur);editor.addEventListener('compositionend',end)
  editor.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'ni'}))
- await page.getByTestId('phone-room-topics').click();await page.getByRole('heading',{name:'话题 2',exact:true}).click();await page.getByRole('button',{name:'关闭',exact:true}).click()
- await page.getByTestId('phone-room-agents').click();await page.getByRole('heading',{name:'智能体 1',exact:true}).click();await page.getByRole('button',{name:'关闭',exact:true}).click()
+ await page.getByTestId('phone-room-topics').click();await expect.element(page.getByRole('menu',{name:'话题',exact:true})).toBeVisible();await userEvent.keyboard('{Escape}')
+ await until('topics menu closes',()=>sheet()===null)
+ await page.getByTestId('phone-room-agents').click();await expect.element(page.getByRole('menu',{name:'智能体',exact:true})).toBeVisible();await userEvent.keyboard('{Escape}')
+ await until('agents menu closes',()=>sheet()===null)
  expect(harness!.container.querySelector('[contenteditable]')).toBe(editor);expect(document.activeElement).not.toBe(editor)
  expect(selection.anchorNode).toBe(before.node);expect(selection.anchorOffset).toBe(before.offset);expect(editor.textContent).toBe(before.text)
  expect(blur).toHaveBeenCalledTimes(1);expect(end).not.toHaveBeenCalled()
@@ -59,57 +63,63 @@ it.each(['light','dark'] as const)('%s: topic and Agent sheets dismiss keyboard 
 it('marks a topic that calls you in red and other unread with the grey dot, then dispatches the selected topic',async()=>{
  await mount();expect(document.querySelector('.gg-phone-composer-control-dot')?.getAttribute('data-tone')).toBe('call')
  await page.getByTestId('phone-room-topics').click()
- await expect.element(page.getByRole('radio',{name:'群聊',exact:true})).toBeVisible()
- const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
+ await until('the topics menu',()=>sheet()!==null&&!!topicRow('topic-0'))
+ const panel=sheet()!
  const button=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')!
  await Promise.all(panel.getAnimations().map(animation=>animation.finished))
- expect(panel.getBoundingClientRect().width).toBe(320)
- expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(8)
- expect(panel.querySelector('.gg-phone-composer-sheet-handle')).toBeNull()
+ // The shared menu, from its button: 300 wide, 6 px above it, no title, close button or search for two topics.
+ expect(panel.getBoundingClientRect().width).toBe(300)
+ expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
+ expect(panel.getBoundingClientRect().left).toBeCloseTo(button.getBoundingClientRect().left,0)
+ expect(panel.querySelector('h2, input, [aria-label="关闭"]')).toBeNull()
+ expect(panel.textContent).not.toContain('›')
  const called=document.querySelector('[data-topic-id="topic-0"] .gg-chip')!,news=document.querySelector('[data-topic-id="topic-1"] .gg-chip')!
  expect([called.getAttribute('data-tone'),called.textContent]).toEqual(['danger','@1'])
  expect([news.getAttribute('data-shape'),news.getAttribute('aria-label')]).toEqual(['dot','有新消息，未提及你'])
- expect(document.querySelector('[data-testid="phone-room-main"] .gg-chip')).toBeNull()
- await page.getByRole('radio',{name:/设计讨论/}).click()
- expect(onPick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(topics[0]!));await until('sheet closes',()=>document.querySelector('[data-testid="phone-room-controls-sheet"]')===null)
+ // In the group itself there is no way back to offer, and no row is the current one.
+ expect(document.querySelector('[data-testid="phone-room-main"]')).toBeNull();expect(topicRow('topic-0').getAttribute('aria-checked')).toBeNull()
+ await userEvent.click(topicRow('topic-0'))
+ expect(onPick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(topics[0]!));await until('sheet closes',()=>sheet()===null)
 })
 
 it('opens the existing profile card for another person’s Agent without entering a DM',async()=>{
  await mount();await page.getByTestId('phone-room-agents').click()
  await expect.element(page.getByTestId('phone-room-agent')).toHaveTextContent('协作智能体')
- // The same card as Topics, above the Agents control: no drag handle, 320 wide, 8 px above the button.
- const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
+ // The same menu as Topics, above the Agents control; the row has no trailing chevron.
+ const panel=sheet()!
  const button=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-agents"]')!
  await Promise.all(panel.getAnimations().map(animation=>animation.finished))
- expect(panel.querySelector('.gg-phone-composer-sheet-handle')).toBeNull()
- expect(panel.getBoundingClientRect().width).toBe(320)
- expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(8)
+ expect(panel.getBoundingClientRect().width).toBe(300)
+ expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
+ expect(panel.querySelector('[data-testid="phone-room-agent"]')!.lastElementChild!.tagName.toLowerCase()).not.toBe('svg')
  await page.getByTestId('phone-room-agent').click()
  await until('existing profile card',()=>!!document.querySelector('[data-profile-member-id="peer-agent"]'))
- expect(onOpen).not.toHaveBeenCalled()
+ expect(onOpen).not.toHaveBeenCalled();await until('the menu closes under the card',()=>sheet()===null)
 })
 
 it('keeps the short Topics trigger and does not toggle the current topic closed when selected again',async()=>{
  await mount('dark','ready',topics[0]);await expect.element(page.getByTestId('phone-room-topics')).toHaveTextContent('话题')
- await page.getByTestId('phone-room-topics').click();await page.getByRole('radio',{name:/设计讨论/}).click()
- expect(onPick).not.toHaveBeenCalled();await until('sheet closes',()=>document.querySelector('[data-testid="phone-room-controls-sheet"]')===null)
- await page.getByTestId('phone-room-topics').click();await page.getByRole('radio',{name:'群聊',exact:true}).click()
+ await page.getByTestId('phone-room-topics').click();await until('rows',()=>!!topicRow('topic-0'));await userEvent.click(topicRow('topic-0'))
+ expect(onPick).not.toHaveBeenCalled();await until('sheet closes',()=>sheet()===null)
+ // Inside a topic the menu starts with the way back to the group.
+ await page.getByTestId('phone-room-topics').click();await page.getByRole('menuitem',{name:'回到群',exact:true}).click()
  expect(onPick).toHaveBeenCalledExactlyOnceWith(null)
 })
 
-it('keeps a narrow sheet in the viewport and exposes a real failed read with Retry',async()=>{
+it('keeps the menu in a narrow viewport and exposes a real failed read with Retry',async()=>{
  await mount('light','failed');await page.viewport(320,640);await page.getByTestId('phone-room-agents').click()
  await expect.element(page.getByRole('alert')).toHaveTextContent('暂时无法读取群里的智能体')
  await page.getByRole('button',{name:'重试',exact:true}).click();expect(retry).toHaveBeenCalledOnce()
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
  await Promise.all(panel.getAnimations().map(a=>a.finished));const box=panel.getBoundingClientRect()
- expect(box.left).toBeGreaterThanOrEqual(12);expect(box.right).toBeLessThanOrEqual(308);expect(box.bottom).toBeLessThanOrEqual(640)
+ // The shared menu keeps 8 px from the screen's edges.
+ expect(box.left).toBeGreaterThanOrEqual(8);expect(box.right).toBeLessThanOrEqual(312);expect(box.bottom).toBeLessThanOrEqual(640)
  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320)
 })
 
 it('does not present an unread roster as an empty group',async()=>{
  await mount('dark','loading');await page.getByTestId('phone-room-agents').click()
- await expect.element(page.getByRole('heading',{name:'智能体',exact:true})).toBeVisible()
+ await expect.element(page.getByRole('menu',{name:'智能体',exact:true})).toBeVisible()
  await expect.element(page.getByRole('status')).toHaveTextContent('正在读取智能体')
  expect(document.body.textContent).not.toContain('群里暂无智能体')
 })
@@ -117,40 +127,41 @@ it('does not present an unread roster as an empty group',async()=>{
 
 it('closes a retained room sheet when the host switches to another topic',async()=>{
  await mount();await page.getByTestId('phone-room-topics').click()
- await expect.element(page.getByRole('heading',{name:'话题 2',exact:true})).toBeVisible()
+ await until('the topics menu',()=>sheet()!==null&&!!topicRow('topic-1'))
  showTopicExternally?.(topics[1]!)
  await until('external topic is active',()=>document.querySelector('[data-testid="phone-room-topics"]')?.getAttribute('data-active')==='true')
- await until('sheet closes',()=>document.querySelector('[data-testid="phone-room-controls-sheet"]')===null)
+ await until('sheet closes',()=>sheet()===null)
  await expect.element(page.getByTestId('phone-room-topics')).toHaveTextContent('话题')
- await page.getByTestId('phone-room-topics').click()
- expect(document.querySelector('[data-topic-id="topic-1"]')?.getAttribute('aria-checked')).toBe('true')
+ await page.getByTestId('phone-room-topics').click();await until('rows',()=>!!topicRow('topic-1'))
+ expect(topicRow('topic-1').getAttribute('aria-checked')).toBe('true')
 })
 
-it.each([['zh-CN','话题','智能体'],['en-US','Topics','Agents']] as const)('%s: long topic names stay inside the menu and do not widen the trigger',async(locale,label,agents)=>{
+it.each([['zh-CN','话题','智能体'],['en-US','Topics','Agents']] as const)('%s: a long topic name is cut inside the menu and does not widen the trigger',async(locale,label,agents)=>{
  await mount('dark','ready',topics[1],locale)
  const trigger=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')!
  expect(trigger.textContent).toBe(label)
- expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')
+ expect(trigger.getAttribute('aria-haspopup')).toBe('menu')
  expect(trigger.getAttribute('aria-expanded')).toBe('false')
  expect(trigger.querySelectorAll('svg')).toHaveLength(1)
  await expect.element(page.getByRole('button',{name:agents,exact:true})).toBeVisible()
  const box=trigger.getBoundingClientRect(),icon=trigger.querySelector('svg')!.getBoundingClientRect()
  await page.elementLocator(trigger).click({position:{x:icon.left+icon.width/2-box.left,y:icon.top+icon.height/2-box.top}})
  expect(trigger.getAttribute('aria-expanded')).toBe('true')
- const selected=document.querySelector<HTMLElement>('[data-topic-id="topic-1"]')!
- const name=selected.querySelector<HTMLElement>('.gg-phone-room-topic-name')!
- expect(name.textContent).toBe(topics[1]!.name)
- expect(getComputedStyle(name).whiteSpace).toBe('normal')
- expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth)
+ await until('rows',()=>!!topicRow('topic-1'))
+ const selected=topicRow('topic-1')
+ // One line, as in the desktop menu: the whole name is there, cut by the row, inside the menu.
+ expect(selected.textContent).toContain(topics[1]!.name)
+ expect(selected.getBoundingClientRect().right).toBeLessThanOrEqual(sheet()!.getBoundingClientRect().right)
+ expect(selected.getBoundingClientRect().height).toBeLessThanOrEqual(48)
  expect(selected.getAttribute('aria-checked')).toBe('true')
  await page.elementLocator(selected).click()
  expect(onPick).not.toHaveBeenCalled()
- await until('current choice closes the menu',()=>document.querySelector('[data-testid="phone-room-controls-sheet"]')===null)
- await page.getByTestId('phone-room-topics').click()
- await page.getByRole('radio',{name:/设计讨论/}).click()
+ await until('current choice closes the menu',()=>sheet()===null)
+ await page.getByTestId('phone-room-topics').click();await until('rows',()=>!!topicRow('topic-0'))
+ await userEvent.click(topicRow('topic-0'))
  expect(onPick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(topics[0]!))
- await until('chosen topic applied and menu closed',()=>document.querySelector('[data-testid="phone-room-controls-sheet"]')===null)
- await page.getByTestId('phone-room-topics').click()
+ await until('chosen topic applied and menu closed',()=>sheet()===null)
+ await page.getByTestId('phone-room-topics').click();await until('rows',()=>!!topicRow('topic-0'))
  expect(document.querySelector('[data-topic-id="topic-0"]')?.getAttribute('aria-checked')).toBe('true')
  expect(document.querySelector('[data-topic-id="topic-1"]')?.getAttribute('aria-checked')).toBe('false')
 })

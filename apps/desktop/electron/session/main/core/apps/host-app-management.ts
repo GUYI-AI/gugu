@@ -153,7 +153,7 @@ export function emdashAppGiven(appId: string): { app: string | null; here: strin
   return { app: identity ? appKey(identity) : null, here: identity ? service.givenHere(identity) : null }
 }
 
-/** The picture guide apps-ui shows: this build's look, drawn in a hidden page (only where app_check can run). */
+/** The picture guide apps/ui shows: this build's look, drawn in a hidden page (only where app_check can run). */
 export function emdashLookPicture(): Promise<AppPicture> {
   return lookGalleryPicture()
 }

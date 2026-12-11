@@ -7,7 +7,7 @@ export const sessionComposerDockBandClassName = 'w-full shrink-0 px-4 pb-2';
 export const sessionComposerDockedWidthClassName = 'mx-auto w-full max-w-3xl xl:max-w-4xl';
 // 框里的几何:会话页、新建会话页、新任务框用的是同一个输入框(packages/session-ui 的 chat-composer),格子里的群框照它画
 // (gugu-dev#181:原型里三处是同一个框)—— 文字离框内缘左右 22、上 14、下 8,桌面编辑区空着 66 高(含内距)、最多 200;
-// 底排的按钮 32 见方,离框内缘 10,彼此隔 6。这几个数由 tests/browser/composer-empty-height.test.tsx 量真组件钉住。
+// 底排的按钮 32 见方,离框内缘 10,彼此隔 2。这几个数由 tests/browser/composer-empty-height.test.tsx 量真组件钉住。
 export const sessionComposerBox = {
   textInsetPx: 22,
   textTopPx: 14,
@@ -15,7 +15,7 @@ export const sessionComposerBox = {
   editorMinHeightPx: 66,
   editorMaxHeightPx: 200,
   toolbarInsetPx: 10,
-  toolbarGapPx: 6,
+  toolbarGapPx: 2,
   toolbarControlPx: 32,
 } as const;
 // 卡面:白底一圈细描边、没有投影,悬停 / 聚焦时描边加深 —— 会话输入框那张卡(session-ui chat-composer.css.ts 的

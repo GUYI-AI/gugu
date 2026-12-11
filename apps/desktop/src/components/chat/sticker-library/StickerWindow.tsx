@@ -3,6 +3,7 @@ import type { StickerLibraryItem } from '@/lib/stickers/stickerLibraryModels'
 import { StickerThumbnailCache } from '@/lib/stickers/stickerThumbnailCache'
 import { Plus } from '@/lib/icons'
 import { Button } from '@/components/ui/Button'
+import './stickerPicker.css'
 type Tiles = { items: readonly StickerLibraryItem[]; disabled: boolean; more: boolean; loading: boolean
   emptyResults?: string
   addLabel: string; sendLabel: (name: string) => string; add?: () => void; send: (item: StickerLibraryItem) => void

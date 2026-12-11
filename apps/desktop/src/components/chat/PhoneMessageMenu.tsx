@@ -19,7 +19,7 @@ export function PhoneMessageMenu({ open, bubble, touchY, mine, items, reactionsD
   onClose: () => void
 }) {
   const { t } = useTranslation('messaging')
-  return <Menu open={open} x={0} y={0} minWidth={0} ariaLabel={t('message.actions.more')} onClose={onClose}
+  return <Menu open={open} x={0} y={0} ariaLabel={t('message.actions.more')} onClose={onClose}
     popupClassName="gg-phone-menu" backdropClassName="gg-phone-menu-scrim">
     <PhoneMenuBody bubble={bubble} touchY={touchY} mine={mine} items={items} reactionsDisabled={reactionsDisabled} onReact={onReact} onClose={onClose} />
   </Menu>

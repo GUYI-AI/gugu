@@ -1,4 +1,4 @@
-import { lazy, Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
+import { lazy, Suspense, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { Element as HastElement, ElementContent, Root } from 'hast'
@@ -11,6 +11,7 @@ import { documentToHtml } from '@gugu/session-chat-ui/markdown-html'
 import { highlightCodeBlocks } from '@gugu/session-chat-ui/highlight'
 import { drawFigures, layFigures, type FigureHost } from '@gugu/session-chat-ui/markdown-figures'
 import { openDiagramViewer } from '@/lib/imageViewer'
+import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
@@ -18,6 +19,7 @@ import { filePictureKey, pictureBox, webPictureKey } from './pictureBox'
 import { displayAgentReferences, isMentionMarkerUrl } from '../../lib/mentionMdast'
 import { FILE_PILL_CLASS, hookFilePillCopy, rehypeGroupFilePills } from './filePills'
 import { LINK_PILL_CLASS, linkPillTarget, rehypeLinkPills } from './linkPills'
+import { rehypeWholeNames } from './wholeNames'
 import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
 import { MentionPill } from './MentionPill'
@@ -59,6 +61,8 @@ interface MarkdownProps {
   sourceLines?: boolean
   /** A chat message: its `msg:` / `session:` ids are pills, messages resolved in this chat (the dialect's messageChat). */
   messageChat?: string
+  /** A phone bubble: file names and paths wrap whole. */
+  wholeNames?: boolean
 }
 
 const EXTERNAL_LINK = /^(https?:|mailto:|tel:)/i
@@ -140,6 +144,7 @@ function finish(root: HTMLElement, labels: FigureHost['labels']): () => void {
       setPageHeight: shared.setHtmlRenderHeight,
       openLink: (url) => void (followLink(url) || window.open(url, '_blank', 'noopener,noreferrer')),
       viewMermaid: (chart, drawn) => { const svg = shared.peekMermaid(chart); if (svg) openDiagramViewer(svg, drawn) },
+      viewSvg: openDiagramViewer,
     })
   }
   if (caches) run(caches)
@@ -184,9 +189,11 @@ export const Markdown = memo(function Markdown({
   className,
   sourceLines = false,
   messageChat,
+  wholeNames = false,
 }: MarkdownProps) {
   const { t } = useTranslation(['common', 'messaging'])
   const openWebLink = useOpenWebLink()
+  const shown = useContext(SurfaceShownContext)
   const root = useRef<HTMLDivElement>(null)
   const [slots, setSlots] = useState<Slot[]>([])
   useEffect(() => hookFilePillCopy(), [])
@@ -196,8 +203,9 @@ export const Markdown = memo(function Markdown({
   const decorateEmoji = trust === 'chat' && !!message && !sourceLines && mayContainFluentEmoji(content)
   const html = useMemo(
     () => ({ __html: documentToHtml(displayAgentReferences(content), { trust, hardBreaks, frontmatter, messageChat, sourceLines },
-      [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS), ...(decorateEmoji ? [rehypeFluentEmojiText] : [])]) }),
-    [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, decorateEmoji])
+      [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS),
+        ...(decorateEmoji ? [rehypeFluentEmojiText] : []), ...(wholeNames ? [rehypeWholeNames] : [])]) }),
+    [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, decorateEmoji, wholeNames])
   const pictures = !!renderImage
   // Before the first paint: the hosts are in place and their components drawn in the same frame as the words.
   useLayoutEffect(() => {
@@ -211,16 +219,17 @@ export const Markdown = memo(function Markdown({
     const taken = takeSlots(painted, { chat: trust === 'chat', pictures })
     setSlots((held) => (held.length === taken.length && held.every((slot, index) => slot.host === taken[index]!.host) ? held : taken))
     // The transcript's own words for a diagram and a page: one figure, one name.
-    return finish(painted, {
+    return shown ? finish(painted, {
       diagram: translateSessionMessage('transcript.mermaidDiagram'),
       diagramFailed: translateSessionMessage('transcript.mermaidError'),
       viewDiagram: translateSessionMessage('transcript.viewMermaid'),
+      viewSvg: translateSessionMessage('transcript.viewSvg'),
       page: translateSessionMessage('transcript.htmlRenderTitle'),
       expandPage: translateSessionMessage('transcript.htmlRenderExpand'),
       closePage: translateSessionMessage('transcript.htmlRenderClose'),
       svgFailed: (reason) => t(`messaging:message.svgFigure.${SVG_FAILURE[reason]}`),
-    })
-  }, [html, trust, pictures, t])
+    }) : undefined
+  }, [html, trust, pictures, t, shown])
 
   /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
   const follow = (href: string, event: WebLinkClick): boolean => {

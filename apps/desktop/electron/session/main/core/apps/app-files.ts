@@ -878,10 +878,10 @@ export const viewedAmong = files.viewedAmong;
 export const mayOpen = (page: DesktopFilePage, itemId: string): void => files.mayName(chatSurface(page), itemId, 'opening');
 
 /** An App opened in a chat other than as a page of its own: the file it names there (made the first time), or its files there. */
-export function appInChat(chatId: string, appId: string) {
+export function appInChat(chatId: string, appId: string, existingOnly = false) {
   const service = appsService();
   const manifest = service.list().extensions.find((entry) => entry.manifest.id === appId && service.isEnabled(appId))?.manifest;
-  return files.appInChat(chatId, manifest);
+  return files.appInChat(chatId, manifest, existingOnly);
 }
 
 /**

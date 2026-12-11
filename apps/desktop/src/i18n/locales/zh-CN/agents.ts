@@ -1,4 +1,5 @@
 export default {
+  "cardActions": { "mention": "@ TA", "openSession": "打开会话" },
   "common": {
     "add": "添加",
     "back": "返回",

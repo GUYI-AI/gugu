@@ -18,7 +18,7 @@ import { REMOTE_PROTOCOL_VERSION, MIN_CLIENT_PROTOCOL } from '../../../packages/
 import { createPhoneAgentCloud } from './phone-agent-cloud.mjs'
 import { createPhoneModelAccess } from './phone-agent-model.mjs'
 import { openPhoneAgentStore, admitPhoneJob, phoneInboxJobId, stableId, uuid } from './phone-agent-store.mjs'
-import { createPhoneConversationPublisher, recordPhonePersonalReply } from './phone-conversation-publications.mjs'
+import { createPhoneConversationPublisher, isPhoneOwnerInput, recordPhonePersonalReply } from './phone-conversation-publications.mjs'
 import { stopPhoneSession } from './phone-session-stop.mjs'
 import { startPhoneAgentRpc } from './phone-agent-rpc.mjs'
 import { phoneCommunicationTools, deliverPhoneOutbox } from './phone-agent-tools.mjs'
@@ -590,11 +590,19 @@ async function createPhoneAgentFromCommand(host, command, signal) {
 
 async function cancelPhoneAgent(host, agent, options = {}) {
   const { store, cancelTurn } = host
-  if (options.jobId && (host.activeJob?.id !== options.jobId || host.activeJob.agentUserId !== agent.agentUserId || host.activeJob.status !== 'running')) return { cancelled: false, stale: true }
-  let cancelled = Boolean(host.activeJob?.agentUserId === agent.agentUserId)
-  if (!options.jobId) for (const job of Object.values(store.state.jobs)) if (job.agentUserId === agent.agentUserId && job.status === 'queued') { job.status = 'cancelled'; job.finishedAt = new Date().toISOString(); cancelled = true }
-  if (host.activeJob?.agentUserId === agent.agentUserId) {
-    host.activeJob.cancelRequested = true
+  // A deferred attempt can still be unwinding while its input is already queued again.
+  const running = host.activeJob?.agentUserId === agent.agentUserId && host.activeJob.status === 'running' ? host.activeJob : null
+  if (options.jobId && running?.id !== options.jobId) return { cancelled: false, stale: true }
+  let cancelled = Boolean(running)
+  // A person's stop (holdsOwnInput) holds their own waiting words, queued for them to send now or delete; nothing starts
+  // them on its own. Deliveries are not theirs to send or delete, and every other stop cancels what waits.
+  if (!options.jobId) for (const job of Object.values(store.state.jobs)) if (job.agentUserId === agent.agentUserId && job.status === 'queued') {
+    if (options.holdsOwnInput && isPhoneOwnerInput(store, job)) { job.held = true; delete job.networkWait }
+    else { job.status = 'cancelled'; job.finishedAt = new Date().toISOString() }
+    cancelled = true
+  }
+  if (running) {
+    running.cancelRequested = true
     host.activeController?.abort(Object.assign(new Error('任务已取消'), { cancelled: true }))
     cancelTurn(agent.sessionId)
   }
@@ -941,7 +949,7 @@ async function drainPhoneJobs(host) {
       if (host.stopped || host.signingOut) break
       const jobs = Object.values(store.state.jobs)
       const job = jobs.find((item) => phonePreparationExpired(item, preparationNow()))
-        ?? (host.ready && phonePreparationMayRun(store.state, preparationNow()) ? jobs.find((item) => item.status === 'queued' && !item.queueEdit && !host.skills.isEditing(item.agentUserId)) : null)
+        ?? (host.ready && phonePreparationMayRun(store.state, preparationNow()) ? jobs.find((item) => item.status === 'queued' && !item.held && !item.queueEdit && !host.skills.isEditing(item.agentUserId)) : null)
       if (!job) break
       host.activeJob = job
       try { await host.runJob(job) } catch (error) { job.status = 'failed'; job.error = error.message; await store.save(); host.warn(error.message) }
@@ -1041,7 +1049,7 @@ async function invokePhoneTimeline(host, channel, args, requestId) {
     const agent = host.findSession(result.session_id)
     return { conversationId: result.session_id, projectId, title: result.title, agentUserId: agent.agentUserId, chatId: agent.chatId, birthGroup: agent.birthGroup ?? null, session: await host.summary(agent) }
   }
-  if (channel === 'sessionTimeline.sessionCancel') return host.cancel(host.findSession(args[0]?.conversationId))
+  if (channel === 'sessionTimeline.sessionCancel') return host.cancel(host.findSession(args[0]?.conversationId), { holdsOwnInput: true })
   throw Object.assign(new Error(`The phone host does not support ${channel} yet`), { code: 'unknown_method' })
 }
 

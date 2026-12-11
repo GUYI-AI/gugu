@@ -48,19 +48,32 @@ export async function packAppArchive(
 
 /**
  * #6646 Packs an installed extension as a `.guguext`, from a copy: a bundle is only checked outside the extensions
- * root, and links are copied as links so the check sees them. The Apps page's 「转发」 and an agent sending a market
- * App into a chat (`app_install { market, chat_id }`) both pack what is installed this way.
+ * root, and links are copied as links so the check sees them. The Apps page's 「转发」 and an agent sending an App
+ * installed here into a chat (`app_install { app, chat_id }`, or a market App sent with its data file) both pack what is
+ * installed this way.
  */
 export async function packInstalledApp(
   service: Pick<AppsService, 'inspectDirectory' | 'get'>,
   appId: string
 ): Promise<{ bytes: Buffer; sha256: string; fileName: string; manifest: ExtensionManifest }> {
+  const installed = service.get(appId);
+  return packBundleCopy(service, installed.rootDir, installed.manifest.id);
+}
+
+/**
+ * Packs a bundle gugu itself keeps (an installed App, a market version just fetched) from a copy named after its id,
+ * leaving where it lives untouched.
+ */
+export async function packBundleCopy(
+  service: Inspector,
+  rootDir: string,
+  appId: string
+): Promise<{ bytes: Buffer; sha256: string; fileName: string; manifest: ExtensionManifest }> {
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-export-'));
   try {
-    const installed = service.get(appId);
-    await requireAgentFileTreeAccess(installed.rootDir);
-    const copy = path.join(staging, installed.manifest.id);
-    fs.cpSync(installed.rootDir, copy, { recursive: true, dereference: false, verbatimSymlinks: true });
+    await requireAgentFileTreeAccess(rootDir);
+    const copy = path.join(staging, appId);
+    fs.cpSync(rootDir, copy, { recursive: true, dereference: false, verbatimSymlinks: true });
     const { bytes, sha256, manifest } = await packAppArchive(service, copy);
     return { bytes, sha256, fileName: `${manifest.id}-${manifest.version}${APP_ARCHIVE_SUFFIX}`, manifest };
   } finally {

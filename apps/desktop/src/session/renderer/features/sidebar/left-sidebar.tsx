@@ -6,7 +6,7 @@ import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-s
 import { useShellIdentity } from '@/lib/shellIdentity';
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
-import { sidebarRailTextOpacity, useLeftRailLayout, useSidebarProgressFollow, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
+import { SIDEBAR_MAX_WIDTH_PX, sidebarRailTextOpacity, useLeftRailLayout, useSidebarProgressFollow, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { useNavigate, useWorkspaceSlots } from '@renderer/lib/layout/navigation-provider';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { cn } from '@renderer/utils/utils';
@@ -22,40 +22,48 @@ import { screenLayout } from '@renderer/app/screen-layout';
 import { SidebarOneList } from './sidebar-one-list';
 import { innerSidebarChat } from './inner-sidebar';
 import { RailRowHint } from './rail-row-hint';
-import { followListOffset, listFoldShift, LIST_GUTTER_RAIL_PX, SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from './sidebar-one-list-chrome';
+import { followListOffset, ONE_LIST_ROW_SIZE_PX, SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from './sidebar-one-list-chrome';
+import './sidebar-list-fold.css';
 
 // #2548 the desktop left sidebar, one list (界面减法: the zero rail, the window's leftmost column): the head (「«」), the
 // search field, 创建智能体 + 「+」, then ONE list (SidebarOneList), then the foot (my avatar and its menu, 已安排, 会话历史,
 // the bell) (sidebar-one-list-chrome). Collapsed = a rail of the list's avatars: the same content, not moved, with its text
 // hidden. Desktop only: the task renderer never runs in the phone shell.
-/**
- * #2548 where the names start in the list's scroll box: its inset (14 open, centred on the rail) + the row's padding 6 + the avatar 40 + the row gap 10. A row's unread count sits on its avatar's corner (left 30
- * in the row), before that.
- */
-const NAMES_START_PX = 70;
-const RAIL_NAMES_START_PX = LIST_GUTTER_RAIL_PX + 6 + 40 + 10;
-/** The scroll box's own mask (its class: the last 24px above the window's bottom edge fade out), kept under the names'. */
-const BOTTOM_FADE_MASK = 'linear-gradient(to bottom, black calc(100% - 1.5rem), transparent)';
+const ONE_LIST_ROW_RADIUS_PX = 12;
 
 /**
- * #2548 the rows' names fade with the open/close progress (sidebarRailTextOpacity) as one mask on the scroll box: the
- * avatars' column stays, everything right of it takes the names' opacity. One element's own style per frame, ❌ an opacity
- * on every name: that restyled the whole list each frame.
+ * A single clipping shape and label mask for the desktop list. Use the existing fold clock; read available row width
+ * only from the scroller's observer, never in the frame writer. No geometry or inherited variables on individual rows.
  */
-function followNamesMask(scroll: HTMLElement, progress: number, railLayout: boolean) {
-  const shift = listFoldShift(progress, railLayout);
-  const text = sidebarRailTextOpacity(progress);
-  if (text >= 1) {
-    scroll.style.removeProperty('mask-image');
-    scroll.style.removeProperty('mask-composite');
-    return;
-  }
-  // The names move left with the rows through the fold (listFoldShift): the edge goes with them, or the first pixels of
-  // every name sit left of it at full opacity until the rail lands.
-  const edge = (railLayout ? RAIL_NAMES_START_PX : NAMES_START_PX) + shift;
-  // The names' opacity in 255ths: the 8-bit alpha an rgb() literal painted, so the fade's pixels are unchanged.
-  scroll.style.setProperty('mask-image', `linear-gradient(to right, black ${edge}px, color-mix(in srgb, black ${(Math.round(text * 255) / 2.55).toFixed(3)}%, transparent) ${edge}px), ${BOTTOM_FADE_MASK}`);
-  scroll.style.setProperty('mask-composite', 'intersect');
+function useSidebarListPaint() {
+  const clipId = React.useId();
+  const labelId = React.useId();
+  const clip = React.useRef<SVGRectElement>(null);
+  const label = React.useRef<SVGRectElement>(null);
+  const fold = React.useRef({ progress: 1, width: SIDEBAR_MAX_WIDTH_PX });
+  const paint = React.useCallback(() => {
+    const { progress, width } = fold.current;
+    const size = ONE_LIST_ROW_SIZE_PX;
+    const inkWidth = String(Math.min(width, size + (width - size) * progress));
+    const alpha = String(Math.round(sidebarRailTextOpacity(progress) * 255) / 255);
+    if (clip.current?.getAttribute('width') !== inkWidth) clip.current?.setAttribute('width', inkWidth);
+    if (label.current?.getAttribute('fill-opacity') !== alpha) label.current?.setAttribute('fill-opacity', alpha);
+  }, []);
+  const scrollRef = useSidebarProgressFollow<HTMLDivElement>((_scroll, progress, rail) => {
+    fold.current.progress = rail ? 0 : progress;
+    paint();
+  });
+  React.useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll) return;
+    const observer = new ResizeObserver(([entry]) => {
+      fold.current.width = entry.contentRect.width;
+      paint();
+    });
+    observer.observe(scroll);
+    return () => observer.disconnect();
+  }, [paint, scrollRef]);
+  return { scrollRef, clipId, clip, labelId, label };
 }
 
 /** The rail is the sidebar's attribute, written in the frame the edge lands with the layer's width, not by a re-render. */
@@ -108,7 +116,7 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
   // What the rows look like follows the open/close progress, not the open state: the state flips the moment collapsing
   // starts (or only on release, for a drag), the progress is what is on screen.
   const listRef = useSidebarProgressFollow<HTMLDivElement>(followRail);
-  const scrollRef = useSidebarProgressFollow<HTMLDivElement>(followNamesMask);
+  const paint = useSidebarListPaint();
   // The rows move with the fold, ❌ jump where the layout flips (followListOffset).
   const listOffsetRef = useSidebarProgressFollow<HTMLDivElement>(followListOffset);
 
@@ -158,8 +166,8 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         'relative flex h-full flex-col border-r border-border text-foreground-tertiary-muted transition-colors',
         // 界面减法 #53 #69: a row is a 52px square block on the rail (padding 6 around its 40px avatar), 52 tall open, 6 apart; its
         // unread mark sits on the avatar's top-right corner (AvatarUnread) and the row has no end (no time, no muted bell). Its
-        // text (name, preview) follows the open/close progress through the scroll box's mask (followNamesMask).
-        '[&_[data-region=sidebar-scroll]_.gg-list-row]:mb-[6px] [&_[data-region=sidebar-scroll]_.gg-list-row]:h-[52px] [&_[data-region=sidebar-scroll]_.gg-list-row]:!rounded-[12px] [&_[data-region=sidebar-scroll]_.gg-list-row]:!p-[6px] [&_[data-region=sidebar-scroll]_.gg-list-row-body]:!gap-0',
+        // text (name, preview) follows the open/close progress in sidebar-list-fold.css.
+        '[&_[data-region=sidebar-scroll]_.gg-list-row]:mb-[6px] [&_[data-region=sidebar-scroll]_.gg-list-row]:h-(--sidebar-row-size) [&_[data-region=sidebar-scroll]_.gg-list-row]:!rounded-(--sidebar-row-radius) [&_[data-region=sidebar-scroll]_.gg-list-row]:!p-[6px] [&_[data-region=sidebar-scroll]_.gg-list-row-body]:!gap-0',
         // Design v16: the name is 14px regular, the preview line the caption size (the design's 12.5 is not on the type scale). `!`: the list row's own rules (.gg-list-row in
         // tokens.css) are outside the utilities layer, so a plain utility loses to them.
         '[&_[data-region=sidebar-scroll]_.gg-list-row-subtitle]:!text-[length:var(--font-caption)] [&_[data-region=sidebar-scroll]_.gg-list-row-title]:!font-normal',
@@ -168,7 +176,7 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         // @@@scrollbar-autohide, it takes layout width) is always reserved: a list long enough to scroll otherwise narrowed every
         // 52px block by 4 while its 40px avatar kept its place, so the avatar sat off the block's centre (yangchichi 11-24).
         // Variables, ❌ padding classes on the box: the content layer spans the same gutters (@@@sidebar-blank-drags-window).
-        'data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter:calc((var(--sidebar-rail-width)-52px)/2)] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter-end:calc(var(--sidebar-gutter)-4px)] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[scrollbar-gutter:stable]'
+        'data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter:calc((var(--sidebar-rail-width)-var(--sidebar-row-size))/2)] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter-end:calc(var(--sidebar-gutter)-4px)] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[scrollbar-gutter:stable]'
       )}
     >
       {/* The one-time bubble (C9) on the head comes up when the inner sidebar appears: a group or the sample. */}
@@ -183,8 +191,14 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
               flex column the content layer is shrunk to the container's height, scrollHeight collapses with it and the
               scrollbar never shows again. */}
           <div
-            ref={scrollRef}
+            ref={paint.scrollRef}
             data-region="sidebar-scroll"
+            style={{
+              '--sidebar-row-clip': `url("#${paint.clipId}")`,
+              '--sidebar-label-mask': `url("#${paint.labelId}")`,
+              '--sidebar-row-size': `${ONE_LIST_ROW_SIZE_PX}px`,
+              '--sidebar-row-radius': `${ONE_LIST_ROW_RADIUS_PX}px`,
+            } as React.CSSProperties}
             // #2548 rows scrolling down fade out over the last 24px above the window's bottom edge instead of being cut off.
             // @@@sidebar-blank-drags-window - the list's blank space below its rows drags the window, as the head band above
             // does (yangchichi 11-24): the scroll box is a drag region and its one content layer opts out, gutters included,
@@ -193,6 +207,16 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
             className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pl-(--sidebar-gutter) pr-(--sidebar-gutter-end) [--sidebar-gutter:14px] [--sidebar-gutter-end:var(--sidebar-gutter)] mask-b-from-[calc(100%-1.5rem)] [-webkit-app-region:drag]"
           >
             <div ref={listOffsetRef} className="-ml-(--sidebar-gutter) -mr-(--sidebar-gutter-end) pl-(--sidebar-gutter) pr-(--sidebar-gutter-end) [-webkit-app-region:no-drag]">
+              <svg aria-hidden="true" width={0} height={0} className="pointer-events-none absolute">
+                <defs>
+                  <clipPath id={paint.clipId}>
+                    <rect ref={paint.clip} width={SIDEBAR_MAX_WIDTH_PX} height={ONE_LIST_ROW_SIZE_PX} rx={ONE_LIST_ROW_RADIUS_PX} />
+                  </clipPath>
+                  <mask id={paint.labelId} maskContentUnits="objectBoundingBox" style={{ maskType: 'alpha' }}>
+                    <rect ref={paint.label} width={1} height={1} />
+                  </mask>
+                </defs>
+              </svg>
               <SidebarOneList />
               <SidebarOneListEmpty />
             </div>

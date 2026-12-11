@@ -42,3 +42,6 @@ export function timePhrase(date: Date, now: Date, zh: boolean): string {
   }
   return formatCalendarDay(date, zh ? 'zh-CN' : 'en-US', { now, withTime: true });
 }
+
+/** `<gugu-device-picker>`'s own words, as the host's picker says them (session.deviceLocal, machinePicker.offline). */
+export const deviceWords = (zh: boolean) => zh ? { here: '本机', offline: '离线' } : { here: 'This computer', offline: 'Offline' };

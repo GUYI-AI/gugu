@@ -8,7 +8,7 @@ import { appRuntimeDir } from './app-runtime-dir';
 
 /**
  * Pictures of an App page as a person would see it, for the agent that wrote it (`app_check`) and for the guide that
- * shows the look (`guide_read apps-ui`). An agent had never seen what it made; now it looks before it says it is done.
+ * shows the look (`guide_read apps/ui`). An agent had never seen what it made; now it looks before it says it is done.
  *
  * Taken off screen: the page's own hidden window, its width set through the DevTools protocol (device metrics — the
  * window is never resized or shown), touch at a phone's width so the touch sizes apply.
@@ -171,7 +171,7 @@ const LOOK_PICTURE_MAX_HEIGHT = 1600;
 
 /**
  * The picture of gugu's look (`gallery.html` of this build's runtime: every element, class and component, captioned
- * with its markup) — what `guide_read apps-ui` shows. Rendered from this build the first time it is asked for, so it is
+ * with its markup) — what `guide_read apps/ui` shows. Rendered from this build the first time it is asked for, so it is
  * never out of date with the look it shows; kept for the life of the process.
  */
 export function lookGalleryPicture(): Promise<AppPicture> {

@@ -147,7 +147,7 @@ export interface PromptEditorRef {
   /** Insert serialized paragraphs at a boundary, or literal inline text over the current selection. */
   insertText(text: string, position: 'start' | 'end' | 'selection'): void;
   /** Imperatively insert a mention node at the current cursor position. */
-  insertMention(item: MentionItem): void;
+  insertMention(item: MentionItem, options?: { keepSelection?: boolean }): void;
   /** Ensure a mention node exists at the start of the editor, replacing duplicates. */
   prependMention(item: MentionItem): void;
   /** Remove all mention nodes with the given id. */

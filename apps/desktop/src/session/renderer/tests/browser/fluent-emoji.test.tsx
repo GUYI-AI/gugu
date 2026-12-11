@@ -193,6 +193,17 @@ it('does not decorate code, links, bare URLs, or text selectors inside chat pros
   expect(harness.container.querySelector('.gg-md')?.textContent).toContain('ftp://example.invalid/👍')
 })
 
+it('keeps a phone filename whole without decorating emoji inside a bare URL', async () => {
+  await page.viewport(390, 560)
+  const text = '🙂 config-old.toml ftp://example.invalid/👍'
+  harness = createReactHarness()
+  await renderWithAppProviders(harness, <Markdown trust="chat" content={text} message={message({ content: text })} wholeNames />)
+  await until('ordinary chat emoji still painted', () => !!harness!.container.querySelector(inlineStill + '[data-ready]'))
+  expect(harness.container.querySelectorAll(inlineStill)).toHaveLength(1)
+  expect(harness.container.querySelector('.gg-md-nb')?.textContent).toBe('config-old.toml')
+  expect(selectText(harness.container.querySelector('.gg-md')!)).toBe(text)
+})
+
 it('uses the still for standalone and picker entries that have no animation', async () => {
   const glyph = '🫣'
   await motion('no-preference')
