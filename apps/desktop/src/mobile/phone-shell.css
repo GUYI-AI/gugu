@@ -1,6 +1,6 @@
 /* Shared phone composer geometry lives with ChatComposer in session-ui. */
 /* The reference capsule has a ~12px screen gutter; remove the nested desktop inset. */
-[data-phone-shell] [data-chat-bottom-dock] {
+[data-phone-shell] :is([data-chat-bottom-dock], .gg-chat-news-jump-slot) {
   --phone-chat-dock-inline-inset: 12px;
   padding-inline: var(--phone-chat-dock-inline-inset);
   --phone-composer-inline-pad: 0px;

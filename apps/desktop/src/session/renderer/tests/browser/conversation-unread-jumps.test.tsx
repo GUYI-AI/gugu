@@ -161,14 +161,14 @@ describe('the real conversation jump surface', () => {
         const el = news()!
         expect(el.textContent).toBe(n > 99 ? '99+ 条新消息' : '18 条新消息')
         expect(el.querySelector('[data-shape="count"]')).toBeNull()
-        expect(el.getBoundingClientRect().height).toBe(mobile ? 32 : 28)
+        expect(el.getBoundingClientRect().height).toBe(28)
         expect(strokeInCssPixels(el.querySelector<SVGPathElement>('svg path')!)).toBeCloseTo(.875, 3)
         if (state === 'both') normalWidth = el.getBoundingClientRect().width
         if (state === 'many') expect(el.getBoundingClientRect().width).toBeGreaterThan(normalWidth)
       }
       if (at > 0) {
         const el = mention()!, rect = el.getBoundingClientRect(), countRect = badge()!.getBoundingClientRect()
-        expect(rect.width).toBe(mobile ? 48 : 40)
+        expect(rect.width).toBe(mobile ? 44 : 40)
         expect(rect.height).toBe(rect.width)
         expect(Math.abs((rect.left + rect.width / 2) - (countRect.left + countRect.width / 2))).toBeLessThan(1)
         expect(Math.abs(rect.top - (countRect.top + countRect.height / 2))).toBeLessThan(1)

@@ -83,7 +83,7 @@ export function useUnreadLocatorNavigation(input: {
       const member = pending.visibleAlbumMember
       if (!row || (member && !row.querySelector<HTMLElement>('[data-mention-album-members]')
         ?.dataset.mentionAlbumMembers?.split(' ').includes(albumMemberPosition(member.message_id, member.seq)))) {
-        return finish(new Error('The exact unread message is not visible in this conversation'))
+        return finish(new Error('Unread locator ' + pending.messageId + ' is not visible in ' + pending.chatId))
       }
       setFlashMessageId(pending.messageId)
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current)

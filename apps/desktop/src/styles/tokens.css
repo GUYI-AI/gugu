@@ -2231,7 +2231,7 @@ body.barcode-scanner-active #root {
 .gg-chip[data-tone='warn'] { background: var(--warn-tint); color: var(--warn-fg); }
 .gg-chip[data-appearance='plain'] { background: transparent; }
 /* 计数徽标:同一 chip 的圆形变体(未读数) */
-.gg-chip[data-shape='count'] { min-width: 18px; padding: 0 5px; justify-content: center; font-variant-numeric: tabular-nums; }
+.gg-chip[data-shape='count'] { min-width: var(--lh-caption); padding: 0 5px; justify-content: center; font-variant-numeric: tabular-nums; }
 /* 小灰点:同一 chip 的无数字变体 —— 有新消息、没有叫到你(#2548)。装饰色 --faint-fg:非文字的指示 ≥3:1(WCAG 1.4.11)。
    四周各让 5px:占一枚一位数计数(18×18)的位置、落在它正中 —— 与上下行的数同一列,收起成头像列时也落在数落的那个角上。
    它不装字:❌ 吃 .gg-chip 那条按字号长高的 min-height(吃了就被撑成 8×18 的竖长条)。 */

@@ -11,14 +11,13 @@
   pointer-events: none;
 }
 .gg-chat-unread-jump {
-  --jump-border-width: 1px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
   color: var(--fg);
   background: var(--card);
-  border: var(--jump-border-width) solid var(--border-subtle);
+  border: 0;
   border-radius: var(--radius-capsule);
   box-shadow: var(--shadow-lift);
   cursor: pointer;
@@ -30,15 +29,11 @@
 .gg-chat-news-jump {
   height: var(--control-h-sm);
   gap: var(--spacing-xs);
-  padding-inline: 10px;
+  padding-inline: var(--spacing-sm) var(--spacing-md);
   font-size: var(--font-caption);
   font-weight: var(--font-weight-regular);
   line-height: 1;
   white-space: nowrap;
-}
-.gg-chat-news-jump[data-mobile] {
-  height: var(--control-h-md);
-  font-size: var(--font-body);
 }
 .gg-chat-mention-jump {
   position: absolute;
@@ -49,15 +44,13 @@
   padding: 0;
 }
 .gg-chat-mention-jump[data-mobile] {
-  inset-block-end: calc(100% + var(--spacing-xl));
-  width: calc(var(--control-h-touch) + var(--spacing-xs));
-  height: calc(var(--control-h-touch) + var(--spacing-xs));
+  width: var(--control-h-touch);
+  height: var(--control-h-touch);
 }
 .gg-chat-mention-jump-count {
   position: absolute;
-  inset-block-start: calc(-1 * var(--jump-border-width));
+  inset-block-start: 0;
   left: 50%;
   transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 2px var(--card);
   pointer-events: none;
 }

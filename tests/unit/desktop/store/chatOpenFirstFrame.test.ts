@@ -123,7 +123,7 @@ vi.mock('../../../../apps/desktop/src/lib/supabaseAccountRevisionSource', () => 
   createSupabaseAccountRevisionSource: () => ({}),
 }))
 vi.mock('../../../../apps/desktop/src/lib/chatUnreadLocatorMessages', () => ({
-  getUnreadLocatorWindow: async () => ({ anchorRows: [msgA1], forwardRows: [], reachedTail: true, tailSeq: 1 }),
+  countUnreadAtOpening: async () => 1, getUnreadLocatorWindow: async () => ({ anchorRows: [msgA1], forwardRows: [], reachedTail: true, tailSeq: 1 }),
 }))
 vi.mock('../../../../apps/desktop/src/lib/readWriter', async (original) => ({
   ...await original<typeof import('../../../../apps/desktop/src/lib/readWriter')>(), writeRead: vi.fn(async () => {}),

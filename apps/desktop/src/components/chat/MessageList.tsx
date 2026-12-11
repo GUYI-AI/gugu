@@ -607,7 +607,7 @@ export function MessageList({
           <div aria-hidden data-chat-dock-reads="" data-chat-dock-padding="" className="h-[var(--chat-dock-h,0px)]" />
         </div>
       </div>
-      {unreadAbove && showUnreadAbove && <NewMessagesJump count={unreadAbove.count ?? 0} onJump={unreadAbove.onJump} mobile={rowProps.mobile} />}
+      {unreadAbove && showUnreadAbove && <NewMessagesJump count={unreadAbove.count ?? 0} onJump={unreadAbove.onJump} />}
     </div>
     </MessageQuoteSourceContext.Provider>
     </MessageAlbumContext.Provider>

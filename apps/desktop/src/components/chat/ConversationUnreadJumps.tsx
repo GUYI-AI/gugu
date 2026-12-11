@@ -5,16 +5,16 @@ import { ArrowUp, AtSignPlain } from '@/lib/icons'
 import { CallBadge } from './CallBadge'
 import './conversationUnreadJumps.css'
 
-type Jump = { count: number; onJump: () => void; mobile?: boolean }
+type Jump = { count: number; onJump: () => void }
 
-export function NewMessagesJump({ count, onJump, mobile = false }: Jump) {
+export function NewMessagesJump({ count, onJump }: Jump) {
   const { t } = useTranslation('messaging')
   if (count <= 0) return null
   return (
     <div className={`${composerSlotClass} gg-chat-news-jump-slot`}>
       <div className={`${composerSlotInnerClass} gg-chat-news-jump-column`}>
         <ButtonPrimitive type="button" className="gg-chat-unread-jump gg-chat-news-jump"
-          data-unread-above="" data-mobile={mobile || undefined} onClick={onJump}>
+          data-unread-above="" onClick={onJump}>
           {/* Solar's built-in 1.5px at viewBox 24 renders as .875px at 14. */}
           <ArrowUp size={14} />
           {t('chatArea.unreadAbove', { count, shown: count > 99 ? '99+' : count })}
@@ -24,7 +24,7 @@ export function NewMessagesJump({ count, onJump, mobile = false }: Jump) {
   )
 }
 
-export function MentionJump({ count, onJump, mobile = false, busy = false }: Jump & { busy?: boolean }) {
+export function MentionJump({ count, onJump, mobile = false, busy = false }: Jump & { mobile?: boolean; busy?: boolean }) {
   const { t } = useTranslation('messaging')
   if (count <= 0) return null
   return (
