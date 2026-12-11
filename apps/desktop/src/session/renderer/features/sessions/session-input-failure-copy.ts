@@ -51,7 +51,7 @@ export function creationFailureCopy(failure: SessionFailure, translate: SessionT
     case 'raw': return isCodexStartupFailure(failure) ? sessionStartupFailureCopy(failure, translate) : safeFailureLine(failure.detail) || translate('sessionError.createFailedRetry');
     // One sentence in the UI language: not installed, why, what to do. The installer's stages stay in the log.
     case 'harness-unavailable': return failure.installError ? translate('sessionError.harnessInstallFailed', {
-      harnessName: failure.harnessName, reason: getAgentInstallErrorPresentation(failure.installError, { translate }).message,
+      harnessName: failure.harnessName, explanation: getAgentInstallErrorPresentation(failure.installError, { translate }).message,
     }) : describeSessionFailure(failure, translate);
     case 'project-not-found': return translate('sessionError.createProjectMissing');
     case 'workspace-no-intent':
