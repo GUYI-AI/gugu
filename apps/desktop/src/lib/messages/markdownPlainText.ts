@@ -1,4 +1,7 @@
 import { fencedLineMask } from '@gugu/core/shared/markdownFences'
+import { linkPillReferences, type LinkPillReference } from '@gugu/session-shared/markdown/dialect'
+
+export type PreviewLinkName = (link: LinkPillReference) => string
 
 const INLINE_CODE = /((`+)(?!`)[^\n]*?\2(?!`))/
 
@@ -8,7 +11,12 @@ const INLINE_CODE = /((`+)(?!`)[^\n]*?\2(?!`))/
  * Previews arrive cut at a length limit, so a marker can lose its partner (`**10/27 全天复盘** **凌晨…`);
  * leftover markers outside code are dropped too, not just matched pairs.
  */
-export function markdownPlainText(text: string, chartLabel?: string): string {
+export function markdownPlainText(text: string, { chartLabel, resolveLink, chatId }: { chartLabel?: string; resolveLink?: PreviewLinkName; chatId?: string } = {}): string {
+  if (resolveLink && /gugu-/i.test(text)) text = linkPillReferences(text, chatId).reduceRight((source, ref) => {
+    const before = source.slice(0, ref.start)
+    if (/\]\([ \t]*<?$/.test(before)) return source // Cut destination: let replaceInlineLinks keep the supplied label.
+    return before + Array.from(resolveLink(ref), char => `&#${char.codePointAt(0)};`).join('') + source.slice(ref.end)
+  }, text)
   return withoutFencedBlocks(text.replace(/\r\n?/g, '\n'), chartLabel)
     .split(INLINE_CODE)
     .filter((_, index) => index % 3 !== 2)
