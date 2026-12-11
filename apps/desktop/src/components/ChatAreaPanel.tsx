@@ -50,10 +50,6 @@ import { useChatRows } from './chat/chatRows'
 import { usePendingAgentCards } from '../lib/messages/pendingAgentCardBridge'
 import { MessageLoadFailure } from './chat/MessageLoadFailure'
 import { ChatBottomDock } from './chat/ChatBottomDock'
-import { MentionJump } from './chat/ConversationUnreadJumps'
-import { useMentionJump } from './chat/useMentionJump'
-import { useConversationMentionAttention, visibleMentionTarget } from '../lib/messages/mentionJumpSource'
-import { isAppActive } from '../lib/messages/onScreenChat'
 import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerControls'
 import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
 import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
@@ -251,32 +247,11 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
   const onHistoryError = useCallback((error: unknown) => toast(messageForUser(error, { fallback: t('chatArea.loadFailedTitle'), scope: 'chat/history' }), 'error'), [toast, t])
-  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap } = useChatAreaMessageViewport({
+  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap, onMentionVisible, mentionJump } = useChatAreaMessageViewport({
     line: { messages, messageWindow, unreadEntry, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
     chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
     viewportKey, remember: true, navigate: surfaceVisible, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
-  })
-
-  const mentionPresented = surfaceVisible && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface
-  const mentionAttention = useConversationMentionAttention(user?.id, activeChatId, mentionPresented)
-  const mentionHead = mentionAttention?.head_seq
-  const acknowledgeMention = mentionAttention?.acknowledge
-  const observeMention = useCallback((members: readonly MessageItem[], stillVisible: () => boolean) => {
-    const roomIsForeground = () => isAppActive() && scrollerRef.current?.ownerDocument.visibilityState === 'visible'
-    if (!user?.id || !activeChatId || mentionHead == null || !roomIsForeground() || !stillVisible()) return
-    for (const member of members) {
-      const target = visibleMentionTarget(member, user.id, activeChatId, mentionHead)
-      if (!target) continue
-      void acknowledgeMention?.(target, roomIsForeground).catch(onHistoryError)
-      break // One rendered album is one mention.
-    }
-  }, [activeChatId, user?.id, mentionHead, acknowledgeMention, onHistoryError, scrollerRef])
-  const showMentionJump = mentionPresented && !!mentionAttention?.oldest && mentionAttention.count > 0
-  const mentionJump = useMentionJump({
-    accountId: user?.id, chatId: activeChatId, visible: mentionPresented,
-    oldest: mentionAttention?.oldest ?? null, scrollerRef,
-    onError: onHistoryError,
-  })
+  }, { accountId: user?.id, mobile, presented: surfaceVisible && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface })
 
   // #1708 来源消息(群右栏工作区 App 的 gugu.showMessage):不在加载段里的先按锚点载进来,再定位 + 闪烁;载不到 → fail-loud toast。
   const showMessage = useSourceMessageReveal({
@@ -346,7 +321,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     onForward: handleForward,
     onDelete: handleDelete,
     onVisible: handleMessageVisible,
-    onMentionVisible: mentionHead == null ? undefined : observeMention,
+    onMentionVisible,
     memberProfileOpener: Object.keys(messageMemberProfiles).length > 0 ? messageProfile.mainOpener : undefined,
     // @@@5856 消息 ⋯ 菜单「开话题」→ 从这条消息开一条真的话题并换成主会话。
     // 悄悄话的守卫内联在 MessageBubble(`onOpenTopic && !msg.is_whisper`,按每条消息判、那边冻结
@@ -376,7 +351,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     handleQuote, showMessage,
     handleForward,
     handleDelete,
-    handleMessageVisible, mentionHead, observeMention,
+    handleMessageVisible, onMentionVisible,
     messageProfile.mainOpener,
     activeChat?.kind, topicSurface.openTopicFromMessage, topicSurface.anchorsByMessageId,
     agentFlood.noticeMessageId, agentFlood.reload,
@@ -586,9 +561,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
       {/* @@@1506 - Agent 运行状态：输入框上方的轻量浮动文字（owner #1506：无重白板，打字时也能瞥见）。群聊列出在跑的 agent（可点 → @mention）；
           单聊是运行中/思考中（流式正文仍留消息流）。运行条那一行是固定高的一行(群、agent 私聊才有),没有底,消息从它后面滚过;运行条出现、消失不改变布局。 */}
-      <ChatBottomDock reserve={chatListRows.length === 0} inFlow={mobile && phonePickerOpen}
-        mentionJump={showMentionJump && <MentionJump count={mentionAttention?.count ?? 0} mobile={mobile} onJump={mentionJump.jump} busy={mentionJump.busy} />}
-        running={isRoomChatSurface && !chrome?.hideRunningStatus && groupRunTokens.length > 0} above={isRoomChatSurface && !chrome?.hideRunningStatus && <RunningBarSlot>
+      <ChatBottomDock reserve={chatListRows.length === 0} inFlow={mobile && phonePickerOpen} mentionJump={mentionJump} running={isRoomChatSurface && !chrome?.hideRunningStatus && groupRunTokens.length > 0} above={isRoomChatSurface && !chrome?.hideRunningStatus && <RunningBarSlot>
       {!chrome?.hideRunningStatus && (
         // @@@1696 群聊运行态：横排单行「运行 token」(流光动词) + cap +N。数据 = 在跑(transient)的 agent，
         // stateKey 由 presence recentActions 的最新 kind 派生，展示文案由 RunningTokenBar 翻译；
