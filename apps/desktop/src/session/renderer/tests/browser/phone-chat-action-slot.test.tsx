@@ -464,7 +464,8 @@ it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyb
 })
 
 it.each(['首页这版按你说的改', '首页这版按你说的改<br>其余的我自己定', '第一行<br>第二行<br>第三行'])('keeps every key of the signed chat in one row for %s', async (draft) => {
-  const { root } = await mount('im', 'light', true, 347)
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(347, 704)
   const u = view(root)
   await setText(u.editor, draft)
   await until('the draft has its keys', () => !!u.send())
