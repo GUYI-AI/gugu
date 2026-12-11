@@ -54,6 +54,8 @@ const shown = (c: Conversation) => {
     pinned: c.seat.is_pinned?.value, level: c.seat.notification_level?.value, read: c.seat.read?.value.seq,
   }
 }
+/** Read part way, a row without calls keeps the position it had: still unread is all that is known, and all it shows. */
+const dotted = (rows: ReturnType<typeof list>) => rows.map(row => ({ ...row, first_unread: row.first_unread !== null }))
 const list = (table: CellTable) => table.listed().map(shown).sort((a, b) => a.id < b.id ? -1 : 1)
 /** The server's own answer, drawn through a table that has seen nothing else. */
 const truth = (server: Server) => {
@@ -128,7 +130,7 @@ describe('the table: reads and pushes in any order', () => {
       }
       while (answers.length || [...channels.values()].some(queue => queue.length)) deliver()
       settle(server, table)
-      expect(list(table), `seed ${seed}`).toEqual(truth(server))
+      expect(dotted(list(table)), `seed ${seed}`).toEqual(dotted(truth(server)))
     }
   })
 
@@ -149,7 +151,7 @@ describe('the table: reads and pushes in any order', () => {
         expect(owed === 'all' ? owed : owed.filter(id => !id.startsWith(lost.split(':')[1]!) && table.isCurrent(id)), `seed ${seed}`).toEqual([])
       }
       expect(settle(server, table), `seed ${seed}`).toBeLessThanOrEqual(1)
-      expect(list(table), `seed ${seed}`).toEqual(truth(server))
+      expect(dotted(list(table)), `seed ${seed}`).toEqual(dotted(truth(server)))
     }
   })
 
@@ -188,6 +190,27 @@ describe('the table: reads and pushes in any order', () => {
     expect(list(table)).toEqual(truth(server))
     expect(Math.max(...table.all().map(c => c.tail.length))).toBeLessThanOrEqual(64)
     expect(table.owed()).toEqual([])
+  })
+})
+
+describe('read part way, from another device', () => {
+  const partWay = (calls: boolean) => {
+    const server = world(), table = readyTable(server)
+    for (let i = 0; i < 3; i += 1) server.message('g1', 'other', calls)
+    table.write([ask(server, table, null)()])
+    table.write(changesOf(server.read('g1', 2)[0]!))
+    return { server, table }
+  }
+  it('without calls it stays unread and nothing is read', () => {
+    const { table } = partWay(false)
+    expect(lineOf(table.get('g1')!).first_unread).not.toBeNull()
+    expect(table.owed()).toEqual([])
+  })
+  it('with calls only the server knows how many are left: one read of that row', () => {
+    const { server, table } = partWay(true)
+    expect(table.owed()).toEqual(['g1'])
+    expect(settle(server, table)).toBe(1)
+    expect(lineOf(table.get('g1')!).calls).toBe(1)
   })
 })
 

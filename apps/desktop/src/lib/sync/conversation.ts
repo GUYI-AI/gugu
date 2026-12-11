@@ -41,7 +41,7 @@ export type NewMessage = {
 
 type At<V, T> = { v: V; value: T }
 type TailMessage = NewMessage & { at: number }
-type Base = Unread & { head_seq: number; latest_seq: number; list_v: string; read: number; preview: Preview | null; at: number }
+type Base = Unread & { head_seq: number; latest_seq: number; list_v: string; read: number; preview: Preview | null; preview_mine: boolean; at: number }
 
 export type Conversation = {
   id: string
@@ -98,8 +98,9 @@ const keep = (base: Base | null, tail: readonly TailMessage[]): readonly TailMes
   tail.filter(m => uncounted(base, m) || takenLate(base, m))
 
 /**
- * What the row shows. `exact` false: I have read past the base's first unread but not to its end, and which of the rest
- * is still unread only the server knows (the row is then to be read).
+ * What the row shows. Read past the base's first unread but not to its end, the row is still unread and keeps that
+ * position (a jump to it skips nothing). `exact` false: what is left only the server knows, so the row is to be read:
+ * how many of the calls, or, when its last message is mine, whether anything of the others' is.
  */
 export function lineOf(c: Pick<Conversation, 'base' | 'tail' | 'seat'>): Unread & { preview: Preview | null; latest_seq: number; exact: boolean } {
   const { base, tail } = c
@@ -114,7 +115,7 @@ export function lineOf(c: Pick<Conversation, 'base' | 'tail' | 'seat'>): Unread 
     if (read < end) {
       const { first_unread, calls, first_call, latest_call } = base
       unread = { first_unread, calls, first_call, latest_call }
-      exact = read < base.first_unread.seq
+      exact = read < base.first_unread.seq || (calls === 0 && !base.preview_mine)
     }
   }
   for (const m of tail) {
@@ -142,7 +143,8 @@ function folded(c: Conversation): Conversation {
   const line = lineOf({ ...c, tail: old })
   if (!line.exact) return c
   const { first_unread, calls, first_call, latest_call, preview, latest_seq } = line
-  const base: Base = { ...c.base, first_unread, calls, first_call, latest_call, preview, latest_seq,
+  const preview_mine = old.find(m => m.id === preview?.id)?.mine ?? c.base.preview_mine
+  const base: Base = { ...c.base, preview_mine, first_unread, calls, first_call, latest_call, preview, latest_seq,
     read: c.seat.read?.value.seq ?? c.base.read, head_seq: Math.max(c.base.head_seq, ...old.map(m => m.head_seq ?? 0)) }
   return { ...c, base, tail: keep(base, c.tail.slice(TAIL / 2)) }
 }
@@ -158,14 +160,15 @@ function isOlder(row: ListRow, base: Base): boolean {
 }
 
 /** A whole row: `sent` is the clock at which its read went out, null for one that was pushed. */
-export function withRow(c: Conversation, row: ListRow, sent: number | null, now: number): Conversation {
+export function withRow(c: Conversation, row: ListRow, sent: number | null, now: number, viewerId: string): Conversation {
   const { list_v: v, seat } = row
   const order = c.listed ? compareVersion(v, c.listed.v) : 1
   // A read that lacked it gave no number of its own, so at the same number an event that lists it, or a later read, wins.
   const says = order > 0 || (order === 0 && (c.listed!.out === null
     || (c.listed!.out === 'unlisted' && (sent === null || sent > c.listed!.at))))
   const base: Base = c.base && isOlder(row, c.base) ? c.base : {
-    head_seq: row.head_seq ?? 0, latest_seq: row.latest_seq, list_v: v, read: seat.read.seq, preview: row.preview, at: now,
+    head_seq: row.head_seq ?? 0, latest_seq: row.latest_seq, list_v: v, read: seat.read.seq, preview: row.preview,
+    preview_mine: row.preview?.sender_user_id === viewerId, at: now,
     first_unread: row.first_unread, calls: row.calls, first_call: row.first_call, latest_call: row.latest_call,
   }
   return {

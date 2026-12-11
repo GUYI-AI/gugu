@@ -78,7 +78,7 @@ export function createCellTable(viewerId: string) {
       case 'read': {
         const { asked, rows, sent } = change
         const answered = new Set(rows.map(row => row.id))
-        for (const row of rows) update(row.id, c => withRow(c, row, sent, clock))
+        for (const row of rows) update(row.id, c => withRow(c, row, sent, clock, viewerId))
         for (const id of asked ?? [...conversations.keys()]) if (!answered.has(id)) update(id, c => withoutRow(c, sent))
         if (asked) return
         wholeAt = Math.max(wholeAt, sent)
@@ -89,7 +89,7 @@ export function createCellTable(viewerId: string) {
         }
         return
       }
-      case 'row': return update(change.row.id, c => withRow(c, change.row, null, clock))
+      case 'row': return update(change.row.id, c => withRow(c, change.row, null, clock, viewerId))
       case 'chat': return conversations.has(change.id) ? update(change.id, c => withChat(c, change.chat, change.head_seq)) : undefined
       // A topic I have no seat in is kept to its last messages too: the event that lists it may come after them.
       case 'message': return update(change.id, c => withMessage(c, change.message, clock))
