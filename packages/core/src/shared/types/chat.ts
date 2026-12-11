@@ -24,6 +24,7 @@ export type ChatCallPreview = ChatMessagePosition & {
   chat_id: string
   created_at: string
   preview: string
+  is_sticker?: boolean
 }
 
 export interface ChatItem {
@@ -48,6 +49,7 @@ export interface ChatItem {
   created_at: string
   last_message_at: string | null
   last_message_preview: string | null
+  last_message_is_sticker?: boolean
   /** The last message is a system row with a marker: the list says it in the viewer's language, not as stored. */
   last_message_notice?: SystemNotice | null
   /** The last message is several files sent at once (#2581): the list says how many, in the viewer's language. */
