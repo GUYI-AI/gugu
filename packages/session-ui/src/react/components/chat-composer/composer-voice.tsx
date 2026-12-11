@@ -17,14 +17,14 @@ export interface ComposerVoice {
   stop(): void
   send(): void
 }
-export function ComposerMicrophone({ voice, disabled, icon: Icon = ComposerMic }: { voice: ComposerVoice; disabled: boolean; icon?: IconComponent }) {
+export function ComposerMicrophone({ voice, disabled, icon: Icon = ComposerMic, pulse = voice.recording }: { voice: ComposerVoice; disabled: boolean; icon?: IconComponent; /** The signed phone chat keeps the ring mounted, so it can grow in and fade out. */ pulse?: boolean }) {
   const { translate } = useMessages()
   const MicrophoneButton = voice.button ?? ComposerToolbarButton
   return <MicrophoneButton data-voice-microphone data-denied={voice.denied || undefined}
     data-listening={voice.recording || undefined} disabled={disabled || voice.busy}
     aria-label={translate(voice.recording ? 'voice.stop' : 'voice.start')} onPointerDown={event => event.preventDefault()}
     onClick={voice.recording ? voice.stop : voice.start}>
-    {voice.recording && <span aria-hidden="true" data-phone-mic-pulse
+    {pulse && <span aria-hidden="true" data-phone-mic-pulse
       style={{ '--phone-mic-scale': 1 + 0.32 * (voice.levels.at(-1) ?? 0) } as CSSProperties} />}
     <Icon />
   </MicrophoneButton>

@@ -62,6 +62,8 @@
   border-width: 0;
   line-height: var(--lh-title);
 }
+/* An ellipsis box ends on the text's advance and cut the last glyph's edge; give the ink 1px on each side. */
+[data-phone-shell] .gg-phone-conversation-heading > .truncate { padding-inline: 1px; margin-inline: -1px; }
 [data-phone-shell] .gg-pane-header[data-mobile][data-centered] .gg-pane-heading-subtitle {
   font-size: 12px;
   line-height: 18px;

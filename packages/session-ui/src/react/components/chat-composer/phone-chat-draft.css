@@ -91,12 +91,20 @@
   inset: 3px 1px;
   border-radius: 50%;
   background: color-mix(in oklab, var(--live) 18%, transparent);
-  transform: scale(var(--phone-mic-scale, 1));
-  transition: transform 110ms ease-out;
+  opacity: 0;
+  transform: scale(.5);
+  transition: opacity 160ms ease, transform 160ms cubic-bezier(.2, 0, 0, 1);
   pointer-events: none;
 }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-listening] > [data-phone-mic-pulse] {
+  opacity: 1;
+  transform: scale(var(--phone-mic-scale, 1));
+  transition: opacity 160ms ease, transform 110ms ease-out;
+}
+/* The ring lies under the microphone, not over it. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-mic-pulse] ~ svg { position: relative; }
 @media (prefers-reduced-motion: reduce) {
-  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-mic-pulse] { transform: none; }
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-listening] > [data-phone-mic-pulse] { transform: none; }
 }
 
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle] [data-phone-glyphs] svg { width: 20px; height: 20px; stroke-width: 1.75; }

@@ -39,6 +39,8 @@
 .gg-phone-chat-dock [data-phone-composer-controls] { padding-block: 0; margin-bottom: 8px; }
 .gg-phone-chat-dock .gg-phone-composer-control { gap: 8px; padding-inline: 13px; font-weight: 700; line-height: normal; -webkit-font-smoothing: auto; }
 .gg-phone-chat-dock .gg-phone-composer-control::before { border-color: var(--border-strong); }
+/* The row scrolls sideways, and its clip would shave the first button's round corners; give them the same pixel. */
+.gg-phone-chat-dock .gg-phone-composer-controls-items { padding-inline: 1px; margin-inline: -1px; }
 /* A clipped label shaves its outer strokes; give the ink the one pixel the clip takes on each side. */
 .gg-phone-chat-dock .gg-phone-composer-control-label { padding-inline: 1px; margin-inline: -1px; }
 .gg-phone-chat-dock .gg-phone-composer-control-dot { width: 6px; height: 6px; }
