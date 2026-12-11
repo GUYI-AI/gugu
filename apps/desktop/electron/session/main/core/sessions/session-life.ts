@@ -708,7 +708,7 @@ export class SessionLife {
       return;
     }
     entry.resendConfirmations.delete(messageId);
-    const receipt: Receipt = evidence.state === 'received' ? { state: 'accepted', nativeReceiptId: evidence.nativeReceiptId } : { state: 'queued' };
+    const receipt: Receipt = evidence.state === 'received' ? { state: 'accepted', nativeReceiptId: evidence.nativeReceiptId } : { state: 'queued', resentAt: Date.now() };
     store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt }]);
     this.logReceipt(sessionId, row.seq, receipt);
     this.publish(sessionId, entry);

@@ -104,8 +104,9 @@ export type LifeShape =
 export type Life = Brand<LifeShape, 'Life'>
 
 export type Receipt =
-  /** channelLost: the row went back to the queue once because its channel was gone before admission (#552). */
-  | Readonly<{ state: 'queued'; channelLost?: SerializedError }>
+  /** channelLost: the row went back to the queue once because its channel was gone before admission (#552).
+   * resentAt: the person sent it again, and its time runs from there. */
+  | Readonly<{ state: 'queued'; channelLost?: SerializedError; resentAt?: number }>
   | Readonly<{ state: 'dispatching'; attempt: Attempt }>
   | Readonly<{ state: 'accepted'; nativeReceiptId: string | null }>
   | Readonly<{ state: 'failed'; cause: SerializedError }>
