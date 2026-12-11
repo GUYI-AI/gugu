@@ -95,3 +95,12 @@
 }
 
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle] > svg { width: 20px; height: 20px; stroke-width: 1.75; }
+
+/* Let overflowing text continue under the signed top fade; the button band remains outside the scrollport. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline]:not([data-phone-expanded]) [data-slot='composer-input'] {
+  border-top-width: 0;
+  padding-top: 12px;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline]:not([data-phone-expanded]) [data-slot='composer-input'][data-phone-editor-scrolled] {
+  mask-image: linear-gradient(to bottom, transparent, black 16px);
+}

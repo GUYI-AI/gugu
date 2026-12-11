@@ -435,3 +435,22 @@ it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyb
     await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })); u.editor.blur() })
   }
 })
+
+it.each([347, 390])('keeps the last four draft lines visible with the signed scroll fade at %s px', async width => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(width, 704)
+  const u = view(root)
+  await setText(u.editor, '第一行<br>第二行<br>第三行<br>第四行<br>第五行<br>第六行')
+  await act(async () => { u.editor.editor.commands.focus('end') })
+  await until('the caret scrolls the phone draft', () => u.input.scrollTop > 0)
+  expect(u.input.getBoundingClientRect().height).toBe(156)
+  expect(getComputedStyle(u.input).paddingTop).toBe('12px')
+  expect(getComputedStyle(u.input).borderTopWidth).toBe('0px')
+  await until('scrolled text receives the signed fade', () => u.input.hasAttribute('data-phone-editor-scrolled'))
+  expect(getComputedStyle(u.input).maskImage).toContain('16px')
+  const caret = window.getSelection()!.getRangeAt(0).getBoundingClientRect()
+  expect(caret.bottom).toBeLessThanOrEqual(u.input.getBoundingClientRect().bottom - 48)
+  await act(async () => { u.input.scrollTop = 0; u.input.dispatchEvent(new Event('scroll')) })
+  expect(u.input.hasAttribute('data-phone-editor-scrolled')).toBe(false)
+  expect(getComputedStyle(u.input).maskImage).toBe('none')
+})

@@ -31,6 +31,10 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     const node = root.current;
     const editor = node?.querySelector<HTMLElement>('[contenteditable]');
     if (!node || !editor) return;
+    const scrollport = chatDraft ? node.querySelector<HTMLElement>('[data-slot="composer-input"]') : null;
+    const markScrolled = () => scrollport?.toggleAttribute('data-phone-editor-scrolled', scrollport.scrollTop > 1);
+    markScrolled();
+    scrollport?.addEventListener('scroll', markScrolled);
     let composing = false;
     const measure = () => {
       if (composing) return;
@@ -61,6 +65,8 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     return () => {
       endComposition.current = null;
       observer.disconnect(); content.disconnect();
+      scrollport?.removeEventListener('scroll', markScrolled);
+      scrollport?.removeAttribute('data-phone-editor-scrolled');
       editor.removeEventListener('input', measure);
       editor.removeEventListener('compositionstart', start);
       editor.removeEventListener('compositionend', end);
