@@ -391,6 +391,23 @@ describe('#2503 用量与订阅积分的诚实性', () => {
     } finally { harness.cleanup() }
   })
 
+  it('nobody looks at the credits or follows the plan: a return to the app reads nothing; shown again, they are read', async () => {
+    const harness = await renderMembership()
+    harness.cleanup({ keepReads: true })
+    vi.mocked(readCreditV2Account).mockClear()
+    const shown = vi.spyOn(document, 'visibilityState', 'get')
+    for (const state of ['hidden', 'visible'] as const) {
+      shown.mockReturnValue(state)
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+    }
+    shown.mockRestore()
+    await flush()
+    expect(readCreditV2Account).not.toHaveBeenCalled()
+    const again = await renderMembership()
+    expect(readCreditV2Account).toHaveBeenCalledTimes(1)
+    again.cleanup()
+  })
+
   it('a return that finds another plan says the plan changed (the model catalog follows it, #7056); the same plan does not', async () => {
     vi.mocked(readCreditV2Account).mockResolvedValue(account({ member: membership({ planId: 'default', tier: 'free', expiresAt: null }) }))
     const harness = await renderMembership()

@@ -75,8 +75,8 @@ export type SendAttachmentOptions = {
 export interface ChatContextValue {
   conversations: ChatConversationAccess
   getImRepository: () => Promise<AccountImRepository>
-  /** `resync`: the revisions were skipped (a snapshot replaced the replay) — read again whatever the listener keeps. */
-  subscribeAccountRevision: (events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync: AccountRevisionResync) => () => void
+  /** `resync`: the revisions were skipped (a snapshot replaced the replay) — read again what the listener keeps besides the account's models. */
+  subscribeAccountRevision: (events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync?: AccountRevisionResync) => () => void
   identitiesById: Readonly<Record<string, Identity>>
   /** Profile cells held (@@@profile-cell): people whose full row was read. */
   profilesById: Readonly<Record<string, Profile>>

@@ -298,7 +298,7 @@ function useMyAgentJoin(chatId: string | null, agentUserId: string | null): 'pen
   useEffect(() => {
     if (!chatId || !agentUserId) return
     const refresh = () => refreshStrictly(myAgentJoinRequests, chatId)
-    return subscribeAccountRevision('friend_requests_changed', refresh, refresh)
+    return subscribeAccountRevision('friend_requests_changed', refresh)
   }, [chatId, agentUserId, subscribeAccountRevision])
   if (!chatId || !agentUserId) return null
   if (reading.state !== 'value') return reading.state === 'unknown' ? 'unknown' : null

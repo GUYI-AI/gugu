@@ -30,10 +30,9 @@ const log = rendererLogger('chat/extension-workspace-revisions')
 export function useAppWorkspaceRevisions(): void {
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   useEffect(() => {
-    // Skipped revisions (a snapshot replaced the replay) name no file or member: the open files' names and every page's
-    // files and members are read again.
+    // Skipped revisions (a snapshot replaced the replay) name no file or member: every page's files and members are read
+    // again.
     const skipped = async () => {
-      void refreshFolderFiles([...openFileIds()])
       if (platform.capabilities.agentRuntime) await rpc.extensions.accountRevisionsSkipped()
     }
     const workspace = subscribeAccountRevision('workspace_changed', async (operations) => {

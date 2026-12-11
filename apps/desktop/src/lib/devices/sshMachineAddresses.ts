@@ -19,8 +19,7 @@ export const sshMachineAddresses = replica({
       .map((item): Entry => item.startCommand ? [item.deviceId, item.display, item.startCommand] : [item.deviceId, item.display])
   },
   fresh: Infinity,
-  // A failed read is read again when the window comes back; ❌ retried: its callers fail loud at once.
-  refreshOnFocus: true,
+  // ❌ Retried: its callers fail loud at once.
   persist: { maxBytes: 8192, maxEntries: 1 },
 })
 let watching = false

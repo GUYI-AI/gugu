@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
+import { QueryClient, QueryObserver, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { link } from './connection/link'
@@ -65,6 +65,9 @@ export function retryOf(reading: Reading<unknown>): (() => void) | undefined {
 
 type Scope = 'account' | 'device'
 
+/** `log`: the account log (lib/account/accountLog). `events`: an event of the account's own channel that the log does not keep. */
+type Teller = 'log' | 'events'
+
 type Later<A extends unknown[]> = A extends unknown[] ? A : never
 
 type Definition<A extends unknown[], V> = {
@@ -91,11 +94,8 @@ type Definition<A extends unknown[], V> = {
    * out must read as "not read yet" to every reader; the restored entry is read again at once, as any restored one.
    */
   persist?: { maxBytes: number; maxEntries: number; kept?: (value: V) => V }
-  /**
-   * Read again when the window comes back to the foreground: past `fresh`, or always for a model kept current by a push
-   * (`fresh: Infinity`), whose feed may have missed what changed while the window was in the background.
-   */
-  refreshOnFocus?: boolean
+  /** What tells that its entries changed, when the account's events do (@@@told-again). Left out: nothing tells. */
+  toldBy?: Teller
   /** `refresh` shares a read already on its way instead of cancelling it (for reads that are retried and polled). */
   refreshJoinsRead?: boolean
   /** Read again this often while a surface shows it (ms); a function (value, failure, arguments) decides per entry (false = not now). */
@@ -180,18 +180,38 @@ const readFromKey = async (context: QueryFunctionContext) => {
   return queryClient.getQueryData(queryKey)
 }
 
-export const queryClient: QueryClient = new QueryClient({ defaultOptions: { queries: { queryFn: readFromKey } } })
+export const queryClient: QueryClient = new QueryClient({ defaultOptions: { queries: { queryFn: readFromKey, refetchOnReconnect: false, refetchOnWindowFocus: false } } })
 
-// A `refreshOnFocus` model reads once each time the person comes back to the app after having left it, as the connection's
-// owner tells it. It only says "back": whether the app is in the foreground for polling stays the page's visibility (a
-// poll keeps running while another application has the focus).
-focusManager.setEventListener(handleFocus => link.onReturn(() => handleFocus()))
+/**
+ * @@@told-again - an account's entry is current as long as what tells of its changes is not broken, and is read once when
+ * that stands again: on screen at once, elsewhere when it is next shown. Coming back to the app is no reason to read.
+ *   - nothing tells (the default): when the link is back. A value that never changes (`fresh: Infinity`) is not read again,
+ *     only a read that failed.
+ *   - `toldBy`: when that stands again, not before, or what is said in between is lost (lib/account: accountLog, followAccountEvents).
+ * What this computer answers (`networkMode: 'always'`) is told by this computer.
+ */
+export async function readToldAgain(teller: Teller | undefined, which: (query: Query) => boolean = () => true): Promise<void> {
+  const owner = account.id
+  if (!owner) return
+  const due = (definition: Definition<unknown[], unknown>) => (query: Query): boolean => which(query) && (query.state.status === 'error'
+    || ((query.options as { networkMode?: string }).networkMode !== 'always' && (teller !== undefined || definition.fresh !== Infinity)))
+  const told = [...definitions.values()].filter((definition) => definition.scope === 'account' && definition.toldBy === teller)
+  await Promise.all(told.map((definition) => refreshWhere(definition, { queryKey: [definition.name, owner], predicate: due(definition) })))
+  const failed = told.flatMap(({ name }) => queryClient.getQueryCache().findAll({ queryKey: [name, owner], type: 'active', predicate: (query) => query.state.status === 'error' }))[0]
+  if (failed) throw failed.state.error
+}
+
 // Whether a read may go out is the link's word, and nobody else's: the browser's own `online` is late or never comes when
 // the machine does not say it, while one answered request has proved the link. In doubt a read goes: its answer settles it.
 onlineManager.setEventListener((setOnline) => {
-  const follow = () => setOnline(link.state() !== 'down')
-  follow()
-  return link.onChange(follow)
+  setOnline(link.state() !== 'down')
+  return link.onChange(() => { if (link.state() === 'down') setOnline(false) })
+})
+link.onBack(() => {
+  // Those that waited for the link go now: that is their read.
+  const waited = new Set(queryClient.getQueryCache().findAll({ fetchStatus: 'paused' }))
+  onlineManager.setOnline(true)
+  readToldAgain(undefined, (query) => !waited.has(query)).catch(() => undefined) // each reading says its own failure
 })
 queryClient.mount()
 /**
@@ -682,7 +702,6 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
     retry: typeof definition.retry === 'function' ? retryPolicyOf(definition.retry, key) : definition.retry ?? false,
     ...(definition.retryDelay ? { retryDelay: definition.retryDelay } : {}),
     ...(definition.refreshEvery ? { refetchInterval: refetchIntervalOf(definition.refreshEvery, key) } : {}),
-    refetchOnWindowFocus: definition.refreshOnFocus ? (definition.fresh === Infinity ? 'always' as const : true) : false,
     networkMode: typeof definition.networkMode === 'function' ? definition.networkMode(...(key.slice(2) as Later<A>))
       : definition.networkMode ?? (definition.scope === DEVICE ? 'always' : 'online'),
     structuralSharing: read,

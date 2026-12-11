@@ -81,7 +81,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
 
     // A consumed revision rejects when its read fails (refreshStrictly): the coordinator keeps the event and retries it.
     // @@@chat-projection I7 — 会话列表只有一个属主(chat store 的投影):本域只刷**自己拥有**的那几个面。
-    // @@@contacts-one-consumer — the contacts domain is one consumer of its four events: a batch (or a skipped stretch)
+    // @@@contacts-one-consumer — the contacts domain is one consumer of its four events: a batch
     // reads each list it needs once, however many events name it. Events that carry their value (an alias, a contact
     // group) write the cell and read nothing.
     // 入群申请也走这一条(gugu-supabase 给群主、管理员和发起人发 friend_requests_changed):同一个「新的请求」收件箱。
@@ -117,18 +117,12 @@ export function ContactsProvider({ children, active = true }: { children: React.
       if (aliases.size) contactRelations.at().set((current) => current?.map((contact) => aliases.has(contact.id) ? { ...contact, alias: aliases.get(contact.id)! } : contact))
       return readOnce(reads)
     }
-    // A skipped stretch: every list once (the contact groups too: their values in the stretch were not seen).
-    const resync = () => Promise.all([
-      readOnce(new Set<Read>(['relations', 'requests', 'joinRequests', 'retiredAssistant'])),
-      refreshStrictly(contactGroups),
-    ]).then(() => undefined)
-
     // #6091 会话页「重命名 Agent」改名落在主进程 / 宿主(不经过这里的 updateAgentProfile),通讯录缓存着
     // display_name —— 收到广播就按 agent_changed 同一条路重拉,❌ 挂着旧名等 realtime 兜底。
     const handleOwnedAgentRenamed = () => { void contactRelations.refresh() }
     window.addEventListener(UI_EVENTS.ownedAgentRenamed, handleOwnedAgentRenamed)
     const unsubscribes = [
-      subscribeAccountRevision(['friend_requests_changed', 'group_invitations_changed', 'friendship_changed', 'agent_changed'], handleChanges, resync),
+      subscribeAccountRevision(['friend_requests_changed', 'group_invitations_changed', 'friendship_changed', 'agent_changed'], handleChanges),
     ]
 
     return () => {

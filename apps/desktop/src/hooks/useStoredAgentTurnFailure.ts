@@ -16,8 +16,7 @@ const storedAgentTurnFailures = replica({
     (await readStoredAgentTurnFailures(JSON.parse(scopeKey) as StoredFailureScope, idsKey.split(','))).failures,
   retry: true,
   retryDelay: (attempt) => Math.min(1_000 * 2 ** attempt, 30_000),
-  // Back in the app after having left (lib/connection): read again, ❌ on every focus (switching Gugu windows).
-  refreshOnFocus: true,
+  toldBy: 'events',
 })
 
 function loadDismissals(userId: string | undefined): AgentTurnFailureDismissals {
@@ -69,14 +68,6 @@ export function useStoredAgentTurnFailure(scope: StoredFailureScope | null, agen
     if (!asks) return
     const where = JSON.parse(scopeKey) as StoredFailureScope
     const refresh = () => { void storedAgentTurnFailures.refresh(scopeKey, ids) }
-    // Skip a duplicate first read while the mount's read is pending. Reconnection refreshes.
-    let opened = true
-    const subscribed = () => {
-      const first = opened
-      opened = false
-      if (first && (storedAgentTurnFailures.peek(scopeKey, ids).state === 'unknown' || storedAgentTurnFailures.isFetching(scopeKey, ids))) return
-      refresh()
-    }
     return listenAccount(userId, AGENT_DELIVER_CHANGED, (raw) => {
       if (!raw || typeof raw !== 'object') return
       const event = raw as Record<string, unknown>
@@ -90,7 +81,7 @@ export function useStoredAgentTurnFailure(scope: StoredFailureScope | null, agen
         return rest
       })
       refresh()
-    }, subscribed)
+    })
   }, [asks, userId, scopeKey, ids, changeDismissals])
 
   const dismiss = useCallback((commandId: string) => {

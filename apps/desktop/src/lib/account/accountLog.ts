@@ -15,6 +15,7 @@ import type { Channels } from '../connection/channels'
 import type { Clock } from '../connection/clock'
 import type { Link } from '../connection/link'
 import { rendererLogger } from '../log'
+import { readToldAgain } from '../replica'
 import { compareVersion } from '../sync/conversation'
 import { list, record, text } from '../sync/wire'
 import { ACCOUNT_REVISION_EVENTS, type AccountRevisionEvent, type AccountRevisionOperation } from './accountEvents'
@@ -31,21 +32,33 @@ export type AccountListeners = ReturnType<typeof createAccountListeners>
 
 /** Who reads the log's events, for as long as they are drawn: they outlive the account they are told about. */
 export function createAccountListeners(clock: Clock) {
-  type Entry = { key: string; events: ReadonlySet<string>; listener: AccountRevisionListener; resync: AccountRevisionResync }
-  const entries = new Set<Entry>()
+  type Entry = { key: string; events: ReadonlySet<string>; listener: AccountRevisionListener; resync?: AccountRevisionResync }
+  /** The account's models the log tells of (@@@told-again): what most of those who listen keep. */
+  const models: Entry = { key: `${LOG}:models`, events: new Set(), listener: () => undefined, resync: () => readToldAgain('log') }
+  const failedModels = () => readToldAgain('log', query => query.state.status === 'error')
+  const entries = new Set<Entry>([models])
   let count = 0
 
-  /** One that fails reads all it keeps when its turn comes: it holds up nobody else, and no event is kept for it. */
+  /**
+   * One that fails reads what it keeps when its turn comes: it holds up nobody else, and no event is kept for it. Of the
+   * models, those whose read failed.
+   */
   function run(entry: Entry, act: () => void | Promise<void>): void {
     void (async () => act())().then(() => { if (entries.has(entry)) clock.done(entry.key) }, (error: unknown) => {
       log.error({ events: [...entry.events], error: String(error) }, 'a reader of the account log failed')
-      if (entries.has(entry)) clock.failed(entry.key, () => run(entry, entry.resync))
+      const { resync } = entry
+      if (!entries.has(entry)) return
+      if (resync && entry !== models) clock.failed(entry.key, () => run(entry, resync))
+      else clock.failed(models.key, () => run(models, failedModels))
     })
   }
 
   return {
-    /** One call for all its events of a page, in order. Who begins to listen reads what it draws by itself. */
-    subscribe(events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync: AccountRevisionResync): () => void {
+    /**
+     * One call for all its events of a page, in order. Who begins to listen reads what it draws by itself. `resync`: for one
+     * that keeps anything besides the account's models.
+     */
+    subscribe(events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync?: AccountRevisionResync): () => void {
       const claimed = typeof events === 'string' ? [events] : events
       for (const event of claimed) if (!(ACCOUNT_REVISION_EVENTS as readonly string[]).includes(event)) throw new Error(`unknown account revision event: ${event}`)
       const entry: Entry = { key: `${LOG}:${count += 1}`, events: new Set(claimed), listener, resync }
@@ -58,7 +71,7 @@ export function createAccountListeners(clock: Clock) {
         if (mine.length) run(entry, () => entry.listener(mine))
       }
     },
-    resync(): void { for (const entry of [...entries]) run(entry, entry.resync) },
+    resync(): void { for (const entry of [...entries]) if (entry.resync) run(entry, entry.resync) },
   }
 }
 

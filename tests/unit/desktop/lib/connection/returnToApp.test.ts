@@ -7,8 +7,8 @@ import { createReactHarness } from '../../../../support/testHarness'
 
 /**
  * followConnection hears the host and the person for the whole document: leaving and coming back (main.ts
- * @@@app-presence: switching between Gugu's windows is no leaving) reads a `refreshOnFocus` model once; being focused,
- * or told again that the person is here, does not; the OS, and the main process's answers, reach the link.
+ * @@@app-presence: switching between Gugu's windows is no leaving) is told on (link.appReturned) and reads no model by
+ * itself, nor does being focused or told again that the person is here; the OS, and the main process's answers, reach the link.
  */
 type Heard = { presence: ((present: boolean) => void) | null; foreground: (() => void) | null; answered: ((served: boolean) => void) | null }
 const host = vi.hoisted(() => ({ presence: null, foreground: null, answered: null }) as Heard)
@@ -41,9 +41,9 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); rm.queryClient.clear() })
 
 describe('a return to the app', () => {
-  it('left and came back: read once; focused, or told again that the person is here: nothing', async () => {
+  it('left and came back, focused, or told again that the person is here: nothing is read', async () => {
     const reads = vi.fn(async () => 'v')
-    const model = rm.replica({ name: 'test-return-once', scope: 'account', fresh: Infinity, refreshOnFocus: true, read: reads })
+    const model = rm.replica({ name: 'test-return-once', scope: 'account', read: reads })
     function Probe() { rm.useReplica(model, []); return null }
     const harness = createReactHarness()
     await harness.render(createElement(Probe)); await settle()
@@ -51,10 +51,10 @@ describe('a return to the app', () => {
     host.presence?.(false); await settle()
     expect(reads).toHaveBeenCalledTimes(1)
     host.presence?.(true); await settle()
-    expect(reads).toHaveBeenCalledTimes(2)
+    expect(reads).toHaveBeenCalledTimes(1)
     host.presence?.(true); host.foreground?.()
     document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); await settle()
-    expect(reads).toHaveBeenCalledTimes(2)
+    expect(reads).toHaveBeenCalledTimes(1)
     harness.cleanup({ keepReads: true })
   })
 })

@@ -6,7 +6,7 @@ import { QueryClientProvider, focusManager, onlineManager } from '@tanstack/reac
 import type { Session as RendererSession } from '@supabase/supabase-js'
 import { link } from '@/lib/connection/link'
 import { publishRendererSession } from '@/lib/sessionPublication'
-import { queryClient as replicaClient } from '@/lib/replica'
+import { queryClient as replicaClient, readToldAgain } from '@/lib/replica'
 import React, { act } from 'react'
 import { runInAction } from 'mobx'
 import { createRoot, type Root } from 'react-dom/client'
@@ -292,19 +292,18 @@ describe('global search panel', () => {
     expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '', p_limit: 100, p_from: null, p_starred: true, p_kinds: null })
   })
 
-  it('refreshes an open starred search on another device’s change and after reconnecting', async () => {
+  it('refreshes an open starred search on another device’s change and when the account’s pushes stand again', async () => {
     remote.messages.mockResolvedValue({ data: [], error: null })
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }, { kind: 'type', type: 'starred' }] }))
     await render('')
     const bus = starBus.mock.calls.find(([owner, event]) => owner === 'me-1' && event === 'star_changed')!
     expect(options()).toHaveLength(0)
-    await act(async () => bus[3]?.(false))
     remote.messages.mockResolvedValue({ data: [{ ...rows[0]!, starred: true }], error: null })
     await act(async () => bus[2]({}))
     await settle()
     expect(options()).toHaveLength(1)
     remote.messages.mockResolvedValue({ data: [], error: null })
-    await act(async () => bus[3]?.(true))
+    await act(async () => { await readToldAgain('events') })
     await settle()
     expect(options()).toHaveLength(0)
   })

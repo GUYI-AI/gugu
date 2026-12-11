@@ -66,6 +66,7 @@ const messageSearch = replica({
   },
   fresh: 5_000,
   keep: 30_000,
+  toldBy: 'events',
   watch: watchMessageStars(() => { void messageSearch.refresh() }),
 })
 

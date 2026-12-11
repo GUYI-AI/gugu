@@ -8,6 +8,7 @@ import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { nativePersonalPublicationChannel } from '../../session/shared/core/sessions/sessionEvents'
 import { readAliasChange, readIdentityRemoval, readRevisionResourceKey, type AccountRevisionOperation } from '../account/accountEvents'
+import { followAccountEvents } from '../account/followAccountEvents'
 import { createAccountLog, headOf, PAGE, type AccountListeners } from '../account/accountLog'
 import type { Identity } from '../account/displayIdentity'
 import { readPeopleInto } from '../account/readPeopleInto'
@@ -303,6 +304,7 @@ export function createAccountList(at: {
     subscribeRoomChanges((viewer, chatId, kind, v) => { if (viewer === viewerId && kind === 'roster') table.write([{ kind: 'fact-owed', key: rosterKey(chatId), v: String(v) }]) }),
     attachMyCopies(viewerId, channels.listen, copies => ingestMessages(viewerId, { writes: copies })),
     bindRosters(viewerId, rosters),
+    followAccountEvents({ accountId: viewerId, listen: channels.listenAccount, onAnswered: channels.onAnswered, link }),
     desktopIpc()?.eventOn(nativePersonalPublicationChannel.name, hint) ?? (() => undefined),
   ]
   window.addEventListener(nativePersonalPublicationChannel.name, onPhone)

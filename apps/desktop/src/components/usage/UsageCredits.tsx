@@ -47,14 +47,12 @@ const ledgerPage = replica({
   // The page the section opens on stays with the account (reopening Usage draws it at once); a page browsed to or a model
   // picked is let go five minutes after it is left.
   keep: (page, _pageSize, model) => (page === 1 && model === null ? Infinity : 5 * 60_000),
-  // Back to the foreground: a membership bought on the web meanwhile moves no broadcast here (#5899).
-  refreshOnFocus: true,
 })
 
 function Ledger({ range }: { range: DayRange }) {
   const { user } = useAuth()
   const { creditVersion, activityRevision } = useSpendingPower(user)
-  // 新扣了一笔、回到前台:当前这页就地重读,❌ 整张表退回骨架。积分单位换了:那是另一份读数。
+  // 新扣了一笔:当前这页就地重读,❌ 整张表退回骨架。积分单位换了:那是另一份读数。
   const seen = useRef<number | null>(null)
   useEffect(() => {
     if (seen.current !== null && seen.current !== activityRevision) void ledgerPage.refresh()

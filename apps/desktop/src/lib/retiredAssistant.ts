@@ -50,6 +50,7 @@ export const retiredAssistant = replica({
   scope: 'account',
   read: (owner: string): Promise<RetiredAssistant> => readRetiredAssistant(owner),
   fresh: Infinity,
+  toldBy: 'log',
   // A network blip is not an answer: asked twice more before the reading is an error.
   retry: 2,
   // `{agentId, provisionDeviceId}`: two uuids, ~120 B.

@@ -1,13 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-type Bus = { owner: string; event: string; listener: () => void; onSubscribed?: () => void }
+type Bus = { owner: string; event: string; listener: () => void }
 const { buses, reads, experts } = vi.hoisted(() => ({ buses: [] as Bus[], reads: { count: 0 }, experts: [] as Record<string, unknown>[] }))
 vi.mock("../../../../apps/desktop/src/lib/connection", () => ({
-  listenAccount: (owner: string, event: string, listener: () => void, onStood?: (again: boolean) => void) => {
-    let again = false
-    buses.push({ owner, event, listener, onSubscribed: () => { onStood?.(again); again = true } }); return () => {}
-  },
+  listenAccount: (owner: string, event: string, listener: () => void) => { buses.push({ owner, event, listener }); return () => {} },
 }))
 vi.mock("../../../../apps/desktop/src/lib/supabase", () => ({
   dataClient: { schema: () => ({ from: (table: string) => ({ select: () => table === "experts"
@@ -15,7 +12,7 @@ vi.mock("../../../../apps/desktop/src/lib/supabase", () => ({
     : Promise.resolve({ data: [], error: null }) }) }) },
 }))
 
-const { followRendererSession, queryClient } = await import("../../../../apps/desktop/src/lib/replica")
+const { followRendererSession, queryClient, readToldAgain } = await import("../../../../apps/desktop/src/lib/replica")
 const { expertCatalog } = await import("../../../../apps/desktop/src/lib/experts")
 const OWNER = "expert-owner"
 const row = (id: string) => ({ id, slug: null, kind: "expert", name: id, profession: "p", category: "data_ai", description: "d", tags: [], quick_prompts: [],
@@ -44,15 +41,18 @@ describe("expert catalog: the signal tier", () => {
     release()
   })
 
-  it("the first subscription reads nothing more; a resubscription reads again (a hint may have been missed)", async () => {
+  it("the account's pushes stand again (one may have been missed): read once; the log or the link being back reads nothing", async () => {
     followRendererSession("SIGNED_IN", OWNER)
     const release = expertCatalog.hold()
     await vi.waitFor(() => expect(expertCatalog.peek().state).toBe("value"))
-    buses[0].onSubscribed?.()
+    await readToldAgain("log")
+    await readToldAgain(undefined)
     await settled()
     expect(reads.count).toBe(1)
-    buses[0].onSubscribed?.()
-    await vi.waitFor(() => expect(reads.count).toBe(2))
+    await readToldAgain("events")
+    expect(reads.count).toBe(2)
+    buses[0].listener()
+    await vi.waitFor(() => expect(reads.count).toBe(3))
     release()
   })
 })

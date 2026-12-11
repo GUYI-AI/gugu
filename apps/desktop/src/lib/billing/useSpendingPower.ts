@@ -74,15 +74,14 @@ const creditAccount = replica({
     }
   },
   persist: { maxBytes: 2048, maxEntries: 1 },
-  // 实时那一路(广播、回到前台)只在有人看着时挂着;数据本身跟账号走,没人看也不清。
+  // 实时那一路(广播)只在有人看着时挂着;数据本身跟账号走,没人看也不清。
   watch: { start: (owner) => watchBilling(owner) },
   // Fed by that feed (and read again when it starts): ❌ read again by every surface that shows the credits.
   fresh: Infinity,
-  // Back to the foreground: a membership bought on the web meanwhile writes no credits, so no broadcast came (#5899).
-  refreshOnFocus: true,
+  toldBy: 'events',
 })
 
-// 计费版本:库的计费广播推进一次;用量页据此重读积分日表与流水(回到前台它们各自重读,refreshOnFocus)。
+// 计费版本:库的计费广播推进一次;用量页据此重读积分日表与流水。
 let activityRevision = 0
 const revisionListeners = new Set<() => void>()
 function bumpActivity(): void {
@@ -96,17 +95,29 @@ function refreshAll(): void {
 }
 
 function watchBilling(userId: string): () => void {
-  // Standing again also re-fetches once, closing any event gap while the socket was unavailable.
-  return listenAccount(userId, 'spending_power_changed', () => {
-    bumpActivity()
-    refreshAll()
-  }, () => refreshAll())
+  const stops = [
+    listenAccount(userId, 'spending_power_changed', () => {
+      bumpActivity()
+      refreshAll()
+    }),
+    readOnReturn(),
+  ]
+  return () => { for (const stop of stops) stop() }
 }
+
+/** A read on its way is joined, ❌ restarted: the second request in the same moment. */
+const readNow = (): void => { if (!creditAccount.isFetching()) void creditAccount.reread().catch(() => undefined) }
+
+/**
+ * A membership bought on the web is pushed nowhere (#5899, #7056), so the credits are read on every return to the app while
+ * a surface shows them or follows the plan; with neither, when they are next shown. ❌ Another model read for coming back.
+ * To be deleted once the server sends `spending_power_changed` for a membership too (sync spec §6.5).
+ */
+const readOnReturn = (): (() => void) => link.onReturn(readNow)
 
 /**
  * The account's plan changed (a membership bought, renewed or lapsed): what it unlocks may differ. While followed, the
- * credits are read again on every return to the app, whether or not a surface shows them (a membership bought on the web
- * is pushed nowhere, #7056); a surface showing them adds their billing feed.
+ * credits are read on every return to the app, whether or not a surface shows them.
  */
 export function onPlanChange(listener: () => void): () => void {
   if (!officialServicesEnabled()) return () => undefined
@@ -122,13 +133,8 @@ export function onPlanChange(listener: () => void): () => void {
     } else if (seen === null) planLog.info({ plan }, 'the account plan is known (followed from here)')
     seen = plan
   })
-  // A surface showing the credits reads them on the same return: that read on its way is joined, ❌ restarted (a second
-  // request in the same millisecond).
-  const readNow = () => {
-    if (!creditAccount.isFetching()) void creditAccount.reread().catch(() => undefined)
-  }
   if (seen === null) readNow()
-  const stopReturns = link.onReturn(readNow)
+  const stopReturns = readOnReturn()
   return () => { stopReturns(); stopChanges() }
 }
 

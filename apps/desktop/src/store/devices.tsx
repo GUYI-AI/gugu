@@ -48,7 +48,6 @@ const sshVersionReports = replica({
   },
   fresh: Infinity,
   keep: 0,
-  refreshOnFocus: true,
   refreshEvery: 30_000,
 })
 
@@ -117,7 +116,8 @@ export function DevicesProvider({ children, active = true }: { children: React.R
       // 与整读同一条:本机还没认出自己时不算失败,认出那一刻会整读一次(上面)。
       if (isLocalDeviceUnidentified(err)) return
       if (!isLifecycleCancellation(err)) devicesLog.error({ err: err instanceof Error ? err.message : String((err as { message?: unknown } | null)?.message ?? err) }, 'read changed devices failed')
-      throw err
+      // 这几台单独读不到:整份再读一次,还读不到由日志的重试钟接着读。
+      return refreshStrictly(devicesModel)
     }
     // 那几台此刻的样子(没读回来的 = 已经不在了);其余各台原样。
     const fresh = listed.filter((row) => changed.has(row.device_id))
@@ -143,10 +143,6 @@ export function DevicesProvider({ children, active = true }: { children: React.R
       if (keys.some((key) => key.removed || key.deviceId === cloudDeviceId || !known.has(key.deviceId))) void cloudComputer.refresh()
       const mounts = keys.some((key) => key.mounts || key.removed)
       return Promise.all([applyDeviceRevisions(operations), mounts ? refreshStrictly(myMounts) : undefined]).then(() => undefined)
-    }, () => {
-      // Skipped revisions: every device, the cloud computer's, and this account's folder mounts, read again as the mount reads them.
-      void cloudComputer.refresh()
-      return Promise.all([refreshStrictly(devicesModel), refreshStrictly(myMounts)]).then(() => undefined)
     })
   }, [userId, applyDeviceRevisions, subscribeAccountRevision])
 

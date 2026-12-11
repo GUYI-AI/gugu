@@ -12,8 +12,8 @@ import { replica, type Replica } from './replica'
  * The contacts domain's lists (@@@client-state-model, PR 2): one replica each, account scope, not kept across restarts
  * (they grow with the account). Each read publishes the identities it names into the IM library before it answers, so a
  * row is never shown without its identity.
- * @@@journal-fed — a list the account log keeps current (store/contacts: its events, and a skipped stretch read whole)
- * is `fresh: Infinity`, as the devices model: the link coming back, or one more surface showing it, reads nothing.
+ * @@@journal-fed — a list the account log keeps current (store/contacts: its events; `toldBy: 'log'`: a skipped stretch)
+ * is `fresh: Infinity`, as the devices model: one more surface showing it reads nothing.
  */
 export type ContactRelation = Pick<ContactUser, 'id' | 'alias' | 'project_path'>
 
@@ -30,6 +30,7 @@ export const contactRelations = replica({
   name: 'contactRelations',
   scope: 'account',
   fresh: Infinity,
+  toldBy: 'log',
   read: async (owner: string): Promise<ContactRelation[]> => {
     const sent = askPeople()
     const data = await contactsService.getContacts(owner)
@@ -57,6 +58,7 @@ export const contactGroups = replica({
   name: 'contactGroups',
   scope: 'account',
   fresh: Infinity,
+  toldBy: 'log',
   read: (owner: string): Promise<ContactGroup[]> => contactsService.getContactGroups(owner),
 })
 
@@ -67,6 +69,7 @@ export const contactRequests = replica({
   name: 'contactRequests',
   scope: 'account',
   fresh: Infinity,
+  toldBy: 'log',
   read: async (owner: string): Promise<ContactRequests> => {
     const [received, sent, invitations] = await Promise.all([
       contactsService.getReceivedRequests(owner),
@@ -87,6 +90,7 @@ export const groupJoinRequests = replica({
   name: 'groupJoinRequests',
   scope: 'account',
   fresh: Infinity,
+  toldBy: 'log',
   keep: 60_000,
   read: async (owner: string, _managedGroups: string): Promise<ManagedGroupJoinRequest[]> => {
     const rows = await listManagedGroupJoinRequests()

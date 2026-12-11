@@ -82,10 +82,9 @@ const bridge: ConnectionBridge = {
   },
   subscribeChanges(ownerId,listener) {
     if (accountId() !== ownerId) throw new ConnectionError('account-changed','CONNECTION_ACCOUNT_CHANGED')
-    // Outside changes only: the owner's change bus and its (re)subscription. Best effort; reconnect and explicit refresh
-    // repair lost hints. ❌ This window's own announcement: a listener re-reading (`store.invalidate()`) announces, and
+    // Outside changes only: the owner's change bus. ❌ This window's own announcement: a listener re-reading (`store.invalidate()`) announces, and
     // hearing that again here was a synchronous cycle that filled the renderer's heap (#1922 D8).
-    return listenAccount(ownerId,'connection_changed',listener,listener)
+    return listenAccount(ownerId,'connection_changed',listener)
   },
 }
 

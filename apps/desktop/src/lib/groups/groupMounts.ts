@@ -28,7 +28,7 @@ export const myMounts = replica({
   // @@@supabase-boundary narrow - identity.list_my_mounts (only the caller's own rows).
   read: () => listMyMounts(identityDb as unknown as GroupMountsRpcClient),
   fresh: Infinity,
-  refreshOnFocus: true,
+  toldBy: 'log',
   persist: { maxBytes: 16384, maxEntries: 1 },
 })
 

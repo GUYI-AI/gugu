@@ -5,6 +5,7 @@ import { replica } from '../replica'
 export const chatFileMetadata = replica({
   name: 'fileMetadata',
   scope: 'account',
+  toldBy: 'log',
   keep: 5 * 60_000,
   read: (_accountId: string, itemId: string) => readFileMetadata(itemId),
 })

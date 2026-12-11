@@ -30,6 +30,8 @@ export const importSourceCounts = replica({
 export const importedSourceHistory = replica({
   name: 'settingsImportedSourceHistory',
   scope: 'account',
+  // Always this computer's own record (`listHistory(null)`).
+  networkMode: 'always',
   fresh: Infinity,
   read: async (_owner, sourceId: string) => await locateImportProvider(sourceId)?.listHistory?.(null) ?? [],
 })

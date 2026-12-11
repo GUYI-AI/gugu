@@ -7,6 +7,7 @@ import { replica } from '../replica'
 export const attachmentState = replica({
   name: 'attachment-state',
   scope: 'account',
+  toldBy: 'log',
   read: (_accountId, _sourceKey: string, source: AttachmentSource) => attachmentMetadata(source),
   keep: 5 * 60_000,
 })
