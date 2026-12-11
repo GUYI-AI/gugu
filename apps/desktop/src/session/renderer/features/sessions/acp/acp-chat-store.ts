@@ -776,7 +776,7 @@ export class AcpChatStore {
     void this.transcriptRevision; // `pendingPrompt` is solid-js state: see `affordances`.
     const delivery = this.chatState.session.state.pendingPrompt?.delivery?.state;
     const ownDrawn = this.transcriptPendingId !== null && delivery !== 'waiting' && delivery !== 'failed' && delivery !== 'unknown';
-    return ownDrawn || view?.pending.items.some(row => !row.waits && row.state !== 'failed') ? next : undefined;
+    return ownDrawn || view?.pending.items.some(row => !row.waits && row.state !== 'failed' && row.state !== 'unknown') ? next : undefined;
   }
 
   /**

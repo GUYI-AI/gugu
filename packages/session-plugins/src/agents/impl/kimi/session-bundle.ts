@@ -1045,7 +1045,7 @@ export function materializeKimiSessionBundle(
     mcpMaterializedByProvider: ctx.surface === 'tui',
   });
 
-  const env: Record<string, string> = { ...base.env };
+  const env: Record<string, string> = { ...base.env, KIMI_CODE_NO_AUTO_UPDATE: '1' };
   // 模型不再走 `KIMI_MODEL_*` env —— 那条路拿不到档位(实测四格矩阵见 `modelConfigOverlay`)。
   const modelOverlay = modelConfigOverlay(bundle);
   // 终端腿的编辑器偏好:关掉粘贴突发判定,否则注入的首句只会变成一个换行(见 `tuiEditorOverlay`)。

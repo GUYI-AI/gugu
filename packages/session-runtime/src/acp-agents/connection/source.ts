@@ -142,7 +142,7 @@ async function provisionAcpConnection(
     signal: started.signal,
   });
   if (!spawn.success) {
-    const original = toSerializedError(new Error(agentHostErrorMessage(spawn.error)));
+    const original = serializeSpawnResolutionFailure(spawn.error, input.runContext.cli);
     const failure = input.providerId === 'codex' ? { ...original, data: { codexStartupKind: codexStartupKind(spawn.error, true) ?? 'unknown' } } : original;
     // 版本低于下界:两个数原样带过边界,界面才说得出「需要 X,现在是 Y」(与终端腿 #6341 同一份提示)。
     const versionBlock = spawn.error instanceof SessionRuntimeCompatibilityError
@@ -229,6 +229,8 @@ async function provisionAcpConnection(
   };
 }
 
-function agentHostErrorMessage(error: AgentHostError): string {
-  return 'message' in error ? error.message : error.type;
+function serializeSpawnResolutionFailure(error: AgentHostError, cli: AgentRunContext['cli']) {
+  const message = 'message' in error ? error.message : error.type;
+  const code = 'type' in error && error.type === 'cli-not-found' && cli.kind === 'unresolved' ? cli.code : undefined;
+  return toSerializedError(Object.assign(new Error(message), { code }));
 }

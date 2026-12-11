@@ -6,6 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 vi.mock('@main/core/settings/settings-service', () => ({ appSettingsService: { get: vi.fn(async () => null) } }));
 
+vi.mock('./claude-managed-settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./claude-managed-settings')>();
+  return {
+    ...actual,
+    managedClaudeModelPolicy: (env: NodeJS.ProcessEnv) => actual.managedClaudeModelPolicy(env, async () => ({})),
+  };
+});
+
 import { CLAUDE_REVIEW_REASON_KEYS, REVIEWER_NOT_ON_TICKET_KEY, resolveHostClaudeReviewer, withLaunchedReview } from './claude-reviewer';
 
 const cli = { kind: 'resolved' as const, path: '/bin/claude' };
@@ -35,7 +43,7 @@ describe('the menu verdict of a Gugu-model session once its ticket is issued', (
   });
 });
 
-// No managed settings here: the reading process is not built in a unit test, which reads as none.
+// The reader above succeeds with no managed settings; this suite varies only the user and project files.
 describe('which settings files can make the CLI drop the reviewer', () => {
   let home: string;
   let work: string;

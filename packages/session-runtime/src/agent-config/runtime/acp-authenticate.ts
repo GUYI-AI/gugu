@@ -48,7 +48,8 @@ export type AcpAuthenticateOptions = {
   onUrl?: (url: string) => void;
 };
 
-const ACP_AUTHENTICATE_TIMEOUT_MS = 10 * 60_000;
+export const AUTH_LOGIN_TIMEOUT_MS = 10 * 60_000;
+export const AUTH_LOGIN_TIMEOUT_MESSAGE = '登录超时:浏览器那一侧一直没有完成授权。';
 
 /** 协议版本与模型目录探针发的一致(ACP v1)。 */
 const PROTOCOL_VERSION = 1;
@@ -162,8 +163,8 @@ export async function runAcpAuthenticate(options: AcpAuthenticateOptions): Promi
     });
     const timedOut = new Promise<AuthLoginOutcome>((resolve) => {
       timer = setTimeout(
-        () => resolve({ kind: 'failed', message: '登录超时:浏览器那一侧一直没有完成授权。' }),
-        options.timeoutMs ?? ACP_AUTHENTICATE_TIMEOUT_MS
+        () => resolve({ kind: 'failed', message: AUTH_LOGIN_TIMEOUT_MESSAGE }),
+        options.timeoutMs ?? AUTH_LOGIN_TIMEOUT_MS
       );
     });
 

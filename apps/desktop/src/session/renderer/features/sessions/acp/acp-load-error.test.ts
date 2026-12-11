@@ -42,3 +42,23 @@ describe('toLoadError — what the harness says a failure means', () => {
     expect(error).toMatchObject({ kind: 'model_unavailable', explanation: { key: 'chat.modelExcludedByUserAllowlist', params: { setting: '~/.claude/settings.json availableModels' } } });
   });
 });
+
+describe('toLoadError — structured harness resolution', () => {
+  const error = (message: string, code?: string) => new AcpStartError({
+    type: 'spawn_failed', cause: { name: 'Error', message, ...(code ? { code } : {}) },
+  } as never);
+
+  it.each([
+    ['harness-not-installed', 'harness_not_installed'],
+    ['harness-updating', 'harness_updating'],
+  ])('keeps %s when the diagnostic is translated or reworded', (code, kind) => {
+    const message = '启动器暂时不可用';
+    expect(toLoadError(error(message, code))).toEqual({ kind, message });
+  });
+
+  it.each(['terminal not installed: an unrelated shell command failed', 'tool is updating: that was incidental'])(
+    'does not infer a repair from an unstructured diagnostic (%s)', message => {
+      expect(toLoadError(error(message))).toEqual({ kind: 'generic', message });
+    },
+  );
+});
