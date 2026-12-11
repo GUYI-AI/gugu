@@ -1441,7 +1441,7 @@ function useInitialSessionPermissions({
   lastStartedConfiguration: Parameters<typeof resolveInitialModel>[2];
   permissionModeOverride: GuguPermissionMode | null;
 }) {
-  const { auth: reviewAuth } = useAgentAuthStatus(!platformModel && !selectedCustom ? providerId : null, { machine });
+  const { auth: reviewAuth } = useAgentAuthStatus(!platformModel && !selectedCustom ? providerId : null, { machine, probe: false });
   const autoReviewCostSource: ReviewCostSource = platformModel ? 'platform' : selectedCustom ? 'api-key'
     : reviewAuth?.status.kind === 'authenticated' ? reviewAuth.status.credentialKind ?? 'unknown' : 'unknown';
   const permissionModeMap = capabilities?.autoApprove.modes;
