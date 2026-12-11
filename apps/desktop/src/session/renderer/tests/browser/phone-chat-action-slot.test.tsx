@@ -179,6 +179,8 @@ async function putPhoto(root: HTMLElement) {
     picker.dispatchEvent(new Event('change', { bubbles: true }))
   })
   await until('accepted, completed attachment tile', () => !!root.querySelector('[data-slot="composer-attachment"][data-state="done"]'))
+  const tile = root.querySelector('[data-slot="composer-attachment"]')!
+  await Promise.all(tile.getAnimations().map(pop => pop.finished))
   await settle()
 }
 
@@ -477,7 +479,7 @@ it.each([347, 390])('keeps the last four draft lines visible with the signed scr
   expect(caret.bottom).toBeLessThanOrEqual(u.input.getBoundingClientRect().bottom - 48)
   await act(async () => { u.input.scrollTop = 0; u.input.dispatchEvent(new Event('scroll')) })
   expect(u.input.hasAttribute('data-phone-editor-scrolled')).toBe(false)
-  expect(getComputedStyle(u.input).maskImage).not.toContain('16px')
+  expect(getComputedStyle(u.input).maskImage).toBe('linear-gradient(rgba(0, 0, 0, 0), rgb(0, 0, 0) 0px, rgb(0, 0, 0) calc(100% - 48px), rgba(0, 0, 0, 0) calc(100% - 48px))')
 })
 
 it.each([{ width: 347, theme: 'light' as const }, { width: 390, theme: 'light' as const }, { width: 347, theme: 'dark' as const }, { width: 390, theme: 'dark' as const }])('expands only the chat draft over the full App viewport at $width/$theme', async ({ width, theme }) => {
