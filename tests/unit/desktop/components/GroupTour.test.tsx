@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react'
+import { ChatComposer, MessageProvider } from '@gugu/session-ui/react/components'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clickElement, createNode, createReactHarness } from '../../../support/testHarness'
 
@@ -196,7 +197,7 @@ describe('Tour V2: one real group and task, then recognition', () => {
     } finally { h.cleanup(); shell.remove() }
   })
 
-  it('Help replay Next on step 4 opens the same real composer; step 5 can move on without sending', async () => {
+  it('Help replay Next on step 4 opens the composer; step 5 waits for a successful send', async () => {
     const ui = groupUI()
     const h = await mount(true, 'agent', GROUP)
     try {
@@ -207,10 +208,13 @@ describe('Tour V2: one real group and task, then recognition', () => {
       composerDrafts.set(`task:${GROUP}`, 'my existing draft')
       expect(card()?.dataset.testid).toBe('product-tour-step-task')
       expect(readProductTourTask(GROUP)?.prompt).toContain('说明.md')
-      await clickElement(button('next')!); await frames()
-      expect(card()?.dataset.testid).toBe('product-tour-step-mention')
-      expect(readComposerVerb(GROUP)).toBeNull()
+      expect(button('next')).toBeNull()
+      await announce(TOUR_TASK_CREATED, 'another-group'); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-task')
+      expect(readComposerVerb(GROUP)).toBe('task')
       expect(composerDrafts.get(`task:${GROUP}`)).toBe('my existing draft')
+      await announce(TOUR_TASK_CREATED); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-mention')
       expect(button('previous')).toBeNull()
       expect(h.done).not.toHaveBeenCalled()
     } finally { h.cleanup() }
@@ -242,7 +246,10 @@ describe('Tour V2: one real group and task, then recognition', () => {
     try {
       await h.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 1 } })); await frames()
       const firstCount = card()?.textContent
-      for (let at = 0; at < 5; at++) { await clickElement(button('next')!); await frames() }
+      await clickElement(button('next')!); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-task')
+      await announce(TOUR_TASK_CREATED); await frames()
+      for (let at = 0; at < 3; at++) { await clickElement(button('next')!); await frames() }
       expect(io.save).not.toHaveBeenCalled()
       expect(io.remember).not.toHaveBeenCalled()
       expect(firstCount).toContain('1 / 5')
@@ -262,7 +269,10 @@ describe('Tour V2: one real group and task, then recognition', () => {
     const h = createReactHarness()
     try {
       await h.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 1 } })); await frames()
-      for (let at = 0; at < 5; at++) { await clickElement(button('next')!); await frames() }
+      await clickElement(button('next')!); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-task')
+      await announce(TOUR_TASK_CREATED); await frames()
+      for (let at = 0; at < 3; at++) { await clickElement(button('next')!); await frames() }
       expect(card()).toBeNull()
       expect(io.notify).not.toHaveBeenCalled()
       await act(async () => { resolve(null); await star })
@@ -305,6 +315,48 @@ describe('Tour V2: one real group and task, then recognition', () => {
       await clickElement(button('next')!); await frames()
       expect(card()?.textContent).toContain('8 / 14')
     } finally { h.cleanup() }
+  })
+
+  it.each(['yield', 'Escape'])('gives the real mention list precedence: %s', async (check) => {
+    groupUI(false)
+    const guide = await mount(false, 'mention', GROUP)
+    const composer = createReactHarness()
+    const rects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects')
+    const bounding = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect')
+    Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [] })
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: box(400, 600, 1, 17) })
+    try {
+      await composer.render(<MessageProvider locale="en-US" translate={key => key}><ChatComposer onSubmit={vi.fn()} mentionProvider={{
+        isQueryActive: () => true,
+        search: async () => [{ id: 'tour-agent', name: 'Tour Agent', label: 'Tour Agent', role: 'agent', kind: 'custom' }],
+      }} /></MessageProvider>)
+      const input = composer.container.querySelector<HTMLElement & { editor: import('../../../../packages/session-ui/node_modules/@tiptap/core').Editor }>('[contenteditable]')!
+      await act(async () => {
+        input.focus()
+        input.editor.view.dispatch(input.editor.state.tr.insertText('@'))
+      })
+      await frames()
+      const list = document.querySelector('[data-slot="composer-menu"]')
+      expect(list?.querySelector('[role="option"]')?.textContent).toContain('Tour Agent')
+      if (check === 'yield') {
+        expect(document.documentElement.hasAttribute('data-product-tour-yielding')).toBe(true)
+        return
+      }
+      const escape = () => act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+      await escape()
+      expect(document.querySelector('[data-slot="composer-menu"]')).toBeNull()
+      expect(guide.done).not.toHaveBeenCalled()
+      expect(card()?.dataset.testid).toBe('product-tour-step-mention')
+      await escape()
+      expect(guide.done).toHaveBeenCalledExactlyOnceWith('skipped')
+    } finally {
+      composer.cleanup()
+      guide.cleanup()
+      for (const [key, descriptor] of [['getClientRects', rects], ['getBoundingClientRect', bounding]] as const) {
+        if (descriptor) Object.defineProperty(Range.prototype, key, descriptor)
+        else Reflect.deleteProperty(Range.prototype, key)
+      }
+    }
   })
 
   it('omits a missing topic without stepping back into the completed creation steps', async () => {
