@@ -45,14 +45,6 @@ export default {
         "title": "Create an agent in the group",
         "body": "Click Create agent. It joins as a member, and anyone can @ it to give it work."
       },
-      "mention": {
-        "title": "@ an agent to hand off work",
-        "body": "Type @ in the message box, pick an agent, describe what needs doing, then click Send."
-      },
-      "topic": {
-        "title": "One topic per piece of work",
-        "body": "Click the topic below the message to see its progress and discussion."
-      },
       "details": {
         "title": "Click the group name for details",
         "body": "Click the group name at the top, then Details. If the group name is on a tab, right-click the tab to open its card."

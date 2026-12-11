@@ -7,7 +7,7 @@ import { conversationLink } from '@gugu/core/shared/ui/guguLink'
 import { readComposerVerb } from '@/lib/composerVerbBridge'
 import { requestGroupAgentCreation } from '@/lib/uiEvents'
 import { prepareProductTourTask, readProductTourTask, TOUR_GROUP_CREATED, TOUR_TASK_CANCELLED, TOUR_TASK_CREATED, useProductTourRun, type TourLaunch, type TourResult } from '@/lib/productTourTask'
-import { findGroupBuildTarget, findGroupInsideTarget, groupTourTopicAvailability, productTourRoute, findGroupResultTarget } from './groupTourTargets'
+import { findGroupBuildTarget, findGroupInsideTarget, findGroupResultTarget } from './groupTourTargets'
 import { useTranslation } from 'react-i18next'
 import { rememberProductTourState, saveProductTourState, type ProductTourState, type TourStepId } from '../../lib/productTour'
 import { rendererLogger } from '../../lib/log'
@@ -113,8 +113,6 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
   const [position, setStep] = useState(start)
   const firstAgent = steps.includes('working')
   const [chatId, setChatId] = useState(initialChatId)
-  // A group made during this run cannot have a topic. Decide its route before the first count is drawn.
-  const freshGroup = !initialChatId && GROUP_BUILD_STEPS.includes(start as never)
   const [error, setError] = useState<string | null>(null)
   const saveTail = useRef(Promise.resolve())
   const ended = useRef(false)
@@ -122,7 +120,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
   const { launch, result } = useProductTourRun(firstAgent ? chatId : undefined) ?? {}
   const { step, build, afterSend, creating, preparing } = guidePosition(position, launch, result !== undefined, firstAgent)
   const taskCopy = useLatestTourAction(t('group.inside.task.body'))
-  const route = firstAgent ? steps : productTourRoute(steps, groupTourTopicAvailability(chatId, freshGroup), standalone && !!initialChatId)
+  const route = standalone && initialChatId ? steps.filter((at) => !GROUP_BUILD_STEPS.includes(at as never)) : steps
   useEffect(() => { if (initialChatId) followLink(conversationLink(initialChatId)) }, [initialChatId])
   const { target, rect } = useElementTarget(`${step}:${chatId ?? ''}:${result?.replyId ?? ''}`, () => build ? findGroupBuildTarget()
     : afterSend && launch && chatId ? findGroupResultTarget(chatId, launch, result)
@@ -183,7 +181,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
       if (firstAgent) { if (!launch) skipCreation.current(); return }
       // Let the existing create callback finish its navigation first; going back never interrupts the agent.
       cancelAnimationFrame(navigationFrame)
-      navigationFrame = requestAnimationFrame(() => { if (!ended.current) { followLink(conversationLink(group)); setStep('mention') } })
+      navigationFrame = requestAnimationFrame(() => { if (!ended.current) { followLink(conversationLink(group)); setStep('details') } })
     }
     const cancelled = (event: Event) => {
       if (step === 'task' && (event as CustomEvent<{ chatId: string }>).detail.chatId === chatId) {
@@ -233,11 +231,8 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
   }, [creating, creationEscape])
 
   if (closed) return null
-  if (!creating) {
-    const rest = route.filter((at) => !GROUP_BUILD_STEPS.includes(at as never) && at !== 'agent' && at !== 'task')
-    return <GroupRecognition steps={rest} start={step} chatId={chatId} offset={route.length - rest.length}
-      error={error} onExit={(at, status) => exit(status, at)} />
-  }
+  if (!creating) return <GroupDetails chatId={chatId} total={route.length} error={error}
+    onExit={(status) => exit(status, 'details')} />
   if (!target || !rect) return null
   const reach = 'reach' in target ? target.reach as HTMLElement | null : undefined
   const reachRect = reach?.getBoundingClientRect()
@@ -271,68 +266,42 @@ function tourCopy(t: ReturnType<typeof useTranslation<'productTour'>>['t'], step
 
 function tourPlacement(step: TourStepId): TourPlacement {
   if (step === 'members') return { side: 'top', align: 'end' }
-  if (step === 'task' || step === 'mention') return { side: 'top', align: 'start' }
-  if (step === 'topic') return { side: 'bottom', align: 'end' }
+  if (step === 'task') return { side: 'top', align: 'start' }
   if (step === 'result') return { side: 'bottom', align: 'start' }
   if (step === 'details') return { side: 'bottom', align: 'center' }
   return { side: 'right', align: step === 'name' ? 'center' : 'start' }
 }
 
 
-/**
- * 一段带遮罩的导览走 `steps`(功能栏导览,群引导的进群四步):目标由 `useTarget` 找,开始时找不到的那一步从路线和总数里拿掉。
- */
-function GroupRecognition({ steps, start, chatId, offset, error, onExit }: {
-  steps: readonly TourStepId[]; start: TourStepId; chatId?: string; offset: number; error: string | null
-  onExit: (step: TourStepId, status: 'skipped' | 'done') => void
+function GroupDetails({ chatId, total, error, onExit }: {
+  chatId?: string; total: number; error: string | null; onExit: (status: 'skipped' | 'done') => void
 }) {
   const { t } = useTranslation('productTour')
-  const [tourSteps, setTourSteps] = useState(steps)
-  const [index, setIndex] = useState(() => Math.max(0, steps.indexOf(start)))
-  const [ended, setEnded] = useState(false)
   const card = useRef<HTMLDivElement>(null)
-  const step = tourSteps[index]
-  const { target, rect, measured } = useElementTarget(`${step}:${chatId ?? ''}`, () => findGroupInsideTarget(step as never, chatId), {
+  const { target, rect, measured } = useElementTarget(`details:${chatId ?? ''}`, () => findGroupInsideTarget('details', chatId), {
     pending: () => !!chatId && !document.querySelector(`[data-chat-slot="${CSS.escape(chatId)}"]`),
   })
-  const last = index === tourSteps.length - 1
 
   // 普通目标照常能点;之后键盘换步时,焦点回新卡片,不留在刚才的功能入口。
   const focusTarget = () => card.current?.querySelector<HTMLElement>('[data-primary]') ?? card.current
   const hasTarget = !!target
-  useLayoutEffect(() => { if (hasTarget) focusTarget()?.focus({ preventScroll: true }) }, [step, hasTarget])
+  useLayoutEffect(() => { if (hasTarget) focusTarget()?.focus({ preventScroll: true }) }, [hasTarget])
+  useEffect(() => { if (measured && !hasTarget) onExit('done') }, [measured, hasTarget, onExit])
 
-  const exit = (status: 'skipped' | 'done') => {
-    setEnded(true)
-    onExit(step, status)
-  }
-  const next = () => (last ? exit('done') : setIndex(index + 1))
-  const previous = () => { if (index > 0) setIndex(index - 1) }
-
-  // Remove unavailable entries from the route/count instead of leaving an
-  // invisible active step waiting for an impossible click.
-  useEffect(() => {
-    if (ended || !measured || target) return
-    if (last) { exit('done'); return }
-    const remaining = tourSteps.filter((_, at) => at !== index)
-    setTourSteps(remaining)
-  }, [ended, measured, target, last, tourSteps, index]) // eslint-disable-line react-hooks/exhaustive-deps -- Progress callbacks use this render's route; their identity must not restart a settled measurement.
-
-  // 键盘(规范 2.2):Enter / → 下一步,← 上一步,Esc 跳过;Tab 只在卡片里转。
+  // Enter / → finish, Esc skips, and Tab stays on the guide.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // 高亮的设置入口照常可用。设置盖在非模态导览上方时,键盘由设置自己处理,导览停在原步骤。
       if (pressedIn(event, '[data-settings-modal-card]')) return
       if (event.key === 'Escape') {
         if (popupOwnsEscape(event)) return
-        event.preventDefault(); event.stopPropagation(); exit('skipped'); return
+        event.preventDefault(); event.stopPropagation(); onExit('skipped'); return
       }
       if (pressedIn(event, TEXT_FIELD)) return
-      if (event.key === 'ArrowLeft') { event.preventDefault(); previous(); return }
       if (event.key === 'ArrowRight' || event.key === 'Enter') {
         if (event.key === 'Enter' && event.target instanceof HTMLButtonElement && card.current?.contains(event.target)) return
         event.preventDefault()
-        next()
+        onExit('done')
         return
       }
       if (event.key === 'Tab' && card.current) {
@@ -347,16 +316,16 @@ function GroupRecognition({ steps, start, chatId, offset, error, onExit }: {
     return () => document.removeEventListener('keydown', onKey, true)
   })
 
-  if (ended || !target || !rect) return null
-  const { title, body } = tourCopy(t, step)
+  if (!target || !rect) return null
+  const { title, body } = tourCopy(t, 'details')
   return <>
     <Spotlight anchor={target.element} rect={rect} />
     <TourBubble
-      anchor={target.element} {...placed(tourPlacement(step))} collisionPadding={12} positionerClassName="product-tour-positioner"
+      anchor={target.element} {...placed(tourPlacement('details'))} collisionPadding={12} positionerClassName="product-tour-positioner"
       popupRef={card} initialFocus={focusTarget}
-      testId={`product-tour-step-${step}`} buttonTestIdPrefix="product-tour"
-      current={offset + index + 1} total={offset + tourSteps.length} title={title} body={body} error={error}
-      onSkip={() => exit('skipped')} onPrevious={index > 0 ? previous : undefined} onNext={next}
+      testId="product-tour-step-details" buttonTestIdPrefix="product-tour"
+      current={total} total={total} title={title} body={body} error={error}
+      onSkip={() => onExit('skipped')} onNext={() => onExit('done')}
     />
   </>
 }

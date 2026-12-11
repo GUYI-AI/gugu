@@ -33,8 +33,9 @@ function parseProductTourState(config: Record<string, unknown>): ProductTourStat
     const status = record.status
     if (status !== 'active' && status !== 'skipped' && status !== 'done') throw new Error('Invalid product tour progress')
     if (record.version === 2) return oldStep(record.step, status)
-    if (![...TOUR_STEPS, ...GROUP_INSIDE_STEPS, ...SIDEBAR_TOUR_STEPS].includes(record.step as TourStepId) || (record.chatId !== undefined && (typeof record.chatId !== 'string' || !record.chatId))) throw new Error('Invalid product tour progress')
-    return { step: record.step as TourStepId, status, ...readLaunch(record.launch), ...(record.chatId ? { chatId: record.chatId as string } : {}) }
+    const step = record.step === 'mention' || record.step === 'topic' ? 'details' : record.step
+    if (![...TOUR_STEPS, ...GROUP_INSIDE_STEPS, ...SIDEBAR_TOUR_STEPS].includes(step as TourStepId) || (record.chatId !== undefined && (typeof record.chatId !== 'string' || !record.chatId))) throw new Error('Invalid product tour progress')
+    return { step: step as TourStepId, status, ...readLaunch(record.launch), ...(record.chatId ? { chatId: record.chatId as string } : {}) }
   }
   if (record.version === 1) return numericProgress(record)
   throw new Error('Invalid product tour progress')

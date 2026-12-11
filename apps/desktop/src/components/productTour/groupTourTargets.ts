@@ -1,5 +1,4 @@
-import { GROUP_BUILD_STEPS, type GroupBuildStep, type GroupInsideStep } from '../../lib/groupTour'
-import type { TourStepId } from '@/lib/productTour'
+import { type GroupBuildStep, type GroupInsideStep } from '../../lib/groupTour'
 import type { TourLaunch, TourResult } from '@/lib/productTourTask'
 import { SIDEBAR, visible, type Target } from './tourTargets'
 
@@ -38,9 +37,6 @@ const INSIDE: Record<GroupInsideStep, string> = {
   // 群名下面那一行的「创建智能体」(内层侧栏的头)。
   agent: '[data-inner-head-create]',
   task: '[data-testid="group-agent-creation-composer"]',
-  mention: '[data-chat-composer-host]',
-  // 消息下面的话题行;新群里还没有就跳过这一步(规范 2.3)。指最近的那一条。
-  topic: '[data-testid="topic-anchor-row"]',
   // 顶部中间的群名。
   details: '[data-testid="conversation-capsule"]',
 }
@@ -54,31 +50,12 @@ export function findGroupInsideTarget(step: GroupInsideStep, chatId?: string): T
     const element = document.querySelector(`[data-agent-creation-layer="${CSS.escape(chatId)}"] ${INSIDE.task}`)
     return visible(element) ? { element } : null
   }
-  if (chatId && (step === 'mention' || step === 'topic')) {
-    const scope = document.querySelector(`[data-chat-slot="${CSS.escape(chatId)}"]`)
-    const shown = [...(scope?.querySelectorAll(INSIDE[step]) ?? [])].filter(visible)
-    const element = step === 'topic' ? shown.at(-1) : shown[0]
-    return element ? { element } : null
-  }
   if (step === 'details') {
     const details = document.querySelector('[data-testid="conversation-card-details"]')
     if (visible(details)) return { element: details }
   }
-  const shown = [...document.querySelectorAll(INSIDE[step])].filter(visible)
-  const element = step === 'topic' ? shown.at(-1) : shown[0]
+  const element = [...document.querySelectorAll(INSIDE[step])].find(visible)
   return element ? { element } : null
-}
-
-/** A hidden/unmounted conversation cannot tell us its current topic targets. */
-export function groupTourTopicAvailability(chatId: string | undefined, freshGroup: boolean): boolean | undefined {
-  if (freshGroup) return false
-  if (!chatId || !findGroupInsideTarget('mention', chatId)) return
-  return Boolean(findGroupInsideTarget('topic', chatId))
-}
-
-/** The same route drives the saved position in Help and the bubble's current/total. */
-export function productTourRoute(steps: readonly TourStepId[], topicAvailable?: boolean, insideOnly = false): TourStepId[] {
-  return steps.filter((step) => !(topicAvailable === false && step === 'topic') && !(insideOnly && GROUP_BUILD_STEPS.includes(step as never)))
 }
 
 export function findGroupResultTarget(chatId: string, launch: TourLaunch, result?: TourResult): Target | null {

@@ -34,6 +34,11 @@ describe('Tour V2 shared progress', () => {
     expect(read({ version: 2, step: 'library', status: 'skipped' })).toMatchObject({ state: 'value', value: { step: 'apps', status: 'skipped' } })
     expect(read({ version: 3, step: 'task', status: 'skipped', chatId: 'real-group' })).toMatchObject({ state: 'value', value: { step: 'task', status: 'skipped', chatId: 'real-group' } })
   })
+  it.each(['mention', 'topic'])('reads a saved retired %s step without reopening it', (step) => {
+    expect(read({ version: 3, step, status: 'active', chatId: 'real-group' })).toMatchObject({
+      state: 'value', value: { step: 'details', status: 'active', chatId: 'real-group' },
+    })
+  })
   it('keeps readable positions and rejects unknown progress rather than starting over', () => {
     expect(read({ version: 2, step: 'chats', status: 'skipped' })).toMatchObject({ state: 'value', value: { step: 'chats', status: 'skipped' } })
     expect(read({ version: 91, step: 'nonsense', status: 'active' }).state).toBe('error')

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act } from 'react'
-import { ChatComposer, MessageProvider } from '@gugu/session-ui/react/components'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clickElement, createNode, createReactHarness } from '../../../support/testHarness'
 
@@ -252,7 +251,7 @@ describe('Tour V2: one real group and task, then recognition', () => {
       expect(readComposerVerb(GROUP)).toBe('task')
       expect(composerDrafts.get(`task:${GROUP}`)).toBe('my existing draft')
       await announce(TOUR_TASK_CREATED); await frames()
-      expect(card()?.dataset.testid).toBe('product-tour-step-mention')
+      expect(card()?.dataset.testid).toBe('product-tour-step-details')
       expect(button('previous')).toBeNull()
       expect(h.done).not.toHaveBeenCalled()
     } finally { h.cleanup() }
@@ -276,7 +275,7 @@ describe('Tour V2: one real group and task, then recognition', () => {
     } finally { h.cleanup() }
   })
 
-  it('a standalone group replay with a topic starts from 1 / 5 and finishes without overwriting full progress', async () => {
+  it('a standalone group replay goes from creation directly to details and finishes without overwriting full progress', async () => {
     groupUI()
     publishSidebarChatSignals({ listedGroups: new Set([GROUP]), latestGroup: GROUP })
     publishSidebarChatView({ focusedChatId: GROUP, groups: [] })
@@ -287,10 +286,11 @@ describe('Tour V2: one real group and task, then recognition', () => {
       await clickElement(button('next')!); await frames()
       expect(card()?.dataset.testid).toBe('product-tour-step-task')
       await announce(TOUR_TASK_CREATED); await frames()
-      for (let at = 0; at < 3; at++) { await clickElement(button('next')!); await frames() }
+      expect(card()?.dataset.testid).toBe('product-tour-step-details')
+      await clickElement(button('next')!); await frames()
       expect(io.save).not.toHaveBeenCalled()
       expect(io.remember).not.toHaveBeenCalled()
-      expect(firstCount).toContain('1 / 5')
+      expect(firstCount).toContain('1 / 3')
       expect(io.notify).toHaveBeenCalledOnce()
       expect(io.notify.mock.calls[0][0].key).toBe('group-tour-done')
       expect(card()).toBeNull()
@@ -310,7 +310,8 @@ describe('Tour V2: one real group and task, then recognition', () => {
       await clickElement(button('next')!); await frames()
       expect(card()?.dataset.testid).toBe('product-tour-step-task')
       await announce(TOUR_TASK_CREATED); await frames()
-      for (let at = 0; at < 3; at++) { await clickElement(button('next')!); await frames() }
+      expect(card()?.dataset.testid).toBe('product-tour-step-details')
+      await clickElement(button('next')!); await frames()
       expect(card()).toBeNull()
       expect(io.notify).not.toHaveBeenCalled()
       await act(async () => { resolve(null); await star })
@@ -342,92 +343,6 @@ describe('Tour V2: one real group and task, then recognition', () => {
     expect(io.notify.mock.calls.map(([notice]) => notice.key)).toEqual(['group-tour-done'])
   })
 
-  it('resumes the full existing-group tour at 6 / 8, then points to its topic at 7 / 8', async () => {
-    groupUI(true)
-    const h = await mount(true, 'mention', GROUP, true)
-    try {
-      expect(card()?.textContent).toContain('6 / 8')
-      await clickElement(button('next')!); await frames()
-      expect(card()?.dataset.testid).toBe('product-tour-step-topic')
-      expect(card()?.textContent).toContain('7 / 8')
-      await clickElement(button('next')!); await frames()
-      expect(card()?.textContent).toContain('8 / 8')
-    } finally { h.cleanup() }
-  })
-
-  it.each(['yield', 'Escape', 'select', 'send', 'compose'])('gives the real editor precedence: %s', async (check) => {
-    groupUI(false)
-    const guide = await mount(false, 'mention', GROUP, true)
-    const composer = createReactHarness()
-    const rects = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects')
-    const bounding = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect')
-    Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [] })
-    Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: box(400, 600, 1, 17) })
-    try {
-      const submit = vi.fn()
-      await composer.render(<MessageProvider locale="en-US" translate={key => key}><ChatComposer onSubmit={submit} mentionProvider={{
-        isQueryActive: () => true,
-        search: async () => [{ id: 'tour-agent', name: 'Tour Agent', label: 'Tour Agent', role: 'agent', kind: 'custom' }],
-      }} /></MessageProvider>)
-      const input = composer.container.querySelector<HTMLElement & { editor: import('../../../../packages/session-ui/node_modules/@tiptap/core').Editor }>('[contenteditable]')!
-      await act(async () => {
-        input.focus()
-        input.editor.view.dispatch(input.editor.state.tr.insertText(check === 'send' || check === 'compose' ? 'Hello' : '@'))
-      })
-      await frames()
-      const key = (name: string, isComposing = false) => act(async () => {
-        input.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, isComposing }))
-      })
-      if (check === 'send' || check === 'compose') {
-        await key('Enter', check === 'compose')
-        expect(card()?.dataset.testid).toBe('product-tour-step-mention')
-        if (check === 'send') expect(submit).toHaveBeenCalledOnce()
-        else expect(submit).not.toHaveBeenCalled()
-        return
-      }
-      const list = document.querySelector('[data-slot="composer-menu"]')
-      expect(list?.querySelector('[role="option"]')?.textContent).toContain('Tour Agent')
-      if (check === 'yield') {
-        expect(document.documentElement.hasAttribute('data-product-tour-yielding')).toBe(true)
-        return
-      }
-      if (check === 'select') {
-        await key('Enter')
-        expect(card()?.dataset.testid).toBe('product-tour-step-mention')
-        expect(input.querySelector('[data-mention-id="tour-agent"]')).not.toBeNull()
-        expect(submit).not.toHaveBeenCalled()
-        return
-      }
-      await key('Escape')
-      expect(document.querySelector('[data-slot="composer-menu"]')).toBeNull()
-      expect(guide.done).not.toHaveBeenCalled()
-      expect(card()?.dataset.testid).toBe('product-tour-step-mention')
-      await key('Escape')
-      expect(guide.done).toHaveBeenCalledExactlyOnceWith('skipped')
-    } finally {
-      composer.cleanup()
-      guide.cleanup()
-      for (const [key, descriptor] of [['getClientRects', rects], ['getBoundingClientRect', bounding]] as const) {
-        if (descriptor) Object.defineProperty(Range.prototype, key, descriptor)
-        else Reflect.deleteProperty(Range.prototype, key)
-      }
-    }
-  })
-
-  it('omits a missing topic without stepping back into the completed creation steps', async () => {
-    groupUI(false)
-    const h = await mount(true, 'mention', GROUP, true)
-    try {
-      expect(button('previous')).toBeNull()
-      await clickElement(button('next')!); await frames()
-      expect(card()?.dataset.testid).toBe('product-tour-step-details')
-      expect(card()?.textContent).toContain('7 / 7')
-      await clickElement(button('previous')!); await frames()
-      expect(card()?.dataset.testid).toBe('product-tour-step-mention')
-      expect(button('previous')).toBeNull()
-    } finally { h.cleanup() }
-  })
-
   it('ending saves the one productTour progress and group guides never auto-show afterward', async () => {
     const h = await mount()
     await clickElement(button('skip')!)
@@ -453,7 +368,7 @@ describe('Tour V2: one real group and task, then recognition', () => {
     } finally { h.cleanup() }
   })
 
-  it('Help outside a group opens the latest real group at 1 / 4 without a topic; with no group it starts at the real +', async () => {
+  it('Help outside a group opens the latest real group at 1 / 3; with no group it starts at the real +', async () => {
     groupUI(false)
     publishSidebarChatSignals({ listedGroups: new Set([GROUP]), latestGroup: GROUP })
     const h = createReactHarness()
@@ -463,7 +378,7 @@ describe('Tour V2: one real group and task, then recognition', () => {
       expect(card()).toBeNull()
       await act(async () => publishSidebarChatView({ focusedChatId: GROUP, groups: [] })); await frames()
       expect(card()?.dataset.testid).toBe('product-tour-step-agent')
-      expect(card()?.textContent).toContain('1 / 4')
+      expect(card()?.textContent).toContain('1 / 3')
     } finally { h.cleanup() }
     publishSidebarChatView({ focusedChatId: null, groups: [] })
     publishSidebarChatSignals({ listedGroups: new Set(), latestGroup: null })
