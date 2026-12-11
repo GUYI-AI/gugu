@@ -22,7 +22,7 @@ import { handleUnifiedSessionMessage } from '../../../../apps/desktop/electron/u
 
 const SESSION_TOOL_NAMES = [
   'session_devices', 'device_actions', 'device_call', 'session_list_harnesses', 'session_list_models',
-  'session_spawn', 'session_ask_user', 'session_children', 'session_search', 'session_message', 'session_open_in_tab', 'session_list_tabs', 'session_close_tab',
+  'session_spawn', 'session_ask_user', 'session_children', 'session_search', 'session_message', 'session_open_in_tab',
   'session_get', 'session_stop', 'session_archive', 'session_set_parent',
 ] as const
 const PROJECT_TOOL_NAMES = GROUP_FOLDER_TOOLS.map((def) => def.name)
@@ -31,7 +31,7 @@ const APP_TOOL_NAMES = ['app_manage', 'app_create', 'app_pack', 'app_install', '
 // #7221 给自己排的已安排:与 session_* 同一个分派器、同一份 grant。
 const SCHEDULE_TOOL_NAMES = ['schedule_create', 'schedule_list', 'schedule_cancel'] as const
 // #6614 每条 grant 都有的两个域:guide_* 与渐进披露的 catalog_*。
-const ALWAYS_TOOL_NAMES = ['guide_read', 'html_preview', 'catalog_list', 'catalog_call', 'app_search', 'widget_send', 'widget_get', 'password_credentials', 'password_fill', 'password_save'] as const
+const ALWAYS_TOOL_NAMES = ['guide_read', 'html_preview', 'catalog_list', 'catalog_call', 'app_search', 'widget_send', 'password_credentials', 'password_fill', 'password_save'] as const
 
 const clients: Client[] = []
 const hosts: DesktopGuguMcpHost[] = []
@@ -144,8 +144,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       session_search: 'session_search',
       session_message: 'message',
       session_open_in_tab: 'open_in_tab',
-      session_list_tabs: 'list_tabs',
-      session_close_tab: 'close_tab',
       session_get: 'get',
       session_stop: 'stop',
       session_archive: 'archive',
@@ -187,21 +185,18 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     for (const name of [...SESSION_TOOL_NAMES, ...PROJECT_TOOL_NAMES, ...ACTIVITY_TOOL_NAMES, ...SCHEDULE_TOOL_NAMES, ...APP_TOOL_NAMES]) expect(names).toContain(name)
   })
 
-  it('tab tools stay in catalog, dispatch there, and reject a different session or device', async () => {
+  it('refuses the tools js took over by their old names, saying what to do instead', async () => {
     const seen: unknown[] = []
-    const client = await connectTo(socialContext(async (action) => { seen.push(action); return { tabs: [], tab_count: 0 } }))
-    const listed = (await client.listTools()).tools.map((tool) => tool.name)
-    for (const name of ['session_list_tabs', 'session_close_tab']) expect(listed).not.toContain(name)
-    await client.callTool({ name: 'catalog_call', arguments: { tool: 'session_list_tabs', args: {} } })
-    await client.callTool({ name: 'catalog_call', arguments: { tool: 'session_close_tab', args: { tab_id: 'tab-1' } } })
-    expect(seen).toEqual([{ action: 'list_tabs' }, { action: 'close_tab', tab_id: 'tab-1' }])
-    for (const args of [{ tab_id: 't', session_id: 'session:other' }, { tab_id: 't', device: 'device:other' }, { tab_id: '' }]) {
-      expect((await client.callTool({ name: 'catalog_call', arguments: { tool: 'session_close_tab', args } })).isError).toBe(true)
+    const client = await connectTo(socialContext(async (action) => { seen.push(action); return {} }))
+    for (const [tool, now] of [['session_list_tabs', 'cua.getState()'], ['session_close_tab', 'close()'], ['widget_get', 'message_history'],
+      ['browser-use__browser_click', 'cua.getTab'], ['computer-use__click', 'cua.getApp']] as const) {
+      const refused = await client.callTool({ name: 'catalog_call', arguments: { tool, args: {} } })
+      expect(refused.isError).toBe(true)
+      expect(responseText(refused)).toContain(now)
     }
-    expect(seen).toHaveLength(2)
+    expect(seen).toEqual([])
   })
 
-  // F14 (L7-b) 列出来就得能用:跑不了隐藏页的宿主(咕咕 server)不列 app_check,其余四个照列。与上一条互为对照。
   it('宿主跑不了 app_check 时 catalog 里没有它,别的 app_* 都在', async () => {
     setAppCheckAvailable(false)
     const client = await connectTo({
@@ -313,8 +308,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
         args: { path: 'src/a.ts', intent: 'preview' },
         dispatched: { action: 'open_in_tab', path: 'src/a.ts', intent: 'preview' },
       },
-      { tool: 'session_list_tabs', args: {}, dispatched: { action: 'list_tabs' } },
-      { tool: 'session_close_tab', args: { tab_id: 'tab-1' }, dispatched: { action: 'close_tab', tab_id: 'tab-1' } },
       { tool: 'session_get', args: {}, dispatched: { action: 'get' } },
       {
         tool: 'session_stop',
