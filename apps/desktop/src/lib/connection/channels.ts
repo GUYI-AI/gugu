@@ -2,6 +2,7 @@ import type { RealtimeChannel, RealtimeClient } from '@supabase/supabase-js'
 import { rendererLogger } from '../log'
 import type { Clock } from './clock'
 import type { Link } from './link'
+import { tellEach } from './tellEach'
 
 /**
  * @@@channels - the socket and every channel on it: who listens to what, joining, falling, and telling when a channel
@@ -222,17 +223,17 @@ export function createChannels(at: {
     const names = answered
     answered = []
     if (!stood) { stood = true; socketClock.done(SOCKET); log.info({ topics: names.length }, 'channels answered') }
-    for (const listener of [...settledListeners]) listener(names)
+    tellEach(settledListeners, listener => listener(names))
   }
 
   function tell(topic: Topic, state: ChannelState, why?: Error): void {
-    for (const listener of [...topic.listeners]) if (topic.listeners.has(listener)) listener.onState?.(state, why)
+    tellEach(topic.listeners, (listener) => { if (topic.listeners.has(listener)) listener.onState?.(state, why) })
   }
 
   function deliver(topic: Topic, message: { event: string; payload?: unknown }): void {
-    for (const listener of [...topic.listeners]) {
+    tellEach(topic.listeners, (listener) => {
       if (listener.event === '*' || listener.event === message.event) listener.onEvent(message.payload, message.event)
-    }
+    })
   }
 
   /**

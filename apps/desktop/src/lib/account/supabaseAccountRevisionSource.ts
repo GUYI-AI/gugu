@@ -34,7 +34,7 @@ export function createSupabaseAccountRevisionSource(): Omit<AccountRevisionSourc
     },
     subscribeWake(accountId, onWake, onSubscribed) {
       // 广播 payload 就是 `{revision: <head>}`(publish_user_revision):交给 runtime 判是否已被涵盖,不必再问一次 head。
-      return listenAccount(accountId, 'im_revision_advanced', payload => onWake(parseWakeHead(payload)), onSubscribed)
+      return listenAccount(accountId, 'im_revision_advanced', payload => onWake(parseWakeHead(payload)), () => onSubscribed())
     },
   }
 }

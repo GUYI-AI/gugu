@@ -1,4 +1,5 @@
 import { link } from './link'
+import { tellEach } from './tellEach'
 
 /**
  * @@@retry-clock - the one retry clock (SPEC 2.3), by key: what failed is tried again after 1 / 2 / 5 / 10 / 30 s, then
@@ -47,7 +48,8 @@ export function createClock(mayRun: () => boolean, steps: readonly number[] = RE
     wake(): void {
       const waited = [...keys.values()]
       keys.clear()
-      for (const key of waited) { clearTimeout(key.timer); key.run?.() }
+      for (const key of waited) clearTimeout(key.timer)
+      tellEach(waited, key => key.run?.())
     },
     clear(): void { for (const name of [...keys.keys()]) drop(name) },
   }

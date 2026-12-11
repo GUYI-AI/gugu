@@ -1,4 +1,5 @@
 import { getRendererSession, observeRendererSession } from '../sessionPublication'
+import { tellEach } from './tellEach'
 
 /**
  * @@@link - whether this document can reach the backend, in one place (SPEC 2.2). It is told facts (an answer, a failure,
@@ -18,7 +19,7 @@ type Outcome = 'served' | 'answered' | 'failed'
 const signal = () => {
   const listeners = new Set<() => void>()
   return {
-    say: (): void => { for (const listener of [...listeners]) listener() },
+    say: (): void => tellEach(listeners, listener => listener()),
     on: (listener: () => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
   }
 }

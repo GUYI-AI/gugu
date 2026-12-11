@@ -3,78 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createChannels } from '../../../../../apps/desktop/src/lib/connection/channels'
 import { createClock } from '../../../../../apps/desktop/src/lib/connection/clock'
 import { createLink } from '../../../../../apps/desktop/src/lib/connection/link'
+import { FakeSocket, resetServer, server } from '../../../../support/realtimeServer'
 
-/** The real realtime client over a server in this process: each socket's frames, in order, and what it answers. */
-type Frame = { topic: string; event: string; payload: Record<string, unknown>; joinRef: string | null; ref: string | null }
-const server = {
-  /** New sockets: opened and served, closed at once, or left hanging. */
-  reachable: 'yes' as 'yes' | 'refuses' | 'silent',
-  latency: 20,
-  refused: new Set<string>(),
-  /** Nothing of a live socket arrives any more, and its close is never confirmed. */
-  cut: false,
-  /** Closes a socket as soon as it asks to join. */
-  dropsJoins: false,
-  sockets: [] as FakeSocket[],
-  inFlight: 0, peak: 0,
-}
-class FakeSocket {
-  readyState = 0
-  bufferedAmount = 0
-  binaryType = ''
-  onopen: (() => void) | null = null
-  onclose: ((event: { code: number }) => void) | null = null
-  onerror: ((error: unknown) => void) | null = null
-  onmessage: ((event: { data: string }) => void) | null = null
-  frames: Frame[] = []
-  constructor() {
-    server.sockets.push(this)
-    if (server.reachable === 'silent') return
-    const opens = server.reachable === 'yes'
-    setTimeout(() => {
-      if (this.readyState !== 0) return
-      if (!opens) { this.drop(); return }
-      this.readyState = 1
-      this.onopen?.()
-    }, server.latency)
-  }
-  send(data: string) {
-    const [joinRef, ref, topic, event, payload] = JSON.parse(data) as [string | null, string | null, string, string, Record<string, unknown>]
-    this.frames.push({ topic: topic.replace('realtime:', ''), event, payload, joinRef, ref })
-    if (server.dropsJoins && event === 'phx_join') { this.drop(); return }
-    if (server.cut || !['phx_join', 'heartbeat', 'phx_leave'].includes(event)) return
-    if (event === 'phx_join') { server.inFlight += 1; server.peak = Math.max(server.peak, server.inFlight) }
-    const refused = event === 'phx_join' && server.refused.has(topic.replace('realtime:', ''))
-    setTimeout(() => {
-      if (event === 'phx_join') server.inFlight -= 1
-      this.say(joinRef, ref, topic, 'phx_reply', refused ? { status: 'error', response: { reason: 'Unauthorized' } } : { status: 'ok', response: {} })
-    }, server.latency)
-  }
-  say(joinRef: string | null, ref: string | null, topic: string, event: string, payload: unknown) {
-    if (this.readyState === 1 && !server.cut) this.onmessage?.({ data: JSON.stringify([joinRef, ref, topic, event, payload]) })
-  }
-  push(topic: string, event: string, payload: unknown) {
-    this.say(null, null, `realtime:${topic}`, 'broadcast', { type: 'broadcast', event, payload })
-  }
-  /** The server crashed this one channel. */
-  fail(topic: string) {
-    const join = this.frames.findLast(frame => frame.event === 'phx_join' && frame.topic === topic)!
-    this.say(join.joinRef, join.ref, `realtime:${topic}`, 'phx_error', {})
-  }
-  drop() { if (this.readyState === 3) return; this.readyState = 3; this.onclose?.({ code: 1006 }) }
-  close() {
-    if (this.readyState >= 2) return
-    this.readyState = 2
-    if (!server.cut) setTimeout(() => this.drop(), 1)
-  }
-}
 const joins = (socket = server.sockets.at(-1)!) => socket.frames.filter(frame => frame.event === 'phx_join').map(frame => frame.topic)
 const beats = (socket = server.sockets.at(-1)!) => socket.frames.filter(frame => frame.event === 'heartbeat').length
 
-beforeEach(() => {
-  vi.useFakeTimers()
-  Object.assign(server, { reachable: 'yes', latency: 20, refused: new Set(), cut: false, dropsJoins: false, sockets: [], inFlight: 0, peak: 0 })
-})
+beforeEach(resetServer)
 afterEach(() => { vi.useRealTimers() })
 
 function start() {
@@ -160,6 +94,31 @@ describe('joining', () => {
     stop()
     await wait(60_000)
     expect(server.sockets.map(socket => socket.readyState)).toEqual([3])
+  })
+})
+
+describe('a listener that throws', () => {
+  it('when its channel stands: the other listeners are told, every topic stands, and the wave settles', async () => {
+    const { channels, listen, settled, states } = start()
+    channels.listen('0', 'head', () => undefined, () => { throw new Error('this listener is broken') })
+    for (let n = 0; n < 40; n += 1) listen(String(n))
+    const after = vi.fn()
+    channels.onSettled(() => { throw new Error('this one too') })
+    channels.onSettled(after)
+    await wait(5_000)
+    expect(states).toHaveLength(40)
+    expect(settled.map(topics => topics.length)).toEqual([40])
+    expect(after).toHaveBeenCalledTimes(1)
+  })
+
+  it('at an event: the others hear it', async () => {
+    const { channels } = start()
+    const heard = vi.fn()
+    channels.listen('a', '*', () => { throw new Error('this listener is broken') })
+    channels.listen('a', 'head', heard)
+    await wait(1_000)
+    server.sockets[0]!.push('a', 'head', { n: 1 })
+    expect(heard).toHaveBeenCalledWith({ n: 1 }, 'head')
   })
 })
 
