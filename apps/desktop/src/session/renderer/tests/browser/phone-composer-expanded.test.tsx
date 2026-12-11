@@ -23,12 +23,12 @@ async function mount(width = 390, isGroupChat = false) {
   host.style.cssText = `position:fixed;bottom:0;left:0;width:${width}px;padding:8px;box-sizing:border-box`
   const send = vi.fn(async () => {})
   root = createRoot(host)
-  root.render(<LocalizationProvider><ChatMessageComposer onSend={send} isGroupChat={isGroupChat} /></LocalizationProvider>)
+  root.render(<LocalizationProvider><ChatMessageComposer onSend={send} isGroupChat={isGroupChat} signedPhoneGroup /></LocalizationProvider>)
   await until('phone editor mounted', () => !!host?.querySelector('[contenteditable]'))
   return { editor: host.querySelector<HTMLElement>('[contenteditable]')!, send }
 }
 
-it.each([320, 390, 600])('%ipx: text scrolls after four lines and the three bottom controls stay inside the capsule', async (width) => {
+it.each([320, 390, 600])('%ipx: signed chat text fills four lines above all four bottom controls', async (width) => {
   const { editor } = await mount(width)
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   expect(host!.querySelector('[data-testid="chat-composer-attach-menu"]')).not.toBeNull()
@@ -39,28 +39,32 @@ it.each([320, 390, 600])('%ipx: text scrolls after four lines and the three bott
   await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
   const four = input.getBoundingClientRect().height
   expect(four).toBeGreaterThan(height)
+  expect(four).toBe(156)
   await page.getByTestId('chat-composer').fill(Array.from({ length: 16 }, (_, i) => `第 ${i} 行中文`).join('\n'))
   await until('long input scrolls', () => input.scrollHeight > input.clientHeight)
   expect(input.getBoundingClientRect().height).toBe(four)
   const bounds = input.getBoundingClientRect()
   const send = host!.querySelector<HTMLElement>('[data-phone-send]')!
+  await until('Send has slid into its place', () => send.getAnimations().length === 0)
+  const attachment = host!.querySelector<HTMLElement>('[data-phone-attachment]')!
   const mic = host!.querySelector<HTMLElement>('[data-voice-microphone]')!
   const emoji = host!.querySelector<HTMLElement>('[data-phone-expressions]')!
   const sendStyle = getComputedStyle(send)
   expect(sendStyle.backgroundClip).toBe('padding-box')
-  expect(send.getBoundingClientRect().width - 2 * parseFloat(sendStyle.borderLeftWidth)).toBe(26)
-  expect(host!.querySelector('[data-phone-attachment]')).toBeNull()
-  for (const control of [mic, emoji, send]) {
+  expect(send.getBoundingClientRect().width - 2 * parseFloat(sendStyle.borderLeftWidth)).toBe(32)
+  expect(attachment).not.toBeNull()
+  for (const control of [mic, emoji, attachment, send]) {
     const box = control.getBoundingClientRect()
     expect(box.left).toBeGreaterThanOrEqual(bounds.left)
     expect(box.right).toBeLessThanOrEqual(bounds.right)
     expect(box.bottom).toBeLessThanOrEqual(bounds.bottom)
-    expect(box.height).toBeGreaterThanOrEqual(control === send ? 44 : 32)
+    expect(box.height).toBe(40)
   }
   const text = editor.getBoundingClientRect()
   expect(text.left - bounds.left).toBe(16)
-  expect(emoji.getBoundingClientRect().left).toBeGreaterThanOrEqual(text.right)
-  expect(text.right).toBeLessThanOrEqual(send.getBoundingClientRect().left)
+  expect(bounds.right - text.right).toBe(16)
+  expect(getComputedStyle(input).borderBottomWidth).toBe('48px')
+  expect(mic.getBoundingClientRect().top).toBeGreaterThanOrEqual(bounds.bottom - 48)
 })
 
 it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identity, selection and an ongoing composition without blur', async (theme) => {
@@ -126,6 +130,34 @@ it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identi
   expect(compositionEnd).toHaveBeenCalledTimes(1)
 })
 
+it('grows and shrinks over 250 ms while the bottom keys stay put, from the first frame on', async () => {
+  await mount()
+  await page.viewport(390, 548)
+  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
+  await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
+  const bar = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
+  await Promise.all(bar.getAnimations().map(motion => motion.finished))
+  const key = (name: string) => host!.querySelector(`[data-phone-${name}]`)!.getBoundingClientRect().bottom
+  const compact = bar.getBoundingClientRect().height
+  for (const step of ['expand', 'collapse'] as const) {
+    const keys = [key('send'), key('editor-toggle')]
+    const from = bar.getBoundingClientRect().height
+    const toggle = host!.querySelector<HTMLElement>('[data-phone-editor-toggle]')!
+    toggle.click()
+    const heights: number[] = []
+    const started = performance.now()
+    while (performance.now() - started < 400) {
+      await new Promise(requestAnimationFrame)
+      heights.push(bar.getBoundingClientRect().height)
+      expect(Math.abs(key('send') - keys[0])).toBeLessThan(0.1)
+      expect(Math.abs(key('editor-toggle') - keys[1])).toBeLessThan(0.1)
+    }
+    expect(Math.abs(heights[0] - from)).toBeLessThan(40)
+    expect(heights.some(height => height > compact + 40 && height < 500)).toBe(true)
+    expect(heights.at(-1)).toBe(step === 'expand' ? 548 : compact)
+  }
+})
+
 it('sending from the expanded editor collapses it and dismisses keyboard focus', async () => {
   const { editor, send } = await mount()
   await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
@@ -133,7 +165,15 @@ it('sending from the expanded editor collapses it and dismisses keyboard focus',
   await page.getByRole('button', { name: translateSessionMessage('composer.expandEditor') }).click()
   await page.getByRole('button', { name: translateSessionMessage('composer.sendMessage') }).click()
   await until('sent', () => send.mock.calls.length === 1)
-  expect(host!.querySelector('[data-phone-expanded]')).toBeNull()
+  const bar = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
+  let last = bar.getBoundingClientRect().height
+  await until('collapsed', () => {
+    if (!host!.querySelector('[data-phone-expanded]')) return true
+    last = bar.getBoundingClientRect().height
+    return false
+  })
+  // It shrinks to the emptied card, not to the sent draft's height first.
+  expect(last).toBeLessThan(132)
   expect(editor.textContent).toBe('')
   expect(document.activeElement).toBe(document.body)
 })
