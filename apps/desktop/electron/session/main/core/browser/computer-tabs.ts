@@ -78,7 +78,7 @@ async function serverTabs(sessionId: string, signal: AbortSignal): Promise<Local
   return [
     ...(own ? [{ address: address(SERVER_PAGE), kind: 'browser' as const, title: own.getTitle(), pageKey: `${SERVER_PAGE}:${sessionId}`,
       page: () => own.isDestroyed() ? undefined : own,
-      shut: async request => {
+      shut: async (request: AbortSignal) => {
         await browser.closeSession(sessionId)
         if (picture) await desktopSessionTabs(sessionId, request, picture.tab_id)
         return false
