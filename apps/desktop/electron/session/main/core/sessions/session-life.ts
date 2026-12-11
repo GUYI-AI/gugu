@@ -713,7 +713,7 @@ export class SessionLife {
     }
     entry.resendConfirmations.delete(messageId);
     const receipt: Receipt = evidence.state === 'received' ? { state: 'accepted', nativeReceiptId: evidence.nativeReceiptId } : { state: 'queued' };
-    store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt }]);
+    store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt, ...(receipt.state === 'queued' ? { resentAt: new Date().toISOString() } : {}) }]);
     this.logReceipt(sessionId, row.seq, receipt);
     this.publish(sessionId, entry);
     if (evidence.state === 'received') { this.reconcileRead(sessionId, row.seq); return; }
