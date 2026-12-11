@@ -1,7 +1,7 @@
 import { messageForUser } from '@/lib/userFacingError';
 import './catalog'
 import './product-tour.css'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } from '@/lib/groupTour'
 import { followLink } from '@/lib/guguLinks'
 import { isImeComposing } from '@/lib/ime'
@@ -149,7 +149,11 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, topic
     persist(at, status)
     onDone(status)
   }
-  useEffect(() => { if (!closed) persist(step, 'active') }, [step, chatId, omitTopic, closed]) // eslint-disable-line react-hooks/exhaustive-deps -- one write per real position
+  const recordActivePosition = useEffectEvent(() => persist(step, 'active'))
+  useEffect(() => {
+    // Persist one position per actual route change, not whenever the writer closure changes.
+    if (!closed) recordActivePosition()
+  }, [step, chatId, omitTopic, closed])
   useEffect(() => {
     if (!build || !target || !('step' in target)) return
     if (target.step !== step) setStep(target.step as TourStepId)
@@ -204,18 +208,19 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, topic
     open()
     return () => watch.disconnect()
   }, [step, chatId, replay])
+  const creationEscape = useEffectEvent((event: KeyboardEvent) => {
+    // A candidate picker or an open menu/sheet owns this Escape, not the guide behind it.
+    if (event.key !== 'Escape' || isImeComposing(event) || isSheetOpen() || document.querySelector(OPEN_SURFACE)) return
+    event.preventDefault()
+    event.stopPropagation()
+    exit('skipped')
+  })
   useEffect(() => {
     if (!creating) return
-    const key = (event: KeyboardEvent) => {
-      // A candidate picker or an open menu/sheet owns this Escape, not the guide behind it.
-      if (event.key !== 'Escape' || isImeComposing(event) || isSheetOpen() || document.querySelector(OPEN_SURFACE)) return
-      event.preventDefault()
-      event.stopPropagation()
-      exit('skipped')
-    }
+    const key = (event: KeyboardEvent) => creationEscape(event)
     document.addEventListener('keydown', key, true)
     return () => document.removeEventListener('keydown', key, true)
-  })
+  }, [creating])
 
   if (closed) return null
   if (!creating) {

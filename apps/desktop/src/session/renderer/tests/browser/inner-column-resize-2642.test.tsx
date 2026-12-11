@@ -128,9 +128,12 @@ it('the column\'s right edge has a handle like the list\'s: a 4px separator on t
   await nextPaint();
   expect(centreX(handle), 'it rides on the column\'s right edge').toBeCloseTo(ui.slot()!.getBoundingClientRect().right);
   expect(getComputedStyle(handle).cursor).toBe('col-resize');
+  const line = handle.querySelector<HTMLElement>(':scope > span[aria-hidden]')!;
   expect(getComputedStyle(handle).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(getComputedStyle(line).opacity).toBe('0');
   await userEvent.hover(handle);
-  await expect.poll(() => getComputedStyle(handle).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(() => getComputedStyle(line).opacity).toBe('1');
+  expect(getComputedStyle(handle).backgroundColor).toBe('rgba(0, 0, 0, 0)');
   // Real hit testing on both halves of the strip: the handle takes the pointer, not the column or the tab strip.
   const box = handle.getBoundingClientRect();
   for (const x of [box.left + 0.5, box.right - 0.5]) {
