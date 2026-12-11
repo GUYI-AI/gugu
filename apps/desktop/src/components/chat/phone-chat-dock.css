@@ -40,3 +40,6 @@
    real state and keeps the existing mention/long-press handlers. */
 .gg-phone-chat-dock .rtb-state { width: 3px; height: 3px; border-radius: 50%; background: var(--muted-fg); align-self: flex-start; margin-top: 5px; margin-left: -2px; }
 .gg-phone-chat-dock .rtb-state .rtb-glyph { display: none; }
+
+/* Beat phone-look's generic chip inset without changing other chips or +N. */
+.gg-phone-chat-dock .rtb-tok .rtb-pill { padding: 0 12px 0 0; background: transparent; }

@@ -89,6 +89,9 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
     if (token) {
       expect(rect(token).height).toBe(20)
       expect(getComputedStyle(token).borderTopWidth).toBe('1px')
+      expect(getComputedStyle(token).paddingLeft).toBe('0px')
+      expect(getComputedStyle(token).paddingRight).toBe('12px')
+      expect(getComputedStyle(token).backgroundColor).toBe('rgba(0, 0, 0, 0)')
       expect(rect(token.querySelector('.rtb-state')!).width).toBe(3)
       expect(rect(token.querySelector('.rtb-state')!).height).toBe(3)
       expect(rect(token.querySelector('.gg-running-glyph')!).width).toBe(0)

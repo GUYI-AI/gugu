@@ -28,6 +28,7 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark']) {
     await i18n.changeLanguage('en-US')
     harness = createReactHarness()
     harness.container.className = `gugu-skin em${theme}`
+    harness.container.setAttribute('data-phone-shell', '')
     harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px`
     const jump = vi.fn()
     await renderWithAppProviders(harness, <MessageBubble
@@ -42,6 +43,7 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark']) {
     expect(mark.getAttribute('aria-label')).toBeTruthy()
     expect(mark.getBoundingClientRect().width).toBe(14)
     expect(mark.querySelector('svg')!.getBoundingClientRect().width).toBe(14)
+    expect(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').paddingLeft).toBe('24px')
     expect(mark.querySelector('path')!.getAttribute('d')).toBe('M9 17 4 12l5-5')
     const touch = getComputedStyle(mark, '::after')
     expect(mark.getBoundingClientRect().width - 2 * parseFloat(touch.left)).toBe(44)
