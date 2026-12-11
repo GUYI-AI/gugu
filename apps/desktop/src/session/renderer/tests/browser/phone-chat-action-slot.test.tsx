@@ -437,6 +437,23 @@ it.each(['im', 'agent'] as const)('%s: ends the one-line field where its keys be
   expect(u.input.getBoundingClientRect().right).toBe(u.get('[data-slot="composer-bar"]').getBoundingClientRect().right)
 })
 
+// The agent conversation hangs its edge fade on the bar's ::after; the one-line decision must not read that box.
+it.each(['im', 'agent'] as const)('%s: a line too wide beside the keys but not under them settles in two rows and shows all of it', async surface => {
+  const { root } = await mount(surface, 'light', true)
+  await page.viewport(347, 704)
+  const u = view(root)
+  const composer = u.get('[data-slot="composer"]')
+  await setText(u.editor, '好的，就按这个方向往下做吧')
+  await until('the draft has its keys', () => !!u.send())
+  await until('two rows', () => composer.hasAttribute('data-phone-multiline'))
+  for (let frame = 0; frame < 20; frame++) {
+    await new Promise(requestAnimationFrame)
+    expect(composer.hasAttribute('data-phone-multiline')).toBe(true)
+  }
+  expect(u.editor.firstElementChild!.getBoundingClientRect().height).toBeLessThan(2 * Number.parseFloat(getComputedStyle(u.editor).lineHeight))
+  expect(u.input.scrollHeight).toBeLessThanOrEqual(u.input.clientHeight + 1)
+})
+
 it('slides Send in from the right edge of the keys, cut off there until it has its room', async () => {
   const { root } = await mount('im', 'light', true)
   await page.viewport(347, 704)
