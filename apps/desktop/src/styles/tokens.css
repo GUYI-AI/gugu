@@ -405,6 +405,7 @@
   --transition-fast: var(--dur-fast) var(--ease);
   --transition-normal: var(--dur-med) var(--ease);
   --transition-slow: var(--dur-slow) var(--ease);
+  --transition-phone-keyboard: 250ms cubic-bezier(.4, 0, .2, 1); /* 跟安卓键盘同节奏 */
   --mobile-motion-duration: var(--dur-med);
   --mobile-motion-ease: var(--ease);
   --mobile-motion-distance: var(--spacing-xl);
