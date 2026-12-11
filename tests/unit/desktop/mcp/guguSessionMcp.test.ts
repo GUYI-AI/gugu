@@ -31,7 +31,7 @@ const APP_TOOL_NAMES = ['app_manage', 'app_create', 'app_pack', 'app_install', '
 // #7221 给自己排的已安排:与 session_* 同一个分派器、同一份 grant。
 const SCHEDULE_TOOL_NAMES = ['schedule_create', 'schedule_list', 'schedule_cancel'] as const
 // #6614 每条 grant 都有的两个域:guide_* 与渐进披露的 catalog_*。
-const ALWAYS_TOOL_NAMES = ['guide_read', 'html_preview', 'catalog_list', 'catalog_call', 'app_search', 'widget_send', 'password_credentials', 'password_fill', 'password_save'] as const
+const ALWAYS_TOOL_NAMES = ['js', 'js_reset', 'guide_read', 'html_preview', 'catalog_list', 'catalog_call', 'app_search', 'widget_send', 'password_credentials', 'password_fill', 'password_save'] as const
 
 const clients: Client[] = []
 const hosts: DesktopGuguMcpHost[] = []
