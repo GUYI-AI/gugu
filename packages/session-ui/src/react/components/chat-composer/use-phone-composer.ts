@@ -14,6 +14,8 @@ function exceedsInlineChatWidth(root: HTMLElement, editor: HTMLElement): boolean
 /** Layout changes keep the mounted ProseMirror view, DOM selection and IME session intact. */
 export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement | null>, chatDraft = false) {
   const [expanded, setExpanded] = useState(false);
+  // The key says what it does next as soon as it is pressed, while the editor is still folding.
+  const [folding, setFolding] = useState(false);
   const [multiline, setMultiline] = useState(false);
   const [attachmentRow, setAttachmentRow] = useState(false);
   const [hasText, setHasText] = useState(false);
@@ -114,10 +116,12 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     expandedRef.current = false;
     const settle = () => {
       if (expandedRef.current) return;
+      setFolding(false);
       setExpanded(false);
       node?.style.removeProperty('min-height');
     };
     if (!node || !chatDraft || !wasExpanded) { settle(); return; }
+    setFolding(true);
     // Sending clears the draft right after this call; the next frame knows the card it shrinks to.
     requestAnimationFrame(() => {
       if (expandedRef.current || !node.isConnected) return;
@@ -132,11 +136,12 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     if (node) node.style.minHeight = `${node.getBoundingClientRect().height}px`;
     if (node && !expanded) compact.current = node.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect();
     expandedRef.current = true;
+    setFolding(false);
     if (node && expanded && chatDraft && compact.current) {
       stopMotion();
       motion.current = growPhoneEditor(node, compact.current, 'normal');
     }
     setExpanded(true);
   };
-  return { expanded: mobile && expanded, multiline: mobile && multiline, attachmentRow: mobile && attachmentRow, hasText: mobile && hasText, toggle, collapse, onDocumentClear };
+  return { expanded: mobile && expanded, folding, multiline: mobile && multiline, attachmentRow: mobile && attachmentRow, hasText: mobile && hasText, toggle, collapse, onDocumentClear };
 }
