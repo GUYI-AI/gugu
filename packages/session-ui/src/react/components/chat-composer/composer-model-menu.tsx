@@ -326,7 +326,7 @@ export interface ComposerModelMenuProps {
   /** @@@unknown-slot Reserves the model label while the options or persisted choice load. */
   modelUnknown?: boolean;
   /** `effortPicked`: the person picked `effortId` themselves while switching (gugu-dev#1579), not carried over. */
-  onModelChange?: (modelId: string, effortId?: string, effortPicked?: boolean) => void;
+  onModelChange?: (modelId: string, effortId?: string, effortPicked?: boolean, enableFast?: true) => void;
   effortOptionsForModel?: (modelId: string) => Record<string, ComposerEffortOption> | null;
   /** A changing nonzero request opens the panel, including from model repair actions. */
   openRequest?: number;
@@ -739,6 +739,8 @@ export function ComposerModelMenu({
   }
   function renderModelDetail(detailItem: ComposerModelItem, detailAnchor: HTMLElement | null, modelRow: Extract<ComposerModelPanel, { kind: 'shown' }>['modelRow']) {
     const { detailIsSelected, detailEfforts } = readDetailEfforts(detailItem);
+    const detailFast = detailIsSelected ? fastMode
+      : !detailItem.disabled && detailItem.modelFeatures?.fastSupported && onModelChange ? false : undefined;
     return <ModelDetail key={detailItem.id} item={detailItem} contextThresholds={contextThresholds} picker={panelEl}
           efforts={detailEfforts} effort={detailIsSelected ? effectiveEffortItem
             : detailEfforts?.find(level => level.id === detailItem.modelFeatures?.defaultEffortId)} keyboardEntry={keyboardEntry}
@@ -749,8 +751,12 @@ export function ComposerModelMenu({
           }}
           onContextCommit={closeAfterSelection}
           contextEffort={detailIsSelected ? undefined : effortForModelSwitch(detailItem)}
-          fastControl={detailIsSelected && modelRow === 'list' && !phoneActions && fastMode !== undefined
-            ? <ComposerFastMode detailRow picker={panelEl} enabled={fastMode} disabled={disabled} onChange={onFastModeChange} renderHint={renderFastModeHint} />
+          fastControl={modelRow === 'list' && !phoneActions && detailFast !== undefined
+            ? <ComposerFastMode detailRow picker={panelEl} enabled={detailFast} disabled={disabled}
+                onChange={detailIsSelected ? onFastModeChange : () => {
+                  closeAfterSelection();
+                  onModelChange?.(detailItem.id, effortForModelSwitch(detailItem), false, true);
+                }} renderHint={renderFastModeHint} />
             : undefined}
           onDisabledAction={() => {
             detailCard.close();

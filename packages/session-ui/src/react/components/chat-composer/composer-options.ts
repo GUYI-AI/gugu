@@ -95,6 +95,7 @@ export interface ComposerModelOption {
     contextLengths?: readonly number[];
     defaultContextLength?: number;
     defaultEffortId?: string;
+    fastSupported?: boolean;
     speed?: number;
     intelligence?: number;
   };
