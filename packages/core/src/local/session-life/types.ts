@@ -151,7 +151,8 @@ export type Effect =
   | RunStageEffect
   /** steer: it goes in even while the agent works (an insert, or a delivery on a harness that takes one mid-reply). */
   | Readonly<{ e: 'dispatch'; gen: Gen; seq: Seq; steer: boolean }>
-  | Readonly<{ e: 'write-receipt'; seq: Seq; receipt: Receipt }>
+  /** resentAt (ISO): the person sent the row again, and its time runs from there. */
+  | Readonly<{ e: 'write-receipt'; seq: Seq; receipt: Receipt; resentAt?: string }>
   | Readonly<{ e: 'abort'; gen: Gen }>
   | Readonly<{ e: 'teardown'; gen: Gen | null; have: Partial<StageOut> }>
   | Readonly<{ e: 'write-hold'; hold: Hold | null }>

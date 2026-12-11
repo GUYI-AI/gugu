@@ -171,7 +171,7 @@ describe('the conversation annotation draft', () => {
     const snapshot = draft.items;
     const deliver = vi.fn(async (_text: string, _annotations: unknown[] | undefined, accept: () => void) => { accept(); });
     await sendComposerInput(annotatedSend('Apply each comment', snapshot), {
-      hasFailedAttachments: () => false, attachedFiles: () => 0, status: () => {}, deliver, committed: () => draft.submitted(snapshot) });
+      hasFailedAttachments: () => false, attachedFiles: () => 0, deliver, committed: () => draft.submitted(snapshot) });
     expect(deliver).toHaveBeenCalledTimes(1);
     expect(deliver.mock.calls[0][0]).toBe('Apply each comment');
     const prompt = annotationPromptText(deliver.mock.calls[0][1] as never)!;
@@ -187,7 +187,7 @@ describe('the conversation annotation draft', () => {
     draft.add(page('Second'));
     const failed = draft.items;
     const port = { hasFailedAttachments: () => false,
-      attachedFiles: () => 0, status: () => {}, committed: () => draft.submitted(failed) };
+      attachedFiles: () => 0, committed: () => draft.submitted(failed) };
     await sendComposerInput(annotatedSend('', failed), { ...port, deliver: async () => { throw new Error('offline'); } });
     expect(draft.items).toBe(failed);
     await sendComposerInput(annotatedSend('', failed), { ...port, deliver: async (_text, _annotations, accept) => {

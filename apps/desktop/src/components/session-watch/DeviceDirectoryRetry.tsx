@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
@@ -14,7 +15,7 @@ export function DeviceDirectoryRetry() {
     setRetrying(true)
     setError(null)
     try { await refresh() }
-    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
+    catch (cause) { setError(messageForUser(cause, { fallback: t('machineNotice.retryFailed', { ns: 'common' }), scope: 'agent-watch/device-directory' })) }
     finally { setRetrying(false) }
   }
   return (

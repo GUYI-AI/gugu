@@ -54,7 +54,6 @@ export interface EmdashPtySessionpageStartInfo {
   /** Persist the model actually selected by a diverting native runtime. */
   onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void;
   /** Persist the host-owned control endpoint used to resolve future runtime forks. */
-  onProviderSessionEndpoint?: (endpoint: string) => Promise<void>;
   /** The argv the session backend was about to spawn. A host that only needs to ADD a flag (e.g. claude's
    *  `--mcp-config`, so the TUI session gets gugu's tools) appends to these instead of reconstructing the
    *  provider's command — reconstruction drifts the moment the session backend changes a flag. */

@@ -1,19 +1,17 @@
-import { useState, useLayoutEffect, useSyncExternalStore, useRef } from 'react'
+import { useState, useSyncExternalStore, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { Trans, useTranslation } from 'react-i18next'
 import { authService } from '../lib/auth'
 import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { googleLogin } from '../lib/googleLogin'
-import { googleProviderEnabled } from '../lib/authProviderSettings'
-import { useReplica } from '../lib/replica'
 import { Button } from '@/components/ui/Button'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
 import { GoogleMark } from './login/GoogleMark'
+import { AuthDivider } from './login/AuthDivider'
 import { AuthAccountLink } from './login/AuthAccountLink'
-import { retainStartupMotion } from '../lib/startup-motion'
 import { loginOtpRequestPending, subscribeLoginOtpRequests, type LoginOtpIntent } from '../lib/loginOtpTransport'
 import { useLoginOtpSend } from './login/useLoginOtpSend'
 import { LoginError } from './login/LoginError'
@@ -41,9 +39,6 @@ export function LoginPage() {
   const { t: tTeam } = useTranslation('team')
   const invitation = useSyncExternalStore(teamInvitation.subscribe, teamInvitation.getSnapshot)
   const [teamMode, setTeamMode] = useState(false)
-  const providers = useReplica(googleProviderEnabled, googleLogin.available ? [] : null)
-  // null = not known yet (the sign-in methods draw a placeholder). An unreadable answer hides the Google button.
-  const googleEnabled = !googleLogin.available ? false : providers.state === 'unknown' ? null : providers.state === 'value' && providers.value
   const [step, setStep] = useState<'email' | 'otp'>('email')
   const [email, setEmail] = useState('')
   const [otpCode, setOtpCode] = useState('')
@@ -69,7 +64,6 @@ export function LoginPage() {
   const loginInProgress = otpBlocked || otpRequestPending
   const showTeam = teamMode || (invitation.pending && !loginInProgress)
   const showConsent = !showTeam && needsConsent && registering && !confirmedConsent
-  useLayoutEffect(() => googleEnabled === null ? retainStartupMotion() : undefined, [googleEnabled])
 
   const clearErrors = () => { setError(''); setSubmitFailed(false) }
   const handleRequestOtp = (e: React.FormEvent<HTMLFormElement>) => {
@@ -126,7 +120,7 @@ export function LoginPage() {
     const googleRunning = google.busy && google.phase !== 'failed'
     const googleActionBlocked = loading || otpRequestPending || ['restoring', 'accepting'].includes(google.phase) || (google.busy && google.phase === 'failed')
     return <>
-      {offersGoogle && (googleEnabled || googleRunning) && <Button type="button" variant="secondary" size="xl" className="gugu-auth-google"
+      {offersGoogle && <Button type="button" variant="secondary" size="xl" className="gugu-auth-google"
           disabled={googleActionBlocked}
           onClick={() => { setError(''); void (google.busy ? googleLogin.cancel() : googleLogin.start()) }}>
           <GoogleMark />{t(googleRunning ? 'auth.google.cancel' : 'auth.google.signIn')}
@@ -134,7 +128,7 @@ export function LoginPage() {
       {googleRunning && <p role="status" className="gugu-auth-status">{t(google.phase === 'authorizing' ? 'auth.google.waiting' : 'auth.google.exchanging')}</p>}
       {google.failure && google.failure !== 'cancelled' && <LoginError message={t(`auth.google.${google.failure}`)} />}
       {google.notice && <LoginError message={t('auth.google.staleCallback')} />}
-      {offersGoogle && googleEnabled && <div className="gugu-auth-divider">{t('auth.or')}</div>}
+      {offersGoogle && <AuthDivider />}
       <label htmlFor="gugu-auth-email" className="gugu-auth-label">{t('auth.emailLabel')}</label>
       <input id="gugu-auth-email" className="gugu-auth-input" type="email" inputMode="email" autoComplete="email"
         value={email} placeholder={t('auth.emailPlaceholder')}
@@ -189,15 +183,14 @@ export function LoginPage() {
   </div>
   const loginPane = () => {
     const language = i18n.resolvedLanguage?.startsWith('en') ? 'en' : 'zh'
-    return <div className={`gugu-auth-pane${showConsent ? ' gugu-signup-consent-pane' : ''}`}>{showTeam ? <TeamAuthPane key={invitation.version} googleEnabled={googleEnabled === true}
+    return <div className={`gugu-auth-pane${showConsent ? ' gugu-signup-consent-pane' : ''}`}>{showTeam ? <TeamAuthPane key={invitation.version} googleEnabled={googleLogin.available}
         invitationLink={teamInvitation.readLink()} onPersonal={() => { teamInvitation.clear(); setTeamMode(false) }} />
-        : googleEnabled === null ? <div className="gugu-auth-placeholder" role="status" aria-label={t('auth.loadingMethods')} /> : showConsent ? <SignupConsentStep key={language} language={language} adapter={signupConsentAdapter}
+        : showConsent ? <SignupConsentStep key={language} language={language} adapter={signupConsentAdapter}
         onAccepted={confirmed => { setConsent(confirmed); setEmail(''); resetCode() }}
         onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : loginCard()}</div>
   }
-  const waitingForMethods = !showTeam && googleEnabled === null
   return <main className="gugu-auth-page" data-mobile={mobile || undefined}>
-    <section className="gugu-auth-shell" aria-labelledby={waitingForMethods ? undefined : showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'} aria-busy={waitingForMethods}>
+    <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>
       <aside className="gugu-auth-brand" aria-label={t('brand.name')}>
         <AuthBrandMotion />
         <div className="gugu-auth-brand-copy">

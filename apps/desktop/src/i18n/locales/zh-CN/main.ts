@@ -545,7 +545,6 @@ export default {
   },
   "auth": {
     "phoneHostSignOutUnconfirmed": "手机宿主未确认退出登录",
-    "loadingMethods": "正在加载登录方式",
     "google": {
       "signIn": "用 Google 登录",
       "cancel": "取消 Google 登录",

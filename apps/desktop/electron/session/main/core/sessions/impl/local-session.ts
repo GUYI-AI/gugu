@@ -40,7 +40,6 @@ import {
 } from '@main/core/sessions/provider-continuation-intent';
 import { applyHarnessTitle } from '@main/core/sessions/renameSession';
 import { setProviderSessionId } from '@main/core/sessions/set-session-id';
-import { setSessionEndpoint } from '@main/core/sessions/set-session-endpoint';
 import { emitSessionSpawnFailure } from '@main/core/sessions/spawn-failure';
 import {
   type SpillLargePromptResult,
@@ -740,11 +739,6 @@ export class LocalSessionProvider implements SessionProvider {
       start, agentCommand, launchEffort, permissionMode,
     }));
     mark('sessionpage-host');
-    if (agentCommand.forkHandledByHost && !sessionpageOverride) {
-      throw new Error(
-        `Fork for ${session.providerId} requires its sessionpage host adapter; no override was provided`,
-      );
-    }
     attempt.sessionpageHostLifecycleStarted = sessionpageHook !== null;
     // @@@2503 宿主 override 的 env **单独持有**,在 spawn env 的最后一层才合并(见下面 spawnLocalPty)。
     // 它从前并进 agentCommand.env,于是排在 customEnv(provider 设置里用户自己存的 env)和任务级
@@ -804,6 +798,7 @@ export class LocalSessionProvider implements SessionProvider {
       model: model ?? '',
       ownAccount: platformModelForSpawn === null && !runContext.customModel,
       effort: launchEffort ?? '',
+      harnessVersion: compatibleRuntime.harnessVersion,
       fastMode: session.fastMode === true,
     });
     agentCommand = applySessionRuntimeCommand(agentCommand, {
@@ -894,10 +889,6 @@ export class LocalSessionProvider implements SessionProvider {
               cwd: this.sessionPath,
             });
           }
-        },
-        onProviderSessionEndpoint: async (endpoint) => {
-          await setSessionEndpoint(session.id, endpoint);
-          session.providerSessionEndpoint = endpoint;
         },
         baseCommand: agentCommand.command,
         baseArgs: agentCommand.args,

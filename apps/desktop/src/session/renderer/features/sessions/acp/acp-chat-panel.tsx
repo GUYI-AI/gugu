@@ -9,6 +9,7 @@ import { useConversationVisibility } from '@/components/chat/useConversationVisi
 import { useNativeConversationRead } from '@/hooks/useNativeConversationRead';
 import { useSessionMessageQuotes } from './use-session-message-quotes';
 import { continueSessionTurn } from './continue-session-turn';
+import { initialAuthAction } from './acp-load-error';
 import { followConversationLink } from '@/lib/followConversationLink';
 import { useOpenWebLink } from '@/hooks/useOpenWebLink';
 import { openMessageSender } from '@/lib/openMessageSender';
@@ -416,21 +417,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
               : {}),
           };
         case 'runtime_upgrade':
-          // 版本太新(这一版不支持 unsupportedFrom 及以上):说「暂不支持」,正文是该装什么;❌ 不给「去更新」。
-          if (error.unsupportedFrom) {
-            return {
-              code: 'start-failed',
-              label: translate('taskError.runtimeUnsupported', {
-                harnessName: agent?.name ?? providerId ?? '',
-                unsupportedFrom: error.unsupportedFrom,
-                installedVersion: error.installedVersion,
-              }),
-              detail: error.unsupportedHintKey
-                ? translate(declaredMessageKey(error.unsupportedHintKey, 'Version-gate hint')!)
-                : error.message,
-              actions: [retry],
-            };
-          }
           // 版本低于下界:说出要几、现在是几(与终端腿 #6341 同一句),给更新入口;升好了点重试。
           return {
             code: 'start-failed',
@@ -453,20 +439,24 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         case 'harness_updating':
           // 引擎在盘上、正在被换掉,十秒左右自己就好 —— 这一行只说事实,不摆动作。
           return { code: 'harness-updating', detail: error.message };
-        case 'auth_required':
+        case 'auth_required': {
+          const primary = initialAuthAction(error, providerId, cliAuthMethod !== null);
+          const recovery = {
+            'sign-in': { label: translate(error.signInReason === 'revoked' ? 'chat.signInAgain' : 'transcript.condition.signIn'),
+              run: error.signInReason === 'revoked' && agent ? () => connections.signIn(agent, machine) : openAgentAccount },
+            'model-settings': { label: translate('chat.recoveryOpenModelSettings'), run: () => openShellSettings('model', undefined, machine) },
+          };
           // 两颗都不能少(#4900):「去登录」与「我登好了」是两个动作,后者 ❌ 不能用「重试」顶替。
           return {
             code: 'auth-required',
             ...(error.signInReason === 'revoked' ? { label: translate('chat.signInRevokedLead', { agent: agent?.name ?? providerId ?? '' }) } : {}),
             detail: error.message,
             actions: [
-              ...(cliAuthMethod
-                ? [{ label: translate(error.signInReason === 'revoked' ? 'chat.signInAgain' : 'transcript.condition.signIn'),
-                    run: error.signInReason === 'revoked' && agent ? () => connections.signIn(agent, machine) : openAgentAccount }]
-                : []),
+              ...(primary ? [recovery[primary]] : []),
               { label: translate('chat.signInDone'), run: () => store.retry() },
             ],
           };
+        }
         case 'provider_session_missing':
           // 上面的聊天记录都还在(库里那份先画出来了);没的是引擎那侧的上下文。
           // ⚠️ 必须给出路:`restartSession` 是全产品唯一一条「照记着的首轮重来」的路

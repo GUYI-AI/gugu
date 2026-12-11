@@ -8,7 +8,7 @@ import { TeamApiProvider } from '../../../../apps/desktop/src/features/team/cont
 import { teamInvitation } from '../../../../apps/desktop/src/features/team/invitation'
 import { mockTeamApi } from '../../../fixtures/teamEdition'
 
-const m = vi.hoisted(() => ({ enabled: true, accept: vi.fn(), request: vi.fn(), verify: vi.fn(), receive: null as null | ((link: string) => void) }))
+const m = vi.hoisted(() => ({ enabled: true, googleAvailable: false, accept: vi.fn(), request: vi.fn(), verify: vi.fn(), receive: null as null | ((link: string) => void) }))
 vi.mock('../../../../apps/desktop/src/features/team/invitation', async () => {
   const { createTeamInvitationInbox } = await import('../../../../apps/desktop/src/features/team/invitation-state')
   const inbox = createTeamInvitationInbox(receive => { m.receive = receive; return () => {} })
@@ -26,7 +26,7 @@ vi.mock('../../../../apps/desktop/src/lib/sessionCoordinator', () => ({ sessionC
 } }))
 const googleState = { phase: 'idle', busy: false }
 vi.mock('../../../../apps/desktop/src/lib/googleLogin', () => ({ googleLogin: {
-  available: false, subscribe: () => () => {}, getSnapshot: () => googleState,
+  get available() { return m.googleAvailable }, subscribe: () => () => {}, getSnapshot: () => googleState,
 } }))
 vi.mock('../../../../apps/desktop/src/pages/login/AuthBrandMotion', () => ({ AuthBrandMotion: () => null }))
 vi.mock('../../../../apps/desktop/src/hooks/usePrefersReducedMotion', () => ({ usePrefersReducedMotion: () => true }))
@@ -51,6 +51,7 @@ beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   vi.clearAllMocks()
   m.enabled = true
+  m.googleAvailable = false
   m.accept.mockImplementation(async (language: string, acceptedAt: string) => ({ document_version: `hk-signup-v1-${language}`, accepted_at: acceptedAt }))
   m.request.mockResolvedValue({ success: true })
   teamInvitation.clear()
@@ -66,6 +67,26 @@ it('keeps existing-account sign-in on the original screen without asking for con
   await input('existing@example.test'); await send()
   expect(m.accept).not.toHaveBeenCalled()
   expect(m.request).toHaveBeenCalledExactlyOnceWith('existing@example.test', { kind: 'login' })
+})
+
+it('shows the same Google sign-in and divider on the personal and team sign-in screens', async () => {
+  m.googleAvailable = true
+  await act(async () => renderLogin())
+  const google = () => host.querySelector('.gugu-auth-google')
+  const divider = () => host.querySelector('.gugu-auth-divider')
+  expect(google()?.textContent).toBe('用 Google 登录')
+  expect(divider()?.textContent).toBe('或')
+  await click('团队登录')
+  expect(host.querySelector('.gg-team-auth')).not.toBeNull()
+  expect(google()?.textContent).toBe('用 Google 登录')
+  expect(google()?.nextElementSibling).toBe(divider())
+  expect(divider()?.textContent).toBe('或')
+  await act(async () => { await i18n.changeLanguage('en-US') })
+  expect(google()?.textContent).toBe('Sign in with Google')
+  expect(divider()?.textContent).toBe(i18n.t('auth.or', { ns: 'main' }))
+  await click(i18n.t('create', { ns: 'team' }))
+  expect(google()).toBeNull()
+  expect(divider()).toBeNull()
 })
 
 it('retains the original request when the preview adapter is disabled', async () => {

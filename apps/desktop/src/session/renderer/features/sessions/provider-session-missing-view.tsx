@@ -1,3 +1,4 @@
+import { messageForUser, safeErrorDiagnostic } from '@/lib/userFacingError'
 import { observer } from 'mobx-react-lite'
 import { useState } from 'react'
 import { Archive, RefreshCw } from '@/lib/icons'
@@ -45,8 +46,8 @@ export const ProviderSessionMissingView = observer(function ProviderSessionMissi
       ?.restartSession(sessionId)
       .then(() => onRestarted?.())
       .catch((e: unknown) => {
-        log.error('restart session failed', e)
-        setError(e instanceof Error ? e.message : String(e))
+        log.error('restart session failed', safeErrorDiagnostic(e))
+        setError(messageForUser(e, { fallback: translate('chat.providerSessionMissingTitle') }))
       })
       .finally(() => setBusy(false))
   }
