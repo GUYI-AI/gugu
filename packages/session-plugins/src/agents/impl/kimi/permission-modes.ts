@@ -19,23 +19,18 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  *    ❌ 不为凑满四格把 plan 兼作只读 —— 那正是 @@@permission-three-modes 记的
  *    「界面上不摆不存在的档」。
  *
- * ⚠️ `full-access` 取 `yolo` 而不是 `auto`：两者实测都不再询问，但 `auto` 的官方措辞是
- *    「auto-approve **safe** operations」，那是「它自己判断哪些安全」，与用户选的「完全访问」
- *    不是一回事。取字面对得上的那一个。
- *
  * ⚠️ ❌ 别改成 argv：`--auto` / `--yolo` 在 `kimi acp` 上是**静默 no-op** ——
  *    放在 `acp` 前后都被接受、退出码 0、行为等于基线。阳性对照：同位置的
  *    `--permission-mode yolo` 会报 `error: unknown option`，说明这条路确实会拒未知 flag，
  *    所以 `--auto` 是被**吃掉**而不是被拒。
  */
 /*
- * full-access 取 `yolo`:kimi 自己最松的一档。⚠️ 它不是「什么都不问」—— 0.40.1 实测(假上游回一次 Bash,
- * 探针拒绝所有批准请求):`touch` 0 次询问照跑;`touch && rm -rf` **问 1 次**。这是 kimi 自己的行为,咕咕不替它放宽。
- * ❌ 别换成 `auto`:同一探针下 `auto` 对 `rm -rf` 0 次询问、直接拦(「blocked in auto permission mode because it is
- * considered dangerous」),比 yolo 更窄。读数是 2026-10-17 的 kimi ACP 实测。
+ * Full access is `auto`, despite the descriptions above: `yolo` still asks before dangerous commands, `auto` never asks
+ * (kimi 2.10.0 `dangerous-command-ask` returns early for `auto`; its own UI calls the two "Ask When Needed" and "Never
+ * Ask"). Only 0.40.x blocked dangerous commands in `auto`; 0.41.0 stopped. In `auto` kimi cannot ask the person questions.
  */
 export const KIMI_PERMISSION_MODES = {
   plan: { id: 'plan' },
   edit: { id: 'default' },
-  'full-access': { id: 'yolo' },
+  'full-access': { id: 'auto' },
 } satisfies ProviderPermissionModeMap;

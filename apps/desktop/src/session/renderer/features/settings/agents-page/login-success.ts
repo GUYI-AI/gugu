@@ -73,6 +73,11 @@ export type AcpLoginView =
   | { phase: 'waiting'; fallbackUrl: string | null }
   | { phase: 'failed'; message: string; fallbackUrl: null };
 
+export function signInFailureDetail(startFailure: string | null, outcome: NonNullable<AuthStatusModelState['login']>['outcome'], exitTail?: string): string | null {
+  if (startFailure) return startFailure;
+  return outcome?.kind === 'failed' ? outcome.message : exitTail || null;
+}
+
 export function acpLoginView(state: AuthStatusModelState): AcpLoginView {
   const login = state.login;
   if (!login || login.transport !== 'acp-authenticate') return { phase: 'starting', fallbackUrl: null };
