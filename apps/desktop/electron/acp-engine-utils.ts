@@ -310,7 +310,20 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   }
   registerGuguGuideTools(server)
   // Electron is loaded only when a page is drawn: this server is also built where there is none (listing, tests).
-  registerGuguHtmlPreviewTool(server, async (request, signal) => (await import('./html-render-preview')).previewHtmlRender(request, signal), trackRequest)
+  registerGuguHtmlPreviewTool(server, async (request, signal) => {
+    const render = await import('./html-render-preview')
+    if (!('card' in request)) return render.previewHtmlRender(request, signal)
+    const context = getContext(), catalog = appsFor(context)
+    if (context.kind !== 'social' || !catalog || !context.grantKey || !context.agentId) {
+      throw new Error('App card preview needs a Gugu identity in an authorized session')
+    }
+    const lifetime = anySignal([grantSignal, signal])
+    const { app, view } = request.card
+    const allowed = (await catalog.apps(context.grantKey, false)).apps.find(hit => hit.manifest.id === app && hit.state === 'on')
+    lifetime.throwIfAborted()
+    if (!allowed?.widgetViews?.some(tab => tab.view === view)) throw new Error('App card is not available to this session')
+    return render.previewAppCard(request, context.agentId, lifetime)
+  }, trackRequest)
   registerGuguComputerTools(server, async () => (await import('./sessionpage/computer-commands')).computerSessionOf(getContext(), async (tool, args, signal) => {
     const context = getContext(), name = `computer-use__${tool}`
     const found = (await appsFor(context)?.tools(context.grantKey!, context.kind === 'social' ? context.agentId : undefined, name, true))?.find(one => one.name === name)

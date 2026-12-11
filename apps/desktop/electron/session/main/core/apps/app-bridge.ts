@@ -3,16 +3,20 @@ import { chatForCapabilities } from '@shared/extensions/bridge-protocol';
 import { appStateOf } from '@shared/extensions/app-state';
 import { sameWidgetIdentity, widgetContext } from '@shared/extensions/widget-context';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { clipboard, ipcMain, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { BrowserWindow, clipboard, ipcMain, session, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { endPictures, pictureOf } from './app-look-picture';
+import { resolveAppBridgePreload } from '../app-pages/webview';
+import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
 import { appsService } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
-import { appPartition, appResourceUrl } from '@shared/extensions/partition';
+import { appIdFromUrl, appPartition, appResourceUrl } from '@shared/extensions/partition';
 import { onAppProgramNotification } from '@main/core/apps/app-programs';
 import { appProjections } from './app-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
@@ -2527,9 +2531,111 @@ export function registerAppBridge(): void {
   });
 }
 
+export async function renderAppCardPreview(
+  { card, width, appearance }: { card: { app: string; view: string; data?: Record<string, unknown> }; width: number; appearance: 'light' | 'dark' },
+  agentId: string, backgroundColor: string, signal: AbortSignal
+) {
+  signal.throwIfAborted()
+  const service = appsService()
+  const installed = service.get(card.app)
+  const view = installed.manifest.contributes.tabs.find(tab => tab.name === card.view && tab.widget)
+  const entry = view?.entry ?? installed.manifest.entry
+  if (!view?.widget || !entry || !service.isEnabled(card.app)) throw new Error('App card unavailable')
+  const preload = resolveAppBridgePreload(__dirname)
+  if (!preload) throw new Error('App card preview bridge is unavailable')
+  const height = view.widget.height
+  const id = randomUUID()
+  const isolated = session.fromPartition(`app-card-preview-${id}`, { cache: false })
+  let win: BrowserWindow | undefined
+  const abort = () => { if (win && !win.isDestroyed()) win.destroy() }
+  const timeout = setTimeout(abort, 20_000)
+  signal.addEventListener('abort', abort, { once: true })
+  try {
+    isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    isolated.setPermissionCheckHandler(() => false)
+    isolated.on('will-download', cancelNavigation)
+    isolated.webRequest.onBeforeRequest((details, reply) => reply({
+      cancel: details.method !== 'GET' || appIdFromUrl(details.url) !== card.app,
+    }))
+    setupAppProtocol(isolated, () => ({
+      extensionId: card.app, apiVersion: installed.manifest.apiVersion,
+      rootDir: installed.rootDir, networkHosts: [], declaredHosts: [],
+    }))
+    win = new BrowserWindow({
+      show: false, width, height, useContentSize: true,
+      backgroundColor,
+      webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, session: isolated },
+    })
+    const contents = win.webContents
+    bindAppCardPreview(contents, { agentId, id, data: card.data ?? {}, themeMode: appearance })
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    contents.on('will-navigate', cancelNavigation)
+    contents.on('will-frame-navigate', cancelNavigation)
+    contents.on('will-redirect', cancelNavigation)
+    contents.on('will-attach-webview', cancelNavigation)
+    const consoleMessages: { level: string; text: string }[] = []
+    contents.on('console-message', event => {
+      if (consoleMessages.length < 20) consoleMessages.push({ level: event.level, text: event.message.slice(0, 500) })
+    })
+    await win.loadURL(appResourceUrl(card.app, entry))
+    const size = { width, height, touch: false, says: 'the App card slot' }
+    signal.throwIfAborted()
+    const { mimeType, data } = await pictureOf(contents, size, 'App card preview')
+    signal.throwIfAborted()
+    return { width, contentHeight: height, height, consoleMessages, picture: { mimeType, data } }
+  } finally {
+    clearTimeout(timeout)
+    signal.removeEventListener('abort', abort)
+    if (win && !win.isDestroyed()) endPictures(win.webContents)
+    abort()
+    teardownAppProtocol(isolated)
+    isolated.webRequest.onBeforeRequest(null)
+    isolated.removeListener('will-download', cancelNavigation)
+    await isolated.clearStorageData()
+  }
+}
+
+function cancelNavigation(event: { preventDefault(): void }): void {
+  event.preventDefault()
+}
+
+// Preview pages are never registered as ordinary Apps or given a workspace/chat binding.
+const cardPreviews = new WeakMap<Electron.WebContents, Readonly<ExtensionHostContext>>();
+
+/** One immutable binding, supplied by main before the isolated window starts loading. */
+export function bindAppCardPreview(contents: Electron.WebContents, input: {
+  agentId: string; data: Record<string, unknown>; themeMode: 'light' | 'dark'; id: string;
+}): void {
+  if (cardPreviews.has(contents)) throw new Error('Cannot rebind an App card preview');
+  cardPreviews.set(contents, Object.freeze({
+    apiVersion: EXTENSION_API_VERSION,
+    locale: requireHost().presentation().locale,
+    themeMode: input.themeMode,
+    capabilities: [],
+    operator: { kind: 'agent' as const, id: input.agentId },
+    widget: { messageId: input.id, data: structuredClone(input.data), sender: input.agentId },
+  }));
+}
+
+// Fail closed before any ordinary App routing, including shell controls and writes.
+function answerCardPreview(event: IpcMainInvokeEvent, method: string): ExtensionBridgeResponse | undefined {
+  const preview = cardPreviews.get(event.sender);
+  if (!preview) return;
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return denied('App card preview only serves its main frame');
+  switch (method) {
+    case 'getContext': return { ok: true, value: structuredClone(preview) };
+    case 'ready': return { ok: true, value: undefined };
+    default: return denied('App card preview is read-only');
+  }
+}
+
 async function handleAppBridgeCall(event: IpcMainInvokeEvent, raw: unknown): Promise<ExtensionBridgeResponse> {
   const request = (raw ?? {}) as ExtensionBridgeRequest;
   const method = typeof request.method === 'string' ? request.method : '';
+  return answerCardPreview(event, method) ?? await handleOrdinaryAppBridgeCall(event, request, method);
+}
+
+async function handleOrdinaryAppBridgeCall(event: IpcMainInvokeEvent, request: ExtensionBridgeRequest, method: string): Promise<ExtensionBridgeResponse> {
   const args = (request.args ?? {}) as Record<string, unknown>;
 
   // Shell controls share the App request channel, restricted to the renderer drawing the owning window.

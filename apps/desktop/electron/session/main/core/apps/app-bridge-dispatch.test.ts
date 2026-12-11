@@ -1,5 +1,5 @@
 import { setAppBridgeHost } from '../app-pages/bridge-host';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -101,7 +101,7 @@ const hooks = vi.hoisted(() => ({
     acquire: vi.fn(), send: vi.fn(), maintain: vi.fn(), presentation: vi.fn(),
     filePayloads: vi.fn(), release: vi.fn(), mount: vi.fn(), unmount: vi.fn(),
   },
-  localMachine: { sessionsIndex: vi.fn() },
+  localMachine: { sessionsIndex: vi.fn(), writeData: vi.fn() },
   remoteMachine: vi.fn(),
   files: {
     closeAppFile: vi.fn(), listAppFiles: vi.fn(), readAppFile: vi.fn(), appFileExists: vi.fn(),
@@ -222,7 +222,7 @@ vi.mock('./app-programs', async (load) => ({
 }));
 
 const {
-  answerCall, bindAppSurface, checkReadingsOf, appSurfaceBindingForTests, registerAppBridge, retargetAppSurface,
+  answerCall, bindAppCardPreview, bindAppSurface, checkReadingsOf, appSurfaceBindingForTests, registerAppBridge, retargetAppSurface,
   showAgentPageInTheme, unbindAppSurface, updateAppSurfaceLayout,
 } = await import('./app-bridge');
 
@@ -1261,5 +1261,46 @@ describe('extension file verb routing', () => {
     expect(await call(PAGE, 'filesWatch', args)).toMatchObject({ ok: false, code: 'invalid' });
     expect(await call(PAGE, 'filesWatch', { ...args, on: false })).toEqual(ok());
     expect(await call(PAGE, 'filesWatch', args)).toEqual(ok());
+  });
+});
+
+describe('read-only App card preview IPC', () => {
+  it('returns only immutable card data and denies both known mutations and unknown calls before dispatch', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'card-preview-fixture-'));
+    const notes = join(folder, 'existing.txt');
+    const messages: string[] = [];
+    try {
+      await writeFile(notes, 'unchanged');
+      hooks.files.createAppFile.mockImplementation(async () => writeFile(join(folder, 'new.txt'), 'created'));
+      hooks.files.writeAppFileText.mockImplementation(async () => writeFile(notes, 'changed'));
+      hooks.localMachine.writeData.mockImplementation(async () => writeFile(join(folder, 'viewer.json'), 'synthetic-name'));
+      deliver.mockImplementation(async () => { messages.push('fixture-message'); return undefined; });
+      hooks.capabilities.add('files:read');
+      hooks.capabilities.add('files:write');
+      const sender = Object.assign(contents.get(PAGE)!, { mainFrame: {} });
+      const data = { label: 'Synthetic title' };
+      bindAppCardPreview(sender as unknown as Electron.WebContents, { agentId: AGENT, id: 'preview', data, themeMode: 'dark' });
+      data.label = 'not bound';
+      const invoke = (method: string, args?: Record<string, unknown>, senderFrame: object = sender.mainFrame) =>
+        handlers.get(EXTENSION_BRIDGE_CHANNEL)!({ sender, senderFrame }, { method, args, gesture: true });
+      expect(await invoke('getContext')).toMatchObject({ ok: true, value: {
+        capabilities: [], themeMode: 'dark', widget: { messageId: 'preview', data: { label: 'Synthetic title' } },
+      } });
+      expect(await invoke('getContext', {}, {})).toMatchObject({ ok: false, code: 'denied' });
+      expect(await invoke('ready')).toEqual(ok());
+      for (const [method, args] of [
+        ['filesCreate', {}], ['filesWriteText', {}], ['taskMessage', { intent: 'pause' }],
+        ['writeData', { name: 'viewer.json', data: 'synthetic-name' }], ['callProgram', {}], ['not-a-bridge-verb', {}],
+      ] as const) expect(await invoke(method, args)).toMatchObject({ ok: false, code: 'denied', message: 'App card preview is read-only' });
+      expect(hooks.files.createAppFile).not.toHaveBeenCalled();
+      expect(hooks.files.writeAppFileText).not.toHaveBeenCalled();
+      expect(hooks.localMachine.writeData).not.toHaveBeenCalled();
+      expect(deliver).not.toHaveBeenCalled();
+      expect(await readdir(folder)).toEqual(['existing.txt']);
+      expect(await readFile(notes, 'utf8')).toBe('unchanged');
+      expect(messages).toEqual([]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 });

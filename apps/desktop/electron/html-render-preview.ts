@@ -7,7 +7,7 @@ import {
   htmlRenderRootCss,
 } from '@gugu/session-chat-ui/html-render'
 import { endPictures, keepPainting, pictureOf, showAtSize } from './sessionpage/host-api/app-look'
-import type { HtmlPreviewRequest, HtmlPreviewResult } from './mcp/gugu-html-preview-tool'
+import type { CardPreviewRequest, HtmlPreviewRequest, HtmlPreviewResult } from './mcp/gugu-html-preview-tool'
 
 /**
  * `html_preview` paints the same document and theme tokens off screen at a sample width. The returned height
@@ -95,4 +95,9 @@ export async function previewHtmlRender({ html, width, appearance }: HtmlPreview
       win.destroy()
     }
   }
+}
+
+export async function previewAppCard(request: CardPreviewRequest, agentId: string, signal: AbortSignal): Promise<HtmlPreviewResult> {
+  const { renderAppCardPreview } = await import('./sessionpage/host-api/app-look')
+  return renderAppCardPreview(request, agentId, HTML_PREVIEW_THEMES[request.appearance].background, signal)
 }
