@@ -116,6 +116,13 @@ export function openCodeFamilyPermissionConfig(
   return { permission };
 }
 
+/** The agent that is full access on this family. It has to be a primary one to be reported as a mode. */
+export const OPENCODE_FAMILY_FULL_ACCESS_AGENT = {
+  mode: 'primary',
+  description: 'Runs every tool without asking.',
+  permission: { '*': 'allow' },
+};
+
 /**
  * The same rules for a harness whose tier can change while it runs (OpenCode, MiMo Code).
  *
@@ -137,15 +144,14 @@ export function openCodeFamilyModePermissionConfig(
 ): Record<string, unknown> {
   if (!autonomy) return {};
   const { permission } = openCodeFamilyPermissionConfig(spec, autonomy);
-  const agent = { mode: 'primary', description: 'Runs every tool without asking.' };
-  if (surface === 'tui') return { permission, agent: { 'full-access': { ...agent, hidden: true } } };
+  if (surface === 'tui') return { permission, agent: { 'full-access': { mode: 'primary', hidden: true } } };
   const { permission: rules } = openCodeFamilyPermissionConfig(spec, { permissionMode: 'edit' });
   const asks = { permission: { ...rules as Record<string, string>, [spec.subagentKey]: 'deny' } };
   return {
     permission,
     agent: {
       ...(autonomy.permissionMode === 'full-access' && { build: asks, plan: asks }),
-      'full-access': { ...agent, permission: { '*': 'allow' } },
+      'full-access': OPENCODE_FAMILY_FULL_ACCESS_AGENT,
     },
   };
 }

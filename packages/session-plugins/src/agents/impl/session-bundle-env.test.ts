@@ -174,9 +174,10 @@ it('asks before shell commands in OpenCode’s plan tier, as in edit', () => {
 });
 
 describe.each([
-  ['opencode', 'OPENCODE_CONFIG_CONTENT', 'task'],
-  ['mimocode', 'MIMOCODE_CONFIG_CONTENT', 'actor'],
-])('%s full access', (id, configEnv, subagentKey) => {
+  ['opencode', 'OPENCODE_CONFIG_CONTENT', 'task', ['plan', 'build']],
+  ['mimocode', 'MIMOCODE_CONFIG_CONTENT', 'actor', ['plan', 'build']],
+  ['kilocode', 'KILO_CONFIG_CONTENT', 'task', ['code', 'debug']],
+])('%s full access', (id, configEnv, subagentKey, askingModes) => {
   type Rules = Record<string, string>;
   const config = (surface: 'acp' | 'tui', permissionMode: 'plan' | 'edit' | 'full-access') => {
     const { env } = pluginRegistry.get(id)!.behavior.sessionBundle!
@@ -187,18 +188,18 @@ describe.each([
     };
   };
 
-  it('is a mode of its own in every chat, and asks again in plan and build', () => {
+  it('is a mode of its own in every chat, and the modes it is left for ask again', () => {
     for (const tier of ['plan', 'edit', 'full-access'] as const) {
       expect(config('acp', tier).agent['full-access']).toMatchObject({ mode: 'primary', permission: { '*': 'allow' } });
     }
     const { permission, agent } = config('acp', 'full-access');
     expect(permission).toBe('allow');
-    for (const mode of ['plan', 'build']) {
+    for (const mode of askingModes) {
       expect(agent[mode]!.permission).toEqual({ ...config('acp', 'edit').permission as Rules, [subagentKey]: 'deny' });
     }
   });
 
-  it('follows the launch tier in a terminal, where the agent is hidden', () => {
+  it.skipIf(id === 'kilocode')('follows the launch tier in a terminal, where the agent is hidden', () => {
     expect(config('tui', 'full-access').permission).toBe('allow');
     expect(config('tui', 'edit').permission).toMatchObject({ bash: 'ask' });
     for (const tier of ['edit', 'full-access'] as const) {
