@@ -190,6 +190,10 @@ describe('Claude 用量', () => {
       authorization: 'Bearer test-token', 'anthropic-beta': 'oauth-2025-04-20', 'user-agent': 'gugu',
     });
     requestUsage.mockClear();
+    // The terminal's own sign-in: its credential is never opened.
+    await expect(readClaudeUsage(ctx({ exec, env: { CLAUDE_SECURESTORAGE_CONFIG_DIR: '', CLAUDE_CODE_OAUTH_TOKEN: 'test-token' } }), { payer: 'subscription' }))
+      .resolves.toMatchObject({ kind: 'unavailable', reason: 'not-reported' });
+    expect(exec).not.toHaveBeenCalled();
     await expect(readClaudeUsage(ctx({ exec }), { payer: 'api-key' })).resolves.toMatchObject({ kind: 'unavailable', reason: 'not-reported' });
     expect(requestUsage).not.toHaveBeenCalled();
   });

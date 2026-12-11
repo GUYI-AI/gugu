@@ -7,7 +7,7 @@ import { CODEX_NATIVE_AUTH_ROOT, requestNativeCodexAccess } from '@gugu/core/loc
 import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model';
 import { releaseNativeCodexAuthSources } from './codex-native-auth-source';
 
-const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', codexRoot: '', claudeRoot: '', lockedDraft: '', working: false }));
+const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', codexRoot: '', claudeRoot: '', lockedDraft: '', working: false, claudeCli: '' }));
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   return { ...fs, rm: (path: Parameters<typeof fs.rm>[0], options?: Parameters<typeof fs.rm>[1]) =>
@@ -15,6 +15,9 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       ? Promise.reject(Object.assign(new Error('draft still open'), { code: 'EBUSY' }))
       : fs.rm(path, options) };
 });
+vi.mock('@main/core/acp/transport/local-agent-cli', () => ({
+  resolveLocalAgentCli: async () => { if (!state.claudeCli) throw new Error('not installed'); return state.claudeCli; },
+}));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({ running: () => [] }) }));
 vi.mock('@main/core/pty/pty-session-registry', () => ({
   ptySessionRegistry: { listActiveSessions: () => state.working
@@ -41,7 +44,6 @@ vi.mock('./claude-credential-store', async (importOriginal) => {
   return { ...actual, createClaudeCredentialStore: () => actual.createClaudeCredentialStore({ platform: 'linux' }) };
 });
 const {
-  codexTerminalSignedIn,
   assertHarnessConnectionSelectable,
   beginCodexAccountLogin,
   cancelCodexAccountLogin,
@@ -57,12 +59,14 @@ const {
   removeHarnessConnection,
   sessionHarnessConnectionId,
   setSubscriptionMigrationPreparation,
+  terminalSignedIn,
 } = await import('./harness-connections');
 const { migrateCustomModelConnections } = await import('./custom-models');
 const { log } = await import('@main/lib/logger');
 
 beforeEach(async () => {
   setSubscriptionMigrationPreparation(async () => undefined);
+  state.claudeCli = '';
   state.home = await mkdtemp(join(tmpdir(), 'gugu-connections-'));
   // 「用户自己的配置根」一律指到临时目录:❌ 让测试读写跑测试那台机器上真实的 ~/.codex / ~/.claude。
   vi.stubEnv('GUGU_HOME', join(state.home, 'gugu'));
@@ -624,17 +628,75 @@ it('switches Claude by moving the sign-in through the managed root and runs ever
 });
 
 /** First run's answer, as the import record keeps it. */
-async function answerFirstRun(signInSource: 'terminal' | 'gugu') {
-  const home = join(state.home, 'gugu', 'agent-homes', 'codex');
+async function answerFirstRun(providerId: 'claude' | 'codex', signInSource: 'terminal' | 'gugu') {
+  const home = join(state.home, 'gugu', 'agent-homes', providerId);
   await mkdir(home, { recursive: true });
   await writeFile(join(home, '.gugu-agent-home.json'), JSON.stringify({ importedAt: '2026-12-11T00:00:00.000Z', sourceRoot: '', groups: [], files: {}, signInSource }));
 }
 
+/** A `claude` that answers `auth status` from the store it was pointed at; an old one knows only its configuration root. */
+async function installClaude(old = false): Promise<void> {
+  state.claudeCli = join(state.home, 'claude');
+  const store = old ? '$CLAUDE_CONFIG_DIR' : '${CLAUDE_SECURESTORAGE_CONFIG_DIR-$CLAUDE_CONFIG_DIR}';
+  await writeFile(state.claudeCli, `#!/bin/sh
+[ "$*" = 'auth status' ] || exit 2
+echo '{}' > "$CLAUDE_CONFIG_DIR/.claude.json"
+if [ -f "${store}/.credentials.json" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'; else echo '{"loggedIn":false,"authMethod":"none"}'; exit 1; fi
+`, { mode: 0o755 });
+}
+
+it.skipIf(process.platform === 'win32')('asks claude itself whether the terminal is signed in, and offers nothing when it cannot answer', async () => {
+  await expect(terminalSignedIn('claude', process.env)).rejects.toThrow('not installed');
+  await installClaude();
+  expect(await terminalSignedIn('claude', process.env)).toBe(false);
+  const terminal = join(state.home, 'terminal', '.claude');
+  // Not a credential Gugu could parse: only claude opens it.
+  await mkdir(terminal, { recursive: true });
+  await writeFile(join(terminal, '.credentials.json'), 'opaque');
+  expect(await terminalSignedIn('claude', process.env)).toBe(true);
+  await expect(stat(join(terminal, '.claude.json'))).rejects.toThrow();
+  await expect(stat(state.claudeRoot)).rejects.toThrow();
+  await installClaude(true);
+  expect(await terminalSignedIn('claude', process.env)).toBe(false);
+});
+
+it('runs Claude on the terminal sign-in in place, through a switch to another account and back', async () => {
+  const terminal = join(state.home, 'terminal', '.claude');
+  await writeClaudeSignIn(terminal, 'u-terminal', claudeCredential('terminal', 100));
+  // Nothing recorded: Gugu's own root, as before first run asked.
+  expect((await resolveHarnessConnection('claude')).credentialEnv).toBeUndefined();
+  await answerFirstRun('claude', 'terminal');
+
+  const inPlace = { CLAUDE_SECURESTORAGE_CONFIG_DIR: terminal };
+  const session = async () => (await resolveHarnessConnection('claude', { sessionId: 'old' })).credentialEnv;
+  expect(await session()).toEqual(inPlace);
+  expect((await listHarnessConnections('claude'))[0]).toMatchObject({ id: 'native', terminal: true });
+  await expect(stat(join(state.claudeRoot, '.credentials.json'))).rejects.toThrow();
+  await expect(stat(join(state.claudeRoot, '.claude.json'))).rejects.toThrow();
+
+  const work = await createHarnessConnection({ providerId: 'claude', kind: 'account', name: 'Work' });
+  await writeClaudeSignIn(claudeVault(work.id), 'u-work', claudeCredential('work', 200));
+  await selectHarnessConnection('claude', work.id);
+  expect(await session()).toBeUndefined();
+  expect(await accessAt(state.claudeRoot)).toBe('work');
+  // While the other account holds Gugu's root, this one is read and signed in from its own.
+  expect(await resolveHarnessConnection('claude', { connectionId: 'native' })).toMatchObject({
+    configRootEnv: { CLAUDE_CONFIG_DIR: claudeVault('native') }, credentialEnv: inPlace });
+
+  await assertHarnessConnectionSelectable('claude', 'native');
+  await selectHarnessConnection('claude', 'native');
+  expect(await session()).toEqual(inPlace);
+  expect(JSON.parse(await readFile(join(state.claudeRoot, '.credentials.json'), 'utf8'))).not.toHaveProperty('claudeAiOauth');
+  expect(JSON.parse(await readFile(join(state.claudeRoot, '.claude.json'), 'utf8'))).not.toHaveProperty('oauthAccount');
+  expect(await accessAt(claudeVault(work.id))).toBe('work');
+  expect(await accessAt(terminal)).toBe('terminal');
+});
+
 it('leaves the terminal Codex sign-in alone when first run chose a separate one', async () => {
   const terminal = join(state.home, 'terminal', '.codex');
   await writeAuthAt(terminal, chatgptAuth('terminal'));
-  expect(await codexTerminalSignedIn(process.env)).toBe(true);
-  await answerFirstRun('gugu');
+  expect(await terminalSignedIn('codex', process.env)).toBe(true);
+  await answerFirstRun('codex', 'gugu');
   expect(await listSignedInCodexAccounts()).toEqual([]);
   expect((await listHarnessConnections('codex'))[0]).toMatchObject({ id: 'native', terminal: false });
   expect((await resolveHarnessConnection('codex', { sessionId: 'old' })).credentialEnv).toBeUndefined();
