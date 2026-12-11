@@ -303,6 +303,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
       path: z.string().min(1).describe('Relative to your code directory, or absolute (read-only outside it).').optional(),
       url: z.string().min(1).optional(),
       app_tab: z.string().min(1).describe('A tab_kind as app_search / app_install returned it.').optional(),
+      phone: z.literal(true).describe('With app_tab alone: a tab of its own at a phone’s width (412, touch), to check an App there.').optional(),
       // 工具面把它广告成可选,这里就必须真的可选。两处对不上时,照广告发的调用被硬拒,而
       // agent 从拒绝信息里读出的结论是「这个工具没有 open_in_tab」——#4090 交付后第一份真实
       // 使用报告就是这么误诊的(#4189)。默认 pinned:描述里承诺「the tab is the signal」,而 preview
@@ -311,6 +312,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
     }).strict().superRefine((value, ctx) => {
       // 摩擦单 F122: path with app_tab is「open with X」— the one pair; a url stands alone.
       const given = [value.path, value.url, value.app_tab].filter(Boolean).length;
+      if (value.phone && (given > 1 || !value.app_tab)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'phone goes with app_tab alone' });
       if (given === 0 || (value.url && given > 1)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -319,18 +321,6 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
       }
     }),
     action: 'open_in_tab',
-  },
-  {
-    name: 'session_list_tabs',
-    description: 'List the live tabs in your own task, including their ids and titles. Conversation tabs cannot be closed.',
-    schema: z.object({}).strict(),
-    action: 'list_tabs',
-  },
-  {
-    name: 'session_close_tab',
-    description: 'Close one supplementary tab in your own task. Unsaved files keep their usual confirmation; closed:false means the tab stayed open.',
-    schema: z.object({ tab_id: z.string().min(1).describe('From session_list_tabs or session_open_in_tab.') }).strict(),
-    action: 'close_tab',
   },
   {
     name: 'session_get',

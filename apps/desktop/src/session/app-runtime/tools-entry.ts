@@ -7,7 +7,7 @@ import { serveTools, toolsOf } from './tools-host';
  * `<runtime>/gugu-tools.mjs <bundle>/tools.js` — 摩擦单 F77: an App's `mcpServers: [{ name, tools }]` program. Main
  * starts it on gugu's own node after `--import gugu-program.mjs`, so the tools module has the global `gugu` its pages
  * have; it may import files of its bundle and Node's built-in modules (there is no node_modules in a bundle).
- * What stops it is said on one line of stderr — the line an agent reads back from app_check and the catalog.
+ * What stops it is said on one line of stderr — the line an agent reads back from app_install and the catalog.
  */
 const file = process.argv[2] ?? '';
 try {

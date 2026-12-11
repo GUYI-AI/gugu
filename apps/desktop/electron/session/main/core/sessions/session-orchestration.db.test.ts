@@ -1067,8 +1067,6 @@ describe('session orchestration', () => {
 
     it.each([
       { action: { action: 'ask_user', questions: [] }, reason: 'cannot target another machine' },
-      { action: { action: 'list_tabs' }, reason: 'only operate on the calling session’s own task' },
-      { action: { action: 'close_tab', tab_id: 'tab-1' }, reason: 'only operate on the calling session’s own task' },
       { action: { action: 'open_in_tab', url: 'https://example.test/', intent: 'preview' }, reason: 'has no meaning on another machine' },
     ] satisfies Array<{ action: Parameters<typeof runRemoteSessionAction>[1]; reason: string }>)(
       'keeps $action.action on the machine that owns the calling session',
@@ -2342,19 +2340,6 @@ describe('session orchestration', () => {
     expect(result).not.toHaveProperty('note');
   });
 
-  it('lists and closes only the caller task and preserves a refused close', async () => {
-    const tabs = [{ tab_id: 'chat', title: 'Conversation', kind: 'session', closable: false }];
-    mocks.nextOpenFileResult = { success: true, tabs };
-    await expect(runSessionAction(context, { action: 'list_tabs' })).resolves.toEqual({ tab_count: 1, tabs });
-    mocks.nextOpenFileResult = { success: true, tabs, closed: false };
-    await expect(runSessionAction(context, { action: 'close_tab', tab_id: 'file-1' })).resolves.toMatchObject({ closed: false, tabs });
-    expect(mocks.emit).toHaveBeenLastCalledWith(expect.anything(), { requestId: expect.any(String), projectId: 'project-1', sessionId: 'caller', tabId: 'file-1' });
-    mocks.nextOpenFileResult = { success: false, error: 'The conversation tab cannot be closed' };
-    await expect(runSessionAction(context, { action: 'close_tab', tab_id: 'chat' })).rejects.toThrow('conversation tab');
-    mocks.nextOpenFileResult = { success: true };
-    await expect(runSessionAction(context, { action: 'list_tabs' })).rejects.toThrow('did not return live tabs');
-  });
-
   it('opens whatever the browser pane can load in the owning task browser pane', async () => {
     await expect(runSessionAction(context, {
       action: 'open_in_tab',
@@ -2485,7 +2470,7 @@ describe('session orchestration', () => {
   });
 
   // 摩擦单 F105: a tab that opens files has no tab of its own (F95). Opened bare it was a page with no file — its App's
-  // «not opened for a file» on screen and in app_check — answered `opened: true` although the session closed it.
+  // «not opened for a file» on screen — answered `opened: true` although the session closed it.
   it('refuses a tab that opens files, saying how to open the file instead, and opens nothing', async () => {
     mocks.installedExtensions = [
       {
@@ -3635,7 +3620,7 @@ describe('session_archive', () => {
     const open = vi.fn();
     beforeEach(() => {
       open.mockReset();
-      setRemotePaneOpener({ open });
+      setRemotePaneOpener({ open, watching: () => true });
     });
     afterEach(() => setRemotePaneOpener(null));
 
