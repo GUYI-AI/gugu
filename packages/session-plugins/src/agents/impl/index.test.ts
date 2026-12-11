@@ -1749,12 +1749,14 @@ describe('pluginRegistry', () => {
       });
 
     expect(build('1.19.6', false).args).toEqual(['--prompt', 'hello']);
-    expect(build('2.4.3', false).args).toEqual(['--standalone', '--prompt', 'hello']);
-    expect(build('2.4.3', false).env).not.toHaveProperty('GUGU_OPENCODE_RESUMED_SESSION');
+    expect(build('1.19.6', false).env).toEqual({});
+    // 2.x can send `--prompt` to its own online model before it has applied the session's config.
+    expect(build('2.4.3', false).args).toEqual(['--standalone']);
+    expect(build('2.4.3', false).env).toEqual({ GUGU_OPENCODE_FIRST_PROMPT: 'hello' });
 
     const resumed = build('2.4.3', true);
     expect(resumed.args).toEqual(['--standalone', '--session', 'ses_old']);
-    expect(resumed.env).toMatchObject({ GUGU_OPENCODE_RESUMED_SESSION: 'ses_old' });
+    expect(resumed.env).toEqual({ GUGU_OPENCODE_RESUMED_SESSION: 'ses_old' });
   });
 
   it('each entry has hostDependency.updates with valid kind', () => {

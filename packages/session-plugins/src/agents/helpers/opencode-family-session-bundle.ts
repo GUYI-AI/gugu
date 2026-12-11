@@ -1,5 +1,5 @@
 import { contextCompactionSettings } from '@gugu/session-core/models/context-threshold';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { mcpToggleDirective, type McpToggleServer } from '@gugu/session-core/mcp';
 import type {
   HarnessSessionSurface,
@@ -36,7 +36,7 @@ export interface OpenCodeFamilySessionBrand {
   readonly eventModuleContent: string;
   readonly eventModuleRetiredReason: string;
   /** The plugin that reports a directly launched terminal's turns; the serve/attach brands read them from serve. */
-  readonly statusPluginContent?: string;
+  readonly statusPluginFiles?: Readonly<Record<string, string>>;
   /** When the session's model is on this provider, its small requests (titles) stay there too. */
   readonly smallModelFollowsProvider?: string;
 }
@@ -73,11 +73,14 @@ function report(
   };
 }
 
-/** The config names its directory: 2.x skips a plugin path that is a file; both majors load `index.js` from a directory. */
+/** A directory, not a file: 2.x skips a plugin path that is a file. */
 function statusPluginOf(brand: OpenCodeFamilySessionBrand, surface: HarnessSessionSurface, runHome: string) {
-  return surface === 'tui' && brand.statusPluginContent
-    ? { path: join(runHome, 'plugins', 'gugu-status', 'index.js'), content: brand.statusPluginContent, mode: 0o600 as const }
-    : null;
+  const directory = join(runHome, 'plugins', 'gugu-status');
+  const files = surface === 'tui' ? Object.entries(brand.statusPluginFiles ?? {}) : [];
+  return {
+    config: files.length > 0 ? { plugin: [directory] } : {},
+    artifacts: files.map(([name, content]) => ({ path: join(directory, name), content, mode: 0o600 as const })),
+  };
 }
 
 export function materializeOpenCodeFamilySession(
@@ -112,7 +115,7 @@ export function materializeOpenCodeFamilySession(
       //    变成「MCP 令牌缺失」,病根指错了地方(单测抓到过,GATE-FAIL test:unit)。
       mcp: openCodeFamilyMcpConfig(spec, bundle),
       ...(promptValue ? { instructions: [instructionsPath] } : {}),
-      ...(statusPlugin ? { plugin: [dirname(statusPlugin.path)] } : {}),
+      ...statusPlugin.config,
     }
   );
   // spec `mcp-session-toggle`:用户在 `/mcp` 里关掉的那几台,写成 `mcp.<名>.enabled = false`。
@@ -163,7 +166,7 @@ export function materializeOpenCodeFamilySession(
   // 历史上写进工作区的那份插件。
   const artifacts = [
     ...(promptValue ? [{ path: instructionsPath, content: promptValue, mode: 0o600 as const }] : []),
-    ...(statusPlugin ? [statusPlugin] : []),
+    ...statusPlugin.artifacts,
   ];
   const retiredArtifacts = [
     {

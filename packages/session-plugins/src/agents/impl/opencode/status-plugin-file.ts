@@ -1,5 +1,7 @@
 /** Carries the session a resumed terminal opens, so the plugin can name it before its first turn. */
 export const OPENCODE_RESUMED_SESSION_ENV = 'GUGU_OPENCODE_RESUMED_SESSION';
+/** Carries the first message of a 2.x terminal; its own `--prompt` is not used, see `FIRST_PROMPT_CONTENT`. */
+export const OPENCODE_FIRST_PROMPT_ENV = 'GUGU_OPENCODE_FIRST_PROMPT';
 
 /**
  * The OpenCode plugin that reports a terminal session's turns to Gugu, embedded as a string constant.
@@ -156,3 +158,45 @@ export default {
   },
 };
 `;
+
+/**
+ * @@@first-prompt - the 2.x terminal's own `--prompt` is sent as soon as any model is listed, which can be before the
+ * session's config is applied. The message then goes to OpenCode's own online model instead of the one Gugu
+ * configured: 10 of 30 starts on 2.4.3, 13 of 30 on 2.5.1, 19 of 20 on 2.0.19 (2026-12-11). Plugins named by the config
+ * load after it is applied, so this waits until `gugu-status` is listed, then opens the session itself.
+ */
+const FIRST_PROMPT_CONTENT = `\
+/* global process, setTimeout */
+
+async function openSession(ctx, text) {
+  const location = ctx.data.location.default();
+  const deadline = Date.now() + 60_000;
+  while (!(await ctx.client.plugin.list({ location })).data.some((plugin) => plugin.id === 'gugu-status')) {
+    if (Date.now() > deadline) throw new Error('OpenCode did not finish loading its configuration');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  const { id } = await ctx.client.session.create({ location });
+  await ctx.client.session.prompt({ sessionID: id, text });
+  ctx.ui.router.navigate({ type: 'session', sessionID: id });
+}
+
+export default {
+  id: 'gugu-status',
+
+  setup(ctx) {
+    const text = process.env.${OPENCODE_FIRST_PROMPT_ENV};
+    // A reload of this plugin must not send it again.
+    delete process.env.${OPENCODE_FIRST_PROMPT_ENV};
+    if (!text) return;
+    openSession(ctx, text).catch((error) =>
+      ctx.ui.dialog.alert({ title: \`First message not sent: \${error?.message ?? error}\`, message: text })
+    );
+  },
+};
+`;
+
+export const OPENCODE_STATUS_PLUGIN_FILES = {
+  'package.json': JSON.stringify({ name: 'gugu-status', type: 'module', exports: { '.': './index.js', './server': './index.js', './tui': './tui.js' } }),
+  'index.js': OPENCODE_STATUS_PLUGIN_CONTENT,
+  'tui.js': FIRST_PROMPT_CONTENT,
+};

@@ -24,7 +24,7 @@ import type {
   SessionModelCapability,
 } from '@gugu/session-core/agents/plugins';
 import { OPENCODE_PLUGIN_CONTENT } from './plugin-file';
-import { OPENCODE_STATUS_PLUGIN_CONTENT } from './status-plugin-file';
+import { OPENCODE_STATUS_PLUGIN_FILES } from './status-plugin-file';
 
 const OPENCODE_GUGU_PACKAGE_ID = 'gugu-product-opencode';
 const OPENCODE_GUGU_PACKAGE_VERSION = '1.0.0';
@@ -345,7 +345,7 @@ const OPENCODE_SESSION_BRAND: OpenCodeFamilySessionBrand = {
   permissionConfig,
   eventModulePath: OPENCODE_GUGU_EVENT_MODULE_PATH,
   eventModuleContent: OPENCODE_PLUGIN_CONTENT,
-  statusPluginContent: OPENCODE_STATUS_PLUGIN_CONTENT,
+  statusPluginFiles: OPENCODE_STATUS_PLUGIN_FILES,
   eventModuleRetiredReason:
     'OpenCode treats any workspace .opencode/plugins/*.js as a plugin origin and cold-installs '
     + '@opencode-ai/plugin before answering ACP initialize, so it is retired rather than materialized (#4895). '

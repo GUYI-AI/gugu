@@ -1,7 +1,7 @@
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { parseOpencodeHook } from './hooks';
-import { OPENCODE_RESUMED_SESSION_ENV, OPENCODE_STATUS_PLUGIN_CONTENT } from './status-plugin-file';
+import { OPENCODE_FIRST_PROMPT_ENV, OPENCODE_RESUMED_SESSION_ENV, OPENCODE_STATUS_PLUGIN_CONTENT, OPENCODE_STATUS_PLUGIN_FILES } from './status-plugin-file';
 
 type Session = { parentID?: string };
 type Plugin = {
@@ -114,5 +114,54 @@ describe('OpenCode status plugin', () => {
     const v1 = await runV1([], env);
     expect(edges(v1)).toEqual(['session']);
     await expect(runV2([], env)).resolves.toEqual(v1);
+  });
+});
+
+describe('OpenCode 2.x first message', () => {
+  async function start(env: Record<string, string>, create: () => Promise<{ id: string }>) {
+    const calls: unknown[] = [];
+    let listed = 0;
+    const context = {
+      setTimeout,
+      process: { env },
+      plugin: undefined as { setup(ctx: unknown): void } | undefined,
+    };
+    runInNewContext(OPENCODE_STATUS_PLUGIN_FILES['tui.js'].replace('export default', 'plugin ='), context);
+    const ctx = {
+      data: { location: { default: () => ({ directory: '/work' }) } },
+      client: {
+        // The config's plugins are not there yet on the first read.
+        plugin: { list: async () => ({ data: (listed += 1) > 1 ? [{ id: 'gugu-status' }] : [] }) },
+        session: {
+          create: async () => { calls.push(['create', listed]); return create(); },
+          prompt: async (input: unknown) => { calls.push(['prompt', input]); },
+        },
+      },
+      ui: {
+        router: { navigate: (route: unknown) => calls.push(['navigate', route]) },
+        dialog: { alert: async (options: unknown) => { calls.push(['alert', options]); } },
+      },
+    };
+    context.plugin!.setup(ctx);
+    context.plugin!.setup(ctx);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    return calls;
+  }
+
+  it('is sent once, after the config is applied, and its session is shown', async () => {
+    expect(await start({ [OPENCODE_FIRST_PROMPT_ENV]: 'hello' }, async () => ({ id: 'ses_new' }))).toEqual([
+      ['create', 2],
+      ['prompt', { sessionID: 'ses_new', text: 'hello' }],
+      ['navigate', { type: 'session', sessionID: 'ses_new' }],
+    ]);
+  });
+
+  it('is shown to the person when it could not be sent', async () => {
+    const calls = await start({ [OPENCODE_FIRST_PROMPT_ENV]: 'hello' }, async () => { throw new Error('refused'); });
+    expect(calls.at(-1)).toEqual(['alert', { title: 'First message not sent: refused', message: 'hello' }]);
+  });
+
+  it('does nothing without a first message', async () => {
+    expect(await start({}, async () => ({ id: 'ses_new' }))).toEqual([]);
   });
 });

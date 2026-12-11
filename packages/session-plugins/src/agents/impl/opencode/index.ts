@@ -13,7 +13,7 @@ import { connectStdioAcp } from '../../helpers/acp-stdio';
 import { opencodeAuthStatus, opencodeModelCredential } from './auth';
 import { OPENCODE_PLUGIN_CONTENT } from './plugin-file';
 import { parseOpencodeHook } from './hooks';
-import { OPENCODE_RESUMED_SESSION_ENV } from './status-plugin-file';
+import { OPENCODE_FIRST_PROMPT_ENV, OPENCODE_RESUMED_SESSION_ENV } from './status-plugin-file';
 import {
   materializeOpencodeSessionBundle,
   opencodeCredentialLifecycle,
@@ -285,19 +285,25 @@ export const provider = registerPluginBehavior(plugin, {
     },
   },
   prompt: {
-    buildCommand: (ctx) =>
+    buildCommand: (ctx) => {
+      const is2x = opencodeIs2x(ctx.harnessVersion);
       // The permission mode and the model are in the session's config (`tuiConfigDialect`): 2.x has no flag for either.
-      buildStandardCommand(ctx, {
+      return buildStandardCommand(ctx, {
         // 2.x otherwise joins the machine's shared server, which has another session's config.
-        defaultArgs: opencodeIs2x(ctx.harnessVersion) ? ['--standalone'] : [],
-        extraEnv: ctx.isResuming && ctx.providerSessionId ? { [OPENCODE_RESUMED_SESSION_ENV]: ctx.providerSessionId } : {},
-        initialPromptFlag: '--prompt',
+        defaultArgs: is2x ? ['--standalone'] : [],
+        extraEnv: {
+          ...(ctx.isResuming && ctx.providerSessionId ? { [OPENCODE_RESUMED_SESSION_ENV]: ctx.providerSessionId } : {}),
+          ...(is2x && !ctx.isResuming && ctx.initialPrompt ? { [OPENCODE_FIRST_PROMPT_ENV]: ctx.initialPrompt } : {}),
+        },
+        // 2.x: the status plugin sends it.
+        initialPromptFlag: is2x ? undefined : '--prompt',
         resumeFlag: '--session',
         cliSessionIdFlag: '--session',
         cliSessionIdOnResumeOnly: true,
         resumeWithoutSessionFlag: '--continue',
         validateProviderSessionId,
-      }),
+      });
+    },
   },
   hooks: { parseHookEvent: parseOpencodeHook },
   sessions: { validateProviderSessionId },
