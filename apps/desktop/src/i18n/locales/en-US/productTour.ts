@@ -34,7 +34,16 @@ export default {
       "body": "Open your avatar menu at the bottom left for Contacts, Market, Gugu Assistant, and Settings."
     }
   },
+  "create": {
+    "installing": "{{name}} is installing. Send will turn on when it’s ready.",
+    "sendingTitle": "Creating your agent",
+    "sendingBody": "It will appear on the left and start working.",
+    "failedTitle": "Could not create the agent",
+    "failedBody": "See the top right, then fix the issue and retry.",
+    "failedNoRetry": "See the reason in the top right."
+  },
   "firstAgent": {
+    "offline": {"title": "Waiting for the computer", "body": "The computer is offline. It will pick up automatically when the computer is on and Gugu is open."},
     "task": {"title": "Send to create your agent", "body": "We wrote the first task for you. Pick a folder above and send. This creates an agent that will work on the task."},
     "working": {"title": "Your agent is working", "body": "This is the agent you just created. It’s working on your request and will reply in the group."},
     "result": {"title": "The result is here", "body": "The result is in this reply. Mention @ {{name}} in the group to give it something else to do.", "fileBody": "Open {{file}} in this reply. Mention @ {{name}} in the group to give it something else to do."},

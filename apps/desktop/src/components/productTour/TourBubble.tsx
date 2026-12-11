@@ -21,7 +21,7 @@ type PopupProps = ComponentProps<typeof Popover.Popup>
 export function TourBubble({
   anchor, anchorRect, side, align, sideOffset, alignOffset, collisionPadding, positionerClassName,
   popupRef, initialFocus, finalFocus, onOpenChange, testId, buttonTestIdPrefix,
-  current, total, title, body, error, onSkip, onPrevious, onNext, extra, chapter, continueAfterLast,
+  current, total, title, body, error, onSkip, onPrevious, onNext, extra, chapter, continueAfterLast, note, primaryLabel,
 }: {
   anchor: PositionerProps['anchor']
   /** Use the whole highlighted area when the step points at several controls. */
@@ -42,6 +42,8 @@ export function TourBubble({
   /** 1-based. */
   current: number
   total: number
+  note?: ReactNode
+  primaryLabel?: ReactNode
   chapter?: string
   continueAfterLast?: boolean
   title: ReactNode
@@ -71,13 +73,14 @@ export function TourBubble({
             </div>}
             <h2 id={`${id}title`}>{title}</h2>
             <p>{body}</p>
+            {note && <p role="status" className="product-tour-note">{note}</p>}
             {error && <p role="alert" className="product-tour-error">{error}</p>}
             <footer className="product-tour-actions">
               {last && onNext && !chapter ? <span /> : <Button variant="ghost" size="sm" onClick={onSkip} data-testid={`${buttonTestIdPrefix}-skip`}>{t('group.endGuide')}</Button>}
               <div>
                 {onPrevious && <Button variant="ghost" size="sm" onClick={onPrevious} data-testid={`${buttonTestIdPrefix}-previous`}>{t('previous')}</Button>}
                 {extra}
-                {onNext && <Button variant="primary" size="sm" data-primary onClick={onNext} data-testid={`${buttonTestIdPrefix}-next`}>{last ? t('done') : t('next')}</Button>}
+                {onNext && <Button variant="primary" size="sm" data-primary onClick={onNext} data-testid={`${buttonTestIdPrefix}-next`}>{primaryLabel ?? (last ? t('done') : t('next'))}</Button>}
               </div>
             </footer>
           </Popover.Popup>

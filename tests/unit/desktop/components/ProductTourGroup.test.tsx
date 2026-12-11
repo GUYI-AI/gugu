@@ -24,6 +24,7 @@ vi.mock('@renderer/localization/locale-store', () => ({
   translateSessionMessage: (key: string) => key === 'transcript.waitingHostOffline' ? '设备离线' : key,
 }))
 
+import { TourCardFailure } from '../../../../apps/desktop/src/components/chat/ComposerCardView'
 import { ProductTourGroup } from '../../../../apps/desktop/src/components/productTour/ProductTourGroup'
 import { ProductTourCardResult, prepareProductTourTask, productTourTaskCreated, readProductTourTask, shouldOpenGroupCreation } from '../../../../apps/desktop/src/lib/productTourTask'
 import { readComposerVerb, setComposerVerb } from '../../../../apps/desktop/src/lib/composerVerbBridge'
@@ -66,6 +67,22 @@ async function mount(roster: GroupCollabSnapshot, members: string[], messages: M
 }
 
 describe('first agent birth card', () => {
+  it('uses quiet offline ink and an underlined recharge action that inherits its row ink', async () => {
+    const h = createReactHarness()
+    try {
+      await h.render(<><TourCardFailure text="Offline" offline /><TourCardFailure text="积分已用完，充值后继续" recharge /></>)
+      const [offline, quota] = h.container.querySelectorAll<HTMLElement>('[data-tour-card-failure]')
+      expect(offline?.classList.contains('product-tour-card-failure')).toBe(true)
+      expect(offline?.hasAttribute('data-offline')).toBe(true)
+      expect(offline?.querySelector('button')).toBeNull()
+      expect(quota?.classList.contains('product-tour-card-failure')).toBe(true)
+      expect(quota?.hasAttribute('data-offline')).toBe(false)
+      const action = quota?.querySelector('button')
+      expect(action?.textContent).toBe('充值')
+      expect(action?.parentElement).toBe(quota)
+    } finally { h.cleanup() }
+  })
+
   it('uses both resolved membership and roster; never takes a regular conversation’s composer', async () => {
     expect(shouldOpenGroupCreation('owner', ['owner'], sole)).toBe(true)
     expect(shouldOpenGroupCreation('owner', ['owner', 'other'], sole)).toBe(false)
@@ -127,7 +144,7 @@ describe('first agent birth card', () => {
       expect(h.container.textContent).toBe('waiting')
       host.devices = [{ device_id: 'remote', is_online: false }]
       await h.draw([card('remote')])
-      expect(h.container.textContent).toBe('设备离线')
+      expect(readProductTourTask(chatId)?.run?.result).toMatchObject({ offline: true })
       expect(host.watch).toHaveBeenLastCalledWith(null, null, false, undefined, false, false)
     } finally { h.cleanup() }
   })

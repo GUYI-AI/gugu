@@ -58,7 +58,7 @@ function ProductTourTurn({ chatId, launch, messages }: { chatId: string; launch:
       return { ...base, failure: text, ...(action ? { recharge: true as const } : {}) }
     }
     if (outcome?.kind === 'error') return { ...base, failure: outcome.said || outcome.detail ? failureText(outcome.said ?? outcome.detail!, t) : t('transcript.turnFailed', { reason: '' }) }
-    if (offline) return { ...base, failure: t('transcript.waitingHostOffline') }
+    if (offline) return { ...base, offline: true as const }
   }, [chatId, launch, card, agentName, reply, timeline.turns, offline])
   useLayoutEffect(() => {
     if (result) publishProductTourResult(chatId, launch, result)

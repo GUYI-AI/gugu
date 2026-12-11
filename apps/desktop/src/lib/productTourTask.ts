@@ -13,10 +13,23 @@ export type ProductTourTask = {
   prompt: string
   /** Registered by the real creation composer only while it owns the inserted text. */
   clearPrefill?: () => void
+  creation?: TourCreation
   run?: { launch: TourLaunch; result?: TourResult }
 }
+export type TourCreation = { installing?: string; sending?: true; failed?: true; retry?: () => void }
+
+export function setProductTourCreation(task: ProductTourTask, creation: TourCreation | undefined): void {
+  if (readProductTourTask(task.chatId) !== task) return
+  task.creation = creation
+  window.dispatchEvent(new Event(CHANGED))
+}
+
+export function useProductTourCreation(chatId: string | undefined) {
+  return useSyncExternalStore(subscribe, () => chatId ? readProductTourTask(chatId)?.creation : undefined, () => undefined)
+}
+
 export type TourLaunch = { sessionId: string; cardId: string }
-export type TourResult = { cardId: string; replyId?: string; agentName: string; fileName?: string; failure?: string; recharge?: true }
+export type TourResult = { cardId: string; replyId?: string; agentName: string; fileName?: string; failure?: string; recharge?: true; offline?: true }
 export const ProductTourCardResult = createContext<TourResult | undefined>(undefined)
 
 export function shouldOpenGroupCreation(userId: string | undefined, members: readonly string[], roster: GroupCollabSnapshot): boolean {
@@ -62,7 +75,7 @@ export function publishProductTourResult(chatId: string, launch: TourLaunch, res
   const task = readProductTourTask(chatId)
   if (task?.run?.launch !== launch) return
   const prior = task.run.result
-  if (prior?.replyId === result.replyId && prior?.failure === result.failure && prior?.agentName === result.agentName && prior?.fileName === result.fileName) return
+  if (prior?.replyId === result.replyId && prior?.offline === result.offline && prior?.failure === result.failure && prior?.agentName === result.agentName && prior?.fileName === result.fileName) return
   task.run = { launch, result }
   window.dispatchEvent(new Event(CHANGED))
 }

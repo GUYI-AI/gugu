@@ -1,12 +1,15 @@
-import type { ProductTourTask } from '@/lib/productTourTask';
-import { useReplica } from '@/lib/replica';
+import { readProductTourTask, setProductTourCreation, type ProductTourTask } from '@/lib/productTourTask';
+import { useInstallingAgents } from '@renderer/lib/stores/use-agent-installation-statuses';
+import { useAgents } from '@renderer/lib/stores/use-agents';
+import { composerOwnTierAgentName } from './session-config/use-composer-model-options';
+import { useReplica, valueOf } from '@/lib/replica';
 import { agentInstallationStatus } from '@renderer/lib/stores/agent-replicas';
 import { isAgentSelectable } from '@renderer/lib/components/agent-availability-groups';
 import type { AgentInstallationStatus } from '@shared/core/agents/agent-payload';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { observe } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { useCreateSessionCallback, type CreatedSession, type ExpertCreation } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
@@ -178,6 +181,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   useWakeCloudOnInput(machine?.deviceId ?? null, `${initialSession.attachments.length}:${initialSession.prompt}`);
 
   const { remoteInstall } = initialSession;
+  const retryCreation = useRef<(() => void) | undefined>(undefined);
+  const publishRetry = useCallback((retry: () => void) => { retryCreation.current = retry; }, []);
   const { handleCreateSession, canCreate, deliveryError } = useCreateSessionCallback({
     selectedProjectId: projectId,
     state,
@@ -191,6 +196,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     birthFolder,
     agentCardChatId,
     beforeCreate: remoteInstall.beforeCreate,
+    onConfirmedCreationFailure: tourTask ? publishRetry : undefined,
     expert,
   });
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
@@ -263,10 +269,31 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
         </p>
       ) : null}
       {blocked || blockReason ? null : remoteInstall.note}
+      {tourTask && <TourCreationStatus task={tourTask} provider={initialSession.provider}
+        sending={draft?.creating === true} failed={!!deliveryError} retry={retryCreation} />}
       <CreateDeliveryError failure={deliveryError} noticeKey={`session-create:${draftKey ?? projectId ?? 'new'}`} />
     </div>
   );
 });
+
+function TourCreationStatus({ task, provider, sending, failed, retry }: {
+  task: ProductTourTask; provider: AgentProviderId | null; sending: boolean; failed: boolean; retry: RefObject<(() => void) | undefined>;
+}) {
+  const installs = useInstallingAgents();
+  const agents = useAgents();
+  const installing = provider && installs.has(provider) ? composerOwnTierAgentName(valueOf(agents) ?? null, provider) : undefined;
+  useLayoutEffect(() => {
+    if (!failed) retry.current = undefined;
+    const again = failed && retry.current ? () => {
+      if (readProductTourTask(task.chatId) !== task) return;
+      const action = retry.current;
+      retry.current = undefined;
+      action?.();
+    } : undefined;
+    setProductTourCreation(task, sending ? { sending: true } : failed ? { failed: true, retry: again } : installing ? { installing } : undefined);
+  }, [task, installing, sending, failed, retry]);
+  return null;
+}
 
 /** Only this computer's usable engines can seed the guide, Codex before Claude. */
 export function tourPreferredProvider(statuses: readonly Pick<AgentInstallationStatus, 'id' | 'reading'>[]): AgentProviderId | undefined {

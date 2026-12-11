@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { messageForUser } from '@/lib/userFacingError';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GROUP_BUILD_STEPS } from '@/lib/groupTour'
@@ -6,7 +7,7 @@ import { isImeComposing } from '@/lib/ime'
 import { conversationLink } from '@gugu/core/shared/ui/guguLink'
 import { readComposerVerb } from '@/lib/composerVerbBridge'
 import { requestGroupAgentCreation } from '@/lib/uiEvents'
-import { prepareProductTourTask, readProductTourTask, TOUR_GROUP_CREATED, TOUR_TASK_CANCELLED, TOUR_TASK_CREATED, useProductTourRun, type TourLaunch, type TourResult } from '@/lib/productTourTask'
+import { prepareProductTourTask, readProductTourTask, TOUR_GROUP_CREATED, TOUR_TASK_CANCELLED, TOUR_TASK_CREATED, useProductTourCreation, useProductTourRun, type TourCreation, type TourLaunch, type TourResult } from '@/lib/productTourTask'
 import { findGroupBuildTarget, findGroupInsideTarget, findGroupResultTarget } from './groupTourTargets'
 import { useTranslation } from 'react-i18next'
 import { FIRST_AGENT_STEPS, INTERFACE_TOUR_STEPS, interfaceTourStep, rememberProductTourState, saveProductTourState, type ProductTourState, type TourStepId } from '../../lib/productTour'
@@ -15,7 +16,7 @@ import { setTourOnScreen } from '../../lib/sidebarChatsBridge'
 import { isSheetOpen } from '../ui/sheetStack'
 import { TourBubble } from './TourBubble'
 import { useInterfaceTourDrag } from './useInterfaceTourDrag'
-import { findInterfaceTourTarget, PAD, placed, useElementTarget, type TourPlacement } from './tourTargets'
+import { findInterfaceTourTarget, PAD, placed, useElementTarget, visible, type TourPlacement } from './tourTargets'
 
 const log = rendererLogger('product-tour')
 // The embedded composer uses another renderer bundle, so its menus may not share this module's back stack.
@@ -126,12 +127,15 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
   const taskCopy = useLatestTourAction(t('group.inside.task.body'))
   const route = standalone && initialChatId ? steps.filter((at) => !GROUP_BUILD_STEPS.includes(at as never)) : steps
   useEffect(() => { if (initialChatId) followLink(conversationLink(initialChatId)) }, [initialChatId])
-  const { target, rect, measured } = useElementTarget(`${step}:${chatId ?? ''}:${targetLaunch?.sessionId ?? ''}:${result?.replyId ?? ''}`, () =>
-    readTourTarget(step, build, afterSend, chatId, targetLaunch, result))
+  const creation = useProductTourCreation(firstAgent && step === 'task' ? chatId : undefined)
+  const { target, rect, measured } = useElementTarget(tourTargetKey(step, chatId, targetLaunch, result, creation), () =>
+    readTourTarget(step, build, afterSend, chatId, targetLaunch, result, creation?.sending))
+
 
   useEffect(() => {
     setTourOnScreen(true)
-    return () => setTourOnScreen(false)
+    document.documentElement.setAttribute('data-product-tour-active', '')
+    return () => { setTourOnScreen(false); document.documentElement.removeAttribute('data-product-tour-active') }
   }, [])
   // Preparing is scoped to this guide and this group. Merely reopening Help never touches a draft.
   useEffect(() => {
@@ -250,22 +254,22 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
     }
   }
   return <TourStepCard step={step} target={target} rect={rect} route={route} firstAgent={firstAgent}
-    afterSend={afterSend} replay={replay} result={result} error={error} next={next} skip={() => exit('skipped')} />
+    afterSend={afterSend} replay={replay} result={result} error={error} creation={creation} next={next} skip={() => exit('skipped')} />
 }
 
-function TourStepCard({ step, target, rect, route, firstAgent, afterSend, replay, result, error, next, skip }: {
+function TourStepCard({ step, target, rect, route, firstAgent, afterSend, replay, result, error, creation, next, skip }: {
   step: TourStepId; target: NonNullable<ReturnType<typeof readTourTarget>>; rect: DOMRect; route: readonly TourStepId[]
   firstAgent: boolean; afterSend: boolean; replay: boolean; result?: TourResult; error: string | null
-  next: () => void; skip: () => void
+  creation?: TourCreation; next: () => void; skip: () => void
 }) {
   const { t } = useTranslation('productTour')
   const interfaceStep = interfaceTourStep(step)
   const reach = 'reach' in target ? target.reach as HTMLElement | null : undefined
   const reachRect = reach?.getBoundingClientRect()
   const spotlightRect = step === 'name' ? reachRect ?? rect : rect
-  const copy = interfaceStep ? { title: t(`interface.${step}.title`), body: t(`interface.${step}.body`, {
+  const copy = creationCopy(t, creation) ?? (interfaceStep ? { title: t(`interface.${step}.title`), body: t(`interface.${step}.body`, {
     name: result?.agentName || target.element.querySelector('[data-sidebar-session-title]')?.textContent || '',
-  }) } : tourCopy(t, step, firstAgent, result)
+  }) } : tourCopy(t, step, firstAgent, result))
   const chapterRoute = interfaceStep ? INTERFACE_TOUR_STEPS : firstAgent ? FIRST_AGENT_STEPS : route
   const index = chapterRoute.findIndex(at => at === step)
   return <div key={step} className="contents">
@@ -274,9 +278,25 @@ function TourStepCard({ step, target, rect, route, firstAgent, afterSend, replay
       collisionPadding={12} positionerClassName="product-tour-positioner"
       initialFocus={false} finalFocus={false} testId={`product-tour-step-${step}`} buttonTestIdPrefix="product-tour"
       current={index + 1} total={chapterRoute.length} chapter={interfaceStep ? t('interface.chapter') : undefined} continueAfterLast={firstAgent && step === 'result'} title={copy.title} body={copy.body} error={error}
+      note={installNote(t, creation)}
       onSkip={skip}
-      onNext={interfaceStep || result ? next : replay && step === 'agent' ? () => target.element.click() : undefined} />
+      primaryLabel={creation?.retry ? t('retry') : undefined}
+      onNext={creation?.retry ?? (interfaceStep || result ? next : replay && step === 'agent' ? () => target.element.click() : undefined)} />
   </div>
+}
+
+function creationCopy(t: ReturnType<typeof useTranslation<'productTour'>>['t'], creation?: TourCreation) {
+  if (creation?.sending) return {
+    title: <><LoadingIndicator size="inline" /> {t('create.sendingTitle')}</>, body: t('create.sendingBody'),
+  }
+  if (creation?.failed) return {
+    title: t('create.failedTitle'), body: t(creation.retry ? 'create.failedBody' : 'create.failedNoRetry'),
+  }
+}
+
+function installNote(t: ReturnType<typeof useTranslation<'productTour'>>['t'], creation?: TourCreation) {
+  if (!creation?.installing || creation.sending || creation.failed) return
+  return <><LoadingIndicator size="inline" /> {t('create.installing', { name: creation.installing })}</>
 }
 
 function useInterfaceTourProgress(step: TourStepId, measured: boolean, element: HTMLElement | undefined, chatId: string | undefined,
@@ -293,9 +313,18 @@ function useInterfaceTourProgress(step: TourStepId, measured: boolean, element: 
   )
 }
 
-function readTourTarget(step: TourStepId, build: boolean, afterSend: boolean, chatId?: string, launch?: TourLaunch, result?: TourResult) {
+function tourTargetKey(step: TourStepId, chatId?: string, launch?: TourLaunch, result?: TourResult, creation?: TourCreation) {
+  return `${step}:${chatId ?? ''}:${launch?.sessionId ?? ''}:${result?.replyId ?? ''}:${creation?.sending ?? ''}`
+}
+
+function readTourTarget(step: TourStepId, build: boolean, afterSend: boolean, chatId?: string, launch?: TourLaunch, result?: TourResult, sending?: boolean) {
   if (build) return findGroupBuildTarget()
   if (afterSend && chatId && launch) return findGroupResultTarget(chatId, launch, result)
+  if (step === 'task' && sending && chatId) {
+    // The real composer is display:none while the already-submitted agent card arrives.
+    const anchor = document.querySelector(`[data-agent-creation-layer="${CSS.escape(chatId)}"]`)?.parentElement
+    if (anchor && visible(anchor)) return { element: anchor }
+  }
   if (step === 'agent' || step === 'task') return findGroupInsideTarget(step, chatId)
   if (step === 'interfaceSplit' && chatId && launch) return findGroupResultTarget(chatId, launch)
   return step === 'interfaceChats' || step === 'interfaceResize' || step === 'interfaceAvatar' ? findInterfaceTourTarget(step) : null
@@ -313,7 +342,7 @@ function guidePosition(position: TourStepId, launch: TourLaunch | undefined, has
 function tourCopy(t: ReturnType<typeof useTranslation<'productTour'>>['t'], step: TourStepId, firstAgent = false, result?: TourResult) {
   const build = GROUP_BUILD_STEPS.includes(step as never)
   const part = build ? 'group.build' : firstAgent ? 'firstAgent' : 'group.inside'
-  const key = `${part}.${result?.failure ? 'failure' : step}`
+  const key = `${part}.${result?.offline ? 'offline' : result?.failure ? 'failure' : step}`
   return { title: t(`${key}.title`), body: t(`${key}.${result?.fileName ? 'fileBody' : 'body'}`, { name: result?.agentName ?? '', file: result?.fileName ?? '' }) }
 }
 

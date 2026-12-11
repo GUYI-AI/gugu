@@ -78,3 +78,8 @@
 .product-tour-feature-dots button[aria-current="step"] { width: var(--control-h-sm); background: transparent; }
 .product-tour-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--border-strong); }
 .product-tour-feature-dots button[aria-current="step"] .product-tour-dot { width: 22px; background: var(--fg); }
+
+.product-tour-bubble .product-tour-note { color: var(--text-secondary); }
+.product-tour-card-failure { color: var(--danger-fg); font-size: var(--font-caption); }
+.product-tour-card-failure[data-offline] { color: var(--text-secondary); }
+.product-tour-card-failure > button { color: inherit; text-decoration: underline; }

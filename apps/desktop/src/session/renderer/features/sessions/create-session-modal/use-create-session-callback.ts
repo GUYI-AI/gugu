@@ -75,6 +75,7 @@ interface UseCreateSessionCallbackParams {
   agentCardChatId?: string;
   /** #6264 建任务之前先做的一步(别的机器上还没装所选的家:先在那台机器上装好)。失败 = 不建,原因说出来。 */
   beforeCreate?: () => Promise<void>;
+  onConfirmedCreationFailure?: (retry: () => void) => void;
   /**
    * The expert the new agent carries, or the team it leads: a team's members are created beside it, in its group, each
    * with `memberFirstTurn` as its first turn. A team is created in a group only (a private page hands it to a new group).
@@ -202,6 +203,7 @@ export function useCreateSessionCallback({
   birthFolder,
   agentCardChatId,
   beforeCreate,
+  onConfirmedCreationFailure,
   expert,
 }: UseCreateSessionCallbackParams): {
   handleCreateSession: () => void;
@@ -438,9 +440,11 @@ export function useCreateSessionCallback({
       log.error(pendingMessage() ? 'send message to created session failed' : 'create session failed', error);
     };
     let openedOptimistically = false;
+    let requested = false;
     void (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
         giveExpertFaceAtBirth(sessionId, carriedExpert(expert));
+        requested = true;
         await sessionManager.createSession(createInput, {
           onOptimistic: () => {
             // @@@pending-agent-card - a card for a chat: the chat draws it now, as the host's row of this id will be.
@@ -500,6 +504,21 @@ export function useCreateSessionCallback({
       finishSubmission(submission, true);
       if (openedOptimistically && !submission?.created) navigate('new-session');
       reportFailure(error);
+      if (onConfirmedCreationFailure && !submission?.created && (!requested || error instanceof SessionCreationFailedError)) {
+        let used = false;
+        onConfirmedCreationFailure(() => {
+          if (used || creating() || pendingMessage()) return;
+          used = true;
+          setDeliveryError(null);
+          setIsCreating(true);
+          if (draft && submission) {
+            draft.setPrompt(retainNewerInput(submission.draft.prompt, draft.prompt));
+            draft.setPending(draft.pending.filter(file => !submission.draft.pending.includes(file)));
+          }
+          if (agentCardChatId) announceAgentCardLaunch(agentCardChatId);
+          void createSessionNow(cardFiles, submission);
+        });
+      }
     }).catch((error: unknown) => {
       if (draft) log.error('finish created session failed', error);
       else reportFailure(error);
@@ -508,6 +527,8 @@ export function useCreateSessionCallback({
     });
   }, [
     selectedProjectId,
+    creating,
+    onConfirmedCreationFailure,
     pendingMessage,
     setPendingMessage,
     setIsCreating,

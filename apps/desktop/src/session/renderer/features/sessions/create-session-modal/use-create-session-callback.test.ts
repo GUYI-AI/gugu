@@ -122,7 +122,11 @@ function ProbeBody({
   agentCardChatId,
   remoteInstall = false,
   birthFolder,
+  prompt,
+  onConfirmedCreationFailure,
 }: {
+  prompt?: string
+  onConfirmedCreationFailure?: (retry: () => void) => void
   birthFolder?: { deviceId: string; path: string }
   birthChatId?: string
   agentCardChatId?: string
@@ -132,7 +136,8 @@ function ProbeBody({
   latest = useCreateSessionCallback({
     selectedProjectId: 'project-1',
     state: sessionState,
-    initialSession,
+    initialSession: prompt === undefined ? initialSession : { ...initialSession, prompt },
+    onConfirmedCreationFailure,
     navigate: mocks.navigate as unknown as NavigateFnTyped,
     onClose: mocks.onClose,
     onCreated: mocks.onCreated,
@@ -360,6 +365,38 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => root.render(React.createElement(Probe, { birthFolder: { deviceId: 'mac', path: '/new-folder' } })));
     await act(async () => latest!.handleCreateSession());
     expect(mocks.createSession).toHaveBeenCalledTimes(3);
+  });
+
+  it('replays only the confirmed guided creation once using its original words and folder', async () => {
+    const confirmed = vi.fn<(retry: () => void) => void>();
+    const oldFolder = { deviceId: 'mac', path: '/original' };
+    const guarded = { birthChatId: 'group', agentCardChatId: 'group', onConfirmedCreationFailure: confirmed };
+    mocks.createSession.mockRejectedValueOnce(new SessionCreationFailedError('harness-unavailable', {
+      kind: 'raw', detail: 'local engine unavailable',
+    })).mockResolvedValueOnce(undefined);
+    await act(async () => root.render(React.createElement(Probe, { ...guarded, birthFolder: oldFolder, prompt: 'original request' })));
+    await act(async () => { latest!.handleCreateSession(); });
+    expect(confirmed).toHaveBeenCalledOnce();
+    await act(async () => { latest!.handleCreateSession(); });
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    await act(async () => root.render(React.createElement(Probe, { ...guarded, birthFolder: { ...oldFolder, path: '/other' }, prompt: 'edited draft' })));
+    const replay = confirmed.mock.calls[0]![0];
+    await act(async () => { replay(); replay(); });
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    const [first, second] = mocks.createSession.mock.calls.map(([input]) => input);
+    expect(first.birthGroup.folder).toEqual(oldFolder);
+    expect(second.birthGroup).toEqual(first.birthGroup);
+    expect(JSON.stringify(second.sessionConfig)).toContain('original request');
+    expect(JSON.stringify(second.sessionConfig)).not.toContain('edited draft');
+  });
+
+  it('does not offer the guided replay when delivery is uncertain', async () => {
+    const confirmed = vi.fn();
+    mocks.createSession.mockRejectedValueOnce(new Error('connection closed before an answer'));
+    await act(async () => root.render(React.createElement(Probe, { onConfirmedCreationFailure: confirmed })));
+    await act(async () => { latest!.handleCreateSession(); });
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(confirmed).not.toHaveBeenCalled();
   });
 
   it('keeps the same failed attachment locked across remounts and permits a replacement', async () => {

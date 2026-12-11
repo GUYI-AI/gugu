@@ -27,6 +27,7 @@ import { openAgentCardSession } from './openAgentCardSession'
 import { AgentStatusGlyph } from '../../session/renderer/lib/components/agent-status-indicator'
 import { ProductTourCardResult } from '@/lib/productTourTask'
 import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion'
+import '../productTour/product-tour.css'
 import { InlineAction } from '../settings/addServer/InlineAction'
 import { agentCardBirth } from '../../lib/messages/pendingAgentCardBridge'
 
@@ -85,7 +86,8 @@ export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, sen
   // A task's files are folder files linked after its words (`fileLinkLines`): drawn under the words, not as them.
   const words = readFileLinkLines(card.text)
   const guide = useContext(ProductTourCardResult)
-  const failure = guide && guide.cardId === messageId ? guide.failure : undefined
+  const issue = guide?.cardId === messageId ? guide : undefined
+  const failure = issue?.offline ? t('failure.hostOffline') : issue?.failure
   return (
     <ComposerCardFrame
       cardType={card.type}
@@ -100,16 +102,16 @@ export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, sen
       arrivalId={messageId}
     >
       {agentCardFiles(session ? words.lines : [], t, onOpenFile)}
-      {agentCardRecipient(session, owned, place.label, identity, agentName, join, status, t)}
-      {failure && <TourCardFailure text={failure} recharge={guide?.recharge} />}
+      {agentCardRecipient(session, owned, place.label, identity, agentName, join, issue?.offline ? undefined : status, t)}
+      {failure && <TourCardFailure text={failure} recharge={issue?.recharge} offline={issue?.offline} />}
     </ComposerCardFrame>
   )
 }
 
-function TourCardFailure({ text, recharge }: { text: string; recharge?: true }) {
+export function TourCardFailure({ text, recharge, offline }: { text: string; recharge?: true; offline?: true }) {
   const action = recharge ? creditExhaustionPrompt().action : undefined
   const [before, after] = action ? text.split(action.label, 2) : [text]
-  return <span data-tour-card-failure="" className="text-[length:var(--font-caption)] text-[var(--danger-fg)]" onClick={event => event.stopPropagation()}>
+  return <span data-tour-card-failure="" className="product-tour-card-failure" data-offline={offline || undefined} onClick={event => event.stopPropagation()}>
     {before}{action && after !== undefined && <InlineAction onClick={action.onClick}>{action.label}</InlineAction>}{after}
   </span>
 }

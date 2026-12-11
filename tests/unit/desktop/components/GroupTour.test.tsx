@@ -11,7 +11,7 @@ const io = vi.hoisted(() => ({
 vi.mock('../../../../apps/desktop/src/lib/productTour', async (original) => ({
   ...await original<Record<string, unknown>>(), saveProductTourState: io.save, rememberProductTourState: io.remember,
 }))
-vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: io.notify, dismissNotice: io.dismiss, persistentNotices: { read: io.readNotices } }))
+vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: io.notify, dismissNotice: io.dismiss, persistentNotices: { read: io.readNotices, subscribe: vi.fn(() => vi.fn()) } }))
 vi.mock('../../../../apps/desktop/src/lib/githubStar', async (original) => ({
   ...await original<Record<string, unknown>>(), readGithubStarState: io.readStar, recordStarShown: io.recordStar,
 }))
@@ -28,12 +28,12 @@ const { TOUR_STEPS } = await import('../../../../apps/desktop/src/lib/productTou
 const { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } = await import('../../../../apps/desktop/src/lib/groupTour')
 const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
 type TourStepId = import('../../../../apps/desktop/src/lib/productTour').TourStepId
-const { TOUR_AGENT_SPLIT, TOUR_GROUP_CREATED, TOUR_TASK_CREATED, productTourTaskCreated, publishProductTourResult, readProductTourTask } = await import('../../../../apps/desktop/src/lib/productTourTask')
+const { setProductTourCreation, TOUR_AGENT_SPLIT, TOUR_GROUP_CREATED, TOUR_TASK_CREATED, productTourTaskCreated, publishProductTourResult, readProductTourTask } = await import('../../../../apps/desktop/src/lib/productTourTask')
 const { readComposerVerb, setComposerVerb } = await import('../../../../apps/desktop/src/lib/composerVerbBridge')
 const { composerDrafts } = await import('../../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts')
 const { GroupTour } = await import('../../../../apps/desktop/src/components/productTour/GroupTour')
 const { findGroupBuildTarget } = await import('../../../../apps/desktop/src/components/productTour/groupTourTargets')
-const { notifyGroupTourDone, offerGithubStar } = await import('../../../../apps/desktop/src/components/productTour/githubStarNotice')
+const { notifyGroupTourDone, offerGithubStar, afterGithubStar } = await import('../../../../apps/desktop/src/components/productTour/githubStarNotice')
 const { publishSidebarChatSignals, publishSidebarChatView } = await import('../../../../apps/desktop/src/lib/sidebarChatsBridge')
 const { i18n } = await import('../../../../apps/desktop/src/i18n/runtime')
 
@@ -214,9 +214,9 @@ describe('Tour V2: one real group and task, then recognition', () => {
       expect(button('next')).toBeNull()
       expect(h.done).not.toHaveBeenCalled()
       await act(async () => publishProductTourResult(GROUP, launch, { cardId: launch.cardId, agentName: 'Agent 1',
-        ...(failure ? { failure } : { replyId: 'guided-reply' }) })); await frames()
+        ...(failure ? { failure, ...(failure === '设备离线' ? { offline: true as const } : {}) } : { replyId: 'guided-reply' }) })); await frames()
       expect(card()?.textContent).toContain('6 / 6')
-      expect(card()?.textContent).toContain(failure ? '还没做成' : '结果到了')
+      expect(card()?.textContent).toContain(failure === '设备离线' ? '等电脑上线' : failure ? '还没做成' : '结果到了')
       expect(document.querySelector('.product-tour-shade')).toBeNull()
       expect(button('next')?.textContent).toBe('下一步')
       expect(h.done).not.toHaveBeenCalled()
@@ -285,6 +285,55 @@ describe('Tour V2: one real group and task, then recognition', () => {
       expect(card()?.textContent).toContain(present ? '按住 正在生成名称…，拖到右边边缘再松开' : '认识界面 4 / 4')
       expect(h.done).not.toHaveBeenCalled()
     } finally { h.cleanup() }
+  })
+
+  it('reflects the actual installer and first send states without leaking the reason into the bubble', async () => {
+    const ui = groupUI(false)
+    const open = () => ui.open()
+    window.addEventListener(UI_EVENTS.createAgentInGroup, open)
+    const h = await mount(false, 'task', GROUP)
+    try {
+      const task = readProductTourTask(GROUP)!
+      await act(async () => setProductTourCreation?.(task, { installing: 'Codex' }))
+      expect(card()?.textContent).toContain('Codex 还在安装，装好后发送键会自动亮起')
+      expect(document.documentElement.hasAttribute('data-product-tour-active')).toBe(true)
+      await act(async () => {
+        const layer = document.querySelector<HTMLElement>('[data-agent-creation-layer]')!
+        layer.parentElement!.getBoundingClientRect = box(400, 10, 600, 700)
+        place(layer.querySelector<HTMLElement>('[data-testid="group-agent-creation-composer"]')!, box(0, 0, 0, 0))
+        setProductTourCreation?.(task, { sending: true })
+      })
+      await frames()
+      expect(card()?.textContent).toContain('正在建智能体')
+      expect(card()?.textContent).not.toContain('还在安装')
+      const retry = vi.fn()
+      await act(async () => {
+        place(document.querySelector<HTMLElement>('[data-testid="group-agent-creation-composer"]')!, box(400, 590, 600, 100))
+        setProductTourCreation?.(task, { failed: true, retry })
+      })
+      await frames()
+      expect(card()?.textContent).toContain('原因在右上角，处理好后点重试')
+      expect(button('next')?.textContent).toBe('重试')
+      await clickElement(button('next')!)
+      expect(retry).toHaveBeenCalledOnce()
+    } finally { window.removeEventListener(UI_EVENTS.createAgentInGroup, open); h.cleanup() }
+  })
+
+  it('does not release the import notice while Star is visible', async () => {
+    const importing = vi.fn()
+    let update: (() => void) | undefined
+    let visible = true
+    io.readNotices.mockImplementation(() => visible ? [{ key: 'gugu.githubStar', ongoing: true, deferred: false }] : [])
+    const { persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+    vi.mocked(persistentNotices.subscribe).mockImplementation(listener => { update = listener; return () => { update = undefined } })
+    try {
+      const detach = afterGithubStar?.(Promise.resolve(), importing)
+      await Promise.resolve(); await Promise.resolve()
+      expect(importing).not.toHaveBeenCalled()
+      visible = false; update?.()
+      expect(importing).toHaveBeenCalledOnce()
+      detach?.()
+    } finally { io.readNotices.mockImplementation(() => []) }
   })
 
   it('does not say the guided agent is working if the existing create path had no group card', async () => {
