@@ -1,11 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { ChatComposer } from '@gugu/session-ui/react/components';
 import { ProductTour } from '@/components/productTour/ProductTour';
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer';
+import { CreateGroupChatSheet } from '@/components/CreateGroupChatModal';
 import { ChatRow } from '@/components/chat/chatList/ChatRow';
 import { ChatStoreProvider, useChatStore, useTextDraftStore } from '@/store/chatContext';
 import { readChatDrafts, writeChatDraft } from '@/store/chatDraftStorage';
@@ -123,6 +124,28 @@ async function openGuidedGroupComposer(onDone = vi.fn(), replay = false, showCha
 }
 
 describe('creation steps give the active surface precedence', () => {
+  it('does not end the guide when Chromium delivers Escape during group-name composition', async () => {
+    const onDone = vi.fn();
+    const onClose = vi.fn();
+    await renderWithAppProviders(harness, <>
+      <CreateGroupChatSheet open onClose={onClose} onCreated={vi.fn()} />
+      <ProductTour userId={user.id} steps={TOUR_STEPS} start="name" onDone={onDone} />
+    </>, { auth: user, contacts: {} });
+    await expect.element(page.getByTestId('product-tour-step-name')).toBeVisible();
+    const field = page.getByTestId('create-group-name');
+    await userEvent.click(field);
+    const composing = vi.fn();
+    const input = field.element() as HTMLInputElement;
+    input.addEventListener('compositionstart', composing, { once: true });
+    await cdp().send('Input.imeSetComposition', { text: '测试', selectionStart: 2, selectionEnd: 2 });
+    expect(composing).toHaveBeenCalledOnce();
+    await userEvent.keyboard('{Escape}');
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await expect.element(page.getByTestId('product-tour-step-name')).toBeVisible();
+    await cdp().send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+  });
+
   it('Escape closes the step 5 folder menu before it can end the guide', async () => {
     const onDone = vi.fn();
     await openGuidedGroupComposer(onDone);

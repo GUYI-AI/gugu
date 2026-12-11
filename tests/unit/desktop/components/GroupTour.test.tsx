@@ -242,6 +242,19 @@ describe('Tour V2: one real group and task, then recognition', () => {
     } finally { h.cleanup() }
   })
 
+  it('resumes the full existing-group tour at 6 / 14, then points to its topic at 7 / 14', async () => {
+    groupUI(true)
+    const h = await mount(true, 'mention', GROUP)
+    try {
+      expect(card()?.textContent).toContain('6 / 14')
+      await clickElement(button('next')!); await frames()
+      expect(card()?.dataset.testid).toBe('product-tour-step-topic')
+      expect(card()?.textContent).toContain('7 / 14')
+      await clickElement(button('next')!); await frames()
+      expect(card()?.textContent).toContain('8 / 14')
+    } finally { h.cleanup() }
+  })
+
   it('omits a missing topic without stepping back into the completed creation steps', async () => {
     groupUI(false)
     const h = await mount(true, 'mention', GROUP)
