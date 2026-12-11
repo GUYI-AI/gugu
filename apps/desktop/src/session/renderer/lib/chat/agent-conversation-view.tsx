@@ -9,7 +9,6 @@ import { ChatTranscript, type ChatTranscriptProps } from './chat-transcript';
 import { ConversationCreditNotice } from '@/components/chat/ConversationCreditNotice';
 import type { ChatView } from '@gugu/session-chat-ui';
 import { ThreadScrollToBottom } from '@renderer/lib/ui/assistant-ui/thread-scroll-to-bottom';
-import { useShortcutTitle } from '@renderer/lib/ui/shortcut';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { useLocale } from '@/i18n';
 import { pendingPasswordReveal, passwordRevealCompleted, watchPasswordReveal } from '@/lib/passwordBetaNotifications';
@@ -183,7 +182,6 @@ function watchReadableRows(host: HTMLDivElement, slot: HTMLElement | null, requi
 
 export function AgentConversationView({ layout, composerContent, shown = true, onVisibleItems, style, className, onReady, onReturnToLatest, ...props }: AgentConversationViewProps) {
   useLocale(); // Keep the recovery control in the current UI language.
-  const shortcutTitle = useShortcutTitle();
   const root = useRef<HTMLDivElement>(null);
   const view = useRef<ChatView | null>(null);
   const [atBottom, setAtBottom] = useState(true);
@@ -214,7 +212,7 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
       onDisposed={() => { view.current = null; setSlot(null); setAtBottom(true); props.onDisposed?.(); }}
       layout={{ preset: 'double', userGutter: 0, ...layout, agentConversation: true }} style={{ position: 'absolute', inset: 0 }} />
     {slot ? createPortal(<>{composerContent}<ThreadScrollToBottom atBottom={atBottom && !onReturnToLatest}
-      label={shortcutTitle(translateSessionMessage('chat.scrollToBottom'), 'chat.scrollToBottom')}
+      label={translateSessionMessage('chat.scrollToBottom')}
       onScrollToBottom={onReturnToLatest ?? (() => view.current?.scrollToBottom({ behavior: 'smooth' }))} /></>, slot) : null}
   </div>;
 }

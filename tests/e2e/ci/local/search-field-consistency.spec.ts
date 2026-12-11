@@ -141,17 +141,17 @@ async function capture(page: Page, testInfo: TestInfo, name: string): Promise<vo
 }
 
 test('main renderer search fields share one visual contract', async ({ page }, testInfo) => {
-  await login(page)
   const metrics = []
 
   // 宽屏上已经没有单独的聊天页(对话列表在会话页侧栏里),这一面没有聊天列表的搜索框;
   // 手机保留聊天页,它的搜索框在下面量。
   // The far-left rail is gone; Contacts is a row in my menu, which the session page's sidebar draws. This run has no
-  // session host (GUGU_TASK_HOST=0), so it opens Contacts from the narrow window's tab bar and widens the window again:
-  // the open tab stays, and the wide window shows it as its modal.
+  // session host (GUGU_TASK_HOST=0), so it signs in on a narrow window, opens Contacts from the tab bar and widens the
+  // window: the open tab stays, and the wide window shows it as its modal.
   const wide = page.viewportSize()
   if (!wide) throw new Error('the page has no fixed viewport')
   await page.setViewportSize({ width: 390, height: 844 })
+  await login(page)
   await page.getByTestId('mobile-contacts-nav').click()
   await page.setViewportSize(wide)
   const contactsSearch = page.getByPlaceholder(CONTACTS_SEARCH)

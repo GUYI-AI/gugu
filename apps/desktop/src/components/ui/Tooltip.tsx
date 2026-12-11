@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components -- compound component namespace is intentional. */
 
 import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip'
-import type { ComponentProps, CSSProperties, ReactElement } from 'react'
+import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { TOOLTIP_CLOSE_DELAY_MS, TOOLTIP_OPEN_DELAY_MS } from '@/styles/motion'
@@ -114,7 +114,7 @@ function Popup({
 
 interface HintProps {
   /** 说明文字。空字符串等于不要 tooltip —— 直接渲染 children,不装一个永远弹不出来的壳。 */
-  label: string
+  label: ReactNode
   /** 被说明的控件(单个元素)。Base UI 把触发语义合并到它身上,不再多包一层盒子。 */
   children: ReactElement
   side?: TooltipPrimitive.Positioner.Props['side']

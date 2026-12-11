@@ -484,7 +484,6 @@ export const COMMANDS = defineCommands({
     ignoreWhenBrowserFocused: true,
   },
   'app.goContacts': {
-
     label: 'Go to Contacts',
     description: 'Show the contacts tab',
     category: 'Navigation',
