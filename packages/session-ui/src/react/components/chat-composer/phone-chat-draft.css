@@ -166,12 +166,10 @@
 }
 
 /* Signed key motion: one glyph turns into the other where it stands, the editor key fades in, and Send opens its own room. */
-[data-phone-glyphs] { position: absolute; inset: 0; pointer-events: none; }
+[data-phone-glyphs] { display: grid; }
 [data-phone-glyphs] > span {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1;
   display: grid;
-  place-items: center;
   transition: opacity 140ms ease, transform 180ms cubic-bezier(.2, 0, 0, 1);
 }
 [data-phone-glyphs='main'] > :last-child { opacity: 0; transform: scale(.6) rotate(-20deg); }
