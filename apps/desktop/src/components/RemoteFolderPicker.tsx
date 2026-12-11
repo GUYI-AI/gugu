@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, FolderPlus, Home, Link as LinkIcon, RefreshCw } from '@/lib/icons'
 import { deviceFsMakeDirectory } from '../lib/deviceFs'
 import type { DeviceFsEntry } from '@gugu/core/cloud/deviceFsProtocol'
@@ -287,6 +287,16 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
   const selectedPath = listing?.path ?? ''
   const atHome = Boolean(listing && home && listing.path === home)
 
+  // 路径永远一行:放不下就从最前面一级级省掉,换成一个「…」;省到只剩上一级和当前这级还放不下,名字才各自用省略号。
+  const crumbsRef = useRef<HTMLDivElement | null>(null)
+  const [omitted, setOmitted] = useState({ path: selectedPath, levels: 0 })
+  const omit = omitted.path === selectedPath ? omitted.levels : 0
+  const onlyTwoLeft = omit >= segments.length - 2
+  useLayoutEffect(() => {
+    const row = crumbsRef.current
+    if (row && !onlyTwoLeft && row.scrollWidth > row.clientWidth) setOmitted({ path: selectedPath, levels: omit + 1 })
+  })
+
   return (
     <div
       ref={rootRef}
@@ -354,20 +364,21 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           />
         ) : (
           <>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center" onClick={(event) => { if (event.target === event.currentTarget) startEditingPath() }}>
-              {segments.map((segment, index) => {
-                const last = index === segments.length - 1
+            <div ref={crumbsRef} className="flex min-w-0 flex-1 items-center" onClick={(event) => { if (event.target === event.currentTarget) startEditingPath() }}>
+              {omit > 0 && <span className="px-1">…</span>}
+              {segments.slice(omit).map((segment, index, shown) => {
+                const last = index === shown.length - 1
                 return (
-                  <span key={`${segment.path}-${index}`} className="inline-flex items-center">
-                    {index > 0 && <ChevronRight size={11} color="var(--faint-fg)" />}
+                  <span key={segment.path} className={cn('inline-flex items-center', onlyTwoLeft && last ? 'min-w-0' : 'shrink-0', onlyTwoLeft && !last && 'max-w-1/2')}>
+                    {(omit > 0 || index > 0) && <ChevronRight size={11} color="var(--faint-fg)" className="shrink-0" />}
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => goTo(segment.path)}
                       disabled={loading}
-                      className={cn('min-h-6 px-1', last ? 'font-semibold text-[var(--fg)]' : 'text-[var(--primary)]')}
+                      className={cn('min-h-6 min-w-0 px-1', last ? 'font-semibold text-[var(--fg)]' : 'text-[var(--primary)]')}
                     >
-                      {segment.label}
+                      <span className="truncate">{segment.label}</span>
                     </Button>
                   </span>
                 )

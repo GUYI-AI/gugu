@@ -185,3 +185,23 @@ it('with large system text the row still reads the computer and the folder', asy
   expect(value.textContent).toBe('east-host-3 · work')
   expect(whole(value)).toBe(true)
 })
+
+it.each([
+  ['/home/me/Downloads/Sketch-RTS-上下戳与头部修订-300e606b9c4411', 'Downloads'],
+  ['/home/me/a-parent-folder-with-a-very-long-name-of-its-own/src', 'a-parent-folder-with-a-very-long-name-of-its-own'],
+])('%s is one line: the levels further up go first, and the folders get the height', async (path, parent) => {
+  await open([computer('MacBook Air'), computer('mini')], { last: { deviceId: 'MacBook Air', path }, width: 375, height: 817 })
+  await openMenu()
+  await until('its folders', () => treeRows().length === 2)
+  const bar = part('remote-folder-path-blank')!.parentElement!, box = bar.getBoundingClientRect()
+  const crumbs = [...bar.querySelectorAll('button')], middle = (element: Element) => { const r = element.getBoundingClientRect(); return (r.top + r.bottom) / 2 }
+  expect(box.height).toBeLessThanOrEqual(44)
+  for (const one of [...crumbs, part('remote-folder-home')!, part('remote-folder-new')!]) expect(Math.abs(middle(one) - middle(bar))).toBeLessThanOrEqual(1)
+  expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth)
+  // The current folder is in view whole or ends in an ellipsis, and the one above it can still be tapped.
+  const current = crumbs.find(one => one.textContent === path.split('/').at(-1))!
+  expect(current.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5)
+  expect(current.getBoundingClientRect().width).toBeGreaterThan(24)
+  await page.elementLocator(crumbs.find(one => one.textContent === parent)!).click()
+  await until('the folder above', () => fixture.listed.at(-1) === `MacBook Air ${path.slice(0, path.lastIndexOf('/'))}`)
+})
