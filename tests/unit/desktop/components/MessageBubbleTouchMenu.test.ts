@@ -69,7 +69,7 @@ describe('MessageBubble touch menu', () => {
     expect(messageBubble().style.background).toBe('transparent')
     expect(messageBubble().hasAttribute('data-bubble-tail')).toBe(false)
     expect(messageBubble().querySelector('[data-message-time]')?.hasAttribute('data-inline')).toBe(false)
-    expect(document.querySelector('[data-testid="message-read-receipt"]')).not.toBeNull()
+    expect(messageBubble().querySelector('[data-message-time] [data-testid="message-read-receipt"]')).not.toBeNull()
     await clickElement(document.querySelector('[data-message-reactions] button')!)
     expect(onReaction).toHaveBeenCalledWith(msg.id, '👍')
     if (compactMobile) {
@@ -94,6 +94,7 @@ describe('MessageBubble touch menu', () => {
       expect(single()).toBeNull()
       expect(messageBubble().style.background).not.toBe('transparent')
       expect(messageBubble().hasAttribute('data-bubble-tail')).toBe(true)
+      expect(messageBubble().querySelector('[data-testid="message-read-receipt"]')).toBeNull()
     }
   })
 

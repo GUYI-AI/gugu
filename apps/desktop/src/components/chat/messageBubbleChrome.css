@@ -51,6 +51,7 @@
   white-space: nowrap;
   user-select: none;
 }
+.msg-time-with-status { position: relative; display: inline-flex; align-items: center; gap: inherit; }
 .msg-time[data-mine] { color: var(--text-on-bubble-muted); }
 [data-message-bubbleless] > .msg-time { color: var(--muted-fg); }
 .gg-message-single-emoji { font-size: 3em; line-height: 1.15; }

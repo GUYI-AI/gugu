@@ -58,7 +58,7 @@ it.each([
   files.set('original', staticImage)
 
   await renderWithAppProviders(harness, <>
-    <div id="marked"><MessageBubble msg={marked} {...props} /></div>
+    <div id="marked"><MessageBubble msg={marked} showReadReceipt readReceiptRead={1} readReceiptTotal={2} {...props} /></div>
     <div id="original"><MessageBubble msg={picture('original')} {...props} /></div>
     <div id="next"><MessageBubble msg={message({ id: 'next', is_mine: true, content: 'Adjacent words must remain as a normal text message.' })} {...props} /></div>
   </>)
@@ -79,7 +79,9 @@ it.each([
   expect(time.textContent?.trim()).toBeTruthy()
   expect(time.hasAttribute('data-inline')).toBe(false)
   expect(time.getBoundingClientRect().top).toBeGreaterThanOrEqual(rect.bottom)
-  expect(markedBubble.querySelector('[data-chat-reply-quote] button')).not.toBeNull()
+  const quote = markedBubble.querySelector('[data-chat-reply-quote] button')!
+  const ring = markedBubble.querySelector('[data-testid="message-read-receipt"] svg')!
+  expect(ring.getBoundingClientRect().right).toBeLessThanOrEqual(quote.getBoundingClientRect().left)
   const reaction = harness.container.querySelector<HTMLButtonElement>('#marked [data-message-reactions] button')!
   expect(reaction).not.toBeNull()
   reaction.click()
@@ -147,7 +149,7 @@ it.each([1100, 390])('lays out a single emoji without a bubble and separates the
 })
 
 
-it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right without moving the left status marks at %ipx', async width => {
+it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right with their status marks at %ipx', async width => {
   await page.viewport(width, 800)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
@@ -172,7 +174,8 @@ it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right with
     const target = harness.container.querySelector<HTMLElement>(`#${row} ${bubble}`)!
     expect(target.hasAttribute('data-message-bubbleless')).toBe(true)
     const time = target.querySelector<HTMLElement>(':scope > [data-message-time]:not([data-inline])')!
-    const text = [...time.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())!
+    const label = time.querySelector(':scope > .msg-time-with-status') ?? time
+    const text = [...label.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())!
     const range = document.createRange()
     range.selectNodeContents(text)
     return { bubble: target.getBoundingClientRect(), text: range.getBoundingClientRect() }
@@ -190,22 +193,33 @@ it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right with
   }
 
   const send = harness.container.querySelector('#sent-emoji [data-send-state="sending"]')!.getBoundingClientRect()
-  const read = harness.container.querySelector('#sent-sticker [data-testid="message-read-receipt"]')!.getBoundingClientRect()
-  expect(send.left + send.width / 2).toBeLessThan(emoji.bubble.left)
-  expect(read.left + read.width / 2).toBeLessThan(sticker.bubble.left)
+  const read = harness.container.querySelector('#sent-sticker [data-testid="message-read-receipt"] svg')!.getBoundingClientRect()
+  expect(send.right).toBeLessThan(emoji.text.left)
+  expect(read.right).toBeLessThan(sticker.text.left)
+  expect(Math.abs((emoji.text.left - send.right) - (sticker.text.left - read.right))).toBeLessThanOrEqual(1)
 })
 
-it('keeps the star visible on a sent sticker after it becomes starred', async () => {
+it('keeps the star visible without shifting the gap from the read receipt to the time', async () => {
   await page.viewport(1100, 800)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   const sticker = { ...picture('starred-sticker', true), reply_to_message_id: null }
   files.set(sticker.id, staticImage)
-  const render = () => renderWithAppProviders(harness, <MessageBubble msg={{ ...sticker }}
+  const render = () => renderWithAppProviders(harness, <MessageBubble msg={{ ...sticker }} showReadReceipt readReceiptRead={1} readReceiptTotal={2}
     onReaction={vi.fn()} onQuote={vi.fn()} onForward={vi.fn()} onDelete={vi.fn()} />)
+  const gap = () => {
+    const label = harness.container.querySelector('[data-message-time] > .msg-time-with-status')!
+    const range = document.createRange()
+    range.selectNodeContents([...label.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())!)
+    const ring = harness.container.querySelector('[data-testid="message-read-receipt"] svg')!
+    return range.getBoundingClientRect().left - ring.getBoundingClientRect().right
+  }
   await render()
+  const unstarredGap = gap()
   expect(harness.container.querySelector('[data-testid="message-star"]')).toBeNull()
   starred.add(sticker.id)
   await render()
   await expect.element(page.getByTestId('message-star')).toBeVisible()
+  expect(unstarredGap).toBeGreaterThanOrEqual(0)
+  expect(Math.abs(gap() - unstarredGap)).toBeLessThanOrEqual(1)
 })
