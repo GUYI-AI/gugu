@@ -4,6 +4,7 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'] {
   border-radius: 24px;
   background: var(--muted);
+  overflow: clip;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-bar'],
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'][data-draft-attachments] { border-radius: 20px; }
@@ -104,9 +105,10 @@
   border-top-width: 0;
   padding-top: 12px;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline]:not([data-phone-expanded]) [data-slot='composer-input'][data-phone-editor-scrolled] {
-  mask-image: linear-gradient(to bottom, transparent, black 16px);
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-input'] {
+  mask-image: linear-gradient(to bottom, transparent, black var(--gg-phone-draft-fade, 0px), black calc(100% - 48px), transparent calc(100% - 48px));
 }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-input'][data-phone-editor-scrolled] { --gg-phone-draft-fade: 16px; }
 
 /* Fullscreen editing fills the App's visual viewport, never the native status/keyboard area. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar'] {
@@ -114,6 +116,7 @@
   height: calc(var(--phone-editor-viewport-height) - env(safe-area-inset-top));
   padding: 0 12px calc(8px + env(safe-area-inset-bottom));
   border-radius: 0;
+  animation: none; /* growPhoneEditor moves it from the compact card */
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-phone-chat-tools'] {
   right: 16px;

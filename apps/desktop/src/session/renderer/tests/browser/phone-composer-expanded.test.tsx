@@ -129,6 +129,33 @@ it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identi
   expect(compositionEnd).toHaveBeenCalledTimes(1)
 })
 
+it('grows and shrinks over 250 ms while the bottom keys stay put, from the first frame on', async () => {
+  await mount()
+  await page.viewport(390, 548)
+  await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
+  await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
+  const bar = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
+  const key = (name: string) => host!.querySelector(`[data-phone-${name}]`)!.getBoundingClientRect().bottom
+  const compact = bar.getBoundingClientRect().height
+  for (const step of ['expand', 'collapse'] as const) {
+    const keys = [key('send'), key('editor-toggle')]
+    const from = bar.getBoundingClientRect().height
+    const toggle = host!.querySelector<HTMLElement>('[data-phone-editor-toggle]')!
+    toggle.click()
+    const heights: number[] = []
+    const started = performance.now()
+    while (performance.now() - started < 400) {
+      await new Promise(requestAnimationFrame)
+      heights.push(bar.getBoundingClientRect().height)
+      expect(Math.abs(key('send') - keys[0])).toBeLessThan(0.1)
+      expect(Math.abs(key('editor-toggle') - keys[1])).toBeLessThan(0.1)
+    }
+    expect(Math.abs(heights[0] - from)).toBeLessThan(40)
+    expect(heights.some(height => height > compact + 40 && height < 500)).toBe(true)
+    expect(heights.at(-1)).toBe(step === 'expand' ? 548 : compact)
+  }
+})
+
 it('sending from the expanded editor collapses it and dismisses keyboard focus', async () => {
   const { editor, send } = await mount()
   await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
@@ -136,7 +163,15 @@ it('sending from the expanded editor collapses it and dismisses keyboard focus',
   await page.getByRole('button', { name: translateSessionMessage('composer.expandEditor') }).click()
   await page.getByRole('button', { name: translateSessionMessage('composer.sendMessage') }).click()
   await until('sent', () => send.mock.calls.length === 1)
-  expect(host!.querySelector('[data-phone-expanded]')).toBeNull()
+  const bar = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
+  let last = bar.getBoundingClientRect().height
+  await until('collapsed', () => {
+    if (!host!.querySelector('[data-phone-expanded]')) return true
+    last = bar.getBoundingClientRect().height
+    return false
+  })
+  // It shrinks to the emptied card, not to the sent draft's height first.
+  expect(last).toBeLessThan(132)
   expect(editor.textContent).toBe('')
   expect(document.activeElement).toBe(document.body)
 })

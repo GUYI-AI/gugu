@@ -2,6 +2,8 @@
 .gg-phone-chat-dock { --phone-composer-bottom-pad: env(safe-area-inset-bottom); }
 /* The signed group has one continuous opaque dock; its overlay still lets the transcript scroll. */
 [data-signed-phone-group] .gg-phone-chat-dock { background-color: var(--bg); }
+/* On that surface a second fill under a rounded border only blurs its corners. */
+[data-signed-phone-group] .gg-phone-chat-dock .gg-phone-composer-control::before { background: transparent; }
 /* Other closed phone docks still float as on desktop, with tighter rows. */
 /* An empty running row collapses: the spacing is the content's margin, and :empty hides the content (no :has(): WebView < 105 drops it). */
 .gg-phone-chat-dock [data-running-bar-content]:empty { display: none; }
@@ -37,6 +39,8 @@
 .gg-phone-chat-dock [data-phone-composer-controls] { padding-block: 0; margin-bottom: 8px; }
 .gg-phone-chat-dock .gg-phone-composer-control { gap: 8px; padding-inline: 13px; font-weight: 700; line-height: normal; -webkit-font-smoothing: auto; }
 .gg-phone-chat-dock .gg-phone-composer-control::before { border-color: var(--border-strong); }
+/* A clipped label shaves its outer strokes; give the ink the one pixel the clip takes on each side. */
+.gg-phone-chat-dock .gg-phone-composer-control-label { padding-inline: 1px; margin-inline: -1px; }
 .gg-phone-chat-dock .gg-phone-composer-control-dot { width: 6px; height: 6px; }
 .gg-phone-chat-dock [data-phone-menu-direction='down'] { transform: rotate(180deg); }
 .gg-phone-chat-dock .rtb-bar { line-height: 16px; -webkit-font-smoothing: auto; }

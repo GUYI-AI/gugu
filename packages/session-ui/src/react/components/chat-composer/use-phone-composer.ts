@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { releasePhoneEditorContainingBlocks } from './phone-editor-viewport';
+import { compactPhoneEditor, growPhoneEditor, releasePhoneEditorContainingBlocks } from './phone-editor-viewport';
 
 // Keep testing the inline width after the layout widens, or the same line could oscillate between the two modes.
 function exceedsInlineChatWidth(root: HTMLElement, editor: HTMLElement): boolean {
@@ -18,6 +18,9 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
   const [attachmentRow, setAttachmentRow] = useState(false);
   const [hasText, setHasText] = useState(false);
   const expandedRef = useRef(false);
+  const compact = useRef<DOMRect | null>(null);
+  const motion = useRef<Animation[]>([]);
+  const stopMotion = useCallback(() => { for (const part of motion.current) part.cancel(); motion.current = []; }, []);
   const endComposition = useRef<(() => void) | null>(null);
   const onDocumentClear = useCallback(() => endComposition.current?.(), []);
 
@@ -100,19 +103,39 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
 
   useLayoutEffect(() => {
     if (!mobile || !expanded || !root.current) return;
-    return releasePhoneEditorContainingBlocks(root.current);
-  }, [mobile, expanded, root]);
+    const restore = releasePhoneEditorContainingBlocks(root.current);
+    if (chatDraft && compact.current) motion.current = growPhoneEditor(root.current, compact.current, 'normal');
+    return () => { stopMotion(); restore(); };
+  }, [mobile, expanded, root, chatDraft, stopMotion]);
 
   const collapse = () => {
+    const node = root.current;
+    const wasExpanded = expandedRef.current;
     expandedRef.current = false;
-    setExpanded(false);
-    root.current?.style.removeProperty('min-height');
+    const settle = () => {
+      if (expandedRef.current) return;
+      setExpanded(false);
+      node?.style.removeProperty('min-height');
+    };
+    if (!node || !chatDraft || !wasExpanded) { settle(); return; }
+    // Sending clears the draft right after this call; the next frame knows the card it shrinks to.
+    requestAnimationFrame(() => {
+      if (expandedRef.current || !node.isConnected) return;
+      stopMotion();
+      motion.current = growPhoneEditor(node, compactPhoneEditor(node), 'reverse');
+      motion.current[0].onfinish = settle;
+    });
   };
   const toggle = () => {
     if (expandedRef.current) { collapse(); return; }
     const node = root.current;
     if (node) node.style.minHeight = `${node.getBoundingClientRect().height}px`;
+    if (node && !expanded) compact.current = node.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect();
     expandedRef.current = true;
+    if (node && expanded && chatDraft && compact.current) {
+      stopMotion();
+      motion.current = growPhoneEditor(node, compact.current, 'normal');
+    }
     setExpanded(true);
   };
   return { expanded: mobile && expanded, multiline: mobile && multiline, attachmentRow: mobile && attachmentRow, hasText: mobile && hasText, toggle, collapse, onDocumentClear };
