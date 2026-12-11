@@ -21,7 +21,7 @@ afterEach(() => { harness?.cleanup(); document.documentElement.removeAttribute('
 
 const W = 390, H = 844;
 // [气泡容器 top, 正文重复倍数]
-const cases = { 'short-top': [60, 1], 'short-middle': [400, 1], 'short-bottom': [H - 140, 1], 'tall-middle': [120, 10], 'tall-scrolled': [-200, 40] } as const;
+const cases = { 'short-top': [60, 1], 'short-middle': [400, 1], 'short-bottom': [H - 140, 1], 'tall-middle': [120, 14], 'tall-scrolled': [-200, 40] } as const;
 
 it.each(Object.keys(cases))('phone long-press lifts the bubble with reactions above and actions below, all on screen: %s', async (name) => {
   const [top, reps] = cases[name as keyof typeof cases];
