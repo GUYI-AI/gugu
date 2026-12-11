@@ -834,7 +834,6 @@ export default {
       "deviceTab": "Import from other computers",
       "sessions": "Sessions",
       "remoteDescription": "Import from other computers on your account. Sessions stay on their original computer.",
-      "deviceUnavailable": "This device is offline. Its import sources are unavailable.",
       "groupPick": {
         "title": "Where should the {{count}} {{source}} agents go?",
         "body": "In a group you can see them together and hand them work.",

@@ -136,13 +136,13 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   // answering is the earlier fact: the header says 「连接中」 (❌ 「设备离线」); the reads keep trying and the page comes back by itself.
   const hostSilent = !local && online && link === 'lost'
     && (!error || remoteFailureKind(errorCode) === 'machine-unreachable')
-  const answering = online && !hostSilent
+  const answering = online && !hostSilent && !(error && remoteFailureKind(errorCode) === 'machine-unreachable')
   // Header state (owner 11-08: 「连接中」/「设备离线」 in the header, ❌ a banner, ❌ 「未连接」). The directory saying
   // the machine is off and this page's link not answering are separate facts: only the first is 「设备离线」.
   const wakeFailed = cloudAsleep && wakeIssue !== null
   const connection = local ? 'online' as const : connectionStateOf({
     answering,
-    deviceOnline: device.is_online && (!phoneHost || isAgentHostDevice(device)),
+    deviceOnline: device.is_online,
     networkOnline,
     cloudWaking: cloudAsleep,
     cloudWakeFailed: wakeFailed,
@@ -194,6 +194,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     subtitle: connection !== 'online' ? (
       <ConnectionStatus
         state={connection}
+        word={connection !== 'device_offline' && (wakeFailed || hostSilent) ? tc('connection.unreachable') : undefined}
         lastSeenAt={device.last_seen_at}
         detail={wakeFailed && wakeIssue ? tc(`cloudComputer.reason.${wakeIssue.kind}`) : null}
         testId="agent-watch-connection-status"
