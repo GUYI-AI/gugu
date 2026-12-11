@@ -14,9 +14,10 @@ export type ProductTourTask = {
   /** Registered by the real creation composer only while it owns the inserted text. */
   clearPrefill?: () => void
   creation?: TourCreation
+  waitingForHost?: { id: string; label: string; attempt: (TourLaunch & { projectId: string }) | false | null; retry?: () => void }
   run?: { launch: TourLaunch; result?: TourResult }
 }
-export type TourCreation = { installing?: string; device?: string; sending?: true; failed?: true; noticeTitle?: string; retry?: () => void }
+export type TourCreation = { installing?: string; device?: string; waiting?: 'retry' | 'confirm' | 'end'; sending?: true; failed?: true; noticeTitle?: string; retry?: () => void }
 
 export function setProductTourCreation(task: ProductTourTask, creation: TourCreation | undefined): void {
   if (readProductTourTask(task.chatId) !== task) return

@@ -1,3 +1,5 @@
+import { SessionHostReplyLost } from '@/session/shared/lib/ipc/session-host-client';
+import { remoteErrorCode } from '@renderer/features/remote-hosts/remote-failure-copy';
 import { rawSessionFailure } from '../stores/raw-session-failure';
 import { isCodexStartupFailure } from '../session-input-failure-copy';
 import { sessionpageLegOfView } from '@shared/core/sessions/sessions';
@@ -75,6 +77,7 @@ interface UseCreateSessionCallbackParams {
   agentCardChatId?: string;
   /** #6264 建任务之前先做的一步(别的机器上还没装所选的家:先在那台机器上装好)。失败 = 不建,原因说出来。 */
   beforeCreate?: () => Promise<void>;
+  onHostLost?: (attempt: (CreatedSession & { cardId: string }) | false | null) => void;
   onConfirmedCreationFailure?: (retry: () => void) => void;
   /**
    * The expert the new agent carries, or the team it leads: a team's members are created beside it, in its group, each
@@ -203,7 +206,7 @@ export function useCreateSessionCallback({
   birthFolder,
   agentCardChatId,
   beforeCreate,
-  onConfirmedCreationFailure,
+  onConfirmedCreationFailure, onHostLost,
   expert,
 }: UseCreateSessionCallbackParams): {
   handleCreateSession: () => void;
@@ -503,8 +506,12 @@ export function useCreateSessionCallback({
     }, (error: unknown) => {
       finishSubmission(submission, true);
       if (openedOptimistically && !submission?.created) navigate('new-session');
+      const lostReply = requested && error instanceof SessionHostReplyLost;
+      const disconnected = onHostLost && remoteErrorCode(error) === 'unreachable';
+      const unsentInstall = disconnected && beforeCreate && !lostReply;
+      if (disconnected && card && !submission?.created) onHostLost(lostReply ? { ...destination, cardId: card.id } : unsentInstall ? false : null);
       reportFailure(error);
-      if (onConfirmedCreationFailure && !submission?.created && (!requested || error instanceof SessionCreationFailedError)) {
+      if (onConfirmedCreationFailure && !submission?.created && (!requested || unsentInstall || error instanceof SessionCreationFailedError)) {
         let used = false;
         onConfirmedCreationFailure(() => {
           if (used || creating() || pendingMessage()) return;
@@ -528,7 +535,7 @@ export function useCreateSessionCallback({
   }, [
     selectedProjectId,
     creating,
-    onConfirmedCreationFailure,
+    onConfirmedCreationFailure, onHostLost,
     pendingMessage,
     setPendingMessage,
     setIsCreating,

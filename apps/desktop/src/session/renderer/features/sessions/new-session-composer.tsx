@@ -1,3 +1,5 @@
+import { getRegisteredSessionData } from './stores/session-selectors';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { readProductTourTask, setProductTourCreation, type ProductTourTask } from '@/lib/productTourTask';
 import { useInstallingAgents } from '@renderer/lib/stores/use-agent-installation-statuses';
 import { useAgents } from '@renderer/lib/stores/use-agents';
@@ -187,7 +189,18 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
 
   const { remoteInstall } = initialSession;
   const retryCreation = useRef<(() => void) | undefined>(undefined);
-  const publishRetry = useCallback((retry: () => void) => { retryCreation.current = retry; }, []);
+  const waiting = tourTask?.waitingForHost;
+  const attempt = waiting?.attempt;
+  const confirmed = attempt && getRegisteredSessionData(attempt.projectId, attempt.sessionId);
+  useEffect(() => {
+    if (!confirmed || !attempt || !tourTask || readProductTourTask(tourTask.chatId) !== tourTask || tourTask.waitingForHost !== waiting) return;
+    delete tourTask.waitingForHost;
+    onSessionCreated?.(attempt);
+  }, [confirmed, attempt, tourTask, waiting, onSessionCreated]);
+  const publishRetry = useCallback((retry: () => void) => {
+    retryCreation.current = retry;
+    if (tourTask?.waitingForHost) tourTask.waitingForHost.retry = retry;
+  }, [tourTask]);
   const { handleCreateSession, canCreate, deliveryError } = useCreateSessionCallback({
     selectedProjectId: projectId,
     state,
@@ -202,13 +215,14 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     agentCardChatId,
     beforeCreate: remoteInstall.beforeCreate,
     onConfirmedCreationFailure: tourTask ? publishRetry : undefined,
+    onHostLost: tourTask && machine ? attempt => { tourTask.waitingForHost = { id: machine.deviceId, label: machine.label, attempt }; } : undefined,
     expert,
   });
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
   const hasTurnContent =
     initialSession.prompt.trim().length > 0 || initialSession.attachments.length > 0;
   const unblocked =
-    !blocked &&
+    !waiting && !blocked &&
     !blockReason &&
     !isContextPending &&
     !initialSession.providerError &&
@@ -276,13 +290,15 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       {blocked || blockReason ? null : remoteInstall.note}
       {tourTask && <TourCreationStatus task={tourTask} hasNoUsableProvider={tourHasNoUsableProvider === true}
         sending={draft?.creating === true} failed={!!deliveryError} noticeTitle={deliveryError && !blocked ? creationFailureCopy(deliveryError, translate) : undefined}
-        provider={initialSession.provider} device={machine?.label} retry={retryCreation} />}
+        provider={initialSession.provider} device={machine?.label} retry={retryCreation}
+        waiting={waiting} reconnected={!!waiting && remoteHostsStore.connectionState(waiting.id) === 'connected'} />}
       <CreateDeliveryError failure={deliveryError} noticeKey={`session-create:${draftKey ?? projectId ?? 'new'}`} />
     </div>
   );
 });
 
-function TourCreationStatus({ task, hasNoUsableProvider, sending, failed, noticeTitle, provider, device, retry }: {
+function TourCreationStatus({ task, hasNoUsableProvider, sending, failed, noticeTitle, provider, device, retry, waiting, reconnected }: {
+  waiting?: ProductTourTask['waitingForHost']; reconnected: boolean;
   task: ProductTourTask; hasNoUsableProvider: boolean; sending: boolean; failed: boolean; noticeTitle?: string; provider?: string | null; device?: string; retry: RefObject<(() => void) | undefined>;
 }) {
   const installs = useInstallingAgents();
@@ -292,14 +308,15 @@ function TourCreationStatus({ task, hasNoUsableProvider, sending, failed, notice
   const installing = pending ? composerOwnTierAgentName(valueOf(agents) ?? null, pending) : undefined;
   useLayoutEffect(() => {
     if (!failed) retry.current = undefined;
-    const again = failed && retry.current ? () => {
-      if (readProductTourTask(task.chatId) !== task) return;
-      const action = retry.current;
+    const action = waiting ? reconnected && !sending && waiting.attempt === false ? waiting.retry : undefined : failed ? retry.current : undefined;
+    const again = action ? () => {
+      if (readProductTourTask(task.chatId) !== task || (waiting ? task.waitingForHost !== waiting : retry.current !== action)) return;
+      if (waiting) delete task.waitingForHost;
       retry.current = undefined;
-      action?.();
+      action();
     } : undefined;
-    setProductTourCreation(task, sending ? { sending: true, installing, device } : failed ? { failed: true, noticeTitle, retry: again } : installing ? { installing } : undefined);
-  }, [task, installing, sending, failed, noticeTitle, device, retry]);
+    setProductTourCreation(task, waiting ? { device: waiting.label, waiting: waiting.attempt ? 'confirm' : waiting.attempt === false ? 'retry' : 'end', retry: again } : sending ? { sending: true, installing, device } : failed ? { failed: true, noticeTitle, retry: again } : installing ? { installing } : undefined);
+  }, [task, installing, sending, failed, noticeTitle, device, retry, waiting, reconnected]);
   return null;
 }
 

@@ -39,6 +39,9 @@ export default {
     "sendingTitle": "Creating your agent",
     "sendingBody": "It will appear on the left and start working.",
     "failedTitle": "Could not create the agent",
+    "waitingForHost": "Waiting for {{device}} to connect",
+    "retryWhenConnected": "Retry when it reconnects.",
+    "waitForConfirmation": "Creation will continue when it reconnects. No need to send again.",
     "failedReason": "Could not create the agent: {{noticeTitle}}",
     "installingOnDevice": "Installing {{name}} on {{device}}. Creation will continue when it’s ready."
   },

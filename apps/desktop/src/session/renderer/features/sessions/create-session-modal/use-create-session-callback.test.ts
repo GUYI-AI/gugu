@@ -1,3 +1,4 @@
+import { SessionHostReplyLost } from '@/session/shared/lib/ipc/session-host-client';
 import { SessionCreationFailedError } from '../stores/session-failure';
 import { JSDOM } from 'jsdom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -123,10 +124,11 @@ function ProbeBody({
   remoteInstall = false,
   birthFolder,
   prompt,
-  onConfirmedCreationFailure,
+  onConfirmedCreationFailure, onHostLost,
 }: {
   prompt?: string
   onConfirmedCreationFailure?: (retry: () => void) => void
+  onHostLost?: Parameters<typeof useCreateSessionCallback>[0]['onHostLost']
   birthFolder?: { deviceId: string; path: string }
   birthChatId?: string
   agentCardChatId?: string
@@ -137,7 +139,7 @@ function ProbeBody({
     selectedProjectId: 'project-1',
     state: sessionState,
     initialSession: prompt === undefined ? initialSession : { ...initialSession, prompt },
-    onConfirmedCreationFailure,
+    onConfirmedCreationFailure, onHostLost,
     navigate: mocks.navigate as unknown as NavigateFnTyped,
     onClose: mocks.onClose,
     onCreated: mocks.onCreated,
@@ -397,6 +399,47 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => { latest!.handleCreateSession(); });
     expect(mocks.createSession).toHaveBeenCalledOnce();
     expect(confirmed).not.toHaveBeenCalled();
+  });
+
+  it('reports the exact unresolved attempt without resending once the request left the client', async () => {
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    const onHostLost = vi.fn(), onConfirmedCreationFailure = vi.fn();
+    mocks.createSession.mockRejectedValueOnce(new SessionHostReplyLost('localized words do not identify the reason'));
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'group', agentCardChatId: 'group', onHostLost, onConfirmedCreationFailure })));
+    await act(async () => latest!.handleCreateSession());
+    const input = mocks.createSession.mock.calls[0]![0].sessionConfig.initialSession;
+    expect(input.initialMessageId).toBeTruthy();
+    expect(onHostLost).toHaveBeenCalledExactlyOnceWith({ projectId: 'project-1', sessionId: input.id, cardId: input.initialMessageId });
+    expect(onConfirmedCreationFailure).not.toHaveBeenCalled();
+    expect(mocks.onCreated).not.toHaveBeenCalled();
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+  });
+
+  it('only offers the existing retry when losing the connection before creating on an uninstalled host', async () => {
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    const onHostLost = vi.fn(), onConfirmedCreationFailure = vi.fn<(retry: () => void) => void>();
+    const birthFolder = { deviceId: 'remote-1', path: '/original' };
+    mocks.installAgent.mockRejectedValueOnce(Object.assign(new Error('opaque transport text'), { code: 'unreachable' })).mockResolvedValueOnce({ success: true });
+    await act(async () => root.render(React.createElement(Probe, { remoteInstall: true, birthChatId: 'group', agentCardChatId: 'group', birthFolder, onHostLost, onConfirmedCreationFailure })));
+    await act(async () => latest!.handleCreateSession());
+    expect(onHostLost).toHaveBeenCalledExactlyOnceWith(false);
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    expect(onConfirmedCreationFailure).toHaveBeenCalledOnce();
+    const retry = onConfirmedCreationFailure.mock.calls[0]![0];
+    await act(async () => { retry(); retry(); });
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.createSession.mock.calls[0]![0].birthGroup.folder).toEqual(birthFolder);
+  });
+
+  it('does not promise a resend when the installed host is known not to have received creation', async () => {
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    const onHostLost = vi.fn(), onConfirmedCreationFailure = vi.fn();
+    mocks.createSession.mockRejectedValueOnce(Object.assign(new Error('opaque transport text'), { code: 'unreachable' }));
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'group', agentCardChatId: 'group', onHostLost, onConfirmedCreationFailure })));
+    await act(async () => latest!.handleCreateSession());
+    expect(onHostLost).toHaveBeenCalledExactlyOnceWith(null);
+    expect(onConfirmedCreationFailure).not.toHaveBeenCalled();
+    expect(mocks.createSession).toHaveBeenCalledOnce();
   });
 
   it('keeps the same failed attachment locked across remounts and permits a replacement', async () => {

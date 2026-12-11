@@ -322,6 +322,31 @@ describe('Tour V2: one real group and task, then recognition', () => {
     } finally { window.removeEventListener(UI_EVENTS.createAgentInGroup, open); h.cleanup() }
   })
 
+  it.each(['retry', 'confirm'] as const)('keeps the tour usable without an automatic resend when the host disappears (%s)', async (waiting) => {
+    const ui = groupUI(false)
+    const open = () => ui.open()
+    window.addEventListener(UI_EVENTS.createAgentInGroup, open)
+    const h = await mount(false, 'task', GROUP)
+    try {
+      const task = readProductTourTask(GROUP)!
+      await act(async () => setProductTourCreation(task, { waiting, device: 'Lab Mac' }))
+      expect(card()?.querySelector('h2')?.textContent).toBe('等 Lab Mac 连上')
+      expect(card()?.textContent).toContain(waiting === 'retry' ? '连上后点重试' : '连上后会接着建，不用重发')
+      expect(button('next')).toBeNull()
+      expect(button('skip')?.textContent).toBe('结束引导')
+      const retry = vi.fn()
+      if (waiting === 'retry') {
+        await act(async () => setProductTourCreation(task, { waiting, device: 'Lab Mac', retry }))
+        expect(retry).not.toHaveBeenCalled()
+        await clickElement(button('next')!)
+        expect(retry).toHaveBeenCalledOnce()
+      } else {
+        await clickElement(button('skip')!)
+        expect(h.done).toHaveBeenCalledExactlyOnceWith('skipped')
+      }
+    } finally { window.removeEventListener(UI_EVENTS.createAgentInGroup, open); h.cleanup() }
+  })
+
   it('does not release the import notice while Star is visible', async () => {
     const importing = vi.fn()
     let update: (() => void) | undefined

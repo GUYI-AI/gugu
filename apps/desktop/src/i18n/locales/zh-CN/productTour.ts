@@ -39,6 +39,9 @@ export default {
     "sendingTitle": "正在建智能体",
     "sendingBody": "建好后它会出现在左边并开始干活",
     "failedTitle": "没建成",
+    "waitingForHost": "等 {{device}} 连上",
+    "retryWhenConnected": "连上后点重试",
+    "waitForConfirmation": "连上后会接着建，不用重发",
     "failedReason": "没建成：{{noticeTitle}}",
     "installingOnDevice": "正在 {{device}} 上装 {{name}}，装好就接着建"
   },
