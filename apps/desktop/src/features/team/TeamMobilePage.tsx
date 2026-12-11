@@ -10,6 +10,8 @@ import { useTeamSession } from './context'
 import { TeamPage } from './TeamPage'
 import { TeamHeadCard, TeamNavItems } from './TeamPanel'
 import { TeamUsageCredits } from './TeamUsageCredits'
+import { TeamInformation } from './TeamInformation'
+import type { ActiveSeat } from '../../session/shared/team/organization'
 import { TeamPanelStyle } from './TeamPrimitives'
 import { teamSectionLabel, useTeamNavigation, type TeamSection } from './navigation'
 import './team.css'
@@ -22,19 +24,20 @@ export function TeamMobilePage() {
 function MobileTeamContent() {
   const { t } = useTranslation('team'), context = useTeamSession().context!
   const admin = context.role !== 'member'
-  const [section, setSection] = useState<TeamSection>('members'), [navigation, setNavigation] = useState(false)
+  const [section, setSection] = useState<TeamSection>('members'), [navigation, setNavigation] = useState(false), [member, setMember] = useState<ActiveSeat>()
   const [closeDrawer, setCloseDrawer] = useState<(() => void) | null>(null)
   const onDrawerChange = useCallback((close: (() => void) | null) => setCloseDrawer(() => close), [])
-  const select = useCallback((page: TeamSection) => { setNavigation(false); setSection(!admin && page === 'credits' ? 'members' : page) }, [admin])
+  const select = useCallback((page: TeamSection) => { setNavigation(false); setMember(undefined); setSection(!admin && page === 'credits' ? 'members' : page) }, [admin])
   useTeamNavigation(select)
   useSettingsDetail(closeDrawer ? 'team-member-drawer' : null, t(teamSectionLabel(section)), () => { closeDrawer?.() })
   return <TeamPanelStyle.Provider value><div className="gg-team-mobile" data-section={section}>
-    <TeamHeadCard />
+    <TeamHeadCard selected={section === 'information'} select={() => select('information')} />
     <div className="gg-team-phone-title"><h2>{t(teamSectionLabel(section))}</h2>
       <Button size="sm" variant="ghost" onClick={() => setNavigation(true)}>{t('otherPages')}<ChevronDown size={15} /></Button>
     </div>
     {section === 'usage' ? <div className="gg-team-usage-scroll"><TeamUsageCredits panel /></div>
-      : <TeamPage phone section={section} onDrawerChange={onDrawerChange} />}
+      : section === 'information' ? <TeamInformation openMember={person => { setMember(person); setSection('members') }} />
+        : <TeamPage phone section={section} member={member} onDrawerChange={onDrawerChange} />}
     {navigation && <Sheet ariaLabel={t('otherPages')} onClose={() => setNavigation(false)} mobileFitContent dimNested>
       <div className="gg-team-phone-navigation"><header><h3>{t('otherPages')}</h3><ModalClose label={t('close')} onClose={() => setNavigation(false)} /></header>
         <TeamNavItems admin={admin} section={section} select={select} />

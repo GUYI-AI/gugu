@@ -45,7 +45,7 @@ async function pagedApi(count: number) {
     const start = (input.page - 1) * input.pageSize
     const rows: ActiveSeat[] = matches.slice(start, start + input.pageSize).map(person => ({
       id: person.id, identity_id: person.identity_id, name: person.name, email: person.email, state: 'active', avatar: null,
-      role: person.role, revision: person.revision, gugu_number: person.gugu_number, unit_id: null, agent_counts: counts,
+      role: person.role, revision: person.revision, gugu_number: person.gugu_number, unit_ids: [], agents: counts,
     }))
     return { ...await base.roster(input), rows, total_count: matches.length, has_next: start + rows.length < matches.length,
       tab_counts: { active: count, pending: 0, disabled: 1 } }
@@ -68,7 +68,7 @@ it.each(['superadmin', 'admin', 'member'] as TeamRole[])('shows only permitted d
   const base = mockTeamApi(role), members = vi.fn(base.members), topupOrders = vi.fn(base.topupOrders), usage = vi.fn(base.memberUsageBatch)
   await mount({ ...base, members, topupOrders, memberUsageBatch: usage }, <TeamPanel initialSection={role === 'member' ? 'credits' : 'members'} onClose={() => {}} />)
   const admin = role !== 'member'
-  expect([...document.querySelectorAll('.gg-team-nav button')].map(button => button.textContent)).toEqual(admin ? ['成员', '积分与用量', '我的用量'] : ['成员', '我的用量'])
+  expect([...document.querySelectorAll('.gg-team-nav-group button')].map(button => button.textContent)).toEqual(admin ? ['成员', '积分与用量', '我的用量'] : ['成员', '我的用量'])
   expect(document.querySelector('.gg-team-nav [aria-current=page]')?.textContent).toBe('成员')
   if (!admin) {
     expect(document.querySelector('.gg-team-page')?.textContent).not.toContain('@example.test')
@@ -224,10 +224,10 @@ it('sends the same department and role filters with the exact all-matching count
   await userEvent.click(page.getByRole('checkbox', { name: '选择本页成员' }))
   await click('选中筛出来的全部 22 人')
   await click('调部门')
-  await userEvent.click(page.getByRole('button', { name: '设计组', exact: true }))
+  await userEvent.click(page.getByRole('button', { name: /^设计组/ }))
   await until('the exact selection is changed atomically', () => assignMembers.mock.calls.length === 1)
   expect(assignMembers.mock.calls[0][0]).toEqual({
-    unit_id: 'unit-design', filter: { unit_ids: ['unit-dev'], roles: ['superadmin'] }, expected_count: 22,
+    action: 'move', unit_id: 'unit-design', filter: { unit_ids: ['unit-dev'], roles: ['superadmin'] }, expected_count: 22,
   })
   expect(assignMembers.mock.calls[0][1]).toBe(1)
 })
@@ -445,7 +445,7 @@ it.each(['light', 'dark'])('captures the three approved pages with fixture data 
   }
 })
 
-it.each(['member', 'admin'] as const)('lists departments once per person, without granting membership changes: %s', async role => {
+it.each(['member', 'admin'] as const)('lists departments once per person; only an administrator can open the picker: %s', async role => {
   const base = mockTeamApi(role), assignMembers = vi.fn(base.assignMembers)
   const roster: TeamApi['roster'] = async input => {
     const data = await base.roster(input)
@@ -467,7 +467,7 @@ it.each(['member', 'admin'] as const)('lists departments once per person, withou
   await expect.element(drawer.getByRole('list').getByText('移动小队')).toBeVisible()
   await expect.element(drawer.getByRole('list').getByText('设计组')).toBeVisible()
   expect(drawer.getByRole('listitem').elements()).toHaveLength(2)
-  expect(drawer.getByRole('button', { name: /移动小队|设计组/ }).elements()).toHaveLength(0)
+  expect(drawer.getByRole('button', { name: '林晓在哪几个部门' }).elements()).toHaveLength(role === 'admin' ? 1 : 0)
   expect(assignMembers).not.toHaveBeenCalled()
 })
 
@@ -486,4 +486,92 @@ it('holds the confirmed balance while a directory search waits for its first res
     if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-stable-credits-pending.png' })
     expect(document.querySelector('.gg-team-balance strong')?.textContent).toBe(initialBalance)
   } finally { deferredSearch.resolve(await base.directorySummary()) }
+})
+
+const inDrawer = (name: string) => page.getByRole('complementary', { name })
+async function openPerson(name: string) {
+  await userEvent.click(page.getByRole('row').filter({ hasText: name }).getByText(name, { exact: false }).first())
+  await expect.element(inDrawer(name)).toBeVisible()
+}
+
+it('adds and removes one department at a time, and the last one leaves the person unassigned', async () => {
+  const base = mockTeamApi('superadmin'), assignMembers = vi.fn(base.assignMembers)
+  await mount({ ...base, assignMembers })
+  await openPerson('林晓')
+  await click('林晓在哪几个部门')
+  await userEvent.click(page.getByRole('checkbox', { name: '设计组', exact: true }))
+  await until('the second department is listed', () => inDrawer('林晓').getByRole('listitem').elements().length === 2)
+  await expect.element(page.getByText('在 2 个部门')).toBeVisible()
+  await userEvent.click(page.getByRole('checkbox', { name: '移动小队', exact: true }))
+  await expect.element(page.getByText('在 1 个部门')).toBeVisible()
+  await userEvent.click(page.getByRole('checkbox', { name: '设计组', exact: true }))
+  await expect.element(page.getByText('在 0 个部门')).toBeVisible()
+  expect(inDrawer('林晓').element().textContent).toContain('未分组')
+  expect(assignMembers.mock.calls.map(([payload, revision]) => [payload, revision])).toEqual([
+    [{ action: 'join', unit_id: 'unit-design', member_ids: ['member-lin'] }, 1],
+    [{ action: 'remove', unit_id: 'unit-mobile', member_ids: ['member-lin'] }, 2],
+    [{ action: 'remove', unit_id: 'unit-design', member_ids: ['member-lin'] }, 3],
+  ])
+})
+
+it('turns several departments off after listing who has them; those people can then only leave, and others are moved', async () => {
+  const base = mockTeamApi('superadmin')
+  await base.assignMembers({ action: 'join', unit_id: 'unit-design', member_ids: ['member-lin'] }, 1, 'setup')
+  const setDepartmentSettings = vi.fn(base.setDepartmentSettings), assignMembers = vi.fn(base.assignMembers)
+  await mount({ ...base, setDepartmentSettings, assignMembers })
+  await click('团队信息')
+  await userEvent.click(page.getByRole('switch', { name: '一个人可以在几个部门' }))
+  const dialog = page.getByRole('dialog', { name: '关掉「一个人可以在几个部门」？' })
+  await expect.element(dialog.getByText('已经在几个部门的 1 人不动。', { exact: false })).toBeVisible()
+  await expect.element(dialog.getByText('移动小队、设计组')).toBeVisible()
+  expect(setDepartmentSettings).not.toHaveBeenCalled()
+  await userEvent.click(dialog.getByRole('button', { name: '关掉', exact: true }))
+  await expect.element(page.getByText('还有 1 人在几个部门，', { exact: false })).toBeVisible()
+  expect(setDepartmentSettings.mock.calls[0].slice(0, 2)).toEqual([{ allow_multiple_units: false }, 2])
+  await click('看名单')
+  await userEvent.click(page.getByRole('dialog', { name: '在几个部门的 1 人' }).getByRole('button', { name: /林晓/ }))
+  await expect.element(inDrawer('林晓')).toBeVisible()
+  await click('林晓在哪几个部门')
+  await userEvent.click(page.getByRole('checkbox', { name: '研发部', exact: true }))
+  await expect.element(page.getByRole('alert').getByText('团队设置里关了「一个人可以在几个部门」，只能移出')).toBeVisible()
+  expect(assignMembers).not.toHaveBeenCalled()
+  await userEvent.keyboard('{Escape}'); await userEvent.keyboard('{Escape}')
+  await openPerson('许澄')
+  await click('调到哪个部门')
+  await userEvent.click(page.getByRole('button', { name: /^研发部/ }))
+  await until('the drawer follows the move', () => inDrawer('许澄').getByRole('button', { name: '调到哪个部门' }).element().textContent === '研发部')
+  expect(assignMembers.mock.calls.map(([payload]) => payload)).toEqual([{ action: 'move', unit_id: 'unit-dev', member_ids: ['member-xu'] }])
+})
+
+it('changes who creates top-level departments; an administrator only reads both rules', async () => {
+  const base = mockTeamApi('superadmin'), setDepartmentSettings = vi.fn(base.setDepartmentSettings)
+  await mount({ ...base, setDepartmentSettings })
+  await click('团队信息')
+  await click('只有超管')
+  await userEvent.click(page.getByRole('menuitemradio', { name: '所有管理员' }))
+  await expect.element(page.getByRole('button', { name: '所有管理员', exact: true })).toBeVisible()
+  expect(setDepartmentSettings.mock.calls[0].slice(0, 2)).toEqual([{ admins_create_root_units: true }, 1])
+  harness.cleanup(); queryClient.clear()
+  await mount(mockTeamApi('admin'))
+  await click('团队信息')
+  await expect.element(page.getByText('只有超管', { exact: true })).toBeVisible()
+  await expect.element(page.getByText('可以', { exact: true })).toBeVisible()
+  expect(page.getByRole('switch').elements()).toHaveLength(0)
+})
+
+it('keeps someone who hides their agents on the roster with only the rough size, and lists agents when only groups are hidden', async () => {
+  const base = mockTeamApi('superadmin'), memberBirthGroups = vi.fn<TeamApi['memberBirthGroups']>().mockRejectedValue(new TeamApiError('workspace_member_unavailable', 404))
+  const roster: TeamApi['roster'] = async input => {
+    const data = await base.roster(input)
+    return { ...data, rows: data.rows.map(row => row.id === 'member-xu' && row.state === 'active' ? { ...row, agents: 'dozens' as const } : row) }
+  }
+  await mount({ ...base, roster, memberBirthGroups })
+  expect(rows()).toHaveLength(3)
+  await expect.element(page.getByRole('row').filter({ hasText: '许澄' }).getByText('几十个', { exact: true })).toBeVisible()
+  await openPerson('许澄')
+  await expect.element(inDrawer('许澄').getByText('几十个', { exact: true })).toBeVisible()
+  expect(memberBirthGroups).not.toHaveBeenCalled()
+  await userEvent.keyboard('{Escape}')
+  await openPerson('周宁')
+  await expect.element(inDrawer('周宁').getByText('测试智能体')).toBeVisible()
 })

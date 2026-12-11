@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Sheet, PAGE_MODAL_FRAME } from '@/components/ui/Sheet'
 import { Button } from '@/components/ui/Button'
 import { ModalClose } from '@/components/ui/ModalClose'
-import { Users, BarChart3, WalletCards } from '@/lib/icons'
+import { Users, BarChart3, ChevronRight, WalletCards } from '@/lib/icons'
 import { useReplica, valueOf } from '@/lib/replica'
 import { teamDepartments } from './replicas'
 import { useAuth } from '@/store/auth'
@@ -13,6 +13,8 @@ import { TeamPanelStyle } from './TeamPrimitives'
 import '@/components/usage/usage.css'
 import { TeamPage } from './TeamPage'
 import { TeamUsageCredits } from './TeamUsageCredits'
+import { TeamInformation } from './TeamInformation'
+import type { ActiveSeat } from '../../session/shared/team/organization'
 import './team.css'
 
 export function TeamPanel({ initialSection = 'members', onClose }: { initialSection?: TeamSection; onClose: () => void }) {
@@ -24,7 +26,8 @@ export function TeamPanel({ initialSection = 'members', onClose }: { initialSect
 function TeamPanelContent({ initialSection, onClose }: { initialSection: TeamSection; onClose: () => void }) {
   const { t } = useTranslation('team'), session = useTeamSession()
   const admin = session.context?.role !== 'member'
-  const [requestedSection, setSection] = useState(initialSection)
+  const [requestedSection, setSection] = useState(initialSection), [member, setMember] = useState<ActiveSeat>()
+  const select = (next: TeamSection) => { setMember(undefined); setSection(next) }
   const section = !admin && requestedSection === 'credits' ? 'members' : requestedSection
   const [closeDrawer, setCloseDrawer] = useState<(() => void) | null>(null)
   const onDrawerChange = useCallback((close: (() => void) | null) => setCloseDrawer(() => close), [])
@@ -33,8 +36,8 @@ function TeamPanelContent({ initialSection, onClose }: { initialSection: TeamSec
     ariaLabel={t('title')} testId="team-panel">
     <TeamPanelStyle.Provider value><div className="gg-team-panel">
       <nav className="gg-team-nav" aria-label={t('title')}>
-        <h2>{t('title')}</h2><TeamHeadCard />
-        <TeamNavItems admin={admin} section={section} select={setSection} />
+        <h2>{t('title')}</h2><TeamHeadCard selected={section === 'information'} select={() => select('information')} />
+        <TeamNavItems admin={admin} section={section} select={select} />
       </nav>
       <div className="gg-team-panel-content">
         <header className="gg-team-panel-heading" data-drawer-open={Boolean(closeDrawer) || undefined}>
@@ -42,7 +45,8 @@ function TeamPanelContent({ initialSection, onClose }: { initialSection: TeamSec
           {!closeDrawer && <ModalClose label={t('close')} onClose={onClose} />}
         </header>
         {section === 'usage' ? <div className="gg-team-usage-scroll"><TeamUsageCredits panel /></div>
-          : <TeamPage key={section} section={section} onDrawerChange={onDrawerChange} />}
+          : section === 'information' ? <TeamInformation openMember={person => { setMember(person); setSection('members') }} />
+            : <TeamPage key={section} section={section} member={member} onDrawerChange={onDrawerChange} />}
       </div>
     </div></TeamPanelStyle.Provider>
   </Sheet>
@@ -63,17 +67,18 @@ export function TeamNavItems({ admin, section, select }: { admin: boolean; secti
   </div>)
 }
 
-export function TeamHeadCard() {
+export function TeamHeadCard({ selected, select }: { selected: boolean; select: () => void }) {
   const { t, i18n } = useTranslation('team'), context = useTeamSession().context
   const reading = useReplica(teamDepartments, context ? [context.team_id, context.membership_revision] : null)
   const tree = valueOf(reading)
   if (!context) return null
   const initial = Array.from(context.team_name.trim())[0]?.toUpperCase()
-  return <div className="gg-team-head-card">
+  return <Button variant="ghost" className="gg-team-head-card" aria-label={t('teamInformation')} aria-current={selected ? 'page' : undefined} onClick={select}>
     <span className="gg-team-head-mark" aria-hidden="true">{initial}</span>
     <div><strong title={context.team_name}>{context.team_name}</strong>
       {tree && <small>{t('teamHeadCount', { number: new Intl.NumberFormat(i18n.resolvedLanguage).format(tree.memberCount) })}</small>}</div>
-  </div>
+    <ChevronRight className="gg-team-head-chevron" size={16} />
+  </Button>
 }
 
 /** Desktop owns one team surface. Mobile keeps its existing Settings page. Account changes unmount every local draft. */

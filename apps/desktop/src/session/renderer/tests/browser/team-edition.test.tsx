@@ -91,8 +91,8 @@ it('loads and searches a 128-person team through exact roster pages while keepin
   const roster = vi.fn<TeamApi['roster']>(async input => {
     const query = input.filter.query?.toLowerCase(), matched = people.filter(person => !query || person.name.includes(query) || person.email?.includes(query))
     const start = (input.page - 1) * input.pageSize, original = await base.roster(input)
-    const rows = matched.slice(start, start + input.pageSize).map(person => ({ ...person, state: 'active' as const, unit_id: null,
-      agent_counts: { agent_count: 1, working: 0, waiting: 0, idle: 1 } }))
+    const rows = matched.slice(start, start + input.pageSize).map(person => ({ ...person, state: 'active' as const, unit_ids: [],
+      agents: { agent_count: 1, working: 0, waiting: 0, idle: 1 } }))
     return { ...original, tab_counts: { ...original.tab_counts, active: 128 }, total_count: matched.length, rows,
       has_next: start + rows.length < matched.length }
   })

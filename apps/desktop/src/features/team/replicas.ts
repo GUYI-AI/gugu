@@ -89,10 +89,10 @@ export const teamBirthGroups = replica({
     sameTeam(await teamApi.memberBirthGroups(memberId, page, archived, readSignal()), teamId),
   keep: 60_000,
 })
-export const teamBirthGroupAgents = replica({
-  name: 'teamBirthGroupAgents', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, memberId: string, group: BirthGroup) =>
-    sameTeam(await teamApi.memberGroupAgents(memberId, group, readSignal()), teamId),
+export const teamMemberAgents = replica({
+  name: 'teamMemberAgents', scope: 'account', tags: [TEAM],
+  read: async (_owner, teamId: string, _revision: number, memberId: string, group: BirthGroup | null, page: number, size: number) =>
+    sameTeam(await teamApi.memberAgents(memberId, group, page, size, readSignal()), teamId),
   keep: 60_000,
 })
 

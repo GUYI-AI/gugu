@@ -134,7 +134,7 @@ describe('team organization RPC adapters', () => {
   const base = { version: 1, team_id: 'team-ming', organization_revision: 2, tab: 'active',
     tab_counts: { active: 10_236, pending: 15, disabled: 10 }, page: 1024, page_size: 10, total_count: 10_236, total_is_estimate: false, has_next: false }
   const seat = { id: 'seat', identity_id: 'person', role: 'member', revision: 19, email: 'person@example.test', name: '林晓',
-    avatar: null, gugu_number: 1234, unit_id: 'unit-a', agent_counts: { agent_count: 1, working: 0, waiting: 1, idle: 0 } }
+    avatar: null, gugu_number: 1234, unit_ids: ['unit-a', 'unit-b'], agent_counts: { agent_count: 1, working: 0, waiting: 1, idle: 0 } }
   it('requests the exact read shape and strips peer email for ordinary members', async () => {
     const rows = Array.from({ length: 6 }, (_, n) => ({ ...seat, id: String(n) }))
     const rpc = vi.fn(async () => ({ ...base, rows }))
@@ -148,13 +148,63 @@ describe('team organization RPC adapters', () => {
     expect(result.rows[0]).toMatchObject({ gugu_number: 1234, revision: 19, state: 'active' })
   })
 
+  it('keeps the whole roster when a member discloses only a rough agent count', async () => {
+    const { agent_counts: _counts, ...person } = seat
+    const rows = [...Array.from({ length: 5 }, (_, n) => ({ ...seat, id: String(n) })), { ...person, id: 'private', agent_count_bucket: 'dozens' }]
+    const page = await createTeamApi(async () => undefined, async () => ({ ...base, rows }))
+      .roster({ tab: 'active', viewer: 'admin', page: 1024, pageSize: 10, filter: {} })
+    expect(page.rows).toHaveLength(6)
+    expect(page.rows[5]).toMatchObject({ id: 'private', agents: 'dozens' })
+    expect(page.rows[0]).toMatchObject({ agents: { agent_count: 1, waiting: 1 } })
+  })
+
   it('passes the complete exact filter and the separate outer organization revision to one assignment', async () => {
     const rpc = vi.fn(async () => ({ version: 1, team_id: 'team-ming', organization_revision: 3, request_id: 'once',
-      changed_count: 26, result: { unit_id: 'unit-a', selected_count: 120 } }))
+      changed_count: 26, result: { action: 'move', unit_id: 'unit-a', selected_count: 120 } }))
     const api = createTeamApi(async () => undefined, rpc)
-    const request = { unit_id: 'unit-a', filter: { unit_ids: ['unit-b'], query: '林' }, expected_count: 120 }
+    const request = { action: 'move' as const, unit_id: 'unit-a', filter: { unit_ids: ['unit-b'], query: '林' }, expected_count: 120 }
     expect(await api.assignMembers(request, 2, 'once')).toMatchObject({ selected_count: 120, changed_count: 26 })
     expect(rpc).toHaveBeenCalledExactlyOnceWith('team_org_mutate', { p_action: 'members.assign', p_request_id: 'once',
       p_expected_revision: 2, p_payload: request })
+  })
+
+  it('rejects repeated departments on one person and an unknown rough agent count', async () => {
+    const read = (row: object) => createTeamApi(async () => undefined, async () => ({ ...base, rows: Array.from({ length: 6 }, (_, n) => ({ ...seat, ...row, id: String(n) })) }))
+      .roster({ tab: 'active', viewer: 'admin', page: 1024, pageSize: 10, filter: {} })
+    await expect(read({ unit_ids: ['unit-a', 'unit-a'] })).rejects.toMatchObject({ field: 'unit_ids' })
+    await expect(read({ unit_ids: ['unit-a', 2] })).rejects.toMatchObject({ field: 'unit_ids' })
+    await expect(read({ agent_count_bucket: 'many' })).rejects.toMatchObject({ field: 'agent_count_bucket' })
+  })
+
+  it('reads department leaders and the two team rules, and writes each through the organization revision', async () => {
+    const envelope = { version: 1, team_id: 'team-ming', organization_revision: 4 }
+    const node = { id: 'unit-a', parent_id: null, name: '设计组', has_children: false, leader_member_id: 'seat', leader_name: '林晓', counts: { member_count: 3 } }
+    const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => name === 'team_org_tree' ? { ...envelope, nodes: [node], totals: { member_count: 9 },
+      department_settings: { admins_create_root_units: false, allow_multiple_units: true } } : { ...envelope, organization_revision: 5, request_id: 'once', changed_count: 1, result: {} })
+    const api = createTeamApi(async () => undefined, rpc)
+    expect(await api.departments()).toMatchObject({ memberCount: 9, settings: { admins_create_root_units: false, allow_multiple_units: true },
+      nodes: [{ member_count: 3, leader: { member_id: 'seat', name: '林晓' } }] })
+    expect(await api.setDepartmentLeader('unit-a', null, 4, 'once')).toMatchObject({ organization_revision: 5 })
+    expect(await api.setDepartmentSettings({ allow_multiple_units: false }, 4, 'once')).toMatchObject({ organization_revision: 5 })
+    expect(rpc.mock.calls.slice(1).map(([, args]) => args)).toEqual([
+      { p_action: 'department.set_leader', p_request_id: 'once', p_expected_revision: 4, p_payload: { unit_id: 'unit-a', leader_member_id: null } },
+      { p_action: 'department.settings', p_request_id: 'once', p_expected_revision: 4, p_payload: { allow_multiple_units: false } },
+    ])
+  })
+
+  it('reads agents by group: named groups page, private and hidden ones come beside them', async () => {
+    const counts = { agent_count: 2, working: 1, waiting: 0, idle: 1 }, envelope = { version: 1, team_id: 'team-ming', organization_revision: 4 }
+    const page = { page: 1, page_size: 6, total_count: 1, total_is_estimate: false, has_next: false }
+    const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => name === 'team_member_agent_groups_page'
+      ? { ...envelope, ...page, rows: [{ id: 'room', name: '测试群', counts }], private: { counts }, restricted: { group_count: 3, counts }, owner_counts: { agent_count: 6, working: 3, waiting: 0, idle: 3 } }
+      : { ...envelope, ...page, page_size: 5, rows: [{ id: 'agent', name: '助手', avatar: null, status: { bucket: 'idle' } }] })
+    const api = createTeamApi(async () => undefined, rpc), groups = await api.memberBirthGroups('seat', 1, false)
+    expect(groups).toMatchObject({ agent_count: 6, total_count: 1, rows: [{ kind: 'group', id: 'room' }], others: [{ kind: 'private' }, { kind: 'restricted', group_count: 3 }] })
+    await api.memberAgents('seat', groups.rows[0], 1, 5); await api.memberAgents('seat', groups.others[0], 1, 5); await api.memberAgents('seat', null, 1, 5)
+    expect(rpc.mock.calls.slice(1).map(([, args]) => args)).toEqual([
+      { p_owner_id: 'seat', p_birth_group_ids: ['room'], p_page: 1, p_page_size: 5 },
+      { p_owner_id: 'seat', p_include_private: true, p_page: 1, p_page_size: 5 },
+      { p_owner_id: 'seat', p_page: 1, p_page_size: 5 },
+    ])
   })
 })
