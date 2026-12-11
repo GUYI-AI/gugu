@@ -72,7 +72,7 @@ it.each([['zh-CN','light','android'],['zh-CN','dark','android'],['en-US','light'
   await expect.element(action).toBeVisible()
   await page.screenshot({path:'__screenshots__/q439-'+language+'-'+theme+'-ready.png'})
   await action.click()
-  const failure = (language === 'zh-CN' ? zhCommon : enCommon).errors.offline
+  const failure = (language === 'zh-CN' ? zh : en).errorBoundary.shell.feedbackOffline
   await expect.element(page.getByText(failure, { exact: true })).toBeVisible()
   expect(document.querySelector('[data-testid="shell-error-fallback"] [role="status"]')?.textContent).not.toMatch(/TypeError|Failed to fetch|PRIVATE-CHAT/)
   expect(fixture.send).toHaveBeenCalledTimes(1)
