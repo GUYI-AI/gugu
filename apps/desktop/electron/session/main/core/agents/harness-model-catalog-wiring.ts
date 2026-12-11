@@ -199,12 +199,13 @@ export async function resolveHarnessModelCatalogSpawn(
 
 function catalogModelSignals(acp: IAcpBehavior, pluginId: string, connectionId?: string): Pick<
   AcpSpawnSpec,
-  'sessionMeta' | 'modelsInConfigUpdate' | 'modelSource' | 'authenticateWhenAdvertised' | 'readSignIn'
+  'sessionMeta' | 'modelsInConfigUpdate' | 'modelSource' | 'withheldCommands' | 'authenticateWhenAdvertised' | 'readSignIn'
 > {
   return {
     ...(acp.catalogProbeSessionMeta ? { sessionMeta: acp.catalogProbeSessionMeta } : {}),
     ...(acp.catalogModelsInConfigUpdate ? { modelsInConfigUpdate: true } : {}),
     ...(acp.catalogModelSource ? { modelSource: acp.catalogModelSource } : {}),
+    ...(acp.withheldCommands ? { withheldCommands: acp.withheldCommands } : {}),
     ...(acp.authenticateWhenAdvertised ? { authenticateWhenAdvertised: acp.authenticateWhenAdvertised } : {}),
     ...(acp.catalogNeedsSignIn ? { readSignIn: () => readSignIn(pluginId, connectionId) } : {}),
   };

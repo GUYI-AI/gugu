@@ -103,6 +103,14 @@ describe.skipIf(process.platform === 'win32')('OpenCode 2.x model-catalog probe'
   })
 })
 
+describe.skipIf(process.platform === 'win32')('commands a plugin withholds', () => {
+  it('the new-agent page is not offered the Copilot commands that stop permission requests', async () => {
+    await writeFile(spawnContext.cli, fakeOpencode('const ready = true;').replace("sessionId: 'ses_probe',",
+      `sessionId: 'ses_probe', availableCommands: ['allow-all', 'permissions', 'autopilot', 'review'].map(name => ({ name, description: name })),`))
+    expect(await probeHarnessModelCatalog('copilot', 'acp')).toMatchObject({ kind: 'ready', commands: [{ name: 'review' }] })
+  })
+})
+
 describe('model-catalog spawn declarations', () => {
   it('passes the native config update signal only for the harness that declares it', async () => {
     const kiro = await resolveHarnessModelCatalogSpawn('kiro', 'acp', dir)
