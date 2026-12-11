@@ -15,8 +15,8 @@ export type DeviceScopeNotice = {
   /** 页面照旧画上次读到的那一份,但动作全灰:那台机器此刻做不了任何事。 */
   readOnly: boolean;
   /**
-   * #2301 Q5: the scope heading's connection state already says this (offline / waking without a failure reason), so
-   * the page draws no line of its own; whether it is showing the last copy goes into that heading (「只读缓存」).
+   * The scope heading already describes an ordinary cloud wake, so there is no duplicate notice for it.
+   * Offline content is described in the page, where the notice can explain whether a cached copy is available.
    */
   inHeading: boolean;
   /** The page still draws the machine's last copy, including failed refreshes behind cached content. */
