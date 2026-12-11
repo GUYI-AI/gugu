@@ -59,7 +59,7 @@ A `worker_threads` worker has no `gugu`: pass things through the main thread.
 
 ## What a program may do
 
-`tools.js`, from API 29: read the bundle and gugu's runtime, read and write its data folder, use `gugu.files` with your `files:*`, and reach the hosts in `permissions.network`. No other file, no subprocess, no listening port, no IP address, no native addon, no WASI, no inspector, no `node:sqlite`, no worker made from a string; a worker of the bundle has the same limits.
+`tools.js`, from API 29: read any file on the computer that the person can, write its data folder, use `gugu.files` with your `files:*`, and reach the hosts in `permissions.network`. No write elsewhere, no subprocess, no listening port, no IP address, no native addon, no WASI, no inspector, no `node:sqlite`, no worker made from a string; a worker of the bundle has the same limits.
 It is a limit, not a wall for hostile code.
 
 A command of your own runs as the person does, with all their files: use one only for what needs it, and say so in the App's words.
