@@ -13,13 +13,12 @@ import { ingestMessages } from './messageIngest'
 import { messageWindow } from './messageWindows'
 import { subscribePrivateTopic, unsubscribePrivateTopic, type PrivateTopicHandle } from './realtimeChannel'
 import { announceMessageGone } from './messageGone'
-import { attachConversationChannel, channelMessageWrite, type NumberedEvent, type RoomKind } from './conversationChannel'
+import { attachConversationChannel, LIST_MOMENTS, channelMessageWrite, type NumberedEvent, type RoomKind } from './conversationChannel'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import type { TopicPort } from './listChannels'
 import { userChannel } from './chatChannelNames'
-import { announceRoomChange } from './roomChanges'
+import { announceRoomChange, roomOpening } from './roomChanges'
 import { reconcileMemberReadSeqs } from '../store/chatRealtimeMutations'
-import { watchRendererRevisionReconcile } from './accountRevisionReconcile'
 
 const log = rendererLogger('chat/line')
 
@@ -54,22 +53,28 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
     .then(seqs => reconcileMemberReadSeqs(chatId, seqs, line))
   const channel = attachConversationChannel(chatId, userId, topics, {
     open: async () => {
-      const opened = await line.open()
-      const others = Object.fromEntries(Object.entries(opened.reads).filter(([member]) => member !== userId))
-      reconcileMemberReadSeqs(chatId, others, line)
-      return opened
+      const settle = roomOpening(userId, chatId)
+      try {
+        const opened = await line.open()
+        const others = Object.fromEntries(Object.entries(opened.reads).filter(([member]) => member !== userId))
+        reconcileMemberReadSeqs(chatId, others, line)
+        // The versions the open is as of: the roster cell reads the room if it does not hold its version, and the work
+        // board (@@@board-version) if it does not hold the tasks version.
+        announceRoomChange(userId, chatId, 'roster', opened.room.roster)
+        announceRoomChange(userId, chatId, 'tasks', opened.room.tasks)
+        return opened
+      } finally { settle() }
     },
     land: span => land(line, span),
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
     read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq)),
-    room: (kind: RoomKind) => {
+    room: (kind: RoomKind, v: number) => {
       // Who is in the conversation decides whose read rings count; every kind is read again by the surfaces showing it.
       if (kind === 'roster') void readMembers().catch((error: unknown) => log.error({ chatId, error: String(error) }, 'roster re-read failed'))
-      announceRoomChange(userId, chatId, kind)
+      announceRoomChange(userId, chatId, kind, v)
     },
     failed: line.failed,
-    // Offline, the read could only fail; the network coming back wakes it again.
-    wake: listener => watchRendererRevisionReconcile(() => { if (navigator.onLine) listener() }),
+    ...LIST_MOMENTS,
   })
   // My own view of this conversation changed (I hid messages for myself or cleared it, on any device): user: says row
   // without a seq. The open compares view_v and reads the conversation anew (@@@view-v). A row with a seq is a public
@@ -79,8 +84,8 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
     if (raw?.chat_id === chatId && raw.seq === undefined) channel.reopen()
   }, { onSubscribed: () => undefined })
   const invalidateMembers = (event: Event) => {
-    const id = (event as CustomEvent<{ id: string | null }>).detail.id
-    if (id !== null && !(id in line.readMemberReadSeqs())) return
+    const id = (event as CustomEvent<{ id: string }>).detail.id
+    if (!(id in line.readMemberReadSeqs())) return
     void readMembers().catch(error => log.error({ error }, 'Member identity invalidation failed'))
   }
   window.addEventListener(UI_EVENTS.identityInvalidated, invalidateMembers)
@@ -95,7 +100,7 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
 async function land(line: ChatLine, span: { from: number; to: number; events: readonly NumberedEvent[] }): Promise<void> {
   const { chatId, userId } = line
   const messages = span.events.flatMap(event => event.kind === 'message' ? [event.message] : [])
-  await ingestMessages(userId, { writes: messages.map(channelMessageWrite), revisions: [], channel: { chatId, from: span.from, to: span.to } })
+  await ingestMessages(userId, { writes: messages.map(channelMessageWrite), channel: { chatId, from: span.from, to: span.to } })
   for (const message of messages) if (!message.message || message.message.retracted_at) announceMessageGone(chatId, message.seq)
   const root = line.threadRootId()
   const held = [...messageWindow(userId, chatId) ?? [], ...root ? messageWindow(userId, chatId, root) ?? [] : []]

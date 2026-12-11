@@ -11,11 +11,9 @@ import { createLogger, switchLogFileForOwner } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
 import { runDueScheduledTasksForOwner } from './scheduled-tasks-runner'
 import { createDesktopDeviceCommandWakeSubscription } from './device-command-wake'
-import { createDesktopOwnedAgentChangesSubscription } from './owned-agent-changes'
 import { createDesktopDeviceRpcSubscription } from './device-rpc-responder'
 import { deviceRpcAskerLimitsFromEnv } from './device-rpc-askers'
 import { storedCliSkills } from './sessionpage/host-api/session-state'
-import { refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
 import { settleResidualPlatformModelAccess } from './model-access'
 import { platformRelaySessionsRestored } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
@@ -59,8 +57,6 @@ interface DeviceRuntimeStartDeps {
   /** main.ts `let desktopClosureBootReady`: read each time the host asks whether an owner may work. */
   desktopClosureBootReady: () => boolean
   desktopClosureHost: () => { isPaused: (owner: string) => Promise<boolean> }
-  /** main.ts `let adoptCloudTaskNames`: read each time the owned agents change. */
-  adoptCloudSessionNames: () => (() => Promise<void>) | null
   createPrimaryDeviceRpcHandlers: NonNullable<DeviceRpcSubscriptionOptions['createHandlers']>
   /** A reader asked for a file this device keeps (`files.upload`, its payload as the channel delivered it). */
   uploadHeldFile: (request: unknown) => void
@@ -86,7 +82,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   const {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, integrationMcpLogger, loadEmdashBridge, deviceRuntimeHost, setDeviceRuntimeHost,
-    ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost, adoptCloudSessionNames,
+    ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost,
     createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
     showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler,
@@ -124,19 +120,6 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     makeIdentityClient: (accessToken) =>
       makeIdentityClient(accessToken) as unknown as DeviceRuntimeIdentityClient,
     subscribeCommandWake: createDesktopDeviceCommandWakeSubscription({ supabase }),
-    subscribeOwnedAgentChanges: createDesktopOwnedAgentChangesSubscription({
-      supabase,
-      warn: message => createLogger('device-runtime').warn({}, message),
-    }),
-    onOwnedAgentsChanged: async () => {
-      void adoptCloudSessionNames()?.()
-      try {
-        const auth = await hostAuthProvider.getAuth()
-        if (auth?.accessToken && auth.userId) refreshAgentNamingFacts(auth)
-      } catch (error) {
-        createLogger('sessionpage/provision').warn({ error: String(error) }, 'Owned agents changed: naming facts auth unavailable')
-      }
-    },
     // 会话页会话时间线只挂**主账号**这条频道:任务本地库是这个桌面实例自己的库,
     // 而多账号 host 的频道属于另一个人的 device id —— 给它装等于把本机会话开给别的账号读写。
     // ⚠️ 经桥拿,❌ 别静态 import `session-timeline/device-rpc`:那会把整条链一起打进

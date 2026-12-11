@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
+import { onLink } from '@/lib/connection/connectionOwner'
+import { createReadClock } from '@/lib/connection/readClock'
 import { useTranslation } from 'react-i18next'
 import { platform } from '../../platform'
 import { useToast } from '../toastContext'
@@ -29,13 +30,19 @@ export function MessageLoadFailure({ error, onRetry, inline, newestId }: { error
       (cause) => toast(t('actions.copyFailed', { ns: 'common' }), 'error', safeFailureLine(String((cause as Error)?.message ?? cause))),
     )
   }
-  // While this read stands failed, the backend answering again (backendReachability) reads it again — the same edge
-  // that resends failed messages; ❌ the person has to notice the banner and press Retry.
+  // While this read stands failed it is on the read clock (@@@read-clock: 1 / 2 / 5 / 10 / 30 s while the link is up, at
+  // once when the link comes back) — ❌ the person has to notice the banner and press Retry.
   const retryRef = useRef(onRetry)
   retryRef.current = onRetry
-  useEffect(() => subscribeBackendRecovered(() => { void retryRef.current().catch(() => undefined) }), [])
-  // A message landing on this line reads it again too: the account sync that delivered it was answering all along, so
-  // that edge never comes, and ❌ the banner stands over a list that keeps receiving messages.
+  useEffect(() => {
+    const clock: ReturnType<typeof createReadClock<'line'>> = createReadClock<'line'>(() => {
+      void retryRef.current().catch(() => clock.failed('line'))
+    })
+    clock.failed('line')
+    const stopLink = onLink((link) => { if (link === 'up') clock.back() })
+    return () => { stopLink(); clock.stop() }
+  }, [])
+  // A message landing on this line reads it again too: ❌ the banner stands over a list that keeps receiving messages.
   const newestRef = useRef(newestId)
   useEffect(() => {
     if (newestRef.current === newestId) return

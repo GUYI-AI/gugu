@@ -18,6 +18,7 @@ import type { AccountRevisionOperation } from '../lib/accountRevisionRuntime'
 import { cachedDevicesAccount, devicesModel, readCachedDevices } from './devicesCache'
 import { replica, useReplica } from '../lib/replica'
 import { myMounts } from '../lib/groups/groupMounts'
+import { refreshStrictly } from '../lib/contactsReplicas'
 import { verifySshVersionOnHeartbeat } from '../lib/sshLinkChannel'
 import { withSshLinkOnline } from '../lib/sshLinkOnline'
 import { useSshLinkProblems, useSshMachineIds } from '../hooks/useSshLinkProblems'
@@ -104,14 +105,11 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     const cache = devicesModel.at()
     const changed = new Set<string>()
     const removed = new Set<string>()
-    let mounts = false
     for (const operation of operations) {
       const key = readDeviceRevision(operation.payload)
       if (key.removed) removed.add(key.deviceId)
       else if (key.row) changed.add(key.deviceId)
-      if (key.mounts || key.removed) mounts = true
     }
-    if (mounts) void myMounts.reread().catch(() => undefined)
     if (changed.size === 0 && removed.size === 0) return
     let listed: Device[]
     try {
@@ -142,16 +140,14 @@ export function DevicesProvider({ children, active = true }: { children: React.R
       // 别的电脑每 30 秒一次的心跳摘要 ❌ —— 忙账号六七台机器,每次心跳都多一发管家请求。
       const cloudDeviceId = knownCloudDeviceId()
       const known = new Set(readCachedDevices().map((row) => row.device_id))
-      if (operations.some((operation) => {
-        const key = readDeviceRevision(operation.payload)
-        return key.removed || key.deviceId === cloudDeviceId || !known.has(key.deviceId)
-      })) void cloudComputer.refresh()
-      return applyDeviceRevisions(operations)
+      const keys = operations.map((operation) => readDeviceRevision(operation.payload))
+      if (keys.some((key) => key.removed || key.deviceId === cloudDeviceId || !known.has(key.deviceId))) void cloudComputer.refresh()
+      const mounts = keys.some((key) => key.mounts || key.removed)
+      return Promise.all([applyDeviceRevisions(operations), mounts ? refreshStrictly(myMounts) : undefined]).then(() => undefined)
     }, () => {
       // Skipped revisions: every device, the cloud computer's, and this account's folder mounts, read again as the mount reads them.
       void cloudComputer.refresh()
-      void myMounts.reread().catch(() => undefined)
-      return devicesModel.refresh()
+      return Promise.all([refreshStrictly(devicesModel), refreshStrictly(myMounts)]).then(() => undefined)
     })
   }, [userId, applyDeviceRevisions, subscribeAccountRevision])
 

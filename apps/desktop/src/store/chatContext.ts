@@ -10,7 +10,7 @@ import type { ChatItem, MessageItem, NotificationLevel } from '@gugu/core/shared
 import type { AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import type { ThreadScope } from './threadScope'
 import type { AccountImRepository } from '../lib/imRepository'
-import type { DisplayIdentity } from '../lib/displayIdentity'
+import type { Identity, Profile } from '../lib/displayIdentity'
 import type { CapturedUnreadEntry } from '../lib/chatUnreadLocator'
 import type { AccountRevisionEvent, AccountRevisionListener, AccountRevisionResync } from '../lib/accountRevisionCoordinator'
 import { createDraftWriter } from './chatDraftWrites'
@@ -82,7 +82,11 @@ export interface ChatContextValue {
   getImRepository: () => Promise<AccountImRepository>
   /** `resync`: the revisions were skipped (a snapshot replaced the replay) — read again whatever the listener keeps. */
   subscribeAccountRevision: (events: AccountRevisionEvent | readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync: AccountRevisionResync) => () => void
-  identitiesById: Readonly<Record<string, DisplayIdentity>>
+  identitiesById: Readonly<Record<string, Identity>>
+  /** Profile cells held (@@@profile-cell): people whose full row was read. */
+  profilesById: Readonly<Record<string, Profile>>
+  /** Who sits in each room I hold a roster of (@@@roster-cell); a room not read yet has no entry. */
+  rosterIds: Readonly<Record<string, readonly string[]>>
   chats: ChatItem[]
   activeChatId: string | null
   activeChat: ChatItem | null
@@ -187,6 +191,8 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   getImRepository: async () => { throw new Error('ChatProvider repository is unavailable') },
   subscribeAccountRevision: () => () => undefined,
   identitiesById: {},
+  profilesById: {},
+  rosterIds: {},
   chats: [],
   activeChatId: null,
   activeChat: null,

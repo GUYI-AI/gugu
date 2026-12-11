@@ -235,9 +235,9 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
 
   // Tab state: 'f' = 好友 (Friends), 'a' = Agent — mirrors prototype #reqtabs data-reqtab values
   const [activeTab, setActiveTab] = useState<'f' | 'a' | 'g'>('f')
-  // @@@6418 入群申请没有实时推送(库里没有对应的 revision 事件):打开「新的请求」时补读一次,
-  // 否则管理员得等下一次别的刷新才看得到新申请。
-  useEffect(() => { void refreshGroupJoinRequests() }, [refreshGroupJoinRequests])
+  // Opening 「新的请求」 reads the requests again, the people in them with them: someone who is neither a friend nor in a
+  // conversation of mine changes name or picture and nobody tells me (@@@profile-read-on-show).
+  useEffect(() => { void refreshRequests() }, [refreshRequests])
   const groupPendingCount = [...groupInvitations, ...groupJoinRequests].filter((request) => request.status === 'pending').length
   const showJoinSection = groupJoinRequests.length > 0 || Boolean(groupJoinRequestsError)
 
@@ -264,13 +264,11 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
   const acceptFriendRequest = async (requestId: string) => {
     const result = await acceptRequest(requestId)
     if (result.kind !== 'group' || !result.chatId) return
-    if (result.member_count == null) throw new Error('Accepted request returned chatId without member count')
     onOpenGroupChat?.({
       id: result.chatId,
       kind: result.kind,
       name: resolveOrLoud(result.name, `accepted group request ${result.chatId}`),
       avatar_url: null,
-      member_count: result.member_count,
       is_muted: false,
     })
   }

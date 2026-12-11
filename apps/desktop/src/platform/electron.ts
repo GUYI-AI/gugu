@@ -123,6 +123,11 @@ export const electronPlatform: AppPlatform = {
     if (!api?.onAppForeground) throw unavailable('App foreground subscription')
     return api.onAppForeground(listener)
   },
+  subscribeHostCloudAnswers(listener) {
+    const api = electronApi()
+    if (!api?.onCloudAnswer) throw unavailable('Host cloud answers')
+    return api.onCloudAnswer(listener)
+  },
   subscribeAppActive(listener) {
     const api = electronApi()
     if (!api?.subscribeAppActive) throw unavailable('App active subscription')

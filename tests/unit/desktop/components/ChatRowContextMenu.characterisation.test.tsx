@@ -13,11 +13,12 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   chats: [] as ChatItem[],
   identities: {} as Record<string, { type: string; id: string; owner_user_id?: string; display_name: string }>,
+  profiles: {} as Record<string, { session_archived_at: string | null }>,
 }))
 
 vi.mock('@/store/chatContext', () => ({
   useChatStore: () => ({
-    chats: mocks.chats, identitiesById: mocks.identities,
+    chats: mocks.chats, identitiesById: mocks.identities, profilesById: mocks.profiles,
   }),
 }))
 vi.mock('@/store/contactsContext', () => ({
@@ -68,6 +69,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   mocks.chats = []
   mocks.identities = {}
+  mocks.profiles = { agent: { session_archived_at: null }, assistant: { session_archived_at: null } }
   retiredAssistantId = null
   // The owned agent entry, as the shell installs it: an agent of mine that is not the retired assistant.
   uninstall = installOwnedAgentEntry({ open: () => false, owns: (id) => id !== retiredAssistantId && mocks.identities[id]?.owner_user_id === 'owner' })
@@ -129,6 +131,14 @@ it.each(['toast.deletedAgent', null] as const)('forwards the retained-identity r
   await render(chat({ kind: 'dm', peer_user_id: 'agent' }))
   await act(async () => button('archive')!.click())
   expect(mocks.toast.mock.calls).toEqual(result ? [[result, 'success']] : [])
+})
+
+it.each([['not read yet', undefined], ['archived', { session_archived_at: '2026-12-01T00:00:00Z' }]] as const)('offers no archive for its owned agent whose profile is %s; renaming stays', async (_state, profile) => {
+  mocks.identities.agent = { type: 'agent', id: 'agent', owner_user_id: 'owner', display_name: 'Fixture Agent' }
+  mocks.profiles = profile ? { agent: profile } : {}
+  await render(chat({ kind: 'dm', peer_user_id: 'agent' }))
+  expect(button('rename-agent')).not.toBeNull()
+  expect(button('archive')).toBeNull()
 })
 
 // gugu-dev#2318: the retired assistant's chat stays an archive to open and read; only renaming and archiving the agent go.

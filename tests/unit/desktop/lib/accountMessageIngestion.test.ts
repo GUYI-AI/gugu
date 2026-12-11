@@ -8,7 +8,10 @@ import { ingestMessages } from '../../../../apps/desktop/src/lib/messageIngest'
 import { clearMessageWindows, initializeMessageWindows, messageWindow, publishMessageWindows, setMessageWindow } from '../../../../apps/desktop/src/lib/messageWindows'
 import { ChatWindowCache } from '../../../../apps/desktop/src/store/chatWindowCache'
 import { bindRepositoryMessageCache } from '../../../../apps/desktop/src/store/chatDiskWindow'
-import { messageRevisionWrites } from '../../../../apps/desktop/src/lib/messageRevisionWrites'
+import { createChatProjection, readProjectionCursor } from '../../../../apps/desktop/src/lib/chatProjection'
+
+// Keep this Node-only fixture offline; the real Supabase module initializes browser storage on import.
+vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, identityDb: {} }))
 
 // Account revisions reach the one message store (here its IndexedDB adapter, as on the phone; the desktop runs the same
 // contract over SQLite, see im-messages/contract.db.test.ts). A new message no longer comes this way: its conversation's
@@ -33,9 +36,8 @@ async function rig(initial: AccountRevisionOperation[] = []) {
   let wake!: (head?: string | null) => void
   const coordinator: AccountRevisionCoordinator = createAccountRevisionCoordinator('viewer', repository, {
     syncSince: async cursor => ({ operations: operations.filter(op => BigInt(op.revision) > BigInt(cursor)), hasMore: false }),
-    head: async () => operations.reduce((max, op) => BigInt(op.revision) > BigInt(max) ? op.revision : max, '0'),
     subscribeWake: (_account, onWake) => { wake = onWake; return () => undefined },
-    resnapshot: async () => { throw new Error('unexpected account snapshot') },
+    readWhole: async () => '0',
   })
   stops.push(() => { coordinator.stop(); repository.close() })
   coordinator.start()
@@ -45,16 +47,19 @@ async function rig(initial: AccountRevisionOperation[] = []) {
   }
 }
 
-it('membership rejoin lets the store take a new body after the revoked interval', async () => {
+// What the store may keep follows my seat cell in the chat projection and the topic lists (@@@watcher-topics); the
+// account log's copy of my own leaving writes nothing to it.
+it('my own leaving on the account log writes nothing to the store', async () => {
   const r = await rig()
-  await r.send(membership('1', true), membership('2', false))
-  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('after-rejoin', 3) }], revisions: [] })
-  expect(stored()).toEqual(['after-rejoin'])
+  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('before', 1) }] })
+  await r.send(membership('1', true))
+  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('after', 3) }] })
+  expect(stored()).toEqual(['before', 'after'])
 })
 it('membership changes for another member do not revoke this account or refuse its messages', async () => {
   const r = await rig()
   await r.send(membership('1', true, 'peer'))
-  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('still-authorized', 2) }], revisions: [] })
+  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('still-authorized', 2) }] })
   expect(stored()).toEqual(['still-authorized'])
 })
 it('writes a confirmed send into the message store', async () => {
@@ -65,18 +70,17 @@ it('writes a confirmed send into the message store', async () => {
 })
 
 // Messages reach the store from the conversation channels (chat:<id>, delivery contract 6.1): what the account stream
-// still says about a message (a refreshed body, a deletion) is not a store write. Only a chat's tombstone is.
-it('the account stream writes no message bodies: a refresh or a deletion leaves the stored row, a tombstone removes the chat', async () => {
+// still says about a message or a chat (a refreshed body, a deletion, a tombstone) is not a store write.
+it('the account stream writes nothing to the store: a refresh, a deletion or a chat tombstone leaves the stored row', async () => {
   const r = await rig()
-  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('card') }], revisions: [] })
+  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('card') }] })
   await r.send(
     { revision: '1', event: 'chat_changed', payload: { chat_id: 'room', message_id: 'card', message: null } },
     { revision: '2', event: 'chat_changed', payload: { chat_id: 'room', message_id: 'card', message: { ...row('card'), content: 'edited' } } },
     { revision: '3', event: 'message_deleted', payload: { chat_id: 'room', entity_id: 'card' } },
+    { revision: '4', event: 'chat_changed', payload: { chat_id: 'room', tombstone: true } },
   )
   expect(messageWindow('viewer', 'room')).toMatchObject([{ id: 'card', content: row('card').content }])
-  expect(messageRevisionWrites('viewer', [{ revision: '4', event: 'chat_changed', payload: { chat_id: 'room', tombstone: true } }], '4').revisions)
-    .toMatchObject([{ revision: '4', writes: [{ type: 'deleteChat', chatId: 'room' }] }])
 })
 
 it('a store re-read of unchanged rows keeps the published rows and does not publish again', () => {
@@ -109,8 +113,20 @@ it('calls a repository subscriber again only when what it selected changed', asy
 // Seen on the product 11-29: with no conversation open a read revision had no consumer, and as the head of the inbox it
 // held back every later one (a deletion from another device never reached the list). A revision no consumer claims now,
 // of an event this client no longer knows or of one whose surface is not mounted, is acknowledged with its batch.
-it('a revision no consumer claims does not hold back the ones after it', async () => {
+it.each(['group_collab_changed', 'presence_changed'])('%s does not reach the list or hold back later revisions', async (legacyEvent) => {
   const r = await rig()
+  const projection = createChatProjection('viewer')
+  // Keep the real coordinator and list registration; observe what reaches the planner without reading the cloud.
+  const advance = vi.spyOn(projection, 'advance').mockResolvedValue(null)
+  const controller = new AbortController()
+  const detach = projection.attach({
+    subscribe: r.coordinator.subscribe,
+    cursor: () => readProjectionCursor(r.repository),
+    signal: () => controller.signal,
+    publish: async () => undefined,
+    topics: { subscribe: () => undefined, unsubscribe: () => undefined },
+  })
+  stops.unshift(() => { controller.abort(); detach() })
   const seat = vi.fn()
   r.coordinator.subscribe('chat_members_changed', seat, () => undefined)
   await r.send(
@@ -118,12 +134,17 @@ it('a revision no consumer claims does not hold back the ones after it', async (
     { revision: '2', event: 'delivery_changed', payload: { chat_id: 'room', entity_id: 'm1', device_id: 'd1', status: 'read' } },
     { revision: '3', event: 'member_stream_read_changed', payload: { chat_id: 'room', entity_id: 'viewer' } },
     { revision: '4', event: 'message_deleted', payload: { chat_id: 'room', entity_id: 'm1' } },
-    { revision: '5', event: 'group_collab_changed', payload: { chat_id: 'room', entity_id: 'room' } },
+    { revision: '5', event: legacyEvent, payload: { chat_id: 'room', entity_id: 'room' } },
     { revision: '6', event: 'chat_members_changed', payload: { chat_id: 'room', user_id: 'viewer', kind: 'own', tombstone: false } },
     arrival('7', 'not-stored'),
+    { revision: '8', event: 'chat_meta_changed', payload: { chat_id: 'room', change: 'alias', alias: 'Renamed' } },
   )
   expect(seat.mock.calls.flatMap(([operations]) => operations.map((operation: AccountRevisionOperation) => operation.revision))).toEqual(['6'])
+  expect(advance.mock.calls.map(([operations]) => operations)).toEqual([[
+    { revision: '8', event: 'chat_meta_changed', chatId: 'room', entityId: null, alias: { alias: 'Renamed' } },
+  ]])
   expect(stored() ?? []).toEqual([])
+  expect(readProjectionCursor(r.repository)).toBe('8')
   // All acknowledged: none stays in the inbox.
   expect(r.repository.snapshot().view.filter(view => view.key.startsWith('account-revision-operation:'))).toEqual([])
 })

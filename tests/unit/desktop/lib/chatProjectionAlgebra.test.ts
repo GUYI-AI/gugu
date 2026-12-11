@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import {
-  assemble, EMPTY_PLANNER, entityKey, membershipId, observe,
+  assemble, EMPTY_PLANNER, entityKey, membershipId, observe, planWave,
   type ChatValue, type EntityValue, type LineValue, type MembershipValue, type ProjectionCache, type ProjectionOperation,
 } from '@/lib/messages/chatProjectionAlgebra'
 
@@ -11,11 +11,11 @@ const nativeAt = '2026-11-01T12:00:01.000Z'
 const chat: ChatValue = {
   id: chatId, public_id: null, kind: 'group', status: 'active', name: 'Room', avatar_url: null,
   created_at: '2026-11-01T10:00:00.000Z',
-  next_message_seq: 8, pinned_message_id: null, source_chat_id: null, source_message_id: null,
+  next_message_seq: 8, pinned_message_id: null, source_chat_id: null, source_message_id: null, peer_user_id: null,
 }
 const member: MembershipValue = {
-  chat_id: chatId, user_id: viewer, last_read_seq: 4, version: 3, notification_level: 'all',
-  is_pinned: false, updated_at: messageAt, joined_at: chat.created_at, inbox_published: true, role: 'owner',
+  chat_id: chatId, user_id: viewer, last_read_seq: 4, version: 3, settings_version: 0, notification_level: 'all',
+  is_pinned: false, updated_at: messageAt, joined_at: chat.created_at, inbox_published: true, role: 'owner', list_v: '0',
 }
 const line: LineValue = {
   chat_id: chatId, preview: { chat_id: chatId, created_at: messageAt, preview: 'visible preview', notice: null, send_group_size: 2 },
@@ -51,19 +51,30 @@ function event(name: string, changes: Partial<ProjectionOperation> = {}): Projec
 const keysFor = (operation: ProjectionOperation) => [...observe(EMPTY_PLANNER, new Map(), [operation]).dirty.keys()]
 
 it.each([
-  { name: 'chat_members_changed', change: { own: true }, expected: [] },
-  { name: 'chat_members_changed', change: { entityId: null }, expected: [entityKey('chat', chatId)] },
-  { name: 'chat_members_changed', change: {}, expected: [entityKey('membership', membershipId(chatId, viewer))] },
   { name: 'chat_meta_changed', change: {}, expected: [entityKey('override', 'group/' + chatId)] },
-  { name: 'group_collab_changed', change: {}, expected: [] },
-  { name: 'presence_changed', change: {}, expected: [] },
 ])('keeps $name scoped to its named keys ($change)', ({ name, change, expected }) => {
   expect(keysFor(event(name, change))).toEqual(expected)
 })
 
 it.each([
-  { name: 'chat_members_changed', change: { chatId: null }, error: 'chat_members_changed revision requires chat_id' },
+  // Who sits in a room is its roster cell, moved by the channels (@@@roster-changes): the projection claims no member log.
+  { name: 'chat_members_changed', change: {}, error: 'unknown account revision event: chat_members_changed' },
   { name: 'constructor', change: {}, error: 'unknown account revision event: constructor' },
 ])('retains the exact rejection for $name', ({ name, change, error }) => {
   expect(() => keysFor(event(name, change))).toThrow(error)
+})
+
+// @@@line-carries — a conversation, my seat in it and its aliases have no read of their own: one my_list read of the
+// conversations they belong to settles them all.
+it('reads a conversation, my seat and its aliases as the lines they belong to, each conversation once', () => {
+  const dirty = new Map([
+    entityKey('chat', 'g-1'), entityKey('membership', membershipId('g-1', viewer)), entityKey('override', 'group/g-1'),
+    entityKey('override', 'peer'), entityKey('line', 'd-1'), entityKey('override', 'stranger'),
+    entityKey('identity', 'peer'),
+  ].map(key => [key, '1'] as const))
+  const planned = planWave({ dirty, inflight: new Map() }, '1', userId => userId === 'peer' ? ['d-1'] : [])
+  expect(Object.fromEntries(planned.groups)).toEqual({ line: [['d-1', 'g-1']], profile: [['peer']] })
+  // Every key named is in flight as named; my alias for someone I have no conversation with reads nothing here.
+  expect([...planned.claimed].sort()).toEqual([...dirty.keys()].sort())
+  expect([...planned.next.inflight.keys()].sort()).toEqual([...dirty.keys()].sort())
 })

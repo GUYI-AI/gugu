@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({ live: null as unknown as Live }));
 
 vi.mock('@/lib/supabase', async () => {
   const { versionedSettingsClient } = await import('../../../../../../../tests/support/versionedSettingsTestDouble');
-  return { identityDb: versionedSettingsClient(io) };
+  return { identityDb: versionedSettingsClient(io), getCurrentAuthUserId: () => 'u' };
 });
 vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: io.toast }));
@@ -146,7 +146,7 @@ beforeEach(async () => {
   io.failWrite = false;
   io.toast.mockReset();
   io.rows.set('u/user', { user_id: 'u', scope: 'user', config: { sampleProject: { version: 1, dismissed: false } }, updated_at: '2026-11-12T00:00:00.000Z' });
-  publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0), member_user_ids: ['human'] }]);
+  publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0) }], undefined, { group: ['human'] });
   await lookAtSample();
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);

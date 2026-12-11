@@ -17,7 +17,7 @@ import { groupFileLink, parseGroupFileLink, parseShortRef, storedMessageLink } f
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messagesByIdPrefix } from '../../lib/messageIdPrefix'
 import { shownMemberName } from '../../lib/memberFallbackName'
-import type { DisplayIdentity } from '../../lib/displayIdentity'
+import type { Identity } from '../../lib/displayIdentity'
 import { followLink } from '../../lib/guguLinks'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
 import { Bot, ListChecks, MessageSquare, Reply, User, Users } from '@/lib/icons'
@@ -133,7 +133,7 @@ function openMessage(row: MessageItem): void {
 
 /** A message as a pill names it: `sender: its first words`. */
 /** A message link names who said it the way the bubble does: a removed sender keeps its name, marked removed (#4028). */
-const senderOf = (identity: DisplayIdentity | undefined): string | undefined => identity && shownMemberName(identity.display_name, identity.removed_at)
+const senderOf = (identity: Identity | undefined): string | undefined => identity && shownMemberName(identity.display_name, identity.removed_at)
 
 function messageLabel(row: MessageItem, t: ReturnType<typeof useTranslation<'messaging'>>['t'], sender: string | undefined): string {
   const words = quoteSummary(parseAttachmentContent(row.content)?.fileName ?? quotedContentView(widgetMessagePreview(row.content) ?? row.content).text)

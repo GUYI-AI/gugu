@@ -26,7 +26,7 @@ vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async (origi
 
 const { MemberPicker } = await import('@/components/member-picker/MemberPicker')
 const contact = (id: string, display_name: string): ContactUser => ({
-  id, display_name, avatar: null, bio: null, type: 'human',
+  id, display_name, avatar: null, type: 'human',
 })
 const alpha = contact('alpha', 'Alpha')
 const beta = contact('beta', 'Beta')

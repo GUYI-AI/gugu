@@ -21,7 +21,7 @@ await import('../../../../apps/desktop/src/store/devicesRead')
 
 const mocks = vi.hoisted(() => ({
   listDevices: vi.fn(),
-  rereadMounts: vi.fn(async () => []),
+  refreshMounts: vi.fn(async () => []),
   subscribeAccountRevision: vi.fn<ChatContextValue['subscribeAccountRevision']>(() => () => undefined),
   // Every subscriber to identification is kept.
   identified: new Set<() => void>(),
@@ -31,7 +31,7 @@ vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ us
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { listDevices: mocks.listDevices } }))
 // The assistant marker's resubscription watch (retiredAssistant, signal tier) rides the account's private bus: no socket in a unit test.
 vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), useRetiredAssistant: () => ({ state: 'value', value: { agentId: null, provisionDeviceId: null }, stale: false, error: null }) }))
-vi.mock('../../../../apps/desktop/src/lib/groups/groupMounts', () => ({ myMounts: { reread: mocks.rereadMounts } }))
+vi.mock('../../../../apps/desktop/src/lib/groups/groupMounts', () => ({ myMounts: { refresh: mocks.refreshMounts, peek: () => ({ state: 'unknown' }) } }))
 vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({
   useChatStore: () => ({ subscribeAccountRevision: mocks.subscribeAccountRevision }),
 }))
@@ -88,7 +88,7 @@ describe('DevicesProvider', () => {
     seen = []
     mocks.identified.clear()
     mocks.subscribeAccountRevision.mockClear()
-    mocks.rereadMounts.mockReset().mockResolvedValue([])
+    mocks.refreshMounts.mockReset().mockResolvedValue([])
     harness = createReactHarness()
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
   })
@@ -123,12 +123,12 @@ describe('DevicesProvider', () => {
     await vi.waitFor(() => expect(seen.map(row => row.device_id).sort()).toEqual(['changed', 'kept']))
 
     mocks.listDevices.mockReset().mockResolvedValue([device('changed', { label: 'new label' }), device('unrequested')])
-    mocks.rereadMounts.mockClear()
+    mocks.refreshMounts.mockClear()
     await act(async () => {
       await emitDeviceRevision('changed', 'row')
     })
     expect(mocks.listDevices).toHaveBeenCalledExactlyOnceWith({ includePhones: true, deviceIds: ['changed'] })
-    expect(mocks.rereadMounts).not.toHaveBeenCalled()
+    expect(mocks.refreshMounts).not.toHaveBeenCalled()
     expect(seen.map(row => [row.device_id, row.label]).sort()).toEqual([['changed', 'new label'], ['kept', 'kept']])
   })
 
@@ -138,11 +138,11 @@ describe('DevicesProvider', () => {
     await vi.waitFor(() => expect(seen).toHaveLength(2))
 
     mocks.listDevices.mockClear()
-    mocks.rereadMounts.mockClear()
+    mocks.refreshMounts.mockClear()
     await act(async () => {
       await emitDeviceRevision('mounting', 'mounts')
     })
-    expect(mocks.rereadMounts).toHaveBeenCalledOnce()
+    expect(mocks.refreshMounts).toHaveBeenCalledOnce()
     expect(mocks.listDevices).not.toHaveBeenCalled()
     expect(seen.map(row => row.device_id).sort()).toEqual(['kept', 'mounting'])
   })

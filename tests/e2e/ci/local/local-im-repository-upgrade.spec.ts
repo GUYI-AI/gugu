@@ -4,7 +4,7 @@ import { expect, test, type Page } from 'playwright/test'
 const DB_NAME = 'gugu.localSync.v1'
 // #3967: the legacy database is copied into this one, then deleted once the copy reads back identical.
 const CURRENT_DB_NAME = 'gugu.localSync.v2'
-const CURRENT_STORES = ['chat', 'identity', 'membership', 'migration', 'outbox', 'presence', 'retired_accounts', 'sync_state', 'view']
+const CURRENT_STORES = ['chat', 'identity', 'membership', 'migration', 'outbox', 'profile', 'retired_accounts', 'sync_state', 'view']
 // Same Vite origin and real IndexedDB/modules, without booting the unrelated renderer for every row shape.
 const FIXTURE_PAGE = '/@fs/' + resolve('tests/fixtures/local-im-repository.html').replaceAll('\\', '/').replace(/^\//, '')
 
@@ -82,7 +82,6 @@ test('real repository API commits, selects, subscribes, hands an older build\'s 
       })
       transaction.putChat('chat-1', { id: 'chat-1', kind: 'group', name: 'A', created_at: '2026-08-09T00:00:00.000Z' })
       transaction.putMembership('chat-1', 'identity-1', { role: 'member' })
-      transaction.putPresence('identity-1', { state: 'online' })
       transaction.putView('active-chat', 'chat-1')
       transaction.putSyncState('cursor', { revision: 1 })
     })
@@ -126,7 +125,7 @@ test('real repository API commits, selects, subscribes, hands an older build\'s 
   expect(result.notifications).toEqual([0, 1])
   expect(result.committedCounts).toMatchObject({
     identity: 1, chat: 1, membership: 1,
-    presence: 1, outbox: 0, view: 1, sync_state: 1,
+    outbox: 0, view: 1, sync_state: 1,
   })
   expect(result.recoveredOutbox).toEqual(['message-1'])
   expect(result.afterAck).toEqual({ outbox: 0 })
@@ -186,7 +185,7 @@ test('v2 upgrade atomically normalizes account rows and removes every legacy sto
   })
 
   // Legacy message windows are a cache the message store rebuilds (v5): they are not carried.
-  expect(result.version).toBe(2)
+  expect(result.version).toBe(4)
   expect(result.stores.sort()).toEqual(CURRENT_STORES)
   // #3967: the copy verified, so the legacy database is gone.
   expect(result.migration).toEqual({ key: 'legacy', state: 'done' })
@@ -199,7 +198,7 @@ test('v2 upgrade atomically normalizes account rows and removes every legacy sto
     membership: { keyPath: ['accountId', 'chatId', 'identityId'], indexes: [] },
     migration: { keyPath: 'key', indexes: [] },
     outbox: { keyPath: ['accountId', 'id'], indexes: [] },
-    presence: { keyPath: ['accountId', 'identityId'], indexes: [] },
+    profile: { keyPath: ['accountId', 'id'], indexes: [] },
     retired_accounts: { keyPath: 'accountId', indexes: [] },
     sync_state: { keyPath: ['accountId', 'key'], indexes: [] },
     view: { keyPath: ['accountId', 'key'], indexes: [] },
@@ -234,7 +233,7 @@ test('published v1 upgrades every legacy row directly into the current database'
   })
 
   expect(result.error).toBe('')
-  expect(result.version).toBe(2)
+  expect(result.version).toBe(4)
   expect(result.stores.sort()).toEqual(CURRENT_STORES)
   expect(result.counts).toMatchObject({ identity: 2, membership: 2, view: 0 })
 })
@@ -296,8 +295,8 @@ test('v3 upgrades into the current database by dropping the cached message table
     return { version, counts }
   })
 
-  expect(result.version).toBe(2)
-  expect(result.counts).toEqual({ chat: 1, identity: 1, membership: 1, presence: 1, outbox: 1, view: 0, sync_state: 0, retired_accounts: 0, migration: 1 })
+  expect(result.version).toBe(4)
+  expect(result.counts).toEqual({ chat: 1, identity: 1, membership: 1, outbox: 1, profile: 0, view: 0, sync_state: 0, retired_accounts: 0, migration: 1 })
 })
 
 for (const version of [1, 2] as const) {
@@ -305,7 +304,7 @@ for (const version of [1, 2] as const) {
   for (const maxSeq of [0, 99]) test(`published v${version} empty window (max seq ${maxSeq}) upgrades into the current database without it`, async ({ page }) => {
     await seedEmptyLegacy(page, version, maxSeq)
     const result = await openLegacyUpgrade(page)
-    expect(result).toMatchObject({ error: '', version: 2 })
+    expect(result).toMatchObject({ error: '', version: 4 })
     expect(result.view).toBeUndefined()
   })
 }
@@ -326,7 +325,7 @@ test('a confirmed send lands in the message store, main and thread streams apart
     const ids = async (threadRootId: string | null) => (await ingestModule.readMessagePage('account-a',
       { chatId: 'chat-1', threadRootId, limit: 10 })).rows.map((row: { id: string }) => row.id)
     const repository = await repositoryModule.openImRepository('account-a')
-    await ingestModule.ingestMessages('account-a', { writes: [{ type: 'put', message: mainOne }], revisions: [] })
+    await ingestModule.ingestMessages('account-a', { writes: [{ type: 'put', message: mainOne }] })
     for (const message of [mainTwo, thread]) {
       await repositoryModule.confirmSentMessage(repository, repositoryModule.outboxMessagePosition(repository, outboxFor(message)), message)
     }
@@ -347,7 +346,7 @@ test('a confirmed send lands in the message store, main and thread streams apart
 test('a malformed v1 message window is dropped with the legacy cache, not carried or validated', async ({ page }) => {
   await seedVersionOne(page, 'envelope-mismatch')
   const result = await openLegacyUpgrade(page)
-  expect(result).toMatchObject({ error: '', version: 2 })
+  expect(result).toMatchObject({ error: '', version: 4 })
 })
 
 test('a synchronous DataCloneError aborts earlier requests in the same real IDB transaction', async ({ page }) => {
@@ -405,10 +404,10 @@ test('malformed current v4 outbox row fails at repository open', async ({ page }
   expect(result.loaded).toBe(-1)
 })
 
-for (const store of ['identity', 'chat', 'membership', 'presence', 'view', 'sync_state'] as const) {
-  test(`malformed current v4 ${store} row drops alone and the account snapshot rebuilds it`, async ({ page }) => {
+for (const store of ['identity', 'chat', 'membership', 'view', 'sync_state'] as const) {
+  test(`malformed current v4 ${store} row drops alone and forgets the cursor (the whole list read rebuilds it)`, async ({ page }) => {
     await seedMalformedCurrentVersion(page, store)
-    await expectDroppedAloneThenRebuilt(page, { store, reason: `invalid current ${store} row` })
+    await expectDroppedAlone(page, { store, reason: `invalid current ${store} row` })
   })
 }
 
@@ -416,7 +415,7 @@ for (const store of ['identity', 'chat', 'membership', 'presence', 'view', 'sync
 for (const shape of ['envelope-mismatch', 'cursor-mismatch', 'duplicate-id'] as const) {
   test(`${shape} in a legacy message window upgrades into the current database without the window`, async ({ page }) => {
     await seedVersionTwo(page, shape)
-    expect(await openLegacyUpgrade(page)).toMatchObject({ error: '', version: 2 })
+    expect(await openLegacyUpgrade(page)).toMatchObject({ error: '', version: 4 })
   })
 }
 
@@ -687,46 +686,17 @@ function healthyRows() {
   }
 }
 
-// The shape the server's sync_snapshot returns; chat-1 and identity-1 are the ids the malformed seeds use.
-function accountSnapshot() {
-  const at = '2026-10-23T00:00:00Z'
-  const identity = (id: string) => ({
-    id, type: 'human', display_name: id, avatar: null, gugu_number: null, bio: null, owner_user_id: null, agent_public: null,
-    desired_status: null, device_id: null, category: null, is_official: null, local_path: null, created_at: null, updated_at: null,
-  })
-  return {
-    account_id: 'account-a', revision: '422010',
-    chats: [{
-      id: 'chat-1', public_id: null, kind: 'group', status: 'active', name: 'Rebuilt', avatar_url: null, created_at: at,
-      next_message_seq: 2, pinned_message_id: null, source_chat_id: null, source_message_id: null,
-    }],
-    memberships: ['account-a', 'identity-1'].map((user_id) => ({
-      chat_id: 'chat-1', user_id, last_read_seq: 0, version: 1, notification_level: 'all',
-      is_pinned: false, updated_at: at, joined_at: at, inbox_published_at: at, role: user_id === 'account-a' ? 'owner' : 'member',
-    })),
-    identities: [identity('account-a'), identity('identity-1')],
-    previews: [{
-      chat_id: 'chat-1', id: 'message-rebuilt', created_at: at, preview: 'Rebuilt', seq: 1, content_type: 'text',
-      sender_user_id: 'identity-1', client_message_id: null,
-    }],
-    // One attention row per conversation in my list (chat.list_attention): a chat without one is not listed.
-    attention: [{ chat_id: 'chat-1', first_unread: { message_id: 'message-rebuilt', seq: 1 }, calls: 0, first_call: null, latest_seq: 1, head_seq: 1 }],
-    overrides: [], presence: {},
-  }
-}
-
-async function expectDroppedAloneThenRebuilt(
+// A dropped row forgets the revision cursor; opening reads nothing: the revision runtime's first drain catches up by the
+// whole list (@@@whole-list).
+async function expectDroppedAlone(
   page: Page,
   drop: { store: string; reason: string; kept?: Record<string, readonly string[]> },
 ): Promise<void> {
-  await page.route('**/rest/v1/rpc/sync_snapshot', (route) => route.fulfill({
-    json: accountSnapshot(), headers: { 'access-control-allow-origin': '*' },
-  }))
   const result = await page.evaluate(async () => {
     const repositoryUrl = '/src/lib/imRepository.ts'
-    const snapshotUrl = '/src/lib/accountSyncSnapshot.ts'
+    const wholeListUrl = '/src/lib/account/accountWholeList.ts'
     const repositoryModule = await import(/* @vite-ignore */ repositoryUrl)
-    const { initializeAccountSync } = await import(/* @vite-ignore */ snapshotUrl)
+    const { initializeAccountSync } = await import(/* @vite-ignore */ wholeListUrl)
     // This fixture has no signed-in session; explicitly reset the auth boundary for this request.
     const authBoundaryUrl = '/src/lib/authSessionLoss.ts'
     const { resetAuthSessionBoundary } = await import(/* @vite-ignore */ authBoundaryUrl)
@@ -748,39 +718,37 @@ async function expectDroppedAloneThenRebuilt(
         initialize: initializeAccountSync,
       })
       const droppedAtFirstOpen = [...dropped]
-      const rebuilt = rowKeys(repository)
+      const opened = rowKeys(repository)
       repository.close()
       await new Promise((resolve) => setTimeout(resolve, 0))
       dropped.length = 0
       const reopened = await repositoryModule.openImRepository('account-a')
-      const afterRebuild = rowKeys(reopened)
+      const afterReopen = rowKeys(reopened)
       reopened.close()
-      return { firstFrame, droppedAtFirstOpen, rebuilt, afterRebuild, droppedAfterRebuild: dropped }
+      return { firstFrame, droppedAtFirstOpen, opened, afterReopen, droppedAfterReopen: dropped }
     } finally {
       console.error = consoleError
     }
   })
 
   const healthy = {
-    identity: ['identity-ok'], chat: ['chat-ok'], membership: ['chat-ok/identity-ok'],
-    presence: ['identity-ok'], outbox: ['outbox-ok'], view: ['list-scroll'],
-    // The revision cursor is forgotten on any drop: that is what sends this start through the full snapshot.
+    // The seeded legacy database has no profile store.
+    identity: ['identity-ok'], profile: [], chat: ['chat-ok'], membership: ['chat-ok/identity-ok'],
+    outbox: ['outbox-ok'], view: ['list-scroll'],
+    // The revision cursor is forgotten on any drop: that is what sends this start through the whole list read.
     sync_state: ['other'],
   } as Record<string, string[]>
   for (const [store, keys] of Object.entries(drop.kept ?? {})) healthy[store] = [...healthy[store]!, ...keys].sort()
   expect(result.firstFrame).toEqual(healthy)
   expect(result.droppedAtFirstOpen).toEqual([expect.objectContaining({ store: drop.store, reason: expect.stringContaining(drop.reason) })])
-  expect(result.rebuilt).toMatchObject({
-    identity: ['account-a', 'identity-1'], chat: ['chat-1'], membership: ['chat-1/account-a', 'chat-1/identity-1'],
-    outbox: ['outbox-ok'], sync_state: ['account-revision-cursor'],
-  })
-  expect(result.afterRebuild).toEqual(result.rebuilt)
-  expect(result.droppedAfterRebuild).toEqual([])
+  expect(result.opened).toEqual(healthy)
+  expect(result.afterReopen).toEqual(healthy)
+  expect(result.droppedAfterReopen).toEqual([])
 }
 
 async function seedMalformedCurrentVersion(
   page: Page,
-  malformedStore: 'identity' | 'chat' | 'membership' | 'presence' | 'outbox' | 'view' | 'sync_state',
+  malformedStore: 'identity' | 'chat' | 'membership' | 'outbox' | 'view' | 'sync_state',
 ): Promise<void> {
   await page.evaluate(async ({ name, malformedStore, malformedMessage, healthy }) => {
     const keyPaths: Record<string, string[]> = {

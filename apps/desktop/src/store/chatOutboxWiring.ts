@@ -35,7 +35,7 @@ import {
 } from '../lib/imRepository'
 import { advanceReadWatermark, applyThreadSnapshot, type PatchChat } from './chatRealtimeMutations'
 import { createChatOutbox, UploadAgainError, type ChatOutbox } from './chatOutbox'
-import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
+import { onLink } from '../lib/connection/connectionOwner'
 import { outbox as accountOutbox } from '../lib/outbox'
 import { i18n } from '@/i18n'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
@@ -95,7 +95,7 @@ export interface OutboxWiring {
     contentType?: 'text' | 'card'
     annotations?: TurnAnnotation[]
   }): Promise<void>
-  /** 启动恢复:重建乐观行注入主线缓存 + 开始投递;并挂后端恢复 kick(backendReachability)。返回清理函数。 */
+  /** 启动恢复:重建乐观行注入主线缓存 + 开始投递;链路回来时续传字节。返回清理函数。 */
   restoreAndWatch(): () => void
   /** 开话题时把该话题的未决行注入 threadMessages(applyThreadSnapshot 只保留已在场的乐观行)。 */
   injectThreadOutboxRows(chatId: string, rootId: string): void
@@ -367,8 +367,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         chatService.getThreadMessages(chatId, threadRootId, user.id),
       ])
       if (!active) return
-      applyThreadSnapshot({ chatId, rootId: threadRootId, msgs, chats: io.chats(),
-        setThreadMessages: (update) => io.setThreadMessages(update, chatId), patchChat: io.patchChat,
+      applyThreadSnapshot({ chatId, rootId: threadRootId, msgs,
+        setThreadMessages: (update) => io.setThreadMessages(update, chatId),
         activeChatId: () => chatId, activeThreadRootId: () => io.activeThreadRootId(chatId) })
     } else {
       // @@@4439 ack-seq-jump — 权威 row 经 store 的单行摄入 chokepoint 落窗:appendMessage 在合并时
@@ -384,7 +384,11 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       source: record.payload.contentType === 'text' ? record.payload.content : null,
     }])
     if (!active || io.user()?.id !== user.id) return
+    // A row already past this message shows a later one. Otherwise my preview is held over an older server row until a
+    // row reaches this message (next_message_seq, mergeFetchedChatRow); a send that never landed patches nothing.
+    if ((io.chats().find(chat => chat.id === chatId)?.next_message_seq ?? 0) > persisted.seq + 1) return
     io.patchChat(chatId, {
+      next_message_seq: persisted.seq + 1,
       last_message_preview: preview ?? '',
       last_message_notice: null,
       last_message_at: new Date().toISOString(),
@@ -722,8 +726,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           io.setMessagesAndCache((prev) => upsertMessageById(prev, row), record.chatId)
         }
       })().catch((err: unknown) => { if (active) console.error('[chatOutbox] restore failed', err) })
-      // The outbox sends failed rows again on recovery itself; the bytes of sent files are this wiring's to resume.
-      return subscribeBackendRecovered(() => { if (active) resumeUploads() })
+      // The outbox sends failed rows again on its own clock; the bytes of sent files are this wiring's to resume when the
+      // link comes back (the upload queue retries a failed upload on its own timer meanwhile).
+      return onLink((link) => { if (link === 'up' && active) resumeUploads() })
     },
     injectThreadOutboxRows(chatId, rootId) {
       const user = io.user()

@@ -10,7 +10,8 @@ import { HostLocaleStore, installHostLocaleStore } from './host-locale-store'
 import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
 import { installBuiltRendererProtocol } from './renderer-protocol'
 import { registerDefaultDesktopProtocol } from './deep-link-host'
-import { notifyRendererForeground, setupRendererCommandIpcHandlers } from './ipc-bridge'
+import { notifyRendererCloudAnswer, notifyRendererForeground, setupRendererCommandIpcHandlers } from './ipc-bridge'
+import { onElectronCloudAnswer } from './supabase'
 import { isDevtoolsLocked } from './devtools-lock'
 import { ensureWindowsNpmGlobalBinInPath, hydrateLoginShellPath, loginShellEnvSnapshot } from './shellPath'
 import { ensureUtf8Locale } from './server/server-locale'
@@ -76,7 +77,8 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
       getAppGatewayHost: mcpHosts.getAppGatewayHost,
     })
     installNativeSleepActivity(powerMonitor, recordDeviceSleep)
-    installNativeResumeSource(powerMonitor, notifyRendererForeground, resumeAccountMessaging)
+    installNativeResumeSource(powerMonitor, () => notifyRendererForeground('resume'), resumeAccountMessaging)
+    onElectronCloudAnswer(notifyRendererCloudAnswer)
     // The opt-in signal lets locked-down tests exercise the same resume reconciliation.
     // @@@test-seam The focus and resume events cannot be exercised on a locked test host; this opt-in signal calls exactly the same reconciler.
     registerHostResumeTestSignal({

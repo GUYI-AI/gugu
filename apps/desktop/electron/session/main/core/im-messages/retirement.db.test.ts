@@ -19,7 +19,7 @@ const message = (id: string, owner = A) => {
 }
 const batch = (id: string, owner = A): ImMessageBatch => ({
   writes: [{ type: 'put', message: message(id, owner) }],
-  revisions: [], ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 1, ev: 1 }], throughRevision: '7',
+  ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 1, ev: 1 }],
 })
 const rows = (table: string, owner = A) => fixture!.sqlite.prepare('SELECT * FROM '+table+' WHERE account_id = ?').all(owner)
 describe('permanent native IM retirement', () => {
@@ -36,11 +36,10 @@ describe('permanent native IM retirement', () => {
     const store = createImMessageStore(fixture.sqlite)
     store.ingest(A, batch('old-a')); store.ingest(B, batch('old-b', B))
     store.retireAccount(A)
-    for (const table of ['im_messages','im_message_accounts','im_message_ranges','im_message_chats','im_message_tombstones']) expect(rows(table)).toEqual([])
+    for (const table of ['im_messages','im_message_ranges','im_message_chats','im_message_tombstones']) expect(rows(table)).toEqual([])
     expect(rows('im_message_retired_accounts')).toHaveLength(1)
     expect(() => store.ingest(A, batch('late-a'))).toThrow('im_account_retired')
-    expect(() => store.ingest(A, { writes: [], revisions: [], throughRevision: '999' })).toThrow('im_account_retired')
-    expect(store.throughRevision(A)).toBeNull()
+    expect(() => store.ingest(A, { writes: [{ type: 'chatAccess', access: { chatId: 'chat', ownMember: true } }] })).toThrow('im_account_retired')
     expect(store.windows(A, ['chat'], 10)).toEqual([])
     store.ingest(B, batch('new-b', B))
     expect(store.windows(B, ['chat'], 10).map(row => row.id).sort()).toEqual(['new-b','old-b'])
@@ -71,16 +70,13 @@ describe('permanent native IM retirement', () => {
     store.retireAccount(A)
     expect(() => legacyInsert.run(A,'late','chat')).toThrow('im_account_retired')
     for (const statement of [
-      "INSERT INTO im_message_accounts VALUES('account-a','99')",
       "INSERT INTO im_message_chats(account_id,chat_id) VALUES('account-a','late')",
       "INSERT INTO im_message_ranges VALUES('account-a','chat','',1,1,1)",
       "INSERT INTO im_message_overlays VALUES('account-a','chat','late','{\"name\":\"x\"}')",
       "INSERT INTO im_message_tombstones VALUES('account-a','chat','late')",
       "UPDATE im_messages SET account_id='account-a' WHERE account_id='account-b'",
-      "UPDATE im_message_accounts SET account_id='account-a' WHERE account_id='account-b'",
     ]) expect(() => sql.exec(statement)).toThrow('im_account_retired')
     expect(store.windows(B, ['chat'], 10).map(row => row.id)).toEqual(['b'])
-    expect(store.throughRevision(B)).toBe('7')
     expect(rows('im_messages')).toEqual([])
   })
   it('cannot commit a legacy writer snapshot opened before retirement', async () => {
@@ -125,10 +121,14 @@ describe('permanent native IM retirement', () => {
     const oldRows = sql.prepare('SELECT * FROM im_messages').all()
     const oldLedger = sql.prepare('SELECT * FROM __drizzle_migrations ORDER BY id').all()
     await initializeDatabase(sql)
-    expect(sql.prepare('SELECT * FROM im_messages').all()).toEqual(oldRows)
+    // 0067 drops the notification claim nobody read (claimed_revision); every other value of the row is unchanged.
+    expect(sql.prepare('SELECT * FROM im_messages').all()).toEqual(oldRows.map(row => {
+      const { claimed_revision: _dropped, ...kept } = row as Record<string, unknown>
+      return kept
+    }))
     expect(sql.prepare('SELECT * FROM __drizzle_migrations ORDER BY id').all().slice(0,oldLedger.length)).toEqual(oldLedger)
     expect(rows('im_message_retired_accounts')).toEqual([])
-    expect(createImMessageStore(sql).throughRevision(A)).toBe('19')
+    expect(createImMessageStore(sql).windows(A, ['chat'], 10).map(row => row.id)).toEqual(['kept'])
     await initializeDatabase(sql)
     expect(sql.prepare('SELECT * FROM __drizzle_migrations').all()).toHaveLength(bundledMigrations().length)
     expect(sql.pragma('foreign_key_check')).toEqual([])

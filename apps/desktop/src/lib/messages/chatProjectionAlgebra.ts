@@ -17,7 +17,7 @@ import { compareChatsByActivityDesc, fallbackChatName, isRoomChat } from '@gugu/
 
 /** 实体族 = 批量取数的单位:一个族一波,该族这一轮要的键按**有界批**放进 `in()`(见 FAMILY_BATCH_KEYS)。 */
 const ENTITY_FAMILIES = [
-  'chat', 'membership', 'identity', 'line', 'override',
+  'chat', 'membership', 'identity', 'profile', 'line', 'override', 'roster',
 ] as const
 export type EntityFamily = typeof ENTITY_FAMILIES[number]
 
@@ -33,21 +33,44 @@ const FAMILY_SET: ReadonlySet<string> = new Set(ENTITY_FAMILIES)
  * 所以只能在**规划期**就不越界。完整实测表、仪器与阳控读数在那个常量的注释里,
  * 合同在 spec 的「键空间」一节。
  *
- * 键**不进** URL 的族(`unread` 一发拿回全部、`override` 按 owner 一发取全)
- * 请求大小与键数无关 ⇒ 上界 ∞,分批只会把同一发打两遍。
  * ⇒ 一波的发数 = `Σ ⌈键/K_族⌉`,批间并行 ⇒ **仍是一波**;有界批只放大发数,不放大串行深度。
  */
-const FAMILY_BATCH_KEYS: Readonly<Record<EntityFamily, number>> = {
-  chat: IN_FILTER_CHUNK,
-  membership: IN_FILTER_CHUNK,
-  identity: IN_FILTER_CHUNK,
-  // list_rows reads at most 200 conversations at once.
+const FAMILY_BATCH_KEYS: Readonly<Record<ReadFamily, number>> = {
+  profile: IN_FILTER_CHUNK,
+  // my_list reads at most 200 conversations at once.
   line: 200,
-  override: Number.POSITIVE_INFINITY,
+  // list_rosters reads at most 200 rooms by id.
+  roster: 200,
+}
+
+/**
+ * @@@line-carries — the families that have a read of their own. A conversation, my seat in it and its aliases (the
+ * `chat`, `membership` and `override` cells) have none: the line read (my_list) answers them alongside the line, so a
+ * key of theirs is read as the lines it settles (`readAs`).
+ * @@@profile-read — a person read by id is their full row: the `profile` cell is the answer and the `identity` cell comes
+ * alongside. The list and roster reads carry identities only, so they never settle a profile key.
+ */
+export type ReadFamily = 'profile' | 'line' | 'roster'
+
+/**
+ * The keys whose read settles `key`. A contact's alias reaches the list only on our direct conversation's row: a
+ * contact I have no conversation with has nothing here to read (the contacts domain holds that alias).
+ */
+export function readAs(key: EntityKey, chatsOf: (userId: string) => Iterable<string>): EntityKey[] {
+  const { family, id } = splitKey(key)
+  switch (family) {
+    case 'chat': return [entityKey('line', id)]
+    case 'membership': return [entityKey('line', splitMembershipId(id).chatId)]
+    case 'identity': return [entityKey('profile', id)]
+    case 'override': return id.startsWith('group/')
+      ? [entityKey('line', id.slice('group/'.length))]
+      : [...chatsOf(id)].map(chatId => entityKey('line', chatId))
+    default: return [key]
+  }
 }
 
 /** 把一族这一轮的键切成有界批(批间并行)。键数为 0 时没有批 —— ❌ 不发空 `in()`。 */
-export function batchFamilyKeys(family: EntityFamily, ids: readonly string[]): string[][] {
+export function batchFamilyKeys(family: ReadFamily, ids: readonly string[]): string[][] {
   const limit = FAMILY_BATCH_KEYS[family]
   if (ids.length === 0) return []
   if (!(limit > 0)) throw new Error(`family ${family} has a non-positive batch limit`)
@@ -101,6 +124,8 @@ export type ChatValue = {
   // @@@5856 话题的溯源指针(仅 kind==='topic' 非空)。
   source_chat_id: string | null
   source_message_id: string | null
+  // A direct conversation's peer, as the list read names it (the other seat I can see).
+  peer_user_id: string | null
 }
 
 export type MembershipValue = {
@@ -108,6 +133,8 @@ export type MembershipValue = {
   user_id: string
   last_read_seq: number
   version: number
+  /** Moved by pin and mute only (`version` by reads): what a local pin or mute is held against. */
+  settings_version: number
   notification_level: NotificationLevel
   is_pinned: boolean
   updated_at: string
@@ -116,14 +143,15 @@ export type MembershipValue = {
   conversation_deleted_at?: string | null
   native_personal_activity_at?: string | null
   native_personal_activity_revision?: string
-  personal_state_observed_revision?: string
+  /** My seat's version over every event about it on my channel (@@@list-v). */
+  list_v: string
   role: GroupMemberRole | null
 }
 
 /** 完整的 display identity 行(装配只用它的**存在性**,消费者要整行)。 */
 type IdentityValue = { id: string } & Record<string, unknown>
 /**
- * @@@list-line — what a conversation's list row shows that changes with its messages, read whole by list_rows and
+ * @@@list-line — what a conversation's list row shows that changes with its messages, read whole by my_list and
  * kept current by its channels: the last visible message (preview), the latest seq, and my unread (delivery contract
  * §2: the first unread, how many call on me, the first explicit call). `order` is the channel number the value is as
  * of (@@@list-order): its group's head_seq for a group or topic, its latest_seq for a direct chat. `seen_seq` is the
@@ -143,9 +171,16 @@ export type PreviewValue = { chat_id: string; created_at: string | null; preview
   /** The message it shows (null: a row read before previews named it). */
   seq?: number | null }
 type OverrideValue = { alias: string | null }
+/** One seat of a room's roster, as list_rosters gives it. */
+export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null }
+/**
+ * @@@roster-cell — who has a seat in one room, read whole (list_rosters: an answered room is always whole, so seats not
+ * in it are gone); `v` is the room's roster version, the number a head `roster` event carries.
+ */
+export type RosterValue = { chat_id: string; v: number; seats: readonly RosterSeat[] }
 
 export type EntityValue =
-  | ChatValue | MembershipValue | IdentityValue | LineValue | PresenceValue | OverrideValue
+  | ChatValue | MembershipValue | IdentityValue | LineValue | PresenceValue | OverrideValue | RosterValue
 
 /**
  * 一格缓存。`value === null` 表示**权威读没有返回该行** —— 那本身就是 tombstone,
@@ -178,21 +213,54 @@ export function compareStamp(left: string, right: string): number {
  */
 export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
   if (!current) return incoming
-  // @@@list-order — a read is the server's value at that moment, and reads of one key are serial: a newer read replaces
-  // an older one. The channel number only decides between an event and a read: a value from events as of a number the
-  // read has not reached stays; one the read has reached is replaced by it.
   const left = channelOrdered(current.value), right = channelOrdered(incoming.value)
-  if (left && right) {
-    if (right.origin === 'read') return left.origin === 'read' || right.order >= left.order ? incoming : current
-    return right.order > left.order ? incoming : current
+  if (left && right) return lineReplaces(left, right) ? incoming : current
+  // @@@roster-cell — a roster is ordered by its own version (a re-read on a head `roster` event lands at the same cursor);
+  // a read that did not answer the room (not mine any more) replaces it.
+  if (isRoster(current.value) && (incoming.value === null || isRoster(incoming.value))) return joinRoster(current, incoming)
+  // @@@list-v — my seat, and the conversation, reach the cache only as of my seat's list version, or with my list row
+  // taken whole (chatProjection admitRead): what arrives is the newer, even at the cursor already held.
+  if (isSeat(current.value) || isSeat(incoming.value) || (isChat(current.value) && isChat(incoming.value))) {
+    return replaceEqualDeep(current.value, incoming.value) === current.value ? current
+      : { value: incoming.value, stamp: compareStamp(incoming.stamp, current.stamp) >= 0 ? incoming.stamp : current.stamp }
   }
-  // A list_rows read that found no row (no longer in my list) is newer than the line it finds, and a line read after it
+  // A my_list read that found no row (no longer in my list) is newer than the line it finds, and a line read after it
   // is newer than that nothing.
-  if ((left && incoming.value === null) || (right?.origin === 'read' && current.value === null && !channelOrdered(current.value))) return incoming
+  if ((left && incoming.value === null) || (right?.origin === 'read' && current.value === null)) return incoming
   return compareStamp(incoming.stamp, current.stamp) > 0 ? incoming : current
 }
 
-function channelOrdered(value: EntityValue | null): { order: number; origin: 'read' | 'event' } | null {
+/**
+ * @@@list-order — a read is the server's value at that moment, and reads of one key are serial: a newer read replaces
+ * an older one. The channel number only decides between an event and a read: a value from events as of a number the
+ * read has not reached stays; one the read has reached is replaced by it.
+ */
+function lineReplaces(current: ChannelOrder, incoming: ChannelOrder): boolean {
+  if (incoming.origin === 'read') return current.origin === 'read' || incoming.order >= current.order
+  return incoming.order > current.order
+}
+
+function joinRoster(current: Cell, incoming: Cell): Cell {
+  return incoming.value === null || (incoming.value as RosterValue).v >= (current.value as RosterValue).v ? incoming : current
+}
+
+function isSeat(value: EntityValue | null): value is MembershipValue & EntityValue {
+  if (!value || typeof value !== 'object') return false
+  const { version, settings_version, last_read_seq } = value as Partial<MembershipValue>
+  return typeof version === 'number' && typeof settings_version === 'number' && typeof last_read_seq === 'number'
+}
+
+function isChat(value: EntityValue | null): value is ChatValue {
+  return !!value && typeof value === 'object' && typeof (value as Partial<ChatValue>).next_message_seq === 'number' && 'kind' in value
+}
+
+function isRoster(value: EntityValue | null): value is RosterValue {
+  return !!value && typeof value === 'object' && Array.isArray((value as { seats?: unknown }).seats)
+}
+
+type ChannelOrder = { order: number; origin: 'read' | 'event' }
+
+function channelOrdered(value: EntityValue | null): ChannelOrder | null {
   if (!value || typeof value !== 'object') return null
   const { order, origin } = value as { order?: unknown; origin?: unknown }
   return typeof order === 'number' && (origin === 'read' || origin === 'event') ? { order, origin } : null
@@ -211,8 +279,17 @@ export type ProjectionOperation = {
   event: string
   chatId: string | null
   entityId: string | null
-  /** chat_members_changed kind 'own':我自己那一席的私有状态(读位等)变了。 */
-  own?: boolean
+  /** An alias edit carries its value: the override cell is written from it, nothing is read (readAliasChange). */
+  alias?: { alias: string | null }
+  /** agent_changed for a removal carries removed_at: the identity cell is written from it, nothing is read. */
+  removedAt?: string
+}
+
+/** The override cell an alias edit writes: a contact's, or my name for a group. */
+export function aliasKey(operation: ProjectionOperation): EntityKey {
+  if (operation.event === 'chat_meta_changed') return entityKey('override', `group/${operation.chatId ?? ''}`)
+  if (!operation.entityId) throw new Error(`${operation.event} alias change requires its contact`)
+  return entityKey('override', operation.entityId)
 }
 
 /**
@@ -221,50 +298,26 @@ export type ProjectionOperation = {
  * 未知 event 响亮失败 —— 静默忽略会让收敛证明的前提悄悄失效。
  */
 function operationKeys(operation: ProjectionOperation): EntityKey[] {
+  if (operation.alias || operation.removedAt) return []
   const { event, chatId, entityId } = operation
   switch (event) {
     // A rename or a new avatar reaches the row as a row event on the group's head channel; this keeps only my own
     // name for the group.
     case 'chat_meta_changed':
       return [entityKey('override', `group/${chatId ?? ''}`)]
-    case 'chat_members_changed':
-      if (!chatId) throw new Error(`${event} revision requires chat_id`)
-      return memberOperationKeys(chatId, entityId, operation.own)
     default:
       return relationOperationKeys(event, entityId)
   }
-}
-
-function memberOperationKeys(chatId: string, entityId: string | null, own?: boolean): EntityKey[] {
-  // 成员行变化不改 chat 行 ⇒ 不顺带重读它。「已存在的会话刚被发布进我的收件箱」那一路
-  // (open_dm 只写成员/publication、不发 chat_changed)由闭包补:我的成员行**蕴含**它的会话。
-  // entityId 缺失时不知道是谁变了,退回读该会话的成员集合所依赖的 chat 行。
-  // My own seat's private state reaches me on user: (self read / pin / mute / hidden / activity, list, row), its
-  // line on the channels: nothing to read here.
-  if (own) return []
-  return entityId
-    ? [entityKey('membership', membershipId(chatId, entityId))]
-    : [entityKey('chat', chatId)]
 }
 
 function relationOperationKeys(event: string, entityId: string | null): EntityKey[] {
   switch (event) {
     case 'agent_changed':
       if (!entityId) throw new Error(`${event} revision requires entity_id`)
-      return [entityKey('identity', entityId)]
+      // Any of the person's fields: only their full row answers it (@@@profile-read).
+      return [entityKey('profile', entityId)]
     case 'friendship_changed':
-    case 'friend_requests_changed':
       return entityId ? [entityKey('override', entityId)] : []
-    // 这些 event 不投影进会话列表(有各自的属主面),但必须被承认 —— 承认为「零键」
-    // 与「未知 event」是两件事,后者响亮失败。presence 的属主是 agentPresenceStore(用户频道上的
-    // agent_presence_changed);S1c 起修订流不再写 presence_changed,之前写下的行只承认、不读。
-    case 'presence_changed':
-    case 'group_collab_changed':
-    case 'group_invitations_changed':
-    case 'workspace_changed':
-    case 'device_changed':
-    case 'gugu_decision_event':
-      return []
     default:
       throw new Error(`unknown account revision event: ${event}`)
   }
@@ -299,7 +352,7 @@ export function observe(
 }
 
 /**
- * 同一条规则的**键集合**入口:快照(`hydrate`)命名的是「我的会话」那一整组键,而不是某条 operation。
+ * 同一条规则的**键集合**入口:不来自某条 operation 的一组键(整表读之后,行里点名而缓存里没有的人)。
  * 走这里 ⇒ 快照与增量共用同一个新鲜度闸:**同一游标上重跑的快照,键已新鲜 ⇒ 一发都不打**
  * (spec I3「重放不是无害,是免费」;从前 `hydrate` 绕开这个闸直接标脏,于是同一游标被整轮重读一遍)。
  */
@@ -329,31 +382,35 @@ export function observeKeys(
  *
  * 分批放在这里(纯规划)而不是放在每个读函数里,是为了让「请求形状的上界」只有一个属主:
  * 调用方拿到的就已经是可以直接发的批,**没有一个可以忘记分批的入口**,账本也因此数得到真发数。
+ * A key of a family with no read of its own is read as its lines (@@@line-carries); `claimed` is every key this wave
+ * takes in flight, as named.
  */
 export function planWave(
   state: PlannerState,
   stamp: string,
-): { groups: Map<EntityFamily, string[][]>; next: PlannerState } {
+  chatsOf: (userId: string) => Iterable<string>,
+): { groups: Map<ReadFamily, string[][]>; claimed: EntityKey[]; next: PlannerState } {
   assertRevision(stamp, 'wave stamp')
-  const claimed = new Map<EntityFamily, string[]>()
+  const read = new Map<ReadFamily, Set<string>>()
+  const claimed: EntityKey[] = []
   const dirty = new Map(state.dirty)
   const inflight = new Map(state.inflight)
   for (const [key, needed] of state.dirty) {
     if (inflight.has(key)) continue
     if (compareStamp(stamp, needed) < 0) continue // 游标还没走到,这一发读不出它要的那次写入
-    const { family, id } = splitKey(key)
-    const bucket = claimed.get(family)
-    if (bucket) bucket.push(id)
-    else claimed.set(family, [id])
+    for (const readKey of readAs(key, chatsOf)) {
+      const { family, id } = splitKey(readKey)
+      const bucket = read.get(family as ReadFamily)
+      if (bucket) bucket.add(id)
+      else read.set(family as ReadFamily, new Set([id]))
+    }
+    claimed.push(key)
     dirty.delete(key)
     inflight.set(key, stamp)
   }
-  const groups = new Map<EntityFamily, string[][]>()
-  for (const [family, ids] of claimed) {
-    ids.sort()
-    groups.set(family, batchFamilyKeys(family, ids))
-  }
-  return { groups, next: { dirty, inflight } }
+  const groups = new Map<ReadFamily, string[][]>()
+  for (const [family, ids] of read) groups.set(family, batchFamilyKeys(family, [...ids].sort()))
+  return { groups, claimed, next: { dirty, inflight } }
 }
 
 /** 一波落地:从在途移除。仍留在脏位的键(落地期间又被命名)下一波再取。 */
@@ -368,7 +425,7 @@ export function settleWave(state: PlannerState, keys: Iterable<EntityKey>): Plan
  *
  * 这是 I1/I4 的失败支,不是重试:失败的一发**没有**产生任何值,所以那些键既不该留在缓存里冒充新鲜,
  * 也不该留在在途表里 —— 留在在途表里的键 `planWave` 永远不再规划它(单飞的定义),于是一次网络抖动
- * 会让那些键**再也读不到**,症状是一个再也不更新的角落(实测:冷启 `membership` 那一发失败之后,
+ * 会让那些键**再也读不到**,症状是一个再也不更新的角落(实测:冷启那一波失败之后,
  * 后续每次 wake 都规划出空波、`requests=0`,派发方把「什么都没做」当成功确认,列表就永久停在空态)。
  * 退回脏位之后,恢复由既有机制自己完成:下一次 wake 的 `planWave` 会重新把它们规划进去。
  */
@@ -408,8 +465,8 @@ export function foldBatch(open: ProjectionBatch | null, arrival: ProjectionBatch
 // ── 闭包:assemble 要用而缓存里没有的键(深度 ≤ 1,spec I5) ────────────────
 
 /**
- * 缺失依赖 = 已在缓存里的会话所需、而缓存尚无的键。
- * 只会问「已知会话的成员」与「已知成员的身份」,不会引入新会话 ⇒ 闭包深度 ≤ 1,
+ * 缺失依赖 = 已在缓存里的会话所需、而缓存尚无的键。人(身份格)随列表与名册的读一起来(@@@identity-cell),这里只问
+ * 「我的身份」、会话的行与备注;不会引入新会话 ⇒ 闭包深度 ≤ 1,
  * 因此第二波之后必然为空;不为空就响亮失败,❌ 不循环补拉。
  */
 export function missingDependencies(
@@ -418,7 +475,6 @@ export function missingDependencies(
   // @@@incremental-list: a wave only asks about the keys it just settled — the cells already in the cache had their
   // closure checked when they arrived. Default (snapshot / tests): every key in the cache.
   keys: Iterable<EntityKey> = cache.keys(),
-  membersOf: (chatId: string) => Iterable<MembershipValue> = () => [],
 ): EntityKey[] {
   const missing = new Set<EntityKey>()
   if (!cache.has(entityKey('identity', viewerId))) missing.add(entityKey('identity', viewerId))
@@ -431,12 +487,9 @@ export function missingDependencies(
       // 会话要它的列表行(预览与未读);群还要群备注。
       need(entityKey('line', id))
       if ((cell.value as ChatValue).kind === 'group') need(entityKey('override', `group/${id}`))
-      if ((cell.value as ChatValue).kind === 'dm') {
-        for (const member of membersOf(id)) if (member.user_id !== viewerId) {
-          need(entityKey('identity', member.user_id))
-          need(entityKey('override', member.user_id))
-        }
-      }
+      // The peer's identity comes with the list read (@@@identity-cell); its alias is an override cell.
+      const peer = (cell.value as ChatValue).peer_user_id
+      if (peer) need(entityKey('override', peer))
     } else if (family === 'membership') {
       const { chatId, userId } = splitMembershipId(id)
       // 我的成员行**蕴含**它的会话:成员行在、chat 行不在,就是那条会话刚被发布进收件箱。
@@ -475,20 +528,10 @@ export function shareRows<T extends { id: string }>(current: readonly T[], next:
   return unchanged ? current as T[] : shared
 }
 
-/** What assembling one conversation reads: a cell value by key, and the conversation's members in display order. */
+/** What assembling one conversation reads: a cell value by key. */
 export type AssembleSource = {
   value<T extends EntityValue>(family: EntityFamily, id: string): T | undefined
-  members(chatId: string): readonly MembershipValue[]
   stamp(family: EntityFamily, id: string): string | undefined
-}
-
-/** Members in display order: joined_at, then user id. */
-export function sortMembers(members: MembershipValue[]): MembershipValue[] {
-  return members.sort((left, right) => (
-    left.joined_at === right.joined_at
-      ? (left.user_id < right.user_id ? -1 : left.user_id > right.user_id ? 1 : 0)
-      : (left.joined_at < right.joined_at ? -1 : 1)
-  ))
 }
 
 /** List order: most recent activity first; equal activity by id, so a full and an incremental assemble agree. */
@@ -506,11 +549,11 @@ function assembleChat(source: AssembleSource, viewerId: string, chatId: string):
   // 没发布的会话不进列表。
   if (!own || !own.inbox_published || own.conversation_deleted_at) return null
   const isPeerChat = chat.kind === 'dm'
-  const peerUserId = isPeerChat ? (source.members(chat.id).find(member => member.user_id !== viewerId)?.user_id ?? null) : null
+  const peerUserId = isPeerChat ? chat.peer_user_id : null
   // 身份引用只存稳定 id;peer 身份缺行时不把 name='' 当成功投影 ⇒ 该行不发布。
   if (isPeerChat && (!peerUserId || !source.value('identity', peerUserId))) return null
   const line = source.value<LineValue>('line', chat.id) ?? null
-  // list_rows read this conversation and listed no row (@@@list-line): it is not in my list now — my agent archived, my
+  // my_list read this conversation and listed no row (@@@list-line): it is not in my list now — my agent archived, my
   // seat hidden. Read, not unread: a line never read yet stays undecided.
   if (!line && source.stamp('line', chat.id) !== undefined) return null
   return assembleChatRow(source, chat, own, peerUserId, line)
@@ -541,13 +584,13 @@ function assembleChatRow(
     // A channel event moves the line past what the chat row was read at.
     next_message_seq: Math.max(chat.next_message_seq, (line?.latest_seq ?? 0) + 1),
     is_pinned: own.is_pinned,
+    settings_version: own.settings_version,
     notification_level: notificationLevel,
     is_muted: notificationLevel === 'none',
     my_role: isRoomChat(chat.kind) ? own.role : undefined,
     source_chat_id: chat.source_chat_id,
     source_message_id: chat.source_message_id,
     native_personal_activity_revision: own.native_personal_activity_revision,
-    personal_state_observed_revision: own.personal_state_observed_revision,
   }
 }
 
@@ -557,11 +600,6 @@ function chatRowPeople(source: AssembleSource, chat: ChatValue, peerUserId: stri
     peer_alias: peerUserId ? (source.value<OverrideValue>('override', peerUserId)?.alias ?? null) : null,
     alias: chat.kind === 'group' ? (source.value<OverrideValue>('override', `group/${chat.id}`)?.alias ?? null) : null,
     avatar: isRoomChat(chat.kind) ? (chat.avatar_url ?? null) : null,
-    // 群成员引用与对端同一条规则:身份缺行的成员不进这一行(下一条 agent_changed 一到就补上)。从前原样带上
-    // 全部成员 id,读侧 readCompleteCachedChats 发现一个没身份就把整份冷启动缓存作废 —— 会话列表每次冷启都空白。
-    member_user_ids: isRoomChat(chat.kind)
-      ? source.members(chat.id).filter(member => source.value('identity', member.user_id)).map(member => member.user_id)
-      : undefined,
     name: isRoomChat(chat.kind) ? (chat.name ?? fallbackChatName(chat.kind)) : '',
   }
 }
@@ -587,24 +625,15 @@ function readChatListActivity(preview: PreviewValue | null, own: MembershipValue
 export function assemble(cache: ProjectionCache, viewerId: string): ChatItem[] {
   if (!viewerId) throw new Error('assemble requires the viewer id')
   const values = new Map<EntityFamily, Map<string, EntityValue>>()
-  const membersByChat = new Map<string, MembershipValue[]>()
   for (const [key, cell] of cache) {
     if (!cell.value) continue
     const { family, id } = splitKey(key)
     let bucket = values.get(family)
     if (!bucket) values.set(family, bucket = new Map())
     bucket.set(id, cell.value)
-    if (family === 'membership') {
-      const membership = cell.value as MembershipValue
-      const members = membersByChat.get(membership.chat_id)
-      if (members) members.push(membership)
-      else membersByChat.set(membership.chat_id, [membership])
-    }
   }
-  for (const members of membersByChat.values()) sortMembers(members)
   const source: AssembleSource = {
     value: <T extends EntityValue>(family: EntityFamily, id: string) => values.get(family)?.get(id) as T | undefined,
-    members: (chatId) => membersByChat.get(chatId) ?? [],
     stamp: (family, id) => cache.get(entityKey(family, id))?.stamp,
   }
   const rows: ChatItem[] = []
@@ -654,7 +683,7 @@ export function touchedChats(keys: Iterable<EntityKey>, chatsOf: (userId: string
   const touched = new Set<string>()
   for (const key of keys) {
     const { family, id } = splitKey(key)
-    if (family === 'chat' || family === 'line') touched.add(id)
+    if (family === 'chat' || family === 'line' || family === 'roster') touched.add(id)
     else if (family === 'membership') touched.add(splitMembershipId(id).chatId)
     else if (family === 'override' && id.startsWith('group/')) touched.add(id.slice('group/'.length))
     else if (family === 'override' || family === 'identity') for (const chatId of chatsOf(id)) touched.add(chatId)

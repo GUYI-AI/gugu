@@ -12,6 +12,7 @@ import { currentGroupAdmin } from '../groupAdmin'
 //   · 沉降 —— 纯列表位置,由 last_message_at 派生,不落任何状态位。
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
 import { chatDb, getCurrentAuthUserId } from '../supabase'
+import { listVersion } from '../listChannels'
 import { i18n } from '@/i18n/runtime'
 
 export type CreateTopicInput = {
@@ -50,8 +51,8 @@ type AgentFloodAdjustment = {
 
 export const topicService = {
   /** Archive as the signed-in human; the backend checks source-conversation authority. */
-  async archiveTopic(chatId: string): Promise<void> {
-    const { data, error }: PostgrestSingleResponse<{ chat_id?: unknown; status?: unknown } | null> = await chatDb.rpc('archive_topic_as', {
+  async archiveTopic(chatId: string): Promise<string> {
+    const { data, error }: PostgrestSingleResponse<{ chat_id?: unknown; status?: unknown; list_v?: unknown } | null> = await chatDb.rpc('archive_topic_as', {
       p_chat_id: chatId,
       p_as_user_id: await getCurrentAuthUserId(),
     })
@@ -59,6 +60,8 @@ export const topicService = {
     if (data?.chat_id !== chatId || data.status !== 'archived') {
       throw new Error('archive_topic_as: database did not confirm topic deletion')
     }
+    // My seat's list version after it (@@@list-v): the topic's line is gone as of it.
+    return listVersion(data as Record<string, unknown>, 'archive_topic_as')
   },
 
   /**
@@ -98,7 +101,9 @@ export const topicService = {
       ? { p_source_chat_id: sourceChatId, p_topic_chat_id: topicChatId }
       : { p_source_chat_id: sourceChatId })
     if (error) throw new Error(error.message)
-    return (data ?? []).flatMap(raw => {
+    // A topic left out of an answer is gone (@@@watcher-topics): only a real answer may leave one out.
+    if (!Array.isArray(data)) throw new Error('list_topics_of_chat answered without rows')
+    return data.flatMap(raw => {
       const chatId = text(raw.chat_id)
       const sourceMessageId = text(raw.source_message_id)
       if (!chatId || !sourceMessageId) return []

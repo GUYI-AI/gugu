@@ -30,7 +30,7 @@ let storage = memoryStorage()
 let box: Outbox
 function restart() {
   box?.dispose()
-  box = createOutbox({ storage, account: fakeAccount('me'), online: () => () => {} })
+  box = createOutbox({ storage, account: fakeAccount('me'), linkBack: () => () => {} })
   ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
 }
 const outboxRows = () => (box.items() as OutboxItem<ChatSend>[]).map(recordOf)

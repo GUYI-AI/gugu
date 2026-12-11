@@ -17,7 +17,7 @@ type CancelChatOpenRef = MutableRefObject<(chatId: string, error: Error) => void
 
 type Deps = {
   user: User | null
-  chatsRef: MutableRefObject<ChatItem[]>
+  chatsRef: { readonly current: ChatItem[] }
   activeChatIdRef: MutableRefObject<string | null>
   isChatOpen: (chatId: string) => boolean
   getMessageSnapshotEpoch: (chatId: string) => number

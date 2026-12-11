@@ -44,7 +44,7 @@ beforeEach(() => {
   } satisfies GroupChatSettings))
 })
 afterEach(() => { vi.useRealTimers(); h.cleanup() })
-const source = chat({ id: 'group', kind: 'group', name: 'Planning', ...unread(2), member_user_ids: ['task-agent'] })
+const source = chat({ id: 'group', kind: 'group', name: 'Planning', ...unread(2) })
 const topic = chat({ id: 'task-topic', kind: 'topic', name: 'Fix login', source_chat_id: source.id, ...unread(8) })
 const orphan = chat({ id: 'orphan-topic', kind: 'topic', name: 'Older task', source_chat_id: 'archived', ...unread(4) })
 const render = (mobile: boolean, chats = [source, topic, orphan]) => renderWithAppProviders(h, createNode(ChatListPanel, { mobile, activeTab: 'chats', placement: mobile ? 'page' : 'sidebar' }), { chat: { chats, setActiveChatId: state.select, openUnreadChat: state.open }, contacts: {} })

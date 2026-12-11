@@ -60,7 +60,7 @@ function ContactRow({ contact, currentUserId, selected, multiSelected, selection
   const shownStatus = useShownAgentStatus().status(contact.id, status) // #7199 宿主闲时收回着:不画睡团
   const isAnotherUsersAgent = contact.type === 'agent' && Boolean(contact.owner_user_id) && contact.owner_user_id !== currentUserId
   const canSelect = selectionMode && !isAnotherUsersAgent
-  const shownName = useShownAgentName({ name: displayName(contact), agentType: contact.agent_type, createdAt: !selectionMode && contact.type === 'agent' ? contact.created_at ?? undefined : undefined })
+  const shownName = useShownAgentName({ name: displayName(contact), createdAt: !selectionMode && contact.type === 'agent' ? contact.created_at ?? undefined : undefined })
   const hasRowMenu = canOpenMenu()
   const activate = canSelect ? onToggleSelection : onSelect
   function canOpenMenu() {
@@ -132,7 +132,7 @@ export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mo
   const groups = useMemo(() => {
     if (sectionBy !== 'device') return groupContacts(contacts, (contact) => contactPinned?.get(contact.id) ?? false)
     // #5019 按设备分段:标题与桌面三段侧栏同一套文案;主段空着也保留(空态由下面的空列表分支给)。
-    return partitionContactsByDevice(contacts, [], devices, currentUserId)
+    return partitionContactsByDevice(contacts, [], {}, devices, currentUserId)
       .sections.filter((section) => section.agents.length > 0)
       .map((section) => ({
         letter: section.scope === 'local' ? t('panel.localDeviceSectionTitle')

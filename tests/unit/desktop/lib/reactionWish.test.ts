@@ -20,7 +20,7 @@ it('a removed reaction stays removed when another write to the chat lands before
   const repository = await openImRepository('viewer', { adapter: createMemoryLocalSyncDb() })
   const cache = new ChatWindowCache('viewer')
   stops.push(bindRepositoryMessageCache(repository, cache), () => repository.close())
-  await ingestMessages('viewer', { writes: [{ type: 'put', message: { ...row('liked', 1), reactions: [{ emoji: '👍', count: 1, my_reaction: true }] } }], revisions: [] })
+  await ingestMessages('viewer', { writes: [{ type: 'put', message: { ...row('liked', 1), reactions: [{ emoji: '👍', count: 1, my_reaction: true }] } }] })
 
   // The tap, as the chat store makes it.
   const wish = wishReaction('liked', '👍', cache.rows('room'))
@@ -29,7 +29,7 @@ it('a removed reaction stays removed when another write to the chat lands before
   expect(cache.rows('room').find((item) => item.id === 'liked')?.reactions).toEqual([])
 
   // Someone writes in the chat (a message, a receipt) while the removal is in flight: the window is published again.
-  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('next', 2) }], revisions: [] })
+  await ingestMessages('viewer', { writes: [{ type: 'put', message: row('next', 2) }] })
   expect(cache.rows('room').map((item) => item.id)).toEqual(['liked', 'next'])
   expect(cache.rows('room').find((item) => item.id === 'liked')?.reactions).toEqual([])
 })

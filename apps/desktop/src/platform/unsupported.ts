@@ -40,6 +40,7 @@ export function createUnsupportedPlatform(
       readingZoomMemory: false,
     },
     subscribeAppForeground: () => () => {},
+    subscribeHostCloudAnswers: () => () => {},
     selectDirectory: async () => { throw unsupported('Directory picker') },
     checkForUpdates: async () => { throw unsupported('Updates') },
     downloadUpdate: async () => { throw unsupported('Updates') },

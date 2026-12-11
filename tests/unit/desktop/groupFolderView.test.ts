@@ -1,8 +1,7 @@
 import { expect, it } from 'vitest'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { countGroupFolderAgents, folderPath, groupFolderMachines, groupFolders } from '@/lib/groups/groupFolderView'
-import { device } from '../../support/testHarness'
+import { contact, device } from '../../support/testHarness'
 
 const devices = [
   device('old-local', [], { machine_id: 'mac', is_online: false }),
@@ -34,8 +33,8 @@ it('shortens only the actual home directory and preserves Windows path spelling'
 })
 
 it('counts only my group agents at the exact path on the same device', () => {
-  const agent = (id: string, deviceId: string, path: string, ownerId = 'owner'): ContactUser => ({
-    id, type: 'agent', display_name: id, avatar: null, bio: null,
+  const agent = (id: string, deviceId: string, path: string, ownerId = 'owner') => contact({
+    id, type: 'agent', display_name: id,
     owner_user_id: ownerId, device_id: deviceId, project_path: path,
   })
   const contacts = [

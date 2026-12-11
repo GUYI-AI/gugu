@@ -6,7 +6,8 @@ import { chat } from '../../../support/testHarness'
 const unread = { message_id: 'next', seq: 13 } satisfies ChatMessagePosition
 
 describe('mergeFetchedChatsPreservingActiveLocal', () => {
-  it('keeps a locally newer read tuple and resolved peer on a fetched inactive direct row', () => {
+  // A row the list publishes is never older than the one held (its list version, @@@list-v): its peer is the server's.
+  it('keeps a locally newer read tuple on a fetched inactive direct row; the fetched peer stands', () => {
     const fetched = Object.freeze(chat({
       peer_user_id: null, last_read_seq: 9,
       read_state_version: 2, calls: 8, first_unread: null,
@@ -18,10 +19,21 @@ describe('mergeFetchedChatsPreservingActiveLocal', () => {
 
     const [merged] = mergeFetchedChatsPreservingActiveLocal([fetched], [local], 'different-chat')
     expect(merged).toMatchObject({
-      peer_user_id: 'known-peer', last_read_seq: 12,
+      peer_user_id: null, last_read_seq: 12,
       read_state_version: 3, calls: 2,
     })
     expect(merged?.first_unread).toBe(unread)
+  })
+
+  it('holds a pin and mute I set until the server row reaches their settings version; a read does not undo them', () => {
+    const local = chat({ is_pinned: true, notification_level: 'none', is_muted: true, settings_version: 4, last_read_seq: 3, read_state_version: 1 })
+    // A read landed first (its version moved, the settings version did not): the pin and mute stay mine.
+    const behind = chat({ is_pinned: false, notification_level: 'all', is_muted: false, settings_version: 3, last_read_seq: 5, read_state_version: 2 })
+    expect(mergeFetchedChatsPreservingActiveLocal([behind], [local], null)[0]).toMatchObject({
+      is_pinned: true, notification_level: 'none', is_muted: true, settings_version: 4, last_read_seq: 5 })
+    // The server's row at that version (or past it, another device unpinned since): the server's values.
+    const after = chat({ is_pinned: false, notification_level: 'all', is_muted: false, settings_version: 5 })
+    expect(mergeFetchedChatsPreservingActiveLocal([after], [local], null)[0]).toMatchObject({ is_pinned: false, settings_version: 5 })
   })
 
   it('uses the server unread tuple when its cursor has caught up', () => {

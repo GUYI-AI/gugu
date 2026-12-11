@@ -12,7 +12,6 @@ export type ChatAccessRow = {
   sourceChatId: string | null
   ownMember: boolean | null
   membershipRevoked: boolean
-  archived: boolean
   membershipRevision: string | null
   chatRevision: string | null
   /** My own view of the conversation's version (open_chat's view_v) the stored rows were read at; null: none yet. */
@@ -27,9 +26,9 @@ export type SeqRange = { fromSeq: number; toSeq: number; ev: number }
 /** One account's storage. Every method is synchronous; `transaction` makes a batch all-or-nothing. */
 export interface MessageStoreAdapter {
   transaction<T>(body: () => T): T
-  row(id: string): { message: MessageItem; claimedRevision: string | null } | undefined
+  row(id: string): { message: MessageItem } | undefined
   /** Returns the row as stored (renderer-only fields dropped). */
-  putRow(message: MessageItem, claimedRevision: string | null): MessageItem
+  putRow(message: MessageItem): MessageItem
   /** Without ids: every row of the chat. */
   deleteRows(chatId: string, ids?: readonly string[]): void
   /** Which of my agents sent each message, by message id (@@@mine-overlay); an id without one is absent. */
@@ -56,8 +55,6 @@ export interface MessageStoreAdapter {
   access(chatId: string): ChatAccessRow | undefined
   putAccess(row: ChatAccessRow): void
   accessChildren(sourceChatId: string): ChatAccessRow[]
-  throughRevision(): string | null
-  setThroughRevision(revision: string): void
   clear(): void
 }
 
@@ -172,7 +169,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     }
   }
 
-  function put(message: MessageItem, revision?: string, ev?: number): ImMessageWrite[] {
+  function put(message: MessageItem, ev?: number): ImMessageWrite[] {
     requireId(message.id)
     requireId(message.chat_id)
     if (!Number.isSafeInteger(message.seq)) throw new Error('Invalid message sequence')
@@ -184,12 +181,9 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     if (sender) store.putOverlay(message.chat_id, message.id, sender)
     // Receipts only move forward and an arrival without overlays keeps the stored ones: the same merge as the view.
     const { agent_sender: _mine, ...body } = mergeMessageState(old?.message, message)
-    // @@@arrival-claim - the first revision that delivers a message claims it, even if a page fetch stored the body
-    // first; the claim lives and dies with the row.
-    const claims = revision !== undefined && !old?.claimedRevision
-    const stored = store.putRow(storedForm({ ...body, agent_sender: null } as MessageItem), old?.claimedRevision ?? (claims ? revision : null))
+    const stored = store.putRow(storedForm({ ...body, agent_sender: null } as MessageItem))
     if (ev !== undefined) extend(stored, ev)
-    return [{ type: 'put', message: folded([stored])[0]!, ...(claims ? { claimed: true as const } : {}) }]
+    return [{ type: 'put', message: folded([stored])[0]! }]
   }
 
   /** My agent sent this message (the sender's `sent`); its row may come before or after. */
@@ -208,7 +202,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     requireId(id)
     const old = store.row(id)
     if (!old) return []
-    const stored = store.putRow(storedForm(mergeMessageState(old.message, { ...old.message, ...fields })), old.claimedRevision)
+    const stored = store.putRow(storedForm(mergeMessageState(old.message, { ...old.message, ...fields })))
     return [{ type: 'put', message: stored }]
   }
 
@@ -220,25 +214,23 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
   }
 
   /** Permission facts decide which histories may stay on disk, including observer topics absent from the chat list. */
-  function applyAccess(access: ImChatAccess, revision?: string): ImMessageWrite[] {
+  function applyAccess(access: ImChatAccess): ImMessageWrite[] {
     requireId(access.chatId)
     if (access.sourceChatId != null) requireId(access.sourceChatId)
-    const stamp = access.revision ?? revision
+    const stamp = access.revision
     if (stamp !== undefined && !decimalRevision.test(stamp)) throw new Error('Invalid message access revision')
     const old = store.access(access.chatId)
     const fresh = (previous: string | null | undefined) => stamp === undefined || previous == null || BigInt(stamp) >= BigInt(previous)
-    const membership = (access.ownMember !== undefined || access.membershipRevoked !== undefined) && fresh(old?.membershipRevision)
-    const chat = (access.sourceChatId !== undefined || access.archived !== undefined) && fresh(old?.chatRevision)
-    const source = !chat || access.sourceChatId === undefined ? old?.sourceChatId ?? null : access.sourceChatId
-    const member = !membership || access.ownMember === undefined ? old?.ownMember ?? null : access.ownMember
-    const revoked = (membership && access.membershipRevoked) || (old?.ownMember === true && member === false)
-      ? true : member === true ? false : old?.membershipRevoked ?? false
-    const archived = !chat || access.archived === undefined ? old?.archived ?? false : access.archived
+    const membership = access.ownMember !== undefined && fresh(old?.membershipRevision)
+    const chat = access.sourceChatId !== undefined && fresh(old?.chatRevision)
+    const source = chat ? access.sourceChatId! : old?.sourceChatId ?? null
+    const member = membership ? access.ownMember! : old?.ownMember ?? null
+    const revoked = old?.ownMember === true && member === false ? true : member === true ? false : old?.membershipRevoked ?? false
     // @@@view-v - my private view changed (I hid messages for myself) since the rows
     // were stored: they may show what I no longer see, so they and their coverage go, and the conversation opens anew.
     const viewChanged = access.viewV !== undefined && access.viewV !== (old?.viewV ?? null)
     if (access.viewV !== undefined && (!Number.isSafeInteger(access.viewV) || access.viewV < 0)) throw new Error('Invalid conversation view version')
-    store.putAccess({ chatId: access.chatId, sourceChatId: source, ownMember: member, membershipRevoked: revoked, archived,
+    store.putAccess({ chatId: access.chatId, sourceChatId: source, ownMember: member, membershipRevoked: revoked,
       membershipRevision: (membership ? stamp : undefined) ?? old?.membershipRevision ?? null,
       chatRevision: (chat ? stamp : undefined) ?? old?.chatRevision ?? null,
       viewV: access.viewV ?? old?.viewV ?? null })
@@ -250,19 +242,44 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       dropRows(access.chatId)
       store.dropRanges(access.chatId)
     }
-    if (archived || revoked || (member === false && source && departed(source))) applied.push(removeChat(access.chatId))
-    else if (member === true || (member === false && source && !departed(source))) store.clearDeparture(access.chatId)
-    // A source membership revocation affects only locally known observer topics. Own topic memberships survive.
+    // An archived conversation keeps its history: I keep my seat in it and can still read it.
+    // A topic I hold no seat in is one I watch through its source: readable while I am still in the source.
+    if (revoked || (member !== true && source && departed(source))) applied.push(removeChat(access.chatId))
+    else if (member === true || (source && !departed(source))) store.clearDeparture(access.chatId)
+    // A source membership revocation affects only locally known watched topics. Own topic memberships survive.
     if (revoked) {
-      for (const child of store.accessChildren(access.chatId)) if (child.ownMember === false) applied.push(removeChat(child.chatId))
+      for (const child of store.accessChildren(access.chatId)) if (child.ownMember !== true) applied.push(removeChat(child.chatId))
     }
     return applied
   }
 
-  function write(operation: ImMessageWrite, revision?: string, ev?: number): ImMessageWrite[] {
-    if (operation.type === 'put') return put(operation.message, revision, ev)
+  /**
+   * @@@watcher-topics — a group's topic list is the state of "the topics of my group": a topic it lists is under that
+   * group; a topic I watch without a seat that a whole answer leaves out (or the one asked, answered without it) is
+   * gone, and its history goes. A topic I hold a seat in is the chat projection's (my seat cell), never decided here.
+   * A watcher topic deleted while I was away keeps its cached messages until that group's topic list is next read or
+   * its head `row` names it; in that window no entry can open it (the list is the only entry).
+   */
+  function topicList(sourceChatId: string, topics: readonly string[], asked: string | null): ImMessageWrite[] {
+    requireId(sourceChatId)
+    topics.forEach(requireId)
+    if (asked !== null) requireId(asked)
+    if (asked !== null && topics.some(chatId => chatId !== asked)) throw new Error('A topic read answered another topic')
+    const applied = topics.flatMap(chatId => applyAccess({ chatId, sourceChatId }))
+    const listed = new Set(topics)
+    for (const child of store.accessChildren(sourceChatId)) {
+      if (child.ownMember === true || listed.has(child.chatId) || departed(child.chatId)) continue
+      if (asked !== null && child.chatId !== asked) continue
+      applied.push(removeChat(child.chatId))
+    }
+    return applied
+  }
+
+  function write(operation: ImMessageWrite, ev?: number): ImMessageWrite[] {
+    if (operation.type === 'put') return put(operation.message, ev)
     if (operation.type === 'patch') return patch(operation.id, operation.fields)
-    if (operation.type === 'chatAccess') return applyAccess(operation.access, revision)
+    if (operation.type === 'chatAccess') return applyAccess(operation.access)
+    if (operation.type === 'topicList') return topicList(operation.sourceChatId, operation.topics, operation.asked)
     if (operation.type === 'agentSender') return agentSender(operation.chatId, operation.id, operation.agent_sender)
     requireId(operation.chatId)
     if (operation.type === 'truncateRange') {
@@ -275,12 +292,11 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       dropRows(operation.chatId, [operation.id])
       return [operation]
     }
-    return applyAccess({ chatId: operation.chatId, ownMember: false, membershipRevoked: true }, revision)
+    throw new Error('deleteChat is what the store applied, not a write it takes')
   }
 
   function ingest(batch: ImMessageBatch): ImMessageWrite[] {
     return store.transaction(() => {
-      const previous = store.throughRevision()
       const applied: ImMessageWrite[] = []
       const channel = batch.channel
       if (channel) {
@@ -291,24 +307,11 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
           }
         }
       }
-      for (const operation of batch.writes) applied.push(...write(operation, undefined, channel?.to))
-      for (const page of batch.revisions) {
-        if (!decimalRevision.test(page.revision)) throw new Error('Invalid message revision')
-        // Another window or a crash before IndexedDB commit can replay a page already committed here.
-        if (previous !== null && BigInt(page.revision) <= BigInt(previous)) continue
-        for (const operation of page.writes) applied.push(...write(operation, page.revision))
-      }
+      for (const operation of batch.writes) applied.push(...write(operation, channel?.to))
       for (const span of batch.verified ?? []) verify(span)
       for (const range of batch.ranges ?? []) cover(range)
       if (retain !== null) {
         for (const chatId of new Set(applied.flatMap(write => write.type === 'put' && !write.message.thread_root_id ? [write.message.chat_id] : []))) trim(chatId)
-      }
-      if (batch.throughRevision !== undefined) {
-        if (!decimalRevision.test(batch.throughRevision)) throw new Error('Invalid message through_revision')
-        if (batch.revisions.some(page => BigInt(page.revision) > BigInt(batch.throughRevision!))) {
-          throw new Error('Message revision exceeds the committed cursor')
-        }
-        if (previous === null || BigInt(batch.throughRevision) > BigInt(previous)) store.setThroughRevision(batch.throughRevision)
       }
       return applied
     })
@@ -354,7 +357,6 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       chatIds.forEach(requireId)
       return folded(store.latest(chatIds, limit))
     },
-    throughRevision: () => store.throughRevision(),
     coverage(chatId: string): ImMessageCoverage {
       requireId(chatId)
       return { viewV: store.access(chatId)?.viewV ?? null, ranges: store.rangeRoots(chatId).sort().flatMap(root => store.ranges(chatId, root)
@@ -365,7 +367,8 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
 }
 
 function writtenChat(write: ImMessageWrite): string {
-  return write.type === 'put' ? write.message.chat_id : write.type === 'chatAccess' ? write.access.chatId : write.chatId
+  return write.type === 'put' ? write.message.chat_id : write.type === 'chatAccess' ? write.access.chatId
+    : write.type === 'topicList' ? write.sourceChatId : write.chatId
 }
 
 /**
@@ -380,7 +383,6 @@ export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) =
     if (write.type === 'chatAccess' && write.access.sourceChatId) chats.add(write.access.sourceChatId)
   }
   for (const write of batch.writes) visit(write)
-  for (const page of batch.revisions) for (const write of page.writes) visit(write)
   for (const range of [...batch.ranges ?? [], ...batch.verified ?? []]) chats.add(range.chatId)
   if (batch.channel) chats.add(batch.channel.chatId)
   const queue = [...chats]

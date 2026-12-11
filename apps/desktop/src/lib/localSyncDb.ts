@@ -1,4 +1,4 @@
-import { displayIdentityFromRow } from './displayIdentity'
+import { displayIdentityFromRow, identityFromRow, profileFromRow } from './displayIdentity'
 import { createIndexedDbHandle, requestResult, transactionDone, type IndexedDbHandle } from './indexedDbHandle'
 import { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionCursor'
 import { rendererLogger } from './log'
@@ -14,7 +14,11 @@ const DB_NAME = 'gugu.localSync.v2'
 // Version 2: a chat row carries the server's unread fields (first_unread, calls, first_call); an older build stored a
 // count instead. The upgrade empties the chat rows and the revision cursor (with the cursor kept, the list would take
 // the empty store as current), so the account snapshot builds them again. Everything else stays.
-const DB_VERSION = 2
+// Version 3: the `presence` store is gone. Only the account snapshot wrote it and nothing read it; agent presence lives in
+// agentPresenceStore, read while someone looks at it.
+// Version 4: a person is two cells (@@@identity-cell, @@@profile-cell): the new `profile` store holds what is not drawn
+// everywhere. A stored identity row keeps its identity fields; its profile is read again where a profile is shown.
+const DB_VERSION = 4
 const MIGRATION_STORE = 'migration'
 const LEGACY_DB_NAME = 'gugu.localSync.v1'
 // v4(#7290):消息行多了指向字节的列(file_item_id / file_blob_id 等)。老客户端存下的行没有这几列,
@@ -26,14 +30,18 @@ const LEGACY_DB_NAME = 'gugu.localSync.v1'
 //   到达认领、清空历史三类视图行都删掉;它们是缓存,新存储从空开始,按页和修订重新长出来。
 // v6 adds an owner retirement tombstone. Ordinary cache clears never remove it.
 const LEGACY_SCHEMA_VERSION = 6
+// v7 adds the stores the current schema grew since (profile, @@@profile-cell). Only a database that keeps serving after its
+// copy failed is opened at v7; reading it for the copy never upgrades it, so a window of an older build holding it open
+// does not block the read.
+const LEGACY_SERVING_VERSION = 7
 const RETIRED_ACCOUNTS = 'retired_accounts'
 const LEGACY_CHAT_LIST_PREFIX = 'gugu.chatListCache.v2:'
 
 export const IM_STORE_NAMES = [
   'identity',
+  'profile',
   'chat',
   'membership',
-  'presence',
   'outbox',
   'view',
   'sync_state',
@@ -60,9 +68,9 @@ export interface LocalImDbAdapter {
 
 const KEY_PATHS: Record<ImStoreName, string[]> = {
   identity: ['accountId', 'id'],
+  profile: ['accountId', 'id'],
   chat: ['accountId', 'id'],
   membership: ['accountId', 'chatId', 'identityId'],
-  presence: ['accountId', 'identityId'],
   outbox: ['accountId', 'id'],
   view: ['accountId', 'key'],
   sync_state: ['accountId', 'key'],
@@ -101,7 +109,7 @@ async function openCurrentDatabase(factory: IDBFactory): Promise<IDBDatabase> {
       cacheLog.error({ counts: rowCounts(copy), expected: rowCounts(source) }, 'local IM cache copy did not read back identical; keeping the previous database')
       current.close()
       await deleteDatabase(factory, DB_NAME)
-      return openLegacyDatabase(factory)
+      return openLegacyDatabase(factory, LEGACY_SERVING_VERSION)
     }
     await writeMigrationState(current, 'verified')
     state = { state: 'verified' }
@@ -118,9 +126,13 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise
     request.onupgradeneeded = (event) => {
       const transaction = request.transaction!
       const { oldVersion } = event as IDBVersionChangeEvent
-      if (oldVersion === 1) {
-        transaction.objectStore('chat').clear()
-        transaction.objectStore('sync_state').clear()
+      if (oldVersion >= 1 && oldVersion <= 3) {
+        if (oldVersion === 1) {
+          transaction.objectStore('chat').clear()
+          transaction.objectStore('sync_state').clear()
+        }
+        if (request.result.objectStoreNames.contains('presence')) request.result.deleteObjectStore('presence')
+        if (!request.result.objectStoreNames.contains('profile')) request.result.createObjectStore('profile', { keyPath: KEY_PATHS.profile })
         return
       }
       if (oldVersion !== 0) {
@@ -156,9 +168,11 @@ async function readLegacyRows(factory: IDBFactory): Promise<StoreRows> {
 }
 
 async function readRows(db: IDBDatabase): Promise<StoreRows> {
-  const transaction = db.transaction(COPIED_STORES, 'readonly')
+  // A legacy database below LEGACY_SERVING_VERSION has no profile store: a store it does not have holds no rows.
+  const stores = COPIED_STORES.filter(name => db.objectStoreNames.contains(name))
+  const transaction = db.transaction(stores, 'readonly')
   const done = transactionDone(transaction)
-  const entries = await Promise.all(COPIED_STORES.map(async name => [name, await requestResult<unknown[]>(transaction.objectStore(name).getAll())] as const))
+  const entries = await Promise.all(stores.map(async name => [name, await requestResult<unknown[]>(transaction.objectStore(name).getAll())] as const))
   await done
   return Object.fromEntries(entries)
 }
@@ -298,9 +312,10 @@ function applyMemoryOperations(stores: MemoryStores, operations: readonly LocalI
   }
 }
 
-function openLegacyDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
+async function openLegacyDatabase(indexedDb: IDBFactory, atLeast = LEGACY_SCHEMA_VERSION): Promise<IDBDatabase> {
+  const stored = (await indexedDb.databases()).find(database => database.name === LEGACY_DB_NAME)?.version ?? 0
   return new Promise((resolve, reject) => {
-    const request = indexedDb.open(LEGACY_DB_NAME, LEGACY_SCHEMA_VERSION)
+    const request = indexedDb.open(LEGACY_DB_NAME, Math.max(atLeast, stored))
     let migrationError: Error | null = null
     request.onupgradeneeded = (event) => {
       const db = request.result
@@ -318,6 +333,7 @@ function openLegacyDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
       if (oldVersion === 1 || oldVersion === 2) {
         migrateLegacyVersion(db, transaction, oldVersion, (error) => { migrationError = error })
       }
+      if (oldVersion >= 3) createNormalizedStores(db)
       if (oldVersion === 3) {
         for (const name of ['view', 'sync_state'] as const) transaction.objectStore(name).clear()
       }
@@ -482,14 +498,20 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       // Validate user-authored data first; never discard an invalid unsent message.
       const outbox = raw.outbox.map((row) => validateCurrentRow('outbox', row, accountId))
       // @@@row-level-cache - server-derived rows are a cache: one row an older build wrote in a shape this build rejects
-      // drops that row only. Everything else stays the first frame; dropping the revision cursor makes the account snapshot
-      // rebuild the dropped rows behind it. (Discarding the whole cache emptied the list after updates until the snapshot.)
+      // drops that row only. Everything else stays the first frame. The row leaves the database with the revision cursor, so
+      // the whole list read (@@@whole-list) runs behind this start and the next start does not meet the row again.
       const dropped: DroppedRow[] = []
+      const removed: LocalImDbOperation[] = [{ type: 'delete', store: 'sync_state', key: [accountId, ACCOUNT_REVISION_CURSOR_KEY] }]
       const rows = Object.fromEntries(IM_STORE_NAMES.map((name) => [name, name === 'outbox' ? outbox : raw[name].flatMap((row) => {
-        try { return [validateCurrentRow(name, row, accountId)] } catch (error) { dropped.push(droppedRow(name, row, error)); return [] }
+        try { return [validateCurrentRow(name, row, accountId)] } catch (error) {
+          dropped.push(droppedRow(name, row, error))
+          removed.push({ type: 'delete', store: name, key: KEY_PATHS[name].map(field => (row as unknown as Record<string, string>)[field]!) })
+          return []
+        }
       })])) as Record<ImStoreName, LocalImRow[]>
       if (dropped.length === 0) return rows
-      cacheLog.error({ accountId, count: dropped.length, dropped: dropped.slice(0, 20) }, 'dropped local IM rows this build rejects; rebuilding them from the account snapshot')
+      cacheLog.error({ accountId, count: dropped.length, dropped: dropped.slice(0, 20) }, 'dropped local IM rows this build rejects; reading the whole list again')
+      await this.commit(removed)
       return { ...rows, sync_state: rows.sync_state.filter((row) => row.key !== ACCOUNT_REVISION_CURSOR_KEY) }
     },
     async commit(operations) {
@@ -627,12 +649,10 @@ function validateCurrentRow(store: ImStoreName, raw: unknown, accountId: string)
   if (!isRecord(raw) || raw.accountId !== accountId) throw new Error(`invalid current ${store} row`)
   try {
     keyForRow(store, raw as LocalImRow)
-    if (store === 'identity') {
-      const identity = displayIdentityFromRow(raw.value)
-      if (identity.id !== raw.id) throw new Error('identity relation')
-      return { ...raw, value: identity } as unknown as LocalImRow
-    } else if (store === 'presence') {
-      if (!isRecord(raw.value)) throw new Error('value')
+    if (store === 'identity' || store === 'profile') {
+      const value = store === 'identity' ? identityFromRow(raw.value) : profileFromRow(raw.value)
+      if (value.id !== raw.id) throw new Error(`${store} relation`)
+      return { ...raw, value } as unknown as LocalImRow
     } else if (store === 'chat') {
       const value = raw.value
       if (!isRecord(value) || value.id !== raw.id

@@ -46,6 +46,9 @@ import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibil
 import { installPerfCounterResponder } from './lib/platform/perfCounterResponder'
 import { installErrorSummaryConsent } from './lib/diagnostics/errorSummaryConsent'
 import { installReadOnReturn } from './lib/foregroundReturn'
+import { onReturn, readByLink } from './lib/replica'
+import { currentLink, noteReturn, onLink } from './lib/connection/connectionOwner'
+import { installConnectionSignals } from './lib/connection/connectionSignals'
 import { wireMainRendererViews } from './components/wire-shared-preview-views'
 
 // The shell supplies its previews and the phone's on-demand App host before rendering.
@@ -69,6 +72,9 @@ startFirstRunApps()
 installScrollbarAutoHide()
 // Reads on a return to the app (`refreshOnFocus`): once per return from another application or a hidden page.
 installReadOnReturn()
+installConnectionSignals()
+readByLink((set) => { set(currentLink()); return onLink(set) })
+onReturn(noteReturn)
 installPasswordSaveCards()
 
 // @@@1238-platform-attr / @@@822 — surface the OS to CSS. Mac keeps native traffic lights (titleBarStyle:hiddenInset);

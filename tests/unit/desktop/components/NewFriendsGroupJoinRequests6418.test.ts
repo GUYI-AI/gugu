@@ -45,9 +45,9 @@ const joinRow = () => harness.container.querySelector('[data-testid="group-join-
 
 describe('#6418 通讯录「新的请求」里的入群申请', () => {
   it('出现在群聊页签:谁、申请加入哪个群、附言;打开面板时补读一次', async () => {
-    const refreshGroupJoinRequests = vi.fn(async () => {})
-    await renderPanel({ groupJoinRequests: [joinRequest()], refreshGroupJoinRequests })
-    expect(refreshGroupJoinRequests).toHaveBeenCalledTimes(1)
+    const refreshRequests = vi.fn(async () => {})
+    await renderPanel({ groupJoinRequests: [joinRequest()], refreshRequests })
+    expect(refreshRequests).toHaveBeenCalledTimes(1)
     expect(groupTab()).toBeTruthy()
     await clickElement(groupTab()!)
     const row = joinRow()

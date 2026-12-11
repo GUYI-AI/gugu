@@ -86,7 +86,7 @@ export function setMainWindow(win: BrowserWindow): void {
   win.on('leave-full-screen', notifyFullScreenChange)
   win.on('focus', () => {
     notifyFocusChange()
-    notifyRendererForeground()
+    notifyRendererForeground('focus')
   })
   win.on('blur', notifyFocusChange)
   win.once('closed', () => {
@@ -238,10 +238,21 @@ export function isHostWindowFocused(): boolean {
 
 const focusListeners = new Set<() => void>()
 
-/** Renderer lifecycle signal used by the auth coordinator after macOS sleep/wake. */
-export function notifyRendererForeground(): void {
+/** Renderer lifecycle signal: the main window took focus, or the system resumed from sleep. */
+export function notifyRendererForeground(why: 'focus' | 'resume'): void {
   if (!_window || _window.isDestroyed()) return
-  _window.webContents.send('app:foreground')
+  _window.webContents.send('app:foreground', why)
+}
+
+/**
+ * @@@host-answers — the backend answered a request of this process (any HTTP status): told to the renderer's connection
+ * owner as a request answered (`noteRequest`), every time. The owner keeps the one fact per device: it counts an answer
+ * only while its socket is not standing and says a change once, so nothing is filtered or remembered here. While the
+ * renderer's socket waits on its clock after a break, this process's own reads are often the first to get through.
+ */
+export function notifyRendererCloudAnswer(): void {
+  if (!_window || _window.isDestroyed()) return
+  _window.webContents.send('app:cloud-answered')
 }
 
 /** Notifies when the host window gains or loses the foreground. */

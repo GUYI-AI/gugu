@@ -36,7 +36,7 @@ export function installOutboxCore(options: { accountId?: string; storage?: Outbo
   }
   const host = globalThis as unknown as Record<string, Outbox | undefined>
   host[KEY]?.dispose()
-  const box = createOutbox({ storage: options.storage ?? memoryOutboxStorage(), account, online: () => () => {} })
+  const box = createOutbox({ storage: options.storage ?? memoryOutboxStorage(), account, linkBack: () => () => {} })
   host[KEY] = box
   return {
     outbox: box,

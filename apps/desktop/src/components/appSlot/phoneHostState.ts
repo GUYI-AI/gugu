@@ -121,7 +121,7 @@ const cloudChannel: CloudChannel = (topic, event, onPayload, onSubscribed) => {
       .channel(topic, { config: { private: true, broadcast: { self: false, ack: true } } })
       .on('broadcast', { event }, (message) => onPayload((message.payload ?? {}) as Record<string, unknown>)),
     `cloud:${topic}`,
-    { onSubscribed, reconnectWhenIdle: false },
+    { onSubscribed },
   )
   return () => {
     void unsubscribeAuthenticatedRealtimeChannel(channel)

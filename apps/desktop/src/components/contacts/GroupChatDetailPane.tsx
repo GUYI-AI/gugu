@@ -53,8 +53,10 @@ export function GroupChatDetailPane({
 }
 
 function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: ContactGroupChat; mobile: boolean; onBack?: () => void; onOpenGroupChat?: (group: ContactGroupChat) => void }) {
-  // The chat's roster replica (the IM library's copy first, the same write path): ❌ a loader of its own (open-flicker CH22).
+  // The chat's roster replica (the stored roster cell first, then the cell): ❌ a loader of its own (open-flicker CH22).
   const roster = useReplica(groupRoster, [group.id, 'group'])
+  // How many sit in it is its roster cell's (@@@roster-cell).
+  const { rosterIds } = useChatStore('rosterIds')
   const members: RosterMember[] | null = roster.state === 'value' ? [...roster.value.humans, ...roster.value.agents] : null
   const visible = members ? members.slice(0, VISIBLE_MEMBERS) : []
 
@@ -77,7 +79,7 @@ function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: Contac
             <ContactGroupAvatar group={group} size={96} />
             <div className={card.name}><span className={nameClampClass} title={groupDisplayName(group)}>{groupDisplayName(group)}</span></div>
             <div className={card.statusBase}>
-              {ct('groupDetail.memberCount', { count: group.member_count })}
+              {ct('groupDetail.memberCount', { count: rosterIds[group.id]?.length ?? 0 })}
             </div>
             {chatPublicId(group) ? (
               <div className={card.guguNumber}>
@@ -103,9 +105,6 @@ function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: Contac
                 {members && members.length > visible.length ? (
                   <div className={cn(detailCaptionClass, '!mt-3')}>{ct('groupDetail.remainingMembers', { count: members.length - visible.length })}</div>
                 ) : null}
-                {members && group.member_count > members.length ? (
-                  <div className={cn(detailCaptionClass, '!mt-3')}>{ct('groupDetail.pendingSync', { count: group.member_count - members.length })}</div>
-                ) : null}
               </>
             )}
           </div>
@@ -116,7 +115,7 @@ function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: Contac
 }
 
 function MemberList({ label, total, members }: { label: string; total: number; members: RosterMember[] }) {
-  const { identitiesById } = useChatStore('identitiesById')
+  const { identitiesById, profilesById } = useChatStore('identitiesById', 'profilesById')
   const { user } = useAuth()
   const names = useShownAgentName(members.map((member) => ({ name: identitiesById[member.id]?.display_name ?? '', createdAt: member.type === 'agent' ? identitiesById[member.id]?.created_at ?? undefined : undefined })))
   if (total === 0) return null
@@ -131,7 +130,7 @@ function MemberList({ label, total, members }: { label: string; total: number; m
             <Avatar name={names[index]!} avatarUrl={identity?.avatar} seed={member.id} size="sm" isAgent={member.type === 'agent'} />
             <span className="min-w-0 flex-1 truncate text-[length:var(--font-body)] text-[var(--fg)]">{names[index]}</span>
             <span className="shrink-0 text-xs text-[var(--muted-fg)]">
-              {mine ? <OwnAgentWhere agentId={member.id} deviceId={identity?.device_id} /> : ct(`profile.roles.${normalizeGroupRole(member.role)}`)}
+              {mine ? <OwnAgentWhere agentId={member.id} deviceId={profilesById[member.id]?.device_id} /> : ct(`profile.roles.${normalizeGroupRole(member.role)}`)}
             </span>
           </div>
         )

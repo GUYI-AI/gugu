@@ -48,7 +48,7 @@ interface ForwardMessageDialogProps {
 /** Pick recipients, then confirm the content and note. The note enables mentions for a single chat. */
 export function ForwardMessageDialog({ messages = [], preview: subject, topRow, chats, contacts = [], ownerId, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
   const { t } = useTranslation('messaging')
-  const store = useChatStore('identitiesById')
+  const { profilesById, ...store } = useChatStore('identitiesById', 'profilesById')
   const identitiesById: Parameters<typeof chatPickRow>[2] = store.identitiesById
   const [several, setSeveral] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -84,15 +84,15 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
   )
   const retiredAssistantId = useRetiredAssistantId()
   const sendable = useMemo(
-    () => sendableConversations(chats, { ownerId, sourceChatId, query, displayName: forwardTargetName, identitiesById, retiredAssistantId }),
-    [chats, ownerId, sourceChatId, query, forwardTargetName, identitiesById, retiredAssistantId],
+    () => sendableConversations(chats, { ownerId, sourceChatId, query, displayName: forwardTargetName, identitiesById, profilesById, retiredAssistantId }),
+    [chats, ownerId, sourceChatId, query, forwardTargetName, identitiesById, profilesById, retiredAssistantId],
   )
   const rows = useMemo(() => sendablePickRows(sendable, forwardTargetName, identitiesById, { expanded, searching: query.trim() !== '' }),
     [sendable, forwardTargetName, identitiesById, expanded, query])
   // Someone with no conversation yet: drawn as the private chat that sending opens (useResolveTargets).
-  const people = useMemo(() => sendablePeople(contacts, sendable.chats, { ownerId, query, retiredAssistantId, source: chats.find((chat) => chat.id === sourceChatId) })
+  const people = useMemo(() => sendablePeople(contacts, sendable.chats, { ownerId, query, profilesById, retiredAssistantId, source: chats.find((chat) => chat.id === sourceChatId) })
     .map((contact) => ({ row: personPickRow({ id: contact.id, name: contact.alias || contact.display_name, avatar: contact.avatar, isAgent: contact.type === 'agent' }, `${PERSON_ROW}${contact.id}`), chat: { ...createOptimisticDmChat(`${PERSON_ROW}${contact.id}`, contact.id), peer_alias: contact.alias || contact.display_name } })),
-  [contacts, sendable, ownerId, query, retiredAssistantId, chats, sourceChatId])
+  [contacts, profilesById, sendable, ownerId, query, retiredAssistantId, chats, sourceChatId])
 
   const content = (() => {
     const labels = { attachment: t('forward.preview.attachment'), card: t('forward.preview.card'), empty: t('forward.preview.empty') }

@@ -34,12 +34,6 @@ export async function retireClosedMessageAccount(accountId: string): Promise<voi
   if (!desktopIpc()) await phoneMessages().retireAccount(accountId)
 }
 
-/** Read-only access cannot acquire either renderer write method. */
-export function localMessageQueries(): Omit<MessageStore, 'ingest' | 'clearAccount'> {
-  const { windows, page, throughRevision, coverage, hiddenIds } = store()
-  return { windows, page, throughRevision, coverage, hiddenIds }
-}
-
 /** Filter display-only network results using the same tombstones that reject late page and channel writes. */
 export async function visibleMessageRows<T extends MessageKey>(accountId: string, rows: T[]): Promise<T[]> {
   if (!rows.length) return rows
@@ -121,8 +115,7 @@ export async function ingestMessagePage(accountId: string, rows: MessageItem[], 
   limit: number, beforeSeq?: number, afterSeq?: number, threadRootId: string | null = null, rawCount = rows.length): Promise<MessageItem[]> {
   const fromSeq = afterSeq !== undefined ? afterSeq + 1 : rawCount < limit ? 1 : rows[0]?.seq
   const toSeq = beforeSeq !== undefined ? beforeSeq - 1 : rows[rows.length - 1]?.seq
-  const applied = await ingestMessages(accountId, { writes: rows.map(message => ({ type: 'put', message })), revisions: [],
-    ranges: fromSeq !== undefined && toSeq !== undefined && fromSeq <= toSeq
+  const applied = await ingestMessages(accountId, { writes: rows.map(message => ({ type: 'put', message })),     ranges: fromSeq !== undefined && toSeq !== undefined && fromSeq <= toSeq
       ? [{ chatId, threadRootId, fromSeq, toSeq, ev }] : [] })
   const stored = new Map(applied.flatMap(write => write.type === 'put' ? [[write.message.id, write.message] as const] : []))
   return rows.flatMap(row => stored.get(row.id) ?? [])

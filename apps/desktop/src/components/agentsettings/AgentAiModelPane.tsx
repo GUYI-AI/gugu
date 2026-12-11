@@ -1,3 +1,6 @@
+import { useAgentHarnessIdentity } from '../../hooks/useAgentHarnessIdentity'
+import { isAgentType } from '@gugu/core/shared/enums/agentTypeModels'
+import type { AgentType } from '@gugu/core/shared/types/chat'
 import { messageForUser } from '@/lib/userFacingError';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -76,8 +79,13 @@ export function AgentAiModelPane({ agent }: AgentSettingsPaneProps) {
   const mine = useRetiredAssistant()
   const maybeAssistant = agent.owner_user_id === ownerId && (mine.state === 'unknown' || (mine.state === 'value' && mine.value.agentId === agent.id))
   const cloudOnly = isAssistantOnCloud(agent, maybeAssistant, devices, cloudComputer)
-  const { engine, harness, harnessReading, harnessFailed, harnessUnknown } = useAgentModelHarness(agent, devices, cloudOnly)
-  const protocol: ModelAccessProtocol | null = platformProtocolForAgentType(agent.agent_type)
+  // The engine is presence's (@@@agent-engine). Until it arrives nothing is chosen for it: the picker (the one way to
+  // pick a model) waits, since a choice under a guessed engine would write the wrong protocol. Retry re-sends the value held.
+  const harnessIdentity = useAgentHarnessIdentity(agent.id)
+  const engineKnown = harnessIdentity !== 'pending'
+  const agentType = isAgentType(harnessIdentity) ? harnessIdentity : null
+  const { engine, harness, harnessReading, harnessFailed, harnessUnknown } = useAgentModelHarness(agent, agentType, devices, cloudOnly)
+  const protocol: ModelAccessProtocol | null = platformProtocolForAgentType(agentType)
   const { listed, catalogError } = useAgentModelCatalog(protocol)
   const { selection, state, value, saving, error, outcome, canEdit, save } = useAgentModelSelection(agent)
 
@@ -92,7 +100,7 @@ export function AgentAiModelPane({ agent }: AgentSettingsPaneProps) {
   return (
     <div className={agentSettingsPaneClass(true)}>
       <div className={asClass.aiModelLabel}>{t('settings.model.label')}</div>
-      {value === null || listed === null || harnessUnknown ? <Unknown className="h-9 w-full" /> : <AgentModelPicker items={items} value={selectedOption} disabled={!canEdit} onChange={(optionId) => saveModelPickerChoice(optionId, cloudOnly, protocol, value, save)} />}
+      {value === null || listed === null || harnessUnknown || !engineKnown ? <Unknown className="h-9 w-full" /> : <AgentModelPicker items={items} value={selectedOption} disabled={!canEdit} onChange={(optionId) => saveModelPickerChoice(optionId, cloudOnly, protocol, value, save)} />}
       {!usingPlatform && agentModelHarnessNotice(harnessFailed, harnessReading, harness, t)}
       <div className={asClass.aiModelArd} role="status">
         {saving ? t('settings.model.applying') : value === null && selection.state !== 'error' ? <Unknown className="w-48" /> : agentModelStatus({ error, selection, outcomeText, catalogError, agent, state, pendingOnDevice, protocol, value, usingPlatform, t })}
@@ -122,11 +130,12 @@ function isAssistantOnCloud(
 
 function useAgentModelHarness(
   agent: AgentSettingsPaneProps['agent'],
+  agentType: AgentType | null,
   devices: ReturnType<typeof useDevicesStore>['devices'],
   cloudOnly: boolean,
 ) {
   const isLocal = platform.capabilities.agentRuntime && devices.some((device) => device.device_id === agent.device_id && device.is_current_device)
-  const engine = agent.agent_type ? engineIdForAgentType(agent.agent_type) : null
+  const engine = agentType ? engineIdForAgentType(agentType) : null
   const harnessReading = useReplica(sessionCreateModels, agent.device_id && engine && !cloudOnly ? [agent.device_id, engine, 'general', null, isLocal ? 'local' : 'machine'] : null)
   const harness: SessionpageSessionCreateModels | null = harnessReading.state === 'value' ? harnessReading.value : null
   // A failed read, or a re-read failing over the harness state still drawn: said with a retry (❌ drawn as current).

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// #5661 通讯录里的外部 Agent 只来自共同 active group。群和成员 id 来自会话投影,身份就是投影带回来的那份
-// (投影只把身份已到的成员放进 member_user_ids),❌ 另拉一张群表、另读一遍身份。
+// #5661 通讯录里的外部 Agent 只来自共同 active group。群来自会话投影,成员 id 来自它的名册(@@@roster-cell),
+// 身份就是本地那份,❌ 另拉一张群表、另读一遍身份。
 import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness, unread } from '../../../support/testHarness'
@@ -29,7 +29,7 @@ const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImR
       updateOwnedAgentProfile: vi.fn(),
     },
     refreshChatsMock: vi.fn(),
-    chatState: { chats: [] as unknown[] },
+    chatState: { chats: [] as unknown[], rosterIds: {} as Record<string, string[]> },
   }
 })
 
@@ -38,11 +38,13 @@ vi.mock('../../../../apps/desktop/src/store/chatContext', () => {
   const store = () => ({
     refreshChats: refreshChatsMock,
     chats: chatState.chats,
+    rosterIds: chatState.rosterIds,
     loadingChats: false,
     chatsLoadFailed: false,
     deleteChat: vi.fn(),
     patchChat: vi.fn(),
     identitiesById,
+    profilesById: {},
     getImRepository: getImRepositoryMock,
     subscribeAccountRevision: () => () => undefined,
   })
@@ -63,8 +65,6 @@ vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (original) =>
   retiredAssistant: { fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => {} } }))
 const { readRequiredDisplayIdentitiesMock } = vi.hoisted(() => ({ readRequiredDisplayIdentitiesMock: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readRequiredDisplayIdentities: readRequiredDisplayIdentitiesMock }))
-// The private identity_removed channel is not under test here; keep it off the real realtime socket.
-vi.mock('../../../../apps/desktop/src/hooks/useIdentityLifecycle', () => ({ useIdentityLifecycle: vi.fn() }))
 
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { ContactsProvider } from '../../../../apps/desktop/src/store/contacts'
@@ -93,15 +93,14 @@ const sharedGroupAgent: ContactUser = {
   id: 'shared-agent',
   display_name: 'Shared Agent',
   avatar: null,
-  bio: null,
   type: 'agent',
   owner_user_id: 'other-owner',
 }
 const sharedGroupRow = {
   id: 'group-1', kind: 'group' as const, status: 'active' as const, name: 'Small group', created_at: '2026-10-01T00:00:00Z',
   last_message_at: null, last_message_preview: null, ...unread(0), pinned_message_id: null, last_read_seq: 0, next_message_seq: 1,
-  member_user_ids: ['user-1', 'other-owner', sharedGroupAgent.id],
 }
+chatState.rosterIds[sharedGroupRow.id] = ['user-1', 'other-owner', sharedGroupAgent.id]
 
 beforeEach(() => {
   queryClient.clear()
@@ -131,7 +130,7 @@ describe('ContactsProvider shared-group Agent projection', () => {
   it('publishes an external Agent from an active group row of the chat projection, with the identity the projection carries', async () => {
     const before = readPerfCounters().contactsProviderRenders
     identitiesById[sharedGroupAgent.id] = sharedGroupAgent
-    identitiesById['other-owner'] = { id: 'other-owner', display_name: 'Owner', avatar: null, bio: null, type: 'human' }
+    identitiesById['other-owner'] = { id: 'other-owner', display_name: 'Owner', avatar: null, type: 'human' }
     chatState.chats.push(sharedGroupRow)
     const harness = await renderProvider()
 
@@ -150,7 +149,7 @@ describe('ContactsProvider shared-group Agent projection', () => {
 
 describe('ContactsProvider keeps an unchanged contact the same object across a full re-read', () => {
   it('a refetch that renames one agent replaces that contact only; the rest stay the objects rows already hold', async () => {
-    const agent = (id: string, name: string): ContactUser => ({ id, display_name: name, avatar: null, bio: null, type: 'agent', owner_user_id: 'user-1' })
+    const agent = (id: string, name: string): ContactUser => ({ id, display_name: name, avatar: null, type: 'agent', owner_user_id: 'user-1' })
     contactsServiceMock.getContacts.mockResolvedValueOnce([agent('a', 'A'), agent('b', 'B'), agent('c', 'C')])
     const harness = await renderProvider()
     try {
@@ -249,23 +248,6 @@ describe('confirmed Agent deletion has one identity receipt', () => {
       refreshChatsMock.mockRejectedValue(new Error('refresh unavailable'))
       await act(async () => { await expect(store!.removeOwnedAgent('agent-1')).resolves.toBeUndefined() })
       expect(notify).not.toHaveBeenCalled()
-    } finally { harness.cleanup() }
-  })
-})
-
-describe('the identity prune keeps what the contacts domain names', () => {
-  it('a friend request sender stays: its identity is named by the request, not only by contacts', async () => {
-    const { useIdentityLifecycle } = await import('../../../../apps/desktop/src/hooks/useIdentityLifecycle')
-    const lifecycle = vi.mocked(useIdentityLifecycle)
-    lifecycle.mockClear()
-    contactsServiceMock.getContacts.mockResolvedValue([{ ...sharedGroupAgent, id: 'friend-1', type: 'human', owner_user_id: null }])
-    contactsServiceMock.getReceivedRequests.mockResolvedValue([{ id: 'req-1', sender_id: 'sender-1', receiver_id: 'user-1', message: null, status: 'pending', created_at: '2026-11-21T00:00:00Z' }])
-    contactsServiceMock.getSentRequests.mockResolvedValue([{ id: 'req-2', sender_id: 'user-1', receiver_id: 'asked-1', message: null, status: 'pending', created_at: '2026-11-21T00:00:00Z' }])
-    const harness = await renderProvider()
-    try {
-      await flushReact()
-      const keep = lifecycle.mock.calls.at(-1)![3]()
-      expect(keep).toEqual(expect.arrayContaining(['friend-1', 'sender-1', 'asked-1']))
     } finally { harness.cleanup() }
   })
 })

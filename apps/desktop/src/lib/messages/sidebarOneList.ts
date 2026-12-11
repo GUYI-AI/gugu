@@ -10,17 +10,17 @@ import type { OneListAgentRow } from '../innerSidebarBridge'
 import type { SampleProjectContent } from '@/session/renderer/features/sample-project/content/types'
 import { markdownPlainText } from '../markdownPlainText'
 import { readArchivedGroups, subscribeArchivedGroups } from '../archivedGroupsRead'
-import type { DisplayIdentity } from '../displayIdentity'
+import type { Identity, Profile } from '../displayIdentity'
 import { useAuth } from '@/store/auth'
 import { agentConversationOf, isArchivedOwnedAgent, isConversationOf } from '../agents/ownedAgentConversation'
 
 /** Exclude archived personal DMs before either pinned or ordinary rows are chosen. History reads the original DMs separately. */
-export function useLiveSidebarChats<T extends Pick<ChatItem, 'kind' | 'peer_user_id'>>(chats: readonly T[], identities: Readonly<Record<string, DisplayIdentity>>) {
+export function useLiveSidebarChats<T extends Pick<ChatItem, 'kind' | 'peer_user_id'>>(chats: readonly T[], identities: Readonly<Record<string, Identity>>, profiles: Readonly<Record<string, Profile>>) {
   const owner = useAuth().user?.id
   return useMemo(() => {
-    const live = chats.filter(chat => chat.kind !== 'dm' || !isArchivedOwnedAgent(identities[chat.peer_user_id ?? ''], owner))
+    const live = chats.filter(chat => chat.kind !== 'dm' || !isArchivedOwnedAgent(identities[chat.peer_user_id ?? ''], profiles[chat.peer_user_id ?? ''], owner))
     return live.length === chats.length ? chats : live
-  }, [chats, identities, owner])
+  }, [chats, identities, profiles, owner])
 }
 
 type ConversationType = (typeof SIDEBAR_CONVERSATION_TYPES)[number]

@@ -67,7 +67,7 @@ const EMPTY_CONTACTS: ContactsContextValue = {
   contactsStatus: 'idle',
   groupChatsStatus: 'idle',
   sendRequest: async () => {},
-  acceptRequest: async () => ({ chatId: null, name: null, kind: null, created: false, member_count: null }),
+  acceptRequest: async () => ({ chatId: null, name: null, kind: null, created: false }),
   rejectRequest: async () => {},
   refreshContacts: async () => {},
   refreshGroups: async () => {},

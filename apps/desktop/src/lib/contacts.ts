@@ -3,19 +3,17 @@ import { archiveOwnedAgent, type AgentArchiveOptions } from './archiveOwnedAgent
 import { updateDisplayAlias } from './displayOverrides'
 import { messageForUser } from './userFacingError'
 import { dbPayload } from '@gugu/core/cloud/supabase'
-import { fetchInChunks, compareIsoDescNullsLast } from '@gugu/core/shared/inChunks'
+import { compareIsoDescNullsLast } from '@gugu/core/shared/inChunks'
 import { dataClient, identityDb, chatDb, getCurrentAuthUserId } from './supabase'
 import { fallbackChatName } from '@gugu/core/shared/ui/chatModels'
 import { validateAgentAvatarFile } from './agentAvatar'
 import { replacedAgentAvatarPath, setOwnedAgentAvatar } from '@gugu/core/cloud/agentAvatar'
-import type { GroupMemberRole } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
 
-import { DISPLAY_IDENTITY_SELECT, readAgentProfileTypes, readDisplayIdentities, readOwnedDisplayIdentities, readRequiredDisplayIdentities } from './identityReadAdapter'
+import { DISPLAY_IDENTITY_SELECT, readDisplayIdentities, readOwnedDisplayIdentities, readRequiredDisplayIdentities } from './identityReadAdapter'
 import type {
   AcceptFriendRequestResult,
   ContactGroup,
-  ContactGroupChat,
   ContactUser,
   FriendRequest,
   FriendRequestStatus,
@@ -31,41 +29,15 @@ const FRIEND_REQUEST_SELECT = 'id, sender_id, receiver_id, message, status, crea
 const FRIEND_REQUEST_HISTORY_LIMIT = 100
 
 const identity = () => dataClient.schema('identity')
-const chat = () => dataClient.schema('chat')
 
 /** Update an owned agent's editable identity fields. */
 function updateOwnedAgentRow(agentUserId: string, payload: Record<string, unknown>) {
   return identity().from('users').update(dbPayload(payload)).eq('id', agentUserId).eq('type', 'agent').select(DISPLAY_IDENTITY_SELECT)
 }
 // @@@no-email-select (#635) - email is PII and MUST NOT be fetched for peers. identity.users RLS is
-// @@@1761 device_id:云 agent 判定(isCloudAgentMarked)需要——好友的云 agent 无 agent_type 富化,只有 'cloud:' 前缀可判
-const GROUP_CHAT_SELECT = 'id, public_id, kind, name, avatar_url'
+// @@@1761 device_id:云 agent 判定(isCloudAgentMarked)需要——'cloud:' 前缀可判(引擎 agent_type 是 presence 的,不在联系人上)
 
 // @@@1752 — last_message_at 仅为分批合并后的客户端重排而 select（DB 排序在 chunk 间无意义）。
-type GroupChatRow = {
-  id: string
-  public_id: number | null
-  kind: 'group'
-  name: string | null
-  avatar_url: string | null
-  last_message_at: string | null
-}
-
-// @@@1752 — getCommonGroupChats 的「分批取活跃群 + last_message_at 客户端重排」。fail-loud：任一 chunk error 即整体 throw（原语义）。
-async function fetchActiveGroupChats(ids: string[]): Promise<GroupChatRow[]> {
-  const rows = await fetchInChunks(ids, async (chunk) => {
-    const { data, error } = await chat()
-      .from('chats')
-      .select(`${GROUP_CHAT_SELECT}, last_message_at`)
-      .in('id', chunk)
-      .in('kind', ['group'])
-      .eq('status', 'active')
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    return (data as GroupChatRow[] | null) ?? []
-  })
-  return rows.sort((a, b) => compareIsoDescNullsLast(a.last_message_at, b.last_message_at))
-}
-
 type ContactOverrideRow = {
   target_id: string
   alias: string | null
@@ -85,23 +57,11 @@ type ContactGroupMemberRow = {
   contact_user_id: string
 }
 
-type AgentProfileRow = {
-  id: string
-  agent_type: 'codex' | 'claude-code' | null
-}
-
 type ContactUserRow = ContactUser & { local_path?: string | null }
 
 type ContactGroupPatch = {
   name: string
   updated_at: string
-}
-
-type ChatMemberMuteRow = {
-  chat_id: string
-  notification_level: unknown
-  // @@@1694 当前用户在该群的角色，用于通讯录群行右键菜单角色化（owner→解散 / member→退出）。
-  role?: GroupMemberRole | null
 }
 
 type FriendRequestInsert = {
@@ -148,52 +108,15 @@ type DiscoverableGroupRpcRow = {
   creator_name: string | null
 }
 
-async function normalizeAcceptFriendRequestResult(data: AcceptFriendRequestRow | AcceptFriendRequestRow[] | null): Promise<AcceptFriendRequestResult> {
+function normalizeAcceptFriendRequestResult(data: AcceptFriendRequestRow | AcceptFriendRequestRow[] | null): AcceptFriendRequestResult {
   const row = firstRpcRow(data)
   const chatId = row?.chat_id ?? null
-  const memberCount = chatId ? requireChatMemberCount(await loadChatMemberIds([chatId]), chatId) : null
   return {
     chatId,
     name: row?.name ?? null,
     kind: row?.kind ?? null,
     created: Boolean(row?.created),
-    member_count: memberCount,
   }
-}
-
-async function loadChatMemberIds(chatIds: string[]): Promise<Map<string, string[]>> {
-  if (chatIds.length === 0) return new Map()
-  // @@@exact-member-count - UI labels this as an exact member count, so avoid paginated
-  // row-counting. Tally per chat_id client-side.
-  // @@@1752 — chunked like #1666 (unbounded chat id list in one `.in()` → ~8KB GET URL → net::ERR_FAILED).
-  const data = await fetchInChunks(chatIds, async (chunk) => {
-    const { data: rows, error } = await chat()
-      .from('active_members')
-      .select('chat_id, user_id, joined_at')
-      .in('chat_id', chunk)
-      .order('joined_at', { ascending: true })
-      .order('user_id', { ascending: true })
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    return (rows as { chat_id: string; user_id: string }[] | null) ?? []
-  })
-  const members = new Map<string, string[]>(chatIds.map((id) => [id, []]))
-  for (const row of data) {
-    members.get(row.chat_id)?.push(row.user_id)
-  }
-  return members
-}
-
-function requireChatMemberCount(members: Map<string, string[]>, chatId: string): number {
-  const ids = members.get(chatId)
-  if (!ids) throw new Error(`Missing members for chat ${chatId}`)
-  return ids.length
-}
-
-function requireChatMemberMuted(members: Map<string, ChatMemberMuteRow>, chatId: string): boolean {
-  const member = members.get(chatId)
-  if (!member || member.notification_level == null) throw new Error(`Missing notification level for chat ${chatId}`)
-  if (typeof member.notification_level !== 'string') throw new Error(`Invalid notification level for chat ${chatId}`)
-  return member.notification_level === 'none'
 }
 
 function requirePositivePublicId(publicId: number): number {
@@ -244,30 +167,6 @@ function firstRpcRow<T>(data: T | T[] | null): T | null {
   return Array.isArray(data) ? data[0] ?? null : data
 }
 
-async function enrichAgentMetadata(users: ContactUser[], currentUserId: string): Promise<ContactUser[]> {
-  const ownedAgentIds = new Set(users
-    .filter((user) => user.type === 'agent' && user.owner_user_id === currentUserId)
-    .map((user) => user.id))
-
-  if (ownedAgentIds.size === 0) return users
-
-  const profileById = new Map(
-    (await readAgentProfileTypes(currentUserId, [...ownedAgentIds]) as AgentProfileRow[])
-      .map((profile) => [profile.id, profile]),
-  )
-
-  return users.map((user) => {
-    const contact = user as ContactUserRow
-    const profile = profileById.get(user.id)
-    if (!profile && (!ownedAgentIds.has(contact.id) || !contact.local_path)) return contact
-    return {
-      ...contact,
-      ...(profile ? { agent_type: profile.agent_type } : {}),
-      project_path: contact.local_path ?? null,
-    }
-  })
-}
-
 // 按群号加群的可穷举结局。RPC 抛的是稳定 ASCII 标识(❌ 不是给人看的话),UI 据此选自己的文案。
 const JOIN_BY_ID_REFUSALS = ['group_self_serve_closed', 'group_invite_only', 'group_not_found'] as const
 const joinRpcMessage = (error: { message?: string | null }) => error.message
@@ -285,6 +184,18 @@ export class GroupJoinRefusedError extends Error {
     super(reason)
     this.name = 'GroupJoinRefusedError'
   }
+}
+
+/**
+ * @@@pending-whole — pending friend requests are read whole, with no page: every one waits on an answer. The server caps
+ * an answer at its max_rows and says nothing, so the read asks for the exact count, and fewer rows than that count is a
+ * failure that names both numbers, never a shorter inbox.
+ */
+function wholePending<T>(answer: { data: T[] | null; count: number | null }, what: string): T[] {
+  const rows = answer.data ?? []
+  if (answer.count === null) throw new Error(`${what} answered without their count`)
+  if (rows.length < answer.count) throw new Error(`${what}: the server returned ${rows.length} of ${answer.count} rows`)
+  return rows
 }
 
 export const contactsService = {
@@ -456,10 +367,12 @@ export const contactsService = {
         .map((row) => [row.target_id, row.alias]),
     )
 
-    return enrichAgentMetadata([...usersById.values()].map((user) => ({
+    // My agents' project is their local path; the engine (agent_type) is presence's (@@@agent-engine), not a contact field.
+    return [...usersById.values()].map((user) => ({
       ...user,
       alias: aliasById.get(user.id) ?? null,
-    })), userId)
+      ...(user.type === 'agent' && user.owner_user_id === userId ? { project_path: (user as ContactUserRow).local_path ?? null } : {}),
+    }))
   },
 
   /** Agents owned by somebody else are contacts only while both sides share an active group. */
@@ -469,7 +382,7 @@ export const contactsService = {
    *  search keys run server-side in the SECURITY DEFINER RPC `identity.search_users`, which reads
    *  email only to EQUALITY-match a whitelisted full address and never returns it. Substring/wildcard
    *  email probes match nothing (#635 stays enforced); exact-email discovery stays working (#2030). */
-  async searchUsers(query: string, currentUserId: string): Promise<ContactUser[]> {
+  async searchUsers(query: string): Promise<ContactUser[]> {
     const q = query.trim()
     if (!q) return []
     // p_query is a bound parameter (not a PostgREST filter), so the `*`→`%` translation that made
@@ -477,7 +390,7 @@ export const contactsService = {
     const { data, error }: PostgrestSingleResponse<{ id?: unknown }[]> = await identityDb.rpc('search_users', { p_query: q })
     if (error) throw new Error(messageForUser(error), { cause: error })
     // The RPC only discovers candidates. The approved adapter owns complete display rows.
-    return enrichAgentMetadata(await readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? ''))), currentUserId)
+    return readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? '')))
   },
 
   async setAgentPublic(agentUserId: string, agentPublic: boolean): Promise<ContactUser> {
@@ -624,9 +537,9 @@ export const contactsService = {
       memberMap.set(row.group_id, ids)
     }
 
-    return ((groups ?? []) as ContactGroupRow[]).map((group) => ({
-      ...group,
-      contactIds: memberMap.get(group.id) ?? [],
+    return ((groups ?? []) as ContactGroupRow[]).map(({ id, name, sort_order }) => ({
+      id, name, sort_order,
+      contactIds: memberMap.get(id) ?? [],
     }))
   },
 
@@ -647,8 +560,8 @@ export const contactsService = {
       .single()
 
     if (error) throw new Error(messageForUser(error), { cause: error })
-    const row = data as ContactGroupRow
-    return { ...row, contactIds: [] }
+    const { sort_order } = data as ContactGroupRow
+    return { id, name: name.trim(), sort_order, contactIds: [] }
   },
 
   async renameContactGroup(groupId: string, name: string): Promise<void> {
@@ -667,47 +580,6 @@ export const contactsService = {
       .eq('id', groupId)
 
     if (error) throw new Error(messageForUser(error), { cause: error })
-  },
-
-  async getCommonGroupChats(userId: string, contactUserId: string): Promise<ContactGroupChat[]> {
-    const { data: myRows, error: myError } = await chat()
-      .from('active_members')
-      .select('chat_id, notification_level')
-      .eq('user_id', userId)
-
-    if (myError) throw new Error(messageForUser(myError), { cause: myError })
-    const myMemberMap = new Map(((myRows ?? []) as ChatMemberMuteRow[]).map(row => [row.chat_id, row]))
-    const myChatIds = [...myMemberMap.keys()]
-    if (myChatIds.length === 0) return []
-
-    // @@@1752 — chunked like #1666: my chat id list is unbounded (grows with group count).
-    const peerRows = await fetchInChunks(myChatIds, async (chunk) => {
-      const { data, error } = await chat()
-        .from('active_members')
-        .select('chat_id')
-        .eq('user_id', contactUserId)
-        .in('chat_id', chunk)
-      if (error) throw new Error(messageForUser(error), { cause: error })
-      return (data as { chat_id: string }[] | null) ?? []
-    })
-    const commonIds = [...new Set(peerRows.map((row) => row.chat_id))]
-    if (commonIds.length === 0) return []
-
-    const groupRows = await fetchActiveGroupChats(commonIds)
-    const groupIds = groupRows.map((row) => row.id)
-    const mutedByChat = new Map(groupIds.map((groupId) => [groupId, requireChatMemberMuted(myMemberMap, groupId)]))
-    const members = await loadChatMemberIds(groupIds)
-
-    return groupRows.map((row) => ({
-      id: row.id,
-      public_id: row.public_id,
-      kind: row.kind,
-      name: row.name ?? fallbackChatName(row.kind),
-      avatar_url: row.avatar_url ?? null,
-      member_count: requireChatMemberCount(members, row.id),
-      is_muted: mutedByChat.get(row.id) ?? requireChatMemberMuted(myMemberMap, row.id),
-      member_user_ids: members.get(row.id) ?? [],
-    }))
   },
 
   /** Send a friend request. */
@@ -733,7 +605,7 @@ export const contactsService = {
       p_request_id: requestId,
     })
     if (error) throw new Error(messageForUser(error), { cause: error })
-    return await normalizeAcceptFriendRequestResult(data)
+    return normalizeAcceptFriendRequestResult(data)
   },
 
   /** Reject a received friend request. */
@@ -750,22 +622,22 @@ export const contactsService = {
     // received by me, and received by an agent I own. "Not sent by me" is therefore every request to me
     // or to one of my agents, in one read with no receiver id list (no agent read, no chunks), and the
     // history limit applies to the whole list. A request I sent to my own agent is listed as sent only.
-    const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).neq('sender_id', userId)
-    const [pending, decided] = await Promise.all([select().eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
+    const select = (count?: 'exact') => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT, { count }).neq('sender_id', userId)
+    const [pending, decided] = await Promise.all([select('exact').eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
     // Fail-soft as before: a failed read lists nothing rather than a partial history.
     if (pending.error || decided.error) return []
-    const rows = [...(pending.data ?? []), ...(decided.data ?? [])] as FriendRequest[]
+    const rows = [...wholePending(pending, 'received pending friend requests'), ...(decided.data ?? [])] as FriendRequest[]
     rows.sort((a, b) => compareIsoDescNullsLast(a.created_at, b.created_at))
     return rows
   },
 
   /** Fetch requests I sent, every status (等待验证 / 已添加 / 未通过). */
   async getSentRequests(userId: string): Promise<FriendRequest[]> {
-    const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).eq('sender_id', userId)
-    const [pending, decided] = await Promise.all([select().eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
+    const select = (count?: 'exact') => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT, { count }).eq('sender_id', userId)
+    const [pending, decided] = await Promise.all([select('exact').eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
     const error = pending.error ?? decided.error
     if (error) throw new Error(messageForUser(error), { cause: error })
-    const data = [...(pending.data ?? []), ...(decided.data ?? [])]
+    const data = [...wholePending(pending, 'sent pending friend requests'), ...(decided.data ?? [])]
     if (!data.length) return []
 
     const rows = data as {

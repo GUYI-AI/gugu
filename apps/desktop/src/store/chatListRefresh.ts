@@ -25,7 +25,7 @@ export function useChatListRefresh(
       const data = await chatProjection.hydrate(userId)
       if (data.length > 0 || chatsRef.current.length === 0 || options.acceptEmpty === true || chatProjection.hasDeletedConversation(userId, chatsRef.current)) {
         await chatProjection.publish(data, chatProjection.identityPublication(userId), {
-          requestSeq, notify: !isFirstLoad, preserveMissingActive: options.preserveMissingActive,
+          requestSeq, preserveMissingActive: options.preserveMissingActive,
         })
       }
     } catch (error) {

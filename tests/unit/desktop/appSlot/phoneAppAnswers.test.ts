@@ -27,7 +27,7 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDis
 vi.mock('@gugu/core/cloud/supabase', () => ({
   createGuguSupabaseClient: () => {
     const query = { select: () => query, eq: () => query, in: async () => ({ data: [], error: null }), maybeSingle: async () => ({ data: null, error: null }) }
-    return { from: () => query, rpc: rpcQuery(async () => ({ data: [], error: null })) }
+    return { rest: {}, from: () => query, rpc: rpcQuery(async () => ({ data: [], error: null })) }
   },
 }))
 
