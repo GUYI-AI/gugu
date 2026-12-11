@@ -19,9 +19,9 @@ function AndroidPhoneAgentHostControl({ ownerId, setup, summary }: { ownerId: st
   const ready = settings.hostEnabled && host?.ready && host.status === 'ready'
   const failed = settings.hostEnabled && (host?.status === 'failed' || host?.status === 'interrupted' || host?.status === 'stopped' || phone.link.state === 'error')
   const hostError = !settings.hostEnabled ? null
-    : host?.error ?? (host?.status === 'failed' ? host.message : undefined)
-      ?? (phone.link.state === 'error' ? phone.link.message : undefined)
-      ?? (host?.status === 'interrupted' ? t('devices.phoneActions.host.interruptedHint') : null)
+    : host?.status === 'failed' || host?.error || phone.link.state === 'error'
+      ? t('devices.phoneActions.host.operationFailed')
+      : host?.status === 'interrupted' ? t('devices.phoneActions.host.interruptedHint') : null
   const statusText = changing === 'stop' ? t('devices.phoneActions.host.stopping')
     : changing === 'restart' ? t('devices.phoneActions.host.starting')
       : error ? t('devices.phoneActions.host.operationFailed')

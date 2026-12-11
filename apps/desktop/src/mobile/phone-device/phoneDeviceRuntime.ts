@@ -7,6 +7,7 @@
  * 只在咕咕开着(含「后台守着」)时活着 —— 第一版不接推送(owner 2026-10-15)。被划掉之后心跳停,2 分钟后判离线。
  * 先登记再订频道:频道的放行看「这台设备在不在这个账号名下」,行还没有就会被拒。
  */
+import { redactAll } from '@gugu/session-shared/logger'
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useSyncExternalStore } from 'react'
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
@@ -396,7 +397,10 @@ export function startPhoneDevice(options: {
       subscribe()
       heartbeatTimer = setInterval(() => { void beat().catch(() => undefined) }, PHONE_HEARTBEAT_MS)
       if (embeddedHost) hostTimer = setInterval(() => { void readHost().catch((error: unknown) => {
-        if (isAlive()) publish({ host: { ownerId: userId, deviceId: deviceId ?? undefined, status: 'failed', ready: false, sessions: [], error: errorText(error) } })
+        if (!isAlive()) return
+        const reason = errorText(error)
+        if (snapshot.host?.error !== reason) log.warn({ error: redactAll(reason) }, 'phone agent host status read failed')
+        publish({ host: { ownerId: userId, deviceId: deviceId ?? undefined, status: 'failed', ready: false, sessions: [], error: reason } })
       }) }, 2_000)
     } catch (error) {
       if (!isAlive()) return
