@@ -1,3 +1,4 @@
+import { markdownPlainText } from '@/lib/markdownPlainText'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { memo, type KeyboardEventHandler } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -130,7 +131,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
             <>
               {pinnedHome !== undefined && `${pinnedHome} · `}
               <span style={{ color: 'var(--color-draft)' }}>{t('chatList.draft')}</span>
-              {' '}{draft}
+              {' '}{markdownPlainText(draft)}
             </>
           ) : pinnedHome !== undefined ? [pinnedHome, preview].filter(Boolean).join(' · ') : preview
         }
