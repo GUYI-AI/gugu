@@ -49,7 +49,7 @@ interface ChatPickSheetProps {
   onQuery: (query: string) => void
   placeholder: string
   /** Said where no row is left. */
-  empty: string
+  empty: ReactNode
   /** Above the search field (forwarding: what is forwarded). */
   above?: ReactNode
   /** Above the rows while nothing is searched. */

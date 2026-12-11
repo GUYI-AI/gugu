@@ -17,6 +17,7 @@ import { PhoneHostSetupEntry } from './PhoneHostSetupEntry'
 import { platform } from '@/platform'
 import { Unknown } from '@/components/ui/Unknown'
 import './session-flow-catalog'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 /**
  * 选机器页:群里派任务选「在哪台电脑上」(DispatchMachine)。新建任务不再先选机器(DESIGN 点击路径 4a,机器是新建页上的一行)。
@@ -65,7 +66,7 @@ export function MachinesPage({
       ) : null}
 
       {devices.length === 0 && loading ? (
-        <div className="gg-aw-placeholder">{t('agentWatch.machines.loading')}</div>
+        <div className="gg-aw-placeholder"><AwaitingNetwork>{t('agentWatch.machines.loading')}</AwaitingNetwork></div>
       ) : null}
 
       {devices.length === 0 && !loading && !error ? (

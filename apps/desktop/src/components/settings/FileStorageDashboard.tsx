@@ -14,6 +14,7 @@ import { useTheme } from '@/store/theme'
 import { SessionUiTheme } from '../sessionpage/SessionUiTheme'
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives'
 import '../usage/usage.css'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 const CLASSES: readonly FileStorageClass[] = ['temporary', 'kept']
 // The usage page's theme-following chart colors (its .gg-usage container below lends them).
@@ -59,7 +60,7 @@ export function FileStorageDashboard() {
       </SettingsGroup>
     // Not read yet: the usage line's own rows (total and button, bar, legend), each a placeholder its height, so the line
     // lands without moving the settings below; the list of expiring files comes only with files.
-    : <div aria-busy="true" data-testid="file-storage-loading">
+    : <AwaitingNetwork><div aria-busy="true" data-testid="file-storage-loading">
         <div className="flex items-end justify-between gap-4">
           <Unknown className="h-7 w-24" />
           <Unknown className="h-[var(--control-h-sm)] w-28 max-[719px]:h-[var(--control-h-touch)]" />
@@ -68,7 +69,7 @@ export function FileStorageDashboard() {
         <div className="mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)]">
           {CLASSES.map((name) => <Unknown key={name} className="w-36" />)}
         </div>
-      </div>
+      </div></AwaitingNetwork>
   const size = (bytes: number) => formatBytes(Number(bytes))
   const classLabel = (name: FileStorageClass) => t(`fileStorage.dashboard.classes.${name}`)
   const groupName = (chatId: string) => overview.groups.find((group) => group.chat_id === chatId)?.name ?? chatId.slice(0, 8)

@@ -1,3 +1,4 @@
+import { AwaitingNetwork } from '@/components/connection/LinkDown';
 import { AppIcon } from '@renderer/lib/components/app-icon';
 import { openWebLink } from '@renderer/lib/open-web-link';
 import type { InstalledItem } from '@renderer/features/apps/installed/installed-item';
@@ -1187,7 +1188,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
                 ) : null}
                 {!machineOffline && appShelf.status === 'loading' && (
                   <div className="mk-sec">
-                    <ShelfSkeleton label={translate('apps.loading')} />
+                    <AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork>
                   </div>
                 )}
 

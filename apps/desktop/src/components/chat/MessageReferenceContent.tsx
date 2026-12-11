@@ -9,6 +9,7 @@ import { formatRelativeTime } from '../../lib/relativeTime'
 import { useShownAgentName } from '../../hooks/useShownAgentName'
 import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
+import { AwaitingNetwork } from '../connection/LinkDown'
 import { WidgetBubble } from './WidgetBubble'
 import { useMessageReference } from './useMessageReference'
 
@@ -41,7 +42,7 @@ function ReferenceCard({ block, chatId, slotMessageId }: { block: MessageReferen
   const name = useShownAgentName({ name: identity?.display_name ?? '', createdAt: identity?.type === 'agent' ? identity.created_at ?? undefined : undefined })
   const frame = 'w-[340px] max-w-full min-w-0 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3'
   if (read instanceof Error) return <div className={frame} role="alert">{messageForUser(read)}</div>
-  if (!read) return <div className={frame} aria-busy="true">{t('message.reference.loading')}</div>
+  if (!read) return <div className={frame} aria-busy="true"><AwaitingNetwork>{t('message.reference.loading')}</AwaitingNetwork></div>
   if (read.status === 'unreadable') return <div className={frame} data-reference-unreadable>{t(block.target.kind === 'widget' ? 'message.reference.widgetUnreadable' : 'message.reference.unreadable')}</div>
   if (read.status === 'retracted') return <div className={frame} data-reference-retracted>{t(read.widget ? 'message.reference.widgetRetracted' : 'message.retracted')}</div>
   const { message, widget } = read

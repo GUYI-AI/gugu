@@ -10,6 +10,7 @@ import { type DayRange } from '../../lib/usage/derive'
 import { creditAmounts } from '../../lib/usage/charts'
 import { fetchLedgerPage, type LedgerRow } from '../../lib/usage/cloud'
 import { Button } from '../ui/Button'
+import { AwaitingNetwork } from '../connection/LinkDown'
 import { plain, stamp } from './format'
 import { EmptyRows, ModelBadge, Pagination } from './UsageParts'
 import { ConsumptionCard, ModelAnalysisCard } from './UsageChartCards'
@@ -26,7 +27,7 @@ export function UsageCredits({ credits, range }: {
   const rows = credits.status === 'ready' ? credits.value : EMPTY
   const [creditValues, requestValues] = useMemo(() => [creditAmounts(rows, 'credits'), creditAmounts(rows, 'requests')] as const, [rows])
   return <section className="gg-usage-section" data-testid="usage-credits">
-    {credits.status === 'loading' && <div className="gg-usage-skeleton gg-usage-bars" data-testid="usage-credits-loading" />}
+    {credits.status === 'loading' && <AwaitingNetwork><div className="gg-usage-skeleton gg-usage-bars" data-testid="usage-credits-loading" /></AwaitingNetwork>}
     {credits.status === 'error' && <span className="gg-usage-muted" data-testid="usage-credit-bars-error" title={credits.error}>{t('credits.activityError', { error: credits.error })}</span>}
     {credits.status === 'ready' && (
       <>
@@ -123,6 +124,24 @@ function LedgerRows({ range, creditVersion }: { range: DayRange; creditVersion: 
   // 翻到了已经不存在的页(别处刚删过数据、或换了每页行数)→ 退到最后一页。
   if (result && page > Math.max(1, Math.ceil(result.total / pageSize))) setPage(Math.max(1, Math.ceil(result.total / pageSize)))
 
+  const table = (
+    <div className="na-table-wrap gg-settings-surface" data-busy={busy && rows !== null ? '' : undefined}>
+      <table className="na-table na-table--ledger" data-testid="usage-ledger-rows">
+        <thead>
+          <tr>
+            <th>{t('usage.na.colTime')}</th><th>{t('usage.na.colModel')}</th><th>{t('usage.na.colTokens')}</th><th>{t('usage.na.colCost')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {showSkeleton && Array.from({ length: 5 }, (_, i) => (
+            <tr key={i} className="na-skel-row">{[0, 1, 2, 3].map((c) => <td key={c}><div className="na-skel" /></td>)}</tr>
+          ))}
+          {ledgerDataRows(rows, t)}
+        </tbody>
+      </table>
+      {empty && <EmptyRows title={t('usage.na.empty')} hint={model ? t('usage.na.emptyHint') : undefined} />}
+    </div>
+  )
   return (
     <div className="grid gap-[var(--spacing-md)]" data-testid="usage-ledger">
       <div className="gg-usage-caption">{t('usage.na.logs')}</div>
@@ -138,22 +157,7 @@ function LedgerRows({ range, creditVersion }: { range: DayRange; creditVersion: 
           <Button variant="secondary" size="sm" onClick={retryOf(reading)} data-testid="usage-ledger-retry">{t('staleRead.retry', { ns: 'common' })}</Button>
         </span>
       )}
-      <div className="na-table-wrap gg-settings-surface" data-busy={busy && rows !== null ? '' : undefined}>
-        <table className="na-table na-table--ledger" data-testid="usage-ledger-rows">
-          <thead>
-            <tr>
-              <th>{t('usage.na.colTime')}</th><th>{t('usage.na.colModel')}</th><th>{t('usage.na.colTokens')}</th><th>{t('usage.na.colCost')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {showSkeleton && Array.from({ length: 5 }, (_, i) => (
-              <tr key={i} className="na-skel-row">{[0, 1, 2, 3].map((c) => <td key={c}><div className="na-skel" /></td>)}</tr>
-            ))}
-            {ledgerDataRows(rows, t)}
-          </tbody>
-        </table>
-        {empty && <EmptyRows title={t('usage.na.empty')} hint={model ? t('usage.na.emptyHint') : undefined} />}
-      </div>
+      {showSkeleton ? <AwaitingNetwork>{table}</AwaitingNetwork> : table}
       {(rows !== null || error !== null) && total > 0 && (
         <Pagination page={page} pageSize={pageSize} total={total} onPage={setPage}
           onPageSize={(size) => { setPageSize(size); setPage(1) }} />

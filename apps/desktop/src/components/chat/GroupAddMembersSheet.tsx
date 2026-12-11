@@ -10,6 +10,7 @@ import { Button } from '../ui/Button'
 import { AddGroupMembers } from './AddGroupMembers'
 import { groupSettings } from './useGroupChatSettings'
 import { InRequestWindow } from '../InRequestWindow'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 /** The group's 「添加成员」 picker, loading the group itself: the group menus and a task dropped on a group's composer. */
 export function GroupAddMembersSheet({ chatId, initialSelectedIds, onClose }: {
@@ -27,7 +28,7 @@ export function GroupAddMembersSheet({ chatId, initialSelectedIds, onClose }: {
     : null
   if (!group) return <Sheet onClose={onClose} ariaLabel={t('group.picker.title')}>
     <div className="!p-5">
-      <p role={error ? 'alert' : 'status'}>{error ?? t('common.loading')}</p>
+      {error ? <p role="alert">{error}</p> : <AwaitingNetwork><p role="status">{t('common.loading')}</p></AwaitingNetwork>}
       <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
     </div>
   </Sheet>

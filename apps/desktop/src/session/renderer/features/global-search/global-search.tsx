@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { GrowingList } from '@gugu/session-ui/react/growing-list'
 import { observer } from 'mobx-react-lite'
 import { SectionLabel } from '@/components/ui/SectionLabel'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 import { AtSign, Clock, FileText, History, Image, Link, Star, Users, X } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
@@ -24,6 +25,19 @@ import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { useNameMatches } from '../command-palette/palette-chats'
 import { isImeComposing } from '@/lib/ime'
 import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList'
+
+const pendingRows = (
+  <div data-testid="global-search-pending">
+    {[0, 1, 2].map((row) => (
+      <div key={row} className="flex w-full items-start gap-[var(--row-gap)] px-2 py-2">
+        <Unknown className="mt-1 h-5 w-5 shrink-0 rounded-full" />
+        <span className="min-w-0 flex-1 text-sm leading-5"><Unknown className="w-3/4" /><span className="mt-1 block text-xs"><Unknown className="w-24" /></span></span>
+      </div>
+    ))}
+  </div>
+)
+
+const PendingResults = ({ awaitsCloud }: { awaitsCloud: boolean }) => (awaitsCloud ? <AwaitingNetwork>{pendingRows}</AwaitingNetwork> : pendingRows)
 
 /** A hit wears its sender's face at the size every finder row wears (ResultRow): a file its mark, the system a placeholder. */
 const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: SearchHit; name: string }) {
@@ -241,16 +255,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
             selected={selected === row.id} onSelect={() => { if (selected !== row.id) updateSearchSession({ selectedId: row.id }) }} onOpen={(beside) => openName(row, beside)} />)}
         </div>
       )}
-      {hasResultsQuery && view.hits === null && (
-        <div data-testid="global-search-pending">
-          {[0, 1, 2].map((row) => (
-            <div key={row} className="flex w-full items-start gap-[var(--row-gap)] px-2 py-2">
-              <Unknown className="mt-1 h-5 w-5 shrink-0 rounded-full" />
-              <span className="min-w-0 flex-1 text-sm leading-5"><Unknown className="w-3/4" /><span className="mt-1 block text-xs"><Unknown className="w-24" /></span></span>
-            </div>
-          ))}
-        </div>
-      )}
+      {hasResultsQuery && view.hits === null && <PendingResults awaitsCloud={view.awaitsCloud} />}
       {hasResultsQuery && !view.loading && view.hits !== null && resultIds.length === 0 && (
         <div className="flex flex-col items-center gap-2 px-3 py-10 text-center text-sm text-foreground/45">
           <span>{view.query ? translate('globalSearch.emptyFor', { text: view.query }) : translate(filtersFoundNothing(view.scopes))}</span>

@@ -324,7 +324,7 @@ describe('global search panel', () => {
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
     await render('orchid', false)
     expect(remote.messages).not.toHaveBeenCalled()
-    expect(host.querySelector('[role=alert]')?.textContent).toMatch(/offline|没有网络/i)
+    expect(host.querySelector('[role="status"][data-testid="awaiting-network"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="global-search-pending"]')).toBeNull()
   })
   it('holds the results while a search is on its way: no "nothing found", no 0 beside a filter', async () => {
@@ -399,7 +399,7 @@ describe('global search panel', () => {
     expect(replicaClient.getQueryCache().find({ queryKey: ['messageSearch', 'me-1', 'orchid', null, null, false, []] })?.state.fetchStatus).toBe('paused')
     expect(remote.messages).not.toHaveBeenCalled()
     // Said, ❌ three placeholder rows for as long as the network is away.
-    expect(host.querySelector('[role=alert]')?.textContent).toMatch(/offline|没有网络/i)
+    expect(host.querySelector('[role="status"][data-testid="awaiting-network"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="global-search-pending"]')).toBeNull()
   })
 

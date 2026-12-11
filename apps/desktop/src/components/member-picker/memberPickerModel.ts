@@ -8,7 +8,7 @@ import { groupContacts } from '../../lib/contactsListSort'
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels'
 import { partitionContactsByDevice, type ContactsDeviceSection } from '../contacts/contactsByDevice'
 
-// 选成员(新建群聊与添加成员共用)的候选与来源。只读已经在手的三份:通讯录(getContacts)、跨设备任务目录、聊天列表。
+// 选成员(新建群聊与添加成员共用)的候选与来源。只读已经在手的三份:通讯录(friends、ownedAgents)、跨设备任务目录、聊天列表。
 // 一行的「最近」= 它那条任务最后一次交互与和它的聊天里较晚的那个。按它排,同智能体的那一种次序(compareByRecentActivity:
 // 没打过交道的按建的时刻,再按 id):不分父子、不置顶、不折叠。
 // 来源 = 最近(7 天内,人和 Agent 混排)、人(首字母序)、每台设备(那台上的 Agent);人多时靠来源与搜索,❌ 一条竖列翻到底。

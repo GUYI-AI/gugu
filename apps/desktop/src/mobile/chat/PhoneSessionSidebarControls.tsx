@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
+import { AwaitingNetwork } from '../../components/connection/LinkDown'
 import { ArrowLeft, Users } from '@/lib/icons'
 import { GroupTopicsRows } from '@/components/chat/GroupTopicsRows'
 import { MenuItem, MenuRow, MenuSeparator } from '@/components/ui/Menu'
@@ -45,7 +46,7 @@ export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebar
       {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
         control={<PhoneComposerControl label={t('topics')} menuExpanded={view === 'topics'} testId="phone-room-topics" />}>
         {topics.error ? <MenuRow><span role="alert" className="min-w-0 flex-1">{topics.error}</span><Button variant="ghost" size="sm" onClick={topics.reload}>{t('retry')}</Button></MenuRow>
-          : topics.topics === null ? <MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow>
+          : topics.topics === null ? <AwaitingNetwork><MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow></AwaitingNetwork>
             : <GroupTopicsRows topics={view === 'topics' ? phoneTopicRows(topics.topics, chats) : []} onOpen={id => { followLink({ kind: 'chat', chatId: id }) }}
               lead={source && <>
                 <MenuItem data-testid="phone-room-main" icon={<ArrowLeft />} onClick={() => { followLink({ kind: 'chat', chatId: source }) }}>{tm('groupDetails.backToGroup')}</MenuItem>

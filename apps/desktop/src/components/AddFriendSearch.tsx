@@ -6,7 +6,6 @@ import { useReplica, useReplicaFetching, refreshFailure, retryOf } from '../lib/
 import { createContactQrPayload, createGuguQrUrl, parseGuguQrPayload } from '@gugu/core/shared/qrPayload'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useDebounce } from '@renderer/lib/hooks/useDebounce'
-import { useNetworkOnline } from '../hooks/useNetworkOnline'
 import { friendIds } from '../lib/contactsReplicas'
 import { useReadShownProfiles } from '../hooks/useReadShownProfiles'
 import { Avatar } from './Avatar'
@@ -25,6 +24,7 @@ import { InviteFriendsPreview, PersonalSharePreview } from './referralPreview/Re
 import { Check, QrCode } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { isImeComposing } from '@/lib/ime'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 // @@@add-friend-unify (#加人链路统一) AddFriendSearch 是「搜索用户 → 发好友申请」的唯一实现，
 // 同时被 ContactsPanel 的「添加联系人」路由（面板态，showHeader）与 ChatListPanel 的「+ 添加联系人」
@@ -211,7 +211,6 @@ export function AddFriendSearch({
   const [submitted, setSubmitted] = useState<Submission | null>(null)
   const found = useReplica(userSearch, submitted ? [submitted.query] : null)
   const fetching = useReplicaFetching(userSearch, submitted ? [submitted.query] : null)
-  const online = useNetworkOnline()
   // 这一次搜的答案;没到之前,上一次的答案(标着它自己的查询串)留在原地变淡。❌ replica 的 keepPrevious:
   // 它把上一串的值当成这一串的占位,断网时请求暂停、占位一直挂着,上一次「没找到」就成了这一次的「没找到」。
   // ❌ 「添加」 on a friend: an answer is drawn once it is known who already is one (or that this could not be read).
@@ -368,12 +367,6 @@ export function AddFriendSearch({
         ) : null}
       </div>
     )
-  } else if (!answer && !online) {
-    body = (
-      <div role="alert" data-testid="friend-search-offline" className="mt-4 rounded-[var(--radius-surface)] border border-[var(--border-color)] p-3 text-[length:var(--font-body)] text-[var(--text-secondary)]">
-        {t('errors.offline', { ns: 'common' })}
-      </div>
-    )
   } else if (failure) {
     body = (
       <div role="alert" data-testid="friend-search-failed" className="mt-4 flex items-center gap-3 rounded-[var(--radius-surface)] border border-[var(--border-color)] p-3 text-[length:var(--font-body)] text-[var(--text-secondary)]">
@@ -382,7 +375,7 @@ export function AddFriendSearch({
       </div>
     )
   } else if (!answer && !previous) {
-    body = slow ? <SkeletonRows /> : null
+    body = slow ? <AwaitingNetwork><SkeletonRows /></AwaitingNetwork> : null
   } else if (answer && answer.length === 0) {
     body = (
       <div className="mt-10" data-testid="friend-search-empty">

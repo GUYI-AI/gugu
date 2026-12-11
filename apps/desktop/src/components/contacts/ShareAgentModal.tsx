@@ -14,6 +14,7 @@ import { useContactsStore } from '../../store/contactsContext'
 import { ChatPickSheet } from '../chat/ChatPickSheet'
 import { personPickRow } from '../chat/forwardMessageUtils'
 import { useToast } from '../toastContext'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 export function ShareAgentModal({
   agent,
@@ -96,7 +97,7 @@ export function ShareAgentModal({
       query={query}
       onQuery={setQuery}
       placeholder={t('inviteAgent.searchPlaceholder')}
-      empty={t(contactsStatus === 'loading' ? 'common.loading' : contactsStatus === 'error' ? 'common.loadFailed' : contacts.length === 0 ? 'inviteAgent.empty' : 'inviteAgent.noResults')}
+      empty={contactsStatus === 'loading' ? <AwaitingNetwork>{t('common.loading')}</AwaitingNetwork> : t(contactsStatus === 'error' ? 'common.loadFailed' : contacts.length === 0 ? 'inviteAgent.empty' : 'inviteAgent.noResults')}
       picked={t('inviteAgent.selectedCount', { count: selected.size })}
       actionLabel={busy ? t('inviteAgent.processing') : t('inviteAgent.invite')}
       actionDisabled={busy || selected.size === 0}

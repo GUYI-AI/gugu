@@ -9,6 +9,7 @@ import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { formatCalendarDay } from '@/i18n/format'
 import { Avatar } from '../Avatar'
 import { useChatStore } from '../../store/chatContext'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 // @@@group-announcements (#986) — 群公告 drawer. Design: #announce-drawer.
 // 只画内容;外壳与页头归宿主:群设置栈里是它的一页,⋯ 菜单开时是一个右栏。Admin-only post/delete; like/edit are visual stubs.
@@ -228,7 +229,7 @@ export function AnnouncementDrawer({
         ) : null}
 
         {/* Loading / error / empty states */}
-        {loading && <div style={styleStateCenter}>{t('announcement.loading')}</div>}
+        {loading && <div style={styleStateCenter}><AwaitingNetwork>{t('announcement.loading')}</AwaitingNetwork></div>}
         {!loading && error && <div style={styleInlineError}>{error}</div>}
         {announcements && !error && announcements.length === 0 && <div style={styleStateCenter}>{t('announcement.empty')}</div>}
         {/* Announcement cards (.ann-card) */}

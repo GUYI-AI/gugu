@@ -9,6 +9,7 @@ import { messageForUser } from '../../lib/userFacingError'
 import { Avatar } from '../Avatar'
 import { DetailFooter, RequestRow } from '../requests/RequestRow'
 import { RequestDetailSheet } from '../requests/RequestDetailSheet'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 const invitationLog = rendererLogger('contacts/group-invitations')
 
@@ -83,7 +84,7 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
 export function GroupInvitationsPanel() {
   const { t } = useTranslation('contacts')
   const { groupInvitations, requestsStatus } = useContactsStore()
-  if (requestsStatus === 'idle' || requestsStatus === 'loading') return <p role="status" className="p-4 text-sm">{t('common.loading')}</p>
+  if (requestsStatus === 'idle' || requestsStatus === 'loading') return <AwaitingNetwork><p role="status" className="p-4 text-sm">{t('common.loading')}</p></AwaitingNetwork>
   if (!groupInvitations.length) {
     return requestsStatus === 'ready' ? <p className="px-4 py-12 text-center text-sm text-[var(--text-secondary)]">{t('groupInvitations.empty')}</p> : null
   }

@@ -22,6 +22,7 @@ import { InRequestWindow } from '../InRequestWindow'
 import type { ForwardNote } from './forwardToChats'
 import { useResolveTargets } from './useResolveTargets'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 interface ForwardMessageDialogProps {
   // @@@multi-select (#988) - one or many messages to forward. Single-forward passes [msg];
@@ -133,7 +134,7 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
       query={query}
       onQuery={setQuery}
       placeholder={t('forward.searchChats')}
-      empty={contactsStatus === 'loading' ? t('contacts:common.loading') : contactsStatus === 'error' ? t('contacts:common.loadFailed') : chats.length + contacts.length <= 1 ? t('forward.noTargets') : t('forward.noResults')}
+      empty={contactsStatus === 'loading' ? <AwaitingNetwork>{t('contacts:common.loading')}</AwaitingNetwork> : contactsStatus === 'error' ? t('contacts:common.loadFailed') : chats.length + contacts.length <= 1 ? t('forward.noTargets') : t('forward.noResults')}
       top={topRow ?? <ShareToAppsRow messages={messages} onClose={onClose} />}
       headerAction={
         <Button variant={several ? 'primary' : 'secondary'} size="sm" aria-pressed={several} data-testid="forward-several"

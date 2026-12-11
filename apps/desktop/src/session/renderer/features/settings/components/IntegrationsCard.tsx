@@ -9,6 +9,7 @@ import { ConnectorMarketCatalog } from '@renderer/features/apps/panel/connector-
 import { connectorState } from '@/components/connections/connector-status';
 import { useIntegrationsContext, type IntegrationMetadata } from '@renderer/features/integrations/integrations-provider';
 import { PageLoading } from '@renderer/lib/components/page-layout';
+import { AwaitingNetwork } from '@/components/connection/LinkDown';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { messageForUser } from '@/lib/userFacingError';
@@ -320,7 +321,7 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
   // An offline, old or unreachable host with no confirmed list shows status. ❌ Paint a false list of available connectors.
   if (notice && !hasList) return <DeviceScopeNoticeLine notice={notice} onRetry={reloadList} />;
   // A first read shows loading or an explicit failure with retry. ❌ Treat unread as an empty catalog.
-  if (!metadata) return listError ? <ReadFailedLine message={messageForUser(listError)} onRetry={reloadList} /> : <PageLoading />;
+  if (!metadata) return listError ? <ReadFailedLine message={messageForUser(listError)} onRetry={reloadList} /> : <AwaitingNetwork><PageLoading /></AwaitingNetwork>;
 
   const detail = selectedIntegration && <IntegrationDetailSidebar
     integration={selectedIntegration} githubAccounts={sortedGithubAccounts} onClose={closeDrawer}

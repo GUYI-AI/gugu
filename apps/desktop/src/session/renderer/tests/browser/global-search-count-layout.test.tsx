@@ -54,7 +54,7 @@ afterEach(() => {
 // Control only the read's answer; measure the real panel, translations, Unknown and CSS in Chromium.
 function draw(sessions: boolean, counts: SearchView['counts'], capped = false) {
   search.mockReturnValue({ query: 'Wee', scopes: [], unresolved: null, hits: counts === null ? null : [],
-    counts, capped, elsewhere: null, loading: counts === null, error: null, stale: false })
+    counts, capped, elsewhere: null, loading: counts === null, awaitsCloud: false, error: null, stale: false })
   flushSync(() => root.render(<SessionLocalizationProvider><GlobalSearch sessions={sessions} onClose={() => {}} onOpen={() => {}} /></SessionLocalizationProvider>))
   return [...container.querySelectorAll<HTMLElement>('[role=tab]')]
 }
@@ -71,7 +71,7 @@ for (const [width, height] of [[390, 844], [1180, 820]] as const) {
     await i18n.changeLanguage('en-US')
     resetSearchSession()
     search.mockReturnValue({ query: '', scopes: [], unresolved: null, hits: [], counts: null,
-      capped: false, elsewhere: null, loading: false, error: null, stale: false })
+      capped: false, elsewhere: null, loading: false, awaitsCloud: false, error: null, stale: false })
     const viewport = window.visualViewport!
     const visibleHeight = vi.spyOn(viewport, 'height', 'get').mockReturnValue(height)
     vi.spyOn(viewport, 'offsetTop', 'get').mockReturnValue(0)

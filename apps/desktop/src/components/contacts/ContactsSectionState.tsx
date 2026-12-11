@@ -9,6 +9,7 @@ import { useContactsStore, type ContactsLoadStatus } from '../../store/contactsC
 import { useChatStore } from '../../store/chatContext'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { useTranslation } from 'react-i18next'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 /* 三个分区的空态 CTA 竖着排在一列窄边栏里，各自按文字长度收缩就是三种宽度。
    用共享 <Button> 拿到统一的高度/字号/圆角，再给一个共同的最小宽度让三者对齐。 */
@@ -95,7 +96,7 @@ export function ContactsSectionState({
 }): React.ReactElement | null {
   const { t } = useTranslation('contacts')
   if (status === 'idle' || status === 'loading') {
-    return <StateWrap align={align}><span style={captionStyle}>{t('common.loading')}</span></StateWrap>
+    return <AwaitingNetwork><StateWrap align={align}><span style={captionStyle}>{t('common.loading')}</span></StateWrap></AwaitingNetwork>
   }
   if (status === 'error') {
     return (

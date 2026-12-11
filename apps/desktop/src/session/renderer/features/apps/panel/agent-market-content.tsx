@@ -14,6 +14,7 @@ import { queryScore } from '@shared/extensions/query-score';
 import { MarketCard, MarketCategoryBar, MarketGrid, type MarketCategoryChoice } from './desktop-market-cards';
 import { ShelfSkeleton } from './app-skeletons';
 import { marketAgentDescription } from './market-agent-description';
+import { AwaitingNetwork } from '@/components/connection/LinkDown';
 
 export type AgentMarketFilter = 'all' | AgentMarketCategory;
 
@@ -81,7 +82,7 @@ export function AgentMarketContent({
           {matching.map((item) => agentCard(item))}
         </MarketGrid>
       ) : isPending ? (
-        <div className="mk-sec"><ShelfSkeleton label={translate('apps.loading')} /></div>
+        <div className="mk-sec"><AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork></div>
       ) : !isError ? (
         <div className="mk-empty">{search ? translate('agentsPage.noMatch', { query: search }) : translate('agentsPage.emptyAll')}</div>
       ) : null}

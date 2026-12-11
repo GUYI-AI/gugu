@@ -34,6 +34,7 @@ import { SectionLabel } from '../ui/SectionLabel'
 import { pickerModel, projectsOf, type PickerEntry, type PickerSource } from './memberPickerModel'
 import { MemberPickerSources } from './MemberPickerSources'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 
 /** 新建群聊与添加成员共用这一个外壳尺寸:桌面左栏来源 + 右栏列表,手机整屏。 */
@@ -257,7 +258,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     && sources.every(s => s.entries.length === 0))()
 
   const renderRows = () => {
-    if (contacts.length === 0 && (loadingContacts || contactsStatus === 'loading')) return <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loading')}</p>
+    if (contacts.length === 0 && (loadingContacts || contactsStatus === 'loading')) return <AwaitingNetwork><p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loading')}</p></AwaitingNetwork>
     if (contacts.length === 0 && contactsStatus === 'error') return <div className="!p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loadFailed')} <Button variant="ghost" size="sm" onClick={() => void refreshContacts()}>{t('common.retry')}</Button></div>
     if (showPeopleDenied) return <p data-testid={AUTOMATION_TEST_IDS.groupMembersPickerHumanDenied} className="!m-0 !p-6 text-center text-[length:var(--font-body)] leading-relaxed text-[var(--muted-fg)]">{peopleDenied}</p>
     return visibleRows.length === 0 ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t(contacts.length === 0 ? 'createGroup.emptyContacts' : 'createGroup.noResults')}</p> : list

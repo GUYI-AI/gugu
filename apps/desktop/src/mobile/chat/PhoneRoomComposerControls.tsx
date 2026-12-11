@@ -10,6 +10,7 @@ import { useAgentCardMention } from '@/components/chat/agentCardMention'
 import { GroupTopicsRows, TopicAttention } from '@/components/chat/GroupTopicsRows'
 import { MenuItem, MenuRow, MenuSeparator } from '@/components/ui/Menu'
 import { Popover } from '@/components/ui/Popover'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 import { ArrowLeft, Users } from '@/lib/icons'
 import { useChatStore } from '@/store/chatContext'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
@@ -65,7 +66,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
     <PhoneComposerControlRow>
       {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
         control={<PhoneComposerControl label={t('topics')} menuExpanded={view === 'topics'} active={!!current} dot={roomTopicsDot(chatId, rows, chats)} testId="phone-room-topics" />}>
-        {!topicsReady && rows.length === 0 ? <MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}
+        {!topicsReady && rows.length === 0 ? <AwaitingNetwork><MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow></AwaitingNetwork> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}
           lead={current && <>
             <MenuItem data-testid="phone-room-main" icon={<ArrowLeft />} mark={<TopicAttention calls={main.calls} unread={main.news} />} onClick={() => onPick(null)}>{tm('groupDetails.backToGroup')}</MenuItem>
             <MenuSeparator />
@@ -78,7 +79,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
             onOpen={onOpenAgent ? target => { if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />}
         </PhoneMenuRows>
         {roster.failed ? <MenuRow><span role="alert" className="min-w-0 flex-1">{t('failed')}</span><Button variant="ghost" size="sm" onClick={roster.retry}>{t('retry')}</Button></MenuRow>
-          : !roster.ready ? <MenuRow><span role="status">{t('loading')}</span></MenuRow>
+          : !roster.ready ? <AwaitingNetwork><MenuRow><span role="status">{t('loading')}</span></MenuRow></AwaitingNetwork>
             : agents.length === 0 && <MenuRow>{t('noAgents')}</MenuRow>}
       </PhoneRoomMenu>}
     </PhoneComposerControlRow>

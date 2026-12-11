@@ -11,6 +11,7 @@ import { useReplica } from '@/lib/replica'
 import { SettingsNote, SettingsPage } from '@/components/settings/SettingsPrimitives'
 import { ConnectorMarketCatalog } from '@/session/renderer/features/apps/panel/connector-market-catalog'
 import { PageLoading } from '@/session/renderer/lib/components/page-layout'
+import { AwaitingNetwork } from '../connection/LinkDown'
 import { useSessionMessages } from '@/session/renderer/localization/use-session-messages'
 import { IntegrationIcon } from '@/session/renderer/features/integrations/integration-icon'
 import { IntegrationsProvider,useIntegrationsContext } from '@/session/renderer/features/integrations/integrations-provider'
@@ -76,7 +77,7 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConne
     ? <SettingsPage><SettingsNote tone="danger" role="alert">{t('connectors.loadFailed')}
       <Button size="sm" onClick={data.reloadList}>{t('machine.retry')}</Button>
     </SettingsNote></SettingsPage>
-    : <AppConnectionListPlaceholder />
+    : <AwaitingNetwork><AppConnectionListPlaceholder /></AwaitingNetwork>
   if (initialConnectorId && openId && !selected) return <SettingsNote role="status">{t('connectors.gone')}</SettingsNote>
   if (phoneCatalog?.mode === 'installed' && data.configuredConnectionsError && !connectionKnown) {
     return <SettingsNote tone="danger" role="alert">{t('connectors.loadFailed')}
@@ -86,7 +87,7 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConne
   if (phoneCatalog) return <PhoneMarketConnectorCatalog mode={phoneCatalog.mode} apps={apps}
     open={phoneCatalog.open} icon={icon} connectionKnown={connectionKnown} />
   if (market) {
-    if (!data.hasList) return data.listError ? <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div> : <PageLoading />
+    if (!data.hasList) return data.listError ? <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div> : <AwaitingNetwork><PageLoading /></AwaitingNetwork>
     return <>
       <ConnectorMarketCatalog
         apps={apps.filter(app => app.id !== 'wechat' || channelList?.kinds.includes('wechat'))}

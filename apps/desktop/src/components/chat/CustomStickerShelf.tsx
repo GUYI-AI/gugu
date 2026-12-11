@@ -12,6 +12,7 @@ import { markStickerPicked, updateSticker } from '@/lib/stickers/stickerLibraryR
 import { applyStickerChange, refreshStickerLibrary, stickerCursorKey, stickerLibraryPage } from '@/lib/stickers/stickerLibraryReplica'
 import { StickerWindow } from './sticker-library/StickerWindow'
 import { StickerShelfLoading } from './sticker-library/StickerShelfLoading'
+import { AwaitingNetwork } from '../connection/LinkDown'
 import { deleteStickerWithUndo, savePickedSticker } from './sticker-library/stickerShelfMutations'
 import { useStickerLibraryAction } from './sticker-library/useStickerLibraryAction'
 import './sticker-library/stickerLibraryCatalog'
@@ -72,7 +73,7 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale }: Props & { st
     {failed && failed.state !== 'unknown' && <p role="alert">{t('faults.' + stickerLibraryFault(failed.error))}
       {failed.retry && <Button variant="ghost" size="sm" onClick={failed.retry}>{t('retry')}</Button>}</p>}
     {action.notice && <p role="alert">{t('fault' in action.notice ? 'faults.' + action.notice.fault : 'mutations.' + action.notice.result)}</p>}
-    {initialLoading && !failed ? <StickerShelfLoading label={t('messaging:composerExpressions.loading')} />
+    {initialLoading && !failed ? <AwaitingNetwork><StickerShelfLoading label={t('messaging:composerExpressions.loading')} /></AwaitingNetwork>
       : <StickerWindow items={items} more={!!gallery.more && !failed} loading={gallery.loadingMore}
       loadMore={gallery.more ?? undefined} emptyResults={query && !items.length && !failed ? t('emptyResults') : undefined}
       addLabel={t('addSticker')} sendLabel={name => t('sendNow', { name })} add={query ? undefined : () => picker.current?.click()}

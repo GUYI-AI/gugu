@@ -28,6 +28,7 @@ import { useBackLayer } from '../ui/sheetStack'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { ContactsAzIndex } from './ContactsLetterPicker'
 import { SelectionCheckbox } from './ContactSearch'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 const rowKeyActivate = (activate: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
   if (event.key !== 'Enter' && event.key !== ' ') return
@@ -163,7 +164,7 @@ export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mo
       titleLevel={mobile && !onBack ? 'page' : 'panel'}
       actions={selectionMode ? <Button variant="ghost" size="sm" data-testid={AUTOMATION_TEST_IDS.contactsSelectModeDoneButton} onClick={onFinishSelectionMode} className="text-[var(--primary)]">{t('panel.selectModeDone')}</Button> : headerActions}
     />
-    {loading ? <div className="grid flex-1 place-items-center"><LoadingIndicator ariaLabel={t('common.loading')} /></div> : contacts.length === 0 ? <div className="grid flex-1 place-items-center">{sectionBy === 'device' ? <ContactsAgentSectionState isEmpty onCreateAgent={onCreateAgent} align="center" /> : <ContactsPersonSectionState isEmpty onAddContact={onAddContact} align="center" />}</div> : (
+    {loading ? <div className="grid flex-1 place-items-center"><AwaitingNetwork><LoadingIndicator ariaLabel={t('common.loading')} /></AwaitingNetwork></div> : contacts.length === 0 ? <div className="grid flex-1 place-items-center">{sectionBy === 'device' ? <ContactsAgentSectionState isEmpty onCreateAgent={onCreateAgent} align="center" /> : <ContactsPersonSectionState isEmpty onAddContact={onAddContact} align="center" />}</div> : (
       <div className="relative min-h-0 flex-1">
         <GrowingList
           className={cn('h-full overflow-y-auto', showAzRail && !mobile && '!pr-6')}

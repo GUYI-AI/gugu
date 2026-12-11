@@ -89,8 +89,10 @@ export default {
     "close": "Close dialog",
     "label": "Dialog"
   },
-  "errors": {
-    "offline": "Could not connect. Check your network and try again."
+  "link": {
+    "down": "Not connected",
+    "waiting": "Waiting for the network…",
+    "waitingHint": "It loads once connected"
   },
   "relativeTime": {
     "daysAgo": "{{count}} days ago",

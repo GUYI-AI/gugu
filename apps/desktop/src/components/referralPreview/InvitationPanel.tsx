@@ -10,6 +10,7 @@ import { ReferralClaimField } from './ReferralClaimField'
 import { useReferral } from './useReferral'
 import { useReferralActivity } from './useReferralActivity'
 import { referralOffer } from './referralOffer'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 declare const __GUGU_TIER__: string | undefined
 // Stable keeps its existing path; Beta confirms the running native scheme when copying.
@@ -54,7 +55,7 @@ export function InvitationPanel() {
           <time dateTime={item.invited_at}>{new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: '2-digit', day: '2-digit' }).format(new Date(item.invited_at))}</time>
           <span className={item.credited ? 'gg-referral-paid' : 'gg-referral-pending'}>{item.credited ? '+' + item.credited_cny.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : t(`referrals.activity.${item.state}`)}</span>
         </div>)}
-        {activity.loading && <p role="status" className="gg-referral-note">{t('referrals.loading')}</p>}
+        {activity.loading && <AwaitingNetwork><p role="status" className="gg-referral-note">{t('referrals.loading')}</p></AwaitingNetwork>}
         {activity.failed && <div role="alert"><p className="gg-referral-note">{t('referrals.historyUnavailable')}</p><Button variant="ghost" size="sm" onClick={activity.loadMore}>{t('referrals.retry')}</Button></div>}
         {!activity.loading && !activity.failed && activity.items.length === 0 && <p className="gg-referral-note">{t('referrals.emptyHistory')}</p>}
         {activity.more && !activity.failed && <Button variant="ghost" size="sm" disabled={activity.loading} onClick={activity.loadMore}>{t('referrals.more')}</Button>}

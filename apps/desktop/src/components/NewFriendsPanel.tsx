@@ -25,6 +25,7 @@ import type { ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
 import { awaitsMe, friendRequestStatusKey, type FriendRequestEntry } from '../lib/requestHistory'
 import { RequestDetailSheet } from './requests/RequestDetailSheet'
 import { useBackLayer } from './ui/sheetStack'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 const joinRequestLog = rendererLogger('contacts/group-join-requests')
 
@@ -327,14 +328,14 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
           </section>
         ))}
         {kinds.length === 0 && requestsStatus === 'loading' ? (
-          <div aria-busy="true" data-testid="new-requests-pending" className="!mt-4 flex max-w-[560px] flex-col gap-4">
+          <AwaitingNetwork><div aria-busy="true" data-testid="new-requests-pending" className="!mt-4 flex max-w-[560px] flex-col gap-4">
             {['w-[38%]', 'w-[30%]', 'w-[44%]'].map((width) => (
               <div key={width} className="flex items-center gap-3">
                 <div className="size-[var(--avatar-sm)] shrink-0 rounded-full bg-[var(--muted)]" />
                 <div className="flex flex-1 flex-col gap-2"><div className={`h-2.5 rounded-full bg-[var(--muted)] ${width}`} /><div className="h-2 w-1/5 rounded-full bg-[var(--muted)]" /></div>
               </div>
             ))}
-          </div>
+          </div></AwaitingNetwork>
         ) : null}
         {kinds.length === 0 && requestsStatus === 'ready' ? (
           <div className="grid min-h-[60%] place-items-center">

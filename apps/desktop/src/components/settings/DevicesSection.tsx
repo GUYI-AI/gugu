@@ -60,6 +60,7 @@ import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
 import { DeviceRenameField } from '../devices/DeviceRenameField'
 import { useDeviceRename } from '../../hooks/useDeviceRename'
 import { cloudSnapshotOf, useCloudComputer } from '../../lib/cloudComputer'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 const log = rendererLogger('devices')
 
@@ -265,7 +266,7 @@ export function DevicesSection({
         </SettingsNote>
       )}
 
-      {loading && devices.length === 0 && <SettingsNote>{t('devices.loading')}</SettingsNote>}
+      {loading && devices.length === 0 && <AwaitingNetwork><SettingsNote>{t('devices.loading')}</SettingsNote></AwaitingNetwork>}
 
       {renderTools()}
       {(visibleActive.length > 0 || visibleArchived.length > 0) && <SettingsGroup>
