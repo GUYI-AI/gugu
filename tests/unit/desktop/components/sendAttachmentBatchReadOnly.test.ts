@@ -27,5 +27,24 @@ it('commits the files picked read-only with read_only, and only those', async ()
   expect(commits[0]).toMatchObject({ file_name: 'deck.pdf', read_only: true })
   expect(commits[1]).toMatchObject({ file_name: 'notes.txt' })
   expect(commits[1]).not.toHaveProperty('read_only')
+  expect(commits.every(commit => !Object.hasOwn(commit, 'is_sticker'))).toBe(true)
   expect(outbox.failAttachmentUpload).not.toHaveBeenCalled()
+})
+
+it('keeps a sticker marked in the staged row and commit, without leaking a personal reference', async () => {
+  if (!URL.createObjectURL) Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:test', configurable: true })
+  const sticker = new File(['small fixture'], 'sticker.png', { type: 'image/png' })
+  const outbox = {
+    stageAttachment: vi.fn(async () => {}), commitAttachment: vi.fn(async () => {}), failAttachmentUpload: vi.fn(async () => {}),
+    outbox: { discard: vi.fn(async () => {}) },
+  }
+  const appendMessage = vi.fn()
+  const id = await sendAttachmentBatch({ files: [sticker], chatId: 'chat-1', senderId: 'owner-1', toUserIds: null,
+    replyToMessageId: 'reply-target', isSticker: true, outbox, appendMessage })
+  expect(outbox.stageAttachment).toHaveBeenCalledWith(expect.objectContaining({ id, is_sticker: true, content_type: 'attachment' }))
+  expect(appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id, is_sticker: true, reply_to_message_id: 'reply-target' }))
+  await vi.waitFor(() => expect(outbox.commitAttachment).toHaveBeenCalledOnce())
+  expect(outbox.commitAttachment).toHaveBeenCalledWith(expect.anything(), expect.anything(),
+    expect.objectContaining({ is_sticker: true, file_name: 'sticker.png', reply_to_message_id: 'reply-target' }),
+    expect.anything(), undefined, expect.any(Function))
 })

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { confirmedStickerReceipt } from '@gugu/core/shared/ui/stickerExpressions';
 import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels';
 import { sentChatMessagesOf } from './sent-message';
 import { agentSendOf } from './reply-process';
@@ -72,3 +73,26 @@ it('projects a send of several files as each file\'s message, its caption on the
   ]);
   expect(agentSendOf(send)).toBeNull();
 });
+
+it.each([{ sticker_name: 'Cat' }, { reuse_sticker_from: 'msg:source' }])(
+  'projects the confirmed sticker send %j as the same attachment, not as its caption', (args) => {
+    const row = { id, chat_id: chat, file_item_id: file, content_type: 'attachment', is_sticker: true,
+      content: attachmentEnvelope('cat.webp', 42, 'image/webp') };
+    const input = { kind: 'mcp-tool-call' as const, id: 'call', seq: 1, toolCallId: 'call', title: 'Send',
+      tool: 'message_send', server: 'gugu', status: 'done' as const,
+      rawInput: JSON.stringify({ ...args, text: 'My caption' }) };
+    const receipt = { message_id: `msg:${id}`, file: fileLink, ...confirmedStickerReceipt(row) };
+    expect(sentChatMessagesOf({ ...input, outputText: JSON.stringify(receipt) })).toMatchObject([{
+      id, chat_id: chat, content_type: 'attachment', file_item_id: file, is_sticker: true,
+      content: attachmentEnvelope('cat.webp', 42, 'image/webp', 'My caption'),
+    }]);
+    // An old receipt and a tool argument do not invent a historically absent flag.
+    for (const source of [{ ...row, is_sticker: undefined }, { ...row, is_sticker: false },
+      { ...row, is_sticker: 'true' }, { ...row, content_type: 'text' }]) {
+      const parsed = confirmedStickerReceipt(source);
+      expect(parsed).toBeUndefined();
+      expect(sentChatMessagesOf({ ...input, outputText: JSON.stringify({ message_id: `msg:${id}`, file: fileLink, ...parsed }) })
+        .some(message => message.is_sticker === true)).toBe(false);
+    }
+  },
+);

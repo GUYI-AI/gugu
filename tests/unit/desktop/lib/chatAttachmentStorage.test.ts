@@ -67,6 +67,23 @@ describe('a composer attachment goes where the sending device keeps what it send
     expect(io.commit).not.toHaveBeenCalled()
   })
 
+  it.each([false, true])('sends a marked sticker by the existing device setting (kept=%s)', async (kept) => {
+    io.keeps.value = kept
+    const sticker = new File(['abc'], 'sticker.png', { type: 'image/png' })
+    const marked = { ...commit, file_name: sticker.name, content_type: sticker.type, is_sticker: true }
+    const sendScope = { ...scope, is_sticker: true }
+    const prepared = await prepareChatAttachment(endpoint, sticker, sendScope)
+    expect(prepared).toEqual(kept ? { local: sticker } : declared)
+    await commitPreparedChatAttachment(endpoint, prepared, marked)
+    if (kept) {
+      expect(io.invoke).toHaveBeenLastCalledWith('files:publish', expect.objectContaining({ chatId: 'chat', message: marked }))
+      expect(io.invoke).not.toHaveBeenCalledWith('attachments:declare', expect.anything())
+      expect(io.commit).not.toHaveBeenCalled()
+    } else {
+      expect(io.commit).toHaveBeenCalledExactlyOnceWith(endpoint, { ...marked, ...declared })
+    }
+  })
+
   it('a device switched to upload between planning and sending sends it to the cloud afresh', async () => {
     io.keeps.value = true
     const prepared = await prepareChatAttachment(endpoint, file, scope)

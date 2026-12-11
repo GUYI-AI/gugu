@@ -28,6 +28,7 @@ import { MessageQuoteFrame } from './MessageQuoteFrame'
  */
 type MessageBodyProps = {
   message: MessageItem
+  singleEmoji?: string
   /** Phone layout. */
   compact: boolean
   isGroup: boolean
@@ -53,6 +54,7 @@ export function MessageBody(props: MessageBodyProps) {
   // @@@pending-agent-card - a card on its way is drawn as the card it will be (its type, when known, is its engine).
   const pending = props.message.local_agent_card
   if (pending) return <PendingAgentCardView messageId={props.message.id} text={props.message.content ?? ''} time={props.time} agentType={typeof pending === 'string' ? pending : undefined} />
+  if (props.singleEmoji) return <span className="gg-message-single-emoji">{props.singleEmoji}</span>
   const body = <MessageBodyContent {...props} album={album} />
   if (!annotations?.length) return body
   // Comments sent without words are the whole message: no empty text under them.

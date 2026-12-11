@@ -38,7 +38,7 @@ import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, content
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
 import { expressionBackendError, expressionRpcFault } from '../../../../packages/core/src/shared/ui/agentExpressionCompatibility'
 import { agentStickerRows, readAgentSticker, stickerNameForSend } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
-import { assertStickerReuseGroup, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../../packages/core/src/shared/ui/stickerExpressions'
+import { assertStickerReuseGroup, confirmedStickerReceipt, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../../packages/core/src/shared/ui/stickerExpressions'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
 import { AGENT_AVATAR_MAX_BYTES, replacedAgentAvatarPath, setOwnedAgentAvatar } from '../../../../packages/core/src/cloud/agentAvatar'
@@ -1819,7 +1819,7 @@ async function handleMessage(args, deps) {
         else {
           const sent = outcome.value
           fileReceipt = JSON.stringify({ status: 'sent', message_id: sent.id, ...sentAttachmentFields(sent).folder,
-            source_link: conversationLink(chatId, sent.id) })
+            source_link: conversationLink(chatId, sent.id), ...confirmedStickerReceipt(sent) })
         }
       } else if (hasFile) {
         let picture
@@ -3238,6 +3238,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
     item_id: itemId, message_id: messageId, chat_id: chatId, sender_user_id: deps.context.agentId, ...meta,
     // A folder file sent read-only: the server sends a read-only copy of it (a file you put read_only already is one).
     ...(!item && args.read_only === true ? { read_only: true } : {}),
+    ...(picture ? { is_sticker: true } : {}),
   })
   const outcome = picture ? await commitStickerIntent(async () => {
     await checkStickerActor(deps)
@@ -3251,7 +3252,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
   const { folder, card } = sentAttachmentFields(message)
   const delivery = await readSendReceipt(deps, chatId, message.id, true)
   return JSON.stringify({ status: 'sent', message_id: message.id, file_name: attachmentNameOf(message) ?? item?.filename, ...card, ...folder, ...delivery,
-    source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')) })
+    source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')), ...confirmedStickerReceipt(message) })
 }
 
 /** A uuid of its own for each file of a send, the same on every try of the same message (a retried send repeats none). */

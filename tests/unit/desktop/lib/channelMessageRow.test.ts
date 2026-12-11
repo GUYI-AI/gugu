@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
+import { messageItemFromRow, MESSAGES_VIEW_SELECT } from '@gugu/core/cloud/messageItem'
+import { shallowEqualMessage } from '@gugu/core/shared/ui/messageListModels'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
 const { messageFromChannelRow } = await import('../../../../apps/desktop/src/lib/channelMessageRow')
@@ -24,6 +26,21 @@ describe('a message as its conversation\'s channel carries it', () => {
     expect(forB.message).toMatchObject({ id: 'm-1', content: 'hello @Sample B', is_mine: false, delivered: true, delivery_status: 'read',
       reactions: [{ emoji: '👍', count: 2, my_reaction: true }], delivery_blocks: [{ agent_user_id: 'agent-x', reason: 'archived' }] })
     expect(messageFromChannelRow(shared, A).message).toMatchObject({ is_mine: true, delivery_status: null })
+  })
+
+  it('reads one explicit sticker bit through the history and realtime mappers', () => {
+    expect(MESSAGES_VIEW_SELECT.split(', ')).toContain('is_sticker')
+    const attachment = { content_type: 'attachment', file_item_id: 'ordinary-group-file' }
+    for (const bit of [true, false, undefined]) {
+      const raw = row({ ...attachment, ...(bit === undefined ? {} : { is_sticker: bit }) })
+      const expected = messageItemFromRow(raw, B)!
+      expect(expected.is_sticker).toBe(bit)
+      expect(messageFromChannelRow(raw, B).message).toMatchObject(expected)
+      expect(expected.file_item_id).toBe('ordinary-group-file')
+      expect(shallowEqualMessage(expected, { ...expected, is_sticker: bit !== true })).toBe(false)
+    }
+    expect(messageItemFromRow(row({ is_sticker: true }), B)).not.toHaveProperty('is_sticker')
+    expect(messageItemFromRow(row({ ...attachment, is_sticker: 'true' }), B)).not.toHaveProperty('is_sticker')
   })
 
   it('a deleted message leaves the conversation', () => {
