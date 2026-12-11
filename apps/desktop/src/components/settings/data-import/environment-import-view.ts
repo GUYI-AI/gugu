@@ -45,14 +45,18 @@ export type CategoryGroup = Omit<StoredCategoryGroup, 'items'> & { items: readon
 
 /**
  * Each category's current result, not a log of runs: per category the latest run that changed something. A run that
- * found every item already here imported nothing, so it is no result. Used where results are kept and where they are shown.
+ * found every item already here imported nothing, so it is no result. Sessions add up over the runs. Used where results
+ * are kept and where they are shown.
  */
 export function currentCategoryResults<T extends CategoryGroup>(groups: readonly T[]): T[] {
   const latest = new Map<string, T>()
+  const sessions = new Map<string, number>()
   for (const group of groups) {
     if (!group.sessions && !group.items.some(item => item.status !== 'existing')) continue
+    if (group.sessions) sessions.set(group.providerId, (sessions.get(group.providerId) ?? 0) + group.sessions)
     const kept = latest.get(group.providerId)
     if (!kept || group.finishedAt > kept.finishedAt) latest.set(group.providerId, group)
   }
   return [...latest.values()].sort((a, b) => b.finishedAt - a.finishedAt)
+    .map(group => sessions.has(group.providerId) ? { ...group, sessions: sessions.get(group.providerId) } : group)
 }

@@ -142,6 +142,8 @@ it('replaces a failed session import with the later one that brought every sessi
   const failed = { providerId: 'codex', finishedAt: 1, items: [{ id: 'one', title: 'One', category: 'tasks' as const, status: 'failed' as const }] }
   const complete = { providerId: 'codex', finishedAt: 2, items: [], sessions: 3 }
   expect(currentCategoryResults([failed, complete])).toEqual([complete])
+  const oneMore = { providerId: 'codex', finishedAt: 3, items: [], sessions: 1 }
+  expect(currentCategoryResults([oneMore, complete])).toEqual([{ ...oneMore, sessions: 4 }])
 })
 
 it('keeps no result for an import that found everything already here, and drops such runs already stored', () => {

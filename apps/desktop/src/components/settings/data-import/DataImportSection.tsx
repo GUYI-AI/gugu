@@ -32,11 +32,11 @@ export const DataImportSection = observer(function DataImportSection({
   const jobs = useSyncExternalStore(importJobs.subscribe, importJobs.getSnapshot)
   const ownerJobs = jobs.filter(({ ownerId }) => ownerId === user?.id)
   const local = selectedMachine === LOCAL_DEVICE_SCOPE
-  // Each row's own result: this run's imports on the picked machine and, for this computer, those kept in the settings.
-  const stored = local && user && importSettings.state === 'value' ? importSettings.value.value.owners[user.id]?.categoryResults : undefined
-  const results = currentCategoryResults([...ownerJobs.flatMap(({ provider, devices, finishedAt, result }) =>
-    finishedAt && result && devices.some(({ deviceId }) => deviceId === (local ? null : selectedMachine))
-      ? [{ providerId: provider.id, finishedAt, items: result.details, sessions: result.imported.length }] : []), ...stored ?? []])
+  // Each row's own result: kept in the settings for this computer; another machine's are this run's only.
+  const stored = user && importSettings.state === 'value' ? importSettings.value.value.owners[user.id]?.categoryResults : undefined
+  const results = local ? stored ?? [] : currentCategoryResults(ownerJobs.flatMap(({ provider, devices, finishedAt, result }) =>
+    finishedAt && result && devices.some(({ deviceId }) => deviceId === selectedMachine)
+      ? [{ providerId: provider.id, finishedAt, items: result.details, sessions: result.imported.length }] : []))
   useEffect(() => { remoteHostsStore.start() }, [])
   // Registered before the rows below read them: a read of an unregistered source would keep its null.
   useLayoutEffect(() => registerExtraImportProviders(extraProviders), [extraProviders])

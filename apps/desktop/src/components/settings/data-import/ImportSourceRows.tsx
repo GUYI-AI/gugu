@@ -128,7 +128,7 @@ function groupResult(results: readonly CategoryGroup[], history: readonly unknow
   const refused = outcomes.filter(({ status }) => status && status !== 'imported' && status !== 'existing')
   return {
     refused, items: outcomes.filter(({ status }) => status === 'imported'),
-    sessions: history?.length || results.reduce((sum, result) => sum + (result.sessions ?? 0), 0) || home?.historyImport?.imported,
+    sessions: history?.length || [home?.historyImport?.imported, ...results.map(result => result.sessions)].reduce<number>((sum, count) => sum + (count ?? 0), 0),
     missing: refused.length + (home?.upgradeIssues?.length ?? home?.oldSessionsSkipped ?? 0),
   }
 }
@@ -139,7 +139,7 @@ function migrationState(t: ReturnType<typeof useTranslation<'main'>>['t'], home?
   return home?.migrationSpace && t('agentHome.migrationSpaceNotice', { size: Math.ceil(home.migrationSpace.shortfallBytes / 100_000_000) / 10 })
 }
 
-function TasksResult({ sessions, home }: { sessions?: number; home?: AgentHomeScan }) {
+function TasksResult({ sessions, home }: { sessions: number; home?: AgentHomeScan }) {
   const { t } = useTranslation('main')
   return <>
     {!!sessions && <div>{t('settings.dataImport.importedSessions', { count: sessions })}</div>}
