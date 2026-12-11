@@ -30,7 +30,8 @@ function replaceInlineLinks(text: string): string {
   for (const match of text.matchAll(pattern)) {
     if (match.index < copied) continue;
     let depth = 1;
-    let end = match.index + match[0].length;
+    const start = match.index + match[0].length;
+    let end = start;
     let quote: string | null = null;
     for (; end < text.length && depth > 0; end += 1) {
       if (quote) {
@@ -41,9 +42,10 @@ function replaceInlineLinks(text: string): string {
       if (text[end] === '(') depth += 1;
       else if (text[end] === ')') depth -= 1;
     }
-    if (depth !== 0) continue;
     result += text.slice(copied, match.index) + (match[1] ? '' : match[2]);
-    copied = end;
+    // If the preview cuts off the closer (or the source never had one), consume only the destination.
+    // Angle-bracket destinations may contain spaces; a bare destination ends at the first whitespace.
+    copied = depth === 0 ? end : start + /^[ \t]*(?:<[^>\n]*(?:>|(?=\n|$))|\S*)/.exec(text.slice(start))![0].length;
   }
   return result + text.slice(copied);
 }
@@ -59,6 +61,7 @@ function plainSegment(text: string): string {
     return `${marker}${literals.length - 1}${marker}`;
   });
   return replaceInlineLinks(escaped)
+    .replace(/(?<!\$)\$(?![\s$])([^$\n]*?\S)\$(?![\d$])/g, '$1')
     .replace(/<([a-z][a-z\d+.-]{1,31}:[^<>\s]*|[a-z\d.!#$%&'*+/=?^_`{|}~-]+@[a-z\d](?:[a-z\d.-]*[a-z\d])?)>/gi, '$1')
     .replace(/^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t]+#+[ \t]*$/gm, '$1')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')
