@@ -1,3 +1,4 @@
+import { acpMcpStatusSchema, type AcpMcpStatus } from '@gugu/session-core/acp';
 import { guguRevertPoint, type AcpPermissionParams, type AcpRevertPoint } from '@gugu/session-core/agents/plugins';
 import type {
   RequestPermissionResponse,
@@ -1098,6 +1099,26 @@ export class SessionCell {
       return ok();
     } catch (e) {
       return acpErr.stopSessionFailed(toSerializedError(e));
+    }
+  }
+
+  async readMcpStatus(): Promise<AcpMcpStatus> {
+    if (this.closeRequested) return { kind: 'not-running' };
+    if (!this.agent.extMethod) return { kind: 'unsupported' };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const reply = await Promise.race([
+        this.agent.extMethod('_session/mcp_status', { sessionId: this.acpSessionId }),
+        new Promise<unknown>(resolve => { timer = setTimeout(() => resolve({ kind: 'timeout' }), 3000); }),
+      ]);
+      if (this.closeRequested) return { kind: 'not-running' };
+      const parsed = acpMcpStatusSchema.safeParse(reply);
+      return parsed.success ? parsed.data : { kind: 'unavailable' };
+    } catch (error) {
+      if (this.closeRequested) return { kind: 'not-running' };
+      return { kind: (error as { code?: unknown } | null)?.code === -32601 ? 'unsupported' : 'unavailable' };
+    } finally {
+      clearTimeout(timer);
     }
   }
 

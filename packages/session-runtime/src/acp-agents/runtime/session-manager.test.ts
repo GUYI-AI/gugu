@@ -4337,3 +4337,30 @@ it.each(['harness-not-installed', 'harness-updating'] as const)(
     } finally { await rt.dispose(); }
   },
 );
+
+
+it('reads MCP on an existing Codex cell and does not start a worker or adapter for idle sessions', async () => {
+  const h = makeAcpHarness({ providerId: 'codex' });
+  const spawn = vi.spyOn(h.fakeHost, 'spawn');
+  const rt = new AcpRuntime(h.deps);
+  try {
+    expect(await rt.readSessionMcpStatus('idle')).toEqual({ kind: 'not-running' });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(h.agent.extMethod).not.toHaveBeenCalled();
+    await expect(rt.startSession(makeStartInput({ providerId: 'codex' }))).resolves.toMatchObject({ success: true });
+    h.agent.extMethod.mockResolvedValueOnce({ kind: 'ready', truncated: false, servers: [
+      { name: 'docs', runtimeStatus: 'connected', authStatus: 'unsupported' },
+      { name: 'offline', runtimeStatus: 'failed', authStatus: 'oAuth' },
+      { name: 'legacy', runtimeStatus: 'future-value', authStatus: 'notLoggedIn' },
+    ] });
+    expect(await rt.readSessionMcpStatus('conv-1')).toEqual({ kind: 'ready', truncated: false, servers: [
+      { name: 'docs', runtimeStatus: 'connected', authStatus: 'unsupported' },
+      { name: 'offline', runtimeStatus: 'failed', authStatus: 'oAuth' },
+      { name: 'legacy', runtimeStatus: null, authStatus: 'notLoggedIn' },
+    ] });
+    expect(h.agent.extMethod).toHaveBeenCalledExactlyOnceWith('_session/mcp_status', { sessionId: 'session-1' });
+    expect(spawn).toHaveBeenCalledOnce();
+  } finally {
+    await rt.dispose();
+  }
+});

@@ -158,6 +158,9 @@ export function createAcpProcedures(runtime: AcpRuntime) {
     revertSession(input: { sessionId: string; anchor: string; restoreFiles?: boolean }) {
       return runtime.revertSession(input.sessionId, input.anchor, input.restoreFiles);
     },
+    readSessionMcpStatus(input: { sessionId: string }) {
+      return runtime.readSessionMcpStatus(input.sessionId);
+    },
     stopBackgroundTask(input: {
       sessionId: string;
       taskId: string;

@@ -142,10 +142,26 @@ const detachedPromptResponseSchema = z.object({
 });
 const detachedPromptWaitInputSchema = z.object({ requestId: z.string() });
 
+const mcpRuntimeStatus = z.enum(['notStarted', 'starting', 'connected', 'authenticationRequired', 'failed', 'cancelled', 'disabled']);
+const mcpAuthStatus = z.enum(['unknown', 'unsupported', 'notLoggedIn', 'bearerToken', 'oAuth']);
+export const acpMcpStatusSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('ready'), truncated: z.boolean(), servers: z.array(z.object({
+    name: z.string().min(1).max(256),
+    runtimeStatus: mcpRuntimeStatus.nullable().catch(null),
+    authStatus: mcpAuthStatus.nullable().catch(null),
+  })).max(128) }),
+  z.object({ kind: z.enum(['not-running', 'unsupported', 'timeout', 'unavailable']) }),
+]);
+export type AcpMcpStatus = z.infer<typeof acpMcpStatusSchema>;
+
 /** Internal ACP process contract. The Electron renderer is exposed acpApiContract, never this one. */
 export const acpRuntimeApiContract = defineContract({
   ...acpApiContract,
   ...acpSessionLifecycleProcedures,
+  readSessionMcpStatus: procedure({
+    input: z.object({ sessionId: z.string().min(1) }),
+    output: acpMcpStatusSchema,
+  }),
   messagePreviewChanged: eventStream({ key: z.void(), event: z.object({ sessionId: z.string() }) }),
   // Private worker state; the public session contract retains its old set of states.
   // Declared clients are routed here by the host's subscription handshake.

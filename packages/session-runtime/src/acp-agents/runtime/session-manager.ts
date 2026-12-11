@@ -1190,6 +1190,14 @@ export class SessionManager implements InboundRouter {
     return record.cell.revertSession(anchor, restoreFiles);
   }
 
+  async readSessionMcpStatus(sessionId: string): Promise<import('@gugu/session-core/acp').AcpMcpStatus> {
+    const record = this.cells.get(sessionId);
+    if (!record || record.phase !== 'ready') return { kind: 'not-running' };
+    if (record.input.providerId !== 'codex') return { kind: 'unsupported' };
+    const status = await record.cell.readMcpStatus();
+    return this.cells.get(sessionId) === record && record.phase === 'ready' ? status : { kind: 'not-running' };
+  }
+
   async stopBackgroundTask(
     sessionId: string,
     taskId: string

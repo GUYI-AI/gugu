@@ -2,8 +2,20 @@ import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { getSessions } from '@main/core/sessions/getSessions';
+import { peekAcpWorkerClient } from '@main/core/acp/runtime-process/host';
+import type { AcpMcpStatus } from '@gugu/session-core/acp';
 import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from './services/McpService';
+
+async function readSessionMcpStatus(sessionId: string, providerId: string): Promise<AcpMcpStatus> {
+  if (providerId !== 'codex') return { kind: 'unsupported' };
+  try {
+    const worker = await peekAcpWorkerClient();
+    return worker ? await worker.readSessionMcpStatus({ sessionId }) : { kind: 'not-running' };
+  } catch {
+    return { kind: 'unavailable' };
+  }
+}
 
 export const createMcpController = (appLabel: (id: string) => { id: string; name: string }) => createRPCController({
   /**
@@ -93,7 +105,7 @@ export const createMcpController = (appLabel: (id: string) => { id: string; name
       // ❌ 不在渲染层按 providerId 再判一次(那就是第二处方言知识)。
       return {
         success: true,
-        data: { servers, skills, dialect, granularity, toggleSupported: dialect !== null, providerId },
+        data: { servers, skills, dialect, granularity, toggleSupported: dialect !== null, providerId, liveMcp: await readSessionMcpStatus(sessionId, providerId) },
       };
     } catch (error) {
       log.error('Failed to build the MCP session panel:', error);

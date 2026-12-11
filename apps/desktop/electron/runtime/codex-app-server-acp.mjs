@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /// <reference types="node" />
-import { tagCodexStartupFailure } from '../../../../packages/core/src/local/codex-startup-failure.mjs'
+import { codexStartupKind, tagCodexStartupFailure } from '../../../../packages/core/src/local/codex-startup-failure.mjs'
 import { initializeNativeCodexSession, nativeCodexSessionArgs } from '../../../../packages/core/src/local/codex-native-auth.mjs'
 import { isUserFacingModelId } from '../../../../packages/session-core/src/acp/models/model-visibility.ts'
 import { CONTEXT_THRESHOLD_ENV, contextWindowOverride } from '../../../../packages/session-core/src/models/context-threshold.ts'
@@ -277,6 +277,7 @@ function appWrite(message) {
  *   'thread/goal/clear': [NativeThreadKey & Pick<GoalChange, 'origin'>, {cleared: boolean}],
  *   'turn/start': [NativeThreadKey & {input: NativeInput, clientUserMessageId: string, serviceTierForTurn: string}, {turn?: NativeTurnRow}],
  *   'turn/steer': [NativeThreadKey & {input: NativeInput, clientUserMessageId: string, expectedTurnId: string}, unknown],
+ *   'mcpServerStatus/list': [NativeThreadKey & {detail: 'toolsAndAuthOnly', limit: number}, {data?: Array<{name?: unknown, runtimeStatus?: unknown, authStatus?: unknown}>, nextCursor?: unknown}],
  *   'turn/interrupt': [NativeThreadKey & {turnId: string}, unknown],
  * }} NativeRpc
  */
@@ -2455,6 +2456,27 @@ function onAppLine(line) {
   else if (message.method) onAppNotification(message)
 }
 
+/** @param {RpcId} id @param {{sessionId?: string}} params */
+async function readReadyCodexMcpStatus(id, params) {
+  // A status read must never call ensureApp or start/load/resume a thread.
+  const threadId = sessionId
+  if (!established || !app?.stdin.writable || !threadId || params.sessionId !== threadId) {
+    return respond(id, { kind: 'not-running' })
+  }
+  try {
+    const reply = await appRequest('mcpServerStatus/list', { threadId, detail: 'toolsAndAuthOnly', limit: 128 }, 2200)
+    if (!established || threadId !== sessionId) return respond(id, { kind: 'not-running' })
+    if (!Array.isArray(reply?.data)) return respond(id, { kind: 'unavailable' })
+    const servers = reply.data.slice(0, 128).flatMap(server =>
+      typeof server?.name === 'string' && server.name.length > 0 && server.name.length <= 256
+        ? [{ name: server.name, runtimeStatus: server.runtimeStatus ?? null, authStatus: server.authStatus ?? null }] : [])
+    return respond(id, { kind: 'ready', servers, truncated: !!reply.nextCursor || reply.data.length > 128 })
+  } catch (error) {
+    const code = /** @type {{code?: unknown}|null} */ (error)?.code
+    return respond(id, { kind: code === -32601 ? 'unsupported' : codexStartupKind(error) === 'timeout' ? 'timeout' : 'unavailable' })
+  }
+}
+
 async function handleAcpRequest(message) {
   const id = message.id
   const method = String(message.method ?? '')
@@ -2469,6 +2491,7 @@ async function handleAcpRequest(message) {
     })
     return
   }
+  if (method === '_session/mcp_status') return readReadyCodexMcpStatus(id, params)
   if (method === '_session/revert') return revertAcpSession(id, params)
   if (method === 'session/fork') return forkAcpSession(id, params)
   if (method === '_session/async_task/stop') return stopAcpBackgroundTask(id, params)
