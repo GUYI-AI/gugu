@@ -11,6 +11,8 @@ export default {
     "title": "表情与表情包",
     "emoji": "表情",
     "favorites": "收藏",
+    "pigeonPack": "鸽子表情包",
+    "packSendFailed": "未能发送这张表情包。",
     "add": "将「{{name}}」加入草稿",
     "close": "关闭",
     "loading": "载入中…"
@@ -398,7 +400,7 @@ export default {
     "settings": "设置"
   },
   "linkPill": {"unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个会话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "fileUnavailable": "文件不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "智能体不可用", "messages": "{{count}} 条消息", "severalMessages": "此会话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条", "sessions": "{{count}} 个智能体", "severalSessions": "你有 {{count}} 个智能体以 {{prefix}} 开头，请选择一个"},
-  "chatPreview": {"dialog": "{{name}} 的预览", "loading": "加载中…", "empty": "还没有消息"},
+  "chatPreview": {"chart": "[图表]", "dialog": "{{name}} 的预览", "loading": "加载中…", "empty": "还没有消息"},
   "attachmentView": {
     "types": {"pdf": "PDF 文档", "word": "Word 文档", "excel": "Excel 表格", "presentation": "演示文稿", "text": "文本", "markdown": "Markdown 文档", "csv": "CSV 表格", "html": "网页", "json": "JSON 文档", "archive": "压缩文件", "image": "图片", "audio": "音频", "video": "视频"},
     "fileGone": "文件已删除",
@@ -615,6 +617,7 @@ export default {
     "collab": {
       "loadTimeout": "调度数据加载超时，请稍后重试"
     },
+    "renameTitle": "修改群名",
     "editName": "编辑群名",
     "memberFallback": {
       "unknown": "未知成员"

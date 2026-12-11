@@ -23,7 +23,9 @@ import { FileMark } from '../../../file-mark';
 import { caretAfterChip } from './chip-caret';
 import type { MentionAttrs } from './serialize';
 import type { MentionKind } from './types';
+import { LinkPillMark } from './link-pill-mark';
 import * as styles from './mention-pill.css';
+import '@gugu/session-shared/markdown.css';
 
 function mentionDisplayOf(attrs: Partial<MentionAttrs>) {
   const label = attrs.label ?? attrs.id ?? '';
@@ -35,20 +37,23 @@ function mentionDisplayOf(attrs: Partial<MentionAttrs>) {
   const isAgent = role === 'agent';
   // A participant's role takes precedence over a stale file kind so the remove control cannot cover @name.
   // #5736 The old hover cover erased the whole file label. ❌ The ✕ may cover only the icon.
-  const isFile = !isParticipant && kind === 'file';
-  const title = isAgent || isFile
+  const link = typeof attrs.linkSource === 'string';
+  const mark = link ? attrs.linkMark : !isParticipant && kind === 'file' ? 'file' : null;
+  const title = isAgent || mark || link
     ? (attrs.title?.trim() || name)
-    : null;
-  return { name, kind, role, engine, isParticipant, isFile, title };
+    : undefined;
+  return { name, kind, role, engine, isParticipant, mark, link, title,
+    unavailable: link && !mark ? 'true' : undefined };
 }
 
 export function MentionPill(props: NodeViewProps) {
   const { node, deleteNode } = props;
   const attrs = node.attrs as Partial<MentionAttrs>;
-  const { name, kind, role, engine, isParticipant, isFile, title } = mentionDisplayOf(attrs);
+  const { name, kind, role, engine, isParticipant, mark, link, title, unavailable } = mentionDisplayOf(attrs);
   const pending = attrs.pending === true;
   // A file's place stays whole and the name gives way, as in the sent message (`fileLabelParts`).
-  const { name: pillName, place } = isFile ? fileLabelParts(name) : { name, place: '' };
+  const chip = !!mark || link;
+  const { name: pillName, place } = mark === 'file' ? fileLabelParts(name) : { name, place: '' };
 
   // Hover-x: overlaid over the icon area on pill-hover
   const removeBtn = (
@@ -72,27 +77,29 @@ export function MentionPill(props: NodeViewProps) {
         contentEditable={false}
         className={cx(
           styles.pill,
-          isFile ? undefined : styles.pillPlain,
+          chip ? 'gg-md-mention' : styles.pillPlain,
           pending && styles.pillPending,
         )}
+        data-unavailable={unavailable}
+        data-link-mark={attrs.linkMark ?? undefined}
         data-mention-id={attrs.id}
         data-mention-kind={kind}
         data-mention-role={role ?? undefined}
         data-mention-engine={engine ?? undefined}
-        data-mention-title={title ?? undefined}
+        data-mention-title={title}
         data-mention-pending={pending || undefined}
-        title={title ?? undefined}
+        title={title}
       >
         {/* File icon area — relative so the ✕ overlay is positioned inside it. Participant pills have no ✕:
             like Slack / Discord they are one token, removed whole by Backspace / Delete. */}
-        {isFile && (
-          <span className={styles.pillIconArea}>
-            <FileMark name={pillName} size={12} ink />
+        {mark && (
+          <span className="gg-md-mention-icon relative">
+            {mark === 'file' ? <FileMark name={pillName} size={12} ink /> : <LinkPillMark kind={mark} />}
             {removeBtn}
           </span>
         )}
-        <span className={styles.pillName}>{isParticipant || kind === 'custom' ? '@' : ''}{pillName}</span>
-        {place && <span className={styles.pillPlace}>{place}</span>}
+        <span className={chip ? "gg-md-mention-label" : styles.pillName}>{isParticipant || kind === 'custom' ? '@' : ''}{pillName}</span>
+        {place && <span className="gg-md-mention-place">{place}</span>}
         {attrs.annotation && <small data-mention-annotation="" className={styles.pillAnnotation}>{String(attrs.annotation)}</small>}
       </span>
     </NodeViewWrapper>

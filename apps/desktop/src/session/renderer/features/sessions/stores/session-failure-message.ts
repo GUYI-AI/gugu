@@ -40,11 +40,9 @@ export function describeSessionFailure(
       return translate('sessionError.noIntent');
     case 'workspace-missing':
       return translate('sessionError.missingWorkspace');
+    case 'workspace-folder-missing':
+      return translate('sessionImport.error.projectNotFound', { name: failure.path });
     case 'setup-step-failed':
-      return translate('sessionError.setupStepFailed', {
-        stepKind: failure.stepKind,
-        stepErrorType: failure.stepErrorType,
-        detail: failure.detail ? `: ${failure.detail}` : '',
-      });
+      return translate('sessionError.setupStepFailed');
   }
 }

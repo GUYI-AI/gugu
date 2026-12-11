@@ -56,7 +56,8 @@ export function creationFailureCopy(failure: SessionFailure, translate: SessionT
     case 'project-not-found': return translate('sessionError.createProjectMissing');
     case 'workspace-no-intent':
     case 'workspace-missing': return translate('sessionError.createWorkspaceMissing');
-    case 'setup-step-failed': return safeFailureLine(failure.detail ?? '') || translate('sessionError.createSetupFailed');
+    case 'workspace-folder-missing': return translate('sessionImport.error.projectNotFound', { name: failure.path });
+    case 'setup-step-failed': return translate('sessionError.createSetupFailed');
     case 'provision-timeout': return translate('sessionError.createTimedOut');
   }
 }

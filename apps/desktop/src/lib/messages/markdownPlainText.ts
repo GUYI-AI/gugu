@@ -8,8 +8,8 @@ const INLINE_CODE = /((`+)(?!`)[^\n]*?\2(?!`))/
  * Previews arrive cut at a length limit, so a marker can lose its partner (`**10/27 全天复盘** **凌晨…`);
  * leftover markers outside code are dropped too, not just matched pairs.
  */
-export function markdownPlainText(text: string): string {
-  return withoutFencedBlocks(text.replace(/\r\n?/g, '\n'))
+export function markdownPlainText(text: string, chartLabel?: string): string {
+  return withoutFencedBlocks(text.replace(/\r\n?/g, '\n'), chartLabel)
     .split(INLINE_CODE)
     .filter((_, index) => index % 3 !== 2)
     .map((part, index) => (index % 2 === 1 ? part : plainSegment(part)))
@@ -18,9 +18,12 @@ export function markdownPlainText(text: string): string {
     .trim()
 }
 
-function withoutFencedBlocks(text: string): string {
-  const mask = fencedLineMask(text);
-  return text.split('\n').filter((_, index) => !mask[index]).join('\n');
+function withoutFencedBlocks(text: string, chartLabel?: string): string {
+  const charts = new Map<number, string>();
+  const mask = fencedLineMask(text, (index, info) => {
+    if (chartLabel && /^(?:html-render|mermaid|svg)(?:\s|$)/i.test(info.trimStart())) charts.set(index, chartLabel);
+  });
+  return text.split('\n').flatMap((line, index) => charts.has(index) ? [charts.get(index)!] : mask[index] ? [] : [line]).join('\n');
 }
 
 function replaceInlineLinks(text: string): string {

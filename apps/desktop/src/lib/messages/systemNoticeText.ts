@@ -77,7 +77,7 @@ export function chatPreviewText(
   call?: ChatCallPreview | null,
 ): string {
   if (call ? call.is_sticker : chat.last_message_is_sticker) return say('attachmentView.types.image')
-  if (call) return call.preview
+  if (call) return markdownPlainText(call.preview, say('chatPreview.chart'))
   return sendGroupPreview(chat.last_message_send_group_size) ?? (chat.last_message_notice ? systemNoticeText(chat.last_message_notice, chat.last_message_preview ?? '')
-    : markdownPlainText(displayAgentReferences(chat.last_message_preview ?? '', (_id, label) => `@${label}`)))
+    : markdownPlainText(displayAgentReferences(chat.last_message_preview ?? '', (_id, label) => `@${label}`), say('chatPreview.chart')))
 }

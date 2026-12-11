@@ -30,6 +30,7 @@ export type SessionFailure =
   | { kind: 'provision-timeout'; timeoutMs: number }
   | { kind: 'workspace-no-intent' }
   | { kind: 'workspace-missing' }
+  | { kind: 'workspace-folder-missing'; path: string }
   | { kind: 'setup-step-failed'; stepKind: string; stepErrorType: string; detail?: string }
   /** 未知失败：底层原始诊断，逐字保留、永不翻译。 */
   | { kind: 'raw'; detail: string; startupReason?: CodexStartupKind; target?: { machineId: string | null; leg: 'acp' | 'tui' } };

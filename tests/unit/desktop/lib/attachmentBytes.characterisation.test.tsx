@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FileReadRevokedError, MissingFileObjectError, type FileHandle, type FileMetadata, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentEnvelope, attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
-import { attachmentBytes, useAttachmentObjectUrl, videoAddress, type AttachmentVariant } from '@/lib/attachmentBytes'
+import { attachmentBytes, resolveAttachment, useAttachmentObjectUrl, videoAddress, type AttachmentVariant } from '@/lib/attachmentBytes'
 import { followRendererSession } from '@/lib/replica'
 import { fullKey } from '@/lib/attachmentLocalCopies'
 import { lendSessionFileReader } from '@/lib/sessionFileReaders'
@@ -120,6 +120,17 @@ it('releases a preview that does not contain a Blob', async () => {
   await expect(attachmentBytes(source, 'thumb')).rejects.toThrow('Expected an image preview')
   expect(dispose).toHaveBeenCalledOnce()
 })
+
+it.each([{ sha256: 'b'.repeat(64) }, { size_bytes: 256 * 1024 + 1 }])(
+  'does not open motion bytes for an unexpected original revision (%o)', async replacement => {
+    const file = handle()
+    files.resolve.mockResolvedValue({ ...file, revision: { ...revision, ...replacement } })
+    await expect(resolveAttachment(source, { exactStickerSha: revision.sha256! })).resolves.toMatchObject({ status: 'missing' })
+    expect(file.dispose).toHaveBeenCalledOnce()
+    expect(file.read).not.toHaveBeenCalled()
+    expect(file.stream).not.toHaveBeenCalled()
+  },
+)
 
 it('returns the thumbnail that outlived the original', async () => {
   files.resolve.mockResolvedValue({ status: 'expired', sha256: null, content: async () => thumbnail })

@@ -22,7 +22,7 @@ export function AgentMentionOptionLabel({
       <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
         <span className="truncate">{member.name}</span>
         {member.type === 'agent' && member.ownerDisplayName ? (
-          <span className="max-w-[50%] shrink-0 truncate text-[length:var(--font-caption)] text-[var(--text-secondary)]">
+          <span className="min-w-[1em] flex-1 truncate text-[length:var(--font-caption)] text-[var(--text-secondary)]">
             {t('message.agentOwner', { owner: member.ownerDisplayName })}
           </span>
         ) : null}
