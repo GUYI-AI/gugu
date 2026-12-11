@@ -31,6 +31,7 @@ import { buildAppGateway, createAppCatalog, setSessionAppScope, type AppGatewayH
 import { appScopeOf, inAppScope } from './app-scope'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import { setSessionAppCatalog } from './acp-engine-utils'
+import { JS_APPS } from './mcp/gugu-catalog-tools'
 import { agentAppsOf, appAgentPrograms } from './app-session-mcp'
 import type { createAccountAuth } from './foundation/account'
 import { callServerUpdate } from './server/server-updater'
@@ -169,7 +170,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       market: () => cloudAppMarket().entries(),
     })
     setSessionAppCatalog({
-      tools: (grantKey, agentUserId, name) => appCatalog.tools(grantKey, sessionpageSessionOfGrantKey(grantKey) ?? undefined, agentUserId, name),
+      tools: (grantKey, agentUserId, name, forJs) => appCatalog.tools(grantKey, sessionpageSessionOfGrantKey(grantKey) ?? undefined, agentUserId, name, forJs),
       apps: (grantKey, withMarket) => appCatalog.apps(grantKey, withMarket),
       skills: (grantKey) => appCatalog.skills(grantKey),
     })
@@ -187,7 +188,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         return new Set<string>()
       })
       let contributions = emdash.emdashAppAgentContributions()
-        .filter((contribution) => !emdash.emdashAppPrograms().agentToolsRefusal(contribution.extensionId))
+        .filter(({ extensionId }) => !JS_APPS[extensionId] && !emdash.emdashAppPrograms().agentToolsRefusal(extensionId))
         // Do not change the person's App settings or grants. Only this
         // assistant's opening uses the existing progressive-disclosure path.
         .map((contribution) => session.extensionTools === 'catalog'

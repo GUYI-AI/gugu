@@ -1193,17 +1193,16 @@ export async function widgetCheckScopeOf(context, target, injected = {}) {
   }
 }
 
-/** widget_get: a widget's spec by its id, read as this agent through the same registry and checks as references. */
-export async function widgetGetOf(context, widgetId, injected = {}) {
-  const deps = createDeps(context, injected)
-  const unreadable = () => new Error(`widget_get: there is no widget ${widgetId} you can read`)
-  if (typeof widgetId !== 'string' || !widgetId.length || widgetId.includes('\0')) throw unreadable()
-  const found = await readableWidgetOf(deps, widgetId)
-  if (!found) throw unreadable()
-  const { widget, message } = found
-  const height = parseWidgetMessage(message.content)?.height
-  return JSON.stringify({ widget_id: widget.id, chat_id: widget.chat_id, message_id: widget.message_id, app: widget.app, view: widget.view,
-    text: widget.text, ...(height === undefined ? {} : { height }), data: widget.data, sender: widget.created_by })
+/** A history row with the cards its text cites (gugu-widget://), each as this agent may read it: one it may not is left out. */
+async function withCitedCards(deps, row) {
+  const ids = messageReferenceBlocks(String(row.content ?? '')).blocks.flatMap(({ target }) => target.kind === 'widget' ? [target.widgetId] : [])
+  const cards = (await Promise.all(ids.map((id) => readableWidgetOf(deps, id)))).flatMap((found) => {
+    if (!found) return []
+    const { widget: { id, created_by: sender, ...card }, message } = found
+    const height = parseWidgetMessage(message.content)?.height
+    return [{ widget_id: id, ...card, sender, ...(height === undefined ? {} : { height }) }]
+  })
+  return cards.length ? { ...row, cards } : row
 }
 
 async function assertReadableMessageReferences(deps, content) {
@@ -1933,7 +1932,7 @@ async function handleMessage(args, deps) {
       threadRootId: args.thread_root_id ? String(args.thread_root_id) : null,
       beforeSeq: seqArg(args.before_seq), aroundSeq: around ? Number(around.seq) : null, afterSeq: seqArg(args.after_seq),
       limit: clampLimit(args.limit, 20, 1, 100) })
-    return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile)))
+    return JSON.stringify(withinOutputBudget(await Promise.all((rows ?? []).map((row) => withCitedCards(deps, withFolderFile(row))))))
   }
   if (args.action === 'search') {
     const rows = await deps.restRpc('message_search_as', {

@@ -64,12 +64,24 @@ const RETIRED_TOOLS: Readonly<Record<string, string>> = {
   group_device_remove: 'group_folder_remove with device',
   project_restore_device: 'group_folder_add with device',
   group_device_restore: 'group_folder_add with device',
+  session_list_tabs: 'js: cua.getState() lists the tabs',
+  session_close_tab: 'js: (await cua.getTab(link)).close()',
+  widget_get: 'message_history: a card is a message with its App, view and data, and a message that cites cards has them in cards',
   workspace__create: 'file_put with file_path (a file you wrote on this computer; its name is its format)',
+}
+
+/**
+ * Apps that give agents no tools of their own any more, and what agents do instead. Whatever version is installed, its
+ * tools are neither listed nor callable by an agent; a person's own pages of them stay.
+ */
+export const JS_APPS: Readonly<Record<string, string>> = {
+  'browser-use': 'js: await cua.getState(), then cua.createBrowserTab or cua.getTab. Web pages need no App',
+  'computer-use': 'js: await cua.getState(), then cua.getApp(name). It works this computer’s software through this App',
 }
 
 /** The refusal for a retired name, or null. */
 function retiredToolRefusal(name: string): string | null {
-  const now = RETIRED_TOOLS[name]
+  const now = RETIRED_TOOLS[name] ?? (name.includes('__') ? JS_APPS[name.split('__')[0]!] : undefined)
   return now ? `${name} was retired: use ${now}` : null
 }
 

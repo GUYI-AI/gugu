@@ -48,9 +48,9 @@ export function browserTabId(layout: Layout, browserId: string): string | undefi
 
 export async function closeSessionPaneTab(layout: Layout, tabId: string) {
   const pane = panesOf(layout).find((candidate) => candidate.entries.has(tabId));
-  if (!pane) throw new Error('No open tab with this id in this task; use session_list_tabs.');
+  if (!pane) throw new Error('No open tab with this id in this task.');
   const entry = pane.entries.get(tabId)!;
-  if (isConversation(entry.kind)) throw new Error('The conversation tab cannot be closed with session_close_tab.');
+  if (isConversation(entry.kind)) throw new Error('The conversation tab cannot be closed.');
   await pane.requestCloseTabs([tabId]);
   return { closed: !pane.entries.has(tabId), tabs: sessionPaneTabs(layout) };
 }

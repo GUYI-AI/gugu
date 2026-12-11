@@ -19,7 +19,7 @@ import { loadSessionpageCanonicalAgentIdentities } from './sessionpage/sessionpa
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
-import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, sessionContextOf, widgetGetOf } from './mcp/gugu-im-server.mjs'
+import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, sessionContextOf } from './mcp/gugu-im-server.mjs'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { guguToolsOff, liveGuguServers, registeredTools, switchGuguTools } from './sessionpage/gugu-tools-off'
 import { registerGuguWidgetTool } from './mcp/gugu-widget-tool'
@@ -178,7 +178,7 @@ interface GuguMcpContextBase {
 /** #6615 会话经 catalog_* 够得到的扩展工具,与此刻被排除在外的程序(问题 16);扩展服务就绪后由宿主设上,没设 = 没有。 */
 interface SessionAppCatalog {
   /** `agentUserId`: the calling agent's gugu id, stamped on its program calls (F16 `_meta['gugu/agent']`). */
-  tools(grantKey: string, agentUserId?: string, name?: string): Promise<CatalogTool[]>
+  tools(grantKey: string, agentUserId?: string, name?: string, forJs?: boolean): Promise<CatalogTool[]>
   /** Every installed App and what this session can do with it now; with `withMarket`, the market's Apps not installed here too. */
   apps(grantKey: string | undefined, withMarket: boolean): Promise<{ apps: AppSearchHit[]; market?: string }>
   /** The skills of the Apps this session reaches now, listed with their tools (an App given after it opened, too). */
@@ -313,7 +313,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   registerGuguHtmlPreviewTool(server, async (request, signal) => (await import('./html-render-preview')).previewHtmlRender(request, signal), trackRequest)
   registerGuguComputerTools(server, async () => (await import('./sessionpage/computer-commands')).computerSessionOf(getContext(), async (tool, args, signal) => {
     const context = getContext(), name = `computer-use__${tool}`
-    const found = (await appsFor(context)?.tools(context.grantKey!, context.kind === 'social' ? context.agentId : undefined, name))?.find(one => one.name === name)
+    const found = (await appsFor(context)?.tools(context.grantKey!, context.kind === 'social' ? context.agentId : undefined, name, true))?.find(one => one.name === name)
     if (!found) throw new Error('This computer’s own software needs the Computer Use App: find it with catalog_call app_search { query: "computer-use" }, which says what is missing')
     return found.run(args, { signal, requestId: name, sendNotification: async () => {}, sendRequest: () => Promise.reject(new Error('Nobody is asked here')) })
   }, grantSignal), trackRequest)
@@ -331,10 +331,6 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
     const context = getContext()
     if (context.kind !== 'social') throw new Error('widget_send needs a Gugu identity')
     return trackRequest(sendWidgetOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, args, content, {}, imState), 'widget_send')
-  }, async (widgetId) => {
-    const context = getContext()
-    if (context.kind !== 'social') throw new Error('widget_get needs a Gugu identity')
-    return trackRequest(widgetGetOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, widgetId), 'widget_get')
   })
   registerPasswordBetaTools(server, getContext, trackRequest, grantSignal)
   // What tools/list serves now, and so what catalog_list calls native: one rule for both (a tool this session cannot

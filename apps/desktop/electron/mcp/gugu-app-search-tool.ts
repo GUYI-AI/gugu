@@ -14,6 +14,7 @@ import {
   searchApps,
   type AppSearchRecord,
 } from '../../src/session/shared/extensions/app-search'
+import { JS_APPS } from './gugu-catalog-tools'
 import { describeWindow, listRowsSchema, parseRows } from './list-window.mjs'
 import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-budget.mjs'
 
@@ -58,11 +59,12 @@ export function registerGuguAppSearchTool(server: McpServer, source: AppSearchSo
     }
     const { apps, market } = await found
     const { items, facets } = searchApps(apps, args)
+    const told = (hit: AppSearchHit) => JS_APPS[hit.manifest.id] ?? hit.manifest.contributes.instructions
     const page = (items as AppSearchHit[]).slice(window.from - 1, window.to).map((hit) => ({
       app: hit.manifest.id,
       name: hit.manifest.name,
       ...(hit.manifest.subtitle ? { subtitle: hit.manifest.subtitle } : {}),
-      ...(hit.manifest.contributes.instructions ? { instructions: hit.manifest.contributes.instructions } : {}),
+      ...(told(hit) ? { instructions: told(hit) } : {}),
       state: hit.state,
       version: hit.version,
       category: appCategories(hit.manifest),

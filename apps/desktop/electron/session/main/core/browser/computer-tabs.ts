@@ -1,5 +1,7 @@
 import { type WebContents, webContents } from 'electron'
+import { log } from '@main/lib/logger'
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol'
+import { parseExtensionTabKind } from '@shared/extensions/manifest'
 import type { ComputerPaneTab } from '@shared/events/appEvents'
 import { computerTabLink } from '@gugu/core/shared/ui/guguLink'
 import { ownAppPageResource } from '../apps/app-page-resources'
@@ -46,13 +48,42 @@ function isWebPage(url: string): boolean {
   return !own || !URL.canParse(url) || new URL(url).origin !== new URL(own).origin
 }
 
-type LocalTab = ComputerTab & { pane: ComputerPaneTab; projectId: string }
+interface LocalTab extends ComputerTab {
+  /** Its page, as long as it is this tab's. */
+  page(): WebContents | undefined
+  /** Closes it; answers whether it is still there. */
+  shut(signal: AbortSignal): Promise<boolean>
+  /** Its row in this computer's window; none on a Gugu server. */
+  pane?: ComputerPaneTab
+  projectId?: string
+}
 function resolvePage(row: ComputerPaneTab): WebContents | undefined {
   return row.kind === 'app' ? nativeApp(row) : row.kind === 'browser' ? browserPage(row) : undefined
 }
 
 /** The one strip this tab is in. */
-const only = ({ projectId, pane: { scope, scopeId } }: LocalTab) => ({ projectId, sessionId: scope === 'session' ? scopeId : '', chatIds: scope === 'chat' ? [scopeId] : [] })
+const only = (projectId: string, { scope, scopeId }: ComputerPaneTab) => ({ projectId, sessionId: scope === 'session' ? scopeId : '', chatIds: scope === 'chat' ? [scopeId] : [] })
+
+/** The one page a session has on a Gugu server, drawn by the server's own browser. */
+const SERVER_PAGE = 'server-page'
+const onServer = () => process.env.GUGU_SERVER_MODE === '1'
+const serverBrowser = async () => (await import('../apps/session-app-page-host')).accountSessionBrowser()
+
+/** On a Gugu server: its own page, and the tabs beside the session on the desktop that shows it. */
+async function serverTabs(sessionId: string, signal: AbortSignal): Promise<LocalTab[]> {
+  const [browser, { desktopSessionTabs }] = await Promise.all([serverBrowser(), sessionActions()])
+  const own = await browser.existingPage(sessionId) as unknown as WebContents | null
+  const address = (tabId: string) => ({ kind: 'session' as const, id: sessionId, tabId })
+  return [
+    ...(own ? [{ address: address(SERVER_PAGE), kind: 'browser' as const, title: own.getTitle(), pageKey: `${SERVER_PAGE}:${sessionId}`,
+      page: () => own.isDestroyed() ? undefined : own, shut: async () => { await browser.closeSession(sessionId); return false } }] : []),
+    ...(await desktopSessionTabs(sessionId, signal)).filter(tab => tab.closable).map((tab): LocalTab => ({
+      address: address(tab.tab_id), title: tab.title, closeOnly: true, page: () => undefined,
+      kind: tab.kind === 'browser' ? 'browser' : parseExtensionTabKind(tab.kind) ? 'app' : 'file',
+      shut: async request => (await desktopSessionTabs(sessionId, request, tab.tab_id)).some(one => one.tab_id === tab.tab_id),
+    })),
+  ]
+}
 
 async function projectOf(caller: ComputerTabCaller): Promise<string> {
   const session = await agentRecord(caller.sessionId)
@@ -62,6 +93,7 @@ async function projectOf(caller: ComputerTabCaller): Promise<string> {
 
 async function readTabs(caller: ComputerTabCaller, groups: Groups, signal: AbortSignal): Promise<LocalTab[]> {
   const projectId = await projectOf(caller)
+  if (onServer()) return serverTabs(caller.sessionId, signal)
   const rows = await readLocalComputerPanes({ projectId, sessionId: caller.sessionId, chatIds: [...groups.keys()] }, signal)
   return rows.flatMap((pane): LocalTab[] => {
     if (!['browser', 'app', 'file'].includes(pane.kind) || !/^[\w-]{1,128}$/.test(pane.tabId) || typeof pane.title !== 'string') return []
@@ -69,39 +101,48 @@ async function readTabs(caller: ComputerTabCaller, groups: Groups, signal: Abort
     const page = resolvePage(pane)
     return [{
       address: { kind: pane.scope, id: pane.scopeId, tabId: pane.tabId },
-      kind: pane.kind, title: pane.title, phone: pane.phone, pane, projectId, ...(page ? { pageKey: String(page.id) } : {}),
+      kind: pane.kind, title: pane.title, phone: pane.phone, ...(pane.kind === 'file' ? { closeOnly: true } : {}), ...(page ? { pageKey: String(page.id) } : {}),
+      pane, projectId, page: () => resolvePage(pane),
+      shut: async request => (await readLocalComputerPanes({ ...only(projectId, pane), close: pane.tabId }, request)).some(row => row.tabId === pane.tabId),
     }]
   })
 }
 
 async function open(tab: ComputerTab, signal: AbortSignal) {
-  const { pane } = tab as LocalTab
-  const page = resolvePage(pane)
-  if (!page || String(page.id) !== tab.pageKey) throw new Error('That tab is not available')
+  const { pane, page: pageNow, shut } = tab as LocalTab
+  const closeTab = async (request: AbortSignal) => {
+    if (await shut(request)) throw new Error('The tab stayed open: its person was asked, and kept it')
+  }
+  if (!tab.pageKey) {
+    return { closeTab, release() {}, onClose: () => () => {},
+      act: () => Promise.reject(new Error('That tab shows no page to work from here; all it can do is close()')) }
+  }
+  const page = pageNow()
+  if (!page || pane && String(page.id) !== tab.pageKey) throw new Error('That tab is not available')
   signal.throwIfAborted()
   const live = () => {
     signal.throwIfAborted()
-    if (resolvePage(pane) !== page) throw new Error('The page is no longer open in that tab')
+    if (pageNow() !== page) throw new Error('The page is no longer open in that tab')
   }
   // A browser tab runs on while nobody looks at it; an App's page is worked where it is shown.
-  const runtime = tab.kind === 'browser' ? acquireBrowserPage(page) : undefined
-  if (tab.kind === 'browser' && !runtime) throw new Error('That tab is not available')
+  const runtime = pane?.kind === 'browser' ? acquireBrowserPage(page) : undefined
+  if (pane?.kind === 'browser' && !runtime) throw new Error('That tab is not available')
   const own = new URL(page.getURL()).host
   let view: ReturnType<typeof computerPageView>
   try {
     view = computerPageView(page, runtime
       ? { ready: runtime.ready, capture: params => runtime.capture(params) }
-      : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: pane.phone,
-        allows: url => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own })
+      : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: tab.phone,
+        ...(tab.kind === 'app' ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own } : {}) })
   } catch (error) { runtime?.dispose(); throw error }
-  const show = (state: 'idle' | 'lent' | 'driving') => { if (runtime && pane.browserId) setAgentBrowserState(pane.browserId, state) }
+  const show = (state: 'idle' | 'lent' | 'driving') => { if (runtime && pane?.browserId) setAgentBrowserState(pane.browserId, state) }
   show('lent')
   return {
     onClose(close: () => void) {
       page.once('destroyed', close)
       const unbind = tab.kind === 'app' ? ownAppPageResource(page.id, {
         close,
-        layout: () => { if (resolvePage(pane) !== page) close() },
+        layout: () => { if (pageNow() !== page) close() },
       }) : undefined
       return () => { unbind?.(); if (!page.isDestroyed()) page.removeListener('destroyed', close) }
     },
@@ -119,10 +160,7 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
       show('driving')
       try { return await view.act(action, request) } finally { runtime?.setActive(false); show('lent') }
     },
-    async closeTab(request: AbortSignal) {
-      live()
-      await readLocalComputerPanes({ ...only(tab as LocalTab), close: pane.tabId }, request)
-    },
+    closeTab,
   }
 }
 
@@ -131,16 +169,24 @@ const directory = createComputerTabDirectory<ComputerPageAction, unknown>({
   ownGroups: (caller, signal) => (caller as Caller).loadGroups(signal),
   open,
   async wake(tab, signal) {
-    await readLocalComputerPanes({ ...only(tab as LocalTab), wake: tab.address.tabId }, signal)
+    const { pane, projectId } = tab as LocalTab
+    if (pane && projectId) await readLocalComputerPanes({ ...only(projectId, pane), wake: pane.tabId }, signal)
   },
-  server: false,
 })
 
 /** A new browser tab beside the caller's session; answers its link. */
 async function openBrowserTab(caller: Caller, url: string, signal: AbortSignal): Promise<string> {
   if (!isWebPage(url)) throw new Error('createBrowserTab opens a web page: give a whole http(s) address')
   const projectId = await projectOf(caller)
-  const { openSessionBrowserPane } = await sessionActions()
+  const { openSessionBrowserPane, showSessionAppPageOnDesktop } = await sessionActions()
+  if (onServer()) {
+    const browser = await serverBrowser(), own = await browser.existingPage(caller.sessionId)
+    if (own) await own.control({ action: 'navigate', url })
+    else await browser.pageFor(caller.sessionId, url, signal)
+    // The person sees it where they look at this session, and can take it over there.
+    void showSessionAppPageOnDesktop(caller.sessionId).catch((error: unknown) => log.warn('Session page could not be shown on the desktop', { error: String(error) }))
+    return computerTabLink({ kind: 'session', id: caller.sessionId, tabId: SERVER_PAGE })
+  }
   const browserId = await openSessionBrowserPane({ projectId, sessionId: caller.sessionId }, url, signal, undefined, true)
   const rows = await readLocalComputerPanes({ projectId, sessionId: caller.sessionId, chatIds: [] }, signal)
   const row = rows.find(candidate => candidate.scope === 'session' && candidate.browserId === browserId)

@@ -12,6 +12,8 @@ export interface ComputerTab {
   phone?: boolean
   /** Identity of the physical page, not necessarily the sidebar tab id. Never exposed in the list. */
   pageKey?: string
+  /** Shown on another computer, or a file's: never a page to work from here. */
+  closeOnly?: boolean
 }
 export interface ComputerTabCaller {
   sessionId: string
@@ -32,10 +34,9 @@ interface Host<Action, Result> {
   open(tab: ComputerTab, signal: AbortSignal): Promise<NativeLease<Action, Result>>
   /** Bring back the page of a browser tab that is not drawn now. */
   wake(tab: ComputerTab, signal: AbortSignal): Promise<void>
-  server: boolean
 }
 const unavailable = () => new Error('That tab is not available')
-const asleep = (tab: ComputerTab) => tab.kind === 'browser' && !tab.pageKey
+const asleep = (tab: ComputerTab) => tab.kind === 'browser' && !tab.pageKey && !tab.closeOnly
 function allowed(scope: Scope, caller: ComputerTabCaller, groups: Groups): boolean {
   return scope.kind === 'session' ? scope.id === caller.sessionId : groups.has(scope.id)
 }
@@ -68,12 +69,12 @@ export function createComputerTabDirectory<Action, Result>(host: Host<Action, Re
       const groups = await groupsFor(caller, signal)
       const rows = await read(caller, groups, signal)
       return [...rows].flatMap(([link, tab]) => tab ? [{
-        link, title: tab.title, kind: tab.kind === 'browser' ? 'web' : tab.kind, ...(tab.phone ? { width: 'phone' } : {}), where: tab.address.kind === 'session' ? 'yours' : `group ${groups.get(tab.address.id)}`, canBorrow: !host.server && (asleep(tab) || tab.kind !== 'file' && !!tab.pageKey),
+        link, title: tab.title, kind: tab.kind === 'browser' ? 'web' : tab.kind, ...(tab.phone ? { width: 'phone' } : {}), where: tab.address.kind === 'session' ? 'yours' : `group ${groups.get(tab.address.id)}`, canBorrow: asleep(tab) || !!tab.pageKey,
       }] : [])
     },
     async acquire(caller: ComputerTabCaller, link: string, request: AbortSignal) {
       const address = parseComputerTabLink(link)
-      if (!address || host.server) throw unavailable()
+      if (!address) throw unavailable()
       const requestLifetime = anySignal([caller.signal, request])
       const group = address.kind === 'chat' ? address.id : null
       if (!group && address.id !== caller.sessionId) throw unavailable()
@@ -81,8 +82,9 @@ export function createComputerTabDirectory<Action, Result>(host: Host<Action, Re
       const find = async () => (await read(caller, new Map(group ? [[group, '']] : []), requestLifetime)).get(link)
       let tab = await find()
       if (tab && asleep(tab)) { await host.wake(tab, requestLifetime); tab = await find() }
-      if (!tab?.pageKey || tab.kind === 'file') throw unavailable()
-      const pageKey = tab.pageKey
+      if (!tab) throw unavailable()
+      // A tab without a page to work is still one to close.
+      const pageKey = tab.pageKey ?? link
       if (leases.has(pageKey)) throw new Error('That tab is already in use')
 
       const lifetime = new AbortController()

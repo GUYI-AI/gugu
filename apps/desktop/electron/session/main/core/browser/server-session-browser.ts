@@ -313,6 +313,7 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
   };
 
   isLoading() { return this.loading; }
+  isLoadingMainFrame() { return this.loading; }
   isDestroyed() { return this.destroyed; }
   getTitle() { return this.title; }
   getURL() { return this.url; }

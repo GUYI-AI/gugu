@@ -1,4 +1,4 @@
-import { nativeImage, type WebContents } from 'electron'
+import type { WebContents } from 'electron'
 import { z } from 'zod'
 import { ariaLines, centreOf, readTree, type AXNode } from '../apps/app-check-steps'
 import { leasePageProtocol } from './leased-page-protocol'
@@ -329,11 +329,12 @@ export function computerPageView(page: WebContents, options: {
 
   /** One pixel of the picture is one unit of `click([x, y])`, whatever the screen's scale. */
   async function picture(cdp: (method: string, params?: Record<string, unknown>) => Promise<unknown>): Promise<string> {
-    const { data } = await cdp('Page.captureScreenshot', { format: 'png' }) as { data: string }
-    const { cssLayoutViewport: view } = await cdp('Page.getLayoutMetrics') as { cssLayoutViewport: { clientWidth: number } }
-    const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
-    if (image.isEmpty()) throw new Error('The page gave no picture')
-    return image.getSize().width === view.clientWidth ? data : image.resize({ width: view.clientWidth }).toPNG().toString('base64')
+    type View = { pageX: number; pageY: number; clientWidth: number; clientHeight: number }
+    const { cssLayoutViewport: { pageX: x, pageY: y, clientWidth: width, clientHeight: height }, layoutViewport } =
+      await cdp('Page.getLayoutMetrics') as { cssLayoutViewport: View; layoutViewport: View }
+    const scale = width / layoutViewport.clientWidth
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png', ...(scale === 1 ? {} : { clip: { x, y, width, height, scale } }) }) as { data: string }
+    return data
   }
 
   return {

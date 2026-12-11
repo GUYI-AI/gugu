@@ -93,7 +93,8 @@ export async function serverSessionPrivateLogin(sessionId: string, input: Parame
   return (await accountSessionBrowser()).privateLogin(sessionId, input);
 }
 
-async function accountSessionBrowser(): Promise<ServerSessionBrowser> {
+/** The account's browser on this Gugu server: one page a task, for its Apps and for `js`. */
+export async function accountSessionBrowser(): Promise<ServerSessionBrowser> {
   if (!serverBrowser) {
     const createServerSessionBrowser = await serverBrowserFactory();
     const { findAppBrowser } = await import('../../../../foundation/server/app-browser');

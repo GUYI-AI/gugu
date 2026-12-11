@@ -81,7 +81,7 @@ export async function requireCallerWorkspace(context: SessionCallerContext, sign
  * #6264 咕咕 server 没有窗口:`open_in_tab` 不问本机渲染层(那里没有人,只会干等 10 秒超时),而是交给
  * 正看着这条会话的桌面(remote-pane.ts)。只在 server 上装(embedded-boot);桌面上始终是 null,走本机面板。
  */
-type RemotePaneOpener = Pick<RemotePaneRoute, 'open'>;
+type RemotePaneOpener = Pick<RemotePaneRoute, 'open' | 'watching'>;
 export let remotePaneOpener: RemotePaneOpener | null = null;
 
 export function setRemotePaneOpener(opener: RemotePaneOpener | null): void {
@@ -216,7 +216,7 @@ export async function openSessionBrowserPane(
   target: { projectId: string; sessionId: string },
   url: string | undefined,
   signal?: AbortSignal,
-  /** A browser tab of this session the caller named (session_list_tabs' tab_id). */
+  /** A browser tab of this session the caller named (App API `pages.acquire({ tab })`). */
   tabId?: string,
   newTab?: boolean,
 ): Promise<string> {
@@ -259,6 +259,13 @@ export async function closeSessionBrowserPane(target: { projectId: string; sessi
 export async function showSessionAppPageOnDesktop(sessionId: string, signal?: AbortSignal): Promise<void> {
   if (!remotePaneOpener) return;
   await remotePaneOpener.open(sessionId, { kind: 'task-page' }, 'pinned', signal);
+}
+
+/** On a Gugu server: the tabs beside this session on the desktop showing it, after closing `close`. None while nobody shows it. */
+export async function desktopSessionTabs(sessionId: string, signal: AbortSignal, close?: string): Promise<SessionPaneTab[]> {
+  if (!remotePaneOpener?.watching(sessionId)) return [];
+  const result = await remotePaneOpener.open(sessionId, close === undefined ? { kind: 'tabs' } : { kind: 'close-tab', tabId: close }, 'pinned', signal);
+  return 'tabs' in result ? result.tabs ?? [] : [];
 }
 
 /** A `file:` page an agent names, in its one spelling (`@@@canonical-path`) — its card and output then match the file's. */

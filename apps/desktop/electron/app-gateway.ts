@@ -5,7 +5,7 @@ import type { AcpMcpServer } from './acp-engine-utils'
 import { appServerName, type AppSessionMcp } from './app-session-mcp'
 import { GuguMcpHost, type GuguMcpHostPersistence } from './gugu-mcp-host'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
-import type { CatalogTool } from './mcp/gugu-catalog-tools'
+import { JS_APPS, type CatalogTool } from './mcp/gugu-catalog-tools'
 import type { AppSearchHit } from './mcp/gugu-app-search-tool'
 import type { CloudMarketEntry } from '@shared/extensions/market'
 import { claimedSuffixes, extensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest'
@@ -70,9 +70,13 @@ export async function inScopeOf(session: string, appId: string): Promise<boolean
   return inScope ? inScope(appId) : true
 }
 
-/** Resolve App-wide refusal before checking this session's scope. Native tools, catalog, search and skills share this rule. */
+/**
+ * Resolve App-wide refusal before checking this session's scope. Native tools, catalog, search and skills share this rule.
+ * `forJs`: `js` itself reaches an App whose tools agents no longer call (JS_APPS).
+ */
 type AppAccess = { ok: true } | { ok: false; state: 'refused' | 'not_given'; next: string }
-export async function appAccess(programs: Pick<AppPrograms, 'agentToolsRefusal'>, session: string | undefined, appId: string): Promise<AppAccess> {
+export async function appAccess(programs: Pick<AppPrograms, 'agentToolsRefusal'>, session: string | undefined, appId: string, forJs = false): Promise<AppAccess> {
+  if (!forJs && JS_APPS[appId]) return { ok: false, state: 'refused', next: `use ${JS_APPS[appId]}` }
   const refusal = programs.agentToolsRefusal(appId)
   if (refusal) return { ok: false, state: 'refused', next: refusal }
   if (session && !(await inScopeOf(session, appId))) return { ok: false, state: 'not_given', next: NOT_GIVEN([appId]) }
@@ -102,7 +106,7 @@ function onApp(app: CatalogInstalledApp): Pick<AppSearchHit, 'state' | 'next' | 
   const widgetViews = contributes.tabs.flatMap(tab => tab.widget ? [{ view: tab.name, height: tab.widget.height }] : [])
   return {
     state: 'on',
-    next: (app.givesAgents
+    next: (app.givesAgents && !JS_APPS[id]
       ? `catalog_list { name: "${id}" } lists its tools and skill`
       : 'It gives agents no tools: open one of its tabs with session_open_in_tab { app_tab }') +
       // 5-minute game rounds 2-3 (10-29): 「on」 was read as 「in this chat」 for a chat App made in another chat; A/B r02: told
@@ -263,7 +267,7 @@ export function createAppCatalog(deps: {
         const id = app.manifest.id
         if (!app.enabled) return { state: 'off', next: SWITCHED_OFF(app.manifest.name) }
         if (!app.givesAgents) return onApp(app)
-        const access = await appAccess(programs, session, id)
+        const access = await appAccess(programs, session, id, true)
         if (!access.ok) return { state: access.state === 'refused' ? 'unavailable' : 'not_given', next: access.next }
         const own = programs.installed().filter((program) => program.extensionId === id)
         await listPrograms(programs, own)
@@ -280,12 +284,12 @@ export function createAppCatalog(deps: {
     /**
      * `agentId` is the calling session here, `agentUserId` its agent's gugu id (`_meta['gugu/agent']`). The programs start
      * side by side, so one slow to answer delays the listing by its own wait, not by every one's in turn; with `name`, only
-     * the App that name belongs to (`<App id>__<tool>`) is asked.
+     * the App that name belongs to (`<App id>__<tool>`) is asked. `forJs`: as in `appAccess`.
      */
-    async tools(session: string, agentId: string | undefined, agentUserId?: string, name?: string): Promise<CatalogTool[]> {
+    async tools(session: string, agentId: string | undefined, agentUserId?: string, name?: string, forJs?: boolean): Promise<CatalogTool[]> {
       const programs = deps.programs()
       const candidates = programs.installed().filter((program) => !name || name.startsWith(`${program.extensionId}__`))
-      const given = await Promise.all(candidates.map(async (program) => (await appAccess(programs, session, program.extensionId)).ok))
+      const given = await Promise.all(candidates.map(async (program) => (await appAccess(programs, session, program.extensionId, forJs)).ok))
       const tools = await listPrograms(programs, candidates.filter((_, at) => given[at]))
       return tools.map(({ name, program, tool }) => ({
         name,

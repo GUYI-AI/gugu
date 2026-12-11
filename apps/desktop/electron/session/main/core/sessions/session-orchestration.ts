@@ -189,22 +189,6 @@ async function runLocalScheduleAction(
   return runScheduleForTarget(target, action, signal);
 }
 
-async function manageCallerTabs(
-  context: SessionCallerContext,
-  action: Extract<SessionAction, { action: 'list_tabs' | 'close_tab' }>,
-  signal?: AbortSignal,
-) {
-  await requireCallerWorkspace(context, signal);
-  const tabId = action.action === 'close_tab' ? action.tab_id : undefined;
-  const result = remotePaneOpener
-    ? await remotePaneOpener.open(context.sessionId, tabId === undefined ? { kind: 'tabs' } : { kind: 'close-tab', tabId }, 'pinned', signal)
-    : await requestPaneOpen(sessionManageTabsResultChannel, 'tabs', (requestId) => {
-        events.emit(sessionManageTabsChannel, { requestId, projectId: context.projectId, sessionId: context.sessionId, ...(tabId === undefined ? {} : { tabId }) });
-      }, signal, tabId === undefined ? 10_000 : null);
-  if (!('tabs' in result) || !result.tabs) throw new Error('This Gugu window did not return live tabs. Update Gugu and retry.');
-  return { tabs: result.tabs, tab_count: result.tabs.length, ...('closed' in result ? { closed: result.closed } : {}) };
-}
-
 function openCallerTab(
   context: SessionCallerContext,
   action: Extract<SessionAction, { action: 'open_in_tab' }>,
@@ -258,7 +242,6 @@ export async function runSessionAction(
   if (action.action === 'ask_user') return askCallerUser(caller, action, signal);
 
   if (isSessionScheduleAction(action)) return runLocalScheduleAction(caller, action, signal);
-  if (action.action === 'list_tabs' || action.action === 'close_tab') return manageCallerTabs(context, action, signal);
   if (action.action === 'open_in_tab') return openCallerTab(context, action, signal);
 
   return runLocalTargetAction(caller, action, signal);
@@ -313,13 +296,10 @@ function listRemoteModels(caller: RemoteSessionCaller, action: Extract<SessionAc
 
 function assertRemoteActionAllowed(action: SessionAction): asserts action is Exclude<
   SessionAction,
-  { action: 'ask_user' | 'list_tabs' | 'close_tab' | 'open_in_tab' }
+  { action: 'ask_user' | 'open_in_tab' }
 > {
   if (action.action === 'ask_user') throw new Error('session_ask_user asks in the calling agent conversation; it cannot target another machine');
 
-  if (action.action === 'list_tabs' || action.action === 'close_tab') {
-    throw new Error('Tab tools only operate on the calling session’s own task; they cannot target another machine.');
-  }
   if (action.action === 'open_in_tab') {
     throw new Error('session_open_in_tab opens a tab in the calling session\'s own pane; it has no meaning on another machine');
   }

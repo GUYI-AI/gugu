@@ -377,7 +377,7 @@ export function makeFileLinkHandlers(
 }
 
 export function manageSessionTabsWhenReady(request: {
-  projectId: string; sessionId: string; tabId?: string; browserId?: string;
+  projectId: string; sessionId: string; browserId: string;
   onResult: (result: { success: boolean; tabs?: SessionPaneTab[]; closed?: boolean; error?: string }) => void;
 }): () => void {
   return when(sessionPaneReady(request.projectId, request.sessionId), () => {
@@ -385,12 +385,10 @@ export function manageSessionTabsWhenReady(request: {
     if (!view) { request.onResult({ success: false, error: 'target session pane is unavailable' }); return; }
     void (async () => {
       try {
-        const tabId = request.browserId === undefined ? request.tabId : browserTabId(view.paneLayout, request.browserId);
-        const result = request.browserId !== undefined && tabId === undefined
+        const tabId = browserTabId(view.paneLayout, request.browserId);
+        const result = tabId === undefined
           ? { closed: true, tabs: sessionPaneTabs(view.paneLayout) }
-          : tabId === undefined
-            ? { tabs: sessionPaneTabs(view.paneLayout) }
-            : await closeSessionPaneTab(view.paneLayout, tabId);
+          : await closeSessionPaneTab(view.paneLayout, tabId);
         request.onResult({ success: true, ...result });
       } catch (error) {
         request.onResult({ success: false, error: error instanceof Error ? error.message : String(error) });
@@ -567,7 +565,7 @@ async function acquireBrowserPage(
   const existing = tabs();
   // A named tab is that browser tab of this session, or nothing: never another one in its place.
   if (request.tabId !== undefined && !existing.some(({ tab }) => tab.tabId === request.tabId)) {
-    throw new Error(`This session has no browser tab ${request.tabId} (session_list_tabs lists its tabs).`);
+    throw new Error(`This session has no browser tab ${request.tabId}.`);
   }
   let chosen = request.newTab ? undefined : request.tabId !== undefined ? existing.find(({ tab }) => tab.tabId === request.tabId) : existing.find(({ tab }) => tab.isFocused)
     ?? existing.find(({ tab }) => tab.isActive)

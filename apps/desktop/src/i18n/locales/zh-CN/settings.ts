@@ -536,7 +536,6 @@ export default {
         "files_documents": "用来访问这台 Mac 上的「文稿」文件夹。",
         "files_downloads": "用来访问这台 Mac 上的「下载」文件夹。",
         "files_other": "用来访问这台 Mac 上的其他位置。",
-        "screen": "用来读取这台电脑上显示的内容。",
         "clipboard": "用来读取和写入剪贴板内容。",
         "location": "用来使用这台设备的位置来提供本地上下文和地理编码。",
         "device": "用来读取这台设备的电池与电源状态。",

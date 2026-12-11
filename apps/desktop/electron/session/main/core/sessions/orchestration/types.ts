@@ -63,8 +63,6 @@ export type SessionAction =
   | { action: 'open_in_tab'; path: string; app_tab?: string; intent: 'preview' | 'pinned' }
   | { action: 'open_in_tab'; url: string; intent: 'preview' | 'pinned' }
   | { action: 'open_in_tab'; app_tab: string; phone?: true; intent: 'preview' | 'pinned' }
-  | { action: 'list_tabs' }
-  | { action: 'close_tab'; tab_id: string }
   | { action: 'get'; session_id?: string }
   | { action: 'stop'; session_id: string }
   | { action: 'archive'; session_id: string; with_children?: boolean; remove_social_identity?: boolean }

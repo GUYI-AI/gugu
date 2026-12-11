@@ -8,9 +8,9 @@ const rows: ComputerTab[] = [
   { address: { kind: 'chat', id: 'ga', tabId: 'same' }, kind: 'browser', title: 'group web', pageKey: 'p3' },
   { address: { kind: 'chat', id: 'ga', tabId: 'group-app' }, kind: 'app', title: 'group app', pageKey: 'p4' },
   { address: { kind: 'chat', id: 'owner-only', tabId: 'hidden' }, kind: 'app', title: 'do not disclose', pageKey: 'p5' },
-  { address: { kind: 'session', id: 'sa', tabId: 'local-file' }, kind: 'file', title: 'mine file' },
+  { address: { kind: 'session', id: 'sa', tabId: 'local-file' }, kind: 'file', title: 'mine file', closeOnly: true },
 ]
-function fixture(server = false) {
+function fixture() {
   const release = vi.fn()
   const listeners = new Set<() => void>()
   const action = vi.fn(async (_tab: ComputerTab, _action: 'observe') => _tab.title)
@@ -23,7 +23,7 @@ function fixture(server = false) {
   const ownGroups = vi.fn(async (_caller: { actorId: string | null }) => new Map([['ga', 'Group A']]))
   const readTabs = vi.fn(async () => rows)
   const wake = vi.fn(async (_tab: ComputerTab) => {})
-  const host = createComputerTabDirectory({ server, wake, ownGroups, readTabs, open: lend })
+  const host = createComputerTabDirectory({ wake, ownGroups, readTabs, open: lend })
   const run = new AbortController()
   const caller = { actorId: 'actual-agent', sessionId: 'sa', signal: run.signal }
   const req = () => new AbortController().signal
@@ -42,9 +42,11 @@ describe('host computer tabs', () => {
       await lease.release()
     }
     await expect(f.get(4)).rejects.toThrow('That tab is not available')
-    await expect(f.get(5)).rejects.toThrow('That tab is not available')
     expect(f.lend).toHaveBeenCalledTimes(4)
     expect(f.release).toHaveBeenCalledTimes(4)
+    // A file's tab is no page to work, but still one to close.
+    await (await f.get(5)).closeTab(f.req())
+    expect(f.wake).not.toHaveBeenCalled()
     expect(f.ownGroups.mock.calls.every(([caller]) => caller.actorId === 'actual-agent')).toBe(true)
   })
   it.each(['removed', 'unreadable'])('refuses and returns an old group lease at the next action if %s', async (mode) => {
@@ -94,7 +96,7 @@ describe('host computer tabs', () => {
     expect(own.signal.aborted).toBe(true)
     await own.release()
   })
-  it('allows own tabs without reading group ACL, and never lends on the headless server', async () => {
+  it('allows own tabs without reading group ACL', async () => {
     const f = fixture()
     f.ownGroups.mockRejectedValue(new Error('unreachable'))
     const own = await f.get(0)
@@ -102,9 +104,5 @@ describe('host computer tabs', () => {
     await own.release()
     expect(f.ownGroups).not.toHaveBeenCalled()
     await expect(f.get(3)).rejects.toThrow('could not be checked')
-    const server = fixture(true)
-    expect((await server.host.list(server.caller, server.req())).every(row => !row.canBorrow)).toBe(true)
-    await expect(server.get(0)).rejects.toThrow('That tab is not available')
-    expect(server.lend).not.toHaveBeenCalled()
   })
 })
