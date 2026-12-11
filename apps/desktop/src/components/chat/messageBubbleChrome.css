@@ -51,8 +51,11 @@
   user-select: none;
 }
 .msg-time[data-mine] { color: var(--text-on-bubble-muted); }
+[data-message-bubbleless] > .msg-time { color: var(--muted-fg); }
+.gg-message-single-emoji { font-size: 3em; line-height: 1.15; }
 .msg-time[data-inline] { position: absolute; right: 12px; bottom: 5px; }
 .msg-time:not([data-inline]) { display: flex; align-self: flex-end; margin-top: 2px; }
+[data-message-bubbleless] > .msg-time[data-mine]:not([data-inline]) { justify-content: flex-end; }
 [data-phone-shell] .msg-time[data-inline] { bottom: 1px; }
 [data-phone-shell] .msg-time:not([data-inline]) { margin-top: 0; }
 /* 时间(和回复标记)在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */
@@ -65,6 +68,7 @@
 }
 /* 手机:没收藏的消息不给收藏标记留位。 */
 [data-phone-shell] [data-star-slot]:not(:has(.gg-message-star)) { --msg-star-space: 0px; }
+[data-message-bubbleless] .msg-time[data-mine] .msg-star-slot:empty,
 [data-phone-shell] .msg-star-slot:empty { display: none; }
 [data-message-reply-footer] { --gg-md-tail-room: calc(10px + var(--lh-caption) + 4px + var(--msg-star-space, 0px)); }
 

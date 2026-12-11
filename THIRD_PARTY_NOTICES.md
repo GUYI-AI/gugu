@@ -608,3 +608,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Microsoft Fluent emoji
+
+- Sources: [Microsoft Fluent animated emoji](https://github.com/microsoft/fluentui-emoji-animated/tree/daa0365c09795789ed2bc6e8b228c97736cb6669) and [Microsoft Fluent 3D emoji](https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc) for static-only glyphs. Both carry the same MIT notice.
+- Gugu bundles a curated set of resized static and animated WebP files derived from those assets.
+- MIT license and copyright: [public/licenses/fluent-emoji.MIT.txt](public/licenses/fluent-emoji.MIT.txt), included with the packaged renderer.

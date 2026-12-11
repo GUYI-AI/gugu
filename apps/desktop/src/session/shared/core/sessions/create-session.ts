@@ -94,4 +94,5 @@ export type ProvisionSessionResult = {
 export type ProvisionWorkspaceError =
   | { type: 'no-intent' }
   | { type: 'missing-workspace' }
+  | { type: 'workspace-folder-missing'; path: string }
   | { type: 'setup-failed'; stepKind: string; stepErrorType: string; message?: string };

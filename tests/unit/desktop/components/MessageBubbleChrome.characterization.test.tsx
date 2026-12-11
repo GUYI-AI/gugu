@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import postcss from 'postcss'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MemberProfileCardModel } from '../../../../apps/desktop/src/components/MemberProfileCard'
-import { BubbleSender } from '../../../../apps/desktop/src/components/chat/MessageBubbleChrome'
+import { BubbleSender, BubbleTime } from '../../../../apps/desktop/src/components/chat/MessageBubbleChrome'
 
 const observation = vi.hoisted(() => ({ observe: vi.fn(), unobserve: vi.fn() }))
 vi.mock('react-i18next', async (original) => ({
@@ -54,6 +56,30 @@ describe('message bubble sender ownership', () => {
     expect(host.querySelector('[data-message-agent-owner]')).toBeNull()
     expect(observation.unobserve).toHaveBeenCalledWith(sender)
     expect(observation.unobserve).toHaveBeenCalledWith(name)
+  })
+
+  it('collapses only the empty star slot of a sent bubbleless message on desktop', () => {
+    const css = readFileSync('apps/desktop/src/components/chat/messageBubbleChrome.css', 'utf8')
+    const style = document.head.appendChild(document.createElement('style'))
+    // Apply the actual top-level CSS rules. jsdom has no container query or pixel layout support.
+    style.textContent = postcss.parse(css).nodes.filter(node => node.type === 'rule').join('\n')
+    const slot = (mine: boolean, bubbleless: boolean, starred = false) => {
+      act(() => root.render(<div data-message-bubbleless={bubbleless || undefined}>
+        <BubbleTime iso="2026-12-11T00:00:00Z" isMine={mine} inline={false}
+          star={<span className="msg-star-slot">{starred && <button className="gg-message-star" />}</span>} />
+      </div>))
+      return host.querySelector('.msg-star-slot')!
+    }
+    try {
+      expect(getComputedStyle(slot(true, true)).display).toBe('none')
+      const starred = slot(true, true, true)
+      expect(getComputedStyle(starred).display).not.toBe('none')
+      expect(starred.querySelector('button')).not.toBeNull()
+      expect(getComputedStyle(slot(false, true)).display).not.toBe('none')
+      expect(getComputedStyle(slot(true, false)).display).not.toBe('none')
+      host.setAttribute('data-phone-shell', '')
+      expect(getComputedStyle(slot(false, false)).display).toBe('none')
+    } finally { style.remove() }
   })
 
   it('shows a webhook label instead of the underlying member ownership', () => {
