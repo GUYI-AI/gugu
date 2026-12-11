@@ -83,3 +83,24 @@ it('logs the remote update cause and the stage the host reached, and shows a sen
     warn.mockRestore()
   }
 })
+
+it('says the result is unconfirmed after losing the computer mid-install', async () => {
+  const stop = vi.fn()
+  const install = vi.fn().mockRejectedValue(new Error('connection closed'))
+  const close = vi.fn()
+  await harness.render(<PhoneMarketInstallSheet onClose={close} rows={[{
+    id: 'test-host', name: 'Test host',
+    install: () => runPhoneAgentInstall({ install, update: vi.fn(), onInstallProgress: listener => {
+      listener({ providerId: 'fixture-agent', phase: 'installing', elapsedMs: 12 })
+      return stop
+    } }, 'test-host', 'fixture-agent', { kind: 'install', method: 'mise' }),
+  }]} />)
+  await clickElement(button('phone-market-install-device-test-host'))
+  await clickElement(button('phone-market-install-confirm'))
+  const status = button('phone-market-install-device-test-host').querySelector('.phone-market-status')
+  expect(status?.textContent).toBe(i18n.t('phoneMarket.deviceState.unconfirmed', { ns: 'main' }))
+  expect(document.querySelector('[role="alert"]')).toBeNull()
+  expect(install).toHaveBeenCalledTimes(1)
+  expect(stop).toHaveBeenCalledTimes(1)
+  expect(close).not.toHaveBeenCalled()
+})

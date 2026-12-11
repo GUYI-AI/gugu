@@ -7,6 +7,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { AgentInstallError, AgentUpdateError } from '@shared/core/agents/agent-payload'
 
 const log = rendererLogger('phone-market/agent')
+export class PhoneAgentInstallUnconfirmed extends Error {}
 
 export async function runPhoneAgentInstall(
   agents: Pick<LibraryAgentsRpc, 'install' | 'update' | 'onInstallProgress'>,
@@ -36,11 +37,11 @@ export async function runPhoneAgentInstall(
     }
     if (result?.success !== false || !result.error) throw new Error(translateSessionMessage('apps.tileNeedsApp'))
     const { error } = result
+    stage = 'host'
     const options = { translate: translateSessionMessage }
     const presentation = plan.kind === 'update'
       ? getAgentUpdateErrorPresentation(error as AgentUpdateError, options)
       : getAgentInstallErrorPresentation(error as AgentInstallError, options)
-    stage = 'host'
     const hostStage = 'stage' in error ? error.stage : undefined
     const lastProgress = 'lastProgress' in error ? error.lastProgress : undefined
     const phase = lastProgress?.phase ?? lastPhase
@@ -57,7 +58,7 @@ export async function runPhoneAgentInstall(
         elapsedMs: Math.round(performance.now() - started), error: detail,
       }, `Agent operation could not be confirmed (${operationLabel}, ${stage}, ${lastPhase ?? 'unknown phase'}) ${detail}`)
     }
-    throw error
+    throw stage === 'host' ? error : new PhoneAgentInstallUnconfirmed('Computer did not confirm the installation', { cause: error })
   } finally {
     stop?.()
   }
