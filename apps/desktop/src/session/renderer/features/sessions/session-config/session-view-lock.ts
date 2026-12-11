@@ -8,8 +8,6 @@ import type { SessionView } from '@shared/core/sessions/sessions';
  *   同一家在别的入口上终端照样可选。
  * - `code-only`:这一家声明了通用视角,但会话页那一面还没接通(身份与投递通道声明仍是 none;
  *   判定在 initial-session-section.tsx),这一条只能用编程视角。
- * - `terminal-unsupported-version`:这一家有终端腿，但装着的这一版终端腿还不支持(OpenCode 2.x,`unsupportedFrom`),
- *   只能用通用视角;换回支持的版本就又能选。锁里带着那个版本号，界面照实说。
  * - `remote-needs-ssh`:会话页在别的机器上开会话,而那台机器只经云端连着(不是在这台电脑上用 SSH
  *   装上的)—— 编程视角是真终端,要 SSH 直连才有(#6264),这一条只能用通用视角。
  */
@@ -17,13 +15,10 @@ type SessionViewLockReason =
   | 'general-only'
   | 'general-required-here'
   | 'code-only'
-  | 'terminal-unsupported-version'
   | 'remote-needs-ssh';
 
 /** 被钉在哪一种展示以及为什么(人不再在框里选展示,这份只说这一家这一回实际会开哪种)。`view` 必须等于这条会话真实要开的展示。 */
 export type SessionViewLockState = {
   view: SessionView;
   reason: SessionViewLockReason;
-  /** `terminal-unsupported-version` only: the installed version the terminal leg does not support. */
-  version?: string;
 };

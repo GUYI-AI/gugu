@@ -274,7 +274,7 @@ export interface GuguCloud {
 }
 
 export interface GuguSessions {
-  /** The command-line sessions recorded on a machine. */
+  /** The sessions recorded on a machine: the command line's, and those gugu runs there. */
   index(options?: AppSessionIndexOptions): Promise<AppSessionIndex>;
   /** What was said in one; `view: 'context'`: the files it had loaded. */
   read(options: AppSessionReadOptions): Promise<AppSessionRead>;

@@ -1,6 +1,12 @@
+import type { ProductTourTask } from '@/lib/productTourTask';
+import { useReplica } from '@/lib/replica';
+import { agentInstallationStatus } from '@renderer/lib/stores/agent-replicas';
+import { isAgentSelectable } from '@renderer/lib/components/agent-availability-groups';
+import type { AgentInstallationStatus } from '@shared/core/agents/agent-payload';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
+import { observe } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useMemo, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { useCreateSessionCallback, type ExpertCreation } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
@@ -17,7 +23,7 @@ import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cl
 import { useRemoteInstallBeforeCreate } from './remote-install-before-create';
 import { sessionComposerFrameClassName } from './session-composer-styles';
 import { CreateDeliveryError } from './create-session-modal/create-delivery-error';
-import { composerDrafts } from './composer-drafts';
+import { composerDrafts, type ComposerDraft } from './composer-drafts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 // 新建页与群页、会话页共用底部 composer。Project context is optional in the UI.
@@ -26,14 +32,29 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 // project replaces that internal context with the selected repository. Projectless sends stay in
 // the global Tasks section; selected-project sends stay under that project.
 
+/** The first actual edit (even followed by Undo) makes the words the user's. */
+function seedTourPrefill(draft: ComposerDraft, task: ProductTourTask): void {
+  draft.setPrompt(task.prompt);
+  const release = () => {
+    stop();
+    if (task.clearPrefill === clear) delete task.clearPrefill;
+  };
+  const clear = () => { release(); draft.setPrompt(''); };
+  const stop = observe(draft, 'prompt', release);
+  task.clearPrefill = clear;
+}
+
 // Exported so the group page and the chat's task dispatch reuse this exact createSession input and submission path;
 // the context tray controls are shared too (composer-context-tray.tsx). 新建页在这份共享 composer 上加标题。
 export const NewSessionComposer = observer(function NewSessionComposer(props: Omit<NewSessionComposerProps, 'sessionSettings'>) {
   const { settings, reload } = useSessionSettings();
+  // Replaying into an already-open box must not unmount it while the local installation reading arrives.
+  const openedForTour = useRef(Boolean(props.tourTask));
+  const localAgents = useReplica(agentInstallationStatus, props.tourTask ? [null] : null);
   // The composer seeds its state once: its place is held until these are read (❌ factory defaults a late value cannot change).
   if (settings.state === 'error') return <div className={sessionComposerFrameClassName}><ReadFailedLine message={messageForUser(settings.error)} onRetry={reload} /></div>;
-  if (settings.state === 'unknown') return <div className={sessionComposerFrameClassName}><Unknown className="h-[7.5rem] w-full" /></div>;
-  return <NewSessionComposerReady {...props} sessionSettings={settings.value} />;
+  if (settings.state === 'unknown' || (openedForTour.current && localAgents.state === 'unknown')) return <div className={sessionComposerFrameClassName}><Unknown className="h-[7.5rem] w-full" /></div>;
+  return <NewSessionComposerReady {...props} preferredProvider={props.preferredProvider ?? (props.tourTask && localAgents.state === 'value' ? tourPreferredProvider(localAgents.value) : undefined)} sessionSettings={settings.value} />;
 });
 
 type NewSessionComposerProps = Parameters<typeof NewSessionComposerReady>[0];
@@ -54,6 +75,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   verb,
   workspaceId,
   preferredProvider,
+  tourTask,
   sendWithoutProject,
   expert,
   askFolder,
@@ -99,8 +121,10 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
    */
   workspaceId?: string | null;
   preferredProvider?: AgentProviderId;
+  /** One real group-tour composer, never a saved preference. */
+  tourTask?: ProductTourTask;
   /**
-   * #2569 这一框发的时候还没有项目(示例项目):按发送交给它 —— 它先把项目建出来,再把这一句交给那个项目的新任务框,
+   * #2569 这一框发的时候还没有项目(专家团队交接):按发送交给它 —— 它先把项目建出来,再把这一句交给那个项目的新任务框,
    * 任务在那边按同一条路建。能按 = 有内容、选中了智能体;`blocked` / `blockReason` 照旧挡。
    */
   sendWithoutProject?: (input: InitialSessionState) => void;
@@ -129,6 +153,13 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   );
   const { autoApproveByDefault, includeIssueContextByDefault } = sessionSettings;
   const draft = useMemo(() => draftKey ? composerDrafts.forKey(draftKey) : undefined, [draftKey]);
+  const seededTourTask = useRef<ProductTourTask | undefined>(undefined);
+  // Seed before paint; repeated renders, edits, and an intentionally cleared field never refill it.
+  useLayoutEffect(() => {
+    if (!tourTask || seededTourTask.current) return;
+    seededTourTask.current = tourTask;
+    if (draft && !draft.prompt.trim() && !draft.creating && !draft.pendingMessage) seedTourPrefill(draft, tourTask);
+  }, [tourTask, draft]);
   const initialSession = useInitialSessionState(
     projectId,
     undefined,
@@ -136,8 +167,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     {
       // Selecting or clearing an optional project must not erase text the user has already written.
       resetPromptOnProjectChange: false,
+      rememberConfiguration: !tourTask,
       ...(preferredProvider ? { preferredProvider } : {}),
-      // 示例的第一句也是要派进群的任务(示例变成的那个群):照派进群的规矩判。
+      // 专家团队交接的第一句也是要派进群的任务:照派进群的规矩判。
       dispatchesToChat: Boolean(agentCardChatId || sendWithoutProject),
       draft,
     }
@@ -182,8 +214,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     setSendWhenFolderChosen(false);
     if (sendWithoutProject) sendWithoutProject(initialSession); else handleCreateSession();
   }, [sendWhenFolderChosen, canSend, handleCreateSession, sendWithoutProject, initialSession]);
-  // #2569 交过来的那一句(示例里发的第一句)人已经按过发送了:这一框一能发就替他发一次。只一次 —— 没成就和任何首句一样,
-  // 原因写在框下、话留在框里,等他再按。还没有项目的框(示例自己那一框)❌ 替他发:交出去之后它可能还挂着一拍,
+  // #2569 交过来的那一句(专家团队交接的第一句)人已经按过发送了:这一框一能发就替他发一次。只一次 —— 没成就和任何首句一样,
+  // 原因写在框下、话留在框里,等他再按。还没有项目的框(交接发起框)❌ 替他发:交出去之后它可能还挂着一拍,
   // 这一格已经挪给项目的框了,在这里发只会没项目可建、把「一能发就发」用掉。
   const handoff = draft?.handoff;
   useEffect(() => {
@@ -235,3 +267,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     </div>
   );
 });
+
+/** Only this computer's usable engines can seed the guide, Codex before Claude. */
+export function tourPreferredProvider(statuses: readonly Pick<AgentInstallationStatus, 'id' | 'reading'>[]): AgentProviderId | undefined {
+  return (['codex', 'claude'] as const).find((id) => statuses.some((agent) => agent.id === id && isAgentSelectable(agent.reading)));
+}

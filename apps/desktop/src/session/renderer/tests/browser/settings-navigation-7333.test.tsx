@@ -4,6 +4,9 @@ import { page, userEvent } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { SettingsNav } from '@/components/settings/SettingsNav';
+import { TourBubble } from '@/components/productTour/TourBubble';
+import { ProductTour } from '@/components/productTour/ProductTour';
+import { TOUR_STEPS, type ProductTourState } from '@/lib/productTour';
 import type { AuthUser } from '@/store/auth';
 import { SETTINGS_SECTIONS, type ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels';
 import { i18n } from '@/i18n';
@@ -12,8 +15,8 @@ import '@/i18n/registerSettingsCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
 
-const tourFixture = vi.hoisted(() => ({ value: null as null | { step: 'contacts'; status: 'skipped' } }));
-vi.mock('@/lib/productTour', async original => ({ ...await original<object>(), useProductTourState: () => ({ state: 'value', value: tourFixture.value, stale: false, error: null }) }));
+const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null }));
+vi.mock('@/lib/productTour', async original => ({ ...await original<object>(), useProductTourState: () => ({ state: 'value', value: tourFixture.value, stale: false, error: null }), saveProductTourState: vi.fn(async () => {}) }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
   return { ...actual, platform: { ...actual.platform, kind: 'electron' } };
@@ -88,11 +91,59 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(list().scrollTop).toBe(before);
   });
 
+  it.each([
+    { side: 'right', align: 'start', x: 80, y: 80, width: 200, height: 700 },
+    { side: 'left', align: 'end', x: 900, y: 80, width: 200, height: 700 },
+    { side: 'bottom', align: 'start', x: 80, y: 100, width: 1000, height: 80 },
+    { side: 'top', align: 'end', x: 80, y: 650, width: 1000, height: 80 },
+  ] as const)('keeps the shared tour arrow clear of rounded corners for $side/$align on a large target', async (target) => {
+    const anchor = { getBoundingClientRect: () => new DOMRect(target.x, target.y, target.width, target.height) };
+    await renderWithAppProviders(harness, <TourBubble anchor={anchor} side={target.side} align={target.align}
+      sideOffset={12} collisionPadding={12} initialFocus={false} finalFocus={false}
+      testId="tour-corner-regression" buttonTestIdPrefix="tour-corner-regression"
+      current={2} total={4} title="操作提示" body="目标很高或很宽，箭头仍应连在卡片的直边上。" onSkip={vi.fn()} onNext={vi.fn()} />);
+    const card = document.querySelector<HTMLElement>('[data-testid="tour-corner-regression"]')!;
+    const arrow = card.querySelector<HTMLElement>('.product-tour-arrow')!;
+    await until('the tour is positioned and its transition is finished', () =>
+      arrow.dataset.side === target.side && card.getBoundingClientRect().width > 0 &&
+      card.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'));
+    const bubble = card.getBoundingClientRect();
+    const tip = arrow.getBoundingClientRect();
+    const radius = Number.parseFloat(getComputedStyle(card).borderTopLeftRadius);
+    expect(radius).toBeGreaterThan(0);
+    const vertical = target.side === 'left' || target.side === 'right';
+    // Measure the rotated arrow's real footprint, not its unrotated 12px layout box.
+    expect(vertical ? tip.top - bubble.top : tip.left - bubble.left).toBeGreaterThanOrEqual(radius);
+    expect(vertical ? bubble.bottom - tip.bottom : bubble.right - tip.right).toBeGreaterThanOrEqual(radius);
+    const gap = target.side === 'right' ? bubble.left - anchor.getBoundingClientRect().right
+      : target.side === 'left' ? anchor.getBoundingClientRect().left - bubble.right
+      : target.side === 'bottom' ? bubble.top - anchor.getBoundingClientRect().bottom
+      : anchor.getBoundingClientRect().top - bubble.bottom;
+    expect(gap).toBeGreaterThanOrEqual(0);
+  });
+
+  it.each(['zh-CN', 'en-US'])('keeps the task prompt bubble off representative input bounds in %s', async (locale) => {
+    await i18n.changeLanguage(locale);
+    const input = new DOMRect(340, 540, 700, 180);
+    const prompt = i18n.t('group.inside.task.body', { ns: 'productTour' });
+    await renderWithAppProviders(harness, <TourBubble anchor={{ getBoundingClientRect: () => input }} side="top" align="start"
+      sideOffset={16} collisionPadding={12} initialFocus={false} finalFocus={false}
+      testId="tour-task-placement" buttonTestIdPrefix="tour-task-placement" current={5} total={14}
+      title={i18n.t('group.inside.task.title', { ns: 'productTour' })} body={prompt} onSkip={vi.fn()} />);
+    const card = document.querySelector<HTMLElement>('[data-testid="tour-task-placement"]')!;
+    await until('the shared bubble has settled above its input', () => card.getBoundingClientRect().width > 0
+      && card.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'));
+    const bubble = card.getBoundingClientRect();
+    expect(bubble.bottom).toBeLessThanOrEqual(input.top);
+    expect(card.textContent).toContain(locale === 'en-US' ? 'README.md' : '说明.md');
+    expect(card.querySelector('[data-testid="tour-task-placement-next"]')).toBeNull();
+  });
+
   it('help in settings preserves resume progress and owns the only settings feedback entry', async () => {
     tourFixture.value = { step: 'contacts', status: 'skipped' };
     await renderWithAppProviders(harness, <SettingsPanel initialSection="help" onClose={vi.fn()} />, { auth: user, contacts: {} });
     const card = document.querySelector<HTMLElement>('[data-settings-modal-card]')!;
-    await until('the help page shows the saved fourth tour step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('4 / 7') === true);
+    await until('the help page shows the saved eleventh tour step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('11 / 14') === true);
     expect(card.querySelector('[data-testid="settings-nav-help"]')?.getAttribute('aria-current')).toBe('page');
     expect(card.querySelectorAll('[data-testid="about-feedback"]')).toHaveLength(1);
     if (import.meta.env.VITE_HELP_SETTINGS_CAPTURE === '1') {
@@ -104,7 +155,30 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await until('About is selected after moving feedback', () => card.dataset.settingsSection === 'about');
     expect(card.querySelector('[data-testid="about-feedback"]')).toBeNull();
     await userEvent.click(card.querySelector<HTMLElement>('[data-testid="settings-nav-help"]')!);
-    await until('returning to help retains the original resume step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('4 / 7') === true);
+    await until('returning to help retains the original resume step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('11 / 14') === true);
+  });
+
+  it.each([
+    { hasTopic: false, showGroupInHelp: true, count: '5 / 13' },
+    { hasTopic: true, showGroupInHelp: true, count: '5 / 14' },
+    { hasTopic: false, showGroupInHelp: false, count: '5 / 13' },
+  ])('Help and an actual resumed bubble agree on $count (group mounted in Help: $showGroupInHelp)', async ({ hasTopic, showGroupInHelp, count }) => {
+    const chatId = '00000000-0000-4000-8000-000000007333';
+    const progress = { step: 'task', status: 'skipped', chatId, ...(showGroupInHelp ? {} : { topicAvailable: false }) } satisfies ProductTourState;
+    const group = <div data-chat-slot={chatId} style={{ position: 'fixed', left: 280, top: 500, width: 480 }}>
+      <div data-chat-composer-host="" style={{ height: 50 }}>Chat composer target</div>
+      {hasTopic && <div data-testid="topic-anchor-row" style={{ height: 20 }}>Topic target</div>}
+      <div data-agent-creation-layer={chatId}>
+        <div data-testid="group-agent-creation-composer" style={{ height: 70 }}>Task target</div>
+      </div>
+    </div>;
+    tourFixture.value = progress;
+    await renderWithAppProviders(harness, <>{showGroupInHelp && group}<SettingsPanel initialSection="help" onClose={vi.fn()} /></>, { auth: user, contacts: {} });
+    const row = page.getByTestId('help-tour-resume');
+    await expect.element(row).toHaveTextContent(count);
+    await renderWithAppProviders(harness, <>{group}<ProductTour userId={user.id} steps={TOUR_STEPS} start={progress.step}
+      chatId={chatId} topicAvailable={progress.topicAvailable} replay onDone={vi.fn()} /></>, { auth: user, contacts: {} });
+    await expect.element(page.getByTestId('product-tour-step-task')).toHaveTextContent(count);
   });
 
   it('subscriptions has one shell heading while its refresh action stays available', async () => {

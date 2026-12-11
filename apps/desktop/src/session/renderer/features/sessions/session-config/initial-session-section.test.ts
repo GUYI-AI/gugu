@@ -10,6 +10,8 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const installAgents = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/components/firstRun/agent-installer', () => ({ installAgents }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionManagerStore: () => ({ createSession: mocks.createSession }),
   getSessionPageStore: () => ({ workspaceId: 'workspace' }),
@@ -306,6 +308,7 @@ vi.mock('@renderer/lib/stores/use-agents', () => ({
     value: (agentFixtureRef.current ??= [
       {
         id: 'claude',
+        installOptions: [],
         name: 'Claude Code',
         // @@@task-fusion (#2802) — `status` 是 AgentPayload 的必填字段。vi.mock 的工厂不走
         // 类型检查,这份 fixture 从前漏了它。#6101 起 composer 分组读的是四态 `reading`
@@ -1381,6 +1384,16 @@ describe('useInitialSessionState', () => {
 
   // owner 2026-09-21 真机实遇:在群页把 Codex 改成 Claude,回到「新建任务」又变回 Codex。
   // 换页面 = 重新挂载,而「这一次的选择」是挂载态;点一下就要落盘,❌ 不能等到会话建起来。
+  it('a guided one-off provider does not change the usual configuration even after creation', async () => {
+    remember({ provider: 'claude', model: 'usual-model' });
+    const before = remembered();
+    await renderProbe('project-1', { preferredProvider: 'codex', rememberConfiguration: false });
+    expect(latestState?.provider).toBe('codex');
+    await act(async () => { latestState?.setProvider('claude'); });
+    await latestState?.rememberStartedConfiguration('guided-session');
+    expect(remembered()).toEqual(before);
+  });
+
   it('carries a manual pick across a remount of the composer', async () => {
     await renderProbe('project-1');
     await act(async () => { latestState?.setProvider('codex'); });
@@ -1994,7 +2007,7 @@ describe('InitialSessionField', () => {
     ]);
   });
 
-  it('routes an uninstalled agent action to the agent product page', async () => {
+  it('opens the product page of an agent Gugu cannot install here', async () => {
     await renderField();
     const props = chatComposerProps();
     act(() => {
@@ -2805,6 +2818,18 @@ describe('InitialSessionField', () => {
       expect(remembered()?.lastPicked).toBe('kimi');
     });
 
+    it('starts the install from the menu and keeps the agent as the pick', async () => {
+      await addAgents({ id: 'aider', name: 'Aider', status: 'missing', reading: 'not-detected',
+        installOptions: [{ method: 'mise', managed: true }],
+        capabilities: { acp: { kind: 'none' }, autoApprove: { kind: 'none' }, models: { kind: 'none' }, effort: { kind: 'none' },
+          sessionpage: { tui: { identity: 'addressable', messageTransport: 'local-session' } } } });
+      await renderField();
+      await act(async () => chatComposerProps().onAgentAction?.('aider'));
+      expect(installAgents).toHaveBeenCalledWith(['aider']);
+      expect(remembered()?.lastPicked).toBe('aider');
+      expect(mocks.navigate).not.toHaveBeenCalled();
+    });
+
     it('offers the permission levels by their Gugu names, selects the draft level, and takes back only Gugu levels', async () => {
       await renderField();
       const options = chatComposerProps().permissionModeOptions ?? {};
@@ -2967,6 +2992,7 @@ describe('InitialSessionField', () => {
 
       expect(await chatComposerProps().queryCommands!(' REV ')).toEqual([
         { id: 'review', name: 'review', token: '/review', description: 'Review the diff', behavior: 'insert', inputHint: '<path>', section: 'chat.commands' },
+        { id: 'prompts:manage', name: 'Manage my prompts', label: 'Manage my prompts', behavior: 'execute', section: 'chat.prompts', sectionAction: true },
         {
           id: 'prompt:p1', name: 'Review checklist', label: 'Review checklist', description: 'Check the tests', behavior: 'insert',
           kind: 'prompt', token: 'Check the tests\nthen the docs', section: 'chat.prompts',

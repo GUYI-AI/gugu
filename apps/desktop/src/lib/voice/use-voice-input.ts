@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState, type RefObject } 
 import { flushSync } from 'react-dom'
 import type { ComposerVoice, PromptEditorRef } from '@gugu/session-ui/react/components'
 import { notify, dismissNotice } from '@/lib/notices'
+import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion'
 import { platform } from '@/platform'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
@@ -53,8 +54,12 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
         action: { label: () => translate('subscriptions.gugu.manage'), onClick: openCreditSettings } })
       return
     }
+    if (reason === 'credits_exhausted' || reason === 'no_credits') {
+      const { text, action } = creditExhaustionPrompt(translate)
+      notify({ key: 'voice-input', ongoing: true, tier: 'error', title: text, action })
+      return
+    }
     const descriptionKey = kind === 'offline-timeout' ? 'voice.offlineTimeout'
-      : reason === 'credits_exhausted' || reason === 'no_credits' ? 'transcript.creditsExhaustedReadonly'
       : reason === 'signed_out' ? 'guguCatalog.reason.signed-out'
       : reason === 'membership_required' ? 'guguCatalog.reason.membership-required'
       : reason === 'forbidden' ? 'voice.personalIdentity' : 'voice.failedDescription'

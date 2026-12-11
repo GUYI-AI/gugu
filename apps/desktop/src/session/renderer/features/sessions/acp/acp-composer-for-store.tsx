@@ -63,6 +63,7 @@ import { useHostAskBand } from '@renderer/features/apps/use-session-host-ask';
 import { SessionHostQuestion } from '@renderer/features/apps/session-host-question';
 import { SessionPasswordRequest } from '@renderer/features/apps/session-password-request';
 import { useComposerAttachActions, useComposerAttachments } from './use-composer-attachments';
+import { runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items';
 import { useComposerMentions, useComposerSlashItems } from './use-composer-mentions';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { log } from '@renderer/utils/logger';
@@ -111,7 +112,7 @@ import {
   type McpSessionPanelAdapterServer,
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
-import { CONTEXT_COMMAND, GUGU_CLIENT_COMMAND_MCP, isGuguClientCommand } from '@gugu/session-core/acp/commands';
+import { CONTEXT_COMMAND, GUGU_CLIENT_COMMAND_MCP } from '@gugu/session-core/acp/commands';
 import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
@@ -172,7 +173,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         ? failureText(diagnostic, translate)
         : translate('sessionError.settingFailedRetry')), diagnostic });
   }, [translate]);
-  const [sendHold, setSendHold] = useState<'blocked' | null>(null);
   const sendingRef = useRef(false);
   const promptEditor = useSessionPromptEditor(store, editorApiRef);
   const { value: promptLibrary, overrides: promptOverrides } = usePromptLibrary();
@@ -214,7 +214,6 @@ export const ComposerForStore = observer(function ComposerForStore({
           started: onScrollToBottom,
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
           attachedFiles: () => attachmentsRef.current.filter(att => fileUploads.has(att.id)).length,
-          status: setSendHold,
           deliver: async (text, annotations, accepted) => {
             const ids = attachmentsRef.current.map(att => att.id);
             const files = await fileUploads.handOver(ids);
@@ -342,7 +341,6 @@ export const ComposerForStore = observer(function ComposerForStore({
     (visible: ComposerAttachment[]) => {
       const next = [...visible, ...attachmentsRef.current.filter(item => isAnnotationImage(item.id) && item.state !== 'error' && !visible.some(kept => kept.id === item.id))];
       fileUploads.keepOnly(new Set(next.map((attachment) => attachment.id)));
-      if (next.every((att) => att.state !== 'error')) setSendHold((hold) => (hold === 'blocked' ? null : hold));
       setAttachments(next);
     },
     [fileUploads, setAttachments]
@@ -429,6 +427,9 @@ export const ComposerForStore = observer(function ComposerForStore({
   const permissionGroup = usePermissionMenu({ provider: providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
     machine: machineRegistry.machineOf(store.projectId),
     model: composerSelectedOptionId({ platformModel: platformCatalog.sessionSelection?.modelId, model: store.model, customModel: runningCustomModel }) ?? null });
+  // A stopped OpenCode session already has its own persisted tier. If the native option mapping is still
+  // loading, display that tier without claiming that a particular provider row has been selected.
+  const detachedPermissionTier = providerId === 'opencode' ? store.detachedPermissionTier : null;
   const sessionPermissionOptions = sessionPermissionModeOptions(
     permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
     providerCapabilities?.acp.liveSettings?.permission,
@@ -1094,8 +1095,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         hideLockedAgent
         isWorking={a.isWorking}
         notice={
-          sendHold === 'blocked'
-            ? { variant: 'error', message: translate('composer.attachmentBlocked'), onDismiss: () => setSendHold(null) }
+          attachments.some(att => att.state === 'error')
+            ? { variant: 'error', message: translate('composer.attachmentBlocked') }
             : undefined
         }
         // Store owns both live sending and pre-session queue admission.
@@ -1165,6 +1166,10 @@ export const ComposerForStore = observer(function ComposerForStore({
           agents?.find((agent) => agent.id === providerId)?.name ?? providerId ?? '',
           providerPermissionModeMap
         ), providerId, runningCustomModel ? 'api-key' : costSource, providerPermissionModeMap)}
+        detachedPermissionLabel={detachedPermissionTier ? {
+          name: translate(PERMISSION_TIER_LABEL_KEYS[detachedPermissionTier]),
+          destructive: detachedPermissionTier === 'full-access',
+        } : undefined}
         selectedPermissionMode={selectedPermissionModeId(
           store.permissionMode ?? (store.recordedPermissionTier ? providerPermissionModeMap?.[store.recordedPermissionTier]?.id : undefined),
           sessionPermissionOptions,
@@ -1184,8 +1189,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         // 客户端自己的命令在这里被拦下 —— agent 报上来的命令**不进这条分支**,
         // 照旧由编辑器插进输入框、原样发出去。
         onCommand={(item) => {
-          if (!isGuguClientCommand(item.id)) return;
           if (item.id === GUGU_CLIENT_COMMAND_MCP) void openMcpPanel();
+          else runPromptCommand(item);
         }}
         attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void handleSubmit(store.draftText); }} enabled={membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
         attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')}

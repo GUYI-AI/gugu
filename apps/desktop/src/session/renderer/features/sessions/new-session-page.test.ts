@@ -13,6 +13,8 @@ import type { SessionFailure } from '@renderer/features/sessions/stores/session-
 import { homeView } from '@renderer/app/home-view';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { NewSessionPage } from './new-session-page';
+import { agentInstallationStatus } from '@renderer/lib/stores/agent-replicas';
+import type { AgentInstallationStatus } from '@shared/core/agents/agent-payload';
 import { NewSessionComposer } from './new-session-composer';
 import { AgentCreationBlock } from './agent-creation-block';
 import { ComposerFolderPicker } from './composer-device-folder-pickers';
@@ -31,6 +33,7 @@ import { readComposerVerb, setComposerVerb, takeComposerCarry } from '@/lib/comp
 const mocks = vi.hoisted(() => ({
   realMenus: false,
   preferredProvider: undefined as string | undefined,
+  rememberConfiguration: undefined as boolean | undefined,
   notify: vi.fn(),
   dismissNotice: vi.fn(),
   showAddProjectModal: vi.fn(),
@@ -135,10 +138,11 @@ vi.mock('@renderer/features/sessions/session-config/session-field', () => ({
 
 vi.mock('@renderer/features/sessions/session-config/initial-session-section', () => ({
   useInitialSessionState: (...args: unknown[]) => {
-    const options = args[3] as { initialPrompt?: string; preferredProvider?: string; draft?: ReturnType<typeof composerDrafts.forKey> } | undefined;
+    const options = args[3] as { initialPrompt?: string; preferredProvider?: string; rememberConfiguration?: boolean; draft?: ReturnType<typeof composerDrafts.forKey> } | undefined;
     if (options?.draft && mocks.prompt !== null) options.draft.setPrompt(mocks.prompt);
     mocks.initialPrompt = options?.draft?.prompt ?? options?.initialPrompt;
     mocks.preferredProvider = options?.preferredProvider;
+    mocks.rememberConfiguration = options?.rememberConfiguration;
     return {
       provider: options?.preferredProvider ?? 'codex',
       prompt: mocks.prompt ?? mocks.initialPrompt ?? '',
@@ -404,6 +408,52 @@ describe('NewSessionPage', () => {
     queryClient.clear();
     vi.unstubAllGlobals();
     dom.window.close();
+  });
+
+  it.each([
+    [['claude', 'codex'], 'codex'],
+    [['claude'], 'claude'],
+    [[], undefined],
+  ] as const)('tour prefill reuses this composer and the usable local preference (%s)', async (available, expected) => {
+    agentInstallationStatus.set([null], ['codex', 'claude'].map(id => ({ id, reading: available.includes(id as never) ? 'installed' : 'not-detected' })) as AgentInstallationStatus[]);
+    const key = 'guided-task';
+    const draft = composerDrafts.forKey(key);
+    const tourTask = { chatId: 'group-1', prompt: 'Read this folder and save README.md.' };
+    try {
+      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key, tourTask }))));
+      expect(draft.prompt).toBe(tourTask.prompt);
+      expect(mocks.initialPrompt).toBe(tourTask.prompt);
+      expect(mocks.preferredProvider).toBe(expected);
+      expect(mocks.rememberConfiguration).toBe(false);
+      expect(mocks.handleCreateSession).not.toHaveBeenCalled();
+      // The guide does not replace later edits, including clearing the field on purpose.
+      await act(async () => draft.setPrompt('my revised task'));
+      expect(draft.prompt).toBe('my revised task');
+      await act(async () => draft.setPrompt(''));
+      expect(draft.prompt).toBe('');
+    } finally { composerDrafts.discard(key); }
+  });
+
+  it('replay preserves an existing draft, attachments, and a failed first send instead of reseeding or auto-sending', async () => {
+    agentInstallationStatus.set([null], []);
+    const key = 'guided-existing';
+    const draft = composerDrafts.forKey(key);
+    draft.setPrompt('my own words');
+    const file = new File(['image'], 'own.png');
+    draft.setPending([{ chip: { id: 'own-image', name: 'own.png', kind: 'image' }, file }]);
+    const tourTask = { chatId: 'group-1', prompt: 'The suggested first task.' };
+    try {
+      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key, tourTask }))));
+      expect(draft.prompt).toBe('my own words');
+      expect(mocks.handleCreateSession).not.toHaveBeenCalled();
+      expect(draft.pending[0]?.file).toBe(file);
+      mocks.deliveryError = { kind: 'raw', detail: 'send rejected' };
+      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key, tourTask }))));
+      expect(draft.prompt).toBe('my own words');
+      expect(draft.pending[0]?.file).toBe(file);
+      expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ key: 'session-create:guided-existing', tier: 'error' }));
+      expect(mocks.handleCreateSession).not.toHaveBeenCalled();
+    } finally { composerDrafts.discard(key); }
   });
 
   it('uses the task composer as the Home view', () => {
@@ -1155,26 +1205,29 @@ describe('remoteInstallNote(#6264 别的机器上没装的家:建会话时那边
   const gemini = { id: 'gemini', name: 'Gemini CLI', reading: 'not-detected' };
 
   it('选了那边没装的:说发送后会先在那台机器上装', () => {
-    expect(remoteInstallNote(gemini, 'd22', null, translate)?.text).toBe('Gemini CLI 还没装在 d22 上 —— 发送后会先在那台机器上装好,再开会话。');
+    expect(remoteInstallNote(gemini, 'd22', false, null, translate)?.text).toBe('Gemini CLI 还没装在 d22 上 —— 发送后会先在那台机器上装好,再开会话。');
   });
 
   it('那边装着的:什么都不说', () => {
-    expect(remoteInstallNote({ ...gemini, reading: 'installed' }, 'd22', null, translate)).toBeNull();
+    expect(remoteInstallNote({ ...gemini, reading: 'installed' }, 'd22', false, null, translate)).toBeNull();
   });
 
   it('发送后在装:先说在装,有读数就接上真实进度与比例', () => {
-    expect(remoteInstallNote(gemini, 'd22', { harness: 'gemini', progress: null }, translate)).toEqual({
+    expect(remoteInstallNote(gemini, 'd22', true, null, translate)).toEqual({
       text: '正在 d22 上安装 Gemini CLI…',
       ratio: null,
     });
     const note = remoteInstallNote(
       gemini,
       'd22',
-      { harness: 'gemini', progress: { providerId: 'gemini', phase: 'downloading', bytesDone: 1024 * 1024, bytesTotal: 4 * 1024 * 1024, elapsedMs: 800 } },
+      true,
+      { providerId: 'gemini', phase: 'downloading', bytesDone: 1024 * 1024, bytesTotal: 4 * 1024 * 1024, elapsedMs: 800 },
       translate
     );
     expect(note?.text).toContain('正在 d22 上安装 Gemini CLI，下载中');
     expect(note?.ratio).toBeCloseTo(0.25);
+    expect(remoteInstallNote(gemini, 'd22', true,
+      { providerId: 'codex', phase: 'downloading', bytesDone: 1, bytesTotal: 4, elapsedMs: 800 }, translate)?.ratio).toBeNull();
   });
 
 });

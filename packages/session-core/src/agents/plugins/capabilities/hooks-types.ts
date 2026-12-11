@@ -34,6 +34,7 @@ export const HOOK_WAIT_KINDS: readonly HookWaitKind[] = ['approval', 'question',
  *
  * - kind: 'status'  — maps to an agent lifecycle event (start/stop/error/notification/wait/wait_resolved)
  * - kind: 'session' — carries a provider session id to persist on the conversation
+ * - kind: 'title'   — the name the harness gave this session
  * - kind: 'ignore'  — event should be silently dropped
  */
 export type CanonicalHookEvent =
@@ -66,4 +67,5 @@ export type CanonicalHookEvent =
       origin?: 'subagent';
     }
   | { kind: 'session'; providerSessionId: string }
+  | { kind: 'title'; title: string }
   | { kind: 'ignore' };

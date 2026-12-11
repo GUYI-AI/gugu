@@ -281,6 +281,15 @@ it('a failed row a person resends goes out once, without a history lookup, as th
   expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_pending WHERE session_id='s'").get()).toEqual({ n: 1 });
 });
 
+it.each(['failed', 'unknown'])('a %s row a person resends is timed from the resend', async state => {
+  const seq = state === 'failed' ? refused('late') : interrupted().seq; const r = rig(); await r.owner.signIn('A');
+  fixture.sqlite.prepare('UPDATE session_pending SET enqueued_at=? WHERE seq=?').run('2026-01-01T00:00:00.000Z', seq);
+  const before = Date.now();
+  await r.owner.retryUnknownRow('s', state === 'failed' ? 'late' : 'interrupted', async () => ({ state: 'absent' as const, reason: 'native_input_absent' as const }));
+  await vi.waitFor(() => expect(r.dispatch).toHaveBeenCalledTimes(1));
+  expect(r.dispatch.mock.calls[0]![1].sentAt).toBeGreaterThanOrEqual(before);
+});
+
 it('discarding a failed or unknown row removes it and its message for good', async () => {
   refused(); interrupted(); const r = rig(); await r.owner.signIn('A');
   expect(r.owner.read('s').pending.items.map(row => row.state)).toEqual(['failed', 'unknown']);

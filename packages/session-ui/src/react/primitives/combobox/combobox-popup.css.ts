@@ -25,6 +25,22 @@ export const popupList = style({
   padding: '0 4px',
 });
 
+export const popupSection = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between' });
+
+/** As tall as the title's line, so a title with an action is no taller than one without. */
+export const popupSectionAction = style({
+  display: 'flex',
+  width: 24,
+  height: 24,
+  marginBlock: -4,
+  marginInlineEnd: -4,
+  alignItems: 'center',
+  justifyContent: 'center',
+  borderRadius: 'var(--radius-control)',
+  cursor: 'pointer',
+  selectors: { '&[data-highlighted]': { backgroundColor: 'var(--menu-item-hover)', color: 'var(--menu-fg)' } },
+});
+
 export const popupItemStacked = style({ alignItems: 'flex-start' });
 
 export const popupItemTextStack = style({

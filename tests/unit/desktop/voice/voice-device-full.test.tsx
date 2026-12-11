@@ -13,7 +13,7 @@ import { createNode, createReactHarness } from '../../../support/testHarness'
 
 const fakes = vi.hoisted(() => ({
   status: vi.fn(),
-  notify: vi.fn<(entry: { description?: () => string; action?: { label: () => string; onClick: () => void } }) => void>(),
+  notify: vi.fn<(entry: { title?: string | (() => string); description?: () => string; action?: { label: string | (() => string); onClick: () => void } }) => void>(),
 }))
 
 vi.mock('@/platform', async original => {
@@ -83,7 +83,8 @@ it.each([
     expect(entry.description?.()).toBe(copy)
     expect(fakes.status).toHaveBeenCalledExactlyOnceWith(USER)
     expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).action)).toEqual(['issue', 'revoke'])
-    expect(entry.action?.label()).toBe(lang === 'zh-CN' ? '管理订阅' : 'Manage subscription')
+    expect(entry.action?.label).toBeTypeOf('function')
+    expect((entry.action?.label as () => string)()).toBe(lang === 'zh-CN' ? '管理订阅' : 'Manage subscription')
     entry.action?.onClick()
     expect(opened).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ detail: { section: 'subscriptions' } }))
   } finally {
@@ -103,8 +104,9 @@ it.each([
   try {
     await vi.waitFor(() => expect(fakes.notify).toHaveBeenCalledTimes(1))
     const entry = fakes.notify.mock.calls[0][0]
-    expect(entry.description?.()).toBe('咕咕积分已用完。')
-    expect(entry.action).toBeUndefined()
+    expect(entry.title).toBe('积分已用完，充值后继续')
+    expect(entry.description).toBeUndefined()
+    expect(entry.action?.label).toBe('充值')
     expect(fakes.status).toHaveBeenCalledTimes(lookup)
   } finally { harness.cleanup() }
 })
@@ -117,6 +119,7 @@ it('does not treat a remote reason string as the local device receipt', async ()
     await vi.waitFor(() => expect(fakes.notify).toHaveBeenCalledTimes(1))
     const entry = fakes.notify.mock.calls[0][0]
     expect(entry.description?.()).not.toContain('这台设备')
+    expect(entry.title).not.toBe('积分已用完，充值后继续')
     expect(entry.action).toBeUndefined()
     expect(fakes.status).not.toHaveBeenCalled()
   } finally { harness.cleanup() }
@@ -136,6 +139,7 @@ it('does not surface another account’s receipt if the active login changes dur
     expect(fakes.notify).toHaveBeenCalledTimes(1)
     const entry = fakes.notify.mock.calls[0][0]
     expect(entry.description?.()).not.toContain('这台设备')
+    expect(entry.title).not.toBe('积分已用完，充值后继续')
     expect(entry.action).toBeUndefined()
   } finally { harness.cleanup() }
 })

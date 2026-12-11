@@ -1,6 +1,6 @@
 import { decodePermissionRequest, decodeSessionUpdate } from '@gugu/session-core/acp';
 import type { SessionConfigOption, SessionUpdate } from '@agentclientprotocol/sdk';
-import type { IAcpBehavior, LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
+import type { LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
 import { err, isOk } from '@gugu/session-shared';
 import { describe, expect, it, vi } from 'vitest';
 import { until } from '../../../../../tests/support/awaitCondition';
@@ -725,124 +725,6 @@ describe('AcpRuntime session manager', () => {
     });
     expect(promptQueueStore.load).toHaveBeenCalledWith('conv-queue-restart');
     expect(promptQueueStore.clear).toHaveBeenCalledWith('conv-queue-restart');
-  });
-
-  it('lets a provider resolve a runtime fork and loads the resolved child session', async () => {
-    const resolved = vi.fn().mockResolvedValue({ loadProviderSessionId: 'ses_http-child' });
-    const h = makeAcpHarness({
-      acpBehavior: {
-        buildSpawn: () => ({ command: '/fake/node', args: ['agent.js'], env: {} }),
-        connect: (io, toClient) => h.agent.behavior.connect(io, toClient),
-        resolveForkSource: resolved,
-      },
-    });
-    const rt = new AcpRuntime(h.deps);
-    h.agent.initialize.mockResolvedValueOnce({
-      protocolVersion: 1,
-      agentCapabilities: { loadSession: true },
-    });
-
-    const result = await rt.startSession(
-      makeStartInput({
-        sessionId: 'side-chat:view-http',
-        sourceSessionId: 'source-conversation',
-        forkFromProviderSessionId: 'ses_source',
-        forkSourceSession: {
-          id: 'source-conversation',
-          title: 'Source',
-          providerId: 'test',
-          providerSessionEndpoint: 'http://127.0.0.1:1234',
-        },
-      })
-    );
-
-    expect(result).toEqual({ success: true, data: { providerSessionId: 'ses_http-child' } });
-    expect(resolved).toHaveBeenCalledWith({
-      sourceProviderSessionId: 'ses_source',
-      sourceSession: expect.objectContaining({ id: 'source-conversation' }),
-      host: { cwd: '/tmp/workspace', workspaceId: 'ws-1' },
-    });
-    expect(h.agent.loadSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'ses_http-child' }));
-    expect(h.agent.unstable_forkSession).not.toHaveBeenCalled();
-    expect(h.agent.newSession).not.toHaveBeenCalled();
-  });
-
-  it('passes the live parent ACP connection to a provider runtime fork resolver', async () => {
-    const forkSession = vi.fn().mockResolvedValue({ sessionId: 'ses_acp-child' });
-    const resolved = vi.fn(async (input: Parameters<NonNullable<IAcpBehavior['resolveForkSource']>>[0]) => {
-      expect(input.sourceConnection?.supportsForkSession).toBe(true);
-      const forked = await input.sourceConnection!.agent.unstable_forkSession!({
-        cwd: input.host.cwd,
-        sessionId: input.sourceProviderSessionId,
-        mcpServers: [],
-      });
-      return { loadProviderSessionId: forked.sessionId };
-    });
-    const h = makeAcpHarness({
-      acpBehavior: {
-        buildSpawn: () => ({ command: '/fake/node', args: ['agent.js'], env: {} }),
-        connect: (io, toClient) => h.agent.behavior.connect(io, toClient),
-        resolveForkSource: resolved,
-      },
-    });
-    const rt = new AcpRuntime(h.deps);
-    h.agent.initialize.mockResolvedValue({
-      protocolVersion: 1,
-      agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {} } },
-    });
-    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'ses_acp-source' });
-    h.agent.unstable_forkSession = forkSession;
-
-    await expect(rt.startSession(makeStartInput({
-      sessionId: 'source-conversation',
-    }))).resolves.toEqual({ success: true, data: { providerSessionId: 'ses_acp-source' } });
-    await expect(rt.startSession(makeStartInput({
-      sessionId: 'side-chat:acp-view',
-      sourceSessionId: 'source-conversation',
-      forkFromProviderSessionId: 'ses_acp-source',
-      forkSourceSession: {
-        id: 'source-conversation',
-        title: 'Source',
-        providerId: 'claude',
-      },
-    }))).resolves.toEqual({ success: true, data: { providerSessionId: 'ses_acp-child' } });
-
-    expect(resolved).toHaveBeenCalledWith(expect.objectContaining({
-      sourceProviderSessionId: 'ses_acp-source',
-      sourceSession: expect.objectContaining({ id: 'source-conversation' }),
-      sourceConnection: expect.objectContaining({ supportsForkSession: true }),
-    }));
-    expect(forkSession).toHaveBeenCalledWith({
-      cwd: '/tmp/workspace',
-      sessionId: 'ses_acp-source',
-      mcpServers: [],
-    });
-    expect(h.agent.loadSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'ses_acp-child' }));
-  });
-
-  it('does not fall back to a fresh session when runtime fork source facts are missing', async () => {
-    const resolved = vi.fn();
-    const h = makeAcpHarness({
-      acpBehavior: {
-        buildSpawn: () => ({ command: '/fake/node', args: ['agent.js'], env: {} }),
-        connect: (io, toClient) => h.agent.behavior.connect(io, toClient),
-        resolveForkSource: resolved,
-      },
-    });
-    const rt = new AcpRuntime(h.deps);
-
-    const result = await rt.startSession(makeStartInput({
-      sessionId: 'side-chat:missing-source-facts',
-      sourceSessionId: 'source-conversation',
-      forkFromProviderSessionId: 'ses_source',
-    }));
-
-    expect(result).toMatchObject({ success: false, error: { type: 'initialize_failed' } });
-    expect(JSON.stringify(result)).toContain('runtime fork source facts are unavailable');
-    expect(resolved).not.toHaveBeenCalled();
-    expect(h.agent.newSession).not.toHaveBeenCalled();
-    expect(h.agent.loadSession).not.toHaveBeenCalled();
-    expect(h.agent.unstable_forkSession).not.toHaveBeenCalled();
   });
 
   it('forks through ACP without loading or creating a replacement session', async () => {
@@ -2932,8 +2814,7 @@ describe('AcpRuntime session manager', () => {
     });
   });
 
-  // opencode 的形状：`session/new` 只报 build / plan 两档，没有任何完全访问档 ——
-  // 它的完全访问不是一个 mode，是 permission 规则。
+  // `session/new` 只报 build / plan 两档，没有任何完全访问档。
   function twoModeConfigOptions(selected: string) {
     return [
       {
@@ -2950,37 +2831,11 @@ describe('AcpRuntime session manager', () => {
     ];
   }
 
-  it('会话包自己兑现了完全访问的家，档位表里找不到 ⇒ 放行（不是失败）', async () => {
-    const h = makeAcpHarness({ autoApprove: 'supported', bundleAutonomy: 'native' });
-    const rt = new AcpRuntime(h.deps);
-    h.agent.newSession.mockResolvedValueOnce({
-      sessionId: 'session-bundle-full-access',
-      configOptions: twoModeConfigOptions('build'),
-    });
-
-    const started = await rt.startSession({
-      ...makeStartInput({
-        sessionId: 'conv-bundle-full-access',
-        initialQueue: [{ text: 'full access please', origin: 'manual' }],
-      }),
-      permissionMode: 'full-access',
-    });
-
-    expect(isOk(started)).toBe(true);
-    // 这一档在 spawn 时就由会话包写进进程配置了，❌ 不该再去 set 一个凑数的档 ——
-    // 两档里选哪个都是错的（build 是可写档不是完全访问，plan 更是反方向）。
-    expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
-  });
-
-  it('会话包没兑现这一维的家，找不到就降到最接近的更严档（❌ 不是让会话起不来）', async () => {
-    // 与上一条唯一的差别仍是 bundleAutonomy —— 它依然是那条放行分支的**对照组**，
-    // 只是对照的内容换了：会话包兑现了 ⇒ 一个档都不 set（上一条）；没兑现 ⇒ 必须
-    // 落到 build 并真的 set 它。两条读数相反，去掉前提这里立刻变形。
-    //
+  it.each(['none', 'native'] as const)('报了档位表却没有完全访问 ⇒ 降到最接近的更严档（❌ 不是让会话起不来），会话包自治=%s', async (bundleAutonomy) => {
     // ⚠️ 这里**不再**响亮失败：owner 2026-09-05 定的原则——「用户既然选择了以 bypass
     // 运行，我们就不该说启动不起来」。降的方向仍然只许往严（build 是可写档，比完全访问严），
     // 界面上会话页的档位下拉显示的就是实际生效那一档。
-    const h = makeAcpHarness({ autoApprove: 'supported', bundleAutonomy: 'none' });
+    const h = makeAcpHarness({ autoApprove: 'supported', bundleAutonomy });
     const rt = new AcpRuntime(h.deps);
     h.agent.newSession.mockResolvedValueOnce({
       sessionId: 'session-no-full-access',
@@ -3101,29 +2956,6 @@ describe('AcpRuntime session manager', () => {
 
     expect(isOk(started)).toBe(true);
     // 一个档都没报,更不该去 set 一个凑数的档。
-    expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
-  });
-
-  it('per-surface 自治的家在「档位表里找不到完全访问」时也放行(第二道闸同样按腿解析)', async () => {
-    // 对照上面那条:这里 configOptions **有**（build/plan），但没有完全访问档 ——
-    // opencode 那类家的形状,只是把自治维换成 per-surface。证明第二道 throw（no-match）
-    // 用的也是 `resolveUnitDelivery` 而不是扁平读,两道闸判得一致。
-    const h = makeAcpHarness({ autoApprove: 'supported', bundleAutonomy: 'per-surface-acp' });
-    const rt = new AcpRuntime(h.deps);
-    h.agent.newSession.mockResolvedValueOnce({
-      sessionId: 'session-per-surface-no-match',
-      configOptions: twoModeConfigOptions('build'),
-    });
-
-    const started = await rt.startSession({
-      ...makeStartInput({
-        sessionId: 'conv-per-surface-no-match',
-        initialQueue: [{ text: 'full access please', origin: 'manual' }],
-      }),
-      permissionMode: 'full-access',
-    });
-
-    expect(isOk(started)).toBe(true);
     expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
   });
 

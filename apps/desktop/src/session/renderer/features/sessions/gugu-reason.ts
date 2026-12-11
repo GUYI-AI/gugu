@@ -102,7 +102,7 @@ export function reasonActions(kind: GuguCatalogReason, handlers: GuguReasonHandl
     case 'switch-model':
       return switchModel ? [{ kind: 'switch-model', label: translate('chat.membershipSwitchModel'), run: switchModel }] : [];
     case 'model-settings':
-      return openModelSettings ? [{ kind: 'model-settings', label: translate('chat.openModelSettings'), run: openModelSettings }] : [];
+      return openModelSettings ? [{ kind: 'model-settings', label: translate(modelSettingsLabel(kind)), run: openModelSettings }] : [];
     case 'sign-in':
       return retry ? [{ kind: 'signed-in', label: translate('chat.signInDone'), run: retry }] : [];
     case 'retry':
@@ -110,6 +110,10 @@ export function reasonActions(kind: GuguCatalogReason, handlers: GuguReasonHandl
     default:
       return [];
   }
+}
+
+function modelSettingsLabel(kind: GuguCatalogReason): SessionMessageKey {
+  return kind === 'key-missing' ? 'chat.recoveryOpenModelSettings' : 'chat.openModelSettings';
 }
 
 const MAX_FAILURE_LINE_LENGTH = 280;

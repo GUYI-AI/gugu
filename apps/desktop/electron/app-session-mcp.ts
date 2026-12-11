@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { dirname, isAbsolute, join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { readAppSkills } from './sessionpage/host-api/skill-folders'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import type { AcpMcpServer } from './acp-engine-utils'
@@ -143,7 +143,7 @@ export function appAgentPrograms(
         dataDir: contribution.dataDir,
         ...(runsOnGuguNode ? { onGuguNode: true as const } : {}),
         confine: isConfinedToolProgram(contribution.apiVersion, server) && host.toolsRuntime
-          ? { fsRead: [contribution.rootDir, dirname(host.toolsRuntime), contribution.dataDir], fsWrite: [contribution.dataDir], hosts: [...(contribution.networkHosts ?? [])], declaredHosts: contribution.manifest?.permissions?.network ?? [] }
+          ? { fsWrite: [contribution.dataDir], hosts: [...(contribution.networkHosts ?? [])], declaredHosts: contribution.manifest?.permissions?.network ?? [] }
           : null,
       })
     }
