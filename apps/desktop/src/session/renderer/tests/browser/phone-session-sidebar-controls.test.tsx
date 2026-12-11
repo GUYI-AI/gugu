@@ -97,12 +97,13 @@ async function mount(sessionId:string,entry:string|null,full=false,width=390,the
  await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><>{full ? <Conversation sessionId={sessionId} entry={entry}/> : <><Controls sessionId={sessionId} entry={entry}/><PhoneComposerControlRow><span>输入消息</span></PhoneComposerControlRow></>}</></SessionUiTheme></LocalizationProvider>,{auth:{id:account},chat:{chats,pinChat:actions.pinChat},contacts:{contacts:[]}})
 }
 afterEach(()=>{actions.commandRead.mockClear();actions.scanSkills.mockClear();actions.advertised=undefined;actions.efforts=undefined;actions.offline=false;actions.sourceDraft=undefined;actions.prompts=[];actions.pickModel.mockClear();actions.send.mockClear();actions.reloadTopics.mockClear();actions.pinChat.mockClear();actions.topics=null;actions.topicError=null;harness?.cleanup();dispose?.();removeDeviceSessions('qa-device');publishDirectoryDevices([]);document.documentElement.removeAttribute('data-phone-shell')})
-// Topics and agents open the same card above the control that opened it (the room's shape): no drag handle, 320 wide,
+// Topics and agents open the same card above the control that opened it (the room's shape): no drag handle, 300 wide,
 // its bottom 6 px above that control.
 async function expectAnchoredCard(trigger: 'phone-room-topics' | 'phone-room-agents') {
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
  const button=document.querySelector<HTMLElement>(`[data-testid="${trigger}"]`)!
- await Promise.all(panel.getAnimations().map(animation=>animation.finished))
+ // Before the starting style is removed, Chromium can report no animations but still scale the card to .96.
+ await until('the room menu entrance settles',()=>!panel.hasAttribute('data-starting-style')&&panel.getAnimations().every(animation=>animation.playState==='finished'))
  expect(panel.getAttribute('role')).toBe('menu')
  expect(panel.getBoundingClientRect().width).toBe(300)
  expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
