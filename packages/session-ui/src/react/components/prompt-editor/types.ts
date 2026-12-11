@@ -88,10 +88,9 @@ export interface ContextMentionProvider {
 
 /**
  * 'insert' → insert a /token node into the doc.
- * 'insert-text' → insert raw text into the doc.
  * 'execute' → run a side-effect and clear the trigger.
  */
-export type CommandBehavior = 'insert' | 'insert-text' | 'execute';
+export type CommandBehavior = 'insert' | 'execute';
 
 export interface CommandItem {
   id: string;
@@ -112,8 +111,10 @@ export interface CommandItem {
   label?: string;
   description?: string;
   behavior: CommandBehavior;
-  /** Raw text inserted for behavior='insert-text'. */
-  insertText?: string;
+  /** A scanned skill has a file reference, not a provider command token. */
+  fileReference?: MentionItem;
+  /** A menu action such as Retry acts in place and retains the query. */
+  keepQuery?: boolean;
   /**
    * ACP `AvailableCommand.input.hint` —— 这条命令后面要跟什么。
    * 实测 codex 的 `/review-branch` 给 `branch name`、`/review` 给 `optional review instructions`；
@@ -130,6 +131,9 @@ export interface CommandItem {
    */
   kind?: 'prompt' | 'client-command';
 }
+
+/** A provider can attach an empty label to its settled result. Omission means unknown or no empty notice. */
+export type CommandQuery = (query: string, requery?: boolean) => Promise<CommandItem[] | { items: CommandItem[]; emptyLabel?: string }>;
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -231,7 +235,9 @@ export interface PromptEditorProps {
    * Async callback that returns / command suggestions for the given query.
    * Return an empty array if no commands are available. A requery refreshes an already open list without typing.
    */
-  queryCommands?: (query: string, requery?: boolean) => Promise<CommandItem[]>;
+  queryCommands?: CommandQuery;
+  /** Lifecycle of the slash query, including when its results are still being read. */
+  onCommandMenuOpenChange?: (open: boolean) => void;
   /**
    * Called when a / command with behavior='execute' is selected.
    * The trigger range is deleted; text is NOT inserted.

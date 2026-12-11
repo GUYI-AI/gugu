@@ -730,6 +730,9 @@ const enUSCoreMessages = {
   'chat.folderDropUnsupportedDescription':
     'This computer has no SSH connection. Attach individual files, or add this computer using SSH to send a folder.',
   'chat.commands': 'Commands',
+  'chat.skills': 'Skills',
+  'chat.promptCommandsGroup': 'Prompts',
+  'chat.noMatchingCommands': 'No matching commands',
   'chat.commandCompactDescription': 'Compact the conversation context',
   'chat.slashCommandReadFailed': 'Could not read slash commands.',
   'chat.prompts': 'My prompts',
@@ -2069,6 +2072,9 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'chat.folderDropUnsupportedDescription':
     '这台电脑没有 SSH 连接，无法发送文件夹。请逐个附加文件，或通过 SSH 添加这台电脑。',
   'chat.commands': '命令',
+  'chat.skills': '技能',
+  'chat.promptCommandsGroup': '提示词',
+  'chat.noMatchingCommands': '没有匹配的命令',
   'chat.commandCompactDescription': '压缩对话上下文',
   'chat.slashCommandReadFailed': '无法读取斜杠命令。',
   'chat.prompts': '我的提示词',

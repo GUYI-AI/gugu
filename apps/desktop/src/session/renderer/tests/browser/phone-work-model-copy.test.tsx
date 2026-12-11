@@ -71,7 +71,7 @@ const Conversation = observer(() => {
     timeline={emptyAgentWatchTimeline()} deviceId="qa-model-device" sessionId="room-task" agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
-    composerControls={sidebar.anchor ? (modelControl, model, skillDraft) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} skillDraft={skillDraft} /> : undefined}
+    composerControls={sidebar.anchor ? (modelControl, model, openSlashMenu) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} openSlashMenu={openSlashMenu} /> : undefined}
   /></AgentWatchScreen>
 })
 async function mount(theme: 'light' | 'dark') {

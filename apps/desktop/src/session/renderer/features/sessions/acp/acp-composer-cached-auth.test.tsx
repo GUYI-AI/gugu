@@ -267,9 +267,11 @@ it('runs four exact client commands locally without sending, and keeps provider 
     expect(navigate).toHaveBeenCalledExactlyOnceWith('session-history');
     expect(deliver).not.toHaveBeenCalled();
 
-    const items = await props().queryCommands?.('mcp');
-    expect(items?.filter(item => item.token === '/mcp')).toMatchObject([{ behavior: 'execute', kind: 'client-command', token: '/mcp' }]);
-    props().onCommand?.(items![0]!);
+    const result = await props().queryCommands?.('mcp');
+    if (!result || Array.isArray(result)) throw new Error('Expected a settled session slash-menu result');
+    const { items } = result;
+    expect(items.filter(item => item.token === '/mcp')).toMatchObject([{ behavior: 'execute', kind: 'client-command', token: '/mcp' }]);
+    props().onCommand?.(items[0]!);
     expect(active.panel).toHaveBeenCalledTimes(2);
     for (const text of ['/model with-args', '/modeling', 'word /mcp']) {
       await act(async () => { await props().onSubmit(text); });

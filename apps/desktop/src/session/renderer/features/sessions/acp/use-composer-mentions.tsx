@@ -27,7 +27,7 @@ import type { useSessionMessages } from '@renderer/localization/use-session-mess
 import { log } from '@renderer/utils/logger';
 import { linkedIssueMentionName, type LinkedIssue } from '@shared/core/linked-issue';
 import type { AcpChatStore } from './acp-chat-store';
-import { catalogCommandItems, filterSlashCommands } from './slash-command-matching';
+import { catalogCommandItems, filterSlashCommands, groupSlashItems } from './slash-command-matching';
 import { useSlashCommandReadNotice } from './slash-command-read-notice';
 import type { HarnessCatalogState } from '@main/core/agents/harness-model-catalog';
 import { isDom } from '@shared/dom-realm';
@@ -281,32 +281,37 @@ export function useComposerSlashItems({ store, promptLibrary, promptOverrides, t
   harnessCatalog: HarnessCatalogState;
 }) {
   const noticeReadFailure = useSlashCommandReadNotice();
+  const session = store.session;
+  const liveCommands = session ? store.commands : null;
+  const confirmed = session ? Boolean(session.config.current().commandsAdvertised || liveCommands?.length)
+    : (harnessCatalog.kind === 'ready' || harnessCatalog.kind === 'auth-required') && harnessCatalog.commands !== undefined;
   const querySlashItems = useCallback(
-    async (query: string, requery = false): Promise<CommandItem[]> => {
+    async (query: string, requery = false) => {
       const normalized = query.trim().toLowerCase();
       // gugu-dev#1644: a session reopened before its engine starts has heard no commands yet; its harness's are the ones it
       // will take, so `/goal` is offered (and recognised) there as it is once the engine runs.
-      noticeReadFailure(store.session ? null : harnessCatalog, normalized, requery);
-      const advertised = store.session ? store.commands : catalogCommandItems(harnessCatalog);
+      noticeReadFailure(session ? null : harnessCatalog, normalized, requery);
+      const advertised = liveCommands ?? catalogCommandItems(harnessCatalog);
       const commands = filterSlashCommands(advertised, normalized)
         .map((command) => ({
           ...command,
           // Codex's `/compact` is implemented by gugu's own bridge (codex-app-server-acp.mjs), so its line follows the UI
           // language like `/mcp`; commands the agent itself reports keep the agent's own wording.
           ...(providerId === 'codex' && command.name === 'compact' ? { description: translate('chat.commandCompactDescription') } : {}),
-          section: translate('chat.commands'),
         }));
-      // 提示词:我的一组,各 App 各一组(prompt-slash-items.ts,聊天输入框用的是同一份)。
-      const prompts = promptSlashItems(promptLibrary, promptOverrides, translate('chat.prompts'), normalized);
+      const sections = { commands: translate('chat.commands'), skills: translate('chat.skills'),
+        prompts: translate('chat.promptCommandsGroup') };
+      const prompts = promptSlashItems(promptLibrary, promptOverrides, sections.prompts, normalized, true);
       const labels = { model: 'composer.model', mcp: 'mcpSession.commandDescription',
         effort: 'composer.effort', resume: 'sidebar.sessionHistory' } as const;
       const local = store.queuedPromptEdit ? [] : filterSlashCommands(CLIENT_SLASH_COMMANDS.map((name): CommandItem => ({
         id: `client:${name}`, name, token: `/${name}`, label: `/${name}`, description: translate(labels[name]),
-        behavior: 'execute', kind: 'client-command', section: translate('chat.commands'),
+        behavior: 'execute', kind: 'client-command',
       })), normalized);
-      return [...local, ...commands.filter(item => !clientSlashCommand(item.token ?? '')), ...prompts];
+      const items = groupSlashItems([...local, ...commands.filter(item => !clientSlashCommand(item.token ?? ''))], prompts, sections);
+      return { items, emptyLabel: confirmed && !items.length ? translate('chat.noMatchingCommands') : undefined };
     },
-    [store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog, noticeReadFailure]
+    [store, session, liveCommands, confirmed, promptLibrary, promptOverrides, translate, providerId, harnessCatalog, noticeReadFailure]
   );
 
   return querySlashItems;

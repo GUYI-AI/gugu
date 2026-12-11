@@ -35,7 +35,6 @@ import {
   readAttachmentPreviewText,
 } from '@gugu/session-ui/react/components';
 import type {
-  CommandItem,
   ComposerAgentOption,
   ComposerAttachment,
   ComposerEffortOption,
@@ -64,7 +63,7 @@ import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { resolveVendorLoginGate } from './vendor-login-prompt';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { promptSlashItems, runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items';
-import { catalogCommandItems, filterSlashCommands } from '@renderer/features/sessions/acp/slash-command-matching';
+import { catalogCommandItems, filterSlashCommands, groupSlashItems } from '@renderer/features/sessions/acp/slash-command-matching';
 import { useSlashCommandReadNotice } from '@renderer/features/sessions/acp/slash-command-read-notice';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import {
@@ -2412,12 +2411,19 @@ export function InitialSessionField({
   // ahead of the prompts as in a session. The new agent takes them from its first message on.
   const noticeReadFailure = useSlashCommandReadNotice();
   const querySlashItems = useCallback(
-    async (query: string, requery = false): Promise<CommandItem[]> => {
+    async (query: string, requery = false) => {
       const normalized = query.trim().toLowerCase();
       noticeReadFailure(harnessCatalogState, normalized, requery);
-      const commands = filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized)
-        .map((command) => ({ ...command, section: translate('chat.commands') }));
-      return [...commands, ...promptSlashItems(promptLibrary, overrides, translate('chat.prompts'), normalized)];
+      const sections = { commands: translate('chat.commands'), skills: translate('chat.skills'),
+        prompts: translate('chat.promptCommandsGroup') };
+      const items = groupSlashItems(
+        filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized),
+        promptSlashItems(promptLibrary, overrides, sections.prompts, normalized, true),
+        sections,
+      );
+      const reported = (harnessCatalogState.kind === 'ready' || harnessCatalogState.kind === 'auth-required')
+        && harnessCatalogState.commands !== undefined;
+      return { items, emptyLabel: reported && !items.length ? translate('chat.noMatchingCommands') : undefined };
     },
     [harnessCatalogState, promptLibrary, overrides, translate, noticeReadFailure]
   );
