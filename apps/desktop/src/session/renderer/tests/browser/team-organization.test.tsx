@@ -56,15 +56,26 @@ it('sets and clears a leader from the people in the department', async () => {
   const api = spied()
   await mount(api)
   await menu('研发部', '设负责人')
-  await userEvent.click(page.getByRole('button', { name: /林晓$/ }))
+  await userEvent.click(page.getByRole('button', { name: /^林晓/ }))
   await expect.element(card('研发部').getByText('负责人 林晓')).toBeVisible()
   await menu('研发部', '设负责人')
-  await expect.element(page.getByRole('button', { name: /林晓$/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect.element(page.getByRole('button', { name: /^林晓/ })).toHaveAttribute('aria-pressed', 'true')
   await userEvent.click(page.getByRole('button', { name: '不设负责人', exact: true }))
   await expect.element(card('研发部').getByText('没有负责人')).toBeVisible()
   expect(api.changeDepartment.mock.calls.map(([command]) => command)).toEqual([
     { action: 'department.set_leader', payload: { unit_id: 'unit-dev', leader_member_id: 'member-lin' } },
     { action: 'department.set_leader', payload: { unit_id: 'unit-dev', leader_member_id: null } }])
+})
+
+it('closes only the leader picker on Escape, not the panel behind it', async () => {
+  const onClose = vi.fn()
+  await mount(spied(), <TeamPanel onClose={onClose} />)
+  await menu('研发部', '设负责人')
+  await expect.element(page.getByRole('button', { name: /^林晓/ })).toBeVisible()
+  await settled()
+  await userEvent.keyboard('{Escape}')
+  await until('the picker closes', () => document.querySelector('.gg-team-leader-picker') === null)
+  expect(onClose).not.toHaveBeenCalled()
 })
 
 it('names a new department in its own card, keeps a refused name to correct, and drops it on Escape', async () => {
@@ -175,7 +186,7 @@ it('lists the same organization on the phone with the same commands', async () =
   await expect.element(page.getByRole('button', { name: /^许澄/ })).toBeVisible()
   await userEvent.click(page.getByRole('button', { name: '管理设计组', exact: true }))
   await userEvent.click(page.getByRole('button', { name: '设负责人', exact: true }))
-  await userEvent.click(page.getByRole('dialog', { name: '「设计组」的负责人' }).getByRole('button', { name: /许澄$/ }))
+  await userEvent.click(page.getByRole('dialog', { name: '「设计组」的负责人' }).getByRole('button', { name: /^许澄/ }))
   await expect.element(page.getByText('负责人 许澄')).toBeVisible()
   await userEvent.click(page.getByRole('button', { name: '管理设计组', exact: true }))
   await userEvent.click(page.getByRole('button', { name: '重命名', exact: true }))

@@ -76,7 +76,7 @@ function CanvasStage({ placement, drawerOpen, ref, overlay, children }: {
     onPointerUp={() => setMoving(false)} onPointerCancel={() => setMoving(false)}>
     <div className="gg-team-canvas-world" data-moving={moving || undefined} style={placed(view.x, view.y, `scale(${view.z})`)}>{children}</div>
     {overlay}
-    <div className="gg-team-canvas-legend">{(['working', 'waiting', 'idle'] as const).map(state => <span key={state}><i data-state={state} />{t(state)}</span>)}<span>{t('organizationVisible')}</span></div>
+    <div className="gg-team-canvas-legend">{(['working', 'waiting', 'idle'] as const).map(state => <span key={state}><i data-state={state} />{t(state)}</span>)}<small>{t('organizationVisible')}</small></div>
     <div className="gg-team-canvas-zoom">
       <IconButton size="sm" aria-label={t('zoomOut')} onClick={() => step(1 / 1.2)}><Minus /></IconButton>
       <Button size="sm" variant="ghost" aria-label={t('zoomFit')} onClick={fit}>{Math.round(view.z * 100)}%</Button>
@@ -195,8 +195,8 @@ export function TeamOrganizationCanvas(props: OrganizationViewProps & { search: 
   const admin = context.role !== 'member', error = change.error || dragError || memberError
   useEffect(() => { if (selected) stage.current?.center(selected) }, [selected])
 
-  // A menu that started naming a department leaves the focus in that field as it closes.
-  const keepNaming = () => !world.current?.querySelector('input')
+  // A menu leaves the focus where its command went as it closes: the name being typed, or the list of people.
+  const returnFocus = () => !command && !world.current?.querySelector('input')
   function act(card: BranchCard, action: DepartmentAction) {
     change.setError('')
     if (action === 'create') { organization.reveal(card.department?.id ?? null); organization.setDraftUnder(card.key); stage.current?.center(`${card.key}/draft`) }
@@ -240,13 +240,13 @@ export function TeamOrganizationCanvas(props: OrganizationViewProps & { search: 
       {/* Stays while the card is being named: unmounting a closing menu takes the focus away from the name. */}
       {menu && <DropdownMenu.Root>
         <DropdownMenu.Trigger render={<IconButton size="sm" className="gg-team-card-menu" aria-label={t('departmentManage', { name: name(branch!) })}><MoreHorizontal /></IconButton>} />
-        <DropdownMenu.Content align="start" className="gg-team-glass" finalFocus={keepNaming}>{menu}</DropdownMenu.Content>
+        <DropdownMenu.Content align="start" className="gg-team-glass" finalFocus={returnFocus}>{menu}</DropdownMenu.Content>
       </DropdownMenu.Root>}
     </div>
     const person = item.kind === 'person' ? commandMember(item.seat, admin) : null
     return person ? <TeamMemberMenu key={item.key} member={person} row={body} onCommand={action => setMemberCommand({ member: person, action })}
       onChanged={() => refreshTag(TEAM)} onError={setMemberError} />
-      : menu ? <ContextMenu.Root key={item.key}><ContextMenu.Trigger render={body} /><ContextMenu.Content className="gg-team-glass" finalFocus={keepNaming}>{menu}</ContextMenu.Content></ContextMenu.Root>
+      : menu ? <ContextMenu.Root key={item.key}><ContextMenu.Trigger render={body} /><ContextMenu.Content className="gg-team-glass" finalFocus={returnFocus}>{menu}</ContextMenu.Content></ContextMenu.Root>
         : <div key={item.key} role="presentation">{body}</div>
   }
   const ghost = drag && cards.find(item => item.key === drag.key)

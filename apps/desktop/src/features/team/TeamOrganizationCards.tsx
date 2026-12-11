@@ -23,8 +23,10 @@ export function BranchName({ card }: { card: BranchCard }) {
 }
 
 export function BranchSize({ card }: { card: BranchCard }) {
-  const { t, i18n } = useTranslation('team'), fmt = new Intl.NumberFormat(i18n.resolvedLanguage)
-  return <span className="gg-team-branch-size">{t('departmentPeople', { count: card.counts.member_count })}{t('listSeparator')}{t('agentCount', { number: fmt.format(card.counts.agents.agent_count) })}</span>
+  const { t, i18n } = useTranslation('team'), agents = card.counts.agents.agent_count, rounded = agents >= 10_000
+  // Departments are compared by size, so past ten thousand the magnitude is the figure: 「17 万个智能体」, 170K agents.
+  const number = new Intl.NumberFormat(i18n.resolvedLanguage, rounded ? { notation: 'compact' } : {}).format(agents).replace(/(?=[万亿]$)/, ' ')
+  return <span className="gg-team-branch-size">{t('departmentPeople', { count: card.counts.member_count })}{t('listSeparator')}{t(rounded ? 'agentCountRounded' : 'agentCount', { number })}</span>
 }
 
 export function PersonName({ seat }: { seat: ActiveSeat }) {

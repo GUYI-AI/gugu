@@ -11,7 +11,7 @@ import type { ActiveSeat, DepartmentTree, RosterFilter } from '../../session/sha
 import type { CurrentTeamContext } from '../../session/shared/team/types'
 import { useTeamSession } from './context'
 import { TEAM, teamAgentSearch, teamDepartments, teamRosterPage, teamSeatUsage } from './replicas'
-import { TeamReadingState } from './TeamPrimitives'
+import { TeamReadFailed, TeamReadingState } from './TeamPrimitives'
 import { RosterMemberDrawer } from './TeamRosterParts'
 import type { DrawerChange } from './TeamRoster'
 import { seatTarget, useSeat, type SeatTarget } from './seatLookup'
@@ -75,14 +75,10 @@ function OrganizationContent({ context, tree, phone = false, onDrawerChange, ope
   const search = <OrganizationSearch context={context} tree={tree} onPerson={openPerson} onDepartment={openDepartment} />
   const view = { context, tree, organization, openPerson, openMore: more }
   return <>
-    {organization.failed && <RefreshFailedLine reading={organization.failed} />}
+    {organization.failed && <TeamReadFailed reading={organization.failed} />}
     {phone ? <TeamOrganizationList {...view} search={search} /> : <TeamOrganizationCanvas {...view} search={search} drawerOpen={target !== null} />}
     {target && <SeatDrawer key={target.id} context={context} tree={tree} target={target} phone={phone} close={close} onDrawerChange={onDrawerChange} />}
   </>
-}
-
-function RefreshFailedLine({ reading }: { reading: Parameters<typeof TeamReadingState>[0]['reading'] }) {
-  return <div className="gg-team-organization-failed"><TeamReadingState reading={reading} /></div>
 }
 
 /** The same member drawer as the roster, for someone opened from the tree or a search. */
@@ -121,20 +117,20 @@ function OrganizationSearch({ context, tree, onPerson, onDepartment }: {
   }}>
     <SearchField value={query} maxLength={254} placeholder={t('searchOrganization')} onChange={event => setQuery(event.target.value)} />
     {search && <div className="gg-team-organization-results gg-team-glass" role="group" aria-label={t('searchOrganization')}>
-      {failed ? <TeamReadingState reading={failed} /> : !found || !matches ? <TeamReadingState reading={found ? agents : people} /> : <>
-        <small>{t('organizationFound', { people: found.total_count + departments.length, agents: matches.total_count })}</small>
-        {departments.slice(0, PEOPLE_FOUND).map(node => <Button key={node.id} variant="ghost" onClick={() => done(() => onDepartment(node.id))}>
-          <span className="gg-team-mail-icon"><Folder size={14} /></span><strong>{node.name}</strong><span>{t('departmentPeople', { count: node.member_count })}</span>
-        </Button>)}
-        {found.rows.map(person => person.state === 'active' && <Button key={person.id} variant="ghost" onClick={() => done(() => onPerson(seatTarget(person)))}>
-          <Avatar name={person.name} avatarUrl={person.avatar} seed={person.identity_id} isAgent={false} size="sm" /><strong>{person.name}</strong>
-          <span>{tree.nodes.find(node => node.id === person.unit_ids[0])?.name ?? t('unassignedDepartment')}</span>
-        </Button>)}
-        {matches.rows.map(agent => <Button key={agent.id} variant="ghost" onClick={() => done(() => onPerson({ id: agent.owner.member_id, query: agent.owner.name }))}>
-          <Avatar name={agent.name} avatarUrl={agent.avatar} seed={agent.id} isAgent size="sm" /><strong>{agent.name}</strong>
-          <span><i data-state={agent.bucket} />{agent.owner.name}</span>
-        </Button>)}
-      </>}
+      {/* Each kind shows as it arrives: a slow agent search does not hold back a department. */}
+      {found && matches && <small>{t('organizationFound', { people: found.total_count + departments.length, agents: matches.total_count })}</small>}
+      {departments.slice(0, PEOPLE_FOUND).map(node => <Button key={node.id} variant="ghost" onClick={() => done(() => onDepartment(node.id))}>
+        <span className="gg-team-mail-icon"><Folder size={14} /></span><strong>{node.name}</strong><span>{t('departmentPeople', { count: node.member_count })}</span>
+      </Button>)}
+      {found?.rows.map(person => person.state === 'active' && <Button key={person.id} variant="ghost" onClick={() => done(() => onPerson(seatTarget(person)))}>
+        <Avatar name={person.name} avatarUrl={person.avatar} seed={person.identity_id} isAgent={false} size="sm" /><strong>{person.name}</strong>
+        <span>{tree.nodes.find(node => node.id === person.unit_ids[0])?.name ?? t('unassignedDepartment')}</span>
+      </Button>)}
+      {matches?.rows.map(agent => <Button key={agent.id} variant="ghost" onClick={() => done(() => onPerson({ id: agent.owner.member_id, query: agent.owner.name }))}>
+        <Avatar name={agent.name} avatarUrl={agent.avatar} seed={agent.id} isAgent size="sm" /><strong>{agent.name}</strong>
+        <span><i data-state={agent.bucket} />{agent.owner.name}</span>
+      </Button>)}
+      {(failed || !found || !matches) && <TeamReadingState reading={failed ?? (found ? agents : people)} />}
     </div>}
   </div>
 }

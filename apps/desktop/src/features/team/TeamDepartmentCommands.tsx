@@ -1,6 +1,5 @@
 import { useDeferredValue, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
 import { MenuItem, MenuSeparator, MenuSubmenu, useMenuSearch } from '@/components/ui/Menu'
@@ -9,9 +8,9 @@ import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { SearchField } from '@/components/ui/SearchField'
 import { Sheet } from '@/components/ui/Sheet'
 import { ModalClose } from '@/components/ui/ModalClose'
-import { Folder, Pencil, Plus, Trash, User } from '@/lib/icons'
+import { Check, Folder, Pencil, Plus, Trash, User } from '@/lib/icons'
 import { useReplica, valueOf } from '@/lib/replica'
-import type { BranchCard } from '../../session/shared/team/organizationTree'
+import { departmentSubtree, type BranchCard } from '../../session/shared/team/organizationTree'
 import type { Department } from '../../session/shared/team/organization'
 import { departmentDestinations, useDepartmentChange, type DepartmentTarget } from './organizationCommand'
 import { teamRosterPage } from './replicas'
@@ -115,18 +114,18 @@ export function DepartmentLeaderPicker({ target, unit, anchor, onClose }: { targ
   const reading = useReplica(teamRosterPage, [context.team_id, context.membership_revision,
     { tab: 'active', filter: { unit_ids: [unit.id], ...(search ? { query: search } : {}) }, page, pageSize: LEADER_PAGE, viewer: context.role }])
   const data = valueOf(reading), current = unit.leader?.member_id ?? null
+  const subtree = departmentSubtree(target.tree.nodes, unit.id), under = target.tree.nodes.filter(node => subtree.has(node.id))
   async function pick(leader: { id: string; name: string } | null) {
     if ((leader?.id ?? null) === current || await setLeader(unit, leader)) onClose()
   }
   const label = t('departmentLeaderOf', { name: unit.name })
   const content = <div className="gg-team-filter-inner gg-team-leader-picker">
-    <SearchField value={query} maxLength={254} placeholder={t('searchName')} onChange={event => { setQuery(event.target.value); setPage(1) }} />
+    <SearchField value={query} maxLength={254} placeholder={t('departmentLeaderSearch')} onChange={event => { setQuery(event.target.value); setPage(1) }} />
     <div className="gg-team-filter-options">
-      {!search && page === 1 && <Button variant="ghost" size="sm" className="gg-team-filter-choice" aria-pressed={current === null} disabled={busy} onClick={() => { void pick(null) }}><span>{t('departmentNoLeaderChoice')}</span></Button>}
-      <RefreshFailed reading={reading} />
-      {!data && <TeamReadingState reading={reading} />}
+      {!search && page === 1 && <Button variant="ghost" size="sm" className="gg-team-filter-choice" aria-pressed={current === null} disabled={busy} onClick={() => { void pick(null) }}><span>{t('departmentNoLeaderChoice')}</span>{current === null && <Check size={14} />}</Button>}
+      {data ? <RefreshFailed reading={reading} /> : <TeamReadingState reading={reading} />}
       {data?.rows.map(person => person.state === 'active' && <Button key={person.id} variant="ghost" size="sm" className="gg-team-filter-choice" aria-pressed={person.id === current}
-        disabled={busy} onClick={() => { void pick(person) }}><Avatar name={person.name} avatarUrl={person.avatar} seed={person.identity_id} isAgent={false} size="sm" /><span>{person.name}</span></Button>)}
+        disabled={busy} onClick={() => { void pick(person) }}><span>{person.name}</span><small>{under.find(node => person.unit_ids.includes(node.id))?.name}</small>{person.id === current && <Check size={14} />}</Button>)}
       {data && !data.rows.length && (search || page > 1) && <p className="gg-team-filter-empty">{t('departmentPeopleNotFound', { query: search })}</p>}
     </div>
     {data && data.total_count > LEADER_PAGE && <RosterPager page={page} size={LEADER_PAGE} total={data.total_count} onPage={setPage} compact unit="people" />}

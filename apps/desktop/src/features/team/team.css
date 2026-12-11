@@ -432,7 +432,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-card-ghost { z-index: 2; opacity: .92; pointer-events: none; transition: none; box-shadow: var(--shadow-lift); }
 .gg-team-card:is([data-kind=root], [data-kind=department], [data-kind=unassigned], [data-kind=draft]) { flex-direction: column; }
 .gg-team-card:is([data-kind=person], [data-kind=more], [data-kind=pending]) { align-items: center; gap: 8px; }
-.gg-team-card:is([data-kind=person], [data-kind=more]) > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
+.gg-team-card:is([data-kind=person], [data-kind=more]) > div:last-child { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
 .gg-team-card:is([data-kind=more], [data-kind=pending], [data-kind=draft]) { border-style: dashed; background: var(--bg); }
 .gg-team-card[data-kind=more] strong { font-weight: var(--font-weight-semibold); }
 .gg-team-card[data-kind=root] { border-color: var(--primary); background: var(--primary); color: var(--primary-fg); }
@@ -450,10 +450,10 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-organization i[data-state=waiting] { background: var(--team-waiting); }
 .gg-team-organization i[data-state=idle] { background: var(--team-idle); }
 .gg-team-card .gg-team-person-agents .gg-team-agent-meter { position: static; flex: 1; min-width: 0; margin-inline-end: 3px; }
-.gg-team-card-toggle { position: absolute; inset-inline-end: -12px; top: 18px; display: grid; min-width: 24px; height: 24px; padding: 0 5px; place-items: center; border: 1px solid var(--border-strong); border-radius: 12px;
+.gg-team-card-toggle { position: absolute; inset-inline-end: -12px; top: 18px; display: grid; min-width: 24px; height: 24px; padding: 0 5px; place-items: center; border: 1px solid var(--border-strong); border-radius: 6px;
   background: var(--card); color: var(--team-secondary); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
 .gg-team-card:hover > .gg-team-card-toggle { border-color: var(--fg); color: var(--fg); }
-.gg-team-card[data-kind=root] > .gg-team-card-toggle { background: var(--primary); color: var(--primary-fg); }
+.gg-team-card[data-kind=root] > .gg-team-card-toggle { border-color: color-mix(in srgb, var(--primary-fg) 35%, var(--primary)); background: var(--primary); color: var(--primary-fg); }
 .gg-team-card > .gg-team-card-menu { position: absolute; inset: 4px 14px auto auto; opacity: 0; background: var(--card); color: var(--team-secondary); }
 .gg-team-card:is(:hover, :focus-within) > .gg-team-card-menu, .gg-team-card > .gg-team-card-menu[aria-expanded=true] { opacity: 1; }
 .gg-team-card[data-naming] > .gg-team-card-menu { display: none; }
@@ -468,13 +468,14 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-move-row[data-depth="7"] { padding-inline-start: 98px; }
 .gg-team-canvas-legend, .gg-team-canvas-zoom { position: absolute; bottom: 19px; display: flex; align-items: center; height: 36px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--card); }
 .gg-team-canvas-legend { inset-inline-start: 19px; gap: 13px; padding: 0 13px; color: var(--team-secondary); font-size: var(--font-caption); pointer-events: none; }
+.gg-team-canvas-legend small { padding: 1px 6px; border-radius: 5px; background: var(--muted); font-size: inherit; }
 .gg-team-canvas-legend i { margin-inline-end: 5px; vertical-align: 1px; }
 .gg-team-canvas-zoom { inset-inline-end: 19px; padding: 0 3px; }
 .gg-team-canvas[data-drawer] .gg-team-canvas-zoom { inset-inline-end: 455px; }
 .gg-team-canvas-zoom > button:nth-child(2) { min-width: 48px; font-variant-numeric: tabular-nums; }
 .gg-team-canvas > .gg-team-error { position: absolute; inset: 62px auto auto 19px; margin: 0; padding: 6px 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--card); cursor: auto; }
 .gg-team-organization-search { position: relative; cursor: auto; user-select: auto; }
-.gg-team-canvas > .gg-team-organization-search { position: absolute; inset: 16px auto auto 19px; width: 280px; z-index: 1; }
+.gg-team-canvas > .gg-team-organization-search { position: absolute; inset: 16px auto auto 19px; width: 280px; z-index: 1; border-radius: var(--radius-control); background: var(--bg); }
 .gg-team-organization-results { position: absolute; z-index: 2; inset: calc(100% + 6px) auto auto 0; display: flex; width: 320px; max-height: 440px; padding: 6px; flex-direction: column; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--radius-surface); }
 .gg-team-organization-results > small { padding: 4px 8px 6px; color: var(--team-secondary); }
 .gg-team-organization-results > button { justify-content: flex-start; gap: 8px; height: 40px; flex: none; padding-inline: 8px; }
@@ -482,9 +483,12 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-organization-results > button > span:last-child { flex: none; margin-inline-start: auto; color: var(--team-secondary); font-size: var(--font-caption); }
 .gg-team-organization-results i { margin-inline-end: 5px; vertical-align: 1px; }
 .gg-team-organization-results .gg-team-mail-icon, .gg-team-organization-row .gg-team-mail-icon { width: 24px; height: 24px; }
-.gg-team-leader-picker { width: 260px; }
+.gg-team-leader-picker { width: 320px; }
 .gg-team-leader-picker .gg-team-filter-choice { flex: none; gap: 8px; min-height: 34px; }
-.gg-team-organization-failed .gg-team-state { min-height: 72px; flex-direction: row; }
+.gg-team-leader-picker .gg-team-filter-choice > svg { color: var(--team-blue); }
+.gg-team-leader-picker .gg-team-filter-choice > span:first-child { flex: 1; text-align: start; }
+.gg-team-read-failed .gg-team-state { min-height: 48px; flex-direction: row; }
+.gg-team-organization > [data-refresh-failed], .gg-team-roster > [data-refresh-failed] { padding-inline: 18px; }
 
 .gg-team-organization[data-phone] .gg-team-organization-search { margin: 4px 12px 8px; }
 .gg-team-organization[data-phone] .gg-team-organization-results { width: 100%; }

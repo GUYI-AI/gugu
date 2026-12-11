@@ -15,7 +15,7 @@ import { refreshTag, UNKNOWN, useReplica, useReplicaFetching, valueOf } from '@/
 import { useTeamSession } from './context'
 import { MemberAgentCount, MemberUsage, RosterMemberDrawer, RosterPager } from './TeamRosterParts'
 import { RosterFilterControl } from './TeamRosterFilters'
-import { TeamCheckbox, TeamDialog, TeamReadingState } from './TeamPrimitives'
+import { TeamCheckbox, TeamDialog, TeamReadFailed, TeamReadingState } from './TeamPrimitives'
 import { CapDialog } from './TeamCredits'
 import { TeamInviteDialog } from './TeamInviteDialog'
 import { TeamMemberCommandDialog, TeamMemberMenu, type TeamMemberCommand } from './TeamMembers'
@@ -66,7 +66,7 @@ function RosterContent({ context, phone = false, onDrawerChange, initialMember, 
     <RosterFeedback view={view} selection={selection} dialogs={dialogs} />
     <RosterTable view={view} selection={selection} dialogs={dialogs} drawer={drawer} filter={filter} search={search}
       scroll={scroll} refreshRoster={refreshRoster} />
-    <RosterPager page={page} size={size} total={data?.total_count} onPage={choosePage} />
+    <RosterPager page={page} size={size} total={data?.total_count} onPage={choosePage} compact={phone} unit="people" />
     <RosterDrawer view={view} drawer={drawer} />
     <RosterDialogs view={view} dialogs={dialogs} refreshRoster={refreshRoster} />
   </div>
@@ -223,8 +223,8 @@ function RosterFeedback({ view, selection, dialogs }: RosterSurfaceProps) {
   return <>
     {(error || selection.hasUpdates) && <p role="alert" className="gg-team-error">{error || t('selectionChanged')}</p>}
     {status && <p role="status" className="gg-team-status">{status}</p>}
-    <RefreshFailed reading={departments} />{directory.state === 'value' && <RefreshFailed reading={directory} />}
-    {admin && tab === 'active' && <RefreshFailed reading={usageReading} />}
+    <TeamReadFailed reading={departments} />{directory.state === 'value' && <RefreshFailed reading={directory} />}
+    {admin && tab === 'active' && <TeamReadFailed reading={usageReading} />}
   </>
 }
 

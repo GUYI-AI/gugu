@@ -14,7 +14,7 @@ import type { CurrentTeamContext } from '../../session/shared/team/types'
 import { useTeamApi, useTeamSession } from './context'
 import { useOrganizationCommand } from './organizationCommand'
 import { teamDepartments, teamRosterPage } from './replicas'
-import { TeamDialog, TeamReadingState } from './TeamPrimitives'
+import { TeamDialog, TeamReadFailed, TeamReadingState } from './TeamPrimitives'
 import { RosterPager } from './TeamRosterParts'
 
 const LIST_PAGE = 6
@@ -73,7 +73,7 @@ function TeamRules({ context, tree, openMember }: { context: CurrentTeamContext;
 
 function OutstandingMembers({ context, view }: { context: CurrentTeamContext; view: () => void }) {
   const { t } = useTranslation('team'), reading = useMultipleDepartmentMembers(context, '', 1, LIST_PAGE), total = valueOf(reading)?.total_count
-  if (!total) return <RefreshFailed reading={reading} />
+  if (!total) return <TeamReadFailed reading={reading} />
   return <p>{t('departmentMultipleOutstanding', { count: total })}<Button size="sm" variant="ghost" onClick={view}>{t('departmentViewMembers')}</Button></p>
 }
 
@@ -93,8 +93,8 @@ function MultipleDepartmentsDialog({ context, tree, busy, error, turnOff, openMe
     {turnOff && total !== undefined && <p>{t(total ? 'departmentTurnOffHint' : 'departmentTurnOffHintNone', { count: total })}</p>}
     {total !== 0 && <>
       <SearchField placeholder={t('searchName')} value={query} maxLength={254} onChange={event => { setQuery(event.target.value); setPage(1) }} />
-      <RefreshFailed reading={reading} />
       {!data ? <TeamReadingState reading={reading} /> : <>
+        <RefreshFailed reading={reading} />
         <div className="gg-team-department-people">{data.rows.map(member => member.state === 'active' && <Button key={member.id} variant="ghost" disabled={busy} onClick={() => openMember(member)}>
           <Avatar name={member.name} avatarUrl={member.avatar} seed={member.identity_id} isAgent={false} size="sm" /><strong>{member.name}</strong>
           <span>{readDepartmentDisplay(member, tree.nodes)?.map(item => item.name).join(t('nameSeparator')) ?? '—'}</span>

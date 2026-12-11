@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { useBackLayer } from '@/components/ui/sheetStack'
+import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { IconButton } from '@/components/ui/IconButton'
 import { PaneEmptyState } from '@/components/ui/PaneEmptyState'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
@@ -27,6 +28,11 @@ export function TeamReadingState({ reading }: { reading: Reading<unknown> }) {
       {retry ? <Button onClick={retry}>{t('retry')}</Button> : null}
     </>}
   </div>
+}
+
+/** One line above data that stays usable: an earlier value is still shown, or, when there never was one, what failed. */
+export function TeamReadFailed({ reading }: { reading: Reading<unknown> }) {
+  return reading.state === 'error' ? <div className="gg-team-read-failed"><TeamReadingState reading={reading} /></div> : <RefreshFailed reading={reading} />
 }
 
 export function TeamDialog({ title, children, actions, onClose, initialFocus, className }: { title: string; children: ReactNode; actions?: ReactNode; onClose: () => void; initialFocus?: RefObject<HTMLElement | null>; className?: string }) {

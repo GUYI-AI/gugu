@@ -9,7 +9,7 @@ import { formatCredits } from '@/lib/billing/spendingPowerCopy'
 import { creditUnits } from '@gugu/core/billing/creditAmount'
 import { useReplica, valueOf } from '@/lib/replica'
 import { InlineCap, type CapTarget } from './TeamCredits'
-import { TeamReadingState } from './TeamPrimitives'
+import { TeamReadFailed, TeamReadingState } from './TeamPrimitives'
 import { teamBirthGroups, teamMemberAgents } from './replicas'
 import { teamRoleLabel } from './copy'
 import { MemberDepartments, type DepartmentEditing } from './TeamDepartmentMembership'
@@ -125,7 +125,7 @@ function MemberAgents({ member, context }: { member: ActiveSeat; context: Curren
       <p><strong>{display.format(agents.agent_count)}</strong> {t('agentsActiveUnit')}
         {old && old.agent_count > 0 && <span> · {t('agentsArchived', { number: display.format(old.agent_count) })}</span>}</p>
       <AgentStatusBar counts={agents} legend />
-      <RefreshFailed reading={archived} />
+      <TeamReadFailed reading={archived} />
       {agents.agent_count > 0 && <AgentsByGroup member={member} own={own} context={context} />}
     </>}
   </section>
@@ -142,8 +142,7 @@ function AgentsByGroup({ member, own, context }: { member: ActiveSeat; own: bool
   const change = (next: number) => { setPage(next); setExpanded(null) }
   return <>
     <h5>{t('byGroup')}{groups && <span> {t(own && groups.others.some(group => group.kind === 'private') ? 'groupCountPrivate' : 'groupCount', { number: display.format(groups.total_count) })}</span>}</h5>
-    <RefreshFailed reading={reading} />
-    {groups ? <div className="gg-team-group-list">{[...groups.rows, ...(page === 1 ? groups.others : [])].map(group => {
+    {groups ? <div className="gg-team-group-list"><RefreshFailed reading={reading} />{[...groups.rows, ...(page === 1 ? groups.others : [])].map(group => {
       const key = group.kind === 'group' ? group.id : group.kind
       const name = group.kind === 'group' ? group.name : group.kind === 'private' ? t('privateAgents') : t('hiddenGroupCount', { count: group.group_count })
       const open = key === expanded

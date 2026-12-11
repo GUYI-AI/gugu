@@ -75,7 +75,7 @@ function TeamCreditsPage({ onDrawerChange }: { onDrawerChange?: DrawerChange }) 
       <SearchField placeholder={t('searchNameNumberOrEmail')} value={query}
         onChange={event => { setQuery(event.target.value); setDrawer(null) }} />
     </div>
-    <RefreshFailed reading={first} />
+    {data && <RefreshFailed reading={first} />}
     <div className="gg-team-table-scroll">
       <table className="gg-team-table"><thead><tr><th>{t('memberList')}</th>
         <th className="gg-team-role-column">{t('memberRole')}</th><th className="gg-team-usage-column">{t('monthCredits')}</th>

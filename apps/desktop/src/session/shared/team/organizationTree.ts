@@ -18,9 +18,15 @@ export type DirectPeople = { rows: ActiveSeat[]; total: number }
 
 export const isBranch = (card: OrganizationCard): card is BranchCard => card.kind === 'root' || card.kind === 'department' || card.kind === 'unassigned'
 
+/** How many of a department's direct people get a card of their own beside its subdepartments, and the cards they take with the one for the rest. */
+function shownPeople(total: number, departments: number) {
+  const room = departments + total <= DEPARTMENT_CARDS ? total : Math.max(0, DEPARTMENT_CARDS - 1 - departments)
+  return { room, cards: Math.min(total, room + 1) }
+}
+
 /** The people working directly in one department, after its subdepartments have taken their cards. */
 function peopleCards(inner: { parent: string; depth: number }, unitId: string | null, { rows, total }: DirectPeople, departments: number): OrganizationCard[] {
-  const room = departments + total <= DEPARTMENT_CARDS ? total : Math.max(0, DEPARTMENT_CARDS - 1 - departments)
+  const { room } = shownPeople(total, departments)
   const cards: OrganizationCard[] = rows.slice(0, room).map(seat => (
     { ...inner, kind: 'person', key: `${inner.parent}/${seat.id}`, seat, unitId, agents: seat.department_agents ?? seat.agents }))
   const count = total - cards.length
@@ -45,7 +51,7 @@ export function organizationCards({ tree, team, open, people, draftUnder }: {
     const direct: DirectPeople | undefined = card.kind === 'root' ? { rows: [], total: 0 } : people.get(key)
     // Everyone in a department without departments is in it directly, so that count needs no read of its own.
     const total = direct?.total ?? (departments.length ? undefined : card.counts.member_count)
-    const children = total === undefined ? undefined : departments.length + total + Number(loose)
+    const children = total === undefined ? undefined : departments.length + Number(loose) + shownPeople(total, departments.length).cards
     const expanded = open.has(key) && children !== 0 || draftUnder === key
     cards.push({ ...card, open: expanded, children })
     if (!expanded) return

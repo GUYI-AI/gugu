@@ -441,6 +441,22 @@ it('shows a real read failure, never an empty team', async () => {
   expect(document.body.textContent).not.toContain(i18n.t('team:noMembers'))
 })
 
+it.each(['members', 'credits'] as const)('claims no earlier result when the very first read of %s fails', async section => {
+  const refuse = async () => { throw new TeamApiError('forbidden') }
+  harness = createReactHarness()
+  teamApiDouble.current = mockTeamApi('admin', { roster: refuse, departments: refuse, memberUsageBatch: refuse, directorySummary: refuse })
+  await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate><TeamPage section={section} /></TeamAccessGate></TeamProvider>, { auth: teamUser })
+  await until('the read failure is visible', () => !!document.querySelector('.gg-team-state[role=alert]'))
+  expect(document.body.textContent).not.toContain(i18n.t('common:staleRead.failed'))
+})
+
+it('says the usage could not be read, not that it is an earlier one', async () => {
+  await mount(mockTeamApi('admin', { memberUsageBatch: async () => { throw new TeamApiError('forbidden') } }))
+  await until('the usage failure is visible', () => document.querySelector('.gg-team-roster [role=alert]') !== null)
+  expect(document.body.textContent).not.toContain(i18n.t('common:staleRead.failed'))
+  expect(rows().length).toBeGreaterThan(0)
+})
+
 it.each(['light', 'dark'])('captures the three approved pages with fixture data in %s', async theme => {
   document.documentElement.dataset.theme = theme; await mount()
   for (const [key, label] of [['members', '成员'], ['credits', '积分与用量'], ['usage', '我的用量']] as const) {
