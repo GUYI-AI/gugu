@@ -14,7 +14,7 @@ import '@/components/usage/usage.css'
 import { TeamPage } from './TeamPage'
 import { TeamUsageCredits } from './TeamUsageCredits'
 import { TeamInformation } from './TeamInformation'
-import { TeamOrganization } from './TeamOrganization'
+import { OrganizationViewTabs, TeamOrganization, type OrganizationView } from './TeamOrganization'
 import type { ActiveSeat, RosterFilter } from '../../session/shared/team/organization'
 import './team.css'
 
@@ -33,6 +33,7 @@ function TeamPanelContent({ initialSection, onClose }: { initialSection: TeamSec
   const [requestedSection, setSection] = useState(initialSection), [arrival, setArrival] = useState<RosterArrival>({})
   const select = (next: TeamSection, roster: RosterArrival = {}) => { setArrival(roster); setSection(next) }
   const section = !admin && requestedSection === 'credits' ? 'members' : requestedSection
+  const [view, setView] = useState<OrganizationView>('sky')
   const [closeDrawer, setCloseDrawer] = useState<(() => void) | null>(null)
   const onDrawerChange = useCallback((close: (() => void) | null) => setCloseDrawer(() => close), [])
   // Sheet already intercepts keyboard Escape and native back; an inline drawer is its first close step.
@@ -46,11 +47,12 @@ function TeamPanelContent({ initialSection, onClose }: { initialSection: TeamSec
       <div className="gg-team-panel-content">
         <header className="gg-team-panel-heading" data-drawer-open={Boolean(closeDrawer) || undefined}>
           <h2>{t(teamSectionLabel(section))}</h2>
+          {section === 'organization' && <OrganizationViewTabs view={view} onChange={setView} />}
           {!closeDrawer && <ModalClose label={t('close')} onClose={onClose} />}
         </header>
         {section === 'usage' ? <div className="gg-team-usage-scroll"><TeamUsageCredits panel /></div>
           : section === 'information' ? <TeamInformation openMember={member => select('members', { member })} />
-            : section === 'organization' ? <TeamOrganization onDrawerChange={onDrawerChange} openMembers={filter => select('members', { filter })} />
+            : section === 'organization' ? <TeamOrganization view={view} onDrawerChange={onDrawerChange} openMembers={filter => select('members', { filter })} />
               : <TeamPage key={section} section={section} {...arrival} onDrawerChange={onDrawerChange} />}
       </div>
     </div></TeamPanelStyle.Provider>

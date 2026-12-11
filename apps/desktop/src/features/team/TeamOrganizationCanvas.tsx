@@ -14,7 +14,7 @@ import { TEAM } from './replicas'
 import { commandMember, seatTarget } from './seatLookup'
 import { DepartmentDeleteDialog, DepartmentLeaderPicker, DepartmentMenuItems, type DepartmentAction } from './TeamDepartmentCommands'
 import { TeamMemberCommandDialog, TeamMemberMenu, type TeamMemberCommand } from './TeamMembers'
-import { BranchName, BranchSize, PersonAgents, PersonName, useBranchName, type OrganizationViewProps } from './TeamOrganizationCards'
+import { BranchName, BranchSize, OrganizationLegend, PersonAgents, PersonName, useBranchName, type OrganizationViewProps } from './TeamOrganizationCards'
 import { AgentStatusBar } from './TeamRosterParts'
 
 type StageHandle = { /** Once that card is placed. */ center: (key: string) => void; at: (point: { clientX: number; clientY: number }) => { x: number; y: number } }
@@ -76,7 +76,7 @@ function CanvasStage({ placement, drawerOpen, ref, overlay, children }: {
     onPointerUp={() => setMoving(false)} onPointerCancel={() => setMoving(false)}>
     <div className="gg-team-canvas-world" data-moving={moving || undefined} style={placed(view.x, view.y, `scale(${view.z})`)}>{children}</div>
     {overlay}
-    <div className="gg-team-canvas-legend">{(['working', 'waiting', 'idle'] as const).map(state => <span key={state}><i data-state={state} />{t(state)}</span>)}<small>{t('organizationVisible')}</small></div>
+    <OrganizationLegend />
     <div className="gg-team-canvas-zoom">
       <IconButton size="sm" aria-label={t('zoomOut')} onClick={() => step(1 / 1.2)}><Minus /></IconButton>
       <Button size="sm" variant="ghost" aria-label={t('zoomFit')} onClick={fit}>{Math.round(view.z * 100)}%</Button>

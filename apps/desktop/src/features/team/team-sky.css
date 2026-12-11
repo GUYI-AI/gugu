@@ -1,0 +1,89 @@
+/* The organization as a sky. organizationSky.ts places everything; this is only how it looks and moves. */
+.gg-team-sky { position: relative; flex: 1; min-height: 0; overflow: hidden; user-select: none;
+  background: radial-gradient(circle at 38% 50%, color-mix(in srgb, var(--team-blue) 6%, transparent), transparent 46%), radial-gradient(circle at 70% 56%, color-mix(in srgb, var(--team-blue) 4%, transparent), transparent 40%); }
+.gg-team-sky svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.gg-team-sky-dust svg, .gg-team-sky-flow svg, .gg-team-sky-stars { pointer-events: none; }
+.gg-team-sky-dust circle { fill: var(--muted-fg); }
+.gg-team-sky-dust circle[data-twinkle] { animation: gg-team-sky-twinkle 3.6s ease-in-out var(--late) infinite; }
+.gg-team-sky-near { transform: translate(var(--x), var(--y)); transition: transform var(--team-sky-flight) var(--ease); }
+@keyframes gg-team-sky-twinkle { 50% { opacity: .1; } }
+
+.gg-team-sky { --team-sky-flight: 900ms; }
+.gg-team-sky-star { transform: translate(var(--x), var(--y)); transition: transform var(--team-sky-flight) var(--ease); animation: gg-team-sky-arrive var(--team-sky-flight) var(--ease) backwards; }
+.gg-team-sky-star circle { r: var(--r); transition: r var(--team-sky-flight) var(--ease); }
+.gg-team-sky-star .gg-team-sky-glow { r: calc(var(--r) * 3.2); }
+.gg-team-sky-star[data-tone=star] .gg-team-sky-core { fill: var(--fg); }
+.gg-team-sky-star[data-tone=working] .gg-team-sky-core { fill: var(--team-working); }
+.gg-team-sky-star[data-tone=waiting] .gg-team-sky-core { fill: var(--team-waiting); }
+.gg-team-sky-star[data-tone=idle] .gg-team-sky-core { fill: var(--team-idle); }
+.gg-team-sky-star[data-tone=more] .gg-team-sky-core { fill: none; stroke: var(--faint-fg); stroke-width: 1.3; stroke-dasharray: 3 2.5; }
+.gg-team-sky-stars stop { stop-color: var(--fg); stop-opacity: 0; }
+.gg-team-sky-stars [data-tone=working] stop { stop-color: var(--team-working); }
+.gg-team-sky-stars [data-tone=waiting] stop { stop-color: var(--team-waiting); }
+.gg-team-sky-stars [data-tone=idle] stop { stop-color: var(--team-idle); }
+.gg-team-sky-stars stop:nth-child(1) { stop-opacity: .5; }
+.gg-team-sky-stars stop:nth-child(2) { stop-opacity: .22; }
+.gg-team-sky-stars [data-tone=star] stop:nth-child(1) { stop-opacity: .24; }
+.gg-team-sky-stars [data-tone=star] stop:nth-child(2) { stop-opacity: .08; }
+.gg-team-sky-stars stop:nth-child(3) { stop-opacity: 0 !important; }
+.gg-team-sky-person { position: absolute; left: 0; top: 0; margin: calc(var(--r) * -1) 0 0 calc(var(--r) * -1); border-radius: 50%; box-shadow: 0 0 0 1.5px var(--bg); pointer-events: none; }
+@keyframes gg-team-sky-arrive { from { transform: translate(var(--from-x), var(--from-y)); opacity: 0; } }
+
+/* Words and lines belong to one view: they come in once its stars are nearly there. */
+.gg-team-sky-scene { animation: gg-team-sky-appear var(--dur-slow) var(--ease) 420ms backwards; }
+@keyframes gg-team-sky-appear { from { opacity: 0; } }
+.gg-team-sky-lines line { stroke: var(--fg); stroke-width: 1; opacity: .3; }
+.gg-team-sky-crowd line { stroke-width: .7; opacity: .22; }
+.gg-team-sky-crowd circle { r: 1.8px; fill: var(--fg); }
+.gg-team-sky[data-phone] .gg-team-sky-crowd circle { r: 1.1px; }
+.gg-team-sky-lines line, .gg-team-sky-word strong { transition: opacity var(--dur-fast), color var(--dur-fast); }
+.gg-team-sky-sector { cursor: pointer; }
+.gg-team-sky-sector > path { fill: transparent; }
+.gg-team-sky-sector[data-hot] line { opacity: .6; }
+.gg-team-sky-edge { fill: none; stroke: var(--border-strong); stroke-width: 1.25; transition: d var(--team-sky-flight) var(--ease); }
+.gg-team-sky-row > *, .gg-team-sky-word[data-single] { transition: transform var(--team-sky-flight) var(--ease); }
+.gg-team-sky-edge[data-small] { stroke-width: .8; opacity: .8; }
+.gg-team-sky-edge[data-dashed] { stroke-dasharray: 3 4; }
+.gg-team-sky-flow circle { fill: var(--team-blue); offset-path: var(--along); animation: gg-team-sky-flow 3.4s linear var(--late) infinite; }
+@keyframes gg-team-sky-flow { from { offset-distance: 0%; opacity: 0; } 15%, 82% { opacity: .95; } to { offset-distance: 100%; opacity: 0; } }
+
+.gg-team-sky-word, .gg-team-sky-item, .gg-team-sky-center, .gg-team-sky-focus, .gg-team-sky-loading { position: absolute; left: 0; top: 0; padding: 0; border: 0; background: none; font: inherit; white-space: nowrap; }
+.gg-team-sky-word { display: grid; max-width: var(--width); color: var(--team-secondary); font-size: var(--font-caption); line-height: 16px; cursor: pointer; text-shadow: 0 0 4px var(--bg), 0 0 4px var(--bg), 0 0 8px var(--bg); }
+.gg-team-sky-word[data-anchor=start] { transform: translate(var(--x), calc(var(--y) - 12px)); text-align: start; }
+.gg-team-sky-word[data-anchor=end] { transform: translate(calc(var(--x) - 100%), calc(var(--y) - 12px)); text-align: end; }
+.gg-team-sky-word[data-anchor=middle] { transform: translate(calc(var(--x) - 50%), calc(var(--y) - 12px)); text-align: center; }
+.gg-team-sky-word[data-single] { transform: translate(var(--x), calc(var(--y) - 9px)); }
+.gg-team-sky-word strong { color: var(--fg); font-size: var(--font-body); font-weight: var(--font-weight-semibold); line-height: 18px; }
+.gg-team-sky-word > *, .gg-team-sky-item > b, .gg-team-sky-focus > * { overflow: hidden; text-overflow: ellipsis; }
+.gg-team-sky-word[data-hot] strong, .gg-team-sky-word:hover strong, button.gg-team-sky-item:hover b { color: var(--team-blue); }
+.gg-team-sky-item { display: flex; align-items: baseline; gap: 10px; max-width: var(--width); transform: translate(var(--x), calc(var(--y) - 8px)); color: var(--team-secondary); font-size: var(--font-caption); line-height: 16px; }
+button.gg-team-sky-item { cursor: pointer; }
+.gg-team-sky-item > b { min-width: 0; font-weight: inherit; }
+.gg-team-sky-item > i, .gg-team-sky-item[data-rest] { flex: none; color: var(--faint-fg); font-style: normal; }
+.gg-team-sky-center { display: grid; justify-items: center; transform: translate(calc(var(--x) - 50%), calc(var(--y) - 50%)); color: var(--team-secondary); font-size: var(--font-caption); line-height: 17px; pointer-events: none;
+  z-index: 1; padding: 10px 14px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 92%, transparent) 55%, transparent); }
+.gg-team-sky-focus { display: grid; justify-items: center; max-width: 170px; transform: translate(calc(var(--x) - 50%), var(--y)); color: var(--team-secondary); font-size: var(--font-caption); line-height: 18px; pointer-events: none; text-shadow: 0 0 4px var(--bg), 0 0 8px var(--bg); }
+.gg-team-sky-focus > * { max-width: 100%; }
+.gg-team-sky-focus strong { color: var(--fg); font-size: var(--font-title); font-weight: var(--font-weight-semibold); line-height: 22px; }
+.gg-team-sky-center small, .gg-team-sky-focus small { margin-top: 4px; padding: 0 8px; border-radius: 9px; background: var(--muted); font-size: var(--font-caption); line-height: 18px; text-shadow: none; }
+.gg-team-sky-loading { transform: translate(calc(var(--x) - 50%), calc(var(--y) - 50%)); }
+.gg-team-sky[data-phone] .gg-team-sky-word strong, .gg-team-sky[data-phone] .gg-team-sky-focus strong { line-height: 16px; }
+.gg-team-sky[data-phone] :is(.gg-team-sky-word, .gg-team-sky-center, .gg-team-sky-focus, .gg-team-sky-item) { line-height: 14px; }
+.gg-team-sky[data-phone] .gg-team-sky-focus { max-width: 116px; }
+.gg-team-sky[data-phone] .gg-team-sky-item { gap: 6px; }
+
+.gg-team-sky-bar { display: flex; align-items: center; flex: none; gap: 16px; padding: 16px 19px 10px; }
+.gg-team-sky-bar > .gg-team-organization-search { width: 280px; flex: none; z-index: 1; }
+.gg-team-sky-bar nav { display: flex; min-width: 0; align-items: center; overflow: hidden; }
+.gg-team-sky-bar nav button { min-width: 0; padding: 3px 6px; overflow: hidden; border: 0; border-radius: 6px; background: none; color: var(--team-secondary); font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.gg-team-sky-bar nav button:hover { background: var(--hover); color: var(--fg); }
+.gg-team-sky-bar nav button[aria-current] { color: var(--fg); font-weight: var(--font-weight-semibold); }
+.gg-team-sky-bar nav button:not(:first-child)::before { content: '›'; margin-inline-end: 12px; color: var(--faint-fg); font-weight: var(--font-weight-regular); }
+.gg-team-organization[data-phone] .gg-team-sky-bar { display: block; padding: 0; border-bottom: 1px solid var(--border-color); }
+.gg-team-organization[data-phone] .gg-team-sky-bar > .gg-team-organization-search { width: auto; }
+.gg-team-organization-view { flex: none; }
+.gg-team-mobile .gg-team-organization-view { padding: 4px 16px; }
+.gg-team-mobile .gg-team-organization-view .gg-segtabs { width: 100%; }
+@media (prefers-reduced-motion: reduce) { .gg-team-sky-star, .gg-team-sky-star circle, .gg-team-sky-near, .gg-team-sky-edge, .gg-team-sky-row > *, .gg-team-sky-word { transition: none; } .gg-team-sky-star, .gg-team-sky-scene, .gg-team-sky-dust circle, .gg-team-sky-flow circle { animation: none !important; } .gg-team-sky-flow { display: none; } }
+.gg-team-panel-heading > .gg-team-organization-view { width: 136px; margin-inline: auto 22px; }
+.gg-team-organization-view .gg-segtab { flex: 1; justify-content: center; }

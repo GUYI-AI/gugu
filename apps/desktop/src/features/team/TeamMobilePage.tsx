@@ -9,7 +9,7 @@ import { useSettingsDetail } from '@/components/settings/SettingsDetailNavigatio
 import { useTeamSession } from './context'
 import { TeamPage } from './TeamPage'
 import { TeamHeadCard, TeamNavItems, type RosterArrival } from './TeamPanel'
-import { TeamOrganization } from './TeamOrganization'
+import { OrganizationViewTabs, TeamOrganization, type OrganizationView } from './TeamOrganization'
 import { TeamUsageCredits } from './TeamUsageCredits'
 import { TeamInformation } from './TeamInformation'
 import { TeamPanelStyle } from './TeamPrimitives'
@@ -25,6 +25,7 @@ function MobileTeamContent() {
   const { t } = useTranslation('team'), context = useTeamSession().context!
   const admin = context.role !== 'member'
   const [section, setSection] = useState<TeamSection>('organization'), [navigation, setNavigation] = useState(false), [arrival, setArrival] = useState<RosterArrival>({})
+  const [view, setView] = useState<OrganizationView>('sky')
   const [closeDrawer, setCloseDrawer] = useState<(() => void) | null>(null)
   const onDrawerChange = useCallback((close: (() => void) | null) => setCloseDrawer(() => close), [])
   const select = useCallback((page: TeamSection, roster: RosterArrival = {}) => { setNavigation(false); setArrival(roster); setSection(!admin && page === 'credits' ? 'members' : page) }, [admin])
@@ -37,7 +38,7 @@ function MobileTeamContent() {
     </div>
     {section === 'usage' ? <div className="gg-team-usage-scroll"><TeamUsageCredits panel /></div>
       : section === 'information' ? <TeamInformation openMember={member => select('members', { member })} />
-        : section === 'organization' ? <TeamOrganization phone onDrawerChange={onDrawerChange} openMembers={filter => select('members', { filter })} />
+        : section === 'organization' ? <><OrganizationViewTabs view={view} onChange={setView} /><TeamOrganization view={view} phone onDrawerChange={onDrawerChange} openMembers={filter => select('members', { filter })} /></>
           : <TeamPage phone section={section} {...arrival} onDrawerChange={onDrawerChange} />}
     {navigation && <Sheet ariaLabel={t('otherPages')} onClose={() => setNavigation(false)} mobileFitContent dimNested>
       <div className="gg-team-phone-navigation"><header><h3>{t('otherPages')}</h3><ModalClose label={t('close')} onClose={() => setNavigation(false)} /></header>

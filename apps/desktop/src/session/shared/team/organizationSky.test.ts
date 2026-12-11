@@ -1,0 +1,58 @@
+import { expect, it } from 'vitest'
+import { SKY_WORD, skyBranches, skyDepartment, skyOverview, skyRows, type SkyWord } from './organizationSky'
+import type { ActiveSeat, Department, DepartmentCounts } from './organization'
+
+const agents = { agent_count: 10, working: 1, waiting: 0, idle: 9 }
+const counts = (member_count: number): DepartmentCounts => ({ member_count, agents })
+const unit = (id: string, parent_id: string | null, member_count: number): Department => ({ id, parent_id, name: id, has_children: false, member_count, agents, leader: null })
+const seat = (id: string) => ({ id, name: id, agents }) as unknown as ActiveSeat
+const people = (total: number) => ({ total, rows: Array.from({ length: Math.min(8, total) }, (_, index) => seat(`p${index}`)) })
+const desktop = { width: 932, height: 660, phone: false }, phone = { width: 390, height: 576, phone: true }
+
+const box = (word: SkyWord, line: number) => {
+  const left = word.anchor === 'start' ? word.x : word.anchor === 'end' ? word.x - word.width : word.x - word.width / 2
+  return { left, right: left + word.width, top: word.y - 12, bottom: word.y - 12 + line }
+}
+it.each([['desktop', desktop, SKY_WORD.desktop.line], ['phone', phone, SKY_WORD.phone.line]] as const)('names thirteen uneven departments on the %s without covering one another', (_name, size, line) => {
+  const sizes = [2431, 1190, 1080, 954, 864, 754, 749, 656, 607, 558, 448, 303]
+  const sky = skyOverview(skyBranches({ nodes: sizes.map((size, index) => unit(`d${index}`, null, size)), unassigned: counts(40) }, 'none'), size)
+  expect(sky.sectors.map(sector => sector.word !== null)).toEqual(Array(13).fill(true))
+  const boxes = sky.sectors.map(sector => box(sector.word!, line))
+  for (const [index, a] of boxes.entries()) {
+    expect(a.left).toBeGreaterThanOrEqual(0); expect(a.right).toBeLessThanOrEqual(size.width); expect(a.top).toBeGreaterThanOrEqual(0); expect(a.bottom).toBeLessThanOrEqual(size.height)
+    for (const b of boxes.slice(index + 1)) expect(a.left < b.right && b.left < a.right && a.top < b.bottom - .01 && b.top < a.bottom - .01).toBe(false)
+  }
+})
+
+it('leaves the smallest departments unnamed when a side is full, and still gives them their slice', () => {
+  const sky = skyOverview(skyBranches({ nodes: Array.from({ length: 60 }, (_, index) => unit(`d${index}`, null, 100 - index)), unassigned: counts(0) }, 'none'), desktop)
+  expect(sky.sectors).toHaveLength(60)
+  expect(sky.sectors.slice(0, 15).every(sector => sector.word)).toBe(true)
+  const unnamed = sky.sectors.filter(sector => !sector.word)
+  expect(unnamed.length).toBeGreaterThan(0)
+  expect(unnamed.every(sector => sector.area.startsWith('M'))).toBe(true)
+})
+
+it('puts the biggest first and whoever is in no department last, and counts who is in a department itself', () => {
+  const branches = skyBranches({ nodes: [unit('small', null, 3), unit('big', null, 9), unit('inner', 'big', 4), unit('both', 'big', 6)], unassigned: counts(20) }, 'none')
+  expect(branches.map(branch => branch.key)).toEqual(['big', 'small', 'unassigned'])
+  expect(branches[0].children.map(branch => branch.key)).toEqual(['both', 'inner'])
+  expect(branches[0].direct).toBe(0)
+  expect(branches[1].direct).toBe(3)
+})
+
+it('shows seven rows at most, always leaving a place for people beside many departments', () => {
+  const [branch] = skyBranches({ nodes: [unit('a', null, 90), ...Array.from({ length: 9 }, (_, index) => unit(`c${index}`, 'a', 5))], unassigned: counts(0) }, 'none')
+  expect(skyRows(branch, 0)).toMatchObject({ departments: { length: 6 }, room: 0 })
+  expect(skyRows(branch, 45)).toMatchObject({ departments: { length: 5 }, room: 1 })
+  const scene = skyDepartment(branch, desktop, people(45), new Map([['c0', people(5)]]), new Map([['p0', { rows: [{ id: 'x', name: 'x', avatar: null, bucket: 'working' }], total: 10 }]]))
+  expect(scene.children.map(child => child.key)).toEqual(['c0', 'c1', 'c2', 'c3', 'c4', 'a/p0'])
+  expect(scene.more).toMatchObject({ count: 44, departments: 4 })
+  expect(scene.children[0].rest!.count + scene.children[0].preview.length).toBe(5)
+  expect(scene.children.at(-1)).toMatchObject({ preview: [{ kind: 'agent' }], rest: { count: 9 } })
+  const early = skyDepartment(branch, desktop, people(45), new Map(), new Map())
+  expect(early.children.map(child => child.y)).toEqual(scene.children.map(child => child.y))
+  expect(early.children[0].rest!.count).toBe(scene.children[0].rest!.count)
+  const ys = scene.children.map(child => child.y)
+  expect(ys).toEqual([...ys].sort((a, b) => a - b)); expect(scene.more!.star.y).toBeLessThan(desktop.height)
+})

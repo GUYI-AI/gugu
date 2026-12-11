@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- the card words are shared by the canvas and the phone list. */
 import { useTranslation } from 'react-i18next'
-import type { ActiveSeat, DepartmentTree, DisclosedAgents } from '../../session/shared/team/organization'
+import type { ActiveSeat, DepartmentCounts, DepartmentTree, DisclosedAgents } from '../../session/shared/team/organization'
 import type { BranchCard } from '../../session/shared/team/organizationTree'
 import type { CurrentTeamContext } from '../../session/shared/team/types'
 import type { OrganizationState } from './TeamOrganization'
@@ -22,11 +22,24 @@ export function BranchName({ card }: { card: BranchCard }) {
     {card.department && <small>{leader ? t('departmentLeader', { name: leader.name }) : t('departmentNoLeader')}</small>}</span>
 }
 
+export function useBranchSize() {
+  const { t, i18n } = useTranslation('team')
+  const agents = (counts: DepartmentCounts) => {
+    const count = counts.agents.agent_count, rounded = count >= 10_000
+    // Departments are compared by size, so past ten thousand the magnitude is the figure: 「17 万个智能体」, 170K agents.
+    const number = new Intl.NumberFormat(i18n.resolvedLanguage, rounded ? { notation: 'compact' } : {}).format(count).replace(/(?=[万亿]$)/, ' ')
+    return t(rounded ? 'agentCountRounded' : 'agentCount', { number })
+  }
+  return { agents, both: (counts: DepartmentCounts) => `${t('departmentPeople', { count: counts.member_count })}${t('listSeparator')}${agents(counts)}` }
+}
+
 export function BranchSize({ card }: { card: BranchCard }) {
-  const { t, i18n } = useTranslation('team'), agents = card.counts.agents.agent_count, rounded = agents >= 10_000
-  // Departments are compared by size, so past ten thousand the magnitude is the figure: 「17 万个智能体」, 170K agents.
-  const number = new Intl.NumberFormat(i18n.resolvedLanguage, rounded ? { notation: 'compact' } : {}).format(agents).replace(/(?=[万亿]$)/, ' ')
-  return <span className="gg-team-branch-size">{t('departmentPeople', { count: card.counts.member_count })}{t('listSeparator')}{t(rounded ? 'agentCountRounded' : 'agentCount', { number })}</span>
+  return <span className="gg-team-branch-size">{useBranchSize().both(card.counts)}</span>
+}
+
+export function OrganizationLegend() {
+  const { t } = useTranslation('team')
+  return <div className="gg-team-canvas-legend">{(['working', 'waiting', 'idle'] as const).map(state => <span key={state}><i data-state={state} />{t(state)}</span>)}<small>{t('organizationVisible')}</small></div>
 }
 
 export function PersonName({ seat }: { seat: ActiveSeat }) {
@@ -35,15 +48,20 @@ export function PersonName({ seat }: { seat: ActiveSeat }) {
     {seat.role !== 'member' && <span className="gg-team-role" data-role={seat.role}>{teamRoleLabel(seat.role, t)}</span>}</span>
 }
 
+/** How many agents in words: the count, or only the size they let others see. */
+export function usePersonAgents() {
+  const { t, i18n } = useTranslation('team')
+  return (agents: DisclosedAgents) => typeof agents === 'string' ? t(`agentBucket_${agents}`)
+    : agents.agent_count ? t('agentCount', { number: new Intl.NumberFormat(i18n.resolvedLanguage).format(agents.agent_count) }) : t('noAgentsYet')
+}
+
 const DOTS = 8
 /** A dot per agent while they can be counted at a glance, then their proportions. */
 export function PersonAgents({ agents }: { agents: DisclosedAgents }) {
-  const { t, i18n } = useTranslation('team')
-  if (typeof agents === 'string') return <span className="gg-team-person-agents">{t(`agentBucket_${agents}`)}</span>
-  if (!agents.agent_count) return <span className="gg-team-person-agents">{t('noAgentsYet')}</span>
+  const { t } = useTranslation('team'), words = usePersonAgents()(agents)
+  if (typeof agents === 'string' || !agents.agent_count) return <span className="gg-team-person-agents">{words}</span>
   const states = (['working', 'waiting', 'idle'] as const).filter(state => agents[state])
-  if (agents.agent_count > DOTS) return <span className="gg-team-person-agents"><AgentStatusBar counts={agents} />
-    {t('agentCount', { number: new Intl.NumberFormat(i18n.resolvedLanguage).format(agents.agent_count) })}</span>
+  if (agents.agent_count > DOTS) return <span className="gg-team-person-agents"><AgentStatusBar counts={agents} />{words}</span>
   return <span className="gg-team-person-agents" role="img" aria-label={states.map(state => `${t(state)} ${agents[state]}`).join(t('listSeparator'))}>
     {states.flatMap(state => Array.from({ length: agents[state] }, (_, index) => <i key={`${state}-${index}`} data-state={state} />))}</span>
 }

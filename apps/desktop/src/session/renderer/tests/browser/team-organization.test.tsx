@@ -17,10 +17,16 @@ import '@renderer/lib/stores/app-state'
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(async () => { await page.viewport(1440, 900); document.documentElement.dataset.theme = 'light'; await i18n.changeLanguage('zh-CN') })
 afterEach(() => { harness?.cleanup(); queryClient.clear() })
-async function mount(api: TeamApi, node = <TeamPanel onClose={() => {}} />) {
+async function mount(api: TeamApi, node: React.ReactNode = <TeamPanel onClose={() => {}} />) {
   harness = createReactHarness(); teamApiDouble.current = api
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate>{node}</TeamAccessGate></TeamProvider>, { auth: teamUser })
   await until('the organization is drawn', () => document.querySelector('[data-section=organization]') !== null)
+  await settled()
+}
+/** The page opens on the sky; these tests are about the tree. */
+async function mountTree(api: TeamApi, node?: React.ReactNode) {
+  await mount(api, node)
+  await userEvent.click(page.getByRole('tab', { name: '组织树', exact: true }))
   await settled()
 }
 const settled = () => Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => undefined)))
@@ -35,8 +41,53 @@ function spied(role: 'superadmin' | 'admin' | 'member' = 'superadmin') {
   return { ...base, changeDepartment: vi.fn(base.changeDepartment), assignMembers: vi.fn(base.assignMembers), roster: vi.fn(base.roster) }
 }
 
-it('opens on the tree, shows sizes and leaders, and unfolds a department into its departments and people', async () => {
+const sky = () => document.querySelector<HTMLElement>('[data-testid=team-sky]')!
+const word = (name: string) => page.getByRole('button', { name }).filter({ has: page.getByText(name.split(' ')[0], { exact: true }) }).first()
+
+it('opens on the sky, goes into a department and the one inside it, and comes back up by the empty sky or the path', async () => {
+  const api = spied()
+  await mount(api)
+  await expect.element(page.getByRole('tab', { name: '星图', exact: true })).toHaveAttribute('aria-selected', 'true')
+  expect(sky().dataset.focus).toBe('root')
+  expect(api.roster).not.toHaveBeenCalled()
+  await expect.element(page.getByText('9 个智能体在用')).toBeVisible()
+  await userEvent.click(word('研发部'))
+  await until('the department is in view', () => sky().dataset.focus === 'unit-dev')
+  await expect.element(page.getByRole('navigation', { name: '组织图' })).toHaveTextContent('全团队研发部')
+  await settled()
+  await userEvent.click(word('移动小队'))
+  await until('the team inside it is in view', () => sky().dataset.focus === 'unit-mobile')
+  await expect.element(word('林晓')).toBeVisible()
+  await settled()
+  await userEvent.click(page.getByTestId('team-sky'), { position: { x: 20, y: 20 } })
+  await until('one level up', () => sky().dataset.focus === 'unit-dev')
+  await userEvent.click(page.getByRole('navigation', { name: '组织图' }).getByRole('button', { name: '全团队' }))
+  await until('the whole team again', () => sky().dataset.focus === 'root')
+})
+
+it('opens a person from the sky, and takes a searched department into view', async () => {
   await mount(spied())
+  await userEvent.fill(page.getByPlaceholder('搜索成员、部门或智能体'), '移动小队')
+  await userEvent.click(page.getByRole('group', { name: '搜索成员、部门或智能体' }).getByRole('button', { name: /^移动小队/ }))
+  await until('the department is in view', () => sky().dataset.focus === 'unit-mobile')
+  await settled()
+  await userEvent.click(word('林晓'))
+  await expect.element(page.getByRole('complementary', { name: '林晓' })).toBeVisible()
+  expect(sky().dataset.focus).toBe('unit-mobile')
+})
+
+it('draws the same sky on the phone under its own switch, without the path', async () => {
+  await page.viewport(390, 844)
+  await mount(spied(), <div className="gg-settings-body" data-team-settings style={{ display: 'flex', height: 844 }}><TeamMobilePage /></div>)
+  await userEvent.click(word('研发部'))
+  await until('the department is in view', () => sky().dataset.focus === 'unit-dev')
+  expect(page.getByRole('navigation', { name: '组织图' }).elements()).toHaveLength(0)
+  await userEvent.click(page.getByRole('tab', { name: '组织树', exact: true }))
+  await until('the list is drawn', () => document.querySelector('.gg-team-organization-row') !== null)
+})
+
+it('shows the tree with sizes and leaders, and unfolds a department into its departments and people', async () => {
+  await mountTree(spied())
   expect(names()).toEqual(['明川研究院', '设计组', '研发部', '未分组'].sort((a, b) => names().indexOf(a) - names().indexOf(b)))
   await expect.element(card('设计组').getByText('没有负责人')).toBeVisible()
   await expect.element(card('明川研究院').getByText('3 人，9 个智能体')).toBeVisible()
@@ -54,7 +105,7 @@ it('opens on the tree, shows sizes and leaders, and unfolds a department into it
 
 it('sets and clears a leader from the people in the department', async () => {
   const api = spied()
-  await mount(api)
+  await mountTree(api)
   await menu('研发部', '设负责人')
   await userEvent.click(page.getByRole('button', { name: /^林晓/ }))
   await expect.element(card('研发部').getByText('负责人 林晓')).toBeVisible()
@@ -69,7 +120,7 @@ it('sets and clears a leader from the people in the department', async () => {
 
 it('closes only the leader picker on Escape, not the panel behind it', async () => {
   const onClose = vi.fn()
-  await mount(spied(), <TeamPanel onClose={onClose} />)
+  await mountTree(spied(), <TeamPanel onClose={onClose} />)
   await menu('研发部', '设负责人')
   await expect.element(page.getByRole('button', { name: /^林晓/ })).toBeVisible()
   await settled()
@@ -80,7 +131,7 @@ it('closes only the leader picker on Escape, not the panel behind it', async () 
 
 it('names a new department in its own card, keeps a refused name to correct, and drops it on Escape', async () => {
   const api = spied()
-  await mount(api)
+  await mountTree(api)
   await menu('研发部', '新建子部门')
   const field = page.getByRole('textbox', { name: '部门名' })
   await userEvent.fill(field, '移动小队'); await userEvent.keyboard('{Enter}')
@@ -101,7 +152,7 @@ it('names a new department in its own card, keeps a refused name to correct, and
 
 it('moves a department from its menu and says where its people go before deleting it', async () => {
   const api = spied()
-  await mount(api)
+  await mountTree(api)
   await userEvent.hover(card('设计组')); await userEvent.click(page.getByRole('button', { name: '管理设计组', exact: true }))
   await userEvent.click(page.getByRole('menuitem', { name: '移动到', exact: true }))
   await userEvent.click(page.getByRole('menuitem', { name: '研发部', exact: true }))
@@ -119,7 +170,7 @@ it('moves a department from its menu and says where its people go before deletin
 
 it('drags one placement of a person to another department and leaves the rest of their departments alone', async () => {
   const api = spied()
-  await mount(api)
+  await mountTree(api)
   await userEvent.click(card('设计组'))
   await expect.element(card('许澄')).toBeVisible(); await settled()
   await userEvent.dragAndDrop(card('许澄'), card('研发部'))
@@ -130,7 +181,7 @@ it('drags one placement of a person to another department and leaves the rest of
 })
 
 it('opens a person in the member drawer, and finds people, departments and agents by name', async () => {
-  await mount(spied())
+  await mountTree(spied())
   const search = page.getByRole('searchbox', { name: '搜索成员、部门或智能体' })
   await userEvent.fill(search, '许澄')
   await expect.element(page.getByText('1 个人或部门，1 个智能体')).toBeVisible()
@@ -150,7 +201,7 @@ it('shows eight cards and opens the list of the rest in the roster, filtered to 
     if (!input.directOnly || input.filter.unit_ids?.[0] !== 'unit-design') return data
     return { ...data, rows: Array.from({ length: 8 }, (_, index) => ({ ...one, id: `many-${index}`, name: `设计师 ${index}`, unit_ids: ['unit-design'] }) as typeof one), total_count: 1500, has_next: true }
   })
-  await mount({ ...base, roster })
+  await mountTree({ ...base, roster })
   await userEvent.click(card('设计组'))
   await expect.element(page.getByText('还有 1,493 人')).toBeVisible()
   expect(names().filter(name => name?.startsWith('设计师'))).toHaveLength(7)
@@ -162,14 +213,14 @@ it('shows eight cards and opens the list of the rest in the roster, filtered to 
 
 it('gives a member the same tree without any command', async () => {
   const api = spied('member')
-  await mount(api)
+  await mountTree(api)
   await userEvent.click(card('设计组'))
   await expect.element(card('许澄')).toBeVisible()
   expect(page.getByRole('button', { name: /^管理/ }).elements()).toHaveLength(0)
 })
 
 it('keeps an administrator off the top level until the team allows it', async () => {
-  await mount(spied('admin'))
+  await mountTree(spied('admin'))
   expect(page.getByRole('button', { name: '管理明川研究院', exact: true }).elements()).toHaveLength(0)
   await userEvent.click(card('研发部')); await settled()
   await userEvent.hover(card('移动小队')); await userEvent.click(page.getByRole('button', { name: '管理移动小队', exact: true }))
@@ -181,7 +232,7 @@ it('keeps an administrator off the top level until the team allows it', async ()
 it('lists the same organization on the phone with the same commands', async () => {
   await page.viewport(390, 844)
   const api = spied()
-  await mount(api, <TeamMobilePage />)
+  await mountTree(api, <TeamMobilePage />)
   await userEvent.click(page.getByRole('button', { name: '设计组', exact: true }))
   await expect.element(page.getByRole('button', { name: /^许澄/ })).toBeVisible()
   await userEvent.click(page.getByRole('button', { name: '管理设计组', exact: true }))

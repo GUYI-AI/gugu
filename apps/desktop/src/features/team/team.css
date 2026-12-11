@@ -206,10 +206,10 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-panel .gg-team-panel-heading [data-testid=page-modal-close] { background: transparent; }
 .gg-team-roster { padding-inline: 8px; }
 .gg-team-page .gg-team-roster-toolbar { display: flex; gap: 12px; min-height: 60px; padding: 8px 18px 10px; }
-.gg-team-roster-toolbar .gg-segtabs { flex: 0 0 auto; width: min(100%, 318px); gap: 1px; padding: 3px;
+:is(.gg-team-roster-toolbar, .gg-team-organization-view) .gg-segtabs { flex: 0 0 auto; width: min(100%, 318px); gap: 1px; padding: 3px;
   background: var(--muted); border-radius: var(--radius-control); }
-.gg-team-roster-toolbar .gg-segtab { height: 29px; font-size: var(--font-caption); }
-.gg-team-roster-toolbar .gg-segtab[data-selected] { background: var(--card); box-shadow: var(--shadow-lift); }
+:is(.gg-team-roster-toolbar, .gg-team-organization-view) .gg-segtab { height: 29px; font-size: var(--font-caption); }
+:is(.gg-team-roster-toolbar, .gg-team-organization-view) .gg-segtab[data-selected] { background: var(--card); box-shadow: var(--shadow-lift); }
 .gg-team-roster-filters { display: flex; flex: 1; justify-content: flex-end; min-width: 0; gap: 8px; }
 .gg-team-roster-filters [data-slot=search-field] { min-width: 0; width: 100%; max-width: 280px; background: var(--muted); border-color: transparent; }
 .gg-team-roster-filters [data-slot=search-field]:focus-within { border-color: var(--border-strong); }

@@ -4,6 +4,7 @@ import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { SearchField } from '@/components/ui/SearchField'
+import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { Folder } from '@/lib/icons'
 import { refreshTag, useReplica, useReplicas, valueOf } from '@/lib/replica'
 import { ancestorKeys, DEPARTMENT_CARDS, organizationCards, ROOT_KEY, UNASSIGNED_KEY, type DirectPeople } from '../../session/shared/team/organizationTree'
@@ -17,10 +18,19 @@ import type { DrawerChange } from './TeamRoster'
 import { seatTarget, useSeat, type SeatTarget } from './seatLookup'
 import { TeamOrganizationCanvas } from './TeamOrganizationCanvas'
 import { TeamOrganizationList } from './TeamOrganizationList'
+import { TeamOrganizationSky } from './TeamOrganizationSky'
 
-export type OrganizationProps = { phone?: boolean; onDrawerChange?: DrawerChange; openMembers: (filter: RosterFilter) => void }
+export type OrganizationView = 'sky' | 'tree'
+export type OrganizationProps = { view: OrganizationView; phone?: boolean; onDrawerChange?: DrawerChange; openMembers: (filter: RosterFilter) => void }
 
-/** The organization tree: a canvas of cards on desktop, the same cards as an indented list on the phone. */
+/** The page's own switch, drawn in its heading on desktop and above the search on the phone. */
+export function OrganizationViewTabs({ view, onChange }: { view: OrganizationView; onChange: (view: OrganizationView) => void }) {
+  const { t } = useTranslation('team')
+  return <div className="gg-team-organization-view"><SegmentedTabs ariaLabel={t('organizationChart')} value={view} onChange={onChange}
+    items={[{ value: 'sky', label: t('organizationSky') }, { value: 'tree', label: t('organizationTree') }]} /></div>
+}
+
+/** The organization as a sky, or as a tree: a canvas of cards on desktop, the same cards as an indented list on the phone. */
 export function TeamOrganization(props: OrganizationProps) {
   const context = useTeamSession().context!
   const reading = useReplica(teamDepartments, [context.team_id, context.membership_revision]), tree = valueOf(reading)
@@ -32,12 +42,13 @@ export function TeamOrganization(props: OrganizationProps) {
 }
 
 /** The first people of every department on screen that needs them: an open one shows them, a closed one with departments counts them. */
-function useDirectPeople(context: CurrentTeamContext, tree: DepartmentTree, open: ReadonlySet<string>) {
+function useDirectPeople(context: CurrentTeamContext, tree: DepartmentTree, open: ReadonlySet<string>, drawn: boolean) {
   const keys = useMemo(() => {
+    if (!drawn) return []
     const visible = tree.nodes.filter(node => ancestorKeys(tree.nodes, node.parent_id).every(key => open.has(key)))
       .filter(node => node.member_count > 0 && (open.has(node.id) || node.has_children)).map(node => node.id)
     return open.has(ROOT_KEY) && open.has(UNASSIGNED_KEY) && tree.unassigned.member_count > 0 ? [...visible, UNASSIGNED_KEY] : visible
-  }, [tree, open])
+  }, [tree, open, drawn])
   const readings = useReplicas(teamRosterPage, keys.map(key => [context.team_id, context.membership_revision, {
     tab: 'active' as const, filter: key === UNASSIGNED_KEY ? { include_unassigned: true } : { unit_ids: [key] }, directOnly: true,
     page: 1, pageSize: DEPARTMENT_CARDS, viewer: context.role }]))
@@ -49,10 +60,10 @@ function useDirectPeople(context: CurrentTeamContext, tree: DepartmentTree, open
   return { people, failed: readings.find(reading => reading.state === 'error') }
 }
 
-function useOrganization(context: CurrentTeamContext, tree: DepartmentTree) {
+function useOrganization(context: CurrentTeamContext, tree: DepartmentTree, drawn: boolean) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set([ROOT_KEY]))
   const [draftUnder, setDraftUnder] = useState<string | null>(null), [selected, setSelected] = useState<string | null>(null)
-  const { people, failed } = useDirectPeople(context, tree, open)
+  const { people, failed } = useDirectPeople(context, tree, open, drawn)
   const cards = organizationCards({ tree, team: context.team_name, open, people, draftUnder })
   return { cards, failed, draftUnder, setDraftUnder, selected, setSelected,
     /** Closing a department closes everything under it. */
@@ -64,19 +75,20 @@ function useOrganization(context: CurrentTeamContext, tree: DepartmentTree) {
 }
 export type OrganizationState = ReturnType<typeof useOrganization>
 
-function OrganizationContent({ context, tree, phone = false, onDrawerChange, openMembers }: OrganizationProps & { context: CurrentTeamContext; tree: DepartmentTree }) {
-  const organization = useOrganization(context, tree)
+function OrganizationContent({ context, tree, view, phone = false, onDrawerChange, openMembers }: OrganizationProps & { context: CurrentTeamContext; tree: DepartmentTree }) {
+  const organization = useOrganization(context, tree, view === 'tree'), [focus, setFocus] = useState(ROOT_KEY)
   const [target, setTarget] = useState<SeatTarget | null>(null)
   const { setSelected } = organization
   const close = useCallback(() => { setTarget(null); setSelected(null) }, [setSelected])
   const openPerson = useCallback((next: SeatTarget) => setTarget(next), [])
-  const openDepartment = (unitId: string) => { organization.reveal(unitId); organization.setSelected(unitId); setTarget(null) }
+  const openDepartment = (unitId: string) => { organization.reveal(unitId); organization.setSelected(unitId); setFocus(unitId); setTarget(null) }
   const more = (unitId: string | null) => openMembers(unitId ? { unit_ids: [unitId] } : { include_unassigned: true })
   const search = <OrganizationSearch context={context} tree={tree} onPerson={openPerson} onDepartment={openDepartment} />
-  const view = { context, tree, organization, openPerson, openMore: more }
+  const cards = { context, tree, organization, openPerson, openMore: more }
   return <>
-    {organization.failed && <TeamReadFailed reading={organization.failed} />}
-    {phone ? <TeamOrganizationList {...view} search={search} /> : <TeamOrganizationCanvas {...view} search={search} drawerOpen={target !== null} />}
+    {view === 'tree' && organization.failed && <TeamReadFailed reading={organization.failed} />}
+    {view === 'sky' ? <TeamOrganizationSky {...cards} search={search} phone={phone} focus={focus} setFocus={setFocus} />
+      : phone ? <TeamOrganizationList {...cards} search={search} /> : <TeamOrganizationCanvas {...cards} search={search} drawerOpen={target !== null} />}
     {target && <SeatDrawer key={target.id} context={context} tree={tree} target={target} phone={phone} close={close} onDrawerChange={onDrawerChange} />}
   </>
 }
