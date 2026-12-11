@@ -1,6 +1,5 @@
 package app.gugu.chat;
 
-import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewTreeObserver;
@@ -135,9 +134,8 @@ public class MobileShellChrome extends Plugin {
     static void applyTo(Window window, boolean dark) {
         int color = ContextCompat.getColor(window.getContext(),
                 dark ? R.color.gugu_mobile_shell_bar_dark : R.color.gugu_mobile_shell_bar_light);
-        window.setBackgroundDrawable(new ColorDrawable(color));
-        // SystemBars paints the decor separately from the Window on configuration changes.
-        // On edge-to-edge Android the exposed system-bar margins show this background.
+        // On edge-to-edge Android the exposed system-bar margins show the decor's background. Recolor it in place:
+        // Window.setBackgroundDrawable also clears the decor's padding, where SystemBars keeps those margins.
         window.getDecorView().setBackgroundColor(color);
         // Android 14 and earlier still draw opaque bars; their default scrim does not follow the page.
         if (Build.VERSION.SDK_INT < 35) {
