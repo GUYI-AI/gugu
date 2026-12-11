@@ -600,3 +600,27 @@ describe('Devices and folders in group settings', () => {
     expect(q('[data-testid="group-folder-more"]')).toBeNull()
   })
 })
+
+it('opens the shared bottom sheet for mobile group rename and commits only from Save', async () => {
+  shell.mobile = true
+  await renderDrawer('owner-1')
+  updateSettings.mockResolvedValue(settingsRow({ name: '更新后的组名' }))
+  await click(q('[data-testid="group-name-edit"]'))
+  const renameSheet = () => [...document.querySelectorAll('[role="dialog"][data-sheet-mobile="true"]')]
+    .find(node => node.querySelector('h2')?.textContent === '修改群名') ?? null
+  let editor = renameSheet()
+  expect(editor).not.toBeNull()
+  await click(buttonByText('取消'))
+  expect(updateSettings).not.toHaveBeenCalled()
+  await click(q('[data-testid="group-name-edit"]'))
+  editor = renameSheet()
+  const input = editor!.querySelector<HTMLInputElement>('input')!
+  expect(input.value).toBe('产品组')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '更新后的组名')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(updateSettings).not.toHaveBeenCalled()
+  await click(buttonByText('保存'))
+  expect(updateSettings).toHaveBeenCalledWith('chat-1', { name: '更新后的组名' })
+})
