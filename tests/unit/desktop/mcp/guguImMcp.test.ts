@@ -1370,7 +1370,80 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await client.close()
   })
 
-  test('a refused text insert keeps the write error and never reads a receipt', async () => {
+  test.each([
+    [400, 'XX000', 'XX000'],
+    [500, 'XX000', 'XX000'],
+    [502, undefined, undefined],
+    [500, 'private_unstructured_code', undefined],
+  ])('message_send hides an unconfirmed HTTP %s write body and keeps its stable code and single attempt', async (status, code, visibleCode) => {
+    const marker = 'private synthetic diagnostic'
+    const { restInsert: _insert, ...deps } = harness(['agent-1', 'alice']).deps
+    const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      expect(String(url)).toBe(TEST_CONTEXT.supabaseUrl + '/rest/v1/messages')
+      expect(init?.method).toBe('POST')
+      return new Response(code ? JSON.stringify({ code, message: marker, hint: marker, details: marker }) : marker, { status })
+    })
+    const rpc = vi.fn(deps.restRpc)
+    const get = vi.fn(deps.restGet)
+    const client = await connect({ ...deps, restRpc: rpc, restGet: get, fetch })
+    try {
+      const result = await client.callTool({ name: 'message_send', arguments: {
+        chat_id: '00000000-0000-4000-8000-000000000001', text: 'hello',
+      } })
+      expect(result.isError).toBe(true)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(rpc.mock.calls.map(([name]) => name)).not.toContain('agent_send_receipt')
+      expect(get.mock.calls.some(([path]) => path.startsWith('message_agent_delivery_blocks?'))).toBe(false)
+      expect(text(result)).not.toContain(marker)
+      expect(text(result)).toBe('error: The server did not confirm whether the message was sent. Check the chat before sending it again.' +
+        ` (${visibleCode ? `${visibleCode}, ` : ''}HTTP ${status})`)
+    } finally {
+      await client.close()
+    }
+  })
+
+  test('message_send hides a failed lookup body, keeps its RPC code, and does not write', async () => {
+    const h = harness(['agent-1', 'alice'])
+    const marker = 'private synthetic lookup diagnostic'
+    h.deps.restRpc = async (name, body, profile) => restRpcImpl(TEST_CONTEXT, name, body, profile, async () =>
+      new Response(JSON.stringify({ code: 'PGRST002', message: marker, hint: marker, details: marker }), { status: 500 }))
+    const client = await connect(h.deps)
+    try {
+      const result = await client.callTool({ name: 'message_send', arguments: {
+        chat_id: '00000000-0000-4000-8000-000000000001', text: 'hello',
+      } })
+      expect(result.isError).toBe(true)
+      expect(h.calls.inserts).toHaveLength(0)
+      expect(text(result)).not.toContain(marker)
+      expect(text(result)).toBe('error: The server did not confirm whether the message was sent. Check the chat before sending it again. (PGRST002, HTTP 500)')
+    } finally {
+      await client.close()
+    }
+  })
+
+  test('message_send hides an unknown attachment service error without another send', async () => {
+    const h = harness(['agent-1', 'alice'])
+    const endpoint = await h.deps.attachmentsEndpoint()
+    const marker = 'private synthetic attachment response'
+    const fetch = vi.fn(async (url: string | URL | Request) => {
+      expect(String(url)).toBe(endpoint.supabaseUrl + '/functions/v1/attachments/share')
+      return new Response(marker, { status: 502 })
+    })
+    const client = await connect({ ...h.deps, attachmentsEndpoint: async () => ({ ...endpoint, fetch }) })
+    try {
+      const result = await client.callTool({ name: 'message_send', arguments: {
+        chat_id: '00000000-0000-4000-8000-000000000001', file: `gugu-file://${W_FILE}`,
+      } })
+      expect(result.isError).toBe(true)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(text(result)).not.toContain(marker)
+      expect(text(result)).toBe('error: The server did not confirm whether the message was sent. Check the chat before sending it again. (failed, HTTP 502)')
+    } finally {
+      await client.close()
+    }
+  })
+
+  test('a refused text insert reports denial and never reads a receipt', async () => {
     const h = harness(['agent-1', 'alice'])
     const insert = vi.fn(async () => { throw restWriteError('INSERT messages', 403, 'write rejected') })
     const rpc = vi.fn(h.deps.restRpc)
@@ -1380,7 +1453,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       chat_id: '00000000-0000-4000-8000-000000000001', text: 'hello',
     } })
     expect(result.isError).toBe(true)
-    expect(text(result)).toContain('INSERT messages → 403 write rejected')
+    expect(text(result)).toBe('error: The server denied this request. (HTTP 403)')
     expect(insert).toHaveBeenCalledTimes(1)
     expect(rpc.mock.calls.map(([name]) => name)).not.toContain('agent_send_receipt')
     expect(get.mock.calls.some(([path]) => path.startsWith('message_agent_delivery_blocks?'))).toBe(false)
@@ -3059,7 +3132,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       reportedFunction = 'sticker_reshare_as_v2'
       const otherFailure = await reuse()
       expect(otherFailure.isError).toBe(true)
-      expect(text(otherFailure)).toContain('sticker_reshare_as_v2')
+      expect(text(otherFailure)).toContain('PGRST202, HTTP 404')
+      expect(text(otherFailure)).not.toContain('sticker_reshare_as_v2')
       expect(text(otherFailure)).not.toContain('sticker reuse is unavailable')
       reportedFunction = ''
       for (const alternative of [{ status: 404 }, { status: 404, code: 'PGRST205' }]) {
@@ -3067,7 +3141,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         status = alternative.status
         const original = await reuse()
         expect(original.isError).toBe(true)
-        expect(text(original)).toContain(`command RPC HTTP ${status}: ${missing('sticker_reshare_as')}`)
+        expect(text(original)).toContain(`(${code ? `${code}, ` : ''}HTTP ${status})`)
+        expect(text(original)).not.toContain(missing('sticker_reshare_as'))
         expect(text(original)).not.toContain('sticker reuse is unavailable')
       }
       status = 500
@@ -4397,27 +4472,28 @@ describe('message_send whisper (#6835)', () => {
     }
     const r = await send(h, { whisper: true, to_user_ids: ['user:carol'] })
     expect(r.isError).toBe(true)
-    expect(text(r)).toContain(message)
+    expect(text(r)).toContain('23514, HTTP 400')
+    expect(text(r)).not.toContain(message)
     expect(text(r)).not.toContain('Recipients are not members')
   })
 
-  // 悄悄话合不合法(正好一人、不是自己、本 chat 成员)由库的写入口判(gugu-supabase #84);
-  // 工具 ❌ 另判一份,只把库的原话交给模型。
+  // The database makes the decision; the tool preserves its known public guidance, not its raw reply.
   test.each([
-    ['to itself', { to_user_ids: ['user:agent-1'] }, 'group', 'A whisper cannot be sent to yourself'],
-    ['to two people', { to_user_ids: ['user:alice', 'user:bob'] }, 'group', 'A whisper goes to exactly one person: to_user_ids holds 2 recipients'],
-    ['in a topic, to a source-group member outside the topic', { to_user_ids: ['user:bob'] }, 'topic', 'A whisper goes to a member of this chat: bob is not a member of 00000000-0000-4000-8000-000000000001'],
-  ])('hands the database’s refusal of a whisper %s to the agent word for word', async (_, args, kind, refusal) => {
+    ['to itself', { to_user_ids: ['user:agent-1'] }, 'group', 'A whisper cannot be sent to yourself', 'A whisper cannot be sent to yourself. (23514, HTTP 400)'],
+    ['to two people', { to_user_ids: ['user:alice', 'user:bob'] }, 'group', 'A whisper goes to exactly one person: to_user_ids holds 2 recipients', 'A whisper goes to exactly one person. (23514, HTTP 400)'],
+    ['in a topic, to a source-group member outside the topic', { to_user_ids: ['user:bob'] }, 'topic', 'A whisper goes to a member of this chat: bob is not a member of 00000000-0000-4000-8000-000000000001', 'Recipients are not members of chat 00000000-0000-4000-8000-000000000001: bob.'],
+  ])('gives the agent public guidance when the database rejects a whisper %s', async (_, args, kind, refusal, guidance) => {
     const h = harness(['agent-1', 'alice', 'bob'])
     asChat(h, kind, kind === 'topic' ? ['agent-1', 'alice'] : undefined)
     const attempts: unknown[] = []
     h.deps.restInsert = async (_table: string, row: Record<string, unknown>) => {
       attempts.push(row)
-      throw new Error(`INSERT messages → 400 ${JSON.stringify({ code: '23514', details: null, hint: null, message: refusal })}`)
+      throw restWriteError('INSERT messages', 400, JSON.stringify({ code: '23514', message: refusal }))
     }
     const r = await send(h, { whisper: true, ...args })
     expect(r.isError).toBe(true)
-    expect(text(r)).toContain(refusal)
+    expect(text(r)).toContain(guidance)
+    expect(text(r)).not.toContain('INSERT messages')
     expect(attempts).toEqual([expect.objectContaining({ is_whisper: true })])
   })
 

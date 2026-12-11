@@ -398,8 +398,7 @@ export async function restGet(context, path, profile = 'chat', fetchImpl = egres
     throw error
   }
   if (!res.ok) {
-    const detail = rpcErrorDetail(await res.text().catch(() => ''))
-    throw new RpcHttpError(res.status, { accessToken, detail })
+    throw new RpcHttpError(res.status, { accessToken, ...rpcErrorInfo(await res.text().catch(() => '')) })
   }
   return res.json()
 }
@@ -412,9 +411,11 @@ async function restInsert(context, table, row, profile = 'chat', fetchImpl = egr
   })
   if (!res.ok) throw restWriteError(`INSERT ${table}`, res.status, await res.text())
 }
+class RestWriteError extends Error {}
+
 /** Keep PostgREST's structured refusal fields separate from the HTTP error summary. */
 export function restWriteError(what, status, body) {
-  const error = new Error(`${what} → ${status} ${body}`)
+  const error = new RestWriteError(`${what} → ${status} ${body}`)
   try {
     const parsed = JSON.parse(body)
     for (const key of ['code', 'hint', 'details']) if (typeof parsed?.[key] === 'string') error[key] = parsed[key]
@@ -471,8 +472,7 @@ export async function restRpc(context, name, body, profile = 'chat', fetchImpl =
   })
   if (!res.ok) {
     const raw = await res.text().catch(() => '')
-    const detail = rpcErrorDetail(raw)
-    throw new RpcHttpError(res.status, { accessToken, detail, expressionRpcFault: expressionRpcFault(profile, name, res.status, raw) })
+    throw new RpcHttpError(res.status, { accessToken, ...rpcErrorInfo(raw), expressionRpcFault: expressionRpcFault(profile, name, res.status, raw) })
   }
   // void RPC → PostgREST 回空 body(204)；空 body 上
   // res.json() 会抛 "Unexpected end of JSON input"。容忍空 body 回 null（#1216 secretary 实测抓到）。
@@ -511,6 +511,7 @@ export class RpcHttpError extends Error {
     this.name = 'RpcHttpError'
     this.status = status
     this.detail = detail || undefined
+    this.rpcCode = options.rpcCode
     if (options.expressionRpcFault) this.expressionRpcFault = options.expressionRpcFault
     this.authRetryAttempted = options.authRetryAttempted === true
     this.accessToken = options.accessToken
@@ -519,14 +520,16 @@ export class RpcHttpError extends Error {
 
 // PostgREST 的错误体是 {message,details,hint,code};RAISE EXCEPTION 的正文落在 message。
 // 非 JSON(网关 502 之类)就退回原始文本,截断以免把一整页 HTML 塞进 agent 的上下文。
-function rpcErrorDetail(raw) {
-  if (!raw) return ''
+function rpcErrorInfo(raw) {
+  if (!raw) return {}
   try {
     const parsed = JSON.parse(raw)
     const parts = [parsed?.message, parsed?.details, parsed?.hint].filter((x) => typeof x === 'string' && x.trim())
-    if (parts.length > 0) return parts.join(' — ').slice(0, 600)
-  } catch { /* 不是 JSON,按原始文本处理 */ }
-  return String(raw).slice(0, 600)
+    return {
+      detail: (parts.length ? parts.join(' — ') : raw).slice(0, 600),
+      rpcCode: typeof parsed?.code === 'string' ? parsed.code : undefined,
+    }
+  } catch { return { detail: String(raw).slice(0, 600) } }
 }
 
 const attachmentsEndpoint = accountAttachmentsEndpoint
@@ -4014,11 +4017,16 @@ async function dispatchTool(context, name, args, injected, state) {
   }
   // The id boundary lives here, on the one path both the SDK server and the exported callTool take.
   const deps = createDeps(context, injected, state)
-  const decoded = await resolveMessagePrefixes(decodeImArgs(args || {}), deps)
-  const out = await def.handler(decoded, deps)
-  if (def.rawOutput || def.structuredOutput) return out
-  // 列表工具(def.list)的 handler 回整张排好序的表,在这里按 list-window 的约定切窗(与 sessionpage 注册机同一个函数)。
-  return encodeImOutput(name, decoded, def.list ? JSON.stringify(windowResult(def.list, out, decoded)) : out)
+  try {
+    const decoded = await resolveMessagePrefixes(decodeImArgs(args || {}), deps)
+    const out = await def.handler(decoded, deps)
+    if (def.rawOutput || def.structuredOutput) return out
+    // 列表工具(def.list)的 handler 回整张排好序的表,在这里按 list-window 的约定切窗(与 sessionpage 注册机同一个函数)。
+    return encodeImOutput(name, decoded, def.list ? JSON.stringify(windowResult(def.list, out, decoded)) : out)
+  } catch (error) {
+    if (name === 'message_send') sayMessageSendFailure(error)
+    throw error
+  }
 }
 
 // 业务分派（导出供单测：value-based context，不经 SDK transport）。
@@ -4061,6 +4069,27 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   return JSON.stringify({ status: 'sent', message_id: row.message_id, widget_id: row.widget_id, source_link: conversationLink(chatId, row.message_id) })
 }
 
+/** A send reports only a public reason and stable codes, after the send and all its retry decisions are over. */
+function sayMessageSendFailure(error) {
+  if (!(error instanceof RestWriteError || error instanceof RpcHttpError
+    || error instanceof AttachmentsError && (error.code === 'failed' || error.status >= 500))) return
+  const reported = error instanceof RpcHttpError ? error.rpcCode : error.code
+  const code = typeof reported === 'string' && /^(?:[0-9A-Z]{5}|PGRST[0-9]{3}|failed)$/.test(reported) ? reported : ''
+  const check = error instanceof RestWriteError && code === '23514' ? error.dbMessage : undefined
+  const say = folderRulesRefused(error) ? 'The server refused this write under the folder rules.'
+    : check === 'A whisper cannot be sent to yourself' ? 'A whisper cannot be sent to yourself.'
+    : /^A whisper goes to exactly one person: to_user_ids holds [0-9]+ recipients$/.test(check ?? '') ? 'A whisper goes to exactly one person.'
+    : error.status === 401 || error.status === 403 ? 'The server denied this request.'
+    : 'The server did not confirm whether the message was sent. Check the chat before sending it again.'
+  error.message = `${say} (${code ? `${code}, ` : ''}HTTP ${error.status})`
+}
+
+function folderRulesRefused(error) {
+  const code = 'workspace_rule_denied'
+  return error instanceof AttachmentsError ? error.code === code
+    : error instanceof RpcHttpError ? error.detail?.endsWith(code) : error?.hint === code
+}
+
 /**
  * A write a chat's folder rule refused (file_put, a file in message_send, a folder made on the way): the server's refusal
  * already names the statement; where an agent reads that chat's rules goes with it, and for a new file, how to put it
@@ -4068,10 +4097,7 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
  * Any other error as it is.
  */
 export function withFolderRulesPointer(error, tool) {
-  const code = 'workspace_rule_denied'
-  const refused = error instanceof AttachmentsError ? error.code === code
-    : error instanceof RpcHttpError ? error.detail?.endsWith(code) : error?.hint === code
-  if (refused) {
+  if (folderRulesRefused(error)) {
     error.message += ' — workspace__rules (in the catalog) reads them.'
     if (tool === 'file_put' || tool === 'message_send') error.message += ' Nothing was written: give folder, a path from the top the rules allow (合同/2026).'
   }
