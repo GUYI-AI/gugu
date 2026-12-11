@@ -5,7 +5,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } from '@/lib/groupTour'
 import { followLink } from '@/lib/guguLinks'
 import { isImeComposing } from '@/lib/ime'
-import { setComposerVerb } from '@/lib/composerVerbBridge'
 import { conversationLink } from '@gugu/core/shared/ui/guguLink'
 import { prepareProductTourTask, readProductTourTask, TOUR_GROUP_CREATED, TOUR_TASK_CANCELLED, TOUR_TASK_CREATED } from '@/lib/productTourTask'
 import { findGroupBuildTarget, findGroupInsideTarget, groupTourTopicAvailability, productTourRoute } from './groupTourTargets'
@@ -19,9 +18,12 @@ import { PAD, placed, useElementTarget, useTourTarget, type Target, type TourPla
 
 const log = rendererLogger('product-tour')
 // The embedded composer uses another renderer bundle, so its menus may not share this module's back stack.
-const POPUP_SURFACE = ':is([role="menu"], [role="dialog"], [role="alertdialog"], [data-slot="combobox-content"])[data-open]'
+const POPUP_SURFACE = ':is([role="menu"], [role="dialog"], [role="alertdialog"], [data-slot="combobox-content"], [role="listbox"][data-slot="composer-menu"])[data-open]'
 const OPEN_SURFACE = `${POPUP_SURFACE}:not(.product-tour-bubble, [hidden], [hidden] *, [inert] *)`
 const YIELD_TO_POPUP = 'data-product-tour-yielding'
+const popupOwnsEscape = (event: KeyboardEvent) => isImeComposing(event) || isSheetOpen() || document.querySelector(OPEN_SURFACE)
+const TEXT_FIELD = 'input,textarea,[contenteditable]:not([contenteditable="false"])'
+const pressedIn = (event: KeyboardEvent, selector: string) => event.target instanceof Element && event.target.closest(selector) !== null
 
 /** Keep the subscription's lifetime separate from the action it runs for the current step. */
 function useLatestTourAction<T>(action: T) {
@@ -217,7 +219,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, topic
   }, [step, chatId, replay])
   const creationEscape = useLatestTourAction((event: KeyboardEvent) => {
     // A candidate picker or an open menu/sheet owns this Escape, not the guide behind it.
-    if (event.key !== 'Escape' || isImeComposing(event) || isSheetOpen() || document.querySelector(OPEN_SURFACE)) return
+    if (event.key !== 'Escape' || popupOwnsEscape(event)) return
     event.preventDefault()
     event.stopPropagation()
     exit('skipped')
@@ -249,17 +251,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, topic
       initialFocus={false} finalFocus={false} testId={`product-tour-step-${step}`} buttonTestIdPrefix="product-tour"
       current={route.indexOf(step) + 1} total={route.length} title={copy.title} body={copy.body} error={error}
       onSkip={() => exit('skipped')}
-      onNext={replay && !build ? () => {
-        if (step === 'agent') target.element.click()
-        else {
-          // The group is already on screen. Close only its creation surface; reopening the group would carry its draft.
-          if (chatId) {
-            readProductTourTask(chatId)?.clearPrefill?.()
-            setComposerVerb(chatId, null)
-          }
-          setStep('mention')
-        }
-      } : undefined} />
+      onNext={replay && step === 'agent' ? () => target.element.click() : undefined} />
   </div>
 }
 
@@ -349,9 +341,13 @@ export function TourSteps<S extends string>({ steps, start, useTarget, targetSco
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // 高亮的设置入口照常可用。设置盖在非模态导览上方时,键盘由设置自己处理,导览停在原步骤。
-      if (event.target instanceof Element && event.target.closest('[data-settings-modal-card]')) return
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); exit('skipped'); return }
-      if (tightSpotlight?.(step) && event.target === target?.element && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return
+      if (pressedIn(event, '[data-settings-modal-card]')) return
+      if (event.key === 'Escape') {
+        if (popupOwnsEscape(event)) return
+        event.preventDefault(); event.stopPropagation(); exit('skipped'); return
+      }
+      if (pressedIn(event, TEXT_FIELD)
+        || (tightSpotlight?.(step) && event.target === target?.element && (event.key === 'ArrowLeft' || event.key === 'ArrowRight'))) return
       if (event.key === 'ArrowLeft') { event.preventDefault(); previous(); return }
       if (event.key === 'ArrowRight' || event.key === 'Enter') {
         if (event.key === 'Enter' && event.target instanceof HTMLButtonElement && card.current?.contains(event.target)) return

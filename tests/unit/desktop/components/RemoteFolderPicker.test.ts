@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { clickElement } from '../../../support/testHarness'
+import { pressBack } from '../../../../apps/desktop/src/components/ui/sheetStack'
 const listMock = vi.fn()
 const mkdirMock = vi.fn()
 vi.mock('../../../../apps/desktop/src/lib/deviceFs', () => ({
@@ -274,19 +275,49 @@ describe('RemoteFolderPicker', () => {
     expect((container.querySelector('[data-testid="remote-folder-path-input"]') as HTMLInputElement).value).toBe('/home/bob/projects/')
   })
 
-  it('选根目录或主目录本身当项目:先问一句,确认后才选', async () => {
-    listMock.mockResolvedValueOnce({ result: { path: '/home/bob', home: '/home/bob', entries: [] } })
-    const onSelect = vi.fn()
+  it('renders the broad-folder confirmation in the shell theme, with the shell primary action', async () => {
+    const path = '/home/theme'
+    listMock.mockResolvedValueOnce({ result: { path, home: path, entries: [] } })
     await act(async () => {
-      root.render(createElement(RemoteFolderPicker, { deviceId: 'dev-H', onSelect }))
+      root.render(createElement(RemoteFolderPicker, { deviceId: 'dev-theme', initialPath: path, onSelect: vi.fn() }))
     })
     await flush()
     await clickElement(buttonByText('使用这个文件夹')!)
-    expect(onSelect).not.toHaveBeenCalled()
-    expect(container.querySelector('[data-testid="remote-folder-broad-confirm"]')?.textContent ?? '').toContain('主目录')
-    await clickElement(container.querySelector('[data-testid="remote-folder-broad-use"]') as HTMLElement)
-    expect(onSelect).toHaveBeenCalledWith('/home/bob')
+    const dialog = confirmationDialog()!
+    const confirm = buttonByText('仍然使用', dialog)!
+    expect(dialog.dataset.slot).toBe('dialog-popup')
+    expect(dialog.style.getPropertyValue('background')).toBe('var(--card)')
+    expect(confirm.classList).toContain('bg-[var(--primary)]')
   })
+
+  it.each([{ path: '/home/bob', warning: '主目录', compact: true }, { path: '/', warning: '根目录', compact: false }])(
+    'confirms $warning above the folder picker and leaves it open when declined', async ({ path, warning, compact }) => {
+      listMock.mockResolvedValueOnce({ result: { path, home: '/home/bob', entries: [] } })
+      const onSelect = vi.fn(), onCancel = vi.fn()
+      await act(async () => {
+        root.render(createElement(RemoteFolderPicker, { deviceId: `dev-broad-${compact}`, initialPath: path, compact, onSelect, onCancel }))
+      })
+      await flush()
+      const use = buttonByText('使用这个文件夹')!
+      await clickElement(use)
+      expect(onSelect).not.toHaveBeenCalled()
+      const dialog = confirmationDialog
+      expect(dialog()?.textContent).toContain(warning)
+      expect(container.contains(dialog())).toBe(false)
+      if (compact) {
+        act(() => pressBack())
+        expect(onSelect).not.toHaveBeenCalled()
+        await clickElement(use)
+      }
+      await clickElement(buttonByText('换一个', dialog()!)!)
+      expect(onCancel).not.toHaveBeenCalled()
+      expect(onSelect).not.toHaveBeenCalled()
+      expect(container.contains(use)).toBe(true)
+      await clickElement(use)
+      await clickElement(buttonByText('仍然使用', dialog()!)!)
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(path)
+    },
+  )
 
   it('新建文件夹:在那台机器上建好后直接进去;老版本机器不认时如实说', async () => {
     listMock.mockResolvedValueOnce({ result: { path: '/srv', entries: [] } })
@@ -321,8 +352,12 @@ describe('RemoteFolderPicker', () => {
   })
 })
 
-function buttonByText(text: string): HTMLButtonElement | undefined {
-  return Array.from(container.querySelectorAll('button')).find((button) => button.textContent === text) as HTMLButtonElement | undefined
+function confirmationDialog(): HTMLElement | null {
+  return Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).find(dialog => !container.contains(dialog)) ?? null
+}
+
+function buttonByText(text: string, scope: ParentNode = container): HTMLButtonElement | undefined {
+  return Array.from(scope.querySelectorAll('button')).find((button) => button.textContent === text)
 }
 
 function entryLabels(): string[] {
