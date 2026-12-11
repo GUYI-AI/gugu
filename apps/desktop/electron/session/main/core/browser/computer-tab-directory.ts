@@ -8,6 +8,8 @@ export interface ComputerTab {
   address: ComputerTabAddress
   kind: TabKind
   title: string
+  /** An App's page at a phone's width. */
+  phone?: boolean
   /** Identity of the physical page, not necessarily the sidebar tab id. Never exposed in the list. */
   pageKey?: string
 }
@@ -65,7 +67,7 @@ export function createComputerTabDirectory<Action, Result>(host: Host<Action, Re
       const groups = await groupsFor(caller, signal)
       const rows = await read(caller, groups, signal)
       return [...rows].flatMap(([link, tab]) => tab ? [{
-        link, title: tab.title, kind: tab.kind === 'browser' ? 'web' : tab.kind, where: tab.address.kind === 'session' ? 'yours' : `group ${groups.get(tab.address.id)}`, canBorrow: !host.server && (asleep(tab) || tab.kind !== 'file' && !!tab.pageKey),
+        link, title: tab.title, kind: tab.kind === 'browser' ? 'web' : tab.kind, ...(tab.phone ? { width: 'phone' } : {}), where: tab.address.kind === 'session' ? 'yours' : `group ${groups.get(tab.address.id)}`, canBorrow: !host.server && (asleep(tab) || tab.kind !== 'file' && !!tab.pageKey),
       }] : [])
     },
     async acquire(caller: ComputerTabCaller, link: string, request: AbortSignal) {

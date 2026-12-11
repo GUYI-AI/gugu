@@ -358,6 +358,7 @@ export async function openAppInTab(
     );
     throw new Error(`${requestedKind} opens files and has no tab of its own; open the file instead — ${how.join('; ')}`);
   }
+  if (remotePaneOpener && action.phone) throw new Error('A phone-width tab is worked where it is drawn: this session runs on a computer without a window');
   if (remotePaneOpener) {
     // #1607 A Gugu server has no window: the desktop showing this task draws the App's page, its program runs here.
     const outcome = await remotePaneOpener.open(context.sessionId, { kind: 'app-tab', tabKind: requestedKind }, action.intent, signal);
@@ -372,6 +373,7 @@ export async function openAppInTab(
       sessionId: context.sessionId,
       tabKind: requestedKind,
       intent: action.intent,
+      phone: action.phone,
     });
   }, signal);
   return { opened: true, app_tab: requestedKind, intent: action.intent, ...tabHygiene(ack.tabs) };

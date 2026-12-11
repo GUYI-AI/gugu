@@ -60,12 +60,16 @@ function chord(said: string) {
  */
 export function computerPageView(page: WebContents, options: {
   ready: Promise<void>; capture(params: Record<string, unknown>): Promise<unknown>; allows?(url: string): boolean
+  /** A phone's page: a click is a finger's tap. */
+  touch?: boolean
 }) {
   const { protocol, cleanup } = leasePageProtocol(page, options)
   let counter = 0
   let shown = new Map<number, { id: number; line: string; node: AXNode }>()
   const turned = () => { shown = new Map() }
   page.on('did-navigate', turned)
+
+  let touching: Promise<unknown> | undefined
 
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
     const cdp = (method: string, params: Record<string, unknown> = {}) => protocol.send(method, params, undefined, signal)
@@ -76,7 +80,16 @@ export function computerPageView(page: WebContents, options: {
     }
     const pointOf = async (at: Place) => typeof at === 'number' ? centreOf(cdp, nodeOf(at)) : { x: at[0], y: at[1] }
     const mouse = (type: string, params: Record<string, unknown>) => cdp('Input.dispatchMouseEvent', { type, ...params })
+    if (options.touch) await (touching ??= cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }))
     const press = async (at: Place, button = 'left', count = 1, modifiers = 0) => {
+      if (options.touch && button === 'left') {
+        const { x, y } = await pointOf(at)
+        for (let tap = 0; tap < count; tap++) {
+          await cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }], modifiers })
+          await cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], modifiers })
+        }
+        return
+      }
       const point = { ...await pointOf(at), modifiers }
       await mouse('mouseMoved', point)
       for (let clickCount = 1; clickCount <= count; clickCount++) {

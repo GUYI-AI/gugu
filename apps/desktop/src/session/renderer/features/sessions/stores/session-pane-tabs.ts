@@ -67,7 +67,7 @@ export function computerSessionTabs(projectId: string, sessionId: string): (Comp
       const state = entry.state as { browserId?: string };
       return [{ ...tab, kind: 'browser' as const, browserId: state.browserId }];
     }
-    if (parseExtensionTabKind(entry.kind)) return [{ ...tab, kind: 'app' as const }];
+    if (parseExtensionTabKind(entry.kind)) return [{ ...tab, kind: 'app' as const, phone: (entry.state as { phone?: boolean } | undefined)?.phone === true }];
     const state = entry.state as { path?: string; filePath?: string };
     return state.path || state.filePath ? [{ ...tab, kind: 'file' as const }] : [];
   }));

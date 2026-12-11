@@ -6,6 +6,7 @@ Pick a target, look, act, look again. Every method is async: await it. Variables
 cua.getState() → { apps, tabs, chrome }: what is open now. apps are windows of this computer's own software, with windowId. A tab has link, title, kind (web, app, file), where (yours or a group you are in) and canBorrow. Files are worked with file tools, not here.
 cua.getTab(link) → a target: a web page or an App's page already open, in the login it has now.
 cua.getApp(name | { windowId }) → a target: a window of this computer's software, opened behind what the person is in. Its numbers come from the last getAXState(), so read again after every action.
+An App's page, yours to check: open it with session_open_in_tab { app_tab }, or { app_tab, phone: true } at a phone's width, then take it from cua.getState().
 cua.createBrowserTab("iab", url) → a target: a new web tab beside this session.
 
 A target:

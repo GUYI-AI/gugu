@@ -116,6 +116,8 @@ export const sessionCancelBrowserAcquireChannel = defineEvent<{ requestId: strin
 export type ComputerPaneTab = {
   scope: 'session' | 'chat'; scopeId: string; tabId: string; title: string;
   kind: 'browser' | 'app' | 'file'; browserId?: string; slot?: string;
+  /** An App's page at a phone's width. */
+  phone?: boolean;
 };
 export type ComputerPaneRequest = { projectId: string; sessionId: string; chatIds: string[]; close?: string };
 export const computerPaneReadChannel = defineEvent<ComputerPaneRequest & { requestId: string }>('session:computer-pane-read');
@@ -196,6 +198,8 @@ export const sessionOpenAppInPaneChannel = defineEvent<{
    * left where it is and as it is — ❌ moved beside the conversation again, ❌ brought forward.
    */
   ifAbsent?: boolean;
+  /** A page of its own at a phone's width. */
+  phone?: boolean;
 }>('session:open-extension-in-pane');
 
 /** Renderer acknowledgement for a host-requested extension tab. */

@@ -6,6 +6,7 @@ import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPage
 import type { SessionAppPageScreenTarget, SessionAppPageScreenFrame } from './server-session-browser';
 import { acquireBrowserPage, type BrowserPageLease } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
+import { agentBrowserStateOf } from './agent-browser-state';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
 import { appPresentation } from '../app-pages/bridge-host';
 
@@ -123,6 +124,8 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
 }
 
 export function nativeSessionAppPageForScreen(sessionId: string): SessionAppPageScreenTarget | null {
-  const selected = browserWebContentsRegistry.browsersOfSession(sessionId)[0];
+  // The page its agent is working, before the one looked at last.
+  const pages = browserWebContentsRegistry.browsersOfSession(sessionId);
+  const selected = pages.find(({ browserId }) => agentBrowserStateOf(browserId) !== 'idle') ?? pages[0];
   return selected ? new NativeSessionAppPageScreen(selected.webContents) : null;
 }

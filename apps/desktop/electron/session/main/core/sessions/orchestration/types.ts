@@ -62,7 +62,7 @@ export type SessionAction =
   /** `app_tab` with a path (摩擦单 F122): open the file with that App — the tab must claim it. */
   | { action: 'open_in_tab'; path: string; app_tab?: string; intent: 'preview' | 'pinned' }
   | { action: 'open_in_tab'; url: string; intent: 'preview' | 'pinned' }
-  | { action: 'open_in_tab'; app_tab: string; intent: 'preview' | 'pinned' }
+  | { action: 'open_in_tab'; app_tab: string; phone?: true; intent: 'preview' | 'pinned' }
   | { action: 'list_tabs' }
   | { action: 'close_tab'; tab_id: string }
   | { action: 'get'; session_id?: string }

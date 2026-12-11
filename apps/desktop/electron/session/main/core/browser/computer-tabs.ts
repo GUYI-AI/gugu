@@ -66,7 +66,7 @@ async function readTabs(caller: ComputerTabCaller, groups: Groups, signal: Abort
     const page = resolvePage(pane)
     return [{
       address: { kind: pane.scope, id: pane.scopeId, tabId: pane.tabId },
-      kind: pane.kind, title: pane.title, pane, projectId, ...(page ? { pageKey: String(page.id) } : {}),
+      kind: pane.kind, title: pane.title, phone: pane.phone, pane, projectId, ...(page ? { pageKey: String(page.id) } : {}),
     }]
   })
 }
@@ -88,7 +88,7 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
   try {
     view = computerPageView(page, runtime
       ? { ready: runtime.ready, capture: params => runtime.capture(params) }
-      : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params),
+      : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: pane.phone,
         allows: url => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own })
   } catch (error) { runtime?.dispose(); throw error }
   const show = (state: 'idle' | 'lent' | 'driving') => { if (runtime && pane.browserId) setAgentBrowserState(pane.browserId, state) }
