@@ -1,9 +1,11 @@
+import { messageForUser, safeErrorDiagnostic } from '@/lib/userFacingError'
 import { AppGuestBinding, type AppGuestTarget } from './app-guest-binding';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import { useSessionConversation, useAgentFolderChat } from '@/lib/sessionConversation';
 import { useCallback, useMemo, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { rpc } from '@renderer/lib/ipc';
+import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
@@ -174,8 +176,8 @@ function useAppActivation(appId: string, tabKind: string) {
       })
       .catch((error: unknown) => {
         if (disposed) return;
-        log.warn('Extension activation failed:', error);
-        setFailure({ kind: 'reported', message: error instanceof Error ? error.message : String(error) });
+        log.warn('Extension activation failed:', safeErrorDiagnostic(error));
+        setFailure({ kind: 'reported', message: messageForUser(error, { fallback: translateSessionMessage('apps.activationFailed') }) });
       });
     return () => {
       disposed = true;

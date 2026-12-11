@@ -1,4 +1,5 @@
 import { Writable } from 'node:stream';
+import type { SerializedError } from '@gugu/session-shared';
 import { createAcpWorkSlice } from './acp-work-slice';
 import { ClientSideConnection, ndJsonStream } from '@agentclientprotocol/sdk';
 import { decodePermissionRequest, decodeSessionUpdate } from '@gugu/session-core/acp';
@@ -26,6 +27,8 @@ const LEGACY_SESSION_UPDATES = new Set([
 ]);
 
 type NativeAcpOptions = {
+  /** Vendor prompt errors normalized before they reach the transcript or diagnostics. */
+  normalizePromptError?: (cause: SerializedError) => SerializedError;
   /**
    * Answers a vendor permission request that needs no person: Gugu's own tools, for a harness with no way to declare
    * them approved up front (Claude's `allowedTools`, Codex's `default_tools_approval_mode`). Returns the option to select.
@@ -94,7 +97,7 @@ export function connectStdioAcp(io: AcpProcessIo, toClient: AcpClientFactory, op
     routeSessionUpdates(nodeReadableToWeb(io.stdout), deliver),
   );
   new ClientSideConnection((agent) => {
-    boundary = createRequestActivity(agent as ClientSideConnection, params => client.sessionEvent(params));
+    boundary = createRequestActivity(agent as ClientSideConnection, params => client.sessionEvent(params), options.normalizePromptError);
     client = toClient(boundary.agent);
     return { ...client, sessionUpdate: () => { throw new Error('Session update bypassed ingress decoding'); }, requestPermission: async params => {
       const optionId = options.preApprove?.(params);

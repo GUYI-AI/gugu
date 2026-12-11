@@ -11,6 +11,7 @@ import { icon } from './icon';
 import { DSH_PERMISSION_MODES } from './permission-modes';
 import { dshSessionBundleDescriptor, materializeDshSessionBundle } from './session-bundle';
 import { dshMcpBehavior } from './mcp';
+import { normalizeDshPromptError } from './turn-failure';
 import { join } from 'node:path';
 
 const sessionBundle = dshSessionBundleDescriptor satisfies SessionBundleDescriptor;
@@ -125,7 +126,7 @@ export const provider = registerPluginBehavior(plugin, {
   acp: {
     ...createNativeAcpBehavior((ctx) => ({
       args: ['--profile', 'acp', ...(ctx.capabilityArgs ?? [])],
-    })),
+    }), { normalizePromptError: normalizeDshPromptError }),
     catalogProbeOverlay: dshCatalogProbeOverlay,
   },
 });

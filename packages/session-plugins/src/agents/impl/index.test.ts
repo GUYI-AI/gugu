@@ -263,13 +263,15 @@ describe('pluginRegistry', () => {
       model: '',
     } as const;
 
-    // OpenCode's terminal takes its tier from the session's config, not from argv.
+    // OpenCode and MiMo take their terminal tiers from the session config, not from argv.
     const configRung = (provider: CLIAgentPluginProvider, permissionMode: 'plan' | 'read-only' | 'edit' | 'full-access'): string => {
-      if (provider.metadata.id !== 'opencode') return '';
+      const configKey = provider.metadata.id === 'opencode' ? 'OPENCODE_CONFIG_CONTENT'
+        : provider.metadata.id === 'mimocode' ? 'MIMOCODE_CONFIG_CONTENT' : undefined;
+      if (!configKey) return '';
       const { env } = provider.behavior.sessionBundle!.materialize({ surface: 'tui', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD }, {
         mcpServers: [], env: { GUGU_HOME: NATIVE_CHANNEL_CWD }, model: null, autonomy: { permissionMode }, promptBlocks: {}, packages: [],
       });
-      const { default_agent: agent, permission } = JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as Record<string, unknown>;
+      const { default_agent: agent, permission } = JSON.parse(env[configKey]!) as Record<string, unknown>;
       return JSON.stringify({ agent, permission });
     };
 
@@ -307,6 +309,9 @@ describe('pluginRegistry', () => {
     expect(checked).toContain('codex:read-only');
     expect(checked).toContain('opencode:plan');
     expect(checked).toContain('opencode:full-access');
+    expect(checked).toContain('mimocode:plan');
+    expect(checked).toContain('mimocode:edit');
+    expect(checked).toContain('mimocode:full-access');
   });
 
   it('keeps the exact 31-entry registry order', () => {

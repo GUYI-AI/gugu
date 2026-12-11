@@ -18,13 +18,13 @@ import { withOverrides, type PromptLibrary, type PromptLibraryPrompt } from '@sh
  * device without that page has none.
  */
 const MANAGE_PROMPTS = 'prompts:manage';
-export function promptSlashItems(mine: readonly PromptLibraryPrompt[], overrides: PromptLibrary['overrides'], mineSection: string, query: string): CommandItem[] {
+export function promptSlashItems(mine: readonly PromptLibraryPrompt[], overrides: PromptLibrary['overrides'], mineSection: string, query: string, sharedSection = false): CommandItem[] {
   const own = mine.map((prompt) => item(`prompt:${prompt.id}`, prompt.title, undefined, prompt.prompt, mineSection));
   const installed = peekInstalledApps();
   const apps = withOverrides(installed ? installed.appPrompts : [], overrides).filter((prompt) => prompt.state !== 'hidden').map((prompt) =>
     item(`app-prompt:${prompt.key}`, prompt.title, prompt.otherTitles.join(metadataSeparator()) || undefined, prompt.prompt, prompt.appName));
   const found = filterSlashCommands([...own, ...apps], query);
-  if (!platform.capabilities.sessionHost || (query && !found.some((prompt) => prompt.section === mineSection))) return found;
+  if (!platform.capabilities.sessionHost || (query && !found.some((prompt) => sharedSection || prompt.section === mineSection))) return found;
   const label = translateSessionMessage('chat.managePrompts');
   return [{ id: MANAGE_PROMPTS, name: label, label, behavior: 'execute', section: mineSection, sectionAction: true }, ...found];
 }

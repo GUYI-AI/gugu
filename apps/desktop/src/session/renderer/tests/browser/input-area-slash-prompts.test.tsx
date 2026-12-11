@@ -103,7 +103,7 @@ it('on a phone nothing is selected: Enter is a new line there', async () => {
   expect(selected()).toBeNull()
 })
 
-it('a command typed in full is sent as typed; one typed in part is filled in first', async () => {
+it('Enter sends a full command as typed and completes a partial command before sending', async () => {
   const commands = ['compact', 'review'].map((name): CommandItem => ({ id: name, name, token: `/${name}`, behavior: 'insert' }))
   const send = vi.fn()
   root.render(<MessageProvider locale='en-US' translate={translateSessionMessage}><ChatComposer canSubmit onSubmit={send}
@@ -117,8 +117,8 @@ it('a command typed in full is sent as typed; one typed in part is filled in fir
   await userEvent.keyboard('/rev')
   await until('the command is selected', () => selected()?.textContent?.includes('/review') === true)
   await userEvent.keyboard('{Enter}')
-  await until('the command is filled in', () => document.querySelector('[data-slash-command-id="review"]') !== null)
-  expect(send).toHaveBeenCalledTimes(1)
+  await until('the completed command is sent', () => send.mock.calls.length === 2)
+  expect(send.mock.calls[1]![0]).toBe('/review ')
 })
 
 it('a command found only by its description is not selected: Enter sends what was typed', async () => {

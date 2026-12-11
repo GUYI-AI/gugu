@@ -4,7 +4,7 @@ import { customComposerOptions, ownModelTag } from './custom-model-options';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { subscriptionPlan } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { subscriptionPlans } from '@gugu/session-core/models/provider-presets';
-import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, subscriptionModelRefFromOption, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
+import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, subscriptionModelOptionId, subscriptionModelRefFromOption, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
 import { useMemo } from 'react';
 import { vendorName } from '@/i18n/vendorName';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
@@ -38,7 +38,8 @@ export function useComposerModelOptions(
   machine: string | null,
   /** 会话正在用的平台模型:要会员或被关掉了也照列(见 `composerModelOptions`)。新建页没有。 */
   currentPlatformModelId?: string | null,
-  currentOptionId?: string | null
+  currentOptionId?: string | null,
+  currentSubscriptionConnectionId?: string
 ): Record<string, ComposerModelOption> | null | undefined {
   const { translate } = useSessionMessages();
   const agents = useReplica(agentsMetadata, [machine]);
@@ -62,7 +63,7 @@ export function useComposerModelOptions(
     () => {
       if (agentName === null) return undefined;
       const options = assembleComposerModelOptions(harnessOptions, platformModels, agentName, translate, currentPlatformModelId, ownTag,
-        { connections: records, providerId, agent, repairMachine: platform.capabilities.modelSettings ? machine : undefined, currentOptionId });
+        { connections: records, providerId, agent, repairMachine: platform.capabilities.modelSettings ? machine : undefined, currentOptionId, currentSubscriptionConnectionId });
       if (providerId && (!records || error)) {
         return { ...options, 'custom-models-status': {
           name: translate(error ? 'customModels.listFailed' : 'customModels.loading'),
@@ -72,7 +73,7 @@ export function useComposerModelOptions(
       }
       return options;
     },
-    [harnessOptions, platformModels, translate, agentName, currentPlatformModelId, currentOptionId, ownTag, records, error, agent, providerId, machine]
+    [harnessOptions, platformModels, translate, agentName, currentPlatformModelId, currentOptionId, currentSubscriptionConnectionId, ownTag, records, error, agent, providerId, machine]
   );
 }
 
@@ -96,6 +97,7 @@ export function assembleComposerModelOptions(
     providerId?: string | null;
     repairMachine?: string | null;
     currentOptionId?: string | null;
+    currentSubscriptionConnectionId?: string;
   }
 ): Record<string, ComposerModelOption> | null {
   const providerId = custom?.providerId ?? custom?.agent?.id;
@@ -116,6 +118,16 @@ export function assembleComposerModelOptions(
   );
   const options = { ...base, ...(custom?.agent && customComposerOptions(connections, custom.agent, translate, custom.repairMachine)) };
   const current = custom?.currentOptionId;
+  // The bare selection follows the current account. Rename its offered row only after account
+  // filtering and placeholder alias resolution, so a repeat click still sends the bare model.
+  if (current && !currentPlatformModelId && !options[current] && custom?.currentSubscriptionConnectionId && runtimeModelId(current) === current) {
+    const scoped = subscriptionModelOptionId(custom.currentSubscriptionConnectionId, current);
+    if (options[scoped] && !options[scoped].hiddenFromPicker) {
+      return Object.fromEntries(Object.entries(options).map(([id, option]) => [
+        id === scoped ? current : id, option.aliasOf === scoped ? { ...option, aliasOf: current } : option,
+      ]));
+    }
+  }
   // A running selection remains named in the trigger even when Settings no longer offers it.
   if (current && !options[current]) options[current] = { ...harnessOptions?.[current],
     name: harnessOptions?.[current]?.name ?? runtimeModelId(current) ?? current, hiddenFromPicker: true };
