@@ -381,7 +381,7 @@ export function createServerSessionBrowser(options: {
 
   async function launch() {
     const binary = options.binary();
-    if (!binary) throw new Error('Browser Use on this server needs Chrome or Chromium (GUGU_APP_BROWSER_CHROME selects it)');
+    if (!binary) throw new Error('Opening web pages on this server needs Chrome or Chromium (GUGU_APP_BROWSER_CHROME selects it)');
     const { stdout } = await promisify(execFile)(binary, ['--version'], { timeout: 15_000 });
     const userAgent = sessionBrowserUserAgent(stdout);
     await mkdir(options.profile, { recursive: true });
