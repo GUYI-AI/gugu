@@ -221,8 +221,8 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // message_send's file_path is file_put's own placement (default 附件). An older host takes `?stamp=` inside the link.
 // 78 (session-app-pages): `lease.close({ page: true })` inside a call of the task also closes the page it lent (its tab;
 // on a Gugu server, the task's page). An older host only releases the lease and leaves the page open.
-// 79 (session-app-pages): `gugu.pages.acquire({ tab })` lends that browser tab of the calling task (session_list_tabs'
-// tab_id), or fails; never another tab in its place. An older host ignores `tab` and lends the task's usual page.
+// 79 (session-app-pages): `gugu.pages.acquire({ tab })` lends that browser tab of the calling task, by its
+// tab id, or fails; never another tab in its place. An older host ignores `tab` and lends the task's usual page.
 // 80 (folder-terminals): `files.terminalOffer` / `files.openTerminal({ workspace })` for a group folder.
 // 81 (app-device-picker): `<gugu-device-picker>`, placed anywhere in a page, opens the host's own list of the person's computers.
 // The page is told only the one they picked, as `context.device` (absent: this computer). An older host leaves the element empty.
