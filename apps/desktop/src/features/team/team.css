@@ -267,7 +267,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-role[data-role=superadmin] { background: var(--primary); color: var(--primary-fg); }
 .gg-team-roster .gg-team-member-usage { justify-content: flex-start; }
 .gg-team-roster .gg-team-member-usage > span { text-align: left; }
-.gg-team-roster .gg-team-member-usage > progress { width: min(38%, 96px); }
+.gg-team-roster .gg-team-member-usage > progress { width: min(46%, 96px); }
 .gg-team-agent-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .gg-team-agent-cell small { color: var(--team-secondary); font-size: var(--font-caption); white-space: nowrap; }
 .gg-team-agent-cell b { min-width: 38px; font-weight: var(--font-weight-medium); font-variant-numeric: tabular-nums; }

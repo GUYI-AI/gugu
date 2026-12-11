@@ -80,7 +80,7 @@ it('preserves the mobile Settings team page and redirects its old subscription d
   expect(harness.container.querySelector('[data-settings-section="team"]')).not.toBeNull()
   expect(harness.container.querySelector('[data-settings-section=team]')).not.toBeNull()
   expect(page.getByRole('button', { name: '订阅', exact: true }).elements()).toHaveLength(0)
-  expect(harness.container.textContent).toContain('咕咕号 635813')
+  expect(harness.container.textContent).toContain('移动小队，3 个智能体')
   expect(harness.container.textContent).not.toContain('zhou@example.test')
   expect(harness.container.querySelector('.gg-team-member-usage')).toBeNull()
   await capture('settings-member')
