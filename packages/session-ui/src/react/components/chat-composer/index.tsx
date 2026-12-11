@@ -945,12 +945,7 @@ function renderComposerToolbar(
         {!renderHeader && modelControl}
 
         {beforeSubmit}
-        {signedChat ? <div data-slot="composer-phone-chat-tools">
-          {props.voice && <ComposerMicrophone voice={props.voice} disabled={disabled} icon={PhoneChatMic} />}
-          {signedChat.expressions}
-          {signedChat.attachment}
-          {!state.showPhoneAttach && renderComposerSendActions(props, state, translate)}
-        </div> : <>
+        {signedChat ? renderSignedPhoneDraftActions(props, state, translate, signedChat) : <>
           {props.voice && <ComposerMicrophone voice={props.voice} disabled={disabled} />}
           {phoneChat?.expressions}
           {phoneChat && state.showPhoneAttach && !state.queue.queueEdit ? (phoneChat.attachment ?? attachment) : renderComposerSendActions(props, state, translate)}
@@ -958,6 +953,18 @@ function renderComposerToolbar(
       </div>
     </div>
   );
+}
+
+function renderSignedPhoneDraftActions(
+  props: ChatComposerProps, state: ComposerInteraction, translate: Translate,
+  chat: NonNullable<ChatComposerProps['phoneChatActions']>,
+) {
+  return <div data-slot="composer-phone-chat-tools">
+    {props.voice && <ComposerMicrophone voice={props.voice} disabled={state.disabled} icon={PhoneChatMic} />}
+    {chat.expressions}
+    {chat.attachment}
+    {!state.showPhoneAttach && renderComposerSendActions(props, state, translate)}
+  </div>;
 }
 
 function renderComposerAttachmentButton(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
