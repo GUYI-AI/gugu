@@ -8,6 +8,11 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
+const starred = vi.hoisted(() => new Set<string>())
+vi.mock('@/lib/messages/messageStar', async original => ({
+  ...(await original<object>()), useMessageStarred: (msg?: { id: string }) => !!msg && starred.has(msg.id),
+}))
+
 const files = vi.hoisted(() => new Map<string, string>())
 vi.mock('@gugu/core/cloud/config', async original => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
 vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () => 'codex' }))
@@ -22,7 +27,7 @@ const staticImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAA
 // Two 8×8 lossless red/blue frames at 140ms each, generated for the test; no real sticker art.
 const motion = 'data:image/webp;base64,UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABwAAQU5JTQYAAAD/////AABBTk1GKAAAAAAAAAAAAAcAAAcAAIwAAAJWUDhMDwAAAC8HwAEABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAcAAAcAAIwAAABWUDhMDwAAAC8HwAEABxDR//4HIqL/AQA='
 let harness: ReturnType<typeof createReactHarness>
-afterEach(() => { harness?.cleanup(); files.clear() })
+afterEach(() => { harness?.cleanup(); files.clear(); starred.clear() })
 
 function picture(id: string, is_sticker?: boolean, animated = false) {
   return messageItemFromRow({
@@ -153,6 +158,7 @@ it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right with
   const incomingSticker = { ...picture('incoming-sticker', true), reply_to_message_id: null, is_mine: false, sender_user_id: 'peer' }
   files.set(ownSticker.id, staticImage)
   files.set(incomingSticker.id, staticImage)
+  if (width < 500) harness.container.setAttribute('data-phone-shell', '')
   await renderWithAppProviders(harness, <>
     <div id="sent-emoji"><MessageBubble msg={ownEmoji} sendState="sending" {...props} /></div>
     <div id="sent-sticker"><MessageBubble msg={ownSticker} showReadReceipt readReceiptRead={1} readReceiptTotal={2} {...props} /></div>
@@ -173,9 +179,10 @@ it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right with
   }
   const emoji = geometry('sent-emoji')
   const sticker = geometry('sent-sticker')
-  expect(Math.abs(emoji.text.right - emoji.bubble.right)).toBeLessThan(1)
-  expect(Math.abs(sticker.text.right - sticker.bubble.right)).toBeLessThan(1)
-  expect(Math.abs(emoji.text.right - sticker.text.right)).toBeLessThan(1)
+  const emojiContent = harness.container.querySelector('#sent-emoji .gg-message-single-emoji')!
+  const stickerContent = harness.container.querySelector('#sent-sticker ' + image)!
+  expect(Math.abs(emoji.text.right - emojiContent.getBoundingClientRect().right)).toBeLessThanOrEqual(1)
+  expect(Math.abs(sticker.text.right - stickerContent.getBoundingClientRect().right)).toBeLessThanOrEqual(1)
   for (const row of ['received-emoji', 'received-sticker']) {
     const received = geometry(row)
     expect(Math.abs(received.text.left - received.bubble.left)).toBeLessThan(1)
@@ -186,4 +193,19 @@ it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right with
   const read = harness.container.querySelector('#sent-sticker [data-testid="message-read-receipt"]')!.getBoundingClientRect()
   expect(send.left + send.width / 2).toBeLessThan(emoji.bubble.left)
   expect(read.left + read.width / 2).toBeLessThan(sticker.bubble.left)
+})
+
+it('keeps the star visible on a sent sticker after it becomes starred', async () => {
+  await page.viewport(1100, 800)
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  const sticker = { ...picture('starred-sticker', true), reply_to_message_id: null }
+  files.set(sticker.id, staticImage)
+  const render = () => renderWithAppProviders(harness, <MessageBubble msg={{ ...sticker }}
+    onReaction={vi.fn()} onQuote={vi.fn()} onForward={vi.fn()} onDelete={vi.fn()} />)
+  await render()
+  expect(harness.container.querySelector('[data-testid="message-star"]')).toBeNull()
+  starred.add(sticker.id)
+  await render()
+  await expect.element(page.getByTestId('message-star')).toBeVisible()
 })

@@ -69,6 +69,7 @@
 }
 /* 手机:没收藏的消息不给收藏标记留位。 */
 [data-phone-shell] [data-star-slot]:not(:has(.gg-message-star)) { --msg-star-space: 0px; }
+[data-message-bubbleless] .msg-time[data-mine] .msg-star-slot:empty,
 [data-phone-shell] .msg-star-slot:empty { display: none; }
 [data-message-reply-footer] { --gg-md-tail-room: calc(10px + var(--lh-caption) + 4px + var(--msg-star-space, 0px)); }
 
