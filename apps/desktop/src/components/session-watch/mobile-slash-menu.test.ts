@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { phoneMenuBar } from '../../mobile/composer/phone-menu-bar'
 import { commandReading, readMobileSlashCommands } from './mobile-slash-menu'
 
 it('records a fixed event and never forwards raw host diagnostics', async () => {
@@ -17,4 +18,11 @@ it('falls back after a failed or absent report, not after an explicit empty or w
   expect(commandReading(empty, true)).toEqual({ advertised: undefined, fallback: false })
   expect(commandReading({ ...empty, error: new Error('refresh failed') }, false)).toEqual({ advertised: undefined, fallback: true })
   expect(commandReading({ state: 'error', error: new Error('first read failed') }, false)).toEqual({ advertised: undefined, fallback: true })
+})
+
+it('keeps remote skills in slash, not in the session or creation toolbar', () => {
+  const available = { work: true, skills: true, topics: true, agents: true, folder: true }
+  expect(phoneMenuBar('agent', available)).toEqual(['work', 'agents'])
+  expect(phoneMenuBar('roomAgent', available)).toEqual(['work', 'topics', 'agents'])
+  expect(phoneMenuBar('create', available)).toEqual(['folder', 'work'])
 })

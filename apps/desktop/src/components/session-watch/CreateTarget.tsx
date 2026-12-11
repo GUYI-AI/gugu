@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
-import { ChevronRight, Cloud, Folder, Monitor, Smartphone, Sparkles } from '@/lib/icons'
+import { ChevronRight, Cloud, Folder, Monitor, Smartphone } from '@/lib/icons'
 import { Button } from '@/components/ui/Button'
 import { PhoneComposerControl, PhoneComposerControlRow, PhoneComposerSheet } from '../../mobile/composer/PhoneComposerControls'
 import type { ChatComposerProps, ComposerModelOption } from '@gugu/session-ui/react/components'
@@ -34,14 +34,13 @@ export type CreationConfiguration = {
  * The mobile row above the input: a new Agent's place (its folder, which says the computer — the desktop's one picker,
  * owner 12-06) and its agent and model; an existing session's model and device.
  */
-export function CreateTarget({ machine, machineLabel: label, busy, configuration, place, existingSession, controlsExtra, scopeChatId, conversationKey, openSlashMenu }: {
+export function CreateTarget({ machine, machineLabel: label, busy, configuration, place, existingSession, controlsExtra, scopeChatId, conversationKey }: {
   machine: CreateMachine | undefined
   machineLabel: (device: CreateMachine['device']) => string; busy: boolean
   configuration?: CreationConfiguration; scopeChatId?: string | null
   existingSession?: { agentName: string; model?: ExistingSessionModel }
   controlsExtra?: ReactNode
   conversationKey?: string
-  openSlashMenu?: () => void
   /** A new Agent's place (useNewTaskPlace): the folder it starts in, which decides its computer; `label` names both. */
   place?: { label: string | null; onFolder: () => void; open: boolean; disabled?: boolean }
 }) {
@@ -65,7 +64,6 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   const menu = phoneMenuBar(existingSession ? 'agent' : 'create', {
     work: !existingSession || !!machine || !!existingModel?.options || existingPermissions.length > 0,
     folder: !!place,
-    skills: !!openSlashMenu && !!machine && !phone && !!configuration?.selection.harness,
   })
   const thinking = existingModel ?? (configuration ? creationThinking(configuration.models, configuration.selection) : null)
   const autoReview = configuration?.models?.autoReview
@@ -92,8 +90,6 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
         {menu.includes('work') && <PhoneComposerControl label={workLabel} icon={existingSession ? <DeviceIcon device={machine?.device} /> : undefined} active={workOpen} disabled={busy}
           menuExpanded={workOpen}
           testId="agent-watch-create-model-device" buttonRef={modelButton} onClick={() => setView('device')} />}
-        {menu.includes('skills') && <PhoneComposerControl label={t('skills')} icon={<Sparkles />} disabled={busy || !machine?.available}
-          testId="agent-watch-create-skills" onClick={openSlashMenu} />}
         {controlsExtra}
       </PhoneComposerControlRow>}
     </div>

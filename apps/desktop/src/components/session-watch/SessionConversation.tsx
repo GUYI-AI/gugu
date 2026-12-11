@@ -100,7 +100,7 @@ type SessionConversationProps = {
   headerRunning?: boolean
   /** A failed timeline read leaves history visible with no confirmed live turn. */
   timelineUnavailable?: boolean
-  onStop: () => void; stopping: boolean; footerNotice?: ReactNode; composerControls?: (modelControl: ReactNode, model: ExistingSessionModel, openSlashMenu?: () => void) => ReactNode; onLoadOlder: (until?: string) => Promise<void>; onHeldShown?: (itemId: string) => void
+  onStop: () => void; stopping: boolean; footerNotice?: ReactNode; composerControls?: (modelControl: ReactNode, model: ExistingSessionModel) => ReactNode; onLoadOlder: (until?: string) => Promise<void>; onHeldShown?: (itemId: string) => void
   /** Only the existing Work controls may take ownership of the phone permission selector. */
   permissionsInWork?: boolean
   onAtBottom?: () => void; emptyNote?: ReactNode
@@ -160,8 +160,8 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const { attachments, setAttachments } = attachmentState
   useApplySessionDraft(editor, draft, onDraftApplied, draftText, setDraftText)
   const options = useConversationOptions(sessionRuntime === 'pty' ? null : { deviceId, sessionId, local, phoneHost, reachable: hostReachable }, harness ? engineLabel(harness) : agentName, mobile)
-  const { slash, openSlashMenu } = useConversationSlash(mobile, phoneHost, sessionRuntime,
-    { deviceId, sessionId, local, reachable: hostReachable, harness, projectId }, editor, composerDraft)
+  const slash = useConversationSlash(mobile, phoneHost, sessionRuntime,
+    { deviceId, sessionId, local, reachable: hostReachable, harness, projectId })
   const workOwnsPermissions = composerWorkControlsPermissions(mobile, permissionsInWork, composerControls, options)
   const { senderInputs, life, draftKey, queue } = useSessionComposerQueue(timeline,
     { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, steers: options.steers })
@@ -190,7 +190,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
       phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop },
     { mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
-      workOwnsPermissions, slash, openSlashMenu, composerDraft, attachments, annotationItems,
+      workOwnsPermissions, slash, composerDraft, attachments, annotationItems,
       receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, expressions: phoneExpressions.expressions },
   )
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
@@ -201,14 +201,9 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
 }
 
 function useConversationSlash(mobile: boolean, phoneHost: boolean, runtime: SessionConversationProps['sessionRuntime'],
-  target: NonNullable<Parameters<typeof useMobileSlashMenu>[0]>, editor: EditorRef, draft: ConversationDraft,
+  target: NonNullable<Parameters<typeof useMobileSlashMenu>[0]>,
 ) {
-  const slash = useMobileSlashMenu(mobile && !phoneHost && runtime === 'acp' ? target : null)
-  const openSlashMenu = slash.query ? () => {
-    editor.current?.focus('end')
-    editor.current?.insertText(draft.text ? ' /' : '/', 'selection')
-  } : undefined
-  return { slash, openSlashMenu }
+  return useMobileSlashMenu(mobile && !phoneHost && runtime === 'acp' ? target : null)
 }
 
 function useSessionAttachmentState(deviceId: string, sessionId: string) {
@@ -623,7 +618,7 @@ function retrySessionConversationInput(id: string, { deviceId, sessionId, local 
 }
 
 function renderWorkComposerHeader(modelControl: ReactNode, composerControls: NonNullable<SessionConversationProps['composerControls']>,
-  options: ConversationOptions, workOwnsPermissions: boolean, openSlashMenu?: () => void,
+  options: ConversationOptions, workOwnsPermissions: boolean,
 ) {
   return composerControls(modelControl, {
         options: options.props.modelOptions, selected: options.props.selectedModel, onPick: options.props.onModelChange, onOpen: options.props.onModelMenuOpen,
@@ -632,7 +627,7 @@ function renderWorkComposerHeader(modelControl: ReactNode, composerControls: Non
         fastModePending: options.fastModePending,
         ...(workOwnsPermissions ? { permissionModeOptions: options.props.permissionModeOptions,
           selectedPermissionMode: options.props.selectedPermissionMode, onPermissionModeChange: options.props.onPermissionModeChange } : {}),
-      }, openSlashMenu)
+      })
 }
 
 /** The host's queue, then its rows waiting that its queue feed does not carry yet (or sent, this page not able to place
@@ -670,7 +665,7 @@ function renderSessionComposer(
     'sessionId' | 'deviceId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'footerNotice'
     | 'sending' | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop'> & { phoneHost: boolean },
   { mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
-    workOwnsPermissions, slash, openSlashMenu, composerDraft, attachments, annotationItems,
+    workOwnsPermissions, slash, composerDraft, attachments, annotationItems,
     receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, expressions }: {
     mobile: boolean
     life: ReturnType<typeof useSessionLifeView>
@@ -684,7 +679,6 @@ function renderSessionComposer(
     options: ConversationOptions
     workOwnsPermissions: boolean
     slash: ReturnType<typeof useMobileSlashMenu>
-    openSlashMenu?: () => void
     composerDraft: ConversationDraft
     attachments: ComposerAttachment[]
     annotationItems: Parameters<typeof annotatedSend>[1]
@@ -710,7 +704,7 @@ function renderSessionComposer(
     {quotes.composer.preview}
     <AgentConversationComposer {...options.props} {...queue.props} {...(composerControls ? {} : lockedHarness(harness))}
       permissionModeOptions={workOwnsPermissions ? null : options.props.permissionModeOptions}
-      renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, openSlashMenu) : undefined}
+      renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions) : undefined}
       queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments.length, annotationItems.length)}
       onStop={agentWorking ? onStop : undefined} editorApiRef={receiveEditor} queryCommands={slash.query} onCommand={slash.onCommand}
       editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline', onCommandMenuOpenChange: slash.onOpenChange }}
