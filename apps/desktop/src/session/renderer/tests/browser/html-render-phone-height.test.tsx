@@ -66,10 +66,12 @@ it.each([347, 390])('keeps the long-page height cap and expanded frame scrolling
   const { host, frame, size } = await tableBubble(width, 'dark', tablePage(false, 100));
   await until('long page stops at the inline limit', () => frame.clientHeight === 2000);
   expect(size().lastBottom).toBeGreaterThan(frame.clientHeight);
+  host.style.setProperty('--bubble-agent', 'rgba(255, 255, 255, 0.06)'); // the phone's see-through bubble
   await page.elementLocator(host.querySelector<HTMLButtonElement>('.gg-md-html-render__expand')!).click();
   const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
   expect(dialog.matches(':popover-open')).toBe(true);
   expect(dialog.querySelector('iframe')).toBe(frame);
+  expect(getComputedStyle(dialog).backgroundColor).toBe('rgb(15, 15, 15)');
   frame.contentWindow!.postMessage('table-scroll-bottom', '*');
   await until('the last row is reachable in the expanded page', () => size().scrollY > 0 && size().lastBottom <= frame.clientHeight);
   expect(frame.clientHeight).toBe(2000);
@@ -87,6 +89,8 @@ it('puts the touch chart controls in separate rows, without changing mouse place
     await until('touch pointer active', () => matchMedia('(pointer: coarse)').matches);
     expect(rect(expand).top - rect(frame).bottom).toBeCloseTo(4, 0);
     expect(rect(expand).right).toBeCloseTo(rect(frame).right, 0);
+    const { right, top } = rect(expand);
+    for (const [x, y] of [[right - 43, top - 11], [right - 1, top + 31]]) expect(document.elementFromPoint(x, y)).toBe(expand);
     await page.elementLocator(expand).click();
     const dialog = host.querySelector<HTMLElement>('[role="dialog"]')!;
     const close = dialog.querySelector<HTMLButtonElement>('.gg-md-page-close')!;

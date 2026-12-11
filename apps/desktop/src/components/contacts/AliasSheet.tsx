@@ -66,6 +66,7 @@ export function NameEditSheet({ title, label, placeholder, value, heading, maxLe
       ariaLabel={title}
       testId={ids?.sheet}
       desktopWidth="min(400px, 100%)"
+      mobileFitContent
     >
       <div className="flex flex-col gap-4 px-5 pb-4 pt-5">
         {heading ?? <h2 className="m-0 text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{title}</h2>}

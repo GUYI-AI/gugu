@@ -325,7 +325,8 @@
   position: fixed; inset: 0; margin: auto; padding: 0; box-sizing: border-box;
   width: min(92vw, 1100px); height: fit-content; max-width: none; max-height: 90vh; overflow-y: auto;
   overscroll-behavior: contain; color: inherit; visibility: visible;
-  background: var(--gg-md-page-background); border: 1px solid color-mix(in oklab, currentColor 16%, transparent); border-radius: 12px;
+  /* Over the page's colour: a bubble may set a see-through --muted. */
+  background: linear-gradient(var(--muted, transparent) 0 0) var(--bg, Canvas); border: 1px solid color-mix(in oklab, currentColor 16%, transparent); border-radius: 12px;
 }
 .gg-md-page-dialog:popover-open::backdrop { background: var(--bg-overlay-modal, rgba(0, 0, 0, 0.5)); }
 .gg-md-page-dialog:popover-open + .gg-md-html-render__expand,
@@ -338,8 +339,10 @@
 .gg-md-page-close:hover { opacity: 1; }
 @media (pointer: coarse) {
   .gg-md .gg-md-html-render__expand {
-    position: static; width: max-content; margin-block-start: 4px; margin-inline-start: auto; opacity: 1;
+    position: relative; inset: auto; width: max-content; margin-block-start: 4px; margin-inline-start: auto; opacity: 1;
   }
+  /* 44 x 44 to touch, taking no room: it reaches over the page's own 8px edge and the gap before the next block. */
+  .gg-md .gg-md-html-render__expand::after { content: ''; position: absolute; inset: -12px 0 -10px -22px; }
   .gg-md-page-dialog:not([popover]) { min-height: inherit; }
   .gg-md-page-dialog:popover-open > .gg-md-page-close {
     position: static; width: 44px; height: 44px; margin-inline-start: auto;
