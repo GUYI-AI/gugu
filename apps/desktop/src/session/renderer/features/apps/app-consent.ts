@@ -99,10 +99,10 @@ function describeAgentTools(manifest: ExtensionManifest, translate: SessionTrans
   }
   const skills = manifest.contributes.skills ? translate('apps.permissionsAgentsToolsSkills') : '';
   if (servers.every((server) => isConfinedToolProgram(manifest.apiVersion, server))) {
-    const hosts = manifest.permissions?.network?.length
-      ? translate('apps.permissionsAgentsToolsHosts', { hosts: manifest.permissions.network.join(', ') }) : '';
-    return machine ? translate('apps.permissionsAgentsToolsConfinedOn', { skills, machine, hosts })
-      : translate('apps.permissionsAgentsToolsConfined', { skills, hosts });
+    // Hosts it may reach have a line of their own (`permissionsNetwork`).
+    const net = manifest.permissions?.network?.length ? '' : translate('apps.permissionsAgentsToolsNoNetwork');
+    return machine ? translate('apps.permissionsAgentsToolsConfinedOn', { skills, machine, net })
+      : translate('apps.permissionsAgentsToolsConfined', { skills, net });
   }
   return machine ? translate('apps.permissionsAgentsToolsOn', { skills, machine }) : translate('apps.permissionsAgentsTools', { skills });
 }
