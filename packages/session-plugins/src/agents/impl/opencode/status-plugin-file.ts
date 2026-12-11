@@ -12,7 +12,7 @@ export const OPENCODE_FIRST_PROMPT_ENV = 'GUGU_OPENCODE_FIRST_PROMPT';
  * The posted bodies are the ones `parseOpencodeHook` reads.
  */
 export const OPENCODE_STATUS_PLUGIN_CONTENT = `\
-/* global fetch, process */
+/* global AbortSignal, fetch, process */
 
 async function post(type, body) {
   const port = process.env.GUGU_HOOK_PORT;
@@ -29,6 +29,8 @@ async function post(type, body) {
         'X-Gugu-Event-Type': type,
       },
       body: JSON.stringify(body),
+      // Later events wait for this one, and the host answers only once it has handled it.
+      signal: AbortSignal.timeout(2000),
     });
   } catch {
     // Reporting must never interrupt OpenCode.

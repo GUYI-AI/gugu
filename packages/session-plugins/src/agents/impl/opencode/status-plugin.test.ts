@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { parseOpencodeHook } from './hooks';
@@ -10,15 +12,16 @@ type Plugin = {
 };
 
 /** Runs the file OpenCode gets and returns what the host reads from its posts, in order. */
-function load(env: Record<string, string> = {}) {
+function load(env: Record<string, string> = {}, send?: typeof fetch) {
   const hooks: unknown[] = [];
   const context = {
     AbortController,
+    AbortSignal,
     console,
     process: { env: { GUGU_HOOK_PORT: '1', GUGU_HOOK_TOKEN: 'token', GUGU_PTY_ID: 'pty', ...env } },
-    fetch: async (_url: string, init: { headers: Record<string, string>; body: string }) => {
+    fetch: send ?? (async (_url: string, init: { headers: Record<string, string>; body: string }) => {
       hooks.push(parseOpencodeHook(init.headers['X-Gugu-Event-Type']!, JSON.parse(init.body) as Record<string, unknown>));
-    },
+    }),
     plugin: undefined as Plugin | undefined,
   };
   runInNewContext(OPENCODE_STATUS_PLUGIN_CONTENT.replace('export default', 'plugin ='), context);
@@ -70,6 +73,25 @@ describe('OpenCode status plugin', () => {
       { type: 'session.execution.succeeded', data: root },
     ]);
     expect(edges(hooks)).toEqual(['session', 'start', 'stop']);
+  });
+
+  it('an event the host never answers does not hold up the ones after it', async () => {
+    const received: string[] = [];
+    const server = createServer((request, response) => {
+      received.push(request.headers['x-gugu-event-type'] as string);
+      if (received.length > 1) response.end();
+    });
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    try {
+      const { plugin } = load({ GUGU_HOOK_PORT: String((server.address() as AddressInfo).port) }, fetch);
+      const { event } = await plugin.server({ client: { session: { get: async () => ({ data: {} }) } } });
+      void event({ event: { type: 'session.status', properties: { ...root, status: { type: 'busy' } } } });
+      await event({ event: { type: 'session.idle', properties: root } });
+      expect(received).toEqual(['session', 'start', 'stop']);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   it('an interrupted turn stops as cancelled on both', async () => {
