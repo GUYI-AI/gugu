@@ -57,6 +57,8 @@ export function TeamInviteDialog({ resend, initialEmail, onClose, onSaved }: { r
   // A version conflict already explains that the address has a seat.
   const status = unavailable ? 'inviteStorageUnavailable' : settled?.delivery.reason_code === 'version_conflict' ? null
     : settled ? inviteOutcome(settled, Boolean(result)) : unsettled ? 'inviteOutcomeUnknown' : null
+  // The settled command and its buttons do not depend on a new roster read.
+  const refreshRoster = () => { void Promise.resolve().then(onSaved).catch(() => undefined) }
   async function send() {
     if (busy || unavailable) return
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError(t('emailRequired')); return }
@@ -68,7 +70,7 @@ export function TeamInviteDialog({ resend, initialEmail, onClose, onSaved }: { r
         ? await api.resendInvitation(command.resend.member_id, command.resend.expected_revision, command.idempotency_key)
         : await api.invite(command.email, command.idempotency_key)
       store.noteReceipt(command.email, command.idempotency_key, response)
-      setSettled(response); setResult(response); await onSaved()
+      setSettled(response); setResult(response); refreshRoster()
     } catch (cause) {
       const failure = invitationFailure(cause)
       if (command) {
@@ -79,7 +81,7 @@ export function TeamInviteDialog({ resend, initialEmail, onClose, onSaved }: { r
         if (failure) {
           if (invitationSettled(failure.receipt)) { setSettled(failure.receipt); setResult(failure.invitation) }
           // The receipt says what happened. The refusal code only explains an invitation that was not created.
-          if (failure.receipt.invitation_created === true) { await onSaved(); return }
+          if (failure.receipt.invitation_created === true) { refreshRoster(); return }
           if (failure.receipt.invitation_created === null) return
         }
       }

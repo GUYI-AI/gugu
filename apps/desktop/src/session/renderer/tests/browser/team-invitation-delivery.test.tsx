@@ -9,7 +9,7 @@ import { createTeamInviteIntentStore } from '@/features/team/inviteIntentStore'
 import { mockTeamApi, teamInvitationFixture, teamInvitationCapability, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
 import { queryClient } from '@/lib/replica'
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { createReactHarness, deferred, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
@@ -24,11 +24,11 @@ beforeEach(async () => {
   for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key)
 })
 afterEach(() => { harness?.cleanup(); queryClient.clear() })
-async function mount(transport: TeamTransport) {
+async function mount(transport: TeamTransport, onSaved = async () => {}) {
   const invite = createTeamApi(transport).invite, onClose = vi.fn(), fixture = mockTeamApi('admin', { invite })
   harness = createReactHarness(); teamApiDouble.current = fixture
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate>
-    <TeamInviteDialog onClose={onClose} onSaved={async () => {}} />
+    <TeamInviteDialog onClose={onClose} onSaved={onSaved} />
   </TeamAccessGate></TeamProvider>, { auth: teamUser })
   await until('the administrator invitation dialog is ready', () => !!document.querySelector('.gg-team-dialog input[type="email"]'))
   return onClose
@@ -207,4 +207,35 @@ it('invites once from the pending-tab inline email using the existing durable re
   expect(transport).toHaveBeenCalledOnce()
   expect(transport.mock.calls[0][0].body?.email).toBe('Member@example.test')
   assertNoCapabilityOutsideMemory()
+})
+
+it.each([
+  {
+    mailbox: 'accepted with a verified link', canCopy: true,
+    reply: { ok: true, data: teamInvitationFixture() },
+  },
+  {
+    mailbox: 'created but mail is blocked', canCopy: false,
+    reply: { ok: false, status: 503, error: { code: 'dependency_unavailable' }, data: {
+      operation_id: 'identity-operation-fixture', invitation_created: true,
+      delivery: { operation_id: 'mail-operation-fixture', state: 'failed', reason_code: 'recipient_not_allowed' },
+    } },
+  },
+] as const)('allows closing after the receipt, without waiting for roster refresh: $mailbox', async ({ reply, canCopy }) => {
+  const refresh = deferred<void>()
+  const onSaved = vi.fn(() => refresh.promise)
+  const transport = vi.fn<TeamTransport>().mockResolvedValue(reply)
+  const close = await mount(transport, onSaved)
+  try {
+    await submit()
+    await until('a settled invitation starts the roster refresh', () => onSaved.mock.calls.length === 1)
+    const closeButton = document.querySelector<HTMLButtonElement>('.gg-team-dialog-actions button')!
+    expect(closeButton).not.toBeDisabled()
+    const copy = page.getByRole('button', { name: '复制邀请链接', exact: true })
+    if (canCopy) await expect.element(copy).toBeEnabled()
+    else expect(copy.elements()).toHaveLength(0)
+    await userEvent.click(closeButton)
+    expect(close).toHaveBeenCalledOnce()
+    expect(transport).toHaveBeenCalledOnce()
+  } finally { refresh.resolve(undefined) }
 })
