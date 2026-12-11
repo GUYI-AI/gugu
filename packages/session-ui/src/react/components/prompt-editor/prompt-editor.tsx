@@ -557,7 +557,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     if (!editorDom || typeof IntersectionObserver === 'undefined') return;
     // Not a ResizeObserver: a retained page is hidden with content-visibility:hidden, whose skipped subtree gets no
     // resize delivery, while an IntersectionObserver reports it as not intersecting (as it does for display:none).
-    const observer = new IntersectionObserver(([entry]) => setMenusHidden(!entry!.isIntersecting));
+    // A busy page delivers several at once, oldest first: the last one is how it is now.
+    const observer = new IntersectionObserver((entries) => setMenusHidden(!entries.at(-1)!.isIntersecting));
     observer.observe(editorDom);
     return () => observer.disconnect();
   }, [editorDom]);
