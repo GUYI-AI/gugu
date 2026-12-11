@@ -152,7 +152,6 @@ it.each([
   const queueName = harness.container.querySelector<HTMLElement>('.rtb-nm')!
   const fits = (el: HTMLElement) => el.scrollWidth <= el.clientWidth
   if (capture) await page.screenshot({ animations: 'disabled', path: `__screenshots__/q667-${capture}-${label}-mentions.png` })
-  console.log('Q667', label, [primary, secondary, queueName].map(el => [el.clientWidth, el.scrollWidth]))
   expect(fits(primary)).toBe(true)
   expect(fits(queueName)).toBe(true)
   if (label === 'english-phone') {
