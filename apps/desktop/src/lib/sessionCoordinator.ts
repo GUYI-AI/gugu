@@ -120,7 +120,7 @@ export class SessionCoordinator {
   private resumeUnsubscribe: (() => void) | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private readonly recoveredAccessTokens = new Set<string>()
-  private refreshFlight: Promise<void> | null = null
+  private refreshFlight: { accessToken: string; settled: Promise<void> } | null = null
   private validationFlight: { kind: 'automatic' | 'automatic-with-trailing-foreground' | 'foreground'; work: Work; promise: Promise<void> } | null = null
   private recoveryFlight: Promise<void> | null = null
   /** The restore in flight; `accessToken` is the candidate it shows, once one is shown. Cleared with the generation. */
@@ -336,13 +336,13 @@ export class SessionCoordinator {
   }
 
   refresh(): Promise<void> {
-    if (this.refreshFlight) return this.refreshFlight
     const session = this.snapshot.session
     if (!session) return Promise.resolve()
     // @@@boot-candidate-first 启动外壳那张候选证的恢复还在飞:getSession 正在换新它。前台对账、被拒的请求
     // 再起一次 refresh 会拿同一个旧 refresh token 再换一次(实测:恢复落地的同一刻又发一次),撞上服务端的复用检测。
     // 等恢复落地;落地后的会话由调用方重新读。
     if (this.restoreFlight?.accessToken === session.access_token) return this.restoreFlight.settled
+    if (this.refreshFlight?.accessToken === session.access_token) return this.refreshFlight.settled
     const release = this.beginAuthHandoff()
     const work = sessionWork(this.generation, session)
     // @@@one-refresh-call 这次续期的 flight 跟随**底层那一次真实调用**直到它落地,而不是跟随预算。
@@ -363,8 +363,9 @@ export class SessionCoordinator {
       this.degrade(errorOf(error, 'Session refresh failed'))
       this.scheduleRetry('refresh', work, () => this.refresh())
     }).finally(() => clearTimeout(budget))
-    this.refreshFlight = flight
-    const clear = () => { release(); if (this.refreshFlight === flight) this.refreshFlight = null }
+    const own = { accessToken: session.access_token, settled: flight }
+    this.refreshFlight = own
+    const clear = () => { release(); if (this.refreshFlight === own) this.refreshFlight = null }
     void flight.then(clear, clear)
     return flight
   }
@@ -640,7 +641,7 @@ export class SessionCoordinator {
   private resetRetry(purpose: RetryPurpose): void { this.clockOf(purpose).done(`auth ${purpose}`) }
   private nextGeneration(): number {
     this.generationAbort.abort(); this.generationAbort = new AbortController()
-    this.generation += 1; this.terminalFlight = null; this.recoveryFlight = null; this.refreshFlight = null; this.validationFlight = null; this.restoreFlight = null
+    this.generation += 1; this.terminalFlight = null; this.recoveryFlight = null; this.validationFlight = null
     this.local.clear()
     for (const purpose of [...NETWORK_RETRIES, 'due']) requests.done(`auth ${purpose}`)
     if (this.refreshTimer) clearTimeout(this.refreshTimer); this.refreshTimer = null
