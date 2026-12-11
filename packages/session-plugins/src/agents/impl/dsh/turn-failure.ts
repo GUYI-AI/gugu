@@ -2,7 +2,7 @@ import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contrac
 import type { SerializedError } from '@gugu/session-shared';
 
 // DSH 0.2.2-rc.5: this precise route's missing-key error arrives as a JSON-RPC internal error after the send.
-const LEGACY_MISSING_KEY = /^turn failed: llm-deepseek: no API key for provider route "deepseek-official"; store DEEPSEEK_API_KEY\b/;
+const LEGACY_MISSING_KEY = /^(?:Internal error: )?turn failed: llm-deepseek: no API key for provider route "deepseek-official"; store DEEPSEEK_API_KEY\b/;
 
 export function normalizeDshPromptError(cause: SerializedError): SerializedError {
   const data = cause.data && typeof cause.data === 'object' && !Array.isArray(cause.data)
