@@ -315,7 +315,7 @@ function TourCreationStatus({ task, hasNoUsableProvider, sending, failed, notice
       retry.current = undefined;
       action();
     } : undefined;
-    setProductTourCreation(task, waiting ? { device: waiting.label, waiting: waiting.attempt ? 'confirm' : waiting.attempt === false ? 'retry' : 'end', retry: again } : sending ? { sending: true, installing, device } : failed ? { failed: true, noticeTitle, retry: again } : installing ? { installing } : undefined);
+    setProductTourCreation(task, waiting ? { device: waiting.label, waiting: waiting.attempt ? 'confirm' : 'retry', retry: again } : sending ? { sending: true, installing, device } : failed ? { failed: true, noticeTitle, retry: again } : installing ? { installing } : undefined);
   }, [task, installing, sending, failed, noticeTitle, device, retry, waiting, reconnected]);
   return null;
 }

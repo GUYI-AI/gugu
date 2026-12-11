@@ -14,6 +14,7 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/i18n/registerMessagingCatalog';
 import { setComposerVerb, takeComposerCarry } from '@/lib/composerVerbBridge';
 import { TOUR_STEPS } from '@/lib/productTour';
+import { readProductTourTask, setProductTourCreation } from '@/lib/productTourTask';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } from '@/lib/groupTour';
 import { followRendererSession, queryClient } from '@/lib/replica';
@@ -149,6 +150,21 @@ describe('creation steps give the active surface precedence', () => {
     expect(composerDrafts.get(taskKey)).toBe('');
     await expect.poll(() => editor.element().textContent?.trim()).toBe('');
     await expect.element(editor).toHaveAttribute('data-placeholder', translateSessionMessage('groupAgent.placeholder'));
+  });
+
+  it('wraps the full creation failure reason instead of clipping it', async () => {
+    await openGuidedGroupComposer(vi.fn(), false, false, true);
+    const task = readProductTourTask(TOUR_GROUP)!;
+    const noticeTitle = '智能体无法启动：'.repeat(12) + '错误详情结束';
+    await act(async () => setProductTourCreation(task, { failed: true, noticeTitle }));
+    const title = page.getByRole('heading', { name: `没建成：${noticeTitle}` });
+    await expect.element(title).toBeVisible();
+    const range = document.createRange();
+    range.selectNodeContents(title.element());
+    const box = title.element().getBoundingClientRect();
+    const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+    expect(new Set(lines.map(rect => rect.top)).size).toBeGreaterThan(1);
+    expect(lines.every(rect => rect.right <= box.right + 1)).toBe(true);
   });
 
   it('does not end the guide when Chromium delivers Escape during group-name composition', async () => {

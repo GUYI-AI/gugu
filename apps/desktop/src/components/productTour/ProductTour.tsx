@@ -287,7 +287,7 @@ function TourStepCard({ step, target, rect, route, firstAgent, afterSend, replay
 
 function creationCopy(t: ReturnType<typeof useTranslation<'productTour'>>['t'], creation?: TourCreation) {
   if (creation?.waiting) return { title: t('create.waitingForHost', { device: creation.device }),
-    body: creation.waiting === 'end' ? null : t(creation.waiting === 'retry' ? 'create.retryWhenConnected' : 'create.waitForConfirmation') }
+    body: t(creation.waiting === 'retry' ? 'create.retryWhenConnected' : 'create.waitForConfirmation') }
   if (creation?.sending) return {
     title: <><LoadingIndicator size="inline" /> {t('create.sendingTitle')}</>,
     body: creation.installing && creation.device ? t('create.installingOnDevice', { name: creation.installing, device: creation.device }) : t('create.sendingBody'),

@@ -401,10 +401,13 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(confirmed).not.toHaveBeenCalled();
   });
 
-  it('reports the exact unresolved attempt without resending once the request left the client', async () => {
+  it.each([
+    ['lost reply', new SessionHostReplyLost('localized words do not identify the reason')],
+    ['unreachable', Object.assign(new Error('暂时无法连接'), { code: 'unreachable' })],
+  ] as const)('waits for the exact submitted attempt without resending (%s)', async (_kind, error) => {
     initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
     const onHostLost = vi.fn(), onConfirmedCreationFailure = vi.fn();
-    mocks.createSession.mockRejectedValueOnce(new SessionHostReplyLost('localized words do not identify the reason'));
+    mocks.createSession.mockRejectedValueOnce(error);
     await act(async () => root.render(React.createElement(Probe, { birthChatId: 'group', agentCardChatId: 'group', onHostLost, onConfirmedCreationFailure })));
     await act(async () => latest!.handleCreateSession());
     const input = mocks.createSession.mock.calls[0]![0].sessionConfig.initialSession;
@@ -429,17 +432,6 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => { retry(); retry(); });
     expect(mocks.createSession).toHaveBeenCalledOnce();
     expect(mocks.createSession.mock.calls[0]![0].birthGroup.folder).toEqual(birthFolder);
-  });
-
-  it('does not promise a resend when the installed host is known not to have received creation', async () => {
-    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
-    const onHostLost = vi.fn(), onConfirmedCreationFailure = vi.fn();
-    mocks.createSession.mockRejectedValueOnce(Object.assign(new Error('opaque transport text'), { code: 'unreachable' }));
-    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'group', agentCardChatId: 'group', onHostLost, onConfirmedCreationFailure })));
-    await act(async () => latest!.handleCreateSession());
-    expect(onHostLost).toHaveBeenCalledExactlyOnceWith(null);
-    expect(onConfirmedCreationFailure).not.toHaveBeenCalled();
-    expect(mocks.createSession).toHaveBeenCalledOnce();
   });
 
   it('keeps the same failed attachment locked across remounts and permits a replacement', async () => {
