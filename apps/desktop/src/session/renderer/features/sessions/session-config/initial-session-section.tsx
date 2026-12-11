@@ -63,7 +63,7 @@ import { IntegrationIcon } from '@renderer/features/integrations/integration-ico
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { resolveVendorLoginGate } from './vendor-login-prompt';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
-import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slash-items';
+import { promptSlashItems, runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items';
 import { catalogCommandItems, filterSlashCommands } from '@renderer/features/sessions/acp/slash-command-matching';
 import { useSlashCommandReadNotice } from '@renderer/features/sessions/acp/slash-command-read-notice';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
@@ -2452,6 +2452,7 @@ export function InitialSessionField({
           mentionProvider={mentionProvider}
           renderMentionIcon={renderMentionIcon}
           queryCommands={querySlashItems}
+          onCommand={runPromptCommand}
           agentOptions={agentOptions}
           agentOptionsLoading={agentOptionsLoading}
           onAgentChange={(id) => state.setProvider(id as AgentProviderId)}
