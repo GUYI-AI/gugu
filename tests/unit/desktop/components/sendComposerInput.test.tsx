@@ -40,7 +40,7 @@ it.each(cases)('publishes one coherent composer state after $name', async scenar
     const submitted = editor.getText()
     const observed = vi.fn()
     await act(async () => sendComposerInput({ text: submitted.trim() }, {
-      attachedFiles: () => 1, hasFailedAttachments: () => false, status: () => {},
+      attachedFiles: () => 1, hasFailedAttachments: () => false,
       deliver: async (_text, _annotations, accepted) => {
         if ('reject' in scenario) throw new Error('write rejected')
         // Exercise a pending attachment update with the same image id at the outbox's publication boundary.

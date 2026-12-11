@@ -1007,6 +1007,7 @@ export default {
   "outbox": {
     "selectFileAgain": "上传已中断，请重新选择文件。",
     "clearWhileWorking": "智能体还在干活，完成后再发 /clear。",
+    "commandWithFiles": "{{command}} 不能带图片或文件，请先移除。",
     "sourceNotSent": "原消息尚未送达，请先重试原消息再转发。",
     "followedNotSent": "前一条消息未发送，请先重新发送该消息。",
     "sourceDiscarded": "原消息未发出，已被丢弃",

@@ -32,3 +32,22 @@ it('keeps following words when a link title contains parentheses', () => {
   expect(markdownPlainText('[label](https://example.test "title )") tail')).toBe('label tail')
   expect(markdownPlainText('[label](https://example.test/a(b)) tail')).toBe('label tail')
 })
+
+it('does not leak a truncated image destination from a bounded sidebar preview', () => {
+  const preview = markdownPlainText('Status ![diagram](/synthetic/private/nested(diagram')
+  expect(preview).toBe('Status')
+  expect(preview).not.toContain('/synthetic/private')
+})
+
+it('shows an inline equation as text, not Markdown delimiters', () => {
+  expect(markdownPlainText('![diagram](/synthetic/private/diagram.png) $A=(0,0)$')).toBe('A=(0,0)')
+  expect(markdownPlainText('prices $5 and $12')).toBe('prices $5 and $12')
+  expect(markdownPlainText('literal \\$A=(0,0)\\$')).toBe('literal $A=(0,0)$')
+})
+
+it('drops only an unclosed destination, keeping later words and links', () => {
+  expect(markdownPlainText('[label](https://example.test/unfinished tail')).toBe('label tail')
+  expect(markdownPlainText('[label](https://example.test/a(b\n\nThen [next](https://example.test/next) and words')).toBe('label Then next and words')
+  expect(markdownPlainText('[label](\nNext paragraph')).toBe('label Next paragraph')
+  expect(markdownPlainText('![alt](<https://example.test/a b> after')).toBe('after')
+})

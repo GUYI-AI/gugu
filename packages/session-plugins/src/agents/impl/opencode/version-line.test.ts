@@ -4,11 +4,10 @@ import { resolveSessionRuntimeCompatible } from '@gugu/session-core/agents/plugi
 import { plugin, provider } from './index';
 
 /**
- * opencode 的 acp 版本闸,走真实的 descriptor 和真实的 versionLine。
+ * opencode 的版本闸,走真实的 descriptor 和真实的 versionLine。
  * 样例是 `<bin>/opencode --version` 的原样输出(2026-12-01 gpu2 上 npm 真装实测):
  * - `opencode-ai` 1.19.6:`1.19.6`
  * - `@opencode/cli` 2.4.3(OpenCode v2,从 2.0.0 起就是这个格式;2.0.0 实测 `opencode v2.0.0`):`opencode v2.4.3`
- * v2 的聊天(ACP)腿放行;终端腿还不支持(见 session-bundle.ts 的 OPENCODE_V2_TERMINAL_UNSUPPORTED),在版本闸就拦下。
  */
 function contextPrinting(stdout: string): IExecutionContext {
   return {
@@ -20,10 +19,10 @@ function contextPrinting(stdout: string): IExecutionContext {
   } as unknown as IExecutionContext;
 }
 
-function probe(stdout: string) {
+function probe(stdout: string, surface: 'acp' | 'tui' = 'acp') {
   return resolveSessionRuntimeCompatible({
     providerId: 'opencode',
-    surface: 'acp',
+    surface,
     descriptor: plugin.capabilities.sessionBundle,
     executable: 'C:\\Users\\u\\AppData\\Roaming\\npm\\opencode.cmd',
     versionLine: plugin.capabilities.hostDependency.versionLine,
@@ -47,17 +46,8 @@ describe('opencode --version', () => {
     await expect(probe(stdout)).resolves.toMatchObject({ harnessVersion: version });
   });
 
-  it('the terminal leg refuses v2, naming the hint the renderer shows', async () => {
-    const refused = resolveSessionRuntimeCompatible({
-      providerId: 'opencode',
-      surface: 'tui',
-      descriptor: plugin.capabilities.sessionBundle,
-      executable: '/usr/local/bin/opencode',
-      versionLine: plugin.capabilities.hostDependency.versionLine,
-      executionContext: contextPrinting('opencode v2.4.3\n'),
-    });
-    await expect(refused).rejects.toMatchObject({ code: 'runtime-version-unsupported', installedVersion: '2.4.3' });
-    await expect(refused).rejects.toThrow(/does not support harness runtime 2\.0\.0 or newer; found .*hint: sessionError\.opencodeTerminalUnsupported/);
+  it('the terminal leg starts v2 too', async () => {
+    await expect(probe('opencode v2.4.3\n', 'tui')).resolves.toMatchObject({ harnessVersion: '2.4.3' });
   });
 
   it('a readable version below the floor is still refused', async () => {

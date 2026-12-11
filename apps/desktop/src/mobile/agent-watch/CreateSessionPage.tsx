@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VoiceChatComposer } from '@/components/chat/VoiceChatComposer'
 import { rendererLogger } from '@/lib/log'
-import { messageForUser } from '@/lib/userFacingError'
+import { messageForUser, safeErrorDiagnostic } from '@/lib/userFacingError'
 import {
   AssistantRuntimeProvider,
   useExternalStoreRuntime,
@@ -82,12 +82,6 @@ const LAST_USED_ITEM_LABEL_KEYS: Record<LastUsedItem, string> = {
   permissionMode: 'agentWatch.create.permissionLabel',
   model: 'agentWatch.create.model',
   effort: 'agentWatch.create.effort',
-}
-
-/** Phone creation keeps the session composer and draft, with target controls above it. */
-function describe(err: unknown): string {
-  if (err instanceof SessionpageRpcError) return `${err.message} (${err.code})`
-  return err instanceof Error ? err.message : String(err)
 }
 
 /**
@@ -289,9 +283,13 @@ function CreateOnMachine({
   // 机器离线时不发 RPC(与会话页同一条):发过去只会等到超时,而超时长得像「机器没响应」。
   const optionsReading = useReplica(sessionCreateOptions, online ? [device.device_id, via] : null)
   const options = optionsReading.state === 'value' ? optionsReading.value : null
-  const optionsError = optionsReading.state === 'error' ? describe(optionsReading.error) : null
+  const optionsReadError = optionsReading.state === 'error' ? optionsReading.error : null
+  const optionsError = optionsReadError && messageForUser(optionsReadError, { fallback: t('agentWatch.create.optionsFailed') })
   // Read before, read again failed: the options stay offered, the failure is said with the same retry (❌ shown as current).
   const optionsFailure = refreshFailure(optionsReading)
+  useEffect(() => {
+    if (optionsFailure) rendererLogger('phone/create-options').warn(safeErrorDiagnostic(optionsFailure), 'operation failed')
+  }, [optionsFailure])
   /** 没确认完的那次创建(本机发件记录,同步读):带附件的那一次,或手机上的那一次;沿用它的选择,发的也只能是它。 */
   const storedAttempt = useMemo(() => phone && ownerId ? readPhoneSessionCreate(ownerId, device.device_id) : null, [phone, ownerId, device.device_id])
   const [attempt, setAttempt] = useState<{ key: string; value: SessionpageSessionCreateRequest | null } | null>(null)
@@ -389,8 +387,8 @@ function CreateOnMachine({
       const sentAt = Date.now()
       let submittedPhoneRequest: SessionpageSessionCreateRequest | null = null
       try {
-        if (!ownerId) throw new Error(tFlow('errors.signInToCreate'))
-        if (phoneAttempt && phoneAttempt.prompt !== text) throw new Error(tFlow('errors.sendOriginalFirst'))
+        if (!ownerId) throw Object.assign(new Error(tFlow('errors.signInToCreate')), { code: 'local_signInToCreate' })
+        if (phoneAttempt && phoneAttempt.prompt !== text) throw Object.assign(new Error(tFlow('errors.sendOriginalFirst')), { code: 'local_sendOriginalFirst' })
         const originals = files.map((entry) => {
           if (!entry.file) throw new Error(translateSessionMessage('composer.attachmentUploadFailed'))
           return entry.file
@@ -432,7 +430,7 @@ function CreateOnMachine({
         // That machine's last-used set changed: the next new session there starts from it.
         void sessionCreateOptions.refresh(device.device_id)
         if (phone && !awaiting) {
-          if (!result.session?.supported || result.session.conversationId !== result.conversationId) throw new Error(tFlow('errors.taskRecordIncomplete'))
+          if (!result.session?.supported || result.session.conversationId !== result.conversationId) throw Object.assign(new Error(tFlow('errors.taskRecordIncomplete')), { code: 'local_taskRecordIncomplete' })
           forgetPhoneSessionCreate(ownerId!, device.device_id, request)
           if (page.active) setPhoneAttempt(null)
         }
@@ -458,13 +456,15 @@ function CreateOnMachine({
         setPendingText(null)
         // 签咕咕额度被拒:那台机器报的是原因码(#7103),按原因说(与新建框咕咕那一组同一份文案)。
         const gugu = guguReasonInText(code)
-        setCreateError(files.length ? messageForUser(err) : phone ? describe(err) : code === 'harness_install_failed'
-          ? t('agentWatch.create.agentInstallFailed')
-          : code === 'harness_runtime_missing'
-            ? t('agentWatch.create.agentRuntimeMissing')
-            : gugu
-              ? guguReasonText(gugu, translateSessionMessage)
-              : t(`agentWatch.create.failure.${remoteFailureKind(code)}`))
+        const fallback = phone && code === 'host_call_timeout' ? tFlow('errors.createUnconfirmed')
+          : code === 'local_signInToCreate' ? tFlow('errors.signInToCreate')
+          : code === 'local_sendOriginalFirst' ? tFlow('errors.sendOriginalFirst')
+          : code === 'local_taskRecordIncomplete' ? tFlow('errors.taskRecordIncomplete')
+          : code === 'harness_install_failed' ? t('agentWatch.create.agentInstallFailed')
+          : code === 'harness_runtime_missing' ? t('agentWatch.create.agentRuntimeMissing')
+          : gugu ? guguReasonText(gugu, translateSessionMessage)
+          : files.length ? t('agentWatch.composer.sendFailed') : t(`agentWatch.create.failure.${remoteFailureKind(code)}`)
+        setCreateError(messageForUser(err, { fallback }))
         // 把那句话还回去。assistant-ui 发送时已经清空了输入框,这一步不做就等于吞掉用户输入。
         await submittedDraft?.restore(phoneAttempt?.prompt ?? originalText, files)
         if (!submittedDraft && !runtime.thread.composer.getState().text) runtime.thread.composer.setText(phoneAttempt?.prompt ?? originalText)
@@ -490,13 +490,13 @@ function CreateOnMachine({
   useEffect(() => {
     if (!draftKey) return
     const binding = bindCreationDraft(runtime.thread.composer, draftKey)
-    void binding.ready.catch((error) => { if (draft.current === binding) setCreateError(describe(error)) })
+    void binding.ready.catch((error) => { if (draft.current === binding) setCreateError(messageForUser(error, { fallback: t('agentWatch.create.failed'), scope: 'phone/create-draft' })) })
     draft.current = binding
     return () => {
       binding.dispose()
       if (draft.current === binding) draft.current = null
     }
-  }, [draftKey, runtime.thread.composer])
+  }, [draftKey, runtime.thread.composer, t])
 
   useEffect(() => {
     if (!otherGroupAttempt && phoneAttempt && pendingText === null && !runtime.thread.composer.getState().text) runtime.thread.composer.setText(phoneAttempt.prompt)
@@ -566,7 +566,6 @@ function CreateOnMachine({
   const optionsNotice = folder.placeReady && online && (!options || optionsFailure) ? (
     <div className={optionsFailure ? 'gg-aw-action-error' : 'gg-aw-create-blocker gg-aw-create-birth-group'} role={optionsFailure ? 'alert' : 'status'} data-testid={optionsFailure ? 'agent-watch-create-options-error' : 'agent-watch-create-options-loading'}>
       <span>{optionsFailure ? t('agentWatch.create.optionsFailed') : t('agentWatch.create.loadingOptions')}</span>
-      {optionsFailure ? <span className="gg-aw-action-error-detail">{describe(optionsFailure)}</span> : null}
       <Button variant="ghost" size="sm" onClick={reloadOptions} data-testid="agent-watch-create-options-retry">{t('agentWatch.timeline.reload')}</Button>
     </div>
   ) : null

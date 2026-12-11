@@ -56,20 +56,6 @@ export function collectOpenedOutputs(turns: readonly TranscriptTurn[], { live = 
   });
 }
 
-/**
- * 一轮画完之后挂哪几张卡:它自己的,加上被它并进来的后续轮的(`planTurnFoldRuns` 的 absorbed 紧跟在锚后面)。
- * 并成一条的几轮读起来就是一轮,卡也只在最后挂一组。
- */
-export function outputsOfRun(
-  opened: readonly (readonly OpenedEntry[])[],
-  index: number,
-  absorbed: readonly boolean[]
-): OpenedEntry[] {
-  const collected = [...(opened[index] ?? [])];
-  for (let next = index + 1; next < opened.length && absorbed[next]; next++) collected.push(...(opened[next] ?? []));
-  return dedupeOpenedOutputs(collected);
-}
-
 export type OpenedOutputLook = {
   /** 卡上那一行:文件名;网页是去掉协议头的地址。 */
   name: string;

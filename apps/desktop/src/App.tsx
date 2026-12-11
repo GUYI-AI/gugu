@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { LoginPage } from './pages/LoginPage'
 import { authCallbacks, startAuthCallbackRouting } from './lib/authCallbacks'
 import { ReferralLinkPrompt } from './components/referralPreview/ReferralLinkPrompt'
@@ -18,6 +19,7 @@ import { AgentStatusFeedBridge } from './components/AgentStatusFeedBridge'
 import { ImagePreviewProvider } from './components/ImagePreviewProvider'
 import { AndroidChatBackgroundWatch } from './mobile/AndroidChatBackgroundWatch'
 import { FullScreenLoader } from './components/FullScreenLoader'
+import { AgentInstallHost } from './components/firstRun/AgentInstallHost'
 import { FirstRunGate } from './components/firstRun/FirstRunGate'
 import { ShellErrorBoundary } from './components/ShellErrorBoundary'
 import { ReleaseNotesOpener } from './components/ReleaseNotesOpener'
@@ -43,6 +45,7 @@ import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPubl
 import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
 import { observeAccountClosureV2Recovery } from './components/settings/accountDeletion/accountClosureV2Runtime'
 import { rendererLogger } from './lib/log'
+import { queryClient } from './lib/replica'
 import { takeLegacyLocalStorage } from './lib/viewStateTable'
 import { isAccountClosureV2ErrorCode } from '../shared/account-closure-v2'
 
@@ -196,6 +199,7 @@ export default function App() {
             {session.status === 'authenticated' && !hasTeamAccountMarker(user) && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
             {hasTeamAccountMarker(user) ? <TeamProvider key={user.id} user={user}>
               <TeamAccessGate><AuthenticatedProduct user={user} /></TeamAccessGate>
+              {platform.kind === 'electron' && <QueryClientProvider client={queryClient}><AgentInstallHost /></QueryClientProvider>}
             </TeamProvider> : <FirstRunGate key={user.id} user={user}>
               <AuthenticatedProduct user={user} />
             </FirstRunGate>}

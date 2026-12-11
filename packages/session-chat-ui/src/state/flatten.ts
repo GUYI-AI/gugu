@@ -24,12 +24,12 @@ import { localDayKey } from '@session-chat/lib/day-boundary';
 import type { ChatItem, ChatMessage, DaySeparatorItem, SyntheticItem, TranscriptItem, TranscriptTurn } from '@session-chat/model';
 import { fileChangeSummary, successfulFileDiff } from '@session-chat/state/file-change-summary';
 import { collectOpenedOutputs, dedupeOpenedOutputs, type OpenedEntry } from '@session-chat/state/opened-outputs';
-import { completedTurnResult, itemIsUser, pendingTurnHeader, placeholderTurnHeader, planTurnFoldRuns, turnFoldView, turnProcessExpanded, type TurnFoldPlan, type TurnFoldRun } from '@session-chat/state/turn-fold';
+import { completedTurnResult, itemIsUser, pendingTurnHeader, turnProcessExpanded } from '@session-chat/state/turn-fold';
 import { isEmptyAgentTurn } from './turn-visibility';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
 
 export { lastConversationMessage } from './conversation-density';
-export { planTurnFold, turnProcessId } from '@session-chat/state/turn-fold';
+export { turnProcessId } from '@session-chat/state/turn-fold';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -82,54 +82,31 @@ function processToggleId(id: string, live: boolean): string {
   return live ? `${id}:live` : id;
 }
 
-export type GroupPlanContext = Pick<SegmentCtx, 'active' | 'settled' | 'latestTurnId' | 'agentConversation' | 'foldTurnProcess'>;
+export type GroupPlanContext = Pick<SegmentCtx, 'active' | 'settled' | 'latestTurnId' | 'agentConversation'>;
 export type DisplayTurnGroup = {
-  turn: TranscriptTurn; items: ChatItem[]; hidden: boolean; latest: boolean; live: boolean; fold: TurnFoldPlan | null;
-  foldRun?: TurnFoldRun; run: readonly TranscriptTurn[]; opened: OpenedEntry[]; openedItems: ReadonlySet<ChatItem>;
-  rewound?: ChatItem; latestMember?: string;
+  turn: TranscriptTurn; items: ChatItem[]; hidden: boolean; latest: boolean; live: boolean;
+  run: readonly TranscriptTurn[]; opened: OpenedEntry[]; openedItems: ReadonlySet<ChatItem>; rewound?: ChatItem;
 };
 export type GroupPlanCache = TierPlanCache & { groups: WeakMap<TranscriptTurn, DisplayTurnGroup> };
 export function createGroupPlanCache(): GroupPlanCache {
   return { projections: new WeakMap(), joins: new WeakMap(), prepared: new WeakMap(), groups: new WeakMap() };
 }
 
-export function displayTurnGroups(input: readonly TranscriptTurn[], ctx: GroupPlanContext, prevDayKey?: string, cache?: GroupPlanCache) {
+export function displayTurnGroups(input: readonly TranscriptTurn[], ctx: GroupPlanContext, cache?: GroupPlanCache) {
   const { turns, rewoundMarks } = prepareTierTurns(input, ctx, cache);
   const latestTurnId = ctx.latestTurnId ?? turns.at(-1)?.id;
-  const hidden = turns.map(turn => !ctx.active && turn.id !== latestTurnId && isEmptyAgentTurn(turn));
-  const turnItems: ChatItem[][] = turns.map((turn, index) => hidden[index]
-    ? (turn.items as readonly ChatItem[]).filter(itemIsUser) : turn.items as ChatItem[]);
-
-  // 连续折叠回合合并成一条(#4981),判据在 `planTurnFoldRuns`。
-  const { folds: foldPlans, runs: foldRuns, absorbed } = planTurnFoldRuns(
-    turns.map((turn, i) => turn.items === turnItems[i] ? turn : { ...turn, items: turnItems[i] } as TranscriptTurn),
-    prevDayKey,
-    ctx.foldTurnProcess === true && !ctx.agentConversation,
-    ctx.active,
-    ctx.agentConversation === true
-  );
-
-  const groups = [];
-  for (let i = 0; i < turns.length;) {
-    const turn = turns[i];
-    let end = i + 1;
-    while (end < turns.length && absorbed[end]) end++;
-    const old = cache?.groups.get(turn);
+  return turns.map((turn, i) => {
     const latest = turn.id === latestTurnId, live = ctx.active && i === turns.length - 1;
-    const latestMember = latestTurnId && turns.slice(i, end).some(t => t.id === latestTurnId) ? latestTurnId : undefined;
-    if (old && old.run.length === end - i && old.run.every((member, offset) => member === turns[i + offset]) &&
-      old.hidden === hidden[i] && old.live === live && old.latest === latest && old.latestMember === latestMember) {
-      groups.push(old);
-    } else {
-      const run = turns.slice(i, end), entries = collectOpenedOutputs(run, { live: ctx.active }).flat();
-      const group = { turn, items: turnItems[i], hidden: hidden[i], latest, live, latestMember, fold: foldPlans[i], foldRun: foldRuns.get(i), run,
-        opened: dedupeOpenedOutputs(entries), openedItems: new Set(entries.map(entry => entry.item)), rewound: rewoundMarks.get(turn.id) };
-      cache?.groups.set(turn, group);
-      groups.push(group);
-    }
-    i = end;
-  }
-  return groups;
+    const hidden = !ctx.active && !latest && isEmptyAgentTurn(turn);
+    const old = cache?.groups.get(turn);
+    if (old && old.hidden === hidden && old.live === live && old.latest === latest) return old;
+    const items = hidden ? (turn.items as readonly ChatItem[]).filter(itemIsUser) : turn.items as ChatItem[];
+    const run = [turn], entries = collectOpenedOutputs(run, { live: ctx.active }).flat();
+    const group = { turn, items, hidden, latest, live, run,
+      opened: dedupeOpenedOutputs(entries), openedItems: new Set(entries.map(entry => entry.item)), rewound: rewoundMarks.get(turn.id) };
+    cache?.groups.set(turn, group);
+    return group;
+  });
 }
 
 /**
@@ -151,7 +128,7 @@ export function flattenTier(
   previousActivity?: AgentActivityGroup,
   previousRow?: RenderUnit,
 ): RenderUnit[] {
-  const groups = displayTurnGroups(turns, ctx, prevDayKey);
+  const groups = displayTurnGroups(turns, ctx);
   return projectTier(groups, ctx, segmenters, unitDefs, { kind: prevKind, day: prevDayKey,
     utterance: previousRow?.conversationUtterance, message: previousConversation }, previousActivity);
 }
@@ -315,7 +292,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       items.forEach((item) => processItem(item));
       const last = items.at(-1);
       activityEvent = last?.kind === 'message' ? incomingActivity(last, ctx) ?? undefined : undefined;
-      if (!activityEvent) processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
+      if (!activityEvent && turn.outcome) processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
         startedAt: turn.startedAt, endedAt: turn.endedAt, empty: true });
       activityEvent = undefined;
       return false;
@@ -323,9 +300,9 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
     return true;
   }
 
-  function emitTurn({ turn, items, hidden, latest, live, fold, foldRun, run, opened, openedItems, rewound }: DisplayTurnGroup) {
+  function emitTurn({ turn, items, hidden, latest, live, run, opened, openedItems, rewound }: DisplayTurnGroup) {
     if (!emitTurnLead(turn, items, hidden, latest)) return;
-    const completionResult = completedTurnResult(turn, foldRun, ctx.active);
+    const completionResult = completedTurnResult(turn, ctx.active);
     const outsideProcess = (rows: readonly ChatItem[]) => rows.filter(item => !openedItems.has(item) && (ctx.active || !successfulFileDiff(item)));
     let inlineCompletion = false;
     let resultOwner: string | undefined;
@@ -354,7 +331,6 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       if (outputs) processItem(outputs);
     };
     if (ctx.agentConversation) emitConversation();
-    else if (fold) emitFolded(fold);
     else emitUnfolded();
     emitArtifactsAndCompletion();
     emitOutcome();
@@ -506,57 +482,8 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       }
     }
 
-    function emitFolded(fold: TurnFoldPlan) {
-      const view = turnFoldView(turn, fold, foldRun, ctx.active, false);
-      for (const item of view.leading) processItem(item);
-      for (const [index, segment] of view.segments.entries()) {
-        // 先按语义折一遍,再看**剩几行**(owner 2026-09-06 截图:「过程 · 2 步」底下只有一句
-        // 「2 个子智能体跑完了」—— 折叠套折叠;「过程 · 1 步」—— 一步也套了头)。
-        const header = segment.header;
-        // 不套头的那一段是平铺在外面的,和不折的一轮一样先剔掉别处已经画了的(卡片 / 改动汇总,#70 review)。
-        const ops = planRows(header ? segment.process : outsideProcess(segment.process));
-        if (ops.length === 0 || !header) {
-          // 一条都不剩就连头都不画 —— ❌ 别留一个点开是空的壳。
-          // 跑着的那一段例外:agent 先说了一句、还没开始干活,过程还空着 —— 头占着位置等过程,❌ 撤掉再冒出来
-          // (`placeholderTurnHeader`)。那句话就在它下面,头不带微光(见 `withBody`)。这一段还什么都没有
-          // (在等人答提问、刚插了话)就不占:那时 agent 没在想(#124 review)。
-          if (header?.live && segment.tail.length > 0) {
-            processItem({
-              kind: 'turn-process',
-              ...placeholderTurnHeader(header.id),
-              turnId: turn.id,
-              withBody: true,
-            });
-          }
-          emitOps(ops, turn.id);
-        } else {
-          const toggle = processToggleId(header.id, header.live);
-          const expanded = ctx.revealAllFolds || turnProcessExpanded(header.live, ctx.isTurnProcessExpanded?.(toggle) ?? false);
-          processItem({
-            kind: 'turn-process',
-            id: header.id,
-            toggleId: toggle,
-            turnId: turn.id,
-            ...(header.live ? { live: true as const } : {}),
-            // 收起来时下面什么都看不见,头又是这一轮唯一的动静(#124 review)
-            ...(expanded ? { withBody: true } : {}),
-            ...(header.startedAt !== undefined ? { startedAt: header.startedAt } : {}),
-            ...(header.endedAt !== undefined ? { endedAt: header.endedAt } : {}),
-          });
-          // 头里面照样按语义折成「跑了 N 条命令」,跑着时自己摊开的、跑完后人点开的都一样(owner 2026-10-16,
-          // 推翻 10-02「点开就逐条摆」:跑着时「执行、执行、执行、执行」一直平铺)。只在头里摊平的话,同一轮里还会
-          // 自相矛盾:最后一句话之前的平铺、之后的(尾巴,头外面)折着,agent 一开口,折好的那几行就摊开。
-          if (expanded) emitOps(ops, turn.id, [{ id: toggle, stored: !header.live }]);
-        }
-        if (index === view.segments.length - 1) emitTurnOutputs();
-        emitOps(planRows(outsideProcess(segment.tail)), turn.id);
-      }
-    }
-
     function emitUnfolded() {
-      // 跑着、还没有可折的过程:头占位,插在人那句话之后(判断与手机会话页同一份,见 `pendingTurnHeader`)。
-      // 不折叠的视图(单栏)只在一轮还什么都没有时画:那时它是这一轮唯一的动静,第一行内容一到就让位。
-      const pending = pendingTurnHeader(turn, ctx.active, ctx.foldTurnProcess === true);
+      const pending = pendingTurnHeader(turn, ctx.active);
       const emitBody = (body: readonly ChatItem[]) => {
         const reply = body.findLastIndex(item => item.kind === 'message' && item.role === 'assistant');
         emitOps(planRows(outsideProcess(reply < 0 ? body : body.slice(0, reply))), turn.id);
@@ -565,9 +492,8 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       };
       if (pending) {
         emitOps(planRows(outsideProcess(items.slice(0, pending.at))), turn.id);
-        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, ...(ctx.pendingStarting?.() ? { starting: ctx.pendingStarting() } : {}),
-          ...(pending.at < items.length ? { withBody: true } : {}) });
-        emitBody(items.slice(pending.at));
+        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, ...(ctx.pendingStarting?.() ? { starting: ctx.pendingStarting() } : {}) });
+        emitTurnOutputs();
       } else if (!ctx.active && latest && isEmptyAgentTurn(turn)) {
         for (const item of items.filter(itemIsUser)) processItem(item);
         processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,

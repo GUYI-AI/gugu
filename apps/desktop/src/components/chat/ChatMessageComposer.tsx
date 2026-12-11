@@ -50,7 +50,7 @@ import { useGroupMentionHint } from './useGroupMentionHint'
 import { useComposerNotification } from './useComposerNotification'
 import { ComposerNotificationControl } from './ComposerNotificationControl'
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library'
-import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slash-items'
+import { promptSlashItems, runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items'
 import './group-mention-hint.css'
 export type { ComposerAttachAction } from './ComposerAttachButton'
 export type { ChatMessageComposerProps } from './chatComposerModels'
@@ -287,7 +287,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           disabled={disabled} disabledPlaceholder={placeholder ?? disabledReason} canSubmit={!sending && plan.canSubmit}
           placeholder={props.conversation ? undefined : (whisperTarget ? t('composer.whisperPlaceholder', { name: whisperTarget.displayName }) : placeholder ?? (mobile && isGroupChat ? t('composer.mobilePlaceholder') : t('composer.placeholder')))}
           onInputChange={setText} onSubmitWhileWorking={props.conversation ? handleSend : undefined} onSubmit={handleSend} onMentionInsert={onMentionInsert}
-          mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
+          mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} onCommand={runPromptCommand} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
           onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueImages} inlineImages={!props.conversation} onDirectoriesDropped={onDirectoriesDropped}
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
           attachmentExtra={!signedPhoneGroup && photos.length || annotationDraft?.items.length ? <>

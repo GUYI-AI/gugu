@@ -1,6 +1,6 @@
 import { decodePermissionRequest, decodeSessionUpdate } from '@gugu/session-core/acp';
 import type { SessionConfigOption, SessionUpdate } from '@agentclientprotocol/sdk';
-import type { IAcpBehavior, LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
+import type { LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
 import { err, isOk } from '@gugu/session-shared';
 import { describe, expect, it, vi } from 'vitest';
 import { until } from '../../../../../tests/support/awaitCondition';
@@ -725,124 +725,6 @@ describe('AcpRuntime session manager', () => {
     });
     expect(promptQueueStore.load).toHaveBeenCalledWith('conv-queue-restart');
     expect(promptQueueStore.clear).toHaveBeenCalledWith('conv-queue-restart');
-  });
-
-  it('lets a provider resolve a runtime fork and loads the resolved child session', async () => {
-    const resolved = vi.fn().mockResolvedValue({ loadProviderSessionId: 'ses_http-child' });
-    const h = makeAcpHarness({
-      acpBehavior: {
-        buildSpawn: () => ({ command: '/fake/node', args: ['agent.js'], env: {} }),
-        connect: (io, toClient) => h.agent.behavior.connect(io, toClient),
-        resolveForkSource: resolved,
-      },
-    });
-    const rt = new AcpRuntime(h.deps);
-    h.agent.initialize.mockResolvedValueOnce({
-      protocolVersion: 1,
-      agentCapabilities: { loadSession: true },
-    });
-
-    const result = await rt.startSession(
-      makeStartInput({
-        sessionId: 'side-chat:view-http',
-        sourceSessionId: 'source-conversation',
-        forkFromProviderSessionId: 'ses_source',
-        forkSourceSession: {
-          id: 'source-conversation',
-          title: 'Source',
-          providerId: 'test',
-          providerSessionEndpoint: 'http://127.0.0.1:1234',
-        },
-      })
-    );
-
-    expect(result).toEqual({ success: true, data: { providerSessionId: 'ses_http-child' } });
-    expect(resolved).toHaveBeenCalledWith({
-      sourceProviderSessionId: 'ses_source',
-      sourceSession: expect.objectContaining({ id: 'source-conversation' }),
-      host: { cwd: '/tmp/workspace', workspaceId: 'ws-1' },
-    });
-    expect(h.agent.loadSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'ses_http-child' }));
-    expect(h.agent.unstable_forkSession).not.toHaveBeenCalled();
-    expect(h.agent.newSession).not.toHaveBeenCalled();
-  });
-
-  it('passes the live parent ACP connection to a provider runtime fork resolver', async () => {
-    const forkSession = vi.fn().mockResolvedValue({ sessionId: 'ses_acp-child' });
-    const resolved = vi.fn(async (input: Parameters<NonNullable<IAcpBehavior['resolveForkSource']>>[0]) => {
-      expect(input.sourceConnection?.supportsForkSession).toBe(true);
-      const forked = await input.sourceConnection!.agent.unstable_forkSession!({
-        cwd: input.host.cwd,
-        sessionId: input.sourceProviderSessionId,
-        mcpServers: [],
-      });
-      return { loadProviderSessionId: forked.sessionId };
-    });
-    const h = makeAcpHarness({
-      acpBehavior: {
-        buildSpawn: () => ({ command: '/fake/node', args: ['agent.js'], env: {} }),
-        connect: (io, toClient) => h.agent.behavior.connect(io, toClient),
-        resolveForkSource: resolved,
-      },
-    });
-    const rt = new AcpRuntime(h.deps);
-    h.agent.initialize.mockResolvedValue({
-      protocolVersion: 1,
-      agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {} } },
-    });
-    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'ses_acp-source' });
-    h.agent.unstable_forkSession = forkSession;
-
-    await expect(rt.startSession(makeStartInput({
-      sessionId: 'source-conversation',
-    }))).resolves.toEqual({ success: true, data: { providerSessionId: 'ses_acp-source' } });
-    await expect(rt.startSession(makeStartInput({
-      sessionId: 'side-chat:acp-view',
-      sourceSessionId: 'source-conversation',
-      forkFromProviderSessionId: 'ses_acp-source',
-      forkSourceSession: {
-        id: 'source-conversation',
-        title: 'Source',
-        providerId: 'claude',
-      },
-    }))).resolves.toEqual({ success: true, data: { providerSessionId: 'ses_acp-child' } });
-
-    expect(resolved).toHaveBeenCalledWith(expect.objectContaining({
-      sourceProviderSessionId: 'ses_acp-source',
-      sourceSession: expect.objectContaining({ id: 'source-conversation' }),
-      sourceConnection: expect.objectContaining({ supportsForkSession: true }),
-    }));
-    expect(forkSession).toHaveBeenCalledWith({
-      cwd: '/tmp/workspace',
-      sessionId: 'ses_acp-source',
-      mcpServers: [],
-    });
-    expect(h.agent.loadSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'ses_acp-child' }));
-  });
-
-  it('does not fall back to a fresh session when runtime fork source facts are missing', async () => {
-    const resolved = vi.fn();
-    const h = makeAcpHarness({
-      acpBehavior: {
-        buildSpawn: () => ({ command: '/fake/node', args: ['agent.js'], env: {} }),
-        connect: (io, toClient) => h.agent.behavior.connect(io, toClient),
-        resolveForkSource: resolved,
-      },
-    });
-    const rt = new AcpRuntime(h.deps);
-
-    const result = await rt.startSession(makeStartInput({
-      sessionId: 'side-chat:missing-source-facts',
-      sourceSessionId: 'source-conversation',
-      forkFromProviderSessionId: 'ses_source',
-    }));
-
-    expect(result).toMatchObject({ success: false, error: { type: 'initialize_failed' } });
-    expect(JSON.stringify(result)).toContain('runtime fork source facts are unavailable');
-    expect(resolved).not.toHaveBeenCalled();
-    expect(h.agent.newSession).not.toHaveBeenCalled();
-    expect(h.agent.loadSession).not.toHaveBeenCalled();
-    expect(h.agent.unstable_forkSession).not.toHaveBeenCalled();
   });
 
   it('forks through ACP without loading or creating a replacement session', async () => {

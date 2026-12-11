@@ -119,6 +119,7 @@
   display: flex;
   gap: 2px;
   opacity: 0;
+  user-select: none; /* a selection across messages copies their words, not a blank line per button */
 }
 [data-message-actions-row]:is(:hover, [data-open]) > .gg-msg-actions-slot > .gg-msg-actions,
 .gg-msg-actions:has(:focus-visible:not([data-pointer-focus])) { opacity: 1; }

@@ -1,8 +1,8 @@
 export default {
   "firstInstallImport": {
-    "remoteDescription": "Import memories, rules, and work habits from {{machine}}",
+    "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
-    "description": "Import your memories, rules, work habits, and model configurations"
+    "description": "Import your rules, skills, MCP servers, and model configurations"
   },
   "usagePopover": {
     "readFailed": "Could not read usage. Try again.",
@@ -313,7 +313,6 @@ export default {
     "harnessRecommended": "Recommended",
     "harnessTitle": "Choose your agents",
     "harnessSub": "Select one or both. Gugu uses yours if it is new enough, or installs one in the background.",
-    "harnessInstalled": "Installed",
     "harnessLocalUsable": "Uses your {{version}}",
     "harnessLocalOutdated": "Your {{version}} is too old. Gugu will install a copy",
     "harnessLocalBroken": "Your {{command}} won't run. Gugu will install a copy",
@@ -322,9 +321,16 @@ export default {
     "installLocalBroken": "Your {{command}} won't run. Installing another copy…",
     "installLocalMissing": "{{name}} isn't on this computer. Downloading…",
     "harnessSelect": "Select {{name}}",
+    "harnessMore": "More",
+    "harnessMoreHint": "Choose after you enter Gugu",
+    "bringTitle": "Bring your existing setup",
+    "bringSub": "Ticked: Gugu copies the setup; where “Sign-in” is listed, it uses your existing one. Unticked: start fresh and sign in again.",
+    "bringSignIn": "Sign-in",
+    "bringSettings": "Settings",
+    "bringSeparator": ", ",
+    "bringFailed": "Could not bring over {{name}}. Try again, or untick it for now.",
     "backgroundInstall": "Agent installation",
     "harnessVerifyFailed": "Could not detect the agent after installation. Try again.",
-    "harnessReadFailed": "Could not read agent status. Try again.",
     "terminalTitle": "Terminal",
     "terminalSub": "Used to driving Claude Code or Codex from the command line? Turn this on to keep using them in a terminal.",
     "terminalToggle": "Enable terminal",
@@ -556,7 +562,6 @@ export default {
   },
   "auth": {
     "phoneHostSignOutUnconfirmed": "The phone host did not confirm sign-out.",
-    "loadingMethods": "Loading sign-in methods",
     "google": {
       "signIn": "Sign in with Google",
       "cancel": "Cancel Google sign-in",

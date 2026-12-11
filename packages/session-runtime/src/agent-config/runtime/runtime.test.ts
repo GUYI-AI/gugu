@@ -324,6 +324,8 @@ describe('AgentConfigRuntime', () => {
       exitCode: 1,
       tail: expect.stringContaining('OAuth error: invalid code'),
     });
+    // The code signs a computer in: the failure lines (shown and logged) go out without it.
+    expect(runtime.install.getAuth('claude').login?.exit?.tail).not.toContain('ABCD-EFGH');
     await runtime.dispose();
   });
 

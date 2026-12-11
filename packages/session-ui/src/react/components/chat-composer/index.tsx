@@ -120,7 +120,7 @@ export type ComposerQueuedPromptEdit = { id: string; text: string; originalDraft
 export interface ChatComposerProps {
   /** The host owns audio, credentials and draft lifetime; this package only draws controls. */
   voice?: ComposerVoice;
-  editorOptions?: Pick<import('../prompt-editor/types').PromptEditorProps, 'inputTestId' | 'inputRef' | 'enterBehavior' | 'clearOnSubmit' | 'emptyHint' | 'onMentionMenuOpenChange'>;
+  editorOptions?: Pick<import('../prompt-editor/types').PromptEditorProps, 'inputTestId' | 'inputRef' | 'enterBehavior' | 'clearOnSubmit' | 'emptyHint' | 'onMentionMenuOpenChange' | 'onCommandMenuOpenChange'>;
   mobile?: boolean;
   /** Scope phone action behavior separately from a compact desktop preview. */
   phoneActions?: boolean;
@@ -157,6 +157,7 @@ export interface ChatComposerProps {
   effortOptionsForModel?: (modelId: string) => Record<string, ComposerEffortOption> | null;
   /** 宿主要把模型面板打开:每变一次开一次(见 `ComposerModelMenu.openRequest`)。 */
   modelMenuOpenRequest?: number;
+  effortMenuOpenRequest?: number;
   /** 宿主要把权限档菜单打开:每变一次开一次(#1878「这个模型不支持 Auto」那一行上的按钮)。 */
   permissionMenuOpenRequest?: number;
   registerModelMenuCommand?: ComposerModelMenuProps['registerOpenCommand'];
@@ -187,6 +188,8 @@ export interface ChatComposerProps {
 
   permissionModeOptions?: Record<string, ComposerPermissionModeOption> | null;
   selectedPermissionMode?: string;
+  // Read-only label while a detached session's known tier cannot yet be matched to a native option.
+  detachedPermissionLabel?: Pick<ComposerPermissionModeOption, 'name' | 'destructive'>;
   onPermissionModeChange?: (modeId: string) => void;
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
@@ -197,7 +200,7 @@ export interface ChatComposerProps {
   /** Render the existing model control in a host-owned phone navigation row. */
   renderPhoneHeader?: (modelControl: React.ReactNode) => React.ReactNode;
 
-  onSubmit: (text: string) => void | Promise<void>;
+  onSubmit: (text: string, source?: SubmitChord | 'client-command-menu') => void | Promise<void>;
   /** Called whenever the editor serialized plain text changes. */
   onInputChange?: (text: string) => void;
   /** Called after a mention node is inserted. Raw insertText entries do not trigger this. */
@@ -648,7 +651,7 @@ function renderComposerModel(
   props: ChatComposerProps, state: ComposerInteraction, menus: ReturnType<typeof composerMenuValues>,
 ) {
   const {
-    selectedModel, modelUnknown, onModelChange, effortOptionsForModel, modelMenuOpenRequest,
+    selectedModel, modelUnknown, onModelChange, effortOptionsForModel, modelMenuOpenRequest, effortMenuOpenRequest,
     registerModelMenuCommand, modelSettingNotice, modelMenuNotice, onModelMenuOpen, modelCatalogRetry,
     onManageModels, manageModelsNotice, modelUpgrade, onModelUpgrade, selectedEffort, onEffortChange,
     defaultEffort, pickedEffort, fastMode, onFastModeChange, renderFastModeHint,
@@ -670,6 +673,7 @@ function renderComposerModel(
       onModelChange={onModelChange}
       effortOptionsForModel={effortOptionsForModel}
       openRequest={modelMenuOpenRequest}
+      openEffortRequest={effortMenuOpenRequest}
       registerOpenCommand={mobile ? undefined : registerModelMenuCommand}
       settingNotice={modelSettingNotice}
       menuNotice={modelMenuNotice}
@@ -725,7 +729,11 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
       renderMentionIcon={renderMentionIcon}
       queryMentions={queryMentions}
       queryCommands={queryCommands}
-      onCommand={onCommand}
+      onCommand={item => {
+        if (item.kind === 'client-command' && item.token) {
+          if (!disabled && !queueEdit) void props.onSubmit(item.token, 'client-command-menu');
+        } else onCommand?.(item);
+      }}
       getPromptHistory={queueEdit ? undefined : getPromptHistory}
       onViewInlineImage={inlineImages ? viewInlineImage : undefined}
       onInlineImagesRemoved={inlineImages ? removeInlineImages : undefined}
@@ -994,7 +1002,7 @@ function renderComposerAttachmentButton(props: ChatComposerProps, state: Compose
 
 function renderComposerPermission(props: ChatComposerProps, disabled: boolean, translate: Translate) {
   const {
-    permissionModeOptions, selectedPermissionMode, onPermissionModeChange,
+    permissionModeOptions, selectedPermissionMode, detachedPermissionLabel, onPermissionModeChange,
     permissionMenuOpenRequest, onAttach,
   } = props;
   const permissionModeItems: ComposerPermissionModeItem[] = optionItems(permissionModeOptions);
@@ -1016,15 +1024,16 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       openRequest={permissionMenuOpenRequest}
       // 权限键不画下拉箭头:ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
       hideChevron
+      triggerTitle={(selected) => selected?.name ?? detachedPermissionLabel?.name ?? translate('composer.permissions')}
       renderTrigger={(selected) => (
         <span
           data-slot="composer-permission-mode"
           data-permission-mode-id={selected?.id}
           // 档 2 起名字被收掉、只剩图标:悬停时把名字说出来。
-          title={selected?.name ?? translate('composer.permissions')}
+          title={selected?.name ?? detachedPermissionLabel?.name ?? translate('composer.permissions')}
           className={cx(
             styles.permissionModeContent,
-            selected?.destructive && styles.permissionModeContentDestructive,
+            (selected ?? detachedPermissionLabel)?.destructive && styles.permissionModeContentDestructive,
           )}
         >
           {/* @@@composer-permission-icon — 图标**只在名字被收掉之后**才出现
@@ -1037,7 +1046,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
               ❌ 但不能整枚删掉:档 2 起名字被藏,图标是这颗控件仅剩的身份 ——
               删了那一档就是个空药丸。形状随危险性换(⚠ / 盾)而不只换色调:
               余光里形状比色相好认,而这是底排唯一一个能造成破坏的控件。 */}
-          {selected?.icon ? <span className={styles.permissionModeProvidedIcon}>{selected.icon}</span> : selected?.destructive ? (
+          {selected?.icon ? <span className={styles.permissionModeProvidedIcon}>{selected.icon}</span> : (selected ?? detachedPermissionLabel)?.destructive ? (
             <CircleAlert
               className={styles.permissionModeIcon}
               style={{ width: '0.75rem', height: '0.75rem', flexShrink: 0 }}
@@ -1049,7 +1058,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
             />
           )}
           <span className={styles.permissionModeLabel}>
-            {selected?.name ?? translate('composer.permissions')}
+            {selected?.name ?? detachedPermissionLabel?.name ?? translate('composer.permissions')}
           </span>
         </span>
       )}

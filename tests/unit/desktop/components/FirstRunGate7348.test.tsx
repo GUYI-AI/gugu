@@ -18,10 +18,10 @@ vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
 const auth = vi.hoisted(() => ({ updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: auth }))
 const installer = vi.hoisted(() => ({ mounted: vi.fn() }))
-vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunInstallProvider', () => ({
-  FirstRunInstallProvider: ({ children }: { children: import('react').ReactNode }) => {
+vi.mock('../../../../apps/desktop/src/components/firstRun/AgentInstallHost', () => ({
+  AgentInstallHost: () => {
     installer.mounted()
-    return children
+    return null
   },
 }))
 
