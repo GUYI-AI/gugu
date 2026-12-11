@@ -16,7 +16,7 @@ import {
 /**
  * OpenCode 的「订阅」读数(product spec)。
  *
- * 凭据按 provider 存在 `~/.local/share/opencode/auth.json`(键 = providerID;条目 `oauth{refresh, access,
+ * OpenCode 1.x 的凭据按 provider 存在 `~/.local/share/opencode/auth.json`(键 = providerID;条目 `oauth{refresh, access,
  * expires, accountId?}` / `api{key}` / `wellknown{key, token}` —— anomalyco/opencode v1.18.28
  * `packages/opencode/src/auth/index.ts:10-34`)。
  *  · `opencode-go`:OpenCode Go 订阅 —— 本地只存 key,**Go 与 Go Plus 分不出**(tierUnknown)。
@@ -48,7 +48,7 @@ async function readOpencodePlan(ctx: AgentAuthContext): Promise<SubscriptionPlan
 
   const auth = await readJsonFile(ctx, AUTH_PATH);
   if (auth.kind === 'unreadable') return unreadableReading(AUTH_PATH);
-  if (auth.kind === 'absent') return { payer: 'not-signed-in' };
+  if (auth.kind === 'absent') return { payer: 'unknown' };
 
   const entries = Object.entries(auth.value).filter(([, entry]) => isRecord(entry));
   if (entries.length === 0) return { payer: 'not-signed-in' };

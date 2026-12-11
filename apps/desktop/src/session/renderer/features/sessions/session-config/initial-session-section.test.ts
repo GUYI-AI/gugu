@@ -86,6 +86,7 @@ const mocks = vi.hoisted(() => ({
   created: vi.fn(),
   setProviderOverride: vi.fn(),
   invoke: vi.fn(),
+  refreshAuthStatus: vi.fn(async () => ({ success: true, data: { kind: 'unauthenticated' } })),
   /** 访达拖进来的那条真路径;粘贴进来的是空串(Chromium 给不出路径)。 */
   droppedPath: '',
   /** 放进会话文件夹那一步(P3):只在发首轮时由 placeAttachments 发起。 */
@@ -158,7 +159,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async () => ({
     listCustomModels: async () => ({ success: true, data: mocks.customModels }),
     listConnections: async () => ({ success: true, data: [{ id: 'native', kind: 'native', name: 'CLI', current: true }] }),
-    refreshAuthStatus: async () => ({ success: true, data: { kind: 'unauthenticated' } }),
+    refreshAuthStatus: mocks.refreshAuthStatus,
   }),
 }));
 
@@ -937,6 +938,14 @@ describe('useInitialSessionState', () => {
       root.render(React.createElement(Probe, { autoApproveByDefault, projectId, options }));
     });
   }
+
+  it('opens a new own-provider session without starting a sign-in probe for the cost hint', async () => {
+    await renderProbe('project-1');
+    expect(latestState?.provider).toBe('claude');
+    expect(latestState?.platformModel).toBeNull();
+    expect(latestState?.autoReviewCostSource).toBe('unknown');
+    expect(mocks.refreshAuthStatus).not.toHaveBeenCalled();
+  });
 
   async function setPrompt(prompt: string) {
     await act(async () => {

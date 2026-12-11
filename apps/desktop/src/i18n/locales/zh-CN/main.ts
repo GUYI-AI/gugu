@@ -636,7 +636,8 @@ export default {
       "installed": "已装",
       "update": "可更新",
       "installing": "安装中",
-      "failed": "失败"
+      "failed": "失败",
+      "unconfirmed": "结果未确认"
     },
     "agents": "智能体",
     "apps": "应用",
@@ -815,7 +816,6 @@ export default {
       "deviceTab": "导入其他电脑数据",
       "sessions": "会话",
       "remoteDescription": "从同账号的其他电脑导入。会话仍保留在原来的电脑上。",
-      "deviceUnavailable": "当前设备离线，无法获取可导入的数据。",
       "groupPick": {
         "title": "把 {{count}} 个 {{source}} agent 放到哪",
         "body": "放进一个群，就能在群里一起看它们、给它们派活。",

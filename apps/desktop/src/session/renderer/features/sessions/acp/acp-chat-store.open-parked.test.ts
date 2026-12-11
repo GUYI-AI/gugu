@@ -1207,6 +1207,17 @@ describe('the first message keeps one place while its session starts', () => {
     await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('failed'));
     expect(drawnCopies(store, 'm-first')).toHaveLength(1);
   });
+
+  it.each(['failed', 'unknown'] as const)('a message that was not delivered (%s) does not keep an idle session working', async (state) => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    life.pend(store.sessionId, 'ready', [row('queued')]);
+    expect(store.affordances.isWorking).toBe(true);
+    life.pend(store.sessionId, 'ready', [row(state)]);
+    expect(store.affordances).toMatchObject({ isWorking: false, canCancel: false });
+    store.dispose();
+  });
 });
 
 describe('a start answered by session-life', () => {

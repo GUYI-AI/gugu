@@ -4319,3 +4319,21 @@ it('starts a confirmed own-account reviewer through the native permission setter
   expect(h.agent.setSessionMode).toHaveBeenCalledWith({ sessionId: 'own-session', modeId: 'auto-review' });
   await rt.dispose();
 });
+
+it.each(['harness-not-installed', 'harness-updating'] as const)(
+  'preserves the host resolution code %s through a real runtime start failure',
+  async code => {
+    const h = makeAcpHarness();
+    const rt = new AcpRuntime(h.deps);
+    const input = makeStartInput();
+    const message = 'The resolver supplied a different diagnostic';
+    try {
+      await expect(rt.startSession({ ...input, runContext: {
+        ...input.runContext, cli: { kind: 'unresolved', message, code },
+      } })).resolves.toMatchObject({
+        success: false, error: { type: 'spawn_failed', cause: { message, code } },
+      });
+      expect(h.children).toHaveLength(0);
+    } finally { await rt.dispose(); }
+  },
+);
