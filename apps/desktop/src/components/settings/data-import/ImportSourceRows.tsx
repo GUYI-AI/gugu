@@ -23,7 +23,7 @@ import { AppIcon } from '@renderer/lib/components/app-icon'
 import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
 import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
-import { importsAgents, type ImportProvider } from './import-providers'
+import { importsAgents, type ImportedSession, type ImportProvider } from './import-providers'
 import type { BirthGroup } from '@shared/core/sessions/create-session'
 import { ImportGroupPrompt } from './ImportGroupPrompt'
 import { cancelImport, enqueueImport, isActiveImport, type ImportJob } from './import-queue'
@@ -154,6 +154,25 @@ function ItemsResult({ category, count }: { category: string; count: number }) {
     <div>{t('settings.dataImport.result', { count })}</div>
     {category === 'connectors' && <div>{t('settings.dataImport.configurationOnly')}</div>}
   </>
+}
+
+/** The first five rows, and the rest behind the storage page's "show all". */
+function LongList({ children }: { children: ReactNode[] }) {
+  const { t } = useTranslation('settings')
+  const [all, setAll] = useState(false)
+  return <>
+    {all ? children : children.slice(0, 5)}
+    {children.length > 5 && <Button variant="ghost" size="sm" className="-ml-3 self-start" onClick={() => setAll(!all)}>
+      {all ? t('fileStorage.dashboard.showLess') : t('fileStorage.dashboard.showAll', { count: children.length })}
+    </Button>}
+  </>
+}
+
+/** Read-only history has no place in the sidebar: it is opened here. */
+function KeptHistory({ provider, sessions }: { provider: ImportProvider; sessions: readonly ImportedSession[] | null }) {
+  const { t } = useTranslation('main')
+  return sessions && <LongList>{sessions.map(session => <SettingsRow key={session.sessionId} title={<span className="truncate" title={session.title}>{session.title}</span>}
+    onClick={() => { provider.openImportedSession!(session, null).catch(() => notify({ tier: 'error', title: t('settings.dataImport.openFailed') })) }} />)}</LongList>
 }
 
 type RowsProps = { providers: readonly ImportProvider[]; ownerId: string; jobs: readonly ImportJob[]; results: readonly CategoryGroup[] }
@@ -341,12 +360,11 @@ function AppImportRows({ providers, ownerId, jobs, results, upgraded, modelImpor
                 <SourceAction provider={source.provider} reading={source.reading} job={job}
                   onImport={(sourceTotal) => start(group.label, [{ provider: source.provider, count: sourceTotal }])} /></>
                 : <span className="gg-import-meta">{t('settings.dataImport.categoryUnavailable')}</span>} />,
-            ...refused.filter(item => item.category === category).map(item => <SettingsRow key={`${category}:${item.id}`} title={item.title}
-              control={<span className="gg-settings-row-value">{importFailureDescription(item.reason) ?? t(outcomeLabelKey(item.status, item.reason))}</span>} />),
+            <LongList key={`${category}:refused`}>{refused.filter(item => item.category === category).map(item => <SettingsRow key={`${category}:${item.id}`} title={item.title}
+              control={<span className="gg-settings-row-value">{importFailureDescription(item.reason) ?? t(outcomeLabelKey(item.status, item.reason))}</span>} />)}</LongList>,
           ]
         })}
-        {history?.map(session => <SettingsRow key={session.sessionId} title={<span className="truncate" title={session.title}>{session.title}</span>}
-          onClick={() => { first.openImportedSession!(session, null).catch(() => notify({ tier: 'error', title: t('settings.dataImport.openFailed') })) }} />)}
+        <KeptHistory provider={first} sessions={history} />
         {modelImports && (group.id === 'codex' || group.id === 'claude-code') && <ImportRow title={<>{translate('customModels.modelConfiguration')}{modelCount > 0 && <span className="gg-settings-row-value">{modelCount}</span>}</>}
           control={modelCount > 0 ? <Button variant="secondary" size="sm" disabled={active.length > 0} onClick={() => modelImports.open(group.id)}>{t('settings.dataImport.action')}</Button>
             : <span className="gg-import-progress" role="status">{modelImports.hasSaved?.(group.id) ? t('settings.dataImport.imported') : translate('customModels.noPendingImports')}<Check size={16} /></span>} />}

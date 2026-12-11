@@ -15,7 +15,7 @@ import '@/styles/tokens.css'
 import '@/components/settings/settings.css'
 import '@renderer/index.css'
 
-const state = vi.hoisted(() => ({ jobs: [] as unknown[], signIn: 'unauthenticated', stored: [] as unknown[], historyFails: false, openHistory: vi.fn(async () => {}), cancel: vi.fn() }))
+const state = vi.hoisted(() => ({ jobs: [] as unknown[], signIn: 'unauthenticated', stored: [] as unknown[], historyFails: false, historyCount: 1, openHistory: vi.fn(async () => {}), cancel: vi.fn() }))
 vi.mock('@gugu/core/cloud/config', async load => ({ ...await load<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'fixture' }))
 vi.mock('@/platform', async load => { const actual = await load<typeof import('@/platform')>(); return { ...actual, platform: { ...actual.platform, kind: 'electron', capabilities: { ...actual.platform.capabilities, sessionHost: true } } } })
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { hosts: new Map(), start: vi.fn(), canAddMachine: false, device: () => undefined, connectionState: () => 'offline', cloudScope: () => null } }))
@@ -33,7 +33,7 @@ vi.mock('@renderer/lib/ipc', async load => {
 vi.mock('@/components/settings/data-import/use-external-import-providers', () => {
   const providers = [{ id: 'cursor', label: 'Cursor', iconId: 'cursor', localOnly: true, historyOnly: true, scan: async () => ({ count: 0, pending: false }),
     importAll: async () => ({ imported: [], existing: 0, failed: 0 }), openImportedSession: state.openHistory,
-    listHistory: async () => { if (state.historyFails) throw new Error('unreadable'); return [{ title: 'Read-only conversation', projectId: null, sessionId: 'cursor-1', importedAt: 1 }] } }]
+    listHistory: async () => { if (state.historyFails) throw new Error('unreadable'); return Array.from({ length: state.historyCount }, (_, i) => ({ title: i ? `Conversation ${i}` : 'Read-only conversation', projectId: null, sessionId: `cursor-${i + 1}`, importedAt: 1 })) } }]
   return { useExternalImportProviders: () => ({ providers, historyDialog: null }) }
 })
 vi.mock('@/components/settings/data-import/import-queue', async load => ({ ...await load<object>(), cancelImport: state.cancel,
@@ -54,7 +54,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRunt
 let harness: ReturnType<typeof createReactHarness>
 let language: string
 beforeEach(async () => {
-  state.jobs = []; state.stored = []; state.signIn = 'unauthenticated'; state.historyFails = false; vi.clearAllMocks()
+  state.jobs = []; state.stored = []; state.signIn = 'unauthenticated'; state.historyFails = false; state.historyCount = 1; vi.clearAllMocks()
   language = i18n.language
   await i18n.changeLanguage('zh-CN'); await page.viewport(1280, 1000)
   harness = createReactHarness()
@@ -107,6 +107,16 @@ it('opens read-only history from its app\'s row', async () => {
   await unfold('Cursor')
   await clickElement([...details('Cursor').querySelectorAll<HTMLElement>('[role="button"]')].find(element => element.textContent === 'Read-only conversation')!)
   expect(state.openHistory).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'cursor-1' }), null)
+})
+
+it('folds a long history after five rows', async () => {
+  state.historyCount = 300
+  await open()
+  await expect.poll(() => summary('Cursor')).toBe('已导入 300 个会话')
+  await unfold('Cursor')
+  expect(details('Cursor').querySelectorAll('[role="button"]')).toHaveLength(5)
+  await clickElement([...details('Cursor').querySelectorAll('button')].find(element => element.textContent === '查看全部 300 个')!)
+  expect(details('Cursor').querySelectorAll('[role="button"]')).toHaveLength(300)
 })
 
 it('says an app could not be read in full when its saved history fails to load', async () => {

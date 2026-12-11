@@ -102,7 +102,7 @@ export function withCodexTaskImport(transcripts: ImportProvider): ImportProvider
     const result = emptyResult()
     const cancel = () => { void api.cancelCodexTaskImport().catch(() => {}) }
     result.attempts = Object.fromEntries(snapshot.rows.map(row => [row.id, row.revision]))
-    result.details = snapshot.blocked.map(item => ({ id: item.id, title: item.id, category: 'tasks', status: 'skipped', reason: item.reason }))
+    result.details = snapshot.blocked.map(item => ({ id: item.id, title: item.title || item.id, category: 'tasks', status: 'skipped', reason: item.reason }))
     const titles = new Map(snapshot.rows.map(row => [row.id, row.title]))
     onProgress(0, snapshot.rows.length)
     signal.addEventListener('abort', cancel, { once: true })
