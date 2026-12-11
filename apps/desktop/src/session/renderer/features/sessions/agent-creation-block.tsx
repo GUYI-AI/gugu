@@ -17,7 +17,7 @@ import { composerDrafts } from './composer-drafts';
 import { ComposerEmptyHero, starterKeys } from './composer-empty-hero';
 import { ComposerTray } from './composer-tray';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
-import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder, type ComposerFolderPlace } from './composer-device-folder-pickers';
+import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
 import { agentFolderPlaces, defaultFolder, sameFolder, usableFirst } from './agent-folder-default';
 import { openFolderProject } from './open-folder-project';
