@@ -8,14 +8,12 @@ import { FileMark, FolderMark } from '@gugu/session-ui/file-mark'
 import type { DeviceRpcError } from '../lib/deviceRpc'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
-import { ConfirmationDialog, MessageProvider } from '@gugu/session-ui/react/components'
-import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { useBackLayer } from './ui/sheetStack'
 import { menuShowsSearch } from '@gugu/session-ui/react/primitives'
 import { rendererLogger } from '../lib/log'
 import { Button } from './ui/Button'
 import { IconButton } from './ui/IconButton'
 import { SearchField } from './ui/SearchField'
+import { Sheet } from './ui/Sheet'
 import {
   broadRootKind,
   completionCandidates,
@@ -91,7 +89,7 @@ function entryIcon({ kind, name }: DeviceFsEntry) {
 }
 
 export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCancel, compact }: Props) {
-  const { t, i18n } = useTranslation('agents')
+  const { t } = useTranslation('agents')
   const [target, setTarget] = useState<Place>({ path: initialPath, hidden: false })
   /** Where it stood when it set off: still shown while `target` is read or failed. */
   const [from, setFrom] = useState<Place | null>(null)
@@ -99,7 +97,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
   const [filter, setFilter] = useState('')
   const [confirmBroad, setConfirmBroad] = useState<'root' | 'home' | null>(null)
   const dismissBroad = () => setConfirmBroad(null)
-  useBackLayer(dismissBroad, confirmBroad !== null)
+  const broadTitle = t(confirmBroad === 'root' ? 'create.remoteFolders.broadRoot' : 'create.remoteFolders.broadHome')
   const [newFolder, setNewFolder] = useState<NewFolderState | null>(null)
 
   const [opened, setOpened] = useState({ deviceId, initialPath })
@@ -562,12 +560,15 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         ) : null}
       </div>
 
-      {confirmBroad && <MessageProvider locale={i18n.resolvedLanguage ?? i18n.language} translate={translateSessionMessage}>
-        <ConfirmationDialog open onOpenChange={dismissBroad}
-          title={t(confirmBroad === 'root' ? 'create.remoteFolders.broadRoot' : 'create.remoteFolders.broadHome')}
-          cancelLabel={t('create.remoteFolders.broadPickAnother')} confirmLabel={t('create.remoteFolders.broadUseAnyway')}
-          onConfirm={() => choose(true)} />
-      </MessageProvider>}
+      {confirmBroad && <Sheet onClose={dismissBroad} desktopWidth="400px" mobileFitContent dimNested ariaLabel={broadTitle}>
+        <div className="flex flex-col gap-3 p-[18px]">
+          <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{broadTitle}</div>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" onClick={dismissBroad}>{t('create.remoteFolders.broadPickAnother')}</Button>
+            <Button size="sm" variant="primary" onClick={() => { choose(true); dismissBroad() }}>{t('create.remoteFolders.broadUseAnyway')}</Button>
+          </div>
+        </div>
+      </Sheet>}
 
       {compact ? <Button variant="primary" className="m-2 shrink-0" onClick={() => choose()} disabled={!canUsePath}>{t('create.remoteFolders.use')}</Button>
         : <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-2 py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]">
