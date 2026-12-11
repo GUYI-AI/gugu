@@ -2508,6 +2508,7 @@ export class SessionCell {
       }
     }
     await releasePreparation();
+    if (opts?.noQueue && outcome === 'promptRequired') return acpErr.sessionBusy('The stopped turn did not take the message');
     return cancelledPromptResult(this.sessionId, requestId);
   }
 

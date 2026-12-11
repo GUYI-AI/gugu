@@ -1,6 +1,6 @@
 import type { Hold, Receipt, Seq } from '@gugu/core/local/session-life/types';
 import type { LifeStore } from './session-life';
-import { pendingView, revisedDelivery, type PendingRow } from './session-life-adapter';
+import { pendingView, revisedDelivery, stoppedDelivery, type PendingRow } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 
 /**
@@ -112,7 +112,9 @@ export const forkStore: LifeStore = {
         const found = entry(forkId, effect.seq);
         const receipt: Receipt = effect.receipt;
         // A dispatching row keeps the loss it went back to the queue with (#552: its second loss fails it).
-        found.row = { ...found.row, state: receipt.state, failure: receipt.state === 'dispatching' ? found.row.failure
+        found.row = { ...found.row, state: receipt.state,
+          ...(receipt.state === 'queued' && receipt.heldByStop ? { message: { ...found.row.message, delivery: stoppedDelivery(found.row.message.delivery) } } : {}),
+          failure: receipt.state === 'dispatching' ? found.row.failure
           : receipt.state === 'failed' ? receipt.cause : receipt.state === 'unknown' ? receipt.cause ?? null
           : receipt.state === 'queued' ? receipt.channelLost ?? null : null,
           ...(effect.resentAt ? { sentAt: Date.parse(effect.resentAt) } : {}) };
