@@ -52,7 +52,8 @@
   user-select: none;
 }
 .msg-time[data-mine] { color: var(--text-on-bubble-muted); }
-[data-message-sticker] > .msg-time { color: var(--muted-fg); }
+[data-message-bubbleless] > .msg-time { color: var(--muted-fg); }
+.gg-message-single-emoji { font-size: 3em; line-height: 1.15; }
 .msg-time[data-inline] { position: absolute; right: 12px; bottom: 5px; }
 .msg-time:not([data-inline]) { display: flex; align-self: flex-end; margin-top: 2px; }
 [data-phone-shell] .msg-time[data-inline] { bottom: 1px; }

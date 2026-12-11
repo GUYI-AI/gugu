@@ -119,3 +119,24 @@ it('keeps the sticker target and failed send controls while its bytes are not re
   await expect.element(page.getByTestId('message-send-retry')).toBeVisible()
   await expect.element(page.getByTestId('message-send-discard')).toBeVisible()
 })
+
+it.each([1100, 390])('lays out a single emoji without a bubble and separates the footer at %ipx', async width => {
+  await page.viewport(width, 800)
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  harness.container.style.width = `${width}px`
+  const props = { compactMobile: width < 500, onReaction: vi.fn(), onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn() }
+  const msg = message({ id: 'single-emoji', is_mine: true, content: '👨‍👩‍👦' })
+  const render = (current: typeof msg) => renderWithAppProviders(harness, <MessageBubble msg={current} {...props} />)
+  const target = () => harness.container.querySelector<HTMLElement>(bubble)!
+  await render(msg)
+  const large = target().querySelector<HTMLElement>('.gg-message-single-emoji')!
+  const time = target().querySelector<HTMLElement>('[data-message-time]')!
+  expect(getComputedStyle(target()).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+  expect(large.textContent).toBe(msg.content)
+  expect(parseFloat(getComputedStyle(large).fontSize)).toBeGreaterThan(2 * parseFloat(getComputedStyle(target()).fontSize))
+  expect(time.getBoundingClientRect().top).toBeGreaterThanOrEqual(large.getBoundingClientRect().bottom)
+  await render({ ...msg, content: 'Ok 👨‍👩‍👦', edited_at: '2026-12-11T00:00:00Z' })
+  expect(target().querySelector('.gg-message-single-emoji')).toBeNull()
+  expect(getComputedStyle(target()).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+})

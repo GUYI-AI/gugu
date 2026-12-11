@@ -46,6 +46,47 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('MessageBubble touch menu', () => {
+  it.each([false, true])('keeps the chrome of a single large emoji and restores the bubble after editing (mobile=%s)', async compactMobile => {
+    const onReaction = vi.fn(), onQuote = vi.fn()
+    const props = { compactMobile, onReaction, onQuote, onForward: vi.fn(), onDelete: vi.fn(), isGroup: true,
+      showReadReceipt: true, readReceiptRead: 1, readReceiptTotal: 2 }
+    const msg = message({ id: 'emoji-message', is_mine: true, content: '  👩🏽‍💻  ',
+      reactions: [{ emoji: '👍', count: 1, my_reaction: false }] })
+    const render = (changes: Partial<typeof msg>) => renderWithAppProviders(harness, createNode(MessageBubble, { ...props, msg: { ...msg, ...changes } }))
+    const single = () => messageBubble().querySelector('.gg-message-single-emoji')
+    await render({})
+    expect(single()?.textContent).toBe('👩🏽‍💻')
+    expect(messageBubble().style.background).toBe('transparent')
+    expect(messageBubble().hasAttribute('data-bubble-tail')).toBe(false)
+    expect(messageBubble().querySelector('[data-message-time]')?.hasAttribute('data-inline')).toBe(false)
+    expect(document.querySelector('[data-testid="message-read-receipt"]')).not.toBeNull()
+    await clickElement(document.querySelector('[data-message-reactions] button')!)
+    expect(onReaction).toHaveBeenCalledWith(msg.id, '👍')
+    if (compactMobile) {
+      await longPress()
+      await clickElement(document.querySelector('[data-testid="message-action-reply"]')!)
+    } else {
+      await contextMenu()
+      await clickElement(menuItem('回复'))
+    }
+    expect(onQuote).toHaveBeenCalledWith(expect.objectContaining({ id: msg.id, content: msg.content }))
+    for (const content of ['👍🏿', '🇨🇳', '👨‍👩‍👦', '1️⃣', '❤️']) {
+      await render({ content })
+      expect(single()?.textContent).toBe(content)
+    }
+    for (const changes of [
+      { content: '🙂🙃', edited_at: '2026-12-11T00:00:00Z' },
+      { content: 'hi 🙂', edited_at: '2026-12-11T00:00:00Z' },
+      { content: '@peer 🙂' }, { content: '🏻' }, { content: '🇨' }, { content: '1' }, { content: '❤︎' },
+      { reply_to_message_id: 'reply-target' }, { to_user_ids: ['peer'] }, { file_item_id: 'file' },
+    ]) {
+      await render(changes)
+      expect(single()).toBeNull()
+      expect(messageBubble().style.background).not.toBe('transparent')
+      expect(messageBubble().hasAttribute('data-bubble-tail')).toBe(true)
+    }
+  })
+
   it.each([true, false])('copies a widget description rather than its JSON (mobile=%s)', async compactMobile => {
     const nativeWrite = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
     const content = JSON.stringify({ v: 2, text: 'Counter result', app: 'counter', view: 'main', data: { privateInput: 42 } })

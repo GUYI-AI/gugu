@@ -12,7 +12,7 @@ export function buildBubbleStyle(
   isWhisper: boolean,
   compactMobile: boolean,
   joinedPrev = false,
-  sticker = false,
+  bubbleless = false,
 ): CSSProperties {
   // 照 Telegram:离头像远的一侧两角都是大圆角;靠头像一侧,上角在挨着同组上一条时收小,下角总是小的 ——
   // 组里中间几条挨着下一条,组尾那条由尾巴(messageBubbleChrome.css 的 [data-bubble-tail])盖住这个角。
@@ -53,7 +53,7 @@ export function buildBubbleStyle(
           opacity: 0.92,
         }
       : {}),
-    ...(sticker ? { background: 'transparent', border: 0, opacity: 1, padding: 0 } : {}),
+    ...(bubbleless ? { background: 'transparent', border: 0, opacity: 1, padding: 0 } : {}),
   }
 }
 
