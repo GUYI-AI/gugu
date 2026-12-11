@@ -34,7 +34,6 @@ const LEAVE_IN_CONTACTS_OR_ROW = 'Leaving is on the group\'s own row in the chat
 const CONVERSATION_MENU_EXCLUDES: MenuExcludes<ConversationMenuEntry, ConversationRowAction> = {
   'topic-popup': {
     'open-chat': 'Clicking the row opens it.',
-    pin: 'The popup has its own topic pin, the icon on each row (it orders the topics in this popup).',
     notifications: 'The popup is a quick reader of the group\'s topics; notifications are on the topic\'s chat-list row.',
     'leave-group': LEAVE_IN_CONTACTS_OR_ROW,
   },

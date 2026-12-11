@@ -11,7 +11,7 @@ import type { SessionPatch } from '@gugu/session-core/acp';
 import type { ChatDiff, ToolNode } from '@session-chat/model';
 import { Diff } from './Diff';
 import { patchStats, selectPreview, type DiffRow } from './diff-lines';
-import { langFromPath } from './lang';
+import { fileLanguage } from '@gugu/session-shared/file-language';
 import { diffCardVars, diffRoot, type DiffStyleVars } from './diff.css';
 import { toolFailureReason } from '../tool-failure-reason';
 import { diffBodyVisible } from './diff-visibility';
@@ -41,7 +41,7 @@ function diffLayout(item: ChatDiff, ctx: MeasureCtx, vars: DiffVars): DiffLayout
     const stats = patchStats(patch);
     const paths = changedFilePaths([patch]);
     return { patch, previewRows, adds: stats?.adds ?? null, dels: stats?.dels ?? null,
-      lang: paths.length === 1 ? langFromPath(paths[0]) : undefined,
+      lang: paths.length === 1 ? fileLanguage(paths[0]) : undefined,
       truncated: previewRows.length > 0 && previewRows.at(-1) !== rows.at(-1) };
   }) };
 }

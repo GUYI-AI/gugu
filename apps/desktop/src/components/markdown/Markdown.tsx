@@ -1,4 +1,4 @@
-import { lazy, Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
+import { lazy, Suspense, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { Element as HastElement, ElementContent, Root } from 'hast'
@@ -11,6 +11,7 @@ import { documentToHtml } from '@gugu/session-chat-ui/markdown-html'
 import { highlightCodeBlocks } from '@gugu/session-chat-ui/highlight'
 import { drawFigures, layFigures, type FigureHost } from '@gugu/session-chat-ui/markdown-figures'
 import { openDiagramViewer } from '@/lib/imageViewer'
+import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
@@ -18,6 +19,7 @@ import { filePictureKey, pictureBox, webPictureKey } from './pictureBox'
 import { displayAgentReferences, isMentionMarkerUrl } from '../../lib/mentionMdast'
 import { FILE_PILL_CLASS, hookFilePillCopy, rehypeGroupFilePills } from './filePills'
 import { LINK_PILL_CLASS, linkPillTarget, rehypeLinkPills } from './linkPills'
+import { rehypeWholeNames } from './wholeNames'
 import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
 import { MentionPill } from './MentionPill'
@@ -57,6 +59,8 @@ interface MarkdownProps {
   sourceLines?: boolean
   /** A chat message: its `msg:` / `session:` ids are pills, messages resolved in this chat (the dialect's messageChat). */
   messageChat?: string
+  /** A phone bubble: file names and paths wrap whole. */
+  wholeNames?: boolean
 }
 
 const EXTERNAL_LINK = /^(https?:|mailto:|tel:)/i
@@ -100,7 +104,7 @@ function host(from: Element, data: { kind: string; href: string; text: string })
   from.replaceWith(made)
 }
 
-/** Idempotent: what is already a host stays one, so a second pass over the same HTML finds the same slots. */
+/** What is already a host stays one: a second pass finds the same slots, as long as nothing is drawn in them yet. */
 function takeSlots(root: HTMLElement, { chat, pictures }: { chat: boolean; pictures: boolean }): Slot[] {
   for (const link of root.querySelectorAll<HTMLAnchorElement>(`a.${FILE_PILL_CLASS}, a.${LINK_PILL_CLASS}`)) {
     host(link, { kind: link.classList.contains(FILE_PILL_CLASS) ? 'file-pill' : 'link-pill', href: link.getAttribute('href') ?? '', text: link.textContent })
@@ -138,6 +142,7 @@ function finish(root: HTMLElement, labels: FigureHost['labels']): () => void {
       setPageHeight: shared.setHtmlRenderHeight,
       openLink: (url) => void (followLink(url) || window.open(url, '_blank', 'noopener,noreferrer')),
       viewMermaid: (chart, drawn) => { const svg = shared.peekMermaid(chart); if (svg) openDiagramViewer(svg, drawn) },
+      viewSvg: openDiagramViewer,
     })
   }
   if (caches) run(caches)
@@ -182,9 +187,11 @@ export const Markdown = memo(function Markdown({
   className,
   sourceLines = false,
   messageChat,
+  wholeNames = false,
 }: MarkdownProps) {
   const { t } = useTranslation(['common', 'messaging'])
   const openWebLink = useOpenWebLink()
+  const shown = useContext(SurfaceShownContext)
   const root = useRef<HTMLDivElement>(null)
   const [slots, setSlots] = useState<Slot[]>([])
   useEffect(() => hookFilePillCopy(), [])
@@ -193,10 +200,12 @@ export const Markdown = memo(function Markdown({
   // One object per HTML: React puts `__html` in the page again whenever the object is another one, which would drop the hosts.
   const html = useMemo(
     () => ({ __html: documentToHtml(displayAgentReferences(content), { trust, hardBreaks, frontmatter, messageChat, sourceLines },
-      [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS)]) }),
-    [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker])
+      [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS), ...(wholeNames ? [rehypeWholeNames] : [])]) }),
+    [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, wholeNames])
   const pictures = !!renderImage
-  // Before the first paint: the hosts are in place and their components drawn in the same frame as the words.
+  // Before the first paint: the hosts are in place and their components drawn in the same frame as the words. Once per HTML:
+  // a drawn pill is itself a link that takeSlots takes, and React still holds it.
+  useLayoutEffect(() => { if (root.current) setSlots(takeSlots(root.current, { chat: trust === 'chat', pictures })) }, [html, trust, pictures])
   useLayoutEffect(() => {
     const painted = root.current
     if (!painted) return
@@ -204,20 +213,18 @@ export const Markdown = memo(function Markdown({
     for (const button of painted.querySelectorAll('[data-gg-copy]')) { button.setAttribute('aria-label', copy); button.setAttribute('title', copy) }
     // A link nobody claims is left to the browser (`linkClick`): it opens outside, never in this window.
     for (const link of painted.querySelectorAll<HTMLAnchorElement>('a[href]:not([href^="#"])')) { link.target = '_blank'; link.rel = 'noopener noreferrer' }
-    // The same hosts are the same slots: painting again (another language, a caller's new `t`) draws nothing anew.
-    const taken = takeSlots(painted, { chat: trust === 'chat', pictures })
-    setSlots((held) => (held.length === taken.length && held.every((slot, index) => slot.host === taken[index]!.host) ? held : taken))
     // The transcript's own words for a diagram and a page: one figure, one name.
-    return finish(painted, {
+    return shown ? finish(painted, {
       diagram: translateSessionMessage('transcript.mermaidDiagram'),
       diagramFailed: translateSessionMessage('transcript.mermaidError'),
       viewDiagram: translateSessionMessage('transcript.viewMermaid'),
+      viewSvg: translateSessionMessage('transcript.viewSvg'),
       page: translateSessionMessage('transcript.htmlRenderTitle'),
       expandPage: translateSessionMessage('transcript.htmlRenderExpand'),
       closePage: translateSessionMessage('transcript.htmlRenderClose'),
       svgFailed: (reason) => t(`messaging:message.svgFigure.${SVG_FAILURE[reason]}`),
-    })
-  }, [html, trust, pictures, t])
+    }) : undefined
+  }, [html, t, shown])
 
   /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
   const follow = (href: string, event: WebLinkClick): boolean => {

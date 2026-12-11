@@ -113,7 +113,7 @@ export default {
     "addSkill": "添加技能",
     "addSkillFailed": "这个文件夹里没有可用的 SKILL.md（需要 name 和 description）。",
     "searchSkills": "搜索技能",
-    "importedSkills": "Imported · 按来源，开关决定给谁",
+    "importedSkills": "已导入 · 按来源，开关决定给谁",
     "importedShared": "共用目录 {{root}}",
     "shareOwn": "只给 {{names}}",
     "shareAll": "给所有智能体",
@@ -126,7 +126,7 @@ export default {
     "groupCount_other": "{{count}} 个技能",
     "skillFrom": {
       "library": "技能 · 这台电脑上所有智能体都能用",
-      "imported": "Imported · {{source}} · {{audience}}",
+      "imported": "已导入 · {{source}} · {{audience}}",
       "app": "随 {{app}} 安装",
       "project": "{{project}} · {{names}} 在 {{root}} 里读"
     },
@@ -169,7 +169,7 @@ export default {
     "hooks": "Hooks",
     "mcp": "MCP 服务器",
     "rules": "规则",
-    "skills": "Skills",
+    "skills": "技能",
     "agents": "子代理和命令",
     "models": "模型"
   },
@@ -485,7 +485,7 @@ export default {
       "modelDefault": "默认",
       "modelDefaultHint": "未指定时使用该 harness 的默认模型",
       "modelLoading": "正在读取该设备的模型列表…",
-      "modelFailed": "无法读取模型列表，仍可使用默认模型创建",
+      "modelFailed": "无法读取模型列表",
       "modelNone": "此组暂无可选项",
       "modelGuguAllHidden": "咕咕模型已在设置中全部关闭",
       "modelHarnessState": {

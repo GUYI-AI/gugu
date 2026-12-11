@@ -77,7 +77,7 @@ it.each([{ mobile: true, width: 370 }, { mobile: false, width: 240 }, { mobile: 
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   harness.container.style.cssText = `position:fixed;left:10px;top:100px;width:${width}px`
-  const name = 'lane-chatquote1062-peer-c38f-1030'
+  const name = 'lane-chatquote1062-peer-c38f-1030-longer-than-any-row'
   const msg = message({ id: 'long-name-reply', chat_id: 'group', sender_user_id: 'peer', content: 'ok', is_mine: false, reply_to_message_id: 'source', reply_to_sender_user_id: 'peer', reply_to_content: 'Original' })
   await renderWithAppProviders(harness, <MessageSenderProvider message={msg} group>
     <MessageBubble msg={msg} isGroup compactMobile={mobile} memberProfile={{ ...sender, displayName: name }} memberProfiles={{ peer: sender }}
@@ -112,7 +112,7 @@ for (const mobile of [false, true]) for (const quoted of [false, true]) {
     harness.container.className = 'gugu-skin emlight'
     const width = mobile ? 390 : 447
     harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px;container:gg-chat-list / inline-size` // as MessageList's scroller, which sizes the message actions slot
-    const agent = { ...sender, type: 'agent', displayName: 'Claude 1', ownerUserId: 'owner', ownerDisplayName: 'lane-readable1036-c38f-1030' } as MemberProfileCardModel
+    const agent = { ...sender, type: 'agent', displayName: 'Claude 1', ownerUserId: 'owner', ownerDisplayName: 'lane-readable1036-c38f-1030-longer-than-any-row' } as MemberProfileCardModel
     const msg = message({ id: 'agent-reply', chat_id: 'group', sender_user_id: 'peer', content: 'Agent reply has enough text to fill the available message column.', is_mine: false, reply_to_message_id: quoted ? 'source' : null, reply_to_sender_user_id: 'peer', reply_to_content: 'Original' })
     await renderWithAppProviders(harness, <MessageSenderProvider message={msg} group>
       <MessageBubble msg={msg} isGroup compactMobile={mobile} memberProfile={agent} memberProfiles={{ peer: agent }}
@@ -125,7 +125,7 @@ for (const mobile of [false, true]) for (const quoted of [false, true]) {
     expect(name.textContent).toBe('Claude 1')
     expect(text.getBoundingClientRect().left, 'name starts inside its clipping box').toBeGreaterThanOrEqual(name.getBoundingClientRect().left - 0.5)
     expect(text.getBoundingClientRect().right, 'the whole short agent name is visible before shortening its owner label').toBeLessThanOrEqual(name.getBoundingClientRect().right + 0.5)
-    expect(tag.textContent).toBe("lane-readable1036-c38f-1030's agent")
+    expect(tag.textContent).toBe("lane-readable1036-c38f-1030-longer-than-any-row's agent")
     const cut = tag.querySelector<HTMLElement>('.truncate')! // Chip cuts its text in its own span
     expect(cut.scrollWidth, 'owner label yields space first').toBeGreaterThan(cut.clientWidth)
     expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')

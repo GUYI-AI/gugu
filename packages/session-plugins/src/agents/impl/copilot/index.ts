@@ -205,6 +205,7 @@ export const provider = registerPluginBehavior(plugin, {
         autoApproveFlag: '--allow-all-tools',
         // `--effort <level>` —— `copilot --help` 原文(@github/copilot,2026-08-26 实测)。
         // ❌ 不接这一格的话,用户在 composer 选的档位到不了进程:picker 看着能用、实际是空操作。
+        nativeModelFlags: ['--model'],
         effortFlag: COPILOT_EFFORT_FLAG,
         initialPromptFlag: '-i',
         resumeFlag: '--resume',

@@ -1,6 +1,6 @@
 /* Approved phone reference: 136px / 943px single line, 295px / 943px four lines,
    and a 60px / 943px visible send circle. Existing 16/24 typography is retained. */
-[data-slot='composer'][data-phone-capsule] { --phone-composer-start-gutter: 16px; --phone-composer-end-gutter: 64px; --phone-composer-voice-gutter: 0px; }
+[data-slot='composer'][data-phone-capsule] { --phone-composer-start-gutter: 16px; --phone-composer-end-gutter: 64px; --phone-composer-voice-gutter: 0px; --phone-composer-action-bottom: 6px; }
 /* Keep the same text width when the paperclip moves, so wrapped text cannot
    move the paperclip back and forth across the one-line boundary.
    No :has() in this file: Android System WebView before 105 drops every rule that uses one, and the capsule comes
@@ -97,7 +97,7 @@
 }
 [data-slot='composer'][data-phone-capsule] [data-phone-send] {
   align-self: end;
-  margin-bottom: 6px;
+  margin-bottom: var(--phone-composer-action-bottom);
   color: var(--color-white);
   border: 9px solid transparent;
   background: var(--live-light);
@@ -149,7 +149,6 @@
   border-radius: 20px 20px 0 0;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-expanded] [data-phone-editor-toggle] { margin-top: 8px; }
-[data-slot='composer'][data-phone-capsule][data-phone-expanded] [data-phone-send] { margin-bottom: 8px; }
 @keyframes phone-editor-rise { from { translate: 0 24px; opacity: 0; } to { translate: 0 0; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { [data-slot='composer'][data-phone-capsule][data-phone-expanded] [data-slot='composer-bar'] { animation: none; } }
 
@@ -162,7 +161,7 @@
 [data-slot='composer'][data-phone-capsule][data-phone-multiline]:not([data-phone-attachment-row]):not([data-phone-expanded]) [data-phone-editor-toggle] { margin-top: 0; }
 /* 32px + 44px targets leave 4px separation inside the 80px two-line box.
    The old 4px bottom margin spent that entire gap and the real boxes overlapped. */
-[data-slot='composer'][data-phone-capsule][data-phone-multiline]:not([data-phone-attachment-row]):not([data-phone-expanded]) [data-phone-send] { margin-bottom: 0; }
+[data-slot='composer'][data-phone-capsule][data-phone-multiline]:not([data-phone-attachment-row]):not([data-phone-expanded]) { --phone-composer-action-bottom: 0px; }
 [data-slot='composer'][data-phone-capsule][data-phone-attachment-row] button[data-phone-attachment] {
   grid-column: 3; justify-self: end; margin-left: 0; margin-right: 8px;
   width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin-bottom: 52px;
@@ -172,10 +171,10 @@
   grid-column: 3; justify-self: end; margin-left: 0; margin-right: 8px;
   width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin-bottom: 48px;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-multiline] [data-phone-send] { margin-bottom: 4px; }
+[data-slot='composer'][data-phone-capsule][data-phone-multiline] { --phone-composer-action-bottom: 4px; }
 [data-slot='composer'][data-phone-capsule][data-phone-expanded][data-phone-has-text] [data-slot='composer-input'] { padding-left: var(--phone-composer-start-gutter); padding-right: calc(var(--phone-composer-end-gutter) + var(--phone-composer-voice-gutter)); }
 [data-slot='composer'][data-phone-capsule][data-phone-expanded][data-phone-attachment-row] button[data-phone-attachment] { margin-bottom: 56px; }
-[data-slot='composer'][data-phone-capsule][data-phone-expanded] [data-phone-send] { margin-bottom: 8px; }
+[data-slot='composer'][data-phone-capsule][data-phone-expanded] { --phone-composer-action-bottom: 8px; }
 
 /* Full-screen editing keeps attachment selection reachable. */
 [data-slot='composer'][data-phone-capsule][data-phone-expanded] button[data-phone-attachment] {
@@ -184,3 +183,36 @@
 }
 
 [data-slot='composer'][data-phone-capsule][data-phone-expanded][data-phone-attachment-row] button[data-phone-attachment] { margin-bottom: 8px; }
+
+/* Conversations share one row of phone actions. Their viewport edges differ
+   (chat 12px, agent 16px); reserve the same readable width at either inset.
+   These insets do not depend on whether the rightmost action is Attach or Send. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions]:not([data-phone-expanded]) [data-slot='composer-input'] {
+  padding-inline: 16px max(114px, calc(100% - 100vw + 146px));
+}
+/* Attach → Send frees 32px on the left of the tray. Reserve it at the end
+   so the existing five-column grid keeps its thumbnail scale. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions]:not([data-phone-expanded]) [data-slot='composer-attachments'] {
+  padding-right: 40px;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions][data-phone-attachment-row]:not([data-phone-expanded]) [data-slot='composer-input'] { min-height: 104px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions] [data-voice-microphone] { margin-right: 86px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions] :is([data-phone-expressions], [data-phone-attachment]) {
+  grid-column: 3;
+  grid-row: 3;
+  justify-self: end;
+  align-self: end;
+  margin: 0 2px var(--phone-composer-action-bottom) 0;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  z-index: 1;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-actions] [data-phone-expressions] {
+  /* Keep the 44px microphone and right-action targets; the centre target fits between them. */
+  margin-right: 46px;
+  width: 40px;
+  min-width: 40px;
+}

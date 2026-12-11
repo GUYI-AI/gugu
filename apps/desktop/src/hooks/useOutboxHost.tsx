@@ -6,6 +6,8 @@ import { useLocalSessionDirectory } from './useLocalSessionDirectory'
 import { useEffect, useRef } from 'react'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands'
+import { i18n } from '@/i18n'
 import { useDevicesStore } from '@/store/devicesContext'
 import { getRendererSession } from '@/lib/sessionPublication'
 import { platform } from '@/platform'
@@ -102,9 +104,13 @@ export function OutboxHost({ accountId }: { accountId: string }) {
         },
       })),
       setSessionInputEnqueueCheck(input => {
-        const device = input.annotations?.length && input.deviceId && hosts.current.find(row => row.device_id === input.deviceId)
+        const device = hosts.current.find(row => row.device_id === input.deviceId)
+        // A phone host has no /clear to wait for: it says so itself.
+        if ((input.queued || input.steerIfBusy) && CONTEXT_COMMAND.exec(input.text)?.[1] === 'clear' && !(device && isPhoneDevice(device))) {
+          throw new Error(i18n.t('outbox.clearWhileWorking', { ns: 'messaging' }))
+        }
         // An older host would deliver the words and lose the comments. Refuse before putting the row on its queue.
-        if (device && !device.is_current_device && device.capabilities.task_annotations !== 1) {
+        if (input.annotations?.length && device && !device.is_current_device && device.capabilities.task_annotations !== 1) {
           throw new Error(translateSessionMessage('composer.annotationHostUpdateRequired'))
         }
       }),

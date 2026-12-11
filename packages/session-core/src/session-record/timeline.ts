@@ -825,7 +825,11 @@ class RecordTimeline implements SessionTimeline {
     const moved = turn?.id !== prior?.id;
     if (moved && prior) this.heldTurns.push({ turn: prior, before: this.endedBeforeRuntime, until: this.now() });
     if (turn && moved) {
-      this.endedBeforeRuntime = endedTurnIds(this.recordedTurns());
+      const before = endedTurnIds(this.recordedTurns());
+      // When the host attaches after the record was read, the record may already have closed its
+      // receipt-named copy of this still-running turn. That copy is not a turn before it.
+      before.delete(turn.id);
+      this.endedBeforeRuntime = before;
     }
     this.runtimeTurn = turn;
     if (moved && this.runtimeState) this.runtimeDirty = true;
