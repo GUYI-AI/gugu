@@ -3,6 +3,7 @@ import { chatForCapabilities } from '@shared/extensions/bridge-protocol';
 import { appStateOf } from '@shared/extensions/app-state';
 import { sameWidgetIdentity, widgetContext } from '@shared/extensions/widget-context';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { redactAll } from '@gugu/session-shared/logger';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -2604,8 +2605,8 @@ async function drawAppCardPreview(
       isolated.webRequest.onBeforeRequest(null)
       isolated.removeListener('will-download', cancelNavigation)
       await clear()
-    } catch {
-      log.warn('App card preview partition cleanup failed')
+    } catch (error) {
+      log.warn('App card preview partition cleanup failed', { error: redactAll(String(error)) })
       cleanupFailed = true
     }
   }

@@ -1,3 +1,4 @@
+import { log } from '@main/lib/logger';
 import { setAppBridgeHost } from '../app-pages/bridge-host';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -1281,7 +1282,7 @@ describe('read-only App card preview IPC', () => {
     hooks.preview.fixture = true;
     const timeline: string[] = [];
     const original = new Error('synthetic render failure');
-    const cleanup = new Error('synthetic cleanup failure');
+    const cleanup = new Error('synthetic cleanup failure in /Users/PreviewFixture/cache');
     const dirty = new Error('synthetic pre-clean failure');
     const clearStorageData = vi.fn(async () => { timeline.push('clear'); });
     clearStorageData.mockRejectedValueOnce(dirty).mockImplementationOnce(async () => { timeline.push('clear'); }).mockRejectedValueOnce(cleanup);
@@ -1319,6 +1320,9 @@ describe('read-only App card preview IPC', () => {
     expect(timeline).toEqual(['clear', 'first']);
     loading.reject(original);
     await checkedFirst;
+    expect(log.warn).toHaveBeenCalledWith('App card preview partition cleanup failed', {
+      error: 'Error: synthetic cleanup failure in /Users/[REDACTED_USER]/cache',
+    });
     await expect(second).resolves.toMatchObject({ width: 320, height: 120 });
     expect(timeline).toEqual(['clear', 'first', 'destroy first', 'clear', 'second', 'destroy second', 'clear']);
     expect(hooks.preview.partition.mock.calls.map(([key]) => key)).toEqual(Array(3).fill('app-card-preview'));
