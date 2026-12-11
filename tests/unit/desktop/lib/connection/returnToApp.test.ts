@@ -78,3 +78,35 @@ describe('what the host says about the link', () => {
     stop(); stopServed()
   })
 })
+
+describe('reads that wait for the link', () => {
+  it('the OS never says online: one answered request lets them go in the same moment', async () => {
+    const reads = vi.fn(async () => 'v')
+    const model = rm.replica({ name: 'test-waits-for-link', scope: 'account', read: reads })
+    function Probe() { rm.useReplica(model, []); return null }
+    window.dispatchEvent(new Event('offline'))
+    const harness = createReactHarness()
+    await harness.render(createElement(Probe)); await settle()
+    expect(reads).not.toHaveBeenCalled()
+    link.request()('answered')
+    expect(link.state()).toBe('up')
+    await settle()
+    expect(reads).toHaveBeenCalledTimes(1)
+    harness.cleanup({ keepReads: true })
+  })
+
+  it('the OS says nothing, but a request got no answer: they wait; in doubt only, a read goes and settles it', async () => {
+    const reads = vi.fn(async () => 'v')
+    const model = rm.replica({ name: 'test-in-doubt', scope: 'account', read: reads })
+    link.request()('failed')
+    expect(link.state()).toBe('down')
+    void model.prefetch(); await settle()
+    expect(reads).not.toHaveBeenCalled()
+    link.socketOpened(); await settle()
+    expect(reads).toHaveBeenCalledTimes(1)
+    link.socketEnded(true, link.proofs())
+    expect(link.state()).toBe('unknown')
+    void model.prefetch(); await settle()
+    expect(reads).toHaveBeenCalledTimes(2)
+  })
+})

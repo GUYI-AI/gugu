@@ -89,6 +89,14 @@ beforeEach(async () => {
   applyLocalePreference('zh-CN', false)
 })
 
+// A signed-in window has its socket, so one request that gets no answer does not put the link down (@@@link). A suite that
+// is about the link starts without one (freshLink.ts).
+beforeEach(async () => {
+  if (typeof window === 'undefined') return
+  const connection = await import('../../apps/desktop/src/lib/connection/link')
+  if ('link' in connection) (connection.link as Partial<typeof connection.link> | undefined)?.socketOpened?.()
+})
+
 // @@@outbox — the window's one outbox (lib/outbox `outbox()`) is IndexedDB in the product; jsdom has none. Each test gets a
 // fresh one over memory, for the account the replica follows (renderWithAppProviders signs in through it). Imported here,
 // inside the hook, so a test file's own vi.mock of these modules applies. A test may install its own instead.

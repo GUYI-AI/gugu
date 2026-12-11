@@ -16,6 +16,7 @@ async function readInstallationWithId(owner: string) {
 export const phoneInstallation = replica({
   name: 'phoneInstallation',
   scope: 'account',
+  networkMode: 'always',
   read: readInstallationWithId,
   fresh: Infinity,
 })

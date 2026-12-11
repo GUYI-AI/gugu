@@ -59,6 +59,7 @@ function backgroundTaskRosters(
 const sessionBackgroundTasks = replica({
   name: 'sessionBackgroundTasks',
   scope: 'account',
+  networkMode: (_deviceId: string, _sessionId: string, local: boolean) => (local ? 'always' : 'online'),
   read: async (_owner: string, deviceId: string, sessionId: string, local: boolean): Promise<{ runningCommandTaskIds: string[] | null }> => {
     return local ? sessionTimelineClient(true).fetchBackgroundTasks!(deviceId, sessionId) : fetchBackgroundTasks(deviceId, sessionId)
   },

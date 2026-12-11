@@ -351,8 +351,9 @@ function listeners<T extends unknown[]>() {
 const linkListeners = listeners<[FileRevision]>()
 const readThumb = (_accountId: string, sourceKey: string, _metadataKey: string | null, source: AttachmentSource, metadata: FileMetadata | null) =>
   attachmentBytes(source, 'thumb', (link) => linkListeners.tell(sourceKey, link), metadata ?? undefined)
-const immutableThumb = replica({ name: 'attachment-thumb', scope: 'account', read: readThumb, fresh: Infinity, keep: THUMB_GC_MS })
-const liveThumb = replica({ name: 'attachment-thumb-live', scope: 'account', read: readThumb, keep: THUMB_GC_MS })
+// `always`: a thumbnail this device keeps is drawn whatever the network.
+const immutableThumb = replica({ name: 'attachment-thumb', scope: 'account', networkMode: 'always', read: readThumb, fresh: Infinity, keep: THUMB_GC_MS })
+const liveThumb = replica({ name: 'attachment-thumb-live', scope: 'account', networkMode: 'always', read: readThumb, keep: THUMB_GC_MS })
 
 /**
  * The receipt names bytes already held by the sender. The normal thumbnail read still decides their availability.

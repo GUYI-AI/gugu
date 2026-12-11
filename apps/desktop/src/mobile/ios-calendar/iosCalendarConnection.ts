@@ -8,5 +8,6 @@ import { iosCalendarPermissions, type IOSCalendarSnapshot } from './iosCalendarP
 export const iosCalendarConnection = replica({
   name: 'iosCalendarConnection',
   scope: 'account',
+  networkMode: 'always',
   read: (owner: string): Promise<IOSCalendarSnapshot> => iosCalendarPermissions.read(owner),
 })

@@ -1,5 +1,6 @@
 import type { LeanPage, RecordCursor, SessionpageSessionRespondRequest, SessionpageSessionRespondResult, TimelineAfterResult, TimelineOlderResult, TimelineSnapshot } from '@gugu/session-core/session-record/contract'
 import type { SessionpageTimelineClient } from '../../components/session-watch/use-timeline-session'
+import { link } from '../../lib/connection/link'
 import { invokePhoneHost } from './phoneHostRpc'
 import { sendPhoneSessionText } from './phoneSessionSend'
 import { reconnectDelayMs } from '@renderer/lib/remote-sessions/remote-reconnect'
@@ -75,17 +76,15 @@ function createPhoneTimelineClient(invoke = invokePhoneHost): SessionpageTimelin
       const listeners = links.get(deviceId) ?? new Set()
       listeners.add(cb)
       links.set(deviceId, listeners)
+      // One that failed goes now, its wait over; the others ask within the second anyway.
       const wake = () => {
-        if (document.visibilityState !== 'visible') return
-        for (const [id, poll] of polls) if (poll.deviceId === deviceId) void tick(id, poll)
+        for (const [id, poll] of polls) if (poll.deviceId === deviceId && poll.failures) void tick(id, poll)
       }
-      window.addEventListener('online', wake)
-      document.addEventListener('visibilitychange', wake)
+      const stops = [link.onBack(wake), link.onReturn(wake)]
       return () => {
         listeners.delete(cb)
         if (!listeners.size) { links.delete(deviceId); connected.delete(deviceId) }
-        window.removeEventListener('online', wake)
-        document.removeEventListener('visibilitychange', wake)
+        for (const stop of stops) stop()
       }
     },
     sendSessionText: (deviceId, sessionId, text) => sendPhoneSessionText(deviceId, sessionId, text, invoke),

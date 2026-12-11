@@ -263,7 +263,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         if (holder) throw new OfflinePreviewRead(holder, error)
         throw error
       }
-    }, { networkMode: 'always', retry: (failures, error) => live && failures < 3 && !(error instanceof OfflinePreviewRead) && previewFailure(error, t).retryable === true }).then(
+    }, { retry: (failures, error) => live && failures < 3 && !(error instanceof OfflinePreviewRead) && previewFailure(error, t).retryable === true }).then(
       (done) => {
         // Shown before the server acknowledged the read: a refusal takes it down and says why. Offline or a timeout says
         // nothing about the bytes: they stay.

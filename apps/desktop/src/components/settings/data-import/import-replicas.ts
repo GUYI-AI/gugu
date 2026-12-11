@@ -13,6 +13,7 @@ const log = rendererLogger('settings/data-import')
 export const importSourceCounts = replica({
   name: 'settingsImportSourceCounts',
   scope: 'account',
+  networkMode: (_sourceId: string, deviceId: string | null) => (deviceId ? 'online' : 'always'),
   fresh: Infinity,
   refreshJoinsRead: true,
   read: async (_owner, sourceId: string, deviceId: string | null) => {

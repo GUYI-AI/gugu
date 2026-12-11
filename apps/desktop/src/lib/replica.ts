@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
+import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { link } from './connection/link'
@@ -186,6 +186,13 @@ export const queryClient: QueryClient = new QueryClient({ defaultOptions: { quer
 // owner tells it. It only says "back": whether the app is in the foreground for polling stays the page's visibility (a
 // poll keeps running while another application has the focus).
 focusManager.setEventListener(handleFocus => link.onReturn(() => handleFocus()))
+// Whether a read may go out is the link's word, and nobody else's: the browser's own `online` is late or never comes when
+// the machine does not say it, while one answered request has proved the link. In doubt a read goes: its answer settles it.
+onlineManager.setEventListener((setOnline) => {
+  const follow = () => setOnline(link.state() !== 'down')
+  follow()
+  return link.onChange(follow)
+})
 queryClient.mount()
 /**
  * The failure of a read that has no value, kept while it is read again: react-query empties `error` when the next read
@@ -876,15 +883,16 @@ export function useReplicas<A extends unknown[], V>(model: Replica<A, V>, argsLi
 let readsOnce = 0
 /**
  * One read that is not kept (a file's bytes for one preview, a one-off check), retried as a model's reads are: ❌ a hand
- * loop with timers. Nothing is cached: the next call reads again.
+ * loop with timers. Nothing is cached: the next call reads again. It goes whatever the link says: somebody waits for it now,
+ * and what this device keeps needs no network.
  */
-export function readOnce<V>(read: () => Promise<V>, options: Pick<Definition<[], V>, 'retry' | 'retryDelay'> & { networkMode?: 'online' | 'always' } = {}): Promise<V> {
+export function readOnce<V>(read: () => Promise<V>, options: Pick<Definition<[], V>, 'retry' | 'retryDelay'> = {}): Promise<V> {
   return queryClient.fetchQuery({
     queryKey: ['read-model:once', ++readsOnce],
     queryFn: read,
     gcTime: 0,
     retry: options.retry ?? 0,
-    ...(options.networkMode ? { networkMode: options.networkMode } : {}),
+    networkMode: 'always',
     ...(options.retryDelay ? { retryDelay: options.retryDelay } : {}),
   })
 }
