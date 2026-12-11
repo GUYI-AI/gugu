@@ -1,7 +1,7 @@
 import { webContents } from 'electron';
 import { workspaceSession, type AppWhere, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionOperator, ExtensionSurfaceMetrics } from '@shared/extensions/bridge-protocol';
-import type { AppHostAction, AppHostActionResult } from '@shared/extensions/host-actions';
+import type { AppHostAction, AppHostActionResult, PageExitCommand } from '@shared/extensions/host-actions';
 import { log } from '@main/lib/logger';
 import { requireHost } from './bridge-host';
 
@@ -191,6 +191,13 @@ export async function forwardSurfaceNavigation(webContentsId: number, delta: -1 
   const binding = bindings.get(webContentsId);
   if (!binding || binding.modal || binding.widget || binding.embedderId === null) return;
   await deliver(binding, { kind: 'navigateTab', delta });
+}
+
+/** A key that leads out of the page: the interface has the regions and the message box. */
+export async function forwardPageExit(webContentsId: number, command: PageExitCommand): Promise<void> {
+  const binding = bindings.get(webContentsId);
+  if (!binding || binding.modal || binding.widget || binding.embedderId === null) return;
+  await deliver(binding, { kind: 'leavePage', command });
 }
 
 /** Sends one action to the renderer that draws this surface: a tab of a task, or a slot in no task (`sessionId` null). */

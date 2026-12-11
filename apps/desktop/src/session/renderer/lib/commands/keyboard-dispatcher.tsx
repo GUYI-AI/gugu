@@ -1,4 +1,3 @@
-import { SESSION_NAV_FOCUS_REGION } from '@renderer/features/sidebar/session-navigation-focus';
 import { detectPlatform, matchesKeyboardEvent, parseHotkey, type Hotkey } from '@tanstack/react-hotkeys';
 import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
@@ -17,6 +16,7 @@ type KeySource = 'capture' | 'bubble' | 'aux' | 'terminal';
 
 const PLATFORM = detectPlatform();
 const TEXT_FIELD = 'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
+const TERMINAL_COMMANDS: ReadonlySet<CommandId> = new Set(['session.tabNext', 'session.tabPrev', 'app.focusNextPane', 'app.focusPreviousPane', 'session.focusComposer']);
 let overrides: Overrides = null;
 
 /** The element the key really started on. The task page is in an open shadow root, so `event.target` is its host here. */
@@ -89,8 +89,8 @@ function dispatchIn(event: KeyboardEvent, source: KeySource, start: HTMLElement 
     const id = command.id;
     if (command.enabled === false || seen.has(id) || !isHostCommandId(id)) continue;
     seen.add(id);
-    // A non-Mac terminal keeps shell control sequences; only tab navigation may claim its effective bindings.
-    if (source === 'terminal' && PLATFORM !== 'mac' && id !== 'session.tabNext' && id !== 'session.tabPrev') continue;
+    // A non-Mac terminal keeps shell control sequences; only tab navigation and the ways out may claim their bindings.
+    if (source === 'terminal' && PLATFORM !== 'mac' && !TERMINAL_COMMANDS.has(id)) continue;
     const def = COMMANDS[id];
     if (def.conflictBehavior === 'allow') continue;
     // Capture phase: the entry keys a terminal or modal root would swallow, and everything while a code editor holds
@@ -100,13 +100,10 @@ function dispatchIn(event: KeyboardEvent, source: KeySource, start: HTMLElement 
     const bindings = [getEffectiveHotkey(id, bindingsOverride), ...effectiveAliases(id, bindingsOverride)];
     const match = bindings.find(binding => {
       if (!binding) return false;
-      // Option changes event.key on macOS; the bracket keys still navigate the timeline.
-      if ((id === 'session.timelinePrev' && binding === 'Alt+[') || (id === 'session.timelineNext' && binding === 'Alt+]')) {
-        return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
-          event.code === (id === 'session.timelinePrev' ? 'BracketLeft' : 'BracketRight');
-      }
+      // In a terminal ⌃[ is Escape and ⌃] a control byte, on every platform: F6 and ⇧Esc are the ways out.
+      if (source === 'terminal' && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && /^[[\]]$/.test(event.key)) return false;
       if (typeof binding === 'string') return matchesKeyboardEvent(event, binding as Hotkey, PLATFORM);
-      return binding.region === 'navigation' && !!start?.closest(`[data-region="left-sidebar"], [data-region="${SESSION_NAV_FOCUS_REGION}"]`) &&
+      return binding.region === 'navigation' && !!start?.closest('[data-region="left-sidebar"], [data-inner-sidebar-section]') &&
         event.key === binding.character && !event.metaKey && (!event.ctrlKey || event.getModifierState('AltGraph'));
     });
     if (!match) continue;

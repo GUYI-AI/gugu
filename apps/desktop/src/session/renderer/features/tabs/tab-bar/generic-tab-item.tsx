@@ -6,6 +6,7 @@ import { Maximize2, Minimize2 } from '@/lib/icons';
 import type { TabHost } from '@renderer/features/tabs/core/tab-host';
 import type { ResolvedTab, TabViewContext } from '@renderer/features/tabs/core/tab-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { useShortcutTitle } from '@renderer/lib/ui/shortcut';
 import { usePaneContext } from '../pane-context';
 import { DraggableTab } from './draggable-tab';
 import { PairSeparator } from './pair-separator';
@@ -148,13 +149,14 @@ export const GenericTabItem = observer(function GenericTabItem({
   const place = useScreenBlock();
   const fill = !workspaceRole && tab.isActive ? host.tabFill(tab.tabId, place.blockId !== null && place.multi) : null;
   const fillLabel = fill ? translate(fill.full ? 'tabs.restorePane' : 'tabs.fillPane') : '';
+  const shortcutTitle = useShortcutTitle();
   const fillButton = fill ? (
     <button
       type="button"
       data-testid="tab-fill"
       aria-pressed={fill.full}
       aria-label={fillLabel}
-      title={fillLabel}
+      title={shortcutTitle(fillLabel, 'session.fullscreenTab')}
       className="flex size-5 shrink-0 items-center justify-center rounded-full text-foreground-muted hover:bg-row-hover hover:text-foreground active:bg-row-press"
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {

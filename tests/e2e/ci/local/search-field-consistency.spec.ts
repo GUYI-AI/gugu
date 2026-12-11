@@ -147,13 +147,15 @@ test('main renderer search fields share one visual contract', async ({ page }, t
   // 宽屏上已经没有单独的聊天页(对话列表在会话页侧栏里),这一面没有聊天列表的搜索框;
   // 手机保留聊天页,它的搜索框在下面量。
   // The far-left rail is gone; Contacts is a row in my menu, which the session page's sidebar draws. This run has no
-  // session host (GUGU_TASK_HOST=0), so it opens Contacts by the shell's own shortcut (app.goContacts, Mod+Alt+2), as a
-  // user can: the shell's dispatcher answers it with no task page mounted.
+  // session host (GUGU_TASK_HOST=0), so it opens Contacts from the narrow window's tab bar and widens the window again:
+  // the open tab stays, and the wide window shows it as its modal.
+  const wide = page.viewportSize()
+  if (!wide) throw new Error('the page has no fixed viewport')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByTestId('mobile-contacts-nav').click()
+  await page.setViewportSize(wide)
   const contactsSearch = page.getByPlaceholder(CONTACTS_SEARCH)
-  await expect(async () => {
-    await page.keyboard.press('ControlOrMeta+Alt+2')
-    await expect(contactsSearch).toBeVisible({ timeout: 2_000 })
-  }).toPass({ timeout: 30_000 })
+  await expect(contactsSearch).toBeVisible()
   // Contacts opens as a modal that scales in (the Sheet's motion): read the field once that has played out, not mid-scale.
   await contactsSearch.evaluate(async (input) => {
     const sheet = input.closest('.gg-sheet-content')

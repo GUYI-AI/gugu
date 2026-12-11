@@ -216,7 +216,7 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place,
     [chatId, place]
   );
   return (
-    <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">
+    <SidebarGroup className="relative mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">
       <div className={sidebarGroupHeaderClass}>
         <span className="flex items-center gap-1">
           <SidebarGroupToggle
@@ -285,7 +285,7 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
     (child) => moveSessionUnder(child, null, sidebarStore.parentOf(child.sessionId))
   );
   return (
-    <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="agents">
+    <SidebarGroup className="relative mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="agents">
       <div className={sidebarGroupHeaderClass} {...unnestHere}>
         <span className="flex items-center gap-1">
           <SidebarGroupToggle

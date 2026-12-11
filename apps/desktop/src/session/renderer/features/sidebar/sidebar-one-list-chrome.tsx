@@ -12,11 +12,10 @@ import { MeSlot } from '@/components/me/MeSlot';
 import { requestShellChatAction, useTourOnScreen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
-import { getEffectiveHotkey, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts';
 import { SIDEBAR_RAIL_PX, sidebarRailTextOpacity, useLeftRailLayout, useSidebarProgressFollow, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { isCurrentView, useNavigate, useWorkspaceSlots } from '@renderer/lib/layout/navigation-provider';
 import { appState } from '@renderer/lib/stores/app-state';
-import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format';
+import { useHotkeyText, useShortcutTitle } from '@renderer/lib/ui/shortcut';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import { LOCAL_SESSION_ENGINE_LABEL } from '@shared/core/session-import/session-import';
@@ -41,6 +40,7 @@ function runOneListCreateAction(action: OneListCreateAction): void {
 
 const CREATE_MENU_ICON = { 'create-group': Users, 'add-contact': UserRound } as const;
 const CREATE_MENU_LABEL = { 'create-group': 'sidebar.newGroupChat', 'add-contact': 'sidebar.addContact' } as const;
+const CREATE_MENU_COMMAND = { 'create-group': 'app.newGroupChat', 'add-contact': 'app.addContact' } as const;
 
 /**
  * @@@onto-rail - the plus and the bell ride the sidebar's edge through both layouts.
@@ -94,6 +94,7 @@ function followNames(element: HTMLElement, progress: number) {
 
 export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boolean; onCreateAgent: () => void }) {
   const { translate } = useSessionMessages();
+  const shortcutTitle = useShortcutTitle();
   const rowRef = useSidebarProgressFollow<HTMLDivElement>(followTopRow);
   return (
     <div ref={rowRef} className="flex shrink-0 items-center pb-2" data-sidebar-one-list-top="">
@@ -104,6 +105,7 @@ export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boo
             className="h-[34px] min-w-0 flex-1 overflow-hidden rounded-[10px]"
             style={{ paddingInline: 0, borderInlineWidth: 0 }}
             onClick={onCreateAgent}
+            title={shortcutTitle(translate('sidebar.createAgent'), 'app.newSession')}
             data-testid="sidebar-create-agent"
           >
             <SquarePen className="size-4 shrink-0" />
@@ -121,6 +123,7 @@ export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boo
 
 function SidebarCreateMenu({ collapsed, onCreateAgent }: { collapsed: boolean; onCreateAgent: () => void }) {
   const { translate } = useSessionMessages();
+  const hotkeyText = useHotkeyText();
   const [menuOpen, setMenuOpen] = useState(false);
   // Picking an action may open a dialog that takes focus. Escape still returns focus to the trigger.
   const picked = useRef(false);
@@ -142,14 +145,14 @@ function SidebarCreateMenu({ collapsed, onCreateAgent }: { collapsed: boolean; o
       <DropdownMenu.Content aria-label={menuLabel} side={collapsed ? 'right' : 'bottom'} align="end" sideOffset={collapsed ? 8 : 4}
         onClick={() => { picked.current = true; }} finalFocus={() => !picked.current}>
         {collapsed && (
-          <MenuItem icon={<SquarePen size={15} />} data-testid="sidebar-create-create-agent" onClick={onCreateAgent}>
+          <MenuItem icon={<SquarePen size={15} />} shortcut={hotkeyText('app.newSession')} data-testid="sidebar-create-create-agent" onClick={onCreateAgent}>
             {translate('sidebar.createAgent')}
           </MenuItem>
         )}
         {ONE_LIST_CREATE_MENU.map((action) => {
           const Icon = CREATE_MENU_ICON[action];
           return (
-            <MenuItem key={action} icon={<Icon size={15} />} data-testid={`sidebar-create-${action}`} onClick={() => runOneListCreateAction(action)}>
+            <MenuItem key={action} icon={<Icon size={15} />} shortcut={hotkeyText(CREATE_MENU_COMMAND[action])} data-testid={`sidebar-create-${action}`} onClick={() => runOneListCreateAction(action)}>
               {translate(CREATE_MENU_LABEL[action])}
             </MenuItem>
           );
@@ -216,9 +219,7 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
   const { pageView: currentView } = useWorkspaceSlots();
   const { isLeftOpen } = useWorkspaceLayoutContext();
   const railLayout = useLeftRailLayout();
-  const keyboard = useShortcutOverrides();
-  const hotkey = getEffectiveHotkey('app.toggleLeftSidebar', keyboard);
-  const shortcut = hotkey ? formatHotkeyText(hotkey) : null;
+  const shortcut = useHotkeyText()('app.toggleLeftSidebar');
   const historyShown = isCurrentView(currentView, 'session-history');
   const { headRef, tip, end } = useSidebarTips(isLeftOpen, historyShown);
   const card =

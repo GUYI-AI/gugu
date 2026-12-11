@@ -138,8 +138,6 @@ export interface WorkspaceLayoutContextValue {
   dragLeftEdge: (rawWidth: number, maxWidth: number) => void;
   /** #2548 rail only: let go of the edge. Snaps to the nearer state (sidebarEdgeSnapsOpen) with the fold's spring. */
   releaseLeftEdge: () => void;
-  exitZenMode: () => void;
-  toggleZenMode: () => void;
 }
 
 const WorkspaceLayoutContext = createContext<WorkspaceLayoutContextValue | undefined>(undefined);
@@ -236,7 +234,6 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
    * the drag started from instead (nothing was stored, so the next start does too).
    */
   const restoreWidthRef = useRef<number | null>(null);
-  const zenModeSnapshotRef = useRef<{ leftOpen: boolean } | null>(null);
 
   const setLeftWidth = useCallback(
     (width: number, options?: { persist?: boolean }) => {
@@ -249,10 +246,9 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
   );
 
   const setCollapsed = useCallback(
-    (_side: 'left', collapsed: boolean, options?: { passing?: boolean }) => {
+    (_side: 'left', collapsed: boolean) => {
       const open = !collapsed;
-      // Zen mode folds the list for the moment and puts it back: that is not the user's layout.
-      if (!options?.passing) setSidebarFold('left', collapsed);
+      setSidebarFold('left', collapsed);
       setIsLeftOpen(open);
       state.current.open = open;
       const restore = open ? restoreWidthRef.current : null;
@@ -297,22 +293,6 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
     }
   }, [leftWidth, setCollapsed, track]);
 
-  const exitZenMode = useCallback(() => {
-    const snapshot = zenModeSnapshotRef.current;
-    if (!snapshot) return;
-    setCollapsed('left', !snapshot.leftOpen, { passing: true });
-    zenModeSnapshotRef.current = null;
-  }, [setCollapsed]);
-
-  const toggleZenMode = useCallback(() => {
-    if (zenModeSnapshotRef.current) {
-      exitZenMode();
-      return;
-    }
-    zenModeSnapshotRef.current = { leftOpen: isLeftOpen };
-    setCollapsed('left', true, { passing: true });
-  }, [exitZenMode, isLeftOpen, setCollapsed]);
-
   return {
     isLeftOpen,
     leftWidth,
@@ -326,8 +306,6 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
     toggleLeft,
     dragLeftEdge,
     releaseLeftEdge,
-    exitZenMode,
-    toggleZenMode,
   };
 }
 

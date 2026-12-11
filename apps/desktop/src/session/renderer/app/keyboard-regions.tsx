@@ -1,0 +1,289 @@
+import { observable, runInAction } from 'mobx';
+import { observer } from 'mobx-react-lite';
+import { createPortal } from 'react-dom';
+import { isImeComposing } from '@/lib/ime';
+import { clippedElementBox, elementBox, isElementVisible } from '@/lib/platform/elementVisibility';
+import { EdgeTrace } from '@/components/ui/EdgeTrace';
+import { deepActiveElement, sessionNavigationFocus } from '@renderer/features/sidebar/session-navigation-focus';
+import { heldPageElement } from '@renderer/features/browser/browser-host-focus';
+import { modalStore } from '@renderer/lib/modal/modal-store';
+import { hasOpenModalDialog } from '@renderer/lib/modal/modal-open';
+import { getPortalContainer } from '@renderer/lib/portal-container';
+import { isDom } from '@shared/dom-realm';
+import { requestDocument } from './aux-layers';
+import { screenLayout } from './screen-layout';
+import { focusScreenBlock } from './screen-layout-actions';
+
+/**
+ * @@@keyboard-regions - moving about without the mouse. A region is a list or a page on the screen, left to right: the
+ * topics, the agents, then each pane's page. The F6 pair moves real focus between them; on a row (a topic, an agent, a
+ * message, a listed file) j/k walk, J/K walk five, digits first count, Enter opens. The regions are read from the DOM
+ * at the keypress, so a folded column, a split screen and a popped-out window need no case of their own.
+ */
+const SECTION = '[data-inner-sidebar-section]';
+const PANE = '[data-pane-content]';
+const SIDEBAR_ROW = '[data-topic-row], [role="treeitem"]';
+const MESSAGE_ROW = '[data-msg-id], [data-agent-conversation] [data-row-kind][data-item-id]';
+const ROW = `${SIDEBAR_ROW}, ${MESSAGE_ROW}, [data-region-row]`;
+const COMPOSER = '[data-testid="prompt-editor"], [data-testid="chat-composer"], [data-region="session-terminal"] .xterm-helper-textarea';
+/** What takes typing itself once focus is in it. */
+const SURFACE = `${COMPOSER}, .cm-content:not([contenteditable="false"]), .xterm-helper-textarea, textarea:not([readonly]), [data-browser-page], [contenteditable="true"]`;
+const OVERLAY = '[role="dialog"], [role="menu"], [role="listbox"], [cmdk-root]';
+const JUMP = 5;
+const LINE_PX = 40;
+
+/** The region the keyboard went to, until the pointer or focus goes elsewhere. `row` = the row it stands on. */
+const lit = observable.box<{ frame: HTMLElement; row: HTMLElement | null } | null>(null, { deep: false });
+/** Where the keyboard last stood in a region. */
+const lastRow = new WeakMap<HTMLElement, HTMLElement>();
+/** A chat's pane → making it the chat's current one, as a press in it does. An agent's page does it on focus by itself. */
+const paneCurrent = new WeakMap<Element, () => void>();
+const madeFocusable = new WeakSet<HTMLElement>();
+let count = '';
+
+export function registerRegionPane(cell: HTMLElement, makeCurrent: () => void): () => void {
+  paneCurrent.set(cell, makeCurrent);
+  return () => { paneCurrent.delete(cell); };
+}
+
+const rootOf = (doc: Document): ParentNode => (doc === document ? (getPortalContainer()?.getRootNode() ?? doc) as ParentNode : doc);
+
+function onScreen(element: HTMLElement): boolean {
+  if (!isElementVisible(element) || element.closest('[inert]')) return false;
+  const view = element.ownerDocument.defaultView!;
+  const { clip } = clippedElementBox(element, { left: 0, top: 0, width: view.innerWidth, height: view.innerHeight });
+  return clip.width > 1 && clip.height > 1;
+}
+
+const all = (root: ParentNode, selector: string) => [...root.querySelectorAll<HTMLElement>(selector)];
+const drawn = (element: HTMLElement) => isElementVisible(element) && element.offsetHeight > 0;
+/** One message of an agent's transcript is drawn as several blocks that carry its id. */
+const keyOf = (row: HTMLElement): string | HTMLElement => row.dataset.itemId ?? row;
+/** The rows of a region from the top, one per message: its first block. */
+function rowsIn(frame: HTMLElement): HTMLElement[] {
+  const rows = new Map<string | HTMLElement, HTMLElement>();
+  const placed = all(frame, ROW).filter(drawn).map((row) => ({ row, top: row.getBoundingClientRect().top })).sort((a, b) => a.top - b.top);
+  for (const { row } of placed) if (!rows.has(keyOf(row))) rows.set(keyOf(row), row);
+  return [...rows.values()];
+}
+
+function regionsOf(doc: Document): HTMLElement[] {
+  const root = rootOf(doc);
+  const sections = all(root, SECTION).filter((section) => onScreen(section) && rowsIn(section).length > 0);
+  const panes = all(root, PANE).filter(onScreen);
+  // An App's block has no panes; a page outside the screen (the library, history) is the whole workspace.
+  const blocks = all(root, '[data-screen-block]').filter((block) => onScreen(block) && !panes.some((pane) => sameBlock(block, pane)));
+  const pages = panes.length + blocks.length > 0 ? [...panes, ...blocks] : all(root, '[data-workspace-content-surface]').filter(onScreen);
+  return [...sections, ...pages]
+    .map((frame) => ({ frame, box: elementBox(frame) }))
+    .sort((a, b) => a.box.left - b.box.left || a.box.top - b.box.top)
+    .map(({ frame }) => frame);
+}
+
+/** A session's page is laid over its block rather than inside it. */
+const blockIdOf = (element: Element) =>
+  element.closest('[data-screen-page]')?.getAttribute('data-screen-page') ?? element.closest('[data-screen-block]')?.getAttribute('data-screen-block') ?? null;
+const sameBlock = (block: HTMLElement, pane: HTMLElement) => blockIdOf(pane) === block.dataset.screenBlock;
+
+/** Whether `element` is in this region. An App's page is drawn in a layer over the pane it belongs to, so it goes by place. */
+function holds(frame: HTMLElement, element: Element): boolean {
+  if (frame.contains(element)) return true;
+  if (element.localName !== 'webview' || frame.ownerDocument !== element.ownerDocument) return false;
+  const inner = elementBox(element), outer = elementBox(frame);
+  const x = inner.left + inner.width / 2, y = inner.top + inner.height / 2;
+  return x > outer.left && x < outer.left + outer.width && y > outer.top && y < outer.top + outer.height;
+}
+
+/** Where the ring goes: a topic's button sits inside its row, a message's bubble inside its line. */
+const ringOf = (row: HTMLElement) =>
+  (row.matches('[data-topic-row]') ? row.closest<HTMLElement>('[role="listitem"]') : row.querySelector<HTMLElement>('[data-message-bubble]')) ?? row;
+
+function light(next: { frame: HTMLElement; row: HTMLElement | null } | null): void {
+  const before = lit.get();
+  if (before?.row && before.row !== next?.row) {
+    ringOf(before.row).removeAttribute('data-keyboard-row');
+    if (madeFocusable.delete(before.row)) before.row.tabIndex = -1;
+  }
+  if (next?.row) {
+    ringOf(next.row).setAttribute('data-keyboard-row', '');
+    lastRow.set(next.frame, next.row);
+  }
+  if (before?.row !== next?.row) count = '';
+  if (next) watch(next.frame.ownerDocument);
+  // The same region keeps its line: a step inside it must not run the line again.
+  runInAction(() => lit.set(next));
+}
+
+const watched = new WeakSet<Document>();
+function watch(doc: Document): void {
+  if (watched.has(doc)) return;
+  watched.add(doc);
+  doc.addEventListener('pointerdown', () => { if (lit.get()) light(null); }, true);
+  doc.addEventListener('focusin', (event) => {
+    const now = lit.get();
+    const target = event.composedPath()[0];
+    if (!now || now.frame.ownerDocument !== doc || !isDom(target, 'HTMLElement') || target.closest(OVERLAY)) return;
+    if (!holds(now.frame, target) || target.closest(COMPOSER)) light(null);
+    else if (target !== now.row) light({ frame: now.frame, row: target.matches(ROW) ? target : null });
+  }, true);
+}
+
+function focusRow(frame: HTMLElement, row: HTMLElement): void {
+  sessionNavigationFocus.setFocusLayer('nav');
+  // A tab stop while it is stood on: a menu closing gives focus back to a tab stop only, else to the first one inside.
+  if (row.tabIndex < 0) { row.tabIndex = 0; madeFocusable.add(row); }
+  light({ frame, row });
+  row.focus({ preventScroll: true });
+  row.scrollIntoView({ block: 'nearest' });
+}
+
+function enter(frame: HTMLElement): void {
+  const block = blockIdOf(frame);
+  if (block && screenLayout.blocks.has(block)) focusScreenBlock(block);
+  paneCurrent.get(frame.closest('[data-pane-cell]') ?? frame)?.();
+  const rows = rowsIn(frame);
+  if (rows.length > 0) {
+    const last = lastRow.get(frame);
+    const open = rows.find((row) => row.matches('[aria-current="page"], [data-active]'));
+    const newest = rows[0].matches(MESSAGE_ROW) ? rows.at(-1)! : rows[0];
+    focusRow(frame, open ?? (last && rows.includes(last) ? last : newest));
+    return;
+  }
+  const surface = all(frame, SURFACE).find(drawn) ?? all(rootOf(frame.ownerDocument), 'webview').find((page) => drawn(page) && holds(frame, page));
+  sessionNavigationFocus.setFocusLayer(surface ? 'composer' : 'nav');
+  // The line comes after focus for a surface: focusing it may first move focus out of the region before.
+  (surface ?? frame).focus({ preventScroll: true });
+  light({ frame, row: null });
+}
+
+function focused(doc: Document): HTMLElement | null {
+  const held = heldPageElement(rootOf(doc), doc.defaultView?.name ?? '');
+  if (held) return held;
+  const active = deepActiveElement(doc);
+  return isDom(active, 'HTMLElement') && active !== doc.body ? active : null;
+}
+
+/** A modal or an open menu owns the keyboard. */
+const taken = (doc: Document) => modalStore.isOpen || hasOpenModalDialog(doc) || !!focused(doc)?.closest(OVERLAY);
+
+/** The next region to the right (`1`) or left (`-1`), around the ends. */
+export function moveRegion(step: 1 | -1, doc: Document = requestDocument()): boolean {
+  if (taken(doc)) return false;
+  const regions = regionsOf(doc);
+  if (regions.length === 0) return false;
+  const active = focused(doc);
+  const at = active ? regions.findIndex((frame) => holds(frame, active)) : -1;
+  enter(regions[at < 0 ? (step > 0 ? 0 : regions.length - 1) : (at + step + regions.length) % regions.length]);
+  return true;
+}
+
+/** The message box of the region in use, else of the block in use; an agent whose own page is a terminal has that terminal. */
+export function focusComposer(doc: Document = requestDocument()): boolean {
+  if (taken(doc)) return false;
+  const boxes = all(rootOf(doc), COMPOSER).filter(onScreen);
+  const active = focused(doc);
+  const pane = active?.closest(PANE);
+  const block = active ? blockIdOf(active) : null;
+  const box = boxes.find((candidate) => pane?.contains(candidate)) ?? boxes.find((candidate) => blockIdOf(candidate) === (block ?? screenLayout.focusedBlockId)) ?? boxes[0];
+  if (!box) return false;
+  sessionNavigationFocus.setFocusLayer('composer');
+  light(null);
+  box.focus();
+  return true;
+}
+
+/** Esc in the message box: on to the newest message of the same conversation. */
+export function leaveComposer(doc: Document): boolean {
+  const frame = focused(doc)?.closest<HTMLElement>(PANE);
+  const newest = frame && rowsIn(frame).filter((row) => row.matches(MESSAGE_ROW)).at(-1);
+  if (!newest) return false;
+  focusRow(frame, newest);
+  return true;
+}
+
+/** The sidebar row the keyboard stands on: ⌃R / ⌃P / ⌃X act on it rather than on the open agent. */
+export function keyboardSidebarRow(): HTMLElement | null {
+  const now = lit.get();
+  return now?.row?.matches(SIDEBAR_ROW) && deepActiveElement(now.row.ownerDocument) === now.row ? now.row : null;
+}
+
+/** Walk `steps` rows. A long list draws only the rows near the screen: what is left is walked as the next ones appear. */
+function walk(frame: HTMLElement, from: HTMLElement, steps: number): void {
+  const rows = rowsIn(frame);
+  const at = rows.findIndex((row) => keyOf(row) === keyOf(from));
+  const to = Math.max(0, Math.min(rows.length - 1, at + steps));
+  if (at < 0 || to === at) return;
+  focusRow(frame, rows[to]);
+  const left = steps - (to - at);
+  if (left !== 0) requestAnimationFrame(() => { if (lit.get()?.row === rows[to]) walk(frame, rows[to], left); });
+}
+
+function scrollPage(frame: HTMLElement, steps: number): void {
+  const scroller = [frame, ...all(frame, '*')].find((box) => box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY) && isElementVisible(box));
+  scroller?.scrollBy({ top: steps * LINE_PX });
+}
+
+function openRow(row: HTMLElement): boolean {
+  if (row.matches(MESSAGE_ROW)) {
+    const target = ringOf(row);
+    const { left, top, height } = elementBox(target);
+    const view = target.ownerDocument.defaultView!;
+    target.dispatchEvent(new (view as Window & typeof globalThis).MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, button: 2, clientX: left + 16, clientY: Math.max(16, Math.min(top + height / 2, view.innerHeight - 16)) }));
+    return true;
+  }
+  if (!row.matches(SIDEBAR_ROW)) return false;
+  // The row opens itself on Enter; the chat it opens then takes the keyboard. One already open has nothing to open.
+  sessionNavigationFocus.setFocusLayer('composer');
+  return row.matches('[aria-current="page"], [data-active]') && focusComposer(row.ownerDocument);
+}
+
+/** Whether the keyboard still stands where the line is, with nothing open over it. */
+function standsOn(now: { frame: HTMLElement; row: HTMLElement | null }): boolean {
+  const doc = now.frame.ownerDocument;
+  return deepActiveElement(doc) === (now.row ?? now.frame) && !modalStore.isOpen && !hasOpenModalDialog(doc);
+}
+
+/** j/k and the arrows: 1 down, -1 up, 0 another key. */
+const stepOf = (key: string) => (/^(j|ArrowDown)$/i.test(key) ? 1 : /^(k|ArrowUp)$/i.test(key) ? -1 : 0);
+
+const MODIFIER = /^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/;
+/** Someone else's key: already used, or a chord (the command table's). */
+const isOthers = (event: KeyboardEvent) => event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey;
+
+/** Enter opens the row. Elsewhere, and on a row that opens itself, Enter is the page's. */
+const opens = (row: HTMLElement | null) => !!row && openRow(row);
+
+function move(now: { frame: HTMLElement; row: HTMLElement | null }, steps: number): void {
+  if (now.row) walk(now.frame, now.row, steps);
+  else scrollPage(now.frame, steps);
+}
+
+/** Letters are keys only while the keyboard stands on a row (or on a page that takes no typing). Returns whether the key was used. */
+export function regionKey(event: KeyboardEvent): boolean {
+  const { key } = event;
+  const now = lit.get();
+  if (!now || MODIFIER.test(key)) return false;
+  const pressed = count;
+  count = '';
+  if (isOthers(event) || !standsOn(now)) return false;
+  // Still picking a candidate: the input method's, neither a step nor the start of a message. Space stays the page's too.
+  if (isImeComposing(event) || key === ' ') return true;
+  const step = stepOf(key);
+  if (step !== 0) move(now, Number(pressed || 1) * (event.shiftKey ? JUMP : 1) * step);
+  else if (key === 'Enter') {
+    if (!opens(now.row)) return true;
+  } else if (key.length > 1) return false;
+  else if (/^\d$/.test(key)) count = String(Number(pressed + key) || '').slice(0, 3);
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
+}
+
+/** The line round the region the keyboard went to: it runs once and stays, quieter (tokens.css @@@edge-trace). */
+export const KeyboardRegionEdge = observer(function KeyboardRegionEdge() {
+  const now = lit.get();
+  return now ? createPortal(
+    <span aria-hidden className="gg-region-edge"><EdgeTrace /></span>,
+    now.frame,
+  ) : null;
+});

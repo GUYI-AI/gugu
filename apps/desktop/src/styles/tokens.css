@@ -1413,16 +1413,26 @@ body.barcode-scanner-active #root {
    crept round the left — a black frame popping up), a light crosses its words meanwhile, then over --dur-slow the ink
    settles back into the grey edge and a faint halo fades (forwards: neither shows before its turn). --gg-arrival-elapsed is
    how long ago the card was first drawn when this one mounted: a remounted card goes on, ❌ again.
-   transform / opacity / stroke-dashoffset only (check-panel-motion). Reduced motion: none of it, the card is just there. */
-.gg-card-arrival { position: absolute; inset: -1px; pointer-events: none; border-radius: inherit; }
-.gg-card-arrival-trace { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.gg-card-arrival-trace rect {
+   transform / opacity / stroke-dashoffset only (check-panel-motion). Reduced motion: none of it, the card is just there.
+   @@@edge-trace - the line itself is shared (components/ui/EdgeTrace) with the region the keyboard went to
+   (keyboard-regions): --edge-settled is what is left of it once it has run, nothing on a card, half on a region. */
+.gg-edge-trace { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.gg-edge-trace rect {
   x: 0.75px; y: 0.75px; width: calc(100% - 1.5px); height: calc(100% - 1.5px); rx: 12px;
   fill: none; stroke: var(--fg); stroke-width: 1.5px; stroke-dasharray: 1; stroke-dashoffset: 1;
   animation:
-    gg-card-trace calc(2 * var(--dur-slow)) ease-in-out calc(0ms - var(--gg-arrival-elapsed, 0ms)) both,
-    gg-card-settle var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
+    gg-edge-trace calc(2 * var(--dur-slow)) ease-in-out calc(0ms - var(--gg-arrival-elapsed, 0ms)) both,
+    gg-edge-settle var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
 }
+.gg-region-edge { position: absolute; inset: 0; z-index: var(--z-overlay-local); pointer-events: none; --edge-settled: 0.5; }
+/* The row the keyboard stands on: the app's one focus ring (@@@focus-visible-7333), inside the row so no list clips it. Its
+   own attribute, ❌ :focus-visible: the key that brought the focus here is a chord, which that modality leaves out. */
+[data-keyboard-row] { outline: 2px solid var(--focus-ring) !important; outline-offset: -2px !important; border-radius: var(--radius-control); }
+/* A message's line holds focus, its bubble the ring. */
+:focus:has([data-keyboard-row]) { outline: none !important; }
+[data-message-bubble][data-keyboard-row] { outline-offset: 2px !important; }
+[data-pane-content]:focus, [data-screen-block]:focus { outline: none; }
+.gg-card-arrival { position: absolute; inset: -1px; pointer-events: none; border-radius: inherit; }
 .gg-card-arrival-sheen { position: absolute; inset: 1px; overflow: hidden; border-radius: inherit; }
 .gg-card-arrival-sheen > i {
   position: absolute; inset-block: -20px; inset-inline-start: 0; width: 72px; opacity: 0;
@@ -1434,8 +1444,8 @@ body.barcode-scanner-active #root {
   box-shadow: 0 0 0 6px color-mix(in oklab, var(--fg) 8%, transparent);
   animation: gg-card-halo var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
 }
-@keyframes gg-card-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes gg-card-settle { from { opacity: 1; } to { opacity: 0; } }
+@keyframes gg-edge-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes gg-edge-settle { from { opacity: 1; } to { opacity: var(--edge-settled, 0); } }
 @keyframes gg-card-sheen { 0% { opacity: 1; transform: translateX(-110px) skewX(-18deg); } 99% { opacity: 1; } 100% { opacity: 0; transform: translateX(340px) skewX(-18deg); } }
 @keyframes gg-card-halo { from { opacity: 1; transform: scale(0.98); } to { opacity: 0; transform: scale(1.02); } }
 
@@ -1453,6 +1463,7 @@ body.barcode-scanner-active #root {
 @keyframes gg-fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .gg-card-arrival { display: none; }
+  .gg-region-edge .gg-edge-trace rect { animation: none; stroke-dashoffset: 0; opacity: var(--edge-settled); }
   [data-arriving][role='treeitem'] { animation: none; }
 }
 

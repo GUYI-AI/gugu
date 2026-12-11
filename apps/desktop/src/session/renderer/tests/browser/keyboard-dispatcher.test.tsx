@@ -66,22 +66,16 @@ function sendShortcut(target: Document, binding: NonNullable<ReturnType<typeof g
 
 describe('typing in the task page keeps its keys (shadow root)', () => {
   it('a bare / Alt chord does not fire while typing in a field inside the shadow root, and does on a non-field', async () => {
+    saved.keyboard = { 'session.sideSession': 'Alt+Y' };
+    await act(async () => root.render(<KeyboardDispatcher key="alt" />));
     const prev = vi.fn();
-    provide({ scopeId: 'session', getCommands: () => [{ id: 'session.timelinePrev', execute: prev }] });
+    provide({ scopeId: 'session', getCommands: () => [{ id: 'session.sideSession', execute: prev }] });
     focus('editor');
-    await userEvent.keyboard('{Alt>}[[{/Alt}');
+    await userEvent.keyboard('{Alt>}y{/Alt}');
     expect(prev).not.toHaveBeenCalled();
     focus('pane');
-    await userEvent.keyboard('{Alt>}[[{/Alt}');
+    await userEvent.keyboard('{Alt>}y{/Alt}');
     expect(prev).toHaveBeenCalledOnce();
-  });
-
-  it('Ctrl+Z in the composer is undo, not zen mode', async () => {
-    const zen = vi.fn();
-    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.zenMode', execute: zen }] });
-    focus('editor');
-    await userEvent.keyboard('{Control>}z{/Control}');
-    expect(zen).not.toHaveBeenCalled();
   });
 });
 
@@ -89,28 +83,28 @@ describe('a command with nothing to do lets the key through', () => {
   it.each([
     ['disabled', { enabled: false, execute: vi.fn() }],
     ['declined', { execute: () => false as const }],
-  ])('%s: the layer underneath still receives Mod+[', async (_, command) => {
-    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.navigateBack', ...command }] });
+  ])('%s: the layer underneath still receives Mod+K', async (_, command) => {
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.quickSwitcher', ...command }] });
     const below = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
-    const onKey = (event: KeyboardEvent) => { if (event.key === '[') below(event); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'k') below(event); };
     window.addEventListener('keydown', onKey);
     focus('pane');
-    await pressMod('[[');
+    await pressMod('k');
     window.removeEventListener('keydown', onKey);
     expect(below).toHaveBeenCalledOnce();
     expect(below.mock.results[0]!.value).toBe(false);
   });
 
   it('a command that acts takes the key', async () => {
-    const back = vi.fn();
-    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.navigateBack', execute: back }] });
+    const open = vi.fn();
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.quickSwitcher', execute: open }] });
     const below = vi.fn();
-    const onKey = (event: KeyboardEvent) => { if (event.key === '[') below(); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'k') below(); };
     window.addEventListener('keydown', onKey);
     focus('pane');
-    await pressMod('[[');
+    await pressMod('k');
     window.removeEventListener('keydown', onKey);
-    expect(back).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledOnce();
     expect(below).not.toHaveBeenCalled();
   });
 });
@@ -172,21 +166,26 @@ describe('the registry', () => {
     expect(openMarket).toHaveBeenCalledTimes(isMacHost() ? 2 : 1);
   });
 
-  it('dispatches navigation arrows and character help from the hidden navigation holder', async () => {
-    const holder = shadow.appendChild(document.createElement('div'));
-    holder.dataset.region = 'session-nav-focus';
-    holder.tabIndex = -1;
-    holder.setAttribute('aria-hidden', 'true');
-    const next = vi.fn();
-    const help = vi.fn();
-    provide({ scopeId: 'session', getCommands: () => [
-      { id: 'session.next', execute: next }, { id: 'app.showKeyboardShortcuts', execute: help },
+  it('a terminal gives up F6 and Shift+Escape on every platform, and keeps Ctrl+[ and Ctrl+]', async () => {
+    const next = vi.fn(), previous = vi.fn(), composer = vi.fn();
+    provide({ scopeId: 'app', getCommands: () => [
+      { id: 'app.focusNextPane', execute: next }, { id: 'app.focusPreviousPane', execute: previous }, { id: 'session.focusComposer', execute: composer },
     ] });
-    holder.focus();
-    await userEvent.keyboard('{ArrowDown}');
-    expect(shadow.activeElement).toBe(holder);
-    await pressMod('{ArrowDown}');
-    expect(next).toHaveBeenCalledOnce();
+    const terminal = shadow.getElementById('editor')!;
+    terminal.addEventListener('keydown', event => { dispatchKey(event, 'terminal'); event.stopPropagation(); });
+    focus('editor');
+    await userEvent.keyboard('{Control>}]{/Control}{Control>}[[{/Control}');
+    expect([next.mock.calls.length, previous.mock.calls.length]).toEqual([0, 0]);
+    await userEvent.keyboard('{F6}{Shift>}{F6}{/Shift}{Shift>}{Escape}{/Shift}');
+    expect([next.mock.calls.length, previous.mock.calls.length, composer.mock.calls.length]).toEqual([1, 1, 1]);
+  });
+
+  it('a question mark on a sidebar row opens the shortcuts', async () => {
+    const help = vi.fn();
+    provide({ scopeId: 'session', getCommands: () => [{ id: 'app.showKeyboardShortcuts', execute: help }] });
+    const row = shadow.appendChild(document.createElement('section')).appendChild(document.createElement('button'));
+    row.parentElement!.dataset.innerSidebarSection = 'agents';
+    row.focus();
     await userEvent.keyboard('?');
     expect(help).toHaveBeenCalledOnce();
   });
@@ -211,7 +210,7 @@ describe('the registry', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('Ctrl+Tab is an alias of next tab', async () => {
+  it('Ctrl+Tab is the next tab', async () => {
     const next = vi.fn();
     provide({ scopeId: 'session-sub', getCommands: () => [{ id: 'session.tabNext', execute: next }] });
     focus('editor');
@@ -222,7 +221,7 @@ describe('the registry', () => {
 
 describe('⌘W over a modal', () => {
   function Pane({ close }: { close: () => void }) {
-    useTabShortcuts({ setNextTabActive: vi.fn(), setPreviousTabActive: vi.fn(), setTabActiveIndex: vi.fn(), closeActiveTab: close });
+    useTabShortcuts({ setNextTabActive: vi.fn(), setPreviousTabActive: vi.fn(), closeActiveTab: close });
     return null;
   }
 
@@ -333,8 +332,8 @@ describe('the shared Close shortcut across windows', () => {
 
 it('keeps the main focused pane shortcuts out of a pop-out', async () => {
   const pane = {
-    setNextTabActive: vi.fn(), setPreviousTabActive: vi.fn(), setTabActiveIndex: vi.fn(), closeActiveTab: vi.fn(),
-    reopenClosedTab: vi.fn(), renameActiveTab: vi.fn(() => true),
+    setNextTabActive: vi.fn(), setPreviousTabActive: vi.fn(), closeActiveTab: vi.fn(),
+    reopenClosedTab: vi.fn(),
   };
   function MainPane() {
     useTabShortcuts(pane, { focused: true });
@@ -352,15 +351,15 @@ it('keeps the main focused pane shortcuts out of a pop-out', async () => {
   const disconnect = bridgeHotkeys(popup);
   try {
     const bindings = commandRegistry.activeCommands.flatMap(({ id }) => id.startsWith('extension:') ? [] : [id as CommandId]);
-    expect(bindings).toHaveLength(21);
+    expect(bindings).toHaveLength(11);
     const intercepted = () => bindings.filter(id => {
       const binding = getEffectiveHotkey(id, saved.keyboard);
       return binding !== null && sendShortcut(popup, binding).defaultPrevented;
     });
     const defaults = intercepted();
-    saved.keyboard = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`session.tab${index + 1}`, `Mod+${index + 1}`]));
-    await act(async () => root.render(<><KeyboardDispatcher key="numbered" /><MainPane /></>));
-    expect({ defaults, withNumberBindings: intercepted() }).toEqual({ defaults: [], withNumberBindings: [] });
+    saved.keyboard = { 'session.sidebarFiles': 'Mod+2', 'session.openBrowser': 'Mod+Shift+B' };
+    await act(async () => root.render(<><KeyboardDispatcher key="own" /><MainPane /></>));
+    expect({ defaults, withOwnBindings: intercepted() }).toEqual({ defaults: [], withOwnBindings: [] });
   } finally {
     disconnect();
     frame.remove();
@@ -405,33 +404,4 @@ it('dispatches a tab shortcut to the pane mounted in the pop-out', async () => {
     stopLayer();
     frame.remove();
   }
-});
-
-describe('the mark-all-read shortcut belongs to the workspace', () => {
-  it('leaves fields and overlays alone and takes the key again on the conversation pane', async () => {
-    const mark = vi.fn();
-    provide({ scopeId: 'app', getCommands: () => [{ id: 'chat.markAllRead', execute: mark }] });
-    const press = () => userEvent.keyboard('{Shift>}{Escape}{/Shift}');
-    focus('editor');
-    await press();
-    expect(mark).not.toHaveBeenCalled();
-    for (const attribute of ['role', 'cmdk-root']) {
-      const overlay = document.createElement('div');
-      overlay.setAttribute(attribute, attribute === 'role' ? 'dialog' : '');
-      const button = overlay.appendChild(document.createElement('button'));
-      shadow.append(overlay);
-      button.focus();
-      await press();
-      expect(mark).not.toHaveBeenCalled();
-      overlay.remove();
-    }
-    const sheet = document.body.appendChild(document.createElement('div'));
-    sheet.setAttribute('aria-modal', 'true');
-    focus('pane');
-    await press();
-    expect(mark).not.toHaveBeenCalled();
-    sheet.remove();
-    await press();
-    expect(mark).toHaveBeenCalledOnce();
-  });
 });

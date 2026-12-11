@@ -8,9 +8,6 @@ import type { CommandId } from '@shared/commands';
  */
 
 export const SESSION_NAV_SHORTCUT_KEYS = [
-  'session.focusComposerFromSidebar',
-  'session.projectHome',
-  'session.backToList',
   'session.leaveComposer',
   'session.rename',
   'session.pinHighlighted',
@@ -37,21 +34,13 @@ export type SessionNavContext =
 
 /** Actions allowed per context. */
 const ALLOWED: Record<SessionNavContext, readonly SessionNavShortcutKey[]> = {
-  // Everything except the composer exit: in the nav layer ← is already the parent jump, and the two
-  // share a default binding on purpose (disjoint layers, see behavior). Listed rather than derived
-  // so which of the two wins is a decision in the table, not a consequence of declaration order.
   nav: [
-    'session.focusComposerFromSidebar',
-    'session.projectHome',
-    'session.leaveComposer',
     'session.rename',
     'session.pinHighlighted',
     'session.archiveHighlighted',
   ],
-  // The composer is already focused, so "focus the composer" has nothing to do here. Bare arrows
-  // remain prompt-history keys; ⌘↑/⌘↓ are the one list's (#2548: the chat list walks its rows).
+  // Bare arrows remain prompt-history keys; ⌘↑/⌘↓ are the one list's (#2548: the chat list walks its rows).
   'composer-empty': [
-    'session.backToList',
     'session.leaveComposer',
     'session.rename',
     'session.pinHighlighted',
@@ -60,7 +49,6 @@ const ALLOWED: Record<SessionNavContext, readonly SessionNavShortcutKey[]> = {
   // With text in the box ⌃X is the platform's cut. Rename and pin act on "the session you are in",
   // which is unambiguous while typing — so they stay available.
   'composer-text': [
-    'session.backToList',
     'session.leaveComposer',
     'session.rename',
     'session.pinHighlighted',
@@ -90,48 +78,6 @@ export type SessionNavKeyEvent = Pick<
 
 interface SessionNavLookupOptions {
   platform?: 'mac' | 'windows' | 'linux';
-  /**
-   * Whether the composer's caret sits at the very start with nothing selected — the one position
-   * where ← would not move anything, which is what makes it free to take as the exit. Anywhere
-   * else ← is the caret's and must fall through.
-   *
-   * A callback, not a value: measuring it walks the document, and it is only consulted for the
-   * one key that needs it — computing it eagerly would put that walk on the typing hot path.
-   */
-  caretAtStart?: () => boolean;
-}
-
-/**
- * Extra conditions a key must meet beyond matching its chord — "this key is idle here, so taking
- * it costs nothing". Kept as a table so adding the next idle-gated key is a row, not another `if`
- * buried in the matcher.
- */
-const PRECONDITIONS: Partial<
-  Record<SessionNavShortcutKey, (options: SessionNavLookupOptions) => boolean>
-> = {
-  'session.backToList': ({ caretAtStart }) => caretAtStart?.() === true,
-};
-
-/**
- * Whether this keydown, arriving from inside a terminal, is the "leave for the session list" chord.
- *
- * behavior session-page「键盘导航」. Separate from `sessionNavShortcutFor` because the terminal is the
- * one surface with no contexts to weigh: there is exactly one key it gives back, and it gives it
- * back unconditionally. What makes that safe is the chord, not a judgement about the TUI's state —
- * the host cannot see that grid, so any such judgement would be a guess.
- */
-export function isTerminalExitChord(
-  event: SessionNavKeyEvent,
-  hotkey: Hotkey | null,
-  options: { platform?: 'mac' | 'windows' | 'linux'; modalOpen?: boolean } = {}
-): boolean {
-  // null = cleared in settings, which means "off", not "fall back to a default".
-  if (!hotkey) return false;
-  // A modal owns the keyboard, including over a terminal rendered inside it (agent sign-in).
-  if (options.modalOpen === true) return false;
-  // Mid-composition the keydown belongs to the IME, whatever chord it looks like.
-  if (event.isComposing) return false;
-  return matchesKeyboardEvent(event as KeyboardEvent, hotkey, options.platform);
 }
 
 export function sessionNavShortcutFor(
@@ -146,12 +92,10 @@ export function sessionNavShortcutFor(
   if (event.isComposing) return null;
 
   for (const key of ALLOWED[context]) {
-    // Chord first, precondition second: the precondition may be expensive to measure.
     const hotkey = hotkeys[key];
     // null = the user cleared this binding in settings, which means "off", not "fall back".
     if (!hotkey) continue;
     if (!matchesKeyboardEvent(event as KeyboardEvent, hotkey, platform)) continue;
-    if (PRECONDITIONS[key]?.(options) === false) continue;
     return key;
   }
   return null;

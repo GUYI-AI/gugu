@@ -1,15 +1,14 @@
 import { makeAutoObservable, runInAction } from 'mobx';
 import { archiveSessionNow, confirmArchive } from '@renderer/features/sessions/archive-session-flow';
 import { focusedSessionId } from '@renderer/features/sessions/pane-selectors';
-import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { getSessionView } from '@renderer/features/sessions/stores/session-selectors';
 import { showModal } from '@renderer/lib/modal/modal-provider';
 import { appState } from '@renderer/lib/stores/app-state';
 import { openOneListNeighbour } from '@/lib/sidebarChatsBridge';
 import type { SidebarNavNode } from './sidebar-store';
+import { keyboardSidebarRow } from '@renderer/app/keyboard-regions';
 import { withMountedSession } from './with-mounted-session';
 import {
-  SESSION_NAV_FOCUS_REGION,
   COMPOSER_INPUT_SELECTOR,
   isComposerLayerElement,
   sessionNavigationFocus,
@@ -33,40 +32,12 @@ const STATION_VIEWS: ReadonlySet<string> = new Set(['home', 'new-session', 'sess
 /** How long the first ⌃X stays armed before the archive silently disarms itself. */
 const ARCHIVE_CONFIRM_WINDOW_MS = 3_000;
 
-/**
- * Focus the composer of whatever the main area currently shows. Mirrors the `session.focusComposer` command.
- * `within` = the composer inside that element (a block's own new-task box).
- */
+/** Focus the message box inside `within` (a block's own new-task box); by default the first one on the session page. */
 export function focusSessionComposer(within: ParentNode = document): boolean {
   const composer = within.querySelector<HTMLElement>('[data-region="composer"]');
   const input = composer?.querySelector<HTMLElement>(COMPOSER_INPUT_SELECTOR);
   if (!input) return false;
   input.focus();
-  return true;
-}
-
-/**
- * behavior session-page「键盘导航」: 一条 TUI 会话的「界面」和「输入框」是同一个东西 —— 进去之后
- * 光标由 TUI 自己放在它的提示行上,所以 → 对这类会话就该落到终端,不必另设一个「聚焦面板」键。
- *
- * 必须限定在**当前会话那一格**里找:工作区的「终端」面板、草稿面板都渲染同一个 xterm 组件,
- * 全文档搜「第一个 .xterm」会把键盘交给另一条会话的活 PTY —— 下一句 prompt 就打进别人的进程了。
- * ❌ 用 offsetParent 判「可见」来代替限定:卸载的终端是被搬进屏幕外宿主(position:fixed;left:-10000px),
- * 不是 display:none,offsetParent 照样非空,那条判据根本不成立。
- */
-function focusSessionTerminal(): boolean {
-  const input = document.querySelector<HTMLElement>(
-    '[data-region="session-terminal"] .xterm-helper-textarea'
-  );
-  if (!input) return false;
-  input.focus();
-  return true;
-}
-
-function focusNavLayer(): boolean {
-  const holder = document.querySelector<HTMLElement>(`[data-region="${SESSION_NAV_FOCUS_REGION}"]`);
-  if (!holder) return false;
-  holder.focus();
   return true;
 }
 
@@ -77,14 +48,10 @@ class SessionKeyboardNavStore {
   /** Conversation armed for archiving by a first ⌃X, waiting for the confirming second press. */
   pendingArchiveSessionId: string | null = null;
 
-  private _focusAttempt = 0;
   private _archiveTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    makeAutoObservable<this, '_archiveTimer' | '_focusAttempt'>(this, {
-      _archiveTimer: false,
-      _focusAttempt: false,
-    });
+    makeAutoObservable<this, '_archiveTimer'>(this, { _archiveTimer: false });
   }
 
   /**
@@ -132,7 +99,7 @@ class SessionKeyboardNavStore {
   syncFocusFromElement(element: Element): void {
     if (
       element.closest(
-        `[data-region="${SESSION_NAV_FOCUS_REGION}"], [data-nav-cursor], [role="treeitem"]`,
+        '[data-nav-cursor], [role="treeitem"]',
       )
     ) {
       this.setFocusLayer('nav');
@@ -150,81 +117,17 @@ class SessionKeyboardNavStore {
     this.clearPendingArchive();
   }
 
-  /** ← : jump to the parent station: a conversation's is the New session page. */
-  goToParent(): boolean {
-    const node = this.cursor;
-    if (!node || node.kind === 'new-session') return false;
-    this.clearPendingArchive();
-    appState.navigation.navigateTransient('new-session');
-    // The New session page exists to be typed into, so ← lands in the composer.
-    this.handOffToComposer();
-    return true;
-  }
-
-  /**
-   * → : hand the keyboard to this session's own interface (also focus after navigation).
-   *
-   * Which interface depends on the conversation, not on where the keyboard came from: an ACP
-   * session is our chat UI, so it means the composer; a pty session *is* a terminal, so it means
-   * the terminal. ❌ Remembering "the panel you left from": once ↑↓ walk to another session that
-   * panel belongs to a different conversation and the key has no defined target.
-   */
-  handOffToComposer(): boolean {
-    const node = this.cursor;
-    // 'composer' here names the layer that accepts characters, terminal included.
-    this.setFocusLayer('composer');
-    // Re-classified on every retry frame, not captured once: the retry loop exists because the
-    // conversation record may not be in the registry yet, and a target locked in at t0 stays
-    // wrong for the whole window even after the terminal mounts.
-    const focusTarget = (): boolean =>
-      this._isTerminalSession(node) ? focusSessionTerminal() : focusSessionComposer();
-    // ← navigates and focuses in one keystroke, but the target composer mounts a render later —
-    // and a group page whose task is still provisioning can take longer than a single frame.
-    // One rAF was not enough in practice (the real-Electron run typed into nothing), so retry
-    // until it lands, bounded, and give up quietly if the user has meanwhile moved on.
-    if (!focusTarget()) {
-      const startedAt = this._focusAttempt + 1;
-      this._focusAttempt = startedAt;
-      let framesLeft = 40;
-      const retry = () => {
-        if (this._focusAttempt !== startedAt) return;
-        if (this.focusLayer !== 'composer') return;
-        if (focusTarget() || framesLeft-- <= 0) return;
-        requestAnimationFrame(retry);
-      };
-      requestAnimationFrame(retry);
-    }
-    return true;
-  }
-
-  /**
-   * A pty conversation renders as a terminal; an ACP one renders our chat UI.
-   *
-   * `!== 'acp'` rather than `=== 'pty'`: `type` is optional on the record with 'pty' as the
-   * documented default, and every other classifier in this tree splits the same way. A record
-   * that has not loaded yet answers false so the caller retries — it must not be read as ACP.
-   */
-  private _isTerminalSession(node: SidebarNavNode | null): boolean {
-    if (node?.kind !== 'conversation') return false;
-    const session = sessionRegistry.get(node.sessionId)?.sessions.get(node.sessionId);
-    if (!session) return false;
-    return session.data.runtime !== 'acp';
-  }
-
-  /** Esc from a composer with text in it — the only keyboard way out. Drafts are left untouched. */
-  leaveComposer(): boolean {
-    // Report first, mutate only on success: the terminal seam turns a false return into "not my
-    // key", and a store that already said 'nav' while focus never left would desync the two.
-    const left = focusNavLayer();
-    if (left) this.setFocusLayer('nav');
-    return left;
+  /** The agent row the keyboard stands on, else the open agent. */
+  private get target(): SidebarNavNode | null {
+    const { sessionId, projectId } = keyboardSidebarRow()?.dataset ?? {};
+    return sessionId && projectId ? { kind: 'conversation', projectId, sessionId } : this.cursor;
   }
 
   // ---- conversation actions (never act on a project row or the New task entry) ----
 
   /** Open the shared session rename dialog for the exact conversation under the cursor. */
   startRename(target?: SidebarNavNode): boolean {
-    const node = target ?? this.cursor;
+    const node = target ?? this.target;
     if (node?.kind !== 'conversation') return false;
     this.clearPendingArchive();
     // 别的机器上还没挂的那一行:先挂上(没连上 / 挂完找不到都当场说),键已经接住。
@@ -238,7 +141,7 @@ class SessionKeyboardNavStore {
   }
 
   togglePin(): boolean {
-    const node = this.cursor;
+    const node = this.target;
     if (node?.kind !== 'conversation') return false;
     this.clearPendingArchive();
     // Pinning lifts the conversation out of its project subtree into the Pinned section; the cursor
@@ -256,15 +159,21 @@ class SessionKeyboardNavStore {
    * `session_archive`; the undo toast and Session history bring it back.
    */
   pressArchive(): boolean {
-    const node = this.cursor;
+    const node = this.target;
     if (node?.kind !== 'conversation') return false;
     if (this.pendingArchiveSessionId === node.sessionId) {
-      this.clearPendingArchive();
-      this._archiveCursorSession(node);
+      this.archive();
       return true;
     }
     this.armArchive(node.sessionId);
     return true;
+  }
+
+  /** The one archive confirmation for the agent under the keyboard; the palette asks at once, the key on its second press. */
+  archive(): void {
+    const node = this.target;
+    this.clearPendingArchive();
+    if (node?.kind === 'conversation') this._archiveCursorSession(node);
   }
 
   armArchive(sessionId: string): void {

@@ -18,11 +18,11 @@ describe('saved keyboard assignments across factory binding changes', () => {
   });
 
   it('leaves a newly assigned factory chord with its previous owner', () => {
-    const saved = { 'app.library': 'Mod+K', 'session.tab2': 'Mod+2', 'session.focusComposer': 'Shift+Escape' };
+    const saved = { 'app.library': 'Mod+K', 'app.addContact': 'Mod+2', 'session.sideSession': 'Shift+Escape' };
     expect(getEffectiveHotkey('app.quickSwitcher', saved)).toBeNull();
     expect(getEffectiveHotkey('chat.select2', saved)).toBeNull();
-    expect(getEffectiveHotkey('chat.markAllRead', saved)).toBeNull();
-    expect(getEffectiveHotkey('session.tab2', saved)).toBe('Mod+2');
+    expect(getEffectiveHotkey('session.focusComposer', saved)).toBeNull();
+    expect(getEffectiveHotkey('app.addContact', saved)).toBe('Mod+2');
     expect(getEffectiveHotkey('app.commandPalette', saved)).toBe('Mod+Shift+P');
   });
 });

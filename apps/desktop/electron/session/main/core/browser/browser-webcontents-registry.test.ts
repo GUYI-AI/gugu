@@ -489,6 +489,7 @@ describe('BrowserWebContentsRegistry', () => {
     const url = 'https://example.com/docs';
     const keyEvent = withPlatform('linux', () => {
       const registry = new BrowserWebContentsRegistry();
+      registry.setKeyboardSettings({ 'session.browserCopyUrl': 'Mod+Shift+C' });
       const contents = fakeWebContents();
       Object.assign(contents, { getURL: () => url });
       adopt(registry, 'browser-url', contents);

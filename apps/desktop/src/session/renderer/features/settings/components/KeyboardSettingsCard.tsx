@@ -21,7 +21,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { terminalShown, useTerminalEnabled } from '../use-terminal-enabled';
 
 /** 只对终端起作用的快捷键:「终端」开关关着时不列(终端整个不出现,它们也就无事可做)。 */
-const TERMINAL_SHORTCUTS: ReadonlySet<CommandId> = new Set<CommandId>(['session.newTerminal', 'session.viewTerminals']);
+const TERMINAL_SHORTCUTS: ReadonlySet<CommandId> = new Set<CommandId>(['session.newTerminal']);
 
 const KeyboardSettingsCard: React.FC = () => {
   const api = useAppSettingsKey('keyboard');

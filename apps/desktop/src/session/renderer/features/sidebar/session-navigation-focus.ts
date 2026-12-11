@@ -1,7 +1,5 @@
 import { makeAutoObservable } from 'mobx';
 
-export const SESSION_NAV_FOCUS_REGION = 'session-nav-focus';
-
 export type SessionNavFocusLayer = 'nav' | 'composer';
 
 /** The single observable fact consumed by navigation and every session-page auto-focus writer. */
@@ -31,14 +29,14 @@ export function isComposerLayerElement(element: Element): boolean {
 }
 
 /** The element that really holds focus, looking through open shadow roots (the session page lives in one). */
-export function deepActiveElement(): Element | null {
-  let active: Element | null = document.activeElement;
+export function deepActiveElement(doc: Document = document): Element | null {
+  let active: Element | null = doc.activeElement;
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
   return active;
 }
 
 /**
- * The layer leaving nav is a request when navigation makes it (a session row clicked, ←/→): focus sits on the
+ * The layer leaving nav is a request when navigation makes it (a session row clicked, Enter on one): focus sits on the
  * row and the auto-focus writers place it. It is only an observation when the user's own focus landed on a
  * composer-layer surface — the first click into the file editor beside the chat. Focus is placed then; a writer
  * that answered would pull it out of the editor into the chat.

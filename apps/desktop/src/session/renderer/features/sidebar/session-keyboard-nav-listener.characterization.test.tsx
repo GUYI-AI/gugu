@@ -2,19 +2,18 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { handleTerminalKeyboardExit } from '@renderer/lib/pty/terminal-keyboard-exit';
 import { SessionKeyboardNavListener } from './session-keyboard-nav-listener';
 
-const { focusComposer, nav } = vi.hoisted(() => ({
-  focusComposer: vi.fn(),
+const { regions, nav } = vi.hoisted(() => ({
+  regions: { focusComposer: vi.fn(), leaveComposer: vi.fn(() => true), regionKey: vi.fn(() => false), keyboardSidebarRow: vi.fn((): HTMLElement | null => null) },
   nav: {
     clearPendingArchive: vi.fn(),
-    handOffToComposer: vi.fn(() => true),
-    leaveComposer: vi.fn(() => true),
+    togglePin: vi.fn(() => true),
     syncFocusFromElement: vi.fn(),
   },
 }));
-vi.mock('./session-keyboard-nav', () => ({ focusSessionComposer: focusComposer, sessionKeyboardNav: nav }));
+vi.mock('./session-keyboard-nav', () => ({ sessionKeyboardNav: nav }));
+vi.mock('@renderer/app/keyboard-regions', () => regions);
 vi.mock('@renderer/lib/modal/modal-store', () => ({ modalStore: { isOpen: false } }));
 vi.mock('@renderer/lib/commands/use-command-provider', () => ({ useCommandProvider: vi.fn() }));
 vi.mock('@renderer/lib/commands/registry', () => ({ commandRegistry: { dispatch: vi.fn() } }));
@@ -61,10 +60,14 @@ it('hands typing to the composer without consuming it and claims a handled navig
   expect(nav.syncFocusFromElement).toHaveBeenCalledWith(sidebar);
 
   expect(press(sidebar, 'a').defaultPrevented).toBe(false);
-  expect(focusComposer).toHaveBeenCalledOnce();
+  expect(regions.focusComposer).toHaveBeenCalledOnce();
   expect(nav.clearPendingArchive).toHaveBeenCalledOnce();
-  expect(press(sidebar, 'ArrowRight').defaultPrevented).toBe(true);
-  expect(nav.handOffToComposer).toHaveBeenCalledOnce();
+});
+
+it('leaves a letter to the row the keyboard stands on', () => {
+  regions.regionKey.mockReturnValueOnce(true);
+  press(host.querySelector('button')!, 'a');
+  expect(regions.focusComposer).not.toHaveBeenCalled();
 });
 
 it('handles a composer Escape already prevented by the editor', () => {
@@ -72,28 +75,21 @@ it('handles a composer Escape already prevented by the editor', () => {
   editor.addEventListener('keydown', event => event.preventDefault());
 
   expect(press(editor, 'ArrowRight').defaultPrevented).toBe(true);
-  expect(nav.handOffToComposer).not.toHaveBeenCalled();
-  expect(nav.clearPendingArchive).not.toHaveBeenCalled();
+  expect(regions.leaveComposer).not.toHaveBeenCalled();
   expect(press(editor, 'Escape').defaultPrevented).toBe(true);
-  expect(nav.leaveComposer).toHaveBeenCalledOnce();
+  expect(regions.leaveComposer).toHaveBeenCalledOnce();
 });
 
-it('lets the terminal leave on its chord until the listener unmounts', async () => {
-  const chord = () => new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true });
-  const sidebar = host.querySelector('button')!;
-  const modal = document.createElement('div');
-  modal.setAttribute('aria-modal', 'true');
-  host.append(modal);
-  expect(handleTerminalKeyboardExit(chord())).toBe(false);
-  expect(nav.leaveComposer).not.toHaveBeenCalled();
-  modal.remove();
-  expect(handleTerminalKeyboardExit(chord())).toBe(true);
-
-  await act(async () => root.render(<button type="button">Still mounted</button>));
-  host.querySelector('button')!.focus();
-  expect(nav.syncFocusFromElement).not.toHaveBeenCalled();
-  expect(press(host, 'ArrowRight').defaultPrevented).toBe(false);
-  expect(handleTerminalKeyboardExit(chord())).toBe(false);
-  expect(nav.leaveComposer).toHaveBeenCalledOnce();
-  expect(sidebar.isConnected).toBe(false);
+it('pins the topic the keyboard stands on through its own button, not the open agent', () => {
+  const row = host.appendChild(document.createElement('div'));
+  row.setAttribute('role', 'listitem');
+  row.innerHTML = '<button data-topic-row="t"></button><button data-row-action="pin"></button>';
+  const pin = vi.fn();
+  row.querySelector('[data-row-action]')!.addEventListener('click', pin);
+  const topic = row.querySelector<HTMLElement>('[data-topic-row]')!;
+  regions.keyboardSidebarRow.mockReturnValue(topic);
+  const mac = navigator.platform.includes('Mac');
+  press(topic, 'p', { code: 'KeyP', ctrlKey: mac, altKey: !mac });
+  expect(pin).toHaveBeenCalledOnce();
+  expect(nav.togglePin).not.toHaveBeenCalled();
 });

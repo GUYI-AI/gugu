@@ -64,7 +64,7 @@ const SampleAgentsSection = observer(function SampleAgentsSection({ agent, activ
   const { translate } = useSessionMessages();
   const collapsed = sidebarFolds.has('inner:agents');
   return (
-    <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="agents">
+    <SidebarGroup className="relative mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="agents">
       <div className={sidebarGroupHeaderClass}>
         <span className="flex items-center gap-1">
           <SidebarGroupToggle
@@ -105,7 +105,7 @@ const SampleTopicsSection = observer(function SampleTopicsSection() {
   const { translate } = useSessionMessages();
   const collapsed = sidebarFolds.has('inner:topics');
   return (
-    <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">
+    <SidebarGroup className="relative mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">
       <div className={sidebarGroupHeaderClass}>
         <span className="flex items-center gap-1">
           <SidebarGroupToggle

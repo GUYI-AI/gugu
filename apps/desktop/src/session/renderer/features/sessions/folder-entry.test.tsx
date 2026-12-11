@@ -70,7 +70,7 @@ vi.mock('@renderer/lib/ui/dropdown-menu', async () => {
     DropdownMenuItem: ({ children, onClick, disabled }: { children: ReactNode; onClick?: () => void; disabled?: boolean }) => <button role="menuitem" disabled={disabled} onClick={onClick}>{children}</button>,
   };
 });
-vi.mock('@renderer/lib/ui/shortcut', () => ({ BoundShortcut: () => null }));
+vi.mock('@renderer/lib/ui/shortcut', () => ({ BoundShortcut: () => null, useShortcutTitle: () => (title: string) => title }));
 vi.mock('@renderer/features/apps/app-commands', () => ({ declaredMenuCommands: () => [], runAppCommand: vi.fn() }));
 vi.mock('@renderer/features/apps/app-tab-pane', () => ({ AppTabPane: () => null }));
 vi.mock('@renderer/features/apps/app-shared-slot', () => ({ AppSharedSlot: () => null }));

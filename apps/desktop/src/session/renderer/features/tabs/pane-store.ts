@@ -6,7 +6,6 @@ import {
   reorderTabIds,
   setNextTabActive as tabUtilsSetNextTabActive,
   setPreviousTabActive as tabUtilsSetPreviousTabActive,
-  setTabActiveIndex as tabUtilsSetTabActiveIndex,
   type TabOrderState,
 } from '@renderer/lib/stores/tab-utils';
 import {
@@ -215,7 +214,6 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
       reorderTabs: action,
       setNextTabActive: action,
       setPreviousTabActive: action,
-      setTabActiveIndex: action,
       setDimensions: action,
       toggleSplit: action,
       closeOthers: action,
@@ -711,10 +709,6 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     this._activateBy(tabUtilsSetPreviousTabActive);
   }
 
-  setTabActiveIndex(index: number): void {
-    this._activateBy((state) => tabUtilsSetTabActiveIndex(state, index));
-  }
-
   /** 键盘切页签同样经过 setActiveTab,和点一下是同一条规矩。 */
   private _activateBy(step: (state: TabOrderState) => void): void {
     const probe: TabOrderState = { tabOrder: this.tabOrder, activeTabId: this.activeTabId };
@@ -820,20 +814,6 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     const resource = this._resources.get(tabId);
     if (!resource || !def.commands?.rename) return;
     def.commands.rename.exec(resource, name);
-  }
-
-  /**
-   * Signals inline rename of the active tab when its kind supports it.
-   * Returns true when a renamable tab was signalled, false otherwise.
-   */
-  renameActiveTab(): boolean {
-    const id = this.resolvedActiveTabId;
-    if (!id) return false;
-    const entry = this.entries.get(id);
-    if (!entry || !this.registry.has(entry.kind)) return false;
-    if (!this.registry.get(entry.kind).commands?.rename) return false;
-    this.requestRename(id);
-    return true;
   }
 
   setContentFocuser(focuser: (() => void) | null): void {

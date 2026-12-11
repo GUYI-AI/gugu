@@ -49,9 +49,15 @@ export type LinkClickSource = { message?: MessageItem; from?: SessionClickPlace 
  */
 export type SessionClickPlace = { kind: 'session'; projectId: string; sessionId: string };
 
+/** The commands a page gives its keys up for: to the next region, the one before, the message box. */
+export const PAGE_EXIT_COMMANDS = ['app.focusNextPane', 'app.focusPreviousPane', 'session.focusComposer'] as const;
+export type PageExitCommand = (typeof PAGE_EXIT_COMMANDS)[number];
+
 export type AppHostAction =
   | { kind: 'taskMessage'; text: string }
   | { kind: 'navigateTab'; delta: -1 | 1 }
+  /** One of the keys that lead out of the page was pressed in it (webview-policy). */
+  | { kind: 'leavePage'; command: PageExitCommand }
   | { kind: 'openAppModal'; page: AppModalPage }
   | { kind: 'closeAppModal'; id: string }
   | { kind: 'focusAppModalClose'; id: string }

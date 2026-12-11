@@ -38,12 +38,3 @@ export function setPreviousTabActive(state: TabOrderState): void {
   state.activeTabId =
     state.tabOrder[(activeIndex - 1 + state.tabOrder.length) % state.tabOrder.length];
 }
-
-export function setTabActiveIndex(state: TabOrderState, index: number): void {
-  if (index < 0 || state.tabOrder.length === 0) return;
-  if (index >= state.tabOrder.length) {
-    state.activeTabId = state.tabOrder[state.tabOrder.length - 1];
-  } else {
-    state.activeTabId = state.tabOrder[index];
-  }
-}

@@ -14,6 +14,7 @@ import {
   performTaskMessage,
 } from './host-action-perform';
 import { followLink, openLinkTarget, OpenSuperseded } from '@/lib/guguLinks';
+import { commandRegistry } from '@renderer/lib/commands/registry';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { APP_FILE_SELECTION_METHOD, type FileSelectionAsk } from '@shared/extensions/file-selection';
@@ -146,6 +147,9 @@ function perform(sessionId: string | null, tabId: string, action: AppHostAction,
       return performTaskMessage(sessionId, action);
     case 'navigateTab':
       return performNavigateTab(sessionId, tabId, action, appId);
+    case 'leavePage':
+      commandRegistry.dispatch(action.command);
+      return;
     case 'openAppModal':
       return performOpenAppModal(action, pageId);
     case 'closeAppModal':

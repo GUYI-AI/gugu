@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { EdgeTrace } from '@/components/ui/EdgeTrace'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
@@ -328,7 +329,7 @@ function CardArrival({ id }: { id?: string }) {
     <span aria-hidden className="gg-card-arrival" ref={(node) => { node?.style.setProperty('--gg-arrival-elapsed', `${elapsed}ms`) }}>
       <span className="gg-card-arrival-halo" />
       <span className="gg-card-arrival-sheen"><i /></span>
-      <svg className="gg-card-arrival-trace"><rect pathLength={1} /></svg>
+      <EdgeTrace />
     </span>
   )
 }

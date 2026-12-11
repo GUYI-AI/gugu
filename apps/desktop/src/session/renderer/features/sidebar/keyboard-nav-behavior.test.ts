@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { COMMANDS, type CommandId } from '@shared/commands';
 import { INTENTIONALLY_SHARED_CHORDS, resolveDefaultHotkey, type ShortcutPlatform } from '@shared/shortcuts';
 import {
-  isTerminalExitChord,
   SESSION_NAV_SHORTCUT_KEYS,
   sessionNavShortcutFor,
   type SessionNavContext,
@@ -47,9 +46,9 @@ function key(spec: string, extra: Partial<SessionNavKeyEvent> = {}): SessionNavK
 function resolve(
   event: SessionNavKeyEvent,
   context: SessionNavContext,
-  { platform = 'mac', caretAtStart = false, overrides = {} }: { platform?: Platform; caretAtStart?: boolean; overrides?: Partial<Record<CommandId, string | null>> } = {},
+  { platform = 'mac', overrides = {} }: { platform?: Platform; overrides?: Partial<Record<CommandId, string | null>> } = {},
 ) {
-  return sessionNavShortcutFor(event, context, defaults(platform, overrides), { platform, caretAtStart: () => caretAtStart });
+  return sessionNavShortcutFor(event, context, defaults(platform, overrides), { platform });
 }
 
 describe('键盘导航: the layer a key belongs to', () => {
@@ -58,30 +57,27 @@ describe('键盘导航: the layer a key belongs to', () => {
     expect(resolve(key('ArrowDown'), ctx)).toBeNull();
   });
 
-  it('N2/N3 in the nav layer → hands focus to the session, ← jumps to the parent', () => {
-    expect(resolve(key('ArrowRight'), 'nav')).toBe('session.focusComposerFromSidebar');
-    expect(resolve(key('ArrowLeft'), 'nav')).toBe('session.projectHome');
+  it('N8 Esc goes from the message box to the messages, drafted or not; a row has nothing to leave', () => {
+    expect(resolve(key('Escape'), 'composer-empty')).toBe('session.leaveComposer');
+    expect(resolve(key('Escape'), 'composer-text')).toBe('session.leaveComposer');
+    expect(resolve(key('Escape'), 'nav')).toBeNull();
   });
 
-  it.each(['composer-empty', 'composer-text'] as const)('N7 ← leaves the composer only with the caret at the very start (%s)', (ctx) => {
-    expect(resolve(key('ArrowLeft'), ctx, { caretAtStart: true })).toBe('session.backToList');
-    expect(resolve(key('ArrowLeft'), ctx, { caretAtStart: false })).toBeNull();
-  });
-
-  it.each(['nav', 'composer-empty', 'composer-text'] as const)('N8 Esc returns to the nav layer from anywhere (%s)', (ctx) => {
-    expect(resolve(key('Escape'), ctx)).toBe('session.leaveComposer');
+  it.each(['nav', 'composer-empty', 'composer-text'] as const)('N2/N3/N7 bare ← and → are never session navigation (%s)', (ctx) => {
+    expect(resolve(key('ArrowRight'), ctx)).toBeNull();
+    expect(resolve(key('ArrowLeft'), ctx)).toBeNull();
   });
 
   it.each(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'Escape', 'Enter'])('N10 mid-composition %s belongs to the input method', (k) => {
     for (const ctx of ['nav', 'composer-empty', 'composer-text'] as const) {
-      expect(resolve(key(k, { isComposing: true }), ctx, { caretAtStart: true })).toBeNull();
+      expect(resolve(key(k, { isComposing: true }), ctx)).toBeNull();
     }
   });
 
   it('N16 modified arrows are never session navigation (the task axis owns them)', () => {
     for (const ctx of ['nav', 'composer-empty', 'composer-text'] as const) {
       for (const k of ['Meta+ArrowUp', 'Meta+ArrowDown', 'Meta+ArrowLeft', 'Shift+ArrowLeft', 'Control+ArrowLeft']) {
-        expect(resolve(key(k), ctx, { caretAtStart: true })).toBeNull();
+        expect(resolve(key(k), ctx)).toBeNull();
       }
     }
   });
@@ -109,35 +105,11 @@ describe('键盘导航: rename / pin / archive keys', () => {
   });
 });
 
-describe('键盘导航: the terminal gives back one key', () => {
-  const exit = resolveDefaultHotkey(COMMANDS['session.leaveTerminal'])!;
-  it('N17 ⌥← leaves the terminal; ←, ⇧←, ⌃←, ⌘← stay the TUI\'s', () => {
-    expect(isTerminalExitChord(key('Alt+ArrowLeft'), exit as never, { platform: 'mac' })).toBe(true);
-    for (const k of ['ArrowLeft', 'Shift+ArrowLeft', 'Control+ArrowLeft', 'Meta+ArrowLeft', 'Control+r', 'ArrowUp']) {
-      expect(isTerminalExitChord(key(k), exit as never, { platform: 'mac' })).toBe(false);
-    }
-  });
-  it('N17 a modal over the terminal, an IME composition, or a cleared binding all keep the key', () => {
-    expect(isTerminalExitChord(key('Alt+ArrowLeft'), exit as never, { platform: 'mac', modalOpen: true })).toBe(false);
-    expect(isTerminalExitChord(key('Alt+ArrowLeft', { isComposing: true }), exit as never, { platform: 'mac' })).toBe(false);
-    expect(isTerminalExitChord(key('Alt+ArrowLeft'), null, { platform: 'mac' })).toBe(false);
-  });
-});
-
 describe('键盘导航: bindings come from settings', () => {
   it('N19 a rebound key works at once and the old one stops; unassigned = off', () => {
     expect(resolve(key('Control+e'), 'nav', { overrides: { 'session.rename': 'Control+E' } })).toBe('session.rename');
     expect(resolve(key('Control+r'), 'nav', { overrides: { 'session.rename': 'Control+E' } })).toBeNull();
     expect(resolve(key('Control+r'), 'nav', { overrides: { 'session.rename': null } })).toBeNull();
-  });
-
-  it('N20 the two ← defaults split by layer: the parent jump only in nav, the composer exit only in the composer', () => {
-    for (const caretAtStart of [true, false]) {
-      expect(resolve(key('ArrowLeft'), 'nav', { caretAtStart })).toBe('session.projectHome');
-      for (const ctx of ['composer-empty', 'composer-text'] as const) {
-        expect(resolve(key('ArrowLeft'), ctx, { caretAtStart })).toBe(caretAtStart ? 'session.backToList' : null);
-      }
-    }
   });
 
   it.each(['mac', 'other'] as const)('N21 no two factory defaults share a chord on %s unless registered as shared', (platform) => {

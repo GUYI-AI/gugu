@@ -1,4 +1,5 @@
 import { dispatchKey, trackCommandContext } from '@renderer/lib/commands/keyboard-dispatcher';
+import { regionKey } from '@renderer/app/keyboard-regions';
 import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility';
 
 /**
@@ -72,7 +73,7 @@ export function mirrorDocument(from: Document, to: Document): () => void {
 export function bridgeHotkeys(doc: Document): () => void {
   const stopContext = trackCommandContext(doc);
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!event.defaultPrevented) dispatchKey(event, 'aux');
+    if (!event.defaultPrevented && !dispatchKey(event, 'aux')) regionKey(event);
   };
   doc.addEventListener('keydown', onKeyDown);
   return () => {

@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, typ
 import type { TabProvider } from './core/tab-provider';
 import { createPaneDimensionSink, PaneDimensionProvider, type PaneDimensionSink } from './pane-dimension-provider';
 import { usePaneContext } from './pane-context';
+import { sessionNavigationFocus } from '@renderer/features/sidebar/session-navigation-focus';
 import { TabBar } from './tab-bar';
 import { isUnavailableTabResource, UnavailableTabContent } from './unavailable-tab';
 import { RetainedTabContent, useRetainedTabs } from './retained-tab-content';
@@ -94,7 +95,8 @@ const PaneBody = observer(function PaneBody({
   useLayoutEffect(() => {
     // Same-tab navigation changes the page, not its id. A retained guest must
     // relinquish native input to the new page through the existing focuser.
-    if (isFocusedPane && shellRef.current?.contains(document.activeElement)) pane.focusActiveContent();
+    // The keyboard standing on a row of this page (keyboard-regions) is there on purpose.
+    if (isFocusedPane && sessionNavigationFocus.focusLayer !== 'nav' && shellRef.current?.contains(document.activeElement)) pane.focusActiveContent();
   }, [pane, isFocusedPane, active?.resource]);
   const unavailable = active && (!pane.registry.has(active.kind) || isUnavailableTabResource(active.resource)) ? active : null;
   const kinds = [...new Set(pane.resolvedTabs.map((tab) => tab.kind))];
