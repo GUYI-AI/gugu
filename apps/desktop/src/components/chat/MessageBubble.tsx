@@ -239,7 +239,7 @@ export const MessageBubble = memo(function MessageBubble({
   // gugu-dev#181 Agent 卡 自己就是一个面,❌ 再套一层气泡。
   // A pending new-agent card (@@@pending-agent-card) is laid out as the card the host's row will be, ❌ a text bubble.
   const card = msg.content_type === 'card' && !msg.unreadable ? msg.local_agent_card || parseComposerCard(msg.content) : null
-  const { emoji, sticker, bubbleless } = messageExpression(msg, mediaAttachment, !!album)
+  const { emoji, sticker, bubbleless } = messageExpression(msg, mediaAttachment, !!album, streaming)
   const bubbleStyle = card ? { maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))' } : buildBubbleStyle(msg.is_mine, !!msg.is_whisper, compactMobile, groupedWithPrev, bubbleless)
 
   const avatarIsAgent = memberProfile?.type === 'agent' || (!msg.is_mine && isAgent)
@@ -376,7 +376,7 @@ export const MessageBubble = memo(function MessageBubble({
               <span className="gg-md-tail-room-inline" style={{ color: 'var(--muted-fg)', fontStyle: 'italic', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>{placeholder}</span>
             ) : (
               <div className={timeInline ? 'gg-md-tail-room' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>
-                {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} singleEmoji={emoji} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={replyQuote ? <>{replyQuote}{timestamp.text}</> : timestamp.text} star={timestamp.star} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} onShowAnnotationSource={onShowMessage} />}
+                {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} singleEmoji={emoji ?? null} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={replyQuote ? <>{replyQuote}{timestamp.text}</> : timestamp.text} star={timestamp.star} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} onShowAnnotationSource={onShowMessage} />}
               </div>
             )}
             {!card && <BubbleTime phoneTail={compactMobile && !bubbleless && !msg.is_whisper && !groupedWithNext} iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={replyInFooter ? replyQuote : undefined} hideTime={!showTime} star={timestamp.star} />}

@@ -27,9 +27,9 @@ function singleMessageEmoji(msg: MessageItem): string | undefined {
 }
 
 /** Plain emoji text and sticker images share the same outer bubble and timestamp treatment. */
-export function messageExpression(message: MessageItem, parsed: ParsedAttachment | null, groupedFiles: boolean) {
+export function messageExpression(message: MessageItem, parsed: ParsedAttachment | null, groupedFiles: boolean, streaming = false) {
   const sticker = !groupedFiles && isStickerImage(message, parsed)
-  const emoji = groupedFiles ? undefined : singleMessageEmoji(message)
+  const emoji = groupedFiles || streaming ? undefined : singleMessageEmoji(message)
   return { emoji, sticker, bubbleless: sticker || !!emoji }
 }
 

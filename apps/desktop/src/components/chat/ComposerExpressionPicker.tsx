@@ -1,8 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useTranslation } from 'react-i18next'
-import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
-import { searchComposerEmoji } from '@gugu/core/shared/ui/stickerExpressions'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { Dialog } from '../ui/Dialog'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
@@ -15,6 +13,8 @@ import { PigeonStickerShelf } from './sticker-library/PigeonStickerShelf'
 import { pigeonPackItems } from './sticker-library/pigeonPack'
 import { CustomStickerShelf } from './CustomStickerShelf'
 import { usePhoneEmojiRows } from './use-phone-emoji-rows'
+import { FluentEmoji } from './FluentEmoji'
+import { findComposerFluentEmoji } from '@/lib/stickers/composerFluentEmojiCatalog'
 import './sticker-library/stickerPicker.css'
 
 type Tab = 'stickers' | 'emoji' | 'pigeon'
@@ -49,10 +49,9 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
   const id = useId(), emojiGrid = useRef<HTMLDivElement>(null), picked = useRef(false)
   const defaultTab = useRef<HTMLButtonElement>(null), emojiSearch = useRef<HTMLInputElement>(null)
   const emojiQuery = favorites ? '' : query.trim()
-  const matches = emojiQuery ? new Set(searchComposerEmoji(emojiQuery)) : null
-  const all = matches ? REACTIONS.filter(item => matches.has(item.emoji)) : REACTIONS
+  const all = findComposerFluentEmoji(emojiQuery)
   const recent = emojiQuery ? [] : prefs.recent.flatMap(key => {
-    const item = REACTIONS.find(e => 'emoji:' + e.emoji === key)
+    const item = all.find(e => 'emoji:' + e.emoji === key)
     return item ? [item] : []
   })
   usePhoneEmojiRows(emojiGrid, hasTabs && !!measuredSlot && tab === 'emoji', recent.length, all.length)
@@ -64,23 +63,20 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     event.preventDefault()
     emojiGrid.current?.querySelectorAll('button')[Math.max(0, Math.min(active + delta[event.key]!, total - 1))]?.focus()
   }
-  const section = (group: 'recent' | 'all', items: typeof REACTIONS, start: number) => <section aria-labelledby={id + group}>
+  const section = (group: 'recent' | 'all', items: typeof all, start: number) => <section aria-labelledby={id + group}>
     <h3 id={id + group} className="px-1 pb-1 pt-2 text-[length:var(--font-caption)] font-medium text-[var(--muted-fg)]">{tr(group)}</h3>
     <div className="grid grid-cols-9">
       {items.map((item, n) => {
         const name = i18n.language.startsWith('zh') ? item.zh : item.en
         const nInPicker = start + n
-        return <Button key={item.emoji} variant="ghost" type="button" title={name} aria-label={t('composerExpressions.add', { name })}
-          tabIndex={active === nInPicker ? 0 : -1} className="aspect-square min-h-0 min-w-0 px-0 text-[length:var(--font-heading)] max-[719px]:min-h-0"
-          onFocus={() => setActive(nInPicker)} onClick={() => {
+        return <ComposerEmojiCell key={item.emoji} glyph={item.emoji} name={name} label={t('composerExpressions.add', { name })}
+          tabIndex={active === nInPicker ? 0 : -1} onFocus={() => setActive(nInPicker)} onClick={() => {
             // Record each pick, but don't move targets under a pointer or keyboard focus until the next open.
             const key = 'emoji:' + item.emoji
             recentPicks.current = [key, ...recentPicks.current.filter(r => r !== key)].slice(0, RECENT_LIMIT)
             writeExpressionPreferences(accountId, { recent: recentPicks.current })
             onEmoji(item.emoji)
-          }}>
-          <span aria-hidden className="gg-composer-emoji-glyph">{item.emoji}</span>
-        </Button>
+          }} />
       })}
       {!items.length && <p role="status" className="col-span-full px-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{tr('empty')}</p>}
     </div>
@@ -140,4 +136,18 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
   if (inFlow) return <section aria-label={tr('title')} data-testid="chat-composer-expression-panel">{body}</section>
   return <Sheet titleId={id + '-title'} mobileFitContent focusFrame onClose={onClose}>
     <Dialog.Header className="px-3 py-2" closeLabel={tr('close')}><Dialog.Title id={id + '-title'}>{tr('title')}</Dialog.Title></Dialog.Header>{body}</Sheet>
+}
+
+
+function ComposerEmojiCell({ glyph, name, label, tabIndex, onFocus, onClick }: {
+  glyph: string; name: string; label: string; tabIndex: number; onFocus: () => void; onClick: () => void
+}) {
+  const [hovered, setHovered] = useState(false), [keyboardFocus, setKeyboardFocus] = useState(false)
+  return <Button variant="ghost" type="button" title={name} aria-label={label} tabIndex={tabIndex}
+    className="aspect-square min-h-0 min-w-0 px-0 text-[length:var(--font-heading)] max-[719px]:min-h-0"
+    onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(true) }}
+    onPointerLeave={() => setHovered(false)} onBlur={() => setKeyboardFocus(false)}
+    onFocus={event => { setKeyboardFocus(event.currentTarget.matches(':focus-visible')); onFocus() }} onClick={onClick}>
+    <span aria-hidden className="gg-composer-emoji-glyph"><FluentEmoji unicode={glyph} preview={hovered || keyboardFocus} /></span>
+  </Button>
 }
