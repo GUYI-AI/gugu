@@ -6,8 +6,10 @@
  */
 export function installSelectionEnd(): void {
   document.addEventListener('mouseup', () => {
-    const selection = document.getSelection(), copied = selection?.toString()
-    if (!selection || !copied?.trim() || !copied.endsWith('\n')) return
+    const selection = document.getSelection()
+    if (!selection || selection.isCollapsed) return
+    const copied = selection.toString()
+    if (!copied.trim() || !copied.endsWith('\n')) return
     const range = selection.getRangeAt(0), { startContainer, startOffset, endContainer, endOffset } = range
     const inside = startContainer instanceof Element ? startContainer : startContainer.parentElement
     if (inside?.closest('[contenteditable]') || document.activeElement?.matches('input, textarea')) return
@@ -19,7 +21,12 @@ export function installSelectionEnd(): void {
       const words = text.data.slice(0, text === endContainer ? endOffset : undefined).trimEnd()
       // Text that cannot be selected (a bubble's time) is not part of what was copied.
       if (words && getComputedStyle(text.parentElement!).userSelect !== 'none') {
-        selection.setBaseAndExtent(startContainer, startOffset, text, words.length)
+        // A selection made upwards keeps its moving end at the top, where Shift+arrow goes on from.
+        const upwards = selection.focusNode === startContainer && selection.focusOffset === startOffset
+        // Moved without clearing first, an end in a row scrolled out of view loses that row's words (content-visibility).
+        selection.removeAllRanges()
+        if (upwards) selection.setBaseAndExtent(text, words.length, startContainer, startOffset)
+        else selection.setBaseAndExtent(startContainer, startOffset, text, words.length)
         return
       }
       text = texts.previousNode() as Text | null

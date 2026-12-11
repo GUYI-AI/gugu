@@ -70,9 +70,9 @@ it('a drag let go on the edge of the next message takes only the line, and one i
   const start = { x: 1, y: 8 }
   await act(async () => { await userEvent.dragAndDrop(line, next, { sourcePosition: start, targetPosition: { x: 4, y: 18 } }) })
   expect(window.getSelection()!.toString()).toBe('Did this reach you? The reply went missing again.')
-  await act(async () => { await userEvent.click(harness.container) })
+  window.getSelection()!.removeAllRanges()
   await act(async () => { await userEvent.dragAndDrop(line, next, { sourcePosition: start, targetPosition: { x: 60, y: 18 } }) })
-  expect(window.getSelection()!.toString()).toMatch(/^Did this reach you\? The reply went missing again\.\n+First/)
+  expect(window.getSelection()!.toString()).toMatch(/^Did this reach you\? The reply went missing again\.\n\nFirst/)
 })
 
 it('keeps the line for a selection made from its end to its start', async () => {
@@ -81,6 +81,11 @@ it('keeps the line for a selection made from its end to its start', async () => 
   window.getSelection()!.setBaseAndExtent(next, 0, last('m2', 'p').firstChild!, 0)
   document.dispatchEvent(new MouseEvent('mouseup'))
   expect(window.getSelection()!.toString()).toMatch(/const b = 2$/)
+  // Made upwards, it still grows and shrinks from the top.
+  const { anchorNode, focusNode, focusOffset } = window.getSelection()!
+  expect([anchorNode!.parentElement!.closest('[data-msg-id]')!.getAttribute('data-msg-id'), focusNode!.textContent, focusOffset]).toEqual(['m4', 'Second paragraph', 0])
+  await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}')
+  expect(window.getSelection()!.toString()).toMatch(/^econd paragraph[^]*const b = 2$/)
   window.getSelection()!.setBaseAndExtent(line, 4, line, 0)
   document.dispatchEvent(new MouseEvent('mouseup'))
   expect(window.getSelection()!.toString()).toBe('Did ')
@@ -115,4 +120,17 @@ it('leaves a text field its own selection', async () => {
   await userEvent.tripleClick(field, { position: { x: 12, y: 10 } })
   expect(field.selectionEnd).toBeGreaterThan(field.selectionStart)
   expect(modify).not.toHaveBeenCalled()
+})
+
+it('keeps the words of a row that scrolled out of view while the selection was made upwards', async () => {
+  harness = createReactHarness()
+  const row = (words: string) => `<div style="content-visibility: auto"><p>${words}</p><span style="user-select: none">8:10</span></div>`
+  harness.container.innerHTML = `${row('Top')}<div style="height: 9000px"></div>${row('Out of view')}${row('Next')}`
+  const [top, , next] = harness.container.querySelectorAll('p')
+  const selection = window.getSelection()!
+  selection.setBaseAndExtent(next, 0, top, 0)
+  for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame)
+  expect(selection.toString()).toMatch(/^Top\n+Out of view\n+$/)
+  top.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+  expect(selection.toString()).toMatch(/^Top\n+Out of view$/)
 })
