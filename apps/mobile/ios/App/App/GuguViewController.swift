@@ -32,6 +32,7 @@ final class GuguViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(GuguTextSelectionPlugin())
         bridge?.registerPluginInstance(GuguSharePlugin())
         bridge?.registerPluginInstance(GuguImageViewerChromePlugin())
+        bridge?.registerPluginInstance(GuguShellChromePlugin())
         installTextScale()
         NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.installTextScale()
@@ -63,7 +64,7 @@ final class GuguViewController: CAPBridgeViewController {
         // Capacitor uses the WebView as its root view. Give it a container rather than changing
         // that root's own frame on every layout pass. The phone shell then fills a safe viewport.
         let container = UIView(frame: content.frame)
-        container.backgroundColor = .systemBackground
+        container.backgroundColor = GuguShellTheme.background
         view = container
         container.addSubview(content)
         content.translatesAutoresizingMaskIntoConstraints = false
@@ -79,6 +80,48 @@ final class GuguViewController: CAPBridgeViewController {
     static func configureInspection(_ content: WKWebView, bundleIdentifier: String?) {
         if #available(iOS 16.4, *) {
             content.isInspectable = bundleIdentifier == "app.gugu.chat.beta"
+        }
+    }
+}
+
+// @@@ios-shell-theme - The strips behind the status bar and the home indicator are native, outside the page. The window
+// takes the page's theme preference, so the strips, the status bar's text and native sheets all follow it. The last
+// preference is kept because a cold start draws the window before the page can tell it (StartupTheme.java does the same).
+enum GuguShellTheme {
+    private static let key = "gugu-shell-theme"
+    /// The page's `--bg` in tokens.css, light and dark.
+    static let background = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 15 / 255, alpha: 1) : .white }
+    static var saved: UIUserInterfaceStyle { style(UserDefaults.standard.string(forKey: key)) ?? .unspecified }
+
+    static func style(_ preference: String?) -> UIUserInterfaceStyle? {
+        switch preference {
+        case "light": return .light
+        case "dark": return .dark
+        case "system": return .unspecified
+        default: return nil
+        }
+    }
+
+    static func save(_ preference: String) { UserDefaults.standard.set(preference, forKey: key) }
+}
+
+/// The iOS side of `syncTone` (capacitorShellChrome.ts); Android's is MobileShellChrome.java.
+@objc(GuguShellChromePlugin)
+public final class GuguShellChromePlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "GuguShellChromePlugin"
+    public let jsName = "GuguShellChrome"
+    public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "syncTone", returnType: CAPPluginReturnPromise)]
+
+    @objc public func syncTone(_ call: CAPPluginCall) {
+        guard let preference = call.getString("preference"), let style = GuguShellTheme.style(preference) else {
+            call.reject("preference must be light, dark or system")
+            return
+        }
+        GuguShellTheme.save(preference)
+        DispatchQueue.main.async {
+            guard let window = self.bridge?.viewController?.view.window else { call.reject("Window unavailable"); return }
+            window.overrideUserInterfaceStyle = style
+            call.resolve()
         }
     }
 }
