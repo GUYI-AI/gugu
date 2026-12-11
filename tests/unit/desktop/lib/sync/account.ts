@@ -16,6 +16,8 @@ export const backend = {
   model: 'before',
   /** Answers of my_list wait here until they are let go, while it is an array. */
   held: null as Array<() => void> | null,
+  /** The same for my read positions on their way there. */
+  heldReads: null as Array<() => void> | null,
   /** People's own rows, as they are read by id; `refuses`: those reads, and the `chats` ones, fail. */
   people: new Map<string, string>(), refuses: false,
   /** Whom my_list answers without. */
@@ -117,6 +119,7 @@ export function logs(event: string, payload: unknown): void {
 /** My read position reaches the server, which says it back to all my devices. */
 export async function writeRead(target: { kind: string; chatId: string; seq: number }): Promise<void> {
   asked.push({ name: 'read', ids: [target.chatId] })
+  if (backend.heldReads) await new Promise<void>(resolve => backend.heldReads!.push(resolve))
   if (!backend.offline) push(backend.server.read(target.chatId, target.seq))
 }
 export const wait = (ms = 200) => vi.advanceTimersByTimeAsync(ms)
@@ -132,7 +135,7 @@ export function goOnline(): void { backend.offline = false; socketServer.reachab
 export function resetBackend(): void {
   resetServer()
   asked.length = 0
-  Object.assign(backend, { server: createServer(), log: 0, logged: [], rosters: new Map(), model: 'before', people: new Map(), refuses: false, without: new Set(), held: null, offline: false })
+  Object.assign(backend, { server: createServer(), log: 0, logged: [], rosters: new Map(), model: 'before', people: new Map(), refuses: false, without: new Set(), held: null, heldReads: null, offline: false })
 }
 
 /** Starts the account on this disk, as the app does when it is signed in or started again. */

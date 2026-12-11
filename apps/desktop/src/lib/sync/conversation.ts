@@ -219,13 +219,26 @@ function settled(c: Conversation): Conversation {
 /**
  * @@@read-since - the row was written before the server knew how far I have read, and how many it counts are left only it
  * could say. What I read since is not counted again: its unread stays what it is here, with the messages that came here.
+ * Where that is none, the last call and the last message the row names show at once if they are after what I read: one
+ * of them is there for certain, and only how many waits for the server.
  */
 function readSince(c: Conversation, row: Base, known: number): Base {
   const read = readTo(c)
   if (!c.base || known >= read || left(row, read).exact) return row
-  const { first_unread, calls, first_call, latest_call, latest_seq } = lineOf({ ...c, tail: c.tail.filter(m => !uncounted(row, m)) })
+  const { latest_seq, first_unread, calls, first_call, latest_call } = lineOf({ ...c, tail: c.tail.filter(m => !uncounted(row, m)) })
+  const here: Unread = { first_unread, calls, first_call, latest_call }
   const sure = latest_seq >= row.latest_seq && left(c.base, read).exact && c.base.short_at === null
-  return { ...row, first_unread, calls, first_call, latest_call, short_at: sure ? null : known }
+  return { ...row, ...(sure ? here : named(row, read).filter(m => m.call ? calls === 0 : !first_unread).reduce(counted, here)), short_at: sure ? null : known }
+}
+
+/** The last message and the last call a row names, if I have not read them. */
+function named({ preview, preview_mine, first_call, latest_call }: Base, read: number): TailMessage[] {
+  const as = (last: Preview, call: TailMessage['call']): TailMessage =>
+    ({ id: last.id, seq: last.seq, head_seq: null, mine: false, call, whisper: false, send_group_id: null, preview: last, at: 0 })
+  return [
+    ...(preview && !preview_mine && preview.seq > read ? [as(preview, null)] : []),
+    ...(latest_call && latest_call.seq > read ? [as(latest_call, first_call && first_call.seq > read ? 'explicit' : 'peer')] : []),
+  ]
 }
 
 /** A whole row: `sent` is the clock at which its read went out, null for one that was pushed. */

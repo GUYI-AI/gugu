@@ -33,6 +33,7 @@ const { useChatStore } = await import('../../../../apps/desktop/src/store/chatCo
 const { useChatConversation } = await import('../../../../apps/desktop/src/store/useChatConversation')
 const { useReportChatOnScreen } = await import('../../../../apps/desktop/src/lib/onScreenChat')
 const { isConversationCurrent } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+const { lookAtRosters } = await import('../../../../apps/desktop/src/lib/rosterChanges')
 const { chatAttention } = await import('@gugu/core/shared/ui/chatModels')
 
 /** What the row of g1 showed, each change of it. */
@@ -194,6 +195,79 @@ describe('called while I was away', () => {
     await settle(30_000)
     expect(badges).toHaveLength(shown)
     expect(readAll()).toBe(true)
+  })
+
+  // What a late answer leaves behind must not hide the next call: a call missed is worse than a badge too many.
+  it.each(['the late answer, then the call', 'the call, then the late answer'])('read, and away again with an old answer still out: the next call lights it (%s)', async (order) => {
+    await front(false)
+    push(calls()); pushOpen('g1'); await settle(3_000)
+    push(calls()); pushOpen('g1'); await settle(60_000)
+    backend.held = []
+    sockets.sockets.at(-1)!.fail('chat:g1:head')
+    await settle(3_000)
+    expect(backend.held).toHaveLength(1)
+    await front(true); await settle()
+    expect(badges.at(-1)).toBe(0)
+    await front(false)
+    const late = async () => { for (const answer of backend.held!) answer(); backend.held = null; await settle(5_000) }
+    const called = async () => { push(calls()); pushOpen('g1'); await settle(5_000) }
+    badges.length = 0
+    if (order.startsWith('the late')) { await late(); expect(badges).toEqual([]); await called() } else { await called(); await late() }
+    expect(badges).toEqual([2])
+    push(calls()); pushOpen('g1'); await settle(60_000)
+    expect(badges).toEqual([2, 3])
+    await front(true); await settle()
+    expect(badges).toEqual([2, 3, 0])
+    expect(readAll()).toBe(true)
+  })
+
+  it('read, an old answer, then somebody joins: only the group\'s people are read and it stays out; the next call lights it', async () => {
+    const roster = (v: number, ...ids: string[]) => backend.rosters.set('g1', { v, seats: ids.map(id => [id, 'member', 'human', null]) })
+    roster(1, 'me', 'ann')
+    const leave = lookAtRosters(['g1'])
+    await front(false)
+    push(calls()); pushOpen('g1'); await settle(3_000)
+    push(calls()); pushOpen('g1'); await settle(60_000)
+    backend.held = []
+    sockets.sockets.at(-1)!.fail('chat:g1:head')
+    await settle(3_000)
+    expect(backend.held).toHaveLength(1)
+    await front(true); await settle()
+    for (const answer of backend.held) answer()
+    backend.held = null
+    await settle(60_000)
+    badges.length = 0; asked.length = 0
+    roster(2, 'me', 'ann', 'bob')
+    push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v: 2 } }])
+    await settle(30_000)
+    expect(asked).toEqual([{ name: 'list_rosters', ids: ['g1'] }])
+    expect(badges).toEqual([])
+    await front(false)
+    push(calls()); pushOpen('g1'); await settle(5_000)
+    expect(badges).toEqual([2])
+    leave()
+  })
+
+  it.each([true, false])('the answer holds the next call but not yet my read, and that call itself comes after it (%s) or never: lit', async (comes) => {
+    await front(false)
+    push(calls()); pushOpen('g1'); await settle(3_000)
+    push(calls()); pushOpen('g1'); await settle(60_000)
+    backend.heldReads = []
+    await front(true); await settle()
+    expect(badges.at(-1)).toBe(0)
+    await front(false)
+    const said = calls()
+    sockets.sockets.at(-1)!.fail('chat:g1:head')
+    await settle(5_000)
+    if (comes) { push(said); await settle() }
+    expect(badges.at(-1)).toBe(2)
+    for (const write of backend.heldReads) write()
+    backend.heldReads = null
+    await settle(5_000)
+    expect(badges.at(-1)).toBe(2)
+    await front(true); await settle()
+    pushOpen('g1'); await settle()
+    expect(badges.at(-1)).toBe(0)
   })
 
   it('the link was down too: back with it, read once what was missed is here', async () => {
