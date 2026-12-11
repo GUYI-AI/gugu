@@ -463,6 +463,17 @@ it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyb
   }
 })
 
+it.each(['首页这版按你说的改', '首页这版按你说的改<br>其余的我自己定', '第一行<br>第二行<br>第三行'])('keeps every key of the signed chat in one row for %s', async (draft) => {
+  const { root } = await mount('im', 'light', true, 347)
+  const u = view(root)
+  await setText(u.editor, draft)
+  await until('the draft has its keys', () => !!u.send())
+  const bar = u.get('[data-slot="composer-bar"]')
+  await Promise.all(bar.getAnimations({ subtree: true }).map(motion => motion.finished))
+  const bottom = bar.getBoundingClientRect().bottom
+  for (const key of [u.mic, u.expression(), u.attach(), u.send()!]) expect(bottom - key.getBoundingClientRect().bottom).toBe(4)
+})
+
 it.each([347, 390])('keeps the last four draft lines visible with the signed scroll fade at %s px', async width => {
   const { root } = await mount('im', 'light', true)
   await page.viewport(width, 704)
