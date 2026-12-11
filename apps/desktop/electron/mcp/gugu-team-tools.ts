@@ -31,10 +31,6 @@ interface TeamReadOptions {
   fetcher?: typeof egress.fetch
 }
 
-class TeamReadError extends Error {
-  constructor(readonly status: number, readonly hint: unknown) { super(`Team read was refused (HTTP ${status}).`) }
-}
-
 async function openTeam({ supabaseUrl, anonKey, fetcher = egress.fetch, getAuth }: TeamReadOptions, signal: AbortSignal) {
   const auth = await getAuth(signal)
   if (!auth) return null
@@ -54,10 +50,7 @@ async function openTeam({ supabaseUrl, anonKey, fetcher = egress.fetch, getAuth 
   const rpcHeaders = { ...headers, 'Content-Type': 'application/json' }
   async function readResponse(request: Promise<Response>, field: string) {
     const response = await request
-    if (!response.ok) {
-      const payload = await response.json().catch(() => null) as { hint?: unknown } | null
-      throw new TeamReadError(response.status, payload?.hint)
-    }
+    if (!response.ok) throw new Error(`Team read was refused (HTTP ${response.status}).`)
     return read.object(await json(response), field)
   }
   // The same rollout must include #625; a pre-disclosure team directory is not safe to expose here.
@@ -75,9 +68,6 @@ async function openTeam({ supabaseUrl, anonKey, fetcher = egress.fetch, getAuth 
     agents: (seat: string, page: number, size: number) => readResponse(fetcher(`${base}/rest/v1/rpc/team_agents_page`, {
       method: 'POST', headers: rpcHeaders, signal, body: JSON.stringify({ p_owner_id: seat, p_lifecycle: 'active', p_page: page, p_page_size: size }),
     }), 'team_agents_page'),
-    activity: (seat: string, agentId: string) => readResponse(fetcher(`${base}/rest/v1/rpc/team_activity_page`, {
-      method: 'POST', headers: rpcHeaders, signal, body: JSON.stringify({ p_member_id: seat, p_agent_user_id: agentId, p_limit: 1 }),
-    }), 'team_activity_page'),
   }
 }
 
@@ -142,20 +132,6 @@ async function orgPage(team: CurrentTeamContext, loadPage: (page: number, size: 
   return { window: describeWindow(win, total, items.length), items }
 }
 
-async function recentAgentActivity(scope: TeamScope, seat: string, agentId: string) {
-  try {
-    const reply = await scope.activity(seat, agentId)
-    const latest = read.list(reply.events, 'events')[0]
-    if (latest === undefined) return null
-    const event = read.object(latest, 'activity')
-    // The legacy activity detail can contain arbitrary text, device/session IDs and private context. Do not emit it.
-    return { kind: read.text(event.kind, 'event kind'), occurred_at: read.text(event.occurred_at, 'event time') }
-  } catch (error) {
-    if (error instanceof TeamReadError && error.status === 404 && error.hint === 'workspace_agent_unavailable') return null
-    throw error
-  }
-}
-
 async function teamMembers(scope: TeamScope, args: MembersArgs) {
   const win = readWindow(args.rows)
   if (!args.member) {
@@ -172,17 +148,13 @@ async function teamMembers(scope: TeamScope, args: MembersArgs) {
     const { agent_counts: _counts, agent_count_bucket: _bucket, ...person } = selected
     return { member: person, agent_count_bucket: page.bucket }
   }
-  // One read for each displayed agent only; cap burst concurrency without leaking private identities through probes.
-  const agents = []
-  for (let i = 0; i < page.items.length; i += 5) {
-    agents.push(...await Promise.all(page.items.slice(i, i + 5).map(async row => {
-      const owner = read.object(row.owner, 'agent owner')
-      if (owner.member_id !== seat) throw new Error('Agent does not belong to the requested team member.')
-      const id = read.text(row.id, 'agent id'), state = read.object(row.status, 'agent status')
-      return { user: `user:${id}`, name: read.text(row.name, 'agent name'), status: status.parse(state.bucket),
-        availability: availability.parse(state.availability), recent_activity: await recentAgentActivity(scope, seat, id) }
-    })))
-  }
+  const agents = page.items.map(row => {
+    const owner = read.object(row.owner, 'agent owner')
+    if (owner.member_id !== seat) throw new Error('Agent does not belong to the requested team member.')
+    const id = read.text(row.id, 'agent id'), state = read.object(row.status, 'agent status')
+    return { user: `user:${id}`, name: read.text(row.name, 'agent name'), status: status.parse(state.bucket),
+      availability: availability.parse(state.availability) }
+  })
   return { member: selected, ...page.window, agents }
 }
 
@@ -259,7 +231,7 @@ function readTool<S extends z.ZodType>(name: string, description: string, schema
 const definitions = [
   readTool('team_info', 'Read your owner’s team name, role and personal disclosure settings.', z.object({}).strict(),
     async ({ team, disclosure }) => ({ team_name: team.team_name, role: team.role, disclosure })),
-  readTool('team_members', 'Read team members as your owner. Filter by department ID, role, membership status or name. Use member as gugu:<number> to show disclosed Agents, status and recent activity.', membersInput, teamMembers),
+  readTool('team_members', 'Read team members as your owner. Filter by department ID, role, membership status or name. Use member as gugu:<number> to show disclosed Agents and their status.', membersInput, teamMembers),
   readTool('team_usage', 'Read current-month team credits. Members see their own usage. Admins also see member amounts, caps, team balance and latest top-ups. Use member as gugu:<number>.', usageInput, teamUsage),
 ] as const
 

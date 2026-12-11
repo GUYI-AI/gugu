@@ -70,11 +70,6 @@ function sample(role: 'superadmin' | 'admin' | 'member' | 'personal', hidden = f
         rows: [{ id: agent, name: 'QA worker', avatar: 'https://example.test/omitted', owner: { member_id: peerSeat },
           status: { bucket: 'working', availability: 'online' } }] })
     }
-    if (action === 'team_activity_page') {
-      expect(sent).toMatchObject({ p_member_id: peerSeat, p_agent_user_id: agent, p_limit: 1 })
-      if (role === 'member') return Response.json({ hint: 'workspace_agent_unavailable' }, { status: 404 })
-      return Response.json({ events: [{ occurred_at: '2026-12-10T01:00:00Z', kind: 'agent_status', detail: { opaque: 'must not be returned' } }] })
-    }
     if (action === 'my_usage') return Response.json({ ok: true, data: usage })
     if (action === 'directory' && role !== 'member') return billingPage(request.searchParams)
     if (action === 'orders' && role !== 'member') return Response.json({ ok: true, data: { orders: [],
@@ -94,15 +89,18 @@ function sample(role: 'superadmin' | 'admin' | 'member' | 'personal', hidden = f
 describe('team read catalog with unchanged backend permission contracts', () => {
   it.each(['superadmin','admin','member'] as const)('lists three only in the active team and scopes each URL for %s', async role => {
     const s = sample(role)
-    expect((await s.tools()).map(x => x.name)).toEqual(toolNames)
+    const catalog = await s.tools()
+    expect(catalog.map(x => x.name)).toEqual(toolNames)
+    expect.soft(catalog.find(tool => tool.name === 'team_members')?.description).not.toMatch(/recent activity/i)
     expect(await s.result('team_info')).toEqual({ team_name: 'QA team', role, disclosure: { groups: 'self', agents: 'team', activity: 'self' } })
     const member = await s.result('team_members', { member: 'gugu:45' })
     expect(member.member).toMatchObject({ user: 'user:' + peer, number: 'gugu:45' })
     expect((await s.result('team_members')).items[0]).toMatchObject({ number: 'gugu:45' })
     expect(s.rosterRequests[0]).toMatchObject({ p_page: 1, p_query: '45' })
-    expect(member.agents[0]).toMatchObject({ user: 'user:' + agent, name: 'QA worker', status: 'working' })
-    expect(member.agents[0].recent_activity).toEqual(role === 'member' ? null : { kind: 'agent_status', occurred_at: '2026-12-10T01:00:00Z' })
-    expect(JSON.stringify(member)).not.toMatch(/not-requested|opaque|avatar/)
+    expect(member.agents[0]).toMatchObject({ user: 'user:' + agent, name: 'QA worker', status: 'working', availability: 'online' })
+    expect.soft(member.agents[0]).not.toHaveProperty('recent_activity')
+    expect(s.captured).not.toContain('team_activity_page')
+    expect(JSON.stringify(member)).not.toMatch(/not-requested|avatar/)
     const credits = await s.result('team_usage')
     if (role === 'member') {
       expect(credits.scope).toBe('self')
