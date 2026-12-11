@@ -81,7 +81,7 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
   }
 })
 
-it('at 390px short values keep their centers and right edge, and wrapped values share a first line and column', async () => {
+it('at 390px short values keep their centers and right edge, and wrapped values share a first line with their own caption', async () => {
   await mount()
   const rows = [...host!.querySelectorAll<HTMLButtonElement>('.gg-phone-create-settings [data-settings-row]')].map(row => ({
     row,
@@ -97,8 +97,14 @@ it('at 390px short values keep their centers and right edge, and wrapped values 
     range.selectNodeContents(element)
     return [...range.getClientRects()]
   }
+  // 93060f9a, 390px Chromium: folder icon and work arrow at 22px; agent arrow at 22.5px.
+  const oldArrowCenters = [22, 22.5] as const
   const rights = rows.map(({ row, caption, value, arrow }, i) => {
     const rowBox = row.getBoundingClientRect(), valueBox = value.getBoundingClientRect()
+    const touchHeight = Number.parseFloat(getComputedStyle(row).getPropertyValue('--control-h-touch'))
+    expect(rowBox.height).toBe(touchHeight)
+    expect(center(arrow.getBoundingClientRect()) - rowBox.top).toBe(oldArrowCenters[i])
+    if (i === 0) expect(center(folder.getBoundingClientRect()) - rowBox.top).toBe(22)
     expect(textLines(value)).toHaveLength(1)
     for (const element of [caption, value, arrow, ...(i === 0 ? [folder] : [])]) {
       expect(Math.abs(center(element.getBoundingClientRect()) - center(rowBox))).toBeLessThanOrEqual(1)
@@ -111,18 +117,17 @@ it('at 390px short values keep their centers and right edge, and wrapped values 
       let size = 1
       do { value.textContent = 'M'.repeat(size++) } while (textLines(value).length < count && size < 160)
     }
-    const labelEdge = Math.max(...rows.map(({ caption }) => caption.getBoundingClientRect().right))
     for (const [i, { row, caption, value, arrow }] of rows.entries()) {
       const box = value.getBoundingClientRect(), captionBox = caption.getBoundingClientRect()
       const lines = textLines(value)
       expect(lines).toHaveLength(count)
       expect(Math.abs(captionBox.top - box.top)).toBeLessThanOrEqual(1)
-      expect(box.left - labelEdge).toBeCloseTo(12)
+      expect(box.left - captionBox.right).toBeCloseTo(12)
       expect(Math.abs(box.right - rights[i]!)).toBeLessThanOrEqual(1)
       expect(lines.every(line => Math.abs(line.left - box.left) <= 1)).toBe(true)
       expect(Math.abs(center(arrow.getBoundingClientRect()) - center(row.getBoundingClientRect()))).toBeLessThanOrEqual(1)
     }
-    expect(rows[0]!.value.getBoundingClientRect().left).toBe(rows[1]!.value.getBoundingClientRect().left)
+    expect(rows[0]!.value.getBoundingClientRect().left).not.toBe(rows[1]!.value.getBoundingClientRect().left)
     expect(Math.abs(center(folder.getBoundingClientRect()) - center(rows[0]!.caption.getBoundingClientRect()))).toBeLessThanOrEqual(1)
   }
 })
