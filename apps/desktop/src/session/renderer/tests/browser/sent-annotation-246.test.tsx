@@ -101,12 +101,13 @@ it.each([false, true])('keeps the timestamp off the last annotation text (phone=
   await renderWithAppProviders(harness, <>
     {bubble('single-comment', [comment(1, 'Quoted first sentence')])}
     {bubble('three-comments', [comment(1, 'Quoted first sentence'), comment(2, 'Quoted second sentence'), comment(3, 'Quoted third sentence')])}
-    {bubble('old-comment', [comment(1, undefined, 'old-target')])}
+    {bubble('old-comment', [comment(1)])}
     {bubble('quote-only', [{ ...comment(1, 'Quoted without a comment'), comment: '' }])}
     {bubble('with-body', [comment(1, 'Quoted first sentence')], 'A normal final body')}
   </>)
   const bubbles = [...harness.container.querySelectorAll('[data-message-bubble]')]
   expect(bubbles).toHaveLength(5)
+  expect(bubbles[2]!.querySelector('[data-citation-frame]')).toBeNull()
   for (const [index, root] of bubbles.entries()) {
     const time = root.querySelector('[data-message-time]')!
     expect(time.hasAttribute('data-inline')).toBe(true)
