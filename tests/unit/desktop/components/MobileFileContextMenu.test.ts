@@ -72,6 +72,15 @@ describe('mobile file menu uses captured viewer actions', () => {
     expect(quote).not.toHaveBeenCalled()
   })
 
+  it('uses the localized copy failure instead of the clipboard error', async () => {
+    state.copy.mockRejectedValueOnce(new Error('SYNTHETIC_CLIPBOARD_DIAGNOSTIC'))
+    select()
+    await hold()
+    vi.useRealTimers()
+    await clickElement(item('Copy'))
+    expect(state.toast).toHaveBeenCalledWith('actions.copyFailed', 'error')
+  })
+
   it('suppresses the release tap without offering a selection quote', async () => {
     select()
     await hold()

@@ -1,3 +1,5 @@
+import { redactAll } from '@gugu/session-shared/logger'
+import { rendererLogger } from '@/lib/log'
 import { platform } from '@/platform'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,6 +11,8 @@ import type { ContentMenuEntry } from '@/session/shared/content-context-menu'
 import { FILE_VIEWER_ATTRIBUTE, FILE_VIEWER_MENU_EVENT, fileViewerMenuItems, type FileViewerMenuRequest } from '@/session/shared/preview/file-viewer-menu'
 import { ContentMenu } from '../ContentMenu'
 import { useToast } from '../toastContext'
+
+const log = rendererLogger('file-viewer/mobile-menu')
 
 type Viewer = { root: HTMLElement; id: string }
 type MobileMenu = { requestId: string; x: number; y: number; items: ContentMenuEntry[] }
@@ -23,7 +27,7 @@ const isCurrent = ({ root, id }: Viewer) => root.isConnected && root.getAttribut
 /** Touch uses the same viewer snapshot and actions as desktop; opaque HTML stays behind its header. */
 export function MobileFileContextMenu() {
   const mobile = useMobileShell()
-  const { i18n } = useTranslation()
+  const { i18n, t } = useTranslation('common')
   const { toast } = useToast()
   const [menu, setMenu] = useState<MobileMenu | null>(null)
   const viewer = useRef<Viewer | null>(null)
@@ -40,7 +44,14 @@ export function MobileFileContextMenu() {
     const run = async (action: Parameters<Parameters<typeof fileViewerMenuItems>[2]>[0]) => {
       // A different file may have replaced this viewer while the menu was open.
       if (!isCurrent(captured)) return
-      if (action === 'copy') return platform.writeClipboardText(context.selection.text)
+      if (action === 'copy') {
+        try { await platform.writeClipboardText(context.selection.text) }
+        catch (error) {
+          log.warn({ error: redactAll(String(error)) }, 'File selection copy failed')
+          toast(t('actions.copyFailed'), 'error')
+        }
+        return
+      }
       root.dispatchEvent(new CustomEvent(FILE_VIEWER_MENU_EVENT, { detail: { ...context, action } }))
     }
     setMenu({ ...at, requestId: context.requestId, items: fileViewerMenuItems(context, labels, run) })
