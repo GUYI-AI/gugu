@@ -25,6 +25,8 @@ import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import { useAgentHeaderStatus } from '../../hooks/useAgentHeaderStatusText'
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import { useContactsStore } from '../../store/contactsContext'
+import { personProfile } from '../../lib/contactsReplicas'
+import { retryOf, useReplica } from '../../lib/replica'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
 
 interface AgentSettingsModalProps {
@@ -38,6 +40,7 @@ interface AgentSettingsModalProps {
 export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = 'profile', zIndex }: AgentSettingsModalProps) {
   const { t } = useTranslation('agents')
   const { t: messaging } = useTranslation('messaging')
+  const { t: common } = useTranslation('common')
   // 打开时拿到的是一份快照(通讯录把选中的人存在自己的 state 里);资料一保存,头部头像与各页要看到新的那份 ——
   // 通讯录里有这个人就读通讯录里最新的。
   const { contacts } = useContactsStore()
@@ -72,8 +75,10 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
     if (mobileShell) setMobilePane('detail')
   }
 
-  // The forms take what they edit from the profile once, when they mount, and save it back: they mount when it is held.
+  // The forms take what they edit from the profile once, when they mount, and save it back: they mount when it is held,
+  // and one that is not is read here.
   const paneProps = hasProfile(agent) ? { agent, onClose: requestClose } : null
+  const unread = useReplica(personProfile, paneProps ? null : [agent.id])
 
   if (accountStatus !== 'active') return null
 
@@ -248,6 +253,16 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
     )
   }
 
+  function renderUnread() {
+    if (unread.state !== 'error') return <Unknown className="w-48" />
+    return (
+      <p role="alert" className="!m-0 flex items-center gap-2 text-[length:var(--font-body)] text-[var(--danger-fg)]">
+        {t('settings.profileUnread')}
+        <Button variant="ghost" size="sm" onClick={retryOf(unread)}>{common('staleRead.retry')}</Button>
+      </p>
+    )
+  }
+
   function renderSettingsPanes() {
     return (
       <div
@@ -255,7 +270,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
         data-active-tab={activeTab}
         style={mobileShell ? { padding: '20px 16px max(24px, env(safe-area-inset-bottom))', display: showDetail ? (activeTab === 'profile' ? 'flex' : 'block') : 'none' } : undefined}
       >
-        {!paneProps ? <Unknown className="w-48" /> : <>
+        {!paneProps ? renderUnread() : <>
         <div className={cx(agentSettingsPaneClass(activeTab === 'profile'), 'gg-as-pane-profile')}>
           <AgentProfilePane {...paneProps} />
         </div>

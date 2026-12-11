@@ -162,6 +162,7 @@ export default {
       "upload": "Upload image",
       "uploadHint": "PNG, JPEG, GIF, or WebP; up to 5 MB"
     },
+    "profileUnread": "Could not read this agent's profile.",
     "share": {
       "copied": "Copied",
       "copy": "Copy",

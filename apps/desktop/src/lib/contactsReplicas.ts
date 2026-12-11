@@ -38,6 +38,17 @@ export const contactRelations = replica({
   },
 })
 
+/** One person's profile, asked for by a surface that cannot draw without it: held by the IM library once read (@@@contact-profile). */
+export const personProfile = replica({
+  name: 'personProfile',
+  scope: 'account',
+  keep: 0,
+  read: async (owner: string, id: string): Promise<true> => {
+    await readRequiredPeople(owner, [id])
+    return true
+  },
+})
+
 /**
  * The account's contact labels (groups of contacts, ≠ group chats). Journal-fed: each change arrives with its value
  * (friendship_changed, change 'contact_group'; `placeContactGroup`), so it is read only on mount and on a skipped stretch.
