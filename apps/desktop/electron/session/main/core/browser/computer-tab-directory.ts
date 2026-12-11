@@ -46,7 +46,8 @@ export function createComputerTabDirectory<Action, Result>(host: Host<Action, Re
   const groupsFor = async (caller: ComputerTabCaller, signal: AbortSignal) => {
     signal.throwIfAborted()
     if (!caller.actorId) return new Map<string, string>()
-    try { return await host.ownGroups(caller, signal) } catch { throw unavailable() }
+    // Not known to be in is out: nothing of any group is lent on a guess.
+    try { return await host.ownGroups(caller, signal) } catch (error) { throw new Error(`Your groups could not be checked just now, so no group's tab can be used: ${error instanceof Error ? error.message : String(error)}`) }
   }
   const read = async (caller: ComputerTabCaller, groups: Groups, signal: AbortSignal) => {
     const byLink = new Map<string, ComputerTab | null>()
@@ -115,9 +116,8 @@ export function createComputerTabDirectory<Action, Result>(host: Host<Action, Re
           const signal = anySignal([borrowed, call])
           signal.throwIfAborted()
           if (group) {
-            let member = false
-            try { member = (await groupsFor(caller, signal)).has(group) } catch { /* an unreadable roster is not permission */ }
-            if (!member) { await release(); throw unavailable() }
+            const groups = await groupsFor(caller, signal).catch(async (error: unknown) => { await release(); throw error })
+            if (!groups.has(group)) { await release(); throw unavailable() }
           }
           signal.throwIfAborted()
           return work(signal)

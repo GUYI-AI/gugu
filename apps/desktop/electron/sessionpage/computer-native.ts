@@ -19,6 +19,10 @@ async function said(call: Promise<CallToolResult>) {
   if (result.isError) throw new Error(textOf(result) || 'Computer Use refused this')
   return result
 }
+/** The App's program writes for its own tools: what names them, and their tokens, is not for a reader of numbers. */
+const outlineOf = (result: CallToolResult) => textOf(result).split('\n')
+  .filter(line => !/^(window_id=|element_token |since |Invalidated snapshots |target:0x|selector:)/.test(line))
+  .join('\n').replace(/ \(menus collapsed:.*?\)$/m, '') || 'No changes.'
 const windowsIn = (result: CallToolResult) => ((result.structuredContent as { windows?: Window[] } | undefined)?.windows ?? []).filter(window => !window.layer)
 
 /** What is open in this computer's own software, or why that cannot be said. */
@@ -60,7 +64,7 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
       case 'ax': {
         const result = await said(use('get_window_state', { ...target, include_screenshot: false, ...(snapshot && !action.full ? { since: 'latest' } : {}) }, signal))
         snapshot = (result.structuredContent as { snapshot_id?: string } | undefined)?.snapshot_id ?? snapshot
-        return textOf(result)
+        return outlineOf(result)
       }
       case 'picture': {
         const image = (await said(use('get_window_state', { ...target, include_accessibility_tree: false }, signal))).content.find(part => part.type === 'image')

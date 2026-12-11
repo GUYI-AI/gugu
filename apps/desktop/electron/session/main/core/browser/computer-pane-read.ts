@@ -34,7 +34,12 @@ export function readLocalComputerPanes(request: ComputerPaneRequest, signal: Abo
       clearTimeout(timeout)
     }
     const abort = () => { finish(); reject(signal.reason) }
-    const timeout = setTimeout(() => { finish(); reject(new Error('The local tab directory did not respond')) }, 5_000)
+    const timeout = setTimeout(() => {
+      finish()
+      // One stuck window hides its own tabs, not everyone's.
+      if (expected.size < windows.length) resolve(replies)
+      else reject(new Error('The local tab directory did not respond'))
+    }, 5_000)
     timeout.unref()
     function receive(event: HostIpcInvokeEvent, value: unknown) {
       const sender = event.sender as WebContents
