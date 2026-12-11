@@ -131,6 +131,13 @@ describe('the js tool’s session', () => {
     expect((await js('await notes.goto("https://example.com")')).error).toMatch(/Only a web page/)
   })
 
+  it('says a refusal of the driver in words this agent has', async () => {
+    const told = async (text: string) => (await session(undefined, vi.fn<ComputerUse>(async () => ({ isError: true, content: [{ type: 'text', text }] }))).js('await cua.getApp("notepad")')).error
+    expect(await told('Background minimized launch is unavailable. Launch without start_minimized only when asked.')).toMatch(/Start it from your shell/)
+    expect(await told('No screenshot frame for window 6: call get_window_state(pid:2, window_id:6) and take x,y from that image.')).toMatch(/call getScreenshot\(\) and take/)
+    expect(await told('element_outside_target_window; take a fresh get_window_state snapshot')).toMatch(/fresh getAXState\(\) snapshot/)
+  })
+
   it('says why there is no software to work, and still lists the tabs', async () => {
     const state = said(await session().js('await cua.getState()'))
     expect(state).toContain('No Computer Use here')

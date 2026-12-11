@@ -14,9 +14,13 @@ const modifier = (name: string) => ({ control: 'ctrl', meta: 'cmd', command: 'cm
 const keyName = (name: string) => ({ enter: 'return', esc: 'escape' })[name] ?? name.replace(/^arrow/, '')
 
 const textOf = (result: CallToolResult) => result.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
+/** The driver's refusals name its own tools and options; an agent has only these words. */
+const inOurWords = (text: string) => /\bstart_minimized\b/.test(text)
+  ? 'It is not open, and Windows would not start it behind what the person is in; nothing was started. Start it from your shell, then find its window with cua.getState().'
+  : text.replace(/\bget_window_state\b(\([^)]*\))?/g, /screenshot/.test(text) ? 'getScreenshot()' : 'getAXState()')
 async function said(call: Promise<CallToolResult>) {
   const result = await call
-  if (result.isError) throw new Error(textOf(result).replaceAll('get_window_state', 'getAXState()') || 'Computer Use refused this')
+  if (result.isError) throw new Error(inOurWords(textOf(result)) || 'Computer Use refused this')
   return result
 }
 /** The App's program writes for its own tools: what names them, and their tokens, is not for a reader of numbers. */
