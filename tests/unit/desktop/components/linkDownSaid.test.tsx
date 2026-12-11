@@ -60,8 +60,16 @@ it('not known whether the link is there: neither is said, what loads looks like 
   expect([at('link-down'), at('awaiting-network')]).toEqual([null, null])
 })
 
-it('「新的请求」 on the phone, not read and no link: each tab says what it waits for, none says there is no request', async () => {
+/** Down long enough to be shown so (@@@shown-down). */
+async function downShown() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   await network('offline')
+  await act(async () => { vi.advanceTimersByTime(2_000) })
+  vi.useRealTimers()
+}
+
+it('「新的请求」 on the phone, not read and no link: each tab says what it waits for, none says there is no request', async () => {
+  await downShown()
   await renderWithAppProviders(harness, <NewFriendsPanel onBack={vi.fn()} />, { contacts: { requestsStatus: 'loading' } })
   expect(harness.container.querySelectorAll('[role="tabpanel"] [data-testid="awaiting-network"]')).toHaveLength(3)
   expect(harness.container.textContent).not.toContain('暂无')

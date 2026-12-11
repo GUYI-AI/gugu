@@ -20,7 +20,8 @@ import { tellEach } from './tellEach'
 const JOINS = 32
 /** How long an overdue heartbeat may take once the person is back in the app. */
 const ANSWER_MS = 5_000
-/** How long a connection may take to open. A network that swallows the handshake says nothing, and a browser waits minutes. */
+/** How long a connection may take to open, or a probe to be answered. A network that swallows the handshake says nothing,
+ * and a browser waits minutes. */
 const OPEN_MS = 10_000
 const CONFIG = { config: { private: true, broadcast: { self: false, ack: true } } }
 const SOCKET = 'socket'
@@ -31,6 +32,14 @@ const SOCKET = 'socket'
  */
 const WAITED_MS = 2_000
 const WAITED_FOR_MS = 120_000
+/**
+ * @@@probe - while the link is not up and no socket stands, the socket's turn on its clock asks a small request without
+ * sign-in instead (`probe`), on the same clock and pace: one for one, nothing more. An answer of any status proves the
+ * link, and the socket goes at once. Chromium holds back a page's WebSocket after failed ones, by the minutes of a long
+ * break (services/network/websocket_throttler.cc), and HTTP not: the socket tried all through a break is late after it.
+ * A probe that never answered in this document is not believed: a backend without that address, or without its CORS
+ * headers, fails it like a dead network. Until one answer the turns go to the probe and the socket by turns.
+ */
 
 /** `refused`: the server said no. `unanswered`: it said nothing in time, or no connection came about to ask it on. Either
  * is tried again, on the topic's own clock or the socket's. */
@@ -48,11 +57,14 @@ export type Channels = ReturnType<typeof createChannels>
 export function createChannels(at: {
   realtime: RealtimeClient
   link: Link
-  /** The socket's reconnects: they run while the link is unknown or down (the socket is how that is found out), not offline. */
+  /** The socket's reconnects: they run while the link is unknown or down (they, or the probe in their turn, are how that is
+   * found out), not offline. */
   socketClock: Clock
   joinClock: Clock
   token: () => string | null
   expired: () => boolean
+  /** `@@@probe`: a request that any reachable backend answers, never from a cache. */
+  probe: (signal: AbortSignal) => Promise<Response>
 }) {
   const { realtime, link, socketClock, joinClock } = at
   const topics = new Map<string, Topic>()
@@ -63,7 +75,7 @@ export function createChannels(at: {
   const settledListeners = new Set<(topics: readonly string[]) => void>(), answeredListeners = new Set<() => void>()
 
   /** `waiting`: for the last connection to be gone; the library opens none before that and does not say so. */
-  let socket: 'none' | 'waiting' | 'opening' | 'open' = 'none'
+  let socket: 'none' | 'waiting' | 'probing' | 'opening' | 'open' = 'none'
   let stood = false
   let closing: Promise<unknown> = Promise.resolve()
   /** Since when the socket has been tried in vain, or since a person last did something meanwhile. */
@@ -73,6 +85,10 @@ export function createChannels(at: {
   let lastBeat = 0
   let asked = 0
   let deadline: ReturnType<typeof setTimeout> | undefined
+  /** The probe that is out; whether one ever answered here, and whether the last turn was one (@@@probe). */
+  let probing: AbortController | null = null
+  let probeAnswers = false
+  let probedLast = false
 
   // ── The socket ───────────────────────────────────────────────────────────
 
@@ -81,11 +97,34 @@ export function createChannels(at: {
     socket = 'waiting'
     void closing.then(() => {
       if (socket !== 'waiting') return
+      probedLast = link.state() !== 'up' && (probeAnswers || !probedLast)
+      if (probedLast) { probe(); return }
       socket = 'opening'
       stood = false // of this connection, not the last
       realtime.connect()
       deadline = setTimeout(ended, OPEN_MS)
       if (!realtime.isConnecting() && !realtime.isConnected()) ended() // the library opened none
+    })
+  }
+
+  /** The socket's turn while the link is not up: an answer is the link back, and then the socket; none is a try in vain. */
+  function probe(): void {
+    socket = 'probing'
+    const mine = probing = new AbortController()
+    const said = link.request()
+    const late = setTimeout(() => mine.abort(), OPEN_MS)
+    void at.probe(mine.signal).then((response) => {
+      void response.body?.cancel()
+      probeAnswers = true
+      return response.ok ? 'served' as const : 'answered' as const
+    }, () => 'failed' as const).then((outcome) => {
+      clearTimeout(late)
+      if (probing !== mine) return // let go meanwhile: back by something else, or nobody listens any more
+      probing = null
+      if (outcome === 'failed') { said('failed'); ended(); return }
+      socket = 'none'
+      said(outcome) // back: its own connect goes first
+      connect()
     })
   }
 
@@ -104,7 +143,7 @@ export function createChannels(at: {
   function ended(since = link.proofs()): void {
     if (socket === 'none' || socket === 'waiting') return
     const all = [...topics.values()], fell = all.filter(topic => topic.standing)
-    const asking = socket === 'opening' ? all : all.filter(topic => awaited.has(topic))
+    const asking = socket === 'open' ? all.filter(topic => awaited.has(topic)) : all
     log.info({ was: socket, stood, fell: fell.length }, 'socket ended')
     letGo()
     link.socketEnded(stood, since)
@@ -136,6 +175,9 @@ export function createChannels(at: {
     socket = 'none'
     clearTimeout(deadline)
     deadline = undefined
+    const out = probing
+    probing = null
+    out?.abort()
     const gone = realtime.disconnect()
     closing = closing.then(() => gone)
     for (const topic of topics.values()) { drop(topic); joinClock.done(topic.name) }
@@ -163,7 +205,7 @@ export function createChannels(at: {
    * one still opening may be trying the dead network. */
   link.onBack(() => {
     if (socket === 'open') { if (stood) ask(); return }
-    if (socket === 'opening') letGo()
+    if (socket === 'opening' || socket === 'probing') letGo()
     socketClock.done(SOCKET)
     tryingSince = null
     connect()
@@ -314,7 +356,7 @@ export function createChannels(at: {
     /** Connected, no join is waited for, and what was written has gone. */
     settled: (): boolean => socket === 'open' && awaited.size === 0 && !link.writing(),
     /** A join is waited for, or the connection it goes out on. Not so while the socket waits for its clock. */
-    answering: (): boolean => socket === 'waiting' || socket === 'opening' || awaited.size > 0 || link.writing(),
+    answering: (): boolean => socket === 'waiting' || socket === 'probing' || socket === 'opening' || awaited.size > 0 || link.writing(),
     /** No join is waited for any more; the topics that were answered since the last time. */
     onSettled(listener: (topics: readonly string[]) => void): () => void {
       settledListeners.add(listener)

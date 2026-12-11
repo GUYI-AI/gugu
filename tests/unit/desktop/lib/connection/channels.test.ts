@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createChannels } from '../../../../../apps/desktop/src/lib/connection/channels'
 import { createClock } from '../../../../../apps/desktop/src/lib/connection/clock'
 import { createLink } from '../../../../../apps/desktop/src/lib/connection/link'
-import { FakeSocket, resetServer, server } from '../../../../support/realtimeServer'
+import { FakeSocket, probe, resetServer, server, tries } from '../../../../support/realtimeServer'
 
 const joins = (socket = server.sockets.at(-1)!) => socket.frames.filter(frame => frame.event === 'phx_join').map(frame => frame.topic)
 const beats = (socket = server.sockets.at(-1)!) => socket.frames.filter(frame => frame.event === 'heartbeat').length
@@ -21,7 +21,7 @@ function start() {
   link.onBack(joinClock.wake)
   const channels = createChannels({
     realtime, link, joinClock, socketClock: createClock(link.online, [1_000, 2_000, 5_000, 10_000]),
-    token: () => sign.token, expired: () => sign.expired,
+    token: () => sign.token, expired: () => sign.expired, probe,
   })
   channels.credentialChanged()
   const settled: string[][] = [], back = vi.fn()
@@ -37,9 +37,9 @@ describe('how often the socket is tried in an outage', () => {
   /** The longest gap between two tries in each stretch of time, each try refused in 20 ms. */
   const gap = async (ms: number) => {
     const at: number[] = [], until = Date.now() + ms
-    for (let seen = server.sockets.length; Date.now() < until;) {
+    for (let seen = tries(); Date.now() < until;) {
       await wait(10)
-      if (server.sockets.length > seen) { seen = server.sockets.length; at.push(Date.now()) }
+      if (tries() > seen) { seen = tries(); at.push(Date.now()) }
     }
     return Math.max(...at.slice(1).map((time, i) => time - at[i]!))
   }
@@ -64,10 +64,10 @@ describe('how often the socket is tried in an outage', () => {
     await wait(1_100)
     expect(await gap(60_000)).toBeLessThanOrEqual(2_050)
     await wait(120_000)
-    const before = server.sockets.length
+    const before = tries()
     channels.appReturned()
     await wait(1)
-    expect(server.sockets.length).toBe(before + 1)
+    expect(tries()).toBe(before + 1)
     expect(await gap(60_000)).toBeLessThanOrEqual(2_050)
   })
 
@@ -227,9 +227,9 @@ describe('a break', () => {
     await wait(1_000)
     server.reachable = 'refuses'
     server.sockets[0]!.drop()
-    const from = server.sockets.length
+    const from = tries()
     await wait(180_000)
-    expect(server.sockets.length - from).toBe(20) // after 1, 3, 8, 18 s, then 10 s each
+    expect(tries() - from).toBe(20) // after 1, 3, 8, 18 s, then 10 s each
     expect(server.sockets.slice(from).flatMap(socket => socket.frames)).toEqual([])
     server.reachable = 'yes'
     await wait(12_000)
@@ -292,11 +292,11 @@ describe('a break', () => {
     server.reachable = 'silent'
     server.sockets[0]!.drop()
     await wait(1_500)
-    expect(server.sockets).toHaveLength(2)
+    expect(tries()).toBe(2)
     server.reachable = 'yes'
     link.request()('answered')
     await wait(400)
-    expect(server.sockets).toHaveLength(3)
+    expect(tries()).toBe(3)
     expect(joins()).toEqual(['a'])
   })
 
@@ -327,6 +327,99 @@ describe('a break', () => {
     await wait(60_000)
     expect(back.mock.calls.length).toBe(1) // the first socket after the break; none of the others
     expect(server.sockets.length).toBeLessThan(11)
+  })
+})
+
+describe('@@@probe: the socket\'s turn while the link is not up', () => {
+  /** Stood, then a break while somebody waits; the probe already answered once when `known`. */
+  async function broken(known: boolean) {
+    const started = start()
+    started.link.waitsWhile(() => true)
+    started.listen('a')
+    await wait(500)
+    if (known) {
+      server.reachable = 'refuses'
+      server.sockets.at(-1)!.drop()
+      await wait(10_000)
+      server.reachable = 'yes'
+      server.blocksSockets = true // only a probe can answer
+      await wait(5_000)
+      server.blocksSockets = false
+      await wait(11_000)
+      expect(started.channels.stands('a')).toBe(true)
+    }
+    server.reachable = 'refuses'
+    server.sockets.at(-1)!.drop()
+    return { ...started, sockets: server.sockets.length, probes: server.probes, backs: started.back.mock.calls.length }
+  }
+  /** From the network's return until the link is up again, and until the socket stands. */
+  async function back(link: { state: () => string }, stands: () => boolean) {
+    server.reachable = 'yes'
+    const from = Date.now()
+    while (link.state() !== 'up') await wait(10)
+    const up = Date.now() - from
+    while (!stands()) await wait(10)
+    return [up, Date.now() - from]
+  }
+
+  // One turn: 2 s at the longest for the first 2 minutes of a break that somebody waits for, then 10 s (@@@waited-for).
+  it.each([[30_000, 2_050], [90_000, 2_050], [180_000, 10_050]])('known: a break of %i ms is tried by probes alone, and back within one turn (%i ms)', async (ms, turn) => {
+    const { link, channels, sockets, probes, back: told, backs } = await broken(true)
+    await wait(ms)
+    expect(server.sockets.length).toBe(sockets)
+    expect(server.probes - probes).toBeGreaterThan(Math.min(ms, 120_000) / 2_100)
+    expect(link.state()).toBe('down')
+    const [up, stood] = await back(link, () => channels.stands('a'))
+    expect(up).toBeLessThanOrEqual(turn)
+    expect(stood - up).toBeLessThanOrEqual(100)
+    expect(told.mock.calls.length - backs).toBe(1)
+  })
+
+  it('never answered in this document: probe and socket by turns, either brings it back', async () => {
+    const { link, channels, sockets, probes } = await broken(false)
+    await wait(60_000)
+    const tried = [server.sockets.length - sockets, server.probes - probes]
+    expect(Math.abs(tried[0]! - tried[1]!)).toBeLessThanOrEqual(1)
+    const [up] = await back(link, () => channels.stands('a'))
+    expect(up).toBeLessThanOrEqual(2_050)
+  })
+
+  it('a backend without that address: the probe never answers, the turns stay shared, the socket brings it back', async () => {
+    server.health = 'absent'
+    const { link, channels, sockets, probes } = await broken(true)
+    await wait(60_000)
+    expect(server.sockets.length - sockets).toBeGreaterThan(10)
+    expect(Math.abs((server.sockets.length - sockets) - (server.probes - probes))).toBeLessThanOrEqual(1)
+    const [, stood] = await back(link, () => channels.stands('a'))
+    expect(stood).toBeLessThanOrEqual(4_100)
+  })
+
+  it('a backend that wants a key for it: its 401 is an answer, and the link is back', async () => {
+    server.health = 'key'
+    const { link, channels, sockets } = await broken(true)
+    await wait(30_000)
+    expect(server.sockets.length).toBe(sockets)
+    const [up] = await back(link, () => channels.stands('a'))
+    expect(up).toBeLessThanOrEqual(2_050)
+  })
+
+  it('a network that lets no WebSocket through: back once, then the socket on its clock, never back again', async () => {
+    const { link, channels, back: told, backs, sockets } = await broken(true)
+    server.reachable = 'yes'
+    server.blocksSockets = true
+    await wait(180_000)
+    expect([link.state(), channels.stands('a'), told.mock.calls.length - backs]).toEqual(['up', false, 1])
+    expect(server.sockets.length - sockets).toBeGreaterThan(10)
+    server.blocksSockets = false
+    await wait(10_100)
+    expect([channels.stands('a'), told.mock.calls.length - backs]).toEqual([true, 1])
+  })
+
+  it('offline by the OS: no probe either', async () => {
+    const { link, probes } = await broken(true)
+    link.os(false)
+    await wait(60_000)
+    expect(server.probes - probes).toBeLessThanOrEqual(1)
   })
 })
 

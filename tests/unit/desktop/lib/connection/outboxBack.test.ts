@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { resetServer, server } from '../../../../support/realtimeServer'
+import { resetServer, server, tries } from '../../../../support/realtimeServer'
 import { freshLink } from '../../../../support/freshLink'
 import { fakeAccount, memoryStorage } from '../../store/chatOutboxHarness'
 
@@ -23,13 +23,13 @@ beforeEach(async () => {
 })
 afterEach(async () => { stop(); await wait(2_000); vi.useRealTimers() })
 
-it('not sent while the server was away: sent in the moment a socket opens, with no channel answered yet', async () => {
+it('not sent while the server was away: sent in the moment it is reached again (@@@probe), with no channel answered yet', async () => {
   let answers = true
-  const sent: { opened: boolean; stood: boolean }[] = []
+  const sent: { at: number; stood: boolean }[] = []
   const box = createOutbox({ storage: memoryStorage(), account: fakeAccount('me') })
   box.register({ name: 'note', lane: () => 'notes', async send() {
     if (!answers) throw new TypeError('Failed to fetch')
-    sent.push({ opened: server.sockets.at(-1)!.readyState === 1, stood: stands('chat:1') })
+    sent.push({ at: Date.now(), stood: stands('chat:1') })
   } })
   expect(stands('chat:1')).toBe(true)
 
@@ -40,10 +40,11 @@ it('not sent while the server was away: sent in the moment a socket opens, with 
   expect(box.items()[0]?.state).toBe('failed')
 
   server.reachable = 'yes'; answers = true
-  const before = server.sockets.length
-  while (server.sockets.length === before) await wait(1)
+  const before = tries()
+  while (tries() === before) await wait(1)
+  const reached = Date.now() + server.latency
   await wait(server.latency)
-  expect(sent).toEqual([{ opened: true, stood: false }])
+  expect(sent).toEqual([{ at: reached, stood: false }])
   expect(box.items()).toEqual([])
   box.dispose()
 })

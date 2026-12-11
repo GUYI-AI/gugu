@@ -66,11 +66,16 @@ describe('my menu at the foot of the sidebar', () => {
     const said = () => slot.querySelector('[role="status"][data-testid="link-down"]')
     try {
       expect(said()).toBeNull()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       await act(async () => link.os(false))
+      await act(async () => { vi.advanceTimersByTime(1_900) })
+      expect(said()).toBeNull() // @@@shown-down
+      await act(async () => { vi.advanceTimersByTime(100) })
       expect(said()?.textContent).toBe(word)
       await act(async () => link.os(true))
       expect(said()).toBeNull()
     } finally {
+      vi.useRealTimers()
       harness.cleanup()
     }
   })

@@ -1,3 +1,5 @@
+import { getSupabaseUrl } from '@gugu/core/cloud/config'
+import { egress } from '@gugu/core/shared/egress'
 import { platform } from '../../platform'
 import { eventsChannel } from '../chatChannelNames'
 import { rendererLogger } from '../log'
@@ -10,9 +12,11 @@ import { link, signInExpired } from './link'
 /** This document's one connection: the link, the retry clock, and the channels, on the client all data goes through. */
 const channels = createChannels({
   realtime: dataClient.realtime, link,
-  // 10 s at the longest: after a long break with nothing else asking, the socket is how the link is found again.
+  // 10 s at the longest: after a long break with nothing else asking, its turns (@@@probe) are how the link is found again.
   socketClock: createClock(link.online, [1_000, 2_000, 5_000, 10_000]),
   joinClock: requests, token: getRendererAccessToken, expired: signInExpired,
+  // Answered by the sign-in service without sign-in or key, 107 bytes, no cache headers; asked never to come from one.
+  probe: signal => egress.fetch(new URL('/auth/v1/health', getSupabaseUrl()), { cache: 'no-store', signal }),
 })
 observeRendererSession(channels.credentialChanged)
 channels.credentialChanged()

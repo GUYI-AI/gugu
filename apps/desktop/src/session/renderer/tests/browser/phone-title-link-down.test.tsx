@@ -41,6 +41,8 @@ it.each([['zh-CN', 'light', 375], ['zh-CN', 'dark', 375], ['en-US', 'light', 375
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', background: 'var(--bg)' })
   await renderWithAppProviders(harness, <LocalizationProvider><ChatListPanel mobile onOpenSessionCreate={() => {}} /></LocalizationProvider>, { chat: { chats: [], activeChatId: null } })
   await act(async () => link.os(false))
+  // Drawn once the link has been down 2 s (@@@shown-down).
+  await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="link-down"]')).not.toBeNull(), { timeout: 3_000 })
   if (import.meta.env.VITE_OWNER_CAPTURE_PHASE) await page.screenshot({ element: harness.container, path: `__screenshots__/phone-down-${locale}-${theme}-${width}.png` })
   const said = harness.container.querySelector<HTMLElement>('[data-testid="link-down"]')!
   const title = said.closest('h2')!, name = title.querySelector<HTMLElement>('span > span')!

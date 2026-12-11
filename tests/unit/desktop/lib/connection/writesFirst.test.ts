@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { server } from '../../../../support/realtimeServer'
+import { tries } from '../../../../support/realtimeServer'
 import { fakeAccount, memoryStorage } from '../../store/chatOutboxHarness'
 import { asked, backend, counts, goOffline, goOnline, resetBackend, startAccount, wait } from '../sync/account'
 
@@ -105,9 +105,9 @@ it('nothing was written: the list is read in the moment the link is back', async
 it('what waits to be sent has the socket tried every 2 s at the longest; with nothing to send it is up to 10 s', async () => {
   const longest = async () => {
     const at: number[] = []
-    for (let i = 0, seen = server.sockets.length; i < 4_000; i += 1) {
+    for (let i = 0, seen = tries(); i < 4_000; i += 1) {
       await wait(10)
-      if (server.sockets.length > seen) { seen = server.sockets.length; at.push(i * 10) }
+      if (tries() > seen) { seen = tries(); at.push(i * 10) }
     }
     return Math.max(...at.slice(1).map((time, i) => time - at[i]!))
   }

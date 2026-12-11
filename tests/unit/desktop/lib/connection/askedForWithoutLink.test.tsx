@@ -47,7 +47,7 @@ it('the read that finds the link down says that it waits for the network, not it
   backend.up = false
   const page = model('page', { refreshEvery: 10_000 })
   await show({ of: page })
-  await pass(0)
+  await pass(2_000) // @@@shown-down
   expect(link.state()).toBe('down')
   expect([waiting(), harness.container.querySelector('button')]).toEqual([1, null])
   await pass(30 * 60_000)
@@ -57,7 +57,7 @@ it('the read that finds the link down says that it waits for the network, not it
 it('down, and another page is opened: read once for its four readers, not again while it shows, once when it is opened again', async () => {
   backend.up = false
   await show({ of: model('first') })
-  await pass(0)
+  await pass(2_000) // @@@shown-down
   asked()
   const page = model('page')
   await show({ of: page, readers: 4 })

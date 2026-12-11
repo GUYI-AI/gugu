@@ -52,6 +52,8 @@ it.each([
   expect(trigger.textContent).toContain('量级被测的长名字');
 
   await act(async () => link.os(false));
+  // Drawn once the link has been down 2 s (@@@shown-down).
+  await vi.waitFor(() => expect(foot.querySelector('[data-testid="link-down"]')).not.toBeNull(), { timeout: 3_000 });
   if (import.meta.env.VITE_OWNER_CAPTURE_PHASE) await page.screenshot({ element: foot, path: `__screenshots__/link-down-${locale}-${width}.png` });
   const place = foot.querySelector<HTMLElement>('[data-testid="link-down"]')!;
   const range = document.createRange();

@@ -2,7 +2,8 @@ import { vi } from 'vitest'
 
 /**
  * A realtime server in this process, for the real realtime client (`transport: FakeSocket`): each socket's frames, in order, and
- * what it answers. `resetServer` before each test, under fake timers.
+ * what it answers. `resetServer` before each test, under fake timers. The same server answers the link's probe (`@@@probe`,
+ * `probe`, and `fetch` of `/auth/v1/health` for the document's own connection) as its sockets fare.
  */
 type Frame = { topic: string; event: string; payload: Record<string, unknown>; joinRef: string | null; ref: string | null }
 export const server = {
@@ -18,7 +19,32 @@ export const server = {
   dropsJoins: false,
   sockets: [] as FakeSocket[],
   inFlight: 0, peak: 0,
+  /** What the probe's address answers when it is reached: 200; 401, a backend that wants a key for it; none at all, a
+   * backend without it and without CORS headers on its 404, which fails in a page as a dead network does. */
+  health: 'ok' as 'ok' | 'key' | 'absent',
+  /** A network that lets HTTP through and no WebSocket: new sockets are refused, the probe is answered. */
+  blocksSockets: false,
+  probes: 0,
 }
+/** The socket's turns: sockets and probes. */
+export const tries = (): number => server.sockets.length + server.probes
+
+/** Answered when a socket would open; refused as it would be; nothing while the network swallows. */
+export function probe(signal: AbortSignal): Promise<Response> {
+  server.probes += 1
+  return new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    if (server.reachable === 'silent' || server.cut) return
+    setTimeout(() => {
+      if (server.reachable === 'refuses' || server.health === 'absent') reject(new TypeError('Failed to fetch'))
+      else resolve(new Response(null, { status: server.health === 'key' ? 401 : 200 }))
+    }, server.latency)
+  })
+}
+
+const network = globalThis.fetch
+const fetchWithProbe = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+  /\/auth\/v1\/health$/.test(input instanceof Request ? input.url : String(input)) ? probe(init?.signal ?? new AbortController().signal) : network(input, init)
 export class FakeSocket {
   readyState = 0
   bufferedAmount = 0
@@ -31,7 +57,7 @@ export class FakeSocket {
   constructor() {
     server.sockets.push(this)
     if (server.reachable === 'silent') return
-    const opens = server.reachable === 'yes'
+    const opens = server.reachable === 'yes' && !server.blocksSockets
     setTimeout(() => {
       if (this.readyState !== 0) return
       if (!opens) { this.drop(); return }
@@ -76,5 +102,6 @@ export class FakeSocket {
 }
 export const resetServer = (): void => {
   vi.useFakeTimers()
-  Object.assign(server, { reachable: 'yes', latency: 20, refused: new Set(), cut: false, mute: false, dropsJoins: false, sockets: [], inFlight: 0, peak: 0 })
+  Object.assign(server, { reachable: 'yes', latency: 20, refused: new Set(), cut: false, mute: false, dropsJoins: false, sockets: [], inFlight: 0, peak: 0, health: 'ok', blocksSockets: false, probes: 0 })
+  vi.stubGlobal('fetch', fetchWithProbe)
 }

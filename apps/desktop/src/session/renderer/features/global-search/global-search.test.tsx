@@ -398,6 +398,7 @@ describe('global search panel', () => {
 
   it('offline, an unscoped cloud search is sent once, then waits for the network', async () => {
     setNetwork(false)
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000) }) // down long enough to be shown so (@@@shown-down)
     remote.messages.mockRejectedValue(new Error('no network'))
     await render('orchid', false)
     expect(replicaClient.getQueryCache().find({ queryKey: ['messageSearch', 'me-1', 'orchid', null, null, false, []] })?.state.fetchStatus).toBe('paused')

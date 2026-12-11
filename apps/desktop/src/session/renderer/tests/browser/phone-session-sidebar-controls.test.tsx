@@ -85,6 +85,8 @@ afterEach(()=>{actions.pickModel.mockClear();actions.send.mockClear();actions.re
 async function expectAnchoredCard(trigger: 'phone-room-topics' | 'phone-room-agents') {
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
  const button=document.querySelector<HTMLElement>(`[data-testid="${trigger}"]`)!
+ // The entry transition starts once its starting style is gone; measured before that, it is not yet running.
+ await vi.waitFor(()=>expect(panel.hasAttribute('data-starting-style')).toBe(false))
  await Promise.all(panel.getAnimations().map(animation=>animation.finished))
  expect(panel.getAttribute('role')).toBe('menu')
  expect(panel.getBoundingClientRect().width).toBe(300)
