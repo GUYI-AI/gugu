@@ -172,7 +172,7 @@ it('dismisses the real attachment panel when the message area blank space is tap
   await screenshot(root, 'panel-open')
   await tapBlankMessageArea(viewport)
   await screenshot(root, 'after-blank-tap')
-  expect(root.querySelector('[data-testid="chat-composer-attach-panel"]'), 'blank message tap must close the real attachment panel').toBeNull()
+  await until('blank message tap closes the real attachment panel', () => !root.querySelector('[data-testid="chat-composer-attach-panel"]'))
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
 })
 

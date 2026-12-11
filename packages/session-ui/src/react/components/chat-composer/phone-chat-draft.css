@@ -61,7 +61,8 @@
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-voice-microphone] > svg { translate: none; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] { border-width: 4px 2px; }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > :is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) > svg {
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > :is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) > svg,
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] [data-phone-glyphs] svg {
   width: 24px;
   height: 24px;
   stroke-width: 1.75;
@@ -98,7 +99,7 @@
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-mic-pulse] { transform: none; }
 }
 
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle] > svg { width: 20px; height: 20px; stroke-width: 1.75; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle] [data-phone-glyphs] svg { width: 20px; height: 20px; stroke-width: 1.75; }
 
 /* Let overflowing text continue under the signed top fade; the button band remains outside the scrollport. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline]:not([data-phone-expanded]) [data-slot='composer-input'] {
@@ -162,4 +163,51 @@
   top: 4px;
   right: 4px;
   background: transparent;
+}
+
+/* Signed key motion: one glyph turns into the other where it stands, the editor key fades in, and Send opens its own room. */
+[data-phone-glyphs] { position: absolute; inset: 0; pointer-events: none; }
+[data-phone-glyphs] > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transition: opacity 140ms ease, transform 180ms cubic-bezier(.2, 0, 0, 1);
+}
+[data-phone-glyphs='main'] > :last-child { opacity: 0; transform: scale(.6) rotate(-20deg); }
+[data-phone-glyphs='alt'] > :first-child { opacity: 0; transform: scale(.6) rotate(20deg); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle] { animation: gg-phone-editor-key-in 180ms ease 60ms backwards; }
+@keyframes gg-phone-editor-key-in { from { opacity: 0; } }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send] { animation: gg-phone-send-room 180ms cubic-bezier(.2, 0, 0, 1); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send]::before,
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send] > svg { animation: gg-phone-send-face 180ms cubic-bezier(.2, 0, 0, 1), gg-phone-send-ink 120ms ease; }
+@keyframes gg-phone-send-room { from { margin-inline-start: -36px; } }
+@keyframes gg-phone-send-face { from { transform: scale(.5); } }
+@keyframes gg-phone-send-ink { from { opacity: 0; } }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 40px;
+  margin-inline-start: -36px;
+  color: var(--color-white);
+  opacity: 0;
+  pointer-events: none;
+  animation: gg-phone-send-room-out 180ms cubic-bezier(.2, 0, 0, 1), gg-phone-send-ink-out 120ms ease;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving]::before { content: ''; position: absolute; inset: 4px 2px; border-radius: 50%; background: var(--live-light); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] > svg { position: relative; width: 18px; height: 18px; stroke-width: 2.5; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving]::before,
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] > svg { transform: scale(.5); animation: gg-phone-send-face-out 180ms cubic-bezier(.2, 0, 0, 1); }
+@keyframes gg-phone-send-room-out { from { margin-inline-start: 0; } }
+@keyframes gg-phone-send-face-out { from { transform: none; } }
+@keyframes gg-phone-send-ink-out { from { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-phone-glyphs] > span { transition: none; }
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-editor-toggle], [data-phone-send], [data-phone-send-leaving]),
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving])::before,
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving]) > svg { animation: none; }
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] { display: none; }
 }

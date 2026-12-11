@@ -26,6 +26,7 @@ import { useChatDraft, makePendingAttachment, revokeAttachmentPreviewUrls } from
 import { useChatMessageSend } from './useChatMessageSend'
 import { ComposerToolbarButton, ComposerAttachButton } from './ComposerAttachButton'
 import { PhoneAttachPanel } from './PhoneAttachPanel'
+import { PhoneGlyphSwap } from '@gugu/session-ui/react/components'
 import { PhoneComposerPanel } from './PhoneComposerPanel'
 import { usePhoneTray } from './use-phone-tray'
 import { usePhonePickerTransition } from './use-phone-picker-transition'
@@ -309,7 +310,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
               aria-controls={phonePanelOpen ? phonePanelId : undefined} aria-expanded={attachOpen}
               disabled={!expressionsEnabled} data-testid="chat-composer-attach-menu" data-phone-attachment=""
               data-phone-keyboard={attachOpen || undefined}
-              onClick={() => togglePhonePicker('attachments')}>{attachOpen ? <PhoneComposerKeyboardIcon signedLayout={signedPhoneGroup} /> : <AttachmentIcon />}</ComposerToolbarButton>,
+              onClick={() => togglePhonePicker('attachments')}>{signedPhoneGroup ? <PhoneGlyphSwap swapped={attachOpen} main={<AttachmentIcon />} alt={<PhoneComposerKeyboardIcon signedLayout />} /> : attachOpen ? <PhoneComposerKeyboardIcon /> : <AttachmentIcon />}</ComposerToolbarButton>,
           } : undefined}
           toolbarExtra={!mobile && <><ComposerAttachButton glyph={attachGlyph} actions={attachMenu} disabled={disabled} mobile={mobile} onPickFile={() => fileInputRef.current?.click()} />
               <Popover.Root open={expressionsOpen} onOpenChange={open => { if (open && expressionsEnabled) openPicker('expressions'); else closePicker() }}>

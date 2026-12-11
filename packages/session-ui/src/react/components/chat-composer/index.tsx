@@ -109,6 +109,8 @@ import './phone-composer.css';
 
 import { ComposerMicrophone, ComposerRecordingRow, type ComposerVoice } from './composer-voice';
 import './phone-chat-draft.css';
+import { PhoneGlyphSwap } from './phone-glyph-swap';
+import { PhoneDraftTools } from './phone-draft-tools';
 export type { ComposerVoice } from './composer-voice';
 
 export type ComposerQueuedPromptEdit = { id: string; text: string; originalDraftText: string; pending?: boolean };
@@ -890,7 +892,7 @@ function renderComposerPhoneToggle(phoneCapsule: boolean, phoneEditor: ComposerP
     data-phone-editor-toggle="" aria-expanded={phoneEditor.expanded}
     aria-label={translate(phoneEditor.expanded ? 'composer.collapseEditor' : 'composer.expandEditor')}
     onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
-    onClick={phoneEditor.toggle}>{phoneEditor.expanded ? (chatDraft ? <PhoneChatCollapse /> : <Minimize />) : (chatDraft ? <PhoneChatExpand /> : <Expand />)}</Button>;
+    onClick={phoneEditor.toggle}>{chatDraft ? <PhoneGlyphSwap swapped={phoneEditor.expanded} main={<PhoneChatExpand />} alt={<PhoneChatCollapse />} /> : phoneEditor.expanded ? <Minimize /> : <Expand />}</Button>;
 }
 
 function renderComposerToolbar(
@@ -959,12 +961,11 @@ function renderSignedPhoneDraftActions(
   props: ChatComposerProps, state: ComposerInteraction, translate: Translate,
   chat: NonNullable<ChatComposerProps['phoneChatActions']>,
 ) {
-  return <div data-slot="composer-phone-chat-tools">
+  return <PhoneDraftTools send={state.showPhoneAttach ? null : renderComposerSendActions(props, state, translate)}>
     {props.voice && <ComposerMicrophone voice={props.voice} disabled={state.disabled} icon={PhoneChatMic} />}
     {chat.expressions}
     {chat.attachment}
-    {!state.showPhoneAttach && renderComposerSendActions(props, state, translate)}
-  </div>;
+  </PhoneDraftTools>;
 }
 
 function renderComposerAttachmentButton(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {

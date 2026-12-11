@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { PhoneChatKeyboard, PhoneChatSmile, Smile } from '@/lib/icons'
+import { PhoneGlyphSwap } from '@gugu/session-ui/react/components'
 import { ComposerToolbarButton } from './ComposerAttachButton'
 
 export function PhoneComposerKeyboardIcon({ signedLayout }: { signedLayout?: boolean }) {
@@ -19,5 +20,5 @@ export function PhoneComposerExpressionButton({ open, disabled, matchMicrophone,
   const title = t(keyboard ? 'composerExpressions.keyboard' : 'composerExpressions.title')
   return <ComposerToolbarButton title={title} aria-label={title} aria-haspopup={inFlow ? undefined : 'dialog'} aria-controls={controls} aria-expanded={open} disabled={disabled}
     data-phone-expressions="" data-phone-keyboard={keyboard || undefined} data-phone-session-expression={matchMicrophone || undefined}
-    data-testid="chat-composer-expressions" onClick={onClick}>{keyboard ? <PhoneComposerKeyboardIcon signedLayout={signedLayout} /> : <ExpressionIcon />}</ComposerToolbarButton>
+    data-testid="chat-composer-expressions" onClick={onClick}>{signedLayout ? <PhoneGlyphSwap swapped={!!keyboard} main={<ExpressionIcon />} alt={<PhoneComposerKeyboardIcon signedLayout />} /> : keyboard ? <PhoneComposerKeyboardIcon /> : <ExpressionIcon />}</ComposerToolbarButton>
 }
