@@ -216,7 +216,7 @@ function BackChevron() {
 const REQ_PANEL_F = 'gg-req-panel-friends'
 const REQ_PANEL_A = 'gg-req-panel-agents'
 
-export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?: (group: ContactGroupChat) => void; onBack?: () => void }) {
+export function NewFriendsPanel({ onOpenGroupChat, onBack, focusGroups }: { onOpenGroupChat?: (group: ContactGroupChat) => void; onBack?: () => void; focusGroups?: boolean }) {
   const { t } = useTranslation('contacts')
   useBackLayer(onBack) // 手机整页:安卓返回键 = 左上返回
   const {
@@ -234,9 +234,8 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
   const { refreshChats } = useChatStore('refreshChats')
 
   // Tab state: 'f' = 好友 (Friends), 'a' = Agent — mirrors prototype #reqtabs data-reqtab values
-  const [activeTab, setActiveTab] = useState<'f' | 'a' | 'g'>('f')
-  // @@@6418 入群申请没有实时推送(库里没有对应的 revision 事件):打开「新的请求」时补读一次,
-  // 否则管理员得等下一次别的刷新才看得到新申请。
+  const [activeTab, setActiveTab] = useState<'f' | 'a' | 'g'>(focusGroups ? 'g' : 'f')
+  // The inbox still refreshes on open; the bell is populated independently by the account revision listener.
   useEffect(() => { void refreshGroupJoinRequests() }, [refreshGroupJoinRequests])
   const groupPendingCount = [...groupInvitations, ...groupJoinRequests].filter((request) => request.status === 'pending').length
   const showJoinSection = groupJoinRequests.length > 0 || Boolean(groupJoinRequestsError)
