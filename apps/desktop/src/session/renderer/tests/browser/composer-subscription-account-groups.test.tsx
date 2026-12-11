@@ -100,7 +100,6 @@ it.each(['light', 'dark'] as const)('lists Gugu, subscription and API models in 
     const measured = sourceTags.map(el => el.getBoundingClientRect().right);
     const fill = getComputedStyle(sourceTags[0]!).backgroundColor;
     if (import.meta.env.VITE_CAPTURE_SUBSCRIPTION_MODEL_MENU === '1') {
-      console.info('Model menu geometry', { theme, sourceRight: measured, rateRight: right, sourceFill: fill });
       await page.screenshot({ element: panel, animations: 'disabled', path: `__screenshots__/codex-subscription-model-menu-${theme}.png` });
     }
     expect.soft(measured.every(x => Math.abs(x - right) < 1), `Source tags right=${measured.join(', ')}; rate right=${right}`).toBe(true);
