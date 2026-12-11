@@ -152,7 +152,7 @@ export function isLifeSession(sessionId: string): boolean {
 }
 
 function disarmStoppedInsert(tx: DrizzleTx, sessionId: string, seq: Seq, receipt: Receipt): void {
-  if (receipt.state !== 'queued' || !receipt.heldByStop) return;
+  if (receipt.state !== 'queued' || !receipt.disarmInsert) return;
   const row = tx.select({ id: messages.id, metadata: messages.metadata }).from(sessionPending)
     .innerJoin(messages, eq(messages.id, sessionPending.messageId))
     .where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, seq))).get()!;

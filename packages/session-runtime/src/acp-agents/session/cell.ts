@@ -2496,7 +2496,7 @@ export class SessionCell {
     }
     this.requests.delete(requestId);
     if (!stopped()) return outcome === 'injected'
-      ? this.admitNativeSteer(attempt, generation, confirmPreparation) : this.retryAfterNativeSteer(prompt, opts);
+      ? this.admitNativeSteer(attempt, generation, confirmPreparation) : this.retryAfterNativeSteer(prompt, outcome === 'promptRequired' ? opts : { ...opts, noQueue: false });
     // No replay from an old turn. A lost receipt may already be delivered; promptRequired was not.
     if (outcome === 'injected' || outcome === 'unknown') {
       if (opts?.fromQueue) this.dispatch({ type: 'ReleaseQueuedPrompt', id: prompt.id, accepted: true });
@@ -2561,6 +2561,7 @@ export class SessionCell {
     // once; it is sent now, or waits in the queue until the agent reports it stopped.
     const retried = await this.sendPromptInternal(prompt, {
       fromQueue: opts?.fromQueue,
+      noQueue: opts?.noQueue,
       onAdmission: opts?.skipAdmission ? undefined : opts?.onAdmission,
     });
     // 「立即发送」的那句仍在排队 ⇒ 排在队首,与 steerQueuedPrompt 没有在干的活时同一个去处。
