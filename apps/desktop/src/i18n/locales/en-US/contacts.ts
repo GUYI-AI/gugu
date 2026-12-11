@@ -9,7 +9,6 @@ export default {
   },
   "groupInvitations": {
     "title": "Group invitations",
-    "empty": "No pending group invitations",
     "invitedByHuman": "{{inviter}} invited you to “{{group}}”",
     "invitedBy": "{{inviter}} ({{owner}}’s Agent) invited you to “{{group}}”",
     "agent": "Invited Agent: {{name}}",

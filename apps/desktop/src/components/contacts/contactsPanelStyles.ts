@@ -61,12 +61,12 @@ export function groupChatListTitle(): string {
   return ct('panel.groupSectionTitle')
 }
 
-export function groupChatListCountLabel(count: number): string {
-  return ct('panel.groupCount', { count })
+export function groupChatListCountLabel(count: number | undefined): string | undefined {
+  return count === undefined ? undefined : ct('panel.groupCount', { count })
 }
 
-export function groupChatSummaryLabel(count: number): string {
-  return ct('panel.groupCountSummary', { count })
+export function groupChatSummaryLabel(count: number | undefined): string | undefined {
+  return count === undefined ? undefined : ct('panel.groupCountSummary', { count })
 }
 
 // @@@ui-ruler 资料卡只吃尺子:头像 --avatar-xl(96)、名字 --font-size-xl、状态/号码 --font-body、

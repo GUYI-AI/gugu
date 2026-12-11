@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
-import { ConnectionStatus } from './ConnectionStatus'
 
 /**
  * @@@link-down - what is drawn while this computer (phone) has no link to the backend: only when the link's owner says it
@@ -9,13 +8,31 @@ import { ConnectionStatus } from './ConnectionStatus'
  * clock. The link to another machine is a different fact, with its own words (connectionState.ts).
  */
 
-/** Said once on screen: at the foot of the desktop's sidebar by my name (`dot`: folded, on my avatar), on the phone beside the conversation list's title. */
-export function NotConnected({ dot = false }: { dot?: boolean }) {
+/** Said once on screen, on the phone: beside the conversation list's title, on its baseline, as secondary text. The title
+ * gives way to nothing: where the words do not fit they wrap out of sight, whole, and the dot stands alone. */
+export function NotConnected() {
   const { t } = useTranslation('common')
   if (useNetworkOnline()) return null
-  if (!dot) return <ConnectionStatus state="device_offline" word={t('link.down')} testId="link-down" />
-  return <span role="status" aria-label={t('link.down')} title={t('link.down')} data-testid="link-down" data-state="device_offline"
-    className="gg-conn-glyph absolute -bottom-0.5 -right-0.5 rounded-full bg-[var(--bg)]"><span className="gg-conn-glyph-inner" /></span>
+  return <span role="status" aria-label={t('link.down')} data-testid="link-down"
+    className="flex h-[var(--lh-caption)] min-w-0 flex-wrap gap-x-1 overflow-hidden text-[length:var(--font-caption)] font-normal leading-[var(--lh-caption)] tracking-normal text-[var(--text-secondary)]">
+    <span className="grid h-full w-3 place-items-center"><span className="size-2 rounded-full bg-[var(--warn)]" /></span>
+    <span className="self-baseline">{t('link.down')}</span>
+  </span>
+}
+
+/** The same on the desktop, at the foot of the sidebar: a dot on my avatar, which says it alone on the rail (`alone`). */
+export function NotConnectedDot({ alone }: { alone: boolean }) {
+  const { t } = useTranslation('common')
+  if (useNetworkOnline()) return null
+  const said = alone ? { role: 'status', 'aria-label': t('link.down'), title: t('link.down'), 'data-testid': 'link-down' } : { 'aria-hidden': true }
+  return <span {...said} className="absolute -bottom-0.5 -right-0.5 grid size-3 place-items-center rounded-full bg-[var(--bg)]"><span className="size-2 rounded-full bg-[var(--warn)]" /></span>
+}
+
+/** My name at the foot of the open sidebar; while the link is down the words take its place, whole or not at all (MeMenu.css .gg-me-trigger-down). */
+export function NameOrNotConnected({ name }: { name: string }) {
+  const { t } = useTranslation('common')
+  if (useNetworkOnline()) return <span className="gg-me-trigger-name">{name}</span>
+  return <span role="status" title={t('link.down')} data-testid="link-down" className="gg-me-trigger-name gg-me-trigger-down">{t('link.down')}</span>
 }
 
 /**

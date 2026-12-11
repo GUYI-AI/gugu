@@ -6,6 +6,7 @@ import { AddFriendSearch } from '@/components/AddFriendSearch'
 import { Avatar } from '@/components/Avatar'
 import { NewFriendsPanel } from '@/components/NewFriendsPanel'
 import { ContactDetail } from '@/components/contacts/ContactDetail'
+import { ContactsSectionState } from '@/components/contacts/ContactsSectionState'
 import { AgentContactRow } from '@/components/contacts/AgentContactRow'
 import { useAgentRowActions } from '@/hooks/useAgentRowActions'
 import { useReadContacts } from '@/hooks/useReadContacts'
@@ -75,7 +76,7 @@ export function PhonePartnersPage({
 }) {
   const { t } = useTranslation('main')
   const { t: ct } = useTranslation('contacts')
-  const { contacts, groupChats, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus } = useContactsStore()
+  const { contacts, contactsStatus, refreshContacts, groupChats, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus } = useContactsStore()
   useReadContacts(active)
   const sharedGroupAgents = useSharedGroupAgents(active)
   const [stack, setStack] = useState<PartnersPage[]>([])
@@ -163,6 +164,7 @@ export function PhonePartnersPage({
               <NavRow icon={<Search size={20} />} label={ct('panel.addContact')} testId="phone-partners-add" onClick={() => push({ kind: 'add', seed: null })} />
             </div>
             <div className="gg-partners-list">
+              {friends.length === 0 && groupAgents.length === 0 ? <ContactsSectionState status={contactsStatus} isEmpty onRetry={() => { void refreshContacts() }} align="center" /> : null}
               {friends.length ? <SectionLabel>{t('partners.friends', { count: friends.length })}</SectionLabel> : null}
               {friends.map((friend) => {
                 const open = () => push({ kind: 'friend', contactId: friend.id })

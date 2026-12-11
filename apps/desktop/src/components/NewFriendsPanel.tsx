@@ -285,9 +285,10 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
       onReject={() => rejectRequest(entry.request.id)}
     />
   ))
-  const renderFriendEntries = (entries: FriendRequestEntry[], empty: string) => entries.length === 0
-    ? <div className={requestEmptyClass}>{empty}</div>
-    : friendItems(entries)
+  /** A tab with no request in it. 「暂无」 only once they were read; a failed reading is said above the tabs. */
+  const noRequests = (empty: string) => requestsStatus === 'error' ? null
+    : <div className={requestEmptyClass}>{requestsStatus === 'ready' ? empty : <AwaitingNetwork>{t('common.loading')}</AwaitingNetwork>}</div>
+  const renderFriendEntries = (entries: FriendRequestEntry[], empty: string) => entries.length === 0 ? noRequests(empty) : friendItems(entries)
 
   // 桌面:与分组页同一副版式(ContactsPageFrame:页头 + 计数、右边抽屉)。三类请求按节排(好友 / Agent / 群),
   // ❌ 页签:有就出那一节,一眼看全。请求要逐条处理:单列(最宽 720,靠左),行尾直接同意 / 拒绝,点行在抽屉里看详情。
@@ -395,8 +396,7 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
       <div style={{ flex: 1, overflowY: 'auto' }}>
         <div id="gg-req-panel-groups" role="tabpanel" tabIndex={-1} hidden={activeTab !== 'g'}>
           {/* @@@6418 群页签 = 我管理的群收到的入群申请 + 别人邀请我入群。两类都有时各带小标题;
-              空的那类不占位(❌ 在入群申请下面再挂一个「群邀请 · 暂无」)。群邀请还在加载/读失败时照旧交给
-              GroupInvitationsPanel 出加载与失败态;两类都确实为空时给一句合并的空态。 */}
+              空的那类不占位(❌ 在入群申请下面再挂一个「群邀请 · 暂无」);两类都确实为空时给一句合并的空态(noRequests)。 */}
           {showJoinSection ? (
             <div className={requestBodyClass} data-testid="group-join-requests">
               <SectionLabel>{t('groupJoinRequests.title')}</SectionLabel>
@@ -416,9 +416,8 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
               {groupInvitations.length > 0 ? <SectionLabel>{t('groupInvitations.title')}</SectionLabel> : null}
             </div>
           ) : null}
-          {groupInvitations.length > 0 || requestsStatus !== 'ready'
-            ? <GroupInvitationsPanel />
-            : showJoinSection ? null : <div className={requestEmptyClass}>{t('friendRequests.emptyGroups')}</div>}
+          {groupInvitations.length > 0 ? <GroupInvitationsPanel />
+            : showJoinSection && requestsStatus === 'ready' ? null : noRequests(t('friendRequests.emptyGroups'))}
         </div>
         {/* 好友 pane (data-reqpane="f") */}
         <div className={requestBodyClass} id={REQ_PANEL_F} role="tabpanel" tabIndex={-1} style={{ display: activeTab === 'f' ? undefined : 'none' }}>

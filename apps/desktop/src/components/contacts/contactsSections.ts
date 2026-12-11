@@ -2,6 +2,7 @@ import { useRosters } from '@/lib/rosterChanges'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import { useContactsStore, type ContactsLoadStatus } from '../../store/contactsContext'
 import { useDevicesStore } from '../../store/devicesContext'
 import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { partitionContactsByDevice, type ContactsDeviceScope } from './contactsByDevice'
@@ -20,16 +21,20 @@ export interface ContactsSection {
   agents: ContactUser[]
   groups: ContactGroupChat[]
   people: ContactUser[]
+  /** 写在名字旁的数;还不知道(countOf)就不写。 */
+  count: number | undefined
   /** 主段:空态与「新建 Agent」挂在这里。 */
   primary: boolean
 }
 
-export const sectionCount = (section: ContactsSection) => section.agents.length + section.groups.length + section.people.length
+/** How many there are. None held and the reading not done, or failed: not known, ❌ 0. */
+export const countOf = (rows: readonly unknown[], status: ContactsLoadStatus) => rows.length > 0 || status === 'ready' ? rows.length : undefined
 
 export function useContactsSections(agents: ContactUser[], people: ContactUser[], groups: ContactGroupChat[], currentUserId?: string | null): ContactsSection[] {
   const { t } = useTranslation('contacts')
   // #7199 个人助理住的那台那一段,段名是它的名字(用户看不到它住在哪)。
   const devices = useDisplayDevices(useDevicesStore().devices)
+  const { contactsStatus, groupChatsStatus } = useContactsStore()
   const rosterIds = useRosters(useMemo(() => groups.map((group) => group.id), [groups]))
   return useMemo(() => {
     const partition = partitionContactsByDevice(agents, groups, rosterIds, devices, currentUserId)
@@ -38,10 +43,10 @@ export function useContactsSections(agents: ContactUser[], people: ContactUser[]
     return [
       ...partition.sections.map((s): ContactsSection => ({
         key: s.key, kind: 'device', scope: s.scope, title: titleOf(s.scope, s.displayLabel, s.key),
-        agents: s.agents, groups: s.groups, people: [], primary: s.key === partition.primaryKey,
+        agents: s.agents, groups: s.groups, people: [], count: countOf([...s.agents, ...s.groups], contactsStatus), primary: s.key === partition.primaryKey,
       })),
-      { key: 'people', kind: 'people', title: t('panel.contactSectionTitle'), agents: [], groups: [], people, primary: false },
-      { key: 'groups', kind: 'groups', title: t('panel.groupSectionTitle'), agents: [], groups: partition.cloudGroups, people: [], primary: false },
+      { key: 'people', kind: 'people', title: t('panel.contactSectionTitle'), agents: [], groups: [], people, count: countOf(people, contactsStatus), primary: false },
+      { key: 'groups', kind: 'groups', title: t('panel.groupSectionTitle'), agents: [], groups: partition.cloudGroups, people: [], count: countOf(partition.cloudGroups, groupChatsStatus), primary: false },
     ]
-  }, [agents, people, groups, rosterIds, devices, currentUserId, t])
+  }, [agents, people, groups, rosterIds, devices, currentUserId, contactsStatus, groupChatsStatus, t])
 }

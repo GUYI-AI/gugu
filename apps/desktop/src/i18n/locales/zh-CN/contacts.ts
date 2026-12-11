@@ -9,7 +9,6 @@ export default {
   },
   "groupInvitations": {
     "title": "群邀请",
-    "empty": "暂无待处理的群邀请",
     "invitedByHuman": "{{inviter}} 邀请你加入「{{group}}」",
     "invitedBy": "{{inviter}}（{{owner}} 的智能体）邀请加入「{{group}}」",
     "agent": "受邀智能体：{{name}}",

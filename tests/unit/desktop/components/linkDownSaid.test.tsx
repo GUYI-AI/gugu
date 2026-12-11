@@ -2,6 +2,9 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AddFriendSearch } from '../../../../apps/desktop/src/components/AddFriendSearch'
+import { ContactsSectionNav } from '../../../../apps/desktop/src/components/contacts/ContactsDeviceSections'
+import { useContactsSections } from '../../../../apps/desktop/src/components/contacts/contactsSections'
+import { NewFriendsPanel } from '../../../../apps/desktop/src/components/NewFriendsPanel'
 import { NotConnected } from '../../../../apps/desktop/src/components/connection/LinkDown'
 import { followConnection } from '../../../../apps/desktop/src/lib/connection'
 import { link } from '../../../../apps/desktop/src/lib/connection/link'
@@ -55,4 +58,27 @@ it('not known whether the link is there: neither is said, what loads looks like 
   await searchBob()
   await waitForCondition(() => harness.container.querySelector('[data-testid="friend-search-pending"]') !== null, 'loading should be drawn')
   expect([at('link-down'), at('awaiting-network')]).toEqual([null, null])
+})
+
+it('「新的请求」 on the phone, not read and no link: each tab says what it waits for, none says there is no request', async () => {
+  await network('offline')
+  await renderWithAppProviders(harness, <NewFriendsPanel onBack={vi.fn()} />, { contacts: { requestsStatus: 'loading' } })
+  expect(harness.container.querySelectorAll('[role="tabpanel"] [data-testid="awaiting-network"]')).toHaveLength(3)
+  expect(harness.container.textContent).not.toContain('暂无')
+  await network('online')
+  await renderWithAppProviders(harness, <NewFriendsPanel onBack={vi.fn()} />, { contacts: { requestsStatus: 'ready' } })
+  expect(harness.container.textContent).toContain('暂无新的好友请求')
+})
+
+it('how many contacts: no number while they are not known, the number of those held, 0 only once read', async () => {
+  const none: never[] = []
+  const people = [contact({ id: 'bob', display_name: 'Bob' })]
+  function Sections({ people }: { people: ReturnType<typeof contact>[] }) {
+    return <ContactsSectionNav sections={useContactsSections(none, people, none, 'me')} selectedKey={null} onSelect={vi.fn()} requests={{ count: 0, active: false, disabled: false, onSelect: vi.fn() }} />
+  }
+  const said = () => harness.container.querySelector('[data-section-key="people"]')!.textContent
+  for (const [status, held, words] of [['loading', none, '个人'], ['error', none, '个人'], ['error', people, '个人1'], ['ready', none, '个人0']] as const) {
+    await renderWithAppProviders(harness, <Sections people={held as never} />, { contacts: { contactsStatus: status } })
+    expect(said(), `${status}, ${held.length} held`).toBe(words)
+  }
 })

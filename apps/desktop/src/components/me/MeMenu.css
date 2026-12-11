@@ -21,6 +21,18 @@
 .gg-me-trigger:hover,
 .gg-me-trigger[data-on] { background: var(--hover); }
 .gg-me-trigger-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 「未连接」 in my name's place. One line high and wrapping after a first item of no width: where the words do not fit beside the
+   foot's icons they fall on the second line, out of sight, and the dot on my avatar says it alone. ❌ cut in the middle. */
+.gg-me-trigger-down {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  height: var(--lh-caption);
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+}
+.gg-me-trigger-down::before { content: ''; height: var(--lh-caption); }
 .gg-me-trigger-badge { inset-block-start: -1px; inset-inline-end: -1px; }
 
 .gg-me-pop {

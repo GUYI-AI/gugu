@@ -275,7 +275,7 @@ export function DevicesSection({
         </div>
         <DeviceMachineArchive expanded={archiveOpen} onExpand={setArchiveOpen} count={visibleArchived.length} listClassName={DEVICE_LIST_CLASS}>{visibleArchived.map(renderRow)}</DeviceMachineArchive>
       </SettingsGroup>}
-      {!showTools && !addingServer && <SettingsNote data-testid="settings-devices-empty">{t('devices.empty.hint')}</SettingsNote>}
+      {!showTools && !addingServer && <NoOtherDevice />}
 
       {showTools && visible.length === 0 && (
         <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]" data-testid="settings-devices-no-match">{t('devices.noMatch')}</div>
@@ -284,6 +284,13 @@ export function DevicesSection({
       {dialogs}
     </SettingsPage>
   )
+}
+
+/** Said only of a list that was read. */
+function NoOtherDevice() {
+  const { t } = useTranslation('settings')
+  const { loading, error } = useDevicesStore()
+  return loading || error ? null : <SettingsNote data-testid="settings-devices-empty">{t('devices.empty.hint')}</SettingsNote>
 }
 
 function AddServerButton({ onPick, defaultOpen }: {

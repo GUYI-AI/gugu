@@ -587,7 +587,7 @@ export function ChatListPanel({
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
       <PaneHeader
-        title={mobile ? <span className="flex items-baseline gap-2">{tMain('shell.messagesMobile')}<NotConnected /></span> : tMain('shell.chats')}
+        title={mobile ? <span className="flex items-baseline gap-2"><span className="shrink-0">{tMain('shell.messagesMobile')}</span><NotConnected /></span> : tMain('shell.chats')}
         leading={headerLeading}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}
