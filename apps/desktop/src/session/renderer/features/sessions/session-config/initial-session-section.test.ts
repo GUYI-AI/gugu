@@ -232,6 +232,7 @@ const agentFixtureRef = vi.hoisted(() => ({
 vi.mock('@renderer/lib/stores/use-agent-installation-statuses', () => ({
   useAgentInstallationStatuses: () => ({ install: vi.fn() }),
   useInstallingAgents: () => agentFixtureRef.installing,
+  useAgentInstallProgress: () => null,
 }));
 
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({
@@ -703,6 +704,7 @@ function FieldProbe({
   provider,
   fieldProps,
   stateOverrides,
+  options,
 }: {
   linkedIssue?: LinkedIssue;
   includeIssueContextByDefault?: boolean;
@@ -714,10 +716,12 @@ function FieldProbe({
   fieldProps?: Partial<Omit<React.ComponentProps<typeof InitialSessionField>, 'state'>>;
   /** Replaces part of what the field reads from the state, for a field branch the hook reaches only through a heavy setup. */
   stateOverrides?: Partial<InitialSessionState>;
+  options?: InitialSessionOptions;
 }) {
   const state = useInitialSessionState(
     'project-1',
     provider as Parameters<typeof useInitialSessionState>[1],
+    undefined, options,
   );
   latestState = state;
   return React.createElement(InitialSessionField, {
@@ -2488,6 +2492,33 @@ describe('InitialSessionField', () => {
 
     await act(async () => answer({ models: [GLM], agentDefault: null }));
     expect(mocks.notify).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('keeps the install warning only when the remote auto-install explanation is absent (%s)', async (showNote) => {
+    harnessCatalog({ kind: 'not-installed' });
+    await renderField();
+    const agents = agentFixtureRef.current;
+    mocks.notify.mockClear();
+    agentFixtureRef.current = (agents as Array<{ id: string }>).map(agent =>
+      agent.id === 'claude' ? { ...agent, reading: 'not-detected' } : agent);
+    try {
+      await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient },
+        React.createElement(LibraryHostProvider, {
+          value: machineLibraryHost({ deviceId: 'remote', deviceLabel: 'Remote', online: true, lastSeenAt: null }),
+          children: React.createElement(FieldProbe, { options: {
+            remoteInstall: { machine: { deviceId: 'remote', label: 'Remote' }, showNote },
+          } }),
+        }),
+      )));
+      expect(latestState?.remoteInstall.beforeCreate).toBeTypeOf('function');
+      expect(latestState?.machine).toBe('remote');
+      expect(latestState?.remoteInstall.note).not.toBeNull();
+      await guguCatalogAnswers();
+      const titles = noticeText();
+      expect(titles.includes('harnessCatalog.notInstalled')).toBe(!showNote);
+    } finally {
+      agentFixtureRef.current = agents;
+    }
   });
 
   it('tells apart not-installed from needs-login', async () => {
