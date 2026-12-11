@@ -20,10 +20,11 @@ export type SessionFailure =
    */
   | {
       kind: 'harness-unavailable';
-      reason: 'updating' | 'missing';
+      reason: Extract<CreateSessionError, { type: 'harness-unavailable' }>['reason'];
       providerId: string;
       harnessName: string;
       detail: string;
+      installError?: Extract<CreateSessionError, { type: 'harness-unavailable' }>['installError'];
       target?: { machineId: string | null; leg: 'acp' | 'tui' };
     }
   | { kind: 'provision-timeout'; timeoutMs: number }

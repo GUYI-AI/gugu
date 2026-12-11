@@ -78,6 +78,7 @@ function createSessionFailure(error: CreateSessionError): SessionFailure {
       providerId: e.providerId,
       harnessName: e.harnessName,
       detail: e.detail,
+      ...(e.installError && { installError: e.installError }),
     }))
     .with({ type: 'provision-failed' }, (e) => ({ kind: 'raw' as const, detail: e.message }))
     .with({ type: 'provision-timeout' }, (e) => ({
