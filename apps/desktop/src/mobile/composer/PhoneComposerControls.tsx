@@ -53,17 +53,17 @@ function ComposerControlRow({ children, keepVisibleWhileEditing }: { children: R
   </div>
 }
 
-export function PhoneComposerControl({ label, icon, active, dot, disabled, onClick, testId, buttonRef, menuExpanded, menuArrow, caption, ref, ...trigger }: {
-  label: string; caption?: string; icon?: ReactNode; active?: boolean; disabled?: boolean
+export function PhoneComposerControl({ label, icon, active, dot, disabled, onClick, testId, buttonRef, menuExpanded, menuArrow, caption, labelContent, ref, ...trigger }: {
+  label: string; caption?: string; labelContent?: ReactNode; icon?: ReactNode; active?: boolean; disabled?: boolean
   /** Unread behind this control, chat-list rule: 'call' (calls you) is red, 'news' is grey. */
   dot?: 'call' | 'news'
   /** Absent when the control is a menu's Trigger (PhoneRoomMenu): the menu gives it its press, ref and ARIA state. */
   onClick?: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean; menuArrow?: ReactNode
 } & Omit<ComponentProps<typeof Button>, 'children' | 'onClick' | 'className' | 'variant'>) {
-  const value = <span className="gg-phone-composer-control-label" title={caption ? label : undefined}>{label}</span>
+  const value = <span className="gg-phone-composer-control-label" title={caption ? label : undefined}>{labelContent ?? label}</span>
   const signal = dot && <span className="gg-phone-composer-control-dot" data-tone={dot} />
   return <Button ref={ref ?? buttonRef} variant="ghost" className="gg-phone-composer-control gap-1" disabled={disabled}
-    aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
+    aria-label={labelContent ? `${caption} ${label}` : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
     data-testid={testId} data-settings-row={caption ? true : undefined} data-active={active || undefined} onClick={onClick} {...trigger}>
     {caption ? <span className="gg-phone-create-settings-line">
       <span className="gg-phone-composer-control-caption">{icon}{caption}</span>{value}<ChevronRight aria-hidden />{signal}
