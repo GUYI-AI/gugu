@@ -166,8 +166,8 @@
   grid-column: 3; justify-self: end; margin-left: 0; margin-right: 8px;
   width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin-bottom: 52px;
 }
-/* Two lines use the former expand slot for attachments; three lines keep both controls. */
-[data-slot='composer'][data-phone-capsule][data-phone-multiline]:not([data-phone-attachment-row]):not([data-phone-expanded]) button[data-phone-attachment] {
+/* Two lines use the former expand slot for attachments; three lines keep both controls. The signed chat keeps its keys in one row. */
+[data-slot='composer'][data-phone-capsule][data-phone-multiline]:not([data-phone-chat-draft]):not([data-phone-attachment-row]):not([data-phone-expanded]) button[data-phone-attachment] {
   grid-column: 3; justify-self: end; margin-left: 0; margin-right: 8px;
   width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin-bottom: 48px;
 }

@@ -52,13 +52,13 @@ const ring = () => {
   return { x: Number(rect.getAttribute('x')) + PAD + 1, y: Number(rect.getAttribute('y')) + PAD + 1 }
 }
 
-const STEPS = ['assistant', 'tasks', 'group', 'chats', 'contacts', 'apps', 'settings'] as const
+const STEPS = ['assistant', 'chats', 'contacts', 'apps', 'settings'] as const
 async function settleTargets() {
   // A missing entry can advance once per measured frame; keep those DOM observer
   // updates inside React's interaction boundary, including an entirely absent tour.
   for (let at = 0; at < STEPS.length; at++) await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) })
 }
-async function mount(start: (typeof STEPS)[number] = 'assistant', steps: readonly string[] = STEPS) {
+async function mount(start: (typeof STEPS)[number] | 'resizeSidebar' = 'assistant', steps: readonly string[] = STEPS) {
   const harness = createReactHarness()
   const done = vi.fn()
   try {
@@ -81,6 +81,35 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
       expect(toggle).toHaveBeenCalledOnce()
     } finally { release() }
   })
+  it('includes the resize edge only when it is visible on the expanded workspace and spotlights just the edge', async () => {
+    const shell = document.createElement('div')
+    shell.dataset.workspaceShell = ''
+    const edge = place(document.createElement('div'), box(312, 10, 16, 690))
+    edge.dataset.sidebarResizeHandle = ''
+    shell.append(sidebar, edge)
+    document.body.append(shell)
+    try {
+      const steps = availableTourSteps()
+      expect(steps.indexOf('resizeSidebar')).toBe(steps.indexOf('chats') + 1)
+      const h = await mount('resizeSidebar', steps)
+      try {
+        expect(h.card().textContent).toContain('拖这条边可以调宽窄。')
+        expect(h.card().textContent).toContain('2 / 6')
+        const ring = document.querySelector('.product-tour-ring rect')!
+        expect([ring.getAttribute('x'), ring.getAttribute('width')]).toEqual(['311', '18'])
+      } finally { h.cleanup() }
+      const release = publishPanelToggle('list:sessions', { open: false, label: 'Expand sidebar', toggle: vi.fn() })
+      try { expect(availableTourSteps()).not.toContain('resizeSidebar') } finally { release() }
+      edge.remove()
+      expect(availableTourSteps()).not.toContain('resizeSidebar')
+    } finally { shell.remove() }
+  })
+  it('keeps the sidebar creation entries but removes their old Next-button lessons', () => {
+    expect(createAgent.isConnected).toBe(true)
+    expect(plus.isConnected).toBe(true)
+    expect(availableTourSteps()).not.toContain('tasks')
+    expect(availableTourSteps()).not.toContain('group')
+  })
   it('points an arrow at a real entry, spotlights it, and shows n / N with Skip and Next but no Back on step 1', async () => {
     const h = await mount()
     try {
@@ -92,20 +121,20 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
       const pieces = [...document.querySelectorAll<HTMLElement>('.product-tour-shade')]
       expect(pieces).toHaveLength(4)
       for (const piece of pieces) expect(piece.style.height || piece.style.bottom).not.toBe('')
-      expect(h.card().textContent).toContain('1 / 7')
+      expect(h.card().textContent).toContain('1 / 5')
       expect(h.card().textContent).toContain('咕咕：你的个人助理')
       expect(h.button('previous')).toBeNull()
       expect(h.button('skip')).not.toBeNull()
       await clickElement(h.button('next')!)
-      expect(h.card().textContent).toContain('2 / 7')
+      expect(h.card().textContent).toContain('2 / 5')
       expect(h.button('previous')).not.toBeNull()
-      expect(io.save).toHaveBeenLastCalledWith('owner-1', { step: 'tasks', status: 'active' })
+      expect(io.save).toHaveBeenLastCalledWith('owner-1', { step: 'chats', status: 'active' })
     } finally { h.cleanup() }
   })
   it('ends with Done and no Skip, and records the tour as seen', async () => {
     const h = await mount('settings')
     try {
-      expect(h.card().textContent).toContain('7 / 7')
+      expect(h.card().textContent).toContain('5 / 5')
       expect(h.button('skip')).toBeNull()
       expect(h.button('next')!.textContent).toBe('完成')
       await clickElement(h.button('next')!)
@@ -131,12 +160,12 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     try {
       await key('Enter')
       await key('ArrowRight')
-      expect(h.card().textContent).toContain('3 / 7')
+      expect(h.card().textContent).toContain('3 / 5')
       await key('ArrowLeft')
-      expect(h.card().textContent).toContain('2 / 7')
+      expect(h.card().textContent).toContain('2 / 5')
       await key('Escape')
       expect(h.done).toHaveBeenCalledOnce()
-      expect(io.save).toHaveBeenLastCalledWith('owner-1', { step: 'tasks', status: 'skipped' })
+      expect(io.save).toHaveBeenLastCalledWith('owner-1', { step: 'chats', status: 'skipped' })
     } finally { h.cleanup() }
   })
   it('returns keyboard focus to the card after advancing from an activated ordinary target', async () => {
@@ -145,9 +174,9 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
       const target = me
       await clickElement(target)
       target.focus()
-      expect(h.card().textContent).toContain('1 / 7')
+      expect(h.card().textContent).toContain('1 / 5')
       await key('ArrowRight')
-      expect(h.card().textContent).toContain('2 / 7')
+      expect(h.card().textContent).toContain('2 / 5')
       expect(document.activeElement).toBe(h.button('next'))
     } finally { h.cleanup() }
   })
@@ -156,7 +185,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     try {
       const shade = document.querySelector<HTMLElement>('.product-tour-shade')!
       await clickElement(shade)
-      expect(h.card().textContent).toContain('1 / 7')
+      expect(h.card().textContent).toContain('1 / 5')
       expect(h.done).not.toHaveBeenCalled()
     } finally { h.cleanup() }
   })
@@ -172,60 +201,37 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
         await act(async () => { theme.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) })
       }
       expect(h.done).not.toHaveBeenCalled()
-      expect(h.card().textContent).toContain('7 / 7')
+      expect(h.card().textContent).toContain('5 / 5')
     } finally { h.cleanup(); settings.remove() }
-  })
-  it('points at 创建智能体, and Next goes on to 按项目建群', async () => {
-    const h = await mount('tasks')
-    try {
-      expect(ring()).toEqual({ x: 72, y: 52 })
-      expect(h.card().querySelector('h2')!.textContent).toBe('创建智能体')
-      expect(h.card().textContent).toContain('输入一句需求以创建智能体，新智能体显示在左侧列表中。')
-      await clickElement(createAgent)
-      expect(h.card().dataset.testid).toBe('product-tour-step-tasks')
-      await clickElement(h.button('next')!)
-      expect(h.card().dataset.testid).toBe('product-tour-step-group')
-    } finally { h.cleanup() }
-  })
-  it('按项目建群 spotlights only the sidebar 「+」, as step 2 of 7 in the real order', async () => {
-    const h = await mount('group', ['tasks', 'group', 'chats', 'contacts', 'apps', 'assistant', 'settings'])
-    try {
-      expect(ring()).toEqual({ x: 280, y: 52 })
-      expect(h.card().textContent).toContain('2 / 7')
-      expect(h.card().querySelector('h2')!.textContent).toBe('群：按项目建群')
-      expect(h.card().textContent).toContain('把人、智能体、设备和文件夹放进同一个群里。')
-      await clickElement(h.button('next')!)
-      expect(h.card().dataset.testid).toBe('product-tour-step-chats')
-    } finally { h.cleanup() }
   })
   it('对话 points at the one list itself, ❌ a header or a page tab', async () => {
     const h = await mount('chats')
     try {
       expect(ring()).toEqual({ x: 60, y: 92 })
       expect(h.card().querySelector('h2')!.textContent).toBe('对话')
-      expect(h.card().textContent).toContain('智能体、群和联系人显示在同一列表中，按最近活动排序；需要你处理的项显示红色数字。')
+      expect(h.card().textContent).toContain('在左侧列表点一条对话打开它；红色数字表示有事项需要你处理。')
     } finally { h.cleanup() }
   })
-  it.each([false, true])('skips an unavailable 创建智能体 without trapping or revisiting the step (lost during tour=%s)', async (during) => {
-    if (!during) createAgent.remove()
-    const h = await mount('tasks')
+  it.each([false, true])('skips an unavailable 对话列表 without trapping or revisiting the step (lost during tour=%s)', async (during) => {
+    if (!during) list.remove()
+    const h = await mount('chats')
     try {
-      if (during) await act(async () => { createAgent.remove() })
+      if (during) await act(async () => { list.remove() })
       await settleTargets()
-      await waitForCondition(() => document.querySelector('[data-testid="product-tour-step-group"]') !== null, 'continued without 创建智能体')
-      expect(h.card().textContent).toContain('2 / 6')
+      await waitForCondition(() => document.querySelector('[data-testid="product-tour-step-contacts"]') !== null, 'continued without 创建智能体')
+      expect(h.card().textContent).toContain('2 / 4')
       await clickElement(h.button('previous')!)
       expect(h.card().dataset.testid).toBe('product-tour-step-assistant')
       await clickElement(h.button('next')!)
-      expect(h.card().dataset.testid).toBe('product-tour-step-group')
+      expect(h.card().dataset.testid).toBe('product-tour-step-contacts')
     } finally { h.cleanup() }
   })
   it('the sidebar on screen without the entry: the step goes', async () => {
-    createAgent.remove()
-    const h = await mount('tasks')
+    list.remove()
+    const h = await mount('chats')
     try {
       await settleTargets()
-      await waitForCondition(() => document.querySelector('[data-testid="product-tour-step-group"]') !== null, 'went on without 创建智能体')
+      await waitForCondition(() => document.querySelector('[data-testid="product-tour-step-contacts"]') !== null, 'went on without 创建智能体')
     } finally { h.cleanup() }
   })
   it('the sidebar collapsed: unfolds it by its own controller', async () => {
@@ -234,30 +240,30 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     let releaseOpen = () => {}
     const republish = () => { release(); releaseOpen = publishPanelToggle('list:sessions', { open, label: 'Collapse sidebar', toggle: () => {} }) }
     try {
-      const h = await mount('tasks')
+      const h = await mount('chats')
       try {
         expect(open).toBe(true)
-        expect(h.card().dataset.testid).toBe('product-tour-step-tasks')
+        expect(h.card().dataset.testid).toBe('product-tour-step-chats')
       } finally { h.cleanup() }
     } finally { release(); releaseOpen() }
   })
   it('started from the collapsed sidebar: waits while it unfolds (创建智能体 still 0 wide), ❌ drops the step', async () => {
     const release = publishPanelToggle('list:sessions', { open: true, label: 'Collapse sidebar', toggle: () => {} })
     createAgent.style.opacity = '0.2'
-    const settled = createAgent.getBoundingClientRect
-    createAgent.getBoundingClientRect = box(72, 52, 0, 32)
+    const settled = list.getBoundingClientRect
+    list.getBoundingClientRect = box(60, 92, 0, 560)
     const harness = createReactHarness()
     try {
-      await harness.render(createNode(ProductTour, { userId: 'owner-1', steps: STEPS, start: 'tasks', onDone: vi.fn() }))
+      await harness.render(createNode(ProductTour, { userId: 'owner-1', steps: STEPS, start: 'chats', onDone: vi.fn() }))
       await settleTargets()
       expect(document.querySelector('[data-testid^="product-tour-step-"]')).toBeNull()
       await act(async () => {
         createAgent.style.opacity = '1'
-        createAgent.getBoundingClientRect = settled
+        list.getBoundingClientRect = settled
       })
       await settleTargets()
-      await waitForCondition(() => document.querySelector('[data-testid="product-tour-step-tasks"]') !== null, 'the tasks step after unfolding')
-      expect(document.querySelector('[data-testid="product-tour-step-tasks"]')!.textContent).toContain('2 / 7')
+      await waitForCondition(() => document.querySelector('[data-testid="product-tour-step-chats"]') !== null, 'the tasks step after unfolding')
+      expect(document.querySelector('[data-testid="product-tour-step-chats"]')!.textContent).toContain('2 / 5')
     } finally { harness.cleanup(); release() }
   })
   it('finishes once when no supplied step has a real anchor', async () => {
@@ -273,7 +279,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     } finally { harness.cleanup() }
   })
   it('counts only the steps it was given', async () => {
-    const h = await mount('assistant', ['assistant', 'tasks', 'chats', 'contacts', 'settings'])
-    try { expect(h.card().textContent).toContain('1 / 5') } finally { h.cleanup() }
+    const h = await mount('assistant', ['assistant', 'chats', 'contacts', 'settings'])
+    try { expect(h.card().textContent).toContain('1 / 4') } finally { h.cleanup() }
   })
 })

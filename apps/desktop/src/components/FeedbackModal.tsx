@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../store/auth'
@@ -96,7 +97,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
         count += 1
         setShots((prev) => [...prev, { id: crypto.randomUUID(), dataUrl, name: file.name || 'screenshot.png' }])
       } catch (err) {
-        toast(t('feedback.screenshotReadFailed', { error: (err as Error).message }), 'error')
+        toast(messageForUser(err, { fallback: t('feedback.screenshotReadFailed'), scope: 'feedback/screenshot' }), 'error')
       }
     }
   }
@@ -163,7 +164,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
       setSubmitted(true)
     } catch (err) {
       // 落库/上传失败:清掉本次刚传上去的孤儿(它们已无引用),草稿仍在本地可重试(不清)。fail loud。
-      toast(t('feedback.submitFailed', { error: (err as Error).message }), 'error')
+      toast(messageForUser(err, { fallback: t('feedback.submitFailed'), scope: 'feedback/submit' }), 'error')
     } finally {
       setSubmitting(false)
     }

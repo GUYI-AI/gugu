@@ -23,7 +23,7 @@ import { LoadingIndicator } from '../loading-indicator/LoadingIndicator';
  * 其余几何一个不改,颜色换成本仓 token(见 chat-composer.css.ts)。
  */
 import { metadataSeparator } from '@gugu/session-shared/format';
-import { Check, Folder, X } from '../../../icons';
+import { Check, Folder, X, type IconComponent } from '../../../icons';
 import { FileMark } from '../../../file-mark';
 import { useMessages } from '../../localization/message-provider';
 import { attachmentPreviewKind } from './composer-attachment-preview';
@@ -46,9 +46,11 @@ export interface ComposerAttachmentChipProps {
   /** Given: the chip has a 「只读」 toggle (`attachment.readOnly`, off by default) — whether the file is sent read-only. */
   onReadOnlyChange?: (id: string) => void;
   readOnlyLocked?: boolean;
+  /** The mark on the remove key; the signed phone chat draws its own. */
+  removeIcon?: IconComponent;
 }
 
-export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRetry, onReadOnlyChange, readOnlyLocked }: ComposerAttachmentChipProps) {
+export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRetry, onReadOnlyChange, readOnlyLocked, removeIcon: RemoveIcon = X }: ComposerAttachmentChipProps) {
   const { translate, locale } = useMessages();
   const state: ComposerAttachmentState = att.state ?? 'done';
   const previewKind = onView ? attachmentPreviewKind(att) : null;
@@ -126,7 +128,7 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
           </span>
         )}
       </span>
-      <span className={styles.attachmentTrailing}>
+      <span className={styles.attachmentTrailing} data-slot="composer-attachment-trailing">
         {state === 'uploading' && !canRemove ? (
           <LoadingIndicator size="inline" />
         ) : canRemove ? (
@@ -141,7 +143,7 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
             }}
             className={styles.attachmentRemove}
           >
-            <X className={styles.attachmentRemoveIcon} />
+            <RemoveIcon className={styles.attachmentRemoveIcon} />
           </button>
         ) : state === 'done' ? (
           <Check aria-hidden="true" className={styles.attachmentCheck} />

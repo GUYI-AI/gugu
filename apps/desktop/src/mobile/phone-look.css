@@ -140,7 +140,7 @@
    它上面那几行(运行条、话题/智能体那排按钮)和电脑一样透明(owner 10-25、11-17):消息从它们后面滚过去。
    最后一条消息不被挡:消息流末尾按 --chat-dock-h 让位(ChatBottomDock)。展开的编辑器自带满屏底,不垫。 */
 /* Agent 私聊的共享转录使用自己的输入槽,沿用同一条手机底色。 */
-[data-phone-shell] :is([data-chat-bottom-dock], [data-agent-conversation] [data-chat-composer-placement='bottom']) [data-slot='composer']:not([data-phone-expanded]) > [data-slot='composer-bar']::before {
+[data-phone-shell] :is([data-chat-bottom-dock], [data-agent-conversation] [data-chat-composer-placement='bottom']) [data-slot='composer']:not([data-phone-expanded], [data-phone-chat-draft]) > [data-slot='composer-bar']::before {
   content: '';
   position: absolute;
   z-index: -1;

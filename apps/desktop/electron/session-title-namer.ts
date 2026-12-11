@@ -3,14 +3,14 @@
  * (与它开会话、与语音笔记同一个签发口 `model-access issue`,按积分记在它名下),把首轮交给设置里选的模型要一个短名。
  *
  * - 自动名先到先得、只起一次:harness 先起了名、或人先改了名,模型回来的那一刻 `applyTitle` 就不收(判据在落库事务里)。
- * - 预算 5 秒(签票 + 模型,`SESSION_TITLE_TIMEOUT_MS`):过了就放弃,名字留在序号名 / harness 起的名上;不等待、不重试。
- *   显示层的「正在生成名称…」只挂这个预算加起名开始前的余量(`agentNamingUntil`),到点仍是序号名就退回序号名。
+ * - 预算 30 秒(签票 + 模型,`SESSION_TITLE_TIMEOUT_MS`):过了就放弃,名字留在序号名 / harness 起的名上;不等待、不重试。
+ *   显示层的「正在生成名称…」独立于请求预算,最多显示 10 秒。之后先显示序号名,起名回来后仍由 `applyTitle` 判定。
  * - 长首轮没积分、模型要会员、没登录 = 不调用模型,与关掉起名一样安静;这不是故障,只记 info。起名的模型签不出票
  *   (下架、不在 Chat Completions 上、服务连不上)是故障:记 warn,结局 `failed`。
  *
  * 签票必须挂在一个归当前账号的 agent 名下,而新会话的身份是建完之后才供给的 ⇒ 建会话时只记下来,
  * 等 `onSessionpageAgentProvisioned` 那一刻再起;本机身份到了之后它的云端那一发可能还在路上,签票前先等它落地
- * (与会话自己签平台票同一个约定)。5 秒预算从身份落地那一刻算。
+ * (与会话自己签平台票同一个约定)。30 秒预算从身份落地那一刻算。
  */
 import { egress } from '@gugu/core/shared/egress'
 import type { RuntimeAuthProvider } from '@gugu/core'

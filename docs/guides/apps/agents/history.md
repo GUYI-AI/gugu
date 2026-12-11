@@ -50,16 +50,16 @@ A message: `{ messageId, sender, text, turnId, seq, startedAt }`. Only what was 
 
 `not-found`: no such agent, or not yours to see. `unavailable`: not readable now. `invalid`: a `before` that no page gave.
 
-## Sessions of a command line
+## Sessions recorded on a computer
 
 <!-- table: calls sessions.index sessions.read -->
-- `gugu.sessions.index(options?: AppSessionIndexOptions): AppSessionIndex` (needs `agents:history:all`): The command-line sessions recorded on a machine.
+- `gugu.sessions.index(options?: AppSessionIndexOptions): AppSessionIndex` (needs `agents:history:all`): The sessions recorded on a machine: the command line's, and those gugu runs there.
 - `gugu.sessions.read(options: AppSessionReadOptions): AppSessionRead` (needs `agents:history:all`): What was said in one; `view: 'context'`: the files it had loaded.
 <!-- /table -->
 
 `index({ project?, source?, offset?, limit?, device?, groupPaths? })` → `{ rows, groups, total, pending, stale, nextOffset }`, 100 rows unless you say.
 
-- A row: `{ source, providerSessionId, title, cwd, updatedAt, sizeBytes, filePath, group }`. `source` is `claude-code` or `codex`; their sub-agents are left out. `group`: `{ key, label, repositoryUrl? }`, as gugu groups tasks by repository or folder: `gugu:task-home` for tasks without one, a `null` `key` when the folder is not known, `repositoryUrl` from the repository's remote.
+- A row: `{ source, providerSessionId, title, cwd, updatedAt, sizeBytes, filePath, group }`. `source` is `claude-code` or `codex`; their sub-agents are left out. A session of gugu is there once the person's gugu on that computer lists it, archived or not. `group`: `{ key, label, repositoryUrl? }`, as gugu groups tasks by repository or folder: `gugu:task-home` for tasks without one, a `null` `key` when the folder is not known, `repositoryUrl` from the repository's remote.
 - `project`: an absolute folder, exactly; a worktree is another. `groupPaths`: folders to group the same way, in `groups`.
 - `pending` over 0: still indexing. Call again.
 

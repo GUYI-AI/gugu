@@ -16,6 +16,12 @@ export function readableLabel(text: string, ctx: MeasureCtx, width = ctx.width, 
     width: measureNaturalWidth(prepareWithSegments(shaped, font, { whiteSpace: 'pre-wrap' })), size, lineHeight };
 }
 
+/** Conversation metadata follows the body's original role, including the system-size cap. */
+export function conversationLabel(text: string, ctx: MeasureCtx, width = ctx.width, size = 12, lineHeight = 18, weight = ctx.theme.config.roles.body.weight, tabular = false) {
+  const scale = (ctx.theme.config.metadataScale ?? 1);
+  return readableLabel(text, ctx, width, size * scale, lineHeight * scale, weight, tabular);
+}
+
 /** The same flex-wrap packing used by multi-part metadata rows (no DOM measurement). */
 export function wrappedRowHeight(parts: readonly { width: number; height: number }[], width: number, gap: number, rowGap = 0) {
   let x = 0, line = 0, height = 0;

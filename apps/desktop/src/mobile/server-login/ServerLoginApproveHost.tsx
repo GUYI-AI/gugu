@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useToast } from '../../components/toastContext'
@@ -39,10 +40,10 @@ export function ServerLoginApproveHost({ active, onScanRoute }: { active: boolea
       const route = resolveQrScanRoute(url)
       if (route) { onScanRoute(route); return }
       const opening = openLink(url)
-      if (opening) { void opening.catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error')); return }
+      if (opening) { void opening.catch((error: unknown) => toast(messageForUser(error, { fallback: t('devices.approveServer.loadFailed'), scope: 'phone/server-approval' }), 'error')); return }
       log.warn({ url: url.split('?')[0] }, 'opened link not recognised')
       toast(t('devices.approveServer.unrecognised'), 'error')
-    }, (error) => toast(error instanceof Error ? error.message : String(error), 'error')) : undefined
+    }, (error) => toast(messageForUser(error, { fallback: t('devices.approveServer.loadFailed'), scope: 'phone/server-approval' }), 'error')) : undefined
     return () => {
       window.removeEventListener(SERVER_LOGIN_APPROVE_EVENT, take)
       unsubscribe?.()

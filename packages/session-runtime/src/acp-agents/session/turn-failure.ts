@@ -1,5 +1,5 @@
 import { isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked, upstreamSaid, type AdapterExit, type SessionFailure, type TranscriptTurnOutcome } from '@gugu/session-core/acp';
-import { guguReasonInText } from '@gugu/session-core/session-record/contract';
+import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract';
 import { errorDetail, type SerializedError } from '@gugu/session-shared';
 import { redactSecrets } from '@gugu/session-shared/logger';
 
@@ -22,6 +22,7 @@ type TurnFailureFact =
   | {
       at: 'prompt';
       cause: SerializedError;
+      providerId?: string;
       /** 凭据由宿主提供(平台票或用户自己的 key):被鉴权拒说的是那份凭据,❌ 标成这家的登录失效(#6264)。 */
       hostCredentials?: boolean;
       /** #3939 The credential is a key the person typed for a custom model (one kind of `hostCredentials`). */
@@ -167,7 +168,18 @@ export function classifyTurnFailure(fact: TurnFailureFact): ClassifiedTurnFailur
   }
 }
 
-function classifyPromptFailure(fact: Extract<TurnFailureFact, { at: 'prompt' }>): ClassifiedTurnFailure {
+type PromptFailure = Extract<TurnFailureFact, { at: 'prompt' }>;
+
+function explicitPromptFailure(fact: PromptFailure): TranscriptTurnOutcome | null {
+  const refused = fact.hostCredentials ? refusedTurnOutcome(fact.credentialRefusal) : null;
+  if (refused) return refused;
+  if (fact.providerId === 'dsh' && fact.cause.message === guguCatalogReasonCode('key-missing')) {
+    return { kind: 'error', reason: 'prompt_failed', guguReason: 'key-missing' };
+  }
+  return null;
+}
+
+function classifyPromptFailure(fact: PromptFailure): ClassifiedTurnFailure {
   const provisional = !providerAuthored(fact.cause);
   // JSON-RPC 取消与主动关闭的无上游回复回合均落 cancelled，上游已回复时保留其原话。
   if (fact.cause.code === -32800 || (fact.closeRequested && provisional)) {
@@ -175,7 +187,7 @@ function classifyPromptFailure(fact: Extract<TurnFailureFact, { at: 'prompt' }>)
   }
   // #7103 这一轮是咕咕拒的(取票没签出来):咕咕按原因说,这一家那句(claude 的「apiKeyHelper is failing」、
   // 转发回来的 403)不是拒绝方的话,❌ 进 detail。拒绝是终局,❌ 被后来的进程退出改口。
-  const refused = fact.hostCredentials ? refusedTurnOutcome(fact.credentialRefusal) : null;
+  const refused = explicitPromptFailure(fact);
   if (refused) return { outcome: refused, provisional: false };
   // ⚠️ 过一道去敏,**与适配器 stderr 尾巴走的是同一道闸**(`boundedRedactedLine`)。
   // 这一段会上屏、也会随转录落盘,而 provider 完全可能把 auth 头或 key 回显在

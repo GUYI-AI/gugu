@@ -15,11 +15,10 @@ import {
   type ExtensionCapability,
   type ExtensionManifest,
 } from '@shared/extensions/manifest';
-import { APP_ORIGINS, keptRevocations, type AppOrigin } from '@shared/extensions/upgrade';
+import { APP_ORIGINS, keptRevocations, type AppOrigin, type ApprovedApp } from '@shared/extensions/upgrade';
 import { appIdentityOf, appKey, type AppIdentity } from '@shared/extensions/app-identity';
 import { resolveAppSettings, type AppSettings } from '@shared/extensions/app-settings';
 import { requireAppPlatform } from '@shared/extensions/app-platforms';
-import { assertConfinedProgramBundle } from './app-validate';
 
 import { z } from 'zod';
 import { BINDING_ACTION_CAPABILITY, readUnreadBindings, unreadBindingKey, type ConversationBindingAction, type StoredUnreadBinding } from '@shared/extensions/unread-binding';
@@ -607,7 +606,6 @@ export class AppsService {
       // whatever a bundle points at — a key, someone's documents — into the
       // extension's own origin, where it is then served to the extension.
       fs.cpSync(source, staging, { recursive: true, dereference: false, verbatimSymlinks: true, ...(origin === 'fork' ? { filter: (file: string) => !BUNDLE_SKIP_NAMES.has(path.basename(file)) } : {}) });
-      assertConfinedProgramBundle(staging, manifest);
 
       // Re-check the copy, not the folder it came from. The digest above was
       // taken before this copy; anything that rewrote the source in between
@@ -782,15 +780,15 @@ export class AppsService {
   /**
    * An installed App this build does not run because its manifest is for an older interface (App 模型 v2, owner 10-31: one
    * switch, nothing older runs): what that manifest says of it — its version, for the market to move it to one this build
-   * runs, and the permissions the person approved, so the move asks only for what is new (installPlan). Null for anything
-   * else, a readable App included.
+   * runs, and the permissions and programs the person approved, so the move asks only for what is new (installPlan).
+   * Null for anything else, a readable App included.
    */
-  olderInterface(id: string): { id: string; version: string; permissions: NonNullable<ExtensionManifest['permissions']> } | null {
+  olderInterface(id: string): (ApprovedApp & { id: string; version: string }) | null {
     if (!this.isInstalled(id) || this.list().extensions.some((entry) => entry.manifest.id === id)) return null;
-    const raw = readManifestJson(path.join(this.rootDir, id)) as { id?: unknown; version?: unknown; apiVersion?: unknown; permissions?: ExtensionManifest['permissions'] };
+    const raw = readManifestJson(path.join(this.rootDir, id)) as { id?: unknown; version?: unknown; apiVersion?: unknown } & Pick<ApprovedApp, 'permissions' | 'contributes'>;
     if (raw.id !== id || typeof raw.version !== 'string' || typeof raw.apiVersion !== 'number' || raw.apiVersion >= EXTENSION_API_VERSION_MIN_SUPPORTED) return null;
     const identity = this.identityOf(id);
-    return { id, version: raw.version, permissions: (identity ? this.grantsFile.read()[appKey(identity)] : undefined) ?? raw.permissions ?? {} };
+    return { id, version: raw.version, apiVersion: raw.apiVersion, contributes: raw.contributes, permissions: (identity ? this.grantsFile.read()[appKey(identity)] : undefined) ?? raw.permissions ?? {} };
   }
 
   identityOf(id: string): AppIdentity | null {
@@ -1151,7 +1149,6 @@ export class AppsService {
     }
     const text = readManifestText(source);
     const manifest = parseExtensionManifest(parseManifestJson(text, source));
-    assertConfinedProgramBundle(source, manifest);
     if (manifest.entry) resolveExistingBundleFile(source, manifest.entry, 'entry');
     for (const tab of manifest.contributes.tabs) if (tab.entry) resolveExistingBundleFile(source, tab.entry, `tab ${tab.name}`);
     // Over the raw bytes, not the parsed object: what the user agreed to is the

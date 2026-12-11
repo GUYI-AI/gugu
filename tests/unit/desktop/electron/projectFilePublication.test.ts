@@ -57,6 +57,13 @@ describe('external selections become durable copies in the device store through 
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_filename: 'image.png', p_type: 'image/png', p_sha: createHash('sha256').update(data).digest('hex') })
     expect((await readdir(tmpdir())).filter(name => name.startsWith('gugu-pasted-'))).toHaveLength(0)
   })
+  it('preserves the acting agent when file_put publishes local bytes without a message', async () => {
+    const f = fixture()
+    await f.publish('group', file, null, 'agent')
+    const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]
+    expect(publication).toMatchObject({ p_actor: 'agent', p_device: 'device' })
+    expect(publication).not.toHaveProperty('p_message')
+  })
   it('still imports a pasted file when the store contains the temp directory', async () => {
     const f = fixture(), previous = process.env.TMPDIR, inside = join(store, 'tmp')
     await mkdir(inside); process.env.TMPDIR = inside
@@ -160,6 +167,7 @@ describe('a device that keeps what it sends publishes it from its device store',
     expect(publication).toMatchObject({ p_sha: createHash('sha256').update(data).digest('hex'), p_size: 3, p_device: 'device' })
     expect(publication.p_path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/file\.bin$/)
     expect(publication).not.toHaveProperty('p_expected')
+    expect(publication).not.toHaveProperty('p_actor')
     expect(Object.values(publication)).not.toContain(root)
     expect(await readProjectFile({ item_id: 'item' }, 'owner', 'device', env)).toMatchObject({ workspace: { path: row.path, created_at: row.created_at, created_by: row.created_by }, sha256: publication.p_sha })
   })

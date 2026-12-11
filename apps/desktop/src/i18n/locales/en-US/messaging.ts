@@ -601,7 +601,6 @@ export default {
       "noAgents": "No Agents",
       "online": "Online",
       "offline": "Offline",
-      "offlineHint": "{{device}} is offline. Its folders are still here.",
       "local": "Local",
       "addOn": "Add a folder on one of these devices",
       "addDevice": "Add a new device…",
@@ -1011,6 +1010,8 @@ export default {
   },
   "outbox": {
     "selectFileAgain": "Upload interrupted. Select the file again.",
+    "clearWhileWorking": "The agent is still working. Send /clear when it has finished.",
+    "commandWithFiles": "{{command}} cannot take pictures or files. Remove them first.",
     "sourceNotSent": "The original message was not sent. Retry it before forwarding again.",
     "followedNotSent": "The preceding message was not sent. Resend it first.",
     "sourceDiscarded": "The original message was discarded before it was sent",

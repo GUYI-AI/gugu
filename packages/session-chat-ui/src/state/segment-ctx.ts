@@ -1,6 +1,5 @@
 import type { ChatContext } from '@session-chat/chat-context';
 import type { ChatCaches } from '@session-chat/core/caches';
-import { isDoubleColumnLayout } from '@session-chat/core/layout/preset';
 import type { SegmentCtx } from '@session-chat/core/units';
 import type { ChatState } from './chat-state';
 import { backgroundTasksView } from './flatten';
@@ -23,14 +22,11 @@ export function segmentCtxFor(context: ChatContext, state: ChatState, caches: Ch
     deliveredMessage: state.session.state.deliveredMessage,
     folderFileSize: state.transcript.folderFileSize,
     agentConversation: context.theme.layout?.agentConversation,
+    messageDensity: context.theme.layout?.messageDensity,
     phone: context.theme.layout?.phone,
     expanded: (_id: string) => false,
     active,
     latestTurnId,
-    // #4874 双栏视图把一轮的过程行折起来；读 theme() 让布局切换重建 committed tier。
-    // ⚠️ 不再有 `!active`：正在跑的那一轮同样折（#4981 #12），只是头上换成会微光的
-    // 「工作中」标签 —— 与上游 tool-timeline 的 activeLabel / restingLabel 一致。
-    foldTurnProcess: isDoubleColumnLayout(context.theme.layout),
     isTurnProcessExpanded: (id: string) => state.viewState.isCollapsed(id),
     isBubbleExpanded: (key: string) => state.viewState.isCollapsed(key),
     // 「丢弃」与折叠共用同一套 per-id 开关，只是换一个 id 命名空间 —— 收尾行那颗按钮身上挂的是

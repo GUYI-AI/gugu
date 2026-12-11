@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The shell's QR scan (chat-list "+" → scan): what a scan result does to the shell, pinned as it behaves today.
-import { act } from 'react'
+import { act, useState } from 'react'
+import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import type { TFunction } from 'i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createContactQrPayload, createGuguQrUrl } from '@gugu/core/shared/qrPayload'
@@ -17,8 +18,11 @@ let harness = createReactHarness()
 let scan: ReturnType<typeof useQrScan>
 const setActiveTab = vi.fn()
 const toast = vi.fn()
+let changeTab: (tab: SidebarTab) => void
 function Probe() {
-  scan = useQrScan(setActiveTab, toast, t)
+  const [tab, setTab] = useState<SidebarTab>('chats')
+  changeTab = setTab
+  scan = useQrScan(tab, nextTab => { setTab(nextTab); setActiveTab(nextTab) }, toast, t)
   return null
 }
 
@@ -92,5 +96,13 @@ describe('useQrScan', () => {
     await act(async () => { scan.openScanRoute({ nav: 'group_join', publicId: 42, joinToken: 'token' }) })
     expect(setActiveTab).toHaveBeenCalledExactlyOnceWith('contacts')
     expect(scan.scanSeed?.route).toEqual({ nav: 'group_join', publicId: 42, joinToken: 'token' })
+  })
+
+  it('leaves the notification route behind when Contacts is closed and opened normally again', async () => {
+    await act(async () => { scan.openScanRoute({ nav: 'new_requests' }) })
+    expect(scan.scanSeed?.route).toEqual({ nav: 'new_requests' })
+    await act(async () => { changeTab('chats') })
+    await act(async () => { changeTab('contacts') })
+    expect(scan.scanSeed).toBeNull()
   })
 })

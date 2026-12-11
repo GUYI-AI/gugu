@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { harnessVersionRefusedSurfaces, harnessVersionSupported, resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } from './session-runtime-compatibility';
+import { harnessVersionSupported, resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } from './session-runtime-compatibility';
 import type { IExecutionContext } from '../../exec';
 import type { SessionBundleDescriptor } from './capabilities/session-bundle';
 
@@ -467,21 +467,5 @@ describe('harnessVersionSupported', () => {
     expect(harnessVersionSupported(undefined, '1.0.0')).toBe(true);
     expect(harnessVersionSupported(declared, null)).toBeNull();
     expect(harnessVersionSupported(declared, 'nightly')).toBeNull();
-  });
-});
-
-describe('harnessVersionRefusedSurfaces', () => {
-  // OpenCode's shape: the chat leg takes 2.x, the terminal leg does not yet.
-  const declared: Pick<SessionBundleDescriptor, 'runtimeCompatibility'> = { runtimeCompatibility: {
-    'acp': { kind: 'semver-supported-floor', supportedFloor: '1.18.0', versionArgs: ['--version'] },
-    'tui': { kind: 'semver-supported-floor', supportedFloor: '1.18.23', unsupportedFrom: '2.0.0', versionArgs: ['--version'] },
-  } };
-  it('names each surface that does not take the version yet, with where its support stops', () => {
-    expect(harnessVersionRefusedSurfaces(declared, '2.4.3')).toEqual({ tui: '2.0.0' });
-    expect(harnessVersionRefusedSurfaces(declared, '1.19.6')).toEqual({});
-  });
-  it('is empty without a readable version, or with nothing declared', () => {
-    expect(harnessVersionRefusedSurfaces(declared, null)).toEqual({});
-    expect(harnessVersionRefusedSurfaces(undefined, '2.4.3')).toEqual({});
   });
 });

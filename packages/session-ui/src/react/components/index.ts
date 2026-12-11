@@ -43,6 +43,7 @@ export type {
   ContextMentionProvider,
   PromptEditorRef,
 } from './chat-composer';
+export { PhoneGlyphSwap } from './chat-composer/phone-glyph-swap';
 export { useToolbarOutOfRoom } from './chat-composer/use-toolbar-disclosure';
 export { ComposerFastMode, type FastModeHintPlacement } from './chat-composer/composer-fast-mode';
 export { ComposerThinking, type ComposerThinkingProps } from './chat-composer/composer-thinking';

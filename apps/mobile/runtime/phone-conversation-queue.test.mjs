@@ -22,6 +22,13 @@ test('native queue edits reserve the entry and retain the original request ident
   assert.deepEqual(fx.store.state.jobs.a.queueEdit, queueEdit)
 })
 
+test('a queued message is not edited into a command the phone does not have', async () => {
+  const fx = fixture()
+  await assert.rejects(changePhoneConversationQueue({ ...fx.args, action: { kind: 'edit', id: 'a', text: ' /compact keep the plan' } }), { message: '手机智能体还不支持这个命令' })
+  assert.equal(fx.store.state.jobs.a.prompt, 'first')
+  assert.equal(fx.stats().saves, 0)
+})
+
 test('native queue order changes without touching another agent slot', async () => {
   const fx = fixture()
   await changePhoneConversationQueue({ ...fx.args, action: { kind: 'reorder', ids: ['b', 'a'] } })

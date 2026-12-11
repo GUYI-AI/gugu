@@ -6,6 +6,7 @@ type Issues = AgentHomeScan['issues']
 function IssueGroup({ name, issues }: { name: string; issues: Issues }) {
   const { t } = useTranslation('main')
   const [expanded, setExpanded] = useState(false)
+  if (issues.length === 1) return <span className="gg-import-meta break-all">{issues[0]!.path}: {t(`agentHome.issue.${issues[0]!.reason}`)}</span>
   const summary = issues.every(({ reason }) => reason === 'symlink') ? 'groupLinksSummary'
     : issues.every(({ reason }) => reason === 'historyLimit') ? 'groupHistoryLimitSummary'
     : issues.every(({ reason }) => reason === 'tooLarge') ? 'groupTooLargeSummary' : 'groupSkippedSummary'

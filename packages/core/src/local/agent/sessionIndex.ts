@@ -1,5 +1,5 @@
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, sep } from 'node:path'
 import type { TranscriptScanOptions } from './transcriptSource'
 import { describeTranscript, listLocalTranscriptFiles } from './transcriptInventory'
 import { TRANSCRIPT_SOURCE_IDS } from '../../shared/types/transcripts'
@@ -61,10 +61,18 @@ export interface LocalSessionIndexOptions extends TranscriptScanOptions {
   signal?: AbortSignal
 }
 
+export type ManagedSessions = ReadonlyMap<string, { source: TranscriptSource; path: string } | null>
+
 export interface LocalSessionQuery {
   /** Exact directory/path filters, shared by the import source and read-only App API. */
   cwd?: string
   filePath?: string
+  /**
+   * 咕咕自己的任务：引擎会话 id → 引擎报过的记录文件（没报过为 null）。给了就把它们的会话也列出来；不传 = 只列用户自己命令行的。
+   * 托管根里还有别的（别的账号的任务、从用户原生目录搬来的旧会话），所以按 id 认，❌ 整个目录放行。
+   * 经包装器起的引擎写在哪一组根里都不在的地方：只加报过的那个文件，❌ 去猜包装器的目录。
+   */
+  managed?: ManagedSessions
   offset?: number
   /** 只要某个引擎的会话；不传 = 全部。 */
   source?: TranscriptSource
@@ -206,6 +214,12 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
   const concurrency = options.concurrency ?? DEFAULT_CONCURRENCY
   const rescanIntervalMs = options.rescanIntervalMs ?? DEFAULT_RESCAN_INTERVAL_MS
 
+  const managedRoots = Object.values(options.managedHomes ?? {}).flat()
+  const nativeRoots = Object.values(options.nativeHomes).flat()
+  const under = (roots: readonly string[], path: string): boolean => roots.some((root) => path.startsWith(root + sep))
+  /** 不是用户自己命令行的：在托管根里，或在哪一组根里都不在（引擎报来的记录文件）。 */
+  const isManaged = (path: string): boolean => under(managedRoots, path) || !under(nativeRoots, path)
+
   let cache: Map<string, CacheEntry> | null = null
   let discovered: DiscoveredFile[] = []
   let discoveredAt = -Infinity
@@ -217,11 +231,8 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
     return cache
   }
 
-  async function discover(): Promise<DiscoveredFile[]> {
-    options.signal?.throwIfAborted()
-    if (now() - discoveredAt < rescanIntervalMs) return discovered
-    const jobs = await listLocalTranscriptFiles(options)
-    const stated = await mapLimit(jobs, STAT_CONCURRENCY, async (job) => {
+  async function statFiles(jobs: readonly Pick<DiscoveredFile, 'source' | 'path'>[]): Promise<DiscoveredFile[]> {
+    const stated = await mapLimit([...jobs], STAT_CONCURRENCY, async (job) => {
       options.signal?.throwIfAborted()
       try {
         const info = await stat(job.path)
@@ -238,9 +249,21 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
         return null
       }
     })
-    discovered = stated.filter((file): file is DiscoveredFile => file !== null)
+    return stated.filter((file): file is DiscoveredFile => file !== null)
+  }
+
+  async function discover(): Promise<DiscoveredFile[]> {
+    options.signal?.throwIfAborted()
+    if (now() - discoveredAt < rescanIntervalMs) return discovered
+    discovered = await statFiles(await listLocalTranscriptFiles(options))
     discoveredAt = now()
     return discovered
+  }
+
+  /** 扫描根之外、引擎报过的记录文件；文件已被删掉的不算。 */
+  async function recordedFiles(managed: LocalSessionQuery['managed'], found: readonly DiscoveredFile[]): Promise<DiscoveredFile[]> {
+    const known = new Set(found.map((file) => file.path))
+    return statFiles([...(managed?.values() ?? [])].filter((record) => record !== null).filter((record) => !known.has(record.path)))
   }
 
   function schedulePersist(): void {
@@ -281,12 +304,25 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
     }
   }
 
+  /** 搬进托管根的会话在原处还有一份：同一条会话只留最近写过的那份。 */
+  function listed(rows: LocalTranscriptSession[], managed: LocalSessionQuery['managed']): LocalTranscriptSession[] {
+    if (!managed) return rows
+    const newest = new Map<string, LocalTranscriptSession>()
+    for (const row of rows) {
+      if (isManaged(row.filePath) && !managed.has(row.providerSessionId)) continue
+      const key = `${row.source}:${row.providerSessionId}`
+      const other = newest.get(key)
+      if (!other || row.updatedAt > other.updatedAt) newest.set(key, row)
+    }
+    return [...newest.values()]
+  }
+
   function selectPage(
     rows: LocalTranscriptSession[],
     query: LocalSessionQuery,
     terms: string[]
   ): { rows: LocalTranscriptSession[]; matched: number } {
-    const matching = rows
+    const matching = listed(rows, query.managed)
       .filter((row) => (query.source ? row.source === query.source : true))
       .filter((row) => query.cwd === undefined || row.cwd === query.cwd)
       .filter((row) => query.filePath === undefined || row.filePath === query.filePath)
@@ -305,7 +341,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
 
     async readCachedPage(query: LocalSessionQuery = {}): Promise<LocalSessionPage> {
       options.signal?.throwIfAborted()
-      const entries = await ensureCache()
+      const entries = [...(await ensureCache())].filter(([path]) => query.managed || !isManaged(path))
       const countsBySource = emptyCountsBySource()
       const rows: LocalTranscriptSession[] = []
       for (const [path, entry] of entries) {
@@ -326,18 +362,19 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
       const selected = selectPage(rows, query, splitQuery(query.query))
       return {
         ...selected,
-        discovered: entries.size,
-        indexed: entries.size,
+        discovered: entries.length,
+        indexed: entries.length,
         pending: 0,
         countsBySource,
-        stale: entries.size > 0,
+        stale: entries.length > 0,
       }
     },
 
     async readPage(query: LocalSessionQuery = {}): Promise<LocalSessionPage> {
       options.signal?.throwIfAborted()
       const entries = await ensureCache()
-      const files = await discover()
+      const found = (await discover()).filter((file) => query.managed || !isManaged(file.path))
+      const files = [...found, ...await recordedFiles(query.managed, found)]
       options.signal?.throwIfAborted()
       const terms = splitQuery(query.query)
       const limit = query.limit ?? 100

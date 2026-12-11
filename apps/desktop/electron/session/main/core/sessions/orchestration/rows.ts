@@ -6,6 +6,8 @@ import { parseAgentStatus, parseAgentStatusDetail } from '@gugu/core/shared/agen
 import { db } from '@main/db/client';
 import { messages, sessions } from '@main/db/schema';
 import { sessionLife } from '../session-life';
+import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge';
+import { executionFromCache } from '../session-execution-fact';
 import { displayStatus } from '@shared/core/sessions/session-life';
 import { sessionBornInChatId } from '@shared/core/sessions/sessions';
 import { sessionPlatformModel } from '../platform-model-selection';
@@ -29,6 +31,20 @@ export async function sessionPreview(sessionId: string): Promise<SessionPreview>
 export async function sessionModel(row: SessionRow): Promise<SessionModel> {
   const [decision, reported] = await Promise.all([sessionPlatformModel(row.id), sessionReportedModels([row.id])]);
   return sessionModelFromDecision(decision, row.config?.model ?? null, reported.get(row.id) ?? null);
+}
+
+function sessionExecution(row: SessionRow, model: SessionModel) {
+  return executionFromCache(row.provider, model, acpAgentStatusBridge.currentLive(row.id), Date.now());
+}
+
+export function selfExecutionFields(caller: SessionRow | null, target: SessionRow, model: SessionModel, allowed: boolean) {
+  return allowed && caller?.id === target.id ? { execution: sessionExecution(target, model) } : {};
+}
+
+/** Grant-bound local read: no provider dispatch, no auth reader, no on-demand runtime snapshot. */
+export async function readOwnSessionExecution(sessionId: string) {
+  const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+  return row ? sessionExecution(row, await sessionModel(row)) : undefined;
 }
 
 export async function localSessionIds(ids: readonly string[]): Promise<string[]> {
@@ -61,7 +77,10 @@ export function snapshot(
   model: SessionModel,
 ): SessionSnapshot {
   const metadata = sessionMetadata(row);
-  return { ...metadata, model, runtime: metadata.transport === 'acp' ? (summaries[row.id] ?? null) : null };
+  const summary = metadata.transport === 'acp' ? summaries[row.id] : undefined;
+  if (!summary) return { ...metadata, model, runtime: null };
+  const { rateLimitReadAt: _internal, ...runtime } = summary;
+  return { ...metadata, model, runtime };
 }
 
 export function sessionMetadata(row: SessionRow): Omit<SessionSnapshot, 'model' | 'runtime'> {
@@ -82,6 +101,7 @@ export function sessionMetadata(row: SessionRow): Omit<SessionSnapshot, 'model' 
     detail: parseAgentStatusDetail(row.agentStatusDetail, status),
     pinned: row.isPinned === 1,
     last_active_at: row.lastInteractedAt ?? null,
+    created_at: row.createdAt,
   };
 }
 

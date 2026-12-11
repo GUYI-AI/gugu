@@ -1,3 +1,4 @@
+import { log } from '@renderer/utils/logger'
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useAndroidPushConfirmed } from '../android-push/androidPushState'
 import { useEffect, useRef, type RefObject } from 'react'
@@ -61,11 +62,15 @@ function startWatchedDeviceSync(
     },
     onLoading: (loading) => { if (ownsSync()) updateDeviceSessions(deviceId, { loading }) },
     onLink: (connected) => { if (ownsSync()) updateDeviceSessions(deviceId, { connected }) },
-    onError: (error) => { if (ownsSync()) updateDeviceSessions(deviceId, { error, ...(error ? { connected: false } : {}) }) },
+    onError: (error) => {
+      if (!ownsSync()) return
+      if (error) log.warn('Project session read failed', { deviceId, error })
+      updateDeviceSessions(deviceId, { error, ...(error ? { connected: false } : {}) })
+    },
   })
   if (ownerId) stops.push(registerDeviceSessionsRetry(ownerId, deviceId, () => {
     if (!ownsSync() || !retryScope.current.onlineIds.includes(deviceId)) throw new Error(mobileWorkspaceText('directory.deviceChanged'))
-    sync.reconnect()
+    return sync.reconnect()
   }))
   return sync
 }

@@ -1,0 +1,41 @@
+// @vitest-environment jsdom
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
+const io = vi.hoisted(() => ({ config: {} as Record<string, unknown> }))
+vi.mock('../../../../apps/desktop/src/lib/ownSettings', () => ({
+  ownSettings: { key: () => null },
+  updateOwnSettingsKey: vi.fn(),
+  useOwnUserSetting: (_id: string, parse: (value: Record<string, unknown>) => unknown) => {
+    try { return { state: 'value', value: parse(io.config) } } catch (error) { return { state: 'error', error } }
+  },
+}))
+import { TOUR_STEPS, useProductTourState } from '../../../../apps/desktop/src/lib/productTour'
+const read = (productTour: unknown) => {
+  io.config = { productTour }
+  let reading: ReturnType<typeof useProductTourState>
+  function Progress() { reading = useProductTourState('owner'); return null }
+  renderToStaticMarkup(createElement(Progress))
+  return reading!
+}
+describe('Tour V2 shared progress', () => {
+  it('uses the approved fourteen steps in one order', () => {
+    expect(TOUR_STEPS).toEqual(['menu', 'name', 'members', 'agent', 'task', 'mention', 'topic', 'details', 'chats', 'resizeSidebar', 'contacts', 'apps', 'assistant', 'settings'])
+  })
+  it.each(['tasks', 'group'])('restarts removed %s steps without auto-playing old accounts', (step) => {
+    expect(read({ version: 2, step, status: 'active' })).toMatchObject({ state: 'value', value: { step: 'menu', status: 'skipped' } })
+  })
+  it.each(['tasks', 'group', 'settings'])('preserves completion even when the old last step was %s', (step) => {
+    expect(read({ version: 2, step, status: 'done' })).toMatchObject({ state: 'value', value: { status: 'done' } })
+  })
+  it('migrates numeric legacy progress and keeps the unified interrupted group', () => {
+    expect(read({ version: 1, phase: 'modules', index: 1 })).toMatchObject({ state: 'value', value: { step: 'menu', status: 'skipped' } })
+    expect(read({ version: 1, phase: 'features', index: 3 })).toMatchObject({ state: 'value', value: { step: 'settings', status: 'done' } })
+    expect(read({ version: 2, step: 'library', status: 'skipped' })).toMatchObject({ state: 'value', value: { step: 'apps', status: 'skipped' } })
+    expect(read({ version: 3, step: 'task', status: 'skipped', chatId: 'real-group' })).toMatchObject({ state: 'value', value: { step: 'task', status: 'skipped', chatId: 'real-group' } })
+  })
+  it('keeps readable positions and rejects unknown progress rather than starting over', () => {
+    expect(read({ version: 2, step: 'chats', status: 'skipped' })).toMatchObject({ state: 'value', value: { step: 'chats', status: 'skipped' } })
+    expect(read({ version: 91, step: 'nonsense', status: 'active' }).state).toBe('error')
+  })
+})

@@ -7,6 +7,8 @@ import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
+import { getLocalTimeZone } from '../../src/session/shared/core/automations/timezone'
+import { withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { createHash, randomUUID } from 'node:crypto'
@@ -31,7 +33,6 @@ import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '../../../../packa
 import { parseAttachmentContent } from '../../../../packages/core/src/shared/ui/attachmentModels'
 import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widgetModels'
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
-import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
 import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendAttachments, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
@@ -43,7 +44,7 @@ import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/
 import { AGENT_AVATAR_MAX_BYTES, replacedAgentAvatarPath, setOwnedAgentAvatar } from '../../../../packages/core/src/cloud/agentAvatar'
 import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
-import { registerGuguTool } from './register-gugu-tool.mjs'
+import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
 import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
 import { GENERATE_IMAGE_TOOL, imageContentType, imageGenerationArgs } from './gugu-image-generation'
@@ -737,7 +738,7 @@ export async function resolveOwnerGroupOf(context, chatId, injected = {}) {
   const deps = createDeps(context, injected)
   const groups = await ownerGroupsAs(deps, deps.context.agentId, 'session_spawn')
   if (!groups.some((group) => group.chat_id === resolved)) {
-    throw new Error(`chat_id ${chatId} is not a group your owner is in, so the agent could not join it; pick one from group_list, or pass "${NOT_IN_ANY_CHAT}"`)
+    throw new Error(`chat_id ${chatId} is not a group your owner is in, so the agent could not join it; pick one from group_list, or omit chat_id for the group its parent's tree lives in`)
   }
   return resolved
 }
@@ -1971,15 +1972,15 @@ async function myChats(deps) {
 }
 
 /**
- * 主人的好友 id。好友关系的唯一真值是 identity.friendships（无 status 列，行存在即已接受；#1985 收敛后 chat.contacts
+ * 按好友 id 索引主人的加好友时间。好友关系的唯一真值是 identity.friendships（无 status 列，行存在即已接受；#1985 收敛后 chat.contacts
  * 是死表），只有两位当事人读得到 ⇒ 主人的令牌直读就是主人的好友表。owner_friends_list 与主人私聊(#84)同一读法。
  */
 async function ownerFriendIds(deps, ownerUserId) {
   const friendships = await deps.restGet(
-    `active_friendships?or=(user_a_id.eq.${enc(ownerUserId)},user_b_id.eq.${enc(ownerUserId)})&select=user_a_id,user_b_id`,
+    `active_friendships?or=(user_a_id.eq.${enc(ownerUserId)},user_b_id.eq.${enc(ownerUserId)})&select=user_a_id,user_b_id,created_at`,
     'identity',
   )
-  const ids = new Set()
+  const friendsById = new Map()
   for (const row of friendships) {
     const friendId = row.user_a_id === ownerUserId
       ? row.user_b_id
@@ -1989,9 +1990,9 @@ async function ownerFriendIds(deps, ownerUserId) {
     if (typeof friendId !== 'string' || !friendId) {
       throw new Error('owner_friends_list: friendship row does not contain the authenticated owner')
     }
-    ids.add(friendId)
+    friendsById.set(friendId, row.created_at)
   }
-  return ids
+  return friendsById
 }
 
 /** 主人给联系人起的备注(主人平时说「看看老王说了啥」用的就是它)。 */
@@ -2188,6 +2189,11 @@ async function readConversationMembers(args, deps) {
     .map((m) => (m.type === 'agent' ? { ...m, ...status.readings.get(m.user_id) } : m))
     .sort((a, b) => compareByName({ id: a.user_id, name: a.display_name }, { id: b.user_id, name: b.display_name }))
   return status.unavailable ? { items, status_unavailable: status.unavailable } : { items }
+}
+
+function showGroupRecency(window) {
+  const timeZone = getLocalTimeZone()
+  return { ...window, items: window.items.map((row) => row.kind === 'group' ? withMcpTimestamps(row, timeZone, 'last_message_at') : row) }
 }
 
 async function listConversationRows(deps) {
@@ -2588,7 +2594,7 @@ const EXPERT_SKILLS = z.array(z.object({
   body: z.string().min(1).max(60000).describe('The SKILL.md text.'),
 })).max(20).optional().describe('Replaces the expert\'s skills; leave it out to keep them, [] to remove them.')
 // What expert_list shows of each expert; expert_get adds the team's people and the body.
-const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts']
+const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts', 'updated_at']
 
 // The experts `agentId` reads (its owner's account's and the platform's), judged by the agent: all, or `ids`, of `kind`.
 async function expertRows(deps, agentId, { ids = null, kind = null } = {}) {
@@ -2635,13 +2641,14 @@ async function handleExpert(args, deps) {
   }
   if (args.action === 'list') {
     const rows = await expertRows(deps, deps.context.agentId, { kind: args.kind ?? null })
-    return rows.map((row) => ({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }))
+    const timeZone = getLocalTimeZone()
+    return rows.map((row) => withMcpTimestamps({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }, timeZone, 'updated_at'))
   }
   if (args.action === 'get') {
     const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
     if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
     const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
-    return JSON.stringify({ ...expert, mine: row.owner_user_id !== null })
+    return JSON.stringify(withMcpTimestamps({ ...expert, mine: row.owner_user_id !== null }, getLocalTimeZone(), 'updated_at'))
   }
   if (args.action === 'use') {
     await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: args.expert_id, p_team_id: null }, 'identity')
@@ -2655,8 +2662,8 @@ async function handleExpert(args, deps) {
 async function handleProfile(args, deps) {
   if (args.action === 'owner-friends') {
     const ownerUserId = await currentAuthUserId(deps)
-    const friendIdSet = await ownerFriendIds(deps, ownerUserId)
-    const friendIds = [...friendIdSet]
+    const friendsById = await ownerFriendIds(deps, ownerUserId)
+    const friendIds = [...friendsById.keys()]
     if (!friendIds.length) return []
 
     const [users, aliasById, pinnedFriends] = await Promise.all([
@@ -2667,9 +2674,10 @@ async function handleProfile(args, deps) {
       ownerAliases(deps, ownerUserId),
       friendsWithPinnedDm(deps, ownerUserId, friendIds),
     ])
+    const timeZone = getLocalTimeZone()
     const humanFriends = users
-      .filter((user) => friendIdSet.has(user.id) && user.type === 'human')
-      .map((user) => ({
+      .filter((user) => friendsById.has(user.id) && user.type === 'human')
+      .map((user) => withMcpTimestamps({
         user_id: user.id,
         display_name: user.display_name,
         owner_remark: aliasById.get(user.id) ?? null,
@@ -2677,7 +2685,8 @@ async function handleProfile(args, deps) {
         avatar: user.avatar ?? null,
         bio: user.bio ?? null,
         pinned: pinnedFriends.has(user.id),
-      }))
+        friends_since: friendsById.get(user.id),
+      }, timeZone, 'friends_since'))
       .sort((left, right) => compareByName({ id: left.user_id, name: left.display_name }, { id: right.user_id, name: right.display_name }))
     return humanFriends
   }
@@ -2690,7 +2699,9 @@ async function handleProfile(args, deps) {
       myChats(deps),
     ])
     const owner = owners[0]
+    const execution = await deps.context.readExecution?.().catch(() => undefined)
     return JSON.stringify({
+      ...(execution ? { execution } : {}),
       user_id: deps.context.agentId,
       ...profile,
       owner: owner ? { user_id: owner.id, display_name: owner.display_name, gugu_number: owner.gugu_number ?? null } : null,
@@ -3490,7 +3501,7 @@ function preflightGuguMessageArgs(args) {
  * name only when it is not the title, pinned only when set (MCP surface review 11-16: the nested identity, a bare
  * sessionId and default flags made these rows twice their size, and 13% of all gugu tool output).
  */
-function peerRow(row, agentId) {
+function peerRow(row, agentId, timeZone) {
   const { identity, sessionId, is_self: _self, pinned, ...rest } = row ?? {}
   const user = identity?.users ?? {}
   const userId = typeof user.id === 'string' ? user.id.replace(/^user:/, '') : null
@@ -3498,7 +3509,7 @@ function peerRow(row, agentId) {
     ...(typeof sessionId === 'string' ? { session: sessionId.includes(':') ? sessionId : encodeTypedId('session', sessionId) } : {}),
     ...(userId ? { aid: `aid:${userId}` } : {}),
     ...(user.gugu_number != null ? { gugu: `gugu:${user.gugu_number}` } : {}),
-    ...rest,
+    ...withMcpSessionTimestamps(rest, timeZone),
     ...(user.display_name && user.display_name !== rest.title ? { name: user.display_name } : {}),
     ...(pinned === true ? { pinned: true } : {}),
     // #5947 always said, true or false: the caller's own row is never presented to it as a third party.
@@ -3675,7 +3686,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'message_conversations',
-    description: 'Your conversations, most recent message first. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
+    description: 'Your conversations, most recent message first. Group last_message_at uses the owner’s local time zone and is null when none. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
     schema: z.object({
       ...listWindowShape,
       kind: z.enum(['dm', 'group', 'topic', 'ai']).optional(),
@@ -3687,6 +3698,7 @@ export const TOOL_DEFS = [
       keep: (row, args) => (!args.kind || row.kind === args.kind) && (args.pinned === undefined || row.pinned === args.pinned),
     },
     handler: (args, deps) => handleConv({ ...args, action: 'list' }, deps),
+    presentList: showGroupRecency,
   },
   {
     name: 'message_rules',
@@ -3880,13 +3892,13 @@ export const TOOL_DEFS = [
   // ── profile_ ── 自己的资料 + 咕咕号解析
   {
     name: 'profile_whoami',
-    description: 'Your profile, owner, and groups with your role and listen_mode.',
+    description: 'Your profile, owner, groups with your role and listen_mode, and cached execution facts when available.',
     schema: z.object({}),
     handler: (args, deps) => handleProfile({ ...args, action: 'whoami' }, deps),
   },
   {
     name: 'owner_friends_list',
-    description: 'The owner\'s human friends. Their user_id goes to message_send_as_owner or contact_friend.',
+    description: 'The owner\'s human friends. friends_since uses the owner’s local time zone. Their user_id goes to message_send_as_owner or contact_friend.',
     schema: z.object({ ...listWindowShape, pinned: pinnedFilterSchema }),
     list: {
       namesOf: (row) => [row.display_name, row.owner_remark],
@@ -3921,7 +3933,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'expert_list',
-    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). No body: expert_get reads one.',
+    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). updated_at uses the owner’s local time zone. No body: expert_get reads one.',
     schema: z.object({ ...listWindowShape, kind: z.enum(['expert', 'team']).optional() }),
     list: { namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
     handler: (args, deps) => handleExpert({ ...args, action: 'list' }, deps),
@@ -3958,7 +3970,7 @@ export const TOOL_DEFS = [
   // 和第 2 条同一个源头 —— 寻址说法别再停在「session: 只在本项目、跨项目用 aid:」。
   {
     name: 'session_peers',
-    description: 'Sessions on this machine (or another, with device), most recent first. Address one by its row\'s session, aid or gugu value as written — never a name.',
+    description: 'Sessions on this machine (or another, with device), most recent first. created_at is when the session was created, in the owner’s local time zone. Address one by its row\'s session, aid or gugu value as written — never a name.',
     schema: z.object({
       ...listWindowShape,
       // device 的写法在 session_spawn 上写一次(P5)。
@@ -3979,7 +3991,8 @@ export const TOOL_DEFS = [
       const result = await deps.context.runHostAction(device === undefined ? { action: 'peers' } : { action: 'peers', device })
       if (!Array.isArray(result)) throw new Error('local peers host returned a non-directory result')
       // 名录不按调用者过滤,调用者自己那一行也在里面:与 message_members 同一判据标出来,别把读者当第三方呈现给他自己(#5947)。
-      return result.map((row) => peerRow(row, deps.context.agentId))
+      const timeZone = getLocalTimeZone()
+      return result.map((row) => peerRow(row, deps.context.agentId, timeZone))
     },
   },
 ]
@@ -4017,7 +4030,9 @@ async function dispatchTool(context, name, args, injected, state) {
   const out = await def.handler(decoded, deps)
   if (def.rawOutput || def.structuredOutput) return out
   // 列表工具(def.list)的 handler 回整张排好序的表,在这里按 list-window 的约定切窗(与 sessionpage 注册机同一个函数)。
-  return encodeImOutput(name, decoded, def.list ? JSON.stringify(windowResult(def.list, out, decoded)) : out)
+  if (!def.list) return encodeImOutput(name, decoded, out)
+  const windowed = windowResult(def.list, out, decoded)
+  return encodeImOutput(name, decoded, JSON.stringify(def.presentList ? def.presentList(windowed) : windowed))
 }
 
 // 业务分派（导出供单测：value-based context，不经 SDK transport）。
@@ -4082,6 +4097,13 @@ export function withFolderRulesPointer(error, tool) {
 export function createGuguImServer(getContext, deps = {}) {
   const server = new McpServer({ name: GUGU_MCP_SERVER_NAME, version: '0.3.0' })
   const state = deps.state ?? createSessionState()
+  describeToolFamilies(server, {
+    message: 'Send as your owner; invite people and agents to a group, and list those invitations.',
+    topic: 'Topics of a chat: open one from a message, list, delete; who is in one, bring others in.',
+    group: 'Groups: find, create, leave, settings, avatar, members and roles, join requests, webhooks, announcements, mounted folders.',
+    profile: 'Change your own profile; look someone up by their Gugu number.',
+    expert: 'Experts (reusable system prompts): find, read, write; put one on yourself.',
+  })
   for (const def of TOOL_DEFS) {
     const permissive = MESSAGE_WRITER_TOOLS.has(def.name)
     registerGuguTool(server, { ...def, permissive, preflight: permissive ? preflightGuguMessageArgs : undefined }, async (toolArgs, requestSignal) => {

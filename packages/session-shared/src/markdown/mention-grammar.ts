@@ -7,8 +7,8 @@
 
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral';
 
-/** Discriminator for the three inline-chip syntax forms. */
-export type MentionSyntax = 'at-bare' | 'at-bracket' | 'slash';
+/** Discriminator for the two inline-chip syntax forms. */
+export type MentionSyntax = 'at-bare' | 'at-bracket';
 
 /** Semantic category for a mention, mirrors the composer's MentionKind. */
 export type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
@@ -24,18 +24,6 @@ export type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
  * Use as: `new RegExp(AT_BARE_PATTERN, 'g')`
  */
 export const AT_BARE_PATTERN = String.raw`@((?:[\w/\-:()]|\.(?=[\w/\-:()]))+)`;
-
-/**
- * Pattern source for /-command tokens.
- *
- * Matches only at line start or after whitespace to avoid matching path
- * separators and URLs (e.g. path/to/file, https://example.com/path).
- *
- * Examples matched: /web  /search-files  /explain
- *
- * Use as: `new RegExp(SLASH_PATTERN, 'g')`
- */
-export const SLASH_PATTERN = String.raw`(?:^|(?<=\s))\/([\w-]+)`;
 
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 

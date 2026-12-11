@@ -41,6 +41,7 @@ vi.mock('./claude-credential-store', async (importOriginal) => {
   return { ...actual, createClaudeCredentialStore: () => actual.createClaudeCredentialStore({ platform: 'linux' }) };
 });
 const {
+  codexTerminalSignedIn,
   assertHarnessConnectionSelectable,
   beginCodexAccountLogin,
   cancelCodexAccountLogin,
@@ -396,7 +397,7 @@ it('removes the current Codex account credentials and restores the same row on s
 
   await removeHarnessConnection('codex', work.id);
   expect(await listHarnessConnections('codex')).toEqual([
-    { id: 'native', kind: 'native', name: '', current: true, endpoint: undefined },
+    { id: 'native', kind: 'native', name: '', current: true, terminal: true },
   ]);
   expect(await readFile(join(state.codexRoot, 'auth.json'), 'utf8')).toBe(chatgptAuth('original'));
   await expect(stat(join(vault(work.id), 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -620,6 +621,28 @@ it('switches Claude by moving the sign-in through the managed root and runs ever
   expect(await accessAt(claudeVault(work.id))).toBe('work-rotated');
   expect(await sessionHarnessConnectionId('pinned')).toBe('native');
   expect(await sessionHarnessConnectionId('deleted')).toBeUndefined();
+});
+
+/** First run's answer, as the import record keeps it. */
+async function answerFirstRun(signInSource: 'terminal' | 'gugu') {
+  const home = join(state.home, 'gugu', 'agent-homes', 'codex');
+  await mkdir(home, { recursive: true });
+  await writeFile(join(home, '.gugu-agent-home.json'), JSON.stringify({ importedAt: '2026-12-11T00:00:00.000Z', sourceRoot: '', groups: [], files: {}, signInSource }));
+}
+
+it('leaves the terminal Codex sign-in alone when first run chose a separate one', async () => {
+  const terminal = join(state.home, 'terminal', '.codex');
+  await writeAuthAt(terminal, chatgptAuth('terminal'));
+  expect(await codexTerminalSignedIn(process.env)).toBe(true);
+  await answerFirstRun('gugu');
+  expect(await listSignedInCodexAccounts()).toEqual([]);
+  expect((await listHarnessConnections('codex'))[0]).toMatchObject({ id: 'native', terminal: false });
+  expect((await resolveHarnessConnection('codex', { sessionId: 'old' })).credentialEnv).toBeUndefined();
+  expect((await resolveHarnessConnection('codex', { forLogin: true })).configRootEnv).toEqual({ CODEX_HOME: state.codexRoot });
+  await writeAuthAt(state.codexRoot, chatgptAuth('own'));
+  await listHarnessConnections('codex');
+  expect(await sessionAuth()).toMatchObject({ connectionId: 'native', token: 'access-own-r1' });
+  expect(await readFile(join(terminal, 'auth.json'), 'utf8')).toBe(chatgptAuth('terminal'));
 });
 
 it('refuses a Claude account with no saved sign-in and never falls back when a connection is missing', async () => {

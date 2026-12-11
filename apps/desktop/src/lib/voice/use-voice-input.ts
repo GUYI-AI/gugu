@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useRef, useState, type RefObject } 
 import { flushSync } from 'react-dom'
 import type { ComposerVoice, PromptEditorRef } from '@gugu/session-ui/react/components'
 import { notify, dismissNotice } from '@/lib/notices'
+import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion'
 import { platform } from '@/platform'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
@@ -14,7 +15,8 @@ import type { VoiceAccess } from './voice-access'
 import { createGatewayVoiceAccess } from './voice-models'
 import { transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
 import { readDevicePreferences } from '@/lib/devicePreferences'
-import { getLocaleSnapshot } from '@/i18n'
+import { getLocaleSnapshot, i18n } from '@/i18n'
+import { openCreditSettings } from '@/lib/billing/settingsDestination'
 
 type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
 interface Run { abort: AbortController; draft: Draft; access: VoiceAccess; userId?: string; client?: RealtimeTranscription; microphone?: MicrophoneCapture; finishing?: Promise<boolean>; failed: boolean }
@@ -22,7 +24,7 @@ const IDLE: VoiceState = { recording: false, pending: false, offline: false }
 /** Levels kept for the recording row's wave: a bar is 2px wide and 2px apart, so 600 fill a 2400px row. */
 const LEVELS = 600
 
-export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createAccess: () => VoiceAccess = createGatewayVoiceAccess, enabled = true) {
+export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createAccess: () => VoiceAccess = createGatewayVoiceAccess, enabled = true, placement?: Parameters<PromptEditorRef['beginDictation']>[0]) {
   const [state, setState] = useState(IDLE)
   const [busy, setBusy] = useState(false)
   const [denied, setDenied] = useState(false)
@@ -46,8 +48,18 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     else { run.failed = true; cancel(false) }
     // The service has no voice route here: retrying cannot help, so say only that.
     if (reason === 'model_unavailable') { notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.unavailable') }); return }
+    if (kind === 'device-free-credits-full') {
+      notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.failed'),
+        description: () => i18n.t('usage.na.deviceFull', { ns: 'settings' }),
+        action: { label: () => translate('subscriptions.gugu.manage'), onClick: openCreditSettings } })
+      return
+    }
+    if (reason === 'credits_exhausted' || reason === 'no_credits') {
+      const { text, action } = creditExhaustionPrompt(translate)
+      notify({ key: 'voice-input', ongoing: true, tier: 'error', title: text, action })
+      return
+    }
     const descriptionKey = kind === 'offline-timeout' ? 'voice.offlineTimeout'
-      : reason === 'credits_exhausted' || reason === 'no_credits' ? 'transcript.creditsExhaustedReadonly'
       : reason === 'signed_out' ? 'guguCatalog.reason.signed-out'
       : reason === 'membership_required' ? 'guguCatalog.reason.membership-required'
       : reason === 'forbidden' ? 'voice.personalIdentity' : 'voice.failedDescription'
@@ -56,7 +68,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
   }, [cancel])
   const start = useCallback(async () => {
     if (!enabled || current.current) return
-    const draft = editor.current?.beginDictation()
+    const draft = editor.current?.beginDictation(placement)
     if (!draft) return
     const run: Run = { abort: new AbortController(), draft, access: createAccess(), userId: getRendererSession()?.user.id, failed: false }
     current.current = run; setBusy(true)
@@ -98,7 +110,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
           void platform.openSystemPermissionSettings('microphone')
         } } : undefined })
     }
-  }, [createAccess, editor, enabled, cancel, failed])
+  }, [createAccess, editor, enabled, cancel, failed, placement])
   const finish = useCallback((): Promise<boolean> => {
     const run = current.current
     if (!run) return Promise.resolve(false)

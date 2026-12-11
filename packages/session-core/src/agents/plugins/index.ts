@@ -342,7 +342,6 @@ export {
   assertSessionSurfaceDeclared,
   clearRuntimeVersionProbeCache,
   harnessVersionSupported,
-  harnessVersionRefusedSurfaces,
   HarnessStartupError,
   SessionRuntimeCompatibilityError,
   type SessionRuntimeResolution,
