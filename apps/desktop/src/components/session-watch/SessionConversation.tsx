@@ -56,7 +56,7 @@ import { followConversationLink } from '@/lib/followConversationLink'
 import { openMessageSender } from '@/lib/openMessageSender'
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { ComposerToolbarButton, ComposerAttachButton } from '@/components/chat/ComposerAttachButton'
-import { useSessionComposerExpressions } from '@/components/chat/useSessionComposerExpressions'
+import { sessionPhoneActions, useSessionComposerExpressions } from '@/components/chat/useSessionComposerExpressions'
 import { messageForUser } from '@/lib/userFacingError'
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice'
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
@@ -714,8 +714,7 @@ function renderSessionComposer(
         { submit, editor, composerDraft, sending, stopping, quotes, inFlight, uploads, setAttachments })}
       attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')} onAttachmentsChange={changeAttachments} onViewAttachment={draftPreview.open}
       onRetryAttachment={uploads.retry} onFilesDropped={addFiles} onImageFilesDropped={addFiles}
-      onAttach={mobile ? () => input.current?.click() : undefined}
-      phoneChatActions={mobile ? { expressions } : undefined}
+      phoneChatActions={mobile ? sessionPhoneActions(expressions, { disabled: sending, onClick: () => input.current?.click() }) : undefined}
       voiceButton={mobile ? undefined : ComposerToolbarButton}
       toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} mobile={false} onPickFile={() => input.current?.click()} />} />
   </>

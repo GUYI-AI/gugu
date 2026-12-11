@@ -3,7 +3,6 @@ import { recipe } from '@vanilla-extract/recipes';
 import { vars } from '@session-ui/theme/core/contract/contract.css';
 import { tokenVars } from '@session-ui/theme/tokens.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
-import { controlBaseGlyphSize } from '@session-ui/styles/recipes/control.css';
 import { durFast, durMed, easeStandard } from '@session-ui/styles/effects/animations.css';
 
 export const composerRoot = style({
@@ -683,10 +682,6 @@ export const agentTrigger = style({
 /** Send button override — fully rounded pill shape. */
 // flexShrink:0 —— toolbarRight 现在可收缩,发送键必须是那个不让位的,
 // 否则长模型名会把它压成一条缝(该截断的是模型名,不是这颗按钮)。
-// The private-agent emoji uses the microphone's glyph metrics/tokens, not its button shell.
-const sessionExpression = `${composerRoot}[data-phone-capsule] [data-phone-session-expression]`;
-globalStyle(`${sessionExpression} > svg`, { width: controlBaseGlyphSize, height: controlBaseGlyphSize, color: vars.foregroundMuted });
-globalStyle(`${sessionExpression}:is(:hover, :active):not(:disabled) > svg`, { color: vars.foreground });
 
 /** Send / stop 共同的形状 —— 正圆。 */
 export const sendButtonRound = style({ borderRadius: tokenVars.radiusFull, flexShrink: 0 });
