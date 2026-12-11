@@ -1,0 +1,55 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import { readMyList, readRosters } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
+import { doubtOf, readHeadEvent, readUserEvent } from '../../../../../apps/desktop/src/lib/sync/listEvents'
+import { createServer, ME } from './server'
+
+const server = createServer()
+const [joined] = server.add('dm', 'dm')
+const group = server.add('g', 'group')[0]!
+const answer = server.myList(null)
+
+describe('an answer counts only when it is whole', () => {
+  it.each<[string, unknown]>([
+    ['no body', null], ['an empty object', {}], ['rows without saying it is whole', { ...answer, complete: undefined }],
+    ['a direct row without its person', { ...answer, people: [] }],
+    ['a group row without its head number', { ...answer, rows: answer.rows.map(row => ({ ...row, head_seq: undefined })) }],
+    ['a list_v that lost its digits', { ...answer, rows: answer.rows.map(row => ({ ...row, list_v: 1 })) }],
+  ])('my_list: %s is a failed read', (_name, data) => { expect(() => readMyList(data)).toThrow() })
+  it('my_list: reads its rows', () => { expect(readMyList(answer).rows.map(row => row.id)).toEqual(['dm', 'g']) })
+  it('list_rosters: a room cut short fails the read', () => {
+    const room = { chat_id: 'g', complete: true, roster_v: 2, seats: [['u', 'owner', 'human', null]] }
+    const people = [{ id: 'u', type: 'human', display_name: 'U' }]
+    expect(readRosters({ complete: true, rooms: [room], people }).rooms[0]).toMatchObject({ chat_id: 'g', v: 2, seats: [{ user_id: 'u', role: 'owner' }] })
+    expect(() => readRosters({ complete: true, rooms: [{ ...room, complete: false }], people })).toThrow()
+    expect(() => readRosters({ complete: true, rooms: [room], people: [] })).toThrow()
+  })
+})
+
+describe('events', () => {
+  it.each(['left', 'removed', 'archived', 'closed', 'offline'])('list %s keeps its reason', kind => {
+    expect(readUserEvent('list', { chat_id: 'dm', kind, list_v: '7' }, ME).changes).toEqual([{ kind: 'out', id: 'dm', list_v: '7', reason: kind }])
+  })
+  it('a carried row is written as it came; one left out is read', () => {
+    expect(readUserEvent('list', joined!.payload, ME).changes[0]).toMatchObject({ kind: 'row', row: { id: 'dm' } })
+    expect(readUserEvent('row', { chat_id: 'dm', list_v: '9', read: true }, ME).changes).toEqual([{ kind: 'sought', ids: ['dm'], list_v: '9' }])
+    expect(readUserEvent('row', { chat_id: 'dm', list_v: '9' }, ME).changes).toEqual([{ kind: 'out', id: 'dm', list_v: '9', reason: 'unlisted' }])
+  })
+  it('a whisper to me is unread but never the last message shown', () => {
+    const [, whisper] = [server.message('g', 'other', false), server.message('g', 'other', true, true)[0]!]
+    expect(readUserEvent('call', whisper.payload, ME).changes[0]).toMatchObject({ kind: 'message', message: { whisper: true, call: 'explicit' } })
+  })
+  it.each<[string, () => unknown]>([
+    ['an unknown list kind', () => readUserEvent('list', { chat_id: 'dm', kind: 'vanished', list_v: '1' }, ME)],
+    ['a joined with neither a row nor read', () => readUserEvent('list', { chat_id: 'dm', kind: 'joined', list_v: '1' }, ME)],
+    ['a row of another conversation', () => readUserEvent('row', { ...joined!.payload, chat_id: 'g' }, ME)],
+    ['a head of another group', () => readHeadEvent('other', 'head', { chat_id: 'g', head_seq: 1 }, ME)],
+    ['a head that does not say whom it calls', () => readHeadEvent('g', 'head', { ...server.message('g', 'other', false)[0]!.payload, calls: undefined }, ME)],
+    ['an unknown event', () => readUserEvent('news', { chat_id: 'dm' }, ME)],
+  ])('refuses %s', (_name, read) => { expect(read).toThrow() })
+  it('a refused event puts in doubt what it names, and the whole list when it names nothing', () => {
+    expect(doubtOf({ topic_id: 't' }, 'g')).toEqual({ kind: 'sought', ids: ['g', 't'] })
+    expect(doubtOf(group.payload, null)).toEqual({ kind: 'sought', ids: ['g'] })
+    expect(doubtOf('broken', null)).toBeNull()
+  })
+})

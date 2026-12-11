@@ -1,0 +1,218 @@
+/**
+ * @@@conversation-cell - one conversation of mine: is it in my list, the conversation, my seat, its last message and my
+ * unread. Pure: cells.ts owns the table and the clock.
+ *
+ * Every part carries the server number it is as of, and a part only moves to a higher one, so reads and pushes may
+ * arrive in any order, twice, or late:
+ * - my list and my seat: the seat's `list_v`, which every event about the seat and every whole row carries;
+ * - the conversation itself (name, avatar, status): its group's `head_seq`; a direct one's, which has no head, `list_v`;
+ * - last message and unread: the last whole row (`base`) plus the messages announced after it (`tail`). Nothing is
+ *   counted up in place: both are computed from the two, so a message counts once whichever way it came.
+ */
+import type { ChatKind, ChatMessagePosition, ChatStatus, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
+
+export type OutReason = 'left' | 'removed' | 'archived' | 'closed' | 'offline' | 'unlisted'
+
+export type ChatFacts = {
+  kind: ChatKind; status: ChatStatus; public_id: number | null; name: string | null; avatar_url: string | null
+  created_at: string; source_chat_id: string | null; pinned_message_id: string | null
+}
+/** The server's preview object as it came; the list draws its words (a quoted message's line is read there). */
+export type Preview = { id: string; seq: number; created_at: string } & Record<string, unknown>
+export type ReadPosition = { seq: number; version: number }
+export type Activity = { at: string | null; revision: string }
+export type SeatFacts = {
+  role: GroupMemberRole | null; is_pinned: boolean; notification_level: NotificationLevel; settings_version: number
+  read: ReadPosition; activity: Activity
+}
+export type Unread = { first_unread: ChatMessagePosition | null; calls: number; first_call: ChatMessagePosition | null; latest_call: Preview | null }
+
+/** A whole row of my list, as my_list or a carried event gives it: one moment of the server. */
+export type ListRow = Unread & {
+  id: string; list_v: string; head_seq: number | null; latest_seq: number; settings_v: number | null
+  chat: ChatFacts; peer_user_id: string | null; seat: SeatFacts; preview: Preview | null
+}
+/** A new message as its event announces it. `head_seq`: null when it came on my own channel. */
+export type NewMessage = {
+  id: string; seq: number; head_seq: number | null; mine: boolean; call: 'explicit' | 'peer' | null
+  /** A whisper is unread and may call me, but is no one's last message in the list. */
+  whisper: boolean; send_group_id: string | null; preview: Preview | null
+}
+
+type At<V, T> = { v: V; value: T }
+type TailMessage = NewMessage & { at: number }
+type Base = Unread & { head_seq: number; latest_seq: number; list_v: string; read: number; preview: Preview | null; at: number }
+
+export type Conversation = {
+  id: string
+  /** In my list (`out` null) or why not. `at`: the table clock of what said so. */
+  listed: { v: string; out: OutReason | null; at: number } | null
+  chat: At<string, ChatFacts> | null
+  peer_user_id: string | null
+  settings_v: number
+  seat: { [K in keyof Omit<SeatFacts, 'settings_version'>]?: At<string, SeatFacts[K]> } & { settings_version: number }
+  base: Base | null
+  tail: readonly TailMessage[]
+  /** @@@rung - the last message announced to me. Only a push moves it. */
+  rung: { seq: number; send_group_id: string | null } | null
+  /** Table clock: when the last read that answered it was sent; when a whole row was pushed; from when it is in doubt. */
+  readAt: number
+  pushedAt: number
+  doubtAt: number
+  /** From when a read must answer for it even though it is not in my list: it may have joined. */
+  soughtAt: number
+  /** Whether I may still read its messages, when that had to be asked (access.ts). */
+  readable: { at: number; value: boolean } | null
+}
+
+export const emptyConversation = (id: string): Conversation => ({
+  id, listed: null, chat: null, peer_user_id: null, settings_v: 0, seat: { settings_version: 0 }, base: null, tail: [],
+  rung: null, readAt: 0, pushedAt: 0, doubtAt: 0, soughtAt: 0, readable: null,
+})
+
+/** As loaded from disk: the clock started over, so nothing in it is later than a read of this run. */
+export const forgetClock = (c: Conversation): Conversation => ({
+  ...c, readAt: 0, pushedAt: 0, doubtAt: 0, soughtAt: 0, readable: null, listed: c.listed && { ...c.listed, at: 0 },
+  base: c.base && { ...c.base, at: 0 }, tail: c.tail.map(m => ({ ...m, at: 0 })),
+})
+
+/** Decimal strings (Postgres bigint) compared as integers. */
+export const compareVersion = (a: string, b: string): number => {
+  const left = BigInt(a), right = BigInt(b)
+  return left < right ? -1 : left > right ? 1 : 0
+}
+const raise = <T>(held: At<string, T> | null | undefined, v: string, value: T): At<string, T> =>
+  held && compareVersion(held.v, v) > 0 ? held : { v, value }
+
+export const isListed = (c: Conversation | undefined): boolean => !!c?.listed && c.listed.out === null
+
+// ── Last message and unread ────────────────────────────────────────────────
+
+/** The base row does not know this message yet. */
+const uncounted = (base: Base | null, m: TailMessage): boolean =>
+  !base || (m.head_seq === null ? m.seq > base.latest_seq : m.head_seq > base.head_seq)
+/** My message to an agent shows in the list once the agent has taken it: announced then, with the seq it always had. */
+const takenLate = (base: Base | null, m: TailMessage): boolean =>
+  !!base && m.mine && m.head_seq === null && m.at > base.at && m.seq > (base.preview?.seq ?? 0)
+const keep = (base: Base | null, tail: readonly TailMessage[]): readonly TailMessage[] =>
+  tail.filter(m => uncounted(base, m) || takenLate(base, m))
+
+/**
+ * What the row shows. `exact` false: I have read past the base's first unread but not to its end, and which of the rest
+ * is still unread only the server knows (the row is then to be read).
+ */
+export function lineOf(c: Pick<Conversation, 'base' | 'tail' | 'seat'>): Unread & { preview: Preview | null; latest_seq: number; exact: boolean } {
+  const { base, tail } = c
+  const read = c.seat.read?.value.seq ?? base?.read ?? 0
+  let preview = base?.preview ?? null
+  let latest = base?.latest_seq ?? 0
+  let unread: Unread = { first_unread: null, calls: 0, first_call: null, latest_call: null }
+  let exact = true
+  if (base?.first_unread) {
+    // latest_seq also counts whispers between others, so the end of what I can see is the last thing the row names.
+    const end = Math.max(base.preview?.seq ?? 0, base.latest_call?.seq ?? 0, base.first_unread.seq)
+    if (read < end) {
+      const { first_unread, calls, first_call, latest_call } = base
+      unread = { first_unread, calls, first_call, latest_call }
+      exact = read < base.first_unread.seq
+    }
+  }
+  for (const m of tail) {
+    latest = Math.max(latest, m.seq)
+    if (!m.whisper && m.preview && m.seq > (preview?.seq ?? 0)) preview = m.preview
+    if (m.mine || m.seq <= read || !uncounted(base, m)) continue
+    const here = { message_id: m.id, seq: m.seq }
+    if (!unread.first_unread || m.seq < unread.first_unread.seq) unread.first_unread = here
+    if (!m.call) continue
+    unread.calls += 1
+    if (m.call === 'explicit' && (!unread.first_call || m.seq < unread.first_call.seq)) unread.first_call = here
+    if (m.preview && m.seq > (unread.latest_call?.seq ?? 0)) unread.latest_call = m.preview
+  }
+  return { ...unread, preview, latest_seq: latest, exact }
+}
+
+/** A tail this long is taken into the base: an older row cannot replace it any more. */
+const TAIL = 64
+
+function folded(c: Conversation): Conversation {
+  if (c.tail.length <= TAIL) return c
+  const old = c.tail.slice(0, TAIL / 2)
+  // Not in my list: nothing to add them to. The row that lists it later is newer than all of these.
+  if (!c.base) return { ...c, tail: c.tail.slice(TAIL / 2) }
+  const line = lineOf({ ...c, tail: old })
+  if (!line.exact) return c
+  const { first_unread, calls, first_call, latest_call, preview, latest_seq } = line
+  const base: Base = { ...c.base, first_unread, calls, first_call, latest_call, preview, latest_seq,
+    read: c.seat.read?.value.seq ?? c.base.read, head_seq: Math.max(c.base.head_seq, ...old.map(m => m.head_seq ?? 0)) }
+  return { ...c, base, tail: keep(base, c.tail.slice(TAIL / 2)) }
+}
+
+// ── Writes ─────────────────────────────────────────────────────────────────
+
+const chatOrder = (chat: ChatFacts, listV: string, headSeq: number | null): string => chat.kind === 'dm' ? listV : String(headSeq ?? 0)
+
+/** Rows are whole moments of the server, so any one number that differs says which is the later. */
+function isOlder(row: ListRow, base: Base): boolean {
+  const byHead = (row.head_seq ?? 0) - base.head_seq || row.latest_seq - base.latest_seq
+  return byHead !== 0 ? byHead < 0 : compareVersion(row.list_v, base.list_v) < 0
+}
+
+/** A whole row: `sent` is the clock at which its read went out, null for one that was pushed. */
+export function withRow(c: Conversation, row: ListRow, sent: number | null, now: number): Conversation {
+  const { list_v: v, seat } = row
+  const order = c.listed ? compareVersion(v, c.listed.v) : 1
+  // A read that lacked it gave no number of its own, so at the same number an event that lists it, or a later read, wins.
+  const says = order > 0 || (order === 0 && (c.listed!.out === null
+    || (c.listed!.out === 'unlisted' && (sent === null || sent > c.listed!.at))))
+  const base: Base = c.base && isOlder(row, c.base) ? c.base : {
+    head_seq: row.head_seq ?? 0, latest_seq: row.latest_seq, list_v: v, read: seat.read.seq, preview: row.preview, at: now,
+    first_unread: row.first_unread, calls: row.calls, first_call: row.first_call, latest_call: row.latest_call,
+  }
+  return {
+    ...c,
+    listed: says ? { v, out: null, at: sent ?? now } : c.listed,
+    chat: raise(c.chat, chatOrder(row.chat, v, row.head_seq), row.chat),
+    peer_user_id: row.peer_user_id ?? c.peer_user_id,
+    settings_v: Math.max(c.settings_v, row.settings_v ?? 0),
+    seat: {
+      role: raise(c.seat.role, v, seat.role), is_pinned: raise(c.seat.is_pinned, v, seat.is_pinned),
+      notification_level: raise(c.seat.notification_level, v, seat.notification_level),
+      read: raise(c.seat.read, v, seat.read), activity: raise(c.seat.activity, v, seat.activity),
+      settings_version: Math.max(c.seat.settings_version, seat.settings_version),
+    },
+    base, tail: keep(base, c.tail),
+    readAt: sent === null ? c.readAt : Math.max(c.readAt, sent),
+    pushedAt: sent === null ? now : c.pushedAt,
+  }
+}
+
+/** A group's or topic's shared half from its head channel. Its messages come as their own events. */
+export const withChat = (c: Conversation, chat: ChatFacts, headSeq: number): Conversation =>
+  ({ ...c, chat: raise(c.chat, String(headSeq), chat) })
+
+export function withMessage(c: Conversation, m: NewMessage, now: number): Conversation {
+  const held = c.tail.find(other => other.seq === m.seq)
+  const next: TailMessage = held
+    ? { ...held, mine: held.mine || m.mine, call: held.call === 'explicit' || !m.call ? held.call : m.call, head_seq: held.head_seq ?? m.head_seq }
+    : { ...m, at: now }
+  const tail = [...c.tail.filter(other => other !== held), next].sort((a, b) => a.seq - b.seq)
+  return folded({ ...c, tail: keep(c.base, tail) })
+}
+
+export function withSeat(c: Conversation, v: string, change: Partial<SeatFacts>): Conversation {
+  const { settings_version = 0, ...parts } = change
+  const seat = { ...c.seat, settings_version: Math.max(c.seat.settings_version, settings_version) }
+  for (const [key, value] of Object.entries(parts)) Object.assign(seat, { [key]: raise(seat[key as keyof typeof parts], v, value) })
+  return { ...c, seat }
+}
+
+/** The server said why it left my list. */
+export const withOut = (c: Conversation, v: string, out: OutReason, now: number): Conversation =>
+  c.listed && compareVersion(c.listed.v, v) >= 0 ? c : { ...c, listed: { v, out, at: now } }
+
+/** A read sent at `sent` that answers for this conversation did not list it. Anything said since stands. */
+export function withoutRow(c: Conversation, sent: number): Conversation {
+  const next = { ...c, readAt: Math.max(c.readAt, sent) }
+  return !c.listed || c.listed.at > sent ? next
+    : { ...next, listed: c.listed.out === null ? { v: c.listed.v, out: 'unlisted', at: sent } : c.listed }
+}

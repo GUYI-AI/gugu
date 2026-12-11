@@ -1,0 +1,302 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import { cacheFate } from '../../../../../apps/desktop/src/lib/sync/access'
+import { createCellTable, type CellTable, type Change } from '../../../../../apps/desktop/src/lib/sync/cells'
+import { isListed, lineOf, type Conversation } from '../../../../../apps/desktop/src/lib/sync/conversation'
+import { readMyList } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
+import { doubtOf, readHeadEvent, readUserEvent } from '../../../../../apps/desktop/src/lib/sync/listEvents'
+import { createServer, ME, type Sent } from './server'
+
+type Server = ReturnType<typeof createServer>
+const CHATS = ['dm1', 'dm2', 'g1', 'g1/a', 'g1/b', 'g2', 'g2/a', 'g2/other']
+const HEADS = ['g1', 'g2'].map(id => `chat:${id}:head`)
+
+/** A fixed sequence for each seed, so a failure names the run that shows it. */
+function random(seed: number) {
+  let state = seed * 2654435761 >>> 0
+  const next = () => { state = state + 0x6D2B79F5 | 0; let t = Math.imul(state ^ state >>> 15, 1 | state); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
+  const below = (n: number) => Math.floor(next() * n)
+  const shuffle = <T>(items: readonly T[]): T[] => { const out = [...items]; for (let i = out.length - 1; i > 0; i--) { const j = below(i + 1); [out[i], out[j]] = [out[j]!, out[i]!] } return out }
+  return { next, below, pick: <T>(items: readonly T[]): T => items[below(items.length)]!, shuffle }
+}
+type Random = ReturnType<typeof random>
+
+function world(): Server {
+  const server = createServer()
+  server.add('dm1', 'dm'); server.add('dm2', 'dm'); server.add('g1', 'group'); server.add('g2', 'group')
+  server.add('g1/a', 'topic', 'g1'); server.add('g1/b', 'topic', 'g1'); server.add('g2/a', 'topic', 'g2')
+  // A topic of a group of mine that I am not in: its messages reach me on the group's head all the same.
+  server.add('g2/other', 'topic', 'g2', false)
+  return server
+}
+const changesOf = (sent: Sent): Change[] => sent.channel.startsWith('user:') ? readUserEvent(sent.event, sent.payload, ME).changes
+  : readHeadEvent(sent.channel.split(':')[1]!, sent.event, sent.payload, ME).changes
+const ask = (server: Server, table: CellTable, asked: readonly string[] | null) => {
+  const sent = table.send(), { rows } = readMyList(server.myList(asked))
+  return (): Change => ({ kind: 'read', asked, rows, sent })
+}
+const stand = (table: CellTable) => table.write([`user:${ME}`, ...HEADS].map(channel => ({ kind: 'stood', channel })))
+/** Reads what the table says it owes until it owes nothing. */
+function settle(server: Server, table: CellTable): number {
+  for (let reads = 0; reads < 6; reads += 1) {
+    const owed = table.owed()
+    if (owed !== 'all' && owed.length === 0) return reads
+    table.write([ask(server, table, owed === 'all' ? null : owed)()])
+  }
+  throw new Error('the table never settles')
+}
+
+/** Not latest_seq: it also counts whispers between others, which reach nobody's row but with the next read. */
+const shown = (c: Conversation) => {
+  const { preview, first_unread, calls, first_call, latest_call } = lineOf(c)
+  return {
+    id: c.id, name: c.chat?.value.name, preview: preview?.id ?? null, first_unread, calls, first_call, latest_call: latest_call?.id ?? null,
+    pinned: c.seat.is_pinned?.value, level: c.seat.notification_level?.value, read: c.seat.read?.value.seq,
+  }
+}
+const list = (table: CellTable) => table.listed().map(shown).sort((a, b) => a.id < b.id ? -1 : 1)
+/** The server's own answer, drawn through a table that has seen nothing else. */
+const truth = (server: Server) => {
+  const table = createCellTable(ME)
+  table.write([ask(server, table, null)()])
+  return list(table)
+}
+function readyTable(server: Server): CellTable {
+  const table = createCellTable(ME)
+  stand(table)
+  settle(server, table)
+  return table
+}
+
+/** Messages, whole reads, settings and names: everything whose value comes with its event. */
+const carried = (server: Server, r: Random): Sent[] => {
+  const id = r.pick(CHATS), n = r.below(10)
+  if (n < 6) return server.message(id, r.next() < 0.25 ? ME : 'other', r.next() < 0.4, id.startsWith('g') && r.next() < 0.2)
+  if (n === 6) return server.read(id, server.chats.get(id)!.messages.length)
+  if (n === 7) return server.settings(id, { pinned: r.next() < 0.5 })
+  if (n === 8) return server.settings(id, { level: r.pick(['all', 'important', 'none']) })
+  return server.rename(id, `name-${r.below(1000)}`)
+}
+/** Also those that leave something to read, or change what is in my list. */
+const anything = (server: Server, r: Random): Sent[] => {
+  if (r.next() < 0.7) return carried(server, r)
+  const id = r.pick(CHATS), chat = server.chats.get(id)!
+  switch (r.below(7)) {
+    case 0: return server.read(id, r.below(chat.messages.length + 1))
+    case 1: return server.remove(id, r.below(chat.messages.length + 1))
+    case 2: return server.leave(id, r.pick(['left', 'removed']))
+    case 3: return server.join(id, r.next() < 0.5)
+    case 4: return r.next() < 0.3 ? server.close(id) : []
+    case 5: return r.next() < 0.2 ? server.archive(id) : []
+    default: return []
+  }
+}
+
+describe('the table: reads and pushes in any order', () => {
+  it('events alone, shuffled and repeated, with a read answered late among them: the server\'s rows, nothing left to read', () => {
+    for (let seed = 1; seed <= 300; seed += 1) {
+      const r = random(seed), server = world(), table = readyTable(server), writes: Array<() => Change[]> = []
+      for (let i = 0; i < 25; i += 1) {
+        for (const sent of carried(server, r)) {
+          const changes = changesOf(sent)
+          // A head's own number finds lost events, and would call a shuffled one lost; that is tested below.
+          writes.push(() => changes.filter(change => change.kind !== 'head'))
+          if (r.next() < 0.3) writes.push(writes.at(-1)!)
+        }
+        if (r.next() < 0.1) { const answer = ask(server, table, r.next() < 0.5 ? null : CHATS); writes.push(() => [answer()]) }
+      }
+      for (const write of r.shuffle(writes)) table.write(write())
+      expect(list(table), `seed ${seed}`).toEqual(truth(server))
+      expect(table.owed(), `seed ${seed}`).toEqual([])
+    }
+  })
+
+  it('any action, events in their channels\' order, reads answered late: once it owes nothing it is the server\'s list', () => {
+    for (let seed = 1; seed <= 600; seed += 1) {
+      const r = random(seed), server = world(), table = readyTable(server)
+      const channels = new Map<string, Sent[]>(), answers: Array<() => Change> = []
+      const deliver = () => {
+        if (answers.length && r.next() < 0.3) { table.write([answers.splice(r.below(answers.length), 1)[0]!()]); return }
+        const waiting = [...channels.values()].filter(queue => queue.length)
+        if (waiting.length) { const sent = r.pick(waiting).shift()!; table.write(changesOf(sent)); if (r.next() < 0.1) table.write(changesOf(sent)) }
+      }
+      for (let i = 0; i < 40; i += 1) {
+        for (const sent of anything(server, r)) channels.set(sent.channel, [...channels.get(sent.channel) ?? [], sent])
+        const owed = table.owed()
+        if (r.next() < 0.15) answers.push(ask(server, table, owed !== 'all' && owed.length ? owed : null))
+        for (let k = r.below(3); k > 0; k -= 1) deliver()
+      }
+      while (answers.length || [...channels.values()].some(queue => queue.length)) deliver()
+      settle(server, table)
+      expect(list(table), `seed ${seed}`).toEqual(truth(server))
+    }
+  })
+
+  it('a channel that dropped, with its events lost: old cells, then the server\'s list after one read', () => {
+    for (let seed = 1; seed <= 300; seed += 1) {
+      const r = random(seed), server = world(), table = readyTable(server)
+      const lost = r.next() < 0.5 ? null : r.pick(HEADS)
+      const dropped = lost ? [lost] : [`user:${ME}`, ...HEADS]
+      table.write(dropped.map(channel => ({ kind: 'dropped', channel })))
+      for (let i = 0; i < 15; i += 1) for (const sent of anything(server, r)) if (!dropped.includes(sent.channel)) table.write(changesOf(sent))
+      // Nothing is read over a channel that is down.
+      if (lost) expect(table.owed() === 'all', `seed ${seed}`).toBe(false)
+      else expect(table.owed(), `seed ${seed}`).toEqual([])
+      table.write(dropped.map(channel => ({ kind: 'stood', channel })))
+      if (!lost) expect(table.owed(), `seed ${seed}`).toBe('all')
+      else if (server.inList(server.chats.get(lost.split(':')[1]!)!)) {
+        const owed = table.owed()
+        expect(owed === 'all' ? owed : owed.filter(id => !id.startsWith(lost.split(':')[1]!) && table.isCurrent(id)), `seed ${seed}`).toEqual([])
+      }
+      expect(settle(server, table), `seed ${seed}`).toBeLessThanOrEqual(1)
+      expect(list(table), `seed ${seed}`).toEqual(truth(server))
+    }
+  })
+
+  it('a lost head event is found by the next one, and its group alone is read', () => {
+    const server = world(), table = readyTable(server)
+    server.message('g1/a', 'other', true)
+    table.write(changesOf(server.message('g1', 'other', false)[0]!))
+    expect(table.owed()).toEqual(expect.arrayContaining(['g1', 'g1/a', 'g1/b']))
+    expect(table.owed()).toHaveLength(3)
+    expect(settle(server, table)).toBe(1)
+    expect(list(table)).toEqual(truth(server))
+  })
+
+  it('never shows an older last message than it did, whatever arrives', () => {
+    for (let seed = 1; seed <= 200; seed += 1) {
+      const r = random(seed), server = world(), table = readyTable(server), writes: Change[][] = []
+      for (let i = 0; i < 25; i += 1) {
+        writes.push(...carried(server, r).map(changesOf))
+        if (r.next() < 0.2) writes.push([ask(server, table, null)()])
+      }
+      const before = new Map<string, number>()
+      for (const write of r.shuffle(writes)) {
+        table.write(write)
+        for (const c of table.listed()) {
+          const seq = lineOf(c).preview?.seq ?? 0
+          expect(seq, `seed ${seed}`).toBeGreaterThanOrEqual(before.get(c.id) ?? 0)
+          before.set(c.id, seq)
+        }
+      }
+    }
+  })
+
+  it('a long unread run is the same as a short one', () => {
+    const server = world(), table = readyTable(server)
+    for (let i = 0; i < 300; i += 1) table.write(changesOf(server.message(i % 3 ? 'g1' : 'dm1', 'other', i % 5 === 0)[0]!))
+    expect(list(table)).toEqual(truth(server))
+    expect(Math.max(...table.all().map(c => c.tail.length))).toBeLessThanOrEqual(64)
+    expect(table.owed()).toEqual([])
+  })
+})
+
+describe('not in my list', () => {
+  it('a topic I have no seat in is never read, whatever happens in it', () => {
+    const server = world(), table = readyTable(server)
+    for (const sent of [...server.message('g2/other', 'other', true), ...server.remove('g2/other', 0), ...server.rename('g2/other', 'x')]) table.write(changesOf(sent))
+    expect(table.owed()).toEqual([])
+    expect(table.listed().some(c => c.id === 'g2/other')).toBe(false)
+  })
+  it('what happened to it before the row that lists it arrives is not lost', () => {
+    const server = world(), table = readyTable(server), joined = changesOf(server.join('g2/other')[0]!)
+    for (const sent of [...server.message('g2/other', 'other', true), ...server.message('g2/other', 'other', false), ...server.remove('g2/other', 1)]) table.write(changesOf(sent))
+    table.write(joined)
+    settle(server, table)
+    expect(list(table)).toEqual(truth(server))
+  })
+  it('a leave that arrives after a read that has me back does not take it out again', () => {
+    const server = world(), table = readyTable(server), left = changesOf(server.leave('g2', 'left')[0]!)
+    server.join('g2')
+    table.write([ask(server, table, null)()])
+    table.write(left)
+    expect(isListed(table.get('g2'))).toBe(true)
+  })
+  it('a read that missed it does not outweigh the event that lists it', () => {
+    const server = world(), table = readyTable(server), without = ask(server, table, null)
+    const joined = changesOf(server.join('g2/other')[0]!)
+    table.write([ask(server, table, null)()])
+    table.write([without()])
+    table.write(joined)
+    expect(isListed(table.get('g2/other'))).toBe(true)
+  })
+  it('joining: a row that came is not read; one left out, or refused, is read once', () => {
+    const server = world(), table = readyTable(server)
+    table.write(changesOf(server.join('g2/other')[0]!))
+    expect(table.owed()).toEqual([])
+    for (const again of [() => changesOf(server.join('g2/other', true)[0]!), () => { server.join('g2/other'); return [doubtOf({ topic_id: 'g2/other' }, 'g2')!] }]) {
+      table.write(changesOf(server.leave('g2/other', 'left')[0]!))
+      table.write(again())
+      expect(table.owed()).toContain('g2/other')
+      expect(settle(server, table)).toBe(1)
+      expect(list(table)).toEqual(truth(server))
+    }
+  })
+})
+
+describe('announced once, by a push only', () => {
+  const message = (server: Server, id = 'dm1') => changesOf(server.message(id, 'other', true)[0]!)
+  it('the same push twice rings once; a read never rings', () => {
+    const server = world(), table = readyTable(server), push = message(server)
+    expect(table.write(push)).toHaveLength(1)
+    expect(table.write(push)).toHaveLength(0)
+    message(server)
+    expect(table.write([ask(server, table, null)()])).toHaveLength(0)
+  })
+  it('a read that brings the message first does not silence its push', () => {
+    const server = world(), table = readyTable(server), push = message(server)
+    table.write([ask(server, table, null)()])
+    expect(table.write(push)).toHaveLength(1)
+    expect(list(table)).toEqual(truth(server))
+  })
+})
+
+describe('what stays readable', () => {
+  /** Follows `ask` to its end, as the reader will. */
+  function fate(server: Server, table: CellTable, id: string): boolean {
+    for (let i = 0; i < 6; i += 1) {
+      const next = cacheFate(table.get(id)!, table.get)
+      if ('keep' in next) return next.keep
+      const sent = table.send()
+      if (next.ask === 'row') table.write([ask(server, table, [next.id])()])
+      else if (next.ask === 'seat') table.write([{ kind: 'readable', id: next.id, value: server.isMember(next.id), sent }])
+      else table.write([{ kind: 'readable', id, value: server.topics(next.id).includes(id), sent }])
+    }
+    throw new Error(`${id} is asked about for ever`)
+  }
+  const cases: Array<[string, string, (server: Server) => Sent[], boolean]> = [
+    ['a closed direct chat', 'dm1', server => server.close('dm1'), true],
+    ['an archived group', 'g1', server => server.archive('g1'), true],
+    ['a topic archived with its group', 'g1/a', server => server.archive('g1'), true],
+    ['a deleted topic', 'g1/a', server => server.archive('g1/a'), false],
+    ['a topic I left, its group still mine', 'g1/a', server => server.leave('g1/a', 'left'), true],
+    ['a group I left', 'g1', server => server.leave('g1', 'left'), false],
+    ['a group I was removed from', 'g1', server => server.leave('g1', 'removed'), false],
+    ['a topic of a group I was removed from', 'g1/a', server => server.leave('g1', 'removed'), false],
+  ]
+  it.each(cases)('%s: the same online, after a return and after a restart, in either order of events', (_name, id, act, keep) => {
+    for (const how of ['online', 'reversed', 'returned', 'restarted'] as const) {
+      const server = world()
+      let table = readyTable(server)
+      if (how === 'restarted') {
+        const stored = JSON.parse(JSON.stringify(table.all())) as Conversation[]
+        table = createCellTable(ME)
+        table.restore(stored)
+      }
+      if (how === 'returned') table.write([{ kind: 'dropped', channel: `user:${ME}` }])
+      const sent = act(server)
+      if (how === 'online') for (const event of sent) table.write(changesOf(event))
+      else if (how === 'reversed') {
+        // Its own event first, and asked about before the group's has arrived.
+        const own = sent.filter(event => event.payload.chat_id === id), others = sent.filter(event => !own.includes(event))
+        for (const event of own) table.write(changesOf(event))
+        expect(fate(server, table, id), how).toBe(keep)
+        for (const event of others) table.write(changesOf(event))
+      } else stand(table)
+      settle(server, table)
+      expect(isListed(table.get(id)), how).toBe(false)
+      expect(fate(server, table, id), how).toBe(keep)
+      expect(server.readable(id)).toBe(keep)
+    }
+  })
+})
