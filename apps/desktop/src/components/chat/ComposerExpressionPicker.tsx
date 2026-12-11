@@ -12,6 +12,7 @@ import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
 import { CustomStickerShelf } from './CustomStickerShelf'
+import { usePhoneEmojiRows } from './use-phone-emoji-rows'
 import './sticker-library/stickerPicker.css'
 
 type Tab = 'stickers' | 'emoji'
@@ -40,6 +41,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     const item = REACTIONS.find(e => 'emoji:' + e.emoji === key)
     return item ? [item] : []
   })
+  usePhoneEmojiRows(emojiGrid, enabled && !!inFlow && tab === 'emoji', recent.length, all.length)
   const total = recent.length + all.length
   const finish = () => { picked.current = true; onClose() }
   const move = (event: KeyboardEvent) => {

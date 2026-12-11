@@ -45,3 +45,25 @@
 [data-phone-flow-expression-tabs] .gg-sticker-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+
+/* Only the in-flow phone panel fits whole emoji rows into its measured keyboard slot. */
+[data-phone-flow-expression-tabs] { -webkit-font-smoothing: auto; }
+[data-phone-flow-expression-tabs] [role='toolbar'] h3 {
+  padding: 12px 4px 4px;
+  font-size: 12px;
+  line-height: 16px;
+}
+[data-phone-flow-expression-tabs] [role='toolbar'] button {
+  aspect-ratio: auto;
+  height: var(--phone-emoji-row-height, 40px);
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  line-height: normal;
+}
+[data-phone-flow-expression-tabs] .gg-composer-emoji-glyph {
+  font-family: "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+}
+[data-phone-flow-expression-tabs] .gg-composer-expression-tab[aria-selected='true'] {
+  background: var(--selected);
+}

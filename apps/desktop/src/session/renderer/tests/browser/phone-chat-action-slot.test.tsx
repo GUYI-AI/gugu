@@ -605,7 +605,7 @@ it.each(['light', 'dark'] as const)('keeps the signed image removal contrast and
   const remove = root.querySelector<HTMLButtonElement>('[data-slot="composer-attachment-remove"]')!
   expect(remove.getBoundingClientRect().width).toBe(20)
   expect(remove.getBoundingClientRect().height).toBe(20)
-  expect(getComputedStyle(remove).backgroundColor).toBe('rgba(0, 0, 0, 0.56)')
+  expect(getComputedStyle(remove).backgroundColor).toBe('color(srgb 0 0 0 / 0.56)')
   expect(getComputedStyle(remove).color).toBe('rgb(255, 255, 255)')
   expect(getComputedStyle(remove.querySelector('svg path')!).strokeWidth).toBe('2.5px')
   await page.elementLocator(remove).click()

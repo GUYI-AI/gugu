@@ -80,7 +80,9 @@
   height: 40px;
   min-height: 40px;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-voice-microphone][data-listening] { color: var(--live); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] button[data-voice-microphone][data-listening] { color: var(--live); }
+/* Provisional widgets are contenteditable=false; don't inherit the phone input's final-text color. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-input'] .gugu-dictation-partial { color: var(--faint-fg); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-mic-pulse] {
   position: absolute;
   inset: 3px 1px;
@@ -135,8 +137,8 @@
 
 /* Keep image removals legible over any photo, using the signed existing 20px target. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-remove'] {
-  background: rgba(0, 0, 0, .56);
-  color: #fff;
+  background: color-mix(in srgb, var(--image-bg) 56%, transparent);
+  color: var(--image-fg);
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-remove'] svg path { stroke-width: 2.5; }
 

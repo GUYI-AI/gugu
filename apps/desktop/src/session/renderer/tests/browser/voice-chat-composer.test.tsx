@@ -15,6 +15,9 @@ import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
 import '@gugu/session-ui/styles/base.css'
 import '@/styles/tokens.css'
+import '@renderer/index.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
 
 const capture = vi.hoisted(() => ({ audio: null as null | ((pcm: Uint8Array, level: number) => void), failed: undefined as undefined | (() => void), stop: vi.fn() }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async (_signal: AbortSignal, audio: typeof capture.audio, failed?: () => void) => {
@@ -118,6 +121,7 @@ it.each([
   const editor = createRef<PromptEditorRef>()
   host = document.body.appendChild(document.createElement('div'))
   host.setAttribute('data-theme', theme)
+  host.setAttribute('data-phone-shell', '')
   host.style.cssText = 'position:fixed;inset:auto 12px 8px;'
   root = createRoot(host)
   root.render(<SessionLocalizationProvider><VoiceChatComposer
@@ -146,6 +150,13 @@ it.each([
   expect(editable.textContent).toBe('左边临时字右边')
   expect(editor.current!.getText()).toBe('左边右边')
   expect(mic.hasAttribute('data-listening')).toBe(true)
+  await Promise.all(mic.getAnimations().map(animation => animation.finished))
+  const swatch = host.appendChild(document.createElement('span'))
+  swatch.style.color = 'var(--live)'
+  expect(getComputedStyle(mic).color).toBe(getComputedStyle(swatch).color)
+  swatch.style.color = 'var(--faint-fg)'
+  expect(getComputedStyle(host.querySelector('.gugu-dictation-partial')!).color).toBe(getComputedStyle(swatch).color)
+  swatch.remove()
   if (import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE) {
     await page.screenshot({ path: `__screenshots__/phone-chat-actions/d2-voice-composer/${width}-${theme}-voice.png`, animations: 'disabled' })
   }
