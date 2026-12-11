@@ -81,41 +81,49 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
   }
 })
 
-it('at 390px values keep their right edge and line up from the first line, with one, two or three lines', async () => {
+it('at 390px short values keep their centers and right edge, and wrapped values share a first line and column', async () => {
   await mount()
-  for (const row of host!.querySelectorAll<HTMLButtonElement>('.gg-phone-create-settings [data-settings-row]')) {
-    const caption = row.querySelector<HTMLElement>('.gg-phone-composer-control-caption')!
-    const value = row.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
-    const right = value.getBoundingClientRect().right
-    const range = document.createRange()
-    const textLines = (element: HTMLElement) => {
-      range.selectNodeContents(element)
-      return [...range.getClientRects()]
+  const rows = [...host!.querySelectorAll<HTMLButtonElement>('.gg-phone-create-settings [data-settings-row]')].map(row => ({
+    row,
+    caption: row.querySelector<HTMLElement>('.gg-phone-composer-control-caption')!,
+    value: row.querySelector<HTMLElement>('.gg-phone-composer-control-label')!,
+    arrow: row.querySelector(':scope > svg:last-child')!,
+  }))
+  expect(rows).toHaveLength(2)
+  const folder = rows[0]!.row.querySelector('svg')!
+  const center = (box: DOMRect) => box.top + box.height / 2
+  const range = document.createRange()
+  const textLines = (element: HTMLElement) => {
+    range.selectNodeContents(element)
+    return [...range.getClientRects()]
+  }
+  const rights = rows.map(({ row, caption, value, arrow }, i) => {
+    const rowBox = row.getBoundingClientRect(), valueBox = value.getBoundingClientRect()
+    expect(textLines(value)).toHaveLength(1)
+    for (const element of [caption, value, arrow, ...(i === 0 ? [folder] : [])]) {
+      expect(Math.abs(center(element.getBoundingClientRect()) - center(rowBox))).toBeLessThanOrEqual(1)
     }
-    for (const count of [1, 2, 3]) {
-      let size = 1, lines: DOMRect[]
-      do {
-        value.textContent = 'M'.repeat(size++)
-        lines = textLines(value)
-      } while (lines.length < count && size < 160)
+    expect(arrow.getBoundingClientRect().left - valueBox.right).toBeCloseTo(4)
+    return valueBox.right
+  })
+  for (const count of [2, 3]) {
+    for (const { value } of rows) {
+      let size = 1
+      do { value.textContent = 'M'.repeat(size++) } while (textLines(value).length < count && size < 160)
+    }
+    const labelEdge = Math.max(...rows.map(({ caption }) => caption.getBoundingClientRect().right))
+    for (const [i, { row, caption, value, arrow }] of rows.entries()) {
+      const box = value.getBoundingClientRect(), captionBox = caption.getBoundingClientRect()
+      const lines = textLines(value)
       expect(lines).toHaveLength(count)
-      const box = value.getBoundingClientRect()
-      const captionBox = caption.getBoundingClientRect()
-      const center = (rect: DOMRect) => rect.top + rect.height / 2
-      const icons = [...row.querySelectorAll(':scope > svg')]
-      expect(icons).toHaveLength(row.dataset.testid === 'agent-watch-create-folder' ? 2 : 1)
-      for (const icon of icons) {
-        const iconCenter = center(icon.getBoundingClientRect())
-        expect(Math.abs(iconCenter - center(row.getBoundingClientRect()))).toBeLessThanOrEqual(1)
-        if (count === 1) {
-          expect(Math.abs(center(box) - iconCenter)).toBeLessThanOrEqual(1)
-          expect(Math.abs(center(captionBox) - iconCenter)).toBeLessThanOrEqual(1)
-        }
-      }
-      if (count > 1) expect(Math.abs(captionBox.top - box.top)).toBeLessThanOrEqual(1)
-      expect(Math.abs(box.right - right)).toBeLessThanOrEqual(1)
+      expect(Math.abs(captionBox.top - box.top)).toBeLessThanOrEqual(1)
+      expect(box.left - labelEdge).toBeCloseTo(12)
+      expect(Math.abs(box.right - rights[i]!)).toBeLessThanOrEqual(1)
       expect(lines.every(line => Math.abs(line.left - box.left) <= 1)).toBe(true)
+      expect(Math.abs(center(arrow.getBoundingClientRect()) - center(row.getBoundingClientRect()))).toBeLessThanOrEqual(1)
     }
+    expect(rows[0]!.value.getBoundingClientRect().left).toBe(rows[1]!.value.getBoundingClientRect().left)
+    expect(Math.abs(center(folder.getBoundingClientRect()) - center(rows[0]!.caption.getBoundingClientRect()))).toBeLessThanOrEqual(1)
   }
 })
 
