@@ -121,6 +121,8 @@ export const sessionConfigStateSchema = z.object({
     .nullable(),
   /** Slash commands currently advertised by the active ACP session. */
   availableCommands: z.array(sessionCommandSchema),
+  /** Distinguishes the initial empty list from a provider report that really is empty. */
+  commandsAdvertised: z.literal(true).optional(),
   /**
    * 这条会话的 agent 收不收 image 块 —— 来自 ACP `initialize` 的
    * `agentCapabilities.promptCapabilities.image`。

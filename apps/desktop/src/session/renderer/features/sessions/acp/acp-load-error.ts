@@ -146,3 +146,13 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
     ...(explanation ? { explanation } : {}),
   };
 }
+
+export function initialAuthAction(
+  error: AcpLoadError, providerId: string | null | undefined, hasSignIn: boolean,
+): 'sign-in' | 'model-settings' | null {
+  if (error.kind !== 'auth_required') return null;
+  if (hasSignIn) return 'sign-in';
+  // Qwen has no standalone sign-in; Pi needs a provider and uses a managed ACP profile.
+  if (!error.signInReason && (providerId === 'qwen' || providerId === 'pi')) return 'model-settings';
+  return null;
+}

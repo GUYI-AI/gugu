@@ -106,7 +106,8 @@ export default {
     "makePublic": "开启公开",
     "makingPublic": "正在开启…",
     "makePublicHint": "开启公开后才有咕咕号和邀请链接",
-    "makePublicFailed": "开启公开失败"
+    "makePublicFailed": "开启公开失败",
+    "makePrivateFailed": "关闭公开失败"
   },
   "dialog": {
     "close": "关闭对话框",

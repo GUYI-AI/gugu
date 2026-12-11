@@ -712,7 +712,7 @@ export class SessionCell {
     this.requeueTokenBoundaryPrompt(event, request);
     if (event.error && request && !request.steered && request.cycle === this.activeTurnCompletion
       && this.machine.phase.kind === 'ready') {
-      const classified = classifyTurnFailure({ at: 'prompt', cause: event.error,
+      const classified = classifyTurnFailure({ at: 'prompt', cause: event.error, providerId: this.deps.providerId,
         hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
         credentialRefusal: this.credentialRefusal });
       this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
@@ -1787,7 +1787,7 @@ export class SessionCell {
     // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
     // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
     const requeued = this.requeuedAfterTokenBoundary;
-    const classified = classifyTurnFailure({ at: 'prompt',
+    const classified = classifyTurnFailure({ at: 'prompt', providerId: this.deps.providerId,
       cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
       hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
       credentialRefusal: this.credentialRefusal });
