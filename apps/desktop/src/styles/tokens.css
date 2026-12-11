@@ -1099,6 +1099,8 @@ button, [role="button"] {
 @property --gg-scroll-top-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes gg-scroll-top-fade-in { from { --gg-scroll-top-fade: 0px; } to { --gg-scroll-top-fade: 16px; } }
 .gg-scroll-top-fade { mask-image: linear-gradient(to bottom, transparent, var(--color-white) var(--gg-scroll-top-fade)); animation: gg-scroll-top-fade-in linear both; animation-timeline: scroll(self); animation-range: 0 16px; }
+/* The message box floats over the foot of the same scroller: a row brought into view stops above it. */
+.gg-scroll-top-fade { scroll-padding-bottom: max(var(--chat-dock-h), var(--chat-composer-slot-h)); }
 
 textarea::placeholder,
 input::placeholder {

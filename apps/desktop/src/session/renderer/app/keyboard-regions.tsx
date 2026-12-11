@@ -203,8 +203,8 @@ export function leaveComposer(doc: Document): boolean {
 
 /** The sidebar row the keyboard stands on: ⌃R / ⌃P / ⌃X act on it rather than on the open agent. */
 export function keyboardSidebarRow(): HTMLElement | null {
-  const now = lit.get();
-  return now?.row?.matches(SIDEBAR_ROW) && deepActiveElement(now.row.ownerDocument) === now.row ? now.row : null;
+  const row = standing()?.row;
+  return row?.matches(SIDEBAR_ROW) ? row : null;
 }
 
 /** Walk `steps` rows. A long list draws only the rows near the screen: what is left is walked as the next ones appear. */
@@ -239,10 +239,21 @@ function openRow(row: HTMLElement): boolean {
   return row.matches('[aria-current="page"], [data-active]') && focusComposer(row.ownerDocument);
 }
 
-/** Whether the keyboard still stands where the line is, with nothing open over it. */
-function standsOn(now: { frame: HTMLElement; row: HTMLElement | null }): boolean {
+/**
+ * Where the keyboard stands, with nothing open over it. A dialog opened from a row's menu has only the menu's gone item
+ * to give focus back to and leaves it nowhere: the line is still where it was, so the row takes focus again.
+ */
+function standing(): { frame: HTMLElement; row: HTMLElement | null } | null {
+  const now = lit.get();
+  if (!now) return null;
   const doc = now.frame.ownerDocument;
-  return deepActiveElement(doc) === (now.row ?? now.frame) && !modalStore.isOpen && !hasOpenModalDialog(doc);
+  if (modalStore.isOpen || hasOpenModalDialog(doc)) return null;
+  const active = deepActiveElement(doc);
+  if (active === (now.row ?? now.frame)) return now;
+  if (active !== doc.body || !now.row || !now.frame.isConnected) return null;
+  if (now.row.isConnected) focusRow(now.frame, now.row);
+  else enter(now.frame);
+  return lit.get();
 }
 
 /** j/k and the arrows: 1 down, -1 up, 0 another key. */
@@ -263,11 +274,11 @@ function move(now: { frame: HTMLElement; row: HTMLElement | null }, steps: numbe
 /** Letters are keys only while the keyboard stands on a row (or on a page that takes no typing). Returns whether the key was used. */
 export function regionKey(event: KeyboardEvent): boolean {
   const { key } = event;
-  const now = lit.get();
-  if (!now || MODIFIER.test(key)) return false;
+  if (!lit.get() || MODIFIER.test(key)) return false;
   const pressed = count;
   count = '';
-  if (isOthers(event) || !standsOn(now)) return false;
+  const now = isOthers(event) ? null : standing();
+  if (!now) return false;
   // Still picking a candidate: the input method's, neither a step nor the start of a message. Space stays the page's too.
   if (isImeComposing(event) || key === ' ') return true;
   const step = stepOf(key);

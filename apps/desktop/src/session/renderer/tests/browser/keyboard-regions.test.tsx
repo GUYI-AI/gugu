@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppKeyboardShortcuts } from '@renderer/lib/components/app-keyboard-shortcuts';
 import { dispatchKey, KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { SessionKeyboardNavListener } from '@renderer/features/sidebar/session-keyboard-nav-listener';
+import '@/styles/tokens.css';
 
 const saved = vi.hoisted(() => ({ keyboard: {} as Record<string, string | null> }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
@@ -104,6 +105,17 @@ describe('from region to region', () => {
     expect(document.activeElement!.className).toBe('cm-content');
     await press('jk8');
     expect($('.cm-content').textContent).toContain('jk8');
+  });
+
+  it.each(['--chat-dock-h', '--chat-composer-slot-h'])('brings a message above the box that floats over the list (%s)', async (height) => {
+    const pane = $('[data-screen-block="b"] [data-pane-content]');
+    pane.innerHTML = `<div class="gg-scroll-top-fade" style="height:300px;overflow-y:auto;${height}:120px">
+      ${[...Array(20).keys()].map((n) => `<div data-msg-id="m${n}" style="height:40px"><div data-message-bubble>Message ${n}</div></div>`).join('')}
+      <div style="height:120px"></div></div>`;
+    await press('{Shift>}{F6}{/Shift}', '{Shift>}{F6}{/Shift}');
+    expect(at()).toBe('m19');
+    const list = pane.firstElementChild!;
+    expect($('[data-msg-id="m19"]').getBoundingClientRect().bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom - 120);
   });
 
   it('scrolls a page that only reads', async () => {
@@ -266,6 +278,20 @@ describe('back to the message box', () => {
     expect($('[data-msg-id="m8"]').tabIndex).toBe(0);
     await press('k');
     expect($('[data-msg-id="m8"]').tabIndex).toBe(-1);
+  });
+
+  it('a message keeps the keyboard after a dialog opened from its menu closes and leaves focus nowhere', async () => {
+    await press('{Shift>}{F6}{/Shift}', '{Shift>}{F6}{/Shift}', 'k');
+    expect(at()).toBe('m7');
+    (document.activeElement as HTMLElement).blur();
+    await press('k');
+    expect(at()).toBe('m6');
+    expect(composer().textContent).toBe('');
+    // Deleted there: on to the newest message, still in the list.
+    $('[data-msg-id="m6"]').remove();
+    expect(document.activeElement).toBe(document.body);
+    await press('j');
+    expect(at()).toBe('m8');
   });
 
   it('a modal keeps the keys', async () => {
