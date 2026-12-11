@@ -681,6 +681,10 @@ export default {
         "system": "跟随系统",
         "zh-CN": "简体中文"
       },
+      "chatFontSize": "字体大小",
+      "messageDensity": "消息密度",
+      "chatFontSizeOptions": {"small": "小", "standard": "标准", "large": "大", "larger": "更大", "largest": "特大"},
+      "messageDensityOptions": {"compact": "紧凑", "standard": "标准", "loose": "宽松"},
       "voiceInputLanguage": "语音输入语言",
       "voiceInputLanguageDescription": "指定语音转文字的识别语种。默认自动识别语种，中文字形跟随界面语言。",
       "voiceInputLanguageOptions": {

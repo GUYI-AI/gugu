@@ -698,6 +698,10 @@ export default {
         "system": "System default",
         "zh-CN": "简体中文"
       },
+      "chatFontSize": "Font size",
+      "messageDensity": "Message density",
+      "chatFontSizeOptions": {"small": "Small", "standard": "Standard", "large": "Large", "larger": "Larger", "largest": "Largest"},
+      "messageDensityOptions": {"compact": "Compact", "standard": "Standard", "loose": "Loose"},
       "voiceInputLanguage": "Voice input language",
       "voiceInputLanguageDescription": "The language speech is transcribed in. By default the spoken language is detected automatically, and Chinese is written in the script of the interface language.",
       "voiceInputLanguageOptions": {
