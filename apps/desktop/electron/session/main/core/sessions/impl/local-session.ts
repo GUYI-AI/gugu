@@ -787,8 +787,9 @@ export class LocalSessionProvider implements SessionProvider {
   ): AgentCommand {
     const {
       agentSession, executableCli, runContext, bootstrap, storageForkedProviderSessionId,
-      commandResuming, compatibleRuntime, workspaceTrust,
+      commandResuming, compatibleRuntime, workspaceTrust, platformModelForSpawn,
     } = preparation;
+    const model = runtimeModelId(session.model);
     let agentCommand = plugin.behavior.prompt!.buildCommand({
       cli: executableCli,
       extraArgs: runContext.extraArgs,
@@ -800,7 +801,8 @@ export class LocalSessionProvider implements SessionProvider {
       providerSessionId: session.providerSessionId ?? undefined,
       forkFromProviderSessionId: storageForkedProviderSessionId ? undefined : forkFromProviderSessionId,
       isResuming: commandResuming,
-      model: runtimeModelId(session.model) ?? '',
+      model: model ?? '',
+      ownAccount: platformModelForSpawn === null && !runContext.customModel,
       effort: launchEffort ?? '',
       fastMode: session.fastMode === true,
     });

@@ -29,6 +29,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
   onPick: (key: string) => void; onClose: () => void
 }) {
   const { t } = useTranslation('mobileCreateControls')
+  const { t: tc } = useTranslation('common')
   const { label: machineLabel } = useMachineLabel()
   const first = computers.find(canBrowse)
   const usedLast = computers.find(row => canBrowse(row) && row.device.device_id === last?.deviceId)
@@ -50,17 +51,18 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     finally { picking.current = false }
   }
   const deviceName = (deviceId: string) => { const row = rowOf(deviceId); return row ? machineLabel(row.device) : deviceId }
-  const offline = translateSessionMessage('session.deviceOffline')
+  /** Why a row that is off cannot be used. */
+  const why = (device?: CreateMachine['device']) => tc(device?.is_online === false ? 'connection.deviceOffline' : 'connection.unreachable')
 
   const folderRow = (place: Place) => {
     const key = placeKey(place)
     const selected = !!chosen && placeKey(chosen) === key
     const props = { id: key, selected, off: !usable(place), onClick: () => onPick(key) }
-    if (isPhone(place)) return <PlaceRow key={key} {...props} testId="phone-task-folder-phone" icon={<Smartphone />} name={machineLabel(place.phone.device)} />
+    if (isPhone(place)) return <PlaceRow key={key} {...props} testId="phone-task-folder-phone" icon={<Smartphone />} name={machineLabel(place.phone.device)} why={why(place.phone.device)} />
     const { deviceId, path } = place.folder
     const twin = offered.some(other => !isPhone(other) && placeKey(other) !== key && other.folder.deviceId === deviceId && folderName(other.folder.path) === folderName(path))
     return <PlaceRow key={key} {...props} testId="phone-task-folder" icon={<Folder />} name={folderName(path)}
-      detail={deviceName(deviceId)} where={twin ? shortHome(parentOf(path)) : undefined} offline={offline} />
+      detail={deviceName(deviceId)} where={twin ? shortHome(parentOf(path)) : undefined} why={why(rowOf(deviceId)?.device)} />
   }
 
   const sheet = { open: true, testId: 'phone-task-folder-card', onClose: close } as const
@@ -79,7 +81,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     </Button> })} />
   return <PhoneComposerSheet {...sheet} onBack={() => go('browse')} {...searchedList({ title: t('chooseComputer'), hint: t('searchComputers'), none: t('noComputersMatch'), search, setSearch,
     rows: [...computers].sort((a, b) => Number(canBrowse(b)) - Number(canBrowse(a))).map(row => ({ words: machineLabel(row.device), row: <PlaceRow key={row.device.device_id} id={row.device.device_id}
-      testId="phone-task-browse-folder" icon={<Monitor />} name={machineLabel(row.device)} off={!canBrowse(row)} offline={offline} selected={row === computer}
+      testId="phone-task-browse-folder" icon={<Monitor />} name={machineLabel(row.device)} off={!canBrowse(row)} why={why(row.device)} selected={row === computer}
       onClick={() => { setComputerId(row.device.device_id); go('browse') }} /> })) })} />
 }
 
@@ -103,9 +105,9 @@ function searchedList({ title, hint, none, rows, more, search, setSearch }: {
   }
 }
 
-function PlaceRow({ id, testId, icon, name, detail, where, selected, off, offline, drill, onClick }: {
+function PlaceRow({ id, testId, icon, name, detail, where, selected, off, why, drill, onClick }: {
   id: string; testId: string; icon: ReactNode; name: string; detail?: string; where?: string
-  selected?: boolean; off: boolean; offline?: string; drill?: boolean; onClick: () => void
+  selected?: boolean; off: boolean; why?: string; drill?: boolean; onClick: () => void
 }) {
   return <Button variant="ghost" className="gg-phone-composer-choice" data-testid={testId} data-option-id={id}
     {...(drill ? {} : { role: 'radio', 'aria-checked': !!selected })} data-selected={selected || undefined} disabled={off} onClick={onClick}>
@@ -114,6 +116,6 @@ function PlaceRow({ id, testId, icon, name, detail, where, selected, off, offlin
       {detail && <span className="flex min-w-0 text-xs text-[var(--muted-fg)]"><span className="flex min-w-0 max-w-full shrink-0"><NameEnds>{detail}</NameEnds></span>
         {where && <span className="min-w-0 truncate whitespace-pre"> · {where}</span>}</span>}
     </span>
-    {off ? <span className="shrink-0 text-xs">{offline}</span> : drill ? <ChevronRight /> : selected && <Check />}
+    {off ? <span className="shrink-0 text-xs">{why}</span> : drill ? <ChevronRight /> : selected && <Check />}
   </Button>
 }

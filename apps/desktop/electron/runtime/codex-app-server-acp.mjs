@@ -90,6 +90,8 @@ let selectedModel = null
 let selectedEffort = null
 // Accepted preference is sampled only when a new turn starts.
 let selectedFastMode = false
+/** The tier Codex opened the thread with, from its own config. @type {string | null | undefined} */
+let openedServiceTier = null
 /** @typedef {NonNullable<ReturnType<typeof visibleCatalogModel>>} CatalogModel */
 /** @type {CatalogModel[] | null} */
 // Model choices stay fixed for one app-server process. Reuse a successful catalog for later menu reads.
@@ -244,8 +246,8 @@ function appWrite(message) {
  * @typedef {{id: string, status?: string, items?: HistoryItem[]}} NativeTurnRow
  * @typedef {NativeThreadRow & {historyMode?: string, ephemeral?: boolean, path?: string | null, turns?: NativeTurnRow[], activePermissionProfile?: PermissionProfile}} NativeThread
  * Thread-open replies expose model and reasoningEffort at the top level. Settings writes use effort.
- * @typedef {{thread?: NativeThread, activePermissionProfile?: PermissionProfile, model?: string, reasoningEffort?: string | null, configOptions?: ConfigOptions}} ThreadOpened
- * @typedef {{cwd?: string | null, serviceTier?: string, config?: NativeThreadConfig, developerInstructions?: string}} ThreadOptions
+ * @typedef {{thread?: NativeThread, activePermissionProfile?: PermissionProfile, model?: string, reasoningEffort?: string | null, serviceTier?: string | null, configOptions?: ConfigOptions}} ThreadOpened
+ * @typedef {{cwd?: string | null, config?: NativeThreadConfig, developerInstructions?: string}} ThreadOptions
  * @typedef {NativeThreadKey & ThreadOptions & {excludeTurns?: boolean}} ThreadResume
  * @typedef {{name?: string, enabled?: boolean, shortDescription?: string | null, description?: string}} NativeSkill
  * @typedef {{goal: CodexGoal | null}} GoalReply
@@ -1428,7 +1430,6 @@ const SESSION_LOAD_SOFT_BUDGET_MS = 30_000
  * @param {NativeRpc['thread/start'][0]} base
  */
 async function startThread(base) {
-  base = { ...base, serviceTier: 'default' }
   try {
     return await appRequest('thread/start', { ...base, historyMode: THREAD_HISTORY_MODE })
   } catch (error) {
@@ -2523,7 +2524,6 @@ async function forkAcpSession(id, params) {
     routeSwitchNoticeFor = history.sealedSummaryDropped ? sessionId : null
   } else {
     forked = await appRequest('thread/fork', {
-      serviceTier: 'default',
       threadId: params.sessionId,
       ephemeral: ephemeralFork,
       excludeTurns: true,
@@ -2556,6 +2556,7 @@ function nativeThreadStartOptions(params, requestedPermission) {
 function recordOpenedSession(opened, operation, requested) {
   sessionId = String(opened?.thread?.id ?? requested?.sessionId ?? '')
   if (!sessionId) throw new Error(`local Codex thread/${operation} returned no thread id`)
+  openedServiceTier = opened?.serviceTier
 }
 
 /** @param {NonNullable<ReturnType<typeof codexThreadPermissionFrom>>} permission */
@@ -2673,7 +2674,6 @@ async function resumeAcpSession(id, params) {
   // The host sends a history-preserving fork for switches that cannot resume safely.
   const resumed = await appRequest('thread/resume', {
     excludeTurns: true,
-    serviceTier: 'default',
     threadId: params.sessionId,
     // 同 session/new:档位由 argv 单一决定。重开一个会话不该把它悄悄提到全权。
     ...nativeThreadStartOptions(params, null),
@@ -2795,7 +2795,7 @@ async function promptAcpSession(id, params) {
     return
   }
   throwIfInsertionCancelled(insertion)
-  const tier = codexTierForTurn((await modelCatalogOnce()).find((model) => model.id === selectedModel), selectedFastMode)
+  const tier = codexTierForTurn((await modelCatalogOnce()).find((model) => model.id === selectedModel), selectedFastMode, openedServiceTier)
   const started = await appRequest('turn/start', { threadId: sessionId, input,
     serviceTierForTurn: tier, clientUserMessageId: insertion.clientId })
   const turnId = String(started?.turn?.id ?? '')

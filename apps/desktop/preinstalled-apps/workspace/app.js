@@ -4218,7 +4218,7 @@ function editorTheme(cm, prose = true) {
     '.cm-selectionMatch': { backgroundColor: 'var(--em-hover)' },
     '&.cm-focused': { outline: 'none' },
   })
-  if (!prose) return look
+  if (!prose) return [look, cm.code.highlighting]
   const { tags: t } = cm.lezerHighlight
   const writing = cm.language.HighlightStyle.define([
     { tag: t.heading1, fontSize: '1.5em', fontWeight: '600' },

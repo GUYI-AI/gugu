@@ -602,10 +602,11 @@ function CreateOnMachine({
   // Not reachable: the machine's state is the header subtitle (owner 11-08), ❌ a line under the header.
   const cloudAsleep = device.cloud_computer === 'asleep' || device.cloud_computer === 'waking'
   const wakeFailure = cloudAsleep ? wakeIssue : null
-  const connection = online ? 'online' as const : connectionStateOf({ deviceOnline: false, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailure !== null })
+  const connection = online ? 'online' as const : connectionStateOf({ answering: false, deviceOnline: device.is_online, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailure !== null })
   const subtitle = connection !== 'online' ? (
     <ConnectionStatus
       state={connection}
+      word={wakeFailure ? tc('connection.unreachable') : undefined}
       subject={machineLabel(device)}
       lastSeenAt={device.last_seen_at}
       detail={wakeFailure ? tc(`cloudComputer.reason.${wakeFailure.kind}`) : null}

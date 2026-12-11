@@ -208,7 +208,7 @@ vi.mock('@/components/ui/Menu', async (importOriginal) => {
       if (mocks.realMenus) return React.createElement(actual.MenuItem, props as React.ComponentProps<typeof actual.MenuItem>);
       const { children, shortcut, checked, onClick, disabled, title } = props;
       return React.createElement('button', {
-        type: 'button', role: 'menuitem', title, disabled, 'data-testid': props['data-testid'], 'aria-checked': checked as boolean | undefined, onClick: disabled ? undefined : onClick,
+        type: 'button', role: 'menuitem', title, disabled, className: props.className, 'data-testid': props['data-testid'], 'aria-checked': checked as boolean | undefined, onClick: disabled ? undefined : onClick,
       }, children as React.ReactNode, shortcut as React.ReactNode);
     },
     MenuSearch: (props: Props) => mocks.realMenus ? React.createElement(actual.MenuSearch, props as React.ComponentProps<typeof actual.MenuSearch>) : React.createElement('input', { placeholder: props.placeholder }),
@@ -964,13 +964,17 @@ describe('NewSessionPage', () => {
   it('every device on the account is listed; one offline reads dimmed and says 离线', async () => {
     const pickable = vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue(['device-9']);
     const device = vi.spyOn(remoteHostsStore, 'device').mockImplementation((id) => (id === 'device-9' ? { id, label: 'd9', isOnline: false } as never : null));
+    const state = vi.spyOn(remoteHostsStore, 'connectionState').mockImplementation(id => id === 'device-9' ? 'offline' : null);
     try {
       await renderPage();
-      const row = Array.from(container.querySelectorAll('[role="menuitem"]')).find((item) => item.textContent?.startsWith('d9'));
+      const row = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((item) => item.textContent?.startsWith('d9'));
       expect(row?.textContent).toBe('d9离线');
+      expect(row?.disabled).toBe(true);
+      expect(row?.className).toContain('text-(--em-foreground-muted)');
     } finally {
       pickable.mockRestore();
       device.mockRestore();
+      state.mockRestore();
     }
   });
 

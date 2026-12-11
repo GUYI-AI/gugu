@@ -538,7 +538,7 @@ const startCodexAppServer: HostStart = async (ctx, info, platformPromise, { step
     wireHarnessModelCatalog()
     catalog = await probeHarnessModelCatalog('codex', 'tui', info.model ?? undefined)
   }
-  let serviceTier = codexStartupFastTier({ enabled: info.fastMode === true, model: info.model, credits, catalog })
+  let serviceTier: 'priority' | 'default' | undefined = credits ? 'default' : codexStartupFastTier({ enabled: info.fastMode === true, model: info.model, catalog })
   if (credits && info.fastMode === true) {
     const modelId = info.platformModel?.modelId
     if (!modelId || !await platformCreationFastGroup('codex', `platform:${modelId}`)) {

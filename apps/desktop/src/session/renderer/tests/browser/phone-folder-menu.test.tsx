@@ -110,7 +110,7 @@ it('when the computer used last is offline, opens on one that is online and list
   expect(fixture.listed).toEqual(['build-host-east-2 ~'])
   await page.getByTestId('phone-task-computer').click()
   const last = rows('phone-task-browse-folder').at(-1)!
-  expect([last.textContent, last.disabled]).toEqual(['build-host-east-1Offline', true])
+  expect([last.textContent, last.disabled]).toEqual(['build-host-east-1Device offline', true])
 })
 
 it('with one computer there is no computer to change: its folders, and no line for it', async () => {
@@ -135,7 +135,7 @@ it('folders used before come first, each with its computer; another folder is on
   ] })
   await openMenu()
   expect(rows('phone-task-folder').map(row => row.textContent)).toEqual([
-    'workbuild-host-east-1', 'workbuild-host-east-2', `${long}desk-left`, 'workmini · ~', 'workmini · ~/old', 'codetowerOffline'])
+    'workbuild-host-east-1', 'workbuild-host-east-2', `${long}desk-left`, 'workmini · ~', 'workmini · ~/old', 'codetowerDevice offline'])
   expect(rows('phone-task-folder').at(-1)!.disabled).toBe(true)
   // Its end is still on the row: that is what tells two long names apart.
   const end = [...rows('phone-task-folder')[2]!.querySelectorAll('span')].find(one => one.textContent === '-300e606')!
