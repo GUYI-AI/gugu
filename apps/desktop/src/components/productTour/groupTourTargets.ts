@@ -9,7 +9,7 @@ const SHEET = '[data-testid="create-group-modal"]'
 
 /**
  * 建群三步走到哪由界面上开着什么决定(❌ 自己记一个步数,和界面对不上):选人那一页开着 = 第 3 步,指着「创建群聊」;
- * 起群名那一页开着 = 第 2 步,圈住群名框和「下一步」;都没开 = 第 1 步,+ 菜单开着指「新建群聊」,没开指「+」。弹窗关掉(取消)就回到第 1 步。
+ * 起群名那一页开着 = 第 2 步,高亮整张弹窗,气泡仍指向群名框和「下一步」;都没开 = 第 1 步,+ 菜单开着指「新建群聊」,没开指「+」。弹窗关掉(取消)就回到第 1 步。
  */
 export function findGroupBuildTarget(): GroupBuildTarget | null {
   const sheet = document.querySelector<HTMLElement>(SHEET)

@@ -70,7 +70,7 @@ function around(rect: DOMRect, pad = PAD) {
 /**
  * 半透明遮罩挖空目标。遮罩接住点击(点了没反应,规范 2.2);挖空处不拦,目标照常能点。
  * `reach`:点击能落到的那一块比亮着的大(群引导在弹窗里那两步:亮的是群名框 / 底部按钮,整张弹窗照常能点),遮罩只画不拦,
- * 拦点击的是 `reach` 外面那一圈透明的。
+ * 拦点击的是 `reach` 外面那一圈透明的。起群名时照亮整张弹窗，气泡仍用原来的锚点。
  */
 export function Spotlight({ anchor, rect, reach, tight }: { anchor: HTMLElement; rect: DOMRect; reach?: DOMRect; tight?: boolean }) {
   useLayoutEffect(() => watchPopupAboveTour(anchor), [anchor])
@@ -239,9 +239,11 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, topic
   }
   if (!target || !rect) return null
   const reach = 'reach' in target ? target.reach as HTMLElement | null : undefined
+  const reachRect = reach?.getBoundingClientRect()
+  const spotlightRect = step === 'name' ? reachRect ?? rect : rect
   const copy = tourCopy(t, step)
   return <div key={step} className="contents">
-    <Spotlight anchor={target.element} rect={rect} reach={reach?.getBoundingClientRect()} />
+    <Spotlight anchor={target.element} rect={spotlightRect} reach={reachRect} />
     <TourBubble anchor={target.element} anchorRect={target.getRect ? rect : undefined} {...placed(tourPlacement(step))}
       collisionPadding={12} positionerClassName="product-tour-positioner" popupRef={card}
       initialFocus={false} finalFocus={false} testId={`product-tour-step-${step}`} buttonTestIdPrefix="product-tour"

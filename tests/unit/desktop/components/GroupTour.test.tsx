@@ -3,11 +3,18 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clickElement, createNode, createReactHarness } from '../../../support/testHarness'
 
-const io = vi.hoisted(() => ({ save: vi.fn(async () => {}), remember: vi.fn(), notify: vi.fn(), dismiss: vi.fn(), follow: vi.fn() }))
+const io = vi.hoisted(() => ({
+  save: vi.fn(async () => {}), remember: vi.fn(), notify: vi.fn(), dismiss: vi.fn(), follow: vi.fn(),
+  readNotices: vi.fn<() => Array<{ key: string; ongoing: true; deferred: boolean }>>(() => []),
+  readStar: vi.fn<() => Promise<{ shownAt: number } | null>>(async () => null), recordStar: vi.fn(async () => {}),
+}))
 vi.mock('../../../../apps/desktop/src/lib/productTour', async (original) => ({
   ...await original<Record<string, unknown>>(), saveProductTourState: io.save, rememberProductTourState: io.remember,
 }))
-vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: io.notify, dismissNotice: io.dismiss }))
+vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: io.notify, dismissNotice: io.dismiss, persistentNotices: { read: io.readNotices } }))
+vi.mock('../../../../apps/desktop/src/lib/githubStar', async (original) => ({
+  ...await original<Record<string, unknown>>(), readGithubStarState: io.readStar, recordStarShown: io.recordStar,
+}))
 vi.mock('../../../../apps/desktop/src/lib/guguLinks', () => ({ followLink: io.follow }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ identityDb: {} }))
 // The primitive owns floating geometry; this suite measures the workflow, not jsdom's zero-sized layout.
@@ -22,6 +29,8 @@ const { TOUR_GROUP_CREATED, TOUR_TASK_CREATED, readProductTourTask } = await imp
 const { readComposerVerb, setComposerVerb } = await import('../../../../apps/desktop/src/lib/composerVerbBridge')
 const { composerDrafts } = await import('../../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts')
 const { GroupTour } = await import('../../../../apps/desktop/src/components/productTour/GroupTour')
+const { findGroupBuildTarget } = await import('../../../../apps/desktop/src/components/productTour/groupTourTargets')
+const { notifyGroupTourDone, offerGithubStar } = await import('../../../../apps/desktop/src/components/productTour/githubStarNotice')
 const { publishSidebarChatSignals, publishSidebarChatView } = await import('../../../../apps/desktop/src/lib/sidebarChatsBridge')
 const { i18n } = await import('../../../../apps/desktop/src/i18n/runtime')
 
@@ -102,7 +111,7 @@ function openSheet(page: 'name' | 'members') {
 }
 
 describe('Tour V2: one real group and task, then recognition', () => {
-  it('follows the real three build steps, rings name plus Next, and cannot skip the actual creation', async () => {
+  it('follows the real three build steps, lights the whole name sheet, and cannot skip the actual creation', async () => {
     const h = await mount()
     try {
       expect(card()?.dataset.testid).toBe('product-tour-step-menu')
@@ -116,7 +125,8 @@ describe('Tour V2: one real group and task, then recognition', () => {
       expect(card()?.dataset.testid).toBe('product-tour-step-name')
       expect(card()?.textContent).toContain('起好后点「下一步」。')
       const ring = document.querySelector('.product-tour-ring rect')!
-      expect(['x', 'y', 'width', 'height'].map(a => ring.getAttribute(a))).toEqual(['435', '255', '430', '232'])
+      expect(['x', 'y', 'width', 'height'].map(a => ring.getAttribute(a))).toEqual(['395', '195', '486', '310'])
+      expect(findGroupBuildTarget()?.getRect?.()).toMatchObject({ x: 440, y: 260, width: 420, height: 222 })
       expect(document.querySelectorAll('.product-tour-catcher')).toHaveLength(4)
       await act(async () => openSheet('members')); await frames()
       expect(card()?.textContent).toContain('不选人也能直接创建')
@@ -240,6 +250,48 @@ describe('Tour V2: one real group and task, then recognition', () => {
       expect(io.notify.mock.calls[0][0].key).toBe('group-tour-done')
       expect(card()).toBeNull()
     } finally { h.cleanup() }
+  })
+
+  it('publishes the full-tour Star before a standalone completion if the Star is still arriving', async () => {
+    groupUI()
+    publishSidebarChatSignals({ listedGroups: new Set([GROUP]), latestGroup: GROUP })
+    publishSidebarChatView({ focusedChatId: GROUP, groups: [] })
+    let resolve!: (value: null) => void
+    io.readStar.mockReturnValueOnce(new Promise<null>((ready) => { resolve = ready }))
+    const star = offerGithubStar('owner-1')
+    const h = createReactHarness()
+    try {
+      await h.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 1 } })); await frames()
+      for (let at = 0; at < 5; at++) { await clickElement(button('next')!); await frames() }
+      expect(card()).toBeNull()
+      expect(io.notify).not.toHaveBeenCalled()
+      await act(async () => { resolve(null); await star })
+      expect(io.notify.mock.calls.map(([notice]) => notice.key)).toEqual(['gugu.githubStar', 'group-tour-done'])
+      expect(io.notify.mock.calls[1][0].title()).toBe('群导览完成')
+      expect(io.notify.mock.calls[1][0].action.label()).toBe('拉人进群')
+    } finally { resolve(null); await star; h.cleanup() }
+  })
+
+  it.each([
+    { deferred: false, order: ['gugu.githubStar', 'group-tour-done'], dismissed: [['group-tour-done']] },
+    { deferred: true, order: ['gugu.githubStar'], dismissed: [] },
+  ])('keeps a later Star below a visible completion without reopening a deferred one ($deferred)', async ({ deferred, order, dismissed }) => {
+    const completion = { key: 'group-tour-done', ongoing: true, deferred } as const
+    notifyGroupTourDone('owner-1', completion)
+    io.notify.mockClear()
+    io.readNotices.mockReturnValueOnce([completion])
+    await offerGithubStar('owner-1')
+    expect(io.notify.mock.calls.map(([notice]) => notice.key)).toEqual(order)
+    expect(io.dismiss.mock.calls).toEqual(dismissed)
+  })
+
+  it('still publishes group completion if the pending Star lookup fails', async () => {
+    const error = new Error('could not read the Star preference')
+    io.readStar.mockRejectedValueOnce(error)
+    const star = offerGithubStar('owner-1')
+    notifyGroupTourDone('owner-1', { key: 'group-tour-done', ongoing: true })
+    await expect(star).rejects.toBe(error)
+    expect(io.notify.mock.calls.map(([notice]) => notice.key)).toEqual(['group-tour-done'])
   })
 
   it('resumes the full existing-group tour at 6 / 14, then points to its topic at 7 / 14', async () => {
