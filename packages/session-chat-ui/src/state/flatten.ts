@@ -315,7 +315,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       items.forEach((item) => processItem(item));
       const last = items.at(-1);
       activityEvent = last?.kind === 'message' ? incomingActivity(last, ctx) ?? undefined : undefined;
-      if (!activityEvent) processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
+      if (!activityEvent && turn.outcome) processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
         startedAt: turn.startedAt, endedAt: turn.endedAt, empty: true });
       activityEvent = undefined;
       return false;
