@@ -1,6 +1,7 @@
 import { ExternalLink } from '@/lib/icons';
 import { useEffect, useRef, useState } from 'react';
 import { AcpAuthLoginBinding } from '@renderer/lib/acp/auth-login-binding';
+import { rendererLogger } from '@/lib/log';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
 import { Button } from '@renderer/lib/ui/button';
 import {
@@ -10,7 +11,7 @@ import {
   DialogTitle,
 } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { acpLoginAttemptSucceeded, acpLoginView, type AcpLoginView } from './login-success';
+import { acpLoginAttemptSucceeded, acpLoginView, loginFailureText, loginStartFailure, type AcpLoginView, type LoginFailure } from './login-success';
 import { SignInLinkBody, useSignInBrowserLink } from './SignInLinkBody';
 
 type Props = BaseModalProps<void> & {
@@ -41,7 +42,7 @@ export function AcpAuthenticateSignIn({
   const { translate } = useSessionMessages();
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<AcpLoginView>({ phase: 'starting', fallbackUrl: null });
-  const [startError, setStartError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<LoginFailure | null>(null);
   const bindingRef = useRef<AcpAuthLoginBinding | null>(null);
   // 父组件每次渲染都可能给一个新的 onSuccess;❌ 不能让它进 effect 依赖 —— 那会把一趟正在等浏览器的
   // 登录取消掉重来。
@@ -74,7 +75,8 @@ export function AcpAuthenticateSignIn({
         });
       },
       (error: unknown) => {
-        if (!disposed) setStartError(error instanceof Error ? error.message : String(error));
+        rendererLogger('settings/agent-sign-in').warn({ error, providerId }, 'login start failed');
+        if (!disposed) setStartError(loginStartFailure(error));
       }
     );
     return () => {
@@ -85,7 +87,9 @@ export function AcpAuthenticateSignIn({
     };
   }, [attempt, methodId, providerId]);
 
-  const failure = startError ?? (view.phase === 'failed' ? view.message : null);
+  const failed = startError !== null || view.phase === 'failed';
+  const detail = startError ?? (view.phase === 'failed' ? view.failure : null);
+  const failure = detail ? loginFailureText(detail, translate) : null;
   const link = view.phase === 'waiting' ? view.fallbackUrl : null;
   const browser = useSignInBrowserLink(link, attempt);
 
@@ -96,9 +100,9 @@ export function AcpAuthenticateSignIn({
       <DialogHeader>
         <DialogTitle>{translate('agentsPage.signInToProvider', { provider: providerName })}</DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="pt-1" data-testid={failure ? 'acp-sign-in-error' : 'acp-sign-in-waiting'}>
+      <DialogContentArea className="pt-1" data-testid={failed ? 'acp-sign-in-error' : 'acp-sign-in-waiting'}>
         <SignInLinkBody
-          phase={failure ? 'failed' : view.phase === 'starting' ? 'starting' : 'waiting'}
+          phase={failed ? 'failed' : view.phase === 'starting' ? 'starting' : 'waiting'}
           link={link}
           userCode={null}
           codeEntry={null}
@@ -107,7 +111,7 @@ export function AcpAuthenticateSignIn({
         />
       </DialogContentArea>
       <DialogFooter>
-        {failure ? (
+        {failed ? (
           <>
             <Button variant="outline" onClick={onClose}>
               {translate('common.close')}
