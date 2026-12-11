@@ -139,6 +139,25 @@ describe('agents:tools: the plain sentence, then what runs word for word', () =>
     expect(prompt.description).not.toContain('board-mcp');
   });
 
+  it('a confined program: what it reaches on the internet is said once, in its sentence or on the hosts\' own line', () => {
+    const say = (messages: Record<string, string>) =>
+      ((key: string, params: Record<string, string> = {}) =>
+        messages[key]!.replace(/\{(\w+)\}/g, (_, name: string) => params[name] ?? `{${name}}`)) as unknown as SessionTranslate;
+    const confined = (network?: string[], capabilities = ['agents:tools']) => parseExtensionManifest({
+      ...board({ mcpServers: [{ tools: 'tools.js' }] }), permissions: { capabilities, ...(network ? { network } : {}) },
+    });
+    const reading = { version: '0.9.0', permissions: { network: ['api.github.com'] } };
+    const zh = (installed: typeof reading | undefined, candidate: ReturnType<typeof confined>) => consentPrompt(installed, [], candidate, say(zhCNMessages), 'zh-CN').description;
+    // It declares none.
+    expect(zh(undefined, confined())).toMatch(/改文件只能通过咕咕；咕咕不让它联网$/);
+    // It declares some, and this sheet lists them.
+    expect(zh(undefined, confined(['api.github.com']))).toMatch(/改文件只能通过咕咕\n通过网络与 api\.github\.com 收发数据/);
+    // It declares some the installed version already had: this sheet has no line for them.
+    expect(zh(reading, confined(['api.github.com']))).toMatch(/改文件只能通过咕咕；联网只能连 api\.github\.com$/);
+    expect(consentPrompt(reading, [], confined(['api.github.com']), say(enUSMessages), 'en-US').description)
+      .toMatch(/only through Gugu\. On the internet it can reach only api\.github\.com$/);
+  });
+
   it('skills ride along in the sentence; skills alone run nothing and have no details', () => {
     expect(describeCapability('agents:tools', board({ mcpServers: programs, skills: 'skills' }), said))
       .toBe('apps.permissionsAgentsTools(apps.permissionsAgentsToolsSkills)');

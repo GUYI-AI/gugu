@@ -368,6 +368,7 @@ const enUSCoreMessages = {
   'apps.permissionsAgentsToolsConfinedOn':
     'Runs a program of its own on {machine} to give the agents there its tools. It can read any file you can open there, but changes files only through Gugu{net}{skills}',
   'apps.permissionsAgentsToolsNoNetwork': '. Gugu keeps it off the internet',
+  'apps.permissionsAgentsToolsHosts': '. On the internet it can reach only {hosts}',
   'apps.permissionsAgentsSkillsOnly': 'Gives the agents on this computer its skills to read',
   'apps.permissionsAgentsToolsOn':
     'Runs a program of its own on {machine} to give the agents there its tools. The program can reach the internet and read and write your files there{skills}',
@@ -1726,6 +1727,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'apps.permissionsAgentsToolsConfined': '会在你的电脑上运行它自带的程序，为本机的智能体提供工具。你能打开的文件它都能读，改文件只能通过咕咕{net}{skills}',
   'apps.permissionsAgentsToolsConfinedOn': '会在「{machine}」上运行它自带的程序，为该设备上的智能体提供工具。该设备上你能打开的文件它都能读，改文件只能通过咕咕{net}{skills}',
   'apps.permissionsAgentsToolsNoNetwork': '；咕咕不让它联网',
+  'apps.permissionsAgentsToolsHosts': '；联网只能连 {hosts}',
   'apps.permissionsAgentsSkillsOnly': '为本机的智能体提供它的技能说明',
   'apps.permissionsAgentsToolsOn': '会在「{machine}」上运行它自带的程序，为该设备上的智能体提供工具。该程序可以联网，也可以读写该设备上你的文件{skills}',
   'apps.permissionsAgentsSkillsOnlyOn': '为「{machine}」上的智能体提供它的技能说明',
