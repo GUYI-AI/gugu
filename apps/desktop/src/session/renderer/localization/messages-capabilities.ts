@@ -841,6 +841,10 @@ export const enUSCapabilityMessages = {
   'harnessCatalog.notInstalled': '{name} is not installed',
   'harnessCatalog.authRequired': '{name} requires sign-in',
   'harnessCatalog.authExpired': '{name} sign-in has expired',
+  // A Codex sign-in kept outside auth.json (cli_auth_credentials_store) that Gugu cannot read: say where it is and the way out.
+  'harnessCatalog.signInStoreUnreadable': "Can't read this sign-in",
+  'harnessCatalog.signInStoreUnreadableDetail':
+    'Codex keeps this ChatGPT sign-in in "{store}" storage, which Gugu cannot read yet. Set cli_auth_credentials_store = "file" in ~/.codex/config.toml, then run codex login again.',
   // 切到一家强制登录的 harness 时的那次提示（spec: harness-vendor-account）。
   // 只给提示 —— 咕咕不代管厂商的登录流程。
   'harnessLogin.title': '{name} requires sign-in',
@@ -1694,6 +1698,9 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'harnessCatalog.notInstalled': '尚未安装 {name}',
   'harnessCatalog.authRequired': '{name} 需要先登录',
   'harnessCatalog.authExpired': '{name} 登录已失效',
+  'harnessCatalog.signInStoreUnreadable': '读不到这份登录',
+  'harnessCatalog.signInStoreUnreadableDetail':
+    'Codex 把这份 ChatGPT 登录存在「{store}」里，咕咕目前读不了。把 ~/.codex/config.toml 里的 cli_auth_credentials_store 改成 "file"，再运行一次 codex login。',
   // 切到一家强制登录的 harness 时的那次提示（spec: harness-vendor-account）。
   // 只给提示 —— 咕咕不代管厂商的登录流程。
   'harnessLogin.title': '{name} 需要先登录',

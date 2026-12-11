@@ -438,6 +438,15 @@ it('offers the terminal sign-in as a subscription, alone or beside a Gugu accoun
   expect(await listSignedInCodexAccounts()).toEqual([expect.objectContaining({ id: work.id, current: true })]);
 });
 
+it('lists a terminal sign-in kept in the keyring with its store, instead of dropping it', async () => {
+  vi.stubEnv('HOME', state.home);
+  const terminal = join(state.home, 'terminal', '.codex');
+  await writeAuthAt(terminal, chatgptAuth('local'));
+  await writeFile(join(terminal, 'config.toml'), 'cli_auth_credentials_store = "keyring"\n');
+  await listHarnessConnections('codex');
+  expect(await listSignedInCodexAccounts()).toEqual([expect.objectContaining({ id: 'native', current: true, signInStore: 'keyring' })]);
+});
+
 it('leaves a legacy removed account hidden until its owner signs in again', async () => {
   vi.stubEnv('HOME', state.home);
   const scope = 'harness:codex';
