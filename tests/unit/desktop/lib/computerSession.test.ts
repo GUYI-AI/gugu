@@ -6,14 +6,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ webContents: {}, nativeImage: {}, BrowserWindow: {} }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/computer-tab-host', () => ({ bindComputerTabs: vi.fn() }))
 vi.mock('@main/core/browser/leased-page-protocol', () => ({ leasePageProtocol: vi.fn() }))
+import type { ComputerUse } from '../../../../apps/desktop/electron/sessionpage/computer-native'
 import { createComputerSession } from '../../../../apps/desktop/electron/sessionpage/computer-commands'
 
 const link = 'gugu-session://mine/tab/a'
 const grants: AbortController[] = []
 afterEach(() => { for (const grant of grants.splice(0)) grant.abort() })
 
-/** The real script process; only the pages behind the host are stand-ins. */
-function session(act = vi.fn(async (action: { kind: string }, _signal: AbortSignal): Promise<unknown> => `did ${action.kind}`)) {
+/** The real script process; only the pages and the App behind the host are stand-ins. */
+function session(act = vi.fn(async (action: { kind: string }, _signal: AbortSignal): Promise<unknown> => `did ${action.kind}`),
+  use = vi.fn<ComputerUse>(async () => ({ isError: true, content: [{ type: 'text', text: 'No Computer Use here' }] }))) {
   const grant = new AbortController()
   grants.push(grant)
   const leases: AbortController[] = []
@@ -23,7 +25,7 @@ function session(act = vi.fn(async (action: { kind: string }, _signal: AbortSign
     return { signal: lease.signal, kind: 'browser', title: 'A page', act, closeTab: vi.fn(async () => {}), release: vi.fn(async () => lease.abort()) }
   })
   const tabs = { borrow, open: vi.fn(async () => link), list: vi.fn(async () => [{ link, title: 'A page', kind: 'web', where: 'yours', canBorrow: true }]) }
-  const computer = createComputerSession(tabs as never, grant.signal)
+  const computer = createComputerSession(tabs as never, use, grant.signal)
   const js = (code: string, timeout = 10_000, signal = new AbortController().signal) => computer.run(code, timeout, signal)
   return { js, computer, act, borrow, leases, grant }
 }
@@ -98,5 +100,26 @@ describe('the js tool’s session', () => {
     grant.abort()
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow())
     expect(existsSync(`/proc/${pid}/fd`)).toBe(false)
+  })
+
+  it('works this computer’s software with the same words, numbered by its last read', async () => {
+    const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's7' }
+      : { windows: [{ window_id: 3, pid: 44, app_name: 'Notes', title: 'Shopping', layer: 0, is_on_screen: true }, { window_id: 9, pid: 44, title: 'A menu', layer: 101 }] } }))
+    const { js } = session(undefined, use)
+    expect(said(await js('(await cua.getState()).apps'))).toContain("[ { app: 'Notes', title: 'Shopping', windowId: 3 } ]")
+    expect((await js('var notes = await cua.getApp("Notes"); await notes.click(5)')).error).toMatch(/Read getAXState/)
+    await js('await notes.getAXState(); await notes.click(5); await notes.pressKey(null, "Meta+Enter"); await notes.typeText(6, "tea"); await notes.getAXState()')
+    expect(use.mock.calls.slice(1).map(([tool, args]) => [tool, args])).toEqual([
+      ['launch_app', { name: 'Notes' }], ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false }],
+      ['click', { element_token: 's7:5' }], ['hotkey', { pid: 44, window_id: 3, keys: ['cmd', 'return'] }], ['type_text', { element_token: 's7:6', text: 'tea' }],
+      ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false, since: 'latest' }],
+    ])
+    expect((await js('await notes.goto("https://example.com")')).error).toMatch(/Only a web page/)
+  })
+
+  it('says why there is no software to work, and still lists the tabs', async () => {
+    const state = said(await session().js('await cua.getState()'))
+    expect(state).toContain('No Computer Use here')
+    expect(state).toContain('A page')
   })
 })

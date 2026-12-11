@@ -311,7 +311,12 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   registerGuguGuideTools(server)
   // Electron is loaded only when a page is drawn: this server is also built where there is none (listing, tests).
   registerGuguHtmlPreviewTool(server, async (request, signal) => (await import('./html-render-preview')).previewHtmlRender(request, signal), trackRequest)
-  registerGuguComputerTools(server, async () => (await import('./sessionpage/computer-commands')).computerSessionOf(getContext(), grantSignal), trackRequest)
+  registerGuguComputerTools(server, async () => (await import('./sessionpage/computer-commands')).computerSessionOf(getContext(), async (tool, args, signal) => {
+    const context = getContext(), name = `computer-use__${tool}`
+    const found = (await appsFor(context)?.tools(context.grantKey!, context.kind === 'social' ? context.agentId : undefined, name))?.find(one => one.name === name)
+    if (!found) throw new Error('This computer’s own software needs the Computer Use App: find it with catalog_call app_search { query: "computer-use" }, which says what is missing')
+    return found.run(args, { signal, requestId: name, sendNotification: async () => {}, sendRequest: () => Promise.reject(new Error('Nobody is asked here')) })
+  }, grantSignal), trackRequest)
   if (search) registerGuguWebSearchTool(server, {
     available: search.available,
     run: (query, signal) => {
