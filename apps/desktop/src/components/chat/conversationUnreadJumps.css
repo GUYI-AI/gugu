@@ -24,10 +24,16 @@
   pointer-events: auto;
 }
 .gg-chat-unread-jump svg { flex: none; pointer-events: none; }
-/* In dark, --card is darker than the message bubbles the buttons float over. */
-[data-theme='dark'] .gg-chat-unread-jump { background-color: var(--muted); }
+/* In dark, --card is darker than the bubbles the buttons float over and --muted is the own bubble's fill: go one step lighter. */
+[data-theme='dark'] .gg-chat-unread-jump {
+  background-color: var(--muted);
+  background-image: linear-gradient(var(--selected), var(--selected));
+}
 /* --hover is a translucent tint: laid over the fill, so the text behind never shows through. */
 .gg-chat-unread-jump:not([aria-disabled='true']):hover { background-image: linear-gradient(var(--hover), var(--hover)); }
+[data-theme='dark'] .gg-chat-unread-jump:not([aria-disabled='true']):hover {
+  background-image: linear-gradient(var(--hover), var(--hover)), linear-gradient(var(--selected), var(--selected));
+}
 .gg-chat-unread-jump:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--primary); outline-offset: 2px; }
 .gg-chat-news-jump {
   height: var(--control-h-sm);
