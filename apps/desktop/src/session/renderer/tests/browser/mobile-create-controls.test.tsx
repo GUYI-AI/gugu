@@ -81,6 +81,32 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
   }
 })
 
+it('at 390px values keep their right edge and line up from the first line, with one, two or three lines', async () => {
+  await mount()
+  for (const row of host!.querySelectorAll<HTMLButtonElement>('.gg-phone-create-settings [data-settings-row]')) {
+    const caption = row.querySelector<HTMLElement>('.gg-phone-composer-control-caption')!
+    const value = row.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
+    const right = value.getBoundingClientRect().right
+    const range = document.createRange()
+    const textLines = (element: HTMLElement) => {
+      range.selectNodeContents(element)
+      return [...range.getClientRects()]
+    }
+    for (const count of [1, 2, 3]) {
+      let size = 1, lines: DOMRect[]
+      do {
+        value.textContent = 'M'.repeat(size++)
+        lines = textLines(value)
+      } while (lines.length < count && size < 160)
+      expect(lines).toHaveLength(count)
+      const box = value.getBoundingClientRect()
+      expect(Math.abs(caption.getBoundingClientRect().top - box.top)).toBeLessThanOrEqual(1)
+      expect(Math.abs(box.right - right)).toBeLessThanOrEqual(1)
+      expect(lines.every(line => Math.abs(line.left - box.left) <= 1)).toBe(true)
+    }
+  }
+})
+
 it.each([[360, 'en-US'], [390, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)(
   '%ipx %s: the agent and long place labels wrap instead of truncating', async (width, locale) => {
   const place = locale === 'en-US' ? 'MacBook Pro · a very long project folder name for the design team and all their files'

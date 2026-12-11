@@ -564,8 +564,8 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         <div className="flex flex-col gap-3 p-[18px]">
           <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{broadTitle}</div>
           <div className="flex justify-end gap-2">
-            <Button size="sm" onClick={dismissBroad}>{t('create.remoteFolders.broadPickAnother')}</Button>
-            <Button size="sm" variant="primary" onClick={() => { choose(true); dismissBroad() }}>{t('create.remoteFolders.broadUseAnyway')}</Button>
+            <Button size="sm" variant="primary" onClick={dismissBroad}>{t('create.remoteFolders.broadPickAnother')}</Button>
+            <Button size="sm" variant="secondary" onClick={() => { choose(true); dismissBroad() }}>{t('create.remoteFolders.broadUseAnyway')}</Button>
           </div>
         </div>
       </Sheet>}
