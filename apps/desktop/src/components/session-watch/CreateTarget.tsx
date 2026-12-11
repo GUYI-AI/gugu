@@ -1,6 +1,6 @@
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { autoReviewReason } from '@renderer/features/sessions/acp/auto-review-permission-hint'
-import { useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
@@ -48,7 +48,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   controlsExtra?: ReactNode
   conversationKey?: string
   /** A new Agent's place (useNewTaskPlace): the folder it starts in, which decides its computer; `label` names both. */
-  place?: { label: string | null; onFolder: (anchor: RefObject<HTMLButtonElement | null>) => void; open: boolean; disabled?: boolean; buttonRef?: RefObject<HTMLButtonElement | null> }
+  place?: { label: string | null; onFolder: () => void; open: boolean; disabled?: boolean }
 }) {
   const { t } = useTranslation('mobileCreateControls')
   const { t: tm } = useTranslation('main')
@@ -56,7 +56,6 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   const [view, setView] = useState<View | null>(null)
   const [search, setSearch] = useState('')
   const modelButton = useRef<HTMLButtonElement>(null)
-  const folderButton = useRef<HTMLButtonElement>(null)
   const skillsButton = useRef<HTMLButtonElement>(null)
   const baseSelectedHarness = configuration?.options?.harnesses.find((h) => h.id === configuration.selection.harness)
   const selectedHarness = baseSelectedHarness && configuration ? { ...baseSelectedHarness, permissionModes: createPermissionModes(baseSelectedHarness, configuration.models, configuration.modelsState, configuration.selection) } : baseSelectedHarness
@@ -95,8 +94,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
       {place ? <div className="gg-phone-composer-controls gg-phone-create-settings" data-phone-composer-controls="">
         <div className="gg-phone-composer-controls-items">
           <PhoneComposerControl caption={t('workLocation')} label={place.label ?? translateSessionMessage('groupAgent.chooseFolder')} icon={<Folder />} disabled={busy || place.disabled}
-            menuExpanded={place.open} testId="agent-watch-create-folder" buttonRef={place.buttonRef ?? folderButton}
-            onClick={() => place.onFolder(place.buttonRef ?? folderButton)} />
+            menuExpanded={place.open} testId="agent-watch-create-folder" onClick={place.onFolder} />
           <PhoneComposerControl caption={t('agentAndModel')} label={configuration?.selection.model && modelLabel ? `${workLabel} · ${modelLabel}` : workLabel}
             active={workOpen} disabled={busy || !machine} menuExpanded={workOpen} testId="agent-watch-create-model-device"
             buttonRef={modelButton} onClick={() => setView('device')} />
