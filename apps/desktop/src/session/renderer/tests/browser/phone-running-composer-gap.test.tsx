@@ -89,7 +89,9 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
     if (token) {
       expect(rect(token).height).toBe(20)
       expect(getComputedStyle(token).borderTopWidth).toBe('1px')
-      expect(rect(token.querySelector('.gg-running-glyph')!).width).toBeGreaterThan(0)
+      expect(rect(token.querySelector('.rtb-state')!).width).toBe(3)
+      expect(rect(token.querySelector('.rtb-state')!).height).toBe(3)
+      expect(rect(token.querySelector('.gg-running-glyph')!).width).toBe(0)
       expect(rect(slot).height).toBe(rect(token.closest('.rtb-bar')!).height + parseFloat(getComputedStyle(token.closest('[data-running-bar-content]')!).marginTop))
       if (!keyboard) {
         const gap = parseFloat(getComputedStyle(dock).getPropertyValue('--spacing-sm'))

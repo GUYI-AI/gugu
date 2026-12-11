@@ -3,3 +3,8 @@
 .gg-chat-reply-quote .gg-chat-reply-jump[data-mobile]::after { inset: calc((var(--lh-caption) - var(--control-h-touch)) / 2); }
 .gg-chat-reply-preview { min-width: 0; max-width: 100%; }
 .gg-chat-reply-popup { max-width: min(320px, calc(100vw - 16px)); min-width: 0; background: var(--popover); color: var(--fg); border-radius: var(--radius-control); box-shadow: var(--shadow-lift); }
+
+/* The signed chat mark moves with the existing source popover; its touch box is unchanged. */
+.gg-chat-reply-quote .gg-chat-reply-jump[data-phone-chat-reply] { width: 14px; height: 14px; }
+.gg-chat-reply-quote .gg-chat-reply-jump[data-phone-chat-reply] svg { width: 14px; height: 14px; }
+.gg-chat-reply-quote .gg-chat-reply-jump[data-phone-chat-reply][data-mobile]::after { inset: calc((14px - var(--control-h-touch)) / 2); }

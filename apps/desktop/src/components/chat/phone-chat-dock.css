@@ -35,3 +35,8 @@
 .gg-phone-chat-dock [data-phone-menu-direction='down'] { transform: rotate(180deg); }
 .gg-phone-chat-dock .rtb-bar { line-height: 16px; -webkit-font-smoothing: auto; }
 .gg-phone-chat-dock .rtb-pill { height: 20px; min-height: 20px; gap: 8px; padding: 0 12px 0 0; border: 1px solid var(--border); box-shadow: none; line-height: 16px; }
+
+/* A signed phone running chip paints a single dot. The token still names its
+   real state and keeps the existing mention/long-press handlers. */
+.gg-phone-chat-dock .rtb-state { width: 3px; height: 3px; border-radius: 50%; background: var(--muted-fg); align-self: flex-start; margin-top: 5px; margin-left: -2px; }
+.gg-phone-chat-dock .rtb-state .rtb-glyph { display: none; }
