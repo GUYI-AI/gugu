@@ -99,7 +99,8 @@ export function computerPageView(page: WebContents, options: {
     const focus = (id: number) => cdp('DOM.focus', { backendNodeId: nodeOf(id).backendDOMNodeId })
     const onNode = async (id: number, functionDeclaration: string, args: unknown[] = []) => {
       const { object } = await cdp('DOM.resolveNode', { backendNodeId: nodeOf(id).backendDOMNodeId }) as { object: { objectId: string } }
-      const reply = await cdp('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration, arguments: args.map(value => ({ value })), returnByValue: true }) as { result: { value?: unknown } }
+      const reply = await cdp('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration, arguments: args.map(value => ({ value })), returnByValue: true }) as { result: { value?: unknown; description?: string }; exceptionDetails?: unknown }
+      if (reply.exceptionDetails) throw new Error(reply.result.description?.split('\n')[0]!.replace(/^Error: /, '') ?? 'The page refused that')
       return reply.result.value
     }
     const key = async (said: string) => {
