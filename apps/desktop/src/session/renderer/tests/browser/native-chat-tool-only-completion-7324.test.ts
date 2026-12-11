@@ -211,16 +211,20 @@ it('in the conversation layout it is the reply bubble\'s own copy action, reveal
 });
 
 it('settles a tool-only turn in the conversation layout', async () => {
-  const { state, host, toolRow } = mount('none', true);
-  const running = () => host.querySelector('[data-turn-id="tool-only"][data-live="true"]');
+  const { state, host } = mount('none', true);
+  const process = '[data-slot="turn-process"][data-turn-id="tool-only"]';
+  const running = () => host.querySelector(`${process}[data-live="true"]`);
+  const settled = () => host.querySelector(`${process}[data-live="false"]`);
+  const toolRun = () => host.querySelector('[data-slot="tool-run"][data-turn-id="tool-only"][data-step-count="1"]');
   const completion = () => host.querySelector('[data-slot="turn-completion"][data-turn-id="tool-only"]');
   state.transcript.activeTurn.set(TURN);
-  await until('the running process and its tool are visible', () => running() != null && toolRow() != null);
+  await until('the running process and its tool are visible', () => running() != null && toolRun() != null);
+  expect(settled()).toBeNull();
   expect(completion()).toBeNull();
 
   state.transcript.activeTurn.commit();
   expect(state.transcript.state.turnStatus, 'tool-only turn stops running on commit').toBe('done');
-  await until('the conversation keeps the completed process', () => host.querySelector('[data-turn-id="tool-only"][data-live="false"]') != null);
+  await until('the conversation keeps the completed process', () => settled() != null);
   expect(running()).toBeNull();
   await until('the completed conversation offers its result actions', () => completion() != null);
   expect(completion()?.querySelector('button')?.getAttribute('aria-label')).toBe('Copy');
