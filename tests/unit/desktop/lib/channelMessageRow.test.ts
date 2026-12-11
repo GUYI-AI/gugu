@@ -43,6 +43,14 @@ describe('a message as its conversation\'s channel carries it', () => {
     expect(messageFromChannelRow(row(), B).message?.unreadable).toBeUndefined()
   })
 
+  it('a comment the database takes and this client does not: the message keeps its place, and the rest of it is read', () => {
+    const comment = { number: 1, target: 'a.md', comment: 'c', promptText: 'p' }
+    expect(messageFromChannelRow(row({ annotations: [comment] }), B).message).toMatchObject({ annotations: [comment] })
+    for (const bad of [{ ...comment, target: '' }, { ...comment, promptText: '' }, { ...comment, number: 1.5 }]) {
+      expect(messageFromChannelRow(row({ annotations: [comment, bad] }), B).message).toMatchObject({ id: 'm-1', seq: 1, content: 'hello @Sample B', annotations: null, unreadable: expect.stringContaining('annotations') })
+    }
+  })
+
   it('a row outside the contract fails loudly', () => {
     expect(() => messageFromChannelRow(row({ ev: undefined }), B)).toThrow('numeric seq and ev')
     expect(() => messageFromChannelRow(row({ reactions: undefined }), B)).toThrow('no reactions')

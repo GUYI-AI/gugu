@@ -50,7 +50,7 @@ export type RawMessageRow = {
   via_webhook_name?: unknown
 }
 
-/** The database checks the shape (messages_annotations_shape); a row that still does not parse is a broken row. */
+/** The database checks the shape (messages_annotations_shape) less strictly: it takes an empty target, which is a broken row here. */
 export function annotationsFromRow(value: unknown): MessageItem['annotations'] {
   if (value === null || value === undefined) return null
   const parsed = turnAnnotationSchema.array().safeParse(value)
@@ -73,18 +73,18 @@ function messageContentType(value: unknown): MessageContentType {
  * The fields of a row that can fail to read. A field the client cannot read makes the message `unreadable` with the
  * reason instead of dropping it.
  */
-function readableFields(raw: RawMessageRow, id: string): { senderUserId: string | null; fileMetadata: FileMetadata | null; unreadable?: string } {
+function readableFields(raw: RawMessageRow, id: string): Pick<MessageItem, 'annotations' | 'unreadable'> & { senderUserId: string | null; fileMetadata: FileMetadata | null } {
   // @@@2051 注销用户:只有显式 null(ON DELETE SET NULL)= 合法注销 → 作者匿名为「已注销用户」。
   // undefined/空串/错误类型 = 缺 select 字段/脏 payload → 这一行读不出来(带原因),❌ 当成注销者。
   const rawSender = raw.sender_user_id
   const senderUserId: string | null = rawSender === null ? null : text(rawSender) || null
-  const unreadable = rawSender !== null && !senderUserId ? 'sender_user_id is missing' : undefined
-  if (raw.file_metadata == null) return { senderUserId, fileMetadata: null, unreadable }
-  try {
-    return { senderUserId, fileMetadata: parseFileMetadata(raw.file_metadata, { message_id: id }), unreadable }
-  } catch (error) {
-    return { senderUserId, fileMetadata: null, unreadable: error instanceof Error ? error.message : String(error) }
+  let unreadable = rawSender !== null && !senderUserId ? 'sender_user_id is missing' : undefined
+  const read = <T>(field: () => T): T | null => {
+    try { return field() } catch (error) { unreadable = error instanceof Error ? error.message : String(error); return null }
   }
+  const fileMetadata = read(() => (raw.file_metadata == null ? null : parseFileMetadata(raw.file_metadata, { message_id: id })))
+  const annotations = read(() => annotationsFromRow(raw.annotations))
+  return { senderUserId, fileMetadata, annotations, unreadable }
 }
 
 /**
@@ -96,7 +96,7 @@ export function messageItemFromRow(raw: RawMessageRow, currentUserId: string): M
   const id = text(raw.id)
   const chatId = text(raw.chat_id)
   if (!id || !chatId) return null
-  const { senderUserId, fileMetadata, unreadable } = readableFields(raw, id)
+  const { senderUserId, fileMetadata, annotations, unreadable } = readableFields(raw, id)
   return {
     id,
     chat_id: chatId,
@@ -115,7 +115,7 @@ export function messageItemFromRow(raw: RawMessageRow, currentUserId: string): M
     file_metadata: fileMetadata,
     send_group_id: nullableText(raw.send_group_id),
     send_group_size: typeof raw.send_group_size === 'number' && Number.isInteger(raw.send_group_size) ? raw.send_group_size : null,
-    annotations: annotationsFromRow(raw.annotations),
+    annotations,
     is_thread_root: raw.is_thread_root === true,
     client_message_id: nullableText(raw.client_message_id),
     seq: numberOrSentinel(raw.seq, -1),

@@ -24,6 +24,8 @@ export const backend = {
   myAgents: new Set<string>(),
   /** Whom my_list answers without. */
   without: new Set<string>(),
+  /** What a message's row says otherwise, by its id. */
+  said: new Map<string, object>(),
   /** The client has no network: requests fail, and what the server says reaches nobody. */
   offline: false,
 }
@@ -32,7 +34,7 @@ const EVENTS = `gugu:user:${ME}:events`
 /** A message as its conversation's channel carries it. Its event number is its seq: nothing here changes one afterwards. */
 const wireRow = (chatId: string, m: { id: string; seq: number; sender: string; whisper: boolean; deleted: boolean }) => ({
   id: m.id, chat_id: chatId, sender_user_id: m.sender, seq: m.seq, ev: m.seq, content: m.id, content_type: 'text', is_whisper: m.whisper,
-  created_at: new Date(1_700_000_000_000 + m.seq * 1000).toISOString(), deleted_at: null, reactions: [], deliveries: [], delivery_blocks: [],
+  created_at: new Date(1_700_000_000_000 + m.seq * 1000).toISOString(), deleted_at: null, reactions: [], deliveries: [], delivery_blocks: [], ...backend.said.get(m.id),
 })
 /** A whisper between others is only its number. */
 function eventsAfter(chatId: string, after: number) {
@@ -137,7 +139,7 @@ export function goOnline(): void { backend.offline = false; socketServer.reachab
 export function resetBackend(): void {
   resetServer()
   asked.length = 0
-  Object.assign(backend, { server: createServer(), log: 0, logged: [], rosters: new Map(), model: 'before', people: new Map(), myAgents: new Set(), refuses: false, without: new Set(), held: null, heldReads: null, offline: false })
+  Object.assign(backend, { server: createServer(), log: 0, logged: [], rosters: new Map(), model: 'before', people: new Map(), said: new Map(), myAgents: new Set(), refuses: false, without: new Set(), held: null, heldReads: null, offline: false })
 }
 
 /** Starts the account on this disk, as the app does when it is signed in or started again. */

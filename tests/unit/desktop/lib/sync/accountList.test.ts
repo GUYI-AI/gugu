@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server as sockets } from '../../../../support/realtimeServer'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { olderDatabase, olderRow } from './olderBuild'
-import { asked, backend, counts, goOffline, goOnline, logs, push, resetBackend, startAccount, wait } from './account'
+import { asked, backend, counts, goOffline, goOnline, logs, push, pushOpen, resetBackend, startAccount, wait } from './account'
 
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('./account')).supabaseMock())
 vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
@@ -375,6 +375,59 @@ describe('whether its messages stay', () => {
     await vi.waitFor(async () => { await wait(); expect(held).toEqual(['m0']) })
     expect(account.unreadable).toEqual(['g2'])
     expect(account.names()).toContain('g2')
+  })
+})
+
+describe('a message that cannot be read', () => {
+  it('keeps its place among the others, opened, heard or missed, and is read no more often; what it says next is drawn', async () => {
+    const { attachChatLine } = await import('../../../../../apps/desktop/src/lib/chatLineChannel')
+    const { openConversation } = await import('../../../../../apps/desktop/src/lib/conversationReads')
+    const { readMessagePage } = await import('../../../../../apps/desktop/src/lib/messageIngest')
+    // The database takes a comment on nothing; this client does not.
+    const says = (bad: boolean) => { if (bad) backend.said.set(`m${backend.server.chats.get('g2')!.messages.length}`, { annotations: [{ number: 1, target: '', comment: 'c', promptText: 'p' }] }); backend.server.message('g2', 'ann', false) }
+    for (let i = 0; i < 30; i++) says(i === 12)
+    await start()
+    await wait(1_000)
+    counts()
+    const failed = vi.fn()
+    const stop = attachChatLine({ userId: 'me', chatId: 'g2', open: () => openConversation('me', 'g2'), failed, current: vi.fn(), threadRootId: () => null, setThreadMessages: vi.fn(),
+      noteCommittedMessages: vi.fn(), memberReadSeqsChatRef: { current: null }, setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) })
+    const held = async (): Promise<string[]> => {
+      let rows: string[] | null = null
+      void readMessagePage('me', { chatId: 'g2', limit: 50 }).then(page => { rows = page.rows.map(row => `${row.id}${row.unreadable ? ' unreadable' : ''}`).sort((a, b) => parseInt(a.slice(1)) - parseInt(b.slice(1))) })
+      await vi.waitFor(async () => { await wait(); expect(rows).not.toBeNull() })
+      return rows!
+    }
+    /** The store writes in its own time. */
+    const holds = (rows: string[]) => vi.waitFor(async () => { expect(await held()).toEqual(rows) })
+    const all = (count: number, ...bad: number[]) => Array.from({ length: count }, (_, i) => `m${i}${bad.includes(i) ? ' unreadable' : ''}`)
+    try {
+      await wait(5_000)
+      await holds(all(30, 12))
+      await wait(60_000)
+      expect(counts()).toEqual({ open_chat: 1, events_since: 1 })
+
+      says(true); pushOpen('g2'); says(false); pushOpen('g2')
+      await wait(1_000)
+      await holds(all(32, 12, 30))
+      expect(counts()).toEqual({})
+
+      goOffline()
+      says(true); says(false)
+      await wait(60_000)
+      goOnline()
+      await wait(60_000)
+      await holds(all(34, 12, 30, 32))
+      const { open_chat: opened, changed_in: again } = counts()
+      expect([opened, again]).toEqual([undefined, undefined])
+
+      // Its sender edits it: the next number of the conversation, with a row that can be read.
+      const row = { id: 'm32', chat_id: 'g2', sender_user_id: 'ann', seq: 33, ev: 35, content: 'mended', content_type: 'text', created_at: new Date().toISOString(), reactions: [], deliveries: [], delivery_blocks: [] }
+      push([{ channel: 'chat:g2', event: 'message', payload: { ev: 35, row } }])
+      await wait(1_000)
+      await holds(all(34, 12, 30))
+      expect(failed).not.toHaveBeenCalled()
+    } finally { stop() }
   })
 })
 
