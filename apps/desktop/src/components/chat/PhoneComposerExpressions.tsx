@@ -11,14 +11,14 @@ export function PhoneComposerKeyboardIcon({ signedLayout }: { signedLayout?: boo
     </svg>
 }
 
-export function PhoneComposerExpressionButton({ open, disabled, matchMicrophone, inFlow, signedLayout, controls, onClick }: {
-  open: boolean; disabled: boolean; matchMicrophone?: boolean; inFlow?: boolean; signedLayout?: boolean; controls?: string; onClick: () => void
+export function PhoneComposerExpressionButton({ open, disabled, inFlow, signedLayout, controls, onClick }: {
+  open: boolean; disabled: boolean; inFlow?: boolean; signedLayout?: boolean; controls?: string; onClick: () => void
 }) {
   const { t } = useTranslation('messaging')
   const ExpressionIcon = signedLayout ? PhoneChatSmile : Smile
   const keyboard = inFlow && open
   const title = t(keyboard ? 'composerExpressions.keyboard' : 'composerExpressions.title')
   return <ComposerToolbarButton title={title} aria-label={title} aria-haspopup={inFlow ? undefined : 'dialog'} aria-controls={controls} aria-expanded={open} disabled={disabled}
-    data-phone-expressions="" data-phone-keyboard={keyboard || undefined} data-phone-session-expression={matchMicrophone || undefined}
+    data-phone-expressions="" data-phone-keyboard={keyboard || undefined}
     data-testid="chat-composer-expressions" onClick={onClick}>{signedLayout ? <PhoneGlyphSwap swapped={!!keyboard} main={<ExpressionIcon />} alt={<PhoneComposerKeyboardIcon signedLayout />} /> : keyboard ? <PhoneComposerKeyboardIcon /> : <ExpressionIcon />}</ComposerToolbarButton>
 }

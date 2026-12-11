@@ -2,10 +2,11 @@ import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from '
 import { compactPhoneEditor, growPhoneEditor, releasePhoneEditorContainingBlocks } from './phone-editor-viewport';
 
 // Keep testing the inline width after the layout widens, or the same line could oscillate between the two modes.
+// The inline text width is the bar's less its 16px text inset and the keys' --gg-phone-draft-inline-end.
 function exceedsInlineChatWidth(root: HTMLElement, editor: HTMLElement): boolean {
   const bar = root.querySelector('[data-slot="composer-bar"]');
   if (!bar) return false;
-  const inlineWidth = Number.parseFloat(getComputedStyle(bar, '::after').width);
+  const inlineWidth = bar.clientWidth - 16 - Number.parseFloat(getComputedStyle(root).getPropertyValue('--gg-phone-draft-inline-end'));
   const range = document.createRange();
   range.selectNodeContents(editor.firstElementChild ?? editor);
   return range.getBoundingClientRect().width > inlineWidth + 0.5;

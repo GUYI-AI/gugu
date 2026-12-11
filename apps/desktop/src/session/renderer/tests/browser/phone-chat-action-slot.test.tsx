@@ -53,7 +53,6 @@ vi.mock('@/lib/attachmentsEndpoint', async original => ({
 const initialLocale = getLocaleSnapshot().preference
 const initialTheme = readThemePreference()
 const captureStage = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE
-const multi = '帮我把登录页底部按钮被挡住的问题修一下，改完告诉我结果。'
 const one = '好的，先这样'
 const sessionId = 'wechat-fixture-session'
 const name = '咕咕项目组'
@@ -193,61 +192,6 @@ const capture = (key: string) => captureStage && page.screenshot({ path: '__scre
 const variants = (['im', 'agent'] as const).flatMap(surface => (['light', 'dark'] as const).map(theme => ({ surface, theme })))
 /** A key with two meanings draws both glyphs; this is the one on show. */
 const shownGlyph = (key: Element) => key.querySelector(`[data-phone-glyphs='alt'] > :last-child svg, [data-phone-glyphs='main'] > :first-child svg`)!
-
-it.each(variants.filter(row => row.surface === 'agent'))('$surface/$theme: keeps three phone actions in place at 347px', async ({ surface, theme }) => {
-  const { root } = await mount(surface, theme, true)
-  const u = view(root)
-  expect(root.getBoundingClientRect().width).toBe(347)
-  expect(root.querySelector('.gg-phone-viewport-shell[data-phone-shell]')).not.toBeNull()
-  const prefix = surface + '-' + theme
-  const record = async (state: string) => {
-    if (captureStage) await capture(prefix + '-' + state)
-    const result = u.snapshot()
-    return result
-  }
-  const empty = await record('empty')
-  await setText(u.editor, one)
-  const single = await record('one')
-  await setText(u.editor, multi)
-  const long = await record('multi')
-  await setText(u.editor, '')
-  await putPhoto(root)
-  const file = await record('file')
-  const thumbnail = u.get<HTMLImageElement>('[data-slot="composer-attachment"][data-state="done"] img')
-  expect(Math.round(thumbnail.getBoundingClientRect().width)).toBe(surface === 'im' ? 47 : 45)
-  expect(getComputedStyle(u.get('[data-slot="composer-attachments"]')).paddingRight).toBe('40px')
-
-  const emoji = u.expression().querySelector('svg')!
-  const microphone = u.mic.querySelector('svg')!
-  if (surface === 'agent') {
-    expect(emoji.getBoundingClientRect().width).toBe(microphone.getBoundingClientRect().width)
-    expect(emoji.getBoundingClientRect().height).toBe(microphone.getBoundingClientRect().height)
-    expect(getComputedStyle(emoji).color).toBe(getComputedStyle(microphone).color)
-  } else {
-    expect(u.expression().hasAttribute('data-phone-session-expression')).toBe(false)
-  }
-  expect.soft(empty.send, 'no Send for empty').toBeNull()
-  expect.soft(empty.paperclip, 'empty right action is Attach').not.toBeNull()
-  expect.soft(single.paperclip, 'no distinct Attach once there is text').toBeNull()
-  expect.soft(long.paperclip, 'no Attach left in multiline').toBeNull()
-  expect.soft(file.paperclip, 'accepted file replaces the paperclip').toBeNull()
-  for (const row of [empty, single, long, file]) {
-    expect.soft(row.left).toBe('16px')
-    expect.soft(row.width).toBe(185)
-    expect.soft(row.expression?.x).toBe(empty.expression?.x)
-    expect.soft(row.mic?.x).toBe(empty.mic?.x)
-    expect.soft(row.mic?.width).toBe(44)
-    expect.soft(row.micTranslate).toBe('0px 1px')
-    expect.soft(row.editorLineHeight).toBe('24px')
-    expect.soft(row.mic?.bottom).toBe((row.paperclip ?? row.send)?.bottom)
-    expect.soft(row.expression?.bottom).toBe(row.mic?.bottom)
-  }
-  expect.soft(empty.expression?.x).toBe((empty.mic?.x ?? 0) + 42)
-  expect.soft(empty.paperclip?.x).toBe((empty.expression?.x ?? 0) + 42)
-  for (const row of [single, long, file]) expect.soft(row.send?.x).toBe(empty.paperclip?.x)
-  expect.soft(long.height - single.height, 'exactly two 24px lines, no former paperclip row').toBe(48)
-  expect(u.editor).toBe(u.get('[data-slot="composer-input"] [contenteditable]'))
-})
 
 it.each([
   { width: 347, theme: 'light' as const }, { width: 347, theme: 'dark' as const },
@@ -468,8 +412,9 @@ it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyb
   }
 })
 
-it.each(['首页这版按你说的改', '首页这版按你说的改<br>其余的我自己定', '第一行<br>第二行<br>第三行'])('keeps every key of the signed chat in one row for %s', async (draft) => {
-  const { root } = await mount('im', 'light', true)
+// An agent session's input is the group chat's (designer 12-12): the same one row of keys.
+it.each((['im', 'agent'] as const).flatMap(surface => ['首页这版按你说的改', '首页这版按你说的改<br>其余的我自己定', '第一行<br>第二行<br>第三行'].map(draft => ({ surface, draft }))))('$surface: keeps every key of the signed chat in one row for $draft', async ({ surface, draft }) => {
+  const { root } = await mount(surface, 'light', true)
   await page.viewport(347, 704)
   const u = view(root)
   await setText(u.editor, draft)
@@ -480,8 +425,8 @@ it.each(['首页这版按你说的改', '首页这版按你说的改<br>其余�
   for (const key of [u.mic, u.expression(), u.attach(), u.send()!]) expect(bottom - key.getBoundingClientRect().bottom).toBe(4)
 })
 
-it('ends the one-line field where its keys begin', async () => {
-  const { root } = await mount('im', 'light', true)
+it.each(['im', 'agent'] as const)('%s: ends the one-line field where its keys begin', async surface => {
+  const { root } = await mount(surface, 'light', true)
   await page.viewport(347, 704)
   const u = view(root)
   await setText(u.editor, '好的')
@@ -490,6 +435,23 @@ it('ends the one-line field where its keys begin', async () => {
   expect(u.input.getBoundingClientRect().right).toBe(u.mic.getBoundingClientRect().left)
   await setText(u.editor, '第一行<br>第二行')
   expect(u.input.getBoundingClientRect().right).toBe(u.get('[data-slot="composer-bar"]').getBoundingClientRect().right)
+})
+
+// The agent conversation hangs its edge fade on the bar's ::after; the one-line decision must not read that box.
+it.each(['im', 'agent'] as const)('%s: a line too wide beside the keys but not under them settles in two rows and shows all of it', async surface => {
+  const { root } = await mount(surface, 'light', true)
+  await page.viewport(347, 704)
+  const u = view(root)
+  const composer = u.get('[data-slot="composer"]')
+  await setText(u.editor, '好的，就按这个方向往下做吧')
+  await until('the draft has its keys', () => !!u.send())
+  await until('two rows', () => composer.hasAttribute('data-phone-multiline'))
+  for (let frame = 0; frame < 20; frame++) {
+    await new Promise(requestAnimationFrame)
+    expect(composer.hasAttribute('data-phone-multiline')).toBe(true)
+  }
+  expect(u.editor.firstElementChild!.getBoundingClientRect().height).toBeLessThan(2 * Number.parseFloat(getComputedStyle(u.editor).lineHeight))
+  expect(u.input.scrollHeight).toBeLessThanOrEqual(u.input.clientHeight + 1)
 })
 
 it('slides Send in from the right edge of the keys, cut off there until it has its room', async () => {

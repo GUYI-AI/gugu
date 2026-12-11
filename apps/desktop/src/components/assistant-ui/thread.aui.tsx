@@ -1,6 +1,5 @@
 import { notify } from '@/lib/notices';
-import { PhoneChatPaperclip } from '@/lib/icons';
-import { ComposerToolbarButton } from '@/components/chat/ComposerAttachButton';
+import { sessionPhoneActions } from '@/components/chat/useSessionComposerExpressions';
 import { messageForUser } from '@/lib/userFacingError';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
 import { ChatComposer, MessageProvider, formatAttachmentSize, type ComposerAttachment, type PromptEditorRef } from "@gugu/session-ui/react/components";
@@ -398,10 +397,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
           isWorking={!!hostStop && isEmpty} stopDisabled={hostStop?.stopping}
           onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => { if (beforeSubmit?.() !== false) composer.send(); }}
           onAttach={capabilities.attachments && !mobile ? () => picker.current?.click() : undefined}
-          phoneChatActions={mobile ? { signedLayout: true, expressions: phoneExpressions, attachment: capabilities.attachments
-            ? <ComposerToolbarButton title={translateSessionMessage('composer.addAttachment')} aria-label={translateSessionMessage('composer.addAttachment')} disabled={isDisabled}
-              data-phone-attachment="" onClick={() => picker.current?.click()}><PhoneChatPaperclip /></ComposerToolbarButton>
-            : undefined } : undefined}
+          phoneChatActions={mobile ? sessionPhoneActions(phoneExpressions, capabilities.attachments ? { disabled: isDisabled, onClick: () => picker.current?.click() } : undefined) : undefined}
           onFilesDropped={dropFiles} onImageFilesDropped={dropFiles}
           attachments={chips} onViewAttachment={mobile ? draftPreview.open : undefined}
           onAttachmentsChange={capabilities.attachments ? (next) => { for (const attachment of attachments) if (!next.some((chip) => chip.id === attachment.id)) void composer.attachment({ id: attachment.id }).remove(); } : undefined}
