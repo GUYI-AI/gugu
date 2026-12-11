@@ -45,7 +45,7 @@ describe('RemoteFolderPicker', () => {
     await flush()
     expect(container.textContent).toContain('正在连接远程主机')
     expect(container.textContent).toContain('加载中...')
-    const useButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用此目录') as HTMLButtonElement | undefined
+    const useButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用这个文件夹') as HTMLButtonElement | undefined
     expect(useButton?.disabled).toBe(true)
     await clickElement(useButton!)
     expect(onSelect).not.toHaveBeenCalled()
@@ -126,7 +126,7 @@ describe('RemoteFolderPicker', () => {
     await clickElement(container.querySelector('[aria-label="刷新"]') as HTMLElement)
     await flush()
     expect(container.textContent).toContain('加载中...')
-    const useButton = () => Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用此目录') as HTMLButtonElement
+    const useButton = () => Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用这个文件夹') as HTMLButtonElement
     expect(useButton().disabled).toBe(true)
     await act(async () => { fail(Object.assign(new Error('设备 RPC timed out'), { name: 'DeviceRpcTimeoutError' })) })
     await flush()
@@ -148,7 +148,7 @@ describe('RemoteFolderPicker', () => {
     expect(alert?.textContent ?? '').toContain('无响应')
     expect(alert?.textContent ?? '').not.toContain('timed out')
     expect(alert?.querySelector('button')?.textContent ?? '').toContain('重试')
-    const useButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用此目录') as HTMLButtonElement | undefined
+    const useButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用这个文件夹') as HTMLButtonElement | undefined
     expect(useButton?.disabled).toBe(true)
   })
   it('地址栏可以直接输入路径:点路径条空白处 → 输入 → 回车就去那个目录(#6264 反馈「浏览时应该能输入路径」)', async () => {
@@ -238,7 +238,7 @@ describe('RemoteFolderPicker', () => {
     // 不自己跳走:列表还是 /home/bob 那份,没有第三次读取。
     expect(listMock).toHaveBeenCalledTimes(2)
     expect(container.textContent).toContain('code')
-    await clickElement(buttonByText('使用此目录')!)
+    await clickElement(buttonByText('使用这个文件夹')!)
     expect(onSelect).toHaveBeenCalledWith('/home/bob')
   })
 
@@ -281,7 +281,7 @@ describe('RemoteFolderPicker', () => {
       root.render(createElement(RemoteFolderPicker, { deviceId: 'dev-H', onSelect }))
     })
     await flush()
-    await clickElement(buttonByText('使用此目录')!)
+    await clickElement(buttonByText('使用这个文件夹')!)
     expect(onSelect).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="remote-folder-broad-confirm"]')?.textContent ?? '').toContain('主目录')
     await clickElement(container.querySelector('[data-testid="remote-folder-broad-use"]') as HTMLElement)
