@@ -25,7 +25,7 @@ import {
   PRODUCT_CAPABILITY_PACKAGES,
   providerDeliversModelViaConfigFile,
   providerUsesSessionProcessConfig,
-  sessionAcpHarnessVersion,
+  sessionAcpConfigByVersion,
 } from './capability-bundle'
 import { applySessionMaterialization, skillUnmountedNotice } from './session-materialization'
 import { requireRuntimeAuth } from '@gugu/core/cloud/runtimeAuthProvider'
@@ -53,7 +53,7 @@ export interface SessionpageMcpInjectorDeps {
   authProvider: () => RuntimeAuthProvider | null
   /** main.ts `let primaryGuguMcpHost`: read at every point the old code read it. */
   primaryGuguMcpHost: () => DesktopGuguMcpHost | null
-  /** main.ts `let emdashBridge`: read when the session-only bridge is built. */
+  /** main.ts `let emdashBridge`: read when the session-only bridge is built, and for a harness's installed version. */
   emdashBridge: () => EmdashBridgeModule | null
   appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
   runLocalSessionAction: (
@@ -86,7 +86,9 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
   } = deps
   return async (info, provisioned, applyMaterialization = (apply) => apply()) => {
     const persistedSessionId = info.sourceSessionId ?? info.sessionId
-    const harnessVersion = await sessionAcpHarnessVersion(info.providerId)
+    const harnessVersion = sessionAcpConfigByVersion(info.providerId)
+      ? (await emdashBridge()!.resolveLocalAcpSpawnContext(info.providerId)).harnessVersion
+      : null
     if (!provisioned) {
       if (!authProvider()) throw new Error('[sessionpage] MCP injector: runtime auth provider not ready')
       if (!primaryGuguMcpHost()) throw new Error('[sessionpage] MCP injector: Gugu MCP host not ready')
