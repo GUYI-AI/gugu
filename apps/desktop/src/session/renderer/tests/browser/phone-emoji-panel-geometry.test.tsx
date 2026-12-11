@@ -130,6 +130,7 @@ it.each([347, 390])('%i px: the signed emoji rows keep the full keyboard slot sc
   try {
     const { buttons, pick } = await mount(width, 'dark')
     await settleLayout()
+    await Promise.all(host!.querySelector('.gg-phone-composer-panel')!.getAnimations().map(rise => rise.finished))
     expect(buttons()[0].getBoundingClientRect().height).toBe(34)
     const panel = host!.querySelector<HTMLElement>('[role="tabpanel"]')!
     const footer = host!.querySelector('[data-expression-footer]')!

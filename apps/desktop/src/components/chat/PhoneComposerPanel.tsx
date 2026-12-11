@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { registerKeyLayer } from '@renderer/lib/commands/keyboard-dispatcher'
 import { useBackLayer } from '../ui/sheetStack'
 import './phoneComposerPanel.css'
@@ -9,6 +9,8 @@ export function PhoneComposerPanel({ id, onClose, height, occupied, children }: 
 }) {
   const isTop = useBackLayer(onClose)
   const panel = useRef<HTMLDivElement>(null)
+  // A keyboard that is up already holds the editor in place; the tray is uncovered as it leaves.
+  const [rises] = useState(!occupied)
   useLayoutEffect(() => {
     const style = panel.current?.style
     if (height === undefined) {
@@ -24,7 +26,7 @@ export function PhoneComposerPanel({ id, onClose, height, occupied, children }: 
     event.preventDefault()
     onClose()
   }), [isTop, onClose])
-  return <div ref={panel} id={id} className="gg-phone-composer-panel" data-phone-keyboard-slot={height !== undefined || undefined} data-testid="chat-composer-phone-panel">
+  return <div ref={panel} id={id} className="gg-phone-composer-panel" data-phone-keyboard-slot={height !== undefined || undefined} data-phone-panel-rises={rises || undefined} data-testid="chat-composer-phone-panel">
     <div className="gg-phone-composer-panel-scroll">{children}</div>
   </div>
 }
