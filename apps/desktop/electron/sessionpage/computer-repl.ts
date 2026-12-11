@@ -14,7 +14,7 @@ function worker(load: (id: string) => unknown) {
   type Reply = { type: 'reply'; id: number; value?: unknown; error?: string }
   type Place = number | [number, number]
   const { Session } = load('node:inspector') as typeof import('node:inspector')
-  const { inspect } = load('node:util') as typeof import('node:util')
+  const { inspect, format } = load('node:util') as typeof import('node:util')
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
   const send = process.send!.bind(process)
   let sequence = 0
@@ -57,6 +57,8 @@ function worker(load: (id: string) => unknown) {
       release: () => ask({ kind: 'release', handle }),
     })
   }
+  const log = (...said: unknown[]) => write(format(...said))
+  Object.assign(console, { log, info: log, warn: log, error: log, debug: log })
   Object.assign(globalThis, {
     cua: Object.freeze({
       getState: () => ask({ kind: 'state' }),

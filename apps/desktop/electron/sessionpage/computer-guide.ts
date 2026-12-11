@@ -9,19 +9,19 @@ cua.createBrowserTab("iab", url) → a target: a new web tab beside this session
 
 A target:
 - getAXState({ disableDiffing? }) → text: each element with its number. The first read is whole; later reads give only what changed (+ new, ~ changed). Numbers stay the same until the page navigates; a number that is gone is refused, never sent elsewhere.
-- getScreenshot() → PNG bytes. Show it with nodeRepl.emitImage(bytes). Its pixels are the coordinates click takes. getAXStateAndScreenshot() gives both.
+- getScreenshot() → PNG bytes. nodeRepl.emitImage(bytes) lets you see it. Its pixels are the coordinates click takes. getAXStateAndScreenshot() gives both.
 - click(number | [x, y], { mouseButton?, clickCount?, key? }); drag(from, to); scroll(number | [x, y] | null, "up" | "down" | "left" | "right", pages?)
 - setValue(number, text): replaces a field, or picks an option of a list. typeText(number | null, text) and paste(number | null, text): at the cursor. pressKey(number | null, "Enter" | "ctrl+a" | …)
 - selectText(number, text, { prefix?, suffix?, selectionType? })
 - close(): closes the tab. release(): gives it back, still open.
 - Web pages only: goto(url), back(), forward(), reload().
 
-nodeRepl.write(value) adds text to the result; the last expression is added by itself. To keep a picture as a file: require("fs").writeFileSync(path, await tab.getScreenshot()).
+console.log(value) and nodeRepl.write(value) add text to the result; the last expression is added by itself. Only you see results. To show a person a picture: require("fs").writeFileSync(path, await tab.getScreenshot()), then message_send with that file_path.
 
 An action can open, move or replace things, so read again before the next number you use. You act in that page's login, for your owner. Gugu's own screens (chats, settings, its dialogs) cannot be worked here: what waits for a person there, ask them.
 
 Example:
 const tab = await cua.createBrowserTab("iab", "https://example.com/form")
-nodeRepl.write(await tab.getAXState())
+console.log(await tab.getAXState())
 // then, with the numbers read:
 await tab.setValue(12, "1,280.00"); await tab.click(15); await tab.getAXState()`

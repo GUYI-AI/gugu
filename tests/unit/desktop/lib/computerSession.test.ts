@@ -37,7 +37,7 @@ describe('the js tool’s session', () => {
     expect(said(await js('void await tab.click(3)\nconst again = 1'))).toBe('')
     expect(said(await js('const again = 2; again'))).toBe('2')
     expect((await js('again\nnope()')).error).toMatch(/nope is not defined[\s\S]*:2:/)
-    expect(said(await js('nodeRepl.write({ again }); nodeRepl.emitImage(Buffer.from("x"))'))).toBe('{ again: 2 }\nimage')
+    expect(said(await js('console.log("kept", { again }); nodeRepl.emitImage(Buffer.from("x"))'))).toBe('kept { again: 2 }\nimage')
   })
 
   it('refuses whatever is not one of its commands, however the script sends it', async () => {
