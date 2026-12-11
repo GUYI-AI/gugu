@@ -26,7 +26,7 @@ async function said(call: Promise<CallToolResult>) {
 /** The App's program writes for its own tools: what names them, and their tokens, is not for a reader of numbers. */
 const outlineOf = (result: CallToolResult) => textOf(result).split('\n')
   .filter(line => !/^(window_id=|element_token |since |no change since |Invalidated snapshots |target:0x|selector:)/.test(line))
-  .join('\n').trim().replace(/ \(menus collapsed:.*?\)$/m, '') || 'No changes.'
+  .join('\n').trim().replace(/ \(menus collapsed:.*?\)$/m, '')
 const windowsIn = (result: CallToolResult) => ((result.structuredContent as { windows?: Window[] } | undefined)?.windows ?? []).filter(window => !window.layer)
 
 /** What is open in this computer's own software, or why that cannot be said. */
@@ -53,9 +53,10 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
   let snapshot: string | undefined
 
   async function outline(full: boolean, signal: AbortSignal) {
-    const result = await said(use('get_window_state', { ...target, include_screenshot: false, ...(snapshot && !full ? { since: 'latest' } : {}) }, signal))
+    const since = snapshot && !full ? { since: 'latest' } : {}
+    const result = await said(use('get_window_state', { ...target, include_screenshot: false, ...since }, signal))
     snapshot = (result.structuredContent as { snapshot_id?: string } | undefined)?.snapshot_id ?? snapshot
-    return outlineOf(result)
+    return outlineOf(result) || ('since' in since ? 'No changes.' : 'This window names none of its parts. Look with getScreenshot() and work it by [x, y].')
   }
 
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {

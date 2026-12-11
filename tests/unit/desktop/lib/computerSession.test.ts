@@ -131,6 +131,14 @@ describe('the js tool’s session', () => {
     expect((await js('await notes.goto("https://example.com")')).error).toMatch(/Only a web page/)
   })
 
+  it('says that a window names no parts, rather than that nothing changed', async () => {
+    const { js } = session(undefined, vi.fn<ComputerUse>(async tool => ({ content: [], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's1' }
+      : { windows: [{ window_id: 3, pid: 44, title: 'A prompt' }] } })))
+    expect(said(await js('var prompt = await cua.getApp({ windowId: 3 }); await prompt.getAXState()'))).toMatch(/names none of its parts/)
+    expect(said(await js('await prompt.getAXState()'))).toContain('No changes.')
+    expect(said(await js('await prompt.getAXState({ disableDiffing: true })'))).toMatch(/names none of its parts/)
+  })
+
   it('says a refusal of the driver in words this agent has', async () => {
     const told = async (text: string) => (await session(undefined, vi.fn<ComputerUse>(async () => ({ isError: true, content: [{ type: 'text', text }] }))).js('await cua.getApp("notepad")')).error
     expect(await told('Background minimized launch is unavailable. Launch without start_minimized only when asked.')).toMatch(/Start it from your shell/)
