@@ -47,6 +47,7 @@ let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(async () => {
   harness?.cleanup(); harness = undefined
   mentionFixture.current = null
+  vi.restoreAllMocks()
   delete document.documentElement.dataset.theme
   await i18n.changeLanguage('en-US')
 })
@@ -146,7 +147,7 @@ const frames = [
 ] as const
 
 describe('the real conversation jump surface', () => {
-  it.each(frames)('has two independent controls in $layout $theme', async ({ layout, width, height, mobile, theme }) => {
+  it.each(frames)('has two independent controls in $layout $theme', async ({ width, height, mobile, theme }) => {
     await page.viewport(width, height)
     await i18n.changeLanguage('zh-CN')
     document.documentElement.dataset.theme = theme
@@ -246,6 +247,22 @@ describe('the real conversation jump surface', () => {
     expect(elementInView(row(303))).toBe(true)
     expect(seen).toEqual([target(339), target(303)])
     expect(view.load).not.toHaveBeenCalled()
+  })
+
+  it('keeps the @ button while Gugu is in the background, and settles the @ on screen only once it is back', async () => {
+    await page.viewport(936, 665)
+    const foreground = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    const view = createSurface(false, 'light', { natural: true })
+    await view.paint()
+    await until('the later @ is on screen', () => elementInView(row(339)))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    expect(badge()?.textContent).toBe('2')
+    expect(view.acknowledge).not.toHaveBeenCalled()
+    foreground.mockRestore()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await until('returning settles the @ on screen', () => badge()?.textContent === '1')
+    expect(view.acknowledge.mock.calls.map(([p]) => p.message_id)).toEqual(['m339'])
   })
 
   it('acknowledges the exact album member only after its genuinely rendered lead is visible', async () => {

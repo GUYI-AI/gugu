@@ -11,7 +11,7 @@ vi.mock('@/lib/chatUnreadLocator', async (original) => ({
   ...await original<typeof import('@/lib/chatUnreadLocator')>(),
   requestUnreadMessageReveal: vi.fn(),
 }))
-vi.mock('@/lib/chatUnreadLocatorMessages', () => ({ getUnreadLocatorWindow: vi.fn() }))
+vi.mock('@/lib/chatUnreadLocatorMessages', () => ({ getUnreadLocatorWindow: vi.fn(), countUnreadAtOpening: async () => 1 }))
 vi.mock('@/lib/readWriter', async (original) => ({
   ...await original<typeof import('@/lib/readWriter')>(),
   writeRead: vi.fn(async () => {}),
@@ -126,17 +126,17 @@ describe('unread stream navigation', () => {
     expect(getNavigation().ownsChat('chat-1')).toBe(false)
   })
 
-  it('consumes a saved addressed entry after reveal without reading past it', async () => {
-    const addressed = { ...main, first_call: { message_id: 'unread', seq: 20 } }
-    const { getNavigation, deps } = await mount(addressed)
+  it('lands on the first unread, not on the first call, and consumes the entry', async () => {
+    const addressed = { ...main, first_call: { message_id: 'called', seq: 25 } }
+    const { getNavigation } = await mount(addressed)
     await act(async () => { getNavigation().beginChatOpen('chat-1'); getNavigation().finishChatOpen('chat-1') })
-    expect(getNavigation().entryFor('chat-1')?.locator).toEqual(addressed)
+    expect(getNavigation().entryFor('chat-1')?.locator).toEqual({ ...addressed, first_call: null })
 
     await act(() => getNavigation().jumpToUnreadEntry('chat-1'))
 
-    expect(reveal).toHaveBeenCalledTimes(1)
+    expect(reveal).toHaveBeenCalledOnce()
+    expect(reveal.mock.calls[0]![0].locator.message_id).toBe('unread')
     expect(getNavigation().entryFor('chat-1')).toBeNull()
-    expect(commitRead).not.toHaveBeenCalled()
-    expect(deps.loadChats).toHaveBeenCalledExactlyOnceWith({ acceptEmpty: true })
+    expect(commitRead).toHaveBeenCalledExactlyOnceWith({ kind: 'main', chatId: 'chat-1', seq: 42 })
   })
 })
