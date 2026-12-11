@@ -192,16 +192,11 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   const waiting = tourTask?.waitingForHost;
   const attempt = waiting?.attempt;
   const confirmed = attempt && getRegisteredSessionData(attempt.projectId, attempt.sessionId);
-  useEffect(() => {
-    if (!confirmed || !attempt || !tourTask || readProductTourTask(tourTask.chatId) !== tourTask || tourTask.waitingForHost !== waiting) return;
-    delete tourTask.waitingForHost;
-    onSessionCreated?.(attempt);
-  }, [confirmed, attempt, tourTask, waiting, onSessionCreated]);
   const publishRetry = useCallback((retry: () => void) => {
     retryCreation.current = retry;
     if (tourTask?.waitingForHost) tourTask.waitingForHost.retry = retry;
   }, [tourTask]);
-  const { handleCreateSession, canCreate, deliveryError } = useCreateSessionCallback({
+  const { handleCreateSession, canCreate, deliveryError, clearDeliveryError } = useCreateSessionCallback({
     selectedProjectId: projectId,
     state,
     initialSession,
@@ -218,6 +213,12 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     onHostLost: tourTask && machine ? attempt => { tourTask.waitingForHost = { id: machine.deviceId, label: machine.label, attempt }; } : undefined,
     expert,
   });
+  useEffect(() => {
+    if (!confirmed || !attempt || !tourTask || readProductTourTask(tourTask.chatId) !== tourTask || tourTask.waitingForHost !== waiting) return;
+    delete tourTask.waitingForHost;
+    clearDeliveryError();
+    onSessionCreated?.(attempt);
+  }, [confirmed, attempt, tourTask, waiting, onSessionCreated, clearDeliveryError]);
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
   const hasTurnContent =
     initialSession.prompt.trim().length > 0 || initialSession.attachments.length > 0;

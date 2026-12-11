@@ -216,6 +216,7 @@ export function useCreateSessionCallback({
    * 一旦持有,它就要求调用方套 MessageProvider,而它的 21 条既有用例都是裸渲染的。
    */
   deliveryError: SessionFailure | null;
+  clearDeliveryError: () => void;
 } {
   const creatingRef = useRef(false);
   const failedCreationRef = useRef<string | null>(null);
@@ -582,5 +583,6 @@ export function useCreateSessionCallback({
     });
   }, [canCreate, creating, refused, createSessionNow, draft, initialSession, firstTurnTransport, agentCardChatId, pendingMessage, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
 
-  return { handleCreateSession, canCreate, deliveryError };
+  const clearDeliveryError = useCallback(() => setDeliveryError(null), [setDeliveryError]);
+  return { handleCreateSession, canCreate, deliveryError, clearDeliveryError };
 }
