@@ -18,7 +18,8 @@ import { parseQuotedContent, partialQuotedContent } from './messageQuoteContent'
 import { QuestionCardView } from './QuestionCardView'
 import type { MentionRender } from './useMentionRender'
 import { WidgetBubble } from './WidgetBubble'
-import { MessageAnnotationCards } from './MessageAnnotationCards'
+import { MessageAnnotations } from './MessageAnnotations'
+import { MessageQuoteFrame } from './MessageQuoteFrame'
 
 /**
  * What one message says, drawn by its content_type: card, question, widget, attachment (voice / media), text.
@@ -42,6 +43,7 @@ type MessageBodyProps = {
   onOpenWorkspaceFile?: (link: Extract<ReturnType<typeof classifyFileLink>, { kind: 'workspace-file' }>) => void
   /** History nobody acts on any more (an old private chat): a question takes no answer, a widget is its text, ❌ its live App. */
   readOnly?: boolean
+  onShowAnnotationSource?: (messageId: string) => void
 }
 
 /** A message's body; the comments it was sent with (on a send of several files, its captioned file's) are drawn above it. */
@@ -56,8 +58,8 @@ export function MessageBody(props: MessageBodyProps) {
   // Comments sent without words are the whole message: no empty text under them.
   const words = props.message.content_type !== 'text' || !!props.message.content?.trim()
   return (
-    <div className="flex min-w-0 max-w-full flex-col items-start gap-2">
-      <MessageAnnotationCards annotations={annotations} />
+    <div className="flex min-w-0 max-w-full flex-col items-start gap-2" data-annotation-only={!words || undefined}>
+      <MessageAnnotations annotations={annotations} mine={props.message.is_mine} chatId={props.message.chat_id} onShowSource={props.onShowAnnotationSource} />
       {words && body}
     </div>
   )
@@ -88,23 +90,7 @@ function MessageBodyContent({
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
           <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{quoted.replyText}</div>
-          {/* overflow:hidden + maxWidth together cap max-content contribution to parent fit-content */}
-          <div style={{
-            display: 'inline-block',
-            overflow: 'hidden',
-            borderLeft: `3px solid ${msg.is_mine ? 'var(--bubble-quote-bar-mine)' : 'var(--bubble-quote-bar-other)'}`,
-            paddingLeft: '7px',
-            maxWidth: '160px',
-          }}>
-            {quoted.senderName && (
-              <div style={{ fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', fontWeight: 600, opacity: 0.6, marginBottom: '1px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {quoted.senderName}
-              </div>
-            )}
-            <div style={{ fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', opacity: 0.55, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {quoted.quoteText}
-            </div>
-          </div>
+          <MessageQuoteFrame mine={msg.is_mine} head={quoted.senderName} text={quoted.quoteText} />
         </div>
       )
     }
