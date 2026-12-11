@@ -14,6 +14,11 @@ const DRAIN_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
 // cursor jumps to the revision the whole list read is as of, and every consumer reads what it keeps from the log again,
 // once. From there the log is read one page at a time; a page that does not reach the head (or rows the server no longer
 // holds) is dropped, not paged on from: the cursor jumps again.
+// What the jump skips is in what is read again, because the server (gugu-supabase, supabase/migrations) promises:
+// - no revision at or below the one read turns up later: each is taken under the account's head row lock and committed
+//   with its log row (chat.flush_pending_user_revisions, 20261206141500_presence_leaves_account_log.sql);
+// - the list's rows and that revision are one snapshot: chat.my_list and what it calls are STABLE
+//   (20261209120000_list_row_values.sql).
 const runtimeLog = rendererLogger('chat/account-revision-runtime')
 
 export type AccountRevisionPage = {
