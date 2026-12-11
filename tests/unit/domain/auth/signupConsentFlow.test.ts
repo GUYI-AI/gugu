@@ -68,6 +68,24 @@ it('keeps existing-account sign-in on the original screen without asking for con
   expect(m.request).toHaveBeenCalledExactlyOnceWith('existing@example.test', { kind: 'login' })
 })
 
+it('shows the shared team email placeholder and enables Continue only after email is entered', async () => {
+  const field = () => host.querySelector<HTMLInputElement>('input[type="email"]')!
+  expect(field().placeholder).toBe('邮箱地址')
+  const challenge = vi.spyOn(teamApi, 'challenge')
+  await click('团队登录')
+  expect(host.querySelector('.gg-team-auth')).not.toBeNull()
+  expect(field().placeholder).toBe('邮箱地址')
+  expect(button('继续').disabled).toBe(true)
+  await input('someone@example.test')
+  expect(button('继续').disabled).toBe(false)
+  await input('')
+  expect(button('继续').disabled).toBe(true)
+  await act(async () => { await i18n.changeLanguage('en-US') })
+  expect(field().placeholder).toBe('Email address')
+  expect(button('Continue').disabled).toBe(true)
+  expect(challenge).not.toHaveBeenCalled()
+})
+
 it('retains the original request when the preview adapter is disabled', async () => {
   m.enabled = false
   await act(async () => renderLogin())

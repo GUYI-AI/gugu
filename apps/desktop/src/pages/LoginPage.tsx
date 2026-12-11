@@ -12,6 +12,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
 import { GoogleMark } from './login/GoogleMark'
+import { AuthEmailField } from './login/AuthEmailField'
 import { AuthAccountLink } from './login/AuthAccountLink'
 import { retainStartupMotion } from '../lib/startup-motion'
 import { loginOtpRequestPending, subscribeLoginOtpRequests, type LoginOtpIntent } from '../lib/loginOtpTransport'
@@ -135,10 +136,7 @@ export function LoginPage() {
       {google.failure && google.failure !== 'cancelled' && <LoginError message={t(`auth.google.${google.failure}`)} />}
       {google.notice && <LoginError message={t('auth.google.staleCallback')} />}
       {offersGoogle && googleEnabled && <div className="gugu-auth-divider">{t('auth.or')}</div>}
-      <label htmlFor="gugu-auth-email" className="gugu-auth-label">{t('auth.emailLabel')}</label>
-      <input id="gugu-auth-email" className="gugu-auth-input" type="email" inputMode="email" autoComplete="email"
-        value={email} placeholder={t('auth.emailPlaceholder')}
-        onChange={(event) => { setEmail(event.target.value); clearErrors() }} />
+      <AuthEmailField value={email} onChange={value => { setEmail(value); clearErrors() }} />
     </>
   }
   // AnimatePresence needs the keyed step forms as direct children so it can animate the outgoing form.
