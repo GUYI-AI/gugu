@@ -31,8 +31,9 @@ export const citationHeading = style({
   display: 'block', fontSize: 12, lineHeight: '18px',
   opacity: 0.65, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
 });
+export const CITATION_GROUP_GAP = 12;
 export const citationAnnotations = style({
-  display: 'grid', minWidth: 0, maxWidth: '100%', gap: 8, alignSelf: 'stretch',
+  display: 'grid', minWidth: 0, maxWidth: '100%', gap: CITATION_GROUP_GAP, alignSelf: 'stretch',
 });
 export const citationPair = style({ display: 'grid', minWidth: 0, gap: 4 });
 export const citationComment = style({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
