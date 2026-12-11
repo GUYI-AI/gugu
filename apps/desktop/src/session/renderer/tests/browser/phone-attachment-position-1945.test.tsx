@@ -54,7 +54,7 @@ vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLife
 
 type Surface = 'single' | 'group' | 'topic' | 'agent' | 'new-task'
 const surfaces: Surface[] = ['single', 'group', 'topic', 'agent', 'new-task']
-// The main phone group has the signed 8px photo inset; other surfaces retain their aligned dev edge.
+// The signed phone input (the main group and the new-agent page) has the 8px photo inset; other surfaces retain their aligned dev edge.
 const textBeyondAttachment: Record<Surface, number> = { single: 0, group: 8, topic: 0, agent: 0, 'new-task': 8 }
 const labels: Record<Surface, string> = { single: '普通单聊', group: '群聊', topic: '话题', agent: 'Agent 会话', 'new-task': '新建任务' }
 const cases = surfaces.flatMap(surface => (['light', 'dark'] as const).flatMap(theme =>

@@ -323,7 +323,8 @@ describe('NewSessionPage', () => {
       const projectId = path.split('/').pop()!;
       return { projectId, folder: { projectId, workspaceId: `ws-${projectId}`, path } } as Awaited<ReturnType<typeof openFolderProject>>;
     });
-    composerDrafts.set(NEW_SESSION_DRAFT_KEY, '');
+    // The draft now holds the folder picked too: each case starts from a fresh one.
+    composerDrafts.discard(NEW_SESSION_DRAFT_KEY);
     dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
       url: 'http://localhost'
     });

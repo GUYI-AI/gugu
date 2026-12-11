@@ -7,6 +7,7 @@ import { buildAgentEnv } from '@main/core/pty/pty-env';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 
 type ResolveLocalAgentRunOptions = {
+  startRuntime?: { signal?: AbortSignal; preflightOnly?: boolean };
   /** 给哪条腿用 —— **必填**:只有聊天腿配 ACP 桥接(见 `AgentRunRole`)。 */
   role: AgentRunRole;
   shellProfile?: ResolvedShellProfile;
@@ -45,8 +46,8 @@ export async function resolveLocalAgentRunContext(
   providerId: string,
   options: ResolveLocalAgentRunOptions
 ): Promise<AgentRunContext> {
-  const [cli, settings, configRootEnv] = await Promise.all([
-    resolveCli(providerId),
+  const [chosenCli, settings, configRootEnv] = await Promise.all([
+    resolveCli(providerId, providerId === 'codex' && !!options.startRuntime),
     readProviderSettings(providerId),
     resolveAgentHomeEnv(providerId),
   ]);
@@ -60,6 +61,11 @@ export async function resolveLocalAgentRunContext(
     providerVars: settings?.env ?? {},
   });
   const pinned = pinnedEnv(providerId);
+  let cli = chosenCli;
+  if (providerId === 'codex' && options.startRuntime) {
+    cli = await prepareCodexExecutable(cli, options.role, { ...env, ...configRootEnv, ...pinned }, options.startRuntime);
+  }
+  if (options.startRuntime?.preflightOnly) return { cli, env, configRootEnv, pinnedEnv: pinned, extraArgs: [] };
   // 桥接按这份 CLI 的版本配(#6394)。探版本时带上关自更新的那格:别让 `--version` 顺手把它升了。
   const { resolveHostAcpAdapterEntry } = await import('@main/core/agents/acp-bridge');
   const acpAdapterEntry = await resolveHostAcpAdapterEntry(
@@ -92,6 +98,40 @@ export async function resolveLocalAgentRunContext(
     ...(connection.extraArgs?.length ? { connectionArgs: [...connection.extraArgs] } : {}),
     configRootEnv: { ...configRootEnv, ...connection.configRootEnv },
   };
+}
+
+async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRunRole, env: Record<string, string>, start: { signal?: AbortSignal }): Promise<AgentRunContext['cli']> {
+  const { signal } = start;
+  const { hostDependencyStore } = await import('../dependencies/host-dependency-store');
+  signal?.throwIfAborted();
+  const selection = await hostDependencyStore.getSelection('local', 'codex');
+  if (selection && selection.kind !== 'auto') return cli;
+  const { getPlugin } = await import('./plugin-registry');
+  const { localLaunchProbeContext } = await import('../acp/transport/local-acp-process-host');
+  const { resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } = await import('./session-runtime-compatibility');
+  const { diskFileStamp } = await import('@gugu/session-core/exec');
+  const { sessionBundle: descriptor, hostDependency: { versionLine } } = getPlugin('codex').capabilities;
+  const check = async (path: string) => {
+    try {
+      await resolveSessionRuntimeCompatible({ providerId: 'codex', surface: role === 'tui' ? 'app-server' : 'acp',
+        descriptor, executable: path, versionLine, executionContext: localLaunchProbeContext, env, fileStamp: diskFileStamp, signal });
+      return true;
+    } catch (error) {
+      if (!(error instanceof SessionRuntimeCompatibilityError) || !(error.code === 'runtime-version-unsupported'
+        || (error.code === 'runtime-version-probe-failed' && ['ENOENT', 'ENOEXEC'].includes(error.probe?.errno ?? '')))) throw error;
+      return false;
+    }
+  };
+  if (cli.kind === 'resolved' ? await check(cli.path) : cli.code !== 'harness-not-installed') return cli;
+  const { agentsController } = await import('./controller');
+  const { AgentInstallFailedError } = await import('./ensure-agent-installed');
+  signal?.throwIfAborted();
+  const result = await agentsController.install('codex', 'mise', selection?.registry, { signal, keepSelection: true });
+  signal?.throwIfAborted();
+  if (!result.success) throw new AgentInstallFailedError('codex', result.error);
+  const installed = await resolveCli('codex');
+  if (installed.kind !== 'resolved' || !await check(installed.path)) throw new AgentInstallFailedError('codex', new Error('Managed Codex was not runnable after installation'));
+  return installed;
 }
 
 async function resolveRunConnection(
@@ -148,12 +188,12 @@ async function applyClaudeReviewContext(
  * 解析失败不抛:它作为 `unresolved` 带着解析器自己的诊断原文进 worker,由调用边界照常报出 ——
  * 与从前 worker 自己找不到时用户看到的是同一条路,只是消息换成了真正的原因。
  */
-async function resolveCli(providerId: string): Promise<AgentRunContext['cli']> {
+async function resolveCli(providerId: string, launch = false): Promise<AgentRunContext['cli']> {
   // 动态 import:与 harness-model-catalog-wiring 同一个理由 —— 解析器那条链会在加载时读库。
   const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-agent-cli');
   const { HarnessNotInstalledError, HarnessUpdatingError } = await import('@main/core/sessions/impl/resolve-agent-executable');
   try {
-    return { kind: 'resolved', path: await resolveLocalAgentCli(providerId) };
+    return { kind: 'resolved', path: await (launch ? resolveLocalAgentCli(providerId, true) : resolveLocalAgentCli(providerId)) };
   } catch (error) {
     const code = error instanceof HarnessNotInstalledError ? 'harness-not-installed'
       : error instanceof HarnessUpdatingError ? 'harness-updating' : undefined;

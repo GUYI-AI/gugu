@@ -1141,7 +1141,10 @@ function useInitialSessionOrigin(
   const handed = draft?.handoff?.picked;
   const [localContextSelection, setLocalContextSelection] = useState<DraftContextSelection>();
   const contextSelection = draft ? draft.contextSelection : localContextSelection;
-  const [sessionViewOverride, setSessionViewOverride] = useState<SessionView | null>(() => handed?.sessionView ?? null);
+  // The box's draft holds the pick (it outlives the page); only a box without one (an automation form) keeps it here.
+  const [localSessionView, setLocalSessionView] = useState<SessionView | null>(null);
+  const sessionViewOverride = (draft ? draft.sessionView : localSessionView) ?? handed?.sessionView ?? null;
+  const setSessionViewOverride = draft ? draft.setSessionView : setLocalSessionView;
   const sessionViewPreference = sessionViewOverride ?? DEFAULT_SESSION_VIEW;
   // #6264 远端创建框:只经云端连着的机器只有聊天界面那条腿(终端画面走不了云端消息通道),
   // 所以钉在它上面 —— 显示「编程」却建出「通用」就是界面说假话。
