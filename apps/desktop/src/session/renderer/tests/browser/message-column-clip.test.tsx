@@ -63,13 +63,13 @@ async function renderedPixel(x: number, y: number) {
 }
 
 async function expectPhoneTailPaint(bubble: HTMLElement, isMine: boolean) {
-  expect(getComputedStyle(bubble, '::before').width).toBe('6px')
+  expect(getComputedStyle(bubble.querySelector('.phone-bubble-tail')!).width).toBe('6px')
   const box = bubble.getBoundingClientRect()
   // The 6×10 curve extends past the old 4px clip margin on its last row.
-  const x = isMine ? box.right + 5 : box.left - 5
+  const x = isMine ? box.right + 4 : box.left - 5 // the same pixel column, mirrored
   const y = box.bottom - 1
   const ink = await renderedPixel(x, y)
-  const withoutTail = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '[data-phone-chat-bubble][data-bubble-tail]::before { visibility: hidden !important; }' }))
+  const withoutTail = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.phone-bubble-tail { visibility: hidden !important; }' }))
   try {
     expect(await renderedPixel(x, y)).not.toEqual(ink)
   } finally {
@@ -92,7 +92,7 @@ describe('a laid-out message row does not clip what the bubble draws beside its 
     for (const isMine of [true, false]) {
       it(`${compactMobile ? 'phone' : 'desktop'}: the tail of ${isMine ? 'an own' : 'a received'} bubble paints`, async () => {
         const { bubble } = await renderRow(isMine, compactMobile);
-        // The phone tail's masked pseudo-element paints without a reliable hit region.
+        // The phone tail ignores the pointer, so it has no hit region to probe.
         if (compactMobile) {
           await expectPhoneTailPaint(bubble, isMine)
           return

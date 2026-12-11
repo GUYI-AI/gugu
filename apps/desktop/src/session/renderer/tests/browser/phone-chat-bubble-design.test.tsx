@@ -117,7 +117,7 @@ it.each([
   expect.soft(getComputedStyle(longBubbleNode).backgroundColor, 'uses the real phone bubble skin').not.toBe('rgba(0, 0, 0, 0)')
   expect.soft(shell.width).toBe(width)
   expect.soft(getComputedStyle(longBubbleNode).padding).toBe('6px 10px')
-  expect.soft(decodeURIComponent(getComputedStyle(longBubbleNode, '::before').maskImage)).toContain('M6 0C6 5 4.2 8.5 0 10h6Z')
+  expect.soft(longBubbleNode.querySelector('.phone-bubble-tail path')?.getAttribute('d')).toBe('M6 0C6 5 4.2 8.5 0 10h6Z')
   expect.soft(getComputedStyle(longBubbleNode.querySelector('.gg-md p')!).textAlign).toBe('justify')
   const time = longBubbleNode.querySelector('.msg-time')!
   expect.soft(getComputedStyle(time).lineHeight).toBe('16px')
