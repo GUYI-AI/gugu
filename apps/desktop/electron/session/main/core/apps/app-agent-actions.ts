@@ -19,6 +19,7 @@ import {
   type ExtensionMcpServerContribution,
   type ExtensionManifest,
 } from '@shared/extensions/manifest';
+import { JS_APPS } from '@shared/extensions/js-apps';
 import type { CloudMarketEntry } from '@shared/extensions/market';
 import { APP_RUNTIME_GLUE_MODULE } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
@@ -129,6 +130,7 @@ function forAgentsNote(installed: { manifest: ExtensionManifest; rootDir: string
         'so you do not have them.',
     };
   }
+  if (JS_APPS[manifest.id]) return { for_agents: appLine({ extensionId: manifest.id, name: manifest.name, instructions: `use ${JS_APPS[manifest.id]}` }) };
   const parts: string[] = [];
   if (manifest.contributes.instructions) {
     parts.push(appLine({ extensionId: manifest.id, name: manifest.name, instructions: manifest.contributes.instructions }));

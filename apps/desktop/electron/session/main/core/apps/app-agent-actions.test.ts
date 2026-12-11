@@ -597,6 +597,25 @@ describe('app_create 写得出给 agent 的程序、skills 与后台页 (#6615 �
     expect(result.for_agents).toContain('From the next session on the person can have them listed natively instead.');
   });
 
+  it('says js for an App that js works, not the tools its manifest still names for older clients', async () => {
+    const manifest = {
+      id: 'computer-use', name: 'Computer Use', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en',
+      platforms: ['desktop'], entry: 'main.html', permissions: { capabilities: ['agents:tools'] },
+      contributes: { toolsListed: true, mcpServers: [{ name: 'computer-use', command: 'node', args: ['program/server.mjs'] }],
+        tabs: [{ name: 'main', title: 'Computer', entry: 'main.html' }], instructions: 'Use these tools for native desktop apps.' },
+    };
+    inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'digest-cu' });
+    list.mockReturnValue({ extensions: [], invalid: [] });
+    revokedPermissions.mockReturnValue([]);
+    installFromDirectory.mockReturnValue({ manifest, rootDir: '/tmp/cu' });
+    const result = (await runAppAgentAction({ action: 'install', source_dir: '/tmp/cu-source' }, {
+      requestInstallConsent: vi.fn().mockResolvedValue({ outcome: 'confirmed' }),
+      notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn(),
+    })) as { for_agents: string };
+    expect(result.for_agents).toMatch(/^- Computer Use \(computer-use\): use js: await cua\.getState\(\)/);
+    expect(result.for_agents).not.toMatch(/these tools|catalog/);
+  });
+
   // D-28: an App that asked for its tools to be listed (toolsListed, at its first install) — the answer says what the
   // install left, read from the disclosure, not that the person still has to switch it on.
   it('装完时工具已是完全披露:回包说「下个会话起直接列出」,❌ 说「人可以去改成直接列出」', async () => {

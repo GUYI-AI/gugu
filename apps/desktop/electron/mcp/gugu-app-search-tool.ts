@@ -14,7 +14,7 @@ import {
   searchApps,
   type AppSearchRecord,
 } from '../../src/session/shared/extensions/app-search'
-import { JS_APPS } from './gugu-catalog-tools'
+import { JS_APPS } from '../../src/session/shared/extensions/js-apps'
 import { describeWindow, listRowsSchema, parseRows } from './list-window.mjs'
 import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-budget.mjs'
 

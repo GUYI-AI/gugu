@@ -31,7 +31,7 @@ import { buildAppGateway, createAppCatalog, setSessionAppScope, type AppGatewayH
 import { appScopeOf, inAppScope } from './app-scope'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import { setSessionAppCatalog } from './acp-engine-utils'
-import { JS_APPS } from './mcp/gugu-catalog-tools'
+import { JS_APPS } from '@shared/extensions/js-apps'
 import { agentAppsOf, appAgentPrograms } from './app-session-mcp'
 import type { createAccountAuth } from './foundation/account'
 import { callServerUpdate } from './server/server-updater'

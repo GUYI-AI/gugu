@@ -15,6 +15,7 @@ import { z } from 'zod'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { advertisedTool } from './gugu-im-server.mjs'
+import { JS_APPS } from '../../src/session/shared/extensions/js-apps'
 import { bestKeywordMatches } from '../../src/session/shared/extensions/query-score'
 import { firstSentence } from './first-sentence'
 import { listWindowShape, windowList } from './list-window.mjs'
@@ -69,15 +70,6 @@ const RETIRED_TOOLS: Readonly<Record<string, string>> = {
   app_check: 'open the App with session_open_in_tab, then js: await cua.getState(). A card: html_preview with card',
   widget_get: 'message_history: a card is a message with its App, view and data, and a message that cites cards has them in cards',
   workspace__create: 'file_put with file_path (a file you wrote on this computer; its name is its format)',
-}
-
-/**
- * Apps that give agents no tools of their own any more, and what agents do instead. Whatever version is installed, its
- * tools are neither listed nor callable by an agent; a person's own pages of them stay.
- */
-export const JS_APPS: Readonly<Record<string, string>> = {
-  'browser-use': 'js: await cua.getState(), then cua.createBrowserTab or cua.getTab. Web pages need no App',
-  'computer-use': 'js: await cua.getState(), then cua.getApp(name). It works this computer’s software through this App',
 }
 
 /** The refusal for a retired name, or null. */
