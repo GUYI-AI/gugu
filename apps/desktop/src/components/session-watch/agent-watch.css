@@ -542,8 +542,7 @@
    放不下时整张抽屉一起滚(Sheet 的 @@@sheet-scroll),❌ 组内各自滚:组一旦是滚动容器,抽屉的 flex 列
    就能把它压扁 —— 实测 12 个项目在 360×640 上被压成两行半、在半截处切开,在下面的设置行上划不动,
    360×400 时压成 0 行(owner 10-07「超出竖直长度又没有滚动条」)。圆角用 clip 裁:它不是滚动容器,不会被压。 */
-:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-group,
-.gg-aw-model-choices,
+.gg-aw .gg-aw-choice-group,
 .gg-aw .gg-aw-summary-group {
   overflow: clip;
   border-radius: var(--radius-xl);
