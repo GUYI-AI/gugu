@@ -13,6 +13,7 @@ vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
 const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
 const { createMemoryLocalSyncDb, openLocalSyncDb } = await import('../../../../../apps/desktop/src/lib/localSyncDb')
 const { lookAtRosters, heldRoster } = await import('../../../../../apps/desktop/src/lib/rosterChanges')
+const { link } = await import('../../../../../apps/desktop/src/lib/connection/link')
 const { imSelectors } = await import('../../../../../apps/desktop/src/lib/imRepository')
 const { subscribeChatRemovals } = await import('../../../../../apps/desktop/src/lib/chatRemovalBridge')
 
@@ -126,6 +127,45 @@ describe('what a start, a break and a push read', () => {
     await wait(5_000)
     expect(account.row('g1')).toMatchObject({ calls: 1 })
     expect(asked.map(({ name, ids }) => [name, [...ids ?? []].sort()])).toEqual([['my_list', ['g1', 'g1/a']]])
+  })
+
+  /** Back, with the whole read out and the joins not answered. */
+  async function wholeReadOut(): Promise<void> {
+    await start()
+    await wait(1_000)
+    goOffline()
+    await wait(60_000)
+    counts()
+    Object.assign(backend, { held: [] })
+    sockets.mute = true
+    goOnline()
+    await wait(15_000)
+    expect(counts()).toMatchObject({ my_list: 1 })
+  }
+  it.each<[string, () => void | Promise<void>]>([
+    ['the person comes back to the app', () => link.appReturned()],
+    ['another request is answered', () => link.request()('served')],
+    ['the link breaks and comes back twice', () => { for (let n = 0; n < 2; n += 1) { link.os(false); link.os(true) } }],
+  ])('the whole list is being read and %s: no second read', async (_what, happens) => {
+    await wholeReadOut()
+    await happens()
+    await wait(3_000)
+    expect(counts().my_list).toBeUndefined()
+  })
+
+  it('the whole list is being read and the channels stand: the one read after the joins, and no more when the first is answered late', async () => {
+    await wholeReadOut()
+    sockets.mute = false
+    await wait(20_000)
+    expect(counts()).toMatchObject({ my_list: 1 })
+    sockets.sockets.at(-1)!.fail('chat:g1:head') // and one falls alone: read by id once the whole list is there
+    await wait(5_000)
+    expect(counts().my_list).toBeUndefined()
+    const { held } = backend
+    backend.held = null
+    for (const answer of held!) answer()
+    await wait(60_000)
+    expect(asked.splice(0).filter(({ name }) => name === 'my_list').map(({ ids }) => [...ids ?? []].sort())).toEqual([['g1', 'g1/a']])
   })
 })
 

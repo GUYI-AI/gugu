@@ -1,3 +1,4 @@
+import { rendererLogger } from '../log'
 import { getRendererSession, observeRendererSession } from '../sessionPublication'
 import { tellEach } from './tellEach'
 
@@ -15,6 +16,10 @@ import { tellEach } from './tellEach'
 type LinkState = 'up' | 'down' | 'unknown'
 /** `served`: answered with success (2xx). `answered`: answered at all, a refusal and a 500 too. */
 type Outcome = 'served' | 'answered' | 'failed'
+/** Who said so. */
+type Source = 'os' | 'request' | 'socket'
+
+const log = rendererLogger('connection/link')
 
 const signal = () => {
   const listeners = new Set<() => void>()
@@ -32,6 +37,8 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
   let socketOpen = false
   /** Counts the proofs that the link is up: a request sent before the last one says nothing by failing. */
   let proofs = 0
+  /** Counts the signs of a break while it was up: what was sent since the last one is not in doubt. */
+  let breaks = 0
   /** Back, and not yet said: the sign-in has expired and is being renewed. */
   let owed = false
   const changed = signal(), up = signal(), back = signal(), look = signal(), returned = signal(), served = signal()
@@ -42,18 +49,21 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
     back.say()
     look.say()
   }
-  function proved(): void {
+  function proved(by: Source): void {
     proofs += 1
     online = true // whatever the OS said before: some machines say offline while requests are answered
     if (state === 'up') return
+    log.info({ was: state, by }, 'link up')
     state = 'up'
     owed = true
     changed.say()
     up.say()
     settle()
   }
-  function broke(to: 'down' | 'unknown'): void {
+  function broke(to: 'down' | 'unknown', by: Source): void {
     if (state === to) return
+    log.info({ was: state, by }, `link ${to}`)
+    if (state === 'up') breaks += 1
     state = to
     changed.say()
   }
@@ -63,29 +73,31 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
     state: (): LinkState => state,
     online: (): boolean => online,
     os(now: boolean): void {
-      if (now) { proved(); return }
+      if (now) { proved('os'); return }
       online = false
-      broke('down')
+      broke('down', 'os')
     },
     /** A request goes out; tell the answer (any HTTP status, success apart) or that none came. One its caller gave up says nothing. */
     request(): (outcome: Outcome) => void {
       const sent = proofs
       return (outcome) => {
-        if (outcome === 'failed') { if (sent === proofs && !socketOpen) broke('down'); return }
-        proved()
+        if (outcome === 'failed') { if (sent === proofs && !socketOpen) broke('down', 'request'); return }
+        proved('request')
         if (outcome === 'served') served.say()
       }
     },
-    socketOpened(): void { socketOpen = true; proved() },
+    socketOpened(): void { socketOpen = true; proved('socket') },
     /** How many proofs so far: a moment to compare with. */
     proofs: (): number => proofs,
+    /** How many breaks so far: the same number, and nothing broke in between. */
+    breaks: (): number => breaks,
     /**
      * The socket is over, broken at `since` or later. The link is in doubt only if nothing proved it after that, and only
      * if the channels had been answered (`stood`): a server that keeps dropping new connections is no string of returns.
      */
     socketEnded(stood: boolean, since: number): void {
       socketOpen = false
-      if (stood && since === proofs && state === 'up') broke('unknown')
+      if (stood && since === proofs && state === 'up') broke('unknown', 'socket')
     },
     /** The person came back to the app. With pushes arriving nothing was missed; without them the screen is read once. */
     appReturned(): void {

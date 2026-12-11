@@ -22,6 +22,8 @@ function client() {
   const fail = { whole: 0, ids: new Set<string>(), asks: 0 }
   const held: Array<() => void> = []
   let hold = false
+  /** Reads that will never be answered, until they are given up. */
+  const hung: Array<() => void> = []
   const table = createCellTable(ME, group => behind.push(group))
   const list = createListRead({
     viewerId: ME, table, link, clock,
@@ -34,7 +36,8 @@ function client() {
       async myList(ids) {
         asked.push(ids)
         if (ids ? ids.some(id => fail.ids.has(id)) : fail.whole-- > 0) throw new Error('no answer')
-        const answer = server.myList(ids)
+        if (self.hang) await new Promise<void>((_resolve, reject) => hung.push(() => reject(new Error('timed out'))))
+        const answer = structuredClone(server.myList(ids)) // as it was sent: the model goes on
         if (hold) await new Promise<void>(resolve => held.push(resolve))
         return answer
       },
@@ -48,7 +51,8 @@ function client() {
   const say = (topics: Iterable<string>, state: ChannelState) => {
     for (const topic of topics) { if (state === 'stood') standing.add(topic); else standing.delete(topic); listeners.get(topic)?.onState?.(state) }
   }
-  return {
+  const self = {
+    hang: false, giveUp() { for (const end of hung.splice(0)) end() },
     server, link, clock, table, list, asked, asks, announced, decided, behind, states, fail, held, listeners, wait,
     holding(on: boolean) { hold = on },
     /** Every channel wanted is answered, and the wave is over. */
@@ -64,6 +68,7 @@ function client() {
     push(sent: readonly Sent[]) { for (const { channel, event, payload } of sent) if (standing.has(channel)) listeners.get(channel)?.onEvent(payload, event) },
     names: () => table.listed().map(c => c.id).sort(),
   }
+  return self
 }
 type Client = ReturnType<typeof client>
 let at: Client
@@ -125,14 +130,97 @@ describe('how often my list is read', () => {
     expect(at.announced).toEqual([])
   })
 
-  it('a read sent before the break is not waited for', async () => {
+  it('one is out and the link breaks and comes back three times: none is sent for that, and one when the joins are answered', async () => {
     await standing()
+    at.fall(); at.link.os(false)
     at.holding(true)
-    void at.list.refresh()
+    for (let n = 0; n < 3; n += 1) { at.link.os(true); await at.wait(); at.link.os(false); await at.wait() }
+    at.link.os(true)
     await at.wait()
-    at.fall()
-    at.link.os(false); at.link.os(true)
+    expect(at.asked).toEqual([null])
+    await at.stand() // the first may hang on a connection that is dead: it holds nothing up
+    expect(at.asked).toEqual([null, null])
+    at.holding(false)
+    for (const answer of at.held.splice(0)) answer()
+    await at.wait(60_000)
+    expect(at.asked).toEqual([null, null])
+  })
+
+  it('one that hung and fails after the next was answered: nothing is read for it, and nothing says the list failed', async () => {
+    await standing()
+    at.fall(); at.link.os(false)
+    at.hang = true
+    at.link.os(true)
     await at.wait()
+    at.hang = false
+    await at.stand()
+    expect(at.asked).toEqual([null, null])
+    at.giveUp()
+    await at.wait(60_000)
+    expect(at.asked).toEqual([null, null])
+    expect(at.states).not.toContain('failed')
+  })
+
+  it('one hangs and the read after the joins fails: that failure is said, and it is tried again on the clock', async () => {
+    await standing()
+    at.fall(); at.link.os(false)
+    at.hang = true
+    at.link.os(true)
+    await at.wait()
+    at.hang = false
+    at.fail.whole = 1
+    await at.stand()
+    expect(at.asked).toEqual([null, null])
+    expect(at.states).toContain('failed')
+    await at.wait(1_000)
+    expect(at.asked).toEqual([null, null, null])
+    expect(at.states.at(-1)).toMatchObject({ revision: expect.any(String) as string })
+    at.giveUp()
+    await at.wait(60_000)
+    expect(at.asked).toHaveLength(3)
+  })
+
+  it('one is answered after the read that followed it, as of before: the list does not go back', async () => {
+    await standing()
+    at.fall(); at.link.os(false)
+    at.holding(true)
+    at.link.os(true)
+    await at.wait() // its answer is made now
+    at.holding(false)
+    at.server.message('g1', 'bo', true)
+    at.server.rename('g1', 'new name')
+    await at.stand()
+    const row = () => [at.table.get('g1')!.chat!.value.name, at.names()]
+    const after = row()
+    expect(after[0]).toBe('new name')
+    for (const answer of at.held.splice(0)) answer()
+    await at.wait(60_000)
+    expect(row()).toEqual(after)
+    expect(at.asked).toEqual([null, null])
+  })
+
+  it('a read sent since the break is this one: other answers, the OS saying online and the person coming back start no second', async () => {
+    await standing()
+    at.fall(); at.link.os(false)
+    at.holding(true)
+    at.link.request()('served') // the desktop's main process was answered first
+    at.link.os(true)
+    at.link.appReturned()
+    await at.wait()
+    expect(at.asked).toEqual([null])
+    at.holding(false)
+    for (const answer of at.held.splice(0)) answer()
+    await at.stand()
+    expect(at.asked).toEqual([null, null])
+  })
+
+  it('a read that failed and goes again when the person comes back is not sent once more by the clock', async () => {
+    at.fail.whole = 1
+    at.list.start()
+    await at.wait()
+    at.holding(true)
+    at.link.appReturned()
+    await at.wait(5_000)
     expect(at.asked).toEqual([null, null])
   })
 

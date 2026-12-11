@@ -45,6 +45,23 @@ describe('joining', () => {
     expect(settled.map(topics => topics.length)).toEqual([1_000])
   })
 
+  it('1,000 topics and a server that answers no join: 32 every 10 s, each topic once before any of them twice, and it never settles', async () => {
+    const { listen, settled } = start()
+    server.mute = true
+    for (let n = 0; n < 1_000; n += 1) listen(`chat:${n}:head`)
+    await wait(60_500)
+    expect(server.sockets).toHaveLength(1)
+    expect(joins()).toHaveLength(7 * 32)
+    expect(new Set(joins()).size).toBe(7 * 32)
+    await wait(240_000)
+    expect(joins()).toHaveLength(31 * 32)
+    expect(new Set(joins()).size).toBe(31 * 32)
+    expect(settled).toEqual([])
+    server.mute = false
+    await wait(60_000)
+    expect(new Set(settled.flat()).size).toBe(1_000)
+  })
+
   it('a refused join is an answer: the rest stand, it settles, and the refused one waits on its own clock', async () => {
     const { listen, settled, states } = start()
     server.refused.add('b')

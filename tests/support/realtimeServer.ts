@@ -12,6 +12,8 @@ export const server = {
   refused: new Set<string>(),
   /** Nothing of a live socket arrives any more, and its close is never confirmed. */
   cut: false,
+  /** Takes joins and answers none, heartbeats as ever. */
+  mute: false,
   /** Closes a socket as soon as it asks to join. */
   dropsJoins: false,
   sockets: [] as FakeSocket[],
@@ -43,6 +45,7 @@ export class FakeSocket {
     if (server.dropsJoins && event === 'phx_join') { this.drop(); return }
     if (server.cut || !['phx_join', 'heartbeat', 'phx_leave'].includes(event)) return
     if (event === 'phx_join') { server.inFlight += 1; server.peak = Math.max(server.peak, server.inFlight) }
+    if (event === 'phx_join' && server.mute) return
     const refused = event === 'phx_join' && server.refused.has(topic.replace('realtime:', ''))
     setTimeout(() => {
       if (event === 'phx_join') server.inFlight -= 1
@@ -73,5 +76,5 @@ export class FakeSocket {
 }
 export const resetServer = (): void => {
   vi.useFakeTimers()
-  Object.assign(server, { reachable: 'yes', latency: 20, refused: new Set(), cut: false, dropsJoins: false, sockets: [], inFlight: 0, peak: 0 })
+  Object.assign(server, { reachable: 'yes', latency: 20, refused: new Set(), cut: false, mute: false, dropsJoins: false, sockets: [], inFlight: 0, peak: 0 })
 }

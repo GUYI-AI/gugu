@@ -34,7 +34,7 @@ export type ListReadPorts = {
   viewerId: string
   table: CellTable
   connection: Pick<Channels, 'listen' | 'settled' | 'onSettled'>
-  link: Pick<Link, 'onLook' | 'proofs'>
+  link: Pick<Link, 'onLook' | 'breaks'>
   clock: Clock
   server: {
     /** chat.my_list: these conversations, or my whole list. */
@@ -65,8 +65,8 @@ export type ListRead = ReturnType<typeof createListRead>
 export function createListRead(at: ListReadPorts) {
   const { viewerId, table, clock, server } = at
   let stopped = false
-  /** The whole read that is out, and how much was known of the link when it went. */
-  let whole: { proofs: number; run: Promise<void> } | null = null
+  /** The whole read that is out. `since`: how often the link had broken when it went, if every join was answered by then. */
+  let whole: { since: number | null; run: Promise<void> } | null = null
   const reading = new Set<string>()
   const keys = new Set<string>()
   const heads = new Map<string, () => void>()
@@ -97,22 +97,27 @@ export function createListRead(at: ListReadPorts) {
 
   function readWhole(): Promise<void> {
     at.whole('reading')
+    const since = at.connection.settled() ? at.link.breaks() : null
     const run = read(null).then(() => done(WHOLE), (error: unknown) => {
       if (stopped) return
       log.error({ error: String(error) }, 'my list could not be read')
-      at.whole('failed')
-      retry(WHOLE, () => void readWhole().catch(() => undefined))
+      // One that another has followed is nobody's any more.
+      if (whole?.run === run) {
+        at.whole('failed')
+        retry(WHOLE, look)
+      }
       throw error
     }).finally(() => { if (whole?.run === run) whole = null; pay() })
-    whole = { proofs: at.link.proofs(), run }
+    whole = { since, run }
     return run
   }
   const tryWhole = (): void => void readWhole().catch(() => undefined)
 
-  /** The link is back: a read sent before that may never be answered, one sent since is this one. */
-  function look(): void {
-    if (!whole || whole.proofs < at.link.proofs()) tryWhole()
-  }
+  /**
+   * The link is back, the person is, or its turn came after a failure: what is new is drawn soon. One that is out already
+   * does that, however often the link broke meanwhile; what it misses, the read after the joins brings.
+   */
+  function look(): void { if (!whole) tryWhole() }
 
   function readIds(ids: readonly string[]): void {
     for (const id of ids) reading.add(id)
@@ -136,8 +141,9 @@ export function createListRead(at: ListReadPorts) {
     if (stopped) return
     const owed = table.owed()
     if (owed === 'all') {
-      // Not before the joins are answered: the channels that stand later would owe it again.
-      if (!whole && !clock.waiting(WHOLE) && at.connection.settled()) tryWhole()
+      // Not before the joins are answered: the channels that stand later would owe it again. One sent before that does not
+      // hold it up: it may have gone out on a connection that died without a word, and ends only at its deadline.
+      if (whole?.since !== at.link.breaks() && !clock.waiting(WHOLE) && at.connection.settled()) tryWhole()
       return
     }
     const ids = owed.filter(id => !reading.has(id) && !clock.waiting(`${WHOLE}:${id}`))
@@ -171,7 +177,7 @@ export function createListRead(at: ListReadPorts) {
     if (about) { table.write([about]); later(); return }
     // It names nothing, so it may have been about any of them. On the clock: a channel that keeps saying it is no storm.
     table.write([{ kind: 'stood', channel: userChannel(viewerId) }])
-    if (!whole && !clock.waiting(WHOLE)) retry(WHOLE, tryWhole)
+    if (!whole && !clock.waiting(WHOLE)) retry(WHOLE, look)
   }
 
   function follow(group: string): void {
