@@ -29,7 +29,8 @@ import { TooltipContent, TooltipRoot, TooltipTrigger } from './Tooltip'
 const menuPopup = cn('gg-menu', menu.menuSurface)
 // Ordinary popup widths do not depend on the current rows. Both retain Base UI's collision allowance.
 const viewportMenuWidth = 'max-w-[calc(100vw-16px)]'
-const mainMenuWidth = 'w-[240px]'
+// A phone has no hover to show a cut label's tooltip (MenuTextLabel): there a menu takes its rows' width, 240 at least.
+const mainMenuWidth = 'w-[240px] [:root[data-phone-root]_&]:w-max [:root[data-phone-root]_&]:min-w-[240px]'
 const submenuWidth = 'w-[200px]'
 const mainMenuPopup = cn(menuPopup, mainMenuWidth, viewportMenuWidth)
 const submenuPopup = cn(menuPopup, submenuWidth, viewportMenuWidth)

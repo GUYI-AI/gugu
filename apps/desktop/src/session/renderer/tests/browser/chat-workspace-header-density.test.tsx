@@ -30,7 +30,7 @@ const collaboration: GroupCollabSnapshot = {
 };
 
 let harness: ReturnType<typeof createReactHarness> | undefined;
-afterEach(() => { harness?.cleanup(); harness = undefined; });
+afterEach(() => { harness?.cleanup(); harness = undefined; document.documentElement.removeAttribute('data-phone-root'); });
 
 function HeaderFixture({ openMembers }: { openMembers: (page?: 'main' | 'members') => void }) {
   const [menu, setMenu] = useState(false);
@@ -81,13 +81,15 @@ it('keeps group actions in reach as the chat column crosses both header widths',
   await until('wide actions return when the divider moves back', () => hasText(chatHeaderAppsButton, '应用') === true);
 });
 
-it('on a phone the header menu takes its rows\' width: no label is cut, and it stays on the screen', async () => {
+it('on a phone a menu takes its rows\' width: no label is cut, and it stays on the screen', async () => {
   await page.viewport(376, 760);
   await i18n.changeLanguage('en-US');
   const view = harness = createReactHarness();
   view.container.className = 'emlight gugu-skin';
   // A phone has no hover for a cut label's tooltip (Android at a larger font cut 「Group info and …」 at the fixed 240 px).
   const long = 'Group info and every room setting';
+  // The app marks <html> for a phone (@@@phone-root); the menu's layer sits outside the shell.
+  document.documentElement.setAttribute('data-phone-root', '');
   await renderWithAppProviders(view, <div className="flex justify-end" style={{ width: 376 }}>
     <ChatHeaderMenu chatId={groupId} isGroupChat isRoomChat open mobile onOpenChange={() => {}} onSearch={() => {}} onOpenFolder={() => {}} onOpenInfo={() => {}}>
       <MenuItem onClick={() => {}}>{long}</MenuItem>

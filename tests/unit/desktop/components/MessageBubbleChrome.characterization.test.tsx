@@ -77,9 +77,10 @@ describe('message bubble sender ownership', () => {
       expect(starred.querySelector('button')).not.toBeNull()
       expect(getComputedStyle(slot(false, true)).display).not.toBe('none')
       expect(getComputedStyle(slot(true, false)).display).not.toBe('none')
-      host.setAttribute('data-phone-shell', '')
+      // A phone is marked on <html> (@@@phone-root), as the app does with its shell.
+      document.documentElement.setAttribute('data-phone-root', '')
       expect(getComputedStyle(slot(false, false)).display).toBe('none')
-    } finally { style.remove() }
+    } finally { style.remove(); document.documentElement.removeAttribute('data-phone-root') }
   })
 
   it('shows a webhook label instead of the underlying member ownership', () => {

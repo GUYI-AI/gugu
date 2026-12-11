@@ -48,14 +48,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('MessageBubble touch menu', () => {
-  it('applies trailing-time alignment only to sent bubbleless messages', () => {
+  it('applies trailing-time alignment only to sent messages whose time has a line of its own', () => {
     const chrome = postcss.parse(readFileSync('apps/desktop/src/components/chat/messageBubbleChrome.css', 'utf8'))
     const timeJustification: string[] = []
     chrome.walkRules(rule => {
       if (!rule.selector.includes('.msg-time')) return
       rule.walkDecls('justify-content', declaration => { timeJustification.push(`${rule.selector}: ${declaration.value}`) })
     })
-    expect(timeJustification).toEqual(['[data-message-bubbleless] > .msg-time[data-mine]:not([data-inline]): flex-end'])
+    expect(timeJustification).toEqual(['.msg-time[data-mine]:not([data-inline]): flex-end'])
   })
 
   it.each([false, true])('keeps the chrome of a single large emoji and restores the bubble after editing (mobile=%s)', async compactMobile => {
