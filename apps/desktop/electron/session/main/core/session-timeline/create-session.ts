@@ -638,7 +638,7 @@ async function createSessionSteps(
         ...(request.chatId ? { birthGroup: { chatId: request.chatId, asTask: Boolean(agentCardChatId) } } : {}),
       };
 
-      const prepared = await createSessionOps.prepareCreateSession(params);
+      const prepared = await createSessionOps.prepareCreateSession(params, provider === 'codex');
       if (!prepared.success) return failStart('create_task_failed', JSON.stringify(prepared.error), provider, requestedPlatform);
 
       const convRow = db.transaction(tx => createSessionOps.commitCreateSession(prepared.data, tx));

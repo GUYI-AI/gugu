@@ -225,3 +225,23 @@ it('prepares the binary before create validation without even resolving an accou
   expect(io.resolveAdapter).not.toHaveBeenCalled();
   expect(io.resolveConnection).not.toHaveBeenCalled();
 });
+
+it('rereads the installed Codex comparison on each real creation or startup, not on primary reads', async () => {
+  let nativeVersion = 178;
+  let detected = nativeVersion;
+  io.resolveCli.mockImplementation(async (_provider: string, launch?: boolean) => {
+    if (launch) detected = nativeVersion;
+    return detected >= 177 ? '/fixture/local/codex' : '/fixture/managed/codex';
+  });
+  io.compatibility.mockResolvedValue({});
+  const create = () => resolveLocalAgentRunContext('codex', { role: 'tui', startRuntime: { preflightOnly: true } });
+  expect((await create()).cli).toEqual({ kind: 'resolved', path: '/fixture/local/codex' });
+  nativeVersion = 160;
+  expect((await resolveLocalAgentRunContext('codex', { role: 'primary', forLogin: true })).cli)
+    .toEqual({ kind: 'resolved', path: '/fixture/local/codex' });
+  expect((await create()).cli).toEqual({ kind: 'resolved', path: '/fixture/managed/codex' });
+  expect((await resolveLocalAgentRunContext('codex', { role: 'acp', startRuntime: {} })).cli)
+    .toEqual({ kind: 'resolved', path: '/fixture/managed/codex' });
+  expect(io.resolveCli.mock.calls).toEqual([['codex', true], ['codex'], ['codex', true], ['codex', true]]);
+  expect(io.install).not.toHaveBeenCalled();
+});

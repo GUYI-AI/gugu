@@ -47,7 +47,7 @@ export async function resolveLocalAgentRunContext(
   options: ResolveLocalAgentRunOptions
 ): Promise<AgentRunContext> {
   const [chosenCli, settings, configRootEnv] = await Promise.all([
-    resolveCli(providerId),
+    resolveCli(providerId, providerId === 'codex' && !!options.startRuntime),
     readProviderSettings(providerId),
     resolveAgentHomeEnv(providerId),
   ]);
@@ -188,12 +188,12 @@ async function applyClaudeReviewContext(
  * 解析失败不抛:它作为 `unresolved` 带着解析器自己的诊断原文进 worker,由调用边界照常报出 ——
  * 与从前 worker 自己找不到时用户看到的是同一条路,只是消息换成了真正的原因。
  */
-async function resolveCli(providerId: string): Promise<AgentRunContext['cli']> {
+async function resolveCli(providerId: string, launch = false): Promise<AgentRunContext['cli']> {
   // 动态 import:与 harness-model-catalog-wiring 同一个理由 —— 解析器那条链会在加载时读库。
   const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-agent-cli');
   const { HarnessNotInstalledError, HarnessUpdatingError } = await import('@main/core/sessions/impl/resolve-agent-executable');
   try {
-    return { kind: 'resolved', path: await resolveLocalAgentCli(providerId) };
+    return { kind: 'resolved', path: await (launch ? resolveLocalAgentCli(providerId, true) : resolveLocalAgentCli(providerId)) };
   } catch (error) {
     const code = error instanceof HarnessNotInstalledError ? 'harness-not-installed'
       : error instanceof HarnessUpdatingError ? 'harness-updating' : undefined;

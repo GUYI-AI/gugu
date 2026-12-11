@@ -20,7 +20,7 @@ export type SessionFailure =
    */
   | {
       kind: 'harness-unavailable';
-      reason: 'updating' | 'missing';
+      reason: Extract<CreateSessionError, { type: 'harness-unavailable' }>['reason'];
       providerId: string;
       harnessName: string;
       detail: string;

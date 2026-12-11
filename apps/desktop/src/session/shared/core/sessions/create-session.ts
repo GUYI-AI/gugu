@@ -73,7 +73,7 @@ export type CreateSessionError =
    */
   | {
       type: 'harness-unavailable';
-      reason: 'updating' | 'missing';
+      reason: 'updating' | 'missing' | 'install-failed';
       providerId: string;
       harnessName: string;
       /** 解析器自己的诊断原文(查过的位置),逐字保留、永不翻译。 */

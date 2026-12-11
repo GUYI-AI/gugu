@@ -30,6 +30,7 @@ export function describeSessionFailure(
     // 两种原因指向相反的方向 —— 正在被替换的等一等就好,真没装的要去装。
     // ❌ 别合成一句「引擎不可用」:那正是本 bug 里把用户支去安装一个已经装着的东西的那句话。
     case 'harness-unavailable':
+      if (failure.reason === 'install-failed') return failure.detail;
       return failure.reason === 'updating'
         ? translate('sessionError.harnessUpdating', { harnessName: failure.harnessName })
         : translate('sessionError.harnessMissing', { harnessName: failure.harnessName });
