@@ -9,6 +9,7 @@ import type { GuguPermissionMode } from '@gugu/session-core/acp/client';
 import type { SessionView } from '@shared/core/sessions/sessions';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
+import type { ComposerFolder } from './composer-device-folder-pickers';
 
 export interface PendingCreationMessage {
   projectId: string;
@@ -51,6 +52,9 @@ export class ComposerDraft {
   deliveryError: SessionFailure | null = null;
   handoff: ComposerHandoff | null = null;
   contextSelection: DraftContextSelection | undefined = undefined;
+  /** 「终端 | 通用」 and the folder picked in this box: they outlive the page like the words, so a failed send keeps them. */
+  sessionView: SessionView | null = null;
+  folderSelection: { deviceId: string | null; folder: ComposerFolder | null } | undefined = undefined;
   /**
    * The files a first turn landing as a card put into a chat's folder, by chat id, then by file: kept across a creation
    * that failed, so the next send places only the files not in that chat yet (❌ these again).
@@ -65,6 +69,7 @@ export class ComposerDraft {
       deliveryError: observable.ref,
       handoff: observable.ref,
       contextSelection: observable.ref,
+      folderSelection: observable.ref,
     }, { autoBind: true });
   }
 
@@ -95,6 +100,8 @@ export class ComposerDraft {
   setDeliveryError(error: SessionFailure | null): void { this.deliveryError = error; }
   setHandoff(handoff: ComposerHandoff | null): void { this.handoff = handoff; }
   setContextSelection(selection: DraftContextSelection): void { this.contextSelection = selection; }
+  setSessionView(view: SessionView): void { this.sessionView = view; }
+  setFolderSelection(selection: ComposerDraft['folderSelection']): void { this.folderSelection = selection; }
   clearSubmittedContextSelection(selection: DraftContextSelection): void {
     if (this.contextSelection === selection) this.contextSelection = undefined;
   }
@@ -104,8 +111,11 @@ export class ComposerDraft {
     if (!files) { files = new Map(); this.cardFiles.set(chatId, files); }
     return files;
   }
-  /** The task this draft became exists: the handed-over turn is done, and the files its card placed went with it. */
-  completeHandoff(): void { this.handoff = null; this.cardFiles.clear(); }
+  /**
+   * The task this draft became exists: the handed-over turn, its picks and its card's files went with it. A new box opens
+   * on 通用 and on the default folder, which is checked against what is usable now (a picked one is not re-checked).
+   */
+  completeHandoff(): void { this.handoff = null; this.sessionView = null; this.folderSelection = undefined; this.cardFiles.clear(); }
 
   private clearEmptyRetry(): void {
     if (!this.creating && !this.prompt && !this.pending.length) this.pendingMessage = null;

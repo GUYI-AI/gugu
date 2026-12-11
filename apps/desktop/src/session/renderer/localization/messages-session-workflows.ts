@@ -596,6 +596,7 @@ export const enUSSessionWorkflowMessages = {
     '{harnessName} is updating; the agent was not created. Try again later.',
   'sessionError.harnessMissing':
     '{harnessName} is not installed, so this agent was not created. Install it, then try again.',
+  'sessionError.harnessInstallFailed': '{harnessName} was not installed, so this agent was not created. {explanation}',
   'sessionError.provisionTimeout': 'Preparing the agent\'s folder timed out after {timeoutMs}ms.',
   // #7103 通用形态里一件事没做成时那条弹窗的标题(说没做成哪件事);正文按原因表说,原文只进日志。
   'acpFailure.sendMessage': 'Could not send the message',
@@ -1190,6 +1191,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionError.projectNotFound': '未找到该文件夹。',
   'sessionError.harnessUpdating': '{harnessName} 正在更新，智能体未创建。请稍后重试。',
   'sessionError.harnessMissing': '{harnessName} 尚未安装，智能体未创建。请安装后重试。',
+  'sessionError.harnessInstallFailed': '{harnessName} 没有装上，智能体未创建。{explanation}',
   'sessionError.provisionTimeout': '准备智能体的文件夹超时（{timeoutMs}ms）。',
   'acpFailure.sendMessage': '消息发送失败',
   'acpFailure.changeSetting': '设置更改失败',

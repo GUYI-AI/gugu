@@ -29,6 +29,7 @@ let createAgent: HTMLElement
 let plus: HTMLElement
 let list: HTMLElement
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   await i18n.changeLanguage('zh-CN')
   sidebar = place(document.createElement('div'), box(60, 0, 260, 700))
@@ -45,7 +46,7 @@ beforeEach(async () => {
   sidebar.append(createAgent, plus, list, me)
   document.body.append(sidebar)
 })
-afterEach(() => { sidebar.remove(); vi.clearAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { sidebar.remove(); vi.clearAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals() })
 /** Where the spotlight's ring is: the target's box, PAD + 1 outside it. */
 const ring = () => {
   const rect = document.querySelector('.product-tour-ring rect')!
@@ -55,8 +56,8 @@ const ring = () => {
 const STEPS = ['assistant', 'chats', 'contacts', 'apps', 'settings'] as const
 async function settleTargets() {
   // A missing entry can advance once per measured frame; keep those DOM observer
-  // updates inside React's interaction boundary, including an entirely absent tour.
-  for (let at = 0; at < STEPS.length; at++) await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) })
+  // updates inside React's interaction boundary, without waiting for a host frame.
+  for (let at = 0; at < STEPS.length; at++) await act(async () => { vi.advanceTimersToNextFrame() })
 }
 async function mount(start: (typeof STEPS)[number] | 'resizeSidebar' = 'assistant', steps: readonly string[] = STEPS) {
   const harness = createReactHarness()

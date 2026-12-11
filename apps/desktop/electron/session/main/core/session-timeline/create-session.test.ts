@@ -1,3 +1,8 @@
+vi.mock('../agents/agent-run-context', () => ({
+  resolveLocalAgentRunContext: async (_provider: string, options: {role: string}) => {
+    state.calls.push(`codex.prepare:${options.role}`);
+  },
+}));
 vi.mock('@main/core/agents/custom-models', () => ({ listCustomModels: async () => [] }));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -234,6 +239,7 @@ describe('createSession reasoning effort validation', () => {
     probe.efforts = ['native-level'];
     const result = await createSession({ projectId: 'proj-1', harness: 'codex', model: 'gpt-6-astra', prompt: 'hi', effort: 'native-level' });
     expect(result.ok).toBe(true);
+    expect(state.calls[0]).toBe('codex.prepare:acp');
     expect(state.createParams[0]).toMatchObject({ sessionConfig: { initialSession: { effort: 'native-level' } } });
   });
 
@@ -317,7 +323,7 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
         { ensureAgentInstalled }
       );
       expect(result.ok).toBe(true);
-      expect(ensureAgentInstalled).toHaveBeenCalledWith('codex');
+      expect(ensureAgentInstalled).toHaveBeenCalledWith('codex', sessionView === 'general' ? 'acp' : 'tui');
       expect(state.calls).toEqual([
         'ensureAgentInstalled',
         'prepareCreateSession',
@@ -422,7 +428,7 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
   it('已经装好:不去装', async () => {
     state.agentStatus = 'available';
     const ensureAgentInstalled = vi.fn(async () => {});
-    const result = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'hi' }, { ensureAgentInstalled });
+    const result = await createSession({ projectId: 'proj-1', harness: 'kimi', prompt: 'hi' }, { ensureAgentInstalled });
     expect(result.ok).toBe(true);
     expect(ensureAgentInstalled).not.toHaveBeenCalled();
   });
