@@ -8,7 +8,7 @@ import {
   type OpenCodeFamilyModelSpec,
 } from '../../helpers/opencode-family-model-config';
 import {
-  openCodeFamilyPermissionConfig,
+  openCodeFamilyModePermissionConfig,
   type OpenCodeFamilyPermissionSpec,
 } from '../../helpers/opencode-family-permission-config';
 import {
@@ -285,7 +285,7 @@ function configureMimocodeCompaction(
  * 少 `todowrite`。❌ 别把两份合成一份 —— 合了之后写给对方一个它不认识的键，
  * 厂商会照单全收编译成永不匹配的死规则，一声不吭（fail-open）。
  */
-const MIMOCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
+const MIMOCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec & { subagentKey: string } = {
   displayName: 'MiMo-Code',
   toolKeys: [
     'read', 'edit', 'glob', 'grep', 'list', 'bash', 'bash_delete', 'task',
@@ -297,6 +297,7 @@ const MIMOCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
   approvalGatedKeys: [
     'bash', 'bash_delete', 'webfetch', 'websearch', 'external_directory', 'doom_loop',
   ],
+  subagentKey: 'actor',
 };
 
 /**
@@ -357,7 +358,7 @@ export function materializeMimocodeSessionBundle(
         parseOpenCodeFamilyConfig(MIMOCODE_FAMILY_CONFIG_SPEC, bundle.env[MIMOCODE_CONFIG_ENV]),
         openCodeFamilyModelConfig(MIMOCODE_FAMILY_MODEL_SPEC, bundle.model),
       ),
-      openCodeFamilyPermissionConfig(MIMOCODE_FAMILY_PERMISSION_SPEC, bundle.autonomy),
+      openCodeFamilyModePermissionConfig(MIMOCODE_FAMILY_PERMISSION_SPEC, bundle.autonomy, ctx.surface),
     ),
     {
       ...mcpPatch,
