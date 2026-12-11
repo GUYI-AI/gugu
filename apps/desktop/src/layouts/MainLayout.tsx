@@ -794,11 +794,11 @@ function renderPagerChatList({
               mobile={mobile}
               hidden={chatListHidden}
               headerLeading={mobile ? <PhoneMeButton user={user} onOpen={() => selectTab('settings')} /> : undefined}
-              onChatSelected={(focusTarget = 'composer') => {
+              onChatSelected={() => {
                 // The conversation page brings its own slide (PhoneChatPage); a page transition here was only cancelled by it.
                 setSessionCreateOpen(false)
                 shellTab.setChatFrom('chats')
-                if (focusTarget === 'composer') focusComposerForUserEntry('chat-entry')
+                focusComposerForUserEntry('chat-entry')
               }}
               onScan={handleScan}
               onOpenSessionCreate={mobile ? openAgentCreateDraftFromContacts : undefined}
