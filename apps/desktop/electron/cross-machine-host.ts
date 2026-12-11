@@ -15,7 +15,7 @@ import type { DeviceActionsRuntime } from './device-actions/runtime'
 import type { registerSshLinkIpc } from './server/ssh-link-ipc'
 import type { findSshMachine, SshMachineStore, sshTargetOf } from './server/ssh-machines'
 import type { SshTarget } from './server/ssh-install/logic'
-import { runAppScript } from './server/run-script'
+import { runScript, scriptTarget } from './server/run-script'
 import type { TunnelMachines } from './server/tunnel-machines'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -234,7 +234,7 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
     archive: (deviceId, sessionId, removeSocialIdentity) => crossMachine().archiveOn(deviceId, sessionId, removeSocialIdentity),
     appMessage: (app, deviceId, sessionId, text, how) => crossMachine().appMessage(app, deviceId, sessionId, text, how),
     appCall: (app, deviceId, action) => crossMachine().appCall(app, deviceId, action),
-    runScript: (on, script) => runAppScript(on, script, (deviceId) => crossMachine().isThisDevice(deviceId)),
+    runScript: async (on, script) => runScript(await scriptTarget(on, (deviceId) => crossMachine().isThisDevice(deviceId)), script),
   })
   // Prefer a local session mapping and recover its platform credentials before opening.
   emdash.setSessionOpening({

@@ -47,6 +47,20 @@ describe('running one with bash -s on this computer', () => {
     expect(() => process.kill(Number(run.stdout), 0)).toThrow(/ESRCH/)
   })
 
+  it('answers `timeout` when the script exited and left something holding its output, without throwing', async () => {
+    const started = Date.now()
+    // Its own session: not in the script's process group, so killing the group (already gone) finds nothing (ESRCH).
+    const run = await runScript(null, 'setsid sleep 4 &\necho left\n', 400)
+    expect(run).toMatchObject({ ended: 'timeout', stdout: 'left\n' })
+    expect(Date.now() - started).toBeLessThan(3_000)
+  })
+
+  it('runs nothing on a Windows computer', async () => {
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    await expect(runScript(null, 'echo wsl\n')).rejects.toMatchObject({ code: 'unavailable' })
+    platform.mockRestore()
+  })
+
   it('stops one that prints too much', async () => {
     const run = await runScript(null, 'yes 0123456789012345678901234567890123456789012345678901234567890123456789\n')
     expect(run.ended).toBe('too-much-output')

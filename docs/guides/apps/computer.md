@@ -93,8 +93,8 @@ For a machine with neither gugu nor your App on it: a bash script, run on this c
 
 - A script runs only after the person said yes to its exact text in gugu's sheet. One changed character is another script: ask again. One ask takes up to 16 scripts of 64 KiB each.
 - `on`: `getContext().device.id` for a computer of theirs that this one reaches over SSH or a tunnel, or `ssh:<name>` for a name in their ssh config. Any other computer is `unavailable`. Never write a host, a key or `ssh` in the script.
-- The answer is `{ code, stdout, stderr, ended }`. `ended` is `timeout` after 20 s and `too-much-output` past 4 MB; the script was stopped. A machine that cannot be reached answers what ssh said in `stderr`, with `code` 255.
-- The target needs bash. A computer's page only.
+- The answer is `{ code, stdout, stderr, ended }`. `ended` is `timeout` after 20 s and `too-much-output` past 4 MB: on this computer the script and what it started were stopped; over SSH only the connection was cut, and the script may run on there until it ends. A machine that cannot be reached answers what ssh said in `stderr`, with `code` 255.
+- The target needs bash; a Windows computer runs none (`unavailable`). A computer's page only.
 
 ## Common mistakes
 

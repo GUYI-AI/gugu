@@ -32,15 +32,20 @@ export async function scriptTarget(on: string | null, isThisDevice: (deviceId: s
 }
 
 export function runScript(target: SshTarget | null, script: string, timeoutMs = SCRIPT_TIMEOUT_MS): Promise<AppScriptRun> {
+  // This computer's bash on Windows would be WSL's, another system: a Windows computer runs no script.
+  if (!target && process.platform === 'win32') return Promise.reject(refuse('unavailable', 'Running a script on a Windows computer is not supported'))
   return new Promise((resolve, reject) => {
     const [command, args] = target ? ['ssh', sshBatchArgs(target, 'bash -s', null)] as const : ['bash', ['-s']] as const
-    // Its own process group: stopping it stops what it started too.
-    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+    // Its own process group here: stopping it stops what it started on this computer. Over SSH only the connection is cut.
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' })
     const run: AppScriptRun = { code: null, stdout: '', stderr: '', ended: 'exit' }
     const stop = (ended: AppScriptRun['ended']) => {
-      if (run.ended !== 'exit' || child.pid === undefined) return
+      if (run.ended !== 'exit') return
       run.ended = ended
-      process.kill(-child.pid, 'SIGKILL')
+      // No group once the script itself exited (and none on Windows); what it left may still hold the pipes.
+      try { process.kill(-child.pid!, 'SIGKILL') } catch { child.kill('SIGKILL') }
+      child.stdout.destroy()
+      child.stderr.destroy()
     }
     const timer = setTimeout(() => stop('timeout'), timeoutMs)
     for (const name of ['stdout', 'stderr'] as const) {
@@ -56,6 +61,3 @@ export function runScript(target: SshTarget | null, script: string, timeoutMs = 
     child.stdin.end(script)
   })
 }
-
-export const runAppScript = async (on: string | null, script: string, isThisDevice: (deviceId: string) => Promise<boolean>) =>
-  runScript(await scriptTarget(on, isThisDevice), script)
