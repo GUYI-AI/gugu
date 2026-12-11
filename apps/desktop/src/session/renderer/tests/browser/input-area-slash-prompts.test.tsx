@@ -118,7 +118,7 @@ it('Enter sends a full command as typed and completes a partial command before s
   await until('the command is selected', () => selected()?.textContent?.includes('/review') === true)
   await userEvent.keyboard('{Enter}')
   await until('the completed command is sent', () => send.mock.calls.length === 2)
-  expect(send.mock.calls[1]![0]).toBe('/review')
+  expect(send.mock.calls[1]![0]).toBe('/review ')
 })
 
 it('a command found only by its description is not selected: Enter sends what was typed', async () => {
