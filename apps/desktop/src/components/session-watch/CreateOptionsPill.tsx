@@ -423,7 +423,7 @@ export function ModelChoices({
           {t('agentWatch.create.modelFailed')}
         </div>
       ) : null}
-      {filteredRows.map((m) => choice(m.id, m.name, m.disabledReason ?? (m.creditRate ? undefined : m.description), m.source, m.disabled, m.creditRate, m.tag))}
+      {filteredRows.map((m) => choice(m.id, m.name, m.disabledReason, m.source, m.disabled, m.creditRate, m.tag))}
       {!query && groups.filter(({ source }) =>
         (!source || !platformOnly || source === 'gugu')
         && (source !== 'harness' || offeredRows.length === 0)
