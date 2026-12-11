@@ -132,7 +132,7 @@ it('opening an existing phone model menu keeps the current selection and adds th
 
 // Only the external option-client response is a fixture; the conversation,
 // sidebar anchor, Work page, model assembly, portal and callbacks remain real.
-it.each(['light', 'dark'] as const)('%s: existing session Work separates model copy and confirms the original picked alias', async theme => {
+it.each(['light', 'dark'] as const)('%s: existing session Work aligns the check column and confirms the original picked alias', async theme => {
   await mount(theme)
   const openModels = async () => page.elementLocator(document.querySelector<HTMLElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="model"]')!).click()
   await openModels()
@@ -140,23 +140,26 @@ it.each(['light', 'dark'] as const)('%s: existing session Work separates model c
   await until('selected native row in the actual Work sheet', () => row('native-model')?.getAttribute('aria-checked') === 'true')
   expect(row('native-model').closest('.gg-aw')).toBeNull()
   expect(row('native-model').hasAttribute('data-selected')).toBe(true)
-  expect(row('native-model').querySelector(':scope > svg')).not.toBeNull()
+  const check = (id: string) => row(id).querySelector<SVGElement>(':scope > .gg-phone-composer-choice-check')!
+  // #5277 reserves the trailing slot on every model row; only the selected check draws.
+  expect(row('sonnet').getAttribute('aria-checked')).toBe('false')
   expect(row('sonnet').hasAttribute('data-selected')).toBe(false)
-  expect(row('sonnet').querySelector(':scope > svg')).toBeNull()
+  expect(check('native-model').getAttribute('aria-hidden')).toBe('true')
+  expect(getComputedStyle(check('native-model')).visibility).toBe('visible')
+  expect(getComputedStyle(check('sonnet')).visibility).toBe('hidden')
+  expect(check('sonnet').getBoundingClientRect().width).toBe(check('native-model').getBoundingClientRect().width)
+  expect(check('sonnet').getBoundingClientRect().width).toBeGreaterThan(0)
   const label = row('native-model').querySelector<HTMLElement>('.gg-phone-composer-choice-name')!
-  const detail = row('native-model').querySelector<HTMLElement>('.gg-phone-composer-choice-description')!
   expect(label.textContent).toBe('GPT-6.1-Sol')
-  expect(detail.textContent).toBe('适合编程和日常任务')
-  expect(getComputedStyle(label.parentElement!).flexDirection).toBe('row')
-  expect(Math.abs(detail.getBoundingClientRect().top - label.getBoundingClientRect().top)).toBeLessThanOrEqual(4)
   expect(getComputedStyle(label).whiteSpace).toBe('nowrap')
-  expect(getComputedStyle(detail).whiteSpace).toBe('nowrap')
-  expect(getComputedStyle(detail).textOverflow).toBe('ellipsis')
+  expect(row('native-model').querySelector('.gg-phone-composer-choice-description')).toBeNull()
   await page.screenshot({ path: `__screenshots__/internal-phone-model-pressure/B-existing-model-${theme}-320.png` })
   await page.elementLocator(row('sonnet')).click()
   await until('the original alias reaches the real setting callback', () => host.set.mock.calls.some(([dimension, value]) => dimension === 'model' && value === 'sonnet'))
   await openModels()
   await until('host response selects the original alias', () => row('sonnet')?.getAttribute('aria-checked') === 'true')
+  expect(getComputedStyle(check('sonnet')).visibility).toBe('visible')
+  expect(getComputedStyle(check('native-model')).visibility).toBe('hidden')
   await page.screenshot({ path: `__screenshots__/internal-phone-model-pressure/B-existing-model-selected-${theme}-320.png` })
   expect(host.set.mock.calls).toEqual([['model', 'sonnet']])
 })
@@ -178,16 +181,13 @@ it.each(['light', 'dark'] as const)('%s: normal production catalog at the real e
   const row = (id: string) => document.querySelector<HTMLElement>(`[data-dimension="model"][data-option-id="${id}"]`)!
   await openModels()
   await until('normal native ID is selected in existing Work', () => row(normalCodexSelectedId)?.getAttribute('aria-checked') === 'true')
-  const localizedDetails = ['适合复杂编程任务', '适合日常编程']
-  for (const [index, model] of normalCodexModelRows.entries()) {
-    const label = row(model.id).querySelector<HTMLElement>('.gg-phone-composer-choice-name')!
-    const detail = row(model.id).querySelector<HTMLElement>('.gg-phone-composer-choice-description')!
-    expect(label.textContent).toBe(model.name); expect(detail.textContent).toBe(localizedDetails[index])
-    expect(getComputedStyle(label.parentElement!).flexDirection).toBe('row')
-    expect(Math.abs(detail.getBoundingClientRect().top - label.getBoundingClientRect().top)).toBeLessThanOrEqual(4)
+  // #5277 removes ordinary descriptions on phone, not the disabled reason (covered separately).
+  for (const model of normalCodexModelRows) {
+    const modelRow = row(model.id)
+    const label = modelRow.querySelector<HTMLElement>('.gg-phone-composer-choice-name')!
+    expect(label.textContent).toBe(model.name)
     expect(getComputedStyle(label).whiteSpace).toBe('nowrap')
-    expect(getComputedStyle(detail).whiteSpace).toBe('nowrap')
-    expect(getComputedStyle(detail).textOverflow).toBe('ellipsis')
+    expect(modelRow.querySelector('.gg-phone-composer-choice-description')).toBeNull()
   }
   expect(document.body.textContent).not.toMatch(/agentWatch\.|Unchanged alias|Alternative native model|a{30}/)
   await page.screenshot({ path: `__screenshots__/owner-phone-regression/B-normal-existing-model-${theme}-320.png` })
