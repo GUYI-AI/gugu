@@ -381,7 +381,7 @@ export const MessageBubble = memo(function MessageBubble({
                 {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={replyQuote ? <>{replyQuote}{timestamp.text}</> : timestamp.text} star={timestamp.star} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} />}
               </div>
             )}
-            {!card && (showTime || timestamp.star || (replyInFooter && replyQuote)) && <BubbleTime iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={replyInFooter ? replyQuote : undefined} hideTime={!showTime} star={timestamp.star} />}
+            {!card && <BubbleTime phoneTail={compactMobile && !msg.is_whisper && !groupedWithNext} iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={replyInFooter ? replyQuote : undefined} hideTime={!showTime} star={timestamp.star} />}
           </div>
         </MessageActionRow>
 

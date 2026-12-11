@@ -171,6 +171,14 @@
   translate: 0 calc((var(--msg-avatar-gutter-touch) - var(--msg-avatar-gutter)) / 2);
 }
 
+/* The signed badge: a 12px page-coloured disc with a 6px dot. The mark keeps its accessible name; needs-you, error and
+   offline keep their own shapes. */
+[data-phone-chat-list] .av-status:not(.av-status--solid) { width: 12px; height: 12px; background: var(--bg); }
+[data-phone-chat-list] .av-status:not(.av-status--solid) > * { display: none; }
+[data-phone-chat-list] .av-status:not(.av-status--solid)::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--faint-fg); }
+/* The sticky portrait is its own layer: give its round edge the page to blend into, as it has in the row. */
+[data-phone-chat-list] [data-avatar-track] [data-profile-member-id] > div { background: var(--bg); }
+
 /* Ordinary phone prose follows the fitted text column; code and other block renderers retain their own alignment. */
 [data-phone-chat-bubble] { -webkit-font-smoothing: auto; --gg-md-tail-room: calc(6px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(38px + var(--msg-star-space, 0px)); }
 [data-phone-fit-text] .gg-md { --md-gap: 8px; --md-indent: 20px; --md-li-gap: 0px; }
@@ -178,14 +186,13 @@
 [data-phone-chat-bubble][data-message-reply-footer] { --gg-md-tail-room: calc(6px + 14px + 4px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(56px + var(--msg-star-space, 0px)); }
 [data-phone-chat-bubble] .msg-time { line-height: 16px; color: var(--muted-fg); }
 [data-phone-chat-bubble] .msg-time[data-inline] { right: 10px; bottom: 4px; }
-[data-phone-chat-bubble][data-bubble-tail]::before {
-  width: 6px;
-  height: 10px;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 10'%3E%3Cpath d='M6 0C6 5 4.2 8.5 0 10h6Z'/%3E%3C/svg%3E") no-repeat left bottom / 6px 10px;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 10'%3E%3Cpath d='M6 0C6 5 4.2 8.5 0 10h6Z'/%3E%3C/svg%3E") no-repeat left bottom / 6px 10px;
-}
-[data-phone-chat-bubble][data-bubble-tail='other']::before { left: -6px; }
-[data-phone-chat-bubble][data-bubble-tail='mine']::before { right: -6px; }
+/* The signed tail is drawn as a path (BubbleTime), not the desktop mask: the two do not share one antialiased edge. */
+[data-phone-chat-bubble][data-bubble-tail]::before { content: none; }
+.phone-bubble-tail { position: absolute; bottom: 0; left: -6px; width: 6px; height: 10px; display: block; color: var(--bubble-agent); pointer-events: none; }
+.phone-bubble-tail path { fill: currentColor; }
+[data-bubble-tail='mine'] > .phone-bubble-tail { left: auto; right: -6px; color: var(--bubble-own); transform: scaleX(-1); }
+/* The name's ellipsis box ends on its text advance and cut the last glyph's edge; give the ink 1px. */
+[data-phone-chat-bubble] .msg-sender-name { padding-inline-end: 1px; margin-inline-end: -1px; }
 
 /* Match the signed short timestamp slot without capping localized or scaled text. */
 [data-phone-chat-bubble] .gg-md-tail-room .gg-md > p:last-child::after,
