@@ -2,6 +2,7 @@ import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { NoticeHost } from '@/components/NoticeHost'
+import { setAuxLayer } from '@renderer/app/aux-layers'
 import { dismissNotice, notify } from '@/lib/notices'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '@/lib/retainedSurface'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
@@ -89,4 +90,37 @@ it('centres a notice on the composer it sits above after the composer moved side
   await act(async () => { notify({ key: 'clearance', title: 'Applied.', duration: 600_000 }) })
   const centre = (box: DOMRect) => box.left + box.width / 2
   await until('the notice is centred on the moved composer', () => !!card() && Math.abs(centre(card().getBoundingClientRect()) - centre(composer().getBoundingClientRect())) < 2)
+})
+
+
+it('keeps two pop-out notices above the composer in that document', async () => {
+  harness = createReactHarness()
+  await harness.render(<NoticeHost />)
+  const frame = document.body.appendChild(document.createElement('iframe'))
+  frame.style.cssText = 'width: 850px; height: 650px'
+  const doc = frame.contentDocument!
+  const layer = doc.body.appendChild(doc.createElement('div'))
+  const input = doc.body.appendChild(doc.createElement('textarea'))
+  input.dataset.slot = 'composer'
+  input.style.cssText = 'position: fixed; bottom: 20px; left: 25px; width: 500px; height: 160px'
+  let dispose!: () => void
+  await act(async () => { dispose = setAuxLayer(doc, layer, layer) })
+  const cards = () => [...doc.querySelectorAll('[data-sonner-toast]')]
+  try {
+    // aux-window-host copies the main stylesheet into each same-origin document.
+    input.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    await act(async () => {
+      notify({ key: 'aux-clearance-a', title: 'First warning', tier: 'warning', duration: 600_000 })
+      notify({ key: 'aux-clearance-b', title: 'Second warning', tier: 'warning', duration: 600_000 })
+    })
+    await until('both notices reached the separate document', () => cards().length === 2)
+    for (const style of document.head.querySelectorAll('style, link[rel=stylesheet]')) doc.head.append(doc.importNode(style, true))
+    await new Promise(requestAnimationFrame)
+    expect(doc.querySelector('[data-sonner-toaster]')?.classList.contains('gugu-notices-above-composer')).toBe(true)
+    const front = doc.querySelector('[data-sonner-toast][data-front=true]')!
+    await until('front notice is clear of the composer', () => front.getBoundingClientRect().bottom <= input.getBoundingClientRect().top - 7)
+  } finally {
+    dismissNotice('aux-clearance-a'); dismissNotice('aux-clearance-b')
+    await act(async () => { dispose(); frame.remove() })
+  }
 })
