@@ -23,8 +23,6 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
   const compact = useRef<DOMRect | null>(null);
   const motion = useRef<Animation[]>([]);
   const stopMotion = useCallback(() => { for (const part of motion.current) part.cancel(); motion.current = []; }, []);
-  const endComposition = useRef<(() => void) | null>(null);
-  const onDocumentClear = useCallback(() => endComposition.current?.(), []);
 
   useLayoutEffect(() => {
     if (!mobile) {
@@ -40,9 +38,8 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     const markScrolled = () => scrollport?.toggleAttribute('data-phone-editor-scrolled', scrollport.scrollTop > 1);
     markScrolled();
     scrollport?.addEventListener('scroll', markScrolled);
-    let composing = false;
+    // An IME composition (a dictated sentence is one) grows the layout as it goes: the editor stays mounted and keeps the composition.
     const measure = () => {
-      if (composing) return;
       const text = !!editor.textContent.trim();
       const line = Number.parseFloat(getComputedStyle(editor).lineHeight);
       // The expanded editor itself fills the panel. Its paragraph boxes describe the actual text lines.
@@ -52,11 +49,6 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
       setMultiline(text && (height > line + 1 || (chatDraft && exceedsInlineChatWidth(node, editor))));
       setAttachmentRow(text && height > line * 2 + 1);
     };
-    const start = () => { composing = true; };
-    const end = () => { composing = false; queueMicrotask(measure); };
-    // Losing focus or explicitly clearing the document ends the layout freeze even
-    // if the IME never delivers compositionend to this editor.
-    endComposition.current = end;
     measure();
     const observer = new ResizeObserver(measure);
     const content = new MutationObserver(measure);
@@ -64,18 +56,11 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     if (chatDraft) observer.observe(node);
     content.observe(editor, { childList: true, subtree: true, characterData: true });
     editor.addEventListener('input', measure);
-    editor.addEventListener('compositionstart', start);
-    editor.addEventListener('compositionend', end);
-    editor.addEventListener('blur', end);
     return () => {
-      endComposition.current = null;
       observer.disconnect(); content.disconnect();
       scrollport?.removeEventListener('scroll', markScrolled);
       scrollport?.removeAttribute('data-phone-editor-scrolled');
       editor.removeEventListener('input', measure);
-      editor.removeEventListener('compositionstart', start);
-      editor.removeEventListener('compositionend', end);
-      editor.removeEventListener('blur', end);
     };
   // The expanded editor changes its text insets when it first gets content.
   }, [mobile, root, hasText, chatDraft]);
@@ -143,5 +128,5 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     }
     setExpanded(true);
   };
-  return { expanded: mobile && expanded, folding, multiline: mobile && multiline, attachmentRow: mobile && attachmentRow, hasText: mobile && hasText, toggle, collapse, onDocumentClear };
+  return { expanded: mobile && expanded, folding, multiline: mobile && multiline, attachmentRow: mobile && attachmentRow, hasText: mobile && hasText, toggle, collapse };
 }
