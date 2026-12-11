@@ -33,7 +33,6 @@ import { ContactsGroupSectionState } from './contacts/ContactsSectionState'
 import { ContactsSectionNav } from './contacts/ContactsDeviceSections'
 import { useContactsSections, type ContactsSection } from './contacts/contactsSections'
 import { ContactsSectionPane } from './contacts/ContactsSectionPane'
-import { useContactsRequestRoute } from './contacts/useContactsRequestRoute'
 import { useDesktopContactSearch } from './contacts/ContactsSearchPane'
 import type { ContactsRowHandlers } from './contacts/ContactRows'
 import { ContactSearch } from './contacts/ContactSearch'
@@ -62,7 +61,6 @@ import { ContactDetail, GroupChatRow, PaneBackButton } from './contacts/ContactD
 import { ct, profileBodyClass, groupChatListCountLabel, groupChatListTitle, groupChatSummaryLabel } from './contacts/contactsPanelStyles'
 interface ContactsPanelProps {
   externalContactId?: string
-  onRequestsOpened?: () => void
   mobile?: boolean
   scanSeed?: { route: QrScanRoute; token: number } | null
   onSwitchToChat?: (target: ContactUser) => void
@@ -499,7 +497,6 @@ function GroupChatsDetail(props: GroupChatsDetailProps) {
 // memo: the panel stays mounted behind the other tabs; a tab switch must not re-render it (@@@shell-tab-store).
 export const ContactsPanel = memo(function ContactsPanel({
   externalContactId,
-  onRequestsOpened,
   mobile = false,
   scanSeed,
   onSwitchToChat,
@@ -712,14 +709,31 @@ export const ContactsPanel = memo(function ContactsPanel({
     })
   }, [contacts, selectedContactIds.size])
 
+  const closeDetail = useCallback(() => { setSelectedContactId(null); setSelectedSidebarGroupId(null) }, [])
+  const finishContactSelectionMode = useCallback(() => {
+    setContactSelectionMode(false)
+    setSelectedContactIds(new Set())
+  }, [])
+  const selectNav = useCallback((next: LeftSel, seed?: string) => navigateMobile(() => {
+    setSelectedNav(next)
+    setSelectedContactId(null)
+    finishContactSelectionMode()
+    // @@@add-friend-unify 从 nav 点进 add_friend = 空态搜索；清掉扫码残留 seed（同 onSelectAddFriend）。
+    if (next === 'add_friend') setAddFriendSeed(seed ? { query: seed, token: Date.now() } : null)
+    if (mobile) setMobilePane('index')
+  }, 'push'), [mobile, finishContactSelectionMode])
+  const selectNewFriends = useCallback(() => {
+    setQuery('')
+    closeDetail()
+    selectNav('new_friends')
+  }, [closeDetail, selectNav])
+
   // @@@scan-seed (#537) - a QR decoded by the chat-list "+" scan (MainLayout owns the camera + tab
   useEffect(() => {
     if (!scanSeed) return
     const { route } = scanSeed
-    setSelectedContactId(null)
-    // @@@1944 nav 高亮同源清理：new_friends 行按 selectedNav 高亮，群行按 selectedSidebarGroupId
-    // 高亮——扫码路由切到 new_friends 时必须一并清群选中，否则双高亮。
-    setSelectedSidebarGroupId(null)
+    if (route.nav === 'new_requests') return selectNewFriends()
+    closeDetail()
     if (route.nav === 'group_join') {
       // #1169 (b): a scanned/pasted group invite QR → token-gated join-confirm modal (bypasses the
       // removed 群号 search box). The route carries the unguessable join_token from the QR payload.
@@ -732,7 +746,7 @@ export const ContactsPanel = memo(function ContactsPanel({
       // @@@1944 移动端 add_friend 直达 AddFriendSearch（住在 index pane，无中间列表）
       if (mobile) setMobilePane('index')
     }
-  }, [scanSeed, mobile])
+  }, [scanSeed, mobile, selectNewFriends, closeDetail])
 
   // ── three-section sidebar derived state ────────────────────────────────────
   const selectedSidebarContact = useMemo(
@@ -762,16 +776,6 @@ export const ContactsPanel = memo(function ContactsPanel({
         ? ct('common.groups')
         : (selectedGroup?.name ?? ct('panel.allContacts'))
 
-  const selectNav = (next: LeftSel, seed?: string) => navigateMobile(() => {
-    setSelectedNav(next)
-    setSelectedContactId(null)
-    setContactSelectionMode(false)
-    setSelectedContactIds(new Set())
-    // @@@add-friend-unify 从 nav 点进 add_friend = 空态搜索；清掉扫码残留 seed（同 onSelectAddFriend）。
-    if (next === 'add_friend') setAddFriendSeed(seed ? { query: seed, token: Date.now() } : null)
-    if (mobile) setMobilePane('index')
-  }, 'push')
-
   const selectContact = (contact: ContactUser) => navigateMobile(() => {
     setSelectedContactId(contact.id)
     if (mobile) setMobilePane('detail')
@@ -793,13 +797,6 @@ export const ContactsPanel = memo(function ContactsPanel({
     setContactSelectionMode(true)
     setSelectedContactIds(new Set())
   }
-
-  const finishContactSelectionMode = useCallback(() => {
-    setContactSelectionMode(false)
-    setSelectedContactIds(new Set())
-  }, [])
-  const closeDetail = useCallback(() => { setSelectedContactId(null); setSelectedSidebarGroupId(null) }, [])
-  const selectNewFriends = useContactsRequestRoute(onRequestsOpened, setQuery, finishContactSelectionMode, setSelectedNav, closeDetail)
 
   const handleRemoveContact = async (contact: ContactUser) => {
     const owned = isOwnedAgent(contact, user?.id)

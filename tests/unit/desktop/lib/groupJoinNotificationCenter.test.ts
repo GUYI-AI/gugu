@@ -22,7 +22,7 @@ it('joins a single authorised pending row into the exact list and unread count t
   const stop = subscribeEntries(published)
   try {
     setManagedJoinNotifications('approver', [pending, pending])
-    expect(readEntries()).toMatchObject([{ kind: 'group-join-request', groupJoinRequestId: pending.requestId, title: pending.title, detail: pending.detail, read: false }])
+    expect(readEntries()).toMatchObject([{ kind: 'group-join-request', key: `group-join-request:${pending.requestId}`, title: pending.title, detail: pending.detail, read: false }])
     expect(unreadCount()).toBe(1)
     expect(published).toHaveBeenCalledTimes(1)
     setManagedJoinNotifications('approver', [pending])
@@ -86,6 +86,6 @@ it('includes recent server decisions as read history without reviving expired on
     notice({ requestId: 'too-old', at: time - 8 * 86400_000, outcome: 'Declined' }),
     notice({ outcome: 'Accepted' }),
   ], time)
-  expect(readEntries().map(entry => entry.groupJoinRequestId)).toEqual(['join-1'])
+  expect(readEntries().map(entry => entry.key)).toEqual(['group-join-request:join-1'])
   expect(unreadCount()).toBe(0)
 })

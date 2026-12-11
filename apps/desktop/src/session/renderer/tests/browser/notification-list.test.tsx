@@ -1,7 +1,12 @@
-import { act } from 'react'
+import { act, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { ChatListPanel } from '@/components/ChatListPanel'
+import { ContactsPanel } from '@/components/ContactsPanel'
+import { useToast } from '@/components/toastContext'
+import { useQrScan } from '@/layouts/mainLayout/useQrScan'
 import { NeedsYouHost } from '@/components/needsYou/NeedsYouHost'
 import { SidebarOneListFoot } from '@renderer/features/sidebar/sidebar-one-list-chrome'
 import { installShellSlots } from '@/lib/shellSlots'
@@ -158,4 +163,39 @@ it('opens the existing requests destination from a group join row and reads only
   expect(openRequests).toHaveBeenCalledTimes(1)
   expect(entryOf(key)?.read).toBe(true)
   expect(entryOf('agent:host/task-1')?.read).toBe(false)
+})
+
+
+function DesktopContactsRouteHarness() {
+  const [tab, setTab] = useState<SidebarTab>('chats')
+  const { toast } = useToast()
+  const { t } = useTranslation('main')
+  const { scanSeed, openScanRoute } = useQrScan(tab, setTab, toast, t)
+  return <>
+    <div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div>
+    <NeedsYouHost onOpenContactRequests={() => openScanRoute({ nav: 'new_requests' })} />
+    {tab === 'contacts'
+      ? <div data-contacts-modal="">
+        <button onClick={() => setTab('chats')}>Close contacts fixture</button>
+        <ContactsPanel scanSeed={scanSeed} />
+      </div>
+      : <button onClick={() => setTab('contacts')}>Open contacts fixture</button>}
+  </>
+}
+
+it('does not replay a notification request route when desktop Contacts is closed and reopened', async () => {
+  state.mobile = false
+  await page.viewport(1100, 800)
+  harness.container.style.cssText = 'position:relative;width:1100px;height:700px;display:flex;align-items:flex-end'
+  await renderWithAppProviders(harness, <DesktopContactsRouteHarness />, { contacts: {} })
+  await act(async () => {
+    setManagedJoinNotifications('user-1', [{ requestId: 'join-reopen', at: Date.now(), title: 'Fresh join requester', detail: 'Test group', outcome: null }])
+  })
+  await userEvent.click(page.getByTestId('notification-toggle'))
+  await userEvent.click(page.getByRole('option', { name: /Fresh join requester/ }))
+  await expect.element(page.getByTestId('new-requests')).toBeVisible()
+  await userEvent.click(page.getByRole('button', { name: 'Close contacts fixture' }))
+  await userEvent.click(page.getByRole('button', { name: 'Open contacts fixture' }))
+  await expect.element(page.getByTestId('contacts-new-friends-nav')).toBeVisible()
+  await expect.element(page.getByTestId('new-requests')).not.toBeInTheDocument()
 })

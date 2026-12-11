@@ -54,7 +54,6 @@ export function PhonePartnersPage({
   user,
   active,
   externalContactId,
-  onRequestsOpened,
   scanSeed,
   onOpenMe,
   onPushedChange,
@@ -65,7 +64,6 @@ export function PhonePartnersPage({
   /** 「伙伴」这一格此刻在屏上(切走 = 回到首页)。 */
   active: boolean
   externalContactId?: string
-  onRequestsOpened?: () => void
   scanSeed?: { route: QrScanRoute; token: number } | null
   onOpenMe: () => void
   onPushedChange: (pushed: boolean) => void
@@ -95,13 +93,9 @@ export function PhonePartnersPage({
     if (!scanSeed) return
     const { route } = scanSeed
     if (route.nav === 'group_join') setGroupInviteJoin({ publicId: route.publicId, joinToken: route.joinToken, token: Date.now() })
+    else if (route.nav === 'new_requests') setStack([{ kind: 'requests', focusGroups: true }])
     else setStack([{ kind: 'add', seed: { query: route.query, token: Date.now() } }])
   }, [scanSeed])
-  useEffect(() => {
-    if (!active || !onRequestsOpened) return
-    setStack([{ kind: 'requests', focusGroups: true }])
-    onRequestsOpened()
-  }, [active, onRequestsOpened])
 
   const friends = useMemo(() => partnerFriends(contacts), [contacts])
   const groupAgents = useMemo(() => partnerGroupAgents(contacts, sharedGroupAgents, user.id), [contacts, sharedGroupAgents, user.id])

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { TFunction } from 'i18next'
 import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import type { useToast } from '../../components/toastContext'
@@ -7,7 +7,7 @@ import { describeBarcodeScanError } from '../../lib/session/barcodeScanError'
 import { platform } from '../../platform'
 import { PlatformError } from '../../platform/errors'
 
-export function useQrScan(setActiveTab: (tab: SidebarTab) => void, toast: ReturnType<typeof useToast>['toast'], t: TFunction<'main'>) {
+export function useQrScan(activeTab: SidebarTab, setActiveTab: (tab: SidebarTab) => void, toast: ReturnType<typeof useToast>['toast'], t: TFunction<'main'>) {
   // @@@scan-orchestrate (#537) - the scan entry now lives in the chat-list "+" menu, but a decoded QR
   const [scanSeed, setScanSeed] = useState<{ route: QrScanRoute; token: number } | null>(null)
   const [cameraPermissionSheetOpen, setCameraPermissionSheetOpen] = useState(false)
@@ -17,6 +17,11 @@ export function useQrScan(setActiveTab: (tab: SidebarTab) => void, toast: Return
     setActiveTab('contacts')
     setScanSeed({ route, token: Date.now() })
   }, [setActiveTab])
+
+  // The notification route belongs to this visit, not the next manual opening of Contacts.
+  useEffect(() => {
+    if (activeTab !== 'contacts') setScanSeed(seed => seed?.route.nav === 'new_requests' ? null : seed)
+  }, [activeTab])
 
   const handleScan = async () => {
     let raw: string | null
@@ -46,6 +51,5 @@ export function useQrScan(setActiveTab: (tab: SidebarTab) => void, toast: Return
     }
     openScanRoute(route)
   }
-  const clearScanRoute = useCallback(() => setScanSeed(null), [])
-  return { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, clearScanRoute, handleScan }
+  return { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan }
 }

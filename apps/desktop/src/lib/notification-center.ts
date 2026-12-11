@@ -37,7 +37,6 @@ export interface NotificationEntry {
   /** A card's or event's tier: its icon, as on the deck. */
   tier?: 'error' | 'warning' | 'success' | 'info'
   /** An authorised managed join request, never a cached contact or project identity. */
-  groupJoinRequestId?: string
   /** An agent session's row opens that session, from history too. */
   agent?: { userId?: string; deviceId: string; sessionId: string }
 }
@@ -168,7 +167,7 @@ export function setManagedJoinNotifications(account: string, source: readonly Ma
     const decidedAt = previous?.handled?.at ?? (previous ? now : item.at)
     if (item.outcome !== null && !historyKeeps(decidedAt, now)) continue
     rows.push({
-      key, kind: GROUP_JOIN_KIND, at: item.at, title: item.title, detail: item.detail, groupJoinRequestId: item.requestId,
+      key, kind: GROUP_JOIN_KIND, at: item.at, title: item.title, detail: item.detail,
       read: item.outcome !== null || (!previous?.handled && previous?.read === true),
       handled: item.outcome !== null ? { at: decidedAt, outcome: item.outcome } : undefined,
     })

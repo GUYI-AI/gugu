@@ -53,19 +53,15 @@ it('a group invitation row in the contacts modal shows who invites and to which 
 });
 
 it('opens the existing desktop Requests page from an outside request without clicking the sidebar', async () => {
-  const opened = vi.fn();
   harness = createReactHarness();
-  await renderWithAppProviders(harness, <ContactsPanel onRequestsOpened={opened} />, { contacts: {} });
+  await renderWithAppProviders(harness, <ContactsPanel scanSeed={{ route: { nav: 'new_requests' }, token: 1 }} />, { contacts: {} });
   await expect.element(page.getByTestId('new-requests')).toBeInTheDocument();
-  expect(opened).toHaveBeenCalledTimes(1);
 });
 
 it('opens the same Requests page in the phone Partners stack', async () => {
   await page.viewport(390, 844);
-  const opened = vi.fn();
   const user = { id: 'user-1', email: 'user@example.test', nickname: 'User' };
   harness = createReactHarness();
-  await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onOpenMe={vi.fn()} onPushedChange={vi.fn()} onRequestsOpened={opened} />, { contacts: {} });
+  await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onOpenMe={vi.fn()} onPushedChange={vi.fn()} scanSeed={{ route: { nav: 'new_requests' }, token: 1 }} />, { contacts: {} });
   await expect.element(page.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab'), selected: true })).toBeInTheDocument();
-  expect(opened).toHaveBeenCalledTimes(1);
 });

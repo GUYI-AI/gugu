@@ -357,7 +357,7 @@ it('publishes the first authorised reading when the shell and contacts mount tog
   managedRequests.mockResolvedValue([join])
   const harness = await renderProvider()
   try {
-    expect(readEntries()).toMatchObject([{ groupJoinRequestId: join.id, read: false }])
+    expect(readEntries()).toMatchObject([{ key: `group-join-request:${join.id}`, read: false }])
     expect(unreadCount()).toBe(1)
   } finally { harness.cleanup() }
 })
@@ -372,7 +372,7 @@ it('reads the actual Contacts revision listener and publishes only authorized jo
     expect(readEntries()).toHaveLength(0)
     managedRequests.mockResolvedValue([join])
     await act(async () => { await relay!([{ revision: '41', event: 'friend_requests_changed', payload: { join_request_id: join.id } }]) })
-    expect(readEntries()).toMatchObject([{ groupJoinRequestId: join.id, read: false }])
+    expect(readEntries()).toMatchObject([{ key: `group-join-request:${join.id}`, read: false }])
     expect(unreadCount()).toBe(1)
     // The same topic also wakes the applicant / former admin. The authorised read, not an operation id,
     // is what can add an item. A lost seat must remove the earlier request rather than leak a stale row.
