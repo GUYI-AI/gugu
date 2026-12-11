@@ -1,3 +1,5 @@
+import { computerPaneReadChannel, computerPaneResultChannel } from '@shared/events/appEvents';
+import { computerChatTabs } from '@renderer/features/chats/chat-tabs/chat-layouts';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { followMovedFiles } from '@renderer/features/sessions/file-view/follow-moved-files';
 import { receivedCanonicalPath } from '@gugu/session-shared/canonical-path';
@@ -5,7 +7,7 @@ import { findSessionAnywhere } from '@renderer/features/sessions/stores/session-
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { useEffect } from 'react';
 import { openRequestedGroupParticipant } from '@renderer/features/chats/open-group-participant-session';
-import { readSessionPaneTabs } from '@renderer/features/sessions/stores/session-pane-tabs';
+import { computerSessionTabs, readSessionPaneTabs } from '@renderer/features/sessions/stores/session-pane-tabs';
 import { openLink } from '@/lib/guguLinks';
 import { GROUP_FILE_NOT_OPENED } from '@shared/extensions/app-runtime-protocol';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
@@ -231,6 +233,13 @@ export function AppMenuEvents() {
       disposers.clear();
     };
   }, [navigate]);
+
+  useEffect(() => events.on(computerPaneReadChannel, ({ requestId, projectId, sessionId, chatIds, close }) => {
+    const read = () => [...computerSessionTabs(projectId, sessionId), ...computerChatTabs(chatIds)];
+    const closing = close === undefined ? undefined : read().find((tab) => tab.tabId === close);
+    void Promise.resolve(closing?.pane.requestCloseTabs([closing.tabId])).finally(() =>
+      events.emit(computerPaneResultChannel, { requestId, tabs: read().map(({ pane: _pane, ...tab }) => tab) }));
+  }), []);
 
   useEffect(() => {
     const disposers = new Set<() => void>();

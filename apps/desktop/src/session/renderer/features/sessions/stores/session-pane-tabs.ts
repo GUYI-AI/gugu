@@ -1,3 +1,5 @@
+import type { ComputerPaneTab } from '@shared/events/appEvents';
+import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
 import { asProvisioned, getSessionPageStore } from './session-selectors';
 import type { PaneStore } from '@renderer/features/tabs/pane-store';
@@ -49,4 +51,24 @@ export async function closeSessionPaneTab(layout: Layout, tabId: string) {
   if (isConversation(entry.kind)) throw new Error('The conversation tab cannot be closed with session_close_tab.');
   await pane.requestCloseTabs([tabId]);
   return { closed: !pane.entries.has(tabId), tabs: sessionPaneTabs(layout) };
+}
+
+/** Existing pane state only: no open/restore and no side effects when the requested session is not resident. */
+export function computerSessionTabs(projectId: string, sessionId: string): (ComputerPaneTab & { pane: Pane })[] {
+  const view = asProvisioned(getSessionPageStore(projectId, sessionId))?.viewModel;
+  if (!view) return [];
+  const layout = view.paneLayout;
+  const byId = new Map(sessionPaneTabs(layout).map(row => [row.tab_id, row.title]));
+  return panesOf(layout).flatMap(pane => [...pane.entries.values()].flatMap((entry): ReturnType<typeof computerSessionTabs> => {
+    const tabId = entry.tabId;
+    const title = byId.get(tabId) ?? entry.kind;
+    const tab = { pane, scope: 'session' as const, scopeId: sessionId, tabId, title };
+    if (entry.kind === 'browser') {
+      const state = entry.state as { browserId?: string };
+      return [{ ...tab, kind: 'browser' as const, browserId: state.browserId }];
+    }
+    if (parseExtensionTabKind(entry.kind)) return [{ ...tab, kind: 'app' as const }];
+    const state = entry.state as { path?: string; filePath?: string };
+    return state.path || state.filePath ? [{ ...tab, kind: 'file' as const }] : [];
+  }));
 }

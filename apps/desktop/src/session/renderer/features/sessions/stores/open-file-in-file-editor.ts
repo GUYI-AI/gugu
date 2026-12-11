@@ -506,7 +506,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
   intent: TabOpenIntent;
   onResult: (result: { success: boolean; error?: string; browserId?: string; created?: boolean }) => void;
   timeout?: number;
-  acquire?: { tabId?: string; createIfMissing: boolean; deadline: number };
+  acquire?: { tabId?: string; createIfMissing: boolean; newTab?: boolean; deadline: number };
 }): () => void {
   const lifetime = new AbortController();
   const dispose = when(
@@ -554,7 +554,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
 async function acquireBrowserPage(
   view: WorkspaceViewModel,
   url: string,
-  request: { tabId?: string; createIfMissing: boolean; deadline: number },
+  request: { tabId?: string; createIfMissing: boolean; newTab?: boolean; deadline: number },
   signal: AbortSignal,
 ): Promise<{ browserId: string; created: boolean }> {
   const checkDeadline = () => {
@@ -569,14 +569,14 @@ async function acquireBrowserPage(
   if (request.tabId !== undefined && !existing.some(({ tab }) => tab.tabId === request.tabId)) {
     throw new Error(`This session has no browser tab ${request.tabId} (session_list_tabs lists its tabs).`);
   }
-  let chosen = request.tabId !== undefined ? existing.find(({ tab }) => tab.tabId === request.tabId) : existing.find(({ tab }) => tab.isFocused)
+  let chosen = request.newTab ? undefined : request.tabId !== undefined ? existing.find(({ tab }) => tab.tabId === request.tabId) : existing.find(({ tab }) => tab.isFocused)
     ?? existing.find(({ tab }) => tab.isActive)
     ?? existing[0];
   const created = !chosen;
   if (!chosen) {
     if (!request.createIfMissing) throw new Error('This session has no browser tab. Use browser_navigate with a URL first.');
-    view.showPage(url, { reload: false, beside: true, activate: false });
-    chosen = tabs()[0];
+    view.showPage(url, { ...(request.newTab ? { intent: 'newTab' as const } : {}), reload: false, beside: true, activate: false });
+    chosen = tabs().find(({ tab }) => !existing.some((old) => old.tab.tabId === tab.tabId));
   }
   if (!chosen) throw new Error('the session pane could not create a browser tab');
   const closeCreated = () => { if (created) chosen.pane.closeTab(chosen.tab.tabId); };

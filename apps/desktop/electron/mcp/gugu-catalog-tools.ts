@@ -39,7 +39,7 @@ export const GUGU_LISTED_TOOLS: ReadonlySet<string> = new Set([
   'schedule_create',
   // app_create / app_install 曾因 L5 S1(做 App 的路上 2 次调用花在 catalog_list + 当时的 catalog_describe)列在这里;#7335 退回目录:
   // 两个合计约 900 token 每个会话都付,做 App 的会话很少(d22 三周 0 次调用),那 2 次调用只在做 App 时才花。
-  'guide_read',
+  'guide_read', 'js', 'js_reset',
   'catalog_list', 'catalog_call',
 ])
 

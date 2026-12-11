@@ -94,7 +94,8 @@ export const sessionOpenBrowserInPaneChannel = defineEvent<{
   intent: 'preview' | 'pinned';
   /** Browser Use resolves a persisted tab before restoring its page; ordinary open_in_tab still opens a URL. */
   /** `tabId`: the tab the App asked for (session_list_tabs' tab_id); absent = the tab the person looked at last. */
-  acquire?: { tabId?: string; createIfMissing: boolean; deadline: number };
+  /** `newTab`: a tab of its own for `url`, whatever is open. */
+  acquire?: { tabId?: string; createIfMissing: boolean; newTab?: boolean; deadline: number };
 }>('session:open-browser-in-pane');
 
 /** Renderer acknowledgement for a host-requested browser tab. */
@@ -110,6 +111,17 @@ export const sessionOpenBrowserInPaneResultChannel = defineEvent<{
 
 /** Cancel a Browser Use acquisition that timed out or whose caller ended before the pane replied. */
 export const sessionCancelBrowserAcquireChannel = defineEvent<{ requestId: string }>('session:cancel-browser-acquire');
+
+/** One read of local native panes, never a public tool or a source of membership. */
+export type ComputerPaneTab = {
+  scope: 'session' | 'chat'; scopeId: string; tabId: string; title: string;
+  kind: 'browser' | 'app' | 'file'; browserId?: string; slot?: string;
+};
+export type ComputerPaneRequest = { projectId: string; sessionId: string; chatIds: string[]; close?: string };
+export const computerPaneReadChannel = defineEvent<ComputerPaneRequest & { requestId: string }>('session:computer-pane-read');
+export const computerPaneResultChannel = defineEvent<{
+  requestId: string; tabs: ComputerPaneTab[];
+}>('session:computer-pane-result');
 
 export const sessionManageTabsChannel = defineEvent<{
   requestId: string; projectId: string; sessionId: string; tabId?: string;

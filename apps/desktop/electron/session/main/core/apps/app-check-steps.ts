@@ -132,13 +132,22 @@ export function locate(tree: AXTree, target: AppStepTarget): Located {
  * EXTENSION_SNAPSHOT_MAX_BYTES, cut at a line, saying how much more there was.
  */
 export function ariaSnapshot(nodes: AXNode[]): string {
+  const shown = ariaLines(nodes).map(({ depth, line }) => `${'  '.repeat(depth)}- ${line}`);
+  let bytes = 0;
+  const cut = shown.findIndex((line) => (bytes += Buffer.byteLength(line) + 1) > APP_SNAPSHOT_MAX_BYTES - 80);
+  return cut < 0 ? shown.join('\n') : [...shown.slice(0, cut), `- … ${shown.length - cut} more lines (the snapshot stops at ${APP_SNAPSHOT_MAX_BYTES / 1024} KB)`].join('\n');
+}
+
+/** That outline's lines, each with the node it says. */
+export function ariaLines(nodes: AXNode[]): { node: AXNode; depth: number; line: string }[] {
   const tree = new AXTree(nodes);
-  const lines: string[] = [];
+  const lines: { node: AXNode; depth: number; line: string }[] = [];
+  const say = (node: AXNode, depth: number, line: string) => lines.push({ node, depth, line: line.length > LINE_MAX_CHARS ? `${line.slice(0, LINE_MAX_CHARS)}…` : line });
   const walk = (node: AXNode, depth: number, saidName: string) => {
     const role = roleOf(node);
     const name = nameOf(node);
     if (role === 'StaticText') {
-      if (name && !saidName.includes(name)) lines.push(`${'  '.repeat(depth)}- text: ${JSON.stringify(name)}`);
+      if (name && !saidName.includes(name)) say(node, depth, `text: ${JSON.stringify(name)}`);
       return;
     }
     const folded = node.ignored || !role || WRAPS.has(role);
@@ -148,17 +157,14 @@ export function ariaSnapshot(nodes: AXNode[]): string {
         return value === true || value === 'true' ? [` [${state}]`] : value === undefined || value === false || value === 'false' || value === '' ? [] : [` [${state}=${String(value)}]`];
       });
       const value = node.value?.value;
-      lines.push(`${'  '.repeat(depth)}- ${role}${name ? ` ${JSON.stringify(name)}` : ''}${states.join('')}${value !== undefined && value !== '' ? `: ${JSON.stringify(String(value))}` : ''}`);
+      say(node, depth, `${role}${name ? ` ${JSON.stringify(name)}` : ''}${states.join('')}${value !== undefined && value !== '' ? `: ${JSON.stringify(String(value))}` : ''}`);
       if (FIELD.test(role)) return;
     }
     for (const child of tree.children(node)) walk(child, folded ? depth : depth + 1, folded ? saidName : name || saidName);
   };
   const root = tree.root;
   if (root) walk(root, 0, '');
-  const shown = lines.map((line) => (line.length > LINE_MAX_CHARS ? `${line.slice(0, LINE_MAX_CHARS)}…` : line));
-  let bytes = 0;
-  const cut = shown.findIndex((line) => (bytes += Buffer.byteLength(line) + 1) > APP_SNAPSHOT_MAX_BYTES - 80);
-  return cut < 0 ? shown.join('\n') : [...shown.slice(0, cut), `- … ${shown.length - cut} more lines (the snapshot stops at ${APP_SNAPSHOT_MAX_BYTES / 1024} KB)`].join('\n');
+  return lines;
 }
 
 /** What the steps need of the check: its page over CDP, its settling, what it has said and done, a picture. */
@@ -227,18 +233,22 @@ async function findOne(host: StepHost, target: AppStepTarget, late?: (waited: st
   );
 }
 
-/** A person's hand on it: shown, not disabled, scrolled to; a click, or a tap on the phone. */
-async function press(host: StepHost, node: AXNode): Promise<void> {
+/** Where a person's hand goes on it: shown, not disabled, scrolled to. */
+export async function centreOf(cdp: StepHost['cdp'], node: AXNode): Promise<{ x: number; y: number }> {
   if (property(node, 'disabled') === true) throw new StepFailure(`${said(node)} is disabled`);
   const backendNodeId = node.backendDOMNodeId;
   // An element not rendered fails to scroll too: the box read below says so.
-  await host.cdp('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => undefined);
-  const box = await (host.cdp('DOM.getBoxModel', { backendNodeId }) as Promise<{ model: { border: number[] } }>).catch(() => null);
+  await cdp('DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch(() => undefined);
+  const box = await (cdp('DOM.getBoxModel', { backendNodeId }) as Promise<{ model: { border: number[] } }>).catch(() => null);
   const quad = box?.model.border ?? [];
   const [x0, y0, x1, , , y2] = quad as number[];
   if (quad.length < 8 || x1! - x0! < 1 || y2! - y0! < 1) throw new StepFailure(`${said(node)} is not shown`);
-  const x = (x0! + x1!) / 2;
-  const y = (y0! + y2!) / 2;
+  return { x: (x0! + x1!) / 2, y: (y0! + y2!) / 2 };
+}
+
+/** A click, or a tap on the phone. */
+async function press(host: StepHost, node: AXNode): Promise<void> {
+  const { x, y } = await centreOf(host.cdp, node);
   if (host.touch) {
     await host.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await host.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

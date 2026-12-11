@@ -462,9 +462,10 @@ async function restPatch(context, path, body, profile = 'chat', fetchImpl = egre
   if (!res.ok) throw new Error(`PATCH ${path} → ${res.status} ${await res.text()}`)
   return returning ? res.json() : undefined
 }
-export async function restRpc(context, name, body, profile = 'chat', fetchImpl = egress.fetch) {
-  const accessToken = await context.getAccessToken()
+export async function restRpc(context, name, body, profile = 'chat', fetchImpl = egress.fetch, signal) {
+  const accessToken = await context.getAccessToken(signal)
   const res = await cloudRequest(fetchImpl, `${context.supabaseUrl}/rest/v1/rpc/${name}`, {
+    signal,
     method: 'POST',
     headers: restHeaders(context, accessToken, profile),
     body: JSON.stringify(body || {}),

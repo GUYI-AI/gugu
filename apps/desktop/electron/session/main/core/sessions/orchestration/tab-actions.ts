@@ -218,6 +218,7 @@ export async function openSessionBrowserPane(
   signal?: AbortSignal,
   /** A browser tab of this session the caller named (session_list_tabs' tab_id). */
   tabId?: string,
+  newTab?: boolean,
 ): Promise<string> {
   signal?.throwIfAborted();
   if (remotePaneOpener) throw new Error('this computer has no window: the browser tools only work for sessions on a desktop');
@@ -231,7 +232,7 @@ export async function openSessionBrowserPane(
       sessionId: target.sessionId,
       url: normalized,
       intent: 'pinned',
-      acquire: { tabId, createIfMissing: url !== undefined && tabId === undefined, deadline: Date.now() + 9_000 },
+      acquire: { tabId, createIfMissing: url !== undefined && tabId === undefined, newTab, deadline: Date.now() + 9_000 },
     });
   }, signal).catch((error: unknown) => {
     if (acquisitionId) events.emit(sessionCancelBrowserAcquireChannel, { requestId: acquisitionId });

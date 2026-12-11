@@ -1,3 +1,4 @@
+import type { ComputerPaneTab } from '@shared/events/appEvents';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { OpenSuperseded } from '@/lib/guguLinks';
 import { action, reaction, runInAction } from 'mobx';
@@ -375,4 +376,24 @@ export function takeChatAsk(chatId: string | null | undefined): ChatOpenAsk | nu
   const what = asks.get(chatId) ?? null;
   asks.delete(chatId);
   return what;
+}
+
+/** Existing layouts only; browsing the internal directory never opens a conversation. */
+export function computerChatTabs(chatIds: readonly string[]): (ComputerPaneTab & { pane: Pick<PaneStore, 'requestCloseTabs'> })[] {
+  return chatIds.flatMap(chatId => {
+    const layout = layouts.get(chatId);
+    if (!layout) return [];
+    return tabsOf(layout).flatMap(({ tab, pane }): ReturnType<typeof computerChatTabs> => {
+      const entry = pane.entries.get(tab.tabId);
+      if (!entry) return [];
+      const base = { pane, scope: 'chat' as const, scopeId: chatId, tabId: tab.tabId };
+      if (tab.kind === 'browser') {
+        const state = entry.state as { browserId?: string; session?: { title?: string; currentUrl?: string } };
+        return [{ ...base, kind: 'browser', title: state.session?.title || state.session?.currentUrl || 'Browser', browserId: state.browserId }];
+      }
+      if (tab.kind !== CHAT_PANEL_TAB_KIND) return [];
+      const item = entry.state as PanelItem;
+      return [{ ...base, title: item.title || item.kind || '', kind: item.kind ? 'app' : 'file', slot: groupPageSlot(chatId, tab.tabId) }];
+    });
+  });
 }
