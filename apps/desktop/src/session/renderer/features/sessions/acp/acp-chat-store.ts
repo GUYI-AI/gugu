@@ -2238,8 +2238,10 @@ export class AcpChatStore {
       const transcript = this.chatState.transcript;
       const view = this._historyView();
       const ended = this._timelineRunningTurn;
-      transcript.history.seed(view.turns);
-      // history.seed resets activeTurn by contract: put back what is drawn there.
+      // Seed only when a finished turn changed: a seed clears the running turn, and the next set would draw every row of it
+      // anew. Left in place, it is patched row by row.
+      const drawnHistory = transcript.history.get();
+      if (view.turns.length !== drawnHistory.length || view.turns.some((turn, at) => turn !== drawnHistory[at])) transcript.history.seed(view.turns);
       transcript.activeTurn.set(view.activeTurn);
       this._timelineRunningTurn = view.activeTurn;
       if (ended && ended.id !== view.activeTurn?.id) {
