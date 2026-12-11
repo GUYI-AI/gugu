@@ -7,6 +7,8 @@ import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
+import { getLocalTimeZone } from '../../src/session/shared/core/automations/timezone'
+import { withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { createHash, randomUUID } from 'node:crypto'
@@ -2189,6 +2191,11 @@ async function readConversationMembers(args, deps) {
   return status.unavailable ? { items, status_unavailable: status.unavailable } : { items }
 }
 
+function showGroupRecency(window) {
+  const timeZone = getLocalTimeZone()
+  return { ...window, items: window.items.map((row) => row.kind === 'group' ? withMcpTimestamps(row, timeZone, 'last_message_at') : row) }
+}
+
 async function listConversationRows(deps) {
   const [chats, ownerDms, pinned] = await Promise.all([myChats(deps), ownerFriendDms(deps), ownerPinnedChatIds(deps)])
   const rows = [
@@ -2587,7 +2594,7 @@ const EXPERT_SKILLS = z.array(z.object({
   body: z.string().min(1).max(60000).describe('The SKILL.md text.'),
 })).max(20).optional().describe('Replaces the expert\'s skills; leave it out to keep them, [] to remove them.')
 // What expert_list shows of each expert; expert_get adds the team's people and the body.
-const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts']
+const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts', 'updated_at']
 
 // The experts `agentId` reads (its owner's account's and the platform's), judged by the agent: all, or `ids`, of `kind`.
 async function expertRows(deps, agentId, { ids = null, kind = null } = {}) {
@@ -2634,13 +2641,14 @@ async function handleExpert(args, deps) {
   }
   if (args.action === 'list') {
     const rows = await expertRows(deps, deps.context.agentId, { kind: args.kind ?? null })
-    return rows.map((row) => ({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }))
+    const timeZone = getLocalTimeZone()
+    return rows.map((row) => withMcpTimestamps({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }, timeZone, 'updated_at'))
   }
   if (args.action === 'get') {
     const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
     if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
     const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
-    return JSON.stringify({ ...expert, mine: row.owner_user_id !== null })
+    return JSON.stringify(withMcpTimestamps({ ...expert, mine: row.owner_user_id !== null }, getLocalTimeZone(), 'updated_at'))
   }
   if (args.action === 'use') {
     await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: args.expert_id, p_team_id: null }, 'identity')
@@ -2666,9 +2674,10 @@ async function handleProfile(args, deps) {
       ownerAliases(deps, ownerUserId),
       friendsWithPinnedDm(deps, ownerUserId, friendIds),
     ])
+    const timeZone = getLocalTimeZone()
     const humanFriends = users
       .filter((user) => friendsById.has(user.id) && user.type === 'human')
-      .map((user) => ({
+      .map((user) => withMcpTimestamps({
         user_id: user.id,
         display_name: user.display_name,
         owner_remark: aliasById.get(user.id) ?? null,
@@ -2677,7 +2686,7 @@ async function handleProfile(args, deps) {
         bio: user.bio ?? null,
         pinned: pinnedFriends.has(user.id),
         friends_since: friendsById.get(user.id),
-      }))
+      }, timeZone, 'friends_since'))
       .sort((left, right) => compareByName({ id: left.user_id, name: left.display_name }, { id: right.user_id, name: right.display_name }))
     return humanFriends
   }
@@ -3492,7 +3501,7 @@ function preflightGuguMessageArgs(args) {
  * name only when it is not the title, pinned only when set (MCP surface review 11-16: the nested identity, a bare
  * sessionId and default flags made these rows twice their size, and 13% of all gugu tool output).
  */
-function peerRow(row, agentId) {
+function peerRow(row, agentId, timeZone) {
   const { identity, sessionId, is_self: _self, pinned, ...rest } = row ?? {}
   const user = identity?.users ?? {}
   const userId = typeof user.id === 'string' ? user.id.replace(/^user:/, '') : null
@@ -3500,7 +3509,7 @@ function peerRow(row, agentId) {
     ...(typeof sessionId === 'string' ? { session: sessionId.includes(':') ? sessionId : encodeTypedId('session', sessionId) } : {}),
     ...(userId ? { aid: `aid:${userId}` } : {}),
     ...(user.gugu_number != null ? { gugu: `gugu:${user.gugu_number}` } : {}),
-    ...rest,
+    ...withMcpSessionTimestamps(rest, timeZone),
     ...(user.display_name && user.display_name !== rest.title ? { name: user.display_name } : {}),
     ...(pinned === true ? { pinned: true } : {}),
     // #5947 always said, true or false: the caller's own row is never presented to it as a third party.
@@ -3677,7 +3686,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'message_conversations',
-    description: 'Your conversations, most recent message first. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
+    description: 'Your conversations, most recent message first. Group last_message_at uses the owner’s local time zone and is null when none. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
     schema: z.object({
       ...listWindowShape,
       kind: z.enum(['dm', 'group', 'topic', 'ai']).optional(),
@@ -3689,6 +3698,7 @@ export const TOOL_DEFS = [
       keep: (row, args) => (!args.kind || row.kind === args.kind) && (args.pinned === undefined || row.pinned === args.pinned),
     },
     handler: (args, deps) => handleConv({ ...args, action: 'list' }, deps),
+    presentList: showGroupRecency,
   },
   {
     name: 'message_rules',
@@ -3888,7 +3898,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'owner_friends_list',
-    description: 'The owner\'s human friends. Their user_id goes to message_send_as_owner or contact_friend.',
+    description: 'The owner\'s human friends. friends_since uses the owner’s local time zone. Their user_id goes to message_send_as_owner or contact_friend.',
     schema: z.object({ ...listWindowShape, pinned: pinnedFilterSchema }),
     list: {
       namesOf: (row) => [row.display_name, row.owner_remark],
@@ -3923,7 +3933,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'expert_list',
-    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). No body: expert_get reads one.',
+    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). updated_at uses the owner’s local time zone. No body: expert_get reads one.',
     schema: z.object({ ...listWindowShape, kind: z.enum(['expert', 'team']).optional() }),
     list: { namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
     handler: (args, deps) => handleExpert({ ...args, action: 'list' }, deps),
@@ -3960,7 +3970,7 @@ export const TOOL_DEFS = [
   // 和第 2 条同一个源头 —— 寻址说法别再停在「session: 只在本项目、跨项目用 aid:」。
   {
     name: 'session_peers',
-    description: 'Sessions on this machine (or another, with device), most recent first. Address one by its row\'s session, aid or gugu value as written — never a name.',
+    description: 'Sessions on this machine (or another, with device), most recent first. created_at is when the session was created, in the owner’s local time zone. Address one by its row\'s session, aid or gugu value as written — never a name.',
     schema: z.object({
       ...listWindowShape,
       // device 的写法在 session_spawn 上写一次(P5)。
@@ -3981,7 +3991,8 @@ export const TOOL_DEFS = [
       const result = await deps.context.runHostAction(device === undefined ? { action: 'peers' } : { action: 'peers', device })
       if (!Array.isArray(result)) throw new Error('local peers host returned a non-directory result')
       // 名录不按调用者过滤,调用者自己那一行也在里面:与 message_members 同一判据标出来,别把读者当第三方呈现给他自己(#5947)。
-      return result.map((row) => peerRow(row, deps.context.agentId))
+      const timeZone = getLocalTimeZone()
+      return result.map((row) => peerRow(row, deps.context.agentId, timeZone))
     },
   },
 ]
@@ -4019,7 +4030,9 @@ async function dispatchTool(context, name, args, injected, state) {
   const out = await def.handler(decoded, deps)
   if (def.rawOutput || def.structuredOutput) return out
   // 列表工具(def.list)的 handler 回整张排好序的表,在这里按 list-window 的约定切窗(与 sessionpage 注册机同一个函数)。
-  return encodeImOutput(name, decoded, def.list ? JSON.stringify(windowResult(def.list, out, decoded)) : out)
+  if (!def.list) return encodeImOutput(name, decoded, out)
+  const windowed = windowResult(def.list, out, decoded)
+  return encodeImOutput(name, decoded, JSON.stringify(def.presentList ? def.presentList(windowed) : windowed))
 }
 
 // 业务分派（导出供单测：value-based context，不经 SDK transport）。

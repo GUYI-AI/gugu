@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
 import { SESSION_PREVIEW_CONCURRENCY } from '@gugu/session-core/session-record/contract';
 import type { AppDb } from '@main/db/client';
+import { setOwnerTimeZoneContext } from '@shared/core/automations/timezone';
 import { resumeHostUpdate } from '../agent-status/resume-host-update';
 import { sessionBootTasks } from '../boot-tasks';
 import { setSessionMessageRouter } from './session-message-router';
@@ -2944,6 +2945,35 @@ describe('session orchestration', () => {
     await expect(
       runSessionAction(context, { action: 'get', session_id: 'pty-child' })
     ).resolves.toEqual(expect.objectContaining({ status: 'working' }));
+  });
+
+  it('presents the persisted session creation instant in the owner’s zone without changing SQLite', async () => {
+    const id = 'owner-zone-creation';
+    insertPtyChild(id, 'idle', 'caller');
+    const stored = '2026-03-08 07:00:00';
+    fixture.sqlite.prepare('UPDATE sessions SET created_at = ? WHERE id = ?').run(stored, id);
+    const server = new McpServer({ name: 'session-timestamp-regression', version: '1' });
+    registerGuguSessionTools(server,
+      (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal),
+      work => work);
+    const client = new Client({ name: 'session-timestamp-reader', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    setOwnerTimeZoneContext({ time_zone: 'America/New_York', status: 'device', source_device_id: 'test-device',
+      source_last_seen_at: null, read_at: '2026-03-08T07:00:00Z' });
+    try {
+      const result = await client.callTool({ name: 'session_get', arguments: { session_id: `session:${id}` } });
+      expect(result.isError).not.toBe(true);
+      expect(result.content).toEqual([expect.objectContaining({ type: 'text', text: expect.stringContaining('"created_at":"2026-03-08T03:00:00-04:00"') })]);
+      expect(fixture.sqlite.prepare('SELECT created_at FROM sessions WHERE id = ?').pluck().get(id)).toBe(stored);
+      const { emdashSessionpageSessionFacts: facts } = await import('./session-bridge-facts');
+      expect((await facts()).find(row => row.sessionId === id)?.createdAt).toBe(stored);
+    } finally {
+      setOwnerTimeZoneContext(null);
+      await client.close();
+      await server.close();
+    }
   });
 
   it('#2038 get and paged children report the actual Codex model before and after a live switch', async () => {

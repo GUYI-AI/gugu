@@ -11,6 +11,7 @@ import {
 } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { ACTIVITY_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-activity-tool'
 import { GROUP_FOLDER_TOOLS } from '../../../../apps/desktop/electron/mcp/gugu-group-folder-tool'
+import { setOwnerTimeZoneContext } from '../../../../apps/desktop/src/session/shared/core/automations/timezone'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 import { APP_TOOL_DEFS, setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
@@ -55,9 +56,14 @@ async function reachableTools(client: Client): Promise<Array<{ name: string; inp
 
 // F14: these are desktop hosts, which run app_check; the one test of a host that cannot says so itself.
 // A personal assistant's dispatch renders the App's rules (#1931): a fixed set here.
-beforeEach(() => setAppCheckAvailable(true))
+beforeEach(() => {
+  setAppCheckAvailable(true)
+  setOwnerTimeZoneContext({ time_zone: 'Asia/Shanghai', status: 'device', source_device_id: 'test-device',
+    source_last_seen_at: null, read_at: '2026-01-01T00:00:00Z' })
+})
 afterEach(async () => {
   setAppCheckAvailable(false)
+  setOwnerTimeZoneContext(null)
   await Promise.all(clients.splice(0).map((client) => client.close().catch(() => undefined)))
   await Promise.all(hosts.splice(0).map((host) => host.dispose().catch(() => undefined)))
 })
@@ -460,9 +466,9 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
   it('#2007 enriches only the selected child page with one batch, preserves per-row errors and skips archived previews', async () => {
     const seen: Array<{ action: string; session_ids?: string[]; session_id?: string }> = []
     const children = [
-      { session_id: 'c1', title: 'one', status: 'idle', detail: 'done', pinned: false },
+      { session_id: 'c1', title: 'one', status: 'idle', detail: 'done', pinned: false, created_at: '2026-12-06 16:00:00' },
       { session_id: 'c2', title: 'two', status: 'idle', detail: 'done', pinned: false },
-      { session_id: 'c3', title: 'three', status: 'archived', detail: null, pinned: false },
+      { session_id: 'c3', title: 'three', status: 'archived', detail: null, pinned: false, created_at: '2026-12-06T15:59:59.999999Z' },
       { session_id: 'c4', title: 'four', status: 'working', detail: 'running', pinned: false },
       { session_id: 'c5', title: 'five', status: 'idle', detail: 'done', pinned: false },
     ]
@@ -487,11 +493,13 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     expect(first.total).toBe(4)
     expect(first.items[0]!.preview?.ended).toEqual({ kind: 'done', reason: 'refusal' })
     expect(first.items[0]).toHaveProperty('model', model)
+    expect(first.items[0]).toHaveProperty('created_at', '2026-12-07T00:00:00+08:00')
     expect(seen).toEqual([{ action: 'children', metadata_only: true }, { action: 'get_many', session_ids: ['c1'] }])
     seen.length = 0
     const rest = await call({ rows: '2-5' })
     expect(seen).toEqual([{ action: 'children', metadata_only: true }, { action: 'get_many', session_ids: ['c2', 'c4', 'c5'] }])
     expect(rest.items.map(row => row.session_id)).toEqual(['session:c2', 'session:c4', 'session:c5'])
+    expect(rest.items[0]).not.toHaveProperty('created_at')
     expect(rest.items.find(row => row.session_id === 'session:c5')?.preview?.error?.message).toContain('did not answer')
     seen.length = 0
     const archived = await call({ status: 'archived' })
@@ -501,7 +509,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     expect(seen).toEqual([{ action: 'children', metadata_only: true }, { action: 'get_many', session_ids: ['c3'] }])
     const direct = await client.callTool({ name: 'session_get', arguments: { session_id: 'session:c3' } })
     expect(direct.isError ?? false, responseText(direct)).toBe(false)
-    expect(JSON.parse(responseText(direct))).toMatchObject({ session_id: 'session:c3', status: 'archived' })
+    expect(JSON.parse(responseText(direct))).toMatchObject({ session_id: 'session:c3', status: 'archived', created_at: '2026-12-06T23:59:59.999999+08:00' })
   })
 
   it('#2007 batches by machine with a finite size for rows all, preserving global row order', async () => {
