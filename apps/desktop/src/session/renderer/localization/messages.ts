@@ -364,9 +364,9 @@ const enUSCoreMessages = {
     'Runs a program of its own on your computer to give the agents here its tools. The program can reach the internet and read and write your files{skills}',
   'apps.permissionsAgentsToolsSkills': '; it also brings skills for the agents to read',
   'apps.permissionsAgentsToolsConfined':
-    'Runs a program of its own on your computer to give the agents here its tools. Gugu keeps it from reaching the internet{hosts} and from your files except through Gugu{skills}',
+    'Runs a program of its own on your computer to give the agents here its tools. The program can read your files. Gugu keeps it from reaching the internet{hosts} and from changing your files except through Gugu{skills}',
   'apps.permissionsAgentsToolsConfinedOn':
-    'Runs a program of its own on {machine} to give the agents there its tools. Gugu keeps it from reaching the internet{hosts} and from your files there except through Gugu{skills}',
+    'Runs a program of its own on {machine} to give the agents there its tools. The program can read your files there. Gugu keeps it from reaching the internet{hosts} and from changing your files there except through Gugu{skills}',
   'apps.permissionsAgentsToolsHosts': ' except {hosts}',
   'apps.permissionsAgentsSkillsOnly': 'Gives the agents on this computer its skills to read',
   'apps.permissionsAgentsToolsOn':
@@ -1722,8 +1722,8 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'apps.permissionsAgentsControlAllMachines': '在{computer}上启动、停止任意智能体并向其分派任务，并可向你所有其他电脑上的智能体发送消息。分派任务会消耗你的额度',
   'apps.permissionsAgentsTools': '会在你的电脑上运行它自带的程序，为本机的智能体提供工具。该程序可以联网，也可以读写你的文件{skills}',
   'apps.permissionsAgentsToolsSkills': '；附带供智能体阅读的技能说明',
-  'apps.permissionsAgentsToolsConfined': '会在你的电脑上运行它自带的程序，为本机的智能体提供工具。咕咕会阻止程序联网{hosts}；它只能通过咕咕读写你的文件{skills}',
-  'apps.permissionsAgentsToolsConfinedOn': '会在「{machine}」上运行它自带的程序，为该设备上的智能体提供工具。咕咕会阻止程序联网{hosts}；它只能通过咕咕读写该设备上你的文件{skills}',
+  'apps.permissionsAgentsToolsConfined': '会在你的电脑上运行它自带的程序，为本机的智能体提供工具。该程序可以读取你的文件。咕咕会阻止它联网{hosts}；它只能通过咕咕修改你的文件{skills}',
+  'apps.permissionsAgentsToolsConfinedOn': '会在「{machine}」上运行它自带的程序，为该设备上的智能体提供工具。该程序可以读取该设备上你的文件。咕咕会阻止它联网{hosts}；它只能通过咕咕修改该设备上你的文件{skills}',
   'apps.permissionsAgentsToolsHosts': '，但可连接 {hosts}',
   'apps.permissionsAgentsSkillsOnly': '为本机的智能体提供它的技能说明',
   'apps.permissionsAgentsToolsOn': '会在「{machine}」上运行它自带的程序，为该设备上的智能体提供工具。该程序可以联网，也可以读写该设备上你的文件{skills}',
