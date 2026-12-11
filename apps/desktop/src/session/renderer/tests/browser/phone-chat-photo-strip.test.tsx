@@ -64,6 +64,8 @@ it.each([
   expect(selection.anchorNode).toBe(before.node)
   expect(selection.anchorOffset).toBe(before.offset)
   const chips = [...strip().querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')]
+  expect(chips[6].getAnimations().map(pop => pop.effect!.getTiming().duration), 'a photo pops in over the signed 180ms').toEqual([180])
+  await Promise.all(host!.getAnimations({ subtree: true }).map(motion => motion.finished))
   expect(chips.map(chip => chip.getBoundingClientRect().width)).toEqual(Array(7).fill(56))
   expect(chips.map(chip => chip.getBoundingClientRect().height)).toEqual(Array(7).fill(56))
   expect(chips.every(chip => chip.getBoundingClientRect().top === chips[0].getBoundingClientRect().top)).toBe(true)
