@@ -18,31 +18,11 @@ export default {
     "body": "If you like Gugu, a star on GitHub helps more people discover it.",
     "star": "Star on GitHub"
   },
-  "steps": {
-    "assistant": {
-      "title": "Gugu: your assistant",
-      "body": "Click your avatar at the bottom left, then choose Gugu to share your schedule and to-dos."
-    },
-    "chats": {
-      "title": "Chats",
-      "body": "Click a chat in the sidebar to open it. A red number means something needs your attention."
-    },
-    "resizeSidebar": {
-      "title": "Resize the conversation list",
-      "body": "Drag this edge to make the list wider or narrower."
-    },
-    "contacts": {
-      "title": "Contacts: find collaborators",
-      "body": "Click your avatar at the bottom left, then Contacts to find and add collaborators."
-    },
-    "apps": {
-      "title": "Marketplace: extend your agents",
-      "body": "Click your avatar at the bottom left, then Marketplace to find apps that extend what agents can do."
-    },
-    "settings": {
-      "title": "Settings: credits and preferences",
-      "body": "Click your avatar at the bottom left, then Settings to check credits or adjust preferences."
-    }
+  "firstAgent": {
+    "task": {"title": "Send to create your agent", "body": "We wrote the first task for you. Pick a folder above and send. This creates an agent that will work on the task."},
+    "working": {"title": "Your agent is working", "body": "This is the agent you just created. It’s working on your request and will reply in the group."},
+    "result": {"title": "The result is here", "body": "The result is in this reply. Mention @ {{name}} in the group to give it something else to do.", "fileBody": "Open {{file}} in this reply. Mention @ {{name}} in the group to give it something else to do."},
+    "failure": {"title": "The task didn’t finish", "body": "The reason is below the card. Once it’s resolved, mention @ {{name}} in the group to continue."}
   },
   "group": {
     "endGuide": "End guide",

@@ -1,5 +1,6 @@
 import { GROUP_BUILD_STEPS, type GroupBuildStep, type GroupInsideStep } from '../../lib/groupTour'
 import type { TourStepId } from '@/lib/productTour'
+import type { TourLaunch, TourResult } from '@/lib/productTourTask'
 import { SIDEBAR, visible, type Target } from './tourTargets'
 
 /** 建群那一步的目标,连同点击能落到的那张弹窗(Spotlight `reach`)。 */
@@ -69,13 +70,20 @@ export function findGroupInsideTarget(step: GroupInsideStep, chatId?: string): T
 }
 
 /** A hidden/unmounted conversation cannot tell us its current topic targets. */
-export function groupTourTopicAvailability(chatId: string | undefined, freshGroup: boolean, saved?: boolean): boolean | undefined {
+export function groupTourTopicAvailability(chatId: string | undefined, freshGroup: boolean): boolean | undefined {
   if (freshGroup) return false
-  if (!chatId || !findGroupInsideTarget('mention', chatId)) return saved
+  if (!chatId || !findGroupInsideTarget('mention', chatId)) return
   return Boolean(findGroupInsideTarget('topic', chatId))
 }
 
 /** The same route drives the saved position in Help and the bubble's current/total. */
 export function productTourRoute(steps: readonly TourStepId[], topicAvailable?: boolean, insideOnly = false): TourStepId[] {
   return steps.filter((step) => !(topicAvailable === false && step === 'topic') && !(insideOnly && GROUP_BUILD_STEPS.includes(step as never)))
+}
+
+export function findGroupResultTarget(chatId: string, launch: TourLaunch, result?: TourResult): Target | null {
+  const element = result
+    ? document.querySelector(`[data-chat-slot="${CSS.escape(chatId)}"] [data-msg-id="${CSS.escape(result.replyId ?? launch.cardId)}"] ${result.replyId ? '[data-message-bubble]' : '[data-testid="composer-card"]'}`)
+    : document.querySelector(`[data-inner-sidebar-chat="${CSS.escape(chatId)}"] [data-inner-sidebar-section="agents"] [data-session-id="${CSS.escape(launch.sessionId)}"]`)
+  return visible(element) ? { element } : null
 }

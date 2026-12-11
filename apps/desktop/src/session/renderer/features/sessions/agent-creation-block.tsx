@@ -27,7 +27,7 @@ import type { Expert } from '@/lib/experts';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { openChatOnScreen } from '@renderer/features/chats/open-chat';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
-import type { ExpertCreation } from './create-session-modal/use-create-session-callback';
+import type { CreatedSession, ExpertCreation } from './create-session-modal/use-create-session-callback';
 import { ComposerExpertPicker, useExpertCatalog } from './composer-expert-picker';
 import { expertChoices } from './expert-choice';
 import { handTeamToNewGroup } from './expert-team-handoff';
@@ -35,7 +35,6 @@ import { handTeamToNewGroup } from './expert-team-handoff';
 
 type Selection = { deviceId: string | null; folder: ComposerFolder | null };
 type ComposerExtras = Omit<Parameters<typeof NewSessionComposer>[0], 'draftKey' | 'workspaceId' | 'onSessionCreated' | 'projectId'>;
-type Created = { projectId: string; sessionId: string };
 
 const openFolder = async (machine: string | null, path: string) => (await openFolderProject(machine, path)).folder;
 
@@ -283,7 +282,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   lastUsedLabel: string;
   /** A computer asked for before the block opened: the default folder is one on it. */
   initialDeviceId?: string;
-  onCreated?: (result: Created) => void;
+  onCreated?: (result: CreatedSession) => void;
   composer?: ComposerExtras;
   testId: string;
 }) {
@@ -338,7 +337,7 @@ export const AgentDispatchTray = observer(function AgentDispatchTray({ chatId, g
   draftKey: string;
   trailing: ReactNode;
   composer: ComposerExtras;
-  onCreated: (result: Created) => void;
+  onCreated: (result: CreatedSession) => void;
 }) {
   const place = useAgentFolderChoice({ memoryKey: chatId, draftKey, chatId: groupId, required: Boolean(groupId && groupId === composer.birthChatId) });
   return (

@@ -520,6 +520,19 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.createSession.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ birthGroup: { chatId: 'chat-group-1', asTask: true } }));
   });
 
+  it('hands the guide the same group card the host was asked to create', async () => {
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1', agentCardChatId: 'chat-group-1' })));
+    await act(async () => latest?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    const request = mocks.createSession.mock.calls[0]?.[0];
+    const input = request.sessionConfig.initialSession;
+    expect(input).toMatchObject({ taskChatId: 'chat-group-1', initialMessageId: expect.any(String) });
+    expect(mocks.onCreated).toHaveBeenCalledExactlyOnceWith({
+      projectId: 'project-1', sessionId: expect.any(String), cardId: input.initialMessageId,
+    });
+  });
+
   // gugu-dev#2565: the group this device last read full is marked, so the chat is asked before anything is created.
   it('a group last read full (removed agents not counted) is marked seen full', async () => {
     const member = (id: string, account_status: string | null = null) => ({ id, account_status });
@@ -768,10 +781,12 @@ describe('useCreateSessionCallback ordinary messaging', () => {
 
   it('a dispatched task whose workspace could not be prepared opens, instead of vanishing from the chat', async () => {
     mocks.viewKind.mockReturnValue('provision-error');
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
     await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
     await act(async () => latest?.handleCreateSession());
     expect(mocks.navigate).toHaveBeenCalledWith('session', { projectId: 'project-1', sessionId: expect.any(String) });
     // Its life would only fail the same way; the session page's retry prepares it again.
+    expect(mocks.onCreated).toHaveBeenCalledExactlyOnceWith({ projectId: 'project-1', sessionId: expect.any(String) });
     expect(mocks.start).not.toHaveBeenCalled();
   });
 

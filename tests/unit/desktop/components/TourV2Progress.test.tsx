@@ -19,8 +19,8 @@ const read = (productTour: unknown) => {
   return reading!
 }
 describe('Tour V2 shared progress', () => {
-  it('uses the approved fourteen steps in one order', () => {
-    expect(TOUR_STEPS).toEqual(['menu', 'name', 'members', 'agent', 'task', 'mention', 'topic', 'details', 'chats', 'resizeSidebar', 'contacts', 'apps', 'assistant', 'settings'])
+  it('uses the approved six steps in one order', () => {
+    expect(TOUR_STEPS).toEqual(['menu', 'name', 'members', 'task', 'working', 'result'])
   })
   it.each(['tasks', 'group'])('restarts removed %s steps without auto-playing old accounts', (step) => {
     expect(read({ version: 2, step, status: 'active' })).toMatchObject({ state: 'value', value: { step: 'menu', status: 'skipped' } })

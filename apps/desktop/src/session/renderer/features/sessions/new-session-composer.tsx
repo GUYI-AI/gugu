@@ -8,7 +8,7 @@ import { observe } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
-import { useCreateSessionCallback, type ExpertCreation } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
+import { useCreateSessionCallback, type CreatedSession, type ExpertCreation } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
 import { useSessionSettings, type NewSessionSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
 import { Unknown } from '@/components/ui/Unknown';
@@ -99,7 +99,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   agentCardChatId?: string;
   /** Explicitly selected folder to mount after admission. */
   birthFolder?: import('@shared/core/sessions/create-session').BirthGroup['folder'];
-  onSessionCreated?: (result: { projectId: string; sessionId: string }) => void;
+  onSessionCreated?: (result: CreatedSession) => void;
   /**
    * #6264 所选机器是另一台(一套工作台:项目就是那台机器上的项目,建会话走同一条路);
    * 那台机器上还没装所选的家时,发送先在那台机器上装好(behavior gugu-server 第 6 条)。null = 本机。

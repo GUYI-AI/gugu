@@ -1,23 +1,19 @@
 import { ownSettings, updateOwnSettingsKey, useOwnUserSetting } from './ownSettings'
 import type { Reading } from './replica'
 import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } from './groupTour'
+import type { TourLaunch } from './productTourTask'
 
-/** One route, from creating a real group and agent to the existing sidebar entries. */
+/** Recognize old saved positions without reconnecting the retired sidebar tour. */
 export const SIDEBAR_TOUR_STEPS = ['chats', 'resizeSidebar', 'contacts', 'apps', 'assistant', 'settings'] as const
-export type SidebarTourStep = (typeof SIDEBAR_TOUR_STEPS)[number]
-export const TOUR_STEPS = [...GROUP_BUILD_STEPS, ...GROUP_INSIDE_STEPS, ...SIDEBAR_TOUR_STEPS] as const
-export type TourStepId = (typeof TOUR_STEPS)[number]
+type SidebarTourStep = (typeof SIDEBAR_TOUR_STEPS)[number]
+export const TOUR_STEPS = [...GROUP_BUILD_STEPS, 'task', 'working', 'result'] as const
+export type TourStepId = (typeof TOUR_STEPS)[number] | (typeof GROUP_INSIDE_STEPS)[number] | SidebarTourStep
 const V1_STEPS = ['assistant', 'tasks', 'chats', 'contacts', 'apps', 'apps', 'settings'] as const
-
-/** Both the launcher and Help count the same sidebar targets. */
-export function fullProductTourSteps(sidebar: readonly SidebarTourStep[]): TourStepId[] {
-  return [...GROUP_BUILD_STEPS, ...GROUP_INSIDE_STEPS, ...sidebar]
-}
 
 export const TOUR_FILMS = ['split', 'contacts', 'report'] as const
 
 /** A saved active/ended guide never auto-starts. Help can resume it, including its real group. */
-export type ProductTourState = { step: TourStepId; status: 'active' | 'skipped' | 'done'; chatId?: string; topicAvailable?: boolean }
+export type ProductTourState = { step: TourStepId; status: 'active' | 'skipped' | 'done'; chatId?: string; launch?: TourLaunch }
 const KEY = 'productTour'
 
 function oldStep(step: unknown, status: ProductTourState['status']): ProductTourState {
@@ -37,12 +33,16 @@ function parseProductTourState(config: Record<string, unknown>): ProductTourStat
     const status = record.status
     if (status !== 'active' && status !== 'skipped' && status !== 'done') throw new Error('Invalid product tour progress')
     if (record.version === 2) return oldStep(record.step, status)
-    if (!TOUR_STEPS.includes(record.step as TourStepId) || (record.chatId !== undefined && (typeof record.chatId !== 'string' || !record.chatId))) throw new Error('Invalid product tour progress')
-    return { step: record.step as TourStepId, status, ...(record.chatId ? { chatId: record.chatId as string } : {}),
-      ...(typeof record.topicAvailable === 'boolean' ? { topicAvailable: record.topicAvailable } : {}) }
+    if (![...TOUR_STEPS, ...GROUP_INSIDE_STEPS, ...SIDEBAR_TOUR_STEPS].includes(record.step as TourStepId) || (record.chatId !== undefined && (typeof record.chatId !== 'string' || !record.chatId))) throw new Error('Invalid product tour progress')
+    return { step: record.step as TourStepId, status, ...readLaunch(record.launch), ...(record.chatId ? { chatId: record.chatId as string } : {}) }
   }
   if (record.version === 1) return numericProgress(record)
   throw new Error('Invalid product tour progress')
+}
+
+function readLaunch(value: unknown): { launch?: TourLaunch } {
+  const launch = value as Partial<TourLaunch> | undefined
+  return launch && typeof launch.cardId === 'string' && typeof launch.sessionId === 'string' ? { launch: launch as TourLaunch } : {}
 }
 
 function numericProgress({ phase, index }: Record<string, unknown>): ProductTourState {
@@ -56,7 +56,7 @@ export async function saveProductTourState(userId: string, state: ProductTourSta
   await updateOwnSettingsKey(userId, 'user', KEY, () => ({ version: 3, ...state }))
 }
 
-export type ProductTourRequest = { mode: 'restart' } | ({ mode: 'resume' } & Pick<ProductTourState, 'step' | 'chatId' | 'topicAvailable'>) | { mode: 'films' } | { mode: 'group' }
+export type ProductTourRequest = { mode: 'restart' } | ({ mode: 'resume' } & Pick<ProductTourState, 'step' | 'chatId' | 'launch'>) | { mode: 'films' } | { mode: 'group' }
 
 export function useProductTourState(userId: string | null): Reading<ProductTourState | null> {
   return useOwnUserSetting(userId, parseProductTourState)
@@ -68,5 +68,7 @@ export function rememberProductTourState(state: ProductTourState): void {
 }
 
 export function resumableStep(state: ProductTourState | null | undefined): TourStepId | null {
-  return state && state.status !== 'done' ? state.step : null
+  if (!state || state.status === 'done') return null
+  if (state.step === 'agent') return 'task'
+  return TOUR_STEPS.some((step) => step === state.step) ? state.step : null
 }
