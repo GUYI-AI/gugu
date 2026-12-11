@@ -245,7 +245,7 @@ export interface ChatComposerProps {
   /** Sent prompts, oldest first, read at each recall keypress. Omission leaves arrow keys to the caret. */
   getPromptHistory?: () => readonly string[];
   /** Async callback returning / command suggestions for the given query. */
-  queryCommands?: (query: string) => Promise<CommandItem[]>;
+  queryCommands?: import('../prompt-editor/types').PromptEditorProps['queryCommands'];
   /** Called when a / command with behavior='execute' is selected. */
   onCommand?: (item: CommandItem) => void;
   /** Session-state notice shown flush above the input (e.g. ACP stop reasons). */
