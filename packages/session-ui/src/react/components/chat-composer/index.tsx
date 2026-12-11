@@ -120,7 +120,7 @@ export type ComposerQueuedPromptEdit = { id: string; text: string; originalDraft
 export interface ChatComposerProps {
   /** The host owns audio, credentials and draft lifetime; this package only draws controls. */
   voice?: ComposerVoice;
-  editorOptions?: Pick<import('../prompt-editor/types').PromptEditorProps, 'inputTestId' | 'inputRef' | 'enterBehavior' | 'clearOnSubmit' | 'emptyHint' | 'onMentionMenuOpenChange' | 'onCommandMenuOpenChange'>;
+  editorOptions?: Pick<import('../prompt-editor/types').PromptEditorProps, 'messageChat' | 'inputTestId' | 'inputRef' | 'enterBehavior' | 'clearOnSubmit' | 'emptyHint' | 'onMentionMenuOpenChange' | 'onCommandMenuOpenChange'>;
   mobile?: boolean;
   /** Scope phone action behavior separately from a compact desktop preview. */
   phoneActions?: boolean;
