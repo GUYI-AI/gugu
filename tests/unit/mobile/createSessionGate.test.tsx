@@ -3,6 +3,8 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
+import { MachinesPage } from '@/components/session-watch/MachinesPage'
+import { ProjectsPage } from '@/mobile/agent-watch/ProjectsPage'
 import { CreateSessionPage, CreateSessionSheet } from '../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage'
 import { composerDrafts } from '../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '../../../apps/desktop/src/mobile/agent-watch/create-session-draft'
@@ -452,5 +454,27 @@ it.each(['page', 'group'] as const)('allows a retry from the agent creation %s a
   expect(retry).not.toBeNull()
   expect(document.body.textContent).not.toContain(store.error)
   await clickElement(retry!)
+  expect(store.refresh).toHaveBeenCalledOnce()
+})
+
+it('keeps the work-directory retry but does not print its raw request failure', async () => {
+  store.devices = []
+  store.error = 'SYNTHETIC_DIRECTORY_RPC_ERROR'
+  await harness.render(createNode(ProjectsPage, { onOpenSession: vi.fn(), scrollMemo: { current: 0 } }))
+  const notice = document.querySelector('[data-testid="agent-watch-machines-error"]')
+  expect(notice?.textContent).toBeTruthy()
+  expect(notice?.textContent).not.toContain(store.error)
+  await clickElement(notice!.querySelector('button')!)
+  expect(store.refresh).toHaveBeenCalledOnce()
+})
+
+it('keeps the dispatched machine picker retry without showing its raw request failure', async () => {
+  store.devices = []
+  store.error = 'SYNTHETIC_MACHINE_DIRECTORY_DIAGNOSTIC'
+  await harness.render(createNode(MachinesPage, { onBack: vi.fn(), onOpenDevice: vi.fn() }))
+  const notice = document.querySelector('[data-testid="agent-watch-machines-error"]')
+  expect(notice?.textContent).toBeTruthy()
+  expect(notice?.textContent).not.toContain(store.error)
+  await clickElement(notice!.querySelector('button')!)
   expect(store.refresh).toHaveBeenCalledOnce()
 })
