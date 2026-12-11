@@ -173,11 +173,11 @@ it('an existing room task opens the Topics card above its control and dispatches
  } finally { window.removeEventListener(OPEN_LINK_TARGET,capture) }
 })
 
-it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the real four-control row fits with one glyph per label and a clickable final agent control',async({width,theme})=>{
+it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the real three-control row fits with one glyph per label and a clickable final agent control',async({width,theme})=>{
  await mount('room-task','chat:room',true,width,theme)
  await vi.waitFor(()=>{
   const controls=harness!.container.querySelectorAll<HTMLElement>('[data-phone-composer-controls] .gg-phone-composer-control')
-  expect(controls).toHaveLength(4)
+  expect(controls).toHaveLength(3)
   for(const button of controls){
    expect(button.getBoundingClientRect().width,button.outerHTML).toBeGreaterThan(0)
    expect(button.getBoundingClientRect().height,button.outerHTML).toBeGreaterThan(0)
@@ -186,7 +186,7 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
  await document.fonts.ready
  const row=harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!
  const buttons=[...row.querySelectorAll<HTMLElement>('.gg-phone-composer-control')]
- expect(buttons.map(button=>button.textContent)).toEqual(['工作','技能','话题','智能体'])
+ expect(buttons.map(button=>button.textContent)).toEqual(['工作','话题','智能体'])
  const items=row.querySelector<HTMLElement>('.gg-phone-composer-controls-items')!
  expect(items.scrollWidth).toBeLessThanOrEqual(items.clientWidth)
  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
@@ -202,15 +202,15 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
   const label=button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
   expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
  }
- await revealPhoneControl(items,buttons[2]!)
- const topic=buttons[2]!,label=topic.querySelector<HTMLElement>('.gg-phone-composer-control-label')!,icon=topic.querySelector('svg')!
+ await revealPhoneControl(items,buttons[1]!)
+ const topic=buttons[1]!,label=topic.querySelector<HTMLElement>('.gg-phone-composer-control-label')!,icon=topic.querySelector('svg')!
  expect(topic.querySelectorAll('svg')).toHaveLength(1)
  expect(icon.getBoundingClientRect().left-label.getBoundingClientRect().right).toBe(4)
  expect(topic.getBoundingClientRect().right-icon.getBoundingClientRect().right).toBe(12)
- await revealPhoneControl(items,buttons[3]!)
- await page.elementLocator(buttons[3]!).click()
+ await revealPhoneControl(items,buttons[2]!)
+ await page.elementLocator(buttons[2]!).click()
  await expect.element(page.getByTestId('phone-sidebar-agent')).toBeVisible()
- expect(buttons[3]!.getAttribute('aria-expanded')).toBe('true')
+ expect(buttons[2]!.getAttribute('aria-expanded')).toBe('true')
 })
 it('an unrelated task does not inherit room navigation',async()=>{
  await mount('other','chat:room');expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull();expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
@@ -313,7 +313,7 @@ it.each(['empty', 'legacy', 'offline'] as const)('%s host only shows no-match wi
    await until('legacy host reads its fallback', () => actions.scanSkills.mock.calls.length === 1)
    await until('the menu is closed', () => menu() === null)
  } else {
-   expect(menu()).toBeNull()
+   await until('the menu is closed', () => menu() === null)
    await userEvent.keyboard('{Backspace}'.repeat('not-a-command'.length))
    await expect.element(page.getByRole('option', { name: /每日说明/ })).toBeVisible()
    expect(actions.commandRead).not.toHaveBeenCalled()
