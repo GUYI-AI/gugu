@@ -91,7 +91,8 @@ async function mount(theme: 'light' | 'dark', width: number, longText = words.re
 }
 
 it.each([
-  { theme: 'light', width: 390 }, { theme: 'dark', width: 390 }, { theme: 'dark', width: 347 },
+  { theme: 'light', width: 390 }, { theme: 'dark', width: 390 },
+  { theme: 'light', width: 347 }, { theme: 'dark', width: 347 },
 ] as const)('$theme at $width px: a full bubble keeps the blue check visible and the short receipt stays beside it', async ({ theme, width }) => {
   const host = await mount(theme, width)
   const shell = host.querySelector('[data-phone-shell]')!.getBoundingClientRect()
@@ -104,6 +105,9 @@ it.each([
   const longBubble = longBubbleNode.getBoundingClientRect()
   const longInk = longMark.querySelector('svg')!.getBoundingClientRect()
   const shortInk = shortMark.querySelector('svg')!.getBoundingClientRect()
+  expect(longMark.querySelectorAll('svg circle')).toHaveLength(1)
+  expect(longMark.querySelector('svg circle[fill="var(--live)"]')?.getAttribute('r')).toBe('8')
+  expect(longMark.querySelector('svg path')?.getAttribute('d')).toBe('m4.6 8.2 2.2 2.2 4.6-4.6')
   if (capture) {
     const path = '__screenshots__/mobile-outgoing-read-tick/' + capture + '/' + theme + '-' + width
     await page.screenshot({ path: path + '.png', animations: 'disabled', caret: 'hide' })
@@ -202,6 +206,16 @@ it('keeps the original desktop receipt size and disk without the phone-chat pres
   expect(svg.getAttribute('width')).toBe('15')
   expect(svg.getAttribute('viewBox')).toBe('0 0 15 15')
   expect(svg.querySelector('[fill="var(--live)"]')!.getAttribute('r')).toBe('5.9')
+  expect(svg.querySelector('circle[stroke="var(--faint-fg)"]')).not.toBeNull()
+})
+
+it.each([{ read: 0, progressArcs: 0 }, { read: 1, progressArcs: 1 }])('keeps the actual unread track and $progressArcs progress arcs at $read/2', async ({ read, progressArcs }) => {
+  harness = createReactHarness()
+  await harness.render(<ReadReceiptRing read={read} total={2} phoneChat />)
+  const svg = harness.container.querySelector('svg')!
+  expect(svg.querySelector('circle[stroke="var(--faint-fg)"]')).not.toBeNull()
+  expect(svg.querySelectorAll('circle[stroke="var(--live)"]')).toHaveLength(progressArcs)
+  expect(svg.querySelector('path')).toBeNull()
 })
 
 it.each([347, 390])('%s px: phone paragraphs and tight lists use the signed 8px rhythm and 20px indent', async width => {

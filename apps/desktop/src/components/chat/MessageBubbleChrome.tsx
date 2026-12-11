@@ -98,8 +98,8 @@ export function ReadReceiptRing({ read, total, phoneChat = false }: { read: numb
   const full = frac >= 1
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} fill="none" aria-hidden="true">
-      {/* @@@1483 QA round 1: the 12% divider token was nearly invisible on white. Use --faint-fg for a visible ring below the read accent. */}
-      <circle cx={center} cy={center} r={r} fill="none" stroke="var(--faint-fg)" strokeWidth="1.5" />
+      {/* @@@1483 Keep the visible faint-fg track for unread/partial progress. A signed full phone mark is just disk + check. */}
+      {(!phoneChat || !full) && <circle cx={center} cy={center} r={r} fill="none" stroke="var(--faint-fg)" strokeWidth="1.5" />}
       {frac > 0 && !full && (
         <circle
           cx={center}
