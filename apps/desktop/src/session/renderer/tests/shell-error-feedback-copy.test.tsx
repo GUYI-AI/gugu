@@ -17,7 +17,7 @@ vi.mock('@/lib/diagnostics/feedback', () => ({ submitFeedback: f.send }))
 vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ warn: f.warn }) }))
 afterEach(() => { vi.unstubAllGlobals(); f.send.mockReset(); f.warn.mockReset() })
 
-async function submit(language: string, error: Error) {
+async function submit(language: string, error?: Error) {
   const dom = new JSDOM('<!doctype html><main></main>')
   const root = createRoot(dom.window.document.querySelector('main')!)
   vi.stubGlobal('window', dom.window)
@@ -29,7 +29,8 @@ async function submit(language: string, error: Error) {
     'en-US': { main: en, common: enCommon },
     'zh-CN': { main: zh, common: zhCommon },
   } })
-  f.send.mockRejectedValueOnce(error)
+  if (error) f.send.mockRejectedValueOnce(error)
+  else f.send.mockResolvedValueOnce(undefined)
   const body = dom.window.document.body
   try {
     await act(async () => root.render(<I18nextProvider i18n={i18n}>
@@ -37,21 +38,31 @@ async function submit(language: string, error: Error) {
     </I18nextProvider>))
     await act(async () => body.querySelector('button')!.click())
     expect(f.send).toHaveBeenCalledOnce()
-    expect(body.querySelector('button')?.disabled).toBe(false)
-    return body.querySelector('[role="status"]')?.textContent
+    expect(body.querySelector('button')?.disabled).toBe(!error)
+    return { status: body.querySelector('[role="status"]')?.textContent, button: body.querySelector('button')?.textContent }
   } finally {
     await act(async () => root.unmount())
     dom.window.close()
   }
 }
 
-it.each([['zh-CN', zhCommon.errors.offline], ['en-US', enCommon.errors.offline]])('uses localized network copy, with a private diagnostic: %s', async (locale, expected) => {
-  expect(await submit(locale, new Error('TypeError: Failed to fetch'))).toBe(expected)
+it.each([
+  ['zh-CN', "网络没连上，摘要没发出去。联网后再发一次。"],
+  ['en-US', "You're offline, so the summary wasn't sent. Send it again once you're back online."],
+])('uses the summary-specific offline copy, with a private diagnostic: %s', async (locale, expected) => {
+  expect((await submit(locale, new Error('TypeError: Failed to fetch'))).status).toBe(expected)
   expect(f.warn).toHaveBeenCalledWith({ message: 'TypeError: Failed to fetch' }, 'error summary delivery failed')
 })
 
-it('does not expose an unrecognized backend response in the page or the log', async () => {
+it.each([
+  ['zh-CN', "摘要没发出去，请稍后再发一次。"],
+  ['en-US', "The summary wasn't sent. Please send it again later."],
+])('uses the service-failure copy without exposing a backend response: %s', async (locale, expected) => {
   const marker = 'private message /synthetic/path token=fictional'
-  expect(await submit('en-US', new Error(marker))).toContain(en.errorBoundary.shell.feedbackFailed)
+  expect((await submit(locale, new Error(marker))).status).toBe(expected)
   expect(JSON.stringify(f.warn.mock.calls)).not.toContain(marker)
+})
+
+it.each([['zh-CN', '已发送'], ['en-US', 'Sent']])('leaves the successful button disabled with no sentence punctuation: %s', async (locale, expected) => {
+  expect(await submit(locale)).toEqual({ status: undefined, button: expected })
 })

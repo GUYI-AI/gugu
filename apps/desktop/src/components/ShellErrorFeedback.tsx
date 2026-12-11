@@ -48,7 +48,7 @@ export function ShellErrorFeedback({ error, caught, userId, os }: {
       setState(network ? 'network-failed' : 'failed')
     }
   }
-  const failure = state === 'network-failed' ? t('errors.offline', { ns: 'common' })
+  const failure = state === 'network-failed' ? t('errorBoundary.shell.feedbackOffline')
     : state === 'failed' ? t('errorBoundary.shell.feedbackFailed') : null
   return (
     <div className="mt-4 border-t border-[var(--border-subtle)] pt-4">
