@@ -52,6 +52,7 @@ export type AgentHomeImportIssue = {
     | 'excluded' | 'historyLimit' | 'kept';
 };
 export type AgentHistoryImportSummary = { imported: number; skipped: number; sessionBytes: number; limitBytes: number };
+export type AgentSignInSource = 'terminal' | 'gugu';
 export type AgentHomeMarker = {
   historyImport?: AgentHistoryImportSummary;
   importedAt: string;
@@ -64,6 +65,8 @@ export type AgentHomeMarker = {
   oldSessionsSkipped?: number;
   upgradeIssues?: AgentHomeImportIssue[];
   upgradeSignIn?: 'copied' | 'relogin' | 'reference';
+  /** First run's answer: the terminal's own sign-in, or a separate one in Gugu. Absent: never asked there. */
+  signInSource?: AgentSignInSource;
   legacyBaseline?: boolean;
 };
 type PathSpec = Exclude<AgentHomeImportPath, string>;
@@ -674,8 +677,9 @@ export async function scanAgentHome(home: ResolvedAgentHome) {
 type AgentHomeImportOptions = {
   groups: ReadonlySet<AgentHomeGroupId>; now?: Date; migratedFrom?: 'shared';
   skip?: boolean;
+  signInSource?: AgentSignInSource;
   upgradeSummary?: (issues: readonly AgentHomeImportIssue[]) => Pick<AgentHomeMarker, 'upgradeIssues'>;
-  afterCommit?: () => Promise<Pick<AgentHomeMarker, 'upgradeSignIn' | 'terminalNeedsSignIn'> | void>;
+  afterCommit?: () => Promise<Pick<AgentHomeMarker, 'upgradeSignIn' | 'terminalNeedsSignIn' | 'signInSource'> | void>;
 };
 
 async function stageAgentHomeUpgrade<T>(home: ResolvedAgentHome, apply: (target: ResolvedAgentHome) => Promise<T>): Promise<T> {
@@ -752,10 +756,12 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
       // An item that was not written is not imported: the marker records only what landed.
       const notLinked = new Set(notWritten.map((entry) => entry.path));
       issues.push(...notWritten);
+      const signInSource = options.signInSource ?? existing?.signInSource;
       const marker: AgentHomeMarker = {
         importedAt: (options.now ?? new Date()).toISOString(), sourceRoot: home.userConfigRoot, groups: [...options.groups],
         files: Object.fromEntries(items.filter(item => !notLinked.has(item.path)).map(item => [item.id, item.hash])),
         ...(options.skip ? { skipped: true } : {}),
+        ...(signInSource ? { signInSource } : {}),
         ...(options.migratedFrom ? { migratedFrom: options.migratedFrom } : {}),
         ...options.upgradeSummary?.(issues),
       };
@@ -803,6 +809,26 @@ function pathExists(path: string): Promise<boolean> {
   return disk.lstat(path).then(() => true, (error: unknown) => { if (missing(error)) return false; throw error; });
 }
 
+/** Whether the person's own root holds a sign-in `referenceSignIn` can bring. */
+export async function hasReferableSignIn(home: ResolvedAgentHome): Promise<boolean> {
+  for (const declared of home.signIn?.link ?? []) {
+    const from = join(home.userConfigRoot, localPath(declared.replace(/\/$/, '')));
+    if (!await pathExists(from)) continue;
+    if (!declared.endsWith('/') || (await disk.readdir(from)).length > 0) return true;
+  }
+  for (const { path, keys } of home.signIn?.keys ?? []) {
+    const source = await readSignInDocument(home.userConfigRoot, path);
+    if (source && declaredKeys(source, keys).length) return true;
+  }
+  return false;
+}
+
+/** The keys of `source` with a value that a declaration names; `*_KEY` names every key ending in `_KEY`. */
+function declaredKeys(source: Record<string, unknown>, keys: readonly string[]): string[] {
+  return Object.keys(source).filter((key) => source[key] !== ''
+    && keys.some((declared) => declared.startsWith('*') ? key.endsWith(declared.slice(1)) : key === declared));
+}
+
 async function linkSignIn(home: ResolvedAgentHome): Promise<string[]> {
   const linked: string[] = [];
   for (const declared of home.signIn?.link ?? []) {
@@ -832,9 +858,7 @@ async function copySignInKeys(home: ResolvedAgentHome): Promise<{ covered: strin
   for (const { path, keys } of home.signIn?.keys ?? []) {
     const source = await readSignInDocument(home.userConfigRoot, path);
     if (!source) continue;
-    // `*_KEY` names every key ending in `_KEY`.
-    const wanted = Object.keys(source).filter((key) => source[key] !== ''
-      && keys.some((declared) => declared.startsWith('*') ? key.endsWith(declared.slice(1)) : key === declared));
+    const wanted = declaredKeys(source, keys);
     if (!wanted.length) { covered.push(path); continue; }
     const next = { ...await readSignInDocument(home.configRoot, path) };
     for (const key of wanted) if (!Object.hasOwn(next, key)) next[key] = source[key];

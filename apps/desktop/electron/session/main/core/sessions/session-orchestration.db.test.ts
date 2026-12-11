@@ -1833,16 +1833,16 @@ describe('session orchestration', () => {
     expect(result.message_route).toEqual({ tool: 'session_message', to: [`session:${result.session_id}`] });
   });
 
-  it('delivers the OpenCode TUI first turn over router (serve/attach), not baked into argv', async () => {
+  it('delivers a serve/attach TUI first turn over router, not baked into argv', async () => {
     const result = (await runSessionAction(context, {
       action: 'spawn',
-      prompt: 'Run the OpenCode first turn.',
-      harness: 'opencode',
+      prompt: 'Run the MiMo Code first turn.',
+      harness: 'mimocode',
       transport: 'pty',
     })) as { session_id: string };
 
-    // 升档为 serve/attach 后,attach 的 argv 是 `attach <url> --session <id>`,没有 prompt 槽:
-    // opencode tui 的首轮不再烤进 spawn argv,而是与后续消息一样走 router 的 session-direct 投递。
+    // attach 的 argv 是 `attach <url> --session <id>`,没有 prompt 槽:
+    // 首轮不烤进 spawn argv,而是与后续消息一样走 router 的 session-direct 投递。
     await vi.waitFor(() => expect(mocks.ptyStartSession).toHaveBeenCalledTimes(1));
 
     // 首轮经 session-direct 排进 session-life 的队列,不是 argv 快捷路径的 recordDelivered。
@@ -1850,7 +1850,7 @@ describe('session orchestration', () => {
       projectId: 'project-1',
       sessionId: result.session_id,
       kind: 'session-direct',
-      text: expect.stringContaining('Run the OpenCode first turn.'),
+      text: expect.stringContaining('Run the MiMo Code first turn.'),
     }));
 
     const row = fixture.sqlite
@@ -1859,7 +1859,7 @@ describe('session orchestration', () => {
     const config = JSON.parse(row.config) as { initialPrompt?: string; firstUtterance?: string };
     // 首轮不烤进 argv ⇒ config 不持久化 initialPrompt;首句由 origin.firstUtterance 说出来。
     expect(config.initialPrompt).toBeUndefined();
-    expect(config).toMatchObject({ firstUtterance: 'Run the OpenCode first turn.' });
+    expect(config).toMatchObject({ firstUtterance: 'Run the MiMo Code first turn.' });
   });
 
   it('keeps the spawn source in both the ACP first turn and the child configuration', async () => {
@@ -1957,7 +1957,7 @@ describe('session orchestration', () => {
     mocks.sendMessage.mockRejectedValueOnce(failure);
 
     await expect(runSessionAction(context, {
-      action: 'spawn', harness: 'opencode', transport: 'pty', prompt: 'Queue the first turn.',
+      action: 'spawn', harness: 'mimocode', transport: 'pty', prompt: 'Queue the first turn.',
     })).rejects.toBe(failure);
 
     expect(childRows()).toHaveLength(1);

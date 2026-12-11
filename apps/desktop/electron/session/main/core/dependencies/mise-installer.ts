@@ -409,6 +409,68 @@ class MiseInstallOperation {
     };
   }
 
+  private async runInstall(distribution: MiseDistribution, candidate: string): Promise<void> {
+    const repair = this.operation === 'install' && this.candidateExisted;
+    const onOutput = this.installOutputHandler();
+    if (repair && distribution.kind === 'npm' && !installedVersion(await this.inventory('node'), distribution.node)) {
+      await this.run(['install', 'node@' + distribution.node], true, onOutput);
+    }
+    // Reinstall only the broken tool, not the Node runtime that other agents may be using.
+    const installArgs = repair ? ['install', '--force', candidate]
+      : distribution.kind === 'npm' ? ['install', 'node@' + distribution.node, candidate] : ['install', candidate];
+    await this.run(installArgs, true, onOutput);
+  }
+
+  private async verifyInstallation(distribution: MiseDistribution, installed: InventoryRow | undefined) {
+    const directory = managedInstallDirectory(installed, this.root,
+      'Mise did not report the requested installation', 'Mise reported an installation outside its managed directory');
+    let executable: string;
+    let nodeBin: string | undefined;
+    if (distribution.kind === 'npm') {
+      executable = await resolveNpmExecutable(directory, this.target.binary);
+      const nodeRoot = managedInstallDirectory(installedVersion(await this.inventory('node'), distribution.node), this.root,
+        'Mise did not report the node runtime this package runs on', 'Mise reported a node runtime outside its managed directory');
+      // Windows 的 node 发行包把 node.exe 放在根,别的平台放 bin/ —— 两处都试,都没有就报错。
+      const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
+      nodeBin = undefined;
+      for (const dir of [path.join(nodeRoot, 'bin'), nodeRoot]) {
+        try { await access(path.join(dir, nodeName)); nodeBin = dir; break; } catch { /* 下一个候选 */ }
+      }
+      if (!nodeBin) throw new Error('Managed node runtime has no ' + nodeName);
+    } else {
+      executable = path.join(directory, distribution.executable);
+    }
+    const probeEnv = environmentWithNode(this.env, nodeBin);
+    // Windows 上 npm 装出来的入口是 `.cmd` 壳,Node 拒绝直接 spawn 它(#5719 家族),要经一层 cmd。
+    // `execInProcessGroup` 里包壳走 `planDirectSpawn`(与运行时 spawn 同一份转义),超时/取消时整树停 ——
+    // execFile 自带的超时只杀得到壳,真程序留成孤儿。
+    // ❌ 从前这里手拼 `'"' + executable + '" --version'` 交给 execFile:Node 会把参数里的引号再转义一遍,
+    //    cmd 收到的是 `\"C:\...\qwen.cmd\"`,报「系统找不到指定的路径」—— 装是装上了,验收那一步
+    //    失败又被回滚,Windows 上所有走 npm 那条托管安装的家(Pi / Qwen …)全都装不上(w1 真机,2026-09-22)。
+    if (distribution.kind === 'acp-registry') {
+      // ACP 注册表那一形态 ❌ 不执行它验版本:没有确知的 `--version`,跑一次就是起一个服务
+      // (antigravity 的 par 自带 Python 运行时,冷启动几秒)。能验的是「cmd 指的文件在、能执行」——
+      // 版本号本身来自注册表、写进启动器的发行标记,与 mise 版本目录同源。
+      await access(executable, process.platform === 'win32' ? fsConstants.F_OK : fsConstants.X_OK)
+        .catch(() => { throw new Error('Installed archive has no executable at ' + distribution.executable); });
+    } else {
+      await access(executable);
+      const actual = await execInProcessGroup(executable, ['--version'], {
+        env: probeEnv,
+        signal: this.signal,
+        timeout: 15_000,
+      });
+      assertInstalledVersion(actual.stdout, distribution.version);
+    }
+    return this.launcherPublisher(executable, nodeBin, distribution);
+  }
+
+  private async verifyExistingInstallation(distribution: MiseDistribution, installed: InventoryRow | undefined) {
+    if (this.operation !== 'install' || !installed) return undefined;
+    try { return await this.verifyInstallation(distribution, installed); }
+    catch { this.signal.throwIfAborted(); return undefined; }
+  }
+
   private async installAttempt(selected: InstallSourceCandidate, old: InventoryRow[]): Promise<MiseOperationResult> {
     this.resetAttempt();
     try {
@@ -417,67 +479,26 @@ class MiseInstallOperation {
       const distribution = selected.distribution ?? await resolveMiseDistribution(this.target, selected.registry, this.signal);
       this.requireMinimumVersion(distribution);
       this.candidate = distribution.installVersion;
-      this.candidateExisted = Boolean(installedVersion(old, this.candidate));
+      const installed = installedVersion(old, this.candidate);
+      this.candidateExisted = Boolean(installed);
       this.previousConfig = await readFile(this.config, 'utf8');
       await writeFile(this.config, distribution.config);
       // 下载源交给 mise 与 aube:`NPM_CONFIG_REGISTRY`(docs/dev-tools/backends/npm.md)。
       if (distribution.kind === 'npm') this.env = { ...this.env, ...distribution.env };
       this.env = await installerEnvironment(distribution.kind === 'npm' ? distribution.env.NPM_CONFIG_REGISTRY! : distribution.sampleUrl, this.env);
       this.touch();
-      this.startMeasurement(distribution);
-      // npm backend:node 与包一条命令一起装。mise 把 `node` 当**安装依赖**,它没装好就直接
-      // 拒绝装包(实测:「requires configured install dependency 'node@…', but its selected
-      // version is not installed」)—— 所以 node 必须显式出现在这条命令里。
-      const installArgs = distribution.kind === 'npm'
-        ? ['install', 'node@' + distribution.node, this.tool + '@' + this.candidate]
-        : ['install', this.tool + '@' + this.candidate];
-      await this.run(installArgs, true, this.installOutputHandler());
+      const verified = await this.verifyExistingInstallation(distribution, installed);
+      if (!verified) {
+        this.startMeasurement(distribution);
+        await this.runInstall(distribution, this.tool + '@' + this.candidate);
+      }
       clearTimeout(this.timer);
       // 取包那一段到这里为止:之后的失败(启动器写不进去、版本对不上)换源不会有任何不同。
       this.downloading = false;
-      const directory = managedInstallDirectory(installedVersion(await this.inventory(), this.candidate), this.root,
-        'Mise did not report the requested installation', 'Mise reported an installation outside its managed directory');
-      let executable: string;
-      let nodeBin: string | undefined;
-      if (distribution.kind === 'npm') {
-        executable = await resolveNpmExecutable(directory, this.target.binary);
-        const nodeRoot = managedInstallDirectory(installedVersion(await this.inventory('node'), distribution.node), this.root,
-          'Mise did not report the node runtime this package runs on', 'Mise reported a node runtime outside its managed directory');
-        // Windows 的 node 发行包把 node.exe 放在根,别的平台放 bin/ —— 两处都试,都没有就报错。
-        const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
-        nodeBin = undefined;
-        for (const dir of [path.join(nodeRoot, 'bin'), nodeRoot]) {
-          try { await access(path.join(dir, nodeName)); nodeBin = dir; break; } catch { /* 下一个候选 */ }
-        }
-        if (!nodeBin) throw new Error('Managed node runtime has no ' + nodeName);
-      } else {
-        executable = path.join(directory, distribution.executable);
-      }
       this.progress({ phase: 'verifying', elapsedMs: Date.now() - this.started });
-      const probeEnv = environmentWithNode(this.env, nodeBin);
-      // Windows 上 npm 装出来的入口是 `.cmd` 壳,Node 拒绝直接 spawn 它(#5719 家族),要经一层 cmd。
-      // `execInProcessGroup` 里包壳走 `planDirectSpawn`(与运行时 spawn 同一份转义),超时/取消时整树停 ——
-      // execFile 自带的超时只杀得到壳,真程序留成孤儿。
-      // ❌ 从前这里手拼 `'"' + executable + '" --version'` 交给 execFile:Node 会把参数里的引号再转义一遍,
-      //    cmd 收到的是 `\"C:\...\qwen.cmd\"`,报「系统找不到指定的路径」—— 装是装上了,验收那一步
-      //    失败又被回滚,Windows 上所有走 npm 那条托管安装的家(Pi / Qwen …)全都装不上(w1 真机,2026-09-22)。
-      if (distribution.kind === 'acp-registry') {
-        // ACP 注册表那一形态 ❌ 不执行它验版本:没有确知的 `--version`,跑一次就是起一个服务
-        // (antigravity 的 par 自带 Python 运行时,冷启动几秒)。能验的是「cmd 指的文件在、能执行」——
-        // 版本号本身来自注册表、写进启动器的发行标记,与 mise 版本目录同源。
-        await access(executable, process.platform === 'win32' ? fsConstants.F_OK : fsConstants.X_OK)
-          .catch(() => { throw new Error('Installed archive has no executable at ' + distribution.executable); });
-      } else {
-        const actual = await execInProcessGroup(executable, ['--version'], {
-          env: probeEnv,
-          signal: this.signal,
-          timeout: 15_000,
-        });
-        assertInstalledVersion(actual.stdout, distribution.version);
-      }
+      const publish = verified ?? await this.verifyInstallation(distribution, installedVersion(await this.inventory(), this.candidate));
       this.signal.throwIfAborted();
       await mkdir(path.dirname(this.launcher), { recursive: true });
-      const publish = this.launcherPublisher(executable, nodeBin, distribution);
       if (this.preparation) await publish(() => {});
       else await withManagedLauncherPublication(publish);
       return ok({ ...(selected.registry ? { registry: selected.registry } : {}) });

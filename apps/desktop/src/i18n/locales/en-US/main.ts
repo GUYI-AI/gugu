@@ -1,8 +1,8 @@
 export default {
   "firstInstallImport": {
-    "remoteDescription": "Import memories, rules, and work habits from {{machine}}",
+    "remoteDescription": "Import rules, skills, and MCP servers from {{machine}}",
     "title": "Import your data",
-    "description": "Import your memories, rules, work habits, and model configurations"
+    "description": "Import your rules, skills, MCP servers, and model configurations"
   },
   "usagePopover": {
     "readFailed": "Could not read usage. Try again.",
@@ -151,8 +151,6 @@ export default {
   },
   "agentHome": {
   "nativeHistorySummary": "Previous Gugu sessions: {{removed}} moved, {{pending}} pending, {{retained}} retained; {{unowned}} belong to other profiles",
-  "historySummary_one": "Imported {{count}} recent session; {{skipped}} remain in the original location",
-  "historySummary_other": "Imported {{count}} recent sessions; {{skipped}} remain in the original location",
   "preparation": { "preparing": "Preparing migration", "copying": "Importing configuration and sessions", "history": "Preparing history", "elapsedLabel_one": "{{label}}, {{count}} second elapsed", "elapsedLabel_other": "{{label}}, {{count}} seconds elapsed" },
 
   "migrationDeferredTitle": "Configuration migration deferred",
@@ -162,8 +160,7 @@ export default {
   "migrationNotice": "This update migrated {{names}} configuration to Gugu.",
   "migrationSkipped_one": "View {{count}} skipped item",
   "migrationSkipped_other": "View {{count}} skipped items",
-  "migrationResults": "Configuration migration results",
-  "migrationRelogin": "Sign in to {{name}} again to use your account in Gugu.",
+  "migrationView": "View",
   "codexUpgradeReloginTitle": "Sign in to {{name}} again",
   "codexUpgradeRelogin": "Gugu and other clients cannot share a ChatGPT sign-in. Sign in again in Gugu so that another client does not invalidate the sign-in.",
   "signInSettings": "Sign-in settings",
@@ -316,7 +313,6 @@ export default {
     "harnessRecommended": "Recommended",
     "harnessTitle": "Choose your agents",
     "harnessSub": "Select one or both. Gugu uses yours if it is new enough, or installs one in the background.",
-    "harnessInstalled": "Installed",
     "harnessLocalUsable": "Uses your {{version}}",
     "harnessLocalOutdated": "Your {{version}} is too old. Gugu will install a copy",
     "harnessLocalBroken": "Your {{command}} won't run. Gugu will install a copy",
@@ -325,9 +321,16 @@ export default {
     "installLocalBroken": "Your {{command}} won't run. Installing another copy…",
     "installLocalMissing": "{{name}} isn't on this computer. Downloading…",
     "harnessSelect": "Select {{name}}",
+    "harnessMore": "More",
+    "harnessMoreHint": "Choose after you enter Gugu",
+    "bringTitle": "Bring your existing setup",
+    "bringSub": "Ticked: Gugu copies the setup; where “Sign-in” is listed, it uses your existing one. Unticked: start fresh and sign in again.",
+    "bringSignIn": "Sign-in",
+    "bringSettings": "Settings",
+    "bringSeparator": ", ",
+    "bringFailed": "Could not bring over {{name}}. Try again, or untick it for now.",
     "backgroundInstall": "Agent installation",
     "harnessVerifyFailed": "Could not detect the agent after installation. Try again.",
-    "harnessReadFailed": "Could not read agent status. Try again.",
     "terminalTitle": "Terminal",
     "terminalSub": "Used to driving Claude Code or Codex from the command line? Turn this on to keep using them in a terminal.",
     "terminalToggle": "Enable terminal",
@@ -632,6 +635,12 @@ export default {
     "diagnostics": "Developer diagnostics (error stack, development builds only)",
     "reload": "Reload",
     "shell": {
+      "feedbackSend": "Send error summary",
+      "feedbackSending": "Sending…",
+      "feedbackSent": "Sent",
+      "feedbackNote": "Sends the error, component names, app version, platform and time with your signed-in feedback. No chats, logs or screenshots.",
+      "feedbackOffline": "You're offline, so the summary wasn't sent. Send it again once you're back online.",
+      "feedbackFailed": "The summary wasn't sent. Please send it again later.",
       "description": "The main screen failed to render. The rest of the app is still running. Try again first; if it keeps happening, reload the app.",
       "reload": "Reload",
       "retry": "Try again",
@@ -654,7 +663,8 @@ export default {
       "installed": "Installed",
       "update": "Update",
       "installing": "Installing",
-      "failed": "Failed"
+      "failed": "Failed",
+      "unconfirmed": "Result unconfirmed"
     },
     "agents": "Agents",
     "apps": "Apps",
@@ -700,6 +710,10 @@ export default {
         "system": "System default",
         "zh-CN": "简体中文"
       },
+      "chatFontSize": "Font size",
+      "messageDensity": "Message density",
+      "chatFontSizeOptions": {"small": "Small", "standard": "Standard", "large": "Large", "larger": "Larger", "largest": "Largest"},
+      "messageDensityOptions": {"compact": "Compact", "standard": "Standard", "loose": "Loose"},
       "voiceInputLanguage": "Voice input language",
       "voiceInputLanguageDescription": "The language speech is transcribed in. By default the spoken language is detected automatically, and Chinese is written in the script of the interface language.",
       "voiceInputLanguageOptions": {
@@ -805,7 +819,6 @@ export default {
       "readOnlyHistory": "{{count}} read-only history entries",
 
       "alreadyImported": "{{count}} items already exist",
-      "categoryResultSummary": "{{count}} added, {{existing}} existing, {{failed}} not imported",
       "outcomeImported": "Imported",
       "outcomeExists": "Already exists",
       "outcomeConflict": "Different target content preserved",
@@ -825,10 +838,15 @@ export default {
       "copyExportMessage": "Copy message",
       "exportMessageCopied": "Message copied",
       "connectorGuideSaved": "A reconnect guide was saved in Downloads as \"{{source}} connectors to reconnect.md\". Keys and passwords were not brought over.",
+      "separator": ", ",
+      "importedSessions_one": "{{count}} session imported",
+      "importedSessions_other": "{{count}} sessions imported",
+      "notImported": "{{count}} not imported",
+      "signInNeeded": "sign in again to use it",
+      "nothingToImport": "Nothing to import",
       "categoryUnavailable": "Not supported",
       "selectedScopes": "{{count}} categories selected",
       "scopeCategories": "All {{count}} categories",
-      "categoryResults": "Import results",
       "configurationOnly": "Connector configuration imported; sign-in must be checked separately",
       "appTab": "Import from other apps",
       "deviceTab": "Import from other computers",
@@ -867,7 +885,6 @@ export default {
       "readFailed": "Could not read this source. Refresh to try again.",
       "queued": "Queued",
       "cancelling": "Cancelling",
-      "cancelled": "Cancelled",
       "started": "Importing {{source}} content in the background. You will be notified when it finishes.",
       "imported": "Imported",
       "result_one": "Imported {{count}} item",
@@ -876,7 +893,6 @@ export default {
       "cancelledSummary": "Import cancelled. Previously imported content was kept.",
       "failed": "Could not import. Try again.",
       "openFailed": "Could not open the imported session.",
-      "history": "Import history"
     },
     "permissions": {
       "notifications": "Notifications",

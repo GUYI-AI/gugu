@@ -1,0 +1,187 @@
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import { MessageProvider } from '@gugu/session-ui/react/components'
+import { LocalizationProvider, setLocalePreference } from '@/i18n'
+import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
+import { ThemeProvider } from '@/store/theme'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
+import { followRendererSession } from '@/lib/replica'
+import { CreateSessionPage } from '@/mobile/agent-watch/CreateSessionPage'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@/i18n/registerMessagingCatalog'
+import '@/i18n/registerAgentsCatalog'
+import '@/i18n/registerMainCatalog'
+import '@/components/session-watch/agent-watch.css'
+import '@renderer/index.css'
+import '@/styles/tokens.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
+import '@/mobile/chat/phone-new-session.css'
+
+// The real New agent page and folder tree at phone widths; only devices, mounts, the remembered folder and the host answer.
+type Last = { deviceId: string; path: string } | undefined
+const fixture = vi.hoisted(() => ({ owner: '', devices: [] as unknown[], mounts: [] as unknown[], last: undefined as unknown, listed: [] as string[] }))
+vi.mock('@/store/auth', async original => ({ ...await original<object>(), useAuth: () => ({ user: { id: fixture.owner } }) }))
+vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fixture.devices, phones: [] }) }))
+vi.mock('@/components/session-watch/useMachineLabel', () => ({ useMachineLabel: () => ({ label: (device: { label: string }) => device.label, isHome: () => false }) }))
+vi.mock('@/hooks/useWakeCloudComputer', () => ({ useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }) }))
+vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
+  SessionpageRpcError: class extends Error { constructor(readonly code: string, message?: string) { super(message) } },
+  machineRpc: () => ({ projects: {} }),
+  fetchCreateOptions: async () => ({ projects: [], lastUsed: null, harnesses: [{ id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] }] }),
+  fetchCreateModels: async () => ({ harness: 'codex', transport: 'acp', selected: 'm', selectedEffort: null, efforts: [], harnessState: 'ready', harnessAuth: 'signed-in', selectedCredential: 'credentialed', models: [{ id: 'm', name: 'Model', source: 'harness' }] }),
+  createSession: vi.fn(), ensureAgentChatOn: vi.fn(), fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: vi.fn(),
+}))
+vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(), mountFolder: vi.fn(),
+  useAgentCreationMounts: () => ({ state: 'value', value: fixture.mounts, stale: false, error: null }) }))
+vi.mock('@renderer/features/sessions/group-agent-folder', async original => ({ ...await original<object>(),
+  useGroupFolderMemory: () => ({ userId: fixture.owner, memory: { state: 'value', value: fixture.last, stale: false, error: null } }) }))
+vi.mock('@/lib/deviceFs', async original => ({ ...await original<object>(), deviceFsListDirectory: async (device: string, { path }: { path: string }) => {
+  fixture.listed.push(`${device} ${path}`)
+  const at = path === '~' ? '/home/me' : path
+  return { result: { path: at, home: '/home/me', entries: (at === '/home/me' ? ['archive', 'books', 'code', 'drafts', 'evals', 'forms', 'games', 'work'] : ['docs', 'src']).map(name => ({ name, kind: 'dir' })) } }
+} }))
+
+const computer = (label: string, online = true) => ({ device_id: label, label, hostname: label, platform: 'linux', status: online ? 'online' : 'offline', is_online: online, last_seen_at: '2026-12-01T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } })
+const EIGHT = ['build-host-east-1', 'build-host-east-2', 'desk-left', 'desk-right', 'laptop (work)', 'mini', 'studio', 'tower']
+const folder = (deviceId: string, path: string, n = 0) => ({ chatId: 'task', deviceId, path, createdAt: `2026-12-01T00:00:${String(n).padStart(2, '0')}Z` })
+
+let root: Root | null = null, host: HTMLDivElement | null = null, sequence = 0
+beforeEach(() => { fixture.owner = `folder-menu-${++sequence}`; fixture.last = undefined; fixture.mounts = []; fixture.listed = [] })
+afterEach(() => { root?.unmount(); host?.remove(); root = null; host = null; document.documentElement.style.removeProperty('--text-scale') })
+
+const part = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+const sheet = () => part('phone-task-folder-card')!
+const list = () => sheet().querySelector<HTMLElement>('.gg-phone-composer-sheet-list')!
+const rows = (id: string) => [...sheet().querySelectorAll<HTMLButtonElement>(`[data-testid="${id}"]`)]
+const treeRows = () => [...sheet().querySelectorAll<HTMLElement>('ul button')]
+const use = () => [...sheet().querySelectorAll('button')].find(button => button.textContent === 'Use this folder')!
+const inside = (inner: Element, outer: Element) => { const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect(); return a.height > 0 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1 }
+const whole = (element: Element) => [element, ...element.querySelectorAll('*')].every(one => !(one instanceof HTMLElement) || getComputedStyle(one).textOverflow !== 'ellipsis' || one.scrollWidth <= one.clientWidth)
+
+async function open(devices: object[], { mounts = [], last, width = 360, height = 780, scale }: { mounts?: object[]; last?: Last; width?: number; height?: number; scale?: number } = {}) {
+  await page.viewport(width, height); setLocalePreference('en-US')
+  Object.assign(fixture, { devices, mounts, last })
+  if (scale) document.documentElement.style.setProperty('--text-scale', String(scale))
+  followRendererSession('SIGNED_IN', fixture.owner)
+  host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.dataset.taScope = ''
+  host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--ta-panel-bg)'
+  root = createRoot(host)
+  root.render(<ThemeProvider><LocalizationProvider><SessionUiTheme theme="light"><MessageProvider locale="en-US" translate={translateSessionMessage}>
+    <CreateSessionPage onCreated={() => {}} />
+  </MessageProvider></SessionUiTheme></LocalizationProvider></ThemeProvider>)
+  await until('the folder control', () => !!part('agent-watch-create-folder'))
+}
+async function openMenu() {
+  await page.getByTestId('agent-watch-create-folder').click()
+  await until('the menu stands still', () => !!part('phone-task-folder-card') && !sheet().getAnimations().length)
+}
+
+it.each([8, 20])('with no folder used yet and %i computers, the first screen is folders of the computer used last', async count => {
+  const all = [...EIGHT, ...Array.from({ length: 12 }, (_, n) => `spare-${n}`)].slice(0, count).map(label => computer(label))
+  await open(all, { last: { deviceId: 'build-host-east-2', path: '/home/me' } })
+  await openMenu()
+  await until('its folders', () => treeRows().length === 8)
+  expect(fixture.listed).toEqual(['build-host-east-2 /home/me'])
+  expect(treeRows().filter(row => inside(row, row.closest('.overflow-auto')!)).length).toBeGreaterThanOrEqual(6)
+  expect(rows('phone-task-computer').map(row => row.textContent)).toEqual(['build-host-east-2'])
+  expect(inside(use(), sheet())).toBe(true)
+  expect([sheet().getBoundingClientRect().left, innerWidth - sheet().getBoundingClientRect().right]).toEqual([12, 12])
+
+  await page.getByTestId('phone-task-computer').click()
+  expect(rows('phone-task-browse-folder')).toHaveLength(count)
+  expect(rows('phone-task-browse-folder').every(whole)).toBe(true)
+  expect(sheet().querySelectorAll('input[type=search]')).toHaveLength(count > 10 ? 1 : 0)
+  expect(document.activeElement?.tagName).not.toBe('INPUT')
+  await page.getByTestId('phone-task-browse-folder').nth(2).click()
+  await until('the other computer\'s folders', () => fixture.listed.includes('desk-left ~') && treeRows().length === 8)
+  await page.getByRole('button', { name: 'work', exact: true }).click()
+  await until('inside it', () => treeRows().length === 2)
+  expect(inside(use(), sheet())).toBe(true)
+  await page.elementLocator(use()).click()
+  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveTextContent('desk-left · work')
+})
+
+it('when the computer used last is offline, opens on one that is online and lists the offline one last, disabled', async () => {
+  await open(EIGHT.map(label => computer(label, label !== 'build-host-east-1')), { last: { deviceId: 'build-host-east-1', path: '/home/me/work' } })
+  await openMenu()
+  await until('folders', () => treeRows().length === 8)
+  expect(fixture.listed).toEqual(['build-host-east-2 ~'])
+  await page.getByTestId('phone-task-computer').click()
+  const last = rows('phone-task-browse-folder').at(-1)!
+  expect([last.textContent, last.disabled]).toEqual(['build-host-east-1Device offline', true])
+})
+
+it('with one computer there is no computer to change: its folders, and no line for it', async () => {
+  await open([computer('laptop (work)')])
+  await openMenu()
+  await until('folders', () => treeRows().length === 8)
+  expect(rows('phone-task-computer')).toHaveLength(0)
+  expect(sheet().querySelector('h2')?.textContent).toBe('Choose a folder')
+})
+
+it('with no computer online the menu does not open and the page says why', async () => {
+  await open([computer('laptop (work)', false)])
+  await expect.element(page.getByTestId('phone-task-folder-missing')).toHaveTextContent('No computers are online')
+  await expect.element(page.getByTestId('agent-watch-create-folder')).toBeDisabled()
+})
+
+it('folders used before come first, each with its computer; another folder is one fixed row under them', async () => {
+  const long = 'release-notes-with-a-very-long-folder-name-2026-300e606'
+  await open(EIGHT.map(label => computer(label, label !== 'tower')), { mounts: [
+    folder('build-host-east-1', '/home/me/work', 1), folder('build-host-east-2', '/home/me/work', 2), folder('desk-left', `/home/me/${long}`, 3),
+    folder('mini', '/home/me/work', 4), folder('mini', '/home/me/old/work', 5), folder('tower', '/home/me/code', 6),
+  ] })
+  await openMenu()
+  expect(rows('phone-task-folder').map(row => row.textContent)).toEqual([
+    'workbuild-host-east-1', 'workbuild-host-east-2', `${long}desk-left`, 'workmini · ~', 'workmini · ~/old', 'codetowerDevice offline'])
+  expect(rows('phone-task-folder').at(-1)!.disabled).toBe(true)
+  // Its end is still on the row: that is what tells two long names apart.
+  const end = [...rows('phone-task-folder')[2]!.querySelectorAll('span')].find(one => one.textContent === '-300e606')!
+  expect(end.getBoundingClientRect().right).toBeLessThanOrEqual(rows('phone-task-folder')[2]!.getBoundingClientRect().right)
+  expect(whole(end)).toBe(true)
+  expect(rows('phone-task-browse-folder')).toHaveLength(0)
+  await page.getByTestId('phone-task-other-folder').click()
+  await until('the chosen folder\'s computer', () => fixture.listed.includes('build-host-east-1 ~') && treeRows().length === 8)
+  await page.getByTestId('phone-task-folder-card-back').click()
+  await page.getByTestId('phone-task-folder').nth(3).click()
+  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveTextContent('mini · work')
+  expect(part('phone-task-folder-card')).toBeNull()
+})
+
+it('search appears from the 11th folder, takes no focus, and stays with the list above the keyboard', async () => {
+  await open([computer('mini')], { mounts: Array.from({ length: 11 }, (_, n) => folder('mini', `/home/me/project-${n}`, n)) })
+  await openMenu()
+  const search = sheet().querySelector<HTMLInputElement>('input[type=search]')!
+  expect(document.activeElement).not.toBe(search)
+  await page.elementLocator(search).click()
+  await page.viewport(360, 444)
+  await until('the menu fits what the keyboard leaves', () => sheet().getBoundingClientRect().bottom <= 444)
+  expect(sheet().getBoundingClientRect().top).toBeGreaterThanOrEqual(0)
+  expect(rows('phone-task-folder').filter(row => inside(row, list())).length).toBeGreaterThanOrEqual(4)
+  await page.elementLocator(search).fill('project-10')
+  await until('one match', () => rows('phone-task-folder').length === 1)
+  expect(inside(search, sheet())).toBe(true)
+})
+
+it('the keyboard leaves the path field, the folders and the one action in view', async () => {
+  await open(EIGHT.map(label => computer(label)))
+  await openMenu()
+  await until('folders', () => treeRows().length === 8)
+  await page.getByTestId('remote-folder-path-blank').click()
+  await page.viewport(360, 444)
+  await until('the menu fits what the keyboard leaves', () => sheet().getBoundingClientRect().bottom <= 444)
+  expect(inside(part('remote-folder-path-input')!, sheet())).toBe(true)
+  // Android: the key must submit the path. "next" would move to the filter, and leaving the field drops what was typed.
+  expect((part('remote-folder-path-input')! as HTMLInputElement).enterKeyHint).toBe('go')
+  expect(inside(use(), sheet())).toBe(true)
+  expect(inside(treeRows()[0]!, sheet())).toBe(true)
+})
+
+it('with large system text the row still reads the computer and the folder', async () => {
+  await open([computer('east-host-3')], { mounts: [folder('east-host-3', '/home/me/work')], width: 406, height: 880, scale: 1.4 })
+  const value = part('agent-watch-create-folder')!.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
+  expect(value.textContent).toBe('east-host-3 · work')
+  expect(whole(value)).toBe(true)
+})

@@ -53,7 +53,6 @@ type PublishedSubagent = {
   textSeq: number;
 };
 const NO_STEPS: readonly ToolNode[] = [];
-const NO_TURNS: ReadonlySet<string> = new Set();
 import { questionAnswered, readQuestion } from './sources/question-tools';
 import type { ToolNode } from '../acp/models/turns/tool-calls';
 
@@ -269,6 +268,8 @@ class RecordTimeline implements SessionTimeline {
   private insertsRevision = 0;
   private insertedTurns = new WeakMap<TranscriptTurn, { revision: number; value: TranscriptTurn }>();
   private ownInsertTurns = new Map<string, TranscriptTurn>();
+  /** The undelivered inserts on their own, by the id of the turn each is drawn as; placed by `journalPlaces`. */
+  private undelivered: ReadonlyMap<string, HeldInsert['insert']> = new Map();
   private liveReply: SessionLiveReply | null = null;
   /** The runtime's turn in progress (`syncActiveTurn`): live like the rest of the side channels, never archived. */
   private runtimeTurn: TranscriptTurn | null = null;
@@ -796,6 +797,9 @@ class RecordTimeline implements SessionTimeline {
     this.inserts = inserts;
     for (const id of this.ownInsertTurns.keys()) if (!inserts.some((one) => one.insert.id === id)) this.ownInsertTurns.delete(id);
     this.insertsRevision += 1;
+    this.undelivered = new Map(inserts.flatMap(({ insert, place }) => (insert.undelivered && place === null ? [[this.ownInsertTurn(insert).id, insert]] : [])));
+    this.recorded = null;
+    this.knownSeq.clear();
     this.publish();
   }
 
@@ -1174,19 +1178,24 @@ class RecordTimeline implements SessionTimeline {
   }
 
   private currentTurns(): TranscriptTurn[] {
-    const recorded = this.recordedTurns();
+    const inRecord = this.recordedTurns();
     const runtime = this.runtimeTurn;
     if (this.heldTurns.length > 0) this.heldTurns = this.heldTurns.filter((held) => !(runtime && tookOver(runtime, held.turn)) && !this.journaled(held.turn));
     const live = [...this.heldTurns, ...(runtime ? [{ turn: runtime, before: this.endedBeforeRuntime }] : [])];
+    const taken = (insert: HeldInsert['insert'], turns: readonly TranscriptTurn[]) => turns.some((turn) => echoOf(insert, turn.items));
+    const liveTurns = live.map((held) => held.turn);
+    const recorded = inRecord.filter((turn) => !this.undelivered.has(turn.id));
+    const undelivered = inRecord.filter((turn) => { const insert = this.undelivered.get(turn.id); return insert && !taken(insert, liveTurns); });
     // An insert that came while nothing ran is a turn of its own until the agent's turn that took it has it. It stands
-    // after the turns that had ended by then, before the turn that runs now.
-    const own = this.inserts.filter((one) => one.place === null && ![...recorded, ...live.map((held) => held.turn)].some((turn) => echoOf(one.insert, turn.items)))
-      .map((one) => ({ turn: this.ownInsertTurn(one.insert), before: NO_TURNS }));
-    const drawn = [...live.map((one) => ({ ...one, turn: this.withInsertsOf(this.withRecordedPictures(one.turn, recorded)) })), ...own];
-    if (runtime && own.length > 0) drawn.splice(drawn.length - own.length - 1, 0, ...drawn.splice(drawn.length - own.length));
-    const shown = withDrawnTurns(recorded, drawn);
+    // after the turns that had ended by then, before the turn that runs now. It is nobody's copy, and nothing is its.
+    const own = this.inserts.filter(({ insert, place }) => place === null && !insert.undelivered && !taken(insert, [...recorded, ...liveTurns]))
+      .map((one) => this.ownInsertTurn(one.insert));
+    const drawn = withDrawnTurns(recorded, live.map((one) => ({ ...one, turn: this.withInsertsOf(this.withRecordedPictures(one.turn, inRecord)) })));
+    const running = drawn.splice(drawn.length - live.length);
+    const placed = [...drawn, ...undelivered].sort((a, b) => a.seq - b.seq);
+    const shown = [...placed, ...running.slice(0, this.heldTurns.length), ...own, ...running.slice(this.heldTurns.length)];
     // The runtime's turns come numbered by the runtime: each takes the place after the turn before it.
-    for (let index = shown.length - drawn.length; index < shown.length; index += 1) {
+    for (let index = placed.length; index < shown.length; index += 1) {
       shown[index] = this.withSeq(shown[index]!, (shown[index - 1]?.seq ?? this.residentFrom() - 1) + 1);
     }
     return shown;
@@ -1266,25 +1275,32 @@ class RecordTimeline implements SessionTimeline {
 
   /**
    * Record turns `lo`… as shown, those with a `seq` in `from`…`to`. A turn's `seq` is its place among the record's
-   * turns and the journal's (`withJournalTurns`): the same wherever it is read, whichever of its turns are resident. A
-   * matched journal end and a turn joined into the one before (`HostPrompts.restore`) leave their place unused.
+   * turns, the journal's (`withJournalTurns`) and the undelivered messages': the same wherever it is read, whichever of
+   * its turns are resident. A matched journal end and a turn joined into the one before (`HostPrompts.restore`) leave
+   * their place unused.
    */
   private assemble(rows: readonly TranscriptTurn[], lo: number, from: number, to: number): TranscriptTurn[] {
     const { lines, places } = this.journalPlaces();
     const folded = this.recordTurns(rows.map((turn, index) => this.withSeq(turn, this.rowSeq(lo + index))));
     // Every journal turn, resident or not: a record turn one of them covers is not drawn here, wherever that one is.
-    const journal = lines.map((line, index) => this.withSeq(line, places[index]! + index));
-    return withJournalTurns(folded, journal).filter((turn) => turn.seq >= from && turn.seq < to).sort((a, b) => a.seq - b.seq);
+    const placed = lines.map((line, index) => this.withSeq(line, places[index]! + index));
+    const turns = withJournalTurns(folded, placed.filter((turn) => !this.undelivered.has(turn.id)));
+    const undelivered = placed.filter((turn) => { const insert = this.undelivered.get(turn.id); return insert && !turns.some((one) => echoOf(insert, one.items)); });
+    return [...turns, ...undelivered].filter((turn) => turn.seq >= from && turn.seq < to).sort((a, b) => a.seq - b.seq);
   }
 
-  /** Where each journal turn goes among the record's turns, by start (`withJournalTurns`): before the turn at its place. */
+  /**
+   * Where each journal turn and each undelivered message goes among the record's turns, by start (`withJournalTurns`; a
+   * message starts when it was sent, by the same device's clock): before the turn at its place.
+   */
   private journalPlaces(): { lines: TranscriptTurn[]; places: number[] } {
     const history = this.parser.history;
     const active = this.parser.activeTurn;
-    const key = [this.journalTurns, this.stored, history, active];
+    const key = [this.journalTurns, this.undelivered, this.stored, history, active];
     const kept = this.journalPlacing;
     if (kept && kept.key.every((part, index) => part === key[index])) return kept;
-    const lines = [...this.journalTurns.values()].sort((a, b) => (a.startedAt ?? -Infinity) - (b.startedAt ?? -Infinity));
+    const lines = [...this.journalTurns.values(), ...[...this.undelivered.values()].map((insert) => this.ownInsertTurn(insert))]
+      .sort((a, b) => (a.startedAt ?? -Infinity) - (b.startedAt ?? -Infinity));
     const places: number[] = [];
     const starts = [...this.stored.startedAt, ...this.residentRows().map((turn) => turn.startedAt ?? null)];
     for (let row = 0; row < starts.length && places.length < lines.length; row += 1) {

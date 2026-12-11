@@ -66,7 +66,6 @@ export function stripUntrustedSessionAuthority<T extends Record<string, unknown>
   delete stripped.mcpServers;
   delete stripped.capabilitySpawnEnv;
   delete stripped.capabilitySpawnArgs;
-  delete stripped.forkSourceSession;
   delete stripped.runContext;
   return stripped;
 }

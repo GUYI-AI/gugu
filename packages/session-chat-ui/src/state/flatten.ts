@@ -15,7 +15,7 @@ import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomin
  */
 
 import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { agentSendOf } from '@gugu/session-core/session-record/reply-process';
+import { agentSendOf, turnInputs, type TurnInputs } from '@gugu/session-core/session-record/reply-process';
 import { conversationGaps, resolveSeamGap } from '@session-chat/core/spacing';
 import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@session-chat/core/units';
 import { hasConversationActions } from '@session-chat/components/rows/message/conversation-body';
@@ -226,7 +226,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       const startsUtterance = item.kind === 'turn-process' || (item.kind === 'message' && item.role === 'user');
       const utterance = owner ?? (startsUtterance ? item.id : undefined);
       if (utterance && lastUtterance) {
-        group[0].gapBefore = conversationGaps(ctx.phone)[lastUtterance === utterance ? 'block' : 'utterance'];
+        group[0].gapBefore = conversationGaps(ctx.phone, ctx.messageDensity)[lastUtterance === utterance ? 'block' : 'utterance'];
       }
       if (utterance) for (const u of group) u.conversationUtterance = utterance;
       lastUtterance = utterance;
@@ -234,8 +234,8 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
   }
 
-  /** 正在发的这一轮:agent 说出去的话发到哪,要看它当时在回哪一条投递(`agentSendOf`)。 */
-  let sendTurn: TranscriptTurn | undefined;
+  /** 正在发的这一轮:agent 说出去的话发到哪,要看它当时在回哪一条投递(`agentSendOf`)。整轮只读一遍(`turnInputs`)。 */
+  let sendInputs: TurnInputs | undefined;
 
   /**
    * 对话布局里一轮的回复(owner 0 号图):名字 + 过程行一行,过程展开的步骤在它下面,气泡在最下面 ——
@@ -273,7 +273,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
     for (const op of ops) {
       if (op.kind === 'row') {
         // agent 经 message_send / session_message 说的话:画成它说的话、标明发到了哪里,❌ 一行「调用了 MCP 工具」。
-        const send = !ctx.agentConversation && 'toolCallId' in op.item ? agentSendOf(op.item as TranscriptItem, sendTurn) : null;
+        const send = !ctx.agentConversation && 'toolCallId' in op.item ? agentSendOf(op.item as TranscriptItem, sendInputs) : null;
         processItem(send
           ? { kind: 'agent-send', id: op.item.id, turnId, send, status: (op.item as { status?: string }).status === 'running' ? 'running' : 'done', ...sentMessagesOf(op.item as TranscriptItem) }
           : op.item, folds);
@@ -298,7 +298,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
   function emitTurnLead(turn: TranscriptTurn, items: readonly ChatItem[], concealed: boolean, latest: boolean): boolean {
     // A hidden agent response must not leave an orphan date, name or duration row.
     if (concealed && !items.length) return false;
-    sendTurn = turn;
+    sendInputs = turnInputs(turn);
     // A turn without a start time supplies no evidence about the calendar.
     if (turn.startedAt !== undefined) {
       const dayKey = localDayKey(turn.startedAt);
@@ -315,7 +315,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       items.forEach((item) => processItem(item));
       const last = items.at(-1);
       activityEvent = last?.kind === 'message' ? incomingActivity(last, ctx) ?? undefined : undefined;
-      if (!activityEvent) processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
+      if (!activityEvent && turn.outcome) processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
         startedAt: turn.startedAt, endedAt: turn.endedAt, empty: true });
       activityEvent = undefined;
       return false;
@@ -382,7 +382,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
           ? outgoingActivity(output.reply.id.replace(/:sent:[^:]+$/, ''), output.reply.sentAddresses, ctx,
             output.reply.sentAttachments?.length ? new Set(output.reply.sentAttachments.map(file => file.messageId)).size : 1,
             /:sent:([^:]+)$/.exec(output.reply.id)?.[1]) ?? undefined
-          : pendingActivity(block.items as TranscriptItem[], turn, ctx) ?? inputActivity;
+          : pendingActivity(block.items as TranscriptItem[], sendInputs!, ctx) ?? inputActivity;
         // A successful send closes its segment before the trailing silence.
         // Keep that empty tail with its proven A2A owner, not a new process.
         if (!activityEvent && !block.live && output.silent && !output.stopReason && ops.length === 0) activityEvent = sentActivity;
@@ -407,7 +407,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       }
 
       function mustStayVisible(block: ConversationSegment) {
-        return hasUnconfirmedSend(block.items as TranscriptItem[], turn) || block.items.some(item =>
+        return hasUnconfirmedSend(block.items as TranscriptItem[], sendInputs!) || block.items.some(item =>
           ('status' in item && item.status === 'error') || ('toolCallId' in item && ctx.pendingToolCallIds().has(item.toolCallId)));
       }
 

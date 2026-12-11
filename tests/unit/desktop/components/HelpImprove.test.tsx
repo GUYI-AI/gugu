@@ -11,13 +11,11 @@ const io = vi.hoisted(() => ({
   readFirstRunProgress: vi.fn(async () => ({ stage: 'profile', occupation: null })),
   writeOccupation: vi.fn(async () => undefined),
   finishFirstRun: vi.fn(async () => '2026-11-09T00:00:00Z'),
-  enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject, useSampleProjectWaiting: () => false }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: { updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() } }))
-vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunInstallProvider', () => ({
-  FirstRunInstallProvider: ({ children }: { children: import('react').ReactNode }) => children,
+vi.mock('../../../../apps/desktop/src/components/firstRun/AgentInstallHost', () => ({
+  AgentInstallHost: () => null,
 }))
 
 const user = { id: 'u1', email: 'neo@example.com', nickname: 'neo' }

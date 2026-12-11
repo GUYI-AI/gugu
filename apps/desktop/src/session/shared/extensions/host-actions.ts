@@ -5,7 +5,7 @@ import type { AppComposeDetail, AppForwardFilesDetail, AppOpenWithDetail, AppSho
 import type { ChooseDeviceArgs } from './bridge-protocol';
 import type { ExtensionManifest } from './manifest';
 import type { MarketCodeSource } from './market';
-import type { AppOrigin } from './upgrade';
+import type { AppOrigin, ApprovedApp } from './upgrade';
 import type { AppModalPage } from './app-modal';
 
 /**
@@ -207,7 +207,7 @@ export interface AppInstallConsentRequest {
   sourceDir: string;
   manifest: ExtensionManifest;
   manifestDigest: string;
-  installed?: Pick<ExtensionManifest, 'version' | 'permissions'>;
+  installed?: ApprovedApp & Pick<ExtensionManifest, 'version'>;
   revokedPermissions: string[];
   /** A package from a chat: who sent it, and what installed here it replaces (`AttachmentSheetSource`). */
   attachment?: AttachmentSheetSource;

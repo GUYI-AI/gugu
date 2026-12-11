@@ -12,7 +12,7 @@ import type { AgentPayload } from '@shared/core/agents/agent-payload';
 
 const active = vi.hoisted(() => ({
   store: null as unknown, source: null as unknown, agents: [] as AgentPayload[],
-  read: vi.fn(), knownConnection: true,
+  read: vi.fn(), knownConnection: true, renderComposer: false,
   refreshAuth: vi.fn(async () => ({ success: true, data: { kind: 'authenticated' } })),
 }));
 vi.mock('@renderer/features/tabs/pane-context', () => ({
@@ -50,9 +50,11 @@ vi.mock('@renderer/lib/agent-config/runtime-client', async (original) => ({
   }),
 }));
 
-vi.mock('@renderer/lib/chat/agent-conversation-view', () => ({
-  AgentConversationComposer: () => <div data-testid="fixture-composer" />,
-}));
+vi.mock('@renderer/lib/chat/agent-conversation-view', async () => {
+  const { ChatComposer } = await import('@gugu/session-ui/react/components');
+  return { AgentConversationComposer: (props: React.ComponentProps<typeof ChatComposer>) =>
+    active.renderComposer ? <ChatComposer {...props} /> : <div data-testid="fixture-composer" /> };
+});
 Object.defineProperty(window, 'electronAPI', {
   configurable: true,
   value: {
@@ -81,7 +83,7 @@ followRendererSession('SIGNED_IN', 'permission-menu-test');
 afterEach(() => {
   act(() => root?.unmount()); container?.remove(); store?.dispose(); client?.clear(); replicaClient.clear();
   root = null; container = null; store = null; client = null;
-  active.store = null; active.source = null; active.agents = []; active.read.mockReset(); active.knownConnection = true;
+  active.store = null; active.source = null; active.agents = []; active.read.mockReset(); active.knownConnection = true; active.renderComposer = false;
 });
 
 it('opens an own-credential ACP chat without probing sign-in for the cost hint', async () => {
@@ -127,6 +129,57 @@ it('opens an own-credential ACP chat without probing sign-in for the cost hint',
       </MessageProvider></QueryClientProvider></LocalizationProvider>,
     ));
     expect(composerSlot.querySelector('[data-testid=fixture-composer]')).not.toBeNull();
+    expect(active.refreshAuth).not.toHaveBeenCalled();
+  } finally {
+    act(() => root?.unmount()); root = null; composerSlot.remove();
+    if (previousFonts) Object.defineProperty(document, 'fonts', previousFonts);
+    else Reflect.deleteProperty(document, 'fonts');
+    vi.unstubAllGlobals();
+  }
+});
+
+it('shows the recorded OpenCode permission while cold metadata catches up, without selecting a native row', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  const previousFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  Object.defineProperty(document, 'fonts', { configurable: true, value: { load: async () => [] } });
+  const composerSlot = document.body.appendChild(document.createElement('div'));
+  try {
+    registerSessionLocaleResources();
+    setLocalePreference('en-US');
+    const id = 'opencode-cold-permission';
+    active.renderComposer = true;
+    active.source = { sessions: new Map([[id, {
+      status: 'closed', markSeen: async () => {},
+      data: { id, providerId: 'opencode', model: 'synthetic-model', permissionMode: 'edit', platformModel: null },
+    }]]) };
+    active.read.mockResolvedValue({ ok: true, value: { permissionOptions: {
+      selected: null, available: [{ id: 'build', name: 'Build' }, { id: 'plan', name: 'Plan' }],
+    } } });
+    store = new AcpChatStore(id, 'project');
+    active.store = store;
+    const current = store;
+    runInAction(() => {
+      (current as unknown as { _bootstrapped: boolean })._bootstrapped = true;
+      current.historyLoading = false;
+    });
+    container = document.body.appendChild(document.createElement('div'));
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    root = createRoot(container);
+    const editorApiRef = React.createRef<import('@gugu/session-ui/react/components').PromptEditorRef>();
+    await act(async () => root!.render(
+      <LocalizationProvider><QueryClientProvider client={client!}><MessageProvider locale="en-US" translate={translateSessionMessage}>
+        <ComposerForStore store={current} editorApiRef={editorApiRef} composerSlot={composerSlot} modelMenuRequest={0}
+          onModelMenuRequest={() => {}} permissionMenuRequest={0} onMembershipLockChange={() => {}} onViewAttachment={() => {}} />
+      </MessageProvider></QueryClientProvider></LocalizationProvider>,
+    ));
+    await vi.waitFor(() => expect(composerSlot.querySelector('[data-slot=composer-permission-mode]')).not.toBeNull());
+    const triggerLabel = composerSlot.querySelector('[data-slot=composer-permission-mode]')!;
+    expect(triggerLabel.textContent).toBe('Edit');
+    expect(triggerLabel.getAttribute('title')).toBe('Edit');
+    expect(triggerLabel.closest('button')?.getAttribute('aria-label')).toBe('Edit');
+    expect(triggerLabel.hasAttribute('data-permission-mode-id')).toBe(false);
     expect(active.refreshAuth).not.toHaveBeenCalled();
   } finally {
     act(() => root?.unmount()); root = null; composerSlot.remove();

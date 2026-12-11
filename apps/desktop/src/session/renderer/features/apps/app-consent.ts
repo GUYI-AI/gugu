@@ -1,7 +1,7 @@
 import type { SessionTranslate } from '@renderer/localization/use-session-messages';
 import { compareExtensionVersions, isConfinedToolProgram, programLine, type ExtensionCapability, type ExtensionManifest } from '@shared/extensions/manifest';
 import { localizedManifestText } from '@shared/extensions/catalog';
-import { addedPermissions } from '@shared/extensions/upgrade';
+import { addedPermissions, type ApprovedApp } from '@shared/extensions/upgrade';
 import type { AppConsentDetails } from '@shared/extensions/host-actions';
 import { siteHosts } from '@shared/extensions/app-credentials';
 
@@ -161,7 +161,7 @@ export function describePermissions(
  * plain variant rather than the red one it defaults to.
  */
 export function consentPrompt(
-  installed: Pick<ExtensionManifest, 'version' | 'permissions'> | undefined,
+  installed: (ApprovedApp & Pick<ExtensionManifest, 'version'>) | undefined,
   revokedPermissions: readonly string[],
   candidate: ExtensionManifest,
   translate: SessionTranslate,
