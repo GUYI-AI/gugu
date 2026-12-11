@@ -1,4 +1,4 @@
-import { createRef } from 'react'
+import { act, createRef } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
@@ -7,6 +7,7 @@ import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { ThemeProvider } from '@/store/theme'
+import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
@@ -137,6 +138,26 @@ it.each([
   expect.soft(longBubble.bottom - longInk.bottom, 'the full-read glyph rises the signed 8px from the bubble baseline').toBe(8)
   expect.soft(longMark.getBoundingClientRect().left, 'keep the entire existing tap target usable').toBeGreaterThanOrEqual(shell.left)
   expect(longMark.contains(document.elementFromPoint(longInk.left + 1, longInk.y + longInk.height / 2))).toBe(true)
+})
+
+it('keeps the signed Standard padding and honors Compact and Loose density in the real mobile group', async () => {
+  const original = readDevicePreferences().messageDensity
+  writeDevicePreferences({ messageDensity: 'standard' })
+  try {
+    const host = await mount('light', 390)
+    const row = host.querySelector('[data-msg-id="long-outgoing"]')!
+    const bubble = row.querySelector('[data-message-bubble]')!
+    for (const [messageDensity, padding, gap] of [
+      ['standard', '6px 10px', '0px'], ['loose', '10px 14px', '4px'],
+      ['compact', '2px 6px', '0px'], ['standard', '6px 10px', '0px'],
+    ] as const) {
+      await act(async () => writeDevicePreferences({ messageDensity }))
+      await until(`${messageDensity} bubble and row density`, () => getComputedStyle(bubble).padding === padding && getComputedStyle(row).paddingBottom === gap)
+      expect(getComputedStyle(bubble).fontSize).toBe('15px')
+    }
+  } finally {
+    await act(async () => writeDevicePreferences({ messageDensity: original }))
+  }
 })
 
 function renderedTextLines(body: Element) {
