@@ -28,7 +28,7 @@ describe('execution facts from existing cache', () => {
 
   it('uses the active billing route, not a same-named model or a saved subscription identity', () => {
     expect(read({ ...active, modelSource: 'gugu' })).toEqual({ harness: 'claude', model_id: 'same',
-      billing_source: 'gugu-credits', quota: { kind: 'unknown', reason: 'spendable-cache-unavailable' } });
+      billing_source: 'gugu-credits', quota: { kind: 'unknown', reason: 'billing-source-does-not-report-quota' } });
     const switched = { ...active, providerId: 'codex' } as SessionSummary;
     expect(executionFromCache('codex', stored, switched, now)).toEqual({ harness: 'codex', model_id: 'same',
       billing_source: 'unknown', quota: { kind: 'unknown', reason: 'bound-quota-cache-unavailable' } });

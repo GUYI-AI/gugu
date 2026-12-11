@@ -42,5 +42,5 @@ export function executionFromCache(harness: string | null, stored: SessionModel,
     return { ...identity, quota: { kind: 'subscription', read_at: readAt, windows: [window] } };
   }
   return { ...identity, quota: { kind: 'unknown', reason: limit ? 'no-current-window'
-    : billing_source === 'gugu-credits' ? 'spendable-cache-unavailable' : 'bound-quota-cache-unavailable' } };
+    : billing_source === 'gugu-credits' ? 'billing-source-does-not-report-quota' : 'bound-quota-cache-unavailable' } };
 }
