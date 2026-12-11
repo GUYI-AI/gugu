@@ -25,7 +25,7 @@ import type { dispatchForApp } from './app-send';
 
 const APP = 'notebook';
 const PAGE = 7;
-const CHECK_PAGE = 8;
+const AGENT_PAGE = 8;
 const OTHER_PAGE = 9;
 const BACKGROUND = 10;
 const MODAL_PAGE = 11;
@@ -234,8 +234,8 @@ vi.mock('./app-programs', async (load) => ({
 }));
 
 const {
-  answerCall, bindAppCardPreview, bindAppSurface, checkReadingsOf, appSurfaceBindingForTests, registerAppBridge, renderAppCardPreview, retargetAppSurface,
-  showAgentPageInTheme, unbindAppSurface, updateAppSurfaceLayout,
+  answerCall, bindAppCardPreview, bindAppSurface, appSurfaceBindingForTests, registerAppBridge, renderAppCardPreview, retargetAppSurface,
+  unbindAppSurface, updateAppSurfaceLayout,
 } = await import('./app-bridge');
 
 registerAppBridge();
@@ -274,7 +274,7 @@ beforeEach(() => {
   hooks.birthGroup.mockResolvedValue(null);
   hooks.link.mockResolvedValue({ kind: 'opened', target: { kind: 'session', sessionId: SESSION } });
   contents.set(PAGE, makeContents(PAGE, APP, WINDOW));
-  contents.set(CHECK_PAGE, makeContents(CHECK_PAGE, APP));
+  contents.set(AGENT_PAGE, makeContents(AGENT_PAGE, APP));
   contents.set(OTHER_PAGE, makeContents(OTHER_PAGE, 'other-app', WINDOW));
   contents.set(BACKGROUND, makeContents(BACKGROUND, APP));
   setAppBridgeHost({
@@ -284,7 +284,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const id of [PAGE, CHECK_PAGE, OTHER_PAGE, MODAL_PAGE]) unbindAppSurface(id);
+  for (const id of [PAGE, AGENT_PAGE, OTHER_PAGE, MODAL_PAGE]) unbindAppSurface(id);
   setAppBridgeHost(null);
   contents.clear();
 });
@@ -408,10 +408,6 @@ describe('extension bridge registration', () => {
       return event.returnValue;
     };
     expect(readTheme(PAGE)).toEqual({ theme: 'light', themeColors: colors });
-
-    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
-    showAgentPageInTheme(CHECK_PAGE, 'dark');
-    expect(readTheme(CHECK_PAGE)).toEqual({ theme: 'dark' });
   });
 
   it('routes modal binding, focus, and dismissal through the window drawing it', async () => {
@@ -657,8 +653,8 @@ describe('dispatch at the App host boundary', () => {
   it('reads members for a newer App as the agent working its page when the effect is used', async () => {
     hooks.apiVersion = 27;
     hooks.capabilities.add('agents:control');
-    await bind(CHECK_PAGE, { conversation: TOPIC, operator: { kind: 'agent', id: `user:${AGENT}` } });
-    expect(await call(CHECK_PAGE, 'getContext')).toMatchObject({ ok: true });
+    await bind(AGENT_PAGE, { conversation: TOPIC, operator: { kind: 'agent', id: `user:${AGENT}` } });
+    expect(await call(AGENT_PAGE, 'getContext')).toMatchObject({ ok: true });
     expect(hooks.members).not.toHaveBeenCalled();
     const args = { text: 'Notes', to: { agent: `user:${AGENT}` } };
     hooks.send.mockImplementationOnce(async (_app, _args, page) => {
@@ -666,7 +662,7 @@ describe('dispatch at the App host boundary', () => {
       return { to: args.to, id: 'receipt' };
     });
 
-    expect(await call(CHECK_PAGE, 'dispatch', args)).toEqual(ok({ to: args.to, id: 'receipt' }));
+    expect(await call(AGENT_PAGE, 'dispatch', args)).toEqual(ok({ to: args.to, id: 'receipt' }));
     expect(hooks.send).toHaveBeenCalledExactlyOnceWith(APP, args, {
       chat: { id: CHAT, name: 'Notes', members: [] },
       session: null, conversation: { chat: TOPIC, files: CHAT }, folders: [],
@@ -676,15 +672,13 @@ describe('dispatch at the App host boundary', () => {
   });
 
   it('keeps capability refusal ahead of agent hand-back and skips delivery in both cases', async () => {
-    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    await bind(AGENT_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
     const draft = { text: 'Notes', draft: true, to: { binding: 'notes' } };
-    expect(await call(CHECK_PAGE, 'dispatch', draft, true)).toMatchObject({ ok: false, code: 'denied' });
-    expect(checkReadingsOf(CHECK_PAGE)).toBeNull();
+    expect(await call(AGENT_PAGE, 'dispatch', draft, true)).toMatchObject({ ok: false, code: 'denied' });
 
     hooks.capabilities.add('chat:draft');
-    expect(await call(CHECK_PAGE, 'dispatch', draft, true)).toEqual(ok({ cancelled: true }));
-    expect(checkReadingsOf(CHECK_PAGE)?.shown).toEqual([{ verb: 'dispatch', detail: JSON.stringify(draft) }]);
-    expect(await call(CHECK_PAGE, 'dispatch', { text: 'Notes', to: { binding: 'notes' } })).toMatchObject({
+    expect(await call(AGENT_PAGE, 'dispatch', draft, true)).toEqual(ok({ cancelled: true }));
+    expect(await call(AGENT_PAGE, 'dispatch', { text: 'Notes', to: { binding: 'notes' } })).toMatchObject({
       ok: false, code: 'denied', message: expect.stringContaining('binding is the person'),
     });
     expect(hooks.send).not.toHaveBeenCalled();
@@ -763,7 +757,7 @@ describe('extension host method routing', () => {
 
   it('updates the bound window’s tab state and only displays errors there', async () => {
     await bind();
-    await bind(CHECK_PAGE);
+    await bind(AGENT_PAGE);
     deliver.mockClear();
     expect(await call(PAGE, 'setTabTitle', { title: '  Meeting notes  ' })).toEqual(ok());
     expect(await call(PAGE, 'setTabBadge', { badge: '123456789' })).toEqual(ok());
@@ -771,7 +765,7 @@ describe('extension host method routing', () => {
     expect(await call(PAGE, 'setTabDirty', { tabId: 'notes', dirty: 'yes' })).toMatchObject({ ok: false });
     expect(await call(PAGE, 'reportError', { level: 'hint', message: 'Optional field' })).toEqual(ok());
     expect(await call(PAGE, 'reportError', { message: 'Cannot load notes' })).toEqual(ok());
-    expect(await call(CHECK_PAGE, 'setTabTitle', { title: 'No window' })).toEqual(ok());
+    expect(await call(AGENT_PAGE, 'setTabTitle', { title: 'No window' })).toEqual(ok());
     expect(await call(PAGE, 'ready')).toEqual(ok());
     expect(deliver.mock.calls.map(([, action]) => action)).toEqual([
       { kind: 'setTabTitle', title: 'Meeting notes' },
@@ -833,7 +827,7 @@ describe('extension host method routing', () => {
 
   it('passes credential requests to the vault with the page’s App identity', async () => {
     await bind();
-    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    await bind(AGENT_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
     const args = { name: 'workspace' };
     hooks.credentials.request.mockResolvedValueOnce(null).mockResolvedValueOnce(true);
     hooks.credentials.choose.mockResolvedValueOnce('notes-vault');
@@ -842,8 +836,8 @@ describe('extension host method routing', () => {
     expect(hooks.credentials.request.mock.calls).toEqual([[APP, args, false], [APP, args, true]]);
     expect(await call(PAGE, 'credentialsChoose', args, true)).toEqual(ok('notes-vault'));
     expect(hooks.credentials.choose).toHaveBeenCalledExactlyOnceWith(APP, 'Notebook', args, expect.objectContaining({ embedderId: WINDOW }));
-    expect(await call(CHECK_PAGE, 'credentialsRead', args)).toMatchObject({ ok: false, code: 'unavailable' });
-    expect(await call(CHECK_PAGE, 'credentialsChoose', args, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await call(AGENT_PAGE, 'credentialsRead', args)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await call(AGENT_PAGE, 'credentialsChoose', args, true)).toMatchObject({ ok: false, code: 'unavailable' });
     expect(hooks.credentials.request).toHaveBeenCalledTimes(2);
     expect(hooks.credentials.choose).toHaveBeenCalledTimes(1);
   });
@@ -851,11 +845,11 @@ describe('extension host method routing', () => {
   it('opens the host’s list of computers at the element, and tells the App only the picked one', async () => {
     const { setPickedDevices } = await import('./app-bridge');
     await bind();
-    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    await bind(AGENT_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
     const box = { x: 10, y: 20, width: 90, height: 28, viewport: 400 };
     expect(await call(PAGE, 'chooseDevice', box)).toMatchObject({ ok: false });
     expect(await call(PAGE, 'chooseDevice', { ...box, viewport: 0 }, true)).toMatchObject({ ok: false, code: 'invalid' });
-    expect(await call(CHECK_PAGE, 'chooseDevice', box, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await call(AGENT_PAGE, 'chooseDevice', box, true)).toMatchObject({ ok: false, code: 'unavailable' });
     expect(hooks.inWindow).not.toHaveBeenCalled();
     // The App is the page's, whatever the page says; the window's answer (its list) never reaches the page.
     hooks.inWindow.mockResolvedValueOnce(['every', 'computer']);
@@ -866,7 +860,7 @@ describe('extension host method routing', () => {
     const device = { id: 'device:studio', name: 'Studio', online: true };
     setPickedDevices({ [APP]: device, 'another-app': { ...device, name: 'Not this App’s' } });
     expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { device } });
-    expect(await call(CHECK_PAGE, 'getContext')).not.toHaveProperty('value.device');
+    expect(await call(AGENT_PAGE, 'getContext')).not.toHaveProperty('value.device');
     const { send } = contents.get(PAGE)!;
     const told = () => send.mock.calls.filter(([, event]) => (event as { type?: string }).type === 'context').length;
     const before = told();
@@ -891,9 +885,9 @@ describe('extension host method routing', () => {
 
   it('reads chat members as the page’s App agent', async () => {
     hooks.capabilities.add('chat:read');
-    await bind(CHECK_PAGE, { conversation: TOPIC, resourceChat: CHAT, operator: { kind: 'agent', id: `user:${AGENT}` } });
+    await bind(AGENT_PAGE, { conversation: TOPIC, resourceChat: CHAT, operator: { kind: 'agent', id: `user:${AGENT}` } });
     hooks.members.mockClear();
-    expect(await call(CHECK_PAGE, 'chatsMembers', { chat: CHAT })).toEqual(ok({ members: [member] }));
+    expect(await call(AGENT_PAGE, 'chatsMembers', { chat: CHAT })).toEqual(ok({ members: [member] }));
     expect(hooks.members).toHaveBeenCalledExactlyOnceWith(CHAT, { asAgent: AGENT });
   });
 
@@ -1035,13 +1029,13 @@ describe('extension host method routing', () => {
 
   it('counts only live views of the broadcasting App and reports an absent background', async () => {
     await bind();
-    await bind(CHECK_PAGE);
+    await bind(AGENT_PAGE);
     await bind(OTHER_PAGE);
-    contents.get(CHECK_PAGE)!.isDestroyed.mockReturnValue(true);
+    contents.get(AGENT_PAGE)!.isDestroyed.mockReturnValue(true);
     const message = { version: 3 };
     expect(await call(BACKGROUND, 'broadcastToViews', { message })).toEqual(ok({ delivered: 1 }));
     expect(contents.get(PAGE)!.send).toHaveBeenCalledWith(expect.any(String), { type: 'from-background', message });
-    expect(contents.get(CHECK_PAGE)!.send).not.toHaveBeenCalled();
+    expect(contents.get(AGENT_PAGE)!.send).not.toHaveBeenCalled();
     expect(contents.get(OTHER_PAGE)!.send).not.toHaveBeenCalled();
     expect(await call(PAGE, 'sendToBackground', { message })).toEqual(ok());
     expect(contents.get(BACKGROUND)!.send).toHaveBeenCalledWith(expect.any(String), {

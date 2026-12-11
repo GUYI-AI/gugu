@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { runAppAction } from '../../../../apps/desktop/electron/mcp/app-tool-host'
-import { setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 
-const chat = vi.hoisted(() => ({ sendCard: vi.fn(), widgetScope: vi.fn(), attachment: vi.fn(), dataFile: vi.fn() }))
+const chat = vi.hoisted(() => ({ sendCard: vi.fn(), attachment: vi.fn(), dataFile: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs', () => ({
   sendAppCardOf: chat.sendCard,
   appAttachmentOf: chat.attachment,
-  widgetCheckScopeOf: chat.widgetScope,
   groupDataFileOf: chat.dataFile,
 }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/app-tool-host', () => ({
@@ -26,7 +24,7 @@ const context: GuguMcpContext = {
 }
 
 describe('host-side App actions', () => {
-  beforeEach(() => { chat.sendCard.mockReset(); chat.widgetScope.mockReset(); chat.attachment.mockReset(); chat.dataFile.mockReset() })
+  beforeEach(() => { chat.sendCard.mockReset(); chat.attachment.mockReset(); chat.dataFile.mockReset() })
 
   it('bumps and repacks once when the chat already has different bytes for this version', async () => {
     const action = { action: 'pack', chat_id: 'storage-chat', source_dir: '/fixture/example' }
@@ -103,25 +101,6 @@ describe('host-side App actions', () => {
     expect(chat.sendCard).not.toHaveBeenCalled()
   })
 
-  it('uses the resolved widget scope and rejects a caller-supplied conflicting tab kind', async () => {
-    const id = '00000000-0000-4000-8000-000000000001'
-    const widget = { item_id: 'fixture-widget' }
-    const scope = { tabKind: 'example.main', chatId: 'storage-chat', widget }
-    chat.widgetScope.mockResolvedValue(scope)
-    const run = vi.fn(async (_action: unknown) => 'checked')
-    const action = { action: 'check', message_id: `msg:${id}` }
-
-    expect(await runAppAction(action, context, run, undefined)).toBe('checked')
-    expect(chat.widgetScope).toHaveBeenCalledExactlyOnceWith(context, { messageId: id })
-    expect(run).toHaveBeenCalledExactlyOnceWith({
-      action: 'check', tab_kind: scope.tabKind, chat_id: scope.chatId, widget,
-    }, undefined)
-    run.mockClear()
-    await expect(runAppAction({ ...action, tab_kind: 'another.main' }, context, run, undefined))
-      .rejects.toThrow('this widget uses example.main, not another.main')
-    expect(run).not.toHaveBeenCalled()
-  })
-
   it('makes the data file under the name the App opens in a chat (chatFile), whatever the file is called, in its .appdata folder', async () => {
     const action = { action: 'install', chat_id: 'storage-chat', market: 'jianghu', data: { file_path: '/fixture/save.jianghu.json', file_name: 'journey.jianghu.json' } }
     const installed = { installed: true, id: 'jianghu', tabs: [{ tab_kind: 'jianghu.main' }, { tab_kind: 'jianghu.world', chat_files: ['.jianghu.json'], chat_file: '西游.jianghu.json' }] }
@@ -130,15 +109,10 @@ describe('host-side App actions', () => {
     chat.dataFile.mockResolvedValue({ item: { id: 'fixture-save', chat_id: 'storage-chat' }, link: 'gugu-file://fixture-save', reused: true })
     chat.sendCard.mockResolvedValue({ alreadyThere: false, differs: false, messageId: 'card' })
 
-    setAppCheckAvailable(true)
-    try {
-      const answer = await runAppAction(action, context, run, undefined)
-      expect(chat.dataFile).toHaveBeenCalledExactlyOnceWith(context, { chatId: 'storage-chat', filePath: '/fixture/save.jianghu.json', fileName: '西游.jianghu.json', folder: '.appdata/jianghu' })
-      expect(answer).toMatchObject({ data_file: { reused: true }, message_id: 'card', file_path: packed.file_path })
-      expect(run.mock.calls.map(([input]) => (input as { action: string }).action)).toEqual(['install', 'pack_installed'])
-      expect(chat.sendCard).toHaveBeenCalledOnce()
-    } finally {
-      setAppCheckAvailable(false)
-    }
+    const answer = await runAppAction(action, context, run, undefined)
+    expect(chat.dataFile).toHaveBeenCalledExactlyOnceWith(context, { chatId: 'storage-chat', filePath: '/fixture/save.jianghu.json', fileName: '西游.jianghu.json', folder: '.appdata/jianghu' })
+    expect(answer).toMatchObject({ data_file: { reused: true }, message_id: 'card', file_path: packed.file_path })
+    expect(run.mock.calls.map(([input]) => (input as { action: string }).action)).toEqual(['install', 'pack_installed'])
+    expect(chat.sendCard).toHaveBeenCalledOnce()
   })
 })

@@ -2441,7 +2441,7 @@ describe('session orchestration', () => {
   });
 
   // 摩擦单 F105: a tab that opens files has no tab of its own (F95). Opened bare it was a page with no file — its App's
-  // «not opened for a file» on screen and in app_check — answered `opened: true` although the session closed it.
+  // «not opened for a file» on screen — answered `opened: true` although the session closed it.
   it('refuses a tab that opens files, saying how to open the file instead, and opens nothing', async () => {
     mocks.installedExtensions = [
       {

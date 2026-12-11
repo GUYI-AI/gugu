@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
   createDesktopGuguMcpHost,
   type DesktopGuguMcpHost,
@@ -13,7 +13,7 @@ import { ACTIVITY_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-a
 import { GROUP_FOLDER_TOOLS } from '../../../../apps/desktop/electron/mcp/gugu-group-folder-tool'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
-import { APP_TOOL_DEFS, setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
+import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { handleUnifiedSessionMessage } from '../../../../apps/desktop/electron/unified-session-message'
 
 // #4191:胖工具 gugu_session(action 分派 + union)退役,会话页两域 = registerGuguSessionTools 的
@@ -27,7 +27,7 @@ const SESSION_TOOL_NAMES = [
 ] as const
 const PROJECT_TOOL_NAMES = GROUP_FOLDER_TOOLS.map((def) => def.name)
 const ACTIVITY_TOOL_NAMES = ACTIVITY_TOOL_DEFS.map(def => def.name)
-const APP_TOOL_NAMES = ['app_manage', 'app_create', 'app_pack', 'app_install', 'app_check'] as const
+const APP_TOOL_NAMES = ['app_manage', 'app_create', 'app_pack', 'app_install'] as const
 // #7221 给自己排的已安排:与 session_* 同一个分派器、同一份 grant。
 const SCHEDULE_TOOL_NAMES = ['schedule_create', 'schedule_list', 'schedule_cancel'] as const
 // #6614 每条 grant 都有的两个域:guide_* 与渐进披露的 catalog_*。
@@ -53,11 +53,7 @@ async function reachableTools(client: Client): Promise<Array<{ name: string; inp
   return [...listed, ...described]
 }
 
-// F14: these are desktop hosts, which run app_check; the one test of a host that cannot says so itself.
-// A personal assistant's dispatch renders the App's rules (#1931): a fixed set here.
-beforeEach(() => setAppCheckAvailable(true))
 afterEach(async () => {
-  setAppCheckAvailable(false)
   await Promise.all(clients.splice(0).map((client) => client.close().catch(() => undefined)))
   await Promise.all(hosts.splice(0).map((host) => host.dispose().catch(() => undefined)))
 })
@@ -154,7 +150,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       app_create: 'create',
       app_pack: 'pack',
       app_install: 'install',
-      app_check: 'check',
     })
   })
 
@@ -175,7 +170,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
   // (调用仍通,但模型看不见就永远不会调)。重构前的 handler 枚举的是 server._registeredTools,没有这个洞。
   // ❌ 不许为了绿改成「只断言可调用」:工具清单在模型前缀里,广告不出去 = 功能对模型不存在。
   it('任务页(social+session)grant 的 tools/list 与 catalog 合起来同时广告社交域与 session/extension 两域', async () => {
-    setAppCheckAvailable(true)
     const client = await connectTo({
       ...socialContext(async () => ({ ok: true })),
       runAppAction: async () => ({ ok: true }),
@@ -189,23 +183,13 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     const seen: unknown[] = []
     const client = await connectTo(socialContext(async (action) => { seen.push(action); return {} }))
     for (const [tool, now] of [['session_list_tabs', 'cua.getState()'], ['session_close_tab', 'close()'], ['widget_get', 'message_history'],
+      ['app_check', 'session_open_in_tab'],
       ['browser-use__browser_click', 'cua.getTab'], ['computer-use__click', 'cua.getApp']] as const) {
       const refused = await client.callTool({ name: 'catalog_call', arguments: { tool, args: {} } })
       expect(refused.isError).toBe(true)
       expect(responseText(refused)).toContain(now)
     }
     expect(seen).toEqual([])
-  })
-
-  it('宿主跑不了 app_check 时 catalog 里没有它,别的 app_* 都在', async () => {
-    setAppCheckAvailable(false)
-    const client = await connectTo({
-      ...socialContext(async () => ({ ok: true })),
-      runAppAction: async () => ({ ok: true }),
-    })
-    const names = (await reachableTools(client)).map((tool) => tool.name)
-    expect(names).not.toContain('app_check')
-    for (const name of APP_TOOL_NAMES.filter((tool) => tool !== 'app_check')) expect(names).toContain(name)
   })
 
   // 摩擦单 F54:工具清单是模型前缀的一段,按会话变就让新会话首轮吃不到缓存。#4378 曾把「你是终端/面板会话」
@@ -640,7 +624,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
   })
 
   it('只拿到扩展那一半的 grant:工具清单不缩水,缺的那半在调用时才报错', async () => {
-    setAppCheckAvailable(true)
     const client = await connectTo({
       kind: 'session-only',
       expectedOwnerUserId: 'owner-1',

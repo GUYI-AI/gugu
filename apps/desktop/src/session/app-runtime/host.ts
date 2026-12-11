@@ -2,7 +2,7 @@ import type { WorkingCopyPart } from '@shared/extensions/working-copy-upload';
 import type { TabOpenIntent } from '@shared/view-state';
 import { fileRefOf, type AppFileChunk, type AppFileEntry, type AppFolderRules, type AppFileOpened, type AppFileSearch, type AppFileRef,
   type AppFileText, type AppFileUpload, type AppPlace, type ChatListOptions } from '@shared/extensions/app-runtime-protocol';
-import type { BridgeErrorCode, ErrorDetail, ExtensionFileChangeBatch, PageCounts } from '@shared/extensions/bridge-protocol';
+import type { BridgeErrorCode, ErrorDetail, ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndexOptions, AppSessionIndex, AppSessionReadOptions, AppSessionRead } from '@shared/extensions/app-sessions';
 import type { ProjectionHost } from './projection-source';
 import type { SessionAppPageHost } from '@shared/extensions/session-app-page-protocol';

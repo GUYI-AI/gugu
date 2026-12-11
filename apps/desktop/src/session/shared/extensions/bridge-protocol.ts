@@ -1209,7 +1209,7 @@ export function verbFacts(method: string): VerbFacts | undefined {
  * Whether this call has to come inside the person's gesture (`VerbFacts.gesture`). Each host asks once, where a call
  * arrives, with the activation it read there — before anything is awaited: the activation lapses.
  */
-function needsGesture(method: string, args: unknown): boolean {
+export function needsGesture(method: string, args: unknown): boolean {
   const gesture = verbFacts(method)?.gesture;
   return gesture === true || (typeof gesture === 'function' && gesture((args ?? {}) as Record<string, unknown>));
 }
