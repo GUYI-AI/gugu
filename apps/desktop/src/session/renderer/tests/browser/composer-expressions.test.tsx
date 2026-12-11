@@ -93,8 +93,8 @@ it('sends the saved image on first click without sending, clearing or attaching 
   mount({ chatId: 'sticker-one-tap', currentUserId: 'owner', isGroupChat: true, onSendAttachments: attach,
     personalStickerShelf: true, whisperTarget: { userId: 'peer', displayName: 'Peer' } })
   await editor().fill('For you'); await trigger().click()
-  await until('two tabs', () => dialog().getByRole('tab').elements().length === 2)
-  expect(dialog().getByRole('tab').elements().map(x => x.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites'])
+  await expect.element(dialog().getByRole('tab', { name: 'Pigeon stickers', exact: true })).toBeVisible()
+  expect(dialog().getByRole('tab').elements().map(x => x.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
   await favorites().click()
   await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await until('sent the isolated sticker, not the draft', () => attach.mock.calls.length === 1 && !dialog().elements().length)

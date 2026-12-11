@@ -11,22 +11,36 @@ import { Hint } from '../ui/Tooltip'
 import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
+import { PigeonStickerShelf } from './sticker-library/PigeonStickerShelf'
+import { pigeonPackItems } from './sticker-library/pigeonPack'
 import { CustomStickerShelf } from './CustomStickerShelf'
 import { usePhoneEmojiRows } from './use-phone-emoji-rows'
 import './sticker-library/stickerPicker.css'
 
-type Tab = 'stickers' | 'emoji'
+type Tab = 'stickers' | 'emoji' | 'pigeon'
+type PackReader = (signal: AbortSignal) => Promise<File>
 type Props = {
   accountId?: string | null; shelfUserId?: string | null; canStage: boolean; mobile: boolean; onClose: () => void
   inFlow?: boolean; measuredSlot?: boolean
   onEmoji: (emoji: string) => void; onSticker: (id: string, signal: AbortSignal) => Promise<boolean>
+  onPackSticker?: (read: PackReader, signal: AbortSignal) => Promise<boolean>
 }
-export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, inFlow, measuredSlot }: Props) {
+function pigeonTab(canStage: boolean, send: Props['onPackSticker']) {
+  const cover = pigeonPackItems[0]?.thumbnail
+  return canStage && send && cover ? { send, cover } : null
+}
+
+function expressionIcons(measuredSlot?: boolean) {
+  return measuredSlot ? { EmojiIcon: PhoneChatSmile, FavoritesIcon: PhoneChatHeart } : { EmojiIcon: Smile, FavoritesIcon: Heart }
+}
+
+export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, onPackSticker, inFlow, measuredSlot }: Props) {
   const { t, i18n } = useTranslation('messaging')
   const tr = (k: string) => t('composerExpressions.' + k)
-  const EmojiIcon = measuredSlot ? PhoneChatSmile : Smile
-  const FavoritesIcon = measuredSlot ? PhoneChatHeart : Heart
-  const enabled = !!shelfUserId && canStage
+  const { EmojiIcon, FavoritesIcon } = expressionIcons(measuredSlot)
+  const favorites = !!shelfUserId && canStage
+  const pack = pigeonTab(canStage, onPackSticker)
+  const hasTabs = favorites || !!pack
   const [tab, setTab] = useState<Tab>('emoji')
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -34,14 +48,14 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
   const recentPicks = useRef(prefs.recent)
   const id = useId(), emojiGrid = useRef<HTMLDivElement>(null), picked = useRef(false)
   const defaultTab = useRef<HTMLButtonElement>(null), emojiSearch = useRef<HTMLInputElement>(null)
-  const emojiQuery = enabled ? '' : query.trim()
+  const emojiQuery = favorites ? '' : query.trim()
   const matches = emojiQuery ? new Set(searchComposerEmoji(emojiQuery)) : null
   const all = matches ? REACTIONS.filter(item => matches.has(item.emoji)) : REACTIONS
   const recent = emojiQuery ? [] : prefs.recent.flatMap(key => {
     const item = REACTIONS.find(e => 'emoji:' + e.emoji === key)
     return item ? [item] : []
   })
-  usePhoneEmojiRows(emojiGrid, enabled && !!measuredSlot && tab === 'emoji', recent.length, all.length)
+  usePhoneEmojiRows(emojiGrid, hasTabs && !!measuredSlot && tab === 'emoji', recent.length, all.length)
   const total = recent.length + all.length
   const finish = () => { picked.current = true; onClose() }
   const move = (event: KeyboardEvent) => {
@@ -76,40 +90,50 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     {recent.length > 0 && section('recent', recent, 0)}
     {section('all', all, recent.length)}
   </div>
-  const body = enabled ? <Tabs.Root data-phone-flow-expression-tabs={measuredSlot || undefined} value={tab} onValueChange={next => {
-    if ((next !== 'emoji' && next !== 'stickers') || next === tab) return
+  const searchEmoji = <SearchField ref={emojiSearch} maxLength={80} aria-label={tr('findEmoji')} placeholder={tr('findEmoji')}
+    value={query} onChange={event => { setQuery(event.currentTarget.value); setActive(0) }}
+    onKeyDown={event => {
+      if (event.key === 'ArrowDown') { event.preventDefault(); emojiGrid.current?.querySelector('button')?.focus() }
+    }} />
+  const body = hasTabs ? <Tabs.Root data-phone-flow-expression-tabs={measuredSlot || undefined} value={tab} onValueChange={next => {
+    if (next === tab || !(next === 'emoji' || (next === 'stickers' && favorites) || (next === 'pigeon' && pack))) return
     setTab(next); setQuery(''); setActive(0)
   }}>
-    <Tabs.Panel value="emoji" className="px-3 pb-2">{emoji}</Tabs.Panel>
-    <Tabs.Panel value="stickers" className="px-3 pb-2">
+    <Tabs.Panel value="emoji" className="px-3 pb-2">
+      {!favorites && <div className="mb-2">{searchEmoji}</div>}{emoji}
+    </Tabs.Panel>
+    {favorites && <Tabs.Panel value="stickers" className="px-3 pb-2">
       <div className="gg-sticker-search">
         <SearchField maxLength={80} aria-label={tr('findStickers')} placeholder={tr('findStickers')} value={query}
           onChange={event => setQuery(event.currentTarget.value)} />
       </div>
       <CustomStickerShelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} />
-    </Tabs.Panel>
+    </Tabs.Panel>}
+    {pack && <Tabs.Panel value="pigeon" className="px-3 pb-2">
+      <PigeonStickerShelf label={tr('pigeonPack')} onPick={pack.send} onSent={finish} />
+    </Tabs.Panel>}
     <Tabs.List activateOnFocus={false} aria-label={tr('title')} data-expression-footer
       className="flex items-center gap-1 border-t border-[var(--border)] px-2 py-2">
       <Hint side="top" label={tr('emoji')}>
         <Tabs.Tab ref={defaultTab} value="emoji" aria-label={tr('emoji')} render={<Button variant="ghost" size="icon"
           className="gg-composer-expression-tab"><EmojiIcon size={18} aria-hidden="true" /></Button>} />
       </Hint>
-      <Hint side="top" label={tr('favorites')}>
+      {favorites && <Hint side="top" label={tr('favorites')}>
         <Tabs.Tab value="stickers" aria-label={tr('favorites')} render={<Button variant="ghost" size="icon"
           className="gg-composer-expression-tab"><FavoritesIcon size={18} aria-hidden="true" /></Button>} />
-      </Hint>
+      </Hint>}
+      {pack && <Hint side="top" label={tr('pigeonPack')}>
+        <Tabs.Tab value="pigeon" aria-label={tr('pigeonPack')} render={<Button variant="ghost" size="icon"
+          className="gg-composer-expression-tab"><img src={pack.cover} alt="" width={22} height={22} /></Button>} />
+      </Hint>}
     </Tabs.List>
   </Tabs.Root>
     : <div className="flex min-h-0 flex-col gap-2 px-3 pb-3">
-      <SearchField ref={emojiSearch} maxLength={80} aria-label={tr('findEmoji')} placeholder={tr('findEmoji')}
-        value={query} onChange={event => { setQuery(event.currentTarget.value); setActive(0) }}
-        onKeyDown={event => {
-          if (event.key === 'ArrowDown') { event.preventDefault(); emojiGrid.current?.querySelector('button')?.focus() }
-        }} />
+      {searchEmoji}
       <div role="group" aria-label={tr('emoji')}>{emoji}</div>
     </div>
   if (!mobile) return <PopoverContent side="top" sideOffset={8} align="start" role="dialog"
-    initialFocus={interaction => !enabled ? emojiSearch.current : interaction === 'keyboard' ? defaultTab.current : false}
+    initialFocus={interaction => !favorites ? emojiSearch.current : interaction === 'keyboard' ? defaultTab.current : false}
     finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2">
     <PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}
   </PopoverContent>
