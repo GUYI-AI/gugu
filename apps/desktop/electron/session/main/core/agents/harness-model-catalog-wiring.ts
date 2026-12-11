@@ -193,7 +193,7 @@ export async function resolveHarnessModelCatalogSpawn(
       hostInjections: [legConfigRootEnv(pluginId, leg)],
     }),
     ...catalogModelSignals(acp, pluginId, connectionId),
-    ...(plugin.capabilities.acp.liveSettings?.effort?.configId ? { effortConfigId: plugin.capabilities.acp.liveSettings.effort.configId } : {}),
+    liveSettings: plugin.capabilities.acp.liveSettings,
   };
 }
 

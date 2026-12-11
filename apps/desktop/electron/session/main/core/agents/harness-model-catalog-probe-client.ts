@@ -1,6 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { AcpProbeRpcClient } from '@gugu/session-core/acp/node';
-import { flattenSelectOptions, decodeConfigOptions, withDeclaredEffortCategory } from '@gugu/session-core/acp';
+import { flattenSelectOptions, decodeConfigOptions, withDeclaredCategories } from '@gugu/session-core/acp';
 import type { SessionCommandDefinition } from '@gugu/session-core/acp';
 import type { AcpSpawnSpec, HarnessAuthMethod, HarnessCatalogState } from './harness-model-catalog-types';
 import { toAvailableModels, toChoices, toCommands, type RawConfigOption } from './harness-model-catalog-options';
@@ -141,9 +141,9 @@ function probePermissionModes(reviewOptions: ReturnType<typeof decodeConfigOptio
 }
 
 function probeSessionCatalog(response: ProbeSessionResponse | null, modelSource: AcpSpawnSpec['modelSource'],
-  reviewPermission: AcpSpawnSpec['reviewPermission'], effortConfigId?: string) {
-  // The depth option however the provider files it (its declared `liveSettings.effort.configId`), as the live session reads it.
-  const options = withDeclaredEffortCategory(response?.configOptions ?? [], effortConfigId);
+  reviewPermission: AcpSpawnSpec['reviewPermission'], liveSettings?: AcpSpawnSpec['liveSettings']) {
+  // The depth and permission options however the provider files them, as the live session reads them.
+  const options = withDeclaredCategories(response?.configOptions ?? [], liveSettings);
   const fastMode = probeFastMode(options);
   const reviewOptions = decodeConfigOptions(options);
   const filtered = probeReviewAvailability(reviewOptions, reviewPermission);
@@ -219,7 +219,7 @@ export class AcpProbeClient extends AcpProbeRpcClient {
     readSignIn?: AcpSpawnSpec['readSignIn'],
     modelSource?: AcpSpawnSpec['modelSource'],
     reviewPermission?: AcpSpawnSpec['reviewPermission'],
-    effortConfigId?: string,
+    liveSettings?: AcpSpawnSpec['liveSettings'],
   ): Promise<HarnessCatalogState> {
     const initialized = await this.request('initialize', probeInitialization(authenticateWhenAdvertised));
     this.send({ jsonrpc: '2.0', method: 'initialized', params: {} });
@@ -258,7 +258,7 @@ export class AcpProbeClient extends AcpProbeRpcClient {
       }
     }
     const { fastMode, autoReview, reviewerAvailable, efforts, selectedEffort, modelOption, models, permissionModes, cliVersion } =
-      probeSessionCatalog(response, modelSource, reviewPermission, effortConfigId);
+      probeSessionCatalog(response, modelSource, reviewPermission, liveSettings);
     const signIn = await readSignIn?.();
     if (probeRequiresSignIn(signIn)) return { kind: 'auth-required', authMethods: initAuthMethods, efforts, selectedEffort, ...permissionModes, reviewerAvailable, ...cliVersion, ...this.commandsOf(created) };
     if (models.length === 0) {

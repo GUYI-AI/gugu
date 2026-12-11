@@ -1129,6 +1129,8 @@ function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): Parse
     }
     case 'mode_selected': {
       if (!s.config.modeOptions) return { ...s, pendingModeId: event.modeId };
+      // The permission option is another one than the agent's modes (`withDeclaredCategories`): this mode is no tier of it.
+      if (s.config.modeOptions.configId && !s.config.modeOptions.available.some((mode) => mode.id === event.modeId)) return s;
       const config: SessionConfigState = {
         ...s.config,
         modeOptions: { ...s.config.modeOptions, selected: event.modeId },
