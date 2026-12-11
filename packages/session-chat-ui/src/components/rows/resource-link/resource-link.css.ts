@@ -44,7 +44,7 @@ export const rowClickable = style([rowBase, {
   border: 0,
   padding: 0,
   background: 'transparent',
-  selectors: { '&:focus-visible': { outline: '2px solid currentColor', outlineOffset: '-2px' } },
+  selectors: { '&:focus-visible:not([data-pointer-focus])': { outline: '2px solid currentColor', outlineOffset: '-2px' } },
 }]);
 
 // ── Cells ─────────────────────────────────────────────────────────────────────

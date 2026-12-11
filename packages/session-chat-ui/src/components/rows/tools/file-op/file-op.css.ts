@@ -61,7 +61,7 @@ export const fileRow = recipe({
         background: 'transparent',
         selectors: {
           '&:hover': { color: vars.fgMuted },
-          '&:focus-visible': { outline: '2px solid currentColor', outlineOffset: '-2px' },
+          '&:focus-visible:not([data-pointer-focus])': { outline: '2px solid currentColor', outlineOffset: '-2px' },
         },
       },
       false: {},

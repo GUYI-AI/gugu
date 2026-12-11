@@ -21,7 +21,7 @@
   background: transparent;
   cursor: zoom-in;
 }
-.gg-md-picture-open:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.gg-md-picture-open:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--primary); outline-offset: -2px; }
 .gg-md-picture-open > img {
   display: block;
   width: 100%;
