@@ -116,6 +116,7 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
     if (count === 0) expect(rect(slot).height).toBe(0)
     if (!keyboard) {
       expect(data.rowToInput).toBe(8)
+      expect(getComputedStyle(button).lineHeight).toBe('normal')
       const face = getComputedStyle(button, '::before')
       const visibleBottom = rect(button).bottom - parseFloat(face.bottom)
       expect(rect(input).top - visibleBottom).toBe(12)

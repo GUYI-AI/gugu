@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { createReactHarness, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { ThemeProvider } from '@/store/theme'
+import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
 import { RunningTokenBar } from '@/components/agentStatus/RunningTokenBar'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
@@ -19,8 +21,9 @@ vi.mock('@gugu/core/cloud/config', async original => ({ ...await original<object
 vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () => 'codex' }))
 const { MessageBubble } = await import('@/components/chat/MessageBubble')
 const initialLocale = getLocaleSnapshot().preference
+const initialTheme = readThemePreference()
 let harness: ReturnType<typeof createReactHarness>
-afterEach(() => { harness?.cleanup(); setLocalePreference(initialLocale) })
+afterEach(() => { harness?.cleanup(); setLocalePreference(initialLocale); writeThemePreference(initialTheme) })
 const sender = { id: 'peer', displayName: 'Peer', avatar: null, type: 'human' } as MemberProfileCardModel
 const popup = () => document.querySelector<HTMLElement>('[data-chat-reply-preview-popup]')
 
@@ -28,20 +31,23 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark']) {
   it(`${width}/${theme}: keeps the same phone quote action next to time, not the sender`, async () => {
     await page.viewport(width, 844)
     setLocalePreference('zh-CN')
+    writeThemePreference(theme)
     harness = createReactHarness()
     harness.container.className = `gugu-skin em${theme}`
     harness.container.setAttribute('data-phone-shell', '')
     harness.container.setAttribute('data-phone-chat-surface', '')
     harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px`
     const jump = vi.fn()
-    await renderWithAppProviders(harness, <MessageBubble
+    await renderWithAppProviders(harness, <ThemeProvider><MessageBubble
       msg={message({ id: 'answer', is_mine: false, sender_user_id: 'peer', content: 'This reply keeps the same source.', reply_to_message_id: 'source', reply_to_sender_user_id: 'peer', reply_to_content: 'Original question' })}
       memberProfile={sender} memberProfiles={{ peer: sender }} compactMobile isGroup
-      onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={jump} />)
+      onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={jump} /></ThemeProvider>)
     const root = harness.container
     const mark = root.querySelector<HTMLElement>('.gg-chat-reply-jump')!
     const time = root.querySelector<HTMLElement>('[data-message-time]')!
     expect(time.contains(mark)).toBe(true)
+    expect(getComputedStyle(mark).color).toBe(getComputedStyle(time).color)
+    expect(getComputedStyle(time).color).toBe(theme === 'light' ? 'rgb(104, 105, 107)' : 'rgb(161, 161, 161)')
     expect(root.querySelector('[data-message-sender-name] .gg-chat-reply-jump')).toBeNull()
     expect(mark.getAttribute('aria-label')).toBeTruthy()
     expect(mark.getBoundingClientRect().width).toBe(14)
@@ -53,6 +59,7 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark']) {
     expect(mark.getBoundingClientRect().width - 2 * parseFloat(touch.left)).toBe(44)
     await act(async () => { await userEvent.click(mark) })
     await until('same quote popover opens', () => !!popup())
+    await until('open control retains the existing foreground state', () => getComputedStyle(mark).color === getComputedStyle(root.querySelector('.gg-md')!).color)
     expect(popup()!.textContent).toContain('Original question')
     expect(jump).not.toHaveBeenCalled()
     await act(async () => { await userEvent.keyboard('{Escape}') })
