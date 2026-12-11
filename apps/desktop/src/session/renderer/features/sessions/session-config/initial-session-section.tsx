@@ -65,6 +65,7 @@ import { resolveVendorLoginGate } from './vendor-login-prompt';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slash-items';
 import { catalogCommandItems, filterSlashCommands } from '@renderer/features/sessions/acp/slash-command-matching';
+import { noticeSlashCommandReadFailure } from '@renderer/features/sessions/acp/slash-command-read-notice';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import {
   agentGroupLabel,
@@ -2394,6 +2395,7 @@ export function InitialSessionField({
   const querySlashItems = useCallback(
     async (query: string): Promise<CommandItem[]> => {
       const normalized = query.trim().toLowerCase();
+      noticeSlashCommandReadFailure(harnessCatalogState, normalized);
       const commands = filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized)
         .map((command) => ({ ...command, section: translate('chat.commands') }));
       return [...commands, ...promptSlashItems(promptLibrary, overrides, translate('chat.prompts'), normalized)];

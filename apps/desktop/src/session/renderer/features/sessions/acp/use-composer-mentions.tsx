@@ -28,6 +28,7 @@ import { log } from '@renderer/utils/logger';
 import { linkedIssueMentionName, type LinkedIssue } from '@shared/core/linked-issue';
 import type { AcpChatStore } from './acp-chat-store';
 import { catalogCommandItems, filterSlashCommands } from './slash-command-matching';
+import { noticeSlashCommandReadFailure } from './slash-command-read-notice';
 import type { HarnessCatalogState } from '@main/core/agents/harness-model-catalog';
 import { isDom } from '@shared/dom-realm';
 
@@ -288,6 +289,7 @@ export function useComposerSlashItems({ store, promptLibrary, promptOverrides, t
       const normalized = query.trim().toLowerCase();
       // gugu-dev#1644: a session reopened before its engine starts has heard no commands yet; its harness's are the ones it
       // will take, so `/goal` is offered (and recognised) there as it is once the engine runs.
+      if (!store.session) noticeSlashCommandReadFailure(harnessCatalog, normalized);
       const advertised = store.session ? store.commands : catalogCommandItems(harnessCatalog);
       const commands = filterSlashCommands(advertised, normalized)
         .map((command) => ({
