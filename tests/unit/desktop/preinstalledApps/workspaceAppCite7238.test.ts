@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { destroyCodeMirror } from '../../../support/destroyCodeMirror'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { importPageScript } from '../../../support/pageScript'
 // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
@@ -145,7 +146,10 @@ async function edit(change: { from: number; to?: number; insert: string }) {
 }
 
 let leavePage = () => {}
-afterAll(() => leavePage())
+afterAll(() => {
+  leavePage()
+  destroyCodeMirror(document)
+})
 beforeAll(async () => {
   // jsdom lays nothing out: a range has no boxes (the selection bar then has no place, as a hidden pane's).
   Range.prototype.getBoundingClientRect ??= () => new DOMRect()

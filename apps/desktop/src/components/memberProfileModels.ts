@@ -8,7 +8,7 @@ export type MemberProfileSide = 'left' | 'right'
 
 // 打开它的那个元素(头像/成员行)是这张卡的 Popover.Trigger,payload 就是这一份:卡贴着它、随列表滚动跟着它,
 // 再点它就关(owner 11-09)。❌ 拍下 getBoundingClientRect 当锚点:列表一滚卡片就留在原地(owner 2a)。
-export type ActiveMemberProfile = { member: MemberProfileCardModel; preferredSide?: MemberProfileSide }
+export type ActiveMemberProfile = { member: MemberProfileCardModel; preferredSide?: MemberProfileSide; closeForMention?: () => void }
 /** One profile card per host; every avatar / member row that opens it is a `Popover.Trigger handle={…} payload={…}`. */
 export type MemberProfileHandle = ReturnType<typeof Popover.createHandle<ActiveMemberProfile>>
 /** What a message list needs to make its avatars open the host's card. */

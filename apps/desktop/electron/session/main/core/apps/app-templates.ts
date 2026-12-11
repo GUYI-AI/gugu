@@ -48,7 +48,7 @@ const PAGE = `<!doctype html>
 // The look is the host's (/_gugu/<ver>/ui.css, put first in every App page): headings, text, buttons, fields, lists,
 // tables and the classes .card .row .stack .list .muted .primary .danger are gugu's already. This file is the App's own
 // CSS, and wins over the host's without !important; it starts with the one rule glue.js needs.
-const STYLE = `/* The look is gugu's already (ui.css, put first in every App page): write semantic HTML — guide_read "apps-ui".
+const STYLE = `/* The look is gugu's already (ui.css, put first in every App page): write semantic HTML — guide_read "apps/ui".
    Your own CSS goes here and wins over it. */
 
 /* The file is gone (glue.js): what is shown is no longer it — dimmed, and not to be used, until it is back. */
@@ -59,12 +59,12 @@ body[data-file="gone"] > :not([role="status"], [role="alert"]) { opacity: .45; f
 export const TEMPLATE_LOOK =
   'gugu\'s look is already in the page: write semantic HTML (h2, p, button / button.primary, label > input, ul.list rows, ' +
   'table, details, progress) with .card .row .stack .muted, people as <gugu-avatar user="…">, icons as <gugu-icon name="…">; ' +
-  'no fonts, sizes or colours of your own (guide apps-ui)';
+  'no fonts, sizes or colours of your own (guide apps/ui)';
 
 // F55 (S1: the first request wrote ~4.4k tokens, app.js ~1k of it) The fixed part of the page is gugu's glue.js
 // (glue-entry.ts), served by the host as gugu.js is: the agent writes only its own part, app.js.
 const SCRIPT = `// __NAME__ — a chat App: the chat's __SUFFIX__ files open here, and everyone (people and agents) edits the same data
-// live. gugu's glue.js opens the file and shows offline and errors; this file is yours. Guide: guide_read "apps-files".
+// live. gugu's glue.js opens the file and shows offline and errors; this file is yours. Guide: guide_read "apps/data/live".
 import { f, me, myName, $, $$, html, render } from '${APP_RUNTIME_GLUE_MODULE}' // gugu is global, as window is: never imported
 
 // f.data is the file's JSON, live: read and write it as any object, spread included (assigning merges key by key;
@@ -95,7 +95,7 @@ function setup() {
 
 function renderShared() {
   // What the file holds, into #shared, on every change: render() patches it — rows as data-key="…", boxes whose value
-  // is the file's. Others' words go in through html\`…\` (every \${…} escaped). It looks like gugu (guide apps-ui). Replace:
+  // is the file's. Others' words go in through html\`…\` (every \${…} escaped). It looks like gugu (guide apps/ui). Replace:
   const here = members.map((m) => html\`<li data-key="\${m.id}"><gugu-avatar user="\${m.id}" name></gugu-avatar></li>\`)
   render($('#shared'), html\`<p class="muted">Me: \${myName}</p><h5>In this chat</h5><ul class="list">\${here}</ul>
     <pre>\${JSON.stringify(f.toJSON(), null, 2)}</pre>\`)

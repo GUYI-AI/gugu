@@ -33,33 +33,16 @@ const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAn
 const controls = (pane: HTMLElement, role: string, label: string) => pane.querySelector<HTMLElement>(`[role="${role}"][aria-label="${label}"]`)
 
 // Capture the real scrollport at overlapping scroll positions. No CSS or elements are hidden to create a comparison.
-async function capture(id: string, pane: HTMLElement, body: HTMLElement, appearance: HTMLElement, first: HTMLElement | null, last: HTMLElement | null) {
+async function capture(id: string, pane: HTMLElement, body: HTMLElement) {
   const folder = `__screenshots__/chat-font-settings/${phase}/${id}`
-  const paneRect = rect(pane), bodyRect = rect(body)
-  const pageElement = body.querySelector<HTMLElement>('.gg-settings-page')!
-  const relativeY = (el: HTMLElement, side: 'top' | 'bottom') => rect(el)[side] - bodyRect.top
-  const layout = {
-    id, phase, dpr: devicePixelRatio, pane: paneRect, body: bodyRect,
-    scrollHeight: body.scrollHeight, clientHeight: body.clientHeight,
-    pageBottom: relativeY(pageElement, 'bottom'),
-    appearanceBottom: relativeY(appearance, 'bottom'),
-    firstAddedTop: first && relativeY(first, 'top'), lastAddedBottom: last && relativeY(last, 'bottom'),
-    rows: [...body.querySelectorAll<HTMLElement>('.gg-settings-row')].map(row => ({
-      title: row.querySelector('.gg-settings-row-title')?.textContent,
-      top: relativeY(row, 'top'), bottom: relativeY(row, 'bottom'),
-    })),
-    scrolls: [] as number[],
-  }
   const limit = Math.max(0, body.scrollHeight - body.clientHeight)
   for (let requested = 0, index = 0; ; requested += Math.max(1, body.clientHeight - 32), index++) {
     body.scrollTop = Math.min(limit, requested)
     await paint()
-    layout.scrolls.push(body.scrollTop)
     await page.screenshot({ element: pane, path: `${folder}/${index}.png` })
     if (body.scrollTop >= limit - 1) break
   }
   body.scrollTop = 0
-  console.log('SETTINGS_PIXELS ' + JSON.stringify(layout))
 }
 
 it.each([1280, 390, 320])('draws the real General detail pane at %ipx; Appearance labels remain one line', async width => {
@@ -89,7 +72,6 @@ it.each([1280, 390, 320])('draws the real General detail pane at %ipx; Appearanc
     await paint()
     const role = mobile ? 'tablist' : 'radiogroup'
     const appearance = controls(pane, role, '外观')!
-    const appearanceRow = appearance.closest<HTMLElement>('.gg-settings-row')!
     const fonts = controls(pane, role, '字体大小')
     const densities = controls(pane, role, '消息密度')
     const options = [...appearance.querySelectorAll<HTMLButtonElement>('button')]
@@ -101,10 +83,7 @@ it.each([1280, 390, 320])('draws the real General detail pane at %ipx; Appearanc
         inBounds: text.every(r => r.left >= box.left - 0.5 && r.right <= box.right + 0.5) && box.left >= rect(body).left && box.right <= rect(body).right,
       }
     })
-    if (phase) {
-      console.log('APPEARANCE_LINES ' + JSON.stringify({ width, phase, geometry, row: rect(appearanceRow), control: rect(appearance), bodyPad: getComputedStyle(body).paddingInline }))
-      await capture(mobile ? `phone-${width}` : 'desktop', pane, body, appearanceRow, fonts?.closest<HTMLElement>('.gg-settings-row') ?? null, densities?.closest<HTMLElement>('.gg-settings-row') ?? null)
-    }
+    if (phase) await capture(mobile ? `phone-${width}` : 'desktop', pane, body)
     // The proof captures old dev and the original feature before enforcing the new acceptance gate.
     if (phase === 'baseline' || phase === 'feature-start') return
     expect(geometry.map(g => [g.lines, g.inBounds])).toEqual([[1, true], [1, true], [1, true]])

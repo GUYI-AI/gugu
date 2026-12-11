@@ -1,5 +1,6 @@
 import type { ChatMessage } from '@session-chat/model';
 import type { MeasureCtx } from '@session-chat/core/define';
+import { conversationGaps } from '@session-chat/core/spacing';
 import { conversationReferenceInBubble, conversationShowsName, messageReplyReference } from '@session-chat/state/conversation-density';
 import { conversationLabel } from '../readable-label';
 import { processButtonLayout, processRowHeight, backgroundPillLayout } from './process-row-layout';
@@ -48,7 +49,8 @@ export function conversationHeaderLayout(item: ChatMessage, ctx: MeasureCtx, sen
   const processWidth = processWithBackgroundWidth(item.id, process, processCtx, processCtx.width);
   const lineHeight = Math.max(process ? processRowHeight(item.id, process, processCtx) : 0, quote * 18);
   const nameHeight = shown?.height ?? 0;
-  return { name: shown, nameWidth, gap, wrap, processCtx, processWidth,
+  const gapBelow = conversationGaps(ctx.theme.layout?.phone).header;
+  return { name: shown, nameWidth, gap, gapBelow, wrap, processCtx, processWidth,
     referenceInBubble: conversationReferenceInBubble(item, Boolean(shown)),
-    height: shown || process ? (wrap ? nameHeight + lineHeight : Math.max(nameHeight, lineHeight)) + 6 : 0 };
+    height: shown || process ? (wrap ? nameHeight + lineHeight : Math.max(nameHeight, lineHeight)) + gapBelow : 0 };
 }

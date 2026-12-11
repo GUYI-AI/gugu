@@ -13,6 +13,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { log } from '@renderer/utils/logger';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { NewSessionComposer } from './new-session-composer';
+import { composerDrafts } from './composer-drafts';
 import { ComposerEmptyHero, starterKeys } from './composer-empty-hero';
 import { ComposerTray } from './composer-tray';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
@@ -61,7 +62,7 @@ function useAddedComputerPick(ids: readonly (string | null)[], usable: (id: stri
  * group and outside one (owner 12-06: one component). In a group (`required`) the folders are the group's mounts; outside
  * one, the folders mounted on my Agents’ private chats are offered, with the last used one first. The default is the first that
  * can be used (on `initialDeviceId` when a computer was asked for). With none, nothing is asked until send is pressed
- * (design review 12-05): then the folder menu when a folder here can be used, else the folder dialog (askFolder).
+ * (design review 12-10): then the same folder menu, including when the list is empty (askFolder).
  */
 function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, initialDeviceId }: { memoryKey: string; draftKey: string; chatId: string | null; required?: boolean; initialDeviceId?: string }) {
   const { translate, locale } = useSessionMessages();
@@ -125,9 +126,10 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   const context = useMachineCreateContext(remote ? { deviceId: remote, projectId: target, draftKey } : null);
   // No folder yet is not pending: the person may write and press send, and is asked then (askFolder).
   const pending = Boolean(waiting || readFailed || browse.browsing || (path && !choice));
-  // A send with no folder asks for one: the folder menu when a folder it offers can be used now, else the folder dialog.
+  // A send with no folder opens the existing menu, even with no usable folders or a newly added computer.
   // It answers whether one was chosen; the send waits for it (NewSessionComposer), and a cancel leaves the words as they are.
   const [menuOpen, setMenuOpen] = useState(false);
+  const composerRef = useRef<HTMLDivElement>(null);
   const asking = useRef<((chosen: boolean) => void) | null>(null);
   const answer = (chosen: Promise<boolean> | boolean) => {
     const reply = asking.current;
@@ -135,10 +137,9 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     void Promise.resolve(chosen).then((value) => reply?.(value));
   };
   const askFolder = () => new Promise<boolean>((resolve) => {
+    answer(false);
     asking.current = resolve;
-    // A computer picked with no folder yet (one just added): its folders are browsed; otherwise the menu, when it offers one.
-    if (!(selection && !selection.folder) && places.some(available)) setMenuOpen(true);
-    else answer(browse.browse(remote));
+    setMenuOpen(true);
   });
 
   const pickFolder = (folder: ComposerFolderPlace) => { answer(browse.pick(folder)); };
@@ -165,12 +166,15 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
         onBrowse={(machine) => answer(browse.browse(machine))}
         onAddMachine={addingMachine}
         open={menuOpen}
+        needsFolder={!choice && !pending && !menuOpen && composerDrafts.hasInput(draftKey)}
+        finalFocus={() => { if (composerRef.current) focusSessionComposer(composerRef.current); return false; }}
         onOpenChange={(open) => { setMenuOpen(open); if (!open) answer(false); }}
         canBrowse={browse.canBrowse}
         disabled={browse.browsing}
       />
     ),
     composerProps: {
+      composerRef,
       workspaceId: choice?.workspaceId ?? null,
       ...(required && choice && { birthFolder: { deviceId: choice.deviceId, path: choice.path } }),
       ...machineComposerProps(context, {

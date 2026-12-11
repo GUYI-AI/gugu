@@ -16,7 +16,7 @@ import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomin
 
 import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { agentSendOf } from '@gugu/session-core/session-record/reply-process';
-import { CONVERSATION_BLOCK_GAP, CONVERSATION_UTTERANCE_GAP, resolveSeamGap } from '@session-chat/core/spacing';
+import { conversationGaps, resolveSeamGap } from '@session-chat/core/spacing';
 import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@session-chat/core/units';
 import { hasConversationActions } from '@session-chat/components/rows/message/conversation-body';
 import { stampGroupRoles, withUnitFields } from '@session-chat/core/units';
@@ -226,7 +226,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       const startsUtterance = item.kind === 'turn-process' || (item.kind === 'message' && item.role === 'user');
       const utterance = owner ?? (startsUtterance ? item.id : undefined);
       if (utterance && lastUtterance) {
-        group[0].gapBefore = lastUtterance === utterance ? CONVERSATION_BLOCK_GAP : CONVERSATION_UTTERANCE_GAP + 20 * (ctx.messageDensity ?? 0);
+        group[0].gapBefore = conversationGaps(ctx.phone, ctx.messageDensity)[lastUtterance === utterance ? 'block' : 'utterance'];
       }
       if (utterance) for (const u of group) u.conversationUtterance = utterance;
       lastUtterance = utterance;

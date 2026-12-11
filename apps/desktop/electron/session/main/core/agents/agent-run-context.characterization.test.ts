@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { resolveLocalAgentRunContext } from './agent-run-context';
 
@@ -16,9 +19,20 @@ vi.mock('./agent-spawn-env', () => ({
 vi.mock('@main/core/agents/plugin-registry', () => ({
   getPlugin: (id: string) => ({
     metadata: { id },
-    capabilities: { hostDependency: { binaryNames: [id] } },
+    capabilities: { hostDependency: { binaryNames: [id] }, acp: { kind: 'supported' } },
+    behavior: { acp: {} },
   }),
 }));
+vi.mock('@main/db/client', () => ({ db: {} }));
+vi.mock('../../../../foundation/lib/logger', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../foundation/lib/logger')>();
+  return {
+    ...actual,
+    // The product's red path logs the selection details. Test only its returned verdict.
+    createLogger: (...args: Parameters<typeof actual.createLogger>) =>
+      args[0] === 'harness-model-catalog' ? { info: vi.fn(), warn: vi.fn() } : actual.createLogger(...args),
+  };
+});
 vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeEnv: async () => ({ HOME_LAYER: 'provider', SHARED: 'home' }) }));
 vi.mock('@main/core/pty/pty-env', () => ({ buildAgentEnv: () => ({ SHELL_LAYER: 'shell', SHARED: 'shell' }) }));
 vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: io.resolveCli }));
@@ -78,4 +92,35 @@ it('marks a CLI the resolver proved absent as missing, and any other resolution 
   });
   io.resolveCli.mockRejectedValue(new Error('runtime too old'));
   expect((await resolveLocalAgentRunContext('antigravity', { role: 'acp' })).cli).toEqual({ kind: 'unresolved', message: 'runtime too old' });
+});
+
+it('keeps an unavailable selected command distinct from an uninstalled harness in the real catalog probe', async () => {
+  const { LocalExecutionContext } = await import('@main/core/execution-context/local-execution-context');
+  const { resolveAgentExecutable } = await import('@main/core/sessions/impl/resolve-agent-executable');
+  const { resolveHarnessModelCatalogSpawn } = await import('./harness-model-catalog-wiring');
+  const { probeHarnessModelCatalog, setAcpSpawnResolver } = await import('./harness-model-catalog');
+  const { harnessCatalogNotice } = await import('@renderer/features/sessions/session-config/harness-model-field');
+  const directory = await mkdtemp(join(tmpdir(), 'selected-command-'));
+  try {
+    const command = join(directory, 'never-created-wrapper');
+    io.resolveCli.mockImplementation((providerId: string) => resolveAgentExecutable({
+      providerId,
+      binaryName: 'opencode',
+      ctx: new LocalExecutionContext(),
+      hostDependencyStore: {
+        getSelection: async () => ({ kind: 'cli', command }),
+        setSelection: async () => {},
+      },
+    }));
+    setAcpSpawnResolver(resolveHarnessModelCatalogSpawn);
+    const state = await probeHarnessModelCatalog('opencode', 'acp');
+    const notice = harnessCatalogNotice(state, 'OpenCode', (key) => key);
+    expect({ state: state.kind, notice: notice?.key, action: notice?.action }).toEqual({
+      state: 'unavailable', notice: 'harnessCatalog.unavailable', action: 'retry',
+    });
+    expect(notice?.detail).toContain(`selected command "${command}" was not found`);
+  } finally {
+    setAcpSpawnResolver(async () => null);
+    await rm(directory, { recursive: true, force: true });
+  }
 });

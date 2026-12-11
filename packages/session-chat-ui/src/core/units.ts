@@ -151,6 +151,8 @@ export type SegmentCtx = {
   folderFileSize?: (itemId: string) => { width: number; height: number } | undefined;
   agentConversation?: boolean;
   messageDensity?: number;
+  /** `ChatLayout.phone`. */
+  phone?: boolean;
   caches: ChatCaches;
   expanded: (id: string) => boolean;
   active: boolean;

@@ -79,7 +79,7 @@ export function GroupMembersSection({
   const chatId = chat.id
   const { t } = useTranslation('messaging')
   const mobileShell = useMobileShell()
-  const { page, push, pop, canPop } = useSettingsPages(chatId, initialPage)
+  const { page, push, pop, canPop, attachScroll } = useSettingsPages(chatId, initialPage)
 
   const ownSettings = useGroupChatSettings(settingsState ? null : chatId, groupRoleRevision(snapshot))
   const { settings, error: settingsError, setError: setSettingsError, update, setAvatarUrl } = settingsState ?? ownSettings
@@ -147,12 +147,12 @@ export function GroupMembersSection({
       </div>
     </>
   } else if (isManagePage(page) && settings) { // 群管理与它下面的 Webhook 页(#3934)
-    content = <GroupManagePages page={page} chatId={chatId} settings={settings} members={unifiedMembers} totalMembers={totalMembers} onUpdate={update} head={subHead} bodyStyle={bodyStyle} errorLine={errorLine} push={push} pop={pop} />
+    content = <GroupManagePages scrollRef={mobileShell ? attachScroll : undefined} page={page} chatId={chatId} settings={settings} members={unifiedMembers} totalMembers={totalMembers} onUpdate={update} head={subHead} bodyStyle={bodyStyle} errorLine={errorLine} push={push} pop={pop} />
   } else if (page === 'rules' || page === 'description') {
     content = <GroupTextSettings page={page} settings={settings} subHead={subHead} viewerIsManager={viewerIsManager} saveTextPage={saveTextPage} bodyStyle={bodyStyle} draft={draft} setDraft={setDraft} errorLine={errorLine} />
   } else {
     content = renderGroupMainSettings({
-      t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
+      scrollRef: attachScroll, t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
       setActionError, handleRename, chatId, totalMembers, push, openTextPage, viewerIsManager,
       onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
       viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine, folderSummary: folders.summary, openFolders: folders.open,
@@ -174,11 +174,12 @@ interface GroupExitView {
 }
 
 function renderGroupMainSettings({
-  t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
+  scrollRef, t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
   setActionError, handleRename, chatId, totalMembers, push, openTextPage, viewerIsManager,
   onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
   viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine, folderSummary, openFolders,
 }: Pick<GroupMembersSectionProps, 'chat' | 'snapshot' | 'onClose' | 'onSetNotificationLevel' | 'onTogglePinned'> & GroupExitView & {
+  scrollRef: ReturnType<typeof useSettingsPages>['attachScroll']
   bodyStyle: CSSProperties
   groupName: string | null
   settings: GroupChatSettingsState['settings']
@@ -201,7 +202,7 @@ function renderGroupMainSettings({
   return (
     <>
       <SettingsPageHead title={t('header.groupInfoAndSettings')} onClose={onClose} mobile />
-      <div style={bodyStyle}>
+      <div ref={scrollRef} style={bodyStyle}>
         <GroupHeader chat={chat} name={groupName} settings={settings} agents={snapshot ? snapshot.agents.length : null}
           memberIds={unifiedMembers.map((member) => member.id)} setAvatarUrl={setAvatarUrl}
           onAvatarError={setActionError} onRename={handleRename} />

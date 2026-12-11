@@ -503,7 +503,7 @@ export default {
       "modelDefault": "Default",
       "modelDefaultHint": "Not set: uses the harness default model",
       "modelLoading": "Reading the model list from the device…",
-      "modelFailed": "Could not read the model list; you can still create with the default model",
+      "modelFailed": "Could not read the model list",
       "modelNone": "No options in this group",
       "modelGuguAllHidden": "All Gugu models are turned off in settings",
       "modelHarnessState": {

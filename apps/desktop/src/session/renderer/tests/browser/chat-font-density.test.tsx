@@ -8,7 +8,7 @@ import { AgentConversationView } from '@renderer/lib/chat/agent-conversation-vie
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { scaledTextPx } from '@/mobile/textScale'
 import { i18n, setLocalePreference } from '@/i18n'
-import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
+import { writeDevicePreferences } from '@/lib/devicePreferences'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMainCatalog'
@@ -68,7 +68,7 @@ async function conversation(phone: boolean, size: 'small' | 'standard' | 'larges
   ])
   let view: ChatView | undefined
   cleanups.push(() => { harness.cleanup(); state.dispose(); context.dispose() })
-  await harness.render(<SessionUiTheme theme="light"><AgentConversationView context={context} state={state} commands={{ conversationAgentName: () => 'Codex 3', conversationClock: () => fixed + 180000 }} onReady={ready => { view = ready }} /></SessionUiTheme>)
+  await harness.render(<SessionUiTheme theme="light"><AgentConversationView layout={{ phone }} context={context} state={state} commands={{ conversationAgentName: () => 'Codex 3', conversationClock: () => fixed + 180000 }} onReady={ready => { view = ready }} /></SessionUiTheme>)
   await until('four real transcript bubbles plus edited files rendered', () => !!view && harness.container.querySelectorAll('[data-user-card]').length === 4 && !!harness.container.querySelector('[data-slot="file-change-summary"]'))
   await document.fonts.ready
   await act(async () => { view!.scrollToItem('u1', { align: 'start' }) })

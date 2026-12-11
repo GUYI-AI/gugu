@@ -69,7 +69,7 @@ interface AppsHere {
   /** `at`: the place a pill points at — the App that opens the file gets it as a `link` event (desktop: main; phone: its host). */
   groupFileOpener(args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[] }): Promise<Answer<AppOpenWithDetail>>
   /** An App picked in a chat, not as a page of its own: the file it names there (API 14 `chatFile`, made the first time), or its files there. */
-  appInChat(args: { chatId: string; extensionId: string }): Promise<Answer<AppInChat>>
+  appInChat(args: { chatId: string; extensionId: string; existingOnly?: boolean }): Promise<Answer<AppInChat>>
   setOpenWithDefault(args: { key: string; tabKind: string | null }): Promise<unknown>
   /** An installed App switched on or off (161 10-16, every App has its switch): the Apps page's own switch on the desktop, the phone's store on the phone. */
   setEnabled(args: { manifest: ExtensionManifest; enabled: boolean }): Promise<Answer<unknown>>

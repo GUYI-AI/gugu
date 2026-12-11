@@ -10,7 +10,7 @@ import { SubscriptionConnections } from './SubscriptionConnections';
 const host = vi.hoisted(() => ({
   listed: [] as HarnessConnection[],
   payer: 'subscription',
-  credential: 'oauth',
+  credential: 'subscription',
   addAccount: false,
   vendorKey: false,
   signIn: vi.fn(),
@@ -32,7 +32,7 @@ vi.mock('./listed-connections', () => ({
   }),
   useConnectionDetails: (_machine: string | null, _provider: string, id: string | undefined) => id === 'expired'
     ? { state: 'value', value: { status: { kind: 'unauthenticated', reason: 'expired' } } }
-    : { state: 'value', value: { status: { kind: 'authenticated', credentialKind: 'oauth' } } },
+    : { state: 'value', value: { status: { kind: 'authenticated', credentialKind: 'subscription' } } },
   nativeConfigured: () => true,
 }));
 vi.mock('./subscription-queries', async original => ({
@@ -100,7 +100,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   host.listed = [native, expired];
   host.payer = 'subscription';
-  host.credential = 'oauth';
+  host.credential = 'subscription';
   host.addAccount = false;
   host.vendorKey = false;
   node = document.body.appendChild(document.createElement('div'));

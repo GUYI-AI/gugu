@@ -7,6 +7,7 @@ import { FileStorageDashboard } from '@/components/settings/FileStorageDashboard
 import { i18n } from '@/i18n';
 import '@/i18n/registerSettingsCatalog';
 import '@/styles/tokens.css';
+import '@renderer/index.css';
 
 const longName = 'a-file-name-long-enough-to-be-wider-than-any-phone-screen-without-a-single-space.png';
 vi.mock('@/lib/fileStorage', () => ({
@@ -54,4 +55,16 @@ it.each([360, 1000])('explains the group access consequence before cloud deletio
   expect(confirmation.textContent).toContain('你机器上的文件不受影响。');
   expect(confirmation.textContent).not.toContain('·');
   await page.screenshot({ path: `__screenshots__/file-storage-confirm-${width}.png` });
+});
+
+it('leaves a gap between a class\'s size and its file count in the legend', async () => {
+  await renderWithAppProviders(harness, <FileStorageDashboard />);
+  await until('the overview renders', () => harness.container.querySelector('[data-testid="file-storage-legend-kept"]') !== null);
+  const legends = [...harness.container.querySelectorAll('[data-testid^="file-storage-legend-"]')];
+  expect(legends.length).toBeGreaterThanOrEqual(2);
+  for (const legend of legends) {
+    const size = legend.querySelector('b')!.getBoundingClientRect();
+    const count = legend.lastElementChild!.getBoundingClientRect();
+    expect(count.left - size.right, legend.textContent).toBeGreaterThanOrEqual(3);
+  }
 });

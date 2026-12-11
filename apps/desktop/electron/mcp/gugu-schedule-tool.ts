@@ -14,6 +14,7 @@ import {
   type SessionDispatcher,
   type SessionpageToolDef,
 } from './sessionpage-tool-registrar'
+import { describeToolFamilies } from './register-gugu-tool.mjs'
 
 const SESSION_ID_DESCRIPTION = 'session:<id> of the session that set it; omit for yourself.'
 
@@ -65,5 +66,6 @@ export function registerGuguScheduleTools(
   runAction: SessionDispatcher | undefined,
   track: GuguMcpRequestTracker,
 ): void {
+  describeToolFamilies(server, { schedule: 'Your schedules: list, cancel.' })
   registerSessionpageTools(server, SCHEDULE_TOOL_DEFS, runAction, (tool) => `${tool} is unavailable for this grant`, track)
 }

@@ -52,7 +52,7 @@ export async function changeConversationQueue(sessionId: string, action: Session
 /** The action names the host's waiting rows: changed there (true); none of them: the runtime's own queue (false). */
 async function changedHostRows(sessionId: string, action: SessionpageQueueAction): Promise<boolean> {
   const view = sessionLife().read(sessionId);
-  const hosted = new Map(view.pending.items.filter(item => waitingMessage(item, view.hold)).map(item => [item.messageId, item.text]));
+  const hosted = new Map(view.pending.items.filter(item => waitingMessage(item)).map(item => [item.messageId, item.text]));
   const ids = action.kind === 'reorder' ? action.ids : [action.id];
   if (!ids.some(id => hosted.has(id))) return false;
   if (!ids.every(id => hosted.has(id))) throw new Error('The queue changed; reload it before reordering');

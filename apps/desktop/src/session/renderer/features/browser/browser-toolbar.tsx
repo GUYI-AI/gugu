@@ -233,7 +233,7 @@ export function BrowserToolbar({
           >
             <Ellipsis className="size-4" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-56">
+          <DropdownMenuContent align="end">
             <DropdownMenuItem
               disabled={session.currentUrl === BROWSER_DEFAULT_URL || session.isLoading}
               onClick={() => void captureBrowserScreenshot(session, translate)}
@@ -251,7 +251,7 @@ export function BrowserToolbar({
             <DropdownMenuSeparator />
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>{translate('browser.profile')}</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="min-w-44">
+              <DropdownMenuSubContent>
                 <DropdownMenuRadioGroup
                   value={session.profileId}
                   onValueChange={(value) => switchProfile(String(value))}

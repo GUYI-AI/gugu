@@ -10,6 +10,7 @@
  */
 import { observable, runInAction } from 'mobx';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import type { LifeView } from '@/session/shared/core/sessions/session-life';
 import type { SessionInput } from '@/lib/session/sessionInput';
@@ -35,7 +36,8 @@ await import('@renderer/lib/stores/app-state');
 const { provenance } = await import('../../../../../../../../packages/session-chat-ui/src/tests/render-verify/provenance');
 const { approvals, FAMILIES, interleavings, judge, pageOf, sends, stages, World } = await import('../../../../../../../../packages/session-chat-ui/src/tests/render-verify/exhaustive-world');
 
-const settle = async () => { for (let i = 0; i < 3; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
+// The in-memory host only needs to let pending work finish between steps, not wait for real time.
+const settle = async () => { for (let i = 0; i < 3; i += 1) await setImmediate(); };
 
 /** The host's view after a step: the world's queue; a failed turn (Z) is a failed life whose process exited. */
 function lifeOf(world: InstanceType<typeof World>, version: number): LifeView {
@@ -100,12 +102,15 @@ async function play(familyName: string, variant: Variant, path: Letter[]) {
   return { family: familyName, variant, string: path.join(' '), steps };
 }
 
+// How many strings a family plays at most. The check is for changes to how a conversation is drawn: on a pull request
+// setup-community (@@@render-verify-store) sets 0 (skipped) when the change touches none of that, a small sample when it
+// does. Everywhere else it runs whole: about four minutes, most of it in one family.
 const STORE_CAP = Number(process.env.RV_STORE_CAP ?? 1000);
 
 /** Findings are kept apart by the record's and the host's shape, as in the state layer. */
 const shapeOf = (v: Variant) => (v.recordInsertsNextTurn ? ' [record: inserts as the next turn]' : v.recordAnswerFirst ? ' [record: answer first]' : '');
 
-describe('render-verify: the session store between the host and the page', () => {
+describe.skipIf(STORE_CAP === 0)('render-verify: the session store between the host and the page', () => {
   for (const family of FAMILIES) {
     it(family.name, { timeout: 900_000 }, async () => {
       const all = interleavings(family.lanes).filter(family.legal).map((p) => [...p, ...family.tail]);

@@ -115,7 +115,7 @@ function SeveralPill({ href, icon, title, label, choices }: { href: string; icon
           {label}
         </MentionPill>
       )} />
-      <DropdownMenu.Content className="max-w-[360px]">
+      <DropdownMenu.Content>
         {choices.map((choice) => <MenuItem key={choice.key} onClick={choice.open}>{choice.label}</MenuItem>)}
       </DropdownMenu.Content>
     </DropdownMenu.Root>

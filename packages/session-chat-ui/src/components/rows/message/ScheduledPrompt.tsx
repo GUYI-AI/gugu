@@ -2,7 +2,7 @@
 import type { MeasureCtx, RenderCtx } from '@session-chat/core/define';
 import type { ChatMessage } from '@session-chat/model';
 import { useChatTranslator } from '@session-chat/localization';
-import { ConversationTextBody, conversationNarrationHeight, conversationTextKey } from './ConversationNarration';
+import { ConversationTextBody, conversationTextBodyHeight, conversationTextKey } from './ConversationNarration';
 import { segmentItem } from './DeliveryCard';
 import * as styles from '../semantic-disclosure.css';
 
@@ -17,7 +17,7 @@ export function scheduledPromptParts(item: ChatMessage): ChatMessage[] {
 }
 
 export function scheduledPromptHeight(parts: readonly ChatMessage[], ctx: MeasureCtx): number {
-  return parts.reduce((total, part) => total + conversationNarrationHeight(part, ctx, true) + 12, 0);
+  return parts.reduce((total, part) => total + 44 + conversationTextBodyHeight(part, ctx, true), 0);
 }
 
 export function ScheduledPrompt(props: { data: ChatMessage; anchorId: string; ctx: RenderCtx }) {

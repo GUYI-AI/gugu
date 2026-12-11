@@ -24,7 +24,6 @@ import type { ChatConfig } from './core/config';
 import { DEFAULT_CONFIG, buildChatTheme } from './core/config';
 import { DEFAULT_LAYOUT, createThemeSignal, type ChatLayout } from './core/layout/preset';
 import type { ChatHighlighter } from './core/highlight/highlighter';
-import type { CommandProvider } from './core/markdown/command-provider';
 import type { MentionProvider } from './core/markdown/mention-provider';
 import { registerFontsReadyClear } from './core/measure/pretext-cache';
 import type { ChatTheme } from './core/theme';
@@ -68,11 +67,6 @@ export type ChatContextOptions = {
    * Threaded into parse caches so @-token spans render as pills.
    */
   mentionProvider?: MentionProvider;
-  /**
-   * Optional synchronous /-command metadata resolver.
-   * Threaded into parse caches so /command spans render as chips.
-   */
-  commandProvider?: CommandProvider;
   /** Synchronous host translator. It must not depend on a React hook or root. */
   translator?: ChatTranslator;
   /** Optional change source used to refresh mounted Solid transcript labels in place. */
@@ -118,8 +112,6 @@ export type ChatContext = {
   readonly config: ChatConfig;
   /** Optional mention provider threaded into parse caches. */
   readonly mentionProvider: MentionProvider | undefined;
-  /** Optional command provider threaded into parse caches. */
-  readonly commandProvider: CommandProvider | undefined;
   /** Translate transcript chrome using the process-long host capability. */
   readonly translate: ChatTranslator;
   /** Reactive accessor for the signed-in user's display identity; `null` when nobody is declared. */
@@ -265,7 +257,6 @@ export function createChatContext(opts: ChatContextOptions): ChatContext {
     },
     get config() { return themeSignal.theme().config; },
     mentionProvider: opts.mentionProvider,
-    commandProvider: opts.commandProvider,
     translate,
     locale,
     selfIdentity,

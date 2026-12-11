@@ -30,7 +30,7 @@ export interface LifeView {
   readonly pending: {
     readonly count: number;
     /** kind: who wrote the row (the person's own input is ordinary / session-direct; inbox-batch is the agent's mail). */
-    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; /** Sent while the agent worked: shown in the queue above the composer while queued. */ waits?: true; /** The person is editing it there. */ queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit; /** Inserted: goes next, mid-reply where the harness takes it. */ inserted?: true; state: Receipt['state']; failure: string | null }[];
+    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; /** Sent while the agent worked: shown in the queue above the composer while queued. */ waits?: true; /** The person is editing it there. */ queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit; /** Inserted: goes next, mid-reply where the harness takes it. */ inserted?: true; /** Held by the person's stop until they send or delete it (the reducer's own rule, per row). */ held?: true; state: Receipt['state']; failure: string | null }[];
   };
   /** A start continues the engine's own session (said as restoring), not a new one; absent on older hosts. */
   readonly resumes?: boolean;
@@ -52,8 +52,8 @@ export interface LifeView {
  * (`waits`) or held by their stop (spec GUYI-AI/gugu-dev product-docs/behavior/agent-dm-rendering §二, yangchichi #224:
  * what a stop holds stays in the pending area). The one rule for the host's queue actions, its queue feed and the page.
  */
-export function waitingMessage(row: LifeView['pending']['items'][number], hold: LifeView['hold']): boolean {
-  return row.state === 'queued' && (row.waits === true || (hold === 'user-stop' && row.discardable === true));
+export function waitingMessage(row: LifeView['pending']['items'][number]): boolean {
+  return row.state === 'queued' && (row.waits === true || row.held === true);
 }
 
 /**
@@ -61,7 +61,7 @@ export function waitingMessage(row: LifeView['pending']['items'][number], hold: 
  * waiting in the queue above the composer (`waitingMessage`), which are not sent yet.
  */
 export function lifeInserts(view: Pick<LifeView, 'pending' | 'hold'>): import('@gugu/session-core/session-record/contract').TimelineInsert[] {
-  return view.pending.items.filter(row => !waitingMessage(row, view.hold)).sort((a, b) => a.seq - b.seq)
+  return view.pending.items.filter(row => !waitingMessage(row)).sort((a, b) => a.seq - b.seq)
     .map(row => ({ id: row.messageId, text: row.text, ...(row.sentAt !== undefined ? { sentAt: row.sentAt } : {}), ...(row.annotations?.length ? { annotations: row.annotations } : {}),
       ...(row.state === 'failed' || row.state === 'unknown' ? { undelivered: true as const } : {}) }));
 }
