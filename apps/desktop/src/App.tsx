@@ -81,7 +81,7 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
     <ChatProvider active={effectsActive}>
       <ImagePreviewProvider>
         {/* 兜底(#5610 §2.5):主界面 render 抛错降成「这个界面出错了」,ChatProvider 与下面的宿主照常活着。洞不在这里修。 */}
-        <ShellErrorBoundary>
+        <ShellErrorBoundary feedbackUserId={user.id}>
           <MainLayout
             user={user}
             effectsActive={effectsActive}

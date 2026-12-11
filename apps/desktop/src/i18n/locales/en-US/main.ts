@@ -632,6 +632,12 @@ export default {
     "diagnostics": "Developer diagnostics (error stack, development builds only)",
     "reload": "Reload",
     "shell": {
+      "feedbackSend": "Send error summary",
+      "feedbackSending": "Sending…",
+      "feedbackSent": "Sent",
+      "feedbackNote": "Sends the error, component names, app version, platform and time with your signed-in feedback. No chats, logs or screenshots.",
+      "feedbackFailed": "The feedback service couldn’t send the summary.",
+      "feedbackRetry": "{{error}} You can try again.",
       "description": "The main screen failed to render. The rest of the app is still running. Try again first; if it keeps happening, reload the app.",
       "reload": "Reload",
       "retry": "Try again",
