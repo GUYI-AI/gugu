@@ -120,6 +120,7 @@ describe('a session whose machine does not answer', () => {
     state.cloud = true; wake.code = 'credits_exhausted';
     render();
     expect(container.textContent).toBe('transcript.creditsExhaustedtranscript.rechargeCredits');
+    expect(container.querySelector('p')?.classList.contains('text-foreground')).toBe(true);
     act(() => container.querySelector('button')?.click());
     expect(wake.recharge).toHaveBeenCalledOnce();
     expect(wake.retry).not.toHaveBeenCalled();
@@ -132,6 +133,7 @@ describe('a session whose machine does not answer', () => {
     expect(container.querySelector('button')).toBeNull();
     wake.code = 'membership_expired';
     render();
+    expect(container.querySelector('p')?.classList.contains('text-foreground-destructive')).toBe(true);
     expect(container.querySelector('button')?.textContent).toBe('common.retry');
     act(() => container.querySelector('button')?.click());
     expect(wake.retry).toHaveBeenCalledExactlyOnceWith('mac-1');

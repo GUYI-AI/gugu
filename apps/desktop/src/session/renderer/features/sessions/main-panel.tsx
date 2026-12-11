@@ -90,17 +90,19 @@ function useLoadingSpanStopwatch(kind: string, drawn: boolean, projectId: string
  */
 function SessionErrorScreen({
   title,
+  titleColor = 'text-foreground-destructive',
   detail,
   action,
 }: {
   title: string;
+  titleColor?: 'text-foreground' | 'text-foreground-destructive';
   detail: string | undefined;
   action?: { label: string; run: () => void };
 }) {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center p-8">
       <div className="flex max-w-xs flex-col items-center gap-2 text-center">
-        <p className="font-sans text-sm font-medium text-foreground-destructive">{title}</p>
+        <p className={`font-sans text-sm font-medium ${titleColor}`}>{title}</p>
         <p className="font-sans text-xs text-foreground-muted">{detail}</p>
         {action && <Button variant="outline" size="sm" className="mt-1" onClick={action.run}>{action.label}</Button>}
       </div>
@@ -114,7 +116,7 @@ function CloudWakeErrorScreen({ deviceId, label, failure }: {
   const { translate } = useSessionMessages();
   if (cloudComputerFailureKindOf(failure) === 'credits_exhausted') {
     const { text, action } = creditExhaustionPrompt(translate);
-    return <SessionErrorScreen title={text} detail={undefined} action={action && { label: action.label, run: action.onClick }} />;
+    return <SessionErrorScreen title={text} titleColor="text-foreground" detail={undefined} action={action && { label: action.label, run: action.onClick }} />;
   }
   return <SessionErrorScreen title={translate('remoteHost.status.wakeFailed', { device: label })}
     detail={cloudWakeFailureText(failure, label, translate)}
