@@ -339,7 +339,7 @@ export function createOutbox(deps: {
     // A failed write being sent again in the background keeps showing failed until it is confirmed.
     const sending: OutboxItem = background ? { ...item, retryAt: undefined } : { ...item, state: 'sending', retryAt: undefined }
     if (background) { items.set(item.id, sending); publish() } else await put(sending)
-    const controller = new AbortController()
+    const controller = new AbortController(), begunAt = returns
     inflight.set(item.id, controller)
     const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }))
     aborted.catch(() => undefined)
@@ -378,6 +378,12 @@ export function createOutbox(deps: {
     const failure = kind.failure ? kind.failure(error) : failureOf(error)
     const attempts = live.attempts + 1
     log.warn({ kind: item.kind, id: item.id, attempts, reason: failure.reason, error: failure.message }, 'outbox write not confirmed')
+    // The link came back while it was out: it went with the old connection, and what goes on a return goes now. No try counted.
+    if (failure.reason === 'unreachable' && begunAt !== returns) {
+      backoff.done(item.id)
+      await put({ ...live, retryAt: 0, failure, ...(background ? {} : { state: 'waiting' as const }) })
+      return
+    }
     if (failure.reason !== 'unreachable' || background || attempts >= OUTBOX_MAX_ATTEMPTS) {
       await fail({ ...live, attempts }, failure, gen)
       pump() // what waited for it fails with it
@@ -393,6 +399,9 @@ export function createOutbox(deps: {
       pump()
     })
   }
+
+  /** How often the link has come back. */
+  let returns = 0
 
   /** Recovery: everything waiting goes now, every unreachable failure goes again. */
   function recover(kind?: string): void {
@@ -475,6 +484,7 @@ export function createOutbox(deps: {
   const stopAccount = deps.account.onChange((next) => switchAccount(next))
   const stopServed = link.onServed(backendServed)
   const stopBack = link.onBack(() => {
+    returns += 1
     recover()
     if (busy.size > 0) link.first(Promise.all(draining)) // sends under way; the reads follow them (@@@writes-first)
   })

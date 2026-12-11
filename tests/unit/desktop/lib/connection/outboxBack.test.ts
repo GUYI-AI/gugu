@@ -47,3 +47,59 @@ it('not sent while the server was away: sent in the moment a socket opens, with 
   expect(box.items()).toEqual([])
   box.dispose()
 })
+
+it('a try still out when the link comes back goes with the old connection: sent again in that moment, once, and no try is counted', async () => {
+  const died: Array<() => void> = []
+  const times: number[] = [], taken: string[] = []
+  let swallowed = false, fails = true
+  const box = createOutbox({ storage: memoryStorage(), account: fakeAccount('me') })
+  box.register({ name: 'note', lane: () => 'notes', async send(item) {
+    times.push(Date.now())
+    if (swallowed) await new Promise((_, reject) => died.push(() => reject(new TypeError('Failed to fetch'))))
+    if (fails) throw new TypeError('Failed to fetch')
+    taken.push(item.id)
+  } })
+  server.reachable = 'refuses'
+  server.sockets.at(-1)!.drop()
+  await box.enqueue('note', { text: 'hi' }, { id: 'n1' })
+  await wait(2_000)
+  swallowed = true // the third try hangs
+  await wait(5_000)
+  expect(times).toHaveLength(3)
+
+  server.reachable = 'yes'; swallowed = false; fails = false
+  const before = server.sockets.length
+  while (server.sockets.length === before) await wait(1)
+  await wait(500)
+  expect([stands('chat:1'), times.length, box.items()[0]?.state]).toEqual([true, 3, 'sending'])
+  const at = Date.now()
+  died[0]!()
+  await wait(0)
+  expect(times.slice(3)).toEqual([at])
+  expect([taken, box.items()]).toEqual([['n1'], []])
+  await wait(60_000)
+  expect(times).toHaveLength(4)
+  box.dispose()
+})
+
+it('the same, and the backend still does not take it: the clock goes on from where it was', async () => {
+  let die = () => {}
+  const times: number[] = []
+  const box = createOutbox({ storage: memoryStorage(), account: fakeAccount('me') })
+  box.register({ name: 'note', lane: () => 'notes', async send() {
+    times.push(Date.now())
+    if (times.length === 1) await new Promise<void>(resolve => { die = resolve })
+    throw new TypeError('Failed to fetch')
+  } })
+  server.reachable = 'refuses'
+  server.sockets.at(-1)!.drop()
+  await box.enqueue('note', { text: 'hi' }, { id: 'n1' })
+  server.reachable = 'yes'
+  while (!stands('chat:1')) await wait(1)
+  const at = Date.now()
+  die()
+  await wait(40_000)
+  expect(times.slice(1).map(time => Math.round((time - at) / 1_000))).toEqual([0, 1, 5, 20])
+  expect(box.items()[0]?.state).toBe('failed')
+  box.dispose()
+})
