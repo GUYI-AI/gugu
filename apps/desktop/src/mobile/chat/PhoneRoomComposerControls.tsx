@@ -22,6 +22,7 @@ import './room-composer-catalog'
 import { phoneMenuBar } from '../composer/phone-menu-bar'
 
 type PhoneRoomComposerControlsProps = {
+  keepVisibleWhileEditing?: boolean
   chatId: string
   topics: readonly TopicSummary[]
   topicsReady: boolean
@@ -38,7 +39,7 @@ export function PhoneRoomComposerControls(props: PhoneRoomComposerControlsProps)
   return <RoomComposerControls key={`${props.chatId}:${props.current?.chatId ?? ''}`} {...props} />
 }
 
-function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
+function RoomComposerControls({ keepVisibleWhileEditing, chatId, topics, topicsReady, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
   const { t } = useTranslation('mobileRoomControls')
   const { t: tm } = useTranslation('messaging')
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
@@ -62,7 +63,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
     if (topic && id !== current?.chatId) onPick(topic)
   }
   return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
-    <PhoneComposerControlRow>
+    <PhoneComposerControlRow keepVisibleWhileEditing={keepVisibleWhileEditing}>
       {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
         control={<PhoneComposerControl label={t('topics')} menuExpanded={view === 'topics'} menuArrow={<RoomMenuArrow expanded={view === 'topics'} />} active={!!current} dot={roomTopicsDot(chatId, rows, chats)} testId="phone-room-topics" />}>
         {!topicsReady && rows.length === 0 ? <MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}

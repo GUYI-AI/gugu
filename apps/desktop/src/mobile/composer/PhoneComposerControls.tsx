@@ -10,11 +10,11 @@ import { PhoneViewportContext } from '../usePhoneViewport'
 import '../../components/session-watch/create-controls-catalog'
 import './phone-composer-controls.css'
 
-export function PhoneComposerControlRow({ children, conversationKey }: { children: ReactNode; conversationKey?: string }) {
-  return <ComposerControlRow key={conversationKey}>{children}</ComposerControlRow>
+export function PhoneComposerControlRow({ children, conversationKey, keepVisibleWhileEditing = false }: { children: ReactNode; conversationKey?: string; keepVisibleWhileEditing?: boolean }) {
+  return <ComposerControlRow key={conversationKey} keepVisibleWhileEditing={keepVisibleWhileEditing}>{children}</ComposerControlRow>
 }
 
-function ComposerControlRow({ children }: { children: ReactNode }) {
+function ComposerControlRow({ children, keepVisibleWhileEditing }: { children: ReactNode; keepVisibleWhileEditing: boolean }) {
   const row = useRef<HTMLDivElement>(null)
   const [editorFocused, setEditorFocused] = useState(false)
   const [hasDraft, setHasDraft] = useState(false)
@@ -45,7 +45,7 @@ function ComposerControlRow({ children }: { children: ReactNode }) {
     const next = !row.current?.querySelector('.gg-phone-composer-controls-items > *')
     if (next !== empty) setEmpty(next)
   }, [children, empty])
-  const hidden = editing || hasDraft || empty
+  const hidden = empty || (!keepVisibleWhileEditing && (editing || hasDraft))
   // A shown, non-empty row is the top band of the composer stack: jump-to-latest stands above it (thread-scroll-to-bottom).
   return <div ref={row} className="gg-phone-composer-controls" data-phone-composer-controls="" data-editing={editing || undefined}
     hidden={hidden}>

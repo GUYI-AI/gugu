@@ -84,7 +84,7 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       rowToInput: rect(input).top - rect(row).bottom,
     }
     expect(dock.hasAttribute('data-running-status')).toBe(count > 0)
-    expect(rect(button).height).toBe(keyboard ? 0 : 44)
+    expect(rect(button).height).toBe(44)
     expect(parseFloat(getComputedStyle(composer).paddingBottom)).toBeGreaterThanOrEqual(8)
     if (token) {
       expect(rect(token).height).toBe(20)
@@ -105,8 +105,8 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       }
     }
     if (keyboard) {
-      expect(rect(row).height).toBe(0)
-      expect(row.hidden).toBe(true)
+      expect(rect(row).height).toBe(44)
+      expect(row.hidden).toBe(false)
     }
     if (count === 0) expect(rect(slot).height).toBe(0)
     if (!keyboard) {
@@ -119,7 +119,7 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
   })
 }
 
-it('updates the running marker when activity ends, editing hides the menu, and the room changes', async () => {
+it('updates the running marker while the signed room menu stays available during editing and room changes', async () => {
   await page.viewport(390, 844)
   document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
@@ -141,7 +141,7 @@ it('updates the running marker when activity ends, editing hides the menu, and t
   await draw('room-a', 12)
   const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!
   await act(async () => { editor.focus(); window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true })) })
-  await until('editing hides the menu while keeping actual running status', () => harness!.container.querySelector('[data-phone-composer-controls]')!.getBoundingClientRect().height === 0)
+  await until('editing retains the signed room menu and actual running status', () => harness!.container.querySelector('[data-phone-composer-controls]')!.getBoundingClientRect().height === 44)
   expect(harness.container.querySelector('[data-chat-bottom-dock]')!.hasAttribute('data-running-status')).toBe(true)
   await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })); editor.blur() })
   await draw('room-b', 0)
