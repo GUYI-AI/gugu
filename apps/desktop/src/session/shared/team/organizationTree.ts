@@ -6,7 +6,7 @@ export const ROOT_KEY = 'root', UNASSIGNED_KEY = 'unassigned'
 
 type Card = { key: string; parent: string | null; depth: number }
 export type BranchCard = Card & { kind: 'root' | 'department' | 'unassigned'; name: string; department: Department | null
-  counts: DepartmentCounts; open: boolean; /** How many cards it holds; undefined until its people are read. */ children?: number }
+  counts: DepartmentCounts; open: boolean; /** How many cards it holds. */ children: number }
 export type PersonCard = Card & { kind: 'person'; seat: ActiveSeat; unitId: string | null; agents: ActiveSeat['agents'] }
 export type MoreCard = Card & { kind: 'more'; unitId: string | null; count: number; /** Those people's agents, as far as the viewer can see them. */ agents: number }
 /** A department being named, before it exists. */
@@ -52,9 +52,8 @@ export function organizationCards({ tree, team, open, people, draftUnder }: {
     const { key, depth } = card, inner = { parent: key, depth: depth + 1 }
     const departments = below.get(key) ?? [], loose = card.kind === 'root' && tree.unassigned.member_count > 0
     const direct: DirectPeople | undefined = card.kind === 'root' ? { rows: [], total: 0, agents: 0 } : people.get(key)
-    // Everyone in a department without departments is in it directly, so that count needs no read of its own.
-    const total = direct?.total ?? (departments.length ? undefined : card.counts.member_count)
-    const children = total === undefined ? undefined : departments.length + Number(loose) + shownPeople(total, departments.length).cards
+    const total = direct?.total ?? card.department?.direct_member_count ?? card.counts.member_count
+    const children = departments.length + Number(loose) + shownPeople(total, departments.length).cards
     const expanded = open.has(key) && children !== 0 || draftUnder === key
     cards.push({ ...card, open: expanded, children })
     if (!expanded) return

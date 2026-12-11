@@ -4,18 +4,18 @@ import type { ActiveSeat, Department, DepartmentCounts } from './organization'
 
 const agents = { agent_count: 0, working: 0, waiting: 0, idle: 0 }
 const counts = (member_count: number): DepartmentCounts => ({ member_count, agents })
-const unit = (id: string, parent_id: string | null, member_count: number, has_children = false): Department => ({ id, parent_id, name: id, has_children, member_count, agents, leader: null })
+const unit = (id: string, parent_id: string | null, member_count: number, direct_member_count = member_count): Department => ({ id, parent_id, name: id, has_children: direct_member_count !== member_count, member_count, direct_member_count, agents, leader: null })
 const people = (total: number, shown = Math.min(total, 8)): DirectPeople => ({ total, agents: total * 3, rows: Array.from({ length: shown }, (_, index) => ({ id: `p${index}`, agents: { ...agents, agent_count: 3 } }) as unknown as ActiveSeat) })
-const tree = { nodes: [unit('eng', null, 20, true), unit('web', 'eng', 9), unit('app', 'eng', 3), unit('empty', null, 0)], total: counts(30), unassigned: counts(2) }
+const tree = { nodes: [unit('eng', null, 20, 8), unit('web', 'eng', 9), unit('app', 'eng', 3), unit('empty', null, 0)], total: counts(30), unassigned: counts(2) }
 const draw = (open: string[], read: Record<string, DirectPeople> = {}, draftUnder?: string) =>
   organizationCards({ tree, team: 'team', open: new Set(open), people: new Map(Object.entries(read)), draftUnder })
 const keys = (cards: ReturnType<typeof draw>) => cards.map(card => card.key)
 
-it('counts a closed department from the tree alone, and one with departments only once its people are read', () => {
+it('counts every closed department from the tree alone', () => {
   expect(draw([]).map(card => 'children' in card && card.children)).toEqual([3])
   const cards = draw(['root'])
   expect(keys(cards)).toEqual(['root', 'eng', 'empty', 'unassigned'])
-  expect(cards.slice(1).map(card => 'children' in card && card.children)).toEqual([undefined, 0, 2])
+  expect(cards.slice(1).map(card => 'children' in card && card.children)).toEqual([8, 0, 2])
   expect(draw(['root'], { eng: people(5) }).find(card => card.key === 'eng')).toMatchObject({ children: 7 })
 })
 

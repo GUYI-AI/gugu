@@ -41,12 +41,12 @@ export function TeamOrganization(props: OrganizationProps) {
   </div>
 }
 
-/** The first people of every department on screen that needs them: an open one shows them, a closed one with departments counts them. */
+/** The first people of every open department on screen. */
 function useDirectPeople(context: CurrentTeamContext, tree: DepartmentTree, open: ReadonlySet<string>, drawn: boolean) {
   const keys = useMemo(() => {
     if (!drawn) return []
-    const visible = tree.nodes.filter(node => ancestorKeys(tree.nodes, node.parent_id).every(key => open.has(key)))
-      .filter(node => node.member_count > 0 && (open.has(node.id) || node.has_children)).map(node => node.id)
+    const visible = tree.nodes.filter(node => node.direct_member_count > 0 && open.has(node.id)
+      && ancestorKeys(tree.nodes, node.parent_id).every(key => open.has(key))).map(node => node.id)
     return open.has(ROOT_KEY) && open.has(UNASSIGNED_KEY) && tree.unassigned.member_count > 0 ? [...visible, UNASSIGNED_KEY] : visible
   }, [tree, open, drawn])
   const readings = useReplicas(teamRosterPage, keys.map(key => [context.team_id, context.membership_revision, {

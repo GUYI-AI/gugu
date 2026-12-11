@@ -178,7 +178,7 @@ describe('team organization RPC adapters', () => {
 
   it('reads department leaders and the two team rules, and writes each through the organization revision', async () => {
     const envelope = { version: 1, team_id: 'team-ming', organization_revision: 4 }
-    const node = { id: 'unit-a', parent_id: null, name: '设计组', has_children: false, leader_member_id: 'seat', leader_name: '林晓', counts: { member_count: 3, agent_count: 2, working: 1, waiting: 0, idle: 1 } }
+    const node = { id: 'unit-a', parent_id: null, name: '设计组', has_children: false, leader_member_id: 'seat', leader_name: '林晓', direct_member_count: 2, counts: { member_count: 3, agent_count: 2, working: 1, waiting: 0, idle: 1 } }
     const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => name === 'team_org_tree' ? { ...envelope, nodes: [node], totals: { ...node.counts, member_count: 9 }, unassigned: { ...node.counts, member_count: 1 },
       department_settings: { admins_create_root_units: false, allow_multiple_units: true } } : { ...envelope, organization_revision: 5, request_id: 'once', changed_count: 1, result: { unit_id: 'unit-a' } })
     const api = createTeamApi(async () => undefined, rpc)

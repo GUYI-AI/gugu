@@ -4,7 +4,7 @@ import { DEPARTMENT_CARDS, ROOT_KEY, UNASSIGNED_KEY, type DirectPeople } from '.
 /** The stage the sky is drawn on, in CSS pixels. */
 export type SkySize = { width: number; height: number; phone: boolean }
 export type SkyBranch = { key: string; name: string; parent: string; counts: DepartmentCounts; leader: string | null; children: SkyBranch[]
-  /** How many of its people are in none of its departments. Someone in two of them counts twice there, so this is at least zero. */ direct: number }
+  /** How many people are in it directly. */ direct: number }
 export type SkyStar = { key: string; x: number; y: number; r: number; glow: number; /** The star it flies out of. */ from: string | null
   tone: 'star' | 'dim' | 'more' | 'working' | 'waiting' | 'idle'; seat?: ActiveSeat }
 export type SkyWord = { x: number; y: number; width: number; anchor: 'start' | 'middle' | 'end' }
@@ -26,8 +26,7 @@ export function skyBranches(tree: Pick<DepartmentTree, 'nodes' | 'unassigned'>, 
   for (const node of tree.nodes) below.set(node.parent_id ?? ROOT_KEY, [...below.get(node.parent_id ?? ROOT_KEY) ?? [], node])
   const branches = (parent: string): SkyBranch[] => (below.get(parent) ?? []).map(node => {
     const children = branches(node.id)
-    return { key: node.id, name: node.name, parent, counts: node, leader: node.leader?.name ?? null, children,
-      direct: Math.max(0, node.member_count - children.reduce((sum, child) => sum + child.counts.member_count, 0)) }
+    return { key: node.id, name: node.name, parent, counts: node, leader: node.leader?.name ?? null, children, direct: node.direct_member_count }
   }).sort((a, b) => b.counts.member_count - a.counts.member_count)
   const loose = tree.unassigned.member_count
   return [...branches(ROOT_KEY), ...loose ? [{ key: UNASSIGNED_KEY, name: unassignedName, parent: ROOT_KEY, counts: tree.unassigned, leader: null, children: [], direct: loose }] : []]

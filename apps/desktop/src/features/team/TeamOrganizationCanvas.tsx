@@ -4,7 +4,7 @@ import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
 import { ContextMenu, DropdownMenu } from '@/components/ui/Menu'
-import { ChevronLeft, ChevronRight, Minus, MoreHorizontal, Plus, Users } from '@/lib/icons'
+import { ChevronLeft, Minus, MoreHorizontal, Plus, Users } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { refreshTag } from '@/lib/replica'
 import { CARD, departmentSubtree, isBranch, placeCards, type BranchCard, type OrganizationCard, type Placement } from '../../session/shared/team/organizationTree'
@@ -151,7 +151,7 @@ function CardFace({ card }: { card: OrganizationCard }) {
   const { t, i18n } = useTranslation('team'), size = useBranchSize()
   if (isBranch(card)) return <><BranchName card={card} /><BranchSize card={card} /><AgentStatusBar counts={card.counts.agents} />
     {card.children !== 0 && <span className="gg-team-card-toggle" aria-hidden="true">{card.open ? <ChevronLeft size={13} />
-      : card.children === undefined ? <ChevronRight size={13} /> : new Intl.NumberFormat(i18n.resolvedLanguage).format(card.children)}</span>}</>
+      : new Intl.NumberFormat(i18n.resolvedLanguage).format(card.children)}</span>}</>
   if (card.kind === 'person') return <><Avatar name={card.seat.name} avatarUrl={card.seat.avatar} seed={card.seat.identity_id} isAgent={false} size="sm" />
     <div><PersonName seat={card.seat} /><PersonAgents agents={card.agents} /></div></>
   if (card.kind === 'more') return <><span className="gg-team-mail-icon"><Users size={16} /></span>

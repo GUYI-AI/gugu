@@ -27,6 +27,7 @@ export type DisabledSeat = Seat & { state: 'disabled'; identity_id: string | nul
   handoff: { availability: 'unavailable' } | { availability: 'recorded'; recipient_member_id: string | null; recipient_name: string | null; state: 'pending' | 'complete' } }
 export type RosterSeat = ActiveSeat | PendingSeat | DisabledSeat
 export type Department = { id: string; parent_id: string | null; name: string; has_children: boolean; member_count: number; agents: AgentCounts
+  /** The people in it directly, not in a department under it. */ direct_member_count: number
   leader: { member_id: string; name: string } | null }
 export type DepartmentSettings = { admins_create_root_units: boolean; allow_multiple_units: boolean }
 export type DepartmentCounts = Pick<Department, 'member_count' | 'agents'>
@@ -174,7 +175,7 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
         const node = read.object(value, 'department')
         return { id: read.text(node.id, 'department.id'), parent_id: read.nullableText(node.parent_id, 'parent_id'),
           name: read.text(node.name, 'department.name'), has_children: bool(node.has_children, 'has_children'),
-          ...departmentCounts(node.counts),
+          ...departmentCounts(node.counts), direct_member_count: count(node.direct_member_count, 'direct_member_count'),
           leader: node.leader_member_id === null ? null
             : { member_id: read.text(node.leader_member_id, 'leader_member_id'), name: read.text(node.leader_name, 'leader_name') } }
       })

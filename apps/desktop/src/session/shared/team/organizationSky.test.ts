@@ -4,7 +4,7 @@ import type { ActiveSeat, Department, DepartmentCounts } from './organization'
 
 const agents = { agent_count: 10, working: 1, waiting: 0, idle: 9 }
 const counts = (member_count: number): DepartmentCounts => ({ member_count, agents })
-const unit = (id: string, parent_id: string | null, member_count: number): Department => ({ id, parent_id, name: id, has_children: false, member_count, agents, leader: null })
+const unit = (id: string, parent_id: string | null, member_count: number, direct_member_count = member_count): Department => ({ id, parent_id, name: id, has_children: false, member_count, direct_member_count, agents, leader: null })
 const seat = (id: string) => ({ id, name: id, agents }) as unknown as ActiveSeat
 const people = (total: number) => ({ agents: 0, total, rows: Array.from({ length: Math.min(8, total) }, (_, index) => seat(`p${index}`)) })
 const desktop = { width: 932, height: 660, phone: false }, phone = { width: 390, height: 576, phone: true }
@@ -34,15 +34,15 @@ it('leaves the smallest departments unnamed when a side is full, and still gives
 })
 
 it('puts the biggest first and whoever is in no department last, and counts who is in a department itself', () => {
-  const branches = skyBranches({ nodes: [unit('small', null, 3), unit('big', null, 9), unit('inner', 'big', 4), unit('both', 'big', 6)], unassigned: counts(20) }, 'none')
+  const branches = skyBranches({ nodes: [unit('small', null, 3), unit('big', null, 9, 1), unit('inner', 'big', 4), unit('both', 'big', 6)], unassigned: counts(20) }, 'none')
   expect(branches.map(branch => branch.key)).toEqual(['big', 'small', 'unassigned'])
   expect(branches[0].children.map(branch => branch.key)).toEqual(['both', 'inner'])
-  expect(branches[0].direct).toBe(0)
+  expect(branches[0].direct).toBe(1)
   expect(branches[1].direct).toBe(3)
 })
 
 it('shows seven rows at most, always leaving a place for people beside many departments', () => {
-  const [branch] = skyBranches({ nodes: [unit('a', null, 90), ...Array.from({ length: 9 }, (_, index) => unit(`c${index}`, 'a', 5))], unassigned: counts(0) }, 'none')
+  const [branch] = skyBranches({ nodes: [unit('a', null, 90, 45), ...Array.from({ length: 9 }, (_, index) => unit(`c${index}`, 'a', 5))], unassigned: counts(0) }, 'none')
   expect(skyRows(branch, 0)).toMatchObject({ departments: { length: 6 }, room: 0 })
   expect(skyRows(branch, 45)).toMatchObject({ departments: { length: 5 }, room: 1 })
   const scene = skyDepartment(branch, desktop, people(45), new Map([['c0', people(5)]]), new Map([['p0', { rows: [{ id: 'x', name: 'x', avatar: null, bucket: 'working' }], total: 10 }]]))
