@@ -584,7 +584,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   );
   const modelFooter = useComposerModelFooter(platformCatalog.models, machineRegistry.machineOf(store.projectId) ?? null);
   const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, machineRegistry.machineOf(store.projectId) ?? null, runningPlatformModel,
-    composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }));
+    composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }),
+    harnessCatalog.state.subscriptionGroups?.find(group => group.current)?.connectionId);
 
   const planForOption = useCallback((id: string) => planModelSwitch({
     selection: composerModelSelection(id),
