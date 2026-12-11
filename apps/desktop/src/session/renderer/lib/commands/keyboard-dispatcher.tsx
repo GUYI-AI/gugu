@@ -143,10 +143,16 @@ function install(): () => void {
   sync();
   const stopVisibility = subscribeEmbedVisibility(sync);
   const stopContext = trackCommandContext(document);
-  const capture = (event: KeyboardEvent) => { dispatchKey(event, 'capture'); };
+  // Esc on an open @ or / list closes that list and no more. Read before the text box hears the key: by the time it
+  // bubbles the list is already gone.
+  let closesList = false;
+  const capture = (event: KeyboardEvent) => {
+    closesList = event.key === 'Escape' && !!origin(event)?.closest('[contenteditable="true"][aria-expanded="true"]');
+    dispatchKey(event, 'capture');
+  };
   const bubble = (event: KeyboardEvent) => {
     dispatchKey(event, 'bubble');
-    for (const layer of layers) layer(event);
+    if (!closesList) for (const layer of layers) layer(event);
   };
   document.addEventListener('keydown', capture, true);
   document.addEventListener('keydown', bubble);

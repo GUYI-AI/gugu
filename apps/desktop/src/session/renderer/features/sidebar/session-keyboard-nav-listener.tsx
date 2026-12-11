@@ -129,14 +129,7 @@ function registerSessionNavigationKeys(hotkeys: SessionNavHotkeys): () => void {
       .find((node): node is Element => node instanceof Element);
     if (element) sessionKeyboardNav.syncFocusFromElement(element);
   };
-  // Esc on an open @ or / list closes that list and no more. Read before the editor hears the key: by the time it
-  // bubbles here the list is already gone.
-  let closesList = false;
-  const onCapture = (event: KeyboardEvent) => {
-    closesList = event.key === 'Escape' && closestInPath(event, PROMPT_EDITOR_SELECTOR)?.getAttribute('aria-expanded') === 'true';
-  };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (closesList) return;
     if (regionKey(event)) { sessionKeyboardNav.clearPendingArchive(); return; }
     const where = sessionNavContextFor(event);
     if (!where) return;
@@ -171,11 +164,9 @@ function registerSessionNavigationKeys(hotkeys: SessionNavHotkeys): () => void {
     event.stopPropagation();
   };
   document.addEventListener('focusin', onFocusIn);
-  document.addEventListener('keydown', onCapture, true);
   const stopLayer = registerKeyLayer(onKeyDown);
   return () => {
     document.removeEventListener('focusin', onFocusIn);
-    document.removeEventListener('keydown', onCapture, true);
     stopLayer();
   };
 }
