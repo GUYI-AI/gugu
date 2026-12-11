@@ -152,6 +152,7 @@ export interface ChatComposerProps {
   effortOptionsForModel?: (modelId: string) => Record<string, ComposerEffortOption> | null;
   /** 宿主要把模型面板打开:每变一次开一次(见 `ComposerModelMenu.openRequest`)。 */
   modelMenuOpenRequest?: number;
+  effortMenuOpenRequest?: number;
   /** 宿主要把权限档菜单打开:每变一次开一次(#1878「这个模型不支持 Auto」那一行上的按钮)。 */
   permissionMenuOpenRequest?: number;
   registerModelMenuCommand?: ComposerModelMenuProps['registerOpenCommand'];
@@ -194,7 +195,7 @@ export interface ChatComposerProps {
   /** Render the existing model control in a host-owned phone navigation row. */
   renderPhoneHeader?: (modelControl: React.ReactNode) => React.ReactNode;
 
-  onSubmit: (text: string) => void | Promise<void>;
+  onSubmit: (text: string, source?: SubmitChord | 'client-command-menu') => void | Promise<void>;
   /** Called whenever the editor serialized plain text changes. */
   onInputChange?: (text: string) => void;
   /** Called after a mention node is inserted. Raw insertText entries do not trigger this. */
@@ -643,7 +644,7 @@ function renderComposerModel(
   props: ChatComposerProps, state: ComposerInteraction, menus: ReturnType<typeof composerMenuValues>,
 ) {
   const {
-    selectedModel, modelUnknown, onModelChange, effortOptionsForModel, modelMenuOpenRequest,
+    selectedModel, modelUnknown, onModelChange, effortOptionsForModel, modelMenuOpenRequest, effortMenuOpenRequest,
     registerModelMenuCommand, modelSettingNotice, modelMenuNotice, onModelMenuOpen, modelCatalogRetry,
     onManageModels, manageModelsNotice, modelUpgrade, onModelUpgrade, selectedEffort, onEffortChange,
     defaultEffort, pickedEffort, fastMode, onFastModeChange, renderFastModeHint,
@@ -665,6 +666,7 @@ function renderComposerModel(
       onModelChange={onModelChange}
       effortOptionsForModel={effortOptionsForModel}
       openRequest={modelMenuOpenRequest}
+      openEffortRequest={effortMenuOpenRequest}
       registerOpenCommand={mobile ? undefined : registerModelMenuCommand}
       settingNotice={modelSettingNotice}
       menuNotice={modelMenuNotice}
@@ -720,7 +722,11 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
       renderMentionIcon={renderMentionIcon}
       queryMentions={queryMentions}
       queryCommands={queryCommands}
-      onCommand={onCommand}
+      onCommand={item => {
+        if (item.kind === 'client-command' && item.token) {
+          if (!disabled && !queueEdit) void props.onSubmit(item.token, 'client-command-menu');
+        } else onCommand?.(item);
+      }}
       getPromptHistory={queueEdit ? undefined : getPromptHistory}
       onViewInlineImage={inlineImages ? viewInlineImage : undefined}
       onInlineImagesRemoved={inlineImages ? removeInlineImages : undefined}

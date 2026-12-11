@@ -1,3 +1,4 @@
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import { useContextThresholds } from '../session-config/use-context-thresholds';
@@ -112,7 +113,7 @@ import {
   type McpSessionPanelAdapterServer,
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
-import { CONTEXT_COMMAND, GUGU_CLIENT_COMMAND_MCP } from '@gugu/session-core/acp/commands';
+import { CONTEXT_COMMAND, clientSlashCommand } from '@gugu/session-core/acp/commands';
 import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
@@ -240,7 +241,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     [fileUploads, store, onScrollToBottom, editorApiRef, setAttachments, annotationDraft, locale, translate]
   );
 
-  const handleSubmit = useCallback(
+  const submitProviderPrompt = useCallback(
     // The draft and quote stay in the composer until the outbox accepts the send.
     (value: string, insert = false) => {
       // A quote ahead of `/compact` or `/clear` would make it an ordinary message: it stays in the composer.
@@ -380,11 +381,6 @@ export const ComposerForStore = observer(function ComposerForStore({
 
   // 这家能不能插话(#6574):插不了的,插入就先停当前这一轮,由宿主按同一份能力声明执行。
   const sendNowSteers = agentSteersActiveAcpTurn(providerCapabilities);
-  // 运行中:Enter 插入,Cmd/Ctrl+Enter 排队。
-  const handleSubmitWhileWorking = useCallback(
-    (value: string, chord: 'enter' | 'alternate') => handleSubmit(value, chord === 'enter'),
-    [handleSubmit]
-  );
   const queuedPrompts = useMemo(
     () => store.queuedPrompts.map((prompt) => ({ ...prompt, sendNowSteers })),
     [store.queuedPrompts, sendNowSteers]
@@ -925,6 +921,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 面板要的三样(有哪几台 / 关着哪几台 / 这家能不能关)由主进程**一次给全**,
    * ❌ 渲染层不自己拼:那三样都是主进程的知识,漏一样的症状都是「面板看起来对、行为不对」。
    */
+  const [effortMenuRequest, setEffortMenuRequest] = useState(0);
   const openMcpPanel = useCallback(async () => {
     const result = await rpc.mcp.sessionPanel(store.sessionId);
     if (!result.success || !result.data) {
@@ -1011,6 +1008,29 @@ export const ComposerForStore = observer(function ComposerForStore({
     return liveSettingOptions(options, providerCapabilities?.acp.liveSettings?.effort);
   }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, beforeStartEfforts, declaredEffortOptions, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
   // #7342 停下了、记录里也没记档位(= harness 自己那一档默认):用探针目录报的那一档当默认档画(触发器压一档不透明度),
+  const submitCommandOrPrompt = (value: string, insert: boolean, fromMenu = false) => {
+    const command = clientSlashCommand(value);
+    if (!command) return fromMenu ? undefined : submitProviderPrompt(value, insert);
+    if (!fromMenu) {
+      const editor = editorApiRef.current;
+      if (editor?.getText() === value) editor.clear();
+      if (!editor && store.draftText === value) store.setDraftText('');
+    }
+    switch (command) {
+      case 'mcp': return openMcpPanel();
+      case 'resume': appState.navigation.navigate('session-history'); return;
+      case 'effort':
+        if (!sessionEffortOptions || Object.keys(sessionEffortOptions).length === 0) {
+          reportInputFailure(translate('composer.effort'), translate('composer.effortLocked'));
+          return;
+        }
+        setEffortMenuRequest(current => current + 1);
+        onModelMenuRequest();
+        return;
+      case 'model': onModelMenuRequest(); return;
+    }
+  };
+
   // 与新建页同一个来源(`harnessCatalogToModelsCapability` 的 defaultEffortId)。活会话报的就是已生效那一档,用不着它。
   const probedDefaultEffort = detached && !runningPlatformModel && harnessCatalog.state.kind === 'ready'
     ? (harnessCatalog.state.selectedEffort ?? undefined)
@@ -1108,10 +1128,10 @@ export const ComposerForStore = observer(function ComposerForStore({
           queuesOffline: canQueueNativeInput(store), hasDraft: store.draftText.trim().length > 0 || attachments.length > 0 || annotationDraft.items.length > 0,
           membershipLocked: membershipLockedModel !== null })}
         placeholder={startupPlaceholderKeyValue ? translate(startupPlaceholderKeyValue) : undefined}
-        onSubmit={handleSubmit}
+        onSubmit={(value, source) => submitCommandOrPrompt(value, false, source === 'client-command-menu')}
         editorOptions={{ clearOnSubmit: false }}
         onInputChange={(text) => store.setDraftText(text)}
-        onSubmitWhileWorking={handleSubmitWhileWorking}
+        onSubmitWhileWorking={(value, chord) => submitCommandOrPrompt(value, chord === 'enter')}
         onStop={a.canCancel ? handleStop : undefined}
         permissionRequest={permissionRequest}
         permissionQueueCount={store.permissionQueue.length}
@@ -1138,7 +1158,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         onModelChange={handleModelChange}
         effortOptionsForModel={effortOptionsForModel}
         registerModelMenuCommand={registerComposerModelCommand}
-        modelMenuOpenRequest={modelMenuRequest}
+        modelMenuOpenRequest={modelMenuRequest} effortMenuOpenRequest={effortMenuRequest}
         permissionMenuOpenRequest={permissionMenuRequest}
         modelSettingNotice={modelSettingNotice}
         modelMenuNotice={modelPreparationNotice}
@@ -1189,13 +1209,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         mentionProvider={mentionProvider}
         renderMentionIcon={renderMentionIcon}
         queryCommands={querySlashItems}
-        // 客户端自己的命令在这里被拦下 —— agent 报上来的命令**不进这条分支**,
-        // 照旧由编辑器插进输入框、原样发出去。
-        onCommand={(item) => {
-          if (item.id === GUGU_CLIENT_COMMAND_MCP) void openMcpPanel();
-          else runPromptCommand(item);
-        }}
-        attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void handleSubmit(store.draftText); }} enabled={membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
+        onCommand={runPromptCommand}
+        attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void submitCommandOrPrompt(store.draftText, false); }} enabled={membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
         attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')}
         onAttachmentsChange={handleAttachmentsChange}
         inlineImages

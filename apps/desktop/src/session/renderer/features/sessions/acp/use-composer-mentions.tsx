@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, type RefObject } from 'react';
 import { useObserver } from 'mobx-react-lite';
-import { GUGU_CLIENT_COMMAND_MCP } from '@gugu/session-core/acp/commands';
+import { CLIENT_SLASH_COMMANDS, clientSlashCommand } from '@gugu/session-core/acp/commands';
 import type { CommandItem, ContextMentionProvider, MentionItem, PromptEditorRef } from '@gugu/session-ui/react/components';
 import { IntegrationIcon } from '@renderer/features/integrations/integration-icon';
 import { useConnectedIssueProviders } from '@renderer/features/integrations/use-connected-issue-providers';
@@ -35,10 +35,6 @@ import { isDom } from '@shared/dom-realm';
 type Translate = ReturnType<typeof useSessionMessages>['translate'];
 type PromptLibrary = ReturnType<typeof usePromptLibrary>;
 
-/** `/mcp` 这条自有命令的匹配 —— 与 agent 命令同一口径:空查询全列,否则按名字包含。 */
-function commandMatchesClientQuery(normalized: string): boolean {
-  return normalized.length === 0 || 'mcp'.includes(normalized);
-}
 const ISSUE_SEARCH_MIN_LENGTH = 2;
 const ISSUE_SEARCH_LIMIT = 20;
 
@@ -274,7 +270,7 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
   return { mentionProvider, dataDropTypes, onDataDropped, renderMentionIcon };
 }
 
-/** What the session composer offers after `/`: the agent's commands, the person's and Apps' prompts, and `/mcp`. */
+/** What the session composer offers after `/`: the agent's commands, the person's and Apps' prompts, and the local controls. */
 export function useComposerSlashItems({ store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog }: {
   store: AcpChatStore;
   promptLibrary: PromptLibrary['value'];
@@ -302,24 +298,13 @@ export function useComposerSlashItems({ store, promptLibrary, promptOverrides, t
         }));
       // 提示词:我的一组,各 App 各一组(prompt-slash-items.ts,聊天输入框用的是同一份)。
       const prompts = promptSlashItems(promptLibrary, promptOverrides, translate('chat.prompts'), normalized);
-      // @@@gugu-client-commands —— `/mcp` 是**咕咕自己的**命令,不是 agent 报上来的:
-      // 选中时被 `onCommand` 拦下来开面板,**一个字都不发给 agent**。
-      // ⚠️ 它出现在这里的前提是 apply 那条路已经接通(面板 → 记录 → 重开)——
-      //    一条点了没反应的命令就是假控件,那是这仓零容忍的。
-      const clientCommands: CommandItem[] = commandMatchesClientQuery(normalized)
-        ? [
-            {
-              id: GUGU_CLIENT_COMMAND_MCP,
-              name: 'mcp',
-              token: '/mcp',
-              label: '/mcp',
-              description: translate('mcpSession.commandDescription'),
-              behavior: 'execute' as const,
-              section: translate('chat.commands'),
-            },
-          ]
-        : [];
-      return [...clientCommands, ...commands, ...prompts];
+      const labels = { model: 'composer.model', mcp: 'mcpSession.commandDescription',
+        effort: 'composer.effort', resume: 'sidebar.sessionHistory' } as const;
+      const local = store.queuedPromptEdit ? [] : filterSlashCommands(CLIENT_SLASH_COMMANDS.map((name): CommandItem => ({
+        id: `client:${name}`, name, token: `/${name}`, label: `/${name}`, description: translate(labels[name]),
+        behavior: 'execute', kind: 'client-command', section: translate('chat.commands'),
+      })), normalized);
+      return [...local, ...commands.filter(item => !clientSlashCommand(item.token ?? '')), ...prompts];
     },
     [store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog, noticeReadFailure]
   );

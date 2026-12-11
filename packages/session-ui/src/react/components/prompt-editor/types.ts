@@ -128,7 +128,7 @@ export interface CommandItem {
    * `prompt`: a saved prompt — plain text (`token`) shown in the editor as a folded block titled `name`; a click unfolds
    * it into the text itself to edit. What is sent is the text either way (serialize.ts reads `token`).
    */
-  kind?: 'prompt';
+  kind?: 'prompt' | 'client-command';
 }
 
 // ── Props ─────────────────────────────────────────────────────────────────────

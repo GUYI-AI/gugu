@@ -330,6 +330,7 @@ export interface ComposerModelMenuProps {
   effortOptionsForModel?: (modelId: string) => Record<string, ComposerEffortOption> | null;
   /** A changing nonzero request opens the panel, including from model repair actions. */
   openRequest?: number;
+  openEffortRequest?: number;
   /** The desktop host can expose this mounted menu as a command. */
   registerOpenCommand?: (trigger: HTMLButtonElement, open: () => void) => () => void;
   settingNotice?: string | null;
@@ -516,6 +517,7 @@ export function ComposerModelMenu({
   onModelChange,
   effortOptionsForModel,
   openRequest,
+  openEffortRequest,
   registerOpenCommand,
   settingNotice,
   menuNotice,
@@ -577,6 +579,20 @@ export function ComposerModelMenu({
   const selectedModelEntry = visibleModels.find(item => item.id === selectedRowId) ?? null;
 
   useComposerModelListFocus(modelPanelOpen, panelEl, focusListOnOpen, selectedRowId, modelItems.length);
+
+  // A typed /effort opens the selected model's existing detail card, just like ArrowRight.
+  // In non-list and phone layouts the same menu already exposes the thinking row directly.
+  const handledEffortRequest = useRef(0);
+  useEffect(() => {
+    if (!openEffortRequest || handledEffortRequest.current === openEffortRequest || !panelEl || !modelPanelOpen) return;
+    handledEffortRequest.current = openEffortRequest;
+    if (panel.kind !== 'shown' || panel.modelRow !== 'list' || phoneActions || disabled) return;
+    const option = modelOptions(panelEl).find(row => row.dataset.modelOptionId === selectedRowId);
+    if (!option || !selectedRowId) return;
+    focusListOnOpen.current = false;
+    setKeyboardEntry(previous => previous + 1);
+    detailCard.show(selectedRowId, option);
+  }, [openEffortRequest, modelPanelOpen, panelEl, panel, phoneActions, disabled, selectedRowId, focusListOnOpen, setKeyboardEntry, detailCard]);
 
   if (panel.kind !== 'shown') return null;
 
