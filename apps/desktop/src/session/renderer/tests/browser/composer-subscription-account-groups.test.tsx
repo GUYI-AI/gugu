@@ -92,8 +92,26 @@ it.each(['light', 'dark'] as const)('lists Gugu, subscription and API models in 
     expect([tagWeight(current), tagWeight(other)]).toEqual(['400', '400']);
     expect(row(current).querySelector('[data-slot="composer-model-check"] svg')).not.toBeNull();
     expect(row(other).querySelector('[data-slot="composer-model-check"] svg')).toBeNull();
+    await expect.poll(() => panel.getAnimations().every(animation => animation.playState === 'finished')).toBe(true);
+    const sourceTag = (id: string) => row(id).querySelector<HTMLElement>('[data-slot="composer-model-tag"]')!;
+    const rate = row(`platform:${MODEL}`).querySelector<HTMLElement>('[data-slot="composer-model-rate"]')!;
+    const sourceTags = [sourceTag(current), sourceTag(other), sourceTag(apiId)];
+    const right = rate.getBoundingClientRect().right;
+    const measured = sourceTags.map(el => el.getBoundingClientRect().right);
+    const fill = getComputedStyle(sourceTags[0]!).backgroundColor;
     if (import.meta.env.VITE_CAPTURE_SUBSCRIPTION_MODEL_MENU === '1') {
-      await page.screenshot({ element: panel, path: `__screenshots__/codex-subscription-model-menu-${theme}.png` });
+      console.info('Model menu geometry', { theme, sourceRight: measured, rateRight: right, sourceFill: fill });
+      await page.screenshot({ element: panel, animations: 'disabled', path: `__screenshots__/codex-subscription-model-menu-${theme}.png` });
+    }
+    expect.soft(measured.every(x => Math.abs(x - right) < 1), `Source tags right=${measured.join(', ')}; rate right=${right}`).toBe(true);
+    expect.soft(getComputedStyle(sourceTags[0]!).fontSize).toBe(getComputedStyle(rate).fontSize);
+    if (theme === 'dark') {
+      const context = document.createElement('canvas').getContext('2d')!;
+      context.fillStyle = fill;
+      context.fillRect(0, 0, 1, 1);
+      const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+      expect.soft(alpha, `Dark source tag fill: ${fill}`).toBe(255);
+      expect.soft(Math.max(red!, green!, blue!), `Dark source tag fill: ${fill}`).toBeLessThan(128);
     }
     await page.elementLocator(row(other)).click();
     expect(selectModel.mock.calls[0]?.[0]).toBe(other);

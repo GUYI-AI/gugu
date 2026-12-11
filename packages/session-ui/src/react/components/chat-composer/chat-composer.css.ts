@@ -1559,27 +1559,6 @@ export const modelPanelItemIconFallback = style({ color: 'var(--menu-icon)' });
 export const modelPanelItemTrailing = style({ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', flexShrink: 0 });
 export const modelPanelItemRate = style([menu.menuRowTrailing, { fontVariantNumeric: 'tabular-nums' }]);
 
-/**
- * The vendor tag after a person's own model (`ComposerModelOption.tag`): a capsule with a fill and a hairline border,
- * as in the owner's 11-24 draft. It never shrinks — a long model name truncates, the tag stays whole.
- */
-export const modelPanelItemTag = style({
-  flexShrink: 0,
-  paddingLeft: '0.375rem',
-  paddingRight: '0.375rem',
-  borderRadius: '999px',
-  border: `1px solid ${vars.border}`,
-  background: vars.background1,
-  color: vars.foregroundMuted,
-  fontSize: '10px',
-  fontWeight: tokenVars.fontWeightNormal,
-  lineHeight: '14px',
-  whiteSpace: 'nowrap',
-  selectors: {
-    '[data-highlighted] &, [data-selected] &': { background: vars.background2 },
-  },
-});
-
 /** The card's inline padding: the list a card row opens sits this far out, beside the card rather than over it. */
 export const MODEL_DETAIL_PAD_X = 12;
 

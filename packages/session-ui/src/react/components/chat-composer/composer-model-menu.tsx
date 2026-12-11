@@ -728,8 +728,8 @@ export function ComposerModelMenu({
         {m.icon ?? <Sparkles size={14} />}
       </span>
       <span data-slot="composer-model-name" className={styles.composerRowName}>{m.name}</span>
-      {m.tag && <span data-slot="composer-model-tag" className={styles.modelPanelItemTag}>{m.tag}</span>}
       <span className={styles.modelPanelItemTrailing}>
+        {m.tag && <span data-slot="composer-model-tag" className={menu.modelSourceTag}>{m.tag}</span>}
         {m.creditRate && <span className={styles.modelPanelItemRate} data-slot="composer-model-rate">{m.creditRate}</span>}
         <span className={menu.menuRowCheck} data-slot="composer-model-check" aria-hidden="true">
           {m.id === selectedRowId && <Check size={16} />}
