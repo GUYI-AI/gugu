@@ -671,7 +671,7 @@ describe('dispatch at the App host boundary', () => {
     expect(hooks.members).toHaveBeenCalledExactlyOnceWith(CHAT, { asAgent: AGENT });
   });
 
-  it('refuses a page an agent works by capability first, then for a draft into the person's binding', async () => {
+  it('refuses a page an agent works by capability first, then for a draft into a binding of the person', async () => {
     await bind(AGENT_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
     const draft = { text: 'Notes', draft: true, to: { binding: 'notes' } };
     expect(await call(AGENT_PAGE, 'dispatch', draft, true)).toMatchObject({ ok: false, code: 'denied' });
