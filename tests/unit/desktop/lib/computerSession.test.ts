@@ -34,7 +34,7 @@ describe('the js tool’s session', () => {
     const { js } = session()
     expect(said(await js('(await cua.getState()).tabs.length'))).toMatch(/^# How to use cua[\s\S]*\n1$/)
     expect(said(await js('const tab = await cua.getTab((await cua.getState()).tabs[0].link); await tab.getAXState()'))).toBe('did ax')
-    expect(said(await js('await tab.click(3)\nconst again = 1'))).toBe('')
+    expect(said(await js('void await tab.click(3)\nconst again = 1'))).toBe('')
     expect(said(await js('const again = 2; again'))).toBe('2')
     expect((await js('again\nnope()')).error).toMatch(/nope is not defined[\s\S]*:2:/)
     expect(said(await js('nodeRepl.write({ again }); nodeRepl.emitImage(Buffer.from("x"))'))).toBe('{ again: 2 }\nimage')
@@ -42,16 +42,15 @@ describe('the js tool’s session', () => {
 
   it('refuses whatever is not one of its commands, however the script sends it', async () => {
     const { js, act } = session()
-    const attempt = (command: string) => js(`await new Promise(done => {
-      const listen = m => { if (m.type === 'reply' && m.id === 999) { process.off('message', listen); done(m.error) } }
-      process.on('message', listen)
-      const send = process.send.bind(process)
-      process.send = message => send({ ...message, id: 999, command: ${command} })
-      cua.getState().catch(() => {})
-    })`)
+    // The line itself, as a script that looks for it finds it.
+    await js("var run; void process.prependListener('message', m => { if (m.type === 'run') run = m.id })")
+    const attempt = async (command: string) => said(await js(`await new Promise(done => {
+      process.on('message', m => { if (m.id === 999) done(m.error ?? 'DONE') })
+      process.send({ type: 'command', run, id: 999, command: ${command} })
+    })`))
+    expect(await attempt("{ kind: 'state' }")).toContain('DONE')
     for (const command of ["{ kind: 'message_send', text: 'hi' }", "{ kind: 'state', agent: 'user:other' }", "{ kind: 'act', handle: crypto.randomUUID(), action: { kind: 'debugger', method: 'Runtime.evaluate' } }"]) {
-      const { output } = await attempt(command)
-      expect(output).not.toEqual([])
+      expect(await attempt(command)).toMatch(/Invalid|[Uu]nrecognized/)
     }
     expect(act).not.toHaveBeenCalled()
   })
