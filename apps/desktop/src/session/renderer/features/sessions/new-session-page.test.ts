@@ -1155,26 +1155,29 @@ describe('remoteInstallNote(#6264 别的机器上没装的家:建会话时那边
   const gemini = { id: 'gemini', name: 'Gemini CLI', reading: 'not-detected' };
 
   it('选了那边没装的:说发送后会先在那台机器上装', () => {
-    expect(remoteInstallNote(gemini, 'd22', null, translate)?.text).toBe('Gemini CLI 还没装在 d22 上 —— 发送后会先在那台机器上装好,再开会话。');
+    expect(remoteInstallNote(gemini, 'd22', false, null, translate)?.text).toBe('Gemini CLI 还没装在 d22 上 —— 发送后会先在那台机器上装好,再开会话。');
   });
 
   it('那边装着的:什么都不说', () => {
-    expect(remoteInstallNote({ ...gemini, reading: 'installed' }, 'd22', null, translate)).toBeNull();
+    expect(remoteInstallNote({ ...gemini, reading: 'installed' }, 'd22', false, null, translate)).toBeNull();
   });
 
   it('发送后在装:先说在装,有读数就接上真实进度与比例', () => {
-    expect(remoteInstallNote(gemini, 'd22', { harness: 'gemini', progress: null }, translate)).toEqual({
+    expect(remoteInstallNote(gemini, 'd22', true, null, translate)).toEqual({
       text: '正在 d22 上安装 Gemini CLI…',
       ratio: null,
     });
     const note = remoteInstallNote(
       gemini,
       'd22',
-      { harness: 'gemini', progress: { providerId: 'gemini', phase: 'downloading', bytesDone: 1024 * 1024, bytesTotal: 4 * 1024 * 1024, elapsedMs: 800 } },
+      true,
+      { providerId: 'gemini', phase: 'downloading', bytesDone: 1024 * 1024, bytesTotal: 4 * 1024 * 1024, elapsedMs: 800 },
       translate
     );
     expect(note?.text).toContain('正在 d22 上安装 Gemini CLI，下载中');
     expect(note?.ratio).toBeCloseTo(0.25);
+    expect(remoteInstallNote(gemini, 'd22', true,
+      { providerId: 'codex', phase: 'downloading', bytesDone: 1, bytesTotal: 4, elapsedMs: 800 }, translate)?.ratio).toBeNull();
   });
 
 });

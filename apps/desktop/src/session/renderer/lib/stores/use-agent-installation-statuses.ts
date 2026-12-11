@@ -1,6 +1,6 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
-import { useMutation, useMutationState } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
 import { messageForUser } from '@/lib/userFacingError';
 import { refreshFailure, refreshTag } from '@/lib/replica';
 import { createElement, type ReactNode } from 'react';
@@ -207,7 +207,8 @@ export function useAgentInstallProgress(
  * Also subscribes to `agentInstallationStatusUpdatedChannel` to keep the cache
  * live-patched when the main process emits status changes.
  */
-export function useAgentInstallationStatuses() {
+export function useAgentInstallationStatuses({ inline = false } = {}) {
+  const cache = useQueryClient().getMutationCache();
   const host = useLibraryHost();
   const agentsRpc = host.agents;
   const { machine } = useHostMachine();
@@ -224,7 +225,7 @@ export function useAgentInstallationStatuses() {
   const nameOf = (id: string) => agentNameMap.get(id) ?? id;
 
   // #6264 资源库 / 会话 / 新建框在别的机器上:问那台机器;它离线时不问,手上有上次的就照旧画。
-  const reading = useHostReplica(agentInstallationStatus, []);
+  const reading = useHostReplica(agentInstallationStatus, inline ? null : []);
 
   /**
    * 装完 / 卸完 / 重新检测之后,从安装状态派生的那一族读数一起重读。
@@ -266,6 +267,7 @@ export function useAgentInstallationStatuses() {
       agentsRpc.install(id, method, registry) as Promise<AgentInstallResult>,
     onSuccess: (result, vars) => {
       invalidate(vars.id);
+      if (inline) return;
       const name = nameOf(vars.id);
       if (result.success) {
         toast({ title: translate('agentsPage.installSucceeded', { name }) });
@@ -280,6 +282,7 @@ export function useAgentInstallationStatuses() {
       }
     },
     onError: (error, vars) => {
+      if (inline) return;
       failureToast(
         vars.id,
         translate('agentsPage.installFailedTitle', { name: nameOf(vars.id) }),
@@ -381,7 +384,21 @@ export function useAgentInstallationStatuses() {
   return {
     reading,
     install: installMutation.mutate,
-    installAsync: installMutation.mutateAsync,
+    installAsync: inline ? (vars: OpVars) => {
+      // A send waits for this host's existing install, without creating a second mutation.
+      const pending = cache.find<AgentInstallResult, Error, OpVars>({
+        mutationKey: opKey('install', host.key), status: 'pending', predicate: (m) => selectOpVars(m)?.id === vars.id,
+      });
+      if (!pending) return installMutation.mutateAsync(vars);
+      return new Promise<AgentInstallResult>((resolve, reject) => {
+        const stop = cache.subscribe(({ mutation }) => {
+          if (mutation !== pending || pending.state.status === 'pending') return;
+          stop();
+          if (pending.state.status === 'success' && pending.state.data !== undefined) resolve(pending.state.data);
+          else reject(pending.state.error ?? new Error('Invalid agents.install result from remote machine'));
+        });
+      });
+    } : installMutation.mutateAsync,
     update: updateMutation.mutate,
     updateAsync: updateMutation.mutateAsync,
     uninstall: uninstallMutation.mutate,
