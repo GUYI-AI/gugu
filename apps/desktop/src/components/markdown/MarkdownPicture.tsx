@@ -1,3 +1,4 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
@@ -28,16 +29,19 @@ type Shown = { status: 'waiting' } | { status: 'ready'; url: string } | { status
 function Frame({ sizeKey, shown, name, onOpen }: { sizeKey: string; shown: Shown; name: string; onOpen: (picture: HTMLImageElement) => void }) {
   const { t } = useTranslation('messaging')
   const [box] = useState(() => pictureBox(sizeKey))
+  const image = useRef<HTMLImageElement>(null)
   let inside: ReactNode = null
   if (shown.status === 'ready') {
     inside = (
-      <img
-        src={shown.url}
-        alt={name}
-        draggable={false}
-        onLoad={(event) => rememberPictureSize(sizeKey, { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-        onClick={(event) => onOpen(event.currentTarget)}
-      />
+      <ButtonPrimitive type="button" className="gg-md-picture-open" onClick={() => { if (image.current) onOpen(image.current) }}>
+        <img
+          ref={image}
+          src={shown.url}
+          alt={name}
+          draggable={false}
+          onLoad={(event) => rememberPictureSize(sizeKey, { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+        />
+      </ButtonPrimitive>
     )
   } else if (shown.status === 'failed') {
     const card: ParsedAttachment = { kind: 'file', fileName: name, mimeType: 'image/*', sizeBytes: 0, source: { kind: 'gone' } }

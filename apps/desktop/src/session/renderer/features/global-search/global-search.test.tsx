@@ -481,13 +481,30 @@ describe('global search panel', () => {
     expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('redeployed again'), expect.stringContaining('the deploy is done')])
   })
 
-  it('Tab moves through the filters; a filter shows only its hits', async () => {
-    await render('回滚')
+  it('leaves Tab and Shift+Tab native so search actions can be reached', async () => {
+    await render('')
     const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
-    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })) })
-    expect(tab('globalSearch.facet.message').getAttribute('aria-selected')).toBe('true')
+    expect(host.querySelector('button[data-quick]')).toBeInstanceOf(HTMLButtonElement)
+    for (const shiftKey of [false, true]) {
+      const press = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })
+      await act(async () => { input.dispatchEvent(press) })
+      expect(press.defaultPrevented).toBe(false)
+    }
+  })
+
+  it('offers one facet Tab stop and preserves keyboard filtering by arrows', async () => {
+    await render('回滚')
+    const all = tab('globalSearch.facet.all')
+    const message = tab('globalSearch.facet.message')
+    all.focus()
+    expect([all.tabIndex, message.tabIndex]).toEqual([0, -1])
+    await act(async () => { all.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(message)
+    expect(message.getAttribute('aria-selected')).toBe('true')
+    expect([all.tabIndex, message.tabIndex]).toEqual([-1, 0])
     expect(options()).toHaveLength(2)
-    await act(async () => tab('globalSearch.facet.task').click())
+    await act(async () => { message.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(tab('globalSearch.facet.task'))
     expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('已经把回滚开关打开了')])
   })
 
