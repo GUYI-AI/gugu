@@ -402,6 +402,14 @@ describe('application-owned mise lifecycle', () => {
         .toContain('node = "24.21.0"');
     });
 
+    it('does not reinstall when an identical managed version already passes verification', async () => {
+      const request = { mise: { target: npmTarget, operation: 'install' as const } };
+      expect((await runMiseOperation(request)).success).toBe(true);
+      mocks.run.mockClear();
+      expect((await runMiseOperation(request)).success).toBe(true);
+      expect(mocks.run.mock.calls.filter(call => call[1][0] === 'install')).toEqual([]);
+    });
+
     it.each([true, false])('only forces the agent during same-version repair (Node installed: %s)', async installed => {
       entries = [{ version: '4.5.6', install_path: packageInstall(), installed: true }];
       const original = mocks.run.getMockImplementation()!;
