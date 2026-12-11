@@ -89,7 +89,7 @@ vi.mock('@main/core/sessions/provider-continuation-intent', () => ({
 
 vi.mock('@main/core/dependencies/host-dependency-store', () => ({
   hostDependencyStore: {
-    getSelection: vi.fn().mockResolvedValue(null),
+    getSelection: vi.fn().mockResolvedValue({ kind: 'pinned', realpath: '/fixture/codex' }),
     setSelection: vi.fn().mockResolvedValue(undefined),
   },
 }));
@@ -267,6 +267,7 @@ vi.mock('@main/core/settings/provider-settings-service', () => ({
 
 vi.mock('@main/core/dependencies/dependency-managers', () => ({
   localDependencyManager: {
+    probe: vi.fn(async () => undefined),
     get: vi.fn(() => undefined),
     getHostDependency: vi.fn(() => undefined),
   },
@@ -839,7 +840,10 @@ describe('conversation provider respawn state', () => {
     const item = session();
 
     const starting = provider.startSession(item);
-    await hookStarted;
+    // A failure before the suspended hook must fail the test rather than strand it.
+    await Promise.race([hookStarted, starting.then(() => {
+      throw new Error('Start completed before reaching the suspended test hook');
+    })]);
     await provider.stopSession(item.id);
     rejectHook(new Error(`[sessionpage] codex session ${item.id} stopped during startup`));
 
